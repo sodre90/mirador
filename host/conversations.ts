@@ -4426,7 +4426,7 @@ export class ConversationService {
     this.showHeldBackReply(conversationId);
     runtime.steerInFlight = true;
     const outcome = await this.promptContent(conversationId, withNotes(notes, text), imageIds)
-      .then((prompt) => harness.steer(sessionId, [...switchWords, ...prompt]))
+      .then((prompt) => (this.oldestOwnToolCall(runtime) ? TOOL_CALL_OPENED_MEANWHILE : harness.steer(sessionId, [...switchWords, ...prompt])))
       .catch((error: unknown) => `failed: ${errorMessage(error)}`);
     runtime.steerInFlight = false;
     if (outcome !== "injected") {
@@ -5098,6 +5098,9 @@ interface SteeringState {
   queueHold: string | null;
   agentSteers: boolean;
 }
+
+/** What keeps queued messages out when a tool call of the agent's own opened while they were made ready to steer, their images read. */
+const TOOL_CALL_OPENED_MEANWHILE = "a tool call of the agent's own opened meanwhile";
 
 /** Why messages queued while a turn runs cannot join it now, or null when they can. Names a tool call by its id and kind, as its title can hold a secret. */
 export function whatKeepsQueuedMessagesOut({ hasSession, ownToolCall, queueHold, agentSteers }: SteeringState): string | null {
