@@ -1,0 +1,154 @@
+import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
+import type { ConversationEvent } from "../shared/model.ts";
+import { buildTimeline, subagentState, subagentsIn } from "../shared/timeline.ts";
+import { fakeProgram } from "./fake-program.ts";
+
+setDefaultTimeout(30_000);
+
+const ADAPTER = join(import.meta.dir, "../node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js");
+const scratch = mkdtempSync(join(tmpdir(), "claude-agent-acp-subagent-ends-"));
+const started: Bun.Subprocess[] = [];
+afterEach(() => started.splice(0).forEach((adapter) => adapter.kill()));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** Stands in for Claude Code under claude-agent-acp: it answers the SDK's control requests, and sends the frames a prompt lists as JSON. */
+const claude = fakeProgram(
+  scratch,
+  "claude",
+  `
+  if (process.argv.includes("--version")) { console.log("2.1.331 (Claude Code)"); process.exit(0); }
+  const model = { value: "default", displayName: "Default", description: "" };
+  const send = (frame) => process.stdout.write(JSON.stringify(frame) + "\\n");
+  let session = "";
+  let rest = "";
+  for await (const chunk of process.stdin) {
+    rest += chunk;
+    const lines = rest.split("\\n");
+    rest = lines.pop();
+    for (const line of lines.filter(Boolean)) {
+      const message = JSON.parse(line);
+      if (message.type === "control_request") {
+        const response = message.request.subtype === "initialize" ? { commands: [], agents: [], output_style: "default", available_output_styles: [], models: [model], account: {} } : {};
+        send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
+      }
+      if (message.type !== "user") continue;
+      const said = message.message.content;
+      const text = typeof said === "string" ? said : said.find((block) => block.type === "text").text;
+      JSON.parse(text).forEach((frame, index) => send({ type: "system", uuid: "00000000-0000-4000-8000-" + String(index).padStart(12, "0"), session_id: session, ...frame }));
+    }
+  }
+  `,
+);
+
+const ofAdapter = async (answered: ReadableStream<Uint8Array>, hear: (message: { id?: number; method?: string; params?: { update: SessionUpdate }; result?: { sessionId?: string }; error?: unknown }) => boolean) => {
+  let rest = "";
+  const decoder = new TextDecoder();
+  for await (const chunk of answered) {
+    rest += decoder.decode(chunk, { stream: true });
+    const lines = rest.split("\n");
+    rest = lines.pop()!;
+    if (lines.filter(Boolean).some((line) => hear(JSON.parse(line)))) return;
+  }
+  throw new Error("claude-agent-acp ended before it told of every frame");
+};
+
+const MARKER = "toolu_every_frame_was_heard";
+
+/** The subagent task statuses the patched claude-agent-acp announces for these frames of Claude Code's, in order. */
+async function announcedFor(frames: object[]) {
+  const config = join(scratch, `config-${crypto.randomUUID()}`);
+  mkdirSync(config);
+  const adapter = Bun.spawn([process.execPath, ADAPTER], {
+    env: { ...process.env, CLAUDE_CODE_EXECUTABLE: claude, CLAUDE_CONFIG_DIR: config, ANTHROPIC_API_KEY: "sk-ant-none" },
+    cwd: scratch,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  started.push(adapter);
+  const request = (id: number, method: string, params: object) => {
+    adapter.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    void adapter.stdin.flush();
+  };
+  const announced: { toolCallId: string; subagentTaskStatus: string }[] = [];
+  request(0, "initialize", { protocolVersion: 1, clientCapabilities: { _meta: { jetbrains: { air: { version: 1, capabilities: ["asyncTasks"] } } } } });
+  await ofAdapter(adapter.stdout, ({ id, params, result, error, method }) => {
+    if (error) throw new Error(JSON.stringify(error));
+    if (id === 0 && !method) request(1, "session/new", { cwd: scratch, mcpServers: [] });
+    if (id === 1 && !method) request(2, "session/prompt", { sessionId: result!.sessionId, prompt: [{ type: "text", text: JSON.stringify([...frames, starts("marker", MARKER)]) }] });
+    const update = params?.update;
+    if (update?.sessionUpdate !== "tool_call_update") return false;
+    const { subagentTaskStatus } = (update._meta?.claudeCode ?? {}) as { subagentTaskStatus?: string };
+    if (subagentTaskStatus && update.toolCallId !== MARKER) announced.push({ toolCallId: update.toolCallId, subagentTaskStatus });
+    return update.toolCallId === MARKER;
+  });
+  return announced;
+}
+
+const starts = (taskId: string, toolCallId: string, placement: object = { is_backgrounded: true }) => ({
+  subtype: "task_started",
+  task_id: taskId,
+  tool_use_id: toolCallId,
+  description: "Verify screenshot pass",
+  task_type: "local_agent",
+  subagent_type: "general-purpose",
+  ...placement,
+});
+const atWorkInBackground = (...taskIds: string[]) => ({ subtype: "background_tasks_changed", tasks: taskIds.map((task_id) => ({ task_id, task_type: "local_agent", description: "Verify screenshot pass" })) });
+const ends = (taskId: string, toolCallId: string, status: string) => ({ subtype: "task_notification", task_id: taskId, tool_use_id: toolCallId, status, output_file: "", summary: "" });
+const updated = (taskId: string, patch: object) => ({ subtype: "task_updated", task_id: taskId, patch });
+
+const statusesOf = async (toolCallId: string, frames: object[]) => (await announcedFor(frames)).filter((task) => task.toolCallId === toolCallId).map(({ subagentTaskStatus }) => subagentTaskStatus);
+
+/** What the timeline shows of a subagent started in the background with `statuses` announced of its task. */
+function shownWith(statuses: string[]) {
+  const acp = (update: SessionUpdate): ConversationEvent => ({ type: "acp", update });
+  const events: ConversationEvent[] = [
+    { type: "user-message", text: "Go" },
+    acp({ sessionUpdate: "tool_call", toolCallId: "b1", title: "Task", kind: "think", status: "pending", _meta: { claudeCode: { toolName: "Agent" } } }),
+    acp({ sessionUpdate: "tool_call_update", toolCallId: "b1", _meta: { claudeCode: { toolName: "Agent", toolResponse: { isAsync: true } } } }),
+    { type: "turn-end", stopReason: "end_turn" },
+    ...statuses.map((subagentTaskStatus) => acp({ sessionUpdate: "tool_call_update", toolCallId: "b1", _meta: { claudeCode: { subagentTaskStatus } } })),
+  ];
+  return subagentsIn(buildTimeline(events.map((event, index) => ({ seq: index + 1, at: index, event })))).map((block) => subagentState(block, false));
+}
+
+test("a background subagent whose end never came is announced stopped, once, as it leaves the background tasks at work", async () => {
+  const statuses = await statusesOf("b1", [starts("t1", "b1"), atWorkInBackground("t1"), atWorkInBackground(), atWorkInBackground()]);
+  expect(statuses).toEqual(["running", "stopped"]);
+  expect(shownWith(statuses)).toEqual(["stopped"]);
+});
+
+test.each([
+  ["completed", "done"],
+  ["failed", "failed"],
+])("an end that comes late as %s after all is announced too, and is what shows", async (status, shownAs) => {
+  const statuses = await statusesOf("b1", [starts("t1", "b1"), atWorkInBackground("t1"), atWorkInBackground(), ends("t1", "b1", status)]);
+  expect(statuses).toEqual(["running", "stopped", status]);
+  expect(shownWith(statuses) as string[]).toEqual([shownAs]);
+});
+
+test("one the background tasks name again after they left it out is announced running again", async () => {
+  const statuses = await statusesOf("b1", [starts("t1", "b1"), atWorkInBackground(), atWorkInBackground("t1")]);
+  expect(statuses).toEqual(["running", "stopped", "running"]);
+  expect(shownWith(statuses)).toEqual(["running"]);
+});
+
+test("one whose end did come is announced ended by that alone", async () => {
+  expect(await statusesOf("b1", [starts("t1", "b1"), atWorkInBackground("t1"), updated("t1", { status: "completed" }), atWorkInBackground()])).toEqual(["running", "completed"]);
+});
+
+test("a subagent in the foreground, which the background tasks never name, is announced nothing more, until it has moved to the background and left it", async () => {
+  const foreground = starts("t1", "b1", { is_backgrounded: false });
+  expect(await statusesOf("b1", [foreground, atWorkInBackground()])).toEqual(["running"]);
+  expect((await statusesOf("b1", [foreground, atWorkInBackground(), updated("t1", { is_backgrounded: true }), atWorkInBackground("t1"), atWorkInBackground()])).at(-1)).toBe("stopped");
+});
+
+test("a background task that is no subagent, and a subagent Claude Code did not say runs in the background, are announced no end", async () => {
+  expect(await announcedFor([starts("t1", "b1", { is_backgrounded: true, task_type: "local_bash", subagent_type: undefined }), atWorkInBackground("t1"), atWorkInBackground()])).toEqual([]);
+  expect(await statusesOf("b1", [starts("t1", "b1", {}), atWorkInBackground()])).toEqual(["running"]);
+});
