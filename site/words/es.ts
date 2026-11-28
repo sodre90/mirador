@@ -194,7 +194,7 @@ export const es: SiteWords = {
     privacy: {
       question: "¿Mi código sale de mi máquina?",
       answer:
-        "Mirador corre en tu máquina. Tu agente habla con su proveedor de modelos como siempre, y Mirador en sí solo consulta a GitHub si hay una release más nueva. No hay telemetría.",
+        "Mirador corre en tu máquina, y tu agente habla con su proveedor de modelos como siempre. Mirador en sí consulta a GitHub por releases nuevas y plugins, y a otros servidores solo para lo que usas: los modelos de voz, las imágenes y programas de un sandbox, y el intermediario peer-to-peer para las salas y los teléfonos. No hay telemetría.",
     },
     terminal: {
       question: "¿Reemplaza a mi terminal?",
@@ -205,13 +205,13 @@ export const es: SiteWords = {
   footer: { madeBy: "Mirador · Licencia MIT · Hecho por Péter Erdős", releases: "Releases", trailer: "Tráiler", privacy: "Privacidad" },
   privacy: {
     title: "Política de privacidad",
-    updated: "Última actualización: 1 de noviembre de 2026",
+    updated: "Última actualización: 28 de noviembre de 2026",
     englishPrevails: 'Esto es una traducción. Si difiere de la <a href="../privacy.html">política de privacidad en inglés</a>, prevalece la versión en inglés.',
     intro:
       "Esta política cubre Mirador, la aplicación que ejecutas en tu equipo, y Mirador para Android, la aplicación de teléfono que se conecta a ella. Ambas las hace Péter Erdős. En resumen: tus datos se quedan en tus propios dispositivos. Ninguna de las dos aplicaciones tiene cuentas, analíticas, publicidad ni informes de fallos. Lo único que pasa por servidores que nosotros operamos son los servicios opcionales de notificaciones y de conexión peer-to-peer que se describen más abajo, y no pueden leer lo que envías.",
     computerTitle: "Mirador en tu equipo",
     computer:
-      "Mirador guarda tus conversaciones, tu configuración y los dispositivos que invitaste en una base de datos en tu equipo. Los agentes de programación que ejecutas con él hablan con sus propios proveedores de modelos, bajo las condiciones de esos proveedores, igual que sin Mirador. Mirador en sí solo se conecta a GitHub, para ver si hay una versión más nueva y para descargar los plugins que instala.",
+      "Mirador guarda tus conversaciones, tu configuración y los dispositivos que invitaste en una base de datos en tu equipo. Los agentes de programación que ejecutas con él hablan con sus propios proveedores de modelos, bajo las condiciones de esos proveedores, igual que sin Mirador. Mirador en sí se conecta a GitHub, para ver si hay una versión más nueva y para descargar los plugins y el programa peer-to-peer que instala. A otros servidores solo se conecta para lo que usas: Hugging Face y PyPI, para los modelos y programas de voz que instalas; Docker Hub y npm, para las imágenes y los programas de agentes con los que se construye un sandbox, o el registro de una imagen base que indiques, y en un Mac la herramienta container de Apple descarga un kernel de Linux la primera vez; pi.dev, para saber si hay un pi más nuevo al empezar una conversación de pi; y el intermediario peer-to-peer de abajo, para las salas y los teléfonos. Un modelo de voz que va a través de un perfil envía las respuestas que resume al proveedor de modelos de ese perfil, y el intermediario transmite tráfico que no puede leer; ninguno de los demás recibe tus conversaciones ni tu código.",
     androidTitle: "Mirador para Android",
     android:
       "La aplicación de teléfono se conecta solo a los equipos con Mirador con los que la emparejas, directamente, a través de una red que eliges, como Tailscale, o peer-to-peer, como se describe más abajo. Cada conexión está cifrada entre el teléfono y tu equipo. Lo que muestra viene de ellos, y lo que envías va a ellos:",
@@ -228,7 +228,7 @@ export const es: SiteWords = {
       "El teléfono les da a los equipos con los que está emparejado su token de notificaciones de Firebase Cloud Messaging, el servicio push de Google, y ellos lo guardan. Mientras las notificaciones están activadas en la app, el teléfono también envía el token a nuestro relé push, que responde con un permiso en una notificación que solo ese teléfono recibe; el teléfono pasa el permiso a sus equipos. Para notificarte, un equipo envía el token, el permiso y la notificación, sellada con una clave que solo tienen tu teléfono y ese equipo, al relé push, que los pasa a Google para que los entregue. Un equipo configurado con un relé que ejecutas tú mismo los envía allí, sin permiso. El relé, el nuestro o el tuyo, no guarda ni registra tokens, permisos ni notificaciones. El relé y Google ven el token y cuándo se envió una notificación, pero no pueden leer lo que dice. Google trata el token bajo su propia política de privacidad.",
     peerToPeerTitle: "Peer-to-peer",
     peerToPeer:
-      "Esto está desactivado a menos que Mirador en tu equipo esté configurado para usarlo. En ese caso, el teléfono y el equipo se encuentran a través de un intermediario, que ve sus claves públicas y sus direcciones de red mientras están conectados. Cuando no pueden comunicarse directamente, su tráfico pasa por el intermediario, cifrado de forma que este no puede leerlo.",
+      "Mirador lo usa en cuanto algo lo necesita: un teléfono emparejado peer-to-peer, o una sala cuyas personas se conectan peer-to-peer. En ese caso, los dos equipos, o el teléfono y el equipo, se encuentran a través de nuestro intermediario, que ve sus claves públicas y sus direcciones de red mientras están conectados. Cuando no pueden comunicarse directamente, su tráfico pasa por el intermediario, cifrado de forma que este no puede leerlo.",
     deletingTitle: "Eliminar tus datos",
     deleting:
       "Desinstalar la aplicación elimina todo lo que guardó. Para que un teléfono deje de tener acceso a un equipo, quítalo en <strong>Configuración → Dispositivos</strong> de Mirador; eso también elimina el token de notificaciones del teléfono de ese equipo.",

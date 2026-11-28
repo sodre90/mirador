@@ -196,7 +196,7 @@ export const en = {
     privacy: {
       question: "Does my code leave my computer?",
       answer:
-        "Mirador runs on your computer. Your agent talks to its model provider as it always does, and Mirador itself only asks GitHub whether a newer release is out. There is no telemetry.",
+        "Mirador runs on your computer, and your agent talks to its model provider as it always does. Mirador itself asks GitHub for newer releases and plugins, and other servers only for what you use: voice models, a sandbox's images and programs, and the peer-to-peer broker for rooms and phones. There is no telemetry.",
     },
     terminal: {
       question: "Does it replace my terminal?",
@@ -207,13 +207,13 @@ export const en = {
   footer: { madeBy: "Mirador · MIT license · Made by Péter Erdős", releases: "Releases", trailer: "Trailer", privacy: "Privacy" },
   privacy: {
     title: "Privacy policy",
-    updated: "Last updated 1 November 2026",
+    updated: "Last updated 28 November 2026",
     englishPrevails: 'This is a translation. If it differs from the <a href="../privacy.html">English privacy policy</a>, the English one applies.',
     intro:
       "This policy covers Mirador, the app you run on your computer, and Mirador for Android, the phone app that connects to it. Both are made by Péter Erdős. In short: your data stays on your own devices. Neither app has accounts, analytics, advertising or crash reporting. The only things that pass through servers we run are the optional notification and peer-to-peer services below, and they can't read what you send.",
     computerTitle: "Mirador on your computer",
     computer:
-      "Mirador keeps your conversations, settings and the devices you invited in a database on your computer. The coding agents you run with it talk to their own model providers, under those providers' terms, as they do without Mirador. Mirador itself only reaches GitHub, to see whether a newer release is out and to download the plugins it installs.",
+      "Mirador keeps your conversations, settings and the devices you invited in a database on your computer. The coding agents you run with it talk to their own model providers, under those providers' terms, as they do without Mirador. Mirador itself reaches GitHub, to see whether a newer release is out and to download the plugins and the peer-to-peer program it installs. Other servers it reaches only for what you use: Hugging Face and PyPI, for the voice models and programs you install; Docker Hub and npm, for the images and agent programs a sandbox is built from, or the registry of a base image you name, while on a Mac Apple's container tool downloads a Linux kernel the first time; pi.dev, to learn of a newer pi as a pi conversation starts; and the peer-to-peer broker below, for rooms and phones. A voice model that goes through a profile sends the replies it sums up to that profile's model provider, and the broker passes on traffic it can't read; none of the others gets your conversations or your code.",
     androidTitle: "Mirador for Android",
     android:
       "The phone app connects only to the Mirador computers you pair it with, directly, through a network you choose, such as Tailscale, or peer to peer as described below. Every connection is encrypted between the phone and your computer. What it shows comes from them, and what you send goes to them:",
@@ -230,7 +230,7 @@ export const en = {
       "The phone gives the computers it is paired with its notification token from Firebase Cloud Messaging, Google's push service, and they keep it. While notifications are on in the app, the phone also sends the token to our push relay, which answers with a grant in a notification only that phone receives; the phone passes the grant on to its computers. To notify you, a computer sends the token, the grant and the notification, sealed with a key only your phone and that computer hold, to the push relay, which passes them on to Google to deliver. A computer set to a relay you run yourself sends them there instead, with no grant. The relay, ours or yours, doesn't store or log tokens, grants or notifications. The relay and Google see the token and when a notification was sent, but can't read what it says. Google handles the token under its own privacy policy.",
     peerToPeerTitle: "Peer to peer",
     peerToPeer:
-      "This is off unless Mirador on your computer is set up to use it. Then the phone and the computer find each other through a broker, which sees their public keys and network addresses while they are connected. When they can't reach each other directly, their traffic passes through the broker, encrypted so that it can't read it.",
+      "Mirador uses it once something needs it: a phone paired peer to peer, or a room whose people connect peer to peer. Then the two computers, or the phone and the computer, find each other through our broker, which sees their public keys and network addresses while they are connected. When they can't reach each other directly, their traffic passes through the broker, encrypted so that it can't read it.",
     deletingTitle: "Deleting your data",
     deleting:
       "Uninstalling the app deletes everything it stored. To stop a phone reaching a computer, remove it in Mirador's <strong>Settings → Devices</strong>; that also deletes the phone's notification token from that computer.",

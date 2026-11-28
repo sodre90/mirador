@@ -194,7 +194,7 @@ export const de: SiteWords = {
     privacy: {
       question: "Verlässt mein Code meinen Rechner?",
       answer:
-        "Mirador läuft auf deinem Rechner. Dein Agent redet wie immer mit seinem Modellanbieter, und Mirador selbst fragt nur bei GitHub nach, ob es ein neueres Release gibt. Telemetrie gibt es keine.",
+        "Mirador läuft auf deinem Rechner, und dein Agent redet wie immer mit seinem Modellanbieter. Mirador selbst fragt bei GitHub nach neueren Releases und Plugins, und andere Server nur für das, was du nutzt: Sprachmodelle, die Images und Programme einer Sandbox und den Peer-to-Peer-Broker für Räume und Handys. Telemetrie gibt es keine.",
     },
     terminal: {
       question: "Ersetzt es mein Terminal?",
@@ -205,13 +205,13 @@ export const de: SiteWords = {
   footer: { madeBy: "Mirador · MIT-Lizenz · Von Péter Erdős", releases: "Releases", trailer: "Trailer", privacy: "Datenschutz" },
   privacy: {
     title: "Datenschutzerklärung",
-    updated: "Zuletzt aktualisiert am 1. November 2026",
+    updated: "Zuletzt aktualisiert am 28. November 2026",
     englishPrevails: 'Dies ist eine Übersetzung. Weicht sie von der <a href="../privacy.html">englischen Datenschutzerklärung</a> ab, gilt die englische.',
     intro:
       "Diese Erklärung gilt für Mirador, die App, die du auf deinem Computer ausführst, und Mirador für Android, die Handy-App, die sich mit ihr verbindet. Beide stammen von Péter Erdős. Kurz gesagt: Deine Daten bleiben auf deinen eigenen Geräten. Keine der beiden Apps hat Konten, Analytics, Werbung oder Absturzberichte. Über Server, die wir betreiben, laufen nur die optionalen Benachrichtigungs- und Peer-to-Peer-Dienste unten, und diese können nicht lesen, was du sendest.",
     computerTitle: "Mirador auf deinem Computer",
     computer:
-      "Mirador speichert deine Unterhaltungen, Einstellungen und die Geräte, die du eingeladen hast, in einer Datenbank auf deinem Computer. Die Coding-Agenten, die du damit ausführst, sprechen mit ihren eigenen Modellanbietern, zu deren Bedingungen, so wie ohne Mirador. Mirador selbst verbindet sich nur mit GitHub, um nachzusehen, ob es ein neueres Release gibt, und um die Plugins herunterzuladen, die es installiert.",
+      "Mirador speichert deine Unterhaltungen, Einstellungen und die Geräte, die du eingeladen hast, in einer Datenbank auf deinem Computer. Die Coding-Agenten, die du damit ausführst, sprechen mit ihren eigenen Modellanbietern, zu deren Bedingungen, so wie ohne Mirador. Mirador selbst verbindet sich mit GitHub, um nachzusehen, ob es ein neueres Release gibt, und um die Plugins und das Peer-to-Peer-Programm herunterzuladen, die es installiert. Andere Server erreicht es nur für das, was du nutzt: Hugging Face und PyPI für die Sprachmodelle und -programme, die du installierst; Docker Hub und npm für die Images und Agentenprogramme, aus denen eine Sandbox gebaut wird, oder die Registry eines Basis-Images, das du angibst, wobei auf dem Mac Apples container-Tool beim ersten Mal einen Linux-Kernel herunterlädt; pi.dev, um beim Start einer pi-Unterhaltung von einem neueren pi zu erfahren; und den Peer-to-Peer-Broker unten für Räume und Handys. Ein Sprachmodell, das über ein Profil läuft, schickt die Antworten, die es zusammenfasst, an den Modellanbieter dieses Profils, und der Broker leitet Datenverkehr weiter, den er nicht lesen kann; keiner der anderen bekommt deine Unterhaltungen oder deinen Code.",
     androidTitle: "Mirador für Android",
     android:
       "Die Handy-App verbindet sich nur mit den Mirador-Computern, mit denen du sie koppelst, und zwar direkt, über ein Netzwerk deiner Wahl, etwa Tailscale, oder Peer-to-Peer wie unten beschrieben. Jede Verbindung ist zwischen Handy und Computer verschlüsselt. Was die App anzeigt, kommt von ihnen, und was du sendest, geht an sie:",
@@ -228,7 +228,7 @@ export const de: SiteWords = {
       "Das Handy gibt den Computern, mit denen es gekoppelt ist, sein Benachrichtigungstoken von Firebase Cloud Messaging, dem Push-Dienst von Google, und sie speichern es. Solange Benachrichtigungen in der App an sind, schickt das Handy das Token auch an unser Push-Relay, das mit einer Freigabe antwortet, in einer Benachrichtigung, die nur dieses Handy bekommt; das Handy gibt die Freigabe an seine Computer weiter. Um dich zu benachrichtigen, sendet ein Computer das Token, die Freigabe und die Benachrichtigung, versiegelt mit einem Schlüssel, den nur dein Handy und dieser Computer haben, an das Push-Relay, das sie an Google zur Zustellung weitergibt. Ein Computer, der auf ein Relay eingestellt ist, das du selbst betreibst, schickt sie stattdessen dorthin, ohne Freigabe. Das Relay, unseres oder deines, speichert und protokolliert weder Tokens noch Freigaben noch Benachrichtigungen. Das Relay und Google sehen das Token und wann eine Benachrichtigung gesendet wurde, können aber nicht lesen, was darin steht. Google verarbeitet das Token nach seiner eigenen Datenschutzerklärung.",
     peerToPeerTitle: "Peer-to-Peer",
     peerToPeer:
-      "Das ist aus, solange Mirador auf deinem Computer nicht dafür eingerichtet ist. Dann finden Handy und Computer einander über einen Broker, der ihre öffentlichen Schlüssel und Netzwerkadressen sieht, solange sie verbunden sind. Erreichen sie einander nicht direkt, läuft ihr Datenverkehr über den Broker, so verschlüsselt, dass er ihn nicht lesen kann.",
+      "Mirador nutzt ihn, sobald etwas ihn braucht: ein Handy, das Peer-to-Peer gekoppelt ist, oder ein Raum, dessen Leute sich Peer-to-Peer verbinden. Dann finden die beiden Computer, oder Handy und Computer, einander über unseren Broker, der ihre öffentlichen Schlüssel und Netzwerkadressen sieht, solange sie verbunden sind. Erreichen sie einander nicht direkt, läuft ihr Datenverkehr über den Broker, so verschlüsselt, dass er ihn nicht lesen kann.",
     deletingTitle: "Deine Daten löschen",
     deleting:
       "Wenn du die App deinstallierst, wird alles gelöscht, was sie gespeichert hat. Damit ein Handy einen Computer nicht mehr erreicht, entferne es in Mirador unter <strong>Einstellungen → Geräte</strong>; damit wird auch das Benachrichtigungstoken des Handys von diesem Computer gelöscht.",

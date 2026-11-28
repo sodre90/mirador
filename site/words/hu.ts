@@ -194,7 +194,7 @@ export const hu: SiteWords = {
     privacy: {
       question: "Elhagyja a kódom a gépemet?",
       answer:
-        "A Mirador a gépeden fut. Az agented ugyanúgy a saját modellszolgáltatójával beszél, mint eddig, maga a Mirador pedig csak a GitHubtól kérdezi meg, van-e újabb kiadás. Telemetria nincs.",
+        "A Mirador a gépeden fut, az agented pedig ugyanúgy a saját modellszolgáltatójával beszél, mint eddig. Maga a Mirador a GitHubtól kérdezi az újabb kiadásokat és a bővítményeket, más szervereket csak ahhoz ér el, amit használsz: a hangmodellekhez, egy sandbox image-eihez és programjaihoz, valamint a peer-to-peer közvetítőhöz a szobákhoz és a telefonokhoz. Telemetria nincs.",
     },
     terminal: {
       question: "Kiváltja a terminált?",
@@ -205,13 +205,13 @@ export const hu: SiteWords = {
   footer: { madeBy: "Mirador · MIT-licenc · Készítette: Erdős Péter", releases: "Kiadások", trailer: "Előzetes", privacy: "Adatvédelem" },
   privacy: {
     title: "Adatvédelmi irányelvek",
-    updated: "Utolsó frissítés: 2026. november 1.",
+    updated: "Utolsó frissítés: 2026. november 28.",
     englishPrevails: 'Ez egy fordítás. Ha eltér az <a href="../privacy.html">angol nyelvű adatvédelmi irányelvektől</a>, az angol változat az irányadó.',
     intro:
       "Ezek az irányelvek a Miradorra, a számítógépeden futtatott alkalmazásra, és az androidos Miradorra, a hozzá csatlakozó telefonos alkalmazásra vonatkoznak. Mindkettőt Erdős Péter készíti. Röviden: az adataid a saját készülékeiden maradnak. Egyik alkalmazásban sincs fiók, analitika, hirdetés vagy hibajelentés-küldés. Az általunk üzemeltetett szervereken csak az alább leírt, opcionális értesítési és peer-to-peer szolgáltatások forgalma halad át, és ezek nem tudják elolvasni, amit küldesz.",
     computerTitle: "A Mirador a számítógépeden",
     computer:
-      "A Mirador a beszélgetéseidet, a beállításaidat és a meghívott készülékeidet egy adatbázisban tárolja a számítógépeden. A vele futtatott coding agentek a saját modellszolgáltatóikkal kommunikálnak, azok feltételei szerint, ugyanúgy, mint Mirador nélkül. Maga a Mirador csak a GitHubot éri el: hogy megnézze, van-e újabb kiadás, és hogy letöltse az általa telepített bővítményeket.",
+      "A Mirador a beszélgetéseidet, a beállításaidat és a meghívott készülékeidet egy adatbázisban tárolja a számítógépeden. A vele futtatott coding agentek a saját modellszolgáltatóikkal kommunikálnak, azok feltételei szerint, ugyanúgy, mint Mirador nélkül. Maga a Mirador a GitHubot éri el: hogy megnézze, van-e újabb kiadás, és hogy letöltse az általa telepített bővítményeket és a peer-to-peer programot. Más szervereket csak ahhoz ér el, amit használsz: a Hugging Face-t és a PyPI-t a telepített hangmodellekhez és programokhoz; a Docker Hubot és az npm-et azokhoz az image-ekhez és agentprogramokhoz, amelyekből egy sandbox készül, vagy egy általad megadott alap-image registryjét, Macen pedig az Apple container eszköze először letölt egy Linux-kernelt; a pi.devet, hogy egy pi-beszélgetés indulásakor kiderüljön, van-e újabb pi; és a lenti peer-to-peer közvetítőt a szobákhoz és a telefonokhoz. Egy profilon keresztül futó hangmodell az általa összefoglalt válaszokat elküldi a profil modellszolgáltatójának, a közvetítő pedig olyan forgalmat továbbít, amelyet nem tud elolvasni; a többiek közül egyik sem kapja meg a beszélgetéseidet vagy a kódodat.",
     androidTitle: "Androidos Mirador",
     android:
       "A telefonos alkalmazás csak azokhoz a Mirador-számítógépekhez csatlakozik, amelyekkel párosítod: közvetlenül, egy általad választott hálózaton, például Tailscale-en át, vagy peer-to-peer módon, ahogy alább leírjuk. Minden kapcsolat titkosított a telefon és a számítógéped között. Amit mutat, azoktól érkezik, és amit küldesz, hozzájuk kerül:",
@@ -228,7 +228,7 @@ export const hu: SiteWords = {
       "A telefon átadja a vele párosított számítógépeknek a Firebase Cloud Messagingtől, a Google push-szolgáltatásától kapott értesítési tokenjét, és azok megőrzik. Amíg az appban be vannak kapcsolva az értesítések, a telefon a tokent a mi push-továbbítónknak is elküldi, amely egy engedéllyel válaszol, egy olyan értesítésben, amelyet csak az a telefon kap meg; a telefon az engedélyt továbbadja a számítógépeinek. Az értesítéshez egy számítógép a tokent, az engedélyt és az értesítést – egy olyan kulccsal lezárva, amely csak a telefonodnál és annál a számítógépnél van meg – elküldi a push-továbbítónak, amely továbbadja őket a Google-nek kézbesítésre. Egy általad üzemeltetett továbbítóra beállított számítógép inkább oda küldi őket, engedély nélkül. A továbbító, akár a miénk, akár a tiéd, nem tárolja és nem naplózza a tokeneket, az engedélyeket és az értesítéseket. A továbbító és a Google látja a tokent és azt, hogy mikor ment ki egy értesítés, de azt nem tudja elolvasni, mi áll benne. A Google a tokent a saját adatvédelmi irányelvei szerint kezeli.",
     peerToPeerTitle: "Peer-to-peer",
     peerToPeer:
-      "Ez ki van kapcsolva, hacsak a számítógépeden futó Mirador nincs beállítva a használatára. Ilyenkor a telefon és a számítógép egy közvetítőn keresztül találja meg egymást, amely látja a nyilvános kulcsaikat és a hálózati címeiket, amíg kapcsolódnak. Ha nem érik el egymást közvetlenül, a forgalmuk a közvetítőn halad át, úgy titkosítva, hogy az ne tudja elolvasni.",
+      "A Mirador akkor használja, amikor valaminek szüksége van rá: egy peer-to-peer párosított telefonnak, vagy egy szobának, amelynek tagjai peer-to-peer kapcsolódnak. Ilyenkor a két számítógép, vagy a telefon és a számítógép, a mi közvetítőnkön keresztül találja meg egymást, amely látja a nyilvános kulcsaikat és a hálózati címeiket, amíg kapcsolódnak. Ha nem érik el egymást közvetlenül, a forgalmuk a közvetítőn halad át, úgy titkosítva, hogy az ne tudja elolvasni.",
     deletingTitle: "Az adataid törlése",
     deleting:
       "Az alkalmazás eltávolítása mindent töröl, amit tárolt. Ha nem szeretnéd, hogy egy telefon elérjen egy számítógépet, távolítsd el a Mirador <strong>Beállítások → Készülékek</strong> részében; ez a telefon értesítési tokenjét is törli arról a számítógépről.",
