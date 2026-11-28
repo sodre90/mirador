@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { connect, type AddressInfo, type Socket } from "node:net";
 import { release } from "node:os";
@@ -653,6 +653,103 @@ test("setup commands and variables make the image the sandbox runs on, built on 
     await (await saveImageSetup(page, "", "")).getByRole("button", { name: "Done" }).click();
     expect(await runsOn("Without a setup.")).toMatch(/^mirador-sandbox-base:[0-9a-f]{10}$/);
   });
+});
+
+test("a mirador-sandbox.json in the workspace sets up its sandbox in the place of its fields, each new image it describes built only once the owner says so, in the sandbox's settings or the conversation", async ({ page }) => {
+  test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
+  await signIn(page, host);
+  await openConversation(page, builderConversation);
+  const file = inProject("mirador-sandbox.json");
+  const runsOn = async (message: string) => {
+    await sendMessage(page, `SAY ${message}`);
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toHaveText(message);
+    return imageRun(vmRuns().at(-1)!);
+  };
+  let turns = 0;
+  /** The file changes while the conversation's turn is under way, as an agent's change would: held for the owner, who allows it. */
+  const changeAsTheAgentWorks = async (change: () => void, heldAs: string) => {
+    const turnMayEnd = join(host.root, `sandbox-file-turn-${++turns}`);
+    await sendMessage(page, `WRITE ${JSON.stringify([{ waitFor: turnMayEnd }])}`);
+    await expect.poll(promptsSoFar).toContain(turnMayEnd);
+    change();
+    await expect(heldCard(page).locator(".room-held-title")).toHaveText(heldAs);
+    writeFileSync(turnMayEnd, "");
+    await waitForTurnToEnd(page);
+    await heldCard(page).getByRole("button", { name: "Allow" }).click();
+    await expect(heldCard(page)).toBeHidden();
+  };
+  const asFileText = (content: object | string) => (typeof content === "string" ? content : `${JSON.stringify(content, null, 2)}\n`);
+  const changedCard = (scope: Page | Locator) => scope.getByRole("region", { name: "The repository's sandbox setup changed" });
+  const shownImage = (dialog: Locator) => dialog.locator(".sandbox-image-file-image dd");
+  let builtOn = "";
+
+  try {
+    await test.step("an agent's new file is held like any agent config file, and once allowed it shows read only with its path in the place of the fields, with what building it would change, and nothing is built yet", async () => {
+      const builds = setupRecipes().length;
+      const content = { setup: ["apt-get install -y gradle"], env: { GRADLE_HOME: "/usr/share/gradle" } };
+      await changeAsTheAgentWorks(() => writeFileSync(file, asFileText(content)), "Builder wants to add mirador-sandbox.json");
+      await expect(changedCard(page)).toBeVisible();
+      const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await expect(dialog.locator(".sandbox-image-file-path")).toHaveText(/^Set up by \S+\/project\/mirador-sandbox\.json$/);
+      await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveCount(0);
+      await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveCount(0);
+      await expect(shownImage(dialog)).toHaveText(["Mirador's own: Debian with git", "None", "None"]);
+      const card = changedCard(dialog);
+      await expect(card.locator(".diff-added")).toContainText(['+     "apt-get install -y gradle"', '+     "GRADLE_HOME": "/usr/share/gradle"']);
+      await expect(card.locator(".room-held-kept")).toHaveText(
+        "Until you build it, the sandbox runs on the image it has. The setup commands run as root, with the internet. Building it starts 1 conversation afresh: its agent won't remember what was said before.",
+      );
+      await keepScreenshot(dialog, "image-file-changed");
+      await dialog.getByRole("button", { name: "Done" }).click();
+      expect(await runsOn("Before the file's image.")).toMatch(/^mirador-sandbox-base:[0-9a-f]{10}$/);
+      expect(setupRecipes()).toHaveLength(builds);
+    });
+
+    await test.step("built from the conversation, the image is made from the file, and the sandbox runs on it, shown in its settings", async () => {
+      await changedCard(page).getByRole("button", { name: "Build" }).click();
+      await expect(changedCard(page)).toBeHidden();
+      builtOn = await runsOn("On the file's image.");
+      expect(builtOn).toMatch(/^mirador-sandbox-setup:workspace-\S+-[0-9a-f]{12}$/);
+      expect(setupRecipes().at(-1)).toContain('ENV GRADLE_HOME="/usr/share/gradle"\nRUN ["/bin/sh","-eux","-c","apt-get install -y gradle"]');
+      const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await expect(shownImage(dialog)).toHaveText(["Mirador's own: Debian with git", "apt-get install -y gradle", "GRADLE_HOME=/usr/share/gradle"]);
+      await expect(changedCard(dialog)).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Done" }).click();
+    });
+
+    await test.step("changed on this computer, where the VM's guard keeps it from the agents, the file's new image waits; kept, the sandbox goes on on the one built, and its settings can still build the new one", async () => {
+      writeFileSync(file, asFileText({ setup: ["apt-get install -y maven"] }));
+      const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await expect(changedCard(dialog).locator(".diff-removed")).toContainText(['-     "apt-get install -y gradle"']);
+      await changedCard(dialog).getByRole("button", { name: "Keep the current image" }).click();
+      await expect(changedCard(dialog)).toHaveCount(0);
+      await expect(dialog.locator(".sandbox-image-file-kept")).toHaveText("The file describes another image, which you chose not to build. Build it");
+      await dialog.getByRole("button", { name: "Done" }).click();
+      await expect(changedCard(page)).toHaveCount(0);
+      expect(await runsOn("Still on the file's first image.")).toBe(builtOn);
+    });
+
+    await test.step("one that can't be used says why, and the sandbox goes on on the image built", async () => {
+      writeFileSync(file, '{"setup": ["make"], "env": {"HOME": "/root"}}');
+      const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await expect(dialog.locator(".sandbox-image-file-problem")).toHaveText("mirador-sandbox.json can't be used, so the sandbox runs on the image it has. The sandbox sets HOME itself.");
+      await expect(shownImage(dialog).nth(1)).toHaveText("apt-get install -y gradle");
+      await dialog.getByRole("button", { name: "Done" }).click();
+      expect(await runsOn("Still on the image built.")).toBe(builtOn);
+    });
+
+    await test.step("gone, the file leaves the sandbox to its own fields again, and it runs on its own image", async () => {
+      rmSync(file);
+      const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue("");
+      await expect(dialog.locator(".sandbox-image-file")).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Done" }).click();
+      expect(await runsOn("Without the file.")).toMatch(/^mirador-sandbox-base:[0-9a-f]{10}$/);
+    });
+  } finally {
+    rmSync(file, { force: true });
+  }
 });
 
 test("a sandbox whose next step comes after another sandbox's says what it waits for, in its settings and in the conversation waiting for it, and is set up once that step is over", async ({ page }) => {

@@ -39,6 +39,7 @@ import {
   sandboxUnavailableText,
 } from "./problem-text.ts";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
+import { ImageFileField, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 import { useSentChoice } from "./sent-choice.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
@@ -384,6 +385,7 @@ export function SandboxSwitch({
   send,
   folders,
   defaultBaseImage,
+  imageFile = null,
   whileOff = null,
 }: {
   id: string;
@@ -399,6 +401,8 @@ export function SandboxSwitch({
   folders: ReactNode;
   /** The image Settings give the sandboxes that name none of their own; null for Mirador's own. */
   defaultBaseImage: string | null;
+  /** The workspace's mirador-sandbox.json, which sets up the image in the place of its fields, where it has one. */
+  imageFile?: ReactNode;
   /** What to choose before turning it on, shown under the switch while it is off. */
   whileOff?: ReactNode;
 }) {
@@ -511,15 +515,19 @@ export function SandboxSwitch({
               {switchWords.stillAsks}
             </label>
           </div>
-          <BaseImageField
-            id={id}
-            baseImage={shown.baseImage}
-            placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
-            kind={kind}
-            disabled={pending !== null}
-            onUse={(baseImage) => choose({ ...shown, baseImage })}
-          />
-          <ImageSetupField id={id} setting={shown} disabled={pending !== null} onUse={(setup) => choose({ ...shown, ...setup })} />
+          {imageFile ?? (
+            <>
+              <BaseImageField
+                id={id}
+                baseImage={shown.baseImage}
+                placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
+                kind={kind}
+                disabled={pending !== null}
+                onUse={(baseImage) => choose({ ...shown, baseImage })}
+              />
+              <ImageSetupField id={id} setting={shown} disabled={pending !== null} onUse={(setup) => choose({ ...shown, ...setup })} />
+            </>
+          )}
           {folders}
         </>
       )}
@@ -550,6 +558,7 @@ export function SandboxField({
   folders,
   homeDir,
   defaultBaseImage,
+  imageFile,
 }: {
   room: Room;
   profiles: Profile[];
@@ -558,6 +567,7 @@ export function SandboxField({
   folders: SandboxFolders;
   homeDir: string;
   defaultBaseImage: string | null;
+  imageFile: ImageFileOfSandbox | null;
 }) {
   const check = useRoomSandboxCheck(room, profiles);
   const startsAfresh = room.agents
@@ -578,6 +588,7 @@ export function SandboxField({
       }
       folders={<SandboxFolderList folders={folders} homeDir={homeDir} />}
       defaultBaseImage={defaultBaseImage}
+      imageFile={imageFile && <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} />}
     />
   );
 }

@@ -25,6 +25,7 @@ import type { RoomReading } from "../shared/room-reading.ts";
 import type { BroughtAgentHere, BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import type { RoomQuestionVotes } from "../shared/room-votes.ts";
 import { NO_SANDBOX_ENGINES, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type OwnedSetup, type SandboxEngines, type SandboxFolders, type SandboxOwner } from "../shared/sandbox.ts";
+import type { SandboxImageFile } from "../shared/sandbox-file.ts";
 
 export interface OpenConversation {
   conversationId: string;
@@ -146,6 +147,8 @@ export interface AppState {
   sandboxesHoldingTooMany: SandboxOwner[];
   /** The folders of this computer each room or workspace gave its sandbox. */
   sandboxFolders: SandboxFolders[];
+  /** The mirador-sandbox.json of each workspace with a sandbox on, its own or a room's, where it has one. */
+  sandboxImageFiles: SandboxImageFile[];
   /** The agents you brought into rooms of other machines, and the tasks of others that wait for your OK. */
   broughtAgents: BroughtAgentHere[];
   broughtTasks: BroughtTaskWaiting[];
@@ -322,6 +325,7 @@ export const initialState: AppState = {
   heldChanges: [],
   sandboxesHoldingTooMany: [],
   sandboxFolders: [],
+  sandboxImageFiles: [],
   broughtAgents: [],
   broughtTasks: [],
   roomsWithPeopleHere: [],
@@ -587,6 +591,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         heldChanges: message.heldChanges,
         sandboxesHoldingTooMany: message.sandboxesHoldingTooMany,
         sandboxFolders: message.sandboxFolders,
+        sandboxImageFiles: message.sandboxImageFiles,
         broughtAgents: message.broughtAgents,
         broughtTasks: message.broughtTasks,
         profiles: message.profiles,
@@ -952,6 +957,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, ...withHeldChangesOf(state, message.owner, message.changes, message.full) };
     case "sandbox.folders":
       return { ...state, sandboxFolders: [...state.sandboxFolders.filter(({ owner }) => !sameOwner(owner, message.folders.owner)), message.folders] };
+    case "sandbox.image-file":
+      return { ...state, sandboxImageFiles: [...state.sandboxImageFiles.filter(({ workspaceId }) => workspaceId !== message.workspaceId), ...(message.file ? [message.file] : [])] };
     case "room.sandbox-checked":
     case "workspace.sandbox-checked":
     case "sandbox.held-change-text":

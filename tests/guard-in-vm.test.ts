@@ -73,6 +73,7 @@ function sandboxHere() {
     setupChanged: () => {},
     baseImageOf: () => null,
     imageSetupOf: () => null,
+    lookAtImageFile: () => {},
     heldChanged: () => {},
     foldersOf: () => folders,
     networkOf: () => "closed",

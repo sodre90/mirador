@@ -40,6 +40,7 @@ function hostFor(workspace: string, baseImage: string | null = null, imageSetup:
     setupChanged: (_, setup) => setups.push(setup),
     baseImageOf: () => baseImage,
     imageSetupOf: () => imageSetup,
+    lookAtImageFile: () => {},
     heldChanged: () => {},
     foldersOf: () => [],
     networkOf: () => "closed" as const,

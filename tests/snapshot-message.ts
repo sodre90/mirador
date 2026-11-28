@@ -17,6 +17,7 @@ export const snapshotMessage = (fields: Partial<Snapshot> = {}): Snapshot => ({
   heldChanges: [],
   sandboxesHoldingTooMany: [],
   sandboxFolders: [],
+  sandboxImageFiles: [],
   roomInvites: [],
   roomJoiners: [],
   broughtAgents: [],

@@ -74,6 +74,7 @@ import { BringAgentDialog } from "./BringAgent.tsx";
 import { InvitedRoomPane } from "./InvitedRoom.tsx";
 import { joinedRoomShown, joinedRoomsOf, KnockView, knocksOf, useOpenedWhenLetIn } from "./RoomsSidebar.tsx";
 import { RoomSettingsDialog } from "./RoomSettings.tsx";
+import { imageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { useConversationsStartedFromTabs, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
@@ -924,6 +925,7 @@ export function App() {
             heldChanges={state.heldChanges.filter(ofSandbox(roomSandbox(shownRoom.id)))}
             holdsTooMany={holdsTooMany(state.sandboxesHoldingTooMany, roomSandbox(shownRoom.id))}
             sandboxSetup={setupOf(state.sandboxSetups, roomSandbox(shownRoom.id))}
+            imageFile={imageFileOfSandbox(state, roomSandbox(shownRoom.id))}
             homeDir={state.homeDir}
             presence={state.roomPresence?.roomId === shownRoom.id ? state.roomPresence : null}
             joiners={state.roomJoiners.filter(({ roomId }) => roomId === shownRoom.id)}
@@ -1171,6 +1173,7 @@ export function App() {
           sandboxFolders={foldersOfSandbox(state.sandboxFolders, workspaceSandbox(sandboxWorkspace.id))}
           homeDir={state.homeDir}
           defaultBaseImage={state.sandboxBaseImage}
+          imageFile={imageFileOfSandbox(state, workspaceSandbox(sandboxWorkspace.id))}
           onClose={closeOverlay}
         />
       )}
@@ -1200,6 +1203,7 @@ export function App() {
           sandboxFolders={foldersOfSandbox(state.sandboxFolders, roomSandbox(settingsRoom.id))}
           homeDir={state.homeDir}
           defaultBaseImage={state.sandboxBaseImage}
+          imageFile={imageFileOfSandbox(state, roomSandbox(settingsRoom.id))}
           onInvite={() => dispatch({ type: "open-overlay", overlay: { kind: "room-invite", roomId: settingsRoom.id } })}
           onClose={closeOverlay}
         />

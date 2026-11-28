@@ -242,6 +242,7 @@ describe("the sandbox's VM", () => {
       setupChanged: () => {},
     baseImageOf: () => null,
     imageSetupOf: () => null,
+    lookAtImageFile: () => {},
       heldChanged: (_, changes) => void held.push(changes),
       foldersOf: () => folders,
       networkOf: () => "closed" as const,

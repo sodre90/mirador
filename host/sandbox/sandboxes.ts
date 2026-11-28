@@ -134,6 +134,8 @@ export interface SandboxHost {
   baseImageOf(owner: SandboxOwner): string | null;
   /** What makes the image the sandbox's VM runs on out of its base image; null where it runs on the base image as it is. */
   imageSetupOf(owner: SandboxOwner): ImageSetup | null;
+  /** Looks again at the file the sandbox's workspace may describe its image in, as each turn starts and ends and as a held change is answered. */
+  lookAtImageFile(owner: SandboxOwner): void;
   /** The sandbox's held changes, each time one comes or is answered, and whether it holds as many as it may. */
   heldChanged(owner: SandboxOwner, changes: HeldChange[], full: boolean): void;
   /** The folders of this computer the owner added to the sandbox, oldest first. */
@@ -663,14 +665,16 @@ export class Sandboxes {
     vm.stopTimer.unref();
   }
 
-  /** At each turn's start the folders its VM works in are looked through. */
+  /** At each turn's start the folders its VM works in are looked through, and the file its image may be described in looked at. */
   async turnStarted(owner: SandboxOwner) {
+    this.host.lookAtImageFile(owner);
     await this.lookThroughFolders(owner);
   }
 
-  /** At each turn's end the held files are looked at again, in case a watch event was missed, and the folders looked through. */
+  /** At each turn's end the held files are looked at again, in case a watch event was missed, the folders looked through and the image's file looked at. */
   async turnEnded(owner: SandboxOwner) {
     await Promise.all(this.heldsOfVms(owner).map((held) => held.check()));
+    this.host.lookAtImageFile(owner);
     await this.lookThroughFolders(owner);
   }
 
@@ -685,6 +689,7 @@ export class Sandboxes {
 
   async answerHeldChange(owner: SandboxOwner, changeId: string, answer: HeldChangeAnswer) {
     await Promise.all(this.heldsOf(owner).map((held) => held.answer(changeId, answer)));
+    this.host.lookAtImageFile(owner);
   }
 
   /** The held files of the folders the sandbox works in, running VMs' and those a stopped one left waiting for the owner, each once. */

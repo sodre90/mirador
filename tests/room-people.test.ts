@@ -42,6 +42,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.set-sandbox": true,
   "room.check-sandbox": true,
   "sandbox.answer-held-change": true,
+  "sandbox.answer-image-file": true,
   "sandbox.held-change-text": true,
   "sandbox.add-folder": true,
   "sandbox.set-folder-access": true,

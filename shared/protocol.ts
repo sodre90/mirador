@@ -2,6 +2,7 @@ import type { EditorSetting, EditorState } from "./editors.ts";
 import type { Reminder } from "./reminders.ts";
 import type { ClaudeSetup } from "./room-agent-setup.ts";
 import type { HeldChange, HeldChangeAnswer, HeldChangeText, OwnedSetup, SandboxCheck, SandboxEngines, SandboxFolderRefusal, SandboxFolders, SandboxKind, SandboxNetwork, SandboxOwner, SandboxSetting, SandboxSetup, WorkspaceSandboxCheck } from "./sandbox.ts";
+import type { SandboxFileAnswer, SandboxImage, SandboxImageFile } from "./sandbox-file.ts";
 import type { PermissionPreset, RoomApprovalAnswer } from "./room-permissions.ts";
 import type { RoomUsage } from "./room-usage.ts";
 import type {
@@ -159,6 +160,8 @@ export type ClientMessage =
   | { type: "workspace.check-sandbox"; requestId: string; workspaceId: string }
   /** Writes an agent config file as a sandboxed agent of a room or workspace proposed it, or drops what it proposed. */
   | { type: "sandbox.answer-held-change"; owner: SandboxOwner; changeId: string; answer: HeldChangeAnswer }
+  /** The image named is the one the workspace's mirador-sandbox.json describes, as the owner was shown it. */
+  | { type: "sandbox.answer-image-file"; workspaceId: string; image: SandboxImage; answer: SandboxFileAnswer }
   /** A held change's text before and as proposed; the host answers `sandbox.held-change-text`. */
   | { type: "sandbox.held-change-text"; requestId: string; owner: SandboxOwner; changeId: string }
   /**
@@ -621,6 +624,8 @@ export type ServerMessage =
       sandboxesHoldingTooMany: SandboxOwner[];
       /** The folders of this computer each room or workspace gave its sandbox; the owner's alone, never shown to anyone else. */
       sandboxFolders: SandboxFolders[];
+      /** The mirador-sandbox.json of each workspace with a sandbox on, its own or a room's, where it has one. */
+      sandboxImageFiles: SandboxImageFile[];
       /** The room invites with seats left, soonest to expire first. */
       roomInvites: RoomInvite[];
       /** Those who wait to join rooms, longest waiting first. */
@@ -812,6 +817,8 @@ export type ServerMessage =
   | { type: "sandbox.setup"; owner: SandboxOwner; setup: SandboxSetup }
   /** The held agent config files of a room's or workspace's sandbox, each time one comes or is answered. */
   | { type: "sandbox.held-changes"; owner: SandboxOwner; changes: HeldChange[]; full: boolean }
+  /** The workspace's mirador-sandbox.json as last looked at, null where it has none. */
+  | { type: "sandbox.image-file"; workspaceId: string; file: SandboxImageFile | null }
   /** A held change's text, to the page that asked; null once it is no longer held. */
   | { type: "sandbox.held-change-text"; requestId: string; text: HeldChangeText | null }
   /** To the page that asked, the folder added, or why it can't be. */

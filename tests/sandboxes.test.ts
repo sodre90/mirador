@@ -51,6 +51,7 @@ function hostFor(workspace: string, baseImageOf: (owner: SandboxOwner) => string
     },
     baseImageOf,
     imageSetupOf,
+    lookAtImageFile: () => {},
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => [],
     networkOf: () => network,

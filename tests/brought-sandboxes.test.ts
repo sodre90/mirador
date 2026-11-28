@@ -44,6 +44,7 @@ function hostFor(workspaces: { current: string }) {
     setupChanged: () => {},
     baseImageOf: () => null,
     imageSetupOf: () => null,
+    lookAtImageFile: () => {},
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => folders,
     networkOf: () => reached.now,

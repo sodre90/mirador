@@ -60,6 +60,8 @@ import { imageSandboxRunsOn, imageSetupOf, type SandboxEngines, type SandboxOwne
 import { Lookout } from "./lookout.ts";
 import { NewerVersionWatcher, newerVersionLookup, pullCheckout } from "./newer-version.ts";
 import { desktopAppCode } from "../shared/desktop-app-code.ts";
+import { SandboxImageFiles } from "./sandbox-image-files.ts";
+import { readSandboxFile } from "./sandbox/sandbox-file-read.ts";
 import { startServer } from "./server.ts";
 import { BUILT_IN_BROKER, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails } from "./p2p/service.ts";
 import { dialProgram } from "./p2p/dial.ts";
@@ -292,6 +294,9 @@ rooms.hearPluginsChangedWith((roomId, removed) => {
   mcp.toolsChangedForRoom(roomId);
 });
 const sandboxSettingOf = (owner: SandboxOwner) => (owner.kind === "room" ? store.findRoom(owner.id) : store.findWorkspace(owner.id))?.sandbox;
+const sandboxImageFiles = new SandboxImageFiles(store, hub, readSandboxFile, (owner) =>
+  owner.kind === "room" ? rooms.sandboxImageChanged(owner.id) : workspaceSandboxes.sandboxImageChanged(owner.id),
+);
 const onLinux = process.platform === "linux";
 const enginesHere = onLinux
   ? linuxEnginesHere(config.sandboxContainer, store.sandboxEngineSetting(), currentPath() ?? "", config.selinuxEnforceFile)
@@ -327,11 +332,12 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
     };
   },
   setupChanged: (owner, setup) => hub.broadcast({ type: "sandbox.setup", owner, setup }),
-  baseImageOf: (owner) => imageSandboxRunsOn(sandboxSettingOf(owner), store.sandboxBaseImageSetting()),
+  baseImageOf: (owner) => imageSandboxRunsOn(sandboxImageFiles.imageOf(owner) ?? undefined, store.sandboxBaseImageSetting()),
   imageSetupOf: (owner) => {
-    const setting = sandboxSettingOf(owner);
-    return setting ? imageSetupOf(setting) : null;
+    const image = sandboxImageFiles.imageOf(owner);
+    return image ? imageSetupOf(image) : null;
   },
+  lookAtImageFile: (owner) => sandboxImageFiles.lookAtFileOf(owner),
   heldChanged: (owner, changes, full) => hub.broadcast({ type: "sandbox.held-changes", owner, changes, full }),
   foldersOf: (owner) => store.sandboxFoldersOf(owner),
   networkOf: (owner) => sandboxSettingOf(owner)?.network ?? "closed",
@@ -362,6 +368,7 @@ rooms.keepsSandboxesWith(sandboxControl);
 const terminals = new TerminalService(hub, store);
 const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversations, terminals);
 workspaceSandboxes.keepsSandboxesWith(sandboxControl);
+sandboxImageFiles.lookAtEvery();
 void sandboxes
   .reapLeftovers()
   .then(async () => sandboxes.removeToolsNoneUses(await agentToolsOf(store.listProfiles(), store.claudeProgramSetting())))
@@ -483,7 +490,7 @@ hub.whenRunningTurnsCounted((count) => keepAwake.setRunningTurns(count));
 const settingsImport = new SettingsImport({ dataDir: config.dataDir, store, hub, profiles, conversations, workspaceSandboxes, plugins, pluginSettings });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, workspaceSandboxes, sandboxFolders, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, workspaceSandboxes, sandboxImageFiles, sandboxFolders, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
     console.log(`${edited} changed, so the page is built again`);

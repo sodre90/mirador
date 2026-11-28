@@ -55,6 +55,7 @@ function computer({ planLookedAtMs = 60_000 } = {}) {
     setupChanged: () => {},
     baseImageOf: () => null,
     imageSetupOf: () => null,
+    lookAtImageFile: () => {},
     heldChanged: (owner, changes, full) => void told.set(ownerKey(owner), { changes, full }),
     foldersOf: (owner) => of(folders, owner, []),
     networkOf: () => "closed",

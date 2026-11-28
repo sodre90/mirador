@@ -40,6 +40,7 @@ import { sidebarIds, sidebarItems } from "../shared/sidebar-order.ts";
 import { DEFAULT_PERMISSION_PRESET, type PermissionPreset } from "../shared/room-permissions.ts";
 import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen } from "../shared/room-agent-setup.ts";
 import { isImageName, isSandboxKind, NO_SANDBOX, roomSandbox, sandboxSettingIn, workspaceSandbox, type SandboxFolder, type SandboxKind, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
+import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
 import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomRole, type RoomThread, type TaskHeld } from "../shared/rooms.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
 import { BROUGHT_STEP_MOST_CHARACTERS, MOST_BROUGHT_STEPS_KEPT, MOST_WORKSPACE_CALLS_KEPT, type BroughtStepKind, type RoomBroughtStep, type RoomWorkspaceAccess, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
@@ -373,6 +374,7 @@ const addedColumns = [
   { table: "conversations", column: "side_chat_access", definition: "TEXT" },
   { table: "conversations", column: "outside_sandbox", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "profiles", column: "sandbox_sign_in", definition: "TEXT" },
+  { table: "workspaces", column: "sandbox_file_answers", definition: "TEXT NOT NULL DEFAULT '{}'" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -997,6 +999,16 @@ export class Store {
 
   setWorkspaceSandbox(workspaceId: string, sandbox: SandboxSetting) {
     this.db.query("UPDATE workspaces SET sandbox = ? WHERE id = ?").run(JSON.stringify(sandbox), workspaceId);
+  }
+
+  /** What the owner said of the images the workspace's mirador-sandbox.json described. */
+  sandboxFileAnswersOf(workspaceId: string): SandboxFileAnswers {
+    const row = this.db.query("SELECT sandbox_file_answers FROM workspaces WHERE id = ?").get(workspaceId) as { sandbox_file_answers: string } | null;
+    return sandboxFileAnswersIn(row ? JSON.parse(row.sandbox_file_answers) : {});
+  }
+
+  setSandboxFileAnswers(workspaceId: string, answers: SandboxFileAnswers) {
+    this.db.query("UPDATE workspaces SET sandbox_file_answers = ? WHERE id = ?").run(JSON.stringify(answers), workspaceId);
   }
 
   /** The workspace goes with its rooms, and the folders added to its sandbox and theirs. */

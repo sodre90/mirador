@@ -76,6 +76,7 @@ import { SuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestio
 import { ModelChoice, offeredAlready } from "./RoomAgents.tsx";
 import { nameOf } from "./RoomAgentSetup.tsx";
 import { HeldChangeCard } from "./Sandbox.tsx";
+import { ImageFileChangedCard, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { roomLineWaitingForSandbox } from "./sandbox-setup-steps.ts";
 import { JoinerAtTheDoor, RemovePerson, WaitingToJoin } from "./RoomSettings.tsx";
 import { RoomVote } from "./RoomVote.tsx";
@@ -1167,6 +1168,7 @@ export function RoomView({
   heldChanges,
   holdsTooMany,
   sandboxSetup,
+  imageFile,
   homeDir,
   presence,
   joiners,
@@ -1197,6 +1199,8 @@ export function RoomView({
   holdsTooMany: boolean;
   /** How far the room's sandbox is set up, which an agent waiting for it shows. */
   sandboxSetup: SandboxSetup;
+  /** The workspace's mirador-sandbox.json, while the room's sandbox is on and the workspace has one. */
+  imageFile: ImageFileOfSandbox | null;
   homeDir: string;
   /** Who is in the room now and who of them writes, once the host said. */
   presence: RoomPresence | null;
@@ -1362,6 +1366,7 @@ export function RoomView({
         <WritingLine writing={writing} threadId={null} you={you} />
       </div>
       {awayFromLatest && <JumpToLatest onJump={jumpToLatest} />}
+      {owns && <ImageFileChangedCard of={imageFile} />}
       {owns && <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={(profileId) => agentsById.get(profileId)?.name ?? nameOf(profiles, profileId)} countOf={words.approvalPosition} homeDir={homeDir} />}
       <ApprovalStrip approvals={waitingForYou} tasks={tasksWaitingForYou} workspace={workspaceWaitingForYou} agentsById={agentsById} you={you} />
       <RoomComposer

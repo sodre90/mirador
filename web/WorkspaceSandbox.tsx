@@ -11,6 +11,7 @@ import { sandboxBlockerText } from "./problem-text.ts";
 import { WhatItMeans } from "./RoomSection.tsx";
 import { HeldChangeCard, SandboxSwitch, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
+import { ImageFileField, imageFileOfSandbox, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import type { AppAction, AppState } from "./state.ts";
 
 const words = t.shell.workspaceSandbox;
@@ -122,6 +123,7 @@ export function WorkspaceSandboxDialog({
   sandboxFolders,
   homeDir,
   defaultBaseImage,
+  imageFile,
   onClose,
 }: {
   workspace: Workspace;
@@ -133,6 +135,8 @@ export function WorkspaceSandboxDialog({
   sandboxFolders: SandboxFolders;
   homeDir: string;
   defaultBaseImage: string | null;
+  /** The workspace's mirador-sandbox.json, while its sandbox is on and it has one. */
+  imageFile: ImageFileOfSandbox | null;
   onClose: () => void;
 }) {
   const check = useWorkspaceSandboxCheck(workspace, profiles);
@@ -167,6 +171,7 @@ export function WorkspaceSandboxDialog({
         send={(sandbox) => connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn })}
         folders={<SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />}
         defaultBaseImage={defaultBaseImage}
+        imageFile={imageFile && <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} />}
         whileOff={toBringIn > 0 && <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} />}
       />
       {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
@@ -206,20 +211,24 @@ export interface ConversationSandbox {
   heldChanges: HeldChange[];
   holdsTooMany: boolean;
   setup: SandboxSetup;
+  /** The workspace's mirador-sandbox.json, where the conversation's agent runs in the workspace's sandbox and it has one. */
+  imageFile: ImageFileOfSandbox | null;
 }
 
 export function conversationSandboxOf(
-  state: Pick<AppState, "workspaces" | "heldChanges" | "sandboxesHoldingTooMany" | "sandboxSetups">,
+  state: Pick<AppState, "workspaces" | "rooms" | "conversations" | "roomConversations" | "heldChanges" | "sandboxesHoldingTooMany" | "sandboxSetups" | "sandboxImageFiles">,
   { id, workspaceId, roomId, outsideSandbox }: Conversation,
 ): ConversationSandbox {
   const owner = workspaceSandbox(workspaceId);
   const workspaceSandboxed = roomId === undefined && state.workspaces.some((workspace) => workspace.id === workspaceId && workspace.sandbox.on);
+  const sandboxed = workspaceSandboxed && !outsideSandbox;
   return {
-    sandboxed: workspaceSandboxed && !outsideSandbox,
+    sandboxed,
     outside: workspaceSandboxed && outsideSandbox === true,
     heldChanges: roomId === undefined ? state.heldChanges.filter((change) => ofSandbox(owner)(change) && change.conversationIds.includes(id)) : [],
     holdsTooMany: holdsTooMany(state.sandboxesHoldingTooMany, owner),
     setup: setupOf(state.sandboxSetups, roomId === undefined ? owner : roomSandbox(roomId)),
+    imageFile: sandboxed ? imageFileOfSandbox(state, owner) : null,
   };
 }
 

@@ -93,6 +93,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
     setupChanged: () => {},
     baseImageOf: () => null,
     imageSetupOf: (owner) => (owner.kind === "workspace" ? imageSetupOf(store.findWorkspace(owner.id)?.sandbox ?? NO_SANDBOX) : null),
+    lookAtImageFile: () => {},
     heldChanged: () => {},
     foldersOf: () => [],
     networkOf: () => "closed" as const,
@@ -396,19 +397,17 @@ test("turned on, the workspace's sandbox prepares the image of the profile its n
   expect(preparedFor).toEqual([["builder"], []]);
 });
 
-test("the base image Settings give, changed, starts afresh and prepares only the workspaces whose sandbox is on and names no image of its own, without stopping their turns", async () => {
-  const { store, conversations, workspaceSandboxes, preparedFor } = sandboxedWorkspace();
+test("the image a workspace's sandbox runs on, changed, starts its conversations afresh without stopping their turns and prepares it, where the sandbox is on", async () => {
+  const { conversations, workspaceSandboxes, preparedFor } = sandboxedWorkspace();
   const startedAfresh: [string[], boolean][] = [];
   conversations.startAfreshUnderNewSetup = (conversationIds, { stopsTurn }) => void startedAfresh.push([conversationIds, stopsTurn]);
-  store.insertWorkspace({ id: "w3", name: "own image", path: repository(), defaultLaunch: BUILDER, createdAt: 1 });
-  store.setWorkspaceSandbox("w3", { ...SANDBOX_ON, baseImage: "team/own:1" });
-  const following = await conversations.start("w1", BUILDER);
+  const inSandbox = await conversations.start("w1", BUILDER);
   await conversations.start("w2", BUILDER);
-  await conversations.start("w3", BUILDER);
 
-  workspaceSandboxes.defaultBaseImageChanged();
+  workspaceSandboxes.sandboxImageChanged("w1");
+  workspaceSandboxes.sandboxImageChanged("w2");
 
-  expect(startedAfresh).toEqual([[[following.id], false]]);
+  expect(startedAfresh).toEqual([[[inSandbox.id], false]]);
   expect(preparedFor).toEqual([["builder"]]);
   await conversations.shutdown();
 });

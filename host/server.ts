@@ -130,7 +130,9 @@ import { TunnelRefused, type PeerToPeer, type TunnelEnd, type TunnelListener } f
 import { thisMacModelsInUse, voiceSettingsProblem, voiceSettingsWithoutKeys, type VoiceSettings } from "../shared/voice.ts";
 import { described, englishProblem, HostProblemError, problemFieldsOf, problemOf, type DescribedProblem, type HostProblem } from "../shared/host-problems.ts";
 import { conversationCanvasToken } from "./canvas-token.ts";
-import { isImageName, isSandboxNetwork, isSandboxOwner, type SandboxEngines, type SandboxKind } from "../shared/sandbox.ts";
+import { isImageName, isSandboxNetwork, isSandboxOwner, roomSandbox, workspaceSandbox, type SandboxEngines, type SandboxKind, type SandboxOwner } from "../shared/sandbox.ts";
+import { imageIn, isSandboxFileAnswer } from "../shared/sandbox-file.ts";
+import type { SandboxImageFiles } from "./sandbox-image-files.ts";
 
 export interface HostServices {
   config: HostConfig;
@@ -183,6 +185,7 @@ export interface HostServices {
   notifications: SystemNotifications;
   rooms: RoomService;
   workspaceSandboxes: WorkspaceSandboxes;
+  sandboxImageFiles: SandboxImageFiles;
   sandboxFolders: SandboxFolderService;
   roomQuestions: RoomQuestions;
   roomReading: RoomReadingService;
@@ -288,6 +291,7 @@ export function startServer(services: HostServices) {
     notifications,
     rooms,
     workspaceSandboxes,
+    sandboxImageFiles,
     sandboxFolders,
     roomQuestions,
     roomReading,
@@ -1303,6 +1307,7 @@ export function startServer(services: HostServices) {
       .forEach((conversation) => deleteConversation(conversation.id, { keepsUncommittedWork }));
     apps.forgetWorkspace(workspaceId);
     workspaceSandboxes.workspaceGone(workspaceId);
+    sandboxImageFiles.workspaceGone(workspaceId);
     store.deleteWorkspace(workspaceId);
     hub.broadcast({ type: "workspace.deleted", workspaceId });
   }
@@ -1425,8 +1430,15 @@ export function startServer(services: HostServices) {
     if (baseImage === store.sandboxBaseImageSetting()) return;
     store.setSandboxBaseImageSetting(baseImage);
     hub.broadcast({ type: "settings.sandbox-base-image", baseImage });
-    workspaceSandboxes.defaultBaseImageChanged();
-    rooms.defaultBaseImageChanged();
+    const runsOnTheDefault = (owner: SandboxOwner) => sandboxImageFiles.imageOf(owner)?.baseImage === null;
+    store
+      .listWorkspaces()
+      .filter(({ id, sandbox }) => sandbox.on && runsOnTheDefault(workspaceSandbox(id)))
+      .forEach(({ id }) => workspaceSandboxes.sandboxImageChanged(id));
+    store
+      .listRooms()
+      .filter(({ id, sandbox }) => sandbox.on && runsOnTheDefault(roomSandbox(id)))
+      .forEach(({ id }) => rooms.sandboxImageChanged(id));
   }
 
   async function askSandboxEnginesAgain() {
@@ -1647,6 +1659,7 @@ export function startServer(services: HostServices) {
       case "workspace.set-sandbox":
         return workspaceSandboxes.setSandbox(message.workspaceId, message.sandbox, message.bringConversationsIn === true);
       case "workspace.check-sandbox":
+        sandboxImageFiles.lookAt(message.workspaceId);
         return reply({ type: "workspace.sandbox-checked", requestId: message.requestId, workspaceId: message.workspaceId, ...(await workspaceSandboxes.sandboxCheck(message.workspaceId)) });
       case "workspace-group.create":
         return createWorkspaceGroup(message.name, message.parentId);
@@ -2381,7 +2394,11 @@ export function startServer(services: HostServices) {
       case "room.set-sandbox":
         return rooms.setSandbox(message.roomId, message.sandbox);
       case "room.check-sandbox":
+        sandboxImageFiles.lookAtFileOf(roomSandbox(message.roomId));
         return reply({ type: "room.sandbox-checked", requestId: message.requestId, roomId: message.roomId, ...(await rooms.sandboxCheck(message.roomId)) });
+      case "sandbox.answer-image-file":
+        if (!isSandboxFileAnswer(message.answer)) throw new Error("A sandbox file's image is built or the current one kept.");
+        return sandboxImageFiles.answer(message.workspaceId, imageIn(message.image), message.answer);
       case "sandbox.answer-held-change":
         if (!isSandboxOwner(message.owner)) throw new Error("A held change belongs to a room's or a workspace's sandbox.");
         return message.owner.kind === "room"
@@ -2617,6 +2634,7 @@ export function startServer(services: HostServices) {
       heldChanges: sandboxes.heldChanges(),
       sandboxesHoldingTooMany: sandboxes.holdingTooMany(),
       sandboxFolders: sandboxFolders.all(),
+      sandboxImageFiles: sandboxImageFiles.all(),
       roomInvites: roomInvites.waiting(),
       roomJoiners: roomInvites.joiners(),
       broughtAgents: broughtAgents.list().agents,

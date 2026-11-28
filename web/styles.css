@@ -12419,6 +12419,48 @@ select.room-agent-choice-select:focus-visible {
   gap: 6px;
 }
 
+.sandbox-image-file {
+  display: grid;
+  gap: 4px;
+  padding-left: 26px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.sandbox-image-file > p {
+  margin: 0;
+}
+
+.sandbox-image-file-path {
+  overflow-wrap: anywhere;
+}
+
+.sandbox-image-file-problem {
+  color: var(--danger);
+}
+
+.sandbox-image-file-image {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.sandbox-image-file-image dt {
+  color: var(--muted);
+}
+
+.sandbox-image-file-image dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.sandbox-image-file-image pre {
+  margin: 0;
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .room-sandbox-setup {
   display: flex;
   flex-direction: column;

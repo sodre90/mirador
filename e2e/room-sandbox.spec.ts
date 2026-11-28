@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -201,6 +201,50 @@ test("turned on, the sandbox is set up on this Mac with its progress shown, in t
   const droppedToTheAgentUser = (exec: string[]) => exec.some((argument, at) => argument.endsWith("/mirador-guard") && exec[at + 1] === "as" && exec[at + 2] === "1000:1000");
   expect(execs.every((exec) => exec[exec.indexOf("--user") + 1] === "0:0" && droppedToTheAgentUser(exec))).toBe(true);
   expect(JSON.stringify(calls)).not.toContain(KEY);
+});
+
+test("the workspace's mirador-sandbox.json sets up the room's sandbox too, read only in its settings, its new image waiting for the owner there and in the room", async ({ page }) => {
+  test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
+  await signIn(page, host);
+  await roomCard(page, "Sandboxed").click();
+  const file = join(host.projectDir, "mirador-sandbox.json");
+  const changedCard = (scope: Page | Locator) => scope.getByRole("region", { name: "The repository's sandbox setup changed" });
+  let turns = 0;
+  /** The file changes while Builder works, as its own change would: held for the owner, who allows it. */
+  const changeAsBuilderWorks = async (change: () => void, heldAs: string) => {
+    const turnMayEnd = join(host.root, `sandbox-file-turn-${++turns}`);
+    await tag(page, "Sandboxed", "Builder", `WAIT ${turnMayEnd} SAY Changed ${turns}.`);
+    await expect.poll(promptsSoFar).toContain(turnMayEnd);
+    change();
+    await expect(heldCard(page).locator(".room-held-title")).toHaveText(heldAs);
+    writeFileSync(turnMayEnd, "");
+    await expect(answerSaying(page, `Changed ${turns}.`)).toBeVisible();
+    await heldCard(page).getByRole("button", { name: "Allow" }).click();
+    await expect(heldCard(page)).toBeHidden();
+  };
+  try {
+    await changeAsBuilderWorks(() => writeFileSync(file, `${JSON.stringify({ setup: ["apt-get install -y gradle"] }, null, 2)}\n`), "Builder wants to add mirador-sandbox.json");
+    await expect(changedCard(page)).toBeVisible();
+    const dialog = await openRoomSettings(page, "Sandboxed", "Permissions");
+    await expect(dialog.getByText("Checking whether this room can have a sandbox…")).toBeHidden();
+    await expect(dialog.locator(".sandbox-image-file-path")).toHaveText(/^Set up by \S+\/project\/mirador-sandbox\.json$/);
+    await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveCount(0);
+    await expect(changedCard(dialog).locator(".diff-added")).toContainText(['+     "apt-get install -y gradle"']);
+    await dialog.getByRole("button", { name: "Close" }).click();
+
+    await changedCard(page).getByRole("button", { name: "Keep the current image" }).click();
+    await expect(changedCard(page)).toHaveCount(0);
+    await openRoomSettings(page, "Sandboxed", "Permissions");
+    await expect(dialog.locator(".sandbox-image-file-kept")).toHaveText("The file describes another image, which you chose not to build. Build it");
+    await dialog.getByRole("button", { name: "Close" }).click();
+
+    await changeAsBuilderWorks(() => rmSync(file), "Builder wants to delete mirador-sandbox.json");
+    await openRoomSettings(page, "Sandboxed", "Permissions");
+    await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue("");
+    await dialog.getByRole("button", { name: "Close" }).click();
+  } finally {
+    rmSync(file, { force: true });
+  }
 });
 
 test("what the sandbox reaches is the owner's choice, which holds at once with no VM started anew, stays through a reload, and goes as the sandbox is turned off", async ({ page }) => {

@@ -130,6 +130,7 @@ import { FullscreenToggle, PaneGrip } from "./Workspace.tsx";
 import { LayoutToggles } from "./LayoutToggles.tsx";
 import { ConversationSettingsPopover, ConversationSettingsToggle, useConversationSettings } from "./ConversationSettings.tsx";
 import { HeldChangeCard } from "./Sandbox.tsx";
+import { ImageFileChangedCard } from "./SandboxImageFile.tsx";
 import { SetupCard } from "./SandboxSetupSteps.tsx";
 import { ConversationSandboxMenu, openWorkspaceSandbox, type ConversationSandbox } from "./WorkspaceSandbox.tsx";
 
@@ -2575,6 +2576,7 @@ export function ChatPanel({
                       <BroughtTaskCard key={task.id} task={task} />
                     ))}
                     {conversation.busyWith === "preparing-sandbox" && <SetupCard setup={sandbox.setup} onOpen={() => openSandboxOf(dispatch, conversation)} />}
+                    <ImageFileChangedCard of={sandbox.imageFile} />
                     <HeldChangeCard
                       changes={sandbox.heldChanges}
                       holdsTooMany={sandbox.holdsTooMany}

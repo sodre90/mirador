@@ -63,12 +63,17 @@ export const ENV_MOST = 100;
 export const ENV_VALUE_MOST = 4096;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
-/** The setup commands as stored or sent: lines without their trailing blanks, none blank at either end; none at all where they are too long or hold a NUL. */
+/** Setup commands as lines without their trailing blanks, none blank at either end. */
+export function setupLinesOf(given: string[]): string[] {
+  const lines = given.flatMap((line) => line.split("\n")).map((line) => line.trimEnd());
+  const first = lines.findIndex((line) => line !== "");
+  return first === -1 ? [] : lines.slice(first, lines.findLastIndex((line) => line !== "") + 1);
+}
+
+/** The setup commands as stored or sent, as lines; none at all where they are too long or hold a NUL. */
 export function setupIn(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every((line) => typeof line === "string")) return [];
-  const lines = value.flatMap((line: string) => line.split("\n")).map((line) => line.trimEnd());
-  const first = lines.findIndex((line) => line !== "");
-  const kept = first === -1 ? [] : lines.slice(first, lines.findLastIndex((line) => line !== "") + 1);
+  const kept = setupLinesOf(value);
   return kept.join("\n").length > SETUP_MOST || kept.some((line) => line.includes("\0")) ? [] : kept;
 }
 
@@ -193,7 +198,7 @@ export function fullImageName(name: string) {
 }
 
 /** The image a sandbox's VM runs on, as the owner named it: its own, else the one Settings give every sandbox without one; null for Mirador's base. */
-export const imageSandboxRunsOn = (setting: SandboxSetting | undefined, settingsDefault: string | null) => setting?.baseImage ?? settingsDefault;
+export const imageSandboxRunsOn = (image: Pick<SandboxSetting, "baseImage"> | undefined, settingsDefault: string | null) => image?.baseImage ?? settingsDefault;
 
 /** The sandbox as it is to be, its network left as it is: that one is set by itself, as a change of it starts nothing afresh. */
 export const keepingNetworkOf = (before: SandboxSetting, after: SandboxSetting): SandboxSetting => ({ ...after, network: before.on && after.on ? before.network : "closed" });
@@ -592,7 +597,7 @@ export const HELD_TEXT_SHOWN = 100_000;
 const AGENT_CONFIG_FOLDERS = [".claude", ".codex", ".opencode", ".pi"];
 const AGENT_CONFIG_FILES = ["claude.md", "claude.local.md", "agents.md", ".mcp.json", "opencode.json", "opencode.jsonc"];
 const RUN_BY_THEMSELVES_FOLDERS = [".husky", ".githooks", ".vscode"];
-const RUN_BY_THEMSELVES_FILES = [".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml", "lefthook-local.yml", "lefthook-local.yaml", ".envrc"];
+const RUN_BY_THEMSELVES_FILES = [".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml", "lefthook-local.yml", "lefthook-local.yaml", ".envrc", SANDBOX_FILE];
 const HELD_FOLDERS = [...AGENT_CONFIG_FOLDERS, ...RUN_BY_THEMSELVES_FOLDERS];
 const HELD_FILES = [...AGENT_CONFIG_FILES, ...RUN_BY_THEMSELVES_FILES];
 const NEVER_HELD_FOLDERS = [".git", "node_modules"];
@@ -602,8 +607,8 @@ export const isNeverHeldFolder = (name: string) => NEVER_HELD_FOLDERS.includes(n
 
 /**
  * Whether a path of the workspace, from it with /, is one of the files agents read their settings, instructions or MCP
- * servers from, or one that runs by itself (git hooks, editor tasks, direnv), at any depth; the repository's own folder
- * and installed packages are not looked at.
+ * servers from, or one that runs by itself (git hooks, editor tasks, direnv, a sandbox's setup), at any depth; the
+ * repository's own folder and installed packages are not looked at.
  */
 export function isHeldConfigPath(path: string): boolean {
   const parts = path.split("/").filter(Boolean);
