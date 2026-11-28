@@ -23,7 +23,7 @@ test("a profile's environment and prelaunch command go only to pages that edit p
   expect(phone).toMatchObject([{ type: "profile.upserted", profile: { name: "Work", environment: "", prelaunch: "", color: "rose" } }]);
 });
 
-test("a page that doesn't edit profiles gets them without their plugins' secrets, and the page that does gets them all", () => {
+test("a page that doesn't edit profiles gets only the settings loaded plugins show, and the page that does gets them all", () => {
   const hub = new Hub();
   const socketThatReadsProfileLaunch = (readsProfileLaunch: boolean) => {
     const received: ServerMessage[] = [];
@@ -32,8 +32,8 @@ test("a page that doesn't edit profiles gets them without their plugins' secrets
   };
   const page = socketThatReadsProfileLaunch(true);
   const phone = socketThatReadsProfileLaunch(false);
-  const pluginSettings = { meter: { url: "https://meter.test", key: "sk-meter" }, delegate: { "delegate-to": "p2" } };
-  new ProfileService(new Store(":memory:"), hub, {} as ConversationService, { meter: ["key"] }, () => undefined).save({
+  const pluginSettings = { meter: { url: "https://meter.test", key: "sk-meter" }, delegate: { "delegate-to": "p2" }, gone: { token: "sk-gone" } };
+  new ProfileService(new Store(":memory:"), hub, {} as ConversationService, { meter: ["url"], delegate: ["delegate-to"] }, () => undefined).save({
     name: "Work",
     harness: "claude",
     environment: "",
@@ -50,7 +50,7 @@ test("a page that doesn't edit profiles gets them without their plugins' secrets
 
   expect(page).toMatchObject([{ type: "profile.upserted", profile: { pluginSettings } }]);
   expect(phone).toMatchObject([{ type: "profile.upserted", profile: { pluginSettings: { meter: { url: "https://meter.test" }, delegate: { "delegate-to": "p2" } } } }]);
-  expect(JSON.stringify(phone)).not.toContain("sk-meter");
+  expect(JSON.stringify(phone)).not.toContain("sk-");
 });
 
 test("a profile takes one of the workspace colours, and changing it alone leaves its agent running", () => {
