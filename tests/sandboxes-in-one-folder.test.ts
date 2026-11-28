@@ -573,6 +573,7 @@ describe("the held files of a folder several sandboxes work in", () => {
 describe("once git reads or runs more of a folder than the guards of the VMs that work there keep as it is", () => {
   const LOOKED_AT_MS = 30;
   const afterSomeLooks = () => Bun.sleep(LOOKED_AT_MS * 20);
+  const afterManyLooks = () => Bun.sleep(LOOKED_AT_MS * 100);
   const git = (folder: string, ...args: string[]) => {
     const ran = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", folder, ...args]);
     if (ran.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${ran.stderr}`);
@@ -673,10 +674,16 @@ describe("once git reads or runs more of a folder than the guards of the VMs tha
 
     const starts = Promise.withResolvers<void>();
     launcher.starting = starts.promise;
+    const start = launcher.start.bind(launcher);
+    let asked = 0;
+    launcher.start = (plan) => {
+      asked += 1;
+      return start(plan);
+    };
     const starting = launch(ROOM, workspace);
-    await afterSomeLooks();
+    expect(await settled(() => asked > 0)).toBe(true);
     git(added, "config", "include.path", "../team.cfg");
-    await afterSomeLooks();
+    await afterManyLooks();
     starts.resolve();
     await expect(starting).rejects.toMatchObject(notReady({ kind: "could-not-start" }));
     expect(await settled(() => launcher.running().length === 0)).toBe(true);
