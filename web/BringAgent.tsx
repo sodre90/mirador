@@ -52,7 +52,7 @@ export function BringAgentDialog({
     }
   };
   return (
-    <Modal label={words.bringAgentInto(room.name)} className="room-dialog bring-agent-dialog" onClose={onClose}>
+    <Modal label={words.bringAgentInto(room.name)} className="room-dialog bring-agent-dialog" onClose={onClose} closesOnEscape>
       <h2>{words.bringAgentInto(room.name)}</h2>
       <p className="hint">{words.onMachine(machine.name)}</p>
       <form onSubmit={(event) => void bring(event)}>

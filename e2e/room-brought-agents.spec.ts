@@ -60,11 +60,15 @@ async function tagCoder(rest: string) {
 
 const bringCoder = (othersTasks: "Only after my OK" | "Any time") => chooseToBring("Coder", othersTasks);
 
-async function chooseToBring(agent: string, othersTasks: "Only after my OK" | "Any time") {
+async function openBringDialog() {
   await joinedCard(mia).hover();
   await joinedCard(mia).getByRole("button", { name: "More for Garden" }).click();
   await mia.getByRole("menuitem", { name: "Bring an agent…" }).click();
-  const dialog = mia.getByRole("dialog", { name: "Bring an agent into Garden" });
+  return mia.getByRole("dialog", { name: "Bring an agent into Garden" });
+}
+
+async function chooseToBring(agent: string, othersTasks: "Only after my OK" | "Any time") {
+  const dialog = await openBringDialog();
   await dialog.getByRole("combobox", { name: /^Agent/ }).selectOption({ label: agent });
   await dialog.getByRole("combobox", { name: /^Workspace/ }).selectOption({ label: basename(mias.projectDir) });
   await dialog.getByLabel(othersTasks).check();
@@ -87,6 +91,13 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
   const profiles = await createProfile(mia, "Coder", `OPENCODE_FAKE_ACP_PROMPTS=${coderPrompts()}\nFAKE_ACP_MODES=1`, "", "opencode");
   await profiles.getByRole("button", { name: "Close" }).click();
   await expect(await joinRoom(mia, invite)).toHaveCount(0);
+
+  await test.step("Escape closes the dialog that brings an agent, bringing none", async () => {
+    const dialog = await openBringDialog();
+    await expect(dialog).toBeVisible();
+    await mia.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
 
   await test.step("Mia brings her Coder from her own Mirador, only after her OK for others' tasks", async () => {
     const dialog = await bringCoder("Only after my OK");

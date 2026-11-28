@@ -94,7 +94,7 @@ export function NewRoomDialog({
     onClose();
   };
   return (
-    <Modal label={words.newRoom} className="room-dialog new-room-dialog" onClose={onClose}>
+    <Modal label={words.newRoom} className="room-dialog new-room-dialog" onClose={onClose} closesOnEscape>
       <h2>{words.newRoom}</h2>
       <form
         onSubmit={(event) => {

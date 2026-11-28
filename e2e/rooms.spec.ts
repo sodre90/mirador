@@ -174,8 +174,23 @@ test("a workspace a room works in stays until the room moves to another, where i
     const menu = await openRoomMenu(page, "Moving");
     await expect(menu.getByRole("menuitem")).toHaveText(["Invite someone", "Room settings", "Delete room"]);
     await menu.getByRole("menuitem", { name: "Invite someone" }).click();
-    await page.getByRole("dialog", { name: "Invite to Moving" }).getByRole("button", { name: "Cancel" }).click();
+    const invite = page.getByRole("dialog", { name: "Invite to Moving" });
+    await expect(invite).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(invite).toHaveCount(0);
     await expect(menu).toHaveCount(0);
+
+    const newRoom = await openNewRoom(page);
+    const findAgent = newRoom.getByRole("combobox", { name: "Find an agent" });
+    const chosen = newRoom.getByRole("list", { name: "Agents" }).getByRole("button", { name: /^Remove / });
+    while ((await chosen.count()) > 0) await chosen.first().click();
+    await findAgent.fill("Mov");
+    await expect(newRoom.getByRole("listbox")).toBeVisible();
+    await findAgent.press("Escape");
+    await expect(newRoom.getByRole("listbox")).toHaveCount(0);
+    await expect(newRoom).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(newRoom).toHaveCount(0);
 
     await createRoom(page, "Brief", ["Mover"]);
     await openRoomMenu(page, "Brief");

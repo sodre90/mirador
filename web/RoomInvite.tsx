@@ -383,7 +383,7 @@ export function RoomInviteDialog({
     setChoosing(false);
   };
   return (
-    <Modal label={words.inviteTo(room.name)} className="room-dialog room-invite-dialog" onClose={onClose}>
+    <Modal label={words.inviteTo(room.name)} className="room-dialog room-invite-dialog" onClose={onClose} closesOnEscape>
       <header>
         <h2>{words.inviteTo(room.name)}</h2>
         <button type="button" className="icon" title={t.shell.close} aria-label={t.shell.close} onClick={onClose}>
@@ -470,7 +470,7 @@ export function JoinRoomDialog({
     }
   };
   return (
-    <Modal label={words.joinRoom} className="room-dialog join-room-dialog" onClose={onClose}>
+    <Modal label={words.joinRoom} className="room-dialog join-room-dialog" onClose={onClose} closesOnEscape>
       <h2>{words.joinRoom}</h2>
       <form onSubmit={(event) => void join(event)}>
         <label className="room-field">

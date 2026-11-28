@@ -71,13 +71,14 @@ test("someone with no name is asked for one wherever they join a room: under Joi
     await settings.getByRole("button", { name: "Close" }).click();
   });
 
-  await test.step("with a name, joining a room asks for none", async () => {
+  await test.step("with a name, joining a room asks for none, and Escape closes the dialog", async () => {
     await visitor.locator(".sidebar .rooms > header button.workspace-new").click();
     await visitor.getByRole("menuitem", { name: "Join a room" }).click();
     const dialog = visitor.getByRole("dialog", { name: "Join a room" });
     await expect(dialog.getByLabel("Paste the invite")).toBeVisible();
     await expect(dialog.getByLabel("Your name")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await visitor.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   });
 
   const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');

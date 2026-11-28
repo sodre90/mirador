@@ -21,7 +21,14 @@ export function matchesQuery(query: string, entry: Pick<PaletteEntry, "label" | 
     .every((word) => haystack.includes(word));
 }
 
-export function Modal({ label, className, onClose, children }: { label: string; className: string; onClose: () => void; children: ReactNode }) {
+/** A dialog that closes on a press outside it, and on Escape where `closesOnEscape` says so and nothing in it took the key first. */
+export function Modal({ label, className, onClose, closesOnEscape = false, children }: { label: string; className: string; onClose: () => void; closesOnEscape?: boolean; children: ReactNode }) {
+  useEffect(() => {
+    if (!closesOnEscape) return;
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && onClose();
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [closesOnEscape, onClose]);
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className={`modal ${className}`} role="dialog" aria-label={label}>

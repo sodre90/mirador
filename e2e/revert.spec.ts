@@ -113,13 +113,13 @@ test("a turn's files go back to how they were, the agent hears about it, and you
     expect(() => readFileSync(made, "utf8")).toThrow();
   });
 
-  await test.step("a turn whose files are as they were when it began has nothing to undo: the dialog says no file changed and offers no undo", async () => {
+  await test.step("a turn whose files are as they were when it began has nothing to undo: the dialog says no file changed, offers no undo and closes on Escape", async () => {
     await userMessage(page).hover();
     await undoFiles(page).click();
     const dialog = page.getByRole("dialog", { name: "Undo the files of a turn" });
     await expect(dialog.locator(".revert-summary")).toHaveText(["No file changed since this turn began."]);
     await expect(dialog.getByRole("button", { name: "Put the files back" })).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
   });
 

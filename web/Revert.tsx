@@ -145,7 +145,7 @@ export function RevertDialog({ conversationId, turn, rewind, onClose }: { conver
   const offersToKeepFiles = rewind && preview && !blocked && !preview.filesNote && putsAnyFileBack(preview.plan);
   const listedFiles = preview && !blocked && !preview.filesNote && !keepFiles && preview.files && listsAnyFile(preview.files) ? preview.files : null;
   return (
-    <Modal label={rewind ? words.rewindToHere : words.undoTheFilesOfATurn} className="revert" onClose={onClose}>
+    <Modal label={rewind ? words.rewindToHere : words.undoTheFilesOfATurn} className="revert" onClose={onClose} closesOnEscape>
       <h2>{rewind ? words.rewindToHere : words.undoTheFiles}</h2>
       <p className="revert-turn">{turn.text}</p>
       {blocked ? (
