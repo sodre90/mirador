@@ -215,10 +215,10 @@ describe("typed profile settings", () => {
     expect(plugins.windowStateMessage("meter")).toMatchObject({ state: { showing: "Gateway spend" } });
   });
 
-  test("the settings store names the secrets, and refuses a typed or toggled setting as one conversation's choice", async () => {
+  test("the settings store names the settings that aren't secret, and refuses a typed or toggled setting as one conversation's choice", async () => {
     const { canvases } = await loadPlugins(FIXTURES);
     const settings = new PluginSettingsStore(storeWithConversation(), [canvases[0]!.manifest], new Set(["meter"]));
-    expect(settings.secretSettings()).toEqual({ meter: ["key"] });
+    expect(settings.shownProfileSettings()).toEqual({ meter: ["metered", "url", "show-total", "tier"] });
     expect(settings.all()[0]).toMatchObject({ plugin: "meter", checksProfile: true });
     expect(() => settings.assertChosenPerConversation("meter", "tier")).not.toThrow();
     expect(() => settings.assertChosenPerConversation("meter", "metered")).toThrow("Uses the meter is set in the profile, not for one conversation.");

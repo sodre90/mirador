@@ -1,4 +1,4 @@
-import { isChoiceSetting, type PluginManifest, type PluginSettings, type SecretSettings } from "../shared/apps.ts";
+import { isChoiceSetting, type PluginManifest, type PluginSettings, type ShownProfileSettings } from "../shared/apps.ts";
 import type { Store } from "./store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 
@@ -22,14 +22,9 @@ export class PluginSettingsStore {
     }));
   }
 
-  /** Each plugin's secret profile settings, which only the pages that edit profiles see. */
-  secretSettings(): SecretSettings {
-    return Object.fromEntries(
-      this.withSettings().flatMap(({ name, profileSettings = [] }) => {
-        const secrets = profileSettings.filter(({ kind }) => kind === "secret").map(({ id }) => id);
-        return secrets.length > 0 ? [[name, secrets]] : [];
-      }),
-    );
+  /** Each loaded plugin's profile settings that aren't secret, all that the pages that don't edit profiles see of them. */
+  shownProfileSettings(): ShownProfileSettings {
+    return Object.fromEntries(this.withSettings().map(({ name, profileSettings = [] }) => [name, profileSettings.filter(({ kind }) => kind !== "secret").map(({ id }) => id)]));
   }
 
   /** Only a profile setting with choices can be chosen for one conversation; throws for any other. */

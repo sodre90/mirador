@@ -5,7 +5,7 @@ import type { ConversationService } from "./conversations.ts";
 import type { BrowserSocket, Hub } from "./hub.ts";
 import type { Store } from "./store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
-import { withoutSecrets, withPluginTurned, type PluginToggleProfileSetting, type SecretSettings } from "../shared/apps.ts";
+import { withoutSecrets, withPluginTurned, type PluginToggleProfileSetting, type ShownProfileSettings } from "../shared/apps.ts";
 
 /** Every conversation runs on a profile, and a profile only on the agent it was made for; the picker sends both, and the host checks they agree. */
 export function profileToLaunch(store: Store, launch: Launch): Profile {
@@ -85,10 +85,10 @@ export function moveProfilelessOntoProfiles(store: Store, installed: HarnessId[]
 }
 
 /** A profile as a socket gets it: without what it launches its agent with, nor its plugins' secrets, unless the socket's page edits profiles. */
-export const profileFor = (socket: BrowserSocket, profile: Profile, secrets: SecretSettings): Profile => {
+export const profileFor = (socket: BrowserSocket, profile: Profile, shownPluginSettings: ShownProfileSettings): Profile => {
   if (socket.data.readsProfileLaunch) return profile;
   const { pluginSettings, ...withoutLaunch } = { ...profile, environment: "", prelaunch: "" };
-  const shownSettings = withoutSecrets(pluginSettings, secrets);
+  const shownSettings = withoutSecrets(pluginSettings, shownPluginSettings);
   return shownSettings ? { ...withoutLaunch, pluginSettings: shownSettings } : withoutLaunch;
 };
 
@@ -112,7 +112,7 @@ export class ProfileService {
     private readonly store: Store,
     private readonly hub: Hub,
     private readonly conversations: ConversationService,
-    private readonly secrets: SecretSettings,
+    private readonly shownPluginSettings: ShownProfileSettings,
     private readonly turningOf: PluginTurning,
   ) {}
 
@@ -159,7 +159,7 @@ export class ProfileService {
     const launchChanged = existing && (existing.environment !== profile.environment || existing.prelaunch !== profile.prelaunch);
     if (launchChanged) this.conversations.restartProfile(profile.id);
     if (existing) this.savedOver(existing, profile);
-    this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.secrets) }));
+    this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
     if (!existing) this.broadcastWorkspaces(giveEveryWorkspaceAProfile(this.store));
     this.profilesChanged();
     return profile;
@@ -169,7 +169,7 @@ export class ProfileService {
   keepSandboxSignIn(profileId: string, token: string) {
     this.store.setSandboxSignIn(profileId, token);
     const profile = this.store.findProfile(profileId);
-    if (profile) this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.secrets) }));
+    if (profile) this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
   }
 
   /** Turns one plugin on or off for the profile as stored, saved as any edit is, so running conversations gain or lose it. */

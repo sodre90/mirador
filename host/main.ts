@@ -377,7 +377,7 @@ const appViewCode = (pathname: string) => apps.viewCode(pathname) ?? canvasPlugi
 const appMediaFile = (pathname: string) => apps.mediaFile(pathname);
 const assetsServer = serveCanvasAssets(config.canvasAssetsPort, { knownOrigins: canvasAssetsOrigins, appViewCode, appMediaFile });
 const networkAssetsServer = network && certificate && serveCanvasAssets(network.canvasPort, { certificate, knownOrigins: canvasAssetsOrigins, appViewCode, appMediaFile });
-const profiles = new ProfileService(store, hub, conversations, pluginSettings.secretSettings(), (plugin) => {
+const profiles = new ProfileService(store, hub, conversations, pluginSettings.shownProfileSettings(), (plugin) => {
   const pluginSwitch = switchOf(pluginSettings.all().find((each) => each.plugin === plugin)?.profileSettings);
   const givesConversations = canvasPlugins.conversationPlugins().some((each) => each.plugin === plugin);
   return pluginSwitch || givesConversations ? { pluginSwitch } : undefined;

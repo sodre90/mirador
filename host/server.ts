@@ -2639,7 +2639,7 @@ export function startServer(services: HostServices) {
       roomJoiners: roomInvites.joiners(),
       broughtAgents: broughtAgents.list().agents,
       broughtTasks: broughtAgents.list().tasks,
-      profiles: store.listProfiles().map((profile) => profileFor(socket, profile, pluginSettings.secretSettings())),
+      profiles: store.listProfiles().map((profile) => profileFor(socket, profile, pluginSettings.shownProfileSettings())),
       promptTemplates: store.listPromptTemplates(),
       canvasUse: store.canvasUse(),
       keepAwake: store.keepAwake(),

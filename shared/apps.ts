@@ -682,14 +682,20 @@ export const isChoiceSetting = (setting: PluginProfileSetting): setting is Plugi
 
 export const isTextSetting = (setting: PluginProfileSetting): setting is PluginTextProfileSetting => setting.kind === "text" || setting.kind === "secret";
 
-/** The secret settings of each plugin, by plugin name, which only the pages that edit profiles see. */
-export type SecretSettings = Record<string, string[]>;
+/** The profile settings each loaded plugin declares and doesn't keep secret, by plugin name: all a page that doesn't edit profiles sees of them. */
+export type ShownProfileSettings = Record<string, string[]>;
 
-/** The profile's plugin settings without the secrets, for a page that doesn't edit profiles. */
-export function withoutSecrets(pluginSettings: Record<string, Record<string, string>> | undefined, secrets: SecretSettings) {
+/**
+ * The profile's plugin settings for a page that doesn't edit profiles: only those a loaded plugin declares as not
+ * secret, so what a plugin that is gone, failed to load or renamed a setting kept stays on this computer.
+ */
+export function withoutSecrets(pluginSettings: Record<string, Record<string, string>> | undefined, shown: ShownProfileSettings) {
   if (!pluginSettings) return pluginSettings;
   return Object.fromEntries(
-    Object.entries(pluginSettings).map(([plugin, values]) => [plugin, Object.fromEntries(Object.entries(values).filter(([id]) => !secrets[plugin]?.includes(id)))]),
+    Object.entries(pluginSettings).flatMap(([plugin, values]) => {
+      const shownIds = shown[plugin];
+      return shownIds ? [[plugin, Object.fromEntries(Object.entries(values).filter(([id]) => shownIds.includes(id)))]] : [];
+    }),
   );
 }
 

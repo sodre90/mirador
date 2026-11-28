@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { PluginSettingsStore } from "../host/plugin-settings.ts";
 import { Store } from "../host/store.ts";
-import { settingValue, type PluginManifest } from "../shared/apps.ts";
+import { settingValue, withoutSecrets, type PluginManifest } from "../shared/apps.ts";
 
 const openReviews = {
   id: "open-reviews",
@@ -35,4 +35,23 @@ test("refuses a value that is not one of the setting's choices, and a setting th
   expect(() => settings.choose("review", "open-tours", "beside")).toThrow("review has no setting open-tours.");
   expect(() => settings.choose("tally", "open-reviews", "beside")).toThrow("tally has no setting open-reviews.");
   expect(settings.all()[0]!.chosen).toEqual({});
+});
+
+test("a page that doesn't edit profiles gets only the profile settings a loaded plugin declares as not secret", () => {
+  const meter: PluginManifest = {
+    name: "meter",
+    title: "Meter",
+    api: 3,
+    canvas: { host: "host.ts", view: "view.tsx" },
+    profileSettings: [
+      { id: "url", label: "Gateway", kind: "text" },
+      { id: "key", label: "Key", kind: "secret" },
+    ],
+  };
+  const shown = new PluginSettingsStore(new Store(":memory:"), [meter], new Set()).shownProfileSettings();
+  const stored = { meter: { url: "https://gateway.example", key: "sk-meter", "old-key": "sk-renamed" }, gone: { token: "sk-gone" } };
+
+  expect(shown).toEqual({ meter: ["url"] });
+  expect(withoutSecrets(stored, shown)).toEqual({ meter: { url: "https://gateway.example" } });
+  expect(withoutSecrets(undefined, shown)).toBeUndefined();
 });
