@@ -141,7 +141,7 @@ describe("a room's sandbox on rootless Podman", () => {
     expect(cli.ranOnce.map((install) => install[install.indexOf("--entrypoint") + 2])).toEqual(["docker.io/library/alpine:3.22", "docker.io/library/node:22-bookworm-slim", "docker.io/library/node:22-bookworm-slim", "docker.io/library/node:22-bookworm-slim"]);
 
     launched.gone!();
-    await Bun.sleep(IDLE_STOP_MS * 4);
+    await until(() => !existsSync(dirname(sockets[0]!)));
     expect(cli.containers.size).toBe(0);
     expect(cli.callsOf("rm").at(-1)).toEqual(["rm", "--force", "--ignore", "--time", "5", run![run!.indexOf("--name") + 1]!]);
     expect(existsSync(dirname(sockets[0]!))).toBe(false);
