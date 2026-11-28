@@ -121,6 +121,12 @@ export const settings: Messages["settings"] = {
     dockerReadOnly: "Mit Docker sehen die Agenten in schreibgeschützt hinzugefügten Ordnern nur, was jeder Benutzer dieses Rechners lesen darf.",
     defaultBaseImage: "Standard-Basis-Image",
     defaultBaseImageHint: "Räume und Arbeitsbereiche, deren Sandbox kein eigenes Basis-Image nennt, laufen auf diesem. Nach einer Änderung fangen ihre Agenten neu an, sobald sie ihre Runde beendet haben.",
+    defaultBaseImageStartsAfresh: (count) =>
+      plural(
+        count,
+        "1 Unterhaltung in einer Sandbox auf dem Standard-Basis-Image fängt beim Weitermachen neu an: Ihr Agent erinnert sich nicht an das, was vorher gesagt wurde.",
+        `${count} Unterhaltungen in Sandboxes auf dem Standard-Basis-Image fangen beim Weitermachen neu an: Ihre Agenten erinnern sich nicht an das, was vorher gesagt wurde.`,
+      ),
   },
   sleep: {
     title: "Ruhezustand",

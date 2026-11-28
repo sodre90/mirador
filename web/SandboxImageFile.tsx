@@ -1,10 +1,9 @@
-import { ENV_VALUE_MOST, envText, SANDBOX_FILE, sandboxFileText, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
+import { ENV_VALUE_MOST, envText, SANDBOX_FILE, sandboxFileText, type SandboxOwner } from "../shared/sandbox.ts";
 import { imageInEffect, imageWaiting, sameImage, type SandboxFileAnswer, type SandboxFileProblem, type SandboxImage, type SandboxImageFile } from "../shared/sandbox-file.ts";
 import { DiffView } from "./Chat.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
-import { workingThere } from "./RoomAgentSetup.tsx";
-import type { AppState } from "./state.ts";
+import { conversationsStartingAfresh, type SandboxesState } from "./sandbox-starts-afresh.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 
 const words = t.rooms.sandbox.imageFile;
@@ -22,21 +21,9 @@ export interface ImageFileOfSandbox {
   buildStartsAfresh: number;
 }
 
-type SandboxesState = Pick<AppState, "workspaces" | "rooms" | "conversations" | "roomConversations" | "sandboxImageFiles">;
-
-/** The conversations with an agent's session in the sandboxes of the file's workspace and its rooms that an image built from it would run them on another. */
-function startingAfreshOnBuild(state: SandboxesState, file: SandboxImageFile, image: SandboxImage) {
-  const runsOnAnother = (own: SandboxSetting) => own.on && !sameImage(imageInEffect(own, file), image);
-  const workspace = state.workspaces.find(({ id }) => id === file.workspaceId);
-  const inWorkspace =
-    workspace && runsOnAnother(workspace.sandbox)
-      ? state.conversations.filter(({ workspaceId, roomId, outsideSandbox, acpSessionId }) => workspaceId === workspace.id && roomId === undefined && !outsideSandbox && acpSessionId !== null)
-      : [];
-  const inRooms = state.rooms
-    .filter(({ workspaceId, sandbox }) => workspaceId === file.workspaceId && runsOnAnother(sandbox))
-    .flatMap(({ agents }) => agents.filter((agent) => !agent.brought && workingThere(agent, state.roomConversations)));
-  return inWorkspace.length + inRooms.length;
-}
+/** The conversations with an agent's session in the sandboxes of the file's workspace and its rooms that an image built from it would run on another. */
+const startingAfreshOnBuild = (state: SandboxesState, file: SandboxImageFile, image: SandboxImage) =>
+  conversationsStartingAfresh(state, (own, workspaceId) => workspaceId === file.workspaceId && !sameImage(imageInEffect(own, file), image));
 
 export function imageFileOfSandbox(state: SandboxesState, owner: SandboxOwner): ImageFileOfSandbox | null {
   const room = owner.kind === "room" ? state.rooms.find(({ id }) => id === owner.id) : undefined;

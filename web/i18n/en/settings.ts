@@ -121,6 +121,12 @@ export const settings = {
     dockerReadOnly: "With Docker, agents see only what every user of this computer may read in the folders added read only.",
     defaultBaseImage: "Default base image",
     defaultBaseImageHint: "Rooms and workspaces whose sandbox names no base image of its own run on this one. A change starts their agents afresh once they finish their turns.",
+    defaultBaseImageStartsAfresh: (count: number) =>
+      plural(
+        count,
+        "1 conversation in a sandbox on the default base image starts afresh as it goes on: its agent won't remember what was said before.",
+        `${count} conversations in sandboxes on the default base image start afresh as they go on: their agents won't remember what was said before.`,
+      ),
   },
   sleep: {
     title: "Sleep",

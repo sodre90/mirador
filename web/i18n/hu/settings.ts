@@ -119,6 +119,8 @@ export const settings: Messages["settings"] = {
     dockerReadOnly: "Docker alatt az ágensek a csak olvashatóként hozzáadott mappákban csak azt látják, amit a gép bármely felhasználója olvashat.",
     defaultBaseImage: "Alapértelmezett alap-image",
     defaultBaseImageHint: "Azoknak a szobáknak és munkaterületeknek a sandboxa, amelyek nem adnak meg saját alap-image-et, ezen fut. Egy változás után az ágenseik a körük végén elölről kezdenek.",
+    defaultBaseImageStartsAfresh: (count) =>
+      `${count} beszélgetés az alapértelmezett alap-image-en futó sandboxokban elölről kezd, amikor folytatódik: ${count === 1 ? "az ágense nem emlékszik" : "az ágenseik nem emlékeznek"} arra, ami korábban elhangzott.`,
   },
   sleep: {
     title: "Alvás",

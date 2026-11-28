@@ -97,12 +97,12 @@ const exportFileName = () => `mirador-settings-${new Date().toLocaleDateString("
 /** The desktop app's webview puts downloads in ~/Downloads without a word, so its own host writes to a chosen path instead. */
 const savesExportOnHost = () => inDesktopApp() && window.parent === window;
 
-export function SettingsTransfer({ configFile }: { configFile: ConfigFileStatus | null | undefined }) {
+export function SettingsTransfer({ configFile, defaultBaseImageStartsAfresh }: { configFile: ConfigFileStatus | null | undefined; defaultBaseImageStartsAfresh: number }) {
   if (configFile === undefined) return <p className="hint">{words.needsNewerHost}</p>;
   return (
     <>
       <SettingsExport />
-      <SettingsImport />
+      <SettingsImport defaultBaseImageStartsAfresh={defaultBaseImageStartsAfresh} />
       <ConfigFile status={configFile} />
     </>
   );
@@ -240,7 +240,7 @@ interface ChosenFile {
   plan: SettingsPlan;
 }
 
-function SettingsImport() {
+function SettingsImport({ defaultBaseImageStartsAfresh }: { defaultBaseImageStartsAfresh: number }) {
   const [reading, setReading] = useState(false);
   const [file, setFile] = useState<ChosenFile | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -273,16 +273,16 @@ function SettingsImport() {
         {reading && <span className="hint">{words.reading}</span>}
       </div>
       <Problem text={problem} />
-      {file && <PlannedImport key={file.text} file={file} onClose={() => setFile(null)} />}
+      {file && <PlannedImport key={file.text} file={file} defaultBaseImageStartsAfresh={defaultBaseImageStartsAfresh} onClose={() => setFile(null)} />}
     </section>
   );
 }
 
-function PlannedImport({ file: { text, plan }, onClose }: { file: ChosenFile; onClose: () => void }) {
+function PlannedImport({ file: { text, plan }, defaultBaseImageStartsAfresh, onClose }: { file: ChosenFile; defaultBaseImageStartsAfresh: number; onClose: () => void }) {
   const [report, setReport] = useState<SettingsImportReport | null>(null);
   return (
     <>
-      {report ? <ImportReport report={report} /> : <ImportChoices text={text} plan={plan} onImported={setReport} onClose={onClose} />}
+      {report ? <ImportReport report={report} /> : <ImportChoices text={text} plan={plan} defaultBaseImageStartsAfresh={defaultBaseImageStartsAfresh} onImported={setReport} onClose={onClose} />}
       {plan.plugins.length > 0 && (
         <>
           <h4>{words.pluginsTitle}</h4>
@@ -298,7 +298,19 @@ function PlannedImport({ file: { text, plan }, onClose }: { file: ChosenFile; on
 }
 
 /** What is new is ticked from the start; what would overwrite something here is for the user to tick. */
-function ImportChoices({ text, plan, onImported, onClose }: { text: string; plan: SettingsPlan; onImported: (report: SettingsImportReport) => void; onClose: () => void }) {
+function ImportChoices({
+  text,
+  plan,
+  defaultBaseImageStartsAfresh,
+  onImported,
+  onClose,
+}: {
+  text: string;
+  plan: SettingsPlan;
+  defaultBaseImageStartsAfresh: number;
+  onImported: (report: SettingsImportReport) => void;
+  onClose: () => void;
+}) {
   const choices = plan.items.filter(({ state }) => state !== "same");
   const sameCount = plan.items.length - choices.length;
   const [chosen, setChosen] = useState(() => choices.filter(({ state }) => state === "new").map(({ id }) => id));
@@ -317,12 +329,14 @@ function ImportChoices({ text, plan, onImported, onClose }: { text: string; plan
   };
   const whyNothingToChoose = plan.items.length > 0 ? words.allHereAlready : plan.plugins.length === 0 ? words.nothingInFile : null;
   const note = choices.length === 0 ? whyNothingToChoose : sameCount > 0 ? words.sameHere(sameCount) : null;
+  const startsAfresh = choices.some(({ id, kind, name }) => kind === "preference" && name === "sandboxBaseImage" && chosen.includes(id)) ? defaultBaseImageStartsAfresh : 0;
   return (
     <div className="transfer-plan">
       {settingsItemKinds.map((kind) => (
         <ItemChoices key={kind} title={words.kinds[kind]} items={choices.filter((item) => item.kind === kind)} chosen={chosen} disabled={importing} onToggle={toggle} />
       ))}
       <Problems problems={plan.problems} />
+      {startsAfresh > 0 && <p className="hint transfer-starts-afresh">{t.settings.sandboxes.defaultBaseImageStartsAfresh(startsAfresh)}</p>}
       {note && <p className="hint">{note}</p>}
       <Problem text={problem} />
       <div className="form-actions">

@@ -121,6 +121,12 @@ export const settings: Messages["settings"] = {
     dockerReadOnly: "Con Docker, en las carpetas añadidas como solo lectura los agentes solo ven lo que cualquier usuario de este equipo puede leer.",
     defaultBaseImage: "Imagen base por defecto",
     defaultBaseImageHint: "Las salas y los espacios de trabajo cuyo sandbox no indica una imagen base propia corren sobre esta. Un cambio hace que sus agentes empiecen de nuevo cuando terminan su turno.",
+    defaultBaseImageStartsAfresh: (count) =>
+      plural(
+        count,
+        "1 conversación en un sandbox sobre la imagen base por defecto empieza de nuevo al seguir: su agente no recordará lo que se dijo antes.",
+        `${count} conversaciones en sandboxes sobre la imagen base por defecto empiezan de nuevo al seguir: sus agentes no recordarán lo que se dijo antes.`,
+      ),
   },
   sleep: {
     title: "Suspensión",

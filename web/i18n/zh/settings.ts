@@ -119,6 +119,7 @@ export const settings: Messages["settings"] = {
     dockerReadOnly: "使用 Docker 时，在以只读方式添加的文件夹里，Agent 只能看到这台电脑的任何用户都能读取的内容。",
     defaultBaseImage: "默认基础镜像",
     defaultBaseImageHint: "沙箱没有指定自己基础镜像的房间和工作区都运行在这个镜像上。更改后，它们的 Agent 会在完成当前轮次后重新开始。",
+    defaultBaseImageStartsAfresh: (count) => `默认基础镜像上的沙箱中有 ${count} 个对话在继续时会重新开始：它们的 Agent 不会记得之前说过的内容。`,
   },
   sleep: {
     title: "睡眠",

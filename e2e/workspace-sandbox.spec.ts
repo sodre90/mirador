@@ -176,11 +176,16 @@ async function saveImageSetup(page: Page, commands: string, variables: string) {
 /** The recipe of each setup the fake `container` built. */
 const setupRecipes = (): string[] => readFileSync(join(containerState(), "setup-builds.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 
-/** Names the base image of every sandbox that names none of its own in Settings › Agents. */
+const ONE_STARTS_AFRESH_ON_THE_DEFAULT = "1 conversation in a sandbox on the default base image starts afresh as it goes on: its agent won't remember what was said before.";
+
+/** Names the base image of every sandbox that names none of its own in Settings › Agents, confirming that it starts the conversation running on it afresh. */
 async function useDefaultBaseImage(page: Page, name: string) {
   const settings = await openSettings(page, "Agents");
   await settings.getByRole("textbox", { name: "Default base image" }).fill(name);
   await settings.getByRole("button", { name: "Use" }).click();
+  const warning = settings.locator(".room-starts-afresh");
+  await expect(warning.locator("span")).toHaveText(ONE_STARTS_AFRESH_ON_THE_DEFAULT);
+  await warning.getByRole("button", { name: "Change" }).click();
   await expect(settings.getByRole("button", { name: "Use" })).toBeDisabled();
   return settings;
 }
@@ -547,6 +552,34 @@ test("a base image named in Settings runs every sandbox that names none of its o
     await field.fill("--privileged");
     await expect(settings.locator(".room-sandbox-base-image-invalid")).toHaveText("That isn't an image name, such as ghcr.io/you/image:tag.");
     await expect(settings.getByRole("button", { name: "Use" })).toBeDisabled();
+    await settings.getByRole("button", { name: "Close" }).click();
+  });
+
+  await test.step("a new default that starts a conversation afresh asks first, and Cancel leaves the default as it was", async () => {
+    const settings = await openSettings(page, "Agents");
+    const field = settings.getByRole("textbox", { name: "Default base image" });
+    await field.fill("team/dev:1");
+    await settings.getByRole("button", { name: "Use" }).click();
+    const warning = settings.locator(".room-starts-afresh");
+    await expect(warning.locator("span")).toHaveText(ONE_STARTS_AFRESH_ON_THE_DEFAULT);
+    await expect(field).toBeDisabled();
+    await warning.getByRole("button", { name: "Cancel" }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(field).toHaveValue("");
+    await expect(field).toBeEnabled();
+    await settings.getByRole("button", { name: "Close" }).click();
+  });
+
+  await test.step("a settings file bringing in a default base image says the conversation it starts afresh while that is ticked", async () => {
+    const settings = await openSettings(page, "Export and import");
+    const file = { schemaVersion: 1, preferences: { sandboxBaseImage: "team/dev:1" } };
+    await settings.getByLabel("Settings file").setInputFiles({ name: "settings.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
+    const choice = settings.getByRole("checkbox", { name: "Default base image" });
+    await expect(choice).toBeChecked();
+    await expect(settings.locator(".transfer-starts-afresh")).toHaveText(ONE_STARTS_AFRESH_ON_THE_DEFAULT);
+    await choice.uncheck();
+    await expect(settings.locator(".transfer-starts-afresh")).toHaveCount(0);
+    await settings.getByRole("button", { name: "Don't import" }).click();
     await settings.getByRole("button", { name: "Close" }).click();
   });
 

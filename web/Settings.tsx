@@ -74,6 +74,8 @@ import { NAME_FIELD_ATTRIBUTES, setTypingAids, useTypingAids, type TypingAids } 
 import { SettingsPageList, settingsPanel } from "./SettingsPages.tsx";
 import { sandboxUnavailableText } from "./problem-text.ts";
 import { BaseImageField } from "./Sandbox.tsx";
+import { StartsAfreshWarning } from "./RoomAgentSetup.tsx";
+import { useSentChoice } from "./sent-choice.ts";
 import { SettingsSearchScope, SettingsSection, useSettingRow } from "./SettingsSection.tsx";
 import { setSpellCheck, useDesktopSpellCheckLanguages, useSpellCheck } from "./spell-check.ts";
 import { spellingLanguageChoices, spellingLanguageName } from "./spelling-languages.ts";
@@ -122,6 +124,7 @@ export function SettingsDialog({
   scriptProgram,
   sandboxEngines,
   sandboxBaseImage,
+  sandboxStartsAfresh,
   editor,
   machineName,
   computerName,
@@ -154,6 +157,7 @@ export function SettingsDialog({
   scriptProgram: string;
   sandboxEngines: SandboxEngines;
   sandboxBaseImage: string | null;
+  sandboxStartsAfresh: number;
   editor: EditorState;
   machineName: string | null;
   computerName: string;
@@ -213,7 +217,7 @@ export function SettingsDialog({
       <>
         <AgentSettings claudeProgram={claudeProgram} />
         <KeepAwakeSettings keepAwake={keepAwake} />
-        <SandboxEngineSettings engines={sandboxEngines} baseImage={sandboxBaseImage} />
+        <SandboxEngineSettings engines={sandboxEngines} baseImage={sandboxBaseImage} startsAfresh={sandboxStartsAfresh} />
       </>
     ),
     voice: () => <VoiceSettings settings={voiceSettings} engine={voiceEngine} profiles={profiles} />,
@@ -238,7 +242,7 @@ export function SettingsDialog({
         <PushRelaySettings pushRelay={pushRelay} />
       </>
     ),
-    transfer: () => <SettingsTransfer configFile={configFile} />,
+    transfer: () => <SettingsTransfer configFile={configFile} defaultBaseImageStartsAfresh={sandboxStartsAfresh} />,
     about: () => <AboutSettings version={version} newerVersion={newerVersion} claudeProgram={claudeProgram} />,
   };
 
@@ -1040,8 +1044,10 @@ function KeepAwakeSettings({ keepAwake }: { keepAwake: KeepAwake }) {
 
 const engineWords = t.rooms.sandbox.engines;
 
-function SandboxEngineSettings({ engines, baseImage }: { engines: SandboxEngines; baseImage: string | null }) {
+function SandboxEngineSettings({ engines, baseImage, startsAfresh }: { engines: SandboxEngines; baseImage: string | null; startsAfresh: number }) {
   const row = useSettingRow();
+  const [shownBaseImage, chooseBaseImage] = useSentChoice(baseImage, (chosen: string | null) => connection.send({ type: "settings.set-sandbox-base-image", baseImage: chosen }));
+  const [waiting, setWaiting] = useState<{ baseImage: string | null } | null>(null);
   useEffect(() => {
     connection.send({ type: "settings.ask-sandbox-engines" });
   }, []);
@@ -1079,13 +1085,23 @@ function SandboxEngineSettings({ engines, baseImage }: { engines: SandboxEngines
           <BaseImageField
             id="settings"
             label={words.defaultBaseImage}
-            baseImage={baseImage}
+            baseImage={waiting ? waiting.baseImage : shownBaseImage}
             placeholder={t.rooms.sandbox.baseImage.placeholder}
             kind={inUse ?? next}
-            disabled={false}
-            onUse={(chosen) => connection.send({ type: "settings.set-sandbox-base-image", baseImage: chosen })}
+            disabled={waiting !== null}
+            onUse={(chosen) => (startsAfresh > 0 ? setWaiting({ baseImage: chosen }) : chooseBaseImage(chosen))}
           />
           <p className="hint sandbox-base-image-default">{words.defaultBaseImageHint}</p>
+          {waiting && (
+            <StartsAfreshWarning
+              text={words.defaultBaseImageStartsAfresh(startsAfresh)}
+              onConfirm={() => {
+                chooseBaseImage(waiting.baseImage);
+                setWaiting(null);
+              }}
+              onKeep={() => setWaiting(null)}
+            />
+          )}
         </div>
       </div>
     </SettingsSection>

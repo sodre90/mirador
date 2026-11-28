@@ -75,6 +75,7 @@ import { InvitedRoomPane } from "./InvitedRoom.tsx";
 import { joinedRoomShown, joinedRoomsOf, KnockView, knocksOf, useOpenedWhenLetIn } from "./RoomsSidebar.tsx";
 import { RoomSettingsDialog } from "./RoomSettings.tsx";
 import { imageFileOfSandbox } from "./SandboxImageFile.tsx";
+import { startingAfreshOnDefaultBaseImage } from "./sandbox-starts-afresh.ts";
 import { useConversationsStartedFromTabs, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
@@ -1140,6 +1141,7 @@ export function App() {
           scriptProgram={state.scriptProgram}
           sandboxEngines={state.sandboxEngines}
           sandboxBaseImage={state.sandboxBaseImage}
+          sandboxStartsAfresh={startingAfreshOnDefaultBaseImage(state)}
           editor={state.editor}
           machineName={state.machineName}
           computerName={state.computerName}

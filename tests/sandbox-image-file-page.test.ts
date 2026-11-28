@@ -3,6 +3,7 @@ import type { Conversation, Workspace } from "../shared/model.ts";
 import type { Room, RoomAgent } from "../shared/rooms.ts";
 import { NO_SANDBOX, roomSandbox, workspaceSandbox, type SandboxSetting } from "../shared/sandbox.ts";
 import type { SandboxImage, SandboxImageFile } from "../shared/sandbox-file.ts";
+import { startingAfreshOnDefaultBaseImage } from "../web/sandbox-starts-afresh.ts";
 import { imageFileOfSandbox } from "../web/SandboxImageFile.tsx";
 
 const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
@@ -40,4 +41,14 @@ test("a sandbox that already runs on the file's image has nothing waiting, and o
   expect(imageFileOfSandbox({ ...state, sandboxImageFiles: [{ ...file, approved: jdk }] }, roomSandbox("own-image"))).toMatchObject({ running: jdk, waiting: null, buildStartsAfresh: 0 });
   expect(imageFileOfSandbox(state, roomSandbox("off"))).toBeNull();
   expect(imageFileOfSandbox({ ...state, workspaces: [workspace(NO_SANDBOX)] }, workspaceSandbox("w1"))).toBeNull();
+});
+
+test("a new default base image starts afresh the conversations at work in the sandboxes that name no base image of their own", () => {
+  const namingItsOwn = {
+    ...state,
+    rooms: [...state.rooms, room("named-base", { ...SANDBOX_ON, baseImage: "team/own:2" }, [agent("r-named")])],
+    roomConversations: [...state.roomConversations, conversation("r-named", { roomId: "named-base" })],
+  };
+  expect(startingAfreshOnDefaultBaseImage(namingItsOwn)).toBe(4);
+  expect(startingAfreshOnDefaultBaseImage({ ...state, sandboxImageFiles: [{ ...file, approved: { ...jdk, baseImage: "eclipse-temurin:17" } }] })).toBe(0);
 });
