@@ -59,10 +59,11 @@ async function rebaseOnto(worktree: string, target: string, branch: string, call
 /**
  * Brings the worktree's commits onto the branch the project folder has checked out, by a fast-forward of that folder, so
  * its branch, index and files move together. When the branch moved on meanwhile, the commits are rebased onto it first,
- * the worktree's uncommitted edits set aside and put back. Every refusal comes before anything changes. Landing is the
- * owner's own act, so their hooks run as their own git would run them, where the call says so.
+ * the worktree's uncommitted edits set aside and put back. Every refusal comes before anything changes, and whether it
+ * may rebase is asked only then. Landing is the owner's own act, so their hooks run as their own git would run them,
+ * where the call says so.
  */
-export async function landOnto(projectFolder: string, worktree: string, { mayRebase, ownersHooks }: { mayRebase: boolean } & GitCall): Promise<Landed> {
+export async function landOnto(projectFolder: string, worktree: string, { mayRebase, ownersHooks }: { mayRebase: () => boolean } & GitCall): Promise<Landed> {
   const checkout = await topLevelOf(projectFolder);
   await refuseHalfDoneOperations(checkout, worktree);
   const branch = await checkedOutBranch(checkout);
@@ -74,7 +75,7 @@ export async function landOnto(projectFolder: string, worktree: string, { mayReb
   if (overlapping.length > 0) throw new HostProblemError({ code: "landing-overlaps-uncommitted", branch, paths: overlapping });
   const rebased = base !== target;
   if (rebased) {
-    if (!mayRebase) throw new HostProblemError({ code: "landing-rebase-while-working", branch });
+    if (!mayRebase()) throw new HostProblemError({ code: "landing-rebase-while-working", branch });
     const clashing = sharedPaths(await changedBetween(worktree, base, target), await uncommittedPaths(worktree));
     if (clashing.length > 0) throw new HostProblemError({ code: "landing-worktree-edits-clash", branch, paths: clashing });
     await rebaseOnto(worktree, target, branch, { ownersHooks });

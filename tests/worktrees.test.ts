@@ -192,3 +192,23 @@ test("worktrees of two workspaces on folders of one repository are made one afte
 
   expect((await readFile(log, "utf8")).split("\n").filter(Boolean)).toEqual(["start", "end", "start", "end"]);
 });
+
+test("a landing decides whether it may rebase when its turn in the queue comes, not when it is asked for", async () => {
+  const workspace = workspaceAt(projectDir);
+  const [landing, slow] = await Promise.all([worktrees.plan(workspace), worktrees.plan(workspace)]);
+  await worktrees.make(workspace, landing, { ownersHooks: true });
+  await writeFile(join(landing.root, "feature.txt"), "work\n");
+  await git(landing.root, ["add", "-A"]);
+  await git(landing.root, ["commit", "-qm", "feature"]);
+  await writeFile(join(projectDir, "kept.txt"), "two\n");
+  await git(projectDir, ["commit", "-qam", "moved on"]);
+  await writeFile(join(projectDir, ".git", "hooks", "post-checkout"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
+  let agentWorking = false;
+
+  const making = worktrees.make(workspace, slow, { ownersHooks: true });
+  const landed = worktrees.land(workspace, landing, { mayRebase: () => !agentWorking, ownersHooks: true });
+  agentWorking = true;
+
+  await making;
+  await expect(landed).rejects.toMatchObject({ problem: { code: "landing-rebase-while-working" } });
+});

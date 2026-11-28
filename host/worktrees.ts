@@ -137,7 +137,7 @@ export class Worktrees {
   }
 
   /** One landing at a time per repository, so a second one finds the branch the first moved and rebases onto it. */
-  land(workspace: Workspace, worktree: ConversationWorktree, options: { mayRebase: boolean } & GitCall): Promise<Landed> {
+  land(workspace: Workspace, worktree: ConversationWorktree, options: { mayRebase: () => boolean } & GitCall): Promise<Landed> {
     return this.queue(workspace.path, () => landOnto(workspace.path, worktree.root, options));
   }
 

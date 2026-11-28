@@ -1914,7 +1914,7 @@ export class ConversationService {
     const { workspaceId, worktree } = this.get(conversationId);
     if (!worktree) throw new HostProblemError({ code: "landing-needs-worktree" });
     const waitsForTheAnswer = (id: string) => byAgent && id === conversationId;
-    const mayRebase = this.store.conversationsInWorktree(worktree.id).every((id) => waitsForTheAnswer(id) || !this.runtimes.get(id)?.running);
+    const mayRebase = () => this.store.conversationsInWorktree(worktree.id).every((id) => waitsForTheAnswer(id) || !this.runtimes.get(id)?.running);
     const workspace = this.existingWorkspace(workspaceId);
     return this.worktrees.land(workspace, worktree, { mayRebase, ownersHooks: !this.hooksOffIn(workspace, worktree) });
   }
