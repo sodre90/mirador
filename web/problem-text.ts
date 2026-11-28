@@ -1,6 +1,6 @@
 import type { AgentGone, HostProblem, PrelaunchFailure } from "../shared/host-problems.ts";
 import { harnessLabels } from "../shared/model.ts";
-import type { SandboxBlocker, SandboxNotReadyWhy, SandboxUnavailable, UnusableBase } from "../shared/sandbox.ts";
+import type { SandboxBlocker, SandboxNotReadyWhy, SandboxUnavailable, SetupImageProblem, UnusableBase } from "../shared/sandbox.ts";
 import type { problems } from "./i18n/en/problems.ts";
 
 export type ProblemWords = typeof problems;
@@ -86,6 +86,21 @@ export function unusableBaseText({ image, problem }: UnusableBase, words: Proble
   }
 }
 
+/** Why the image the sandbox's setup made is no use, in plain words. */
+export function unusableSetupText(problem: SetupImageProblem, words: ProblemWords) {
+  const said = words.sandboxSetupImageUnusable;
+  switch (problem.kind) {
+    case "build-failed":
+      return said["build-failed"](problem.said);
+    case "lacks":
+      return said.lacks(problem.needs.map((need) => words.baseImageNeeds[need]));
+    case "agent-fails":
+      return said["agent-fails"](harnessLabels[problem.harness], problem.version, problem.cause);
+    case "could-not-check":
+      return said["could-not-check"](problem.cause);
+  }
+}
+
 function sandboxNotReadyText(why: SandboxNotReadyWhy, words: ProblemWords) {
   switch (why.kind) {
     case "unavailable":
@@ -98,6 +113,8 @@ function sandboxNotReadyText(why: SandboxNotReadyWhy, words: ProblemWords) {
       return words.sandboxCouldNotStart(why.cause);
     case "base-image-unusable":
       return unusableBaseText(why, words);
+    case "setup-image-unusable":
+      return unusableSetupText(why.problem, words);
     case "not-ready-in-time":
       return words.sandboxNotReadyInTime(why.seconds);
     case "too-many-held-changes":

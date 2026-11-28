@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { roomSandbox, SANDBOXED_HARNESSES, type SandboxAvailability, type SandboxNotReadyWhy, type SandboxSetup } from "../shared/sandbox.ts";
+import { roomSandbox, SANDBOXED_HARNESSES, type ImageSetup, type SandboxAvailability, type SandboxNotReadyWhy, type SandboxSetup } from "../shared/sandbox.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
 import { Docker, ownBaseIn, othersContainersIn, saysNoSuchContainer } from "../host/sandbox/docker.ts";
 import { BASE_IMAGE_NAME, BASE_RECIPE } from "../host/sandbox/image.ts";
@@ -30,7 +30,7 @@ function repository() {
   return realpathSync.native(folder);
 }
 
-function hostFor(workspace: string, baseImage: string | null = null) {
+function hostFor(workspace: string, baseImage: string | null = null, imageSetup: ImageSetup | null = null) {
   const setups: SandboxSetup[] = [];
   const host: SandboxHost = {
     dataDir: join(scratch, `data-${crypto.randomUUID()}`),
@@ -39,6 +39,7 @@ function hostFor(workspace: string, baseImage: string | null = null) {
     atWork: () => ({ agents: ["builder"], conversationIds: [] }),
     setupChanged: (_, setup) => setups.push(setup),
     baseImageOf: () => baseImage,
+    imageSetupOf: () => imageSetup,
     heldChanged: () => {},
     foldersOf: () => [],
     networkOf: () => "closed" as const,
@@ -66,6 +67,9 @@ const agentIn = (workspace: string, changes: Partial<AgentInSandbox> = {}): Agen
 const notReady = (why: Partial<SandboxNotReadyWhy>) => ({ problem: { code: "sandbox-not-ready", why } });
 
 const valueAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+const until = async (holds: () => boolean) => {
+  for (const started = Date.now(); Date.now() - started < 5_000 && !holds(); ) await Bun.sleep(5);
+};
 const valuesAfter = (args: string[], flag: string) => args.flatMap((arg, index) => (args[index - 1] === flag ? [arg] : []));
 const nameOf = (run: string[]) => valueAfter(run, "--name")!;
 const unprotected = (folder: string) => ({ folder, parts: { files: [], folders: [], onTheWay: [], gitFolders: [] } });
@@ -188,6 +192,29 @@ describe("a room's sandbox on rootless Docker", () => {
     expect(run![run!.indexOf("--entrypoint") + 2]).toBe(id);
     const [check] = cli.ranOnce.filter(isBaseCheck);
     expect([imageOfRun(check!), valueAfter(check!, "--user"), valueAfter(check!, "--network")]).toEqual([id, "65534:65534", "none"]);
+    await sandboxes.stopAll();
+  });
+
+  test.skipIf(!RUNS_SANDBOXES)("builds the owner's setup on Mirador's base from its recipe alone, checks it and runs on it, and removes the owner's setup images of other recipes, but no other owner's", async () => {
+    const workspace = repository();
+    const { host } = hostFor(workspace, null, { setup: ["apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17" } });
+    const cli = new FakeDockerCli();
+    const [before, others] = ["mirador-sandbox-setup:room-room-1-0123456789ab", "mirador-sandbox-setup:workspace-w1-0123456789ab"];
+    [before, others].forEach((name) => cli.images.add(name));
+    const sandboxes = new Sandboxes(new Docker(cli, ROOTLESS), host, IDLE_STOP_MS);
+
+    (await sandboxes.launch(agentIn(workspace))).gone!();
+
+    const setupBuild = cli.builds.at(-1)!;
+    expect(setupBuild.recipe).toStartWith(`FROM ${BASE_IMAGE_NAME}:`);
+    expect(setupBuild.recipe).toContain('RUN ["/bin/sh","-eux","-c","apt-get install -y openjdk-17-jdk"]');
+    expect(setupBuild.context).toEqual([]);
+    const [run] = cli.callsOf("run");
+    const image = run![run!.indexOf("--entrypoint") + 2]!;
+    expect(image).toMatch(/^mirador-sandbox-setup:room-room-1-[0-9a-f]{12}$/);
+    expect(cli.ranOnce.filter(isBaseCheck).map(imageOfRun)).toEqual([image]);
+    await until(() => !cli.images.has(before));
+    expect([...cli.images].filter((name) => name.includes("mirador-sandbox-setup:"))).toEqual([others, image]);
     await sandboxes.stopAll();
   });
 

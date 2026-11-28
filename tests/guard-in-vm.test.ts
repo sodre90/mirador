@@ -72,6 +72,7 @@ function sandboxHere() {
     atWork: () => ({ agents: [], conversationIds: [] }),
     setupChanged: () => {},
     baseImageOf: () => null,
+    imageSetupOf: () => null,
     heldChanged: () => {},
     foldersOf: () => folders,
     networkOf: () => "closed",

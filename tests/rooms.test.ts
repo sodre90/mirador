@@ -2105,7 +2105,7 @@ describe("what a room's agents are given of the owner's setup", () => {
 });
 
 describe("what a room's sandbox reaches", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
   const networkOf = (store: Store, roomId: string) => store.findRoom(roomId)!.sandbox.network;
 
   test("changes by itself, with nothing started afresh, and is told once stored", async () => {
@@ -2151,7 +2151,7 @@ describe("what a room's sandbox reaches", () => {
 });
 
 describe("the base image Settings give the sandboxes", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
 
   test("changed, starts afresh and prepares only the rooms whose sandbox is on and names no image of its own, without stopping their turns", () => {
     const { store, rooms, room, ownerId, startedAfresh } = machineWithRooms();
@@ -2170,8 +2170,29 @@ describe("the base image Settings give the sandboxes", () => {
   });
 });
 
+describe("a room's sandbox setup", () => {
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+
+  test("is kept with the sandbox, and changed, starts its agents at work afresh without stopping their turns, and prepares its sandbox again", async () => {
+    const { store, rooms, room, ownerId, startedAfresh } = machineWithRooms();
+    rooms.write(room.id, ownerId, "@Builder go", ["p1"], null);
+    store.setRoomSandbox(room.id, SANDBOX_ON);
+    const prepared: string[] = [];
+    rooms.keepsSandboxesWith({ ...NO_SANDBOX_CONTROL, availability: () => ({ available: true, kind: "apple-container" }), prepare: (owner) => void prepared.push(ownerKey(owner)) });
+    const withJdk = { ...SANDBOX_ON, setup: ["apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17" } };
+
+    await rooms.setSandbox(room.id, { ...withJdk, env: { ...withJdk.env, HOME: "/root" } });
+
+    expect(store.findRoom(room.id)!.sandbox).toEqual(withJdk);
+    expect(startedAfresh).toEqual([{ conversationId: store.findRoom(room.id)!.agents[0]!.conversationId!, stopsTurn: false }]);
+    expect(prepared).toEqual([ownerKey(roomSandbox(room.id))]);
+    await rooms.setSandbox(room.id, withJdk);
+    expect(startedAfresh).toHaveLength(1);
+  });
+});
+
 describe("a room's sandbox leaving its workspace", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
 
   test("turned off, or gone with its room, it leaves the repositories' hooks off in the workspace's folder and its folders read and write for 7 days", async () => {
     const { store, rooms, room } = machineWithRooms();

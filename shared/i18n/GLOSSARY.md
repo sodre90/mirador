@@ -92,6 +92,8 @@ These terms stay the same everywhere:
 | pull (an image, from its registry onto this computer) | letölt | descargar | 拉取 | laden |
 | unpack (a pulled image's layers, before it can run) | kicsomagol | desempaquetar | 解包 | entpacken |
 | digest (the hash naming one image's content, sha256:…) | digest | digest | digest | Digest (der) |
+| setup commands (one script that makes the image a sandbox runs on out of its base image, as root with the internet) | előkészítő parancsok | comandos de preparación | 准备命令 | Einrichtungsbefehle (die) |
+| variables (NAME=value lines a sandbox's setup sets in its image) | változók | variables | 变量 | Variablen (die) |
 | kernel (the Linux kernel a Podman or Docker container shares) | kernel | kernel | 内核 | Kernel (der) |
 | SELinux confinement (what SELinux keeps a container to, which the sandbox runs without) | SELinux korlátai | confinamiento de SELinux | SELinux 的约束 | Einschränkungen von SELinux (die) |
 | network (what a sandbox reaches besides the model and Mirador) | hálózat | red | 网络 | Netzwerk (das) |

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SandboxKind, SandboxSetup, SetupPiece, SetupStep } from "../shared/sandbox.ts";
 import { t } from "./i18n/index.ts";
-import { unusableBaseText } from "./problem-text.ts";
+import { unusableBaseText, unusableSetupText } from "./problem-text.ts";
 import { clockText, progressOf, stepText } from "./sandbox-setup-steps.ts";
 
 const sandboxWords = t.rooms.sandbox;
@@ -41,15 +41,16 @@ const withPercent = (text: string, percent: number | undefined) => (percent === 
 /** What the step under way says of itself where it says anything, and how far it got where that is known. */
 function underWayDetail(piece: SetupPiece, { step, percent, unpacking, fetching }: SandboxSetup): { text: string | null; value?: number; max?: number } {
   const pulled = (image: string) => ({ text: withPercent(unpacking ? words.unpacking(image) : words.downloading(image), percent), value: percent, max: 100 });
-  if (piece.kind === "base-build" && step) return { text: words.buildPart(step.at, step.of), value: step.at, max: step.of };
+  if ((piece.kind === "base-build" || piece.kind === "setup-build") && step) return { text: words.buildPart(step.at, step.of), value: step.at, max: step.of };
   if (piece.kind === "base-pull") return pulled(piece.image);
   if (piece.kind === "tool" && fetching) return pulled(fetching);
   if (piece.kind === "service" && piece.runtime === "apple-container") return { text: words.firstKernel };
   return { text: null };
 }
 
-function problemOf({ unusableBase, problem }: SandboxSetup) {
-  return unusableBase ? unusableBaseText(unusableBase, t.problems) : (problem ?? null);
+function problemOf({ unusableBase, unusableSetup, problem }: SandboxSetup) {
+  if (unusableBase) return unusableBaseText(unusableBase, t.problems);
+  return unusableSetup ? unusableSetupText(unusableSetup, t.problems) : (problem ?? null);
 }
 
 function failureText(setup: SandboxSetup, kind: SandboxKind) {

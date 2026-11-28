@@ -29,9 +29,9 @@ export class FakeDockerCli extends FakePodmanCli {
   }
 
   private buildWithBuildKit(args: string[], { onLine }: ContainerRunOptions) {
+    this.builtFromBase(args);
     onLine?.("#0 building with \"default\" instance using docker driver");
     onLine?.(`#5 [1/${this.buildSteps}] FROM ${DEBIAN_IMAGE}`);
-    this.images.add(DEBIAN_IMAGE);
     Array.from({ length: this.buildSteps - 1 }, (_, index) => index + 2).forEach((step) => onLine?.(`#${step + 5} [${step}/${this.buildSteps}] RUN something`));
     onLine?.("#14 exporting to image");
     this.images.add(args[args.indexOf("-t") + 1]!);

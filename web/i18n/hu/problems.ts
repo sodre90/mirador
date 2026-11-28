@@ -537,6 +537,12 @@ export const problems: Messages["problems"] = {
     lacks: (image: string, needs: string[]) => `A sandbox alap-image-éből (${image}) hiányzik, ami az ágenseknek kell: ${needs.join(", ")}.`,
     "agent-fails": (image: string, agent: string, version: string, cause: string) => `A sandbox alap-image-én (${image}) nem fut ez: ${agent} ${version}. ${cause}`,
   },
+  sandboxSetupImageUnusable: {
+    "build-failed": (said: string) => `A sandbox előkészítő parancsai nem sikerültek:\n${said}`,
+    "could-not-check": (cause: string) => `A sandbox előkészítésével készült image nem ellenőrizhető: ${cause}`,
+    lacks: (needs: string[]) => `A sandbox előkészítésével készült image-ből hiányzik, ami az ágenseknek kell: ${needs.join(", ")}.`,
+    "agent-fails": (agent: string, version: string, cause: string) => `A sandbox előkészítésével készült image-en nem fut ez: ${agent} ${version}. ${cause}`,
+  },
   baseImageNeeds: { bash: "bash", git: "git", glibc: "a gép processzorához való glibc, amelyen a Bun és a Node.js fut" },
   sandboxNotReadyInTime: (seconds: number) => `Nem állt készen ${seconds} mp alatt.`,
   sandboxNoAgentVersion: (program: string) => `A Mirador nem tudta megállapítani, a ${program} melyik verzióját tegye bele.`,

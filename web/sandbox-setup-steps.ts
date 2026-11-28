@@ -19,6 +19,12 @@ export function stepText(piece: SetupPiece) {
       return piece.tool.kind === "guard" ? words.guard : words.tool(toolNameOf(piece.tool));
     case "agent-check":
       return words.agentCheck(toolNameOf(piece.tool), piece.image);
+    case "setup-build":
+      return words.setupBuild;
+    case "setup-check":
+      return words.setupCheck;
+    case "setup-agent-check":
+      return words.setupAgentCheck(toolNameOf(piece.tool));
   }
 }
 

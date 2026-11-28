@@ -2,10 +2,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { HELD_CHANGES_MOST, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type OwnedSetup, type SandboxAvailability, type SandboxNetwork, type SandboxNotReadyWhy, type SandboxOwner, type SandboxSetup, type SetupStep } from "../shared/sandbox.ts";
+import { HELD_CHANGES_MOST, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type ImageSetup, type OwnedSetup, type SandboxAvailability, type SandboxNetwork, type SandboxNotReadyWhy, type SandboxOwner, type SandboxSetup, type SetupStep } from "../shared/sandbox.ts";
 import { englishProblem } from "../shared/host-problems.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
-import { BASE_IMAGE_NAME } from "../host/sandbox/image.ts";
+import { BASE_IMAGE_NAME, BASE_RECIPE } from "../host/sandbox/image.ts";
 import { BUN_IN_VM, GUARD_IN_VM, NODE_FOLDER_IN_VM, toolsFolderOf } from "../host/sandbox/tools-folder.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
@@ -33,7 +33,7 @@ function repository() {
 /** What a setup told of the piece under way, without the steps it takes, which only the tests of its steps read. */
 const withoutSteps = ({ steps: _steps, startedAt: _startedAt, stepStartedAt: _stepStartedAt, waitingBehind: _waitingBehind, ...told }: SandboxSetup): SandboxSetup => told;
 
-function hostFor(workspace: string, baseImageOf: (owner: SandboxOwner) => string | null = () => null) {
+function hostFor(workspace: string, baseImageOf: (owner: SandboxOwner) => string | null = () => null, imageSetupOf: (owner: SandboxOwner) => ImageSetup | null = () => null) {
   const setups: SandboxSetup[] = [];
   const owned: OwnedSetup[] = [];
   const toldWithSteps: OwnedSetup[] = [];
@@ -50,6 +50,7 @@ function hostFor(workspace: string, baseImageOf: (owner: SandboxOwner) => string
       toldWithSteps.push({ owner, setup });
     },
     baseImageOf,
+    imageSetupOf,
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => [],
     networkOf: () => network,
@@ -75,6 +76,14 @@ const agentIn = (workspace: string, changes: Partial<AgentInSandbox> = {}): Agen
 });
 
 const notReady = (why: Partial<SandboxNotReadyWhy>) => ({ problem: { code: "sandbox-not-ready", why } });
+
+async function until(condition: () => boolean, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("timed out");
+    await Bun.sleep(10);
+  }
+}
 
 const socketsFolderOf = (run: string[]) => dirname(mountsOfRun(run).find(({ target }) => target === "/run/mirador/canvas.sock")!.source);
 
@@ -817,6 +826,110 @@ describe("a sandbox on its owner's own base image", () => {
     const [run] = cli.callsOf("run");
     expect(run![run!.indexOf("--entrypoint") + 2]).toBe(`docker.io/${pinned}`);
     await sandboxes.stopAll();
+  });
+});
+
+describe("a sandbox with a setup", () => {
+  const JDK: ImageSetup = { setup: ["apt-get update", "apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-arm64" } };
+  const jdkForTheRoom = (setup: ImageSetup | null) => (owner: SandboxOwner) => (sameOwner(owner, ROOM) ? setup : null);
+  const setupBuildsOf = (cli: FakeContainerCli) => cli.builds.filter(({ recipe }) => recipe.includes("mirador-sandbox-base:"));
+  const setupImagesOf = (cli: FakeContainerCli) => [...cli.images].filter((name) => name.includes("mirador-sandbox-setup:"));
+
+  test.skipIf(!RUNS_SANDBOXES)("builds its image once on Mirador's base, from its recipe alone, checks it, and runs the VM on it with the PATH it sets", async () => {
+    const workspace = repository();
+    const { host, toldWithSteps } = hostFor(workspace, () => null, jdkForTheRoom(JDK));
+    const cli = new FakeContainerCli();
+    cli.checkSays = () => checkFinding("/usr/lib/jvm/java-17-openjdk-arm64/bin:/usr/bin:/bin");
+    const sandboxes = new Sandboxes(new AppleContainer(cli, AVAILABLE), host, IDLE_STOP_MS);
+
+    const launched = await sandboxes.launch(agentIn(workspace));
+
+    const [build] = setupBuildsOf(cli);
+    expect(build!.context).toEqual([]);
+    expect(build!.recipe).toContain('ENV JAVA_HOME="/usr/lib/jvm/java-17-openjdk-arm64"');
+    expect(build!.recipe).toContain('RUN ["/bin/sh","-eux","-c","apt-get update\\napt-get install -y openjdk-17-jdk"]');
+    const [run] = cli.callsOf("run");
+    const image = run![run!.indexOf("--entrypoint") + 2]!;
+    expect(image).toStartWith("mirador-sandbox-setup:room-room-1-");
+    expect(cli.ranOnce.filter(isBaseCheck).map(imageOfRun)).toEqual([image]);
+    expect(cli.ranOnce.filter(isAgentCheck).map(imageOfRun)).toEqual([image]);
+    expect(launched.command).toContain(`PATH=/opt/mirador/claude-2.1.330/bin:/usr/lib/jvm/java-17-openjdk-arm64/bin:/usr/bin:/bin:${dirname(BUN_IN_VM)}:${NODE_FOLDER_IN_VM}`);
+    const steps = toldWithSteps.findLast(({ setup }) => setup.steps)!.setup.steps!;
+    expect(steps.map(({ piece }) => piece.kind)).toEqual(["service", "base-build", "tool", "tool", "tool", "setup-build", "setup-check", "tool", "setup-agent-check"]);
+
+    launched.gone!();
+    await sandboxes.stopAll();
+    (await sandboxes.launch(agentIn(workspace))).gone!();
+    expect(setupBuildsOf(cli)).toHaveLength(1);
+    expect(cli.ranOnce.filter(isBaseCheck)).toHaveLength(1);
+    await sandboxes.stopAll();
+  });
+
+  test.skipIf(!RUNS_SANDBOXES)("builds again once its setup changes, and its images built before go, but none of another sandbox's", async () => {
+    const workspace = repository();
+    let setup: ImageSetup | null = JDK;
+    const { host } = hostFor(workspace, () => null, (owner) => (sameOwner(owner, ROOM) ? setup : null));
+    const cli = new FakeContainerCli();
+    cli.images.add("docker.io/library/mirador-sandbox-setup:workspace-w1-0123456789ab");
+    const sandboxes = new Sandboxes(new AppleContainer(cli, AVAILABLE), host, IDLE_STOP_MS);
+
+    (await sandboxes.launch(agentIn(workspace))).gone!();
+    const [first] = setupImagesOf(cli).filter((name) => name.includes(":room-"));
+    await sandboxes.stopAll();
+    setup = { ...JDK, env: { JAVA_HOME: "/usr/lib/jvm/java-21" } };
+    (await sandboxes.launch(agentIn(workspace))).gone!();
+    await sandboxes.stopAll();
+
+    expect(setupBuildsOf(cli)).toHaveLength(2);
+    await until(() => !cli.images.has(first!));
+    expect(setupImagesOf(cli)).toHaveLength(2);
+    expect(setupImagesOf(cli)).toContain("docker.io/library/mirador-sandbox-setup:workspace-w1-0123456789ab");
+
+    setup = null;
+    (await sandboxes.launch(agentIn(workspace))).gone!();
+    await sandboxes.stopAll();
+    await until(() => setupImagesOf(cli).length === 1);
+    expect(setupBuildsOf(cli)).toHaveLength(2);
+  });
+
+  test("whose build fails fails its own agents alone, with the last of what the build said, and is built again on the next start", async () => {
+    const workspace = repository();
+    const { host, owned, toldWithSteps } = hostFor(workspace, () => null, jdkForTheRoom(JDK));
+    const cli = new FakeContainerCli();
+    cli.failing = (args) => (args[0] === "build" && !args.includes(BASE_RECIPE) ? "#7 0.21 + apt-get install -y openjdk-17-jdk\nE: Unable to locate package openjdk-17-jdk" : null);
+    const sandboxes = new Sandboxes(new AppleContainer(cli, AVAILABLE), host, IDLE_STOP_MS);
+    const problem = { kind: "build-failed", said: "#7 0.21 + apt-get install -y openjdk-17-jdk\nE: Unable to locate package openjdk-17-jdk" } as const;
+
+    await expect(sandboxes.launch(agentIn(workspace))).rejects.toMatchObject(notReady({ kind: "setup-image-unusable", problem }));
+    expect(owned.at(-1)).toEqual({ owner: ROOM, setup: { stage: "failed", unusableSetup: problem } });
+    const failed = toldWithSteps.findLast((each) => sameOwner(each.owner, ROOM))!.setup.steps!.filter(({ state }) => state === "failed");
+    expect(failed.map(({ piece }) => piece.kind)).toEqual(["setup-build"]);
+    (await sandboxes.launch(agentIn(workspace, { owner: workspaceSandbox("w1") }))).gone!();
+
+    cli.failing = () => null;
+    (await sandboxes.launch(agentIn(workspace))).gone!();
+    await sandboxes.stopAll();
+  });
+
+  test("whose image lacks what the agents need says so of the image its setup made", async () => {
+    const workspace = repository();
+    const { host } = hostFor(workspace, () => null, jdkForTheRoom({ setup: ["apt-get remove -y git"], env: {} }));
+    const cli = new FakeContainerCli();
+    cli.checkSays = () => ({ exitCode: 0, output: "mirador-base-check\nlacks git\nPATH=/usr/bin:/bin", stdout: "" });
+    const sandboxes = new Sandboxes(new AppleContainer(cli, AVAILABLE), host, IDLE_STOP_MS);
+
+    await expect(sandboxes.launch(agentIn(workspace))).rejects.toMatchObject(notReady({ kind: "setup-image-unusable", problem: { kind: "lacks", needs: ["git"] } }));
+    await sandboxes.stopAll();
+  });
+
+  test("of a room or workspace that is gone has its images removed", async () => {
+    const { host } = hostFor(repository(), () => null, jdkForTheRoom(JDK));
+    const launcher = new FakeVmLauncher();
+    const sandboxes = new Sandboxes(launcher, host, IDLE_STOP_MS);
+
+    await sandboxes.ownerGone(ROOM);
+
+    expect(launcher.setupImagesRemoved).toEqual([{ owner: ROOM, kept: null }]);
   });
 });
 

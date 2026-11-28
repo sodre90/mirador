@@ -241,6 +241,7 @@ describe("the sandbox's VM", () => {
       atWork: () => ({ agents: ["builder"], conversationIds: [] }),
       setupChanged: () => {},
     baseImageOf: () => null,
+    imageSetupOf: () => null,
       heldChanged: (_, changes) => void held.push(changes),
       foldersOf: () => folders,
       networkOf: () => "closed" as const,
@@ -435,7 +436,7 @@ describe("the sandbox's VM", () => {
   });
 });
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
 const BUILDER = { harness: "claude" as const, profileId: "builder" };
 
 const builder: Profile = {

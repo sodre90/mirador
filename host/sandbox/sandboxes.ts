@@ -34,6 +34,8 @@ import {
   type SetupPiece,
   type SetupStep,
   type UnusableBase,
+  type ImageSetup,
+  type SetupImageProblem,
 } from "../../shared/sandbox.ts";
 import type { BusyWith, Conversation } from "../../shared/model.ts";
 import type { AgentLaunch } from "../acp/harness.ts";
@@ -47,7 +49,8 @@ import { HeldFiles, HeldFilesRefused, type HeldSandbox } from "./held-files.ts";
 import type { PlacesPutBack, PlacesRequest } from "./in-vm/held-places.ts";
 import { agentCheck, agentVerdictIn, baseCheck, CHECK_TIMEOUT_MS, verdictIn } from "./base-check.ts";
 import { lastLineOf } from "./container-cli.ts";
-import { BaseNotPulled, SetupFailed } from "./image.ts";
+import { BaseNotPulled, SetupBuildFailed, SetupFailed } from "./image.ts";
+import { setupBuildOf, type SetupBuild } from "./image-setup.ts";
 import { secretsOf, startModelProxy, type ModelRoute } from "./model-proxy.ts";
 import { startNetworkProxy, type NetworkProxy } from "./network-proxy.ts";
 import { entryOf, isInside, realOrAsIs, wayTo, type WayTo } from "./paths-on-disk.ts";
@@ -129,6 +132,8 @@ export interface SandboxHost {
   setupChanged(owner: SandboxOwner, setup: SandboxSetup): void;
   /** The owner's own image for the sandbox's VM to run on, as they named it; null for Mirador's base. */
   baseImageOf(owner: SandboxOwner): string | null;
+  /** What makes the image the sandbox's VM runs on out of its base image; null where it runs on the base image as it is. */
+  imageSetupOf(owner: SandboxOwner): ImageSetup | null;
   /** The sandbox's held changes, each time one comes or is answered, and whether it holds as many as it may. */
   heldChanged(owner: SandboxOwner, changes: HeldChange[], full: boolean): void;
   /** The folders of this computer the owner added to the sandbox, oldest first. */
@@ -349,6 +354,8 @@ export class Sandboxes {
   private toldEveryOne: SandboxSetup | null = null;
   /** What of the setup is ready on this computer, by piece: the runtime, the base images, each owner's checked, and each tool. */
   private readonly ready = new Map<string, unknown>();
+  /** The image each owner's setup made that its VMs run on, by the owner's key, as this host last removed the others. */
+  private readonly setupImageKept = new Map<string, string | null>();
   /** The last piece of setup asked for: each is set up once the one before is over, one at a time. */
   private settingUp: Promise<unknown> = Promise.resolve();
   /** The piece of setup being made now, whichever sandbox asked for it first, and since when. */
@@ -750,6 +757,8 @@ export class Sandboxes {
     [...this.stoppedHeld].filter((held) => held.owners().length === 0).forEach((held) => this.stoppedHeld.delete(held));
     this.folderStarts.delete(ownerKey(owner));
     this.setups.delete(ownerKey(owner));
+    this.setupImageKept.delete(ownerKey(owner));
+    this.launcher.removeSetupImages(owner, null).catch(() => {});
     this.host.heldChanged(owner, [], false);
   }
 
@@ -1233,10 +1242,27 @@ export class Sandboxes {
 
   /** Whether every piece of setup a VM of the owner's agent needs is ready, as far as this host knows. */
   private readyFor(owner: SandboxOwner, agent: AgentTools | null) {
+    const { name, setup, build, checkedOwn } = this.imagePlanOf(owner);
+    const baseKeys = name === null ? [DEFAULT_BASE] : [ownBaseKey(name)];
+    const setupKeys = setup === null ? [] : [build ? setupBuildStep(build).key : SETUP_NOT_BUILT];
+    const checkKeys = checkedOwn ? [checkKey(checkedOwn)] : [];
+    return [RUNTIME, ...baseKeys, ...setupKeys, ...checkKeys, ...toolsOf(agent).map(toolKey)].every((key) => this.ready.has(key));
+  }
+
+  /**
+   * The image the owner's VMs run on, as far as this host knows it: the owner's base image, as they named it, here or not
+   * yet; what their setup makes of it, which is built once the base image is here; and the image the agents' needs are
+   * checked on, where it is the owner's base or the one their setup made.
+   */
+  private imagePlanOf(owner: SandboxOwner) {
     const name = this.host.baseImageOf(owner);
+    const setup = this.host.imageSetupOf(owner);
     const own = name === null ? undefined : (this.ready.get(ownBaseKey(name)) as OwnBase | undefined);
-    const baseKeys = name === null ? [DEFAULT_BASE] : [ownBaseKey(name), ...(own ? [checkKey(own)] : [])];
-    return [RUNTIME, ...baseKeys, ...toolsOf(agent).map(toolKey)].every((key) => this.ready.has(key));
+    const from = name === null ? (this.ready.get(DEFAULT_BASE) as BaseImage | undefined) : own;
+    const build = setup && from ? buildOn(owner, name, from, setup) : null;
+    const setUp = build ? (this.ready.get(setupBuildStep(build).key) as OwnBase | undefined) : undefined;
+    const checked: CheckedImage | null = setup ? SETUP_IMAGE : name === null ? null : { kind: "base", name };
+    return { name, setup, own, build, checked, checkedOwn: setup ? setUp : own };
   }
 
   /**
@@ -1249,19 +1275,26 @@ export class Sandboxes {
     try {
       await this.piece(serviceStep(this.runtimeKind()), () => this.launcher.prepare(this.toEveryOnePreparing));
       const name = this.host.baseImageOf(owner);
+      const setup = this.host.imageSetupOf(owner);
       const own = name === null ? null : await this.ownBaseHere(owner, name);
       const defaultBase = own ? null : await this.piece(BASE_BUILD_STEP, () => this.launcher.defaultBase(this.toEveryOnePreparing));
       for (const tool of TOOLS_OF_EVERY_VM) await this.piece(toolStep(tool), () => this.installed(tool));
-      const base = own ? await this.checked(owner, name!, own) : defaultBase!;
+      const setUp = setup ? await this.setUpImage(owner, buildOn(owner, name, own ?? defaultBase!, setup)) : null;
+      const checkedImage: [CheckedImage, OwnBase] | null = setUp ? [SETUP_IMAGE, setUp] : own ? [{ kind: "base", name: name! }, own] : null;
+      const base = checkedImage ? await this.checked(owner, ...checkedImage) : defaultBase!;
       if (agent) await this.piece(toolStep(toolOfAgent(agent)), () => this.installed(toolOfAgent(agent)));
-      if (own && agent) await this.runsAgent(owner, name!, own, agent);
+      if (checkedImage && agent) await this.runsAgent(owner, ...checkedImage, agent);
+      this.removeOtherSetupImages(owner, setUp?.image ?? null);
       if (preparing.launches === 1 && this.setupOf(owner).stage !== "ready") this.tell(owner, { stage: "ready" });
       return base;
     } catch (error) {
       const unusableBase = error instanceof BaseUnusable ? error.unusable : null;
+      const unusableSetup = error instanceof SetupUnusable ? error.problem : null;
       const problem = messageOf(error);
-      this.tell(owner, unusableBase ? { stage: "failed", unusableBase } : { stage: "failed", problem });
-      throw new SandboxNotReady(unusableBase ? { kind: "base-image-unusable", ...unusableBase } : { kind: "setup-failed", cause: problem });
+      this.tell(owner, unusableBase ? { stage: "failed", unusableBase } : unusableSetup ? { stage: "failed", unusableSetup } : { stage: "failed", problem });
+      throw new SandboxNotReady(
+        unusableBase ? { kind: "base-image-unusable", ...unusableBase } : unusableSetup ? { kind: "setup-image-unusable", problem: unusableSetup } : { kind: "setup-failed", cause: problem },
+      );
     } finally {
       this.stopPreparing(owner, agent);
     }
@@ -1273,17 +1306,17 @@ export class Sandboxes {
    * check's step is known by the content of the owner's image, so it has no key before the image is pulled.
    */
   private stepsOf(owner: SandboxOwner, agents: (AgentTools | null)[]): PlannedStep[] {
-    const name = this.host.baseImageOf(owner);
-    const own = name === null ? undefined : (this.ready.get(ownBaseKey(name)) as OwnBase | undefined);
+    const { name, setup, build, checked, checkedOwn } = this.imagePlanOf(owner);
     const ofAgents = [...new Map(agents.flatMap((agent) => (agent ? [[toolKey(toolOfAgent(agent)), agent] as const] : []))).values()];
-    const checkedOnOwn = (agent: AgentTools): PlannedStep[] =>
-      name === null || nativeProgramInVm(agent) === null ? [] : [own ? agentCheckStep(own, name, toolOfAgent(agent)) : { key: null, piece: { kind: "agent-check", image: name, tool: toolOfAgent(agent) } }];
+    const checkedOnImage = (agent: AgentTools): PlannedStep[] =>
+      checked === null || nativeProgramInVm(agent) === null ? [] : [checkedOwn ? agentCheckStep(checkedOwn, checked, toolOfAgent(agent)) : { key: null, piece: agentCheckPiece(checked, toolOfAgent(agent)) }];
     return [
       serviceStep(this.runtimeKind()),
       ...(name === null ? [BASE_BUILD_STEP] : [{ key: ownBaseKey(name), piece: { kind: "base-pull", image: name } } satisfies PlannedStep]),
       ...TOOLS_OF_EVERY_VM.map(toolStep),
-      ...(name === null ? [] : [own ? baseCheckStep(own, name) : { key: null, piece: { kind: "base-check", image: name } } satisfies PlannedStep]),
-      ...ofAgents.flatMap((agent) => [toolStep(toolOfAgent(agent)), ...checkedOnOwn(agent)]),
+      ...(setup === null ? [] : [build ? setupBuildStep(build) : ({ key: null, piece: { kind: "setup-build" } } satisfies PlannedStep)]),
+      ...(checked === null ? [] : [checkedOwn ? checkStep(checkedOwn, checked) : { key: null, piece: checkPiece(checked) }]),
+      ...ofAgents.flatMap((agent) => [toolStep(toolOfAgent(agent)), ...checkedOnImage(agent)]),
     ];
   }
 
@@ -1367,27 +1400,46 @@ export class Sandboxes {
    * The owner's base image to run on, once a check of its content found what the agents need in it: checked once for
    * each content, whatever it found, as that never changes; a check that didn't get to its end is tried again.
    */
-  private async checked(owner: SandboxOwner, name: string, own: OwnBase): Promise<BaseImage> {
-    const verdict = await this.checkOnce(baseCheckStep(own, name), owner, name, baseCheck(own.image, this.tools.root), verdictIn);
-    if ("lacks" in verdict) throw new BaseUnusable({ image: name, problem: { kind: "lacks", needs: verdict.lacks } });
+  private async checked(owner: SandboxOwner, image: CheckedImage, own: OwnBase): Promise<BaseImage> {
+    const verdict = await this.checkOnce(checkStep(own, image), owner, image, baseCheck(own.image, this.tools.root), verdictIn);
+    if ("lacks" in verdict) throw unusable(image, { kind: "lacks", needs: verdict.lacks });
     return { image: own.image, path: verdict.path };
   }
 
+  /**
+   * The image the owner's setup makes, built once for each base and setup, how far the build got told to the owner alone,
+   * as no other sandbox takes that step.
+   */
+  private async setUpImage(owner: SandboxOwner, build: SetupBuild): Promise<OwnBase> {
+    try {
+      return await this.piece(setupBuildStep(build), () => this.launcher.setUpImage(build, (setup) => this.tell(owner, setup)));
+    } catch (error) {
+      throw error instanceof SetupBuildFailed ? new SetupUnusable({ kind: "build-failed", said: error.message }) : error;
+    }
+  }
+
+  /** The images the owner's setup built before go, but the one its VMs run on now: once in each run of the host, and each time that one changes. */
+  private removeOtherSetupImages(owner: SandboxOwner, kept: string | null) {
+    if (this.setupImageKept.get(ownerKey(owner)) === kept) return;
+    this.setupImageKept.set(ownerKey(owner), kept);
+    this.launcher.removeSetupImages(owner, kept).catch(() => {});
+  }
+
   /** Whether the agent kind's own program, at its version, runs on the owner's base image, where it is one of its own: checked once for each content. */
-  private async runsAgent(owner: SandboxOwner, name: string, own: OwnBase, agent: AgentTools) {
+  private async runsAgent(owner: SandboxOwner, image: CheckedImage, own: OwnBase, agent: AgentTools) {
     const program = nativeProgramInVm(agent);
     if (program === null) return;
-    const verdict = await this.checkOnce(agentCheckStep(own, name, toolOfAgent(agent)), owner, name, agentCheck(own.image, this.tools.root, program), agentVerdictIn);
-    if ("fails" in verdict) throw new BaseUnusable({ image: name, problem: { kind: "agent-fails", harness: agent.harness, version: agent.version, cause: verdict.fails } });
+    const verdict = await this.checkOnce(agentCheckStep(own, image, toolOfAgent(agent)), owner, image, agentCheck(own.image, this.tools.root, program), agentVerdictIn);
+    if ("fails" in verdict) throw unusable(image, { kind: "agent-fails", harness: agent.harness, version: agent.version, cause: verdict.fails });
   }
 
   /** A check of the owner's base image, run once for each content, whatever it found; one that didn't get to its end is tried again. */
-  private checkOnce<T>(step: TakenStep, owner: SandboxOwner, name: string, check: ThrowawayRun, verdictIn: (output: string) => T | null): Promise<T> {
+  private checkOnce<T>(step: TakenStep, owner: SandboxOwner, image: CheckedImage, check: ThrowawayRun, verdictIn: (output: string) => T | null): Promise<T> {
     return this.piece(step, async () => {
-      this.tell(owner, { stage: "checking-image", image: name });
+      this.tell(owner, { stage: "checking-image", ...(image.kind === "base" && { image: image.name }) });
       const ran = await this.launcher.runOnce(check, CHECK_TIMEOUT_MS);
       const found = verdictIn(ran.output);
-      if (found === null) throw new BaseUnusable({ image: name, problem: { kind: "could-not-check", cause: lastLineOf(ran.output) || `exit ${ran.exitCode}` } });
+      if (found === null) throw unusable(image, { kind: "could-not-check", cause: lastLineOf(ran.output) || `exit ${ran.exitCode}` });
       return found;
     });
   }
@@ -1516,10 +1568,32 @@ class BaseUnusable extends Error {
   }
 }
 
+/** The image the owner's setup makes is no use to its agents: why. */
+class SetupUnusable extends Error {
+  constructor(readonly problem: SetupImageProblem) {
+    super(`the image the setup makes is no use: ${problem.kind}`);
+  }
+}
+
+/** Which image the agents' needs are checked on: the owner's base image, by the name they gave it, or the one their setup made. */
+type CheckedImage = { kind: "base"; name: string } | { kind: "setup" };
+
+const SETUP_IMAGE: CheckedImage = { kind: "setup" };
+
+/** What a check found wrong with the image, of the base image or of the one the setup made. */
+const unusable = (image: CheckedImage, problem: Extract<SetupImageProblem, { kind: "lacks" | "agent-fails" | "could-not-check" }>) =>
+  image.kind === "base" ? new BaseUnusable({ image: image.name, problem }) : new SetupUnusable(problem);
+
+/** The base image the owner's setup builds on: theirs, by the name the runtime pulled, or Mirador's, by its tag, which is its content. */
+const buildOn = (owner: SandboxOwner, name: string | null, from: BaseImage | OwnBase, setup: ImageSetup) =>
+  setupBuildOf(owner, { image: name === null ? from.image : fullImageName(name), content: "content" in from ? from.content : from.image }, setup);
+
 const RUNTIME = "runtime";
 const DEFAULT_BASE = "base:default";
 const ownBaseKey = (name: string) => `base:${fullImageName(name)}`;
 const checkKey = ({ content }: OwnBase) => `checked:${content}`;
+/** No key of a piece made: a setup's build, which has none before the base image is here. */
+const SETUP_NOT_BUILT = "setup:not-built";
 const TOOL_KEY = "tool:";
 const toolKey = (tool: SandboxTool) => `${TOOL_KEY}${tool.kind}${"version" in tool ? `-${tool.version}` : ""}`;
 const isToolKey = (key: string) => key.startsWith(TOOL_KEY);
@@ -1535,8 +1609,11 @@ type TakenStep = PlannedStep & { key: string };
 const serviceStep = (runtime: SandboxKind): TakenStep => ({ key: RUNTIME, piece: { kind: "service", runtime } });
 const BASE_BUILD_STEP: TakenStep = { key: DEFAULT_BASE, piece: { kind: "base-build" } };
 const toolStep = (tool: SandboxTool): TakenStep => ({ key: toolKey(tool), piece: { kind: "tool", tool } });
-const baseCheckStep = (own: OwnBase, name: string): TakenStep => ({ key: checkKey(own), piece: { kind: "base-check", image: name } });
-const agentCheckStep = (own: OwnBase, name: string, tool: SandboxTool): TakenStep => ({ key: `${checkKey(own)}:${toolKey(tool)}`, piece: { kind: "agent-check", image: name, tool } });
+const setupBuildStep = ({ tag }: SetupBuild): TakenStep => ({ key: `setup:${tag}`, piece: { kind: "setup-build" } });
+const checkPiece = (image: CheckedImage): SetupPiece => (image.kind === "base" ? { kind: "base-check", image: image.name } : { kind: "setup-check" });
+const agentCheckPiece = (image: CheckedImage, tool: SandboxTool): SetupPiece => (image.kind === "base" ? { kind: "agent-check", image: image.name, tool } : { kind: "setup-agent-check", tool });
+const checkStep = (own: OwnBase, image: CheckedImage): TakenStep => ({ key: checkKey(own), piece: checkPiece(image) });
+const agentCheckStep = (own: OwnBase, image: CheckedImage, tool: SandboxTool): TakenStep => ({ key: `${checkKey(own)}:${toolKey(tool)}`, piece: agentCheckPiece(image, tool) });
 
 const STAGE_OF_PIECE: Record<SetupPiece["kind"], SandboxSetupStage> = {
   service: "starting-service",
@@ -1545,6 +1622,9 @@ const STAGE_OF_PIECE: Record<SetupPiece["kind"], SandboxSetupStage> = {
   "base-check": "checking-image",
   tool: "installing-tool",
   "agent-check": "checking-image",
+  "setup-build": "building-image",
+  "setup-check": "checking-image",
+  "setup-agent-check": "checking-image",
 };
 
 /** What a sandbox hears of a piece as it starts being made, before the piece tells more of itself. */

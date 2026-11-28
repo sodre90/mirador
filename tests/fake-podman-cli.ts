@@ -1,4 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
 import type { ContainerCli, ContainerRun, ContainerRunOptions } from "../host/sandbox/container-cli.ts";
+import { BASE_RECIPE } from "../host/sandbox/image.ts";
 import { agentCheckFinding, checkFinding, imageOfRun, isAgentCheck, isBaseCheck } from "./fake-container-cli.ts";
 import { runHere } from "./in-vm-here.ts";
 import { mountsOfRun } from "./guard-told.ts";
@@ -32,6 +34,8 @@ export class FakePodmanCli implements ContainerCli {
   /** Containers that `rm` leaves where they are. */
   readonly staying = new Set<string>();
   buildSteps = 8;
+  /** The recipe of each build, as its file said while it ran, and what its context folder held. */
+  readonly builds: { recipe: string; context: string[] }[] = [];
   /** What the registry has, by full name: each image's ID once pulled. */
   readonly registry = new Map<string, string>();
   /** The ID of each image pulled here, by its name. */
@@ -79,9 +83,16 @@ export class FakePodmanCli implements ContainerCli {
     return failed(`unknown command ${command}`);
   }
 
+  /** Notes the build's recipe and context, and whether it is Mirador's base, which builds on Debian, pulled for it. */
+  protected builtFromBase(args: string[]) {
+    const recipeFile = valueAfter(args, "-f");
+    this.builds.push({ recipe: readFileSync(recipeFile, "utf8"), context: readdirSync(args.at(-1)!) });
+    if (recipeFile === BASE_RECIPE) this.images.add(DEBIAN_IMAGE);
+  }
+
   private build(args: string[], { onLine }: ContainerRunOptions) {
+    this.builtFromBase(args);
     onLine?.(`STEP 1/${this.buildSteps}: FROM ${DEBIAN_IMAGE}`);
-    this.images.add(DEBIAN_IMAGE);
     Array.from({ length: this.buildSteps - 1 }, (_, index) => index + 2).forEach((step) => onLine?.(`STEP ${step}/${this.buildSteps}: RUN something`));
     onLine?.("COMMIT");
     this.images.add(localName(valueAfter(args, "-t")));

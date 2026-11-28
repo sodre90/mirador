@@ -5,7 +5,8 @@
  * e2e/fake-acp-agent.ts on this computer, in the folder `-w` names, with only the values `-e` names, and runs the
  * script that puts held files back in a VM here, from host/sandbox/in-vm; what it runs ends with the VM. A throwaway
  * `run`, which installs a tool, installs nothing and succeeds. With FAKE_CONTAINER_BUILD_HELD_BY, the base image's build
- * stops after its second step until that file exists; with FAKE_CONTAINER_INSTALL_HELD_BY, so does Claude Code's install.
+ * stops after its second step until that file exists; with FAKE_CONTAINER_INSTALL_HELD_BY, so does Claude Code's install,
+ * and with FAKE_CONTAINER_SETUP_HELD_BY, the build of an owner's setup before its commands.
  * A pull gets any image but one whose name has /missing in it, saying how far it got as `--progress plain` does; with
  * FAKE_CONTAINER_PULL_HELD_BY, one whose name has /dev: in it stops at 40% until that file exists, and with
  * FAKE_CONTAINER_UNPACK_HELD_BY, at 60% of its unpacking; with FAKE_CONTAINER_INSTALLER_PULL_HELD_BY, the pull of the
@@ -58,11 +59,36 @@ async function waitForFile(path: string | undefined) {
 
 async function build() {
   const tag = valueAfter("-t");
+  if (tag.startsWith("mirador-sandbox-setup:")) return buildSetup(tag, readFileSync(valueAfter("-f"), "utf8"));
   console.log("#1 [internal] load build definition from base.Containerfile");
   console.log("#5 [1/3] FROM docker.io/library/debian:bookworm-slim");
   console.log("#6 [2/3] RUN apt-get update");
   await waitForFile(process.env.FAKE_CONTAINER_BUILD_HELD_BY);
   console.log("#7 [3/3] RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +");
+  change((state) => state.images.push(tag));
+}
+
+/**
+ * An owner's setup, built as its recipe says, which setup-builds.log keeps: each command said as `sh -x` says it, and a
+ * package named no-such-… not found, as apt-get says, which fails the build.
+ */
+async function buildSetup(tag: string, recipe: string) {
+  appendFileSync(join(stateFolder, "setup-builds.log"), `${JSON.stringify(recipe)}\n`);
+  const runLine = /^RUN (.*)$/m.exec(recipe)?.[1];
+  const commands = runLine ? (JSON.parse(runLine) as string[]).at(-1)!.split("\n") : [];
+  console.log("#1 [internal] load build definition from Containerfile");
+  console.log(`#5 [1/2] ${/^FROM .*$/m.exec(recipe)![0]}`);
+  console.log("#6 [2/2] RUN /bin/sh -eux -c ...");
+  await waitForFile(process.env.FAKE_CONTAINER_SETUP_HELD_BY);
+  for (const command of commands) {
+    console.log(`#6 0.21 + ${command}`);
+    const missing = /install -y (no-such-\S+)/.exec(command)?.[1];
+    if (missing) {
+      console.log(`#6 0.48 E: Unable to locate package ${missing}`);
+      console.error(`Error: failed to solve: process "/bin/sh -eux -c ..." did not complete successfully: exit code: 100`);
+      process.exit(1);
+    }
+  }
   change((state) => state.images.push(tag));
 }
 

@@ -2,12 +2,23 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Conversation, Profile } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import {
+  ENV_MOST,
+  ENV_VALUE_MOST,
+  envText,
+  envTextIn,
   HELD_CHANGES_MOST,
+  imageSetupOf,
   isImageName,
   narrowsSandbox,
   roomSandbox,
+  SANDBOX_FILE,
   SANDBOX_NETWORKS,
+  sameImageSetup,
+  sandboxFileText,
+  SETUP_MOST,
+  setupIn,
   sharesKernel,
+  type EnvLineProblem,
   type HeldChange,
   type HeldChangeAnswer,
   type HeldChangeText,
@@ -19,6 +30,7 @@ import {
   type SandboxSetup,
 } from "../shared/sandbox.ts";
 import { DiffView } from "./Chat.tsx";
+import { CopyButton } from "./CopyButton.tsx";
 import { SetupSteps } from "./SandboxSetupSteps.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
@@ -179,6 +191,88 @@ export function BaseImageField({
 }
 
 /** What a sandbox sharing this computer's kernel keeps the agents from, and what not, said before it is turned on. */
+/**
+ * What makes the image the sandbox runs on out of its base image: shell commands and variables, used once the owner says
+ * so and only where each line of the variables gives one a setup may; and the same as the file a repository describes it in.
+ */
+function envLineProblemText({ line, name, problem }: EnvLineProblem) {
+  switch (problem) {
+    case "not-a-name":
+      return words.imageSetup.notAVariable(line);
+    case "set-by-sandbox":
+      return words.imageSetup.setBySandbox(name);
+    case "value-too-long":
+      return words.imageSetup.valueTooLong(name, ENV_VALUE_MOST);
+    case "past-the-most":
+      return words.imageSetup.pastTheMost(line, ENV_MOST);
+  }
+}
+
+function ImageSetupField({ id, setting, disabled, onUse }: { id: string; setting: SandboxSetting; disabled: boolean; onUse: (setup: Pick<SandboxSetting, "setup" | "env">) => void }) {
+  const savedCommands = setting.setup.join("\n");
+  const savedVariables = envText(setting.env);
+  const [commands, setCommands] = useState(savedCommands);
+  const [variables, setVariables] = useState(savedVariables);
+  const typingAidAttributes = useTypingAidAttributes();
+  useEffect(() => {
+    setCommands(savedCommands);
+    setVariables(savedVariables);
+  }, [savedCommands, savedVariables]);
+  const setup = setupIn(commands.split("\n"));
+  const { env, problems } = envTextIn(variables);
+  const tooLong = commands.length > SETUP_MOST;
+  const usable = problems.length === 0 && !tooLong;
+  const changed = !sameImageSetup({ setup, env }, setting);
+  const [commandsId, variablesId] = [`${id}-sandbox-setup-commands`, `${id}-sandbox-setup-variables`];
+  const use = () => {
+    if (usable && changed) onUse({ setup, env });
+  };
+  return (
+    <div className="room-sandbox-image-setup">
+      <label htmlFor={commandsId}>{words.imageSetup.label}</label>
+      <textarea
+        {...typingAidAttributes}
+        id={commandsId}
+        rows={4}
+        value={commands}
+        placeholder={words.imageSetup.placeholder}
+        spellCheck={false}
+        aria-invalid={tooLong}
+        disabled={disabled}
+        onChange={(event) => setCommands(event.target.value)}
+      />
+      <p className="hint">{words.imageSetup.hint}</p>
+      <label htmlFor={variablesId}>{words.imageSetup.variablesLabel}</label>
+      <textarea
+        {...typingAidAttributes}
+        id={variablesId}
+        rows={2}
+        value={variables}
+        placeholder={words.imageSetup.variablesPlaceholder}
+        spellCheck={false}
+        aria-invalid={problems.length > 0}
+        disabled={disabled}
+        onChange={(event) => setVariables(event.target.value)}
+      />
+      <p className="hint">{words.imageSetup.variablesHint}</p>
+      {(tooLong || problems.length > 0) && (
+        <ul className="room-sandbox-image-setup-invalid" role="alert">
+          {tooLong && <li>{words.imageSetup.tooLong(SETUP_MOST)}</li>}
+          {problems.map(({ line, name, problem }) => (
+            <li key={line}>{envLineProblemText({ line, name, problem })}</li>
+          ))}
+        </ul>
+      )}
+      <div className="room-sandbox-image-setup-actions">
+        <button type="button" disabled={disabled || !usable || !changed} onClick={use}>
+          {words.imageSetup.save}
+        </button>
+        {imageSetupOf(setting) && <CopyButton text={sandboxFileText(setting)} label={words.imageSetup.copyFile(SANDBOX_FILE)} />}
+      </div>
+    </div>
+  );
+}
+
 function SharedKernelWarning({
   kind,
   withoutSelinux,
@@ -425,6 +519,7 @@ export function SandboxSwitch({
             disabled={pending !== null}
             onUse={(baseImage) => choose({ ...shown, baseImage })}
           />
+          <ImageSetupField id={id} setting={shown} disabled={pending !== null} onUse={(setup) => choose({ ...shown, ...setup })} />
           {folders}
         </>
       )}

@@ -54,6 +54,7 @@ function computer({ planLookedAtMs = 60_000 } = {}) {
     atWork: (owner) => ({ agents: of(atWork, owner, []), conversationIds: of(atWork, owner, []).map((agent) => `conversation of ${agent}`) }),
     setupChanged: () => {},
     baseImageOf: () => null,
+    imageSetupOf: () => null,
     heldChanged: (owner, changes, full) => void told.set(ownerKey(owner), { changes, full }),
     foldersOf: (owner) => of(folders, owner, []),
     networkOf: () => "closed",

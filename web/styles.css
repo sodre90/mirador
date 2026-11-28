@@ -12392,6 +12392,33 @@ select.room-agent-choice-select:focus-visible {
   color: var(--danger);
 }
 
+.room-sandbox-image-setup {
+  display: grid;
+  gap: 4px;
+  padding-left: 26px;
+}
+
+.room-sandbox-image-setup > :is(label, p, ul) {
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.room-sandbox-image-setup textarea {
+  min-width: 0;
+  font-family: var(--mono);
+  resize: vertical;
+}
+
+.room-sandbox-image-setup-invalid {
+  padding-left: 16px;
+  color: var(--danger);
+}
+
+.room-sandbox-image-setup-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .room-sandbox-setup {
   display: flex;
   flex-direction: column;
@@ -12597,6 +12624,8 @@ select.room-agent-choice-select:focus-visible {
 .sandbox-setup-problem {
   margin: 0;
   color: var(--danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .sandbox-setup-card {

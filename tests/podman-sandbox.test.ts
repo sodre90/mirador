@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { roomSandbox, type SandboxAvailability, type SandboxNotReadyWhy, type SandboxSetup } from "../shared/sandbox.ts";
+import { roomSandbox, type ImageSetup, type SandboxAvailability, type SandboxNotReadyWhy, type SandboxSetup } from "../shared/sandbox.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
 import { BASE_IMAGE_NAME } from "../host/sandbox/image.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
@@ -30,7 +30,7 @@ function repository() {
   return realpathSync.native(folder);
 }
 
-function hostFor(workspace: string, baseImage: string | null = null) {
+function hostFor(workspace: string, baseImage: string | null = null, imageSetup: ImageSetup | null = null) {
   const setups: SandboxSetup[] = [];
   const host: SandboxHost = {
     dataDir: join(scratch, `data-${crypto.randomUUID()}`),
@@ -39,6 +39,7 @@ function hostFor(workspace: string, baseImage: string | null = null) {
     atWork: () => ({ agents: ["builder"], conversationIds: [] }),
     setupChanged: (_, setup) => setups.push(setup),
     baseImageOf: () => baseImage,
+    imageSetupOf: () => imageSetup,
     heldChanged: () => {},
     foldersOf: () => [],
     networkOf: () => "closed" as const,
@@ -66,6 +67,9 @@ const agentIn = (workspace: string, changes: Partial<AgentInSandbox> = {}): Agen
 const notReady = (why: Partial<SandboxNotReadyWhy>) => ({ problem: { code: "sandbox-not-ready", why } });
 
 const valueAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+const until = async (holds: () => boolean) => {
+  for (const started = Date.now(); Date.now() - started < 5_000 && !holds(); ) await Bun.sleep(5);
+};
 const valuesAfter = (args: string[], flag: string) => args.flatMap((arg, index) => (args[index - 1] === flag ? [arg] : []));
 const mountedAt = (run: string[], target: string) => mountsOfRun(run).find((mount) => mount.target === target)!.source;
 const modeOf = (path: string) => statSync(path).mode & 0o777;
@@ -255,6 +259,30 @@ describe("a room's sandbox on rootless Podman", () => {
 
     expect(Date.now() - startedAt).toBeLessThan(5_000);
     expect(cli.callsOf("exec")).toEqual([]);
+    await sandboxes.stopAll();
+  });
+
+  test.skipIf(!RUNS_SANDBOXES)("builds the owner's setup on Mirador's base from its recipe alone, checks it and runs on it, and removes the owner's setup images of other recipes, but no other owner's", async () => {
+    const workspace = repository();
+    const { host } = hostFor(workspace, null, { setup: ["apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17" } });
+    const cli = new FakePodmanCli();
+    const [before, others] = ["localhost/mirador-sandbox-setup:room-room-1-0123456789ab", "localhost/mirador-sandbox-setup:workspace-w1-0123456789ab"];
+    [before, others].forEach((name) => cli.images.add(name));
+    const sandboxes = new Sandboxes(new Podman(cli, PLAIN), host, IDLE_STOP_MS);
+
+    (await sandboxes.launch(agentIn(workspace))).gone!();
+
+    const setupBuild = cli.builds.at(-1)!;
+    expect(setupBuild.recipe).toStartWith(`FROM ${BASE_IMAGE_NAME}:`);
+    expect(setupBuild.recipe).toContain('RUN ["/bin/sh","-eux","-c","apt-get install -y openjdk-17-jdk"]');
+    expect(setupBuild.context).toEqual([]);
+    expect(cli.callsOf("build").at(-1)).toContain("--layers=false");
+    const [run] = cli.callsOf("run");
+    const image = run![run!.indexOf("--entrypoint") + 2]!;
+    expect(image).toMatch(/^mirador-sandbox-setup:room-room-1-[0-9a-f]{12}$/);
+    expect(cli.ranOnce.filter(isBaseCheck).map(imageOfRun)).toEqual([image]);
+    await until(() => !cli.images.has(before));
+    expect([...cli.images].filter((name) => name.includes("mirador-sandbox-setup:"))).toEqual([others, `localhost/${image}`]);
     await sandboxes.stopAll();
   });
 

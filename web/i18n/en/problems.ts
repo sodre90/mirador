@@ -531,6 +531,12 @@ export const problems = {
     lacks: (image: string, needs: string[]) => `The sandbox's base image ${image} lacks what the agents need: ${needs.join(", ")}.`,
     "agent-fails": (image: string, agent: string, version: string, cause: string) => `${agent} ${version} doesn't run on the sandbox's base image ${image}: ${cause}`,
   },
+  sandboxSetupImageUnusable: {
+    "build-failed": (said: string) => `The sandbox's setup commands failed:\n${said}`,
+    "could-not-check": (cause: string) => `The image the sandbox's setup made could not be checked: ${cause}`,
+    lacks: (needs: string[]) => `The image the sandbox's setup made lacks what the agents need: ${needs.join(", ")}.`,
+    "agent-fails": (agent: string, version: string, cause: string) => `${agent} ${version} doesn't run on the image the sandbox's setup made: ${cause}`,
+  },
   baseImageNeeds: { bash: "bash", git: "git", glibc: "a glibc for this computer's processor, which Bun and Node.js run on" } satisfies Record<BaseImageNeed, string>,
   sandboxNotReadyInTime: (seconds: number) => `It did not get ready within ${seconds} s.`,
   sandboxNoAgentVersion: (program: string) => `Mirador could not tell which version of ${program} to put in it.`,

@@ -503,6 +503,12 @@ export const problems: Messages["problems"] = {
     lacks: (image: string, needs: string[]) => `沙箱的基础镜像 ${image} 缺少 Agent 所需的：${needs.join("、")}。`,
     "agent-fails": (image: string, agent: string, version: string, cause: string) => `${agent} ${version} 无法在沙箱的基础镜像 ${image} 上运行：${cause}`,
   },
+  sandboxSetupImageUnusable: {
+    "build-failed": (said: string) => `沙箱的准备命令失败：\n${said}`,
+    "could-not-check": (cause: string) => `无法检查沙箱准备命令生成的镜像：${cause}`,
+    lacks: (needs: string[]) => `沙箱准备命令生成的镜像缺少 Agent 所需的：${needs.join("、")}。`,
+    "agent-fails": (agent: string, version: string, cause: string) => `${agent} ${version} 无法在沙箱准备命令生成的镜像上运行：${cause}`,
+  },
   baseImageNeeds: { bash: "bash", git: "git", glibc: "适用于这台电脑处理器的 glibc（Bun 和 Node.js 靠它运行）" },
   sandboxNotReadyInTime: (seconds: number) => `它没有在 ${seconds} 秒内就绪。`,
   sandboxNoAgentVersion: (program: string) => `Mirador 无法确定要放入哪个版本的 ${program}。`,

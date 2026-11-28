@@ -537,6 +537,12 @@ export const problems: Messages["problems"] = {
     lacks: (image: string, needs: string[]) => `A la imagen base del sandbox, ${image}, le falta lo que necesitan los agentes: ${needs.join(", ")}.`,
     "agent-fails": (image: string, agent: string, version: string, cause: string) => `${agent} ${version} no se ejecuta en la imagen base del sandbox, ${image}: ${cause}`,
   },
+  sandboxSetupImageUnusable: {
+    "build-failed": (said: string) => `Fallaron los comandos de preparación del sandbox:\n${said}`,
+    "could-not-check": (cause: string) => `No se pudo comprobar la imagen que hizo la preparación del sandbox: ${cause}`,
+    lacks: (needs: string[]) => `A la imagen que hizo la preparación del sandbox le falta lo que necesitan los agentes: ${needs.join(", ")}.`,
+    "agent-fails": (agent: string, version: string, cause: string) => `${agent} ${version} no se ejecuta en la imagen que hizo la preparación del sandbox: ${cause}`,
+  },
   baseImageNeeds: { bash: "bash", git: "git", glibc: "una glibc para el procesador de este equipo, sobre la que funcionan Bun y Node.js" },
   sandboxNotReadyInTime: (seconds: number) => `No estuvo listo en ${seconds} s.`,
   sandboxNoAgentVersion: (program: string) => `Mirador no pudo saber qué versión de ${program} poner en él.`,

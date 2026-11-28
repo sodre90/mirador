@@ -1,5 +1,5 @@
 import type { ConversationPlace, Launch, SideChatAccess, Workspace } from "../../shared/model.ts";
-import { sandboxSettingIn, type SandboxSetting } from "../../shared/sandbox.ts";
+import { sameImageSetup, sandboxSettingIn, type SandboxSetting } from "../../shared/sandbox.ts";
 import { isFileGroup, type FileProfileReference, type FileSandbox, type FileSidebarEntry, type FileWorkspace, type FileWorkspaceGroup } from "../../shared/settings-file.ts";
 import { itemsIn, shownGroupOf, sidebarIds, sidebarItems } from "../../shared/sidebar-order.ts";
 import { insertWorkspaceOf } from "../new-workspace.ts";
@@ -129,7 +129,8 @@ class FileSidebar {
     await this.setWorktreeSettings(entry, workspace);
     if (entry.sandbox !== undefined && !matchesSandbox(entry.sandbox, workspace.sandbox)) {
       const { allowsSharedKernel, network } = workspace.sandbox;
-      await this.writers.setSandbox(workspace.id, { ...entry.sandbox, allowsSharedKernel, network });
+      const { setup, env } = sandboxSettingIn(entry.sandbox);
+      await this.writers.setSandbox(workspace.id, { ...entry.sandbox, setup, env, allowsSharedKernel, network });
     }
   }
 
@@ -196,5 +197,7 @@ class FileSidebar {
   }
 }
 
-const matchesSandbox = (inFile: FileSandbox, here: SandboxSetting) =>
-  inFile.on === here.on && inFile.workFreely === here.workFreely && sandboxSettingIn(inFile).baseImage === here.baseImage;
+const matchesSandbox = (inFile: FileSandbox, here: SandboxSetting) => {
+  const read = sandboxSettingIn(inFile);
+  return inFile.on === here.on && inFile.workFreely === here.workFreely && read.baseImage === here.baseImage && sameImageSetup(read, here);
+};

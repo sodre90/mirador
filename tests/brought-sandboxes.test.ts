@@ -43,6 +43,7 @@ function hostFor(workspaces: { current: string }) {
     atWork: () => ({ agents: ["builder"], conversationIds: [] }),
     setupChanged: () => {},
     baseImageOf: () => null,
+    imageSetupOf: () => null,
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => folders,
     networkOf: () => reached.now,

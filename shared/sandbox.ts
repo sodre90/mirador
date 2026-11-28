@@ -31,9 +31,13 @@ export interface SandboxSetting {
   network: SandboxNetwork;
   /** The owner's own image, as they named it, for the VM to run on; null for Mirador's base. */
   baseImage: string | null;
+  /** Shell commands, one script, that make the image the VM runs on out of its base image, as root and with the internet; none for the base image as it is. */
+  setup: string[];
+  /** What the image made by the setup sets for every command in the VM, as the owner gave it. */
+  env: Record<string, string>;
 }
 
-export const NO_SANDBOX: SandboxSetting = { on: false, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null };
+export const NO_SANDBOX: SandboxSetting = { on: false, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
 
 /**
  * A sandbox setting as stored or sent; a shared kernel is allowed, and a network open, only while the sandbox is on, so
@@ -48,8 +52,121 @@ export function sandboxSettingIn(value: unknown): SandboxSetting {
     allowsSharedKernel: on && named.allowsSharedKernel === true,
     network: on && isSandboxNetwork(named.network) ? named.network : "closed",
     baseImage: isImageName(named.baseImage) ? named.baseImage : null,
+    setup: setupIn(named.setup),
+    env: envIn(named.env),
   };
 }
+
+/** The longest setup script kept, in characters, and the most variables an image is given. */
+export const SETUP_MOST = 20_000;
+export const ENV_MOST = 100;
+export const ENV_VALUE_MOST = 4096;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/** The setup commands as stored or sent: lines without their trailing blanks, none blank at either end; none at all where they are too long or hold a NUL. */
+export function setupIn(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((line) => typeof line === "string")) return [];
+  const lines = value.flatMap((line: string) => line.split("\n")).map((line) => line.trimEnd());
+  const first = lines.findIndex((line) => line !== "");
+  const kept = first === -1 ? [] : lines.slice(first, lines.findLastIndex((line) => line !== "") + 1);
+  return kept.join("\n").length > SETUP_MOST || kept.some((line) => line.includes("\0")) ? [] : kept;
+}
+
+/** What has a program load code from where it says, as the one would that drops from root to the agent user, before it has. */
+export const loadsCode = (name: string) => name.startsWith("LD_") || name === "GCONV_PATH" || name === "LOCPATH";
+
+/** The variables Mirador sets for every agent in a sandbox, which an image's own would never reach. */
+export const SET_IN_EVERY_SANDBOX = [
+  "HOME",
+  "SHELL",
+  "USER",
+  "LOGNAME",
+  "TMPDIR",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "NO_PROXY",
+  "no_proxy",
+  "JAVA_TOOL_OPTIONS",
+  "DISABLE_AUTOUPDATER",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+  "PI_OFFLINE",
+];
+
+/** Why a variable can't be one a setup gives: it is no variable's name, or the sandbox sets it, or it has a program load code. */
+export type EnvNameProblem = "not-a-name" | "set-by-sandbox";
+
+export const envNameProblem = (name: string): EnvNameProblem | null => (!ENV_NAME.test(name) ? "not-a-name" : SET_IN_EVERY_SANDBOX.includes(name) || loadsCode(name) ? "set-by-sandbox" : null);
+
+/** A variable's value as an image can hold it: on one line. */
+export const isEnvValue = (value: unknown): value is string => typeof value === "string" && value.length <= ENV_VALUE_MOST && !/[\0\n\r]/.test(value);
+
+/** The variables a setup gives as stored or sent: those of a name it may give, with a value an image can hold, the most it keeps. */
+export function envIn(value: unknown): Record<string, string> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter((entry): entry is [string, string] => envNameProblem(entry[0]) === null && isEnvValue(entry[1]))
+      .slice(0, ENV_MOST),
+  );
+}
+
+/**
+ * A line of the variables as the owner wrote them that gives none a setup may give: its number, from 1, what it names,
+ * and why: its name, a value longer than an image holds, or a variable past the most a sandbox keeps.
+ */
+export interface EnvLineProblem {
+  line: number;
+  name: string;
+  problem: EnvNameProblem | "value-too-long" | "past-the-most";
+}
+
+/** The variables as the owner writes them, one NAME=value a line, blank lines aside: those it gives, and the lines that give none. */
+export function envTextIn(text: string): { env: Record<string, string>; problems: EnvLineProblem[] } {
+  const read = text
+    .split("\n")
+    .map((written, at) => ({ line: at + 1, written: written.trim() }))
+    .filter(({ written }) => written !== "")
+    .map(({ line, written }) => {
+      const equals = written.indexOf("=");
+      const name = equals === -1 ? written : written.slice(0, equals);
+      const value = written.slice(equals + 1);
+      return { line, name, value, problem: equals === -1 ? ("not-a-name" as const) : (envNameProblem(name) ?? (isEnvValue(value) ? null : ("value-too-long" as const))) };
+    });
+  const given = read.filter(({ problem }) => problem === null);
+  const kept = new Set(given.slice(0, ENV_MOST));
+  const withMost = read.map((each) => (each.problem === null && !kept.has(each) ? { ...each, problem: "past-the-most" as const } : each));
+  return {
+    env: Object.fromEntries([...kept].map(({ name, value }) => [name, value])),
+    problems: withMost.flatMap(({ line, name, problem }) => (problem === null ? [] : [{ line, name, problem }])),
+  };
+}
+
+/** The variables as the owner writes them: one NAME=value a line. */
+export const envText = (env: Record<string, string>) =>
+  Object.entries(env)
+    .map(([name, value]) => `${name}=${value}`)
+    .join("\n");
+
+/** What makes the image a sandbox's VM runs on out of its base image; null where it runs on the base image as it is. */
+export interface ImageSetup {
+  setup: string[];
+  env: Record<string, string>;
+}
+
+export const imageSetupOf = ({ setup, env }: Pick<SandboxSetting, "setup" | "env">): ImageSetup | null => (setup.length === 0 && Object.keys(env).length === 0 ? null : { setup, env });
+
+const sameEnv = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([name, value]) => b[name] === value);
+
+export const sameImageSetup = (a: Pick<SandboxSetting, "setup" | "env">, b: Pick<SandboxSetting, "setup" | "env">) => a.setup.join("\n") === b.setup.join("\n") && sameEnv(a.env, b.env);
+
+/** The file a repository describes its sandbox's image in, at its root. */
+export const SANDBOX_FILE = "mirador-sandbox.json";
+
+/** The sandbox's image as mirador-sandbox.json describes it: its own base image where it names one, its setup and its variables. */
+export const sandboxFileText = ({ baseImage, setup, env }: Pick<SandboxSetting, "baseImage" | "setup" | "env">) =>
+  `${JSON.stringify({ ...(baseImage === null ? {} : { baseImage }), setup, env }, null, 2)}\n`;
 
 const IMAGE_NAME_MOST = 255;
 const REGISTRY = String.raw`[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*(?::[0-9]+)?`;
@@ -82,7 +199,7 @@ export const imageSandboxRunsOn = (setting: SandboxSetting | undefined, settings
 export const keepingNetworkOf = (before: SandboxSetting, after: SandboxSetting): SandboxSetting => ({ ...after, network: before.on && after.on ? before.network : "closed" });
 
 export const sameSandbox = (a: SandboxSetting, b: SandboxSetting) =>
-  a.on === b.on && a.workFreely === b.workFreely && a.allowsSharedKernel === b.allowsSharedKernel && a.network === b.network && a.baseImage === b.baseImage;
+  a.on === b.on && a.workFreely === b.workFreely && a.allowsSharedKernel === b.allowsSharedKernel && a.network === b.network && a.baseImage === b.baseImage && sameImageSetup(a, b);
 
 /** Turning the sandbox on, "work freely" off in it, or a shared kernel no longer allowed leaves an agent with less: its turn under way stops at once. */
 export const narrowsSandbox = (before: SandboxSetting, after: SandboxSetting) =>
@@ -304,12 +421,19 @@ export interface UnusableBase {
   problem: BaseImageProblem;
 }
 
+/**
+ * Why the image the owner's setup makes is no use: its build failed, with the last of what it said; it couldn't be
+ * checked; it lacks what the agents need; or an agent kind's own program doesn't run on it.
+ */
+export type SetupImageProblem = Exclude<BaseImageProblem, { kind: "pull-failed" }> | { kind: "build-failed"; said: string };
+
 /** Why a sandboxed room's or workspace's agent did not start: it never starts on this computer instead. */
 export type SandboxNotReadyWhy =
   | { kind: "unavailable"; why: SandboxUnavailable }
   | { kind: "blocked"; blocker: SandboxBlocker }
   | { kind: "setup-failed"; cause: string }
   | ({ kind: "base-image-unusable" } & UnusableBase)
+  | { kind: "setup-image-unusable"; problem: SetupImageProblem }
   | { kind: "could-not-start"; cause: string }
   | { kind: "no-agent-version"; harness: SandboxedHarness }
   | { kind: "shared-kernel-not-allowed" }
@@ -369,7 +493,8 @@ export type SandboxSetupStage = "not-started" | "starting-service" | "building-i
 
 /**
  * A step of setting a sandbox up, which every sandbox that needs it shares: the runtime's service, Mirador's base image
- * built or the owner's pulled, a tool installed, or the owner's image checked for what the agents need.
+ * built or the owner's pulled, a tool installed, or the owner's image checked for what the agents need; or one of the
+ * sandbox's own, where it has a setup: its image made from the base image, then checked in its place.
  */
 export type SetupPiece =
   | { kind: "service"; runtime: SandboxKind }
@@ -377,7 +502,10 @@ export type SetupPiece =
   | { kind: "base-pull"; image: string }
   | { kind: "base-check"; image: string }
   | { kind: "tool"; tool: SandboxTool }
-  | { kind: "agent-check"; image: string; tool: SandboxTool };
+  | { kind: "agent-check"; image: string; tool: SandboxTool }
+  | { kind: "setup-build" }
+  | { kind: "setup-check" }
+  | { kind: "setup-agent-check"; tool: SandboxTool };
 
 export type SetupStepState = "done" | "now" | "waiting" | "failed";
 
@@ -404,6 +532,8 @@ export interface SandboxSetup {
   problem?: string;
   /** Only when it failed as the owner's base image is no use. */
   unusableBase?: UnusableBase;
+  /** Only when it failed as the image the owner's setup makes is no use. */
+  unusableSetup?: SetupImageProblem;
   /** While it is set up, and where it failed: every step it takes, in their order, and how far each got. */
   steps?: SetupStep[];
   /** While it is set up: when it started, by the host's clock. */

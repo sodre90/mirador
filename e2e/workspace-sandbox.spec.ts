@@ -24,6 +24,7 @@ const pullHeldBy = () => join(host.root, "pull-may-go-on");
 const unpackHeldBy = () => join(host.root, "unpack-may-go-on");
 const installerPullHeldBy = () => join(host.root, "installer-pull-may-go-on");
 const checkHeldBy = () => join(host.root, "check-may-go-on");
+const setupHeldBy = () => join(host.root, "setup-may-go-on");
 const worktree = () => join(host.root, "worktree");
 const promptsFile = () => join(host.root, "prompts");
 const promptsSoFar = () => (existsSync(promptsFile()) ? readFileSync(promptsFile(), "utf8") : "");
@@ -42,6 +43,7 @@ function writeFakeContainer() {
     FAKE_CONTAINER_UNPACK_HELD_BY: unpackHeldBy(),
     FAKE_CONTAINER_INSTALLER_PULL_HELD_BY: installerPullHeldBy(),
     FAKE_CONTAINER_CHECK_HELD_BY: checkHeldBy(),
+    FAKE_CONTAINER_SETUP_HELD_BY: setupHeldBy(),
     FAKE_ACP_PROMPTS: promptsFile(),
   });
   const claude = join(host.fakeProgramsDir, "claude");
@@ -158,6 +160,21 @@ async function useBaseImage(page: Page, name: string) {
   await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveValue(name);
   return dialog;
 }
+
+/** Saves the project's sandbox's setup commands and variables, confirming that its conversation starts afresh. */
+async function saveImageSetup(page: Page, commands: string, variables: string) {
+  const dialog = await openSandboxOf(page, projectCard(page), "project");
+  await dialog.getByRole("textbox", { name: "Setup commands" }).fill(commands);
+  await dialog.getByRole("textbox", { name: "Variables" }).fill(variables);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+  await dialog.getByRole("button", { name: "Change" }).click();
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  return dialog;
+}
+
+/** The recipe of each setup the fake `container` built. */
+const setupRecipes = (): string[] => readFileSync(join(containerState(), "setup-builds.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 
 /** Names the base image of every sandbox that names none of its own in Settings › Agents. */
 async function useDefaultBaseImage(page: Page, name: string) {
@@ -554,6 +571,87 @@ test("a base image named in Settings runs every sandbox that names none of its o
     await expect(settings.getByRole("textbox", { name: "Default base image" })).toHaveAttribute("placeholder", "Mirador's own: Debian with git");
     await settings.getByRole("button", { name: "Close" }).click();
     expect(await runsOn("Back on Mirador's base.")).toMatch(/^mirador-sandbox-base:[0-9a-f]{10}$/);
+  });
+});
+
+test("setup commands and variables make the image the sandbox runs on, built on its base with its progress shown and checked like a base image, copied as mirador-sandbox.json, a failed command's output said in its settings and its conversation", async ({ page, context }) => {
+  test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page, host);
+  await openConversation(page, builderConversation);
+  const commands = "apt-get update\napt-get install -y openjdk-17-jdk";
+  const runsOn = async (message: string) => {
+    await sendMessage(page, `SAY ${message}`);
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toHaveText(message);
+    return imageRun(vmRuns().at(-1)!);
+  };
+
+  await test.step("the fields are empty, with nothing to copy, and Save stays off while a variable's line isn't NAME=value or names one the sandbox sets", async () => {
+    const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue("");
+    await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveAttribute("placeholder", commands);
+    await expect(dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" })).toHaveCount(0);
+    await dialog.getByRole("textbox", { name: "Variables" }).fill("JAVA_HOME=/usr/lib/jvm/java-17\nHOME=/root\njust words");
+    await expect(dialog.locator(".room-sandbox-image-setup-invalid li")).toHaveText(["The sandbox sets HOME itself.", "Line 3 isn't NAME=value with a variable's name."]);
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  await test.step("saved, the image is built on Mirador's base with the build's progress shown, then checked, and the sandbox runs on it", async () => {
+    const dialog = await saveImageSetup(page, commands, "JAVA_HOME=/usr/lib/jvm/java-17");
+    const steps = setupSteps(dialog);
+    const building = stepRow(steps, "Run the setup commands");
+    await expect(building.getByRole("img", { name: "Under way" })).toBeVisible();
+    await expect(building.locator(".sandbox-setup-detail")).toHaveText("Part 2 of 2 of the build");
+    await expect(steps.locator(".sandbox-setup-name")).toHaveText([
+      ...STEPS_OF_CLAUDE_CODE.slice(0, 5),
+      "Run the setup commands",
+      "Check that the image the setup made has what the agents need",
+      "Install Claude Code 2.1.330",
+      "Check that Claude Code 2.1.330 runs on the image the setup made",
+    ]);
+    await keepScreenshot(dialog, "image-setup-building");
+    writeFileSync(setupHeldBy(), "");
+    await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    expect(await runsOn("With a JDK.")).toMatch(/^mirador-sandbox-setup:workspace-\S+-[0-9a-f]{12}$/);
+    const [recipe] = setupRecipes();
+    expect(recipe).toMatch(/^FROM mirador-sandbox-base:[0-9a-f]{10}\n/);
+    expect(recipe).toContain('ENV JAVA_HOME="/usr/lib/jvm/java-17"\nRUN ["/bin/sh","-eux","-c","apt-get update\\napt-get install -y openjdk-17-jdk"]');
+  });
+
+  await test.step("the setup is copied as mirador-sandbox.json, to keep in the repository", async () => {
+    const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue(commands);
+    await expect(dialog.getByRole("textbox", { name: "Variables" })).toHaveValue("JAVA_HOME=/usr/lib/jvm/java-17");
+    await dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then((text) => JSON.parse(text))).toEqual({
+      setup: ["apt-get update", "apt-get install -y openjdk-17-jdk"],
+      env: { JAVA_HOME: "/usr/lib/jvm/java-17" },
+    });
+    await dialog.getByRole("button", { name: "Done" }).click();
+  });
+
+  await test.step("one whose command fails says the last of what the build said, in the sandbox's settings and the conversation's next turn", async () => {
+    const dialog = await saveImageSetup(page, "apt-get install -y no-such-package", "");
+    const failedSteps = setupSteps(dialog);
+    await expect(failedSteps.locator("strong")).toHaveText("Setting it up failed.");
+    await expect(failedSteps.locator(".sandbox-setup-problem")).toContainText("The sandbox's setup commands failed:\n");
+    await expect(failedSteps.locator(".sandbox-setup-problem")).toContainText("#6 0.48 E: Unable to locate package no-such-package");
+    await expect(stepRow(failedSteps, "Run the setup commands").getByRole("img", { name: "Failed" })).toBeVisible();
+    await keepScreenshot(dialog, "image-setup-failed");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    const runsBefore = vmRuns().length;
+    await sendMessage(page, "SAY With a missing package.");
+    await expect(page.locator(".error-line:visible").last()).toContainText("E: Unable to locate package no-such-package");
+    expect(vmRuns()).toHaveLength(runsBefore);
+  });
+
+  await test.step("cleared, the sandbox runs on Mirador's base again", async () => {
+    await (await saveImageSetup(page, "", "")).getByRole("button", { name: "Done" }).click();
+    expect(await runsOn("Without a setup.")).toMatch(/^mirador-sandbox-base:[0-9a-f]{10}$/);
   });
 });
 

@@ -20,7 +20,7 @@ import type { Conversation, HarnessId, Profile } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
-import { NO_SANDBOX, ownerKey, roomSandbox, workspaceSandbox, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
+import { imageSetupOf, NO_SANDBOX, ownerKey, roomSandbox, workspaceSandbox, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import { agentWithModes } from "./agent-with-modes.ts";
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { prepareProgramsLeavingAMark, programLeavingAMark } from "./program-leaving-a-mark.ts";
@@ -36,7 +36,7 @@ afterAll(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
 const BUILDER = { harness: "claude" as const, profileId: "builder" };
 
 /** Claude Code as this computer runs it. */
@@ -92,6 +92,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
     atWork: () => ({ agents: [], conversationIds: [] }),
     setupChanged: () => {},
     baseImageOf: () => null,
+    imageSetupOf: (owner) => (owner.kind === "workspace" ? imageSetupOf(store.findWorkspace(owner.id)?.sandbox ?? NO_SANDBOX) : null),
     heldChanged: () => {},
     foldersOf: () => [],
     networkOf: () => "closed" as const,

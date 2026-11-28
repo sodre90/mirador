@@ -1,5 +1,5 @@
 import { isModelProviderVariable } from "../../shared/room-agent-setup.ts";
-import { MODEL_KEY_VARIABLES, type ModelKeyVariable } from "../../shared/sandbox.ts";
+import { loadsCode, MODEL_KEY_VARIABLES, type ModelKeyVariable } from "../../shared/sandbox.ts";
 import type { PiModelInVm } from "./pi-setup.ts";
 import { agentProgramsInVm, BUN_FOLDER_IN_VM, NODE_FOLDER_IN_VM, NODE_IN_VM, type AgentTools } from "./tools-folder.ts";
 import type { BaseImage } from "./vm-launcher.ts";
@@ -101,8 +101,6 @@ export interface AgentPlacesInVm {
 /** Values of this computer's that mean nothing in the VM, or that the model proxy keeps on this computer. */
 const KEPT_ON_THIS_COMPUTER = [...MODEL_KEY_VARIABLES, "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CONFIG_DIR", "SSH_AUTH_SOCK", "ALL_PROXY", "all_proxy", "MIRADOR_URL", "MIRADOR_SCRIPT_TOKEN"];
 
-/** What has a program load code from where it says, as the one would that drops from root to the agent user, before it has. */
-const loadsCode = (name: string) => name.startsWith("LD_") || name === "GCONV_PATH" || name === "LOCPATH";
 
 /** pi's places on this computer, which its VM has none of. */
 const PI_PLACES_HERE = ["PI_CODING_AGENT_DIR", "PI_ACP_PI_COMMAND", "PI_CODING_AGENT_SESSION_DIR", "PI_PACKAGE_DIR"];

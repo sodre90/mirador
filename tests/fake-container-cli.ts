@@ -1,4 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
 import type { ContainerCli, ContainerRun, ContainerRunOptions } from "../host/sandbox/container-cli.ts";
+import { BASE_RECIPE } from "../host/sandbox/image.ts";
 import { runHere } from "./in-vm-here.ts";
 import { mountsOfRun } from "./guard-told.ts";
 
@@ -51,6 +53,8 @@ export class FakeContainerCli implements ContainerCli {
   /** A run whose arguments this matches fails with what it gives. */
   failing: (args: string[]) => string | null = () => null;
   buildSteps = 3;
+  /** The recipe of each build, as its file said while it ran, and what its context folder held. */
+  readonly builds: { recipe: string; context: string[] }[] = [];
   /** What the registry has, by full name: each image's index digest. */
   readonly registry = new Map<string, string>();
   /** The index digest of each image pulled here. */
@@ -110,8 +114,10 @@ export class FakeContainerCli implements ContainerCli {
 
   private build(args: string[], { onLine }: ContainerRunOptions) {
     if (!this.builderRunning) return failed("the builder is not running");
+    const recipeFile = valueAfter(args, "-f");
+    this.builds.push({ recipe: readFileSync(recipeFile, "utf8"), context: readdirSync(args.at(-1)!) });
     Array.from({ length: this.buildSteps }, (_, index) => index + 1).forEach((step) => onLine?.(`#${step + 4} [stage-1 ${step}/${this.buildSteps}] RUN something`));
-    BASE_IMAGES.forEach((image) => this.images.add(image));
+    if (recipeFile === BASE_RECIPE) BASE_IMAGES.forEach((image) => this.images.add(image));
     this.images.add(valueAfter(args, "-t"));
     return done();
   }

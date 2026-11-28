@@ -38,7 +38,7 @@ describe("importing settings", () => {
     from.setWorktreeSettings(grouped.id, "worktree", "bun install");
     from.setWorkspaceColor(grouped.id, "teal");
     from.setWorkspaceSideChatAccess(grouped.id, "can-change-files");
-    from.setWorkspaceSandbox(grouped.id, { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", baseImage: null });
+    from.setWorkspaceSandbox(grouped.id, { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} });
     from.setSidebarOrder([group.id, grouped.id, apart.id]);
     from.setOlderAfter("1-week");
     from.setConversationsShown("12");
@@ -258,11 +258,11 @@ describe("importing settings", () => {
   test("a workspace's sandbox comes in but for a shared kernel and what it reaches, which are allowed on each computer", async () => {
     const store = aStore();
     const folder = folderIn(aFolder(), "app");
-    const text = textOf({ workspaces: [{ path: folder, sandbox: { on: true, workFreely: false, allowsSharedKernel: true, network: "everything", baseImage: null } }] } as never);
+    const text = textOf({ workspaces: [{ path: folder, sandbox: { on: true, workFreely: false, allowsSharedKernel: true, network: "everything", baseImage: null, setup: [], env: {} } }] } as never);
 
     await bringInAll(importInto(store), text);
 
-    expect(store.listWorkspaces()[0]!.sandbox).toEqual({ on: true, workFreely: false, allowsSharedKernel: false, network: "closed", baseImage: null });
+    expect(store.listWorkspaces()[0]!.sandbox).toEqual({ on: true, workFreely: false, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} });
     expect((await importInto(store).plan(text)).items.map(({ state }) => state)).toEqual(["same"]);
   });
 

@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { isTextSetting, variableReadBy, type PluginManifest, type PluginProfileSetting, type PluginSource } from "../../shared/apps.ts";
 import type { Profile, Workspace } from "../../shared/model.ts";
 import { parseEnvironment } from "../../shared/profile-environment.ts";
+import { imageSetupOf } from "../../shared/sandbox.ts";
 import {
   SETTINGS_SCHEMA_VERSION,
   type FileEnvironmentValue,
@@ -130,7 +131,8 @@ class SettingsExport {
     return items.map((item) => (item.kind === "workspace" ? this.workspace(item.workspace) : { group: item.group.name, workspaces: this.sidebar(item.items) }));
   }
 
-  private workspace({ path, defaultLaunch, color, newConversationsIn, worktreeSetup, sideChatAccess, sandbox: { on, workFreely, baseImage } }: Workspace): FileWorkspace {
+  private workspace({ path, defaultLaunch, color, newConversationsIn, worktreeSetup, sideChatAccess, sandbox }: Workspace): FileWorkspace {
+    const { on, workFreely, baseImage } = sandbox;
     return {
       path: homePath(path),
       ...(defaultLaunch.profileId && this.reference(defaultLaunch.profileId)),
@@ -138,7 +140,7 @@ class SettingsExport {
       newConversationsIn,
       worktreeSetup,
       sideChatAccess,
-      sandbox: { on, workFreely, baseImage },
+      sandbox: { on, workFreely, baseImage, ...imageSetupOf(sandbox) },
     };
   }
 

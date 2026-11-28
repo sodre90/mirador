@@ -1,9 +1,10 @@
-import type { SandboxAvailability, SandboxSetup } from "../../shared/sandbox.ts";
+import type { SandboxAvailability, SandboxOwner, SandboxSetup } from "../../shared/sandbox.ts";
 import { AGENT_USER } from "./agent-environment.ts";
 import { appleContainerRuntime } from "./availability.ts";
 import { containerCli, lastLineOf, type ContainerCli } from "./container-cli.ts";
 import { droppedTo, environmentFlags, execProcessEnvironment, readByTool } from "./exec-environment.ts";
-import { buildImage, DEFAULT_BASE_PATH, defaultBaseTag, imageExists, mustRun, pulledOrHere, PULL_TIMEOUT_MS, serviceRuns, startService } from "./image.ts";
+import { buildAppleSetupImage, buildImage, DEFAULT_BASE_PATH, defaultBaseTag, imageExists, listImages, mustRun, pulledOrHere, PULL_TIMEOUT_MS, serviceRuns, startService } from "./image.ts";
+import { isOwnersOtherSetupImage, type SetupBuild } from "./image-setup.ts";
 import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, withoutTrailingSlash, type AgentInVm, type Mount, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
 
 const READY_WITHIN_S = 30;
@@ -181,6 +182,18 @@ export class AppleContainer implements VmLauncher {
       if (pulled) progress(pulled);
     };
     return pulledOrHere(name, () => cli.run(pullArguments(name), { timeoutMs: PULL_TIMEOUT_MS, onLine: told }), here);
+  }
+
+  async setUpImage(build: SetupBuild, progress: (setup: SandboxSetup) => void) {
+    const cli = this.usable();
+    if (!(await imageExists(cli, build.tag))) await buildAppleSetupImage(cli, build, progress);
+    return { image: build.tag, content: build.tag };
+  }
+
+  async removeSetupImages(owner: SandboxOwner, kept: string | null) {
+    const cli = this.usable();
+    const others = [...(await listImages(cli))].filter((name) => isOwnersOtherSetupImage(name, owner, kept));
+    if (others.length > 0) await cli.run(["image", "delete", ...others]);
   }
 
   async installerImage(image: string, progress: (pulled: SandboxSetup) => void) {

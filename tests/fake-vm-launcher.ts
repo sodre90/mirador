@@ -1,6 +1,7 @@
-import type { SandboxAvailability, SandboxSetup } from "../shared/sandbox.ts";
+import type { SandboxAvailability, SandboxOwner, SandboxSetup } from "../shared/sandbox.ts";
 import { AGENT_USER } from "../host/sandbox/agent-environment.ts";
-import { pulledOrHere } from "../host/sandbox/image.ts";
+import { pulledOrHere, SetupBuildFailed } from "../host/sandbox/image.ts";
+import type { SetupBuild } from "../host/sandbox/image-setup.ts";
 import { SandboxNotReady, type AgentInVm, type ThrowawayRun, type VmPlan, type VmLauncher } from "../host/sandbox/vm-launcher.ts";
 import { runHere } from "./in-vm-here.ts";
 
@@ -80,6 +81,29 @@ export class FakeVmLauncher implements VmLauncher {
       return content ? { image: `runs-${name}`, content } : null;
     };
     return pulledOrHere(name, pull, here);
+  }
+
+  /** The images setups made, each time one was built. */
+  readonly setupsBuilt: SetupBuild[] = [];
+  /** A setup's build whose recipe has this in it fails, saying so last. */
+  setupBuildFailsFor: string | null = null;
+  /** A setup's build waits for this. */
+  settingUp: Promise<void> = Promise.resolve();
+  /** Each time an owner's setup images but one were removed: whose, and the one kept. */
+  readonly setupImagesRemoved: { owner: SandboxOwner; kept: string | null }[] = [];
+
+  async setUpImage(build: SetupBuild, progress: (setup: SandboxSetup) => void) {
+    if (!this.setupsBuilt.some(({ tag }) => tag === build.tag)) {
+      progress({ stage: "building-image", step: { at: 1, of: 2 } });
+      await this.settingUp;
+      if (this.setupBuildFailsFor !== null && build.recipe.includes(this.setupBuildFailsFor)) throw new SetupBuildFailed(`+ ${this.setupBuildFailsFor}\nE: Unable to locate package`);
+      this.setupsBuilt.push(build);
+    }
+    return { image: build.tag, content: build.tag };
+  }
+
+  async removeSetupImages(owner: SandboxOwner, kept: string | null) {
+    this.setupImagesRemoved.push({ owner, kept });
   }
 
   /** The installers' images not here, which a tool's install pulls first, telling how far it got. */

@@ -1,11 +1,12 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SandboxAvailability, SandboxSetup } from "../../shared/sandbox.ts";
+import type { SandboxAvailability, SandboxOwner, SandboxSetup } from "../../shared/sandbox.ts";
 import { askEngineAgain, dockerAvailability, dockerStorageIn, sameAvailability, type EngineHere, type EngineProgram } from "./availability.ts";
 import { containerCli, lastLineOf, type ContainerCli } from "./container-cli.ts";
 import { droppedTo, environmentFlags, execProcessEnvironment, readByTool } from "./exec-environment.ts";
-import { BASE_RECIPE, baseImageOf, BUILD_TIMEOUT_MS, buildProgress, DEFAULT_BASE_PATH, defaultBaseTag, isMiradorsBase, mustRun, pulledOrHere, PULL_TIMEOUT_MS } from "./image.ts";
+import { BASE_RECIPE, baseImageOf, BUILD_TIMEOUT_MS, buildProgress, buildSetupImage, DEFAULT_BASE_PATH, defaultBaseTag, isMiradorsBase, mustRun, pulledOrHere, PULL_TIMEOUT_MS } from "./image.ts";
+import { isOwnersOtherSetupImage, type SetupBuild } from "./image-setup.ts";
 import { AGENT_RUN_MOST_BYTES, arrayIn, CPUS, FIRST_PROCESS_MAY, LOG_MOST, MOST_PROCESSES, mountFlags, readyOnceItSays, RUN_TIMEOUT_MS, writableSourcesIn } from "./podman.ts";
 import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, type AgentInVm, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
 
@@ -210,6 +211,21 @@ export class Docker implements VmLauncher {
       return inspected.exitCode === 0 ? ownBaseIn(inspected.stdout) : null;
     };
     return pulledOrHere(name, () => cli.run(["pull", "--quiet", name], { timeoutMs: PULL_TIMEOUT_MS }), here);
+  }
+
+  async setUpImage(build: SetupBuild, progress: (setup: SandboxSetup) => void) {
+    const cli = this.usable();
+    if (!(await imageExists(cli, build.tag))) {
+      progress({ stage: "building-image" });
+      await buildSetupImage(build, (recipeFile, emptyContext) => cli.run(["build", "-f", recipeFile, "-t", build.tag, emptyContext], { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) }));
+    }
+    return { image: build.tag, content: build.tag };
+  }
+
+  async removeSetupImages(owner: SandboxOwner, kept: string | null) {
+    const cli = this.usable();
+    const others = linesOf((await cli.run(["images", "--format", "{{.Repository}}:{{.Tag}}"])).stdout).filter((name) => isOwnersOtherSetupImage(name, owner, kept));
+    if (others.length > 0) await cli.run(["image", "rm", ...others]);
   }
 
   /** Docker's quiet pull says nothing of how far it got: only that it started. */

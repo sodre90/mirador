@@ -1,6 +1,7 @@
 import { HostProblemError } from "../../shared/host-problems.ts";
-import type { SandboxAvailability, SandboxNotReadyWhy, SandboxSetup } from "../../shared/sandbox.ts";
+import type { SandboxAvailability, SandboxNotReadyWhy, SandboxOwner, SandboxSetup } from "../../shared/sandbox.ts";
 import type { AgentLaunch } from "../acp/harness.ts";
+import type { SetupBuild } from "./image-setup.ts";
 
 /** A folder or file of this computer shown in the VM at `target`, read-only or not. */
 export interface Mount {
@@ -105,6 +106,13 @@ export interface VmLauncher {
    * none here.
    */
   ownBase(name: string, progress: (setup: SandboxSetup) => void): Promise<OwnBase>;
+  /**
+   * The image an owner's setup makes: here already, else built from its recipe with no files given, how far the build got
+   * told. Throws SetupBuildFailed, with the last of what the build said, where it fails.
+   */
+  setUpImage(build: SetupBuild, progress: (setup: SandboxSetup) => void): Promise<OwnBase>;
+  /** Removes the images the owner's setup built, but the one kept, as no VM of its runs on them any more. */
+  removeSetupImages(owner: SandboxOwner, kept: string | null): Promise<void>;
   /**
    * The image a throwaway container runs on is here: pulled only where it is not, so one here serves with no registry
    * in reach, the pull's start and how far it got told where the runtime says. Throws SetupFailed where the pull fails.

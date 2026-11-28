@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { SandboxSetup } from "../../shared/sandbox.ts";
 import { lastLineOf, type ContainerCli } from "./container-cli.ts";
+import { lastOfBuild, type SetupBuild } from "./image-setup.ts";
 import type { OwnBase } from "./vm-launcher.ts";
 
 export const BASE_RECIPE = join(import.meta.dir, "base.Containerfile");
@@ -51,6 +52,28 @@ export function imageReferencesIn(listed: string): Set<string> {
 export const listImages = async (cli: ContainerCli) => imageReferencesIn((await cli.run(["image", "list", "--format", "json"])).output);
 
 export class SetupFailed extends Error {}
+
+/** The build of the image an owner's setup makes failed: the last of what it said. */
+export class SetupBuildFailed extends Error {}
+
+/**
+ * Builds the image an owner's setup makes, with its recipe written to a folder of its own and an empty one as the build's
+ * context, by the runtime's build command for that file, context and name; throws SetupBuildFailed with the last of what
+ * the build said where it fails.
+ */
+export async function buildSetupImage(build: SetupBuild, run: (recipeFile: string, emptyContext: string) => Promise<{ exitCode: number; output: string }>) {
+  const folder = await mkdtemp(join(tmpdir(), "mirador-setup-"));
+  try {
+    const recipeFile = join(folder, "Containerfile");
+    const emptyContext = join(folder, "context");
+    await writeFile(recipeFile, build.recipe);
+    await mkdir(emptyContext);
+    const built = await run(recipeFile, emptyContext);
+    if (built.exitCode !== 0) throw new SetupBuildFailed(lastOfBuild(built.output) || `exit ${built.exitCode}`);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
 
 /** The owner's base image could be neither pulled nor found here: what the pull said last. */
 export class BaseNotPulled extends Error {}
@@ -111,20 +134,37 @@ export const buildProgress = (progress: (setup: SandboxSetup) => void) => (line:
  */
 export async function buildImage(cli: ContainerCli, tag: string, progress: (setup: SandboxSetup) => void) {
   progress({ stage: "building-image" });
-  const builderRanBefore = await builderRuns(cli);
   const base = baseImageOf(await readFile(BASE_RECIPE, "utf8"));
   const baseWasThere = base !== null && (await listImages(cli)).has(base);
   const emptyContext = await mkdtemp(join(tmpdir(), "mirador-image-"));
   try {
-    if (!builderRanBefore) await mustRun(cli, ["builder", "start"], { timeoutMs: SERVICE_START_TIMEOUT_MS });
-    const build = ["build", "--platform", "linux/arm64", "--progress", "plain", "-f", BASE_RECIPE, "-t", tag, emptyContext];
-    await mustRun(cli, build, { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) });
+    await withBuilder(cli, () => mustRun(cli, appleBuildArguments(BASE_RECIPE, tag, emptyContext), { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) }));
   } finally {
     await rm(emptyContext, { recursive: true, force: true });
-    if (!builderRanBefore) await removeBuilder(cli);
     if (base !== null && !baseWasThere) await cli.run(["image", "delete", base]);
   }
   await removeOtherBases(cli, tag);
+}
+
+/** Builds the image an owner's setup makes on this Mac, as Mirador's base is built, but for removing any image after. */
+export async function buildAppleSetupImage(cli: ContainerCli, build: SetupBuild, progress: (setup: SandboxSetup) => void) {
+  progress({ stage: "building-image" });
+  await withBuilder(cli, () =>
+    buildSetupImage(build, (recipeFile, emptyContext) => cli.run(appleBuildArguments(recipeFile, build.tag, emptyContext), { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) })),
+  );
+}
+
+const appleBuildArguments = (recipeFile: string, tag: string, context: string) => ["build", "--platform", "linux/arm64", "--progress", "plain", "-f", recipeFile, "-t", tag, context];
+
+/** Runs a build with the builder running: started for it where it was not, then removed, and left as it was where it ran before. */
+async function withBuilder<T>(cli: ContainerCli, build: () => Promise<T>) {
+  const builderRanBefore = await builderRuns(cli);
+  try {
+    if (!builderRanBefore) await mustRun(cli, ["builder", "start"], { timeoutMs: SERVICE_START_TIMEOUT_MS });
+    return await build();
+  } finally {
+    if (!builderRanBefore) await removeBuilder(cli);
+  }
 }
 
 async function removeBuilder(cli: ContainerCli) {
