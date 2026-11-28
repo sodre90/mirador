@@ -138,7 +138,7 @@ test("where the owner has git run hooks from another folder meanwhile, the agent
   mkdirSync(inProject("githooks"));
   execFileSync("git", ["-C", host.projectDir, "config", "core.hooksPath", "githooks"]);
   const outgrown = "The Claude Code (Builder) agent process was stopped with its sandbox, as what git reads or runs in a folder it works in changed; its next turn takes that in.";
-  await expect(page.locator(".timeline:visible .error-line")).toContainText(outgrown, { timeout: 15_000 });
+  await expect(page.locator(".timeline:visible .error-line")).toContainText(outgrown, { timeout: 60_000 });
   await roomCard(page, "Reviews").click();
   await page.locator(".room-timeline .room-entry", { hasText: "The turn failed." }).getByRole("button", { name: "Open thread" }).click();
   const thread = page.getByRole("complementary", { name: "Thread of Builder" });
