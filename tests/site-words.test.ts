@@ -5,7 +5,7 @@ import { es } from "../site/words/es.ts";
 import { hu } from "../site/words/hu.ts";
 import { zh } from "../site/words/zh.ts";
 
-type Entry = string | { [key: string]: Entry };
+type Entry = string | Entry[] | { [key: string]: Entry };
 
 function texts(entry: Entry, path: string): [string, string][] {
   if (typeof entry === "string") return [[path, entry]];
@@ -31,7 +31,7 @@ describe("the website's languages", () => {
     }
   });
 
-  test.each([en, hu, es, zh, de])("texts that go into attributes hold no markup", (words) => {
-    for (const [path, text] of texts(words.attributes, "attributes")) expect(text, path).not.toMatch(/[<>]/);
+  test.each([en, hu, es, zh, de])("texts that go into attributes or diagrams hold no markup", (words) => {
+    for (const [path, text] of [...texts(words.attributes, "attributes"), ...texts(words.diagrams, "diagrams")]) expect(text, path).not.toMatch(/[<>]/);
   });
 });

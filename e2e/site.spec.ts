@@ -194,6 +194,25 @@ for (const language of TRANSLATED) {
   });
 }
 
+for (const language of LANGUAGES) {
+  const { together, diagrams } = wordsIn[language];
+
+  test(`${languageNames[language]}: rooms and sandboxes are shown in diagrams in it, whose words fit where they stand in the site's font`, async ({ page }) => {
+    const { problems } = await openSite(page, folderOf(language));
+    const section = page.locator("#together");
+    await expect(section.getByRole("heading", { level: 2 })).toHaveText(together.title);
+    for (const { label } of [diagrams.room, diagrams.sandboxInside, diagrams.sandboxSecurity]) await expect(section.getByRole("img", { name: label, exact: true })).toBeVisible();
+    const overflowing = await section.locator("svg.diagram").evaluateAll(async (drawn) => {
+      const lines = drawn.flatMap((diagram) => [...diagram.querySelectorAll<SVGTextElement>("text[data-fit]")]);
+      const fontOf = (line: SVGTextElement) => `${getComputedStyle(line).fontWeight} ${getComputedStyle(line).fontSize} Inter`;
+      await Promise.all(lines.map((line) => document.fonts.load(fontOf(line), line.textContent ?? "")));
+      return lines.filter((line) => line.getComputedTextLength() > Number(line.dataset.fit)).map((line) => `${line.textContent}: ${Math.ceil(line.getComputedTextLength())} > ${line.dataset.fit}`);
+    });
+    expect(overflowing).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+}
+
 test("the language picker leads to the same page in another language, and English picked there stays", async ({ page }) => {
   const { problems } = await openSite(page, "privacy.html");
   await page.locator(".languages summary").click();

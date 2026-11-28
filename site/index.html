@@ -145,6 +145,26 @@
       </div>
     </section>
 
+    <section id="together" class="together">
+      <p class="kicker">{{together.kicker}}</p>
+      <h2>{{together.title}}</h2>
+      <article class="figure">
+        <h3>{{together.rooms.title}}</h3>
+        <p>{{together.rooms.body}}</p>
+        <div class="diagram-frame">{{@roomDiagram}}</div>
+      </article>
+      <article class="figure">
+        <h3>{{together.sandbox.title}}</h3>
+        <p>{{together.sandbox.body}}</p>
+        <div class="diagram-frame">{{@sandboxDiagram}}</div>
+      </article>
+      <article class="figure">
+        <h3>{{together.safety.title}}</h3>
+        <p>{{together.safety.body}}</p>
+        <div class="diagram-frame">{{@securityDiagram}}</div>
+      </article>
+    </section>
+
     <section id="install" class="install">
       <h2>{{install.title}}</h2>
       <p>{{install.unix}}</p>

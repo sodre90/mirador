@@ -7,6 +7,7 @@ import { en, type SiteWords } from "../site/words/en.ts";
 import { es } from "../site/words/es.ts";
 import { hu } from "../site/words/hu.ts";
 import { zh } from "../site/words/zh.ts";
+import { DIAGRAMS, type DiagramName } from "./diagrams.ts";
 
 const SITE = "https://mirador.sodre90.com/";
 const LANGUAGE_KEY = "mirador-site-language";
@@ -82,6 +83,9 @@ const goToVisitorsLanguage = `
     })();
   </script>`;
 
+/** A diagram in the language's words, inline, so that it takes the page's font; the site is dark. */
+const diagramIn = (language: Language, name: DiagramName) => DIAGRAMS[name]({ words: wordsIn[language].diagrams, language: languageTags[language], theme: "dark" });
+
 function render(template: string, language: Language, page: Page) {
   const words = wordsIn[language];
   const special: Record<string, string> = {
@@ -93,6 +97,9 @@ function render(template: string, language: Language, page: Page) {
     englishPrevails: language === "en" ? "" : `\n      <p class="translation-note">${words.privacy.englishPrevails}</p>`,
     redirect: language === "en" && page === "index.html" ? goToVisitorsLanguage : "",
     scripts: rememberPickedLanguage + "\n",
+    roomDiagram: diagramIn(language, "room"),
+    sandboxDiagram: diagramIn(language, "sandbox-inside"),
+    securityDiagram: diagramIn(language, "sandbox-security"),
   };
   return template.replace(/\{\{(@?)([\w.]+)\}\}/g, (_, isSpecial: string, key: string) => {
     if (!isSpecial) return wordAt(words, key);

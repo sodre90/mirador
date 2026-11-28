@@ -165,6 +165,9 @@ Windows support is new and experimental: expect rough edges, and please report w
 - [Jobs left running and messages from scripts](#jobs-left-running-and-messages-from-scripts)
 - [Notifications and waiting for you](#notifications-and-waiting-for-you)
 - [Devices, other machines and the network](#devices-other-machines-and-the-network)
+- [Rooms (experimental)](#rooms-experimental)
+- [Sandboxes (experimental)](#sandboxes-experimental)
+- [Plugins](#plugins)
 - [Settings](#settings)
 - [Keyboard](#keyboard)
 - [The desktop app](#the-desktop-app-1)
@@ -383,6 +386,65 @@ Windows support is new and experimental: expect rough edges, and please report w
 - **How other devices reach Mirador** (*Settings → Devices → Connection*): phones with the app, and people in your rooms, peer to peer; browsers and other computers at an address. *Change…* picks the address, one way at a time, and the host uses the chosen one from its next start. **A proxy's address** — *Find the address* asks each candidate whether it answers as this Mirador, on its own port and on the canvas port, and offers the ones that do: this machine's name on its tailnet, and the addresses devices have already reached it at. Where Tailscale is installed but nothing answers yet, *Expose Mirador on Tailscale* runs `tailscale serve` for both ports itself. **This network** — Mirador serves HTTPS itself on its own port, with a certificate authority of its own (download `mirador-ca.pem`) or your certificate (`MIRADOR_TLS_CERTIFICATE`, `MIRADOR_TLS_KEY`). Or **No address**, with only peer to peer left.
 - **Other machines, side by side**: *Machines…* adds another Mirador computer by address or invite link. Its view opens in this window from the rail on the left, with a badge counting its waiting conversations, its notifications arriving here, and a colour of its own. The machines your machines have joined show in the rail too, dashed until this computer joins them: a click adds one and offers *Ask to join*, so a chain of machines ends up in one rail. Each Mirador goes by an id of its own, which a machine learns once it reaches another, so a machine known at two addresses shows once and this computer never offers itself. Right-click a machine you added to open, rename or remove it, or one your machines have joined to hide it; a machine you remove stays hidden too, and *Machines…* lists the hidden ones to show again and renames any machine it lists, someone else's included. The rail holds your own machines alone: a room on someone else's opens beside your sidebar, from *Rooms → Invited*, under a line of your own Mirador saying whose room it is, and its *⋯* leaves it. A machine whose owner signed this computer out of their rooms stays listed there, to come back to with a new invite or to remove. A joining machine pins the certificate authority named in the invite, so a different one is refused.
 
+### Rooms (experimental)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/room-dark.svg">
+  <img alt="A room runs on your Mirador: you own it, people join from their own Mirador with an invite, each with a role, and agents answer when tagged, each in a thread of its own" src="docs/diagrams/room.svg">
+</picture>
+
+A room is a chat on your Mirador where other people work with your agents on one of your workspaces. Everyone stays in their own Mirador: nobody signs in to yours.
+
+- **Making one**: *New room or join one → New room* in the sidebar, with a name, the workspace the agents work in, and the agents, each from one of your profiles. *Room settings* changes any of it later, on the pages *General*, *People*, *Agents*, *Plugins*, *Permissions* and *Usage*.
+- **Inviting someone**: *Invite someone* makes an invite for 1, 5, 10 or 25 people, which lets them in *At once* or *After my OK* (the default from 5 seats up), and works for 15 minutes up to 7 days (1 day by default). Send it in any chat; they paste it into their Mirador under *Rooms → Join a room*. Only you let people in, and *Remove* takes someone out.
+- **How they connect**: peer to peer, encrypted end to end between the two Miradors, with the broker at p2p.sodre90.com only introducing them; or at this machine's address over HTTPS, with its certificate pinned in the invite.
+- **Roles**, each with what the one before has: a *Guest* writes in the room, a *Member* (the default) asks the agents, a *Collaborator* sees the agents' work, and an *Approver* approves their requests, other people's tasks and agents brought into the room's workspace.
+- **Agents work only when tagged**: `@Builder` gives an agent a task, which it works on in a thread of its own; a follow-up in the thread, or another agent's tag (8 in a row at most), wakes it too. A task from someone who isn't an approver waits for an OK by default. Everyone reads the agents' answers; only you see *Usage*.
+- **Permissions**: a preset for what the agents may do unasked: *Ask for everything*, *Reading the workspace is free, the rest asks* (the default), *Work freely inside the workspace*, or *Never ask, anywhere on this computer*. The room's sandbox is on the same page: see [Sandboxes](#sandboxes-experimental).
+- **Bringing an agent**: with *Members may bring agents of their own* on, anyone above a guest can bring up to 3 agents of their own with *Bring an agent…*. It runs on their computer, in their workspace, and its answers come into the room; or, once an approver lets it in, in the room's workspace on your computer (Claude Code, pi and opencode), with each change and command asking first. An agent can't be brought from a sandboxed workspace.
+- **Leaving**: *⋯ → Leave room*. Rooms are kept in Mirador's database, and don't go into the settings file.
+
+### Sandboxes (experimental)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-inside-dark.svg">
+  <img alt="On a Mac the agent runs in a light VM of its own, as user 1000, seeing only the workspace through Mirador's guard and the folders you add; it reaches the model, the internet and the canvas only through Mirador's proxies, and your key stays outside" src="docs/diagrams/sandbox-inside.svg">
+</picture>
+
+A sandbox keeps an agent apart from the rest of your computer, so it can work freely without asking. A workspace has one under *Sandbox…* in its menu (*Run this workspace's agents in a sandbox*), and a room has its own under *Room settings → Permissions*.
+
+- **Where it runs**: on a Mac, a light VM of its own, with its own Linux kernel, made with Apple's [container](https://github.com/apple/container) tool (macOS 26 on Apple silicon). On Linux, a Podman or Docker container, which shares the computer's kernel and so keeps the agents in less well; Mirador uses one only once you allow it.
+- **What it sees**: the workspace, the folders you add from your home folder, read only or read and write, and a folder of its own for the agents' settings and sessions; nothing else of your computer. The agents run as an unprivileged user with a new home each time, with 3 GB of memory.
+- **Which agents**: Claude Code and pi. A Claude Code profile that signs in with an API key or a `CLAUDE_CODE_OAUTH_TOKEN` can run there, and so can a pi profile whose model `models.json` sets up with a key. Conversations in worktrees stay on your computer.
+- **Your key stays out**: the agents reach their model through Mirador, which adds the profile's key on the way, for that profile's models alone. Inside, the key is a placeholder.
+- **Mirador's guard** stands between the agents and the workspace. Git config and hooks are read only, and so is any file a repository's config includes; no new repository and no `HEAD` file can be made. The files agents load settings and MCP servers from, and those that run by themselves (`.claude`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.husky`, `.githooks`, `.vscode`, `.envrc` and more), are held: a change waits for your *Allow* or *Discard*. While a workspace is sandboxed, and for 7 days after, Mirador's own commits, lands and worktrees there skip the repository's hooks.
+- **The network**: the sandbox has no network of its own. Everything goes through Mirador's web proxy, which lets through what you choose, and a change holds at once, in turns under way too:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-network-dark.svg">
+  <img alt="What each network choice reaches: Closed, the default, reaches only the model; Internet adds the public internet; Everything adds your LAN, tailnet and this computer's addresses. None reaches SSH, ping, localhost, link-local or cloud metadata" src="docs/diagrams/sandbox-network.svg">
+</picture>
+
+- **Working freely**: by default the agents ask for nothing, as the sandbox keeps them in; or choose *Their profile's permission mode still applies* (in a room, *The room's permission preset still applies*).
+- **The image**: Mirador's own, Debian with git, built on your computer the first time, or one of yours with glibc, `sh`, `bash` and `git`, per workspace or as *Default base image* in *Settings → Agents*. Mirador's own programs (the guard, Bun, Node.js, Claude Code and pi) come in beside it, read only. The first setup takes a few minutes; its steps show in the dialog and in the conversation waiting for it.
+- **Setup commands and variables** turn the base image into the one the sandbox runs on, such as `apt-get install -y openjdk-17-jdk` with `JAVA_HOME=…`. The commands run as one script, as root, with the internet, whatever the network choice; the build gets no files from your computer, and Mirador checks that the image still has what the agents need. It is built once, and again when the commands, the variables or the base image change. *Copy as mirador-sandbox.json* gives them as a file for your repository. Variables go into the image, so keep secrets out of them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-image-dark.svg">
+  <img alt="The base image, then the setup commands, then a check that the agents still run on it, then the VM runs on the image they made" src="docs/diagrams/sandbox-image.svg">
+</picture>
+
+**How safe it is.** Six layers keep the agents in, and some things they don't stop:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-security-dark.svg">
+  <img alt="Six layers: a VM of its own, no network of its own, keys stay out, the workspace alone through a guard, agent config held for you, and a VM that stops when what git reads or runs changes. What it doesn't stop: an agent can spend your key, the internet lets files leave, changed files may run later, links can point anywhere, Linux shares the kernel, and the Terminal tab is on your computer" src="docs/diagrams/sandbox-security.svg">
+</picture>
+
+- **Good for** letting an agent work without approving each command, on code you'd rather it couldn't reach past, with a key it can use but never read.
+- **Not a guarantee**: what the agents change in the workspace may run when you run it, so review it before you run tests, scripts or a commit from your own terminal. With the internet on, anything in the workspace can leave. On Linux a flaw in the kernel could let the agents out.
+- **Not yet**: the Terminal tab opens a shell on your computer, not in the sandbox; Codex, opencode and the other agents can't run in it; and on Linux there is no VM yet.
+
 ### Plugins
 
 ![Claude Code delegates a codebase sweep to a local model on opencode through the Delegate plugin, tracking the nested task until it finishes and verifying the answer](docs/gifs/delegate.gif)
@@ -395,7 +457,7 @@ Windows support is new and experimental: expect rough edges, and please report w
 
 - **Appearance**: text size, theme (Light, Dark, Match system), *Waiting for you* style, workspace colours, machine colours, shell commands, timestamps. The choices come with pictures.
 - **Conversations**: *Sending while the agent works* (Enter or ⌥Enter to steer), prompt templates, macOS typing aids, and the program scripts open in from file links.
-- **Agents**: which Claude Code program the host runs, when not the one it finds.
+- **Agents**: which Claude Code program the host runs, when not the one it finds, and the default base image of sandboxes.
 - **Terminal**: font size and copy on select.
 - **Canvas**: how often Claude Code uses it, and whether edits waiting for approval show on it.
 - **Plugins**: a link to *Plugins…*, below.
@@ -452,6 +514,7 @@ A native window around Mirador, for macOS, Linux and Windows ([full details](des
 - **Signed-in browsers only**: a token cookie, set by a one-time sign-in link so the token itself never sits in browser history or a log, and origin checks that turn away other sites and clients.
 - **The host's own token works only on its computer**: in a sign-in link, a cookie or a command, it signs in only a browser or program on the computer Mirador runs on, never one that reaches it through `tailscale serve`, a proxy that says it passed the request on, the network port, the peer-to-peer tunnel or another Mirador. A bare TCP forward to Mirador's port, such as `ssh -L` or `tailscale serve --tcp`, can't be told apart from this computer, so don't put one in front of it. Every other device signs in with a token of its own, from an invite or by asking to join.
 - **Canvas pages are sandboxed** on a separate origin: they can't reach the host, the page around them or the network.
+- **Agents can run in a sandbox**, apart from the rest of your computer: see [Sandboxes](#sandboxes-experimental).
 - **Per-device tokens**, revocable at once. Other sites can't make your machine join them.
 - **The network port** exposes no sign-in link, no MCP endpoint and no script-message route.
 - **Secrets stay local**: profile environments are stored owner-only and masked on screen.

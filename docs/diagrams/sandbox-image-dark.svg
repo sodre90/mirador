@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="diagram dark" viewBox="0 0 960 200" width="960" height="200" role="img" aria-label="How a sandbox's image is made">
+<style>
+.diagram{--ink:#1d1b3a;--muted:#5f5c85;--card:#f6f5ff;--line:#d2d0ec;--coral:#f0704f;--indigo:#3836a3;--green:#1f9d6b;--red:#d64545;--vm:#eeeeff;--outside:#f3f2f7;--chip:#ffffff}
+.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117}
+.diagram text{fill:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:14px}
+.diagram .muted{fill:var(--muted)} .diagram .s{font-size:13px} .diagram .t{font-size:12px} .diagram .h{font-size:15px;font-weight:600} .diagram .title{font-size:18px;font-weight:700}
+.diagram .cap{font-size:12px;font-weight:700;letter-spacing:.08em;fill:var(--muted)} .diagram .white{fill:#fff} .diagram .ok{fill:var(--green)} .diagram .bad{fill:var(--red)} .diagram .big{font-size:19px}
+.diagram .card{fill:var(--card);stroke:var(--line);stroke-width:1.2} .diagram .chip{fill:var(--chip);stroke:var(--line);stroke-width:1.2}
+.diagram .vm{fill:var(--vm);stroke:#7676f2;stroke-width:2.4} .diagram .frame{fill:none;stroke:var(--line);stroke-width:1.6} .diagram .outside{fill:var(--outside);stroke:var(--line);stroke-width:1.2}
+.diagram .wire{fill:none;stroke:#7676f2;stroke-width:2} .diagram .wire.coral{stroke:var(--coral)} .diagram .dashed{stroke-dasharray:6 5}
+.diagram .violet{fill:#7676f2} .diagram .avatar-indigo{fill:#4f4dc4} .diagram .coralfill{fill:var(--coral)} .diagram .rule{stroke:var(--line);stroke-width:1.2}
+.diagram .agent{stroke:#7676f2} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:#ff8a6b}
+.diagram .l1{fill:rgba(118,118,242,.07)} .diagram .l2{fill:rgba(118,118,242,.10)} .diagram .l3{fill:rgba(118,118,242,.14)} .diagram .l4{fill:rgba(118,118,242,.19)} .diagram .l5{fill:rgba(118,118,242,.25)}
+.diagram .layer{stroke:#7676f2;stroke-width:1.5} .diagram .gaps{fill:rgba(255,138,107,.10);stroke:var(--coral);stroke-width:1.5}
+</style>
+<defs>
+<marker id="sandbox-image-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7676f2"/></marker>
+<marker id="sandbox-image-arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a6b"/></marker>
+</defs>
+<rect x="24" y="24" width="206" height="124" rx="14" class="card"/>
+<text x="40" y="54" class="h" data-fit="174">Base image</text>
+<text x="40" y="80" class="t muted" data-fit="174">Mirador's: Debian with git,</text>
+<text x="40" y="99" class="t muted" data-fit="174">or one of yours with glibc,</text>
+<text x="40" y="118" class="t muted" data-fit="174">sh, bash and git</text><path d="M232,86 L256,86" class="wire" marker-end="url(#sandbox-image-arrow)"/>
+<rect x="260" y="24" width="206" height="124" rx="14" class="card"/>
+<text x="276" y="54" class="h" data-fit="174">Setup commands</text>
+<text x="276" y="80" class="t muted" data-fit="174">your script, as root, with</text>
+<text x="276" y="99" class="t muted" data-fit="174">the internet; NAME=value</text>
+<text x="276" y="118" class="t muted" data-fit="174">variables set in the image</text><path d="M468,86 L492,86" class="wire" marker-end="url(#sandbox-image-arrow)"/>
+<rect x="496" y="24" width="206" height="124" rx="14" class="card"/>
+<text x="512" y="54" class="h" data-fit="174">Checked</text>
+<text x="512" y="80" class="t muted" data-fit="174">it still has what the</text>
+<text x="512" y="99" class="t muted" data-fit="174">agents need, and their</text>
+<text x="512" y="118" class="t muted" data-fit="174">programs run on it</text><path d="M704,86 L728,86" class="wire" marker-end="url(#sandbox-image-arrow)"/>
+<rect x="732" y="24" width="206" height="124" rx="14" class="vm"/>
+<text x="748" y="54" class="h" data-fit="174">The VM</text>
+<text x="748" y="80" class="t muted" data-fit="174">runs on it, with Mirador's</text>
+<text x="748" y="99" class="t muted" data-fit="174">tools read only: the guard,</text>
+<text x="748" y="118" class="t muted" data-fit="174">Bun, Node.js, Claude Code, pi</text>
+<text x="24" y="180" class="t muted" data-fit="920">Built once on this computer, and again when the commands, the variables or the base image change. The build gets no files from your computer.</text>
+</svg>

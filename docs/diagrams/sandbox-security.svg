@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="diagram" viewBox="0 0 960 480" width="960" height="480" role="img" aria-label="A sandbox's layers of security, and what they don't stop">
+<style>
+.diagram{--ink:#1d1b3a;--muted:#5f5c85;--card:#f6f5ff;--line:#d2d0ec;--coral:#f0704f;--indigo:#3836a3;--green:#1f9d6b;--red:#d64545;--vm:#eeeeff;--outside:#f3f2f7;--chip:#ffffff}
+.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117}
+.diagram text{fill:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:14px}
+.diagram .muted{fill:var(--muted)} .diagram .s{font-size:13px} .diagram .t{font-size:12px} .diagram .h{font-size:15px;font-weight:600} .diagram .title{font-size:18px;font-weight:700}
+.diagram .cap{font-size:12px;font-weight:700;letter-spacing:.08em;fill:var(--muted)} .diagram .white{fill:#fff} .diagram .ok{fill:var(--green)} .diagram .bad{fill:var(--red)} .diagram .big{font-size:19px}
+.diagram .card{fill:var(--card);stroke:var(--line);stroke-width:1.2} .diagram .chip{fill:var(--chip);stroke:var(--line);stroke-width:1.2}
+.diagram .vm{fill:var(--vm);stroke:#7676f2;stroke-width:2.4} .diagram .frame{fill:none;stroke:var(--line);stroke-width:1.6} .diagram .outside{fill:var(--outside);stroke:var(--line);stroke-width:1.2}
+.diagram .wire{fill:none;stroke:#7676f2;stroke-width:2} .diagram .wire.coral{stroke:var(--coral)} .diagram .dashed{stroke-dasharray:6 5}
+.diagram .violet{fill:#7676f2} .diagram .avatar-indigo{fill:#4f4dc4} .diagram .coralfill{fill:var(--coral)} .diagram .rule{stroke:var(--line);stroke-width:1.2}
+.diagram .agent{stroke:#7676f2} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:#ff8a6b}
+.diagram .l1{fill:rgba(118,118,242,.07)} .diagram .l2{fill:rgba(118,118,242,.10)} .diagram .l3{fill:rgba(118,118,242,.14)} .diagram .l4{fill:rgba(118,118,242,.19)} .diagram .l5{fill:rgba(118,118,242,.25)}
+.diagram .layer{stroke:#7676f2;stroke-width:1.5} .diagram .gaps{fill:rgba(255,138,107,.10);stroke:var(--coral);stroke-width:1.5}
+</style>
+<defs>
+<marker id="sandbox-security-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7676f2"/></marker>
+<marker id="sandbox-security-arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a6b"/></marker>
+</defs>
+<rect x="20" y="20" width="560" height="440" rx="24" class="layer l1"/>
+<text x="40" y="48" class="h" data-fit="520">1 · A VM of its own</text><text x="40" y="67" class="t muted" data-fit="520">its own kernel on a Mac; on Linux a container sharing it, once you allow it</text>
+<rect x="44" y="82" width="512" height="366" rx="24" class="layer l2"/>
+<text x="64" y="110" class="h" data-fit="472">2 · No network of its own</text><text x="64" y="129" class="t muted" data-fit="472">only Mirador's proxies; never localhost, link-local or cloud metadata</text>
+<rect x="68" y="144" width="464" height="292" rx="24" class="layer l3"/>
+<text x="88" y="172" class="h" data-fit="424">3 · Keys stay out</text><text x="88" y="191" class="t muted" data-fit="424">the model proxy adds them, for your profile's models alone</text>
+<rect x="92" y="206" width="416" height="218" rx="24" class="layer l4"/>
+<text x="112" y="234" class="h" data-fit="376">4 · The workspace alone, through a guard</text><text x="112" y="253" class="t muted" data-fit="376">git config and hooks read only; an unprivileged user</text>
+<rect x="116" y="268" width="368" height="144" rx="24" class="layer l5"/>
+<text x="136" y="296" class="h" data-fit="328">5 · Agent config held for you</text><text x="136" y="315" class="t muted" data-fit="328">CLAUDE.md, .mcp.json, .claude… wait for your Allow</text>
+<rect x="140" y="330" width="320" height="70" rx="14" class="violet"/>
+<text x="300" y="360" text-anchor="middle" class="h white" data-fit="300">6 · Watched</text>
+<text x="300" y="381" text-anchor="middle" class="t white" data-fit="300">when what git reads or runs changes, the VM stops</text>
+<rect x="604" y="20" width="336" height="440" rx="22" class="gaps"/>
+<text x="624" y="52" class="h" data-fit="296">What it doesn't stop</text>
+<text x="624" y="92" class="s warn">⚠</text><text x="646" y="92" class="s" data-fit="280">The agent can spend your key</text><text x="646" y="111" class="t muted" data-fit="280">it can't read the key, but can use your models</text>
+<text x="624" y="144" class="s warn">⚠</text><text x="646" y="144" class="s" data-fit="280">Internet lets files leave</text><text x="646" y="163" class="t muted" data-fit="280">anything in the workspace can be sent out</text>
+<text x="624" y="196" class="s warn">⚠</text><text x="646" y="196" class="s" data-fit="280">Changed files may run later</text><text x="646" y="215" class="t muted" data-fit="280">tests, scripts, Makefiles: review them first</text>
+<text x="624" y="248" class="s warn">⚠</text><text x="646" y="248" class="s" data-fit="280">Links can point anywhere</text><text x="646" y="267" class="t muted" data-fit="280">harmless inside; on your Mac they may lead out</text>
+<text x="624" y="300" class="s warn">⚠</text><text x="646" y="300" class="s" data-fit="280">Linux shares the kernel</text><text x="646" y="319" class="t muted" data-fit="280">Podman and Docker keep agents in less well</text>
+<text x="624" y="352" class="s warn">⚠</text><text x="646" y="352" class="s" data-fit="280">The Terminal tab is on your Mac</text><text x="646" y="371" class="t muted" data-fit="280">a shell there, not in the sandbox, for now</text>
+<text x="624" y="404" class="s warn">⚠</text><text x="646" y="404" class="s" data-fit="280">Experimental</text><text x="646" y="423" class="t muted" data-fit="280">macOS 26 on Apple silicon, or Linux</text>
+</svg>

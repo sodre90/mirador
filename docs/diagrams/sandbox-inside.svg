@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="diagram" viewBox="0 0 960 600" width="960" height="600" role="img" aria-label="Inside a sandbox: what an agent can reach">
+<style>
+.diagram{--ink:#1d1b3a;--muted:#5f5c85;--card:#f6f5ff;--line:#d2d0ec;--coral:#f0704f;--indigo:#3836a3;--green:#1f9d6b;--red:#d64545;--vm:#eeeeff;--outside:#f3f2f7;--chip:#ffffff}
+.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117}
+.diagram text{fill:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:14px}
+.diagram .muted{fill:var(--muted)} .diagram .s{font-size:13px} .diagram .t{font-size:12px} .diagram .h{font-size:15px;font-weight:600} .diagram .title{font-size:18px;font-weight:700}
+.diagram .cap{font-size:12px;font-weight:700;letter-spacing:.08em;fill:var(--muted)} .diagram .white{fill:#fff} .diagram .ok{fill:var(--green)} .diagram .bad{fill:var(--red)} .diagram .big{font-size:19px}
+.diagram .card{fill:var(--card);stroke:var(--line);stroke-width:1.2} .diagram .chip{fill:var(--chip);stroke:var(--line);stroke-width:1.2}
+.diagram .vm{fill:var(--vm);stroke:#7676f2;stroke-width:2.4} .diagram .frame{fill:none;stroke:var(--line);stroke-width:1.6} .diagram .outside{fill:var(--outside);stroke:var(--line);stroke-width:1.2}
+.diagram .wire{fill:none;stroke:#7676f2;stroke-width:2} .diagram .wire.coral{stroke:var(--coral)} .diagram .dashed{stroke-dasharray:6 5}
+.diagram .violet{fill:#7676f2} .diagram .avatar-indigo{fill:#4f4dc4} .diagram .coralfill{fill:var(--coral)} .diagram .rule{stroke:var(--line);stroke-width:1.2}
+.diagram .agent{stroke:#7676f2} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:#ff8a6b}
+.diagram .l1{fill:rgba(118,118,242,.07)} .diagram .l2{fill:rgba(118,118,242,.10)} .diagram .l3{fill:rgba(118,118,242,.14)} .diagram .l4{fill:rgba(118,118,242,.19)} .diagram .l5{fill:rgba(118,118,242,.25)}
+.diagram .layer{stroke:#7676f2;stroke-width:1.5} .diagram .gaps{fill:rgba(255,138,107,.10);stroke:var(--coral);stroke-width:1.5}
+</style>
+<defs>
+<marker id="sandbox-inside-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7676f2"/></marker>
+<marker id="sandbox-inside-arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a6b"/></marker>
+</defs>
+<rect x="12" y="12" width="776" height="556" rx="22" class="frame"/>
+<text x="32" y="42" class="title" data-fit="200">Your Mac</text>
+<rect x="30" y="62" width="206" height="488" rx="16" class="outside"/>
+<text x="46" y="90" class="cap" data-fit="180">NOT IN THE SANDBOX</text>
+<text x="46" y="126" class="s bad">✕</text><text x="64" y="126" class="s" data-fit="164">~/.ssh, ~/.gitconfig</text>
+<text x="46" y="156" class="s bad">✕</text><text x="64" y="156" class="s" data-fit="164">~/.claude, the keychain</text>
+<text x="46" y="186" class="s bad">✕</text><text x="64" y="186" class="s" data-fit="164">your API keys</text>
+<text x="46" y="216" class="s bad">✕</text><text x="64" y="216" class="s" data-fit="164">other projects</text>
+<text x="46" y="246" class="s bad">✕</text><text x="64" y="246" class="s" data-fit="164">other conversations</text>
+<text x="46" y="276" class="s bad">✕</text><text x="64" y="276" class="s" data-fit="164">your LAN, localhost</text>
+<text x="46" y="306" class="s bad">✕</text><text x="64" y="306" class="s" data-fit="164">ssh, ping, raw sockets</text>
+<text x="46" y="360" class="t muted" data-fit="180">the agents get a new</text>
+<text x="46" y="376" class="t muted" data-fit="180">HOME each time</text>
+<rect x="252" y="62" width="346" height="488" rx="18" class="vm"/>
+<text x="270" y="90" class="title" data-fit="318">VM · Apple's container tool</text>
+<text x="270" y="109" class="t muted" data-fit="318">its own Linux kernel · no network of its own</text>
+<rect x="270" y="124" width="310" height="76" rx="14" class="card"/>
+<text x="286" y="150" class="h" data-fit="284">Claude Code or pi</text>
+<text x="286" y="170" class="t muted" data-fit="284">user 1000 · no capabilities</text>
+<text x="286" y="187" class="t muted" data-fit="284">no new privileges · 3 GB of memory</text>
+<rect x="270" y="214" width="310" height="38" rx="10" class="violet"/>
+<text x="425" y="238" text-anchor="middle" class="h white" data-fit="296">Mirador's guard (FUSE)</text>
+<rect x="270" y="266" width="310" height="208" rx="14" class="card"/>
+<text x="286" y="292" class="h" data-fit="284">Your workspace · read and write</text>
+<rect x="284" y="306" width="282" height="32" rx="8" class="chip"/>
+<text x="294" y="327" class="s">🔒</text><text x="316" y="327" class="s" data-fit="242">git config and hooks: read only</text>
+<rect x="284" y="346" width="282" height="32" rx="8" class="chip"/>
+<text x="294" y="367" class="s">✋</text><text x="316" y="367" class="s" data-fit="242">CLAUDE.md, .mcp.json…: held for you</text>
+<rect x="284" y="386" width="282" height="32" rx="8" class="chip"/>
+<text x="294" y="407" class="s">✕</text><text x="316" y="407" class="s" data-fit="242">no new repository, no HEAD file</text>
+<rect x="284" y="426" width="282" height="32" rx="8" class="chip"/>
+<text x="294" y="447" class="s">👁</text><text x="316" y="447" class="s" data-fit="242">git's config changes: the VM stops</text>
+<rect x="270" y="488" width="310" height="44" rx="12" class="card"/>
+<text x="286" y="515" class="t" data-fit="284">Folders you add: read only, or read and write</text>
+<rect x="604" y="62" width="172" height="488" rx="16" class="card"/>
+<text x="618" y="90" class="title" data-fit="150">Mirador</text>
+<rect x="610" y="118" width="160" height="96" rx="12" class="chip" style="stroke:#7676f2"/>
+<text x="622" y="143" class="h" data-fit="140">Model proxy</text>
+<text x="622" y="164" class="t muted" data-fit="140">adds your key; the VM</text>
+<text x="622" y="180" class="t muted" data-fit="140">holds kept-by-mirador;</text>
+<text x="622" y="196" class="t muted" data-fit="140">your profile's models</text>
+<rect x="610" y="242" width="160" height="96" rx="12" class="chip" style="stroke:#ff8a6b"/>
+<text x="622" y="267" class="h" data-fit="140">Web proxy</text>
+<text x="622" y="288" class="t muted" data-fit="140">closed, internet or</text>
+<text x="622" y="304" class="t muted" data-fit="140">everything; a change</text>
+<text x="622" y="320" class="t muted" data-fit="140">holds at once</text>
+<rect x="610" y="366" width="160" height="80" rx="12" class="chip"/>
+<text x="622" y="391" class="h" data-fit="140">Canvas</text>
+<text x="622" y="412" class="t muted" data-fit="140">show, ask and</text>
+<text x="622" y="428" class="t muted" data-fit="140">a room's tools</text>
+<path d="M580,166 L606,166" class="wire" marker-end="url(#sandbox-inside-arrow)"/>
+<path d="M580,290 L606,290" class="wire coral" marker-end="url(#sandbox-inside-arrowc)"/>
+<path d="M580,406 L606,406" class="wire" marker-end="url(#sandbox-inside-arrow)"/>
+<text x="877" y="116" text-anchor="middle" class="t muted" data-fit="140">+ your key</text>
+<rect x="806" y="128" width="142" height="70" rx="35" class="outside"/>
+<text x="877" y="159" text-anchor="middle" class="h" data-fit="126">Model</text><text x="877" y="177" text-anchor="middle" class="t muted" data-fit="126">provider</text>
+<rect x="806" y="256" width="142" height="70" rx="35" class="outside"/>
+<text x="877" y="287" text-anchor="middle" class="h" data-fit="126">Internet</text><text x="877" y="305" text-anchor="middle" class="t muted" data-fit="126">as you allow</text>
+<path d="M770,166 L802,164" class="wire" marker-end="url(#sandbox-inside-arrow)"/>
+<path d="M770,290 L802,290" class="wire coral" marker-end="url(#sandbox-inside-arrowc)"/>
+<text x="24" y="590" class="t muted" data-fit="920">On Linux the agents run in a Podman or Docker container instead, which shares the computer's kernel; Mirador uses one only once you allow it.</text>
+</svg>

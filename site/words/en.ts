@@ -1,6 +1,6 @@
 /**
  * The website's text in English, which every other language follows key by key.
- * Values may hold inline HTML, except those under `attributes`, which go into attributes and must be plain text.
+ * Values may hold inline HTML, except those under `attributes` and `diagrams`, which go into attributes and drawings and must be plain text.
  */
 export const en = {
   attributes: {
@@ -83,6 +83,97 @@ export const en = {
       body: "Official plugins add tools to the canvas, like Media: mark what's wrong on a video's frame, and the agent cuts it and renders it.",
     },
     talk: { title: "Talk to it", body: "Dictate your message, hear the gist of the reply, and keep talking, hands free." },
+  },
+  together: {
+    kicker: "Experimental",
+    title: "Work with people, and let agents work freely",
+    rooms: {
+      title: "Rooms: people and agents in one chat",
+      body: "Invite people to a room on your Mirador. They join from their own, peer to peer and encrypted end to end, each with a role from guest to approver. Your agents work on one of your workspaces and answer when someone tags them, each task in a thread of its own.",
+    },
+    sandbox: {
+      title: "Sandboxes: agents work freely, kept apart",
+      body: "A workspace or a room can run its Claude Code and pi agents in a sandbox: on a Mac a light VM of its own, on Linux a container. It sees only the workspace and reaches only what you allow. Your API key stays outside, and the files that would run by themselves wait for your OK.",
+    },
+    safety: {
+      title: "What it stops, and what it doesn't",
+      body: 'Six layers keep the agents in. A few things they can still do, so you know what to review. The <a href="https://github.com/sodre90/mirador#sandboxes-experimental">README</a> has the details.',
+    },
+  },
+  diagrams: {
+    room: {
+      label: "A room: people you invite and your agents in one conversation on your Mirador",
+      people: "People",
+      you: { initial: "Y", name: "You · owner", note: "change the room, let people in" },
+      mia: { name: "Mia · approver", note: "on their own Mirador" },
+      sam: { name: "Sam · member", note: "on their own Mirador" },
+      invite: ["an invite link, pasted into their Mirador;", "peer to peer, encrypted end to end"],
+      theRoom: "The room",
+      onYourMirador: "runs on your Mirador",
+      builder: "Builder",
+      reviewer: "Reviewer",
+      messages: { ask: "@Builder add a CSV export?", onIt: "On it, see my thread ▸", check: "@Reviewer check it after", fine: "Looks good, one nit" },
+      whenTagged: ["an agent works only when tagged,", "in a thread of its own"],
+      agents: "Agents",
+      claudeCode: "Claude Code · your profile",
+      pi: "pi · your profile",
+      broughtName: "Builder (Mia)",
+      broughtNote: "brought by Mia · on Mia's computer",
+      yoursRunHere: ["your agents run on your computer,", "in the room's sandbox when it has one"],
+      rolesTitle: "Roles, each with what the one before has",
+      roles: [
+        { name: "Guest", adds: "writes in the room" },
+        { name: "Member · the default", adds: "+ asks the agents" },
+        { name: "Collaborator", adds: "+ sees the agents' work" },
+        { name: "Approver", adds: "+ approves their requests" },
+      ],
+    },
+    sandboxInside: {
+      label: "Inside a sandbox: what an agent can reach",
+      yourMac: "Your Mac",
+      notInside: "Not in the sandbox",
+      outside: ["~/.ssh, ~/.gitconfig", "~/.claude, the keychain", "your API keys", "other projects", "other conversations", "your LAN, localhost", "ssh, ping, raw sockets"],
+      newHome: ["the agents get a new", "HOME each time"],
+      vm: "VM · Apple's container tool",
+      vmNote: "its own Linux kernel · no network of its own",
+      agent: "Claude Code or pi",
+      agentNotes: ["user 1000 · no capabilities", "no new privileges · 3 GB of memory"],
+      guard: "Mirador's guard (FUSE)",
+      workspace: "Your workspace · read and write",
+      readOnly: "git config and hooks: read only",
+      held: "CLAUDE.md, .mcp.json…: held for you",
+      noRepository: "no new repository, no HEAD file",
+      watched: "git's config changes: the VM stops",
+      folders: "Folders you add: read only, or read and write",
+      modelProxy: { name: "Model proxy", notes: ["adds your key; the VM", "holds kept-by-mirador;", "your profile's models"] },
+      webProxy: { name: "Web proxy", notes: ["closed, internet or", "everything; a change", "holds at once"] },
+      canvas: { name: "Canvas", notes: ["show, ask and", "a room's tools"] },
+      withKey: "+ your key",
+      model: { name: "Model", note: "provider" },
+      internet: { name: "Internet", note: "as you allow" },
+      linux: "On Linux the agents run in a Podman or Docker container instead, which shares the computer's kernel; Mirador uses one only once you allow it.",
+    },
+    sandboxSecurity: {
+      label: "A sandbox's layers of security, and what they don't stop",
+      layers: [
+        { title: "1 · A VM of its own", note: "its own kernel on a Mac; on Linux a container sharing it, once you allow it" },
+        { title: "2 · No network of its own", note: "only Mirador's proxies; never localhost, link-local or cloud metadata" },
+        { title: "3 · Keys stay out", note: "the model proxy adds them, for your profile's models alone" },
+        { title: "4 · The workspace alone, through a guard", note: "git config and hooks read only; an unprivileged user" },
+        { title: "5 · Agent config held for you", note: "CLAUDE.md, .mcp.json, .claude… wait for your Allow" },
+        { title: "6 · Watched", note: "when what git reads or runs changes, the VM stops" },
+      ],
+      gapsTitle: "What it doesn't stop",
+      gaps: [
+        { title: "The agent can spend your key", note: "it can't read the key, but can use your models" },
+        { title: "Internet lets files leave", note: "anything in the workspace can be sent out" },
+        { title: "Changed files may run later", note: "tests, scripts, Makefiles: review them first" },
+        { title: "Links can point anywhere", note: "harmless inside; on your Mac they may lead out" },
+        { title: "Linux shares the kernel", note: "Podman and Docker keep agents in less well" },
+        { title: "The Terminal tab is on your Mac", note: "a shell there, not in the sandbox, for now" },
+        { title: "Experimental", note: "macOS 26 on Apple silicon, or Linux" },
+      ],
+    },
   },
   install: {
     title: "Install",
