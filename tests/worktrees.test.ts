@@ -180,3 +180,15 @@ test("a worktree whose folder was deleted by hand is made again on the branch it
   expect(await readFile(join(worktree.root, "feature.txt"), "utf8")).toBe("work\n");
   expect((await git(worktree.root, ["symbolic-ref", "--short", "HEAD"])).stdout).toBe(worktree.branch);
 });
+
+test("worktrees of two workspaces on folders of one repository are made one after the other", async () => {
+  const log = join(dataDir, "checkouts.log").replaceAll("\\", "/");
+  await writeFile(join(projectDir, ".git", "hooks", "post-checkout"), `#!/bin/sh\necho start >> "${log}"\nsleep 1\necho end >> "${log}"\n`, { mode: 0o755 });
+  const root = workspaceAt(projectDir);
+  const app = workspaceAt(join(projectDir, "packages", "app"));
+  const [rootWorktree, appWorktree] = await Promise.all([worktrees.plan(root), worktrees.plan(app)]);
+
+  await Promise.all([worktrees.make(root, rootWorktree, { ownersHooks: true }), worktrees.make(app, appWorktree, { ownersHooks: true })]);
+
+  expect((await readFile(log, "utf8")).split("\n").filter(Boolean)).toEqual(["start", "end", "start", "end"]);
+});

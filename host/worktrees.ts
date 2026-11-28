@@ -37,6 +37,7 @@ export const workingCopyOf = (workspace: Workspace, { worktree }: Pick<Conversat
 /** The git worktrees conversations work in, kept in Mirador's data folder: `worktrees/<workspace>/<worktree>`. */
 export class Worktrees {
   private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly repositories = new Map<string, Promise<string>>();
 
   constructor(private readonly dataDir: string) {}
 
@@ -45,11 +46,22 @@ export class Worktrees {
     return join(await realPathOf(this.dataDir), "worktrees", folderNameOf(workspace));
   }
 
+  /** One task at a time per repository, so workspaces on folders of one checkout wait for each other too. */
   private queue<T>(workspacePath: string, task: () => Promise<T>): Promise<T> {
-    const previous = this.queues.get(workspacePath) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(task);
-    this.queues.set(workspacePath, current);
-    return current;
+    return this.repositoryOf(workspacePath).then((repository) => {
+      const current = (this.queues.get(repository) ?? Promise.resolve()).catch(() => {}).then(task);
+      this.queues.set(repository, current);
+      return current;
+    });
+  }
+
+  /** The git folder a checkout's folders and its worktrees share; the folder itself where git finds no repository. */
+  private repositoryOf(workspacePath: string): Promise<string> {
+    const known =
+      this.repositories.get(workspacePath) ??
+      git(workspacePath, ["rev-parse", "--git-common-dir"]).then(({ exitCode, stdout }) => (exitCode === 0 ? realPathOf(resolve(workspacePath, stdout.trim())) : workspacePath));
+    this.repositories.set(workspacePath, known);
+    return known;
   }
 
   /**
@@ -124,7 +136,7 @@ export class Worktrees {
     return landableOnto(workspace.path, worktree.root, hooksOff);
   }
 
-  /** One landing at a time per project folder, so a second one finds the branch the first moved and rebases onto it. */
+  /** One landing at a time per repository, so a second one finds the branch the first moved and rebases onto it. */
   land(workspace: Workspace, worktree: ConversationWorktree, options: { mayRebase: boolean } & GitCall): Promise<Landed> {
     return this.queue(workspace.path, () => landOnto(workspace.path, worktree.root, options));
   }
