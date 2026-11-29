@@ -327,6 +327,12 @@ export class RoomService implements RoomRules, TurnListener {
   private broughtQuestionListener: RoomQuestionListener = () => {};
   private pluginsChangedListener: (roomId: string, removedPlugins: string[]) => void = () => {};
   private readonly pendingBroughtAskAnswers = new Map<string, { personId: string; roomId: string; agentId: string; itemId: string; answer: BroughtAskAnswer }>();
+  /**
+   * The task each waiting question of an agent someone brought was asked under, by the question's id: whether the room
+   * let it through and when it was sent, which the task its confirmed answer opens keeps. Lost on a restart, when the
+   * answer's task opens nothing in the workspace.
+   */
+  private readonly broughtAsksUnder = new Map<string, Pick<RoomBroughtTask, "roomId" | "agentId" | "letThrough" | "sentAt">>();
   private sandboxes = NO_SANDBOX_CONTROL;
   private readonly workspaceCalls: RoomWorkspaceCalls;
 
@@ -857,8 +863,12 @@ export class RoomService implements RoomRules, TurnListener {
 
   /** Who approves no longer may have let their own agents in, and the tasks they gave them through: the agents are asked about again. */
   private workspaceIsAskedForAgainOf(room: Room, personId: string) {
-    room.agents.filter(broughtBy(personId)).forEach(({ profileId }) => this.endsInWorkspace(room.id, profileId));
+    const theirs = room.agents.filter(broughtBy(personId));
+    theirs.forEach(({ profileId }) => this.endsInWorkspace(room.id, profileId));
     this.store.askForWorkspaceAgainOf(room.id, personId);
+    for (const asked of this.broughtAsksUnder.values()) {
+      if (asked.roomId === room.id && theirs.some(({ profileId }) => profileId === asked.agentId)) asked.letThrough = false;
+    }
   }
 
   /** Its bringer, or the owner, takes the agent out: the tasks it has not answered say so in their threads. */
@@ -1017,6 +1027,7 @@ export class RoomService implements RoomRules, TurnListener {
       madeInRoom: { answering: task.messageId, afterSeq: this.store.lastRoomSeq(roomId) },
     };
     this.store.saveRoomBroughtCanvasItem(roomId, agentId, item);
+    this.broughtAsksUnder.set(itemId, { roomId, agentId, letThrough: task.letThrough, sentAt: task.sentAt });
     this.hub.publishToRoom(roomId, { type: "canvas.upserted", item });
     this.broughtQuestionListener(roomId, item, true);
   }
@@ -1028,6 +1039,7 @@ export class RoomService implements RoomRules, TurnListener {
     const found = this.store.findRoomBroughtCanvasItem(itemId);
     if (!found || found.roomId !== roomId || found.agentId !== agentId || found.item.kind !== "ask" || found.item.status !== "waiting") return;
     const cancelled: AskItem = { ...found.item, status: "cancelled", updatedAt: Date.now() };
+    this.broughtAsksUnder.delete(itemId);
     this.store.saveRoomBroughtCanvasItem(roomId, agentId, cancelled);
     this.hub.publishToRoom(roomId, { type: "canvas.upserted", item: cancelled });
     this.broughtQuestionListener(roomId, cancelled, false);
@@ -1056,6 +1068,8 @@ export class RoomService implements RoomRules, TurnListener {
       updatedAt: Date.now(),
     };
     this.store.saveRoomBroughtCanvasItem(roomId, agentId, answered);
+    const askedUnder = this.broughtAsksUnder.get(itemId);
+    this.broughtAsksUnder.delete(itemId);
     this.hub.publishToRoom(roomId, { type: "canvas.upserted", item: answered });
     this.broughtQuestionListener(roomId, answered, false);
 
@@ -1078,8 +1092,8 @@ export class RoomService implements RoomRules, TurnListener {
             byName: name,
             byRole: role,
             fromBringer: !writtenByAgent(asked.author) && asked.author.personId === agent.brought.personId,
-            letThrough: true,
-            sentAt: Date.now(),
+            letThrough: askedUnder?.letThrough ?? false,
+            sentAt: askedUnder?.sentAt ?? Date.now(),
           });
         }
       }

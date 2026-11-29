@@ -188,6 +188,23 @@ describe("room host brought-agent canvas show, ask, voting, and teardown", () =>
     expect(sentToAgents.some(({ message }) => message.type === "room.brought-ask-answered" && message.itemId === "ask-1" && message.answer.label === "Blue")).toBe(true);
   });
 
+  test("an answer confirmed after its task ended opens a task that the room lets through only as it did the first, until the first's time is over", () => {
+    const { store, rooms, questions, ownerId, mia, room, agentId, task, asked } = makeRoomHost();
+    const followUpOf = (questioned: typeof task, itemId: string) => {
+      rooms.broughtCanvasAsk(mia.id, room.id, agentId, questioned.id, itemId, { title: "Which colour?", question: "Which colour?", options: [{ label: "Blue" }, { label: "Green" }], allowOther: true });
+      rooms.broughtTaskAnswered(mia.id, room.id, agentId, questioned.id, "I asked the room.", null);
+      questions.confirm(room.id, itemId, [{ option: 0 }], ownerId);
+      const [followUp] = store.roomBroughtTasksOfAgent(room.id, agentId);
+      rooms.broughtTaskAnswered(mia.id, room.id, agentId, followUp!.id, "Blue it is.", null);
+      return followUp!;
+    };
+
+    expect(followUpOf(task, "ask-let-through")).toMatchObject({ messageId: asked.id, letThrough: true, sentAt: task.sentAt });
+    const unapproved = { ...task, id: crypto.randomUUID(), letThrough: false, sentAt: task.sentAt - 1_000 };
+    store.insertRoomBroughtTask(unapproved);
+    expect(followUpOf(unapproved, "ask-held")).toMatchObject({ messageId: asked.id, letThrough: false, sentAt: unapproved.sentAt });
+  });
+
   test("taking a brought agent out cancels its waiting room questions", () => {
     const { rooms, mia, ownerId, room, agentId, task } = makeRoomHost();
     rooms.broughtCanvasAsk(mia.id, room.id, agentId, task.id, "ask-2", {
