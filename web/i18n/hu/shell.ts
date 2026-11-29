@@ -116,6 +116,7 @@ export const shell: Messages["shell"] = {
   workspaceSandbox: {
     open: "Sandbox",
     title: (workspace) => `${workspace} sandboxa`,
+    tabs: { general: "Általános", network: "Hálózat", activity: "Tevékenység", image: "Kép", folders: "Mappák" },
     lead: "A munkaterület beszélgetéseinek ágenseit elkülöníti a gép többi részétől. A szobáinak saját sandboxuk van.",
     turnOn: "A munkaterület ágensei sandboxban futnak",
     checking: "Annak ellenőrzése, hogy lehet-e a munkaterületnek sandboxa…",

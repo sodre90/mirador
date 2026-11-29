@@ -115,6 +115,7 @@ export const shell: Messages["shell"] = {
   workspaceSandbox: {
     open: "沙箱",
     title: (workspace) => `${workspace} 的沙箱`,
+    tabs: { general: "常规", network: "网络", activity: "活动", image: "镜像", folders: "文件夹" },
     lead: "让这个工作区中对话的 Agent 与这台电脑的其他部分隔开。它的房间各有自己的沙箱。",
     turnOn: "在沙箱中运行这个工作区的 Agent",
     checking: "正在检查这个工作区能否使用沙箱…",

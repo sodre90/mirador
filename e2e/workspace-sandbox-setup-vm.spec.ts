@@ -48,6 +48,7 @@ test.afterAll(async () => {
 
 async function saveImageSetup(page: Page, commands: string, variables: string) {
   const dialog = page.getByRole("dialog", { name: "Sandbox for project" });
+  await dialog.getByRole("tab", { name: "Image", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Setup commands" }).fill(commands);
   await dialog.getByRole("textbox", { name: "Variables" }).fill(variables);
   await dialog.getByRole("button", { name: "Save" }).click();

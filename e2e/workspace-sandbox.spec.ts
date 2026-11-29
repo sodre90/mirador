@@ -111,6 +111,7 @@ const projectCard = (page: Page) => workspaceCard(page, host.projectDir);
 const sandboxDialog = (page: Page, workspace: string) => page.getByRole("dialog", { name: `Sandbox for ${workspace}` });
 const networkChoice = (dialog: Locator, name: string) => dialog.getByRole("radiogroup", { name: "Network" }).getByRole("radio", { name, exact: true });
 const sandboxSwitch = (dialog: Locator) => dialog.getByRole("switch", { name: "Run this workspace's agents in a sandbox" });
+const sandboxTab = (dialog: Locator, name: string) => dialog.getByRole("tab", { name, exact: true });
 const reasons = (dialog: Locator) => dialog.locator(".room-sandbox-reasons");
 const startOnPicker = (dialog: Locator) => dialog.getByRole("combobox", { name: "Start new conversations on" });
 const heldCard = (scope: Page | Locator) => scope.getByRole("region", { name: "Agent config change held for you" });
@@ -154,6 +155,7 @@ const imageRun = (run: string[]) => run[run.indexOf("--entrypoint") + 2];
 /** Names the project's sandbox's own base image, confirming that its conversation starts afresh. */
 async function useBaseImage(page: Page, name: string) {
   const dialog = await openSandboxOf(page, projectCard(page), "project");
+  await sandboxTab(dialog, "Image").click();
   await dialog.getByRole("textbox", { name: "Base image" }).fill(name);
   await dialog.getByRole("button", { name: "Use" }).click();
   await expect(dialog.getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
@@ -165,6 +167,7 @@ async function useBaseImage(page: Page, name: string) {
 /** Saves the project's sandbox's setup commands and variables, confirming that its conversation starts afresh. */
 async function saveImageSetup(page: Page, commands: string, variables: string) {
   const dialog = await openSandboxOf(page, projectCard(page), "project");
+  await sandboxTab(dialog, "Image").click();
   await dialog.getByRole("textbox", { name: "Setup commands" }).fill(commands);
   await dialog.getByRole("textbox", { name: "Variables" }).fill(variables);
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -297,6 +300,7 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
   await expect(building.getByRole("progressbar", { name: "How far this step got" })).toHaveAttribute("aria-valuenow", "2");
   await expect(steps.getByRole("progressbar", { name: "Steps done" })).toHaveAttribute("aria-valuenow", "1");
   await keepScreenshot(dialog, "setup-progress");
+  await sandboxTab(dialog, "Network").click();
   await expect(networkChoice(dialog, "Only the model and Mirador")).toBeChecked();
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
@@ -391,6 +395,7 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
   });
 
   await test.step("what it reaches, the places listed among it, is changed at once, in the same VM, and stays through a reload", async () => {
+    await sandboxTab(dialog, "Network").click();
     await networkChoice(dialog, "The internet too, but not this computer or its networks").check();
     const reaches = dialog.locator(".room-sandbox-reaches");
     await expect(reaches).toContainText("Git over HTTPS, npm and whatever else uses a web proxy get out through Mirador");
@@ -403,6 +408,7 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     expect(containerCalls().filter(([command]) => command === "run")).toHaveLength(1);
     await page.reload();
     await openSandboxFromMark();
+    await sandboxTab(dialog, "Network").click();
     await expect(networkChoice(dialog, "The internet too, but not this computer or its networks")).toBeChecked();
     await networkChoice(dialog, "Only the model and Mirador").check();
     await expect(networkChoice(dialog, "Only the model and Mirador")).toBeChecked();
@@ -414,6 +420,7 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await dialog.getByRole("button", { name: "Done" }).click();
     await page.reload();
     await openSandboxFromMark();
+    await sandboxTab(dialog, "Network").click();
     await expect(alsoReaches).toHaveValue("*.npmjs.org\n[fd00::1]:8080");
     await expect(dialog.getByRole("button", { name: "Change" })).toHaveCount(0);
     await alsoReaches.fill("");
@@ -511,8 +518,13 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await expect(activity).toBeHidden();
 
     await openSandboxFromMark();
+    await sandboxTab(dialog, "Network").click();
     const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
     await expect(alsoReaches).toHaveValue("unlisted.test\nlater.test\nrefused.test");
+    await alsoReaches.fill("");
+    await dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
+    await expect(alsoReaches).toHaveValue("");
+    await sandboxTab(dialog, "Activity").click();
     const ofTheSandbox = dialog.locator(".room-sandbox-network-activity");
     await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
     await ofTheSandbox.getByRole("button", { name: "Show" }).click();
@@ -524,9 +536,6 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await keepScreenshot(ofTheSandbox, "network-activity-sandbox");
     await ofTheSandbox.getByRole("button", { name: "Hide" }).click();
     await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
-    await alsoReaches.fill("");
-    await dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
-    await expect(alsoReaches).toHaveValue("");
     await dialog.getByRole("button", { name: "Done" }).click();
   });
 });
@@ -583,6 +592,7 @@ test("a base image of the owner's own is pulled and checked for what the agents 
 
   await test.step("the field names Mirador's own until another is used, and won't take what isn't an image's name", async () => {
     const dialog = await openSandboxOf(page, card, "project");
+    await sandboxTab(dialog, "Image").click();
     const baseImage = dialog.getByRole("textbox", { name: "Base image" });
     await expect(baseImage).toHaveValue("");
     await expect(baseImage).toHaveAttribute("placeholder", "Mirador's own: Debian with git");
@@ -708,6 +718,7 @@ test("a base image named in Settings runs every sandbox that names none of its o
   await test.step("the workspace's sandbox, naming none, says it follows Settings, and its conversation runs on that image", async () => {
     await (await useDefaultBaseImage(page, "team/dev:1")).getByRole("button", { name: "Close" }).click();
     const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await sandboxTab(dialog, "Image").click();
     const baseImage = dialog.getByRole("textbox", { name: "Base image" });
     await expect(baseImage).toHaveValue("");
     await expect(baseImage).toHaveAttribute("placeholder", "As in Settings: team/dev:1");
@@ -744,6 +755,7 @@ test("setup commands and variables make the image the sandbox runs on, built on 
 
   await test.step("the fields are empty, with nothing to copy, and Save stays off while a variable's line isn't NAME=value or names one the sandbox sets", async () => {
     const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await sandboxTab(dialog, "Image").click();
     await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue("");
     await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveAttribute("placeholder", commands);
     await expect(dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" })).toHaveCount(0);
@@ -779,6 +791,7 @@ test("setup commands and variables make the image the sandbox runs on, built on 
 
   await test.step("the setup is copied as mirador-sandbox.json, to keep in the repository", async () => {
     const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await sandboxTab(dialog, "Image").click();
     await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue(commands);
     await expect(dialog.getByRole("textbox", { name: "Variables" })).toHaveValue("JAVA_HOME=/usr/lib/jvm/java-17");
     await dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" }).click();
@@ -846,6 +859,7 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
       await changeAsTheAgentWorks(() => writeFileSync(file, asFileText(content)), "Builder wants to add mirador-sandbox.json");
       await expect(changedCard(page)).toBeVisible();
       const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await sandboxTab(dialog, "Image").click();
       await expect(dialog.locator(".sandbox-image-file-path")).toHaveText(/^Set up by \S+\/project\/mirador-sandbox\.json$/);
       await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveCount(0);
       await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveCount(0);
@@ -868,6 +882,7 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
       expect(builtOn).toMatch(/^mirador-sandbox-setup:workspace-\S+-[0-9a-f]{12}$/);
       expect(setupRecipes().at(-1)).toContain('ENV GRADLE_HOME="/usr/share/gradle"\nRUN ["/bin/sh","-eux","-c","apt-get install -y gradle"]');
       const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await sandboxTab(dialog, "Image").click();
       await expect(shownImage(dialog)).toHaveText(["Mirador's own: Debian with git", "apt-get install -y gradle", "GRADLE_HOME=/usr/share/gradle"]);
       await expect(changedCard(dialog)).toHaveCount(0);
       await dialog.getByRole("button", { name: "Done" }).click();
@@ -876,6 +891,7 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
     await test.step("changed on this computer, where the VM's guard keeps it from the agents, the file's new image waits; kept, the sandbox goes on on the one built, and its settings can still build the new one", async () => {
       writeFileSync(file, asFileText({ setup: ["apt-get install -y maven"] }));
       const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await sandboxTab(dialog, "Image").click();
       await expect(changedCard(dialog).locator(".diff-removed")).toContainText(['-     "apt-get install -y gradle"']);
       await changedCard(dialog).getByRole("button", { name: "Keep the current image" }).click();
       await expect(changedCard(dialog)).toHaveCount(0);
@@ -888,6 +904,7 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
     await test.step("one that can't be used says why, and the sandbox goes on on the image built", async () => {
       writeFileSync(file, '{"setup": ["make"], "env": {"HOME": "/root"}}');
       const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await sandboxTab(dialog, "Image").click();
       await expect(dialog.locator(".sandbox-image-file-problem")).toHaveText("mirador-sandbox.json can't be used, so the sandbox runs on the image it has. The sandbox sets HOME itself.");
       await expect(shownImage(dialog).nth(1)).toHaveText("apt-get install -y gradle");
       await dialog.getByRole("button", { name: "Done" }).click();
@@ -897,6 +914,7 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
     await test.step("gone, the file leaves the sandbox to its own fields again, and it runs on its own image", async () => {
       rmSync(file);
       const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await sandboxTab(dialog, "Image").click();
       await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue("");
       await expect(dialog.locator(".sandbox-image-file")).toHaveCount(0);
       await dialog.getByRole("button", { name: "Done" }).click();
@@ -912,6 +930,7 @@ test("a sandbox whose next step comes after another sandbox's says what it waits
   await signIn(page, host);
   const card = projectCard(page);
   const nameBaseImageIn = async (dialog: Locator, name: string, { startsConversationsAfresh }: { startsConversationsAfresh: boolean }) => {
+    await sandboxTab(dialog, "Image").click();
     await dialog.getByRole("textbox", { name: "Base image" }).fill(name);
     await dialog.getByRole("button", { name: "Use" }).click();
     if (startsConversationsAfresh) await dialog.getByRole("button", { name: "Change" }).click();

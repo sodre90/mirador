@@ -5,6 +5,9 @@ import type { WaitingTone } from "../../../shared/waiting.ts";
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
+/** The pages of a workspace's sandbox settings, each on a tab of its own. */
+export type SandboxPage = "general" | "network" | "activity" | "image" | "folders";
+
 export const shell = {
   close: "Close",
   confirmLabel: (label: string) => `Confirm: ${label}`,
@@ -125,6 +128,7 @@ export const shell = {
   workspaceSandbox: {
     open: "Sandbox",
     title: (workspace: string) => `Sandbox for ${workspace}`,
+    tabs: { general: "General", network: "Network", activity: "Activity", image: "Image", folders: "Folders" } satisfies Record<SandboxPage, string>,
     lead: "Keeps the agents of this workspace's conversations apart from the rest of this computer. Its rooms have sandboxes of their own.",
     turnOn: "Run this workspace's agents in a sandbox",
     checking: "Checking whether this workspace can have a sandbox…",

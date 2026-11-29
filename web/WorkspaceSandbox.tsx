@@ -5,21 +5,26 @@ import type { NetworkQuestion } from "../shared/sandbox-network.ts";
 import { placedBelow, useClosing } from "./BarMenu.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import type { SandboxPage } from "./i18n/en/shell.ts";
 import { launchLabel } from "./launch-label.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { Modal } from "./Palette.tsx";
 import { sandboxBlockerText } from "./problem-text.ts";
-import { WhatItMeans } from "./RoomSection.tsx";
-import { HeldChangeCard, SandboxSwitch, type SandboxSwitchWords } from "./Sandbox.tsx";
+import { RoomSection, WhatItMeans } from "./RoomSection.tsx";
+import { BaseImageField, HeldChangeCard, ImageSetupField, NetworkChoice, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
 import { workspaceAskerOf } from "./sandbox-connection-text.ts";
 import { ConversationNetworkActivityDialog, SandboxNetworkActivity } from "./SandboxNetworkActivity.tsx";
 import { ImageFileField, imageFileOfSandbox, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
+import { settingsPanel, SettingsPageList } from "./SettingsPages.tsx";
+import { StartsAfreshWarning } from "./RoomAgentSetup.tsx";
 import type { AppAction, AppState } from "./state.ts";
 
 const words = t.shell.workspaceSandbox;
 
 const switchWords: SandboxSwitchWords = { turnOn: words.turnOn, checking: words.checking, stillAsks: words.profileModeApplies };
+
+const SANDBOX_PAGES: SandboxPage[] = ["general", "network", "activity", "image", "folders"];
 
 /** What the host's check of the workspace hangs on: its folder, the profile its new conversations start on, and every profile, any of which may start them. */
 function checkedAgainst(workspace: Workspace, profiles: Profile[]) {
@@ -144,6 +149,7 @@ export function WorkspaceSandboxDialog({
 }) {
   const check = useWorkspaceSandboxCheck(workspace, profiles);
   const [bringingIn, setBringingIn] = useState(false);
+  const [page, setPage] = useState<SandboxPage>("general");
   const own = ownConversations(workspace, conversations);
   const inSandbox = own.filter(({ outsideSandbox }) => !outsideSandbox);
   const canComeIn = own.filter(({ worktree }) => worktree === undefined);
@@ -151,6 +157,15 @@ export function WorkspaceSandboxDialog({
   const inWorktrees = own.filter(({ worktree }) => worktree !== undefined).length;
   const outside = workspace.sandbox.on ? conversationsOfTheirOwn(own.filter(({ outsideSandbox }) => outsideSandbox)).length : 0;
   const toBringIn = conversationsOfTheirOwn(canComeIn).length;
+  const control = useSandboxSwitch({
+    id: `workspace-${workspace.id}`,
+    setting: workspace.sandbox,
+    check,
+    send: (sandbox) => connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn }),
+    startsAfresh,
+  });
+  const { shown, pending } = control;
+  const id = `workspace-${workspace.id}`;
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -158,32 +173,66 @@ export function WorkspaceSandboxDialog({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose]);
 
+  const startsAfreshText = (conversationIds: string[], stopsTurn: boolean) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length));
+  const pages: Record<SandboxPage, () => React.ReactNode> = {
+    general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} />,
+    network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={shown} othersReachToo={switchWords.othersReachToo} />,
+    activity: () => <SandboxNetworkActivity id={id} owner={workspaceSandbox(workspace.id)} setting={shown} askerOf={workspaceAskerOf(own)} />,
+    image: () => (imageFile ? <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} /> : (
+      <>
+        <BaseImageField
+          id={id}
+          baseImage={shown.baseImage}
+          placeholder={defaultBaseImage === null ? t.rooms.sandbox.baseImage.placeholder : t.rooms.sandbox.baseImage.fromSettings(defaultBaseImage)}
+          kind={control.kind}
+          disabled={pending !== null}
+          onUse={(baseImage) => control.choose({ ...shown, baseImage })}
+        />
+        <ImageSetupField id={id} setting={shown} disabled={pending !== null} onUse={(setup) => control.choose({ ...shown, ...setup })} />
+      </>
+    )),
+    folders: () => <SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />,
+  };
+
   return (
     <Modal label={words.title(workspace.name)} className="workspace-sandbox" onClose={onClose}>
-      <h2>{words.title(workspace.name)}</h2>
+      <header>
+        <h2>{words.title(workspace.name)}</h2>
+        <button type="button" className="icon" title={t.settings.close} aria-label={t.settings.close} onClick={onClose}>
+          ×
+        </button>
+      </header>
       <p className="hint workspace-sandbox-lead">{words.lead}</p>
-      <SandboxSwitch
-        id={`workspace-${workspace.id}`}
-        owner={workspaceSandbox(workspace.id)}
-        setting={workspace.sandbox}
-        check={check}
-        setup={setup}
-        switchWords={switchWords}
-        startsAfresh={startsAfresh}
-        startsAfreshText={(conversationIds, stopsTurn) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length))}
-        send={(sandbox) => connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn })}
-        folders={<SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />}
-        activity={<SandboxNetworkActivity id={`workspace-${workspace.id}`} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />}
-        defaultBaseImage={defaultBaseImage}
-        imageFile={imageFile && <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} />}
-        whileOff={toBringIn > 0 && <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} />}
-      />
-      {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
-      {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
-      {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
-      <WhatItMeans text={words.meaning} />
-      <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={profileName(profiles)} countOf={t.rooms.approvalPosition} homeDir={homeDir} unknownAgent={words.anAgentHere} />
+      <div className="workspace-sandbox-switch">
+        <SandboxSwitchHeader
+          id={id}
+          control={control}
+          switchWords={switchWords}
+          setup={setup}
+          whileOff={toBringIn > 0 ? <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} /> : null}
+        />
+        {pending && (
+          <StartsAfreshWarning
+            text={startsAfreshText(startsAfresh, pending.narrows)}
+            onConfirm={control.confirm}
+            onKeep={control.keep}
+          />
+        )}
+        {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
+        {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
+        {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
+        <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={profileName(profiles)} countOf={t.rooms.approvalPosition} homeDir={homeDir} unknownAgent={words.anAgentHere} />
+      </div>
+      {shown.on && (
+        <div className="settings-body">
+          <SettingsPageList pages={SANDBOX_PAGES} labels={words.tabs} label={words.title(workspace.name)} page={page} onChoose={setPage} />
+          <div className="settings-page" {...settingsPanel(page)}>
+            {pages[page]()}
+          </div>
+        </div>
+      )}
       <div className="form-actions">
+        {!shown.on && <WhatItMeans text={words.meaning} />}
         <button type="button" className="primary" onClick={onClose}>
           {words.done}
         </button>

@@ -3453,20 +3453,49 @@ input.picker-search {
 .modal.workspace-sandbox {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: min(560px, 100%);
+  width: min(760px, 100%);
+  height: min(640px, 100%);
   max-height: calc(100vh - 48px);
-  overflow-y: auto;
+  overflow: hidden;
 }
 
-.modal.workspace-sandbox h2 {
+.modal.workspace-sandbox > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.modal.workspace-sandbox > header h2 {
   margin: 0;
 }
 
 .workspace-sandbox-lead {
-  margin: -6px 0 0;
+  margin: -4px 0 0;
   color: var(--muted);
   font-size: calc(12.5px * var(--font-scale));
+}
+
+.workspace-sandbox-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-sandbox .settings-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.modal.workspace-sandbox > .form-actions {
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.modal.workspace-sandbox > .form-actions .what-it-means {
+  margin-right: auto;
 }
 
 .workspace-sandbox-warning {
@@ -3497,11 +3526,6 @@ input.picker-search {
 
 .modal.workspace-sandbox .room-held {
   margin: 0;
-}
-
-.modal.workspace-sandbox .form-actions {
-  justify-content: flex-end;
-  margin-top: 0;
 }
 
 /* The title over it names the sandbox already; the legend still names the switch's group for screen readers. */

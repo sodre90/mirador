@@ -122,6 +122,7 @@ export const shell: Messages["shell"] = {
   workspaceSandbox: {
     open: "Sandbox",
     title: (workspace) => `Sandbox für ${workspace}`,
+    tabs: { general: "Allgemein", network: "Netzwerk", activity: "Aktivität", image: "Image", folders: "Ordner" },
     lead: "Hält die Agenten der Unterhaltungen dieses Arbeitsbereichs vom Rest dieses Rechners getrennt. Seine Räume haben eigene Sandboxes.",
     turnOn: "Agenten dieses Arbeitsbereichs in einer Sandbox ausführen",
     checking: "Prüfe, ob dieser Arbeitsbereich eine Sandbox haben kann…",

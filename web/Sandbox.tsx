@@ -212,7 +212,7 @@ function envLineProblemText({ line, name, problem }: EnvLineProblem) {
   }
 }
 
-function ImageSetupField({ id, setting, disabled, onUse }: { id: string; setting: SandboxSetting; disabled: boolean; onUse: (setup: Pick<SandboxSetting, "setup" | "env">) => void }) {
+export function ImageSetupField({ id, setting, disabled, onUse }: { id: string; setting: SandboxSetting; disabled: boolean; onUse: (setup: Pick<SandboxSetting, "setup" | "env">) => void }) {
   const savedCommands = setting.setup.join("\n");
   const savedVariables = envText(setting.env);
   const [commands, setCommands] = useState(savedCommands);
@@ -322,7 +322,7 @@ export interface SandboxSwitchWords {
 }
 
 /** What the sandbox reaches, which changes at once, in turns under way too, so no change of it waits for the owner to confirm it. */
-function NetworkChoice({
+export function NetworkChoice({
   id,
   owner,
   setting,
@@ -430,7 +430,163 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
 }
 
 /**
- * A room's or workspace's sandbox switch, which this computer or the room or workspace can keep off with a reason said
+ * The state of a sandbox switch: what it is set to, the change waiting on the owner where one starts conversations
+ * afresh, and the kind of sandbox this computer gives and what it keeps the agents from. Shared by the room's
+ * `SandboxSwitch` and the workspace's sidebar pages, which arrange the same pieces differently.
+ */
+export function useSandboxSwitch({
+  id,
+  setting,
+  check,
+  send,
+  startsAfresh,
+}: {
+  id: string;
+  setting: SandboxSetting;
+  check: SandboxCheck | null;
+  send: (sandbox: SandboxSetting) => void;
+  /** What starts afresh on a change: the agents or conversations at work. */
+  startsAfresh: string[];
+}) {
+  const { shown, change, pending, confirm, keep } = useChangeStartingAfresh(setting, send);
+  const [askingToShareKernel, setAskingToShareKernel] = useState(false);
+  const choose = (sandbox: SandboxSetting) => change(sandbox, startsAfresh, narrowsSandbox(setting, sandbox));
+  const reasons = check ? reasonsOf(check) : [];
+  const turnsOn = check !== null && reasons.length === 0;
+  const reasonsId = `${id}-sandbox-reasons`;
+  const kind = kindOf(check);
+  const kernelShared = kind !== null && sharesKernel(kind);
+  const withoutSelinux = outsideSelinux(check);
+  const turn = (on: boolean) => {
+    setAskingToShareKernel(on && kernelShared);
+    if (!on || !kernelShared) choose({ ...shown, on, allowsSharedKernel: false });
+  };
+  const turnOnSharingKernel = () => {
+    setAskingToShareKernel(false);
+    choose({ ...shown, on: true, allowsSharedKernel: true });
+  };
+  return {
+    shown, pending, confirm, keep, choose, turn,
+    reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux,
+    askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel,
+    startsAfresh, check,
+  };
+}
+
+export type SandboxSwitchControl = ReturnType<typeof useSandboxSwitch>;
+
+/**
+ * The pinned top of a sandbox switch: the on/off switch with what keeps it off, the kind of sandbox this computer
+ * gives, how far setting it up stands, and the warnings that must be answered before it runs. Shown above the pages.
+ */
+export function SandboxSwitchHeader({
+  id,
+  control,
+  switchWords,
+  setup,
+  whileOff = null,
+}: {
+  id: string;
+  control: SandboxSwitchControl;
+  switchWords: SandboxSwitchWords;
+  setup: SandboxSetup;
+  /** What to choose before turning it on, shown under the switch while it is off. */
+  whileOff?: ReactNode;
+}) {
+  const { shown, pending, choose, turn, reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux, askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel } = control;
+  return (
+    <>
+      <label className="room-agent-choice">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={shown.on}
+          disabled={pending !== null || askingToShareKernel || (!shown.on && !turnsOn)}
+          aria-describedby={reasons.length > 0 ? reasonsId : undefined}
+          onChange={(event) => turn(event.target.checked)}
+        />
+        {switchWords.turnOn}
+      </label>
+      {!shown.on && whileOff}
+      {control.check === null && <p className="hint">{switchWords.checking}</p>}
+      {kind !== null && (
+        <p className={`hint room-sandbox-kind${kernelShared ? " shares-kernel" : ""}`}>
+          {words.kinds[kind]}
+        </p>
+      )}
+      {shown.on && kind !== null && <SetupSteps setup={setup} kind={kind} />}
+      {askingToShareKernel && kind !== null && (
+        <SharedKernelWarning
+          kind={kind}
+          withoutSelinux={withoutSelinux}
+          confirmation={words.sharedKernel.turnOn}
+          onConfirm={turnOnSharingKernel}
+          onKeepOff={() => setAskingToShareKernel(false)}
+        />
+      )}
+      {shown.on && kernelShared && kind !== null && !shown.allowsSharedKernel && pending === null && (
+        <SharedKernelWarning
+          kind={kind}
+          withoutSelinux={withoutSelinux}
+          confirmation={words.sharedKernel.allow}
+          onConfirm={() => choose({ ...shown, allowsSharedKernel: true })}
+        />
+      )}
+      {reasons.length > 0 && (
+        <div className="room-sandbox-reasons" id={reasonsId}>
+          {shown.on && <p>{words.turnsFailUntil}</p>}
+          <ul>
+            {reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** How the agents work inside the sandbox: freely, or asking as their profile or the room's preset says. */
+export function WorkFreelyField({
+  id,
+  shown,
+  pending,
+  choose,
+  stillAsks,
+}: {
+  id: string;
+  shown: SandboxSetting;
+  pending: SandboxSwitchControl["pending"];
+  choose: SandboxSwitchControl["choose"];
+  stillAsks: string;
+}) {
+  return (
+    <div className="room-sandbox-work">
+      <label className="room-agent-choice">
+        <input
+          type="radio"
+          name={`${id}-sandbox-work`}
+          checked={shown.workFreely}
+          disabled={pending !== null}
+          onChange={() => choose({ ...shown, workFreely: true })}
+        />
+        {words.workFreely}
+      </label>
+      <label className="room-agent-choice">
+        <input
+          type="radio"
+          name={`${id}-sandbox-work`}
+          checked={!shown.workFreely}
+          disabled={pending !== null}
+          onChange={() => choose({ ...shown, workFreely: false })}
+        />
+        {stillAsks}
+      </label>
+    </div>
+  );
+}
+
+/** A room's or workspace's sandbox switch, which this computer or the room or workspace can keep off with a reason said
  * under it, and the kind of sandbox this computer gives; once on, what it reaches, how the agents work inside and where
  * setting it up on this computer stands, and the folders of this computer it sees. A sandbox that shares this computer's kernel is said
  * to before it is turned on, and taken only once the owner allows it. A change that starts conversations at work
@@ -472,85 +628,12 @@ export function SandboxSwitch({
   /** What to choose before turning it on, shown under the switch while it is off. */
   whileOff?: ReactNode;
 }) {
-  const { shown, change, pending, confirm, keep } = useChangeStartingAfresh(
-    setting,
-    send,
-  );
-  const [askingToShareKernel, setAskingToShareKernel] = useState(false);
-  const choose = (sandbox: SandboxSetting) =>
-    change(sandbox, startsAfresh, narrowsSandbox(setting, sandbox));
-  const reasons = check ? reasonsOf(check) : [];
-  const turnsOn = check !== null && reasons.length === 0;
-  const reasonsId = `${id}-sandbox-reasons`;
-  const kind = kindOf(check);
-  const kernelShared = kind !== null && sharesKernel(kind);
-  const withoutSelinux = outsideSelinux(check);
-  const turn = (on: boolean) => {
-    setAskingToShareKernel(on && kernelShared);
-    if (!on || !kernelShared)
-      choose({ ...shown, on, allowsSharedKernel: false });
-  };
-  const turnOnSharingKernel = () => {
-    setAskingToShareKernel(false);
-    choose({ ...shown, on: true, allowsSharedKernel: true });
-  };
+  const control = useSandboxSwitch({ id, setting, check, send, startsAfresh });
+  const { shown, pending, choose } = control;
   return (
     <fieldset className="room-field room-sandbox">
       <legend>{words.legend}</legend>
-      <label className="room-agent-choice">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={shown.on}
-          disabled={
-            pending !== null || askingToShareKernel || (!shown.on && !turnsOn)
-          }
-          aria-describedby={reasons.length > 0 ? reasonsId : undefined}
-          onChange={(event) => turn(event.target.checked)}
-        />
-        {switchWords.turnOn}
-      </label>
-      {!shown.on && whileOff}
-      {check === null && <p className="hint">{switchWords.checking}</p>}
-      {kind !== null && (
-        <p
-          className={`hint room-sandbox-kind${kernelShared ? " shares-kernel" : ""}`}
-        >
-          {words.kinds[kind]}
-        </p>
-      )}
-      {shown.on && kind !== null && <SetupSteps setup={setup} kind={kind} />}
-      {askingToShareKernel && kind !== null && (
-        <SharedKernelWarning
-          kind={kind}
-          withoutSelinux={withoutSelinux}
-          confirmation={words.sharedKernel.turnOn}
-          onConfirm={turnOnSharingKernel}
-          onKeepOff={() => setAskingToShareKernel(false)}
-        />
-      )}
-      {shown.on &&
-        kernelShared &&
-        kind !== null &&
-        !shown.allowsSharedKernel &&
-        pending === null && (
-          <SharedKernelWarning
-            kind={kind}
-            withoutSelinux={withoutSelinux}
-            confirmation={words.sharedKernel.allow}
-            onConfirm={() => choose({ ...shown, allowsSharedKernel: true })}
-          />
-        )}
-      {reasons.length > 0 && (
-        <div className="room-sandbox-reasons" id={reasonsId}>
-          {shown.on && <p>{words.turnsFailUntil}</p>}
-          <ul>
-            {reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SandboxSwitchHeader id={id} control={control} switchWords={switchWords} setup={setup} whileOff={whileOff} />
       {shown.on && (
         <>
           <NetworkChoice
@@ -560,35 +643,14 @@ export function SandboxSwitch({
             othersReachToo={switchWords.othersReachToo}
           />
           {activity}
-          <div className="room-sandbox-work">
-            <label className="room-agent-choice">
-              <input
-                type="radio"
-                name={`${id}-sandbox-work`}
-                checked={shown.workFreely}
-                disabled={pending !== null}
-                onChange={() => choose({ ...shown, workFreely: true })}
-              />
-              {words.workFreely}
-            </label>
-            <label className="room-agent-choice">
-              <input
-                type="radio"
-                name={`${id}-sandbox-work`}
-                checked={!shown.workFreely}
-                disabled={pending !== null}
-                onChange={() => choose({ ...shown, workFreely: false })}
-              />
-              {switchWords.stillAsks}
-            </label>
-          </div>
+          <WorkFreelyField id={id} shown={shown} pending={pending} choose={choose} stillAsks={switchWords.stillAsks} />
           {imageFile ?? (
             <>
               <BaseImageField
                 id={id}
                 baseImage={shown.baseImage}
                 placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
-                kind={kind}
+                kind={control.kind}
                 disabled={pending !== null}
                 onUse={(baseImage) => choose({ ...shown, baseImage })}
               />
@@ -600,9 +662,9 @@ export function SandboxSwitch({
       )}
       {pending && (
         <StartsAfreshWarning
-          text={startsAfreshText(startsAfresh, pending.narrows)}
-          onConfirm={confirm}
-          onKeep={keep}
+          text={startsAfreshText(control.startsAfresh, pending.narrows)}
+          onConfirm={control.confirm}
+          onKeep={control.keep}
         />
       )}
     </fieldset>
