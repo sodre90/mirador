@@ -1,9 +1,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { AGENT_USER } from "./agent-environment.ts";
+import { basename, join } from "node:path";
+import { AGENT_USER, SCRIPTS_IN_VM } from "./agent-environment.ts";
 import type { ProtectedParts } from "./guarded-workspace.ts";
-import { GUARD_IN_VM } from "./tools-folder.ts";
-import type { Mount, VmPlan } from "./vm-launcher.ts";
+import { BUN_IN_VM, GUARD_IN_VM } from "./tools-folder.ts";
+import type { Mount, VmPlan, VmRun } from "./vm-launcher.ts";
+
+/** Where Mirador's sockets are mounted in a VM whose relays run in it. */
+export const SOCKETS_IN_VM = "/run/mirador";
 
 /** Where each folder agents write in is mounted in the VM, which its first process keeps them out of. */
 export const RAW_FOLDERS_IN_VM = "/mirador/raw";
@@ -50,7 +53,26 @@ export async function guardMounts(guarded: GuardedFolder[], manifestFolder: stri
  * once the folders are guarded, and ends with it. It reaches the folders as `filesOwner`, whose this computer's files are
  * in the VM, and shows that owner's files to the agents as theirs.
  */
-export const behindGuard = (socketsFolder: string, filesOwner: string, command: string[]): Pick<VmPlan, "entrypoint" | "args"> => ({
+export const behindGuard = (socketsFolder: string, filesOwner: string, command: string[]): Pick<VmRun, "entrypoint" | "args"> => ({
   entrypoint: GUARD_IN_VM,
   args: [`${MANIFEST_FOLDER_IN_VM}/${MANIFEST}`, AGENT_USER, filesOwner, socketsFolder, "--", ...command],
 });
+
+/**
+ * The first process of a VM whose agents its starter starts: the guard, which runs the command as the agents' user once
+ * the folders are guarded, and ends with it.
+ */
+export const startingAgentsBehindGuard = (filesOwner: string, command: string[]): Pick<VmRun, "entrypoint" | "args"> => ({
+  entrypoint: GUARD_IN_VM,
+  args: ["for-agents", `${MANIFEST_FOLDER_IN_VM}/${MANIFEST}`, AGENT_USER, filesOwner, "--", ...command],
+});
+
+/** A plan run with its relays in the VM: Mirador's sockets mounted in SOCKETS_IN_VM, and relays.mjs the guard's command. */
+export function runWithRelaysInVm({ relays, mounts, ...plan }: VmPlan, filesOwner: string): VmRun {
+  const inVm = (socket: string) => `${SOCKETS_IN_VM}/${basename(socket)}`;
+  return {
+    ...plan,
+    mounts: [...mounts, ...relays.map(({ socket }) => ({ source: socket, target: inVm(socket), readOnly: false }))],
+    ...behindGuard(SOCKETS_IN_VM, filesOwner, [BUN_IN_VM, `${SCRIPTS_IN_VM}/relays.mjs`, ...relays.map(({ port, socket }) => `${port}=${inVm(socket)}`)]),
+  };
+}

@@ -299,7 +299,7 @@ const sandboxImageFiles = new SandboxImageFiles(store, hub, readSandboxFile, (ow
 );
 const onLinux = process.platform === "linux";
 const enginesHere = onLinux
-  ? linuxEnginesHere(config.sandboxContainer, store.sandboxEngineSetting(), currentPath() ?? "", config.selinuxEnforceFile)
+  ? linuxEnginesHere(config.sandboxContainer, store.sandboxEngineSetting(), currentPath() ?? "", { selinuxEnforce: config.selinuxEnforceFile, kvm: config.kvmDevice })
   : appleEnginesHere(config.sandboxContainer, currentPath() ?? "");
 const sandboxEnginesNow = (): SandboxEngines => ({ ...enginesHere.engines(), chosen: store.sandboxEngineSetting() });
 const sandboxes = new Sandboxes(enginesHere.launcher, {

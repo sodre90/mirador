@@ -30,12 +30,31 @@ export const withoutTrailingSlash = (path: string) => path.replace(/(.)\/+$/, "$
 /** What a VM's first process prints once its agents can reach Mirador's sockets. */
 export const VM_READY_LINE = "relays ready";
 
+/** A port of the VM's own 127.0.0.1, and the unix socket of this computer it leads to. */
+export interface Relay {
+  port: number;
+  socket: string;
+}
+
 /**
- * A sandbox's VM: its name, labels and image, its memory, what of this computer is mounted in it, and its first process,
- * which is root there, able to mount the folders it guards: a program of a mount by its whole path, in place of any the
- * image names, and its arguments.
+ * A sandbox's VM: its name, labels and image, its memory, what of this computer is mounted in it, and the relays that
+ * lead its agents to Mirador's sockets. Each launcher makes its first process of it, the guard's.
  */
 export interface VmPlan {
+  name: string;
+  labels: Record<string, string>;
+  image: string;
+  memory: string;
+  mounts: Mount[];
+  relays: Relay[];
+}
+
+/**
+ * A VM as the runtime runs it: its plan's name, labels, image and memory, all it mounts, and its first process, which is
+ * root there, able to mount the folders it guards: a program of a mount by its whole path, in place of any the image
+ * names, and its arguments.
+ */
+export interface VmRun {
   name: string;
   labels: Record<string, string>;
   image: string;

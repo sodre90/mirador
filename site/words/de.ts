@@ -91,7 +91,7 @@ export const de: SiteWords = {
     },
     sandbox: {
       title: "Sandboxen: Agenten arbeiten frei, abgeschottet",
-      body: "Ein Arbeitsbereich oder ein Raum kann seine Claude-Code- und pi-Agenten in einer Sandbox ausführen: auf dem Mac in einer eigenen leichten VM, unter Linux in einem Container. Sie sieht nur den Arbeitsbereich und erreicht nur, was du erlaubst. Dein API-Schlüssel bleibt draußen, und Dateien, die von selbst laufen würden, warten auf dein OK.",
+      body: "Ein Arbeitsbereich oder ein Raum kann seine Claude-Code- und pi-Agenten in einer Sandbox ausführen: auf dem Mac in einer eigenen leichten VM, unter Linux ebenso, wo krun installiert ist, sonst in einem Container. Sie sieht nur den Arbeitsbereich und erreicht nur, was du erlaubst. Dein API-Schlüssel bleibt draußen, und Dateien, die von selbst laufen würden, warten auf dein OK.",
     },
     safety: {
       title: "Was sie verhindert, und was nicht",
@@ -149,12 +149,12 @@ export const de: SiteWords = {
       withKey: "+ dein Schlüssel",
       model: { name: "Modell", note: "Anbieter" },
       internet: { name: "Internet", note: "wie du erlaubst" },
-      linux: "Unter Linux laufen die Agenten in einem Podman- oder Docker-Container, der den Kernel des Rechners teilt; Mirador nutzt ihn erst, wenn du es erlaubst.",
+      linux: "Unter Linux ebenfalls eine leichte VM, wo krun und KVM da sind; sonst ein Podman- oder Docker-Container, der den Kernel teilt, nur mit deinem OK.",
     },
     sandboxSecurity: {
       label: "Die Sicherheitsschichten einer Sandbox, und was sie nicht verhindern",
       layers: [
-        { title: "1 · Eine eigene VM", note: "auf dem Mac ein eigener Kernel; unter Linux ein Container, den du erlauben musst" },
+        { title: "1 · Eine eigene VM", note: "auf dem Mac und unter Linux mit krun ein eigener Kernel; sonst ein Container, der ihn teilt" },
         { title: "2 · Kein eigenes Netzwerk", note: "nur Miradors Proxys; nie localhost, Link-Local oder Cloud-Metadaten" },
         { title: "3 · Schlüssel bleiben draußen", note: "der Modell-Proxy setzt sie ein, nur für die Modelle deines Profils" },
         { title: "4 · Nur der Arbeitsbereich, durch einen Wächter", note: "Git-Config und Hooks schreibgeschützt; ein normaler Benutzer" },
@@ -167,7 +167,7 @@ export const de: SiteWords = {
         { title: "Mit Internet können Dateien hinaus", note: "alles im Arbeitsbereich kann versendet werden" },
         { title: "Geänderte Dateien laufen evtl. später", note: "Tests, Skripte, Makefiles: erst prüfen" },
         { title: "Links können überallhin zeigen", note: "drinnen harmlos, auf dem Mac nicht unbedingt" },
-        { title: "Linux teilt den Kernel", note: "Podman und Docker schotten weniger gut ab" },
+        { title: "Container teilen den Kernel", note: "unter Linux ohne krun schwächer abgeschottet" },
         { title: "Der Terminal-Tab läuft auf deinem Mac", note: "eine Shell dort, nicht in der Sandbox, vorerst" },
         { title: "Experimentell", note: "macOS 26 auf Apple Silicon, oder Linux" },
       ],

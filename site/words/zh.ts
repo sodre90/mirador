@@ -91,7 +91,7 @@ export const zh: SiteWords = {
     },
     sandbox: {
       title: "沙箱：Agent 放手干活，与外界隔开",
-      body: "工作区或房间可以把它的 Claude Code 和 pi Agent 放进沙箱运行：在 Mac 上是一台独立的轻量虚拟机，在 Linux 上是一个容器。沙箱只看得到工作区，只能访问你允许的地方。你的 API 密钥留在外面，会自己运行的文件要等你同意。",
+      body: "工作区或房间可以把它的 Claude Code 和 pi Agent 放进沙箱运行：在 Mac 上是一台独立的轻量虚拟机，在装了 krun 的 Linux 上也是；否则在 Linux 上是一个容器。沙箱只看得到工作区，只能访问你允许的地方。你的 API 密钥留在外面，会自己运行的文件要等你同意。",
     },
     safety: {
       title: "它能挡住什么，挡不住什么",
@@ -149,12 +149,12 @@ export const zh: SiteWords = {
       withKey: "+ 你的密钥",
       model: { name: "模型", note: "提供方" },
       internet: { name: "互联网", note: "按你的允许" },
-      linux: "在 Linux 上，Agent 改在 Podman 或 Docker 容器里运行，它与电脑共用内核；只有你允许后 Mirador 才会使用。",
+      linux: "在 Linux 上，有 krun 和 KVM 时它也是轻量虚拟机；否则是与电脑共用内核的 Podman 或 Docker 容器，只有你允许后 Mirador 才会使用。",
     },
     sandboxSecurity: {
       label: "沙箱的安全层，以及它们挡不住的事",
       layers: [
-        { title: "1 · 独立的虚拟机", note: "在 Mac 上有自己的内核；在 Linux 上是共用内核的容器，需你允许" },
+        { title: "1 · 独立的虚拟机", note: "在 Mac 上和用 krun 的 Linux 上都有自己的内核；否则是共用内核的容器" },
         { title: "2 · 没有自己的网络", note: "只走 Mirador 的代理；绝不访问 localhost、链路本地或云元数据" },
         { title: "3 · 密钥留在外面", note: "由模型代理加上，只用于你配置里的模型" },
         { title: "4 · 只有工作区，经过守卫", note: "git 配置和 hooks 只读；无特权用户" },
@@ -167,7 +167,7 @@ export const zh: SiteWords = {
         { title: "开了互联网，文件就能出去", note: "工作区里的任何东西都能被发出去" },
         { title: "改过的文件之后可能被运行", note: "测试、脚本、Makefile：先检查" },
         { title: "链接可以指向任何地方", note: "在里面无害；在你的 Mac 上可能指向外面" },
-        { title: "Linux 共用内核", note: "Podman 和 Docker 隔离得没那么好" },
+        { title: "容器共用内核", note: "Linux 上不用 krun 时隔离得没那么好" },
         { title: "终端标签页在你的 Mac 上", note: "那里的 shell 不在沙箱里，暂时如此" },
         { title: "实验性功能", note: "Apple 芯片上的 macOS 26，或 Linux" },
       ],

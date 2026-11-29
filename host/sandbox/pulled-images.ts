@@ -4,6 +4,9 @@ import { fullImageName, isSandboxKind, type SandboxKind } from "../../shared/san
 
 type PulledRecord = Partial<Record<SandboxKind, string[]>>;
 
+/** Podman's light VMs and its containers run on the images of one store. */
+const storeOf = (kind: SandboxKind): SandboxKind => (kind === "podman-krun" ? "podman" : kind);
+
 /**
  * The images Mirador pulled onto this computer for sandboxes where they weren't here before, by full name, for each kind
  * of runtime: the ones it may offer to remove, as nobody else's. Kept in a file of the data folder, written as it changes;
@@ -19,7 +22,7 @@ export class PulledImages {
   }
 
   of(kind: SandboxKind): string[] {
-    return this.pulled[kind] ?? [];
+    return this.pulled[storeOf(kind)] ?? [];
   }
 
   add(kind: SandboxKind, name: string) {
@@ -39,7 +42,7 @@ export class PulledImages {
   }
 
   private save(kind: SandboxKind, names: string[]) {
-    this.pulled = { ...this.pulled, [kind]: names };
+    this.pulled = { ...this.pulled, [storeOf(kind)]: names };
     mkdirSync(this.dataDir, { recursive: true });
     writeFileSync(this.file, JSON.stringify(this.pulled));
   }

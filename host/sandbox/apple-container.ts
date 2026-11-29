@@ -8,7 +8,8 @@ import { diskUsageOf } from "./disk-usage.ts";
 import { droppedTo, environmentFlags, execProcessEnvironment, readByTool } from "./exec-environment.ts";
 import { buildAppleSetupImage, buildImage, DEFAULT_BASE_PATH, defaultBaseTag, imageExists, listImages, mustRun, pulledOrHere, PULL_TIMEOUT_MS, serviceRuns, startService } from "./image.ts";
 import { isOwnersOtherSetupImage, type SetupBuild } from "./image-setup.ts";
-import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, withoutTrailingSlash, type AgentInVm, type ImageOnDisk, type Mount, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
+import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, withoutTrailingSlash, type AgentInVm, type ImageOnDisk, type Mount, type OwnBase, type ThrowawayRun, type VmPlan, type VmRun, type VmLauncher } from "./vm-launcher.ts";
+import { runWithRelaysInVm } from "./guard.ts";
 
 const READY_WITHIN_S = 30;
 
@@ -21,7 +22,7 @@ const mountFlags = ({ source, target, readOnly }: Mount) => ["-v", `${source}:${
  * `container run` of a room's VM: detached, removed once stopped, its first process, as root that may mount whatever
  * user the image names, under an init that passes signals on, with no network at all.
  */
-export const runArguments = ({ name, labels, image, memory, mounts, entrypoint, args }: VmPlan) => [
+export const runArguments = ({ name, labels, image, memory, mounts, entrypoint, args }: VmRun) => [
   "run",
   "--detach",
   "--rm",
@@ -290,7 +291,7 @@ export class AppleContainer implements VmLauncher {
   }
 
   async start(plan: VmPlan) {
-    const run = await this.usable().run(runArguments(plan));
+    const run = await this.usable().run(runArguments(runWithRelaysInVm(plan, this.filesOwner)));
     if (run.exitCode !== 0) throw new SandboxNotReady({ kind: "could-not-start", cause: lastLineOf(run.output) || `exit ${run.exitCode}` });
     await this.ready(plan.name);
   }

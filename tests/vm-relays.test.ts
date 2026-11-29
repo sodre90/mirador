@@ -37,6 +37,29 @@ test("a room's VM relays end once Mirador's sockets stop answering, which stops 
   }
 });
 
+test("a lifeline listens beside the relays and closes as they end", async () => {
+  const socket = join(scratch, "lifeline-model.sock");
+  const mirador = createServer((connection) => connection.end(TAKEN)).listen(socket);
+  const lifelinePort = freePort();
+  const relays = Bun.spawn([process.execPath, RELAYS, `--lifeline=${lifelinePort}`, `${freePort()}=${socket}`], {
+    env: { ...process.env, RELAYS_LOOK_EVERY_MS: "50", RELAYS_GIVE_UP_AFTER_MS: "300" },
+    stdout: "pipe",
+  });
+  try {
+    for await (const said of relays.stdout) if (Buffer.from(said).includes("relays ready")) break;
+    const lifeline = connect(lifelinePort, "127.0.0.1");
+    lifeline.on("error", () => {});
+    await new Promise((connected) => lifeline.once("connect", connected));
+    const closed = new Promise((ended) => lifeline.once("close", ended));
+    await new Promise((closed) => mirador.close(closed));
+    const ended = await Promise.race([closed, Bun.sleep(3_000).then(() => "still open")]);
+    expect(ended).not.toBe("still open");
+    expect(await relays.exited).toBe(1);
+  } finally {
+    relays.kill();
+  }
+});
+
 describe("what a program in a room's VM says goes to Mirador once Mirador took the connection", () => {
   const cleanUps: (() => unknown)[] = [];
   afterAll(() => Promise.all(cleanUps.map((cleanUp) => cleanUp())));

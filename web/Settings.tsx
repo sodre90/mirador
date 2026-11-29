@@ -1073,7 +1073,6 @@ function SandboxEngineSettings({ engines, baseImage, startsAfresh }: { engines: 
             {words.engine}
             <select
               value={next ?? ""}
-              disabled={setByEnvironment}
               onChange={(event) => connection.send({ type: "settings.set-sandbox-engine", engine: event.target.value as SandboxKind })}
             >
               {found.map(({ kind, availability }) => (

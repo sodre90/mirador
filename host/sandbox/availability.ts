@@ -40,6 +40,12 @@ export const containerProgram = (setting: string | undefined, path: string) => s
 /** The `podman` or `docker` installed on this Linux computer, where one is. */
 export const linuxEngineProgram = (name: "podman" | "docker", path: string) => installedProgram(name, path, LINUX_INSTALL_FOLDERS);
 
+/** Where Podman looks for krun, its runtime of light VMs, by itself, as its containers.conf lists them. */
+export const KRUN_FOLDERS = LINUX_INSTALL_FOLDERS;
+
+/** Whether krun is installed in one of these folders. */
+export const krunIn = (folders: string[]) => Bun.which("krun", { PATH: folders.join(":") }) !== null;
+
 /** The `container` program sandboxes run with on a Mac, where they run at all, and why not where they don't. */
 export function appleContainerRuntime(setting: string | undefined, path: string, computer = thisComputer()): { program: string | null; availability: SandboxAvailability } {
   const program = containerProgram(setting, path);

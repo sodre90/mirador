@@ -91,7 +91,7 @@ export const es: SiteWords = {
     },
     sandbox: {
       title: "Sandboxes: los agentes trabajan libremente, aislados",
-      body: "Un espacio de trabajo o una sala puede ejecutar sus agentes de Claude Code y pi en un sandbox: en un Mac, una VM ligera propia; en Linux, un contenedor. Solo ve el espacio de trabajo y solo llega a lo que permites. Tu clave de API se queda fuera, y los archivos que se ejecutarían solos esperan tu visto bueno.",
+      body: "Un espacio de trabajo o una sala puede ejecutar sus agentes de Claude Code y pi en un sandbox: en un Mac, una VM ligera propia, y también en Linux donde está instalado krun; si no, en Linux, un contenedor. Solo ve el espacio de trabajo y solo llega a lo que permites. Tu clave de API se queda fuera, y los archivos que se ejecutarían solos esperan tu visto bueno.",
     },
     safety: {
       title: "Lo que impide y lo que no",
@@ -149,12 +149,12 @@ export const es: SiteWords = {
       withKey: "+ tu clave",
       model: { name: "Modelo", note: "proveedor" },
       internet: { name: "Internet", note: "lo que permitas" },
-      linux: "En Linux los agentes se ejecutan en un contenedor de Podman o Docker, que comparte el kernel del equipo; Mirador solo lo usa si lo permites.",
+      linux: "En Linux también es una VM ligera si hay krun y KVM; si no, un contenedor de Podman o Docker, que comparte el kernel, solo si lo permites.",
     },
     sandboxSecurity: {
       label: "Las capas de seguridad de un sandbox, y lo que no impiden",
       layers: [
-        { title: "1 · Una VM propia", note: "su propio kernel en un Mac; en Linux, un contenedor que lo comparte, si lo permites" },
+        { title: "1 · Una VM propia", note: "su propio kernel en un Mac, y en Linux con krun; si no, un contenedor que lo comparte" },
         { title: "2 · Sin red propia", note: "solo los proxies de Mirador; nunca localhost, link-local ni metadatos cloud" },
         { title: "3 · Las claves se quedan fuera", note: "las añade el proxy del modelo, solo para los modelos de tu perfil" },
         { title: "4 · Solo el espacio de trabajo, tras un guardián", note: "git: config y hooks de solo lectura; usuario sin privilegios" },
@@ -167,7 +167,7 @@ export const es: SiteWords = {
         { title: "Con internet, los archivos pueden salir", note: "todo lo del espacio de trabajo se puede enviar" },
         { title: "Lo cambiado puede ejecutarse después", note: "tests, scripts, Makefiles: revísalos antes" },
         { title: "Los enlaces apuntan a cualquier parte", note: "inofensivos dentro; en tu Mac, pueden salir" },
-        { title: "Linux comparte el kernel", note: "Podman y Docker aíslan peor a los agentes" },
+        { title: "Los contenedores comparten el kernel", note: "en Linux sin krun aíslan peor a los agentes" },
         { title: "La pestaña Terminal está en tu Mac", note: "una shell ahí, no en el sandbox, por ahora" },
         { title: "Experimental", note: "macOS 26 en Apple silicon, o Linux" },
       ],

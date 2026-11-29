@@ -236,9 +236,10 @@ export const rooms: Messages["rooms"] = {
     kinds: {
       "apple-container": "Se ejecuta en una máquina virtual ligera propia en este Mac, creada con la herramienta container de Apple.",
       podman: "Se ejecuta en un contenedor de Podman, que comparte el kernel de Linux de este equipo: más débil que una máquina virtual.",
+      "podman-krun": "Se ejecuta en una máquina virtual ligera propia en este equipo, creada con Podman y krun.",
       docker: "Se ejecuta en un contenedor de Docker, que comparte el kernel de Linux de este equipo: más débil que una máquina virtual.",
     },
-    engines: { "apple-container": "container de Apple", podman: "Podman", docker: "Docker" },
+    engines: { "apple-container": "container de Apple", podman: "Podman", "podman-krun": "Podman con krun", docker: "Docker" },
     sharedKernel: {
       warning: (engine) =>
         `En este equipo el sandbox es un contenedor de ${engine}, no una máquina virtual. Aun así solo ve el espacio de trabajo y solo llega a lo que elijas, pero comparte el kernel de Linux de este equipo, así que un fallo del kernel podría dejar salir a los agentes.`,
@@ -270,6 +271,16 @@ export const rooms: Messages["rooms"] = {
         ready: "Preparado en este equipo.",
         failed: "No se pudo preparar.",
       },
+      "podman-krun": {
+        "not-started": "Se prepara en este equipo la primera vez que se usa: Podman construye la imagen base del sandbox y luego se instalan los programas de los agentes.",
+        "starting-service": "Iniciando Podman…",
+        "building-image": "Construyendo la imagen base del sandbox en este equipo…",
+        "pulling-image": "Descargando la imagen base del sandbox en este equipo…",
+        "installing-tool": "Instalando los programas de los agentes en este equipo…",
+        "checking-image": "Comprobando que la imagen base tiene lo que necesitan los agentes…",
+        ready: "Preparado en este equipo.",
+        failed: "No se pudo preparar.",
+      },
       docker: {
         "not-started": "Se prepara en este equipo la primera vez que se usa: Docker construye la imagen base del sandbox y luego se instalan los programas de los agentes.",
         "starting-service": "Iniciando Docker…",
@@ -288,7 +299,7 @@ export const rooms: Messages["rooms"] = {
       stepOf: (at: number, of: number) => `Paso ${at} de ${of}`,
       stepsDone: "Pasos hechos",
       howFar: "Cuánto lleva este paso",
-      service: { "apple-container": "Iniciar el servicio container de Apple", podman: "Iniciar Podman", docker: "Iniciar Docker" },
+      service: { "apple-container": "Iniciar el servicio container de Apple", podman: "Iniciar Podman", "podman-krun": "Iniciar Podman", docker: "Iniciar Docker" },
       firstKernel: "La primera vez descarga un kernel de Linux.",
       baseBuild: "Construir la imagen base de Mirador",
       buildPart: (at: number, of: number) => `Parte ${at} de ${of} de la construcción`,
@@ -314,6 +325,7 @@ export const rooms: Messages["rooms"] = {
       needs: {
         "apple-container": "Cualquier imagen con una versión de Linux para Arm (arm64) que tenga glibc, /bin/sh, /bin/bash y git; los programas de Mirador se añaden a su lado. Se vuelve a descargar cada vez que Mirador arranca, salvo que indiques su digest.",
         podman: "Cualquier imagen para el procesador de este equipo que tenga glibc, /bin/sh, /bin/bash y git; los programas de Mirador se añaden a su lado. Se vuelve a descargar cada vez que Mirador arranca, salvo que indiques su digest.",
+        "podman-krun": "Cualquier imagen para el procesador de este equipo que tenga glibc, /bin/sh, /bin/bash y git; los programas de Mirador se añaden a su lado. Se vuelve a descargar cada vez que Mirador arranca, salvo que indiques su digest.",
         docker: "Cualquier imagen para el procesador de este equipo que tenga glibc, /bin/sh, /bin/bash y git; los programas de Mirador se añaden a su lado. Se vuelve a descargar cada vez que Mirador arranca, salvo que indiques su digest.",
       },
     },

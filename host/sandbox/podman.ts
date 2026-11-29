@@ -8,7 +8,8 @@ import { containerCli, lastLineOf, type ContainerCli } from "./container-cli.ts"
 import { droppedTo, environmentFlags, execProcessEnvironment, readByTool } from "./exec-environment.ts";
 import { BASE_RECIPE, baseImageOf, BUILD_TIMEOUT_MS, buildProgress, buildSetupImage, DEFAULT_BASE_PATH, defaultBaseTag, isMiradorsBase, mustRun, pulledOrHere, PULL_TIMEOUT_MS } from "./image.ts";
 import { isOwnersOtherSetupImage, type SetupBuild } from "./image-setup.ts";
-import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, withoutTrailingSlash, type AgentInVm, type ImageOnDisk, type Mount, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
+import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, withoutTrailingSlash, type AgentInVm, type ImageOnDisk, type Mount, type OwnBase, type ThrowawayRun, type VmPlan, type VmRun, type VmLauncher } from "./vm-launcher.ts";
+import { runWithRelaysInVm } from "./guard.ts";
 
 const READY_WITHIN_S = 30;
 /** The first start of an image as the agent user's own may copy its files for that user, which takes a while. */
@@ -45,7 +46,7 @@ export const mountFlags = ({ source, target, readOnly }: Mount) => ["-v", `${sou
  * nor any to gain. The container has no network at all, and a log of its own that keeps only so much. SELinux labels are
  * left off, so the workspace is shown as it is rather than relabelled.
  */
-export function runArguments({ name, labels, image, memory, mounts, entrypoint, args }: VmPlan) {
+export function runArguments({ name, labels, image, memory, mounts, entrypoint, args }: VmRun) {
   const [uid, gid] = AGENT_USER.split(":");
   return [
     "run",
@@ -215,8 +216,8 @@ async function removeOtherBases(cli: ContainerCli, kept: string) {
  */
 export class Podman implements VmLauncher {
   constructor(
-    private cli: ContainerCli | null,
-    private available: SandboxAvailability,
+    protected cli: ContainerCli | null,
+    protected available: SandboxAvailability,
     /** Where Podman keeps its images and containers, and their state while they run. */
     public storage: string[] = [],
     /** The program to ask again where Podman couldn't run sandboxes; none for one that is never asked. */
@@ -241,13 +242,18 @@ export class Podman implements VmLauncher {
   }
 
   /** Takes what Podman says of itself: whether it runs sandboxes, and where it keeps its images; whether it runs them otherwise than before. */
-  private took(here: EngineHere) {
-    const availability = podmanAvailability(here);
+  protected took(here: EngineHere) {
+    const availability = this.availabilityOf(here);
     const changed = !sameAvailability(availability, this.available);
     this.available = availability;
     this.cli = availability.available && this.asked ? containerCli(this.asked.program) : null;
     if (here.info !== null) this.storage = podmanStorageIn(here.info);
     return changed;
+  }
+
+  /** Whether Podman runs sandboxes here, as it says of itself. */
+  protected availabilityOf(here: EngineHere): SandboxAvailability {
+    return podmanAvailability(here);
   }
 
   /** Podman maps this computer's user to the agents' user, as Mirador runs it. */
@@ -321,7 +327,7 @@ export class Podman implements VmLauncher {
   }
 
   async start(plan: VmPlan) {
-    const run = await this.usable().run(runArguments(plan), { timeoutMs: RUN_TIMEOUT_MS });
+    const run = await this.usable().run(runArguments(runWithRelaysInVm(plan, this.filesOwner)), { timeoutMs: RUN_TIMEOUT_MS });
     if (run.exitCode !== 0) throw new SandboxNotReady({ kind: "could-not-start", cause: lastLineOf(run.output) || `exit ${run.exitCode}` });
     await this.ready(plan.name);
   }
@@ -368,23 +374,23 @@ export class Podman implements VmLauncher {
     if (leftovers.length > 0) await this.cli.run(["rm", "--force", "--ignore", "--time", "5", ...leftovers]);
   }
 
-  private usable(): ContainerCli {
+  protected usable(): ContainerCli {
     if (!this.cli || !this.available.available) throw new SandboxNotReady({ kind: "unavailable", why: this.available.available ? "turned-off" : this.available.why });
     return this.cli;
   }
 
   private async ready(vm: string) {
-    await readyOnceItSays(this.usable(), vm);
+    await readyOnceItSays(this.usable(), vm, VM_READY_LINE);
   }
 }
 
-/** Ready once the VM's first process says so; one that ended before, and so was removed, did not start, as the last it said tells. */
-export async function readyOnceItSays(cli: ContainerCli, vm: string) {
+/** Ready once the container's first process says this line; one that ended before, and so was removed, did not start, as the last it said tells. */
+export async function readyOnceItSays(cli: ContainerCli, vm: string, readyLine: string) {
   const giveUpAt = Date.now() + READY_WITHIN_S * 1000;
   let said = "";
   while (Date.now() < giveUpAt) {
     const logs = await cli.run(["logs", vm]);
-    if (logs.output.includes(VM_READY_LINE)) return;
+    if (logs.output.includes(readyLine)) return;
     if (logs.exitCode !== 0) throw new SandboxNotReady({ kind: "could-not-start", cause: lastLineOf(said) || lastLineOf(logs.output) || `exit ${logs.exitCode}` });
     said = logs.output;
     await Bun.sleep(150);

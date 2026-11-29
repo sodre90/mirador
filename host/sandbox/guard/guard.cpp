@@ -738,16 +738,16 @@ void serve(fuse_session* session) {
   _exit(127);
 }
 
-/** The base image's environment never reaches what runs as nobody beside the agents: it gets a PATH, and its program by whole path. */
+/** The base image's environment never reaches the guard's command: it gets a PATH, and its program by whole path. */
 char* const NOTHING_OF_THE_IMAGE[] = {const_cast<char*>("PATH=/usr/sbin:/usr/bin:/sbin:/bin"), nullptr};
 
-pid_t startedAsNobody(char** command) {
+pid_t startedAs(const User& user, char** command) {
   if (command[0][0] != '/') throw std::runtime_error(std::string("not a whole path: ") + command[0]);
   const pid_t child = fork();
   mustNotFail(child, "starting the command");
   if (child > 0) return child;
   try {
-    becomeOnly(NOBODY);
+    becomeOnly(user);
   } catch (const std::exception& error) {
     std::cerr << "mirador-guard: " << error.what() << std::endl;
     _exit(1);
@@ -758,25 +758,42 @@ pid_t startedAsNobody(char** command) {
 
 const char* const USAGE =
     "usage: mirador-guard <manifest> <agents' uid>:<gid> <owner's uid>:<gid> <sockets folder> -- <command>...\n"
+    "       mirador-guard for-agents <manifest> <agents' uid>:<gid> <owner's uid>:<gid> -- <command>...\n"
     "       mirador-guard as <uid>:<gid> -- <command>...";
 
-int guardAndRun(int argc, char** argv) {
-  if (argc < 7 || std::string(argv[5]) != "--") throw std::runtime_error(USAGE);
-  const auto roots = guard::readManifest(argv[1]);
-  const Owners owners{userIn(argv[3]), userIn(argv[2])};
+/**
+ * Guards the manifest's folders while the command runs as this user, and gives back its exit code; the sockets Mirador
+ * forwarded into the folder given, where one is, are opened to the agents first.
+ */
+int guardWhileItRuns(const char* manifest, const Owners& owners, const char* socketsFolder, const User& commandUser, char** command) {
+  const auto roots = guard::readManifest(manifest);
   allowManyOpenFiles();
   for (const auto& root : roots) mustNotFail(chmod(std::filesystem::path(root.raw).parent_path().c_str(), 0700), "keeping the agents out of " + root.raw);
-  openSocketsIn(argv[4]);
+  if (socketsFolder != nullptr) openSocketsIn(socketsFolder);
   const auto ops = operations();
   std::vector<Served> served;
   for (const auto& root : roots) served.push_back(guarded(root, ops, owners));
-  const pid_t command = startedAsNobody(argv + 6);
+  const pid_t started = startedAs(commandUser, command);
   actOnlyAs(owners.owner);
   for (const auto& each : served) std::thread(serve, each.session).detach();
   int status = 0;
-  while (waitpid(command, &status, 0) == -1)
+  while (waitpid(started, &status, 0) == -1)
     if (errno != EINTR) throw std::runtime_error("waiting for the command failed");
   return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+/** A VM whose relays run beside its agents, as nobody: its folders are guarded while they do. */
+int guardAndRun(int argc, char** argv) {
+  if (argc < 7 || std::string(argv[5]) != "--") throw std::runtime_error(USAGE);
+  const Owners owners{userIn(argv[3]), userIn(argv[2])};
+  return guardWhileItRuns(argv[1], owners, argv[4], NOBODY, argv + 6);
+}
+
+/** A VM whose agents are started by a program that runs as their user: its folders are guarded while it does. */
+int guardForAgents(int argc, char** argv) {
+  if (argc < 7 || std::string(argv[5]) != "--") throw std::runtime_error(USAGE);
+  const Owners owners{userIn(argv[4]), userIn(argv[3])};
+  return guardWhileItRuns(argv[2], owners, nullptr, owners.agents, argv + 6);
 }
 
 /** Its home lies in the VM's own /tmp, made by the user it is for, so nothing of the base image is touched as root. */
@@ -817,6 +834,7 @@ std::vector<char*> lastOfEachName(char** given) {
 int main(int argc, char** argv) {
   try {
     if (argc > 1 && std::string(argv[1]) == "as") runAs(argc, argv);
+    if (argc > 1 && std::string(argv[1]) == "for-agents") _exit(guardForAgents(argc, argv));
     _exit(guardAndRun(argc, argv));
   } catch (const std::exception& error) {
     std::cerr << "mirador-guard: " << error.what() << std::endl;

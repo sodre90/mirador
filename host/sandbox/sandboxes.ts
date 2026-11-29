@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { HostProblemError, type AgentGone } from "../../shared/host-problems.ts";
 import {
   fullImageName,
@@ -43,7 +43,7 @@ import type { Store } from "../store.ts";
 import { addedFolderRefusal, foldersMounted, repositoryRefusal, type FolderSurroundings, type FoldersMounted, type LeftOutFolder, type MountedFolder, type OtherSandboxes } from "./added-folders.ts";
 import { AGENT_USER, environmentInVm, NETWORK_RELAY_PORT, SCRIPTS_IN_VM, vmEnvironment, withAnyFolderSafe, type SandboxedKind } from "./agent-environment.ts";
 import { startCanvasSocket, type SandboxCanvas } from "./canvas-socket.ts";
-import { behindGuard, guardMounts, MANIFEST_FOLDER_IN_VM, RAW_FOLDERS_IN_VM, unprotected, type GuardedFolder } from "./guard.ts";
+import { guardMounts, MANIFEST_FOLDER_IN_VM, RAW_FOLDERS_IN_VM, SOCKETS_IN_VM, unprotected, type GuardedFolder } from "./guard.ts";
 import { guardPlanOf, partsNamedFrom, sandboxRefusalOf, withMoreParts, type GuardPlan, type MiradorPlaces, type NamedByGit } from "./guarded-workspace.ts";
 import { HeldFiles, HeldFilesRefused, type HeldSandbox } from "./held-files.ts";
 import type { PlacesPutBack, PlacesRequest } from "./in-vm/held-places.ts";
@@ -61,14 +61,13 @@ import type { RunningSocket } from "./vm-connections.ts";
 import type { ProfileTools } from "./agent-version.ts";
 import { PulledImages } from "./pulled-images.ts";
 import { sameKept, type KeptBusy, type KeptOnDisk, type KeptUse, type SandboxDisk, type SandboxKept } from "../../shared/sandbox-disk.ts";
-import { HOST_LABEL, OWNER_LABEL, SandboxNotReady, type AgentInVm, type BaseImage, type Mount, type OwnBase, type ThrowawayRun, type VmLauncher } from "./vm-launcher.ts";
+import { HOST_LABEL, OWNER_LABEL, SandboxNotReady, type AgentInVm, type BaseImage, type Mount, type OwnBase, type ThrowawayRun, type Relay, type VmLauncher } from "./vm-launcher.ts";
 
 /** The ports a sandbox's VM gives its agents on its own 127.0.0.1, relayed to Mirador's sockets on this computer. */
 export const CANVAS_RELAY_PORT = 7701;
 export const MODEL_RELAY_PORT = 7702;
 
 const IN_VM_SCRIPTS = join(import.meta.dir, "in-vm");
-const SOCKETS_IN_VM = "/run/mirador";
 const PUT_BACK_WITHIN_MS = 30_000;
 
 /** Claude Code took about 600 MiB after a short turn; two agents at once fit in this. */
@@ -232,12 +231,6 @@ interface WorkspacePlan {
 /** A folder the VM's agents write, as its guard keeps it, with what git there names by whole path, wherever it is. */
 interface PlannedFolder extends GuardedFolder {
   named: NamedByGit;
-}
-
-/** A port of the VM's own, and the socket of this computer it leads to. */
-interface Relay {
-  port: number;
-  socket: string;
 }
 
 /**
@@ -1138,7 +1131,6 @@ export class Sandboxes {
     const seen = vm.broughtAgent === null ? await this.agentsOwn(vm, vm.socketsFolder) : NOTHING_OF_THE_AGENTS;
     const guarded = await guardMounts([...guardedFolders, ...seen.guarded], manifestFolder(this.host.dataDir, vm));
     const relays = [...seen.relays, wayOut];
-    const inVm = (socket: string) => `${SOCKETS_IN_VM}/${basename(socket)}`;
     this.assertNotStopped(vm);
     await this.keepClearOfOtherMiradors(way, [...vm.writableRoots, ...(folders?.readOnly ?? []).map(({ source }) => source)]);
     vm.launching = this.launcher.start({
@@ -1152,9 +1144,8 @@ export class Sandboxes {
         ...seen.mounts,
         { source: this.tools.root, target: TOOLS_IN_VM, readOnly: true },
         { source: IN_VM_SCRIPTS, target: SCRIPTS_IN_VM, readOnly: true },
-        ...relays.map(({ socket }) => ({ source: socket, target: inVm(socket), readOnly: false })),
       ],
-      ...behindGuard(SOCKETS_IN_VM, this.launcher.filesOwner, [BUN_IN_VM, `${SCRIPTS_IN_VM}/relays.mjs`, ...relays.map(({ port, socket }) => `${port}=${inVm(socket)}`)]),
+      relays,
     });
     await vm.launching;
     this.assertNotStopped(vm);

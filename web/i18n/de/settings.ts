@@ -117,7 +117,7 @@ export const settings: Messages["settings"] = {
     cantRun: (engine) => `${engine}: kann hier keine Sandboxes ausführen`,
     noEngine: "Hier nichts gefunden: auf einem Mac Apples container-Tool, unter Linux Podman oder Docker Engine im Rootless-Modus.",
     fromNextStart: (chosen, inUse) => `Mirador wechselt beim Neustart zu ${chosen}. Bis dahin laufen seine Sandboxes mit ${inUse}.`,
-    setByEnvironment: "MIRADOR_SANDBOX wählt das beim Start von Mirador.",
+    setByEnvironment: "MIRADOR_SANDBOX wählt das Programm beim Start von Mirador.",
     dockerReadOnly: "Mit Docker sehen die Agenten in schreibgeschützt hinzugefügten Ordnern nur, was jeder Benutzer dieses Rechners lesen darf.",
     defaultBaseImage: "Standard-Basis-Image",
     defaultBaseImageHint: "Räume und Arbeitsbereiche, deren Sandbox kein eigenes Basis-Image nennt, laufen auf diesem. Nach einer Änderung fangen ihre Agenten neu an, sobald sie ihre Runde beendet haben.",

@@ -480,6 +480,7 @@ export const problems = {
     "no-linux-engine": "Sandboxes on Linux need Podman, from podman.io, or Docker Engine run rootless, from docs.docker.com/engine/security/rootless.",
     "podman-fails": "Podman doesn't work for Mirador's user here: podman info tells why.",
     "podman-not-rootless": "Sandboxes need Podman rootless, run as your own user: Mirador runs as root here.",
+    "no-kvm": "Light VMs need KVM: /dev/kvm is missing here, or Mirador's user can't open it. Turn on virtualization in the firmware, or add the user to the kvm group.",
     "docker-fails": "Docker doesn't work for Mirador's user here: docker info tells why.",
     "docker-not-rootless": "Sandboxes need Docker rootless, its daemon run as your own user: this Docker's runs as root. See docs.docker.com/engine/security/rootless.",
     "turned-off": "Sandboxes are turned off on this Mirador.",

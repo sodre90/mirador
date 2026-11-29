@@ -652,8 +652,8 @@ test("one workspace's VM sees neither another workspace's nor a room's: its own 
   const configFolders = owners.map((owner) => sandboxConfigFolder(config.dataDir, owner, "claude"));
   expect(new Set(configFolders).size).toBe(3);
   sources.forEach((mounted, index) => expect(configFolders.filter((folder, each) => each !== index && mounted.includes(folder))).toEqual([]));
-  const socketFolders = vms.map(([vm]) => vm!.mounts.filter(({ target }) => target.startsWith("/run/mirador/")).map(({ source }) => source));
-  expect(new Set(socketFolders.flat()).size).toBe(9);
+  const sockets = vms.flatMap(([vm]) => vm!.relays.map(({ socket }) => socket));
+  expect(new Set(sockets).size).toBe(9);
 
   const ownConversation = { workspaceId: "w1", roomId: undefined };
   const ownOutside = { workspaceId: "w1", roomId: undefined, outsideSandbox: true as const };

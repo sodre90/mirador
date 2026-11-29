@@ -91,7 +91,7 @@ export const hu: SiteWords = {
     },
     sandbox: {
       title: "Sandboxok: az agentek szabadon dolgoznak, elzárva",
-      body: "Egy munkaterület vagy egy szoba a Claude Code- és pi-agentjeit sandboxban futtathatja: Macen egy saját, könnyű VM-ben, Linuxon egy konténerben. Csak a munkaterületet látja, és csak azt éri el, amit megengedsz. Az API-kulcsod kint marad, a maguktól lefutó fájlok pedig megvárják, hogy jóváhagyd őket.",
+      body: "Egy munkaterület vagy egy szoba a Claude Code- és pi-agentjeit sandboxban futtathatja: Macen egy saját, könnyű VM-ben, Linuxon is, ha telepítve van a krun, különben egy konténerben. Csak a munkaterületet látja, és csak azt éri el, amit megengedsz. Az API-kulcsod kint marad, a maguktól lefutó fájlok pedig megvárják, hogy jóváhagyd őket.",
     },
     safety: {
       title: "Mit állít meg, és mit nem",
@@ -149,12 +149,12 @@ export const hu: SiteWords = {
       withKey: "+ a kulcsod",
       model: { name: "Modell", note: "szolgáltató" },
       internet: { name: "Internet", note: "amennyit engedsz" },
-      linux: "Linuxon az agentek helyette Podman- vagy Docker-konténerben futnak, ami osztozik a gép kernelén; a Mirador csak akkor használja, ha megengeded.",
+      linux: "Linuxon is könnyű VM, ha van krun és KVM; különben Podman- vagy Docker-konténer, ami osztozik a kernelen, és csak ha megengeded.",
     },
     sandboxSecurity: {
       label: "Egy sandbox biztonsági rétegei, és amit nem állítanak meg",
       layers: [
-        { title: "1 · Saját VM", note: "Macen saját kernel; Linuxon konténer, ami osztozik rajta, ha megengeded" },
+        { title: "1 · Saját VM", note: "saját kernel Macen és Linuxon krunnal; különben konténer, ami osztozik rajta" },
         { title: "2 · Nincs saját hálózata", note: "csak a Mirador proxyjai; soha localhost, link-local vagy felhő-metaadat" },
         { title: "3 · A kulcsok kint maradnak", note: "a modellproxy adja hozzá őket, csak a profilod modelljeihez" },
         { title: "4 · Csak a munkaterület, egy őrön át", note: "git config és hookok csak olvashatók; korlátozott felhasználó" },
@@ -167,7 +167,7 @@ export const hu: SiteWords = {
         { title: "Interneten át fájlok mehetnek ki", note: "a munkaterületről bármi kiküldhető" },
         { title: "A módosított fájlok később lefuthatnak", note: "tesztek, scriptek, Makefile-ok: előbb nézd át" },
         { title: "A linkek bárhová mutathatnak", note: "bent ártalmatlanok; a Maceden kivezethetnek" },
-        { title: "Linuxon közös a kernel", note: "a Podman és a Docker gyengébben zár el" },
+        { title: "A konténer osztozik a kernelen", note: "Linuxon krun nélkül gyengébben zár el" },
         { title: "A Terminál fül a Maceden fut", note: "ott egy shell, nem a sandboxban, egyelőre" },
         { title: "Kísérleti", note: "macOS 26 Apple Siliconon, vagy Linux" },
       ],

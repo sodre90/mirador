@@ -324,7 +324,7 @@ export const hints: Messages["hints"] = {
   claudeProgram: (installFolders) =>
     `Das claude-Programm, mit dem Mirador Claude Code ausführt, auf dem Computer des Hosts. Leer: das claude im PATH, sonst das in diesen Ordnern: ${installFolders}.\n\nEin Profil kann über CLAUDE_CODE_EXECUTABLE in seiner Umgebung ein anderes ausführen.`,
   sandboxEngine:
-    "Podman und Docker führen jede Sandbox in einem eigenen Container aus, der sich den Linux-Kernel dieses Rechners teilt; Docker nur rootless. Wählst du keine, nimmt Mirador Podman, sonst Docker.\n\nEine Änderung gilt, wenn Mirador neu startet.",
+    "Podman mit krun führt jede Sandbox in einer eigenen leichten VM mit eigenem Linux-Kernel aus und braucht dafür KVM. Ohne krun führen Podman und Docker jede Sandbox in einem eigenen Container aus, der sich den Linux-Kernel dieses Rechners teilt; Docker nur rootless. Wählst du keine, nimmt Mirador Podman mit krun, sonst Podman, sonst Docker.\n\nEine Änderung gilt, wenn Mirador neu startet.",
   keepAwake:
     "Verhindert, dass der Computer, auf dem Mirador läuft, im Leerlauf in den Ruhezustand geht.\n\nWährend Agenten arbeiten: bis jede laufende Runde endet, damit lange Jobs fertig werden.\n\nImmer: solange Mirador läuft, damit dein Handy und andere Geräte es jederzeit erreichen.\n\nUnter macOS und Linux.",
   canvasUse:

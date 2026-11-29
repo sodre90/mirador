@@ -8,7 +8,8 @@ import { droppedTo, environmentFlags, execProcessEnvironment, readByTool } from 
 import { BASE_RECIPE, baseImageOf, BUILD_TIMEOUT_MS, buildProgress, buildSetupImage, DEFAULT_BASE_PATH, defaultBaseTag, isMiradorsBase, mustRun, pulledOrHere, PULL_TIMEOUT_MS } from "./image.ts";
 import { isOwnersOtherSetupImage, type SetupBuild } from "./image-setup.ts";
 import { AGENT_RUN_MOST_BYTES, arrayIn, CPUS, FIRST_PROCESS_MAY, LOG_MOST, MOST_PROCESSES, mountFlags, readyOnceItSays, RUN_TIMEOUT_MS, writableSourcesIn } from "./podman.ts";
-import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, type AgentInVm, type ImageOnDisk, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
+import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, type AgentInVm, type ImageOnDisk, type OwnBase, type ThrowawayRun, type VmPlan, type VmRun, type VmLauncher } from "./vm-launcher.ts";
+import { runWithRelaysInVm } from "./guard.ts";
 
 /**
  * What the `docker` process itself reads of this computer's environment to find its daemon, context and config: the
@@ -29,7 +30,7 @@ const ROOT_OF_THE_CONTAINER = "0:0";
  * capability, nor any to gain. The container has no network at all, none of Docker's proxies, and a log that keeps only
  * so much. SELinux labels are left off, so the workspace is shown as it is rather than relabelled.
  */
-export function runArguments({ name, labels, image, memory, mounts, entrypoint, args }: VmPlan) {
+export function runArguments({ name, labels, image, memory, mounts, entrypoint, args }: VmRun) {
   return [
     "run",
     "--detach",
@@ -268,9 +269,9 @@ export class Docker implements VmLauncher {
 
   async start(plan: VmPlan) {
     const cli = this.usable();
-    const run = await cli.run(runArguments(plan), { timeoutMs: RUN_TIMEOUT_MS });
+    const run = await cli.run(runArguments(runWithRelaysInVm(plan, this.filesOwner)), { timeoutMs: RUN_TIMEOUT_MS });
     if (run.exitCode !== 0) throw new SandboxNotReady({ kind: "could-not-start", cause: lastLineOf(run.output) || `exit ${run.exitCode}` });
-    await readyOnceItSays(cli, plan.name);
+    await readyOnceItSays(cli, plan.name, VM_READY_LINE);
   }
 
   agentProcess(agent: AgentInVm) {

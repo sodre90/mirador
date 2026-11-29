@@ -71,6 +71,16 @@ test("the images Mirador pulled are kept for each kind of runtime by full name, 
     expect(new PulledImages(dataDir).of("docker")).toEqual([]);
   }));
 
+test("what Mirador pulled for Podman's light VMs is Podman's, as both run on the images of one store", () =>
+  inFolder(async (dataDir) => {
+    const pulled = new PulledImages(dataDir);
+    pulled.add("podman-krun", "ubuntu:24.04");
+    pulled.add("podman", "alpine:3.22");
+    expect(new PulledImages(dataDir).of("podman")).toEqual(["docker.io/library/ubuntu:24.04", "docker.io/library/alpine:3.22"]);
+    pulled.forget("podman", "ubuntu:24.04");
+    expect(new PulledImages(dataDir).of("podman-krun")).toEqual(["docker.io/library/alpine:3.22"]);
+  }));
+
 test("a record of pulls that can't be read is an empty one", () =>
   inFolder(async (dataDir) => {
     await writeFile(join(dataDir, "sandbox-images-pulled.json"), "{ not json");

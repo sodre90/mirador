@@ -237,13 +237,15 @@ export function isSandboxOwner(value: unknown): value is SandboxOwner {
 }
 
 /**
- * What rooms' sandboxes are on this computer: a light VM of Apple's `container` on a Mac; on Linux a container of rootless
- * Podman or rootless Docker, which shares this computer's kernel.
+ * What rooms' sandboxes are on this computer: a light VM of Apple's `container` on a Mac; on Linux a light VM of Podman's
+ * krun, else a container of rootless Podman or rootless Docker, which shares this computer's kernel.
  */
-export type SandboxKind = "apple-container" | "podman" | "docker";
+export type SandboxKind = "apple-container" | "podman-krun" | "podman" | "docker";
+
+const LIGHT_VMS: readonly SandboxKind[] = ["apple-container", "podman-krun"];
 
 /** Whether a sandbox of this kind shares this computer's kernel, which keeps the agents in less than a VM does. */
-export const sharesKernel = (kind: SandboxKind) => kind !== "apple-container";
+export const sharesKernel = (kind: SandboxKind) => !LIGHT_VMS.includes(kind);
 
 /** Why this computer can't run sandboxes at all. */
 export type SandboxUnavailable =
@@ -254,6 +256,7 @@ export type SandboxUnavailable =
   | "no-linux-engine"
   | "podman-fails"
   | "podman-not-rootless"
+  | "no-kvm"
   | "docker-fails"
   | "docker-not-rootless"
   | "turned-off";
@@ -264,7 +267,7 @@ export type SandboxUnavailable =
  */
 export type SandboxAvailability =
   | { available: true; kind: "apple-container" }
-  | { available: true; kind: "podman" | "docker"; selinuxEnforcing: boolean }
+  | { available: true; kind: "podman-krun" | "podman" | "docker"; selinuxEnforcing: boolean }
   | { available: false; why: SandboxUnavailable };
 
 /** An engine of sandboxes found on this computer, and whether it runs them here. */
@@ -276,7 +279,7 @@ export interface SandboxEngineFound {
 /**
  * The engines of sandboxes on this computer, Podman's before Docker's, each as Mirador found it when it started; the one
  * chosen in Settings, which Mirador uses from its next start, none for its own pick; the one it uses since it started; and
- * whether MIRADOR_SANDBOX set that one instead, or turned sandboxes off.
+ * whether MIRADOR_SANDBOX named the program they are of, or turned sandboxes off.
  */
 export interface SandboxEngines {
   found: SandboxEngineFound[];
@@ -293,17 +296,14 @@ export function engineInUse<Kind extends SandboxKind>(found: { kind: Kind; runs:
   return (found.find(({ kind }) => kind === chosen) ?? found.find(({ runs }) => runs) ?? found[0])?.kind ?? null;
 }
 
-/**
- * The engine Mirador runs sandboxes with from its next start, as far as it can tell now: the one MIRADOR_SANDBOX sets;
- * else the one it would take of those here, as they say now.
- */
-export const engineFromNextStart = ({ found, chosen, inUse, setByEnvironment }: SandboxEngines): SandboxKind | null =>
-  setByEnvironment ? inUse : engineInUse(found.map(({ kind, availability }) => ({ kind, runs: availability.available })), chosen);
+/** The engine Mirador runs sandboxes with from its next start, as far as it can tell now: the one it would take of those here, as they say now. */
+export const engineFromNextStart = ({ found, chosen }: SandboxEngines): SandboxKind | null =>
+  engineInUse(found.map(({ kind, availability }) => ({ kind, runs: availability.available })), chosen);
 
 /** What a page that sees no sandbox of this computer's is told of its engines. */
 export const NO_SANDBOX_ENGINES: SandboxEngines = { found: [], chosen: null, inUse: null, setByEnvironment: false };
 
-export const isSandboxKind = (value: unknown): value is SandboxKind => value === "apple-container" || value === "podman" || value === "docker";
+export const isSandboxKind = (value: unknown): value is SandboxKind => value === "apple-container" || value === "podman-krun" || value === "podman" || value === "docker";
 
 /** Why a room or workspace can't have its sandbox, as it is set up now; each one is said at the switch. */
 export type SandboxBlocker =

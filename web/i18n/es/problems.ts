@@ -481,6 +481,7 @@ export const problems: Messages["problems"] = {
     "no-linux-engine": "En Linux, los sandboxes necesitan Podman, de podman.io, o Docker Engine en modo rootless, de docs.docker.com/engine/security/rootless.",
     "podman-fails": "Podman no funciona aquí para el usuario de Mirador: podman info dice por qué.",
     "podman-not-rootless": "Los sandboxes necesitan Podman rootless, ejecutado con tu propio usuario: aquí Mirador se ejecuta como root.",
+    "no-kvm": "Las máquinas virtuales ligeras necesitan KVM: aquí falta /dev/kvm, o el usuario de Mirador no puede abrirlo. Activa la virtualización en el firmware o añade el usuario al grupo kvm.",
     "docker-fails": "Docker no funciona aquí para el usuario de Mirador: docker info dice por qué.",
     "docker-not-rootless": "Los sandboxes necesitan Docker rootless, con su daemon ejecutado con tu propio usuario: el de este Docker se ejecuta como root. Consulta docs.docker.com/engine/security/rootless.",
     "turned-off": "Los sandboxes están desactivados en este Mirador.",

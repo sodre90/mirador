@@ -84,7 +84,8 @@ These terms stay the same everywhere:
 | member's agent (the role of an agent a member brought) | tag ágense | agente de un miembro | 成员的 Agent | Agent eines Mitglieds |
 | collaborator (a room role: asks the agents as a member does, and sees their work in its threads) | munkatárs | colaborador | 协作者 | Mitwirkender |
 | approver (a room role: asks the agents as a member does, and approves their requests and people's tasks) | jóváhagyó | aprobador | 批准人 | Genehmiger |
-| sandbox (a light VM a room's agents run in on a Mac, a Podman or Docker container on Linux) | sandbox | sandbox | 沙箱 | Sandbox (die) |
+| sandbox (a light VM a room's agents run in on a Mac or with Podman and krun on Linux, else a Podman or Docker container on Linux) | sandbox | sandbox | 沙箱 | Sandbox (die) |
+| light VM with Podman and krun (the sandbox on Linux where krun and KVM are there: its own kernel, as on a Mac) | könnyű virtuális gép (Podman krunnal) | máquina virtual ligera (Podman con krun) | 轻量虚拟机（Podman 搭配 krun） | leichte VM (Podman mit krun) (die) |
 | Podman container (the sandbox on Linux, which shares this computer's kernel, weaker than a VM) | Podman-konténer | contenedor de Podman | Podman 容器 | Podman-Container (der) |
 | Docker container (the sandbox on Linux under Docker, which shares this computer's kernel too) | Docker-konténer | contenedor de Docker | Docker 容器 | Docker-Container (der) |
 | rootless (Podman or Docker run as the user's own, not as root; the term stays English) | rootless | rootless | rootless | rootless |

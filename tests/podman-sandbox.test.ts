@@ -345,7 +345,7 @@ describe("a room's sandbox on rootless Podman", () => {
     expect(computersOwnOnLinux("/home/someone", podman.storage())).toEqual(["/home/someone/.config", "/home/someone/.local", "/home/someone/.local/share/containers/storage", "/run/user/1000/containers"]);
     const enforce = join(scratch, "selinux-enforce");
     writeFileSync(enforce, "1\n");
-    expect(linuxEnginesHere(fakePodman, null, "/usr/bin", enforce).launcher.availability()).toEqual({ available: true, kind: "podman", selinuxEnforcing: true });
+    expect(linuxEnginesHere(fakePodman, null, "/usr/bin", { selinuxEnforce: enforce }).launcher.availability()).toEqual({ available: true, kind: "podman", selinuxEnforcing: true });
     says(false);
     expect(linuxEnginesHere(fakePodman, null, "/usr/bin").launcher.availability()).toEqual({ available: false, why: "podman-not-rootless" });
     expect(readFileSync(asked, "utf8").trim().split("\n")).toEqual(["info --format json", "info --format json", "info --format json"]);

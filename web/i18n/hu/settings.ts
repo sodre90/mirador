@@ -115,7 +115,7 @@ export const settings: Messages["settings"] = {
     cantRun: (engine) => `${engine}: itt nem tud sandboxot futtatni`,
     noEngine: "Itt nincs ilyen: Macen az Apple container eszköze kell, Linuxon rootless módban futó Podman vagy Docker Engine.",
     fromNextStart: (chosen, inUse) => `A Mirador újraindításkor átvált erre: ${chosen}. Addig a sandboxai ezzel futnak: ${inUse}.`,
-    setByEnvironment: "Ezt a MIRADOR_SANDBOX választja ki a Mirador indulásakor.",
+    setByEnvironment: "A programot a MIRADOR_SANDBOX választja ki a Mirador indulásakor.",
     dockerReadOnly: "Docker alatt az ágensek a csak olvashatóként hozzáadott mappákban csak azt látják, amit a gép bármely felhasználója olvashat.",
     defaultBaseImage: "Alapértelmezett alap-image",
     defaultBaseImageHint: "Azoknak a szobáknak és munkaterületeknek a sandboxa, amelyek nem adnak meg saját alap-image-et, ezen fut. Egy változás után az ágenseik a körük végén elölről kezdenek.",

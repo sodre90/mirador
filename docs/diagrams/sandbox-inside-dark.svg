@@ -77,5 +77,5 @@
 <text x="877" y="287" text-anchor="middle" class="h" data-fit="126">Internet</text><text x="877" y="305" text-anchor="middle" class="t muted" data-fit="126">as you allow</text>
 <path d="M770,166 L802,164" class="wire" marker-end="url(#sandbox-inside-arrow)"/>
 <path d="M770,290 L802,290" class="wire coral" marker-end="url(#sandbox-inside-arrowc)"/>
-<text x="24" y="590" class="t muted" data-fit="920">On Linux the agents run in a Podman or Docker container instead, which shares the computer's kernel; Mirador uses one only once you allow it.</text>
+<text x="24" y="590" class="t muted" data-fit="920">On Linux it is a light VM too where krun and KVM are there; else a Podman or Docker container sharing the kernel, once you allow it.</text>
 </svg>

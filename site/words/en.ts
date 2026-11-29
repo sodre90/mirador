@@ -93,7 +93,7 @@ export const en = {
     },
     sandbox: {
       title: "Sandboxes: agents work freely, kept apart",
-      body: "A workspace or a room can run its Claude Code and pi agents in a sandbox: on a Mac a light VM of its own, on Linux a container. It sees only the workspace and reaches only what you allow. Your API key stays outside, and the files that would run by themselves wait for your OK.",
+      body: "A workspace or a room can run its Claude Code and pi agents in a sandbox: a light VM of its own on a Mac, and on Linux where krun is installed; elsewhere on Linux, a container. It sees only the workspace and reaches only what you allow. Your API key stays outside, and the files that would run by themselves wait for your OK.",
     },
     safety: {
       title: "What it stops, and what it doesn't",
@@ -151,12 +151,12 @@ export const en = {
       withKey: "+ your key",
       model: { name: "Model", note: "provider" },
       internet: { name: "Internet", note: "as you allow" },
-      linux: "On Linux the agents run in a Podman or Docker container instead, which shares the computer's kernel; Mirador uses one only once you allow it.",
+      linux: "On Linux it is a light VM too where krun and KVM are there; else a Podman or Docker container sharing the kernel, once you allow it.",
     },
     sandboxSecurity: {
       label: "A sandbox's layers of security, and what they don't stop",
       layers: [
-        { title: "1 · A VM of its own", note: "its own kernel on a Mac; on Linux a container sharing it, once you allow it" },
+        { title: "1 · A VM of its own", note: "its own kernel on a Mac, and on Linux with krun; else a container sharing it" },
         { title: "2 · No network of its own", note: "only Mirador's proxies; never localhost, link-local or cloud metadata" },
         { title: "3 · Keys stay out", note: "the model proxy adds them, for your profile's models alone" },
         { title: "4 · The workspace alone, through a guard", note: "git config and hooks read only; an unprivileged user" },
@@ -169,7 +169,7 @@ export const en = {
         { title: "Internet lets files leave", note: "anything in the workspace can be sent out" },
         { title: "Changed files may run later", note: "tests, scripts, Makefiles: review them first" },
         { title: "Links can point anywhere", note: "harmless inside; on your Mac they may lead out" },
-        { title: "Linux shares the kernel", note: "Podman and Docker keep agents in less well" },
+        { title: "Containers share the kernel", note: "without krun, Linux keeps agents in less well" },
         { title: "The Terminal tab is on your Mac", note: "a shell there, not in the sandbox, for now" },
         { title: "Experimental", note: "macOS 26 on Apple silicon, or Linux" },
       ],

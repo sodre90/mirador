@@ -228,9 +228,10 @@ export const rooms: Messages["rooms"] = {
     kinds: {
       "apple-container": "在这台 Mac 上自己的轻量虚拟机里运行，由 Apple 的 container 工具创建。",
       podman: "在 Podman 容器里运行，它与这台电脑共用 Linux 内核：比虚拟机弱。",
+      "podman-krun": "在这台电脑上自己的轻量虚拟机里运行，由 Podman 和 krun 创建。",
       docker: "在 Docker 容器里运行，它与这台电脑共用 Linux 内核：比虚拟机弱。",
     },
-    engines: { "apple-container": "Apple 的 container", podman: "Podman", docker: "Docker" },
+    engines: { "apple-container": "Apple 的 container", podman: "Podman", "podman-krun": "Podman 搭配 krun", docker: "Docker" },
     sharedKernel: {
       warning: (engine) =>
         `在这台电脑上，沙箱是一个 ${engine} 容器，而不是虚拟机。它仍然只能看到工作区，也只能访问你选择的范围，但它与这台电脑共用 Linux 内核，内核中的漏洞可能让 Agent 逃出来。`,
@@ -262,6 +263,16 @@ export const rooms: Messages["rooms"] = {
         ready: "已在这台电脑上设置好。",
         failed: "设置失败。",
       },
+      "podman-krun": {
+        "not-started": "首次使用时在这台电脑上设置：由 Podman 构建沙箱的基础镜像，然后安装 Agent 的程序。",
+        "starting-service": "正在启动 Podman…",
+        "building-image": "正在这台电脑上构建沙箱的基础镜像…",
+        "pulling-image": "正在把沙箱的基础镜像拉取到这台电脑上…",
+        "installing-tool": "正在这台电脑上安装 Agent 的程序…",
+        "checking-image": "正在检查基础镜像是否具备 Agent 所需的一切…",
+        ready: "已在这台电脑上设置好。",
+        failed: "设置失败。",
+      },
       docker: {
         "not-started": "首次使用时在这台电脑上设置：由 Docker 构建沙箱的基础镜像，然后安装 Agent 的程序。",
         "starting-service": "正在启动 Docker…",
@@ -280,7 +291,7 @@ export const rooms: Messages["rooms"] = {
       stepOf: (at: number, of: number) => `第 ${at} 步，共 ${of} 步`,
       stepsDone: "已完成的步骤",
       howFar: "这一步的进度",
-      service: { "apple-container": "启动 Apple 的 container 服务", podman: "启动 Podman", docker: "启动 Docker" },
+      service: { "apple-container": "启动 Apple 的 container 服务", podman: "启动 Podman", "podman-krun": "启动 Podman", docker: "启动 Docker" },
       firstKernel: "第一次会下载一个 Linux 内核。",
       baseBuild: "构建 Mirador 的基础镜像",
       buildPart: (at: number, of: number) => `构建的第 ${at} 部分，共 ${of} 部分`,
@@ -306,6 +317,7 @@ export const rooms: Messages["rooms"] = {
       needs: {
         "apple-container": "任何有 Arm (arm64) Linux 版本、并带有 glibc、/bin/sh、/bin/bash 和 git 的镜像；Mirador 自己的程序会放在它旁边。每次 Mirador 启动时都会重新拉取，除非你写明它的 digest。",
         podman: "任何适用于这台电脑处理器、并带有 glibc、/bin/sh、/bin/bash 和 git 的镜像；Mirador 自己的程序会放在它旁边。每次 Mirador 启动时都会重新拉取，除非你写明它的 digest。",
+        "podman-krun": "任何适用于这台电脑处理器、并带有 glibc、/bin/sh、/bin/bash 和 git 的镜像；Mirador 自己的程序会放在它旁边。每次 Mirador 启动时都会重新拉取，除非你写明它的 digest。",
         docker: "任何适用于这台电脑处理器、并带有 glibc、/bin/sh、/bin/bash 和 git 的镜像；Mirador 自己的程序会放在它旁边。每次 Mirador 启动时都会重新拉取，除非你写明它的 digest。",
       },
     },

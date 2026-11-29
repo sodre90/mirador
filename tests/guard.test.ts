@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { behindGuard, guardMounts, manifestOf, type GuardedFolder } from "../host/sandbox/guard.ts";
+import { behindGuard, guardMounts, manifestOf, runWithRelaysInVm, type GuardedFolder } from "../host/sandbox/guard.ts";
 import type { ProtectedParts } from "../host/sandbox/guarded-workspace.ts";
 import { GUARD_IN_VM, guardSource } from "../host/sandbox/tools-folder.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
@@ -173,4 +173,27 @@ describe.skipIf(CXX === null)("whose the guard shows the files to be, and makes 
       "501:20": "501:20 501:20",
     });
   });
+});
+
+test("a plan run with its relays in the VM mounts each socket in /run/mirador after the plan's mounts, and relays.mjs is the guard's command", () => {
+  const plan = {
+    name: "vm",
+    labels: { a: "b" },
+    image: "debian",
+    memory: "2g",
+    mounts: [{ source: "/home/me/app", target: "/mirador/raw/0", readOnly: false }],
+    relays: [
+      { port: 7701, socket: "/tmp/s1/canvas.sock" },
+      { port: 7703, socket: "/tmp/s1/network.sock" },
+    ],
+  };
+  const run = runWithRelaysInVm(plan, "0:0");
+  expect(run.mounts).toEqual([
+    { source: "/home/me/app", target: "/mirador/raw/0", readOnly: false },
+    { source: "/tmp/s1/canvas.sock", target: "/run/mirador/canvas.sock", readOnly: false },
+    { source: "/tmp/s1/network.sock", target: "/run/mirador/network.sock", readOnly: false },
+  ]);
+  expect(run).toMatchObject({ name: "vm", labels: { a: "b" }, image: "debian", memory: "2g", entrypoint: GUARD_IN_VM });
+  expect(run.args.slice(run.args.indexOf("--") + 2)).toEqual(["/mirador/sandbox/relays.mjs", "7701=/run/mirador/canvas.sock", "7703=/run/mirador/network.sock"]);
+  expect("relays" in run).toBe(false);
 });

@@ -13,6 +13,8 @@ export interface ContainerRunOptions {
   input?: string;
   /** The most of stdout kept, from its start; more fails the run. */
   stdoutMostBytes?: number;
+  /** Values the tool's process is given besides this computer's own. */
+  environment?: Record<string, string>;
 }
 
 /** A container tool's command line, Apple's `container` on a Mac or `podman` on Linux; a test gives a fake of it. */
@@ -46,8 +48,9 @@ async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: stri
 export function containerCli(program: string): ContainerCli {
   return {
     program,
-    async run(args, { onLine, timeoutMs = 120_000, input, stdoutMostBytes = STDOUT_MOST_BYTES } = {}) {
-      const child = Bun.spawn([program, ...args], { stdin: input === undefined ? "ignore" : new Blob([input]), stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
+    async run(args, { onLine, timeoutMs = 120_000, input, stdoutMostBytes = STDOUT_MOST_BYTES, environment } = {}) {
+      const env = environment && { ...process.env, ...environment };
+      const child = Bun.spawn([program, ...args], { stdin: input === undefined ? "ignore" : new Blob([input]), stdout: "pipe", stderr: "pipe", timeout: timeoutMs, env });
       let output = "";
       const keep = (line: string) => {
         output = `${output}${line}\n`.slice(-OUTPUT_KEPT_CHARACTERS);

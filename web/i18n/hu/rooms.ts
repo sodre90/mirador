@@ -235,9 +235,10 @@ export const rooms: Messages["rooms"] = {
     kinds: {
       "apple-container": "Saját, könnyű virtuális gépen fut ezen a Macen, az Apple container eszközével.",
       podman: "Podman-konténerben fut, amely osztozik a gép Linux-kernelén: gyengébb, mint egy virtuális gép.",
+      "podman-krun": "Saját, könnyű virtuális gépen fut ezen a számítógépen, a Podman és a krun segítségével.",
       docker: "Docker-konténerben fut, amely osztozik a gép Linux-kernelén: gyengébb, mint egy virtuális gép.",
     },
-    engines: { "apple-container": "Apple container", podman: "Podman", docker: "Docker" },
+    engines: { "apple-container": "Apple container", podman: "Podman", "podman-krun": "Podman krunnal", docker: "Docker" },
     sharedKernel: {
       warning: (engine) =>
         `Ezen a gépen a sandbox egy ${engine}-konténer, nem virtuális gép. Így is csak a munkaterületet látja, és csak azt éri el, amit kiválasztasz, de osztozik a gép Linux-kernelén, így a kernel egy hibáján át az ágensek kijuthatnak belőle.`,
@@ -269,6 +270,16 @@ export const rooms: Messages["rooms"] = {
         ready: "Beállítva ezen a gépen.",
         failed: "A beállítás nem sikerült.",
       },
+      "podman-krun": {
+        "not-started": "Első használatkor beállítódik ezen a gépen: a Podman megépíti a sandbox alap-image-ét, majd telepíti az ágensek programjait.",
+        "starting-service": "A Podman indítása…",
+        "building-image": "A sandbox alap-image-ének építése ezen a gépen…",
+        "pulling-image": "A sandbox alap-image-ének letöltése erre a gépre…",
+        "installing-tool": "Az ágensek programjainak telepítése ezen a gépen…",
+        "checking-image": "Annak ellenőrzése, hogy az alap-image-ben megvan-e, ami az ágenseknek kell…",
+        ready: "Beállítva ezen a gépen.",
+        failed: "A beállítás nem sikerült.",
+      },
       docker: {
         "not-started": "Első használatkor beállítódik ezen a gépen: a Docker megépíti a sandbox alap-image-ét, majd telepíti az ágensek programjait.",
         "starting-service": "A Docker indítása…",
@@ -287,7 +298,7 @@ export const rooms: Messages["rooms"] = {
       stepOf: (at: number, of: number) => `${of} lépésből a(z) ${at}.`,
       stepsDone: "Kész lépések",
       howFar: "Hol tart ez a lépés",
-      service: { "apple-container": "Az Apple container szolgáltatásának indítása", podman: "A Podman indítása", docker: "A Docker indítása" },
+      service: { "apple-container": "Az Apple container szolgáltatásának indítása", podman: "A Podman indítása", "podman-krun": "A Podman indítása", docker: "A Docker indítása" },
       firstKernel: "Első alkalommal letölt egy Linux-kernelt.",
       baseBuild: "A Mirador alap-image-ének építése",
       buildPart: (at: number, of: number) => `Az építés ${of} részéből a(z) ${at}.`,
@@ -313,6 +324,7 @@ export const rooms: Messages["rooms"] = {
       needs: {
         "apple-container": "Bármely image, amelynek van Armra (arm64) készült Linux-változata, és van benne glibc, /bin/sh, /bin/bash és git; a Mirador saját programjai mellé kerülnek. Minden Mirador-indításkor újra letöltődik, hacsak nem adod meg a digestjét.",
         podman: "Bármely image ennek a gépnek a processzorára, amelyben van glibc, /bin/sh, /bin/bash és git; a Mirador saját programjai mellé kerülnek. Minden Mirador-indításkor újra letöltődik, hacsak nem adod meg a digestjét.",
+        "podman-krun": "Bármely image ennek a gépnek a processzorára, amelyben van glibc, /bin/sh, /bin/bash és git; a Mirador saját programjai mellé kerülnek. Minden Mirador-indításkor újra letöltődik, hacsak nem adod meg a digestjét.",
         docker: "Bármely image ennek a gépnek a processzorára, amelyben van glibc, /bin/sh, /bin/bash és git; a Mirador saját programjai mellé kerülnek. Minden Mirador-indításkor újra letöltődik, hacsak nem adod meg a digestjét.",
       },
     },

@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askEngineAgain, dockerAvailability, dockerRootlessIn, dockerStorageIn, engineOfInfo } from "../host/sandbox/availability.ts";
-import { linuxEnginesHere } from "../host/sandbox/engines.ts";
-import { engineFromNextStart, engineInUse, type SandboxEngines } from "../shared/sandbox.ts";
+import { linuxEnginesHere, type LookingHere } from "../host/sandbox/engines.ts";
+import { engineFromNextStart, engineInUse, type SandboxEngines, type SandboxKind } from "../shared/sandbox.ts";
 import { fakeProgram } from "./fake-program.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "sandbox-engines-"));
@@ -24,6 +24,9 @@ function programs(engines: { podman?: object | null; docker?: object | null }) {
   fakeProgram(folder, "docker", says(engines.docker ?? null));
   return folder;
 }
+
+/** The engines of a computer whose programs are those of `path`, krun looked for there too unless given elsewhere. */
+const enginesIn = (setting: string | undefined, chosen: SandboxKind | null, path: string, looking: LookingHere = {}) => linuxEnginesHere(setting, chosen, path, { krunFolders: [path], ...looking });
 
 const foundIn = ({ engines }: ReturnType<typeof linuxEnginesHere>) => engines().found.map(({ kind, availability }) => [kind, availability.available ? "runs" : availability.why]);
 
@@ -57,7 +60,7 @@ test("the engine in use is the one chosen where it is here, even where it can't 
   expect(engineInUse([], "docker")).toBeNull();
 });
 
-test("the engine Settings says Mirador runs from its next start is the one MIRADOR_SANDBOX sets, else the one chosen where it is still here, else the one in use", () => {
+test("the engine Settings says Mirador runs from its next start is the one chosen where it is still here, else the one Mirador would take, of the program MIRADOR_SANDBOX names too", () => {
   const runs = { available: true, kind: "podman", selinuxEnforcing: false } as const;
   const both: SandboxEngines = {
     found: [
@@ -71,7 +74,7 @@ test("the engine Settings says Mirador runs from its next start is the one MIRAD
   expect(engineFromNextStart(both)).toBe("podman");
   expect(engineFromNextStart({ ...both, chosen: "docker" })).toBe("docker");
   expect(engineFromNextStart({ ...both, found: both.found.slice(0, 1), chosen: "docker" })).toBe("podman");
-  expect(engineFromNextStart({ ...both, chosen: "podman", inUse: "docker", setByEnvironment: true })).toBe("docker");
+  expect(engineFromNextStart({ ...both, chosen: "docker", inUse: "podman", setByEnvironment: true })).toBe("docker");
   expect(engineFromNextStart({ found: [], chosen: "docker", inUse: null, setByEnvironment: true })).toBeNull();
   expect(engineFromNextStart({ ...both, inUse: "docker" })).toBe("podman");
 });
@@ -96,7 +99,7 @@ ${says(dockerInfo(true))}`,
 describe.skipIf(process.platform === "win32")("the engines of a Linux computer", () => {
   test("ask an engine that couldn't run sandboxes again, one ask at a time, and take what it says once its daemon is up; one that runs is not asked", async () => {
     const docker = dockerStartingLater();
-    const here = linuxEnginesHere(undefined, "docker", docker.path);
+    const here = enginesIn(undefined, "docker", docker.path);
     expect([here.engines().inUse, here.launcher.availability()]).toEqual(["docker", { available: false, why: "docker-fails" }]);
     expect(here.storage()).toEqual([]);
     const askedAtStart = docker.timesAsked();
@@ -120,7 +123,7 @@ describe.skipIf(process.platform === "win32")("the engines of a Linux computer",
 
   test("ask every engine found that can't run sandboxes when Settings shows them, and say whether any says otherwise now", async () => {
     const docker = dockerStartingLater();
-    const here = linuxEnginesHere(undefined, null, docker.path);
+    const here = enginesIn(undefined, null, docker.path);
     expect(here.engines().inUse).toBe("podman");
     expect(await here.askAgain()).toBe(false);
     docker.startsUp();
@@ -144,7 +147,7 @@ describe.skipIf(process.platform === "win32")("the engines of a Linux computer",
   test("are Podman and Docker where both are installed, Podman in use unless Docker is chosen, and each keeps its images where it says", () => {
     const path = programs({ podman: PODMAN_INFO, docker: dockerInfo(true) });
 
-    const unchosen = linuxEnginesHere(undefined, null, path);
+    const unchosen = enginesIn(undefined, null, path);
     expect(foundIn(unchosen)).toEqual([
       ["podman", "runs"],
       ["docker", "runs"],
@@ -152,7 +155,7 @@ describe.skipIf(process.platform === "win32")("the engines of a Linux computer",
     expect([unchosen.engines().inUse, unchosen.launcher.filesOwner, unchosen.engines().setByEnvironment]).toEqual(["podman", "1000:1000", false]);
     expect(unchosen.storage()).toEqual(["/home/someone/.local/share/containers/storage", "/run/user/1000/containers", "/home/someone/.local/share/docker"]);
 
-    const docker = linuxEnginesHere(undefined, "docker", path);
+    const docker = enginesIn(undefined, "docker", path);
     expect([docker.engines().inUse, docker.engines().chosen, docker.launcher.filesOwner]).toEqual(["docker", "docker", "0:0"]);
     expect(docker.launcher.availability()).toEqual({ available: true, kind: "docker", selinuxEnforcing: false });
   });
@@ -160,40 +163,93 @@ describe.skipIf(process.platform === "win32")("the engines of a Linux computer",
   test("keep a chosen Docker that runs as root in use, so Settings and the room tell why it runs no sandbox, rather than another engine taking over", () => {
     const path = programs({ podman: PODMAN_INFO, docker: dockerInfo(false) });
 
-    expect(foundIn(linuxEnginesHere(undefined, null, path))).toEqual([
+    expect(foundIn(enginesIn(undefined, null, path))).toEqual([
       ["podman", "runs"],
       ["docker", "docker-not-rootless"],
     ]);
-    expect(linuxEnginesHere(undefined, null, path).engines().inUse).toBe("podman");
-    const chosen = linuxEnginesHere(undefined, "docker", path);
+    expect(enginesIn(undefined, null, path).engines().inUse).toBe("podman");
+    const chosen = enginesIn(undefined, "docker", path);
     expect(chosen.engines().inUse).toBe("docker");
     expect(chosen.launcher.availability()).toEqual({ available: false, why: "docker-not-rootless" });
   });
 
   test("count podman-docker's `docker` as the Podman it is, once", () => {
     const path = programs({ podman: PODMAN_INFO, docker: PODMAN_INFO });
-    expect(foundIn(linuxEnginesHere(undefined, "docker", path))).toEqual([["podman", "runs"]]);
-    expect(linuxEnginesHere(undefined, "docker", path).engines().inUse).toBe("podman");
+    expect(foundIn(enginesIn(undefined, "docker", path))).toEqual([["podman", "runs"]]);
+    expect(enginesIn(undefined, "docker", path).engines().inUse).toBe("podman");
   });
 
   test("are a Docker whose daemon doesn't answer, as Docker by its name, so Settings tells it can't run sandboxes", () => {
     const path = programs({ podman: null, docker: null });
-    expect(foundIn(linuxEnginesHere(undefined, null, path))).toEqual([
+    expect(foundIn(enginesIn(undefined, null, path))).toEqual([
       ["podman", "podman-fails"],
       ["docker", "docker-fails"],
     ]);
   });
 
+  test("are Podman's light VMs ahead of its containers where krun is where Podman looks for it, in use unless another is chosen, and tell why not where KVM doesn't open", () => {
+    const path = programs({ podman: PODMAN_INFO, docker: dockerInfo(true) });
+    const krunFolder = join(scratch, crypto.randomUUID());
+    mkdirSync(krunFolder);
+    fakeProgram(krunFolder, "krun", "");
+    const kvm = join(krunFolder, "kvm");
+    writeFileSync(kvm, "");
+
+    const lightVm = enginesIn(undefined, null, path, { krunFolders: [krunFolder], kvm });
+    expect(foundIn(lightVm)).toEqual([
+      ["podman-krun", "runs"],
+      ["podman", "runs"],
+      ["docker", "runs"],
+    ]);
+    expect([lightVm.engines().inUse, lightVm.launcher.filesOwner]).toEqual(["podman-krun", "1000:1000"]);
+    expect(lightVm.launcher.availability()).toEqual({ available: true, kind: "podman-krun", selinuxEnforcing: false });
+    expect(lightVm.storage()).toEqual(["/home/someone/.local/share/containers/storage", "/run/user/1000/containers", "/home/someone/.local/share/docker"]);
+    expect(enginesIn(undefined, "podman", path, { krunFolders: [krunFolder], kvm }).engines().inUse).toBe("podman");
+
+    const noKvm = enginesIn(undefined, null, path, { krunFolders: [krunFolder], kvm: join(krunFolder, "no-kvm") });
+    expect(foundIn(noKvm)).toEqual([
+      ["podman-krun", "no-kvm"],
+      ["podman", "runs"],
+      ["docker", "runs"],
+    ]);
+    expect(noKvm.engines().inUse).toBe("podman");
+    expect(foundIn(enginesIn(undefined, null, programs({ docker: dockerInfo(true) }), { krunFolders: [krunFolder], kvm }))).toEqual([
+      ["podman-krun", "podman-fails"],
+      ["podman", "podman-fails"],
+      ["docker", "runs"],
+    ]);
+  });
+
+  test("give the Podman MIRADOR_SANDBOX names the light VMs of the krun beside it, and of no other, the owner's choice of its two in use", () => {
+    const path = programs({ podman: PODMAN_INFO });
+    const kvm = join(path, "kvm");
+    writeFileSync(kvm, "");
+    const elsewhere = join(scratch, crypto.randomUUID());
+    mkdirSync(elsewhere);
+    fakeProgram(elsewhere, "krun", "");
+
+    expect(foundIn(enginesIn(join(path, "podman"), null, path, { krunFolders: [elsewhere], kvm }))).toEqual([["podman", "runs"]]);
+    fakeProgram(path, "krun", "");
+    const named = enginesIn(join(path, "podman"), null, path, { krunFolders: [], kvm });
+    expect(foundIn(named)).toEqual([
+      ["podman-krun", "runs"],
+      ["podman", "runs"],
+    ]);
+    expect([named.engines().inUse, named.engines().setByEnvironment]).toEqual(["podman-krun", true]);
+    const containersChosen = enginesIn(join(path, "podman"), "podman", path, { krunFolders: [], kvm });
+    expect([containersChosen.engines().inUse, containersChosen.launcher.availability()]).toEqual(["podman", { available: true, kind: "podman", selinuxEnforcing: false }]);
+  });
+
   test("are the one MIRADOR_SANDBOX names, as the engine it says it is, whatever the owner chose; or none where it turns sandboxes off", () => {
     const path = programs({ podman: PODMAN_INFO, docker: dockerInfo(true) });
 
-    const named = linuxEnginesHere(join(path, "docker"), "podman", path);
+    const named = enginesIn(join(path, "docker"), "podman", path);
     expect(foundIn(named)).toEqual([["docker", "runs"]]);
     expect([named.engines().inUse, named.engines().setByEnvironment, named.engines().chosen]).toEqual(["docker", true, "podman"]);
 
-    const off = linuxEnginesHere("off", "docker", path);
+    const off = enginesIn("off", "docker", path);
     expect([off.engines().found, off.engines().inUse, off.launcher.availability()]).toEqual([[], null, { available: false, why: "turned-off" }]);
-    const missing = linuxEnginesHere(join(path, "no-such-engine"), null, path);
+    const missing = enginesIn(join(path, "no-such-engine"), null, path);
     expect([missing.engines().found, missing.launcher.availability()]).toEqual([[], { available: false, why: "no-linux-engine" }]);
   });
 });

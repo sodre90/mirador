@@ -121,9 +121,9 @@ export class FakePodmanCli implements ContainerCli {
     return isBaseCheck(args) ? this.checkSays(imageOfRun(args)) : done();
   }
 
-  private readonly ending = new Map<string, string>();
+  protected readonly ending = new Map<string, string>();
 
-  private start(args: string[]) {
+  protected start(args: string[]) {
     const name = valueAfter(args, "--name");
     const labels = Object.fromEntries(args.flatMap((arg, index) => (args[index - 1] === "--label" ? [arg.split("=") as [string, string]] : [])));
     this.containers.set(name, labels);
@@ -136,7 +136,7 @@ export class FakePodmanCli implements ContainerCli {
   }
 
   /** What a container's first process said; one that ends at start says its last, then is gone with its logs. */
-  private logs(name: string) {
+  protected logs(name: string) {
     const lastSaid = this.ending.get(name);
     if (lastSaid !== undefined) {
       this.ending.delete(name);
@@ -146,7 +146,7 @@ export class FakePodmanCli implements ContainerCli {
     return this.containers.has(name) ? done("relays ready\n") : failed(`Error: no container with name or ID "${name}" found: no such container`);
   }
 
-  private remove(args: string[]) {
+  protected remove(args: string[]) {
     args
       .slice(1)
       .filter((arg, index, rest) => !arg.startsWith("-") && rest[index - 1] !== "--time")
@@ -164,7 +164,7 @@ export class FakePodmanCli implements ContainerCli {
   }
 
   /** `exec -i --user U [-w DIR] [-e …]… CONTAINER COMMAND…`: the command, run on this computer as it would run in the sandbox. */
-  private async exec(args: string[], { input = "" }: ContainerRunOptions) {
+  protected async exec(args: string[], { input = "" }: ContainerRunOptions) {
     let index = 1;
     while (args[index]!.startsWith("-")) index += args[index] === "-i" ? 1 : 2;
     const container = args[index]!;

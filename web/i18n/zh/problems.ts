@@ -448,6 +448,7 @@ export const problems: Messages["problems"] = {
     "no-linux-engine": "在 Linux 上，沙箱需要 Podman（见 podman.io），或以 rootless 模式运行的 Docker Engine（见 docs.docker.com/engine/security/rootless）。",
     "podman-fails": "这里的 Podman 无法为 Mirador 的用户工作：运行 podman info 可以看到原因。",
     "podman-not-rootless": "沙箱需要 rootless 的 Podman，以你自己的用户运行：这里的 Mirador 以 root 身份运行。",
+    "no-kvm": "轻量虚拟机需要 KVM：这里没有 /dev/kvm，或者 Mirador 所用的用户无法打开它。请在固件中启用虚拟化，或者把该用户加入 kvm 组。",
     "docker-fails": "这里的 Docker 无法为 Mirador 的用户工作：运行 docker info 可以看到原因。",
     "docker-not-rootless": "沙箱需要 rootless 的 Docker，其守护进程以你自己的用户运行：这个 Docker 的守护进程以 root 身份运行。见 docs.docker.com/engine/security/rootless。",
     "turned-off": "这个 Mirador 关闭了沙箱。",

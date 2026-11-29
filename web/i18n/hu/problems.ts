@@ -481,6 +481,7 @@ export const problems: Messages["problems"] = {
     "no-linux-engine": "Linuxon a sandboxhoz Podman kell, a podman.io-ról, vagy rootless módban futó Docker Engine, a docs.docker.com/engine/security/rootless oldalról.",
     "podman-fails": "Itt a Podman nem működik a Mirador felhasználójának: a podman info megmondja, miért.",
     "podman-not-rootless": "A sandboxhoz rootless Podman kell, a saját felhasználóddal futtatva: itt a Mirador rootként fut.",
+    "no-kvm": "A könnyű virtuális gépekhez KVM kell: itt nincs /dev/kvm, vagy a Mirador felhasználója nem tudja megnyitni. Kapcsold be a virtualizációt a firmware-ben, vagy add hozzá a felhasználót a kvm csoporthoz.",
     "docker-fails": "Itt a Docker nem működik a Mirador felhasználójának: a docker info megmondja, miért.",
     "docker-not-rootless": "A sandboxhoz rootless Docker kell, amelynek a démonja a saját felhasználóddal fut: ennek a Dockernek a démonja rootként fut. Lásd: docs.docker.com/engine/security/rootless.",
     "turned-off": "Ezen a Miradoron a sandboxok ki vannak kapcsolva.",

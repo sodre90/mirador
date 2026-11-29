@@ -246,9 +246,10 @@ export const rooms = {
     kinds: {
       "apple-container": "Runs in a light VM of its own on this Mac, made with Apple's container tool.",
       podman: "Runs in a Podman container, which shares this computer's Linux kernel: weaker than a VM.",
+      "podman-krun": "Runs in a light VM of its own on this computer, made with Podman and krun.",
       docker: "Runs in a Docker container, which shares this computer's Linux kernel: weaker than a VM.",
     } satisfies Record<SandboxKind, string>,
-    engines: { "apple-container": "Apple's container", podman: "Podman", docker: "Docker" } satisfies Record<SandboxKind, string>,
+    engines: { "apple-container": "Apple's container", podman: "Podman", "podman-krun": "Podman with krun", docker: "Docker" } satisfies Record<SandboxKind, string>,
     sharedKernel: {
       warning: (engine: string) =>
         `On this computer the sandbox is a ${engine} container, not a VM. It still sees only the workspace and reaches only what you choose, but it shares this computer's Linux kernel, so a flaw in the kernel could let the agents out.`,
@@ -280,6 +281,16 @@ export const rooms = {
         ready: "Set up on this computer.",
         failed: "Setting it up failed.",
       },
+      "podman-krun": {
+        "not-started": "It is set up on this computer on first use: Podman builds the sandbox's base image, then the agents' programs are installed.",
+        "starting-service": "Starting Podman…",
+        "building-image": "Building the sandbox's base image on this computer…",
+        "pulling-image": "Pulling the sandbox's base image onto this computer…",
+        "installing-tool": "Installing the agents' programs on this computer…",
+        "checking-image": "Checking that the base image has what the agents need…",
+        ready: "Set up on this computer.",
+        failed: "Setting it up failed.",
+      },
       docker: {
         "not-started": "It is set up on this computer on first use: Docker builds the sandbox's base image, then the agents' programs are installed.",
         "starting-service": "Starting Docker…",
@@ -298,7 +309,7 @@ export const rooms = {
       stepOf: (at: number, of: number) => `Step ${at} of ${of}`,
       stepsDone: "Steps done",
       howFar: "How far this step got",
-      service: { "apple-container": "Start Apple's container service", podman: "Start Podman", docker: "Start Docker" } satisfies Record<SandboxKind, string>,
+      service: { "apple-container": "Start Apple's container service", podman: "Start Podman", "podman-krun": "Start Podman", docker: "Start Docker" } satisfies Record<SandboxKind, string>,
       firstKernel: "The first time, it downloads a Linux kernel.",
       baseBuild: "Build Mirador's base image",
       buildPart: (at: number, of: number) => `Part ${at} of ${of} of the build`,
@@ -324,6 +335,7 @@ export const rooms = {
       needs: {
         "apple-container": "Any image with a Linux build for Arm (arm64) that has glibc, /bin/sh, /bin/bash and git; Mirador's own programs come in beside it. It is pulled again each time Mirador starts, unless you name its digest.",
         podman: "Any image for this computer's processor that has glibc, /bin/sh, /bin/bash and git; Mirador's own programs come in beside it. It is pulled again each time Mirador starts, unless you name its digest.",
+        "podman-krun": "Any image for this computer's processor that has glibc, /bin/sh, /bin/bash and git; Mirador's own programs come in beside it. It is pulled again each time Mirador starts, unless you name its digest.",
         docker: "Any image for this computer's processor that has glibc, /bin/sh, /bin/bash and git; Mirador's own programs come in beside it. It is pulled again each time Mirador starts, unless you name its digest.",
       } satisfies Record<SandboxKind, string>,
     },
