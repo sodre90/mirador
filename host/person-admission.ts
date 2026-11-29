@@ -376,6 +376,8 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "sandbox.set-network": OWNER_ONLY,
   "sandbox.set-also-reaches": OWNER_ONLY,
   "sandbox.list-network": OWNER_ONLY,
+  "sandbox.list-turn-network": OWNER_ONLY,
+  "sandbox.answer-network-question": OWNER_ONLY,
   "room.set-agent-variable": OWNER_ONLY,
   "room.set-agent-host-environment": OWNER_ONLY,
   "room.set-agents-read-guests": OWNER_ONLY,

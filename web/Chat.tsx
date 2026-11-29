@@ -69,6 +69,8 @@ import { FormatBarToggle } from "./FormatBar.tsx";
 import { ReadAloud, ReadsRepliesAloud } from "./ReadAloud.tsx";
 import { CopyReply, TimelineNow } from "./CopyReply.tsx";
 import { replyEnds, type ReplyEnd } from "../shared/replies.ts";
+import { workspaceSandbox } from "../shared/sandbox.ts";
+import { turnEnds, turnStarts } from "../shared/timeline-turns.ts";
 import { askedInBroughtTask, BROUGHT_AGENT_ROLE, roomMessageSeqInBroughtTask } from "../shared/rooms.ts";
 import { awaitSpokenReply, forgetSpokenReply, readWhenSpokenTurnEnds, stopReading, stopReadingIn } from "./reply-player.ts";
 import { canFork } from "./actions.ts";
@@ -133,6 +135,7 @@ import { HeldChangeCard } from "./Sandbox.tsx";
 import { ImageFileChangedCard } from "./SandboxImageFile.tsx";
 import { SetupCard } from "./SandboxSetupSteps.tsx";
 import { ConversationSandboxMenu, openWorkspaceSandbox, type ConversationSandbox } from "./WorkspaceSandbox.tsx";
+import { TurnNetworkLine, TurnsReachedOfTimeline, useTurnsReached, type SandboxOfConversation } from "./TurnNetworkLine.tsx";
 
 const words = t.chat;
 
@@ -1009,6 +1012,7 @@ const TimestampedEntry = memo(function TimestampedEntry({
   agentName,
   conversationId,
   endsReply,
+  endsTurnBegunAt,
 }: {
   block: TimelineBlock;
   startsGroup: boolean;
@@ -1018,6 +1022,8 @@ const TimestampedEntry = memo(function TimestampedEntry({
   conversationId: string;
   /** Set on the turn's last text, under which the reply can be copied. */
   endsReply: ReplyEnd | undefined;
+  /** When the turn began, on its last block, under which what it reached through its sandbox is shown. */
+  endsTurnBegunAt: number | undefined;
 }) {
   const author = authorOf(block);
   return (
@@ -1031,6 +1037,7 @@ const TimestampedEntry = memo(function TimestampedEntry({
           </div>
         )}
         <TimelineEntry block={block} conversationId={conversationId} harness={harness} canRewind={harnessRewinds[harness]} endsReply={endsReply} />
+        {endsTurnBegunAt !== undefined && <TurnNetworkLine turnStart={endsTurnBegunAt} />}
       </div>
     </div>
   );
@@ -1038,12 +1045,44 @@ const TimestampedEntry = memo(function TimestampedEntry({
 
 const tellsOfMode = (block: TimelineBlock) => block.kind === "notice" && block.about.kind === "mode";
 
+/** What each turn of the timeline reached through the conversation's sandbox, with the last block of each turn and when it began. */
+function useTurnsOf(timeline: TimelineBlock[], sandbox: SandboxOfConversation | null, conversationId: string) {
+  const endsOfTurns = useMemo(() => turnEnds(timeline), [timeline]);
+  const starts = useMemo(() => turnStarts(timeline), [timeline]);
+  return { endsOfTurns, reached: useTurnsReached(sandbox, conversationId, starts) };
+}
+
+/**
+ * What each of a conversation's turns reached through its sandbox, for timelines drawn of parts of its events to show
+ * under their turns, as a room's thread draws one for each message: by all its turns, so each connection and question
+ * is the turn's it came in.
+ */
+export function useTurnsReachedOfEvents(events: StoredEvent[], sandbox: SandboxOfConversation | null, conversationId: string) {
+  const timeline = useTimeline(events);
+  const starts = useMemo(() => turnStarts(timeline), [timeline]);
+  return useTurnsReached(sandbox, conversationId, starts);
+}
+
 /**
  * Events of a conversation drawn as its timeline draws them, with its approvals, but without its bars or message box: a
  * room's thread shows its agent's work so, its replies headed with the agent's name in the room, and not the mode it
- * works in, which the room sets. Its turns cannot be undone from there.
+ * works in, which the room sets. Its turns cannot be undone from there. What its turns reached is shown where a
+ * TurnsReachedOfTimeline around it gives it, the first under the turn begun before its events where that is given.
  */
-export function TimelineOfEvents({ conversation, events, agentName, onlyReads }: { conversation: Conversation; events: StoredEvent[]; agentName: string; onlyReads: boolean }) {
+export function TimelineOfEvents({
+  conversation,
+  events,
+  agentName,
+  onlyReads,
+  turnBegunBefore,
+}: {
+  conversation: Conversation;
+  events: StoredEvent[];
+  agentName: string;
+  onlyReads: boolean;
+  /** When the turn its first events are of began, where the message that began it is drawn above them, as in a room's thread. */
+  turnBegunBefore?: number;
+}) {
   const built = useTimeline(events);
   const timeline = useMemo(() => built.filter((block) => !tellsOfMode(block)).map((block) => (block.kind === "user" ? { ...block, turnSeq: undefined } : block)), [built]);
   const timelineNow = useRef(timeline);
@@ -1053,6 +1092,7 @@ export function TimelineOfEvents({ conversation, events, agentName, onlyReads }:
   const subagentStates = useMemo(() => new Map(subagentsIn(timeline).map((block) => [block.toolCallId, subagentState(block, busy)])), [timeline, busy]);
   const runningSteps = useMemo(() => (busy ? stepsRunning(timeline) : new Set<string>()), [timeline, busy]);
   const endsOfReplies = useMemo(() => replyEnds(timeline), [timeline]);
+  const endsOfTurns = useMemo(() => turnEnds(timeline, turnBegunBefore), [timeline, turnBegunBefore]);
   return (
     <OnlyReadsTimeline.Provider value={onlyReads}>
       <ToolCallsAwaitingPermission.Provider value={awaitingPermission}>
@@ -1069,6 +1109,7 @@ export function TimelineOfEvents({ conversation, events, agentName, onlyReads }:
                     agentName={agentName}
                     conversationId={conversation.id}
                     endsReply={endsOfReplies.get(block.key)}
+                    endsTurnBegunAt={endsOfTurns.get(block.key)}
                   />
                 ))}
               </TimelineNow.Provider>
@@ -2458,6 +2499,8 @@ export function ChatPanel({
     [timeline, open.canvas, awaitingPermission],
   );
   const endsOfReplies = useMemo(() => replyEnds(timeline), [timeline]);
+  const sandboxOfChat = sandbox.sandboxed ? { owner: workspaceSandbox(conversation.workspaceId), setting: sandbox.setting, questions: sandbox.networkQuestions } : null;
+  const { endsOfTurns, reached } = useTurnsOf(timeline, sandboxOfChat, conversation.id);
   const timelineNow = useRef(timeline);
   useLayoutEffect(() => {
     timelineNow.current = timeline;
@@ -2539,6 +2582,7 @@ export function ChatPanel({
                     <MatchesFind.Provider value={find.matches}>
                       <SubagentToShow.Provider value={subagentToShow}>
                         <ForkThroughTurn.Provider value={!side && canFork(conversation, open) ? onFork : null}>
+                          <TurnsReachedOfTimeline.Provider value={reached}>
                           <div className="timeline" ref={ref} onScroll={onTimelineScroll}>
                             {!open.loaded && <div className="notice-line">{words.timeline.loading}</div>}
                             {open.loaded && timeline.length === 0 && <div className="notice-line">{words.timeline.empty(harnessLabels[conversation.harness])}</div>}
@@ -2556,11 +2600,13 @@ export function ChatPanel({
                                 agentName={agentNames[conversation.harness]}
                                 conversationId={conversation.id}
                                 endsReply={endsOfReplies.get(block.key)}
+                                endsTurnBegunAt={endsOfTurns.get(block.key)}
                               />
                             ))}
                             {conversation.status === "running" && <div className="working">{words.timeline.working}</div>}
                             {side && <SendToMainChat parent={side.parent} timeline={timeline} busy={busy} />}
                           </div>
+                          </TurnsReachedOfTimeline.Provider>
                         </ForkThroughTurn.Provider>
                       </SubagentToShow.Provider>
                     </MatchesFind.Provider>

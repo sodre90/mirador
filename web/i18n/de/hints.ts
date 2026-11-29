@@ -454,6 +454,7 @@ export const hints: Messages["hints"] = {
 export const waitingHints: Messages["waitingHints"] = {
   permission: "Wartet auf dich: Der Agent wartet darauf, dass du ein Tool genehmigst.",
   question: "Wartet auf dich: Der Agent hat dir auf dem Canvas eine Frage gestellt.",
+  network: "Wartet auf dich: Seine Sandbox hält eine Verbindung zurück, bis du den Ort erlaubst oder ablehnst, den sie erreichen will.",
   finished: "Fertig: Die Runde endete, während du woanders hingesehen hast. Verschwindet, sobald du die Unterhaltung öffnest.",
   error: "Fehlgeschlagen: Die Runde stoppte mit einem Fehler, während du woanders hingesehen hast. Verschwindet, sobald du die Unterhaltung öffnest.",
   unread: "Ungelesen: Du hast sie markiert, um darauf zurückzukommen. Verschwindet, sobald du die Unterhaltung öffnest.",

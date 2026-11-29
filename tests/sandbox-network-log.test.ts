@@ -11,7 +11,7 @@ import { storeWithConversation } from "./canvas-plugin-host.ts";
 const OWNER = workspaceSandbox("w1");
 const asked = (host: string, asker: string | null = "c1"): ConnectionAsked => ({ asker, method: "CONNECT", host, port: 443, path: null });
 const belongsToW1 = (owner: SandboxOwner, conversationId: string) => owner.id === "w1" && conversationId === "c1";
-const logOn = (store: Store, now = () => 1_000) => new SandboxNetworkLog(store, belongsToW1, now, 60_000);
+const logOn = (store: Store, now = () => 1_000, written: (owner: SandboxOwner, conversationIds: string[]) => void = () => {}) => new SandboxNetworkLog(store, belongsToW1, written, now, 60_000);
 const hostsOf = (store: Store, conversationId: string | null = null) => store.listSandboxConnections(OWNER, conversationId, 10_000).map(({ host }) => host);
 
 describe("what a sandbox's proxy tells of its connections", () => {
@@ -50,7 +50,7 @@ describe("what a sandbox's proxy tells of its connections", () => {
 
   test("is written on its own a moment after it is told, and nothing told once it stopped", async () => {
     const store = storeWithConversation();
-    const log = new SandboxNetworkLog(store, belongsToW1, Date.now, 10);
+    const log = new SandboxNetworkLog(store, belongsToW1, () => {}, Date.now, 10);
     log.watchOf(OWNER, null).refused(asked("a.test"), "closed", "a.test");
     await Bun.sleep(100);
     expect(hostsOf(store)).toEqual(["a.test"]);
@@ -65,6 +65,46 @@ describe("what a sandbox's proxy tells of its connections", () => {
     const log = logOn(store);
     log.watchOf(OWNER, "mias-coder").refused(asked("a.test"), "closed", "a.test");
     expect(log.connectionsOf(OWNER, null).map(({ conversationId, broughtAgent }) => [conversationId, broughtAgent])).toEqual([[null, "mias-coder"]]);
+  });
+
+  test("tells, once written, whose sandbox and which conversations its connections were of", () => {
+    const store = storeWithConversation();
+    const told: [string, string[]][] = [];
+    const log = logOn(store, () => 1_000, (owner, conversationIds) => told.push([owner.id, conversationIds]));
+    const watch = log.watchOf(OWNER, null);
+    watch.refused(asked("a.test"), "closed", "a.test");
+    watch.refused(asked("b.test", null), "closed", null);
+    expect(told).toEqual([]);
+    log.write();
+    expect(told).toEqual([["w1", ["c1"]]]);
+    const ended = watch.letThrough(asked("c.test", null), "192.0.2.1");
+    log.write();
+    told.length = 0;
+    ended({ sent: 1, received: 2 });
+    log.write();
+    expect(told).toEqual([["w1", []]]);
+    log.write();
+    expect(told).toHaveLength(1);
+  });
+
+  test("lists each turn's places, by when the turn started", () => {
+    const store = storeWithConversation();
+    let now = 1_000;
+    const log = logOn(store, () => now);
+    const watch = log.watchOf(OWNER, null);
+    watch.refused(asked("a.test"), "closed", "a.test");
+    now = 2_000;
+    const ended = watch.letThrough(asked("b.test"), "192.0.2.1");
+    ended({ sent: 5, received: 7 });
+    now = 2_500;
+    watch.letThrough(asked("b.test"), "192.0.2.1");
+    now = 5_000;
+    watch.refused(asked("a.test"), "closed", "a.test");
+    expect(log.turnsOf(OWNER, "c1", [4_000, 1_500])).toEqual([
+      { turnStart: 1_500, places: [{ host: "b.test", port: 443, method: "CONNECT", refused: null, placeToList: null, count: 2, open: 1, sent: 5, received: 7, lastAt: 2_500 }] },
+      { turnStart: 4_000, places: [{ host: "a.test", port: 443, method: "CONNECT", refused: "closed", placeToList: "a.test", count: 1, open: 0, sent: 0, received: 0, lastAt: 5_000 }] },
+    ]);
+    expect(log.turnsOf(OWNER, "c1", [])).toEqual([]);
   });
 });
 

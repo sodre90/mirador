@@ -53,6 +53,8 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "sandbox.set-network": true,
   "sandbox.set-also-reaches": true,
   "sandbox.list-network": true,
+  "sandbox.list-turn-network": true,
+  "sandbox.answer-network-question": true,
   "workspace.create": true,
   "workspace.delete": true,
   "workspace.set-default-launch": true,

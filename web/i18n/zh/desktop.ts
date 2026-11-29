@@ -29,6 +29,7 @@ export const desktop: Messages["desktop"] = {
     taskFrom: (by) => `${by} 的任务`,
     taskOf: (by, role) => `${by} 的任务（${role}）`,
     roomWorkspaceFor: (agent) => `房间的工作区，供 ${agent} 使用`,
+    toReach: (place) => `访问 ${place}`,
     authorRoles: { owner: "所有者", approver: "批准人", collaborator: "协作者", member: "成员", guest: "访客", agent: "Agent", "member's agent": "成员的 Agent" },
     finished: "已完成，等你处理",
     reminder: "你说过现在回到这里",

@@ -10,6 +10,7 @@ export interface NotificationWords {
 }
 
 function roomAskText(ask: RoomAsk, words: NotificationWords["desktop"]["notifications"]) {
+  if (ask.kind === "network") return words.toReach(ask.place);
   if (ask.kind === "workspace") return words.roomWorkspaceFor(ask.agent);
   return ask.role ? words.taskOf(ask.by, words.authorRoles[ask.role]) : words.taskFrom(ask.by);
 }

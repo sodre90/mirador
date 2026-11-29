@@ -4,7 +4,7 @@ import { connect, createServer, type AddressInfo, type Server, type Socket } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askedIn, connectionAskedIn, NETWORK_PROXY_LIMITS, startNetworkProxy, type Carried, type ConnectionAsked, type NetworkProxy, type NetworkProxyLimits, type NetworkWatch } from "../host/sandbox/network-proxy.ts";
-import type { ConnectionRefusal } from "../shared/sandbox-network.ts";
+import type { AskableRefusal, ConnectionRefusal } from "../shared/sandbox-network.ts";
 import type { SandboxNetwork, SandboxReach } from "../shared/sandbox.ts";
 import { pastTaken } from "./past-taken.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
@@ -57,16 +57,33 @@ async function proxyWith({
   names = {},
   may = () => true,
   limits = {},
-}: { network?: SandboxNetwork; alsoReaches?: string[]; names?: Record<string, string[] | Promise<string[]>>; may?: (network: SandboxNetwork, address: string) => boolean; limits?: Partial<NetworkProxyLimits> } = {}) {
+  held = async () => "not-asked",
+}: {
+  network?: SandboxNetwork;
+  alsoReaches?: string[];
+  names?: Record<string, string[] | Promise<string[]>>;
+  may?: (network: SandboxNetwork, address: string) => boolean;
+  limits?: Partial<NetworkProxyLimits>;
+  held?: NetworkWatch["held"];
+} = {}) {
   const sandbox: SandboxReach = { network, alsoReaches };
   const lookedUp: string[] = [];
   const weighed: [SandboxNetwork, string][] = [];
-  const told = { refused: [] as [ConnectionAsked, ConnectionRefusal, string | null][], letThrough: [] as [ConnectionAsked, string][], ended: [] as Carried[] };
+  const told = {
+    refused: [] as [ConnectionAsked, ConnectionRefusal, string | null][],
+    letThrough: [] as [ConnectionAsked, string][],
+    ended: [] as Carried[],
+    held: [] as [ConnectionAsked, AskableRefusal, string][],
+  };
   const watch: NetworkWatch = {
     refused: (asked, refusal, placeToList) => void told.refused.push([asked, refusal, placeToList]),
     letThrough: (asked, address) => {
       told.letThrough.push([asked, address]);
       return (carried) => void told.ended.push(carried);
+    },
+    held: (asked, refusal, place) => {
+      told.held.push([asked, refusal, place]);
+      return held(asked, refusal, place);
     },
   };
   const socketPath = join(scratch, `${crypto.randomUUID().slice(0, 8)}.sock`);
@@ -492,6 +509,77 @@ describe("what a sandbox's way out tells of each connection", () => {
     expect(told.ended).toEqual([{ sent: received[0]!.length, received: ANSWER.length }]);
     expect(received[0]).not.toContain("Proxy-Authorization");
     expect(told.refused).toEqual([]);
+  });
+});
+
+describe("a connection the owner could let through", () => {
+  const OF_C1 = `${asking("c-1")}\r\n`;
+
+  test("waits while they are asked, and goes through once what the sandbox reaches lets it, as Allow lists its place", async () => {
+    const { port } = await place((connection) => void connection.end("HTTP/1.1 204 No Content\r\n\r\n", "latin1"));
+    const asked = Promise.withResolvers<void>();
+    const proxy = await proxyWith({
+      network: "closed",
+      names: { "new.test": [HERE] },
+      held: () => {
+        asked.resolve();
+        return new Promise(() => {});
+      },
+    });
+    const { say, heard, hears } = program(proxy.socketPath);
+    say(`GET http://new.test:${port}/ HTTP/1.1\r\nHost: new.test\r\n${OF_C1}`);
+    await asked.promise;
+    expect(proxy.told.held).toEqual([[{ asker: "c-1", method: "GET", host: "new.test", port, path: "/" }, "closed", "new.test"]]);
+    expect(heard.text).toBe("");
+    proxy.list(["new.test"]);
+    await hears("204 No Content");
+    expect(proxy.told.refused).toEqual([]);
+    expect(proxy.told.letThrough.map(([{ host }]) => host)).toEqual(["new.test"]);
+  });
+
+  test("is refused, saying why, once nobody answered in time or the owner refused it, and as before where nobody could be asked", async () => {
+    const ends: Record<string, "unanswered" | "refused-by-owner" | "not-asked"> = { "late.test": "unanswered", "no.test": "refused-by-owner", "nobody.test": "not-asked" };
+    const proxy = await proxyWith({ network: "closed", held: async ({ host }) => ends[host]! });
+    const late = await answerTo(proxy.socketPath, `CONNECT late.test:443 HTTP/1.1\r\n${OF_C1}`);
+    expect(statusOf(late)).toBe("HTTP/1.1 403 Forbidden: waiting for the owner to allow late.test");
+    expect(reasonOf(late)).toContain("They were asked in Mirador");
+    const no = await answerTo(proxy.socketPath, `CONNECT no.test:443 HTTP/1.1\r\n${OF_C1}`);
+    expect(statusOf(no)).toBe("HTTP/1.1 403 Forbidden: the owner refused no.test");
+    const nobody = await answerTo(proxy.socketPath, connectTo("nobody.test", 443));
+    expect(statusOf(nobody)).toBe("HTTP/1.1 403 Forbidden");
+    expect(proxy.told.refused.map(([{ host }, refusal, place]) => [host, refusal, place])).toEqual([
+      ["late.test", "closed", "late.test"],
+      ["no.test", "closed", "no.test"],
+      ["nobody.test", "closed", "nobody.test"],
+    ]);
+  });
+
+  test("on the owner's own networks is held for the address to list, and one with nothing to list is refused at once", async () => {
+    const proxy = await proxyWith({ network: "internet", names: { "nas.lan": ["192.168.1.10"], "gone.test": [] }, may: (network) => network === "everything", held: async () => "unanswered" });
+    await answerTo(proxy.socketPath, `CONNECT nas.lan:5432 HTTP/1.1\r\n${OF_C1}`);
+    await answerTo(proxy.socketPath, `CONNECT gone.test:443 HTTP/1.1\r\n${OF_C1}`);
+    expect(proxy.told.held.map(([{ host }, refusal, place]) => [host, refusal, place])).toEqual([["nas.lan", "not-for-it", "192.168.1.10"]]);
+    expect(proxy.told.refused.map(([{ host }, refusal]) => [host, refusal])).toEqual([
+      ["nas.lan", "not-for-it"],
+      ["gone.test", "not-for-it"],
+    ]);
+  });
+
+  test("stops waiting once its program leaves, and is told as refused", async () => {
+    const asked = Promise.withResolvers<void>();
+    const proxy = await proxyWith({
+      network: "closed",
+      held: () => {
+        asked.resolve();
+        return new Promise(() => {});
+      },
+    });
+    const { say, socket } = program(proxy.socketPath);
+    say(`CONNECT away.test:443 HTTP/1.1\r\n${OF_C1}`);
+    await asked.promise;
+    socket.destroy();
+    await eventually(() => proxy.told.refused.length === 1);
+    expect(proxy.told.refused.map(([{ host }, refusal]) => [host, refusal])).toEqual([["away.test", "closed"]]);
   });
 });
 

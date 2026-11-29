@@ -580,10 +580,10 @@ export interface PluginStatuslineChips {
 }
 
 /**
- * Why the conversation waits for you: a tool to approve, a canvas question to answer, a turn that ended (or failed) while
- * you looked elsewhere, or your own Unread mark.
+ * Why the conversation waits for you: a tool to approve, a canvas question to answer, a place its sandbox holds a
+ * connection to for your answer, a turn that ended (or failed) while you looked elsewhere, or your own Unread mark.
  */
-export type WaitingFor = "permission" | "question" | "finished" | "error" | "unread";
+export type WaitingFor = "permission" | "question" | "network" | "finished" | "error" | "unread";
 
 /** A tool the agent waits for your approval of: what it would do, and the answers the agent offers. */
 export interface PendingPermissionRequest {

@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { MODEL_KEY_VARIABLES } from "../shared/sandbox.ts";
 import { guardedIn, mountsOfRun } from "../tests/guard-told.ts";
+import { pastTaken } from "../tests/past-taken.ts";
 import { addWorkspace, addWorkspaceFromSidebar, clickWorkspaceButton, createProfile, lastAgentMessage, openProfiles, openSettings, sendMessage, signIn, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { bunProgramPath, TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -15,7 +16,7 @@ const KEY = "sk-e2e-sandboxed-workspace-key-8765";
 
 /** Profiles here sign in only with what the spec gives them, not with a model server key the run exports, as the Windows workflow does. */
 const noInheritedModelKey = Object.fromEntries(MODEL_KEY_VARIABLES.map((variable) => [variable, ""]));
-const host = new TestHost({ fakePrograms: true, environment: () => ({ ...noInheritedModelKey, ANTHROPIC_BASE_URL: "http://127.0.0.1:9", MIRADOR_SANDBOX: fakeContainer() }) });
+const host = new TestHost({ fakePrograms: true, environment: () => ({ ...noInheritedModelKey, ANTHROPIC_BASE_URL: "http://127.0.0.1:9", MIRADOR_SANDBOX: fakeContainer(), MIRADOR_NETWORK_HOLD_MS: "8000" }) });
 const fakeContainer = () => bunProgramPath(join(host.root, "fake-container"), "container");
 const containerState = () => join(host.root, "fake-container-state");
 const buildHeldBy = () => join(host.root, "build-may-go-on");
@@ -422,48 +423,104 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     expect(containerCalls().filter(([command]) => command === "run")).toHaveLength(1);
   });
 
+  const proxySocket = () => mountsOfRun(run).find(({ source }) => source.endsWith("/network.sock"))!.source;
+  /** The proxy's status line to the request, past the byte its socket says first, once it answers or closes. */
+  const answerThroughTheProxy = (request: string) =>
+    new Promise<string>((answered) => {
+      const proxy = connect(proxySocket());
+      let head = "";
+      const statusLine = () => answered(pastTaken(head).split("\r\n")[0]!);
+      proxy.setEncoding("latin1");
+      proxy.on("data", (chunk: string) => (head += chunk));
+      proxy.on("error", statusLine);
+      proxy.on("close", statusLine);
+      proxy.write(request, "latin1");
+    });
+  const asking = (conversationId: string) => `Proxy-Authorization: Basic ${Buffer.from(`${conversationId}:sandbox`).toString("base64")}\r\n`;
+  const connectFromBuilder = (place: string) => answerThroughTheProxy(`CONNECT ${place} HTTP/1.1\r\n${asking(builderConversation)}\r\n`);
+
+  await test.step("a connection to a place the sandbox doesn't reach waits in the turn for the owner, the conversation marked in the sidebar; allowed, the place is listed and the request looked at again; refused, it is refused at once from then on", async () => {
+    const needsYou = page.locator(`.workspace li[data-reorder-id="${builderConversation}"] .waiting-pill`, { hasText: "Needs you" });
+    const turnLine = page.locator(".timeline:visible .turn-network").last();
+    const question = turnLine.locator(".turn-network-question");
+
+    const allowed = connectFromBuilder("unlisted.test:443");
+    await expect(question.locator(".turn-network-question-label")).toHaveText("Wants to reach");
+    await expect(question.locator("code")).toHaveText("unlisted.test");
+    await expect(question.locator(".network-question-wait")).toHaveText(/^Held for you: \d+ s left$/);
+    await expect(question.getByRole("button", { name: "Allow" })).toHaveAttribute("data-hint", "Adds unlisted.test to the places this sandbox also reaches, and lets the held connection through.");
+    await expect(question.getByRole("button", { name: "Refuse" })).toHaveAttribute("data-hint", "Refuses it here without asking again, until Mirador restarts.");
+    await expect(needsYou).toHaveCount(1);
+    await expect(turnLine.locator(".turn-network-toggle")).toHaveCount(0);
+    await keepScreenshot(turnLine, "network-held");
+    await question.getByRole("button", { name: "Allow" }).click();
+    expect(await allowed).toBe("HTTP/1.1 403 Forbidden");
+    await expect(question).toHaveCount(0);
+    await expect(needsYou).toHaveCount(0);
+
+    const refusedByOwner = connectFromBuilder("refused.test:443");
+    await expect(question.locator("code")).toHaveText("refused.test");
+    await expect(needsYou).toHaveCount(1);
+    await question.getByRole("button", { name: "Refuse" }).click();
+    expect(await refusedByOwner).toBe("HTTP/1.1 403 Forbidden: the owner refused refused.test");
+    await expect(question).toHaveCount(0);
+    await expect(needsYou).toHaveCount(0);
+    expect(await connectFromBuilder("refused.test:443")).toBe("HTTP/1.1 403 Forbidden: the owner refused refused.test");
+    await expect(question).toHaveCount(0);
+  });
+
+  await test.step("unanswered while it is held, the connection is refused saying the owner was asked, which waits on in the turn and refuses the place's next ones at once until it is answered", async () => {
+    const turnLine = page.locator(".timeline:visible .turn-network").last();
+    const question = turnLine.locator(".turn-network-question");
+    const unanswered = connectFromBuilder("later.test:443");
+    await expect(question.locator("code")).toHaveText("later.test");
+    expect(await unanswered).toBe("HTTP/1.1 403 Forbidden: waiting for the owner to allow later.test");
+    await expect(question.locator(".network-question-wait")).toHaveText("Refused for now. Allow it, and the agent can try again.");
+    expect(await connectFromBuilder("later.test:443")).toBe("HTTP/1.1 403 Forbidden: waiting for the owner to allow later.test");
+    const toggle = turnLine.locator(".turn-network-toggle");
+    await expect(toggle).toHaveText("Network: 3 places, 3 refused");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const places = turnLine.locator(".turn-network-place");
+    await expect(places.locator("code")).toHaveText(["refused.test", "unlisted.test"]);
+    await expect(places.locator(".turn-network-count")).toHaveText(["×2"]);
+    await expect(places.locator(".turn-network-outcome")).toHaveText(["Refused: not listed", "Refused: no such place, or out of reach"]);
+    await keepScreenshot(turnLine, "network-turn");
+    await question.getByRole("button", { name: "Allow" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(places.locator("code")).toHaveText(["later.test", "refused.test", "unlisted.test"]);
+  });
+
   await test.step("what its commands reached out to is listed by conversation, a refused place allowed from there, and in the sandbox's settings by whose each was", async () => {
-    const proxySocket = mountsOfRun(run).find(({ source }) => source.endsWith("/network.sock"))!.source;
-    const askThroughTheProxy = (request: string) =>
-      new Promise<void>((answered) => {
-        const proxy = connect(proxySocket);
-        proxy.on("error", () => answered());
-        proxy.on("close", () => answered());
-        proxy.resume();
-        proxy.write(request, "latin1");
-      });
-    const asking = (conversationId: string) => `Proxy-Authorization: Basic ${Buffer.from(`${conversationId}:sandbox`).toString("base64")}\r\n`;
-    await askThroughTheProxy(`CONNECT unlisted.test:443 HTTP/1.1\r\n${asking(builderConversation)}\r\n`);
-    await askThroughTheProxy("CONNECT jvm.test:8443 HTTP/1.1\r\n\r\n");
+    expect(await answerThroughTheProxy("CONNECT jvm.test:8443 HTTP/1.1\r\n\r\n")).toBe("HTTP/1.1 403 Forbidden");
 
     const title = (await chatHeader(page).locator("h2").innerText()).trim();
     await headerMark.click();
     await page.getByRole("menu", { name: "Where this conversation's agent runs" }).getByRole("menuitem", { name: "Network activity…" }).click();
     const activity = page.getByRole("dialog", { name: "Network activity" });
     const refused = activity.locator("tbody tr");
-    await expect(refused).toHaveCount(1);
-    await expect(refused.locator(".sandbox-connection-place")).toHaveText("unlisted.test");
-    await expect(refused.locator(".sandbox-connection-outcome")).toHaveText("Refused: not listed");
+    await expect(refused.locator(".sandbox-connection-place")).toHaveText(["later.test", "later.test", "refused.test", "refused.test", "unlisted.test"]);
+    await expect(refused.locator(".sandbox-connection-outcome")).toHaveText(["Refused: not listed", "Refused: not listed", "Refused: not listed", "Refused: not listed", "Refused: no such place, or out of reach"]);
+    await expect(refused.locator(".sandbox-connection-allow")).toHaveText(["Listed", "Listed", "Allow", "Allow", ""]);
     await expect(activity.getByRole("columnheader", { name: "From" })).toHaveCount(0);
     await activity.getByRole("button", { name: "Refused", exact: true }).click();
-    await expect(refused).toHaveCount(1);
+    await expect(refused).toHaveCount(5);
     await keepScreenshot(activity, "network-activity-conversation");
-    await refused.getByRole("button", { name: "Allow" }).click();
-    await expect(refused.locator(".sandbox-connection-allow")).toHaveText("Listed");
+    await refused.nth(2).getByRole("button", { name: "Allow" }).click();
+    await expect(refused.locator(".sandbox-connection-allow")).toHaveText(["Listed", "Listed", "Listed", "Listed", ""]);
     await activity.getByRole("button", { name: "Close" }).click();
     await expect(activity).toBeHidden();
 
     await openSandboxFromMark();
     const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
-    await expect(alsoReaches).toHaveValue("unlisted.test");
+    await expect(alsoReaches).toHaveValue("unlisted.test\nlater.test\nrefused.test");
     const ofTheSandbox = dialog.locator(".room-sandbox-network-activity");
     await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
     await ofTheSandbox.getByRole("button", { name: "Show" }).click();
     const rows = ofTheSandbox.locator("tbody tr");
-    await expect(rows.locator(".sandbox-connection-place")).toHaveText(["jvm.test:8443", "unlisted.test"]);
-    await expect(rows.locator(".sandbox-connection-asker")).toHaveText(["Unknown", title]);
+    await expect(rows.locator(".sandbox-connection-place")).toHaveText(["jvm.test:8443", "later.test", "later.test", "refused.test", "refused.test", "unlisted.test"]);
+    await expect(rows.locator(".sandbox-connection-asker")).toHaveText(["Unknown", title, title, title, title, title]);
     await expect(rows.first().locator(".sandbox-connection-asker")).toHaveAttribute("data-hint", "Its program didn't say which conversation it ran for, as a JVM's don't.");
-    await expect(rows.locator(".sandbox-connection-allow")).toHaveText(["Allow", "Listed"]);
+    await expect(rows.first().locator(".sandbox-connection-allow")).toHaveText("Allow");
     await keepScreenshot(ofTheSandbox, "network-activity-sandbox");
     await ofTheSandbox.getByRole("button", { name: "Hide" }).click();
     await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);

@@ -300,6 +300,13 @@ export interface BroughtTaskRules {
 
 const NO_BROUGHT_TASKS: BroughtTaskRules = { conversationsHoldingTasks: () => new Set(), stillToRun: () => false, settleLost: () => {} };
 
+/** What the sandboxes' web proxies ask the owner: the conversations with a connection held for their answer. */
+export interface NetworkAsks {
+  conversationsAsking(): ReadonlySet<string>;
+}
+
+const NO_NETWORK_ASKS: NetworkAsks = { conversationsAsking: () => new Set() };
+
 type TurnFailure = Extract<TurnOutcome, { error: string }>;
 
 interface PromptStart {
@@ -589,6 +596,7 @@ export class ConversationService {
   private hearActivity: (conversationId: string, activity: PluginActivity) => void = () => {};
   private turnsHeard: TurnListener = { turnStarted: () => {}, turnEnded: () => {} };
   private broughtTasks = NO_BROUGHT_TASKS;
+  private networkAsks = NO_NETWORK_ASKS;
   private roomRules = NO_ROOM_RULES;
   private sandboxes: SandboxedAgents = NO_SANDBOXES;
   /** The agent processes that run in their room's or workspace's sandbox, each by the start that put it there. */
@@ -1027,6 +1035,11 @@ export class ConversationService {
   /** Hears each turn as it starts, and as it ends while the host runs on, by the seq of the message that began it. */
   hearTurnsWith(listener: TurnListener) {
     this.turnsHeard = listener;
+  }
+
+  /** A conversation with a connection its sandbox holds for the owner's answer waits for them, as for a permission. */
+  followsNetworkAsksOf(asks: NetworkAsks) {
+    this.networkAsks = asks;
   }
 
   /** A conversation holding a task from a room of another machine until you let it through waits for you as for a permission, and a queued task no longer to run is left out. */
@@ -4877,14 +4890,15 @@ export class ConversationService {
     return currentActivity(runtime.openToolCalls, [...runtime.pendingPermissions.values()].map(({ request }) => request.title));
   }
 
-  /** Every conversation `waitingFor` could find waiting, from the four things it reads, so only those that wait are read from the database. */
+  /** Every conversation `waitingFor` could find waiting, from the five things it reads, so only those that wait are read from the database. */
   private conversationsThatMayWait() {
-    return new Set([...this.runtimes.keys(), ...this.asksWaitedOn.keys(), ...this.unseenTurnEnds.keys(), ...this.broughtTasks.conversationsHoldingTasks()]);
+    return new Set([...this.runtimes.keys(), ...this.asksWaitedOn.keys(), ...this.unseenTurnEnds.keys(), ...this.broughtTasks.conversationsHoldingTasks(), ...this.networkAsks.conversationsAsking()]);
   }
 
   private waitingFor(conversationId: string): WaitingFor | null {
     if ((this.runtimes.get(conversationId)?.pendingPermissions.size ?? 0) > 0 || this.broughtTasks.conversationsHoldingTasks().has(conversationId)) return "permission";
     if (this.asksWaitedOn.has(conversationId)) return "question";
+    if (this.networkAsks.conversationsAsking().has(conversationId)) return "network";
     return this.unseenTurnEnds.get(conversationId) ?? null;
   }
 

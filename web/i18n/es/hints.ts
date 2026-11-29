@@ -452,6 +452,7 @@ export const hints: Messages["hints"] = {
 export const waitingHints: Messages["waitingHints"] = {
   permission: "Esperándote: el agente espera a que apruebes una herramienta.",
   question: "Esperándote: el agente te hizo una pregunta en el lienzo.",
+  network: "Esperándote: su sandbox retiene una conexión hasta que permitas o rechaces el sitio al que quiere llegar.",
   finished: "Listo: el turno terminó mientras mirabas otra cosa. Abrir la conversación lo borra.",
   error: "Falló: el turno se detuvo con un error mientras mirabas otra cosa. Abrir la conversación lo borra.",
   unread: "No leída: la marcaste para volver a ella. Abrir la conversación lo borra.",

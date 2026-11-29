@@ -966,6 +966,13 @@ export class Store {
       .all(kind, id, conversationId, most) as SandboxConnection[];
   }
 
+  /** A conversation's connections in its sandbox that started at or after the time, oldest first. */
+  sandboxConnectionsSince({ kind, id }: SandboxOwner, conversationId: string, since: number): SandboxConnection[] {
+    return this.db
+      .query(`SELECT ${SANDBOX_CONNECTION_COLUMNS} FROM sandbox_connections WHERE owner_kind = ? AND owner_id = ? AND conversation_id = ? AND started_at >= ? ORDER BY id`)
+      .all(kind, id, conversationId, since) as SandboxConnection[];
+  }
+
   /** The number of the last connection kept; 0 where none is. */
   lastSandboxConnectionId(): number {
     return (this.db.query("SELECT COALESCE(MAX(id), 0) AS last FROM sandbox_connections").get() as { last: number }).last;

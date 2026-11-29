@@ -414,6 +414,7 @@ export const hints: Messages["hints"] = {
 export const waitingHints: Messages["waitingHints"] = {
   permission: "需要你：Agent 在等你批准一个工具。",
   question: "需要你：Agent 在画布上向你提了一个问题。",
+  network: "需要你：它的沙箱扣住了一个连接，等你允许或拒绝它想访问的地方。",
   finished: "完成：轮次在你看别处时结束了。打开这个对话会清除此标记。",
   error: "失败：轮次在你看别处时因出错而停止。打开这个对话会清除此标记。",
   unread: "未读：你把它标记为稍后回来看。打开这个对话会清除此标记。",

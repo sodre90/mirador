@@ -6,7 +6,8 @@ import { cutWithEllipsis } from "./text-cut.ts";
 import { oneLine } from "./written-text.ts";
 
 /** What waits in a room for your OK that no tool asks for: a task, by whose name and role where the room knows it, or the room's workspace for an agent someone brought. */
-export type RoomAsk = { kind: "task"; by: string; role?: RoomAuthorRole } | { kind: "workspace"; agent: string };
+/** What a request for permission asks, where it isn't a tool: a task in a room, a brought agent's call into its workspace, or a place a sandbox's connection waits to reach. */
+export type RoomAsk = { kind: "task"; by: string; role?: RoomAuthorRole } | { kind: "workspace"; agent: string } | { kind: "network"; place: string };
 
 /** Why a conversation needs you: everything that makes it your move. */
 export type NotificationReason =
@@ -47,6 +48,7 @@ export interface SystemNotification {
 const BODY_LENGTH = 200;
 
 function roomAskText(ask: RoomAsk) {
+  if (ask.kind === "network") return `to reach ${ask.place}`;
   if (ask.kind === "workspace") return `the room's workspace, for ${ask.agent}`;
   return ask.role ? `a task of ${ask.by}, ${ask.role}` : `a task from ${ask.by}`;
 }

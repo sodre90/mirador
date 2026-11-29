@@ -33,6 +33,7 @@ export const desktop = {
     taskFrom: (by: string) => `a task from ${by}`,
     taskOf: (by: string, role: string) => `a task of ${by}, ${role}`,
     roomWorkspaceFor: (agent: string) => `the room's workspace, for ${agent}`,
+    toReach: (place: string) => `to reach ${place}`,
     authorRoles: { owner: "owner", approver: "approver", collaborator: "collaborator", member: "member", guest: "guest", agent: "agent", "member's agent": "member's agent" } satisfies Record<RoomAuthorRole, string>,
     finished: "Finished, waiting for you",
     reminder: "You asked to come back to this now",

@@ -25,7 +25,7 @@ test("counts every conversation waiting for you, whatever it waits for, your own
   expect(countWaiting([c(null)])).toBe(0);
 });
 
-test("a room waits for you while one of its agents' requests or questions, or a person's task, waits for you to answer it, a change its sandbox holds waits for your OK, or someone waits at its door", () => {
+test("a room waits for you while one of its agents' requests or questions, a person's task, or a place an agent's connection waits on in its sandbox, waits for you to answer it, a change its sandbox holds waits for your OK, or someone waits at its door", () => {
   const approval = (roomId: string, approvers: string[]) => ({ roomId, approvers }) as RoomApproval;
   const task = (roomId: string, approvers: string[]) => ({ roomId, approvers }) as RoomTaskApproval;
   const inRoom = (roomId: string, waitingFor: Conversation["waitingFor"]) => ({ roomId, waitingFor }) as Conversation;
@@ -38,10 +38,11 @@ test("a room waits for you while one of its agents' requests or questions, or a 
     roomTasksWaiting: [task("task", ["owner"]), task("asks", ["owner"])],
     roomConversations: [inRoom("question", "question"), inRoom("permission-only", "permission"), inRoom("finished", "finished")],
     roomJoiners: [joiner("door"), joiner("held"), joiner("asks")],
-    heldChanges: [held("held"), held("question"), heldInWorkspace],
+    heldChanges: [held("held"), held("question"), held("network"), heldInWorkspace],
+    networkQuestions: [{ owner: roomSandbox("network") }, { owner: workspaceSandbox("asked-in-workspace") }],
   };
-  expect(Object.fromEntries(roomsWaitingFor(owner))).toEqual({ asks: "answer", task: "answer", question: "answer", held: "held-change", door: "door" });
-  expect(roomsWaitingFor({ you: "mia", roomApprovals: [], roomTasksWaiting: [], roomConversations: [], roomJoiners: [], heldChanges: [] }).size).toBe(0);
+  expect(Object.fromEntries(roomsWaitingFor(owner))).toEqual({ asks: "answer", task: "answer", question: "answer", network: "answer", held: "held-change", door: "door" });
+  expect(roomsWaitingFor({ you: "mia", roomApprovals: [], roomTasksWaiting: [], roomConversations: [], roomJoiners: [], heldChanges: [], networkQuestions: [] }).size).toBe(0);
 });
 
 test("an Unread mark comes after everything the agent waits on, and opening clears it as it clears Done and Failed", () => {

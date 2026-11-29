@@ -927,6 +927,7 @@ export function App() {
             holdsTooMany={holdsTooMany(state.sandboxesHoldingTooMany, roomSandbox(shownRoom.id))}
             sandboxSetup={setupOf(state.sandboxSetups, roomSandbox(shownRoom.id))}
             imageFile={imageFileOfSandbox(state, roomSandbox(shownRoom.id))}
+            networkQuestions={state.networkQuestions.filter(ofSandbox(roomSandbox(shownRoom.id)))}
             homeDir={state.homeDir}
             presence={state.roomPresence?.roomId === shownRoom.id ? state.roomPresence : null}
             joiners={state.roomJoiners.filter(({ roomId }) => roomId === shownRoom.id)}

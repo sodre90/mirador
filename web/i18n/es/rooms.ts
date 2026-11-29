@@ -266,6 +266,22 @@ export const rooms: Messages["rooms"] = {
         unknownHint: "Su programa no dijo para qué conversación se ejecutaba, como pasa con una JVM.",
         goneAsker: "Ya no está",
         about: "Las más recientes primero. Las llamadas al modelo de los agentes y a Mirador no aparecen.",
+        turn: {
+          summary: (places: number, refused: number) =>
+            `Red: ${places === 1 ? "1 sitio" : `${places} sitios`}${refused > 0 ? `, ${refused} ${refused === 1 ? "rechazado" : "rechazados"}` : ""}`,
+          hint: "A qué intentaron llegar los comandos de este turno a través del proxy web del sandbox.",
+          received: (bytes: string) => `${bytes} recibidos`,
+          someOpen: (open: number, received: string) => `${open} ${open === 1 ? "abierta" : "abiertas"}, ${received} recibidos`,
+        },
+        question: {
+          agentWants: (agent: string) => `${agent} quiere llegar a`,
+          wants: "Quiere llegar a",
+          waiting: (seconds: string) => `Retenida para ti: quedan ${seconds} s`,
+          waitedOut: "Rechazada por ahora. Permítela y el agente podrá volver a intentarlo.",
+          allowHint: (place: string) => `Añade ${place} a los sitios a los que también llega este sandbox y deja pasar la conexión retenida.`,
+          refuse: "Rechazar",
+          refuseHint: "La rechaza aquí sin volver a preguntar, hasta que Mirador se reinicie.",
+        },
       },
     },
     workFreely: "Los agentes trabajan libremente dentro",

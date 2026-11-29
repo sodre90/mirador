@@ -31,6 +31,7 @@ import {
   canvasItemsOfAnswers,
   catchUpPrompt,
   eventsAnswering,
+  turnOnMessageBegunAt,
   firstReachingTheAgent,
   framedMessage,
   quotedInRoom,
@@ -1189,6 +1190,12 @@ describe("a thread's view of its agent's work", () => {
     expect(eventsAnswering(events, "a").map(({ seq }) => seq)).toEqual([2, 3, 8, 9]);
     expect(eventsAnswering(events, "b").map(({ seq }) => seq)).toEqual([5, 6, 7]);
     expect(eventsAnswering(events, "c")).toEqual([]);
+  });
+
+  test("tells when the agent's turn on a room message began: as the message first reached it", () => {
+    expect(turnOnMessageBegunAt(events, "a")).toBe(0);
+    expect(turnOnMessageBegunAt(events, "b")).toBe(3);
+    expect(turnOnMessageBegunAt(events, "c")).toBeUndefined();
   });
 
   test("tells whether a room message reached the agent in the events the page holds", () => {

@@ -441,6 +441,7 @@ export const hints: Messages["hints"] = {
 export const waitingHints: Messages["waitingHints"] = {
   permission: "Rád vár: az ágens arra vár, hogy jóváhagyj egy eszközt.",
   question: "Rád vár: az ágens kérdezett tőled valamit a vásznon.",
+  network: "Rád vár: a sandboxa visszatart egy kapcsolatot, amíg nem engedélyezed vagy utasítod el a helyet, amelyet el akar érni.",
   finished: "Kész: a kör véget ért, amíg máshol jártál. A beszélgetés megnyitása törli a jelzést.",
   error: "Sikertelen: a kör hibával leállt, amíg máshol jártál. A beszélgetés megnyitása törli a jelzést.",
   unread: "Olvasatlan: megjelölted, hogy visszatérj hozzá. A beszélgetés megnyitása törli a jelzést.",

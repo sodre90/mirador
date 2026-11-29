@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { release } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { guardedIn, mountsOfRun } from "../tests/guard-told.ts";
+import { pastTaken } from "../tests/past-taken.ts";
 import { addWorkspace, addWorkspaceFromSidebar, clickWorkspaceButton, createProfile, createRoom, lastAgentMessage, openRoomAgent, openRoomSettings, roomCard, sendMessage, signIn, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { bunProgramPath, TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -340,6 +342,93 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
     await dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
     await expect(closed).toBeChecked();
     await dialog.getByRole("button", { name: "Close" }).click();
+  });
+});
+
+/** The conversation the room's agent works in now, as the room's agent there names itself in its proxy address. */
+const roomAgentConversation = (room: string) =>
+  execFileSync(
+    "bun",
+    [
+      "-e",
+      `const { Database } = require("bun:sqlite");
+const [, file, room] = process.argv;
+const found = new Database(file, { readonly: true }).query("SELECT agents.conversation_id AS id FROM room_agents agents JOIN rooms ON rooms.id = agents.room_id WHERE rooms.name = ? AND agents.conversation_id IS NOT NULL").get(room);
+console.log(found.id);`,
+      join(host.dataDir, "state.sqlite"),
+      room,
+    ],
+    { encoding: "utf8" },
+  ).trim();
+
+/** The proxy's status line to the request, past the byte its socket says first, once it answers or closes. */
+const answerThroughTheProxy = (proxySocket: string, request: string) =>
+  new Promise<string>((answered) => {
+    const proxy = connect(proxySocket);
+    let head = "";
+    const statusLine = () => answered(pastTaken(head).split("\r\n")[0]!);
+    proxy.setEncoding("latin1");
+    proxy.on("data", (chunk: string) => (head += chunk));
+    proxy.on("error", statusLine);
+    proxy.on("close", statusLine);
+    proxy.write(request, "latin1");
+  });
+
+test("a room agent's connection to a place the sandbox doesn't reach waits for the owner in the room, marked in the sidebar, and in its thread under the turn it came in, and is let through or refused from there", async ({ page }) => {
+  test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
+  await signIn(page, host);
+  await roomCard(page, "Sandboxed").click();
+  await tag(page, "Sandboxed", "Builder", "SAY Ready to reach out.");
+  await page.locator(".room-timeline .room-entry", { has: page.locator(".message.agent", { hasText: "Ready to reach out." }) }).getByRole("button", { name: "Open thread" }).click();
+  const thread = page.getByRole("complementary", { name: "Thread of Builder" });
+  const followUp = thread.getByRole("textbox", { name: "Follow up with Builder…" });
+  await followUp.fill("SAY Reaching out now.");
+  await followUp.press("Enter");
+  const turns = thread.locator(".room-thread-turn");
+  await expect(turns).toHaveCount(2);
+  await expect(turns.last()).toContainText("Reaching out now.");
+  const run = containerCalls().findLast(([command]) => command === "run")!;
+  const proxySocket = mountsOfRun(run).find(({ source }) => source.endsWith("/network.sock"))!.source;
+  const asking = `Proxy-Authorization: Basic ${Buffer.from(`${roomAgentConversation("Sandboxed")}:sandbox`).toString("base64")}\r\n`;
+  const connectFromBuilder = (place: string) => answerThroughTheProxy(proxySocket, `CONNECT ${place} HTTP/1.1\r\n${asking}\r\n`);
+  const approval = page.locator(".room-network-approval:visible");
+  const needsYou = roomCard(page, "Sandboxed").locator(".waiting-pill", { hasText: "Needs you" });
+
+  await test.step("allowed, its place is listed and the request looked at again", async () => {
+    const allowed = connectFromBuilder("unlisted.test:443");
+    await expect(approval.locator(".room-approval-asker")).toHaveText("Builder wants to reach");
+    await expect(approval.locator(".room-approval-detail")).toHaveText("unlisted.test");
+    await expect(approval.locator(".network-question-wait")).toHaveText(/^Held for you: \d+ s left$/);
+    await expect(needsYou).toHaveAttribute("data-hint", "Needs you: an agent waits for your answer, or someone's task for your OK.");
+    await expect(thread.locator(".turn-network-question")).toHaveCount(1);
+    await expect(turns.last().locator(".turn-network-question code")).toHaveText("unlisted.test");
+    await keepScreenshot(approval, "network-held");
+    await approval.getByRole("button", { name: "Allow" }).click();
+    expect(await allowed).toBe("HTTP/1.1 403 Forbidden");
+    await expect(approval).toHaveCount(0);
+    await expect(needsYou).toHaveCount(0);
+    await expect(thread.locator(".turn-network-question")).toHaveCount(0);
+    await expect(turns.last().locator(".turn-network-toggle")).toHaveText("Network: 1 place, 1 refused");
+    await expect(turns.first().locator(".turn-network")).toHaveCount(0);
+    const dialog = await openRoomSettings(page, "Sandboxed", "Permissions");
+    const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
+    await expect(alsoReaches).toHaveValue("unlisted.test");
+    await alsoReaches.fill("");
+    await dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
+    await expect(alsoReaches).toHaveValue("");
+    await dialog.getByRole("button", { name: "Close" }).click();
+  });
+
+  await test.step("refused, the request is refused saying so, and the place's next ones at once", async () => {
+    const refused = connectFromBuilder("refused.test:443");
+    await expect(approval.locator(".room-approval-detail")).toHaveText("refused.test");
+    await expect(needsYou).toHaveCount(1);
+    await approval.getByRole("button", { name: "Refuse" }).click();
+    expect(await refused).toBe("HTTP/1.1 403 Forbidden: the owner refused refused.test");
+    await expect(approval).toHaveCount(0);
+    await expect(needsYou).toHaveCount(0);
+    expect(await connectFromBuilder("refused.test:443")).toBe("HTTP/1.1 403 Forbidden: the owner refused refused.test");
+    await expect(approval).toHaveCount(0);
   });
 });
 

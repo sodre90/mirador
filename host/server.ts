@@ -135,6 +135,7 @@ import { imageIn, isSandboxFileAnswer } from "../shared/sandbox-file.ts";
 import { isSandboxKept, type SandboxDisk, type SandboxKept } from "../shared/sandbox-disk.ts";
 import { agentToolsByProfile } from "./sandbox/agent-version.ts";
 import type { SandboxNetworkLog } from "./sandbox/network-log.ts";
+import type { NetworkQuestions } from "./sandbox/network-questions.ts";
 import type { SandboxImageFiles } from "./sandbox-image-files.ts";
 
 export interface HostServices {
@@ -191,6 +192,7 @@ export interface HostServices {
   sandboxImageFiles: SandboxImageFiles;
   sandboxFolders: SandboxFolderService;
   sandboxNetworkLog: SandboxNetworkLog;
+  networkQuestions: Pick<NetworkQuestions, "all" | "answer">;
   roomQuestions: RoomQuestions;
   roomReading: RoomReadingService;
   broughtAgents: BroughtAgents;
@@ -298,6 +300,7 @@ export function startServer(services: HostServices) {
     sandboxImageFiles,
     sandboxFolders,
     sandboxNetworkLog,
+    networkQuestions,
     roomQuestions,
     roomReading,
     broughtAgents,
@@ -2436,6 +2439,13 @@ export function startServer(services: HostServices) {
       case "sandbox.list-network":
         if (!isSandboxOwner(message.owner) || (message.conversationId !== null && typeof message.conversationId !== "string")) throw new Error("A sandbox's network activity is listed by its room or workspace, all of it or one conversation's, by its id.");
         return reply({ type: "sandbox.network-listed", requestId: message.requestId, connections: sandboxNetworkLog.connectionsOf(message.owner, message.conversationId) });
+      case "sandbox.list-turn-network":
+        if (!isSandboxOwner(message.owner) || typeof message.conversationId !== "string" || !Array.isArray(message.turnStarts) || !message.turnStarts.every(Number.isFinite))
+          throw new Error("A sandboxed conversation's turns are listed by its room's or workspace's sandbox, its id, and when each turn started.");
+        return reply({ type: "sandbox.turn-network", requestId: message.requestId, turns: sandboxNetworkLog.turnsOf(message.owner, message.conversationId, message.turnStarts) });
+      case "sandbox.answer-network-question":
+        if (typeof message.questionId !== "string" || typeof message.allow !== "boolean") throw new Error("A place a sandbox's connections wait to reach is allowed or refused by its question's id.");
+        return networkQuestions.answer(message.questionId, message.allow);
       case "sandbox.add-folder":
         if (!isSandboxOwner(message.owner) || typeof message.path !== "string" || typeof message.writable !== "boolean") throw new Error("A folder is added to a room's or a workspace's sandbox, by its path, read-only or read and write.");
         return reply({ type: "sandbox.folder-added", requestId: message.requestId, refused: await sandboxFolders.add(message.owner, message.path, message.writable) });
@@ -2664,6 +2674,7 @@ export function startServer(services: HostServices) {
       roomWorkspaceWaiting: rooms.allWorkspaceWaiting(),
       sandboxSetups: sandboxes.setupStates(),
       heldChanges: sandboxes.heldChanges(),
+      networkQuestions: networkQuestions.all(),
       sandboxesHoldingTooMany: sandboxes.holdingTooMany(),
       sandboxFolders: sandboxFolders.all(),
       sandboxImageFiles: sandboxImageFiles.all(),

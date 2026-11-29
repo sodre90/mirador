@@ -1,6 +1,7 @@
 import type { Conversation } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import type { SandboxConnection } from "../shared/sandbox-network.ts";
+import type { SandboxOwner } from "../shared/sandbox.ts";
 
 /** Where a connection asked to go, with its port where that isn't the usual one: 443 for a tunnel, 80 for an http:// request. */
 export function placeText({ host, port, method }: Pick<SandboxConnection, "host" | "port" | "method">) {
@@ -25,3 +26,7 @@ export const workspaceAskerOf =
   (conversations: Pick<Conversation, "id" | "title">[]): AskerOf =>
   ({ conversationId }) =>
     conversations.find(({ id }) => id === conversationId)?.title ?? null;
+
+/** Whether connections the host just wrote are of the sandbox, or of the one of its conversations. */
+export const writtenOf = ({ owner, conversationIds }: { owner: SandboxOwner; conversationIds: string[] }, { kind, id }: SandboxOwner, conversationId: string | null) =>
+  owner.kind === kind && owner.id === id && (conversationId === null || conversationIds.includes(conversationId));

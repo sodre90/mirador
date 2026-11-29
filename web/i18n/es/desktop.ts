@@ -31,6 +31,7 @@ export const desktop: Messages["desktop"] = {
     taskFrom: (by) => `una tarea de ${by}`,
     taskOf: (by, role) => `una tarea de ${by}, ${role}`,
     roomWorkspaceFor: (agent) => `el espacio de trabajo de la sala, para ${agent}`,
+    toReach: (place) => `llegar a ${place}`,
     authorRoles: { owner: "propietario", approver: "aprobador", collaborator: "colaborador", member: "miembro", guest: "invitado", agent: "agente", "member's agent": "agente de un miembro" },
     finished: "Terminó, te espera",
     reminder: "Pediste volver a esto ahora",

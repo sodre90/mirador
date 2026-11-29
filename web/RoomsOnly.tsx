@@ -120,6 +120,7 @@ export function RoomsOnlyApp({
             holdsTooMany={false}
             sandboxSetup={setupOf(state.sandboxSetups, roomSandbox(room.id))}
             imageFile={null}
+            networkQuestions={[]}
             homeDir=""
             presence={state.roomPresence?.roomId === room.id ? state.roomPresence : null}
             joiners={[]}

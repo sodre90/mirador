@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
 import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { appPromptText, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
-import type { AskItem, CanvasItem, Conversation, HarnessId, Person, PluginCanvasItem, Profile } from "../shared/model.ts";
+import type { AskItem, CanvasItem, Conversation, HarnessId, Person, PluginCanvasItem, Profile, StoredEvent } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { categoryChoices, chosenModel } from "../shared/config-options.ts";
 import { mentionAt, withMention } from "../shared/mentions.ts";
@@ -28,6 +28,7 @@ import {
   roomOpenApps,
   shownInRoom,
   taskWaits,
+  turnOnMessageBegunAt,
   workPending,
   writtenByAgent,
   type BroughtAgent,
@@ -50,10 +51,13 @@ import {
 import { threadItemsBetween, type RoomBroughtStep, type RoomWorkspaceApproval, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
 import { cutWithEllipsis } from "../shared/text-cut.ts";
 import { oneLine } from "../shared/written-text.ts";
-import type { HeldChange, SandboxSetup } from "../shared/sandbox.ts";
+import { roomSandbox, type HeldChange, type SandboxSetting, type SandboxSetup } from "../shared/sandbox.ts";
+import type { NetworkQuestion } from "../shared/sandbox-network.ts";
 import { placedBelowOnItsSide, useClosing, useKeptInWindow } from "./BarMenu.tsx";
 import { CanvasPanel, CanvasShown, type WorkspaceApps } from "./Canvas.tsx";
-import { agentMarks, JumpToLatest, MessageWriters, pendingPermissionNeeded, PersonAvatar, PersonName, TimelineOfEvents, Timestamp, usePersonName, usePersonNames, useScrollAnchor } from "./Chat.tsx";
+import { agentMarks, JumpToLatest, MessageWriters, pendingPermissionNeeded, PersonAvatar, PersonName, TimelineOfEvents, Timestamp, usePersonName, usePersonNames, useScrollAnchor, useTurnsReachedOfEvents } from "./Chat.tsx";
+import { NetworkQuestionAnswers, NetworkQuestionWait, TurnsReachedOfTimeline, type SandboxOfConversation } from "./TurnNetworkLine.tsx";
+import { placeText } from "./sandbox-connection-text.ts";
 import { connection } from "./connection.ts";
 import { BroughtAgentName, HintedWhenCutShort } from "./cut-short.tsx";
 import { useEarlierHistory } from "./earlier-history.ts";
@@ -411,17 +415,29 @@ const approve = ({ roomId, profileId, request }: RoomApproval, answer: RoomAppro
 
 const answerTask = ({ roomId, messageId }: RoomTaskApproval, answer: "allow" | "deny") => connection.send({ type: "room.answer-task", roomId, messageId, answer });
 
+/** A place a room agent's connection waits on in the room's sandbox for the owner, with the agent's name and the sandbox as the owner set it. */
+interface NetworkAsked {
+  question: NetworkQuestion;
+  agentName: string;
+  setting: SandboxSetting;
+}
+
 type WaitingForYou =
   | { kind: "request"; approval: RoomApproval; at: number }
   | { kind: "task"; task: RoomTaskApproval; at: number }
-  | { kind: "workspace"; asked: RoomWorkspaceApproval; at: number };
+  | { kind: "workspace"; asked: RoomWorkspaceApproval; at: number }
+  | { kind: "network"; asked: NetworkAsked; at: number };
 
-/** What waits for you in the room, oldest first: the agents' requests, the tasks people other than the owner gave them, and what agents people brought ask to do in the room's workspace. */
-const waitingInOrder = (approvals: RoomApproval[], tasks: RoomTaskApproval[], workspace: RoomWorkspaceApproval[]): WaitingForYou[] =>
+/**
+ * What waits for you in the room, oldest first: the agents' requests, the tasks people other than the owner gave them,
+ * what agents people brought ask to do in the room's workspace, and the places the agents' connections wait on.
+ */
+const waitingInOrder = (approvals: RoomApproval[], tasks: RoomTaskApproval[], workspace: RoomWorkspaceApproval[], network: NetworkAsked[]): WaitingForYou[] =>
   [
     ...approvals.map((approval) => ({ kind: "request" as const, approval, at: approval.at })),
     ...tasks.map((task) => ({ kind: "task" as const, task, at: task.at })),
     ...workspace.map((asked) => ({ kind: "workspace" as const, asked, at: asked.at })),
+    ...network.map((asked) => ({ kind: "network" as const, asked, at: asked.question.askedAt })),
   ].toSorted((a, b) => a.at - b.at);
 
 /** What waits for you in the room, oldest first: the first with its answers, and how many wait in all. */
@@ -429,16 +445,18 @@ function ApprovalStrip({
   approvals,
   tasks = [],
   workspace,
+  network = [],
   agentsById,
   you,
 }: {
   approvals: RoomApproval[];
   tasks?: RoomTaskApproval[];
   workspace: RoomWorkspaceApproval[];
+  network?: NetworkAsked[];
   agentsById: Map<string, RoomAgentShown>;
   you: string | null;
 }) {
-  const waiting = waitingInOrder(approvals, tasks, workspace);
+  const waiting = waitingInOrder(approvals, tasks, workspace, network);
   const first = waiting[0];
   if (!first) return null;
   const count = waiting.length > 1 && <span className="room-approval-count">{words.approvalPosition(waiting.length)}</span>;
@@ -447,6 +465,8 @@ function ApprovalStrip({
       return <TaskApproval key={first.task.messageId} task={first.task} agentsById={agentsById} count={count} />;
     case "request":
       return <RequestApproval approval={first.approval} agentsById={agentsById} you={you} count={count} />;
+    case "network":
+      return <NetworkApproval key={first.asked.question.id} asked={first.asked} count={count} />;
     case "workspace": {
       const { asked } = first;
       const agentName = agentNames([asked.agentId], agentsById);
@@ -556,6 +576,31 @@ function RequestApproval({ approval: first, agentsById, you, count }: { approval
   );
 }
 
+/** The agent whose connection waits on the place: one brought into the room by its own VM, else the room's agent whose conversation asked. */
+function networkAskerName({ conversationId, broughtAgent }: NetworkQuestion, room: Room, agentsById: Map<string, RoomAgentShown>) {
+  const profileId = broughtAgent ?? room.agents.find((agent) => agent.conversationId === conversationId)?.profileId;
+  return (profileId === undefined ? undefined : agentsById.get(profileId)?.name) ?? words.agentGone;
+}
+
+/** A place an agent's connection waits on in the room's sandbox, how long it still waits, and the owner's Allow and Refuse. */
+function NetworkApproval({ asked: { question, agentName, setting }, count }: { asked: NetworkAsked; count: ReactNode }) {
+  return (
+    <section className="room-approvals room-network-approval" aria-label={words.approvalsWaiting} data-question-id={question.id}>
+      <div className="room-approval-head">
+        <span className="room-approval-asker">{words.sandbox.network.activity.question.agentWants(agentName)}</span>
+        {count}
+      </div>
+      <code className="room-approval-detail">{placeText(question)}</code>
+      <NetworkQuestionWait heldUntil={question.heldUntil} />
+      <div className="permission-options">
+        <NetworkQuestionAnswers setting={setting} question={question} />
+      </div>
+    </section>
+  );
+}
+
+const NO_EVENTS: StoredEvent[] = [];
+
 const callsWaiting = (workspace: RoomWorkspaceApproval[]) => workspace.flatMap((asked) => (asked.asks === "call" ? [asked] : []));
 
 /** The threads in which an agent waits for an approver, for a request or to do something in the room's workspace. */
@@ -603,6 +648,7 @@ function ThreadColumn({
   onlyReads,
   peopleToTag,
   writing,
+  sandbox,
   onClose,
 }: {
   thread: RoomThread;
@@ -626,9 +672,12 @@ function ThreadColumn({
   onlyReads: boolean;
   peopleToTag: TaggablePerson[];
   writing: RoomWriter[];
+  /** The room's sandbox, where the agent's turns in it are shown with what they reached, to its owner. */
+  sandbox: SandboxOfConversation | null;
   onClose: () => void;
 }) {
   const shownHere = threadMessagesShown(timeline, thread, agent);
+  const reached = useTurnsReachedOfEvents(sandbox && opened?.loaded ? opened.events : NO_EVENTS, sandbox, agent.conversation?.id ?? "");
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
   const firstReached = firstReachingTheAgent(timeline, thread, agent.answering);
   const workingLine = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, sandboxSetup).find((work) => work.thread.id === thread.id)?.text;
@@ -668,6 +717,7 @@ function ThreadColumn({
           </div>
         )
       )}
+      <TurnsReachedOfTimeline.Provider value={reached}>
       <div className="timeline" ref={threadTimeline} onScroll={onScroll}>
         {agent.conversation && opened?.loaded && firstReached && <HistoryReachingBack opened={opened} messageId={firstReached.id} />}
         {shownHere.map((message, index) => {
@@ -703,13 +753,22 @@ function ThreadColumn({
                   )}
                 </div>
               )}
-              {agent.conversation && opened?.loaded && <TimelineOfEvents conversation={agent.conversation} events={eventsAnswering(opened.events, message.id)} agentName={agent.name} onlyReads={onlyReads} />}
+              {agent.conversation && opened?.loaded && (
+                <TimelineOfEvents
+                  conversation={agent.conversation}
+                  events={eventsAnswering(opened.events, message.id)}
+                  agentName={agent.name}
+                  onlyReads={onlyReads}
+                  turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
+                />
+              )}
             </div>
           );
         })}
         {workingLine && <div className="working">{workingLine}</div>}
         <WritingLine writing={writing} threadId={thread.id} you={you} />
       </div>
+      </TurnsReachedOfTimeline.Provider>
       <ApprovalStrip
         approvals={waitingForYou.filter(({ threadId }) => threadId === thread.id)}
         workspace={callsWaiting(workspaceWaitingForYou).filter(({ threadId }) => threadId === thread.id)}
@@ -1169,6 +1228,7 @@ export function RoomView({
   holdsTooMany,
   sandboxSetup,
   imageFile,
+  networkQuestions,
   homeDir,
   presence,
   joiners,
@@ -1201,6 +1261,8 @@ export function RoomView({
   sandboxSetup: SandboxSetup;
   /** The workspace's mirador-sandbox.json, while the room's sandbox is on and the workspace has one. */
   imageFile: ImageFileOfSandbox | null;
+  /** The owner's questions about places the room's agents' connections wait on in its sandbox, or were refused at for now. */
+  networkQuestions: NetworkQuestion[];
   homeDir: string;
   /** Who is in the room now and who of them writes, once the host said. */
   presence: RoomPresence | null;
@@ -1241,6 +1303,7 @@ export function RoomView({
   const tasksWaitingForYou = tasks.filter(({ approvers }) => you !== null && approvers.includes(you));
   const workspaceWaitingForYou = workspaceWaiting.filter(({ approvers }) => you !== null && approvers.includes(you));
   const waitedIn = threadsWaiting(approvals, workspaceWaiting);
+  const networkAsked = owns ? networkQuestions.map((question) => ({ question, agentName: networkAskerName(question, room, agentsById), setting: room.sandbox })) : [];
   const thread = timeline?.threads.find(({ id }) => id === threadId) ?? null;
   const threadAgent = thread ? agentsById.get(thread.profileId) : undefined;
   const threadConversationId = threadAgent?.conversation?.id ?? null;
@@ -1368,7 +1431,7 @@ export function RoomView({
       {awayFromLatest && <JumpToLatest onJump={jumpToLatest} />}
       {owns && <ImageFileChangedCard of={imageFile} />}
       {owns && <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={(profileId) => agentsById.get(profileId)?.name ?? nameOf(profiles, profileId)} countOf={words.approvalPosition} homeDir={homeDir} />}
-      <ApprovalStrip approvals={waitingForYou} tasks={tasksWaitingForYou} workspace={workspaceWaitingForYou} agentsById={agentsById} you={you} />
+      <ApprovalStrip approvals={waitingForYou} tasks={tasksWaitingForYou} workspace={workspaceWaitingForYou} network={networkAsked} agentsById={agentsById} you={you} />
       <RoomComposer
         ref={composer}
         placeholder={tagsAgents ? words.placeholder(room.name) : words.guestPlaceholder(room.name)}
@@ -1411,6 +1474,11 @@ export function RoomView({
         onlyReads={!owns}
         peopleToTag={peopleToTag}
         writing={writing}
+        sandbox={
+          owns && room.sandbox.on && !threadAgent.brought
+            ? { owner: roomSandbox(room.id), setting: room.sandbox, questions: networkQuestions.filter(({ conversationId }) => conversationId === threadConversationId) }
+            : null
+        }
         onClose={closeSidePanel}
       />
     ) : null;

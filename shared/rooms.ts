@@ -450,6 +450,9 @@ export function eventsAnswering(events: StoredEvent[], messageId: string): Store
 }
 
 /** Whether the room message reached the agent in these events of its conversation. */
+/** When the agent's turn on a room message began: as the message first reached it. */
+export const turnOnMessageBegunAt = (events: StoredEvent[], messageId: string) => events.find((stored) => roomMessageReaching(stored) === messageId)?.at;
+
 export const reachedAmong = (events: StoredEvent[], messageId: string) => events.some((stored) => roomMessageReaching(stored) === messageId);
 
 /**

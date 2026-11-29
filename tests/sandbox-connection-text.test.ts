@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomAgent } from "../shared/rooms.ts";
-import { placeText, roomAskerOf, workspaceAskerOf } from "../web/sandbox-connection-text.ts";
+import { roomSandbox, workspaceSandbox } from "../shared/sandbox.ts";
+import { placeText, roomAskerOf, workspaceAskerOf, writtenOf } from "../web/sandbox-connection-text.ts";
 
 describe("where a sandbox's connection asked to go", () => {
   test("is its host, with the port where it isn't a tunnel's 443 or an http:// request's 80, and an IPv6 address in brackets then", () => {
@@ -31,5 +32,16 @@ describe("whose request a sandbox's connection was", () => {
     const askerOf = workspaceAskerOf([{ id: "c-1", title: "Fix the login" }]);
     expect(askerOf({ conversationId: "c-1", broughtAgent: null })).toBe("Fix the login");
     expect(askerOf({ conversationId: "c-2", broughtAgent: null })).toBeNull();
+  });
+});
+
+describe("connections the host just wrote", () => {
+  test("are of the sandbox they were written for, and of one of its conversations where they name it", () => {
+    const written = { owner: workspaceSandbox("w1"), conversationIds: ["c1"] };
+    expect(writtenOf(written, workspaceSandbox("w1"), null)).toBe(true);
+    expect(writtenOf(written, workspaceSandbox("w1"), "c1")).toBe(true);
+    expect(writtenOf(written, workspaceSandbox("w1"), "c2")).toBe(false);
+    expect(writtenOf(written, roomSandbox("w1"), null)).toBe(false);
+    expect(writtenOf(written, workspaceSandbox("w2"), null)).toBe(false);
   });
 });

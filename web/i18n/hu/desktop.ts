@@ -29,6 +29,7 @@ export const desktop: Messages["desktop"] = {
     taskFrom: (by) => `${by} feladata`,
     taskOf: (by, role) => `${by} feladata (${role})`,
     roomWorkspaceFor: (agent) => `a szoba munkaterülete, ${agent} számára`,
+    toReach: (place) => `${place} elérése`,
     authorRoles: { owner: "tulajdonos", approver: "jóváhagyó", collaborator: "munkatárs", member: "tag", guest: "vendég", agent: "ágens", "member's agent": "tag ágense" },
     finished: "Kész, rád vár",
     reminder: "Most szeretted volna folytatni ezt",

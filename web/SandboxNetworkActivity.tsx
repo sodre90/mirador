@@ -1,38 +1,33 @@
 import { useEffect, useState } from "react";
 import type { Conversation } from "../shared/model.ts";
-import type { SandboxConnection } from "../shared/sandbox-network.ts";
+import type { ConnectionRefusal, SandboxConnection } from "../shared/sandbox-network.ts";
 import { ALSO_REACHES_MOST } from "../shared/sandbox-places.ts";
 import { workspaceSandbox, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import { connection } from "./connection.ts";
 import { useClosesAsDialog } from "./desktop-close.ts";
 import { formatNumber, locale, t } from "./i18n/index.ts";
 import { Modal } from "./Palette.tsx";
-import { placeText, type AskerOf } from "./sandbox-connection-text.ts";
+import { placeText, writtenOf, type AskerOf } from "./sandbox-connection-text.ts";
 import { formatFullTime } from "./timestamps.ts";
 
 const words = t.rooms.sandbox.network.activity;
 
-const ASKED_AGAIN_EVERY_MS = 2_000;
-
-/** The sandbox's latest connections, or those of one of its conversations, asked for again every moment while shown; null until the host first answers. */
+/** The sandbox's latest connections, or those of one of its conversations, asked for again as the host writes more; null until the host first answers. */
 function useConnections(owner: SandboxOwner, conversationId: string | null) {
   const [connections, setConnections] = useState<SandboxConnection[] | null>(null);
   const { kind, id } = owner;
   useEffect(() => {
     let requestId = "";
-    const stopListening = connection.onMessage((message) => {
-      if (message.type === "sandbox.network-listed" && message.requestId === requestId) setConnections(message.connections);
-    });
     const ask = () => {
       requestId = crypto.randomUUID();
       connection.send({ type: "sandbox.list-network", requestId, owner: { kind, id }, conversationId });
     };
+    const stopListening = connection.onMessage((message) => {
+      if (message.type === "sandbox.network-listed" && message.requestId === requestId) setConnections(message.connections);
+      if (message.type === "sandbox.network-written" && writtenOf(message, { kind, id }, conversationId)) ask();
+    });
     ask();
-    const asking = setInterval(ask, ASKED_AGAIN_EVERY_MS);
-    return () => {
-      clearInterval(asking);
-      stopListening();
-    };
+    return stopListening;
   }, [kind, id, conversationId]);
   return connections;
 }
@@ -44,7 +39,7 @@ const UNITS = [
 ] as const;
 
 /** A count of bytes in the largest unit it makes at least one of, as disks are sold. */
-function bytesText(bytes: number) {
+export function bytesText(bytes: number) {
   const { unit, bytes: ofUnit } = UNITS.find((each) => bytes >= each.bytes) ?? { unit: "byte", bytes: 1 };
   return formatNumber(bytes / ofUnit, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 });
 }
@@ -56,7 +51,8 @@ const isToday = (at: number) => new Date(at).toDateString() === new Date().toDat
 
 const startedText = (at: number) => (isToday(at) ? clockToTheSecond : dayAndClock).format(at);
 
-function outcomeText({ refused, placeToList, endedAt, sent, received }: SandboxConnection) {
+/** Why the proxy refused a connection, as the owner is told. */
+export function refusalText(refused: ConnectionRefusal, placeToList: string | null) {
   switch (refused) {
     case "closed":
       return words.refusedUnlisted;
@@ -64,21 +60,23 @@ function outcomeText({ refused, placeToList, endedAt, sent, received }: SandboxC
       return placeToList === null ? words.refusedNowhere : words.refusedOwnNetworks;
     case "not-reached":
       return words.notReached;
-    case null:
-      return endedAt === null ? words.open : words.carried(bytesText(sent), bytesText(received));
   }
 }
 
+function outcomeText({ refused, placeToList, endedAt, sent, received }: SandboxConnection) {
+  if (refused !== null) return refusalText(refused, placeToList);
+  return endedAt === null ? words.open : words.carried(bytesText(sent), bytesText(received));
+}
+
 /** Lists the place that would have let a refused connection through, where there is one, for the sandbox to reach it from then on. */
-function AllowPlace({ owner, setting, asked }: { owner: SandboxOwner; setting: SandboxSetting; asked: SandboxConnection }) {
-  const place = asked.placeToList;
+export function AllowPlace({ owner, setting, place, host }: { owner: SandboxOwner; setting: SandboxSetting; place: string | null; host: string }) {
   if (place === null) return null;
   if (setting.alsoReaches.includes(place)) return <span className="hint sandbox-connection-listed">{words.listed}</span>;
   const full = setting.alsoReaches.length >= ALSO_REACHES_MOST;
   const allow = () => connection.send({ type: "sandbox.set-also-reaches", owner, alsoReaches: [...setting.alsoReaches, place] });
   return (
     <button type="button" disabled={!setting.on || full} data-hint={full ? words.listFull(ALSO_REACHES_MOST) : words.allowHint(place)} onClick={allow}>
-      {place === asked.host ? words.allow : words.allowPlace(place)}
+      {place === host ? words.allow : words.allowPlace(place)}
     </button>
   );
 }
@@ -115,7 +113,7 @@ function ConnectionRow({ owner, setting, asked, askerOf }: { owner: SandboxOwner
       {askerOf && <AskerCell asked={asked} askerOf={askerOf} />}
       <td className="sandbox-connection-outcome">{outcomeText(asked)}</td>
       <td className="sandbox-connection-allow">
-        <AllowPlace owner={owner} setting={setting} asked={asked} />
+        <AllowPlace owner={owner} setting={setting} place={asked.placeToList} host={asked.host} />
       </td>
     </tr>
   );

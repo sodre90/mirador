@@ -417,6 +417,7 @@ export const hints = {
 export const waitingHints: Record<WaitingFor, string> = {
   permission: "Needs you: the agent waits for you to approve a tool.",
   question: "Needs you: the agent asked you a question on the canvas.",
+  network: "Needs you: its sandbox holds a connection until you allow or refuse the place it wants to reach.",
   finished: "Done: the turn ended while you were looking elsewhere. Opening the conversation clears this.",
   error: "Failed: the turn stopped with an error while you were looking elsewhere. Opening the conversation clears this.",
   unread: "Unread: you marked it to come back to. Opening the conversation clears this.",

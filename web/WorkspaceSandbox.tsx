@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch } from "react";
 import type { Conversation, Profile, Workspace } from "../shared/model.ts";
 import { holdsTooMany, NO_SANDBOX, ofSandbox, roomSandbox, setupOf, workspaceSandbox, type HeldChange, type SandboxBlocker, type SandboxFolders, type SandboxSetting, type SandboxSetup, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
+import type { NetworkQuestion } from "../shared/sandbox-network.ts";
 import { placedBelow, useClosing } from "./BarMenu.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
@@ -218,10 +219,12 @@ export interface ConversationSandbox {
   imageFile: ImageFileOfSandbox | null;
   /** The workspace's sandbox, as its owner set it. */
   setting: SandboxSetting;
+  /** The owner's questions about places the conversation's connections wait on in the sandbox, or were refused at for now. */
+  networkQuestions: NetworkQuestion[];
 }
 
 export function conversationSandboxOf(
-  state: Pick<AppState, "workspaces" | "rooms" | "conversations" | "roomConversations" | "heldChanges" | "sandboxesHoldingTooMany" | "sandboxSetups" | "sandboxImageFiles">,
+  state: Pick<AppState, "workspaces" | "rooms" | "conversations" | "roomConversations" | "heldChanges" | "sandboxesHoldingTooMany" | "sandboxSetups" | "sandboxImageFiles" | "networkQuestions">,
   { id, workspaceId, roomId, outsideSandbox }: Conversation,
 ): ConversationSandbox {
   const owner = workspaceSandbox(workspaceId);
@@ -236,6 +239,7 @@ export function conversationSandboxOf(
     setup: setupOf(state.sandboxSetups, roomId === undefined ? owner : roomSandbox(roomId)),
     imageFile: sandboxed ? imageFileOfSandbox(state, owner) : null,
     setting,
+    networkQuestions: sandboxed ? state.networkQuestions.filter((question) => ofSandbox(owner)(question) && question.conversationId === id) : [],
   };
 }
 

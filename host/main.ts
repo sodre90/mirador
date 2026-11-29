@@ -85,6 +85,8 @@ import { computersOwnOnLinux } from "./sandbox/podman.ts";
 import { appleEnginesHere, linuxEnginesHere } from "./sandbox/engines.ts";
 import { belongsToSandbox, Sandboxes } from "./sandbox/sandboxes.ts";
 import { SandboxNetworkLog } from "./sandbox/network-log.ts";
+import { askerOf, NetworkQuestions } from "./sandbox/network-questions.ts";
+import { ALSO_REACHES_MOST } from "../shared/sandbox-places.ts";
 import type { SandboxControl } from "./sandbox/sandbox-control.ts";
 import { WorkspaceSandboxes } from "./workspace-sandbox.ts";
 import { otherSandboxesOf, SandboxFolderService } from "./sandbox-folders.ts";
@@ -307,7 +309,27 @@ const belongsToSandboxOf = (owner: SandboxOwner, conversationId: string) => {
   const conversation = store.findConversation(conversationId);
   return conversation !== undefined && belongsToSandbox(conversation, owner);
 };
-const sandboxNetworkLog = new SandboxNetworkLog(store, belongsToSandboxOf);
+const sandboxNetworkLog = new SandboxNetworkLog(store, belongsToSandboxOf, (owner, conversationIds) => hub.broadcast({ type: "sandbox.network-written", owner, conversationIds }));
+const networkQuestions = new NetworkQuestions({
+  allow: (owner, place) => {
+    const setting = sandboxSettingOf(owner);
+    if (!setting?.on || setting.alsoReaches.length >= ALSO_REACHES_MOST) return false;
+    const alsoReaches = [...setting.alsoReaches, place];
+    if (owner.kind === "room") rooms.setSandboxAlsoReaches(owner.id, alsoReaches);
+    else workspaceSandboxes.setAlsoReaches(owner.id, alsoReaches);
+    return true;
+  },
+  changed: (questions, conversationIds) => {
+    hub.broadcast({ type: "sandbox.network-questions", questions });
+    conversations.republishAll(conversationIds);
+  },
+  asked: ({ owner, conversationId, place }) => {
+    const reason = { kind: "permission", ask: { kind: "network", place } } as const;
+    if (conversationId !== null) return notifications.notify(conversationId, reason);
+    const room = owner.kind === "room" ? store.findRoom(owner.id) : undefined;
+    if (room) notifications.roomTaskHeld(room, reason);
+  },
+}, Date.now, config.networkHoldMs);
 const sandboxes = new Sandboxes(enginesHere.launcher, {
   dataDir: config.dataDir,
   places: {
@@ -344,7 +366,13 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
   heldChanged: (owner, changes, full) => hub.broadcast({ type: "sandbox.held-changes", owner, changes, full }),
   foldersOf: (owner) => store.sandboxFoldersOf(owner),
   reachOf: (owner) => reachWhileOn(sandboxSettingOf(owner)),
-  networkWatchOf: (owner, broughtAgent) => sandboxNetworkLog.watchOf(owner, broughtAgent),
+  networkWatchOf: (owner, broughtAgent) => ({
+    ...sandboxNetworkLog.watchOf(owner, broughtAgent),
+    held: (asked, refusal, place) => {
+      const asker = askerOf(owner, broughtAgent, asked.asker, belongsToSandboxOf);
+      return asker ? networkQuestions.held(owner, asker, asked, refusal, place) : Promise.resolve("not-asked");
+    },
+  }),
   otherSandboxes: (owner) => otherSandboxesOf(store, owner),
   agentsVmChanged: (owner) => sandboxFolders.vmChanged(owner),
   runtimeChanged: () => hub.broadcast({ type: "settings.sandbox-engines", sandboxEngines: sandboxEnginesNow() }),
@@ -361,10 +389,17 @@ const sandboxControl: SandboxControl = {
   launchForBrought: (call) => sandboxes.launchForBrought(call),
   stopBrought: (owner, agentId) => sandboxes.stopBrought(owner, agentId),
   turnEnded: (owner) => sandboxes.turnEnded(owner),
-  networkChanged: (owner) => sandboxes.networkChanged(owner),
-  ownerLeft: (owner) => sandboxes.ownerLeft(owner),
+  networkChanged: (owner) => {
+    sandboxes.networkChanged(owner);
+    networkQuestions.reachChanged(owner, sandboxSettingOf(owner));
+  },
+  ownerLeft: (owner) => {
+    networkQuestions.reachChanged(owner, undefined);
+    return sandboxes.ownerLeft(owner);
+  },
   ownerGone: (owner) => {
     sandboxFolders.ownerGone(owner);
+    networkQuestions.reachChanged(owner, undefined);
     return sandboxes.ownerGone(owner);
   },
 };
@@ -438,6 +473,7 @@ watch.hearRoomMachinesWith({
   heard: (machineId, message) => broughtAgents.heard(machineId, message),
 });
 conversations.followsBroughtTasksOf(broughtAgents);
+conversations.followsNetworkAsksOf(networkQuestions);
 conversations.hearTurnsWith({
   turnStarted: (conversationId, turnSeq) => {
     rooms.turnStarted(conversationId, turnSeq);
@@ -494,7 +530,7 @@ hub.whenRunningTurnsCounted((count) => keepAwake.setRunningTurns(count));
 const settingsImport = new SettingsImport({ dataDir: config.dataDir, store, hub, profiles, conversations, workspaceSandboxes, plugins, pluginSettings });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
     console.log(`${edited} changed, so the page is built again`);

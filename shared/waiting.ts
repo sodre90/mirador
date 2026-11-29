@@ -1,12 +1,14 @@
 import type { Conversation, WaitingFor } from "./model.ts";
 import type { RoomApproval, RoomJoiner, RoomTaskApproval } from "./rooms.ts";
 import type { HeldChange } from "./sandbox.ts";
+import type { NetworkQuestion } from "./sandbox-network.ts";
 
 export type WaitingTone = "decision" | "failed" | "done" | "unread";
 
 export const waitingTones: Record<WaitingFor, WaitingTone> = {
   permission: "decision",
   question: "decision",
+  network: "decision",
   error: "failed",
   finished: "done",
   unread: "unread",
@@ -58,6 +60,7 @@ export interface RoomsWaiting {
   roomConversations: Conversation[];
   roomJoiners: RoomJoiner[];
   heldChanges: HeldChange[];
+  networkQuestions: Pick<NetworkQuestion, "owner">[];
 }
 
 /** What a room waits on you for, the most pressing first: an answer an agent or a person's task is stuck on, an agent config change its sandbox holds, then someone at its door. */
@@ -67,13 +70,15 @@ const mostPressingPerRoom = (waits: [string, RoomWait][]): ReadonlyMap<string, R
 
 /**
  * The rooms that wait for you, each with what it waits for most: an agent's request or question for you to answer, a
- * person's task for you to allow, a change its sandbox holds, or someone at its door. Only the owner's page holds the
- * agents' conversations, whose questions the owner alone answers, and is told of held changes and of the door.
+ * person's task for you to allow, a place an agent's connection waits on in its sandbox, a change its sandbox holds, or
+ * someone at its door. Only the owner's page holds the agents' conversations, whose questions the owner alone answers,
+ * and is told of the places, of held changes and of the door.
  */
-export const roomsWaitingFor = ({ you, roomApprovals, roomTasksWaiting, roomConversations, roomJoiners, heldChanges }: RoomsWaiting) =>
+export const roomsWaitingFor = ({ you, roomApprovals, roomTasksWaiting, roomConversations, roomJoiners, heldChanges, networkQuestions }: RoomsWaiting) =>
   mostPressingPerRoom([
     ...[...roomApprovals, ...roomTasksWaiting].filter(({ approvers }) => you !== null && approvers.includes(you)).map(({ roomId }): [string, RoomWait] => [roomId, "answer"]),
     ...roomConversations.flatMap(({ roomId, waitingFor }): [string, RoomWait][] => (roomId && waitingFor === "question" ? [[roomId, "answer"]] : [])),
+    ...networkQuestions.flatMap(({ owner }): [string, RoomWait][] => (owner.kind === "room" ? [[owner.id, "answer"]] : [])),
     ...heldChanges.flatMap(({ owner }): [string, RoomWait][] => (owner.kind === "room" ? [[owner.id, "held-change"]] : [])),
     ...roomJoiners.map(({ roomId }): [string, RoomWait] => [roomId, "door"]),
   ]);

@@ -24,6 +24,7 @@ import { agentStandIn, shownOnRoomCanvas, type Room, type RoomApproval, type Roo
 import type { RoomReading } from "../shared/room-reading.ts";
 import type { BroughtAgentHere, BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import type { RoomQuestionVotes } from "../shared/room-votes.ts";
+import type { NetworkQuestion } from "../shared/sandbox-network.ts";
 import { NO_SANDBOX_ENGINES, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type OwnedSetup, type SandboxEngines, type SandboxFolders, type SandboxOwner } from "../shared/sandbox.ts";
 import type { SandboxImageFile } from "../shared/sandbox-file.ts";
 
@@ -143,6 +144,8 @@ export interface AppState {
   sandboxSetups: OwnedSetup[];
   /** The agent config file changes sandboxed agents made, held for the owner's answer. */
   heldChanges: HeldChange[];
+  /** The places sandboxes' connections wait to reach until the owner answers. */
+  networkQuestions: NetworkQuestion[];
   /** The rooms and workspaces whose sandbox stopped as they hold as many changes as one may. */
   sandboxesHoldingTooMany: SandboxOwner[];
   /** The folders of this computer each room or workspace gave its sandbox. */
@@ -323,6 +326,7 @@ export const initialState: AppState = {
   waitingToJoin: [],
   sandboxSetups: [],
   heldChanges: [],
+  networkQuestions: [],
   sandboxesHoldingTooMany: [],
   sandboxFolders: [],
   sandboxImageFiles: [],
@@ -589,6 +593,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         roomJoiners: message.roomJoiners,
         sandboxSetups: message.sandboxSetups ?? [],
         heldChanges: message.heldChanges,
+        networkQuestions: message.networkQuestions,
         sandboxesHoldingTooMany: message.sandboxesHoldingTooMany,
         sandboxFolders: message.sandboxFolders,
         sandboxImageFiles: message.sandboxImageFiles,
@@ -955,6 +960,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, sandboxSetups: [...state.sandboxSetups.filter(({ owner }) => !sameOwner(owner, message.owner)), { owner: message.owner, setup: message.setup }] };
     case "sandbox.held-changes":
       return { ...state, ...withHeldChangesOf(state, message.owner, message.changes, message.full) };
+    case "sandbox.network-questions":
+      return { ...state, networkQuestions: message.questions };
     case "sandbox.folders":
       return { ...state, sandboxFolders: [...state.sandboxFolders.filter(({ owner }) => !sameOwner(owner, message.folders.owner)), message.folders] };
     case "sandbox.image-file":
@@ -964,6 +971,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "sandbox.held-change-text":
     case "sandbox.kept":
     case "sandbox.network-listed":
+    case "sandbox.turn-network":
+    case "sandbox.network-written":
     case "sandbox.folder-added":
     case "sandbox.folder-access-set":
       return state;
