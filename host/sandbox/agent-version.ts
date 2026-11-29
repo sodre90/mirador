@@ -23,15 +23,28 @@ const environmentOf = (profile: Profile, claudeProgramSetting: string) => {
   }
 };
 
-/** The agent kinds the agents of these profiles run in a sandbox, at the versions of their programs on this computer, each once. */
-export async function agentToolsOf(profiles: Profile[], claudeProgramSetting: string): Promise<AgentTools[]> {
+/** A profile whose agents run in sandboxes, with its agent kind at the version of its program on this computer. */
+export interface ProfileTools {
+  profileId: string;
+  tools: AgentTools;
+}
+
+/** Each of these profiles whose agents run in a sandbox, with its agent kind at the version of its program on this computer. */
+export async function agentToolsByProfile(profiles: Profile[], claudeProgramSetting: string): Promise<ProfileTools[]> {
   const found = await Promise.all(
-    profiles.map(async ({ harness, ...profile }) => {
+    profiles.map(async (profile) => {
+      const { id, harness } = profile;
       if (!runsInSandbox(harness)) return [];
-      const environment = environmentOf({ harness, ...profile }, claudeProgramSetting);
+      const environment = environmentOf(profile, claudeProgramSetting);
       const version = environment && (await agentVersionIn(harness, environment));
-      return version ? [{ harness, version }] : [];
+      return version ? [{ profileId: id, tools: { harness, version } }] : [];
     }),
   );
-  return [...new Map(found.flat().map((image) => [`${image.harness}-${image.version}`, image])).values()];
+  return found.flat();
+}
+
+/** The agent kinds the agents of these profiles run in a sandbox, at the versions of their programs on this computer, each once. */
+export async function agentToolsOf(profiles: Profile[], claudeProgramSetting: string): Promise<AgentTools[]> {
+  const found = await agentToolsByProfile(profiles, claudeProgramSetting);
+  return [...new Map(found.map(({ tools }) => [`${tools.harness}-${tools.version}`, tools])).values()];
 }

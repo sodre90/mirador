@@ -12,7 +12,8 @@
  * FAKE_CONTAINER_UNPACK_HELD_BY, at 60% of its unpacking; with FAKE_CONTAINER_INSTALLER_PULL_HELD_BY, the pull of the
  * Node.js image tools are installed with stops at 40% too. The check of an owner's base image, noted in checks.log, finds
  * all the agents need but in one whose name has lacks-git in it; with FAKE_CONTAINER_CHECK_HELD_BY, that of one whose
- * name has slow-check in it waits for that file.
+ * name has slow-check in it waits for that file. Every image is a 50 MB download, and `system status` names no storage
+ * folder, so the room an image takes on disk is that download.
  */
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,6 +29,7 @@ interface State {
 }
 
 const AGENT = join(import.meta.dirname, "fake-acp-agent.ts");
+const DOWNLOAD_BYTES = 50_000_000;
 const HELD_PLACES_IN_VM = "/mirador/sandbox/held-places.ts";
 const HELD_PLACES_HERE = join(import.meta.dirname, "../host/sandbox/in-vm/held-places.ts");
 
@@ -110,9 +112,11 @@ async function pull(name: string) {
   change((state) => void (state.images.includes(name) || state.images.push(name)));
 }
 
-function inspect(name: string) {
-  if (!read().images.includes(name)) process.exit(1);
-  console.log(JSON.stringify([{ name, index: { digest: `sha256:${new Bun.CryptoHasher("sha256").update(name).digest("hex")}` } }]));
+function inspect(names: string[]) {
+  const { images } = read();
+  if (!names.every((name) => images.includes(name))) process.exit(1);
+  const inspected = names.map((name) => ({ name, index: { digest: `sha256:${new Bun.CryptoHasher("sha256").update(name).digest("hex")}` }, variants: [{ size: DOWNLOAD_BYTES }] }));
+  console.log(JSON.stringify(inspected));
 }
 
 async function checkImage() {
@@ -181,7 +185,7 @@ switch (command) {
   case "image":
     if (sub === "list") console.log(JSON.stringify(read().images.map((reference) => ({ reference }))));
     if (sub === "pull") await pull(args.at(-1)!);
-    if (sub === "inspect") inspect(args[2]!);
+    if (sub === "inspect") inspect(args.slice(2));
     if (sub === "delete") change((state) => (state.images = state.images.filter((name) => !args.slice(2).includes(name))));
     break;
   case "run":

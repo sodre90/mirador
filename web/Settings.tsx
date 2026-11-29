@@ -2,7 +2,8 @@ import { knownEditorIds, knownEditorNames, type EditorSetting, type EditorState 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { PUSH_RELAY_CHOICES, pushRelayChoiceOf, pushRelayHost, type PushRelayChoice, type PushRelayRequest, type PushRelaySetting } from "../shared/push.ts";
 import { saveSetting } from "./saved-setting.ts";
-import { CONVERSATIONS_SHOWN_CHOICES, OLDER_AFTER_CHOICES, SIDE_CHAT_ACCESS_CHOICES, type CanvasUse, type KeepAwake, type KeepDeletedCanvas, type OlderAfter, type ConversationsShown, type ClaudeProgram, type Person, type Profile, type PromptTemplate, type SideChatAccess } from "../shared/model.ts";
+import { CONVERSATIONS_SHOWN_CHOICES, OLDER_AFTER_CHOICES, SIDE_CHAT_ACCESS_CHOICES, type CanvasUse, type KeepAwake, type KeepDeletedCanvas, type OlderAfter, type ConversationsShown, type ClaudeProgram, type Person, type Profile, type PromptTemplate, type SideChatAccess, type Workspace } from "../shared/model.ts";
+import type { Room } from "../shared/rooms.ts";
 import { LONGEST_PERSON_NAME, personName } from "../shared/person-names.ts";
 import type { VoiceSettings as VoiceSettingsValue } from "../shared/voice.ts";
 import type { VoiceEngineStatus } from "../shared/voice-engine.ts";
@@ -31,6 +32,7 @@ import { NewerVersionNote, UpdateCheckButton } from "./NewerVersion.tsx";
 import { machineColorStyleLabels, setMachineColorStyle, useMachineColorStyle } from "./machine-colors.ts";
 import { profilePictureDataUrl } from "./profile-picture.ts";
 import { PromptTemplateSettings } from "./PromptTemplates.tsx";
+import { SandboxDiskSettings } from "./SandboxDiskSettings.tsx";
 import { arrangements, paneLabels, sameSlots, type HideablePane, type LayoutDefault, type PaneId, type Slots } from "./layout.ts";
 import {
   changeShellAppearance,
@@ -136,6 +138,8 @@ export function SettingsDialog({
   voiceSettings,
   voiceEngine,
   profiles,
+  workspaces,
+  rooms,
   version,
   newerVersion,
   configFile,
@@ -171,6 +175,8 @@ export function SettingsDialog({
   voiceSettings: VoiceSettingsValue;
   voiceEngine: VoiceEngineStatus;
   profiles: Profile[];
+  workspaces: Workspace[];
+  rooms: Room[];
   version: string;
   newerVersion: NewerVersion | null;
   configFile: ConfigFileStatus | null | undefined;
@@ -218,6 +224,7 @@ export function SettingsDialog({
         <AgentSettings claudeProgram={claudeProgram} />
         <KeepAwakeSettings keepAwake={keepAwake} />
         <SandboxEngineSettings engines={sandboxEngines} baseImage={sandboxBaseImage} startsAfresh={sandboxStartsAfresh} />
+        <SandboxDiskSettings workspaces={workspaces} rooms={rooms} profiles={profiles} />
       </>
     ),
     voice: () => <VoiceSettings settings={voiceSettings} engine={voiceEngine} profiles={profiles} />,

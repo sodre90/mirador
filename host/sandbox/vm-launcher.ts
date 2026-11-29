@@ -70,6 +70,13 @@ export interface OwnBase {
   content: string;
 }
 
+/** An image here, by a name the runtime lists it by, and the room it takes on disk: only its download's where the runtime keeps the rest out of reach. */
+export interface ImageOnDisk {
+  name: string;
+  bytes: number;
+  downloadSize: boolean;
+}
+
 /** An agent run in a sandbox's VM as an unprivileged user that can't regain root, in its folder, with only the environment it is given. */
 export interface AgentInVm {
   vm: string;
@@ -115,9 +122,16 @@ export interface VmLauncher {
   removeSetupImages(owner: SandboxOwner, kept: string | null): Promise<void>;
   /**
    * The image a throwaway container runs on is here: pulled only where it is not, so one here serves with no registry
-   * in reach, the pull's start and how far it got told where the runtime says. Throws SetupFailed where the pull fails.
+   * in reach, the pull's start and how far it got told where the runtime says. Whether it pulled; throws SetupFailed
+   * where the pull fails.
    */
-  installerImage(image: string, progress: (pulled: SandboxSetup) => void): Promise<void>;
+  installerImage(image: string, progress: (pulled: SandboxSetup) => void): Promise<boolean>;
+  /** Every image here by each name the runtime lists it by, with the room it takes on disk. */
+  imagesOnDisk(): Promise<ImageOnDisk[]>;
+  /** Whether an image of this name is here. */
+  hasImage(name: string): Promise<boolean>;
+  /** Removes the image of this name; throws SetupFailed, with what the runtime said, where it doesn't. */
+  removeImage(name: string): Promise<void>;
   /** Runs a throwaway container to its end: its exit code and what it said. */
   runOnce(run: ThrowawayRun, timeoutMs: number): Promise<{ exitCode: number; output: string }>;
   /** Starts the VM, once its first process says it is ready; throws SandboxNotReady where it does not get there. */

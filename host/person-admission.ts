@@ -367,6 +367,8 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "sandbox.answer-held-change": OWNER_ONLY,
   "sandbox.answer-image-file": OWNER_ONLY,
   "sandbox.held-change-text": OWNER_ONLY,
+  "sandbox.list-kept": OWNER_ONLY,
+  "sandbox.remove-kept": OWNER_ONLY,
   "sandbox.add-folder": OWNER_ONLY,
   "sandbox.set-folder-access": OWNER_ONLY,
   "sandbox.remove-folder": OWNER_ONLY,

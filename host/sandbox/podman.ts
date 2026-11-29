@@ -8,7 +8,7 @@ import { containerCli, lastLineOf, type ContainerCli } from "./container-cli.ts"
 import { droppedTo, environmentFlags, execProcessEnvironment, readByTool } from "./exec-environment.ts";
 import { BASE_RECIPE, baseImageOf, BUILD_TIMEOUT_MS, buildProgress, buildSetupImage, DEFAULT_BASE_PATH, defaultBaseTag, isMiradorsBase, mustRun, pulledOrHere, PULL_TIMEOUT_MS } from "./image.ts";
 import { isOwnersOtherSetupImage, type SetupBuild } from "./image-setup.ts";
-import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, withoutTrailingSlash, type AgentInVm, type Mount, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
+import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, VM_READY_LINE, withoutTrailingSlash, type AgentInVm, type ImageOnDisk, type Mount, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
 
 const READY_WITHIN_S = 30;
 /** The first start of an image as the agent user's own may copy its files for that user, which takes a while. */
@@ -167,6 +167,15 @@ export function imageNamesIn(listed: string): string[] {
   }
 }
 
+/** The images `podman images --format json` lists, `[{ Names, Size }]`, by each of their names, with the room each takes. */
+export function podmanImagesIn(listed: string): ImageOnDisk[] {
+  return (arrayIn<{ Names?: unknown; Size?: unknown }>(listed) ?? []).flatMap(({ Names, Size }) =>
+    Array.isArray(Names) && typeof Size === "number"
+      ? Names.filter((name): name is string => typeof name === "string").map((name) => ({ name, bytes: Size, downloadSize: false }))
+      : [],
+  );
+}
+
 const imageExists = async (cli: ContainerCli, image: string) => (await cli.run(["image", "exists", image])).exitCode === 0;
 
 /** The owner's base image as `podman image inspect --format json` gives it, `[{ Id }]`: run by its ID, which is its content. */
@@ -288,9 +297,22 @@ export class Podman implements VmLauncher {
   /** Podman's pull says nothing of how far it got that is read here: only that it started. */
   async installerImage(image: string, progress: (pulled: SandboxSetup) => void) {
     const cli = this.usable();
-    if (await imageExists(cli, image)) return;
+    if (await imageExists(cli, image)) return false;
     progress({ stage: "pulling-image" });
     await mustRun(cli, ["pull", "--quiet", image], { timeoutMs: PULL_TIMEOUT_MS });
+    return true;
+  }
+
+  async imagesOnDisk() {
+    return podmanImagesIn((await this.usable().run(["images", "--format", "json"])).stdout);
+  }
+
+  async hasImage(name: string) {
+    return imageExists(this.usable(), name);
+  }
+
+  async removeImage(name: string) {
+    await mustRun(this.usable(), ["image", "rm", name]);
   }
 
   async runOnce(run: ThrowawayRun, timeoutMs: number) {

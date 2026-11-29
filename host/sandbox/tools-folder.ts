@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { SandboxedHarness, SandboxSetup, SandboxTool } from "../../shared/sandbox.ts";
 import { lastLineOf } from "./container-cli.ts";
+import { diskUsageOf } from "./disk-usage.ts";
 import type { Mount, ThrowawayRun, VmLauncher } from "./vm-launcher.ts";
 
 /** Where every VM sees the tools folder, read-only: Mirador's guard, Bun and each agent kind's programs, at their versions. */
@@ -62,6 +63,9 @@ const NODE_IMAGE = `docker.io/library/node:${NODE_MAJOR}-bookworm-slim`;
 /** Alpine's packages hold the static libraries the guard links. */
 const GUARD_BUILD_IMAGE = "docker.io/library/alpine:3.22";
 
+/** The images the tools' installers run on, by full name. */
+export const INSTALLER_IMAGES = [NODE_IMAGE, GUARD_BUILD_IMAGE];
+
 /** Each kind's npm package and its program, and whether that is a program of its own, not a script that Node.js runs. */
 const AGENT_PACKAGES: Record<SandboxedHarness, { npmPackage: string; program: string; native: boolean }> = {
   claude: { npmPackage: "@anthropic-ai/claude-code", program: "claude", native: true },
@@ -103,6 +107,18 @@ function installOf(tool: SandboxTool): { folder: string; run: ThrowawayRun } {
 export const TOOLS_OF_EVERY_VM: SandboxTool[] = [{ kind: "guard" }, { kind: "bun", version: Bun.version }, { kind: "node", version: NODE_MAJOR }];
 
 export const toolOfAgent = ({ harness, version }: AgentTools): SandboxTool => ({ kind: harness, version });
+
+/** The folder of the tools folder a tool is installed in. */
+export const toolFolderOf = (tool: SandboxTool) => installOf(tool).folder;
+
+const VERSIONED_KINDS = ["bun", "node", "claude", "pi"] as const;
+
+/** The tool installed in a folder of the tools folder, by the folder's name, a guard of any build among them; null for any other. */
+export function toolInFolder(folder: string): SandboxTool | null {
+  if (folder.startsWith("guard-")) return { kind: "guard" };
+  const kind = VERSIONED_KINDS.find((each) => folder.startsWith(`${each}-`) && folder.length > each.length + 1);
+  return kind ? { kind, version: folder.slice(kind.length + 1) } : null;
+}
 
 export class ToolInstallFailed extends Error {}
 
@@ -170,6 +186,19 @@ export class ToolsFolder {
       throw new ToolInstallFailed(`fetching ${shortImageName(image)}: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (last) told({});
+  }
+
+  /** Each tool here by its folder, with the room it takes; what an install under way or cut short leaves is none. */
+  async onDisk(): Promise<{ folder: string; tool: SandboxTool | null; bytes: number }[]> {
+    const folders = (await readdir(this.root).catch(() => [] as string[])).filter((name) => !name.startsWith("."));
+    const used = await diskUsageOf(folders.map((folder) => join(this.root, folder)));
+    return folders.map((folder) => ({ folder, tool: toolInFolder(folder), bytes: used.get(join(this.root, folder)) ?? 0 }));
+  }
+
+  /** Removes the tool installed in this folder of the tools folder; no VM may be running. */
+  async remove(folder: string) {
+    if (basename(folder) !== folder || folder.startsWith(".")) return;
+    await rm(join(this.root, folder), { recursive: true, force: true });
   }
 
   /** Removes every tool but these, and what an install cut short left; no VM may be running. */

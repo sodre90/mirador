@@ -962,6 +962,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "room.sandbox-checked":
     case "workspace.sandbox-checked":
     case "sandbox.held-change-text":
+    case "sandbox.kept":
     case "sandbox.folder-added":
     case "sandbox.folder-access-set":
       return state;

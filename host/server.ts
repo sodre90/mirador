@@ -119,7 +119,7 @@ import { showWithNotifySend } from "./notify-send.ts";
 import type { StatuslineService } from "./statusline.ts";
 import type { Sandboxes } from "./sandbox/sandboxes.ts";
 import type { WorkspaceSandboxes } from "./workspace-sandbox.ts";
-import type { SandboxFolderService } from "./sandbox-folders.ts";
+import { sandboxesOnOf, type SandboxFolderService } from "./sandbox-folders.ts";
 import type { Store } from "./store.ts";
 import type { TerminalService } from "./terminals.ts";
 import { VoiceUnavailable, type Voice } from "./voice/voice.ts";
@@ -132,6 +132,8 @@ import { described, englishProblem, HostProblemError, problemFieldsOf, problemOf
 import { conversationCanvasToken } from "./canvas-token.ts";
 import { isImageName, isSandboxNetwork, isSandboxOwner, roomSandbox, workspaceSandbox, type SandboxEngines, type SandboxKind, type SandboxOwner } from "../shared/sandbox.ts";
 import { imageIn, isSandboxFileAnswer } from "../shared/sandbox-file.ts";
+import { isSandboxKept, type SandboxDisk, type SandboxKept } from "../shared/sandbox-disk.ts";
+import { agentToolsByProfile } from "./sandbox/agent-version.ts";
 import type { SandboxImageFiles } from "./sandbox-image-files.ts";
 
 export interface HostServices {
@@ -139,7 +141,7 @@ export interface HostServices {
   store: Store;
   hub: Hub;
   conversations: ConversationService;
-  sandboxes: Pick<Sandboxes, "setupStates" | "heldChanges" | "holdingTooMany" | "heldChangeText">;
+  sandboxes: Pick<Sandboxes, "setupStates" | "heldChanges" | "holdingTooMany" | "heldChangeText" | "keptOnDisk" | "removeKept">;
   /** The engines of sandboxes Mirador found as it started, each as it says now, the one it uses since, and the one chosen. */
   sandboxEngines: { now(): SandboxEngines; askAgain(): Promise<boolean> };
   canvas: CanvasService;
@@ -1441,6 +1443,17 @@ export function startServer(services: HostServices) {
       .forEach(({ id }) => rooms.sandboxImageChanged(id));
   }
 
+  /** What Mirador keeps for sandboxes, once what was asked removed went, where something was; what went wrong where it didn't, or where nothing could be listed. */
+  async function keptForSandboxes(removed: SandboxKept | null): Promise<{ disk: SandboxDisk | null; problem: string | null }> {
+    try {
+      const problem = removed ? await sandboxes.removeKept(removed) : null;
+      const disk = await sandboxes.keptOnDisk(sandboxesOnOf(store), await agentToolsByProfile(store.listProfiles(), store.claudeProgramSetting()));
+      return { disk, problem };
+    } catch (error) {
+      return { disk: null, problem: messageOf(error) };
+    }
+  }
+
   async function askSandboxEnginesAgain() {
     if (await sandboxEngines.askAgain()) tellSandboxEngines();
   }
@@ -2407,6 +2420,11 @@ export function startServer(services: HostServices) {
       case "sandbox.held-change-text":
         if (!isSandboxOwner(message.owner)) throw new Error("A held change belongs to a room's or a workspace's sandbox.");
         return reply({ type: "sandbox.held-change-text", requestId: message.requestId, text: sandboxes.heldChangeText(message.owner, message.changeId) });
+      case "sandbox.list-kept":
+        return void keptForSandboxes(null).then((kept) => reply({ type: "sandbox.kept", requestId: message.requestId, ...kept }));
+      case "sandbox.remove-kept":
+        if (!isSandboxKept(message.kept)) throw new Error("Something kept for sandboxes is an image, by its name, or a tool, by its folder.");
+        return void keptForSandboxes(message.kept).then((kept) => reply({ type: "sandbox.kept", requestId: message.requestId, ...kept }));
       case "sandbox.add-folder":
         if (!isSandboxOwner(message.owner) || typeof message.path !== "string" || typeof message.writable !== "boolean") throw new Error("A folder is added to a room's or a workspace's sandbox, by its path, read-only or read and write.");
         return reply({ type: "sandbox.folder-added", requestId: message.requestId, refused: await sandboxFolders.add(message.owner, message.path, message.writable) });

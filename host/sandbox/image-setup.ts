@@ -51,6 +51,15 @@ export const isOwnersOtherSetupImage = (name: string, owner: SandboxOwner, kept:
   return last.startsWith(start) && HASH.test(last.slice(start.length)) && last !== kept;
 };
 
+/** Whose setup built an image, by its name as the runtime lists it; null for an image no setup built. */
+export function ownerOfSetupImage(name: string): SandboxOwner | null {
+  const last = name.split("/").at(-1)!;
+  if (!last.startsWith(`${SETUP_IMAGE_NAME}:`)) return null;
+  const named = /^(room|workspace)-(.+)-([0-9a-f]+)$/.exec(last.slice(SETUP_IMAGE_NAME.length + 1));
+  if (!named || !HASH.test(named[3]!)) return null;
+  return named[1] === "room" ? { kind: "room", id: named[2]! } : { kind: "workspace", id: named[2]! };
+}
+
 /** The last of what a failed build said, enough to tell which command failed and why. */
 export const lastOfBuild = (output: string) =>
   output

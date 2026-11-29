@@ -1153,6 +1153,8 @@ export function App() {
           voiceSettings={state.voiceSettings}
           voiceEngine={state.voiceEngine}
           profiles={state.profiles}
+          workspaces={state.workspaces}
+          rooms={state.rooms}
           version={state.version}
           newerVersion={state.newerVersion}
           configFile={state.configFile}

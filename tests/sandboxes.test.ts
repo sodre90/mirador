@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { HELD_CHANGES_MOST, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type ImageSetup, type OwnedSetup, type SandboxAvailability, type SandboxNetwork, type SandboxNotReadyWhy, type SandboxOwner, type SandboxSetup, type SetupStep } from "../shared/sandbox.ts";
 import { englishProblem } from "../shared/host-problems.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
-import { BASE_IMAGE_NAME, BASE_RECIPE } from "../host/sandbox/image.ts";
+import { BASE_IMAGE_NAME, BASE_RECIPE, defaultBaseTag } from "../host/sandbox/image.ts";
 import { BUN_IN_VM, GUARD_IN_VM, NODE_FOLDER_IN_VM, toolsFolderOf } from "../host/sandbox/tools-folder.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
@@ -14,6 +14,7 @@ import { agentCheckFinding, checkFinding, FakeContainerCli, imageOfRun, isAgentC
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
+import type { KeptOnDisk } from "../shared/sandbox-disk.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "room-sandboxes-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -1125,6 +1126,104 @@ describe("a sandbox's setup steps", () => {
     expect(setups.at(-1)?.stage).toBe("failed");
     expect(setups.at(-1)?.problem).toStartWith("installing mirador-guard: fetching alpine:3.22: ");
     await sandboxes.stopAll();
+  });
+});
+
+describe("what sandboxes keep on this computer", () => {
+  const CLAUDE = { harness: "claude", version: "2.1.330" } as const;
+  const CLAUDE_TOOL = { kind: "claude", version: "2.1.330" } as const;
+  const OWN_BASE = workspaceSandbox("w2");
+  const NODE_INSTALLER = "docker.io/library/node:22-bookworm-slim";
+  const TEAM_IMAGE = "docker.io/team/dev:1";
+  const UBUNTU = "docker.io/library/ubuntu:24.04";
+  const isReady = (told: OwnedSetup[], owner: SandboxOwner) => told.findLast((each) => sameOwner(each.owner, owner))?.setup.stage === "ready";
+  const keyOf = ({ kept }: KeptOnDisk) => (kept.kind === "tool" ? kept.folder : kept.name);
+
+  function setUp() {
+    const told = hostFor(repository(), (owner) => (sameOwner(owner, OWN_BASE) ? "team/dev:1" : null));
+    const launcher = new FakeVmLauncher();
+    launcher.registry.set(TEAM_IMAGE, "content-of-dev");
+    launcher.installersMissing.add(NODE_INSTALLER);
+    return { ...told, launcher, sandboxes: new Sandboxes(launcher, told.host, IDLE_STOP_MS) };
+  }
+
+  test("are Mirador's base images, the images setups built, those it pulled that weren't here and the tools, each with the room it takes and what uses it", async () => {
+    const { sandboxes, launcher, owned } = setUp();
+    sandboxes.prepareInBackground(ROOM, CLAUDE);
+    await until(() => isReady(owned, ROOM));
+    sandboxes.prepareInBackground(OWN_BASE, null);
+    await until(() => isReady(owned, OWN_BASE));
+    const currentBase = await defaultBaseTag();
+    const setupImage = "mirador-sandbox-setup:room-room-1-0123456789ab";
+    const images: [string, number][] = [[currentBase, 300], ["mirador-sandbox-base:0000000000", 200], [TEAM_IMAGE, 100], [NODE_INSTALLER, 80], [UBUNTU, 50], [setupImage, 70]];
+    images.forEach(([name, bytes]) => launcher.onDisk.set(name, bytes));
+
+    const disk = (await sandboxes.keptOnDisk([ROOM, OWN_BASE], [{ profileId: "builder", tools: CLAUDE }]))!;
+
+    const byKey = new Map(disk.onDisk.map((each) => [keyOf(each), each]));
+    expect(disk.busy).toBeNull();
+    expect(byKey.has(UBUNTU)).toBe(false);
+    expect(byKey.get(currentBase)).toMatchObject({ kept: { kind: "base-image", current: true }, bytes: 300, usedBy: { sandboxes: [ROOM] } });
+    expect(byKey.get("mirador-sandbox-base:0000000000")).toMatchObject({ kept: { kind: "base-image", current: false }, usedBy: { sandboxes: [] } });
+    expect(byKey.get(setupImage)).toMatchObject({ kept: { kind: "setup-image", owner: ROOM }, usedBy: { sandboxes: [] } });
+    expect(byKey.get(TEAM_IMAGE)).toMatchObject({ kept: { kind: "pulled-image" }, usedBy: { sandboxes: [OWN_BASE], toolInstalls: false } });
+    expect(byKey.get(NODE_INSTALLER)).toMatchObject({ kept: { kind: "pulled-image" }, usedBy: { sandboxes: [], toolInstalls: true } });
+    expect(byKey.get("claude-2.1.330")).toMatchObject({ kept: { kind: "tool", tool: CLAUDE_TOOL }, usedBy: { profileIds: ["builder"], everySandbox: false } });
+    expect(byKey.get("node-22")).toMatchObject({ kept: { kind: "tool", tool: { kind: "node", version: "22" } }, usedBy: { profileIds: [], everySandbox: true } });
+  });
+
+  test("that go are made again by the next sandbox that needs them, as what was made of them is forgotten", async () => {
+    const { sandboxes, launcher, owned, host } = setUp();
+    sandboxes.prepareInBackground(ROOM, CLAUDE);
+    await until(() => isReady(owned, ROOM));
+    const currentBase = await defaultBaseTag();
+    launcher.onDisk.set(currentBase, 300);
+    const claudeTools = join(toolsFolderOf(host.dataDir), "claude-2.1.330");
+
+    expect(await sandboxes.removeKept({ kind: "base-image", name: currentBase, current: true })).toBeNull();
+    expect(await sandboxes.removeKept({ kind: "tool", folder: "claude-2.1.330", tool: CLAUDE_TOOL })).toBeNull();
+
+    expect([launcher.imagesRemoved, existsSync(claudeTools)]).toEqual([[currentBase], false]);
+    owned.length = 0;
+    sandboxes.prepareInBackground(ROOM, CLAUDE);
+    await until(() => isReady(owned, ROOM));
+    expect(launcher.basesBuilt).toHaveLength(2);
+    expect(launcher.installed().filter((each) => each === "@anthropic-ai/claude-code@2.1.330")).toHaveLength(2);
+    expect(existsSync(claudeTools)).toBe(true);
+  });
+
+  test("removes nothing while a sandbox is being set up, nor what isn't Mirador's", async () => {
+    const { sandboxes, launcher, owned } = setUp();
+    const currentBase = await defaultBaseTag();
+    launcher.onDisk.set(currentBase, 300);
+    launcher.onDisk.set(UBUNTU, 50);
+    const installs = Promise.withResolvers<void>();
+    launcher.runningOnce = installs.promise;
+    sandboxes.prepareInBackground(ROOM, CLAUDE);
+    await until(() => launcher.ranOnce.length > 0);
+
+    expect((await sandboxes.keptOnDisk([ROOM], []))!.busy).toBe("setting-up");
+    expect(await sandboxes.removeKept({ kind: "base-image", name: currentBase, current: true })).toBeNull();
+    installs.resolve();
+    await until(() => isReady(owned, ROOM));
+    expect(await sandboxes.removeKept({ kind: "pulled-image", name: UBUNTU })).toBeNull();
+    expect(launcher.imagesRemoved).toEqual([]);
+  });
+
+  test.skipIf(!RUNS_SANDBOXES)("removes nothing while a VM runs", async () => {
+    const workspace = repository();
+    const launcher = new FakeVmLauncher();
+    const sandboxes = new Sandboxes(launcher, hostFor(workspace).host, IDLE_STOP_MS);
+    const currentBase = await defaultBaseTag();
+    launcher.onDisk.set(currentBase, 300);
+    const launched = await sandboxes.launch(agentIn(workspace));
+
+    expect((await sandboxes.keptOnDisk([ROOM], []))!.busy).toBe("running");
+    expect(await sandboxes.removeKept({ kind: "base-image", name: currentBase, current: true })).toBeNull();
+    launched.gone!();
+    await sandboxes.stopAll();
+    expect((await sandboxes.keptOnDisk([ROOM], []))!.busy).toBeNull();
+    expect(launcher.imagesRemoved).toEqual([]);
   });
 });
 

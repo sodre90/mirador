@@ -8752,6 +8752,41 @@ body.reordering * {
   border-top: 1px solid var(--border);
 }
 
+.sandbox-disk-rows > li {
+  flex-wrap: nowrap;
+}
+
+.sandbox-kept-what {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sandbox-kept-image {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sandbox-kept-image,
+.sandbox-kept-used {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sandbox-kept-size {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sandbox-disk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .devices-heading {
   display: flex;
   align-items: center;

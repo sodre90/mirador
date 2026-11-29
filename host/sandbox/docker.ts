@@ -8,7 +8,7 @@ import { droppedTo, environmentFlags, execProcessEnvironment, readByTool } from 
 import { BASE_RECIPE, baseImageOf, BUILD_TIMEOUT_MS, buildProgress, buildSetupImage, DEFAULT_BASE_PATH, defaultBaseTag, isMiradorsBase, mustRun, pulledOrHere, PULL_TIMEOUT_MS } from "./image.ts";
 import { isOwnersOtherSetupImage, type SetupBuild } from "./image-setup.ts";
 import { AGENT_RUN_MOST_BYTES, arrayIn, CPUS, FIRST_PROCESS_MAY, LOG_MOST, MOST_PROCESSES, mountFlags, readyOnceItSays, RUN_TIMEOUT_MS, writableSourcesIn } from "./podman.ts";
-import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, type AgentInVm, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
+import { HOST_LABEL, isAnotherMiradors, SandboxNotReady, type AgentInVm, type ImageOnDisk, type OwnBase, type ThrowawayRun, type VmPlan, type VmLauncher } from "./vm-launcher.ts";
 
 /**
  * What the `docker` process itself reads of this computer's environment to find its daemon, context and config: the
@@ -105,6 +105,15 @@ export const execArguments = ({ vm, user, workingDirectory, environment, command
 export function ownBaseIn(inspected: string): OwnBase | null {
   const id = arrayIn<{ Id?: unknown }>(inspected)?.[0]?.Id;
   return typeof id === "string" && /^sha256:[a-f0-9]{64}$/.test(id) ? { image: id, content: id } : null;
+}
+
+/** The images `docker image inspect` gives, `[{ RepoTags, Size }]`, by each of these names one of them is tagged with, with the room it takes. */
+export function dockerImagesIn(inspected: string, names: string[]): ImageOnDisk[] {
+  const images = arrayIn<{ RepoTags?: unknown; Size?: unknown }>(inspected) ?? [];
+  return names.flatMap((name) => {
+    const image = images.find(({ RepoTags }) => Array.isArray(RepoTags) && RepoTags.includes(name));
+    return image && typeof image.Size === "number" ? [{ name, bytes: image.Size, downloadSize: false }] : [];
+  });
 }
 
 const linesOf = (printed: string) => printed.split("\n").filter((line) => line !== "");
@@ -231,9 +240,25 @@ export class Docker implements VmLauncher {
   /** Docker's quiet pull says nothing of how far it got: only that it started. */
   async installerImage(image: string, progress: (pulled: SandboxSetup) => void) {
     const cli = this.usable();
-    if (await imageExists(cli, image)) return;
+    if (await imageExists(cli, image)) return false;
     progress({ stage: "pulling-image" });
     await mustRun(cli, ["pull", "--quiet", image], { timeoutMs: PULL_TIMEOUT_MS });
+    return true;
+  }
+
+  async imagesOnDisk() {
+    const cli = this.usable();
+    const names = linesOf((await cli.run(["images", "--format", "{{.Repository}}:{{.Tag}}"])).stdout).filter((name) => !name.includes("<none>"));
+    if (names.length === 0) return [];
+    return dockerImagesIn((await cli.run(["image", "inspect", ...names])).stdout, names);
+  }
+
+  async hasImage(name: string) {
+    return imageExists(this.usable(), name);
+  }
+
+  async removeImage(name: string) {
+    await mustRun(this.usable(), ["image", "rm", name]);
   }
 
   async runOnce(run: ThrowawayRun, timeoutMs: number) {

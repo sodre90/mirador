@@ -112,12 +112,32 @@ export class FakeVmLauncher implements VmLauncher {
   readonly installersPulled: string[] = [];
 
   async installerImage(image: string, progress: (pulled: SandboxSetup) => void) {
-    if (!this.installersMissing.has(image)) return;
+    if (!this.installersMissing.has(image)) return false;
     progress({ stage: "pulling-image" });
     progress({ stage: "pulling-image", percent: 40 });
     progress({ stage: "pulling-image", percent: 100, unpacking: true });
     this.installersPulled.push(image);
     this.installersMissing.delete(image);
+    return true;
+  }
+
+  /** The images here with the room each takes, by name, as the runtime lists them. */
+  readonly onDisk = new Map<string, number>();
+  /** The images removed, each time one was. */
+  readonly imagesRemoved: string[] = [];
+
+  async imagesOnDisk() {
+    return [...this.onDisk].map(([name, bytes]) => ({ name, bytes, downloadSize: false }));
+  }
+
+  async hasImage(name: string) {
+    return this.onDisk.has(name) || this.imagesHere.has(name);
+  }
+
+  async removeImage(name: string) {
+    this.imagesRemoved.push(name);
+    this.onDisk.delete(name);
+    this.imagesHere.delete(name);
   }
 
   /** What a check of a base image says, by the image it runs: usable, with a PATH, where it isn't given. */

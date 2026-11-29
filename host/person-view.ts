@@ -522,6 +522,7 @@ export function personView(
     "sandbox.setup": HIDDEN,
     "sandbox.held-changes": HIDDEN,
     "sandbox.held-change-text": HIDDEN,
+    "sandbox.kept": HIDDEN,
     "sandbox.folder-added": HIDDEN,
     "sandbox.folder-access-set": HIDDEN,
     "sandbox.folders": HIDDEN,

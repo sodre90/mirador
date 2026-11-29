@@ -49,15 +49,18 @@ import { HeldFiles, HeldFilesRefused, type HeldSandbox } from "./held-files.ts";
 import type { PlacesPutBack, PlacesRequest } from "./in-vm/held-places.ts";
 import { agentCheck, agentVerdictIn, baseCheck, CHECK_TIMEOUT_MS, verdictIn } from "./base-check.ts";
 import { lastLineOf } from "./container-cli.ts";
-import { BaseNotPulled, SetupBuildFailed, SetupFailed } from "./image.ts";
-import { setupBuildOf, type SetupBuild } from "./image-setup.ts";
+import { BaseNotPulled, defaultBaseTag, isMiradorsBase, SetupBuildFailed, SetupFailed } from "./image.ts";
+import { ownerOfSetupImage, SETUP_IMAGE_NAME, setupBuildOf, type SetupBuild } from "./image-setup.ts";
 import { secretsOf, startModelProxy, type ModelRoute } from "./model-proxy.ts";
 import { startNetworkProxy, type NetworkProxy } from "./network-proxy.ts";
 import { entryOf, isInside, realOrAsIs, wayTo, type WayTo } from "./paths-on-disk.ts";
 import { PlanWatch } from "./plan-watch.ts";
 import { removeLeftSocketFolders, SOCKETS_FOLDER_PREFIX } from "./socket-folders.ts";
-import { BUN_IN_VM, nativeProgramInVm, TOOLS_IN_VM, TOOLS_OF_EVERY_VM, toolOfAgent, ToolInstallFailed, ToolsFolder, type AgentTools } from "./tools-folder.ts";
+import { BUN_IN_VM, INSTALLER_IMAGES, nativeProgramInVm, TOOLS_IN_VM, TOOLS_OF_EVERY_VM, toolFolderOf, toolOfAgent, ToolInstallFailed, ToolsFolder, type AgentTools } from "./tools-folder.ts";
 import type { RunningSocket } from "./vm-connections.ts";
+import type { ProfileTools } from "./agent-version.ts";
+import { PulledImages } from "./pulled-images.ts";
+import { sameKept, type KeptBusy, type KeptOnDisk, type KeptUse, type SandboxDisk, type SandboxKept } from "../../shared/sandbox-disk.ts";
 import { HOST_LABEL, OWNER_LABEL, SandboxNotReady, type AgentInVm, type BaseImage, type Mount, type OwnBase, type ThrowawayRun, type VmLauncher } from "./vm-launcher.ts";
 
 /** The ports a sandbox's VM gives its agents on its own 127.0.0.1, relayed to Mirador's sockets on this computer. */
@@ -363,6 +366,8 @@ export class Sandboxes {
   /** The piece of setup being made now, whichever sandbox asked for it first, and since when. */
   private making: (TakenStep & { startedAt: number }) | null = null;
   private readonly tools: ToolsFolder;
+  /** The images Mirador pulled that weren't here, which it may offer to remove. */
+  private readonly pulledImages: PulledImages;
   /** The VMs by their keys. */
   private readonly vms = new Map<string, SandboxVm>();
   /** Each sandbox's launch under way: one at a time, so no two VMs of one room or workspace ever start. */
@@ -381,7 +386,8 @@ export class Sandboxes {
     private readonly planLookedAtMs = 2_000,
   ) {
     this.hostLabel = hostLabelOf(host.dataDir);
-    this.tools = new ToolsFolder(host.dataDir, launcher);
+    this.pulledImages = new PulledImages(host.dataDir);
+    this.tools = new ToolsFolder(host.dataDir, { installerImage: (image, progress) => this.installerHere(image, progress), runOnce: (run, timeoutMs) => launcher.runOnce(run, timeoutMs) });
   }
 
   availability() {
@@ -579,6 +585,105 @@ export class Sandboxes {
       await this.tools.keepOnly(kept);
       [...this.ready.keys()].filter(isToolKey).forEach((key) => this.ready.delete(key));
     });
+  }
+
+  /**
+   * What Mirador keeps on this computer for sandboxes, each with the room it takes and what uses it, of these sandboxes on
+   * and these profiles' tools, and why none of it may be removed now, where none may; null where sandboxes don't run here.
+   */
+  async keptOnDisk(sandboxesOn: SandboxOwner[], profilesTools: ProfileTools[]): Promise<SandboxDisk | null> {
+    if (!this.availability().available) return null;
+    const [images, tools] = await Promise.all([this.keptImages(), this.tools.onDisk()]);
+    const everyVm = new Set(TOOLS_OF_EVERY_VM.map(toolFolderOf));
+    const profilesOn = (folder: string) => profilesTools.filter(({ tools }) => toolFolderOf(toolOfAgent(tools)) === folder).map(({ profileId }) => profileId);
+    const imagesKept = images.map(({ kept, bytes, downloadSize }): KeptOnDisk => ({ kept, bytes, downloadSize, usedBy: this.usesOf(kept, sandboxesOn) }));
+    const toolsKept = tools.map(
+      ({ folder, tool, bytes }): KeptOnDisk => ({
+        kept: { kind: "tool", folder, tool },
+        bytes,
+        downloadSize: false,
+        usedBy: { ...NOTHING_USES, profileIds: profilesOn(folder), everySandbox: everyVm.has(folder) },
+      }),
+    );
+    return { onDisk: [...imagesKept, ...toolsKept], busy: this.busyForRemoval() };
+  }
+
+  /**
+   * Removes something kept for sandboxes, as listed now, where nothing is busy: one at a time with the pieces of setup,
+   * what was made of it forgotten first, so a sandbox that starts meanwhile makes it again. What the runtime said where it
+   * couldn't; null where it went, wasn't listed, or something is busy, which the listing after tells.
+   */
+  async removeKept(kept: SandboxKept): Promise<string | null> {
+    if (!this.availability().available || this.busyForRemoval()) return null;
+    return this.setupStep(async () => {
+      const listed: SandboxKept[] =
+        kept.kind === "tool" ? (await this.tools.onDisk()).map(({ folder, tool }) => ({ kind: "tool", folder, tool })) : (await this.keptImages()).map((image) => image.kept);
+      const here = listed.find((each) => sameKept(each, kept));
+      if (!here || this.busyForRemoval()) return null;
+      this.forgetMade(here);
+      try {
+        if (here.kind === "tool") await this.tools.remove(here.folder);
+        else await this.launcher.removeImage(here.name);
+      } catch (error) {
+        return messageOf(error);
+      }
+      if (here.kind === "pulled-image") this.pulledImages.forget(this.runtimeKind(), here.name);
+      return null;
+    });
+  }
+
+  /** The images Mirador keeps here: its base images, those owners' setups built, and those it pulled that weren't here, which it forgets once they are gone. */
+  private async keptImages(): Promise<{ kept: SandboxKept; bytes: number; downloadSize: boolean }[]> {
+    const [images, currentBase] = await Promise.all([this.launcher.imagesOnDisk(), defaultBaseTag()]);
+    const kind = this.runtimeKind();
+    this.pulledImages.keepOnly(kind, new Set(images.map(({ name }) => fullImageName(name))));
+    const pulled = new Set(this.pulledImages.of(kind));
+    return images.flatMap(({ name, bytes, downloadSize }) => {
+      const kept = keptImageOf(name, currentBase, pulled);
+      return kept ? [{ kept, bytes, downloadSize }] : [];
+    });
+  }
+
+  /** The sandboxes of these on that run on an image kept, as the host knows them now, and whether tools' installs run on it. */
+  private usesOf(kept: SandboxKept, sandboxesOn: SandboxOwner[]): KeptUse {
+    if (kept.kind === "base-image") return { ...NOTHING_USES, sandboxes: kept.current ? sandboxesOn.filter((owner) => this.host.baseImageOf(owner) === null) : [] };
+    if (kept.kind === "setup-image") {
+      const { owner } = kept;
+      return { ...NOTHING_USES, sandboxes: owner === null ? [] : sandboxesOn.filter((each) => sameOwner(each, owner) && this.runsOnSetupImage(each, kept.name)) };
+    }
+    if (kept.kind === "pulled-image") {
+      const full = fullImageName(kept.name);
+      const namesIt = (owner: SandboxOwner) => {
+        const base = this.host.baseImageOf(owner);
+        return base !== null && fullImageName(base) === full;
+      };
+      return { ...NOTHING_USES, sandboxes: sandboxesOn.filter(namesIt), toolInstalls: INSTALLER_IMAGES.includes(full) };
+    }
+    return NOTHING_USES;
+  }
+
+  /** Whether the owner's sandbox runs on this image its setup built: the one this host kept for it, or, before it kept one, any. */
+  private runsOnSetupImage(owner: SandboxOwner, name: string) {
+    if (this.host.imageSetupOf(owner) === null) return false;
+    const kept = this.setupImageKept.get(ownerKey(owner));
+    return kept === undefined || kept === lastPartOf(name);
+  }
+
+  /** Why nothing kept may be removed now: a VM runs, starts or stops, or a sandbox is being set up or its image pulled. */
+  private busyForRemoval(): KeptBusy | null {
+    if (this.vms.size > 0 || this.launching.size > 0 || this.lingering.size > 0) return "running";
+    return this.preparing.size > 0 || this.pulls.size > 0 || this.making !== null ? "setting-up" : null;
+  }
+
+  /** Forgets that what something kept is was made, so the next sandbox that needs it makes it again. */
+  private forgetMade(kept: SandboxKept) {
+    const made = (key: string) => {
+      if (kept.kind === "tool") return isToolKey(key);
+      if (kept.kind === "base-image") return kept.current && key === DEFAULT_BASE;
+      if (kept.kind === "setup-image") return key === setupKey(lastPartOf(kept.name));
+      return key === ownBaseKey(kept.name);
+    };
+    [...this.ready.keys()].filter(made).forEach((key) => this.ready.delete(key));
   }
 
   /** The VMs a previous run of this host left behind, from a crash, and the socket folders of any host gone since. */
@@ -1388,14 +1493,18 @@ export class Sandboxes {
   private pullOf(key: string, name: string): BasePull {
     const underWay = this.pulls.get(key);
     if (underWay) return underWay;
-    const pulled = (progress: (setup: SandboxSetup) => void) =>
-      this.launcher
-        .ownBase(fullImageName(name), progress)
-        .then((here) => {
-          this.ready.set(key, here);
-          return here;
-        })
-        .finally(() => this.pulls.delete(key));
+    const pulled = async (progress: (setup: SandboxSetup) => void) => {
+      try {
+        const full = fullImageName(name);
+        const wasHere = await this.launcher.hasImage(full).catch(() => true);
+        const here = await this.launcher.ownBase(full, progress);
+        if (!wasHere) this.pulledImages.add(this.runtimeKind(), full);
+        this.ready.set(key, here);
+        return here;
+      } finally {
+        this.pulls.delete(key);
+      }
+    };
     const pull = new BasePull(pulled, (owner, setup) => this.tell(owner, setup));
     this.pulls.set(key, pull);
     return pull;
@@ -1521,6 +1630,13 @@ export class Sandboxes {
     return done;
   }
 
+  /** The installer's image is here, noted as pulled where it wasn't. */
+  private async installerHere(image: string, progress: (pulled: SandboxSetup) => void) {
+    const pulled = await this.launcher.installerImage(image, progress);
+    if (pulled) this.pulledImages.add(this.runtimeKind(), image);
+    return pulled;
+  }
+
   private async installed(tool: SandboxTool) {
     if (await this.tools.has(tool)) return;
     const installing: SandboxSetup = { stage: "installing-tool", tool };
@@ -1602,6 +1718,16 @@ const SETUP_NOT_BUILT = "setup:not-built";
 const TOOL_KEY = "tool:";
 const toolKey = (tool: SandboxTool) => `${TOOL_KEY}${tool.kind}${"version" in tool ? `-${tool.version}` : ""}`;
 const isToolKey = (key: string) => key.startsWith(TOOL_KEY);
+const setupKey = (tag: string) => `setup:${tag}`;
+const lastPartOf = (name: string) => name.split("/").at(-1)!;
+const NOTHING_USES: KeptUse = { sandboxes: [], profileIds: [], everySandbox: false, toolInstalls: false };
+
+/** What of Mirador's an image is, by its name as the runtime lists it; null for one that isn't Mirador's to remove. */
+function keptImageOf(name: string, currentBase: string, pulled: Set<string>): SandboxKept | null {
+  if (isMiradorsBase(name)) return { kind: "base-image", name, current: lastPartOf(name) === currentBase };
+  if (lastPartOf(name).startsWith(`${SETUP_IMAGE_NAME}:`)) return { kind: "setup-image", name, owner: ownerOfSetupImage(name) };
+  return pulled.has(fullImageName(name)) ? { kind: "pulled-image", name } : null;
+}
 
 /** A step of a sandbox's setup by the key of the piece it makes, which every sandbox that takes it shares; none yet where that waits for a pull. */
 interface PlannedStep {
@@ -1614,7 +1740,7 @@ type TakenStep = PlannedStep & { key: string };
 const serviceStep = (runtime: SandboxKind): TakenStep => ({ key: RUNTIME, piece: { kind: "service", runtime } });
 const BASE_BUILD_STEP: TakenStep = { key: DEFAULT_BASE, piece: { kind: "base-build" } };
 const toolStep = (tool: SandboxTool): TakenStep => ({ key: toolKey(tool), piece: { kind: "tool", tool } });
-const setupBuildStep = ({ tag }: SetupBuild): TakenStep => ({ key: `setup:${tag}`, piece: { kind: "setup-build" } });
+const setupBuildStep = ({ tag }: SetupBuild): TakenStep => ({ key: setupKey(tag), piece: { kind: "setup-build" } });
 const checkPiece = (image: CheckedImage): SetupPiece => (image.kind === "base" ? { kind: "base-check", image: image.name } : { kind: "setup-check" });
 const agentCheckPiece = (image: CheckedImage, tool: SandboxTool): SetupPiece => (image.kind === "base" ? { kind: "agent-check", image: image.name, tool } : { kind: "setup-agent-check", tool });
 const checkStep = (own: OwnBase, image: CheckedImage): TakenStep => ({ key: checkKey(own), piece: checkPiece(image) });

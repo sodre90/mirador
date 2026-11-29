@@ -3,6 +3,7 @@ import type { Reminder } from "./reminders.ts";
 import type { ClaudeSetup } from "./room-agent-setup.ts";
 import type { HeldChange, HeldChangeAnswer, HeldChangeText, OwnedSetup, SandboxCheck, SandboxEngines, SandboxFolderRefusal, SandboxFolders, SandboxKind, SandboxNetwork, SandboxOwner, SandboxSetting, SandboxSetup, WorkspaceSandboxCheck } from "./sandbox.ts";
 import type { SandboxFileAnswer, SandboxImage, SandboxImageFile } from "./sandbox-file.ts";
+import type { SandboxDisk, SandboxKept } from "./sandbox-disk.ts";
 import type { PermissionPreset, RoomApprovalAnswer } from "./room-permissions.ts";
 import type { RoomUsage } from "./room-usage.ts";
 import type {
@@ -164,6 +165,10 @@ export type ClientMessage =
   | { type: "sandbox.answer-image-file"; workspaceId: string; image: SandboxImage; answer: SandboxFileAnswer }
   /** A held change's text before and as proposed; the host answers `sandbox.held-change-text`. */
   | { type: "sandbox.held-change-text"; requestId: string; owner: SandboxOwner; changeId: string }
+  /** What Mirador keeps on this computer for sandboxes, each with the room it takes and what uses it; the host answers `sandbox.kept`. */
+  | { type: "sandbox.list-kept"; requestId: string }
+  /** Removes something Mirador keeps for sandboxes, which the next sandbox that needs it makes again; the host answers `sandbox.kept`. */
+  | { type: "sandbox.remove-kept"; requestId: string; kept: SandboxKept }
   /**
    * Gives a room's or workspace's sandbox a folder of this computer at the same path, read-only or read and write; its VM
    * takes it up once no turn runs in it. The host answers `sandbox.folder-added`.
@@ -821,6 +826,8 @@ export type ServerMessage =
   | { type: "sandbox.image-file"; workspaceId: string; file: SandboxImageFile | null }
   /** A held change's text, to the page that asked; null once it is no longer held. */
   | { type: "sandbox.held-change-text"; requestId: string; text: HeldChangeText | null }
+  /** What Mirador keeps for sandboxes, to the page that asked: null where sandboxes don't run here; what went wrong where what it asked removed didn't go, or nothing could be listed. */
+  | { type: "sandbox.kept"; requestId: string; disk: SandboxDisk | null; problem: string | null }
   /** To the page that asked, the folder added, or why it can't be. */
   | { type: "sandbox.folder-added"; requestId: string; refused: SandboxFolderRefusal | null }
   /** To the page that asked, the folder's access changed, or why it can't be. */
