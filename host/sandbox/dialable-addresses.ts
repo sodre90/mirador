@@ -1,11 +1,10 @@
 import { BlockList, isIP } from "node:net";
 import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
+import { INTERNET_IPV6, NETWORKS_OF_ONES_OWN_IPV6, NOWHERE_IPV4, NOWHERE_IPV6, type Subnet } from "../../shared/sandbox-places.ts";
 import type { SandboxNetwork } from "../../shared/sandbox.ts";
 
 /** This computer's addresses, by interface, as `networkInterfaces` gives them. */
 export type OwnAddresses = NodeJS.Dict<NetworkInterfaceInfo[]>;
-
-type Subnet = [address: string, prefix: number];
 
 function listOf(ipv4: Subnet[], ipv6: Subnet[] = []) {
   const list = new BlockList();
@@ -13,15 +12,6 @@ function listOf(ipv4: Subnet[], ipv6: Subnet[] = []) {
   ipv6.forEach(([address, prefix]) => list.addSubnet(address, prefix, "ipv6"));
   return list;
 }
-
-/** This network, this computer's own loopback, its links (a cloud server's metadata among them), groups, and what is kept for later. */
-const NOWHERE_IPV4: Subnet[] = [
-  ["0.0.0.0", 8],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-];
 
 /** Networks of one's own, carriers' and tailnets' among them, and what IANA keeps for protocols, examples and benchmarks. */
 const OFF_THE_INTERNET_IPV4: Subnet[] = [
@@ -35,17 +25,6 @@ const OFF_THE_INTERNET_IPV4: Subnet[] = [
   ["198.18.0.0", 15],
   ["198.51.100.0", 24],
   ["203.0.113.0", 24],
-];
-
-const INTERNET_IPV6: Subnet = ["2000::", 3];
-const NETWORKS_OF_ONES_OWN_IPV6: Subnet = ["fc00::", 7];
-
-/** Within the internet's range: protocols, tunnels that hold an IPv4 address, and examples. */
-const NOWHERE_IPV6: Subnet[] = [
-  ["2001::", 23],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["3fff::", 20],
 ];
 
 const nowhere = listOf(NOWHERE_IPV4, NOWHERE_IPV6);

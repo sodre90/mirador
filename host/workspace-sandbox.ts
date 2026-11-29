@@ -10,9 +10,11 @@ import {
   workspaceSandbox,
   type HeldChangeAnswer,
   type SandboxNetwork,
+  type SandboxReach,
   type SandboxSetting,
   type WorkspaceSandboxCheck,
 } from "../shared/sandbox.ts";
+import { alsoReachesIn } from "../shared/sandbox-places.ts";
 import type { Hub } from "./hub.ts";
 import { assertSandboxCanRun, NO_SANDBOX_CONTROL, profileSandboxBlocker, type SandboxControl } from "./sandbox/sandbox-control.ts";
 import { sandboxLeft, sandboxLeftWritableFolders } from "./sandbox/hooks-off.ts";
@@ -118,8 +120,18 @@ export class WorkspaceSandboxes {
 
   /** What the workspace's sandbox reaches besides the model and Mirador, while it is on: from now on, in sessions under way too. */
   setNetwork(workspaceId: string, network: SandboxNetwork) {
+    this.changeReach(workspaceId, { network });
+  }
+
+  /** The places the workspace's sandbox also reaches, while it is on: from now on, in sessions under way too. */
+  setAlsoReaches(workspaceId: string, given: string[]) {
+    this.changeReach(workspaceId, { alsoReaches: alsoReachesIn(given) });
+  }
+
+  private changeReach(workspaceId: string, change: Partial<SandboxReach>) {
     const { sandbox } = this.existingWorkspace(workspaceId);
-    if (sandbox.on && sandbox.network !== network) this.storeSandbox(workspaceId, { ...sandbox, network });
+    const changed = { ...sandbox, ...change };
+    if (sandbox.on && !sameSandbox(changed, sandbox)) this.storeSandbox(workspaceId, changed);
   }
 
   private storeSandbox(workspaceId: string, sandbox: SandboxSetting) {

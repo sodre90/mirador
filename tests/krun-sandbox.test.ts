@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { roomSandbox, type SandboxAvailability, type SandboxNotReadyWhy } from "../shared/sandbox.ts";
+import { NO_REACH, roomSandbox, type SandboxAvailability, type SandboxNotReadyWhy } from "../shared/sandbox.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
 import { defaultBaseTag } from "../host/sandbox/image.ts";
 import { START_REQUEST_VARIABLE, type StartRequest } from "../host/sandbox/in-vm/start-frames.ts";
@@ -43,7 +43,7 @@ function hostFor(workspace: string) {
     lookAtImageFile: () => {},
     heldChanged: () => {},
     foldersOf: () => [],
-    networkOf: () => "closed" as const,
+    reachOf: () => NO_REACH,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

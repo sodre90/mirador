@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { connect, isIP, type Socket } from "node:net";
-import { reachesMoreThan, type SandboxNetwork } from "../../shared/sandbox.ts";
+import { isAddressListed, isNameListed, placesAllowedOf, type PlaceAllowed } from "../../shared/sandbox-places.ts";
+import { reachesMoreThan, type SandboxNetwork, type SandboxReach } from "../../shared/sandbox.ts";
 import { mayDial } from "./dialable-addresses.ts";
 import { listenOnSocket, passBothWays, refuse, type RunningSocket } from "./vm-connections.ts";
 
@@ -41,12 +42,13 @@ interface Asked {
   isTunnel: boolean;
 }
 
-const CLOSED = "This sandbox reaches only the agent's model and Mirador. Its owner decides what it reaches.";
+const CLOSED = "This sandbox reaches only the agent's model and Mirador, and the places its owner listed. Its owner decides what it reaches.";
 const UNREADABLE = "This is a web proxy: it takes CONNECT, and requests of http:// addresses.";
 const TOO_MANY = "This sandbox has as many connections as it may; let one of them end first.";
 const NOT_REACHED = "It did not answer.";
 /** Said of a name that isn't there too, so no answer tells which names the owner's networks have. */
-const NOT_FOR_IT: Record<Exclude<SandboxNetwork, "closed">, string> = {
+const NOT_FOR_IT: Record<SandboxNetwork, string> = {
+  closed: "There is no such place among those its owner listed, which with the agent's model and Mirador are all this sandbox reaches.",
   internet: "There is no such place on the internet, which is all this sandbox reaches: not its owner's computer or networks.",
   everything: "There is no such place this sandbox reaches.",
 };
@@ -132,12 +134,37 @@ function connected(address: string, port: number, withinMs: number): Promise<Soc
   });
 }
 
-/** Each address in turn, until one answers or nobody waits for it any more. */
-async function firstConnected([address, ...others]: string[], port: number, until: number, stillWanted: () => boolean): Promise<Socket | null> {
+/** Each address in turn, until one answers or nobody waits for it any more: the connection, and the address it is with. */
+async function firstConnected([address, ...others]: string[], port: number, until: number, stillWanted: () => boolean): Promise<{ upstream: Socket; address: string } | null> {
   const left = until - Date.now();
   if (address === undefined || left <= 0 || !stillWanted()) return null;
   const share = others.length > 0 ? Math.ceil(left / 2) : left;
-  return (await connected(address, port, share)) ?? firstConnected(others, port, until, stillWanted);
+  const upstream = await connected(address, port, share);
+  return upstream ? { upstream, address } : firstConnected(others, port, until, stillWanted);
+}
+
+/** What a connection let through asked for, and the address it went to once it has one. */
+interface Passage {
+  host: string;
+  port: number;
+  address: string | null;
+}
+
+/** The widest of networks: a name its owner listed reaches the internet's addresses at least, whatever its sandbox's network. */
+const widest = (network: SandboxNetwork, other: SandboxNetwork) => (reachesMoreThan(other, network) ? other : network);
+
+/** Whether the sandbox may ask for the place at all: anything while its network is open, else what its owner listed, so no name is looked up for it that wasn't. */
+const mayAskFor = ({ network }: SandboxReach, places: PlaceAllowed[], { host, port }: Pick<Passage, "host" | "port">) =>
+  network !== "closed" || (isIP(host) === 0 ? isNameListed(places, host, port) : isAddressListed(places, host, port));
+
+/**
+ * Whether the sandbox may be connected with the address it asked for, or the name it asked for has: where its network
+ * allows it, or the internet does for a name its owner listed, or where its owner listed the address and it is anywhere a
+ * sandbox may ever be. So a name listed whose answer leads into the owner's own networks reaches there only with its address.
+ */
+function mayConnect(reach: SandboxReach, places: PlaceAllowed[], { host, port }: Pick<Passage, "host" | "port">, address: string, mayDial: NetworkProxyWays["mayDial"]) {
+  const network = isIP(host) === 0 && isNameListed(places, host, port) ? widest(reach.network, "internet") : reach.network;
+  return mayDial(network, address) || (isAddressListed(places, address, port) && mayDial("everything", address));
 }
 
 /** A network whose IPv6 leads nowhere then costs no time. */
@@ -146,11 +173,17 @@ const ipv4First = (a: string, b: string) => isIP(a) - isIP(b);
 /**
  * The way out of a sandbox whose VM has no network: a web proxy on a unix socket of this computer's, forwarded in. It looks
  * each name up here, connects with an address the sandbox may reach and no other, and passes bytes both ways, following
- * nothing. Where the sandbox's network is closed it reads a request, refuses it, and looks nothing up.
+ * nothing. Where the sandbox's network is closed it refuses a request for any name its owner didn't list, and looks it up nowhere.
  */
-export async function startNetworkProxy(socketPath: string, networkNow: () => SandboxNetwork, limits = NETWORK_PROXY_LIMITS, ways = WAYS_OF_THIS_COMPUTER): Promise<NetworkProxy> {
-  /** Those let through or on their way, and what the sandbox reached then. */
-  const letThrough = new Map<Socket, SandboxNetwork>();
+export async function startNetworkProxy(socketPath: string, reachNow: () => SandboxReach, limits = NETWORK_PROXY_LIMITS, ways = WAYS_OF_THIS_COMPUTER): Promise<NetworkProxy> {
+  /** Those let through or on their way, and where to. */
+  const letThrough = new Map<Socket, Passage>();
+
+  const stillLetThrough = ({ address, ...asked }: Passage) => {
+    const reach = reachNow();
+    const places = placesAllowedOf(reach.alsoReaches);
+    return mayAskFor(reach, places, asked) && (address === null || mayConnect(reach, places, asked, address, ways.mayDial));
+  };
 
   const refused = (client: Socket, status: string, why: string) => refuse(client, status, why, limits.headWithinMs);
 
@@ -158,23 +191,28 @@ export async function startNetworkProxy(socketPath: string, networkNow: () => Sa
     const request = await headFrom(client, limits);
     if (client.destroyed) return;
     if (!request) return void client.destroy();
-    const network = networkNow();
-    if (network === "closed") return refused(client, "403 Forbidden", CLOSED);
+    const reach = reachNow();
+    const places = placesAllowedOf(reach.alsoReaches);
     const asked = askedIn(request.head);
+    if (reach.network === "closed" && places.length === 0) return refused(client, "403 Forbidden", CLOSED);
     if (!asked) return refused(client, "400 Bad Request", UNREADABLE);
-    letThrough.set(client, network);
+    if (!mayAskFor(reach, places, asked)) return refused(client, "403 Forbidden", CLOSED);
+    const passage: Passage = { host: asked.host, port: asked.port, address: null };
+    letThrough.set(client, passage);
     client.on("close", () => letThrough.delete(client));
     const { host, port } = asked;
     const addresses = isIP(host) ? [host] : ((await within(limits.lookUpWithinMs, ways.addressesOf(host))) ?? []);
     if (client.destroyed) return;
-    const dialled = addresses.filter((address) => ways.mayDial(network, address)).toSorted(ipv4First);
-    if (dialled.length === 0) return refused(client, "403 Forbidden", NOT_FOR_IT[network]);
-    const upstream = await firstConnected(dialled, port, Date.now() + limits.connectWithinMs, () => !client.destroyed);
-    if (client.destroyed || reachesMoreThan(network, networkNow())) {
-      upstream?.destroy();
+    const dialled = addresses.filter((address) => mayConnect(reach, places, asked, address, ways.mayDial)).toSorted(ipv4First);
+    if (dialled.length === 0) return refused(client, "403 Forbidden", NOT_FOR_IT[reach.network]);
+    const reached = await firstConnected(dialled, port, Date.now() + limits.connectWithinMs, () => !client.destroyed);
+    if (reached) passage.address = reached.address;
+    if (client.destroyed || !stillLetThrough(passage)) {
+      reached?.upstream.destroy();
       return void client.destroy();
     }
-    if (!upstream) return refused(client, "502 Bad Gateway", NOT_REACHED);
+    if (!reached) return refused(client, "502 Bad Gateway", NOT_REACHED);
+    const { upstream } = reached;
     if (asked.isTunnel) client.write("HTTP/1.1 200 Connection established\r\n\r\n");
     upstream.write(asked.first, "latin1");
     if (request.rest.length > 0) upstream.write(request.rest);
@@ -188,7 +226,7 @@ export async function startNetworkProxy(socketPath: string, networkNow: () => Sa
     turnAway: (client) => refused(client, "503 Service Unavailable", TOO_MANY),
   });
   return {
-    networkChanged: () => [...letThrough].filter(([, network]) => reachesMoreThan(network, networkNow())).forEach(([client]) => client.destroy()),
+    networkChanged: () => [...letThrough].filter(([, passage]) => !stillLetThrough(passage)).forEach(([client]) => client.destroy()),
     stop,
   };
 }

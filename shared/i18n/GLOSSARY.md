@@ -100,6 +100,7 @@ These terms stay the same everywhere:
 | SELinux confinement (what SELinux keeps a container to, which the sandbox runs without) | SELinux korlátai | confinamiento de SELinux | SELinux 的约束 | Einschränkungen von SELinux (die) |
 | network (what a sandbox reaches besides the model and Mirador) | hálózat | red | 网络 | Netzwerk (das) |
 | web proxy (through which a sandbox reaches it) | webproxy | proxy web | Web 代理 | Webproxy (der) |
+| place a sandbox also reaches (a name or address its owner lists besides its network) | hely | sitio | 地方 | Ort (der) |
 | guard (Mirador's layer between a sandbox's agents and the workspace, which keeps git's config and hooks read only) | őr | guardián | 守卫 | Wächter (der) |
 | work freely (in a sandbox, without asking) | szabadon dolgozik | trabajar libremente | 自由工作 | frei arbeiten |
 | held (an agent config change, put back until the owner allows it) | visszatartott | retenido | 暂扣 | zurückgehalten |

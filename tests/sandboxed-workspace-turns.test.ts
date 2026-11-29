@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { NO_REACH } from "../shared/sandbox.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -36,7 +37,7 @@ afterAll(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 const BUILDER = { harness: "claude" as const, profileId: "builder" };
 
 /** Claude Code as this computer runs it. */
@@ -96,7 +97,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
     lookAtImageFile: () => {},
     heldChanged: () => {},
     foldersOf: () => [],
-    networkOf: () => "closed" as const,
+    reachOf: () => NO_REACH,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},
@@ -423,7 +424,7 @@ test("turned off, or gone with its workspace, the workspace's sandbox tells the 
   expect(leftBy).toHaveLength(2);
 });
 
-test("what a workspace's sandbox reaches changes by itself, its conversations going on in their sessions, stays as it is however else the sandbox is set, and is closed again once that is turned off", async () => {
+test("what a workspace's sandbox reaches changes by itself, its conversations going on in their sessions, and stays as it is however else the sandbox is set, turned off and on again too", async () => {
   const { store, conversations, workspaceSandboxes, networkTold } = sandboxedWorkspace();
   const shared = fakeAgent();
   const conversation = conversations.create("w1", BUILDER);
@@ -441,12 +442,16 @@ test("what a workspace's sandbox reaches changes by itself, its conversations go
 
   await workspaceSandboxes.setSandbox("w1", { ...SANDBOX_ON, workFreely: false, network: "everything" }, true);
   expect(store.findWorkspace("w1")!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false, network: "internet" });
+  workspaceSandboxes.setAlsoReaches("w1", ["GitHub.com", "nope nope", "github.com"]);
+  workspaceSandboxes.setAlsoReaches("w1", ["github.com"]);
+  expect(store.findWorkspace("w1")!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false, network: "internet", alsoReaches: ["github.com"] });
   await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
   workspaceSandboxes.setNetwork("w1", "everything");
-  expect(store.findWorkspace("w1")!.sandbox.network).toBe("closed");
+  workspaceSandboxes.setAlsoReaches("w1", []);
+  expect(store.findWorkspace("w1")!.sandbox).toMatchObject({ on: false, network: "internet", alsoReaches: ["github.com"] });
   await workspaceSandboxes.setSandbox("w1", { ...SANDBOX_ON, network: "everything" }, true);
-  expect(store.findWorkspace("w1")!.sandbox).toEqual(SANDBOX_ON);
-  expect(networkTold).toEqual(["workspace:w1 internet", "workspace:w1 internet", "workspace:w1 closed", "workspace:w1 closed"]);
+  expect(store.findWorkspace("w1")!.sandbox).toEqual({ ...SANDBOX_ON, network: "internet", alsoReaches: ["github.com"] });
+  expect(networkTold).toEqual(["workspace:w1 internet", "workspace:w1 internet", "workspace:w1 internet", "workspace:w1 internet", "workspace:w1 internet"]);
   await conversations.shutdown();
 });
 

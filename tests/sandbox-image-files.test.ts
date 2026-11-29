@@ -12,7 +12,7 @@ import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { NO_SANDBOX, ownerKey, roomSandbox, SANDBOX_FILE, sandboxFileText, workspaceSandbox, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import { SANDBOX_FILE_MOST, type SandboxImage } from "../shared/sandbox-file.ts";
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 const jdk: SandboxImage = { baseImage: null, setup: ["apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17" } };
 const gradle: SandboxImage = { baseImage: "eclipse-temurin:17", setup: ["apt-get install -y gradle"], env: {} };
 const OWN: SandboxImage = { baseImage: null, setup: [], env: {} };

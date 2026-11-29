@@ -95,7 +95,6 @@ import {
 import {
   keepingNetworkOf,
   narrowsSandbox,
-  networkWhileOn,
   NO_SANDBOX,
   roomSandbox,
   sandboxSettingIn,
@@ -105,8 +104,10 @@ import {
   type SandboxBlocker,
   type SandboxCheck,
   type SandboxNetwork,
+  type SandboxReach,
   type SandboxSetting,
 } from "../shared/sandbox.ts";
+import { alsoReachesIn } from "../shared/sandbox-places.ts";
 import { assertSandboxCanRun, NO_SANDBOX_CONTROL, profileSandboxBlocker, type SandboxControl } from "./sandbox/sandbox-control.ts";
 import { sandboxLeft, sandboxLeftWritableFolders } from "./sandbox/hooks-off.ts";
 import { isRoomWorkspaceAnswer, MOST_BROUGHT_STEP_UPDATES_A_MINUTE, type BroughtStepKind, type RoomBroughtStep, type RoomWorkspaceAnswer, type RoomWorkspaceApproval, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
@@ -297,6 +298,9 @@ function realPlaceOf(path: string): string | null {
   return realFolder === null ? null : join(realFolder, basename(path));
 }
 
+/** What approvers are told a brought agent's calls reach, where they are done in the room's sandbox: its network, and whether its owner lists places besides. */
+const sandboxReachShown = (inSandbox: boolean, { network, alsoReaches }: SandboxSetting) =>
+  inSandbox ? { sandboxNetwork: network, sandboxAlsoReaches: alsoReaches.length > 0 } : { sandboxNetwork: null, sandboxAlsoReaches: false };
 
 /**
  * The rooms of this machine: their messages go to every page that shows the room and cost no tokens, until one tags an
@@ -633,9 +637,19 @@ export class RoomService implements RoomRules, TurnListener {
 
   /** What the room's sandbox reaches besides the model and Mirador, while it is on: from now on, in sessions under way too. */
   setSandboxNetwork(roomId: string, network: SandboxNetwork) {
+    this.changeSandboxReach(roomId, { network });
+  }
+
+  /** The places the room's sandbox also reaches, while it is on: from now on, in sessions under way too. */
+  setSandboxAlsoReaches(roomId: string, given: string[]) {
+    this.changeSandboxReach(roomId, { alsoReaches: alsoReachesIn(given) });
+  }
+
+  private changeSandboxReach(roomId: string, change: Partial<SandboxReach>) {
     const room = this.existingRoom(roomId);
-    if (!room.sandbox.on || room.sandbox.network === network) return;
-    this.store.setRoomSandbox(roomId, { ...room.sandbox, network });
+    const sandbox = { ...room.sandbox, ...change };
+    if (!room.sandbox.on || sameSandbox(sandbox, room.sandbox)) return;
+    this.store.setRoomSandbox(roomId, sandbox);
     this.sandboxes.networkChanged(roomSandbox(roomId));
     this.publish(roomId);
     this.waitingChanged(roomId);
@@ -812,7 +826,7 @@ export class RoomService implements RoomRules, TurnListener {
     const room = this.store.findRoom(roomId);
     if (!room) return [];
     const approvers = this.approversOf(room);
-    const asking = room.agents.filter(({ brought }) => brought?.workspace === "asked").map(({ profileId }) => ({ asks: "access" as const, roomId, agentId: profileId, at: 0, approvers, sandboxNetwork: networkWhileOn(room.sandbox) }));
+    const asking = room.agents.filter(({ brought }) => brought?.workspace === "asked").map(({ profileId }) => ({ asks: "access" as const, roomId, agentId: profileId, at: 0, approvers, ...sandboxReachShown(room.sandbox.on, room.sandbox) }));
     return [...asking, ...this.workspaceCalls.waitingIn(roomId).map((call) => this.workspaceCallWaiting(call, room, approvers))];
   }
 
@@ -824,7 +838,7 @@ export class RoomService implements RoomRules, TurnListener {
     const { id, roomId, agentId, threadId, at, kind, about } = shown;
     const asked = this.store.findRoomMessage(messageId);
     const messagesById = new Map(this.store.listRoomMessages(roomId).map((message) => [message.id, message]));
-    return { asks: "call", roomId, agentId, callId: id, threadId, at, kind, about, shown: whole, sandboxNetwork: inSandbox ? sandbox.network : null, task: asked ? taskOf(asked, messagesById, this.store.ownerId()) : null, approvers };
+    return { asks: "call", roomId, agentId, callId: id, threadId, at, kind, about, shown: whole, ...sandboxReachShown(inSandbox, sandbox), task: asked ? taskOf(asked, messagesById, this.store.ownerId()) : null, approvers };
   }
 
   /** Approvers hear of it as of a request. */

@@ -247,7 +247,7 @@ test("the workspace's mirador-sandbox.json sets up the room's sandbox too, read 
   }
 });
 
-test("what the sandbox reaches is the owner's choice, which holds at once with no VM started anew, stays through a reload, and goes as the sandbox is turned off", async ({ page }) => {
+test("what the sandbox reaches is the owner's choice, places they list among it, which holds at once with no VM started anew, stays through a reload, and with the sandbox turned off and on again", async ({ page }) => {
   test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
   await signIn(page, host);
   await roomCard(page, "Sandboxed").click();
@@ -276,9 +276,33 @@ test("what the sandbox reaches is the owner's choice, which holds at once with n
   await expect(answerSaying(page, "Still the same agent.")).toBeVisible();
   expect(vmsStarted()).toBe(startedBefore);
 
+  const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
+  await test.step("the places it also reaches apply once each line names one it may, as written plainly", async () => {
+    await openRoomSettings(page, "Sandboxed", "Permissions");
+    const apply = dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" });
+    await expect(alsoReaches).toHaveValue("");
+    await expect(apply).toBeDisabled();
+    await alsoReaches.fill("GitHub.com\nnot a place\n127.0.0.1:5432\n10.1.2.3/8");
+    const problems = dialog.locator(".room-sandbox-also-reaches").getByRole("alert");
+    await expect(problems.getByRole("listitem")).toHaveText([
+      "Line 2 names no name or address.",
+      "No sandbox reaches 127.0.0.1:5432: this computer's loopback, link-local and multicast addresses stay out of reach.",
+    ]);
+    await expect(alsoReaches).toHaveAttribute("aria-invalid", "true");
+    await expect(apply).toBeDisabled();
+    await alsoReaches.fill("GitHub.com\n\n10.1.2.3/8");
+    await expect(problems).toHaveCount(0);
+    await apply.click();
+    await expect(alsoReaches).toHaveValue("github.com\n10.0.0.0/8");
+    await expect(apply).toBeDisabled();
+    await keepScreenshot(dialog, "network-also-reaches");
+    await dialog.getByRole("button", { name: "Close" }).click();
+  });
+
   await page.reload();
   await openRoomSettings(page, "Sandboxed", "Permissions");
   await expect(everything).toBeChecked();
+  await expect(alsoReaches).toHaveValue("github.com\n10.0.0.0/8");
 
   await test.step("how the agents work inside is another choice, which leaves what they reach as it is", async () => {
     await dialog.getByRole("radio", { name: "The room's permission preset still applies" }).check();
@@ -290,12 +314,17 @@ test("what the sandbox reaches is the owner's choice, which holds at once with n
     await expect(everything).toBeChecked();
   });
 
-  await test.step("turned off and on again, the sandbox reaches only the model and Mirador", async () => {
+  await test.step("turned off and on again, the sandbox reaches what it did", async () => {
     await sandboxSwitch(dialog).uncheck();
     await expect(network(dialog)).toHaveCount(0);
     await sandboxSwitch(dialog).check();
-    await expect(closed).toBeChecked();
+    await expect(everything).toBeChecked();
+    await expect(alsoReaches).toHaveValue("github.com\n10.0.0.0/8");
     await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.");
+    await closed.check();
+    await alsoReaches.fill("");
+    await dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
+    await expect(closed).toBeChecked();
     await dialog.getByRole("button", { name: "Close" }).click();
   });
 });

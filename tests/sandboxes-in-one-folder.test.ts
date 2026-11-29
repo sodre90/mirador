@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { englishProblem } from "../shared/host-problems.ts";
-import { HELD_CHANGES_MOST, ownerKey, roomSandbox, workspaceSandbox, type HeldChange, type SandboxBlocker, type SandboxFolder, type SandboxNotReadyWhy, type SandboxOwner } from "../shared/sandbox.ts";
+import { HELD_CHANGES_MOST, NO_REACH, ownerKey, roomSandbox, workspaceSandbox, type HeldChange, type SandboxBlocker, type SandboxFolder, type SandboxNotReadyWhy, type SandboxOwner } from "../shared/sandbox.ts";
 import type { OtherSandboxes } from "../host/sandbox/added-folders.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { Sandboxes, type SandboxHost } from "../host/sandbox/sandboxes.ts";
@@ -58,7 +58,7 @@ function computer({ planLookedAtMs = 60_000 } = {}) {
     lookAtImageFile: () => {},
     heldChanged: (owner, changes, full) => void told.set(ownerKey(owner), { changes, full }),
     foldersOf: (owner) => of(folders, owner, []),
-    networkOf: () => "closed",
+    reachOf: () => NO_REACH,
     otherSandboxes: (owner) => of(others, owner, NO_OTHERS),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

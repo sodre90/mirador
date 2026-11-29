@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { roomSandbox, type SandboxFolder } from "../shared/sandbox.ts";
+import { NO_REACH, roomSandbox, type SandboxFolder } from "../shared/sandbox.ts";
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { linuxEnginesHere } from "../host/sandbox/engines.ts";
@@ -76,7 +76,7 @@ function sandboxHere() {
     lookAtImageFile: () => {},
     heldChanged: () => {},
     foldersOf: () => folders,
-    networkOf: () => "closed",
+    reachOf: () => NO_REACH,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

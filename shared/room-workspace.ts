@@ -91,9 +91,10 @@ export interface WorkspaceCallNamed {
 /**
  * What an agent someone brought waits on for an approver: to be let into the room's workspace at all, by `agentId`, or
  * for one call there, by the id this machine gave it, with the whole change or command it would make; and what the room's
- * sandbox reaches, where its calls are done in one, null where they are done on this machine itself.
+ * sandbox reaches, where its calls are done in one, null where they are done on this machine itself, and whether the
+ * room's owner lists places it reaches besides, which approvers are not shown.
  */
-export type RoomWorkspaceApproval = { roomId: string; agentId: string; at: number; approvers: string[]; sandboxNetwork: SandboxNetwork | null } & (
+export type RoomWorkspaceApproval = { roomId: string; agentId: string; at: number; approvers: string[]; sandboxNetwork: SandboxNetwork | null; sandboxAlsoReaches: boolean } & (
   | { asks: "access" }
   | ({ asks: "call"; callId: string; shown: string; threadId: string; task: RoomTask | null } & WorkspaceCallNamed)
 );

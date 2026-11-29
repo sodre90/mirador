@@ -4,7 +4,7 @@ import { connect, createServer, type AddressInfo, type Server, type Socket } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askedIn, NETWORK_PROXY_LIMITS, startNetworkProxy, type NetworkProxy, type NetworkProxyLimits } from "../host/sandbox/network-proxy.ts";
-import type { SandboxNetwork } from "../shared/sandbox.ts";
+import type { SandboxNetwork, SandboxReach } from "../shared/sandbox.ts";
 import { pastTaken } from "./past-taken.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
@@ -52,15 +52,16 @@ const echo = () => place((connection, received) => void connection.write(`got ${
 /** A sandbox's proxy, whose network, names and the addresses it may dial are the test's. */
 async function proxyWith({
   network = "internet",
+  alsoReaches = [],
   names = {},
   may = () => true,
   limits = {},
-}: { network?: SandboxNetwork; names?: Record<string, string[] | Promise<string[]>>; may?: (network: SandboxNetwork, address: string) => boolean; limits?: Partial<NetworkProxyLimits> } = {}) {
-  const sandbox = { network };
+}: { network?: SandboxNetwork; alsoReaches?: string[]; names?: Record<string, string[] | Promise<string[]>>; may?: (network: SandboxNetwork, address: string) => boolean; limits?: Partial<NetworkProxyLimits> } = {}) {
+  const sandbox: SandboxReach = { network, alsoReaches };
   const lookedUp: string[] = [];
   const weighed: [SandboxNetwork, string][] = [];
   const socketPath = join(scratch, `${crypto.randomUUID().slice(0, 8)}.sock`);
-  const proxy = await startNetworkProxy(socketPath, () => sandbox.network, { ...NETWORK_PROXY_LIMITS, ...limits }, {
+  const proxy = await startNetworkProxy(socketPath, () => sandbox, { ...NETWORK_PROXY_LIMITS, ...limits }, {
     addressesOf: async (host) => {
       lookedUp.push(host);
       const addresses = names[host];
@@ -77,7 +78,11 @@ async function proxyWith({
     sandbox.network = changed;
     proxy.networkChanged();
   };
-  return { proxy, socketPath, sandbox, lookedUp, weighed, become };
+  const list = (changed: string[]) => {
+    sandbox.alsoReaches = changed;
+    proxy.networkChanged();
+  };
+  return { proxy, socketPath, sandbox, lookedUp, weighed, become, list };
 }
 
 /** A program in the VM, connected with the proxy, and all it heard from it. */
@@ -172,7 +177,7 @@ describe("a sandbox's way out", () => {
     for (const request of [connectTo("a.test", port), connectTo(HERE, port), `GET http://a.test:${port}/ HTTP/1.1\r\n\r\n`, "nonsense\r\n\r\n", "\r\n\r\n"]) {
       const answer = await answerTo(socketPath, request);
       expect(statusOf(answer)).toBe("HTTP/1.1 403 Forbidden");
-      expect(reasonOf(answer)).toBe("This sandbox reaches only the agent's model and Mirador. Its owner decides what it reaches.\n");
+      expect(reasonOf(answer)).toBe("This sandbox reaches only the agent's model and Mirador, and the places its owner listed. Its owner decides what it reaches.\n");
     }
     expect([lookedUp, weighed, connections]).toEqual([[], [], []]);
   });
@@ -190,6 +195,7 @@ describe("a sandbox's way out", () => {
     expect(weighed).toEqual([
       ["internet", "2001:db8::9"],
       ["internet", "10.0.0.9"],
+      ["internet", HERE],
       ["internet", HERE],
     ]);
   });
@@ -261,6 +267,56 @@ describe("a sandbox's way out", () => {
   });
 });
 
+describe("the places a sandbox's owner lists for it", () => {
+  test("are all it reaches while its network is closed, a name under one listed too, at the port listed, and no other is looked up", async () => {
+    const { port, connections } = await echo();
+    const elsewhere = await echo();
+    const { socketPath, lookedUp } = await proxyWith({
+      network: "closed",
+      alsoReaches: ["a.test", `*.b.test:${port}`],
+      names: { "a.test": [HERE], "A.Test.": [HERE], "x.b.test": [HERE], "b.test": [HERE], "c.test": [HERE] },
+      may: (network) => network !== "closed",
+    });
+    for (const host of ["a.test", "A.Test.", "x.b.test"]) {
+      const { say, hears } = program(socketPath);
+      say(connectTo(host, port));
+      await hears(ESTABLISHED);
+    }
+    for (const [host, at] of [["x.b.test", elsewhere.port], ["b.test", port], ["c.test", port], [HERE, port]] as const) {
+      const answer = await answerTo(socketPath, connectTo(host, at));
+      expect([host, statusOf(answer), reasonOf(answer)]).toEqual([host, "HTTP/1.1 403 Forbidden", "This sandbox reaches only the agent's model and Mirador, and the places its owner listed. Its owner decides what it reaches.\n"]);
+    }
+    expect(lookedUp).toEqual(["a.test", "A.Test.", "x.b.test"]);
+    expect([connections.length, elsewhere.connections.length]).toEqual([3, 0]);
+  });
+
+  test("reach a name's addresses on the internet, and in its owner's own networks only where they listed the address too", async () => {
+    const { port, connections } = await echo();
+    const { socketPath, weighed, list } = await proxyWith({ network: "closed", alsoReaches: ["nas.lan"], names: { "nas.lan": [HERE] }, may: (network) => network === "everything" });
+    const answer = await answerTo(socketPath, connectTo("nas.lan", port));
+    expect([statusOf(answer), reasonOf(answer)]).toEqual(["HTTP/1.1 403 Forbidden", "There is no such place among those its owner listed, which with the agent's model and Mirador are all this sandbox reaches.\n"]);
+    expect(weighed).toEqual([["internet", HERE]]);
+    list(["nas.lan", HERE]);
+    const { say, hears } = program(socketPath);
+    say(connectTo("nas.lan", port));
+    await hears(ESTABLISHED);
+    expect(connections).toHaveLength(1);
+  });
+
+  test("reach an address listed with nothing looked up, unless no sandbox may ever be there", async () => {
+    const { port, connections } = await echo();
+    const reachable = { now: true };
+    const { socketPath, lookedUp } = await proxyWith({ network: "closed", alsoReaches: [`${HERE}/8`], may: (network) => network === "everything" && reachable.now });
+    const { say, hears } = program(socketPath);
+    say(connectTo(HERE, port));
+    await hears(ESTABLISHED);
+    reachable.now = false;
+    expect(statusOf(await answerTo(socketPath, connectTo(HERE, port)))).toBe("HTTP/1.1 403 Forbidden");
+    expect(lookedUp).toEqual([]);
+    expect(connections).toHaveLength(1);
+  });
+});
+
 describe("a sandbox's network that changes", () => {
   const openTunnel = async (socketPath: string, port: number) => {
     const opening = program(socketPath);
@@ -270,21 +326,22 @@ describe("a sandbox's network that changes", () => {
   };
 
   test("takes effect on the next connection, and cuts those it allows no longer, and no others", async () => {
-    const { port, connections } = await echo();
-    const { socketPath, become } = await proxyWith({ names: { "a.test": [HERE] } });
-    const underInternet = await openTunnel(socketPath, port);
+    const [listed, unlisted] = [await echo(), await echo()];
+    const { socketPath, become, list } = await proxyWith({ alsoReaches: [`${HERE}:${listed.port}`], names: { "a.test": [HERE] }, may: (network) => network === "everything" });
+    const throughTheList = await openTunnel(socketPath, listed.port);
     become("everything");
-    const underEverything = await openTunnel(socketPath, port);
+    const underEverything = await openTunnel(socketPath, unlisted.port);
     become("internet");
     await underEverything.isOver();
-    await eventually(() => connections[1]!.destroyed);
-    underInternet.say("still here");
-    await underInternet.hears("got still here");
+    await eventually(() => unlisted.connections[0]!.destroyed);
+    throughTheList.say("still here");
+    await throughTheList.hears("got still here");
+    list([]);
+    await throughTheList.isOver();
+    await eventually(() => listed.connections[0]!.destroyed);
     become("closed");
-    await underInternet.isOver();
-    await eventually(() => connections[0]!.destroyed);
-    expect(statusOf(await answerTo(socketPath, connectTo("a.test", port)))).toBe("HTTP/1.1 403 Forbidden");
-    expect(connections).toHaveLength(2);
+    expect(statusOf(await answerTo(socketPath, connectTo("a.test", listed.port)))).toBe("HTTP/1.1 403 Forbidden");
+    expect([listed.connections, unlisted.connections].map((each) => each.length)).toEqual([1, 1]);
   });
 
   test("cuts those still being looked up, which connect with nothing then", async () => {

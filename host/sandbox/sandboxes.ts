@@ -36,6 +36,7 @@ import {
   type UnusableBase,
   type ImageSetup,
   type SetupImageProblem,
+  type SandboxReach,
 } from "../../shared/sandbox.ts";
 import type { BusyWith, Conversation } from "../../shared/model.ts";
 import type { AgentLaunch } from "../acp/harness.ts";
@@ -142,8 +143,8 @@ export interface SandboxHost {
   heldChanged(owner: SandboxOwner, changes: HeldChange[], full: boolean): void;
   /** The folders of this computer the owner added to the sandbox, oldest first. */
   foldersOf(owner: SandboxOwner): SandboxFolder[];
-  /** What the sandbox reaches now besides the model and Mirador; closed while it is off or gone. */
-  networkOf(owner: SandboxOwner): SandboxNetwork;
+  /** What the sandbox reaches now besides the model and Mirador; nothing while it is off or gone. */
+  reachOf(owner: SandboxOwner): SandboxReach;
   /** What the other rooms' and workspaces' sandboxes work in. */
   otherSandboxes(owner: SandboxOwner): OtherSandboxes;
   /** The sandbox's agents' VM started, with what of its added folders it mounted and what it left out, or it stopped. */
@@ -1181,7 +1182,7 @@ export class Sandboxes {
     await Promise.all(configFolders.map((folder) => mkdir(folder, { recursive: true, mode: 0o700 })));
     const [canvas, model] = [join(socketsFolder, "canvas.sock"), join(socketsFolder, "model.sock")];
     vm.sockets.push(await startCanvasSocket(canvas, CANVAS_RELAY_PORT, this.host.canvasOf(vm.owner)));
-    vm.sockets.push(await startModelProxy(model, MODEL_RELAY_PORT, (profileId) => vm.routes.get(profileId) ?? null, () => this.host.networkOf(vm.owner)));
+    vm.sockets.push(await startModelProxy(model, MODEL_RELAY_PORT, (profileId) => vm.routes.get(profileId) ?? null, () => this.host.reachOf(vm.owner).network));
     const writtenThroughGuard = this.launcher.filesOwner !== AGENT_USER;
     return {
       mounts: [...(writtenThroughGuard ? [] : configFolders.map((folder) => atItsOwnPath(folder, false))), atItsOwnPath(agentPackages(), true)],
@@ -1196,7 +1197,7 @@ export class Sandboxes {
   /** Each VM's only way out besides its canvases and models, which lets through what the owner has the sandbox reach at the moment. */
   private async wayOut(vm: SandboxVm, socketsFolder: string): Promise<Relay> {
     const socket = join(socketsFolder, "network.sock");
-    vm.network = await startNetworkProxy(socket, () => this.host.networkOf(vm.owner));
+    vm.network = await startNetworkProxy(socket, () => this.host.reachOf(vm.owner));
     vm.sockets.push(vm.network);
     return { port: NETWORK_RELAY_PORT, socket };
   }

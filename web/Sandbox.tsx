@@ -29,6 +29,7 @@ import {
   type SandboxSetting,
   type SandboxSetup,
 } from "../shared/sandbox.ts";
+import { ALSO_REACHES_MOST, alsoReachesText, alsoReachesTextIn, type PlaceProblem } from "../shared/sandbox-places.ts";
 import { DiffView } from "./Chat.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { SetupSteps } from "./SandboxSetupSteps.tsx";
@@ -335,33 +336,93 @@ function NetworkChoice({
     connection.send({ type: "sandbox.set-network", owner, network: chosen }),
   );
   return (
-    <div
-      className="room-sandbox-work room-sandbox-network"
-      role="radiogroup"
-      aria-labelledby={labelId}
-    >
-      <span className="hint" id={labelId}>
-        {words.network.label}
-      </span>
-      {SANDBOX_NETWORKS.map((each) => (
-        <label key={each} className="room-agent-choice">
-          <input
-            type="radio"
-            name={labelId}
-            checked={network === each}
-            disabled={!setting.on}
-            onChange={() => choose(each)}
-          />
-          {words.network.choices[each]}
-        </label>
-      ))}
-      {network !== "closed" && (
-        <p className="hint room-sandbox-reaches">
-          {[words.network.meaning[network], othersReachToo]
-            .filter(Boolean)
-            .join(" ")}
-        </p>
+    <>
+      <div
+        className="room-sandbox-work room-sandbox-network"
+        role="radiogroup"
+        aria-labelledby={labelId}
+      >
+        <span className="hint" id={labelId}>
+          {words.network.label}
+        </span>
+        {SANDBOX_NETWORKS.map((each) => (
+          <label key={each} className="room-agent-choice">
+            <input
+              type="radio"
+              name={labelId}
+              checked={network === each}
+              disabled={!setting.on}
+              onChange={() => choose(each)}
+            />
+            {words.network.choices[each]}
+          </label>
+        ))}
+        {network !== "closed" && (
+          <p className="hint room-sandbox-reaches">
+            {[words.network.meaning[network], othersReachToo]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
+        )}
+      </div>
+      <AlsoReachesField id={id} owner={owner} setting={setting} />
+    </>
+  );
+}
+
+function placeProblemText({ line, written, problem }: PlaceProblem) {
+  switch (problem) {
+    case "not-a-place":
+      return words.network.alsoReaches.notAPlace(line);
+    case "never-reached":
+      return words.network.alsoReaches.neverReached(written);
+    case "past-the-most":
+      return words.network.alsoReaches.pastTheMost(line, ALSO_REACHES_MOST);
+  }
+}
+
+/**
+ * The places the sandbox also reaches, one a line: saved once the owner says so and only where each line names one it
+ * may, and then at once, in turns under way too.
+ */
+function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOwner; setting: SandboxSetting }) {
+  const saved = alsoReachesText(setting.alsoReaches);
+  const [text, setText] = useState(saved);
+  const typingAidAttributes = useTypingAidAttributes();
+  useEffect(() => {
+    setText(saved);
+  }, [saved]);
+  const { alsoReaches, problems } = alsoReachesTextIn(text);
+  const changed = alsoReachesText(alsoReaches) !== saved;
+  const fieldId = `${id}-sandbox-also-reaches`;
+  const apply = () => connection.send({ type: "sandbox.set-also-reaches", owner, alsoReaches });
+  return (
+    <div className="room-sandbox-also-reaches">
+      <label htmlFor={fieldId}>{words.network.alsoReaches.label}</label>
+      <textarea
+        {...typingAidAttributes}
+        id={fieldId}
+        rows={3}
+        value={text}
+        placeholder={words.network.alsoReaches.placeholder}
+        spellCheck={false}
+        aria-invalid={problems.length > 0}
+        disabled={!setting.on}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <p className="hint">{words.network.alsoReaches.hint}</p>
+      {problems.length > 0 && (
+        <ul className="room-sandbox-also-reaches-invalid" role="alert">
+          {problems.map((problem) => (
+            <li key={problem.line}>{placeProblemText(problem)}</li>
+          ))}
+        </ul>
       )}
+      <div className="room-sandbox-also-reaches-actions">
+        <button type="button" disabled={!setting.on || problems.length > 0 || !changed} onClick={apply}>
+          {words.network.alsoReaches.apply}
+        </button>
+      </div>
     </div>
   );
 }

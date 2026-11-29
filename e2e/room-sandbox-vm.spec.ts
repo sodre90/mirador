@@ -283,7 +283,7 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     expect(JSON.parse(asAgent(vm!, BUN_IN_VM, "-e", ANSWERS_SCRIPT, JSON.stringify(refused)))).toEqual({ [refused[0]!]: "404 not found", [refused[1]!]: "404 not a path of the model API" });
   });
 
-  await test.step("through Mirador's web proxy it reaches what the owner chooses under Network, at once, and Mirador itself and what else is on localhost never", async () => {
+  await test.step("through Mirador's web proxy it reaches what the owner chooses under Network and the places they list, at once, and Mirador itself and what else is on localhost never", async () => {
     const onThisMacsNetwork = createServer((_request, response) => response.end("on this Mac's network\n"));
     const [ownAddress] = ipv4AddressesOfThisMac().filter((address) => !address.startsWith("169.254."));
     onThisMacsNetwork.listen(0, ownAddress);
@@ -322,6 +322,16 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     await choose("Only the model and Mirador");
     await expect.poll(() => said).toBe("opened 200\nended\n");
     expect(tunnels()).toEqual({ "example.com:443": 403, [ofTheNetwork]: 403, ...refused });
+
+    const alsoReaches = settings.getByRole("textbox", { name: "Also reach" });
+    const list = async (places: string) => {
+      await alsoReaches.fill(places);
+      await settings.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
+    };
+    await list(`example.com\n${ownAddress}`);
+    await expect.poll(() => tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 200, ...refused });
+    await list("");
+    await expect.poll(() => tunnels()).toEqual({ "example.com:443": 403, [ofTheNetwork]: 403, ...refused });
     expect(ourVms()).toEqual([vm]);
     onThisMacsNetwork.close();
     await settings.getByRole("button", { name: "Close" }).click();

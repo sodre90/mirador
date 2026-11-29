@@ -60,7 +60,7 @@ export interface FileWorkspace {
  * Without whether it may share the computer's kernel and what it reaches, which are the owner's to allow on each computer;
  * its setup and variables only where its image has a setup.
  */
-export type FileSandbox = Omit<SandboxSetting, "allowsSharedKernel" | "network" | "setup" | "env"> & Partial<Pick<SandboxSetting, "setup" | "env">>;
+export type FileSandbox = Omit<SandboxSetting, "allowsSharedKernel" | "network" | "alsoReaches" | "setup" | "env"> & Partial<Pick<SandboxSetting, "setup" | "env">>;
 
 export interface FileWorkspaceGroup {
   group: string;

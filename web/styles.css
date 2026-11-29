@@ -12427,29 +12427,38 @@ select.room-agent-choice-select:focus-visible {
   color: var(--danger);
 }
 
-.room-sandbox-image-setup {
+.room-sandbox-image-setup,
+.room-sandbox-also-reaches {
   display: grid;
   gap: 4px;
   padding-left: 26px;
 }
 
-.room-sandbox-image-setup > :is(label, p, ul) {
+.room-sandbox-also-reaches {
+  margin-bottom: 8px;
+}
+
+.room-sandbox-image-setup > :is(label, p, ul),
+.room-sandbox-also-reaches > :is(label, p, ul) {
   margin: 0;
   font-size: calc(12px * var(--font-scale));
 }
 
-.room-sandbox-image-setup textarea {
+.room-sandbox-image-setup textarea,
+.room-sandbox-also-reaches textarea {
   min-width: 0;
   font-family: var(--mono);
   resize: vertical;
 }
 
-.room-sandbox-image-setup-invalid {
+.room-sandbox-image-setup-invalid,
+.room-sandbox-also-reaches-invalid {
   padding-left: 16px;
   color: var(--danger);
 }
 
-.room-sandbox-image-setup-actions {
+.room-sandbox-image-setup-actions,
+.room-sandbox-also-reaches-actions {
   display: flex;
   gap: 6px;
 }

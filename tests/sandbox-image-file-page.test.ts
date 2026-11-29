@@ -6,7 +6,7 @@ import type { SandboxImage, SandboxImageFile } from "../shared/sandbox-file.ts";
 import { startingAfreshOnDefaultBaseImage } from "../web/sandbox-starts-afresh.ts";
 import { imageFileOfSandbox } from "../web/SandboxImageFile.tsx";
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 const jdk: SandboxImage = { baseImage: null, setup: ["apt-get install -y openjdk-17-jdk"], env: {} };
 
 const file: SandboxImageFile = { workspaceId: "w1", path: "/work/project/mirador-sandbox.json", read: { image: jdk }, approved: null, kept: null };

@@ -128,9 +128,9 @@ class FileSidebar {
     if (entry.sideChatAccess !== undefined && entry.sideChatAccess !== workspace.sideChatAccess) this.writers.setSideChatAccess(workspace.id, entry.sideChatAccess);
     await this.setWorktreeSettings(entry, workspace);
     if (entry.sandbox !== undefined && !matchesSandbox(entry.sandbox, workspace.sandbox)) {
-      const { allowsSharedKernel, network } = workspace.sandbox;
+      const { allowsSharedKernel, network, alsoReaches } = workspace.sandbox;
       const { setup, env } = sandboxSettingIn(entry.sandbox);
-      await this.writers.setSandbox(workspace.id, { ...entry.sandbox, setup, env, allowsSharedKernel, network });
+      await this.writers.setSandbox(workspace.id, { ...entry.sandbox, setup, env, allowsSharedKernel, network, alsoReaches });
     }
   }
 

@@ -2105,7 +2105,7 @@ describe("what a room's agents are given of the owner's setup", () => {
 });
 
 describe("what a room's sandbox reaches", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
   const networkOf = (store: Store, roomId: string) => store.findRoom(roomId)!.sandbox.network;
 
   test("changes by itself, with nothing started afresh, and is told once stored", async () => {
@@ -2128,30 +2128,47 @@ describe("what a room's sandbox reaches", () => {
     expect(startedAfresh).toEqual([]);
   });
 
-  test("stays as it is however else the sandbox is set, and is closed again once that is turned off", async () => {
+  test("stays as it is however else the sandbox is set, turned off and on again too, and is changed only while it is on", async () => {
     const { store, rooms, room } = machineWithRooms();
     store.setRoomSandbox(room.id, SANDBOX_ON);
     const told: SandboxNetwork[] = [];
     rooms.keepsSandboxesWith({ ...NO_SANDBOX_CONTROL, availability: () => ({ available: true, kind: "apple-container" }), networkChanged: (owner) => void told.push(networkOf(store, owner.id)) });
     rooms.setSandboxNetwork(room.id, "internet");
+    rooms.setSandboxAlsoReaches(room.id, ["*.NPMJS.org", "nope nope"]);
 
-    await rooms.setSandbox(room.id, { ...SANDBOX_ON, network: "everything" });
-    expect(networkOf(store, room.id)).toBe("internet");
+    await rooms.setSandbox(room.id, { ...SANDBOX_ON, network: "everything", alsoReaches: [] });
+    expect(store.findRoom(room.id)!.sandbox).toMatchObject({ network: "internet", alsoReaches: ["*.npmjs.org"] });
     await rooms.setSandbox(room.id, { ...SANDBOX_ON, workFreely: false });
-    expect(store.findRoom(room.id)!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false, network: "internet" });
+    expect(store.findRoom(room.id)!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false, network: "internet", alsoReaches: ["*.npmjs.org"] });
     await rooms.setSandbox(room.id, NO_SANDBOX);
-    expect(networkOf(store, room.id)).toBe("closed");
-    expect(told).toEqual(["internet", "internet", "closed"]);
+    expect(store.findRoom(room.id)!.sandbox).toMatchObject({ on: false, network: "internet", alsoReaches: ["*.npmjs.org"] });
+    expect(told).toEqual(["internet", "internet", "internet", "internet"]);
     rooms.setSandboxNetwork(room.id, "everything");
-    expect(networkOf(store, room.id)).toBe("closed");
+    rooms.setSandboxAlsoReaches(room.id, []);
+    expect(told).toHaveLength(4);
     store.setRoomAgents(room.id, []);
     await rooms.setSandbox(room.id, { ...SANDBOX_ON, network: "everything" });
-    expect(store.findRoom(room.id)!.sandbox).toEqual(SANDBOX_ON);
+    expect(store.findRoom(room.id)!.sandbox).toEqual({ ...SANDBOX_ON, network: "internet", alsoReaches: ["*.npmjs.org"] });
+  });
+
+  test("its places are kept as written plainly, told once stored, and only where they changed", () => {
+    const { store, rooms, room, received } = machineWithRooms();
+    store.setRoomSandbox(room.id, SANDBOX_ON);
+    const told: string[][] = [];
+    rooms.keepsSandboxesWith({ ...NO_SANDBOX_CONTROL, networkChanged: (owner) => void told.push(store.findRoom(owner.id)!.sandbox.alsoReaches) });
+    received.splice(0);
+
+    rooms.setSandboxAlsoReaches(room.id, ["GitHub.com", "10.1.2.3/8"]);
+    rooms.setSandboxAlsoReaches(room.id, ["github.com", "10.0.0.0/8"]);
+    rooms.setSandboxAlsoReaches(room.id, []);
+
+    expect(told).toEqual([["github.com", "10.0.0.0/8"], []]);
+    expect(received.flatMap((message) => (message.type === "room.upserted" ? [message.room.sandbox.alsoReaches] : []))).toEqual([["github.com", "10.0.0.0/8"], []]);
   });
 });
 
 describe("the image a room's sandbox runs on", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 
   test("changed, starts the room's agents afresh without stopping their turns and prepares its sandbox, where the sandbox is on", () => {
     const { store, rooms, room, ownerId, startedAfresh } = machineWithRooms();
@@ -2170,7 +2187,7 @@ describe("the image a room's sandbox runs on", () => {
 });
 
 describe("a room's sandbox setup", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 
   test("is kept with the sandbox, and changed, starts its agents at work afresh without stopping their turns, and prepares its sandbox again", async () => {
     const { store, rooms, room, ownerId, startedAfresh } = machineWithRooms();
@@ -2191,7 +2208,7 @@ describe("a room's sandbox setup", () => {
 });
 
 describe("a room's sandbox leaving its workspace", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 
   test("turned off, or gone with its room, it leaves the repositories' hooks off in the workspace's folder and its folders read and write for 7 days", async () => {
     const { store, rooms, room } = machineWithRooms();

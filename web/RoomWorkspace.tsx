@@ -16,6 +16,7 @@ import { CommandLine, statusIcons, TerminalOutput, Timestamp, usePersonName } fr
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { sandboxReachText } from "./sandbox-reach-text.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { HighlightedText, MarkdownText } from "./Markdown.tsx";
 import { MeaningMark } from "./RoomSection.tsx";
@@ -65,7 +66,8 @@ function WholeOfCall({ kind, shown }: { kind: RoomWorkspaceCall["kind"]; shown: 
 }
 
 /** An agent someone brought that asks to be let into the room's workspace. */
-export function WorkspaceAccessApproval({ asked: { roomId, agentId, sandboxNetwork }, agentName, count }: { asked: AccessAsked; agentName: string; count: ReactNode }) {
+export function WorkspaceAccessApproval({ asked, agentName, count }: { asked: AccessAsked; agentName: string; count: ReactNode }) {
+  const { roomId, agentId, sandboxNetwork } = asked;
   return (
     <section className="room-approvals" aria-label={words.approvalsWaiting} data-workspace-access-asked={agentId}>
       <div className="room-approval-head">
@@ -73,7 +75,7 @@ export function WorkspaceAccessApproval({ asked: { roomId, agentId, sandboxNetwo
         {count}
       </div>
       <div className="room-approval-task">{words.workHereMeaning}</div>
-      {sandboxNetwork && <div className="room-approval-outside">{words.sandboxReaches[sandboxNetwork]}</div>}
+      {sandboxNetwork && <div className="room-approval-outside">{sandboxReachText(asked)}</div>}
       <div className="permission-options">
         <button type="button" className="option-allow_once" onClick={() => answerAccess(roomId, agentId, "allow")}>
           {words.letItWorkHere}
@@ -86,7 +88,7 @@ export function WorkspaceAccessApproval({ asked: { roomId, agentId, sandboxNetwo
   );
 }
 
-const whereCommandRuns = ({ sandboxNetwork }: CallAsked) => (sandboxNetwork ? `${words.commandRunsInSandbox} ${words.sandboxReaches[sandboxNetwork]}` : words.commandRunsAsOwner);
+const whereCommandRuns = (asked: CallAsked) => (asked.sandboxNetwork ? `${words.commandRunsInSandbox} ${sandboxReachText(asked)}` : words.commandRunsAsOwner);
 
 /** One call of such an agent: all it would do, for whoever allows it. */
 export function WorkspaceCallApproval({ asked, agentName, count, task }: { asked: CallAsked; agentName: string; count: ReactNode; task: ReactNode }) {

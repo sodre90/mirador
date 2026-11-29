@@ -2445,6 +2445,9 @@ export function startServer(services: HostServices) {
       case "sandbox.set-network":
         if (!isSandboxOwner(message.owner) || !isSandboxNetwork(message.network)) throw new Error("A room's or a workspace's sandbox reaches only the model and Mirador, the internet too, or everything.");
         return message.owner.kind === "room" ? rooms.setSandboxNetwork(message.owner.id, message.network) : workspaceSandboxes.setNetwork(message.owner.id, message.network);
+      case "sandbox.set-also-reaches":
+        if (!isSandboxOwner(message.owner) || !Array.isArray(message.alsoReaches)) throw new Error("A room's or a workspace's sandbox also reaches a list of places.");
+        return message.owner.kind === "room" ? rooms.setSandboxAlsoReaches(message.owner.id, message.alsoReaches) : workspaceSandboxes.setAlsoReaches(message.owner.id, message.alsoReaches);
       case "room.set-agent-variable":
         return rooms.chooseAgentVariable(message.roomId, message.profileId, message.name, message.given);
       case "room.set-agent-host-environment":

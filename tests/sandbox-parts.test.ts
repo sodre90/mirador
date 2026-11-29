@@ -12,7 +12,7 @@ import { BASE_RECIPE, baseImageOf, BaseNotPulled, buildStepIn, defaultBaseTag, i
 import { GUARD_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { ownBaseIn as podmansOwnBaseIn, PODMAN_READS } from "../host/sandbox/podman.ts";
 import { guardPlanOf, sandboxRefusalOf, type MiradorPlaces, type ProtectedParts } from "../host/sandbox/guarded-workspace.ts";
-import { fullImageName, imageSandboxRunsOn, isImageName, keepingNetworkOf, modelKeyVariableOf, narrowsSandbox, NO_SANDBOX, reachesMoreThan, SANDBOX_NETWORKS, sandboxSettingIn, sameSandbox, sharesKernel, signInElsewhere, type SandboxNetwork, type SandboxSetting } from "../shared/sandbox.ts";
+import { fullImageName, imageSandboxRunsOn, isImageName, keepingNetworkOf, modelKeyVariableOf, narrowsSandbox, NO_REACH, NO_SANDBOX, reachesMoreThan, reachWhileOn, SANDBOX_NETWORKS, sandboxSettingIn, sameSandbox, sharesKernel, signInElsewhere, type SandboxNetwork, type SandboxSetting } from "../shared/sandbox.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-parts-")));
@@ -190,15 +190,23 @@ test("the owner's base image runs by its name in Apple's container, as pulled fo
   expect(podmansOwnBaseIn("[]")).toBeNull();
 });
 
-test("a sandbox's network reads as closed unless it is on and reaches one known, and stays as it is however else the sandbox is set, until it is turned off", () => {
-  const on = (network: SandboxNetwork): SandboxSetting => ({ ...NO_SANDBOX, on: true, network });
+test("what a sandbox reaches is a network it knows, else closed, and the places listed, and stays as it is however else the sandbox is set, turned off and on again too", () => {
+  const on = (network: SandboxNetwork, alsoReaches: string[] = []): SandboxSetting => ({ ...NO_SANDBOX, on: true, network, alsoReaches });
   SANDBOX_NETWORKS.forEach((network) => expect(sandboxSettingIn({ on: true, network }).network).toBe(network));
   ["", "all", "Internet", "constructor", 1, null, undefined, ["internet"], { internet: true }].forEach((network) => expect(sandboxSettingIn({ on: true, network }).network).toBe("closed"));
-  expect(sandboxSettingIn({ on: false, network: "everything" }).network).toBe("closed");
-  expect(keepingNetworkOf(on("internet"), { ...on("everything"), workFreely: false })).toEqual({ ...on("internet"), workFreely: false });
-  expect(keepingNetworkOf(on("everything"), NO_SANDBOX).network).toBe("closed");
-  expect(keepingNetworkOf({ ...NO_SANDBOX, network: "everything" }, on("internet")).network).toBe("closed");
+  expect(sandboxSettingIn({ on: false, network: "everything", alsoReaches: ["GitHub.com", "nope nope"] })).toMatchObject({ network: "everything", alsoReaches: ["github.com"] });
+  expect(sandboxSettingIn({ on: true }).alsoReaches).toEqual([]);
+  expect(keepingNetworkOf(on("internet", ["a.test"]), { ...on("everything"), workFreely: false })).toEqual({ ...on("internet", ["a.test"]), workFreely: false });
+  expect(keepingNetworkOf(on("everything", ["a.test"]), NO_SANDBOX)).toMatchObject({ on: false, network: "everything", alsoReaches: ["a.test"] });
+  expect(keepingNetworkOf({ ...NO_SANDBOX, network: "everything", alsoReaches: ["a.test"] }, on("closed"))).toEqual(on("everything", ["a.test"]));
+  expect([reachWhileOn(on("internet", ["a.test"])), reachWhileOn({ ...on("internet", ["a.test"]), on: false }), reachWhileOn(undefined)]).toEqual([
+    { network: "internet", alsoReaches: ["a.test"] },
+    NO_REACH,
+    NO_REACH,
+  ]);
   expect(sameSandbox(on("closed"), on("internet"))).toBe(false);
+  expect(sameSandbox(on("closed", ["a.test"]), on("closed", ["b.test"]))).toBe(false);
+  expect(sameSandbox(on("closed", ["a.test"]), on("closed", ["a.test"]))).toBe(true);
   expect(narrowsSandbox(on("everything"), on("closed"))).toBe(false);
   expect(SANDBOX_NETWORKS.map((network) => SANDBOX_NETWORKS.filter((other) => reachesMoreThan(network, other)))).toEqual([[], ["closed"], ["closed", "internet"]]);
 });

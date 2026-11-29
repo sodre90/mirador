@@ -120,7 +120,7 @@ const edit: WorkspaceCall = { kind: "edit", path: "a.txt", old: "one", new: "two
 describe("letting a brought agent into the room's workspace", () => {
   test("one brought for it is asked about, and the owner and approvers alone are told and answer", () => {
     const { rooms, room, agentId, ownerId, held, store } = roomOfAnn();
-    expect(rooms.workspaceWaiting(room.id)).toEqual([{ asks: "access", roomId: room.id, agentId, at: 0, approvers: [ownerId, "a1"], sandboxNetwork: null }]);
+    expect(rooms.workspaceWaiting(room.id)).toEqual([{ asks: "access", roomId: room.id, agentId, at: 0, approvers: [ownerId, "a1"], sandboxNetwork: null, sandboxAlsoReaches: false }]);
     expect(rooms.countWaiting(room.id)).toBe(1);
     expect(held).toEqual([{ kind: "permission", ask: { kind: "workspace", agent: "Coder (Mia)" } }]);
     for (const personId of ["m1", "b1", "c1", "g1", "x1"]) expect(refusal(() => rooms.answerWorkspace(room.id, agentId, "allow", personId))).toBe("room-approval-not-yours");
@@ -173,7 +173,7 @@ describe("letting a brought agent into the room's workspace", () => {
     expect((await answered(waitingCall)).text).toBe("It was stopped.");
     expect([accessOf(patsAgent), accessOf(agentId)]).toEqual(["asked", "allowed"]);
     expect((await answered(call(taskId, read, asPats))).text).toContain("not let you work in its workspace");
-    expect(rooms.workspaceWaiting(room.id)).toEqual([{ asks: "access", roomId: room.id, agentId: patsAgent, at: 0, approvers: [ownerId], sandboxNetwork: null }]);
+    expect(rooms.workspaceWaiting(room.id)).toEqual([{ asks: "access", roomId: room.id, agentId: patsAgent, at: 0, approvers: [ownerId], sandboxNetwork: null, sandboxAlsoReaches: false }]);
     rooms.answerWorkspace(room.id, patsAgent, "allow", ownerId);
     expect((await answered(call(taskId, read, asPats))).text).toContain("Nobody who approves in the room let this task through");
     rooms.setPersonRole(room.id, "a1", "collaborator");
@@ -204,8 +204,8 @@ describe("letting a brought agent into the room's workspace", () => {
 });
 
 describe("a brought agent in a sandboxed room", () => {
-  const freely: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
-  const asking: SandboxSetting = { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+  const freely: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+  const asking: SandboxSetting = { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 
   /** The room's sandbox does its calls on this computer; what it was asked to start and stop. */
   async function sandboxedRoom(sandbox: SandboxSetting, vmStarts = Promise.resolve()) {
@@ -271,20 +271,23 @@ describe("a brought agent in a sandboxed room", () => {
     expect(existsSync(inWorkspace("ran"))).toBe(true);
   });
 
-  test.skipIf(!RUNS_SANDBOXES)("says what its sandbox reaches where it asks, as the owner changes that, which ends nothing of it", async () => {
+  test.skipIf(!RUNS_SANDBOXES)("says what its sandbox reaches where it asks, and whether the owner lists places besides, as the owner changes that, which ends nothing of it", async () => {
     const { rooms, room, agentId, ownerId, store, ownerTasks, call, answerTo, waiting, waits, stopped, networkTold, inWorkspace } = await sandboxedRoom(asking);
     const callId = call(ownerTasks(), run("touch ran"));
     const { callId: shownId } = await waits();
     rooms.setSandboxNetwork(room.id, "internet");
     expect(waiting().map(({ sandboxNetwork }) => sandboxNetwork)).toEqual(["internet"]);
     rooms.setSandboxNetwork(room.id, "closed");
-    expect(waiting().map(({ sandboxNetwork }) => sandboxNetwork)).toEqual(["closed"]);
+    expect(waiting().map(({ sandboxNetwork, sandboxAlsoReaches }) => [sandboxNetwork, sandboxAlsoReaches])).toEqual([["closed", false]]);
+    rooms.setSandboxAlsoReaches(room.id, ["nas.lan"]);
+    expect(waiting().map(({ sandboxNetwork, sandboxAlsoReaches }) => [sandboxNetwork, sandboxAlsoReaches])).toEqual([["closed", true]]);
+    rooms.setSandboxAlsoReaches(room.id, []);
     rooms.answerWorkspaceCall(room.id, shownId, "allow", ownerId);
     expect((await answerTo(callId)).done).toBe(true);
     expect(existsSync(inWorkspace("ran"))).toBe(true);
     expect(store.findRoom(room.id)!.agents.find(({ profileId }) => profileId === agentId)!.brought!.workspace).toBe("allowed");
     expect(stopped).toEqual([]);
-    expect(networkTold).toEqual([`room:${room.id} internet`, `room:${room.id} closed`]);
+    expect(networkTold).toEqual([`room:${room.id} internet`, `room:${room.id} closed`, `room:${room.id} closed`, `room:${room.id} closed`]);
     rooms.setSandboxNetwork(room.id, "everything");
     await rooms.setSandbox(room.id, { ...freely, network: "everything" });
     rooms.setWorkspace(room.id, "w2");

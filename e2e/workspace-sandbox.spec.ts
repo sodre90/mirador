@@ -389,7 +389,7 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await expect(sandboxSwitch(dialog)).toBeChecked();
   });
 
-  await test.step("what it reaches is changed at once, in the same VM, and stays through a reload", async () => {
+  await test.step("what it reaches, the places listed among it, is changed at once, in the same VM, and stays through a reload", async () => {
     await networkChoice(dialog, "The internet too, but not this computer or its networks").check();
     const reaches = dialog.locator(".room-sandbox-reaches");
     await expect(reaches).toContainText("Git over HTTPS, npm and whatever else uses a web proxy get out through Mirador");
@@ -405,7 +405,21 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await expect(networkChoice(dialog, "The internet too, but not this computer or its networks")).toBeChecked();
     await networkChoice(dialog, "Only the model and Mirador").check();
     await expect(networkChoice(dialog, "Only the model and Mirador")).toBeChecked();
+    const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
+    const applyList = dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" });
+    await alsoReaches.fill("*.NPMJS.org\n[FD00::1]:8080");
+    await applyList.click();
+    await expect(alsoReaches).toHaveValue("*.npmjs.org\n[fd00::1]:8080");
     await dialog.getByRole("button", { name: "Done" }).click();
+    await page.reload();
+    await openSandboxFromMark();
+    await expect(alsoReaches).toHaveValue("*.npmjs.org\n[fd00::1]:8080");
+    await expect(dialog.getByRole("button", { name: "Change" })).toHaveCount(0);
+    await alsoReaches.fill("");
+    await applyList.click();
+    await expect(applyList).toBeDisabled();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    expect(containerCalls().filter(([command]) => command === "run")).toHaveLength(1);
   });
 });
 

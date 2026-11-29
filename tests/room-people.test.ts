@@ -51,6 +51,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "sandbox.remove-folder": true,
   "sandbox.apply-folders-now": true,
   "sandbox.set-network": true,
+  "sandbox.set-also-reaches": true,
   "workspace.create": true,
   "workspace.delete": true,
   "workspace.set-default-launch": true,

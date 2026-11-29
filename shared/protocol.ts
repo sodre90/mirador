@@ -182,6 +182,8 @@ export type ClientMessage =
   | { type: "sandbox.apply-folders-now"; owner: SandboxOwner }
   /** What the sandbox reaches besides the model and Mirador, at once: nothing starts afresh, and what it may reach no longer is cut off. */
   | { type: "sandbox.set-network"; owner: SandboxOwner; network: SandboxNetwork }
+  /** The places the sandbox also reaches, as the owner wrote them, at once: nothing starts afresh, and what it may reach no longer is cut off. */
+  | { type: "sandbox.set-also-reaches"; owner: SandboxOwner; alsoReaches: string[] }
   /** Adds the group first in the group named, or in none for null. */
   | { type: "workspace-group.create"; name: string; parentId: string | null }
   | { type: "workspace-group.rename"; groupId: string; name: string }

@@ -47,7 +47,7 @@ function hostFor(workspaces: { current: string }) {
     lookAtImageFile: () => {},
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => folders,
-    networkOf: () => reached.now,
+    reachOf: () => ({ network: reached.now, alsoReaches: [] }),
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

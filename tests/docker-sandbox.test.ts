@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { roomSandbox, SANDBOXED_HARNESSES, type ImageSetup, type SandboxAvailability, type SandboxNotReadyWhy, type SandboxSetup } from "../shared/sandbox.ts";
+import { NO_REACH, roomSandbox, SANDBOXED_HARNESSES, type ImageSetup, type SandboxAvailability, type SandboxNotReadyWhy, type SandboxSetup } from "../shared/sandbox.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
 import { Docker, ownBaseIn, othersContainersIn, saysNoSuchContainer } from "../host/sandbox/docker.ts";
 import { BASE_IMAGE_NAME, BASE_RECIPE } from "../host/sandbox/image.ts";
@@ -43,7 +43,7 @@ function hostFor(workspace: string, baseImage: string | null = null, imageSetup:
     lookAtImageFile: () => {},
     heldChanged: () => {},
     foldersOf: () => [],
-    networkOf: () => "closed" as const,
+    reachOf: () => NO_REACH,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

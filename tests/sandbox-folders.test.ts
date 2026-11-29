@@ -17,7 +17,7 @@ import { SystemNotifications } from "../host/system-notifications.ts";
 import type { Conversation, Profile } from "../shared/model.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
-import { NO_SANDBOX, roomSandbox, workspaceSandbox, type HeldChange, type SandboxFolder, type SandboxFolders, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
+import { NO_REACH, NO_SANDBOX, roomSandbox, workspaceSandbox, type HeldChange, type SandboxFolder, type SandboxFolders, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import { FakeContainerCli } from "./fake-container-cli.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
@@ -245,7 +245,7 @@ describe("the sandbox's VM", () => {
     lookAtImageFile: () => {},
       heldChanged: (_, changes) => void held.push(changes),
       foldersOf: () => folders,
-      networkOf: () => "closed" as const,
+      reachOf: () => NO_REACH,
       otherSandboxes: () => others,
       agentsVmChanged: (owner) => void started.push(owner),
       runtimeChanged: () => {},
@@ -437,7 +437,7 @@ describe("the sandbox's VM", () => {
   });
 });
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 const BUILDER = { harness: "claude" as const, profileId: "builder" };
 
 const builder: Profile = {
