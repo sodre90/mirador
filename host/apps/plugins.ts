@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, watch } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
-import { itemRooms, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
+import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
 
@@ -41,8 +41,6 @@ export class AppProblem extends Error {}
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const HOST_FUNCTIONS = ["parse", "serialize", "apply", "describe"] as const;
-
-const TOOL_NAME = /^[a-z][a-z0-9_]*$/;
 
 export const appViewPath = (plugin: AppPlugin) => `/apps/${plugin.manifest.name}/${plugin.view.hash}/view.js`;
 
@@ -256,7 +254,7 @@ function canvasHostFrom(module: Record<string, unknown>, { api, settings = [] }:
   }
   for (const [name, tool] of Object.entries(tools)) {
     const { description, input, run, command } = (isObject(tool) ? tool : {}) as Record<string, unknown>;
-    if (!TOOL_NAME.test(name)) needs.push({ code: "canvas-need-tool-name", tool: name });
+    if (!PLUGIN_TOOL_NAME.test(name)) needs.push({ code: "canvas-need-tool-name", tool: name });
     if (typeof description !== "string" || !isObject(input) || !isFunction(run)) needs.push({ code: "canvas-need-tool-shape", tool: name });
     if (command !== undefined && !isCommandShape(command)) needs.push({ code: "canvas-need-command-shape", tool: name });
   }

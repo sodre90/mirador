@@ -1,5 +1,7 @@
 /** Wire types and bounds for proxying a room host's enabled canvas and app plugins to brought agents. */
 
+import { PLUGIN_TOOL_NAME } from "./canvas-plugins.ts";
+
 export interface BroughtPluginTool {
   name: string;
   description: string;
@@ -35,7 +37,7 @@ export function broughtPluginCatalogIn(value: unknown): BroughtRoomPluginCatalog
   const tools: BroughtPluginTool[] = [];
   for (const raw of value.tools) {
     if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.description !== "string" || !isRecord(raw.inputSchema)) return null;
-    if (!raw.name || raw.name.length > MOST_TOOL_NAME_CHARACTERS || raw.description.length > MOST_DESCRIPTION_CHARACTERS) return null;
+    if (!PLUGIN_TOOL_NAME.test(raw.name) || raw.name.length > MOST_TOOL_NAME_CHARACTERS || raw.description.length > MOST_DESCRIPTION_CHARACTERS) return null;
     try {
       if (JSON.stringify(raw.inputSchema).length > MOST_SCHEMA_CHARACTERS) return null;
     } catch {

@@ -13,6 +13,9 @@ export type ItemRoom = "fullscreen" | "beside";
 
 export const itemRooms: ItemRoom[] = ["fullscreen", "beside"];
 
+/** How a plugin's tool is named, which is also all Claude Code's comma- and space-separated --allowedTools may take of it. */
+export const PLUGIN_TOOL_NAME = /^[a-z][a-z0-9_]*$/;
+
 /** A kind of item a plugin's canvas view draws. */
 export interface PluginItemType<Data = unknown> {
   /** A character or two, for the canvas's list of pages and its header. */
