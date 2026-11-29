@@ -1,8 +1,23 @@
 diff --git a/dist/v1/acp-agent.js b/dist/v1/acp-agent.js
-index c440ab081dff67458aa311a6b3e600a127d24b17..d901cf8c565bb5e072024daa9db4694cd56ac44d 100644
+index c440ab081dff67458aa311a6b3e600a127d24b17..4ea1ba3f3ae06b68fdbf626739d85343e474e567 100644
 --- a/dist/v1/acp-agent.js
 +++ b/dist/v1/acp-agent.js
-@@ -2533,6 +2533,22 @@ export class ClaudeAcpAgent {
+@@ -2524,15 +2524,35 @@ export class ClaudeAcpAgent {
+          *  new `task_started`. The active turn is the one that resumed it, so it
+          *  holds until the subagent settles again, unless the client gets no
+          *  hold (see `endsTurnsWithLiveSubagents`). A repeated resume signal
+-         *  finds the subagent live and changes nothing. */
++         *  finds the subagent live and only un-ends it: a level that left it
++         *  out has not seen it run again. */
+         const resumeLiveTask = (taskId) => {
+-            if (session.liveBackgroundTasks.has(taskId))
++            const live = session.liveBackgroundTasks.get(taskId);
++            if (live) {
++                live.endedPerLevel = undefined;
+                 return;
++            }
+             const settled = session.resumableSubagents?.get(taskId);
+             // Claude Code always resumes a subagent in the background.
              if (settled)
                  registerLiveTask(taskId, settled.parentToolUseId, true, { backgrounded: true });
          };
@@ -25,7 +40,18 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..d901cf8c565bb5e072024daa9db4694c
          /** Whether any background subagent this turn spawned is still live —
           *  while true, the turn's settlement stays deferred so the subagent's
           *  output and permission requests land inside it (see
-@@ -3889,6 +3905,7 @@ export class ClaudeAcpAgent {
+@@ -3826,6 +3846,10 @@ export class ClaudeAcpAgent {
+                                     parentTaskId: message.parent_task_id,
+                                     taskType: message.task_type,
+                                 });
++                                // One in the foreground ends with its tool call, or its cancelled turn: no
++                                // end would come to take it from the client's tasks at work.
++                                if (message.is_backgrounded !== false)
++                                    await announceSubagentTaskStatus(message.task_id, "running");
+                                 await subagents.taskStarted({
+                                     taskId: message.task_id,
+                                     toolUseId: message.tool_use_id,
+@@ -3889,6 +3913,7 @@ export class ClaudeAcpAgent {
                                  if (message.status === "stopped") {
                                      await closeStoppedSubagentToolCalls(message.tool_use_id);
                                  }
@@ -33,7 +59,26 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..d901cf8c565bb5e072024daa9db4694c
                                  settleLiveTask(message.task_id);
                                  break;
                              case "task_updated":
-@@ -3926,6 +3943,7 @@ export class ClaudeAcpAgent {
+@@ -3899,10 +3924,17 @@ export class ClaudeAcpAgent {
+                                 await asyncTasks.taskUpdated(message.task_id, message.patch);
+                                 // A task moved to the background no longer blocks the tool
+                                 // call that spawned it.
++                                let movedToBackground = false;
+                                 if (message.patch.is_backgrounded !== undefined) {
+                                     const task = session.liveBackgroundTasks.get(message.task_id);
+-                                    if (task)
++                                    if (task) {
++                                        movedToBackground = message.patch.is_backgrounded === true && task.backgrounded === false;
++                                        // An earlier level left it out as a foreground task, which it
++                                        // legitimately was: from here it is in their universe.
++                                        if (message.patch.is_backgrounded === true && task.backgrounded !== true)
++                                            task.endedPerLevel = undefined;
+                                         task.backgrounded = message.patch.is_backgrounded;
++                                    }
+                                 }
+                                 // terminal-status task_updated patch and a (deduplicated)
+                                 // task_notification when a task settles, but only the patch is
+@@ -3926,6 +3958,7 @@ export class ClaudeAcpAgent {
                                      if (message.patch.status === "killed") {
                                          await closeStoppedSubagentToolCalls(parentToolUseId);
                                      }
@@ -41,15 +86,51 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..d901cf8c565bb5e072024daa9db4694c
                                      settleLiveTask(message.task_id);
                                  }
                                  else if (message.patch.status === "running" ||
-@@ -3933,6 +3951,7 @@ export class ClaudeAcpAgent {
+@@ -3933,8 +3966,13 @@ export class ClaudeAcpAgent {
                                      // The SDK can resume a finished subagent under the same
                                      // agent id without a new task_started.
                                      resumeLiveTask(message.task_id);
-+                                    await announceSubagentTaskStatus(message.task_id, "running");
++                                    if (session.liveBackgroundTasks.get(message.task_id)?.backgrounded !== false)
++                                        await announceSubagentTaskStatus(message.task_id, "running");
                                      await subagents.taskResumed(message.task_id, sendUpdate, sendMessageResumePrompt(session.toolUseCache, message.task_id));
                                  }
++                                else if (movedToBackground) {
++                                    await announceSubagentTaskStatus(message.task_id, "running");
++                                }
                                  break;
-@@ -8862,7 +8881,9 @@ function recordDispatchedToolUses(session, content) {
+                             case "worker_shutting_down":
+                                 // Defer until stream end. The announcement is durable and may be
+@@ -4079,7 +4117,16 @@ export class ClaudeAcpAgent {
+                                             // a racing payload built before the task registered) —
+                                             // un-end it so a hold waits on it again, and disarm
+                                             // the activation sweep.
++                                            const wasEnded = record.endedPerLevel !== undefined;
++                                            const wasForeground = record.backgrounded === false;
++                                            const wasBackgrounded = record.backgrounded === true;
+                                             record.endedPerLevel = undefined;
++                                            // Named by the level, it runs in the background, however
++                                            // its start left that out: a later absence ends it.
++                                            if (record.isSubagent)
++                                                record.backgrounded = true;
++                                            if (wasForeground || (wasEnded && wasBackgrounded))
++                                                await announceSubagentTaskStatus(taskId, "running");
+                                             continue;
+                                         }
+                                         if (record.isSubagent) {
+@@ -4090,7 +4137,12 @@ export class ClaudeAcpAgent {
+                                             // stop any hold from waiting on the id: an absent id
+                                             // can equally be a leaked async entry whose settle
+                                             // bookends were lost.
++                                            const wasLive = record.endedPerLevel === undefined;
+                                             record.endedPerLevel ??= "ended";
++                                            // How it ended is lost with its settle bookend. One that still
++                                            // comes is announced after this, as how it ended.
++                                            if (wasLive && record.backgrounded === true)
++                                                await announceSubagentTaskStatus(taskId, "stopped");
+                                         }
+                                         else {
+                                             session.liveBackgroundTasks.delete(taskId);
+@@ -8862,7 +8914,9 @@ function recordDispatchedToolUses(session, content) {
      if (!Array.isArray(content))
          return;
      for (const block of content) {
