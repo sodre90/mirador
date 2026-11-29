@@ -3,14 +3,21 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Workspace } from "../../shared/model.ts";
 import { EXECUTABLE_MODE, SYMLINK_MODE, type CheckpointGit, type Entry, type Location } from "./git.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
+import { asDisksCompare } from "../../shared/disk-names.ts";
 
 /** The files a restore deletes, by their paths, and the snapshot's entries for those it writes back. */
 export type PutBackPlan = { added: string[]; kept: Entry[] };
 
-/** A path git reported names a file of this workspace; any other path is not ours to delete. */
+/** `.`, `..` or a name the disk reads as `.git`, which a tree a sandbox forged in the repository's objects can hold. */
+const leavesTheFiles = (name: string) => name === "" || name === "." || name === ".." || [".git", "git~1"].includes(asDisksCompare(name));
+
+/**
+ * A path git reported names a file of this workspace, outside any repository's .git; any other path is not ours to
+ * write or delete. git itself never puts such a path in a tree, but it reads a tree's objects without checking them.
+ */
 function withinWorkspace(workspace: Workspace, path: string) {
   const root = resolve(workspace.path);
-  return resolve(root, path).startsWith(root + sep);
+  return !path.split(/[\\/]/).some(leavesTheFiles) && resolve(root, path).startsWith(root + sep);
 }
 
 /** Writes a snapshot's files back into the workspace, and deletes those the turn created. */

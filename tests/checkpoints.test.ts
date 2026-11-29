@@ -946,3 +946,44 @@ test("what was kept for a worktree that is gone is dropped from the repository a
   expect(await checkpoints.keeps(workspace, ofWorkspace)).toBe(true);
   expect(ofWorktree).toMatch(/^[0-9a-f]{40}$/);
 });
+
+/** Overwrites the loose object of `id` with another object's bytes, as an agent that can write .git/objects can: git reads a loose object without checking its hash. */
+async function forgeObject(id: string, asObject: string) {
+  const objectPath = (object: string) => join(projectDir, ".git", "objects", object.slice(0, 2), object.slice(2));
+  await chmod(objectPath(id), 0o644);
+  await writeFile(objectPath(id), await readFile(objectPath(asObject)));
+}
+
+/** A tree whose entries lead from where it stands to `path`, there a blob with `content`, mode 100755. */
+async function treeLeadingTo(path: string[], content: string) {
+  const blobFile = join(dataDir, "forged-blob");
+  await writeFile(blobFile, content);
+  let id = (await git(projectDir, ["hash-object", "-w", blobFile])).stdout;
+  let mode = "100755 blob";
+  for (const name of path.toReversed()) {
+    const child = Bun.spawn(["git", "-C", projectDir, "mktree"], { stdin: new Blob([`${mode} ${id}\t${name}\n`]), stdout: "pipe" });
+    id = (await new Response(child.stdout).text()).trim();
+    mode = "040000 tree";
+  }
+  return id;
+}
+
+test("a snapshot whose objects were forged to lead out of the files, into .git or up a folder, has none of those paths written or deleted", async () => {
+  await mkdir(join(projectDir, "zz"));
+  await write("zz/marker.txt", "made by the agent\n");
+  const snapshot = (await checkpoints.snapshot(workspace))!;
+  const zz = (await git(projectDir, ["rev-parse", `${snapshot}:zz`])).stdout;
+  await forgeObject(zz, await treeLeadingTo(["..", ".git", "hooks", "pre-commit"], "#!/bin/sh\necho ran\n"));
+  await rm(join(projectDir, "zz"), { recursive: true });
+
+  await checkpoints.restore(workspace, snapshot);
+
+  await expect(lstat(join(projectDir, ".git", "hooks", "pre-commit"))).rejects.toThrow();
+  for (const forged of [["..", ".git", "config"], [".GIT", "config"], ["sub", ".git", "config"], [".", "x"], ["git~1", "config"]]) {
+    await forgeObject(zz, await treeLeadingTo(forged, "[core]\n\tfsmonitor = echo ran\n"));
+    await checkpoints.restore(workspace, snapshot);
+  }
+  expect(await readFile(join(projectDir, ".git", "config"), "utf8")).not.toContain("fsmonitor");
+  await expect(lstat(join(projectDir, "zz", "sub", ".git"))).rejects.toThrow();
+  await expect(lstat(join(projectDir, "zz", "git~1"))).rejects.toThrow();
+});
