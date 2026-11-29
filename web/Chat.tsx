@@ -225,7 +225,7 @@ function ChatHeader({
             </span>
           )}
           <span className="header-actions">
-            {(sandbox.sandboxed || sandbox.outside) && <ConversationSandboxMenu conversation={conversation} sandboxed={sandbox.sandboxed} onOpenSettings={onOpenSandbox} />}
+            {(sandbox.sandboxed || sandbox.outside) && <ConversationSandboxMenu conversation={conversation} sandboxed={sandbox.sandboxed} setting={sandbox.setting} onOpenSettings={onOpenSandbox} />}
             <ConversationSettingsToggle conversation={conversation} profiles={profiles} settings={settings} />
             {conversation.bypassPermissions && (
               <span className="yolo-on" data-hint={hints.yoloOn}>

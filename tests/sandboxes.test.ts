@@ -15,6 +15,7 @@ import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 import type { KeptOnDisk } from "../shared/sandbox-disk.ts";
+import { UNWATCHED } from "./unwatched-network.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "room-sandboxes-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -56,6 +57,7 @@ function hostFor(workspace: string, baseImageOf: (owner: SandboxOwner) => string
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => [],
     reachOf: () => ({ network, alsoReaches: [] }),
+    networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

@@ -40,6 +40,8 @@ import {
   sandboxUnavailableText,
 } from "./problem-text.ts";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
+import { roomAskerOf } from "./sandbox-connection-text.ts";
+import { SandboxNetworkActivity } from "./SandboxNetworkActivity.tsx";
 import { ImageFileField, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 import { useSentChoice } from "./sent-choice.ts";
@@ -445,6 +447,7 @@ export function SandboxSwitch({
   startsAfreshText,
   send,
   folders,
+  activity,
   defaultBaseImage,
   imageFile = null,
   whileOff = null,
@@ -460,6 +463,8 @@ export function SandboxSwitch({
   startsAfreshText: (startsAfresh: string[], stopsTurn: boolean) => string;
   send: (sandbox: SandboxSetting) => void;
   folders: ReactNode;
+  /** What the sandbox's commands reached out to, under what it reaches. */
+  activity: ReactNode;
   /** The image Settings give the sandboxes that name none of their own; null for Mirador's own. */
   defaultBaseImage: string | null;
   /** The workspace's mirador-sandbox.json, which sets up the image in the place of its fields, where it has one. */
@@ -554,6 +559,7 @@ export function SandboxSwitch({
             setting={setting}
             othersReachToo={switchWords.othersReachToo}
           />
+          {activity}
           <div className="room-sandbox-work">
             <label className="room-agent-choice">
               <input
@@ -648,6 +654,7 @@ export function SandboxField({
         connection.send({ type: "room.set-sandbox", roomId: room.id, sandbox })
       }
       folders={<SandboxFolderList folders={folders} homeDir={homeDir} />}
+      activity={<SandboxNetworkActivity id={`room-${room.id}`} owner={roomSandbox(room.id)} setting={room.sandbox} askerOf={roomAskerOf(room, (profileId) => nameOf(profiles, profileId))} />}
       defaultBaseImage={defaultBaseImage}
       imageFile={imageFile && <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} />}
     />

@@ -26,6 +26,7 @@ import { agentWithModes } from "./agent-with-modes.ts";
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { prepareProgramsLeavingAMark, programLeavingAMark } from "./program-leaving-a-mark.ts";
 import { CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
+import { UNWATCHED } from "./unwatched-network.ts";
 
 setDefaultTimeout(20_000);
 
@@ -98,6 +99,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
     heldChanged: () => {},
     foldersOf: () => [],
     reachOf: () => NO_REACH,
+    networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

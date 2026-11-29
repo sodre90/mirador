@@ -14,6 +14,7 @@ import { FakeDockerCli } from "./fake-docker-cli.ts";
 import { DEBIAN_IMAGE } from "./fake-podman-cli.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
+import { UNWATCHED } from "./unwatched-network.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "docker-sandbox-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -44,6 +45,7 @@ function hostFor(workspace: string, baseImage: string | null = null, imageSetup:
     heldChanged: () => {},
     foldersOf: () => [],
     reachOf: () => NO_REACH,
+    networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch } from "react";
 import type { Conversation, Profile, Workspace } from "../shared/model.ts";
-import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox, type HeldChange, type SandboxBlocker, type SandboxFolders, type SandboxSetup, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
+import { holdsTooMany, NO_SANDBOX, ofSandbox, roomSandbox, setupOf, workspaceSandbox, type HeldChange, type SandboxBlocker, type SandboxFolders, type SandboxSetting, type SandboxSetup, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
 import { placedBelow, useClosing } from "./BarMenu.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
@@ -11,6 +11,8 @@ import { sandboxBlockerText } from "./problem-text.ts";
 import { WhatItMeans } from "./RoomSection.tsx";
 import { HeldChangeCard, SandboxSwitch, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
+import { workspaceAskerOf } from "./sandbox-connection-text.ts";
+import { ConversationNetworkActivityDialog, SandboxNetworkActivity } from "./SandboxNetworkActivity.tsx";
 import { ImageFileField, imageFileOfSandbox, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import type { AppAction, AppState } from "./state.ts";
 
@@ -170,6 +172,7 @@ export function WorkspaceSandboxDialog({
         startsAfreshText={(conversationIds, stopsTurn) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length))}
         send={(sandbox) => connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn })}
         folders={<SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />}
+        activity={<SandboxNetworkActivity id={`workspace-${workspace.id}`} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />}
         defaultBaseImage={defaultBaseImage}
         imageFile={imageFile && <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} />}
         whileOff={toBringIn > 0 && <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} />}
@@ -213,6 +216,8 @@ export interface ConversationSandbox {
   setup: SandboxSetup;
   /** The workspace's mirador-sandbox.json, where the conversation's agent runs in the workspace's sandbox and it has one. */
   imageFile: ImageFileOfSandbox | null;
+  /** The workspace's sandbox, as its owner set it. */
+  setting: SandboxSetting;
 }
 
 export function conversationSandboxOf(
@@ -220,7 +225,8 @@ export function conversationSandboxOf(
   { id, workspaceId, roomId, outsideSandbox }: Conversation,
 ): ConversationSandbox {
   const owner = workspaceSandbox(workspaceId);
-  const workspaceSandboxed = roomId === undefined && state.workspaces.some((workspace) => workspace.id === workspaceId && workspace.sandbox.on);
+  const setting = state.workspaces.find((workspace) => workspace.id === workspaceId)?.sandbox ?? NO_SANDBOX;
+  const workspaceSandboxed = roomId === undefined && setting.on;
   const sandboxed = workspaceSandboxed && !outsideSandbox;
   return {
     sandboxed,
@@ -229,6 +235,7 @@ export function conversationSandboxOf(
     holdsTooMany: holdsTooMany(state.sandboxesHoldingTooMany, owner),
     setup: setupOf(state.sandboxSetups, roomId === undefined ? owner : roomSandbox(roomId)),
     imageFile: sandboxed ? imageFileOfSandbox(state, owner) : null,
+    setting,
   };
 }
 
@@ -242,10 +249,11 @@ function sandboxFixedBy({ sideChatOf, worktree }: Conversation, sandboxed: boole
  * Where a sandboxed workspace's conversation runs its agent, in the sandbox or on this computer, as a mark in its top bar
  * whose menu moves it to the other, asking first where its agent would forget what was said, and opens the sandbox's settings.
  */
-export function ConversationSandboxMenu({ conversation, sandboxed, onOpenSettings }: { conversation: Conversation; sandboxed: boolean; onOpenSettings: () => void }) {
+export function ConversationSandboxMenu({ conversation, sandboxed, setting, onOpenSettings }: { conversation: Conversation; sandboxed: boolean; setting: SandboxSetting; onOpenSettings: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<CSSProperties | null>(null);
   const [asking, setAsking] = useState(false);
+  const [showingActivity, setShowingActivity] = useState(false);
   const open = placement !== null;
   const close = () => {
     setPlacement(null);
@@ -261,6 +269,10 @@ export function ConversationSandboxMenu({ conversation, sandboxed, onOpenSetting
   const openSettings = () => {
     close();
     onOpenSettings();
+  };
+  const showActivity = () => {
+    close();
+    setShowingActivity(true);
   };
   return (
     <div className={`bar-menu conversation-sandbox ${sandboxed ? "conversation-sandboxed" : "conversation-outside-sandbox"}`} ref={root}>
@@ -289,6 +301,13 @@ export function ConversationSandboxMenu({ conversation, sandboxed, onOpenSetting
               {words.sandboxSettings}
             </button>
           </li>
+          {sandboxed && (
+            <li role="none">
+              <button type="button" role="menuitem" onClick={showActivity}>
+                {t.rooms.sandbox.network.activity.menuItem}
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {open && asking && (
@@ -304,6 +323,7 @@ export function ConversationSandboxMenu({ conversation, sandboxed, onOpenSetting
           </div>
         </div>
       )}
+      {showingActivity && <ConversationNetworkActivityDialog conversation={conversation} setting={setting} onClose={() => setShowingActivity(false)} />}
     </div>
   );
 }

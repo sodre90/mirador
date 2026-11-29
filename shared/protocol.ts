@@ -2,6 +2,7 @@ import type { EditorSetting, EditorState } from "./editors.ts";
 import type { Reminder } from "./reminders.ts";
 import type { ClaudeSetup } from "./room-agent-setup.ts";
 import type { HeldChange, HeldChangeAnswer, HeldChangeText, OwnedSetup, SandboxCheck, SandboxEngines, SandboxFolderRefusal, SandboxFolders, SandboxKind, SandboxNetwork, SandboxOwner, SandboxSetting, SandboxSetup, WorkspaceSandboxCheck } from "./sandbox.ts";
+import type { SandboxConnection } from "./sandbox-network.ts";
 import type { SandboxFileAnswer, SandboxImage, SandboxImageFile } from "./sandbox-file.ts";
 import type { SandboxDisk, SandboxKept } from "./sandbox-disk.ts";
 import type { PermissionPreset, RoomApprovalAnswer } from "./room-permissions.ts";
@@ -184,6 +185,7 @@ export type ClientMessage =
   | { type: "sandbox.set-network"; owner: SandboxOwner; network: SandboxNetwork }
   /** The places the sandbox also reaches, as the owner wrote them, at once: nothing starts afresh, and what it may reach no longer is cut off. */
   | { type: "sandbox.set-also-reaches"; owner: SandboxOwner; alsoReaches: string[] }
+  | { type: "sandbox.list-network"; requestId: string; owner: SandboxOwner; conversationId: string | null }
   /** Adds the group first in the group named, or in none for null. */
   | { type: "workspace-group.create"; name: string; parentId: string | null }
   | { type: "workspace-group.rename"; groupId: string; name: string }
@@ -830,6 +832,7 @@ export type ServerMessage =
   | { type: "sandbox.held-change-text"; requestId: string; text: HeldChangeText | null }
   /** What Mirador keeps for sandboxes, to the page that asked: null where sandboxes don't run here; what went wrong where what it asked removed didn't go, or nothing could be listed. */
   | { type: "sandbox.kept"; requestId: string; disk: SandboxDisk | null; problem: string | null }
+  | { type: "sandbox.network-listed"; requestId: string; connections: SandboxConnection[] }
   /** To the page that asked, the folder added, or why it can't be. */
   | { type: "sandbox.folder-added"; requestId: string; refused: SandboxFolderRefusal | null }
   /** To the page that asked, the folder's access changed, or why it can't be. */

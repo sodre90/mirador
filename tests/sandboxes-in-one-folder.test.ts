@@ -11,6 +11,7 @@ import type { VmPlan } from "../host/sandbox/vm-launcher.ts";
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { guardedIn } from "./guard-told.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
+import { UNWATCHED } from "./unwatched-network.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "one-folder-")));
 const socketFolders: string[] = [];
@@ -59,6 +60,7 @@ function computer({ planLookedAtMs = 60_000 } = {}) {
     heldChanged: (owner, changes, full) => void told.set(ownerKey(owner), { changes, full }),
     foldersOf: (owner) => of(folders, owner, []),
     reachOf: () => NO_REACH,
+    networkWatchOf: () => UNWATCHED,
     otherSandboxes: (owner) => of(others, owner, NO_OTHERS),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

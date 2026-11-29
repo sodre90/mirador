@@ -8,6 +8,7 @@ import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { linuxEnginesHere } from "../host/sandbox/engines.ts";
 import { Sandboxes, type SandboxHost } from "../host/sandbox/sandboxes.ts";
 import { agentProgramsInVm, GUARD_IN_VM } from "../host/sandbox/tools-folder.ts";
+import { UNWATCHED } from "./unwatched-network.ts";
 
 /**
  * A sandbox's guard in a real VM, started as Mirador starts one: with Apple's `container` on a Mac, in a container of
@@ -77,6 +78,7 @@ function sandboxHere() {
     heldChanged: () => {},
     foldersOf: () => folders,
     reachOf: () => NO_REACH,
+    networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

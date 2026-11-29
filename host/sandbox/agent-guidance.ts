@@ -1,7 +1,8 @@
 import type { MountedFolder } from "./added-folders.ts";
 
-/** What a session in a sandbox is told of it hangs on: the folders of this computer its VM mounted beside its workspace. */
+/** A session in a sandbox: its conversation, and the folders of this computer its VM mounted beside its workspace. */
 export interface SessionInSandbox {
+  conversationId: string;
   folders: MountedFolder[];
 }
 

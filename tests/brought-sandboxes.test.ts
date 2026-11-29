@@ -15,6 +15,7 @@ import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
 import { pastTaken } from "./past-taken.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
+import { UNWATCHED } from "./unwatched-network.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "brought-sandboxes-"));
 const socketFolders: string[] = [];
@@ -48,6 +49,7 @@ function hostFor(workspaces: { current: string }) {
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => folders,
     reachOf: () => ({ network: reached.now, alsoReaches: [] }),
+    networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

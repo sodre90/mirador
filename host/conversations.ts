@@ -3718,7 +3718,7 @@ export class ConversationService {
   private sessionSandboxOf(conversation: Conversation): SessionInSandbox | null {
     if (!this.runsInSandbox(conversation)) return null;
     const sandbox = this.sandboxOf(conversation);
-    return { folders: sandbox ? this.sandboxes.mountedFolders(sandbox.owner) : [] };
+    return { conversationId: conversation.id, folders: sandbox ? this.sandboxes.mountedFolders(sandbox.owner) : [] };
   }
 
   /** A room's Claude Code session keeps the deny and ask rules and the sandbox of the settings it leaves out. */

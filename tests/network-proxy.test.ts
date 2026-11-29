@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askedIn, NETWORK_PROXY_LIMITS, startNetworkProxy, type NetworkProxy, type NetworkProxyLimits } from "../host/sandbox/network-proxy.ts";
+import { askedIn, connectionAskedIn, NETWORK_PROXY_LIMITS, startNetworkProxy, type Carried, type ConnectionAsked, type NetworkProxy, type NetworkProxyLimits, type NetworkWatch } from "../host/sandbox/network-proxy.ts";
+import type { ConnectionRefusal } from "../shared/sandbox-network.ts";
 import type { SandboxNetwork, SandboxReach } from "../shared/sandbox.ts";
 import { pastTaken } from "./past-taken.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
@@ -60,8 +61,16 @@ async function proxyWith({
   const sandbox: SandboxReach = { network, alsoReaches };
   const lookedUp: string[] = [];
   const weighed: [SandboxNetwork, string][] = [];
+  const told = { refused: [] as [ConnectionAsked, ConnectionRefusal, string | null][], letThrough: [] as [ConnectionAsked, string][], ended: [] as Carried[] };
+  const watch: NetworkWatch = {
+    refused: (asked, refusal, placeToList) => void told.refused.push([asked, refusal, placeToList]),
+    letThrough: (asked, address) => {
+      told.letThrough.push([asked, address]);
+      return (carried) => void told.ended.push(carried);
+    },
+  };
   const socketPath = join(scratch, `${crypto.randomUUID().slice(0, 8)}.sock`);
-  const proxy = await startNetworkProxy(socketPath, () => sandbox, { ...NETWORK_PROXY_LIMITS, ...limits }, {
+  const proxy = await startNetworkProxy(socketPath, () => sandbox, watch, { ...NETWORK_PROXY_LIMITS, ...limits }, {
     addressesOf: async (host) => {
       lookedUp.push(host);
       const addresses = names[host];
@@ -82,7 +91,7 @@ async function proxyWith({
     sandbox.alsoReaches = changed;
     proxy.networkChanged();
   };
-  return { proxy, socketPath, sandbox, lookedUp, weighed, become, list };
+  return { proxy, socketPath, sandbox, lookedUp, weighed, become, list, told };
 }
 
 /** A program in the VM, connected with the proxy, and all it heard from it. */
@@ -439,6 +448,68 @@ describe("what a sandbox may hold of this computer through its way out", () => {
     slow.socket.resume();
     await eventually(() => slow.heard.text.length === ESTABLISHED.length + 64 * chunk.length, 10_000);
   }, 20_000);
+});
+
+const asking = (name: string) => `Proxy-Authorization: Basic ${Buffer.from(`${name}:sandbox`).toString("base64")}\r\n`;
+
+describe("what a sandbox's way out tells of each connection", () => {
+  test("is whose request it was and why it was refused, with the place to list where listing one would let it through", async () => {
+    const closed = await proxyWith({ network: "closed" });
+    await answerTo(closed.socketPath, `CONNECT nope.test:443 HTTP/1.1\r\n${asking("c-1")}\r\n`);
+    await answerTo(closed.socketPath, connectTo(HERE, 443));
+    expect(closed.told.refused).toEqual([
+      [{ asker: "c-1", method: "CONNECT", host: "nope.test", port: 443, path: null }, "closed", "nope.test"],
+      [{ asker: null, method: "CONNECT", host: HERE, port: 443, path: null }, "closed", null],
+    ]);
+    const open = await proxyWith({ network: "internet", names: { "nas.lan": ["192.168.1.10"] }, may: (network) => network === "everything" });
+    await answerTo(open.socketPath, `GET http://nas.lan/x/y?secret=1 HTTP/1.1\r\n${asking("c-2")}\r\n`);
+    await answerTo(open.socketPath, connectTo("gone.test", 443));
+    expect(open.told.refused).toEqual([
+      [{ asker: "c-2", method: "GET", host: "nas.lan", port: 80, path: "/x/y" }, "not-for-it", "192.168.1.10"],
+      [{ asker: null, method: "CONNECT", host: "gone.test", port: 443, path: null }, "not-for-it", null],
+    ]);
+    expect([closed.told.letThrough, open.told.letThrough]).toEqual([[], []]);
+  });
+
+  test("is a place that did not answer, refused with nothing to list", async () => {
+    const { port } = await place();
+    opened.servers.splice(0).forEach((server) => server.close());
+    await Bun.sleep(50);
+    const { socketPath, told } = await proxyWith({ names: { "down.test": [HERE] } });
+    const answer = await answerTo(socketPath, connectTo("down.test", port));
+    expect(statusOf(answer)).toBe("HTTP/1.1 502 Bad Gateway");
+    expect(told.refused).toEqual([[{ asker: null, method: "CONNECT", host: "down.test", port, path: null }, "not-reached", null]]);
+  });
+
+  test("is one let through, to the address it went to, and what it carried each way once it ends", async () => {
+    const ANSWER = "HTTP/1.1 204 No Content\r\n\r\n";
+    const { port, received } = await place((connection) => void connection.end(ANSWER, "latin1"));
+    const { socketPath, told } = await proxyWith({ names: { "a.test": [HERE] } });
+    const answer = await answerTo(socketPath, `GET http://a.test:${port}/page?q=1 HTTP/1.1\r\nHost: a.test\r\n${asking("c-3")}\r\n`);
+    expect(answer).toBe(ANSWER);
+    expect(told.letThrough).toEqual([[{ asker: "c-3", method: "GET", host: "a.test", port, path: "/page" }, HERE]]);
+    await eventually(() => told.ended.length === 1);
+    expect(told.ended).toEqual([{ sent: received[0]!.length, received: ANSWER.length }]);
+    expect(received[0]).not.toContain("Proxy-Authorization");
+    expect(told.refused).toEqual([]);
+  });
+});
+
+describe("what the owner is shown of a request", () => {
+  const shown = (head: string) => connectionAskedIn(head, askedIn(head)!);
+
+  test("is the name in its proxy address, its method, where to, and an http:// one's path without its query", () => {
+    expect(shown(`CONNECT a.test:443 HTTP/1.1\r\n${asking("c-1")}Host: a.test`.trim())).toEqual({ asker: "c-1", method: "CONNECT", host: "a.test", port: 443, path: null });
+    expect(shown("GET http://a.test:8080/x/y?secret=1 HTTP/1.1")).toEqual({ asker: null, method: "GET", host: "a.test", port: 8080, path: "/x/y" });
+    expect(shown("HEAD http://a.test?q HTTP/1.1")).toEqual({ asker: null, method: "HEAD", host: "a.test", port: 80, path: "/" });
+  });
+
+  test("names nobody where its proxy address gave no name, or not in Basic", () => {
+    const askerOf = (header: string) => shown(`CONNECT a.test:443 HTTP/1.1\r\n${header}`).asker;
+    expect(askerOf(`Proxy-Authorization: Basic ${Buffer.from(":sandbox").toString("base64")}`)).toBeNull();
+    expect(askerOf("Proxy-Authorization: Bearer abc")).toBeNull();
+    expect(askerOf(`proxy-authorization:basic ${Buffer.from("c-9:x").toString("base64")}`)).toBe("c-9");
+  });
 });
 
 describe("what a proxy's request asks for", () => {

@@ -33,6 +33,18 @@ const THROUGH_THE_PROXY = {
   JAVA_TOOL_OPTIONS: JAVA_THROUGH_THE_PROXY,
 } as const;
 
+/** The proxy's password, which tells it nothing: the name, a conversation's id, says whose request it is. */
+const ASKER_PASSWORD = "sandbox";
+
+/**
+ * The web proxy as a session's commands go through it, under its conversation's id, so what they reach is told by
+ * conversation. Git sends the name at once rather than wait to be asked for it, which the proxy never does.
+ */
+export function sessionProxyEnvironment(conversationId: string): Record<string, string> {
+  const proxy = `http://${encodeURIComponent(conversationId)}:${ASKER_PASSWORD}@127.0.0.1:${NETWORK_RELAY_PORT}`;
+  return { HTTP_PROXY: proxy, http_proxy: proxy, HTTPS_PROXY: proxy, https_proxy: proxy, GIT_HTTP_PROXY_AUTHMETHOD: "basic" };
+}
+
 /** The agent user's home, in the VM's own /tmp: made by that user as its commands start, so no image need have it. */
 export const HOME_IN_VM = "/tmp/mirador-home";
 

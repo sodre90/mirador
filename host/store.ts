@@ -39,7 +39,8 @@ import { pluginItemOfSavedWalkthrough, type SavedReview, type SavedTour } from "
 import { sidebarIds, sidebarItems } from "../shared/sidebar-order.ts";
 import { DEFAULT_PERMISSION_PRESET, type PermissionPreset } from "../shared/room-permissions.ts";
 import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen } from "../shared/room-agent-setup.ts";
-import { isImageName, isSandboxKind, NO_SANDBOX, roomSandbox, sandboxSettingIn, workspaceSandbox, type SandboxFolder, type SandboxKind, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
+import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxSettingIn, workspaceSandbox, type SandboxFolder, type SandboxKind, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
+import type { SandboxConnection } from "../shared/sandbox-network.ts";
 import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
 import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomRole, type RoomThread, type TaskHeld } from "../shared/rooms.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
@@ -211,6 +212,13 @@ const schema = `
   CREATE TABLE IF NOT EXISTS sandbox_folders (
     owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL, path TEXT NOT NULL, writable INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL,
     PRIMARY KEY (owner_kind, owner_id, path));
+  CREATE TABLE IF NOT EXISTS sandbox_connections (
+    id INTEGER PRIMARY KEY, owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE, brought_agent TEXT,
+    started_at INTEGER NOT NULL, ended_at INTEGER, method TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, path TEXT,
+    address TEXT, refused TEXT, place_to_list TEXT, sent INTEGER NOT NULL DEFAULT 0, received INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS sandbox_connections_of_owner ON sandbox_connections (owner_kind, owner_id, id);
+  CREATE INDEX IF NOT EXISTS sandbox_connections_of_conversation ON sandbox_connections (conversation_id, id);
 `;
 
 /** A conversation's terminal tab as the host left it, with what each of its terminals showed by then. */
@@ -746,6 +754,25 @@ const roomJoinerColumns = "room_id AS roomId, person_id AS personId, role, name 
 
 const toRoomThread = ({ id, room_id, message_id, profile_id }: RoomThreadRow): RoomThread => ({ id, roomId: room_id, messageId: message_id, profileId: profile_id });
 
+/** As many of a sandbox's latest connections as the store keeps. */
+export const MOST_SANDBOX_CONNECTIONS_KEPT = 2_000;
+
+const SANDBOX_CONNECTION_COLUMNS =
+  "id, conversation_id AS conversationId, brought_agent AS broughtAgent, started_at AS startedAt, ended_at AS endedAt, method, host, port, path, address, refused, place_to_list AS placeToList, sent, received";
+
+/** A connection a sandbox's proxy told of, with the room or workspace whose sandbox it is. */
+export interface StartedConnection extends SandboxConnection {
+  owner: SandboxOwner;
+}
+
+/** What a connection let through carried, once it ended. */
+export interface EndedConnection {
+  id: number;
+  endedAt: number;
+  sent: number;
+  received: number;
+}
+
 export class Store {
   private readonly db: Database;
   private readonly nextSeq = new Map<string, number>();
@@ -780,6 +807,12 @@ export class Store {
     if (hadPromptTemplates && !keptTrackOfOfferedTemplates) this.markTemplatesOffered(TEMPLATES_OFFERED_BEFORE_TRACKING);
     this.offerNewDefaultTemplates();
     this.forgetMarksOfDismissedDelegations();
+    this.endSandboxConnectionsLeftOpen();
+  }
+
+  /** A connection the host was passing on as it stopped ended with it. */
+  private endSandboxConnectionsLeftOpen() {
+    this.db.query("UPDATE sandbox_connections SET ended_at = ? WHERE ended_at IS NULL").run(Date.now());
   }
 
   /** Dismissing a delegated task once kept its Done mark, which counted as waiting for you though no list showed it. */
@@ -904,6 +937,40 @@ export class Store {
     this.db.query("DELETE FROM sandbox_folders WHERE owner_kind = ? AND owner_id = ? AND path = ?").run(kind, id, path);
   }
 
+  /** What the sandboxes' proxies told since it was last written, all at once: of rooms and workspaces still there, each sandbox's latest kept. */
+  writeSandboxConnections(started: StartedConnection[], ended: EndedConnection[]) {
+    this.db.transaction(() => {
+      const insert = this.db.query(
+        `INSERT INTO sandbox_connections (id, owner_kind, owner_id, conversation_id, brought_agent, started_at, ended_at, method, host, port, path, address, refused, place_to_list, sent, received)
+         SELECT ?1, ?2, ?3, (SELECT id FROM conversations WHERE id = ?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
+         WHERE EXISTS (SELECT 1 FROM rooms WHERE ?2 = 'room' AND id = ?3) OR EXISTS (SELECT 1 FROM workspaces WHERE ?2 = 'workspace' AND id = ?3)`,
+      );
+      started.forEach(({ id, owner, conversationId, broughtAgent, startedAt, endedAt, method, host, port, path, address, refused, placeToList, sent, received }) =>
+        insert.run(id, owner.kind, owner.id, conversationId, broughtAgent, startedAt, endedAt, method, host, port, path, address, refused, placeToList, sent, received),
+      );
+      const end = this.db.query("UPDATE sandbox_connections SET ended_at = ?, sent = ?, received = ? WHERE id = ?");
+      ended.forEach(({ id, endedAt, sent, received }) => end.run(endedAt, sent, received, id));
+      const prune = this.db.query(
+        "DELETE FROM sandbox_connections WHERE owner_kind = ?1 AND owner_id = ?2 AND id < (SELECT id FROM sandbox_connections WHERE owner_kind = ?1 AND owner_id = ?2 ORDER BY id DESC LIMIT 1 OFFSET ?3)",
+      );
+      new Map(started.map(({ owner }) => [ownerKey(owner), owner])).forEach(({ kind, id }) => prune.run(kind, id, MOST_SANDBOX_CONNECTIONS_KEPT - 1));
+    })();
+  }
+
+  /** A sandbox's latest connections, newest first, or those of one of its conversations. */
+  listSandboxConnections({ kind, id }: SandboxOwner, conversationId: string | null, most: number): SandboxConnection[] {
+    if (conversationId === null)
+      return this.db.query(`SELECT ${SANDBOX_CONNECTION_COLUMNS} FROM sandbox_connections WHERE owner_kind = ? AND owner_id = ? ORDER BY id DESC LIMIT ?`).all(kind, id, most) as SandboxConnection[];
+    return this.db
+      .query(`SELECT ${SANDBOX_CONNECTION_COLUMNS} FROM sandbox_connections WHERE owner_kind = ? AND owner_id = ? AND conversation_id = ? ORDER BY id DESC LIMIT ?`)
+      .all(kind, id, conversationId, most) as SandboxConnection[];
+  }
+
+  /** The number of the last connection kept; 0 where none is. */
+  lastSandboxConnectionId(): number {
+    return (this.db.query("SELECT COALESCE(MAX(id), 0) AS last FROM sandbox_connections").get() as { last: number }).last;
+  }
+
   findWorkspace(id: string): Workspace | undefined {
     const row = this.db.query("SELECT * FROM workspaces WHERE id = ?").get(id) as any;
     return row ? toWorkspace(row) : undefined;
@@ -1011,11 +1078,13 @@ export class Store {
     this.db.query("UPDATE workspaces SET sandbox_file_answers = ? WHERE id = ?").run(JSON.stringify(answers), workspaceId);
   }
 
-  /** The workspace goes with its rooms, and the folders added to its sandbox and theirs. */
+  /** The workspace goes with its rooms, and the folders added to its sandbox and theirs, and what their connections were. */
   deleteWorkspace(id: string) {
     this.db.transaction(() => {
       this.db.query("DELETE FROM sandbox_folders WHERE owner_kind = 'room' AND owner_id IN (SELECT id FROM rooms WHERE workspace_id = ?)").run(id);
       this.db.query("DELETE FROM sandbox_folders WHERE owner_kind = 'workspace' AND owner_id = ?").run(id);
+      this.db.query("DELETE FROM sandbox_connections WHERE owner_kind = 'room' AND owner_id IN (SELECT id FROM rooms WHERE workspace_id = ?)").run(id);
+      this.db.query("DELETE FROM sandbox_connections WHERE owner_kind = 'workspace' AND owner_id = ?").run(id);
       this.db.query("DELETE FROM workspaces WHERE id = ?").run(id);
     })();
   }
@@ -1651,10 +1720,11 @@ export class Store {
     profileIds.forEach((profileId) => this.db.query("INSERT INTO room_agents (room_id, profile_id) VALUES (?, ?) ON CONFLICT DO NOTHING").run(roomId, profileId));
   }
 
-  /** The room goes with the folders added to its sandbox. */
+  /** The room goes with the folders added to its sandbox, and what its sandbox's connections were. */
   deleteRoom(id: string) {
     this.db.transaction(() => {
       this.db.query("DELETE FROM sandbox_folders WHERE owner_kind = 'room' AND owner_id = ?").run(id);
+      this.db.query("DELETE FROM sandbox_connections WHERE owner_kind = 'room' AND owner_id = ?").run(id);
       this.db.query("DELETE FROM rooms WHERE id = ?").run(id);
     })();
   }

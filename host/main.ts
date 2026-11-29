@@ -84,6 +84,7 @@ import { agentToolsOf } from "./sandbox/agent-version.ts";
 import { computersOwnOnLinux } from "./sandbox/podman.ts";
 import { appleEnginesHere, linuxEnginesHere } from "./sandbox/engines.ts";
 import { belongsToSandbox, Sandboxes } from "./sandbox/sandboxes.ts";
+import { SandboxNetworkLog } from "./sandbox/network-log.ts";
 import type { SandboxControl } from "./sandbox/sandbox-control.ts";
 import { WorkspaceSandboxes } from "./workspace-sandbox.ts";
 import { otherSandboxesOf, SandboxFolderService } from "./sandbox-folders.ts";
@@ -302,6 +303,11 @@ const enginesHere = onLinux
   ? linuxEnginesHere(config.sandboxContainer, store.sandboxEngineSetting(), currentPath() ?? "", { selinuxEnforce: config.selinuxEnforceFile, kvm: config.kvmDevice })
   : appleEnginesHere(config.sandboxContainer, currentPath() ?? "");
 const sandboxEnginesNow = (): SandboxEngines => ({ ...enginesHere.engines(), chosen: store.sandboxEngineSetting() });
+const belongsToSandboxOf = (owner: SandboxOwner, conversationId: string) => {
+  const conversation = store.findConversation(conversationId);
+  return conversation !== undefined && belongsToSandbox(conversation, owner);
+};
+const sandboxNetworkLog = new SandboxNetworkLog(store, belongsToSandboxOf);
 const sandboxes = new Sandboxes(enginesHere.launcher, {
   dataDir: config.dataDir,
   places: {
@@ -314,10 +320,7 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
   },
   workspaceOf: (owner) => store.findWorkspace(owner.kind === "room" ? (store.findRoom(owner.id)?.workspaceId ?? "") : owner.id)?.path ?? null,
   canvasOf: (owner) => ({
-    belongs: (conversationId) => {
-      const conversation = store.findConversation(conversationId);
-      return conversation !== undefined && belongsToSandbox(conversation, owner);
-    },
+    belongs: (conversationId) => belongsToSandboxOf(owner, conversationId),
     tokenOf: (conversationId) => conversationCanvasToken(config.mcpToken, conversationId),
     handle: (conversationId, request) => mcp.handleFromSandbox(conversationId, request),
   }),
@@ -341,6 +344,7 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
   heldChanged: (owner, changes, full) => hub.broadcast({ type: "sandbox.held-changes", owner, changes, full }),
   foldersOf: (owner) => store.sandboxFoldersOf(owner),
   reachOf: (owner) => reachWhileOn(sandboxSettingOf(owner)),
+  networkWatchOf: (owner, broughtAgent) => sandboxNetworkLog.watchOf(owner, broughtAgent),
   otherSandboxes: (owner) => otherSandboxesOf(store, owner),
   agentsVmChanged: (owner) => sandboxFolders.vmChanged(owner),
   runtimeChanged: () => hub.broadcast({ type: "settings.sandbox-engines", sandboxEngines: sandboxEnginesNow() }),
@@ -490,7 +494,7 @@ hub.whenRunningTurnsCounted((count) => keepAwake.setRunningTurns(count));
 const settingsImport = new SettingsImport({ dataDir: config.dataDir, store, hub, profiles, conversations, workspaceSandboxes, plugins, pluginSettings });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, workspaceSandboxes, sandboxImageFiles, sandboxFolders, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
     console.log(`${edited} changed, so the page is built again`);
@@ -557,6 +561,7 @@ async function stopServices() {
   const sandboxesStopped = childrenExited.then(() => sandboxes.stopAll());
   // An agent's exit is handled before its stop resolves, and that handling still reads and writes the store.
   await Promise.all([childrenExited, voiceEngineStopped, sandboxesStopped]);
+  sandboxNetworkLog.stop();
   store.close();
 }
 

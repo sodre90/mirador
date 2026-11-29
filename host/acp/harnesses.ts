@@ -7,6 +7,7 @@ import { canvasInstructions, canvasPluginInstructions, canvasUseGuidance, NO_CAN
 import { PRE_ALLOWED_CANVAS_TOOLS, ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { jobWaitGuidance } from "../job-waits.ts";
 import { sandboxGuidance, type SessionInSandbox } from "../sandbox/agent-guidance.ts";
+import { sessionProxyEnvironment } from "../sandbox/agent-environment.ts";
 import { applyEnvironment, parseEnvironment, type ProfileEnvironment } from "../../shared/profile-environment.ts";
 import { ALL_OF_CLAUDE_SETUP, NONE_OF_CLAUDE_SETUP, type ClaudeSetup } from "../../shared/room-agent-setup.ts";
 import { commandValues, readCommandValues, readMissingCommandValues } from "./environment-commands.ts";
@@ -273,6 +274,9 @@ export function profileEnvironmentToCome(profile: Profile, given = allOfIt): Rec
   return profileEnvironment(profile, (host, environment) => given(host, { ...environment, set: { ...environment.commands, ...environment.set } }));
 }
 
+/** The variables a session in a sandbox runs its commands with; none where it works on this computer. */
+const sandboxSessionEnvironment = (sandbox: SessionInSandbox | null) => (sandbox ? sessionProxyEnvironment(sandbox.conversationId) : {});
+
 /**
  * opencode needs nothing: it offers no question tool over ACP, puts the canvas server's own instructions in its prompt,
  * and the user's own opencode permission settings apply unchanged. An agent in a room hears of no canvas tool but the
@@ -312,7 +316,9 @@ export function sessionMeta(
       ? claudeRoomSessionMeta(canvasUse, { withoutUserSettings, canvasPlugins, idleCompaction, claudeSetup, keptProtections, sandbox })
       : claudeSessionMeta(canvasUse, { withoutUserSettings, canvasPlugins, idleCompaction, keepCacheWarm, sandbox });
   if (harness === "pi")
-    return inRoom ? { systemPrompt: { append: [roomCanvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") } } : piSessionMeta(canvasUse, canvasAssetsOrigin, canvasPlugins, sandbox);
+    return inRoom
+      ? { systemPrompt: { append: [roomCanvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") }, ...(sandbox && { env: sandboxSessionEnvironment(sandbox) }) }
+      : piSessionMeta(canvasUse, canvasAssetsOrigin, canvasPlugins, sandbox);
   if (harness === "antigravity")
     return inRoom ? { antigravity: { systemPrompt: { append: roomCanvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins) } } } : antigravitySessionMeta(canvasUse, canvasAssetsOrigin, canvasPlugins);
   return undefined;
@@ -329,10 +335,11 @@ export function sessionSystemPrompt(harness: HarnessId, canvasUse: CanvasUse, ca
 
 /**
  * pi leaves the instructions of MCP servers whose tools it declares directly out of its prompt, so the canvas server's
- * come in the text Mirador's pi-acp patch appends. Its job waits go through the canvas's when_done tool, as opencode's do.
+ * come in the text Mirador's pi-acp patch appends, which adds `env` to pi's variables too. Its job waits go through the
+ * canvas's when_done tool, as opencode's do.
  */
 export function piSessionMeta(canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins = NO_CANVAS_PLUGINS, sandbox: SessionInSandbox | null = null) {
-  return { systemPrompt: { append: [canvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") } };
+  return { systemPrompt: { append: [canvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") }, ...(sandbox && { env: sandboxSessionEnvironment(sandbox) }) };
 }
 
 /**
@@ -375,7 +382,7 @@ export function claudeSessionMeta(
       options: {
         ...(withoutUserSettings && { settingSources: ["project", "local"] }),
         ...(Object.keys(settings).length > 0 && { settings }),
-        env: { CLAUDE_NOTIFIER: "0" },
+        env: { CLAUDE_NOTIFIER: "0", ...sandboxSessionEnvironment(sandbox) },
         allowedTools: [...PRE_ALLOWED_CANVAS_TOOLS, ...canvasPlugins.toolNames].map((tool) => `mcp__${CANVAS_SERVER_NAME}__${tool}`),
         disallowedTools: ["AskUserQuestion"],
       },
@@ -405,7 +412,7 @@ export function claudeRoomSessionMeta(
     sandbox = null,
   }: { withoutUserSettings?: boolean; canvasPlugins?: CanvasPluginGuidance; idleCompaction?: boolean; claudeSetup?: ClaudeSetup; keptProtections?: ClaudeProtections; sandbox?: SessionInSandbox | null } = {},
 ) {
-  const { env, disallowedTools } = claudeSessionMeta(canvasUse).claudeCode.options;
+  const { env, disallowedTools } = claudeSessionMeta(canvasUse, { sandbox }).claudeCode.options;
   const { deny, ask, sandbox: claudeSandbox } = keptProtections;
   const settings = {
     ...(!idleCompaction && { idleCompaction: false }),

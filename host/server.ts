@@ -134,6 +134,7 @@ import { isImageName, isSandboxNetwork, isSandboxOwner, roomSandbox, workspaceSa
 import { imageIn, isSandboxFileAnswer } from "../shared/sandbox-file.ts";
 import { isSandboxKept, type SandboxDisk, type SandboxKept } from "../shared/sandbox-disk.ts";
 import { agentToolsByProfile } from "./sandbox/agent-version.ts";
+import type { SandboxNetworkLog } from "./sandbox/network-log.ts";
 import type { SandboxImageFiles } from "./sandbox-image-files.ts";
 
 export interface HostServices {
@@ -189,6 +190,7 @@ export interface HostServices {
   workspaceSandboxes: WorkspaceSandboxes;
   sandboxImageFiles: SandboxImageFiles;
   sandboxFolders: SandboxFolderService;
+  sandboxNetworkLog: SandboxNetworkLog;
   roomQuestions: RoomQuestions;
   roomReading: RoomReadingService;
   broughtAgents: BroughtAgents;
@@ -295,6 +297,7 @@ export function startServer(services: HostServices) {
     workspaceSandboxes,
     sandboxImageFiles,
     sandboxFolders,
+    sandboxNetworkLog,
     roomQuestions,
     roomReading,
     broughtAgents,
@@ -2430,6 +2433,9 @@ export function startServer(services: HostServices) {
       case "sandbox.remove-kept":
         if (!isSandboxKept(message.kept)) throw new Error("Something kept for sandboxes is an image, by its name, or a tool, by its folder.");
         return void keptForSandboxes(message.kept).then((kept) => reply({ type: "sandbox.kept", requestId: message.requestId, ...kept }));
+      case "sandbox.list-network":
+        if (!isSandboxOwner(message.owner) || (message.conversationId !== null && typeof message.conversationId !== "string")) throw new Error("A sandbox's network activity is listed by its room or workspace, all of it or one conversation's, by its id.");
+        return reply({ type: "sandbox.network-listed", requestId: message.requestId, connections: sandboxNetworkLog.connectionsOf(message.owner, message.conversationId) });
       case "sandbox.add-folder":
         if (!isSandboxOwner(message.owner) || typeof message.path !== "string" || typeof message.writable !== "boolean") throw new Error("A folder is added to a room's or a workspace's sandbox, by its path, read-only or read and write.");
         return reply({ type: "sandbox.folder-added", requestId: message.requestId, refused: await sandboxFolders.add(message.owner, message.path, message.writable) });

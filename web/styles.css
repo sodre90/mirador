@@ -12463,6 +12463,113 @@ select.room-agent-choice-select:focus-visible {
   gap: 6px;
 }
 
+.room-sandbox-network-activity {
+  display: grid;
+  gap: 6px;
+  padding-left: 26px;
+  margin-bottom: 8px;
+}
+
+.room-sandbox-network-activity-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.sandbox-network-activity {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.sandbox-network-activity > p {
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.sandbox-network-activity-rows {
+  width: 100%;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.sandbox-network-activity-rows table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.sandbox-network-activity-rows th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.sandbox-network-activity-rows :is(th, td) {
+  padding: 4px 8px;
+  vertical-align: top;
+}
+
+.sandbox-network-activity-rows td {
+  border-top: 1px solid var(--border);
+}
+
+.sandbox-connection-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sandbox-connection-place {
+  overflow-wrap: anywhere;
+}
+
+.sandbox-connection-place code {
+  font-family: var(--mono);
+}
+
+.sandbox-connection-request {
+  display: block;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+
+.sandbox-connection-asker.unknown {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.sandbox-connection.refused .sandbox-connection-outcome {
+  color: var(--danger);
+}
+
+.sandbox-connection.open .sandbox-connection-outcome {
+  color: var(--ok);
+}
+
+.sandbox-connection-allow {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sandbox-connection-allow button {
+  font-size: calc(12px * var(--font-scale));
+  padding: 1px 8px;
+}
+
+.sandbox-network-activity-dialog h2 {
+  margin-bottom: 4px;
+}
+
+.sandbox-network-activity-dialog > .hint {
+  margin-top: 0;
+}
+
 .sandbox-image-file {
   display: grid;
   gap: 4px;

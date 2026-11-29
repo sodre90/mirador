@@ -125,11 +125,17 @@ socket.on("close", () => console.log("ended"));
 socket.write("CONNECT " + process.argv[1] + " HTTP/1.1\\r\\nHost: " + process.argv[1] + "\\r\\n\\r\\n");
 `;
 
-/** What a command prints in the VM as the agent's own tools would run it, with the environment the agent has. */
+/**
+ * What a command prints in the VM as the agent's own tools would run it, with the environment its session's Claude Code
+ * has: the one claude-agent-acp started, with what Mirador gave the session besides its own.
+ */
 const AS_AGENTS_TOOL_SCRIPT = `
 const fs = require("fs");
 const read = (path) => { try { return fs.readFileSync(path, "latin1"); } catch { return ""; } };
-const agent = fs.readdirSync("/proc").find((pid) => /^\\d+$/.test(pid) && pid !== String(process.pid) && read("/proc/" + pid + "/cmdline").includes("claude-agent-acp/"));
+const pids = fs.readdirSync("/proc").filter((pid) => /^\\d+$/.test(pid) && pid !== String(process.pid));
+const parentOf = (pid) => read("/proc/" + pid + "/stat").replace(/^.*\\) /, "").split(" ")[1];
+const acp = pids.find((pid) => read("/proc/" + pid + "/cmdline").includes("claude-agent-acp/"));
+const agent = pids.find((pid) => parentOf(pid) === acp && read("/proc/" + pid + "/cmdline").includes("claude"));
 const values = read("/proc/" + agent + "/environ").split("\\0").filter(Boolean);
 const env = Object.fromEntries(values.map((value) => [value.slice(0, value.indexOf("=")), value.slice(value.indexOf("=") + 1)]));
 const { stdout, stderr } = require("child_process").spawnSync("bash", ["-c", process.argv[1]], { env, encoding: "utf8", timeout: 45000 });
@@ -310,6 +316,13 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     console.log(`sandbox VM e2e fetched through the web proxy: ${JSON.stringify(fetched)}`);
     for (const [command, printed] of Object.entries(FETCHED_FROM_THE_INTERNET)) expect(fetched[command]!.stdout, command).toMatch(printed);
     expect(await asAgentsTool(vm!, `bun -e "console.log('quiet')"`), "what a program prints is its own").toEqual({ stdout: "quiet\n", stderr: "" });
+
+    const activity = settings.locator(".room-sandbox-network-activity");
+    await activity.getByRole("button", { name: "Show" }).click();
+    const askersOf = (place: string) => activity.locator("tbody tr").filter({ has: page.locator(".sandbox-connection-place code", { hasText: new RegExp(`^${place.replaceAll(".", "\\.")}$`) }) }).locator(".sandbox-connection-asker").allInnerTexts();
+    for (const place of ["github.com", "registry.npmjs.org"]) await expect.poll(() => askersOf(place), `${place}, from the agent's tools`).toContain("Builder");
+    await expect.poll(() => askersOf("example.com"), "example.com, from a program given no conversation").toContain("Unknown");
+    await activity.getByRole("button", { name: "Hide" }).click();
 
     await choose("Everything: the internet and this computer's networks");
     expect(tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 200, ...refused });

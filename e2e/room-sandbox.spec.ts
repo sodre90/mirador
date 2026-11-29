@@ -299,6 +299,20 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
     await dialog.getByRole("button", { name: "Close" }).click();
   });
 
+  await test.step("what its commands reached out to is listed under Network activity once asked for, those refused alone too", async () => {
+    await openRoomSettings(page, "Sandboxed", "Permissions");
+    const activity = dialog.locator(".room-sandbox-network-activity");
+    await expect(activity.locator(".sandbox-network-activity")).toHaveCount(0);
+    await activity.getByRole("button", { name: "Show" }).click();
+    await expect(activity.locator(".sandbox-network-activity-empty")).toHaveText("No connections yet.");
+    await activity.getByRole("button", { name: "Refused", exact: true }).click();
+    await expect(activity.getByRole("button", { name: "Refused", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(activity.locator(".sandbox-network-activity-empty")).toHaveText("Nothing was refused.");
+    await activity.getByRole("button", { name: "Hide" }).click();
+    await expect(activity.locator(".sandbox-network-activity")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+  });
+
   await page.reload();
   await openRoomSettings(page, "Sandboxed", "Permissions");
   await expect(everything).toBeChecked();

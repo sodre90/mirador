@@ -53,7 +53,7 @@ import { lastLineOf } from "./container-cli.ts";
 import { BaseNotPulled, defaultBaseTag, isMiradorsBase, SetupBuildFailed, SetupFailed } from "./image.ts";
 import { ownerOfSetupImage, SETUP_IMAGE_NAME, setupBuildOf, type SetupBuild } from "./image-setup.ts";
 import { secretsOf, startModelProxy, type ModelRoute } from "./model-proxy.ts";
-import { startNetworkProxy, type NetworkProxy } from "./network-proxy.ts";
+import { startNetworkProxy, type NetworkProxy, type NetworkWatch } from "./network-proxy.ts";
 import { entryOf, isInside, realOrAsIs, wayTo, type WayTo } from "./paths-on-disk.ts";
 import { PlanWatch } from "./plan-watch.ts";
 import { removeLeftSocketFolders, SOCKETS_FOLDER_PREFIX } from "./socket-folders.ts";
@@ -145,6 +145,8 @@ export interface SandboxHost {
   foldersOf(owner: SandboxOwner): SandboxFolder[];
   /** What the sandbox reaches now besides the model and Mirador; nothing while it is off or gone. */
   reachOf(owner: SandboxOwner): SandboxReach;
+  /** What is told of each connection the web proxy of a VM of the sandbox refuses or lets through: one for its own agents, or for an agent brought into its room. */
+  networkWatchOf(owner: SandboxOwner, broughtAgent: string | null): NetworkWatch;
   /** What the other rooms' and workspaces' sandboxes work in. */
   otherSandboxes(owner: SandboxOwner): OtherSandboxes;
   /** The sandbox's agents' VM started, with what of its added folders it mounted and what it left out, or it stopped. */
@@ -1197,7 +1199,7 @@ export class Sandboxes {
   /** Each VM's only way out besides its canvases and models, which lets through what the owner has the sandbox reach at the moment. */
   private async wayOut(vm: SandboxVm, socketsFolder: string): Promise<Relay> {
     const socket = join(socketsFolder, "network.sock");
-    vm.network = await startNetworkProxy(socket, () => this.host.reachOf(vm.owner));
+    vm.network = await startNetworkProxy(socket, () => this.host.reachOf(vm.owner), this.host.networkWatchOf(vm.owner, vm.broughtAgent));
     vm.sockets.push(vm.network);
     return { port: NETWORK_RELAY_PORT, socket };
   }

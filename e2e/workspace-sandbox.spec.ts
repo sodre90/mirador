@@ -421,6 +421,57 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await dialog.getByRole("button", { name: "Done" }).click();
     expect(containerCalls().filter(([command]) => command === "run")).toHaveLength(1);
   });
+
+  await test.step("what its commands reached out to is listed by conversation, a refused place allowed from there, and in the sandbox's settings by whose each was", async () => {
+    const proxySocket = mountsOfRun(run).find(({ source }) => source.endsWith("/network.sock"))!.source;
+    const askThroughTheProxy = (request: string) =>
+      new Promise<void>((answered) => {
+        const proxy = connect(proxySocket);
+        proxy.on("error", () => answered());
+        proxy.on("close", () => answered());
+        proxy.resume();
+        proxy.write(request, "latin1");
+      });
+    const asking = (conversationId: string) => `Proxy-Authorization: Basic ${Buffer.from(`${conversationId}:sandbox`).toString("base64")}\r\n`;
+    await askThroughTheProxy(`CONNECT unlisted.test:443 HTTP/1.1\r\n${asking(builderConversation)}\r\n`);
+    await askThroughTheProxy("CONNECT jvm.test:8443 HTTP/1.1\r\n\r\n");
+
+    const title = (await chatHeader(page).locator("h2").innerText()).trim();
+    await headerMark.click();
+    await page.getByRole("menu", { name: "Where this conversation's agent runs" }).getByRole("menuitem", { name: "Network activity…" }).click();
+    const activity = page.getByRole("dialog", { name: "Network activity" });
+    const refused = activity.locator("tbody tr");
+    await expect(refused).toHaveCount(1);
+    await expect(refused.locator(".sandbox-connection-place")).toHaveText("unlisted.test");
+    await expect(refused.locator(".sandbox-connection-outcome")).toHaveText("Refused: not listed");
+    await expect(activity.getByRole("columnheader", { name: "From" })).toHaveCount(0);
+    await activity.getByRole("button", { name: "Refused", exact: true }).click();
+    await expect(refused).toHaveCount(1);
+    await keepScreenshot(activity, "network-activity-conversation");
+    await refused.getByRole("button", { name: "Allow" }).click();
+    await expect(refused.locator(".sandbox-connection-allow")).toHaveText("Listed");
+    await activity.getByRole("button", { name: "Close" }).click();
+    await expect(activity).toBeHidden();
+
+    await openSandboxFromMark();
+    const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
+    await expect(alsoReaches).toHaveValue("unlisted.test");
+    const ofTheSandbox = dialog.locator(".room-sandbox-network-activity");
+    await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
+    await ofTheSandbox.getByRole("button", { name: "Show" }).click();
+    const rows = ofTheSandbox.locator("tbody tr");
+    await expect(rows.locator(".sandbox-connection-place")).toHaveText(["jvm.test:8443", "unlisted.test"]);
+    await expect(rows.locator(".sandbox-connection-asker")).toHaveText(["Unknown", title]);
+    await expect(rows.first().locator(".sandbox-connection-asker")).toHaveAttribute("data-hint", "Its program didn't say which conversation it ran for, as a JVM's don't.");
+    await expect(rows.locator(".sandbox-connection-allow")).toHaveText(["Allow", "Listed"]);
+    await keepScreenshot(ofTheSandbox, "network-activity-sandbox");
+    await ofTheSandbox.getByRole("button", { name: "Hide" }).click();
+    await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
+    await alsoReaches.fill("");
+    await dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
+    await expect(alsoReaches).toHaveValue("");
+    await dialog.getByRole("button", { name: "Done" }).click();
+  });
 });
 
 test("a change to an agent config file is put back and held in the conversation it happened in, and on the workspace, until the owner allows or discards it", async ({ page }) => {

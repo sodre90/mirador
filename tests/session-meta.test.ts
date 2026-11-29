@@ -58,7 +58,7 @@ test("an agent in a sandbox is told of its way out, of the files it can't change
   const toldTo = (harness: "claude" | "pi", inRoom: boolean, sandbox: SessionInSandbox | null) => (sessionMeta(harness, "often", { canvasAssetsOrigin: ASSETS_ORIGIN, inRoom, sandbox }) as { systemPrompt: { append: string } }).systemPrompt.append;
   for (const harness of ["claude", "pi"] as const) {
     for (const inRoom of [true, false]) {
-      const told = toldTo(harness, inRoom, { folders: [{ path: "/home/me/notes", writable: false }] });
+      const told = toldTo(harness, inRoom, { conversationId: "c-1", folders: [{ path: "/home/me/notes", writable: false }] });
       expect(told).toContain("# Network\nYou work in a sandbox that has no network of its own.");
       expect(told).toContain("HTTPS_PROXY");
       expect(told).toContain("# Files you can't change\nIn the folder you work in, your sandbox refuses some writes");
@@ -92,4 +92,18 @@ test("a profile that keeps the prompt cache warm puts Claude Code on the five-mi
   expect(sessionMeta("claude", "often", { canvasAssetsOrigin: ASSETS_ORIGIN, idleCompaction: false, keepCacheWarm: true })).toMatchObject({
     claudeCode: { options: { settings: { idleCompaction: false, promptCacheTtl: "5m" } } },
   });
+});
+
+test("an agent in a sandbox reaches out through the web proxy under its conversation's id, which git sends at once, and one on this computer is given no proxy", () => {
+  const proxy = "http://c-1:sandbox@127.0.0.1:7703";
+  const throughTheProxy = { HTTP_PROXY: proxy, http_proxy: proxy, HTTPS_PROXY: proxy, https_proxy: proxy, GIT_HTTP_PROXY_AUTHMETHOD: "basic" };
+  const sandbox: SessionInSandbox = { conversationId: "c-1", folders: [] };
+  type Meta = { env?: Record<string, string>; claudeCode?: { options: { env: Record<string, string> } } };
+  const metaOf = (harness: "claude" | "pi", inRoom: boolean, inSandbox: SessionInSandbox | null) => sessionMeta(harness, "often", { canvasAssetsOrigin: ASSETS_ORIGIN, inRoom, sandbox: inSandbox }) as Meta;
+  for (const inRoom of [false, true]) {
+    expect(metaOf("claude", inRoom, sandbox).claudeCode?.options.env).toEqual({ CLAUDE_NOTIFIER: "0", ...throughTheProxy });
+    expect(metaOf("pi", inRoom, sandbox).env).toEqual(throughTheProxy);
+    expect(metaOf("claude", inRoom, null).claudeCode?.options.env).toEqual({ CLAUDE_NOTIFIER: "0" });
+    expect(metaOf("pi", inRoom, null).env).toBeUndefined();
+  }
 });

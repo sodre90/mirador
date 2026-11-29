@@ -15,6 +15,7 @@ import type { VmPlan } from "../host/sandbox/vm-launcher.ts";
 import { FakeKrunCli } from "./fake-krun-cli.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
+import { UNWATCHED } from "./unwatched-network.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "krun-sandbox-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -44,6 +45,7 @@ function hostFor(workspace: string) {
     heldChanged: () => {},
     foldersOf: () => [],
     reachOf: () => NO_REACH,
+    networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
     runtimeChanged: () => {},

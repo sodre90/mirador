@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { connect, isIP, type Socket } from "node:net";
-import { isAddressListed, isNameListed, placesAllowedOf, type PlaceAllowed } from "../../shared/sandbox-places.ts";
+import type { ConnectionRefusal } from "../../shared/sandbox-network.ts";
+import { alsoReachesIn, isAddressListed, isNameListed, placesAllowedOf, type PlaceAllowed } from "../../shared/sandbox-places.ts";
 import { reachesMoreThan, type SandboxNetwork, type SandboxReach } from "../../shared/sandbox.ts";
 import { mayDial } from "./dialable-addresses.ts";
 import { listenOnSocket, passBothWays, refuse, type RunningSocket } from "./vm-connections.ts";
@@ -32,6 +33,29 @@ const WAYS_OF_THIS_COMPUTER: NetworkProxyWays = {
 export interface NetworkProxy extends RunningSocket {
   /** What the sandbox reaches changed: the connections it may have no longer end. */
   networkChanged(): void;
+}
+
+/** What the owner is shown of a request: whose it is, by the name in its proxy address, its method, where to, and an http:// one's path without its query. */
+export interface ConnectionAsked {
+  asker: string | null;
+  method: string;
+  host: string;
+  port: number;
+  path: string | null;
+}
+
+/** How much went each way over a connection, from the sandbox and to it. */
+export interface Carried {
+  sent: number;
+  received: number;
+}
+
+/** What is told of each connection the proxy refuses or lets through. */
+export interface NetworkWatch {
+  /** Refused, and the place its owner may list for the sandbox to reach it, where listing one would. */
+  refused(asked: ConnectionAsked, refusal: ConnectionRefusal, placeToList: string | null): void;
+  /** Let through to the address; what it returns is told what the connection carried as it ends. */
+  letThrough(asked: ConnectionAsked, address: string): (carried: Carried) => void;
 }
 
 /** Where a request asks to be connected, and what goes there first: nothing for a tunnel, whose client speaks for itself once told. */
@@ -111,6 +135,26 @@ export function askedIn(head: string): Asked | null {
   return { ...place, first: [line, ...passedOn, "Connection: close"].join("\r\n") + HEAD_ENDS, isTunnel: false };
 }
 
+const PROXY_AUTHORIZATION = /^proxy-authorization\s*:\s*basic\s+([A-Za-z0-9+/=]+)\s*$/i;
+
+/** The name in the proxy address the request's program was given; null where it gave none. */
+function askerIn(headers: string[]) {
+  const encoded = headers.map((header) => PROXY_AUTHORIZATION.exec(header)?.[1]).find((found) => found !== undefined);
+  const name = encoded === undefined ? "" : Buffer.from(encoded, "base64").toString("utf8").split(":")[0];
+  return name ? name : null;
+}
+
+/** What the owner is shown of a request the proxy could read. */
+export function connectionAskedIn(head: string, { host, port, isTunnel }: Asked): ConnectionAsked {
+  const [requestLine = "", ...headers] = head.split("\r\n");
+  const [method = "", target = ""] = requestLine.split(" ");
+  const path = isTunnel ? null : (HTTP_ADDRESS.exec(target)?.[2] ?? "").split("?")[0] || "/";
+  return { asker: askerIn(headers), method, host, port, path };
+}
+
+/** The first of these its owner may list for the sandbox to reach, as the list keeps it; none where no sandbox may ever reach one. */
+const placeToList = (places: string[]) => alsoReachesIn(places)[0] ?? null;
+
 function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
   const { promise, resolve } = Promise.withResolvers<null>();
   const timer = setTimeout(() => resolve(null), ms);
@@ -174,8 +218,9 @@ const ipv4First = (a: string, b: string) => isIP(a) - isIP(b);
  * The way out of a sandbox whose VM has no network: a web proxy on a unix socket of this computer's, forwarded in. It looks
  * each name up here, connects with an address the sandbox may reach and no other, and passes bytes both ways, following
  * nothing. Where the sandbox's network is closed it refuses a request for any name its owner didn't list, and looks it up nowhere.
+ * It tells the watch of each connection it refuses or lets through.
  */
-export async function startNetworkProxy(socketPath: string, reachNow: () => SandboxReach, limits = NETWORK_PROXY_LIMITS, ways = WAYS_OF_THIS_COMPUTER): Promise<NetworkProxy> {
+export async function startNetworkProxy(socketPath: string, reachNow: () => SandboxReach, watch: NetworkWatch, limits = NETWORK_PROXY_LIMITS, ways = WAYS_OF_THIS_COMPUTER): Promise<NetworkProxy> {
   /** Those let through or on their way, and where to. */
   const letThrough = new Map<Socket, Passage>();
 
@@ -194,9 +239,14 @@ export async function startNetworkProxy(socketPath: string, reachNow: () => Sand
     const reach = reachNow();
     const places = placesAllowedOf(reach.alsoReaches);
     const asked = askedIn(request.head);
-    if (reach.network === "closed" && places.length === 0) return refused(client, "403 Forbidden", CLOSED);
-    if (!asked) return refused(client, "400 Bad Request", UNREADABLE);
-    if (!mayAskFor(reach, places, asked)) return refused(client, "403 Forbidden", CLOSED);
+    const seen = asked && connectionAskedIn(request.head, asked);
+    const refusedAsClosed = () => {
+      if (seen) watch.refused(seen, "closed", placeToList([seen.host]));
+      refused(client, "403 Forbidden", CLOSED);
+    };
+    if (reach.network === "closed" && places.length === 0) return refusedAsClosed();
+    if (!asked || !seen) return refused(client, "400 Bad Request", UNREADABLE);
+    if (!mayAskFor(reach, places, asked)) return refusedAsClosed();
     const passage: Passage = { host: asked.host, port: asked.port, address: null };
     letThrough.set(client, passage);
     client.on("close", () => letThrough.delete(client));
@@ -204,15 +254,23 @@ export async function startNetworkProxy(socketPath: string, reachNow: () => Sand
     const addresses = isIP(host) ? [host] : ((await within(limits.lookUpWithinMs, ways.addressesOf(host))) ?? []);
     if (client.destroyed) return;
     const dialled = addresses.filter((address) => mayConnect(reach, places, asked, address, ways.mayDial)).toSorted(ipv4First);
-    if (dialled.length === 0) return refused(client, "403 Forbidden", NOT_FOR_IT[reach.network]);
+    if (dialled.length === 0) {
+      watch.refused(seen, "not-for-it", placeToList(addresses));
+      return refused(client, "403 Forbidden", NOT_FOR_IT[reach.network]);
+    }
     const reached = await firstConnected(dialled, port, Date.now() + limits.connectWithinMs, () => !client.destroyed);
     if (reached) passage.address = reached.address;
     if (client.destroyed || !stillLetThrough(passage)) {
       reached?.upstream.destroy();
       return void client.destroy();
     }
-    if (!reached) return refused(client, "502 Bad Gateway", NOT_REACHED);
-    const { upstream } = reached;
+    if (!reached) {
+      watch.refused(seen, "not-reached", null);
+      return refused(client, "502 Bad Gateway", NOT_REACHED);
+    }
+    const { upstream, address } = reached;
+    const ended = watch.letThrough(seen, address);
+    upstream.once("close", () => ended({ sent: upstream.bytesWritten, received: upstream.bytesRead }));
     if (asked.isTunnel) client.write("HTTP/1.1 200 Connection established\r\n\r\n");
     upstream.write(asked.first, "latin1");
     if (request.rest.length > 0) upstream.write(request.rest);
