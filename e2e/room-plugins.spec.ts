@@ -229,9 +229,11 @@ test("owner opts an app plugin into a room, members edit and read workspace file
     await expect(appView(noraSession.page).locator("#count")).toHaveText("4");
   });
 
-  await test.step("guest Otto cannot edit the count, and disabling Counter closes the shared tab", async () => {
+  await test.step("guest Otto cannot edit the count nor read a workspace file, and disabling Counter closes the shared tab", async () => {
     await appView(ottoSession.page).getByRole("button", { name: "Add one" }).click();
     await expect(appView(page).locator("#count")).toHaveText("4");
+    await appView(ottoSession.page).getByRole("button", { name: "Read the note" }).click();
+    await expect(appView(ottoSession.page).locator("#file-text")).toHaveText("A guest sees the document and its media alone, not note.txt.");
 
     const dialog = await openRoomSettings(page, "AppRoom");
     await dialog.getByRole("tab", { name: "Plugins" }).click();

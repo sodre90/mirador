@@ -43,7 +43,7 @@ import { claudeProgramLookUps, claudeProgramReport } from "./acp/claude-program.
 import { installedHarnesses } from "./acp/harnesses.ts";
 import type { CanvasMcpEndpoints } from "./canvas/mcp.ts";
 import type { CanvasService } from "./canvas/service.ts";
-import { AppFileRefused, type AppDocuments } from "./apps/documents.ts";
+import { AppFileRefused, type AppDocuments, type AppViewAsk } from "./apps/documents.ts";
 import { WorkspaceGitRefused } from "./apps/workspace-git.ts";
 import { workspaceIcon } from "./workspace-icons.ts";
 import { shownProblemOf, type InstalledPlugins } from "./apps/installed-plugins.ts";
@@ -1067,19 +1067,22 @@ export function startServer(services: HostServices) {
 
   /**
    * The document an app's view shows, named in its request: for the owner, the workspace and app of the address match the
-   * document; for a person in a room, `:workspaceId` is the room id and the document must be open under that app in that room.
+   * document; for a person in a room, `:workspaceId` is the room id, the document must be open under that app in that
+   * room, and what the view asks must be the person's to see.
    */
-  const documentAskedFor = (request: { url: string; params: { workspaceId: string; app: string } }, caller: SignedIn) => {
+  const documentAskedFor = async (request: { url: string; params: { workspaceId: string; app: string } }, caller: SignedIn, asked: AppViewAsk) => {
     const documentId = new URL(request.url).searchParams.get("document");
     if (documentId === null) throw new AppFileRefused(400, "Say which document of the app the view shows.");
     if (caller.isOwner) {
       apps.shownOver(documentId, request.params.workspaceId, request.params.app);
-    } else {
-      const room = store.findRoom(request.params.workspaceId);
-      if (!room?.people.some(({ personId }) => personId === caller.personId) || !apps.isOpenInRoom(documentId, room.id, request.params.app)) {
-        throw new AppFileRefused(404, `No ${request.params.app} document of this room is open as ${documentId}.`);
-      }
+      return documentId;
     }
+    const room = store.findRoom(request.params.workspaceId);
+    const person = room?.people.find(({ personId }) => personId === caller.personId);
+    if (!room || !person || !apps.isOpenInRoom(documentId, room.id, request.params.app)) {
+      throw new AppFileRefused(404, `No ${request.params.app} document of this room is open as ${documentId}.`);
+    }
+    await apps.refuseUnshown(documentId, person.role, asked);
     return documentId;
   };
 
@@ -1094,11 +1097,12 @@ export function startServer(services: HostServices) {
   };
 
   /** A file of the workspace an open document is in, for its view in the signed-in page. */
-  function serveAppFile(request: Bun.BunRequest<"/workspaces/:workspaceId/apps/:app/file">) {
+  async function serveAppFile(request: Bun.BunRequest<"/workspaces/:workspaceId/apps/:app/file">) {
     const caller = pageRequestCaller(request, { openToPeople: true });
     if (caller instanceof Response) return caller;
     try {
-      const file = Bun.file(apps.fileForView(documentAskedFor(request, caller), new URL(request.url).searchParams.get("path")));
+      const path = new URL(request.url).searchParams.get("path");
+      const file = Bun.file(apps.fileForView(await documentAskedFor(request, caller, { read: path }), path));
       return new Response(file, { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     } catch (error) {
       return appRefusal(error);
@@ -1106,11 +1110,12 @@ export function startServer(services: HostServices) {
   }
 
   /** An address the app's view streams a file of its workspace from, on the canvas assets, where its sandboxed page may load media. */
-  function grantAppMedia(request: Bun.BunRequest<"/workspaces/:workspaceId/apps/:app/media">) {
+  async function grantAppMedia(request: Bun.BunRequest<"/workspaces/:workspaceId/apps/:app/media">) {
     const caller = pageRequestCaller(request, { openToPeople: true });
     if (caller instanceof Response) return caller;
     try {
-      return Response.json(apps.mediaGrant(documentAskedFor(request, caller), new URL(request.url).searchParams.get("path")));
+      const path = new URL(request.url).searchParams.get("path");
+      return Response.json(apps.mediaGrant(await documentAskedFor(request, caller, { stream: path }), path));
     } catch (error) {
       return appRefusal(error);
     }
@@ -1121,7 +1126,7 @@ export function startServer(services: HostServices) {
     const caller = pageRequestCaller(request, { openToPeople: true });
     if (caller instanceof Response) return caller;
     try {
-      return Response.json(await apps.workspaceFiles(documentAskedFor(request, caller)), { headers: { "Cache-Control": "no-store" } });
+      return Response.json(await apps.workspaceFiles(await documentAskedFor(request, caller, "files")), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       return appRefusal(error);
     }
@@ -1132,7 +1137,7 @@ export function startServer(services: HostServices) {
     const caller = pageRequestCaller(request, { openToPeople: true });
     if (caller instanceof Response) return caller;
     try {
-      return Response.json(await apps.gitRefs(documentAskedFor(request, caller)), { headers: { "Cache-Control": "no-store" } });
+      return Response.json(await apps.gitRefs(await documentAskedFor(request, caller, "history")), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       return appRefusal(error);
     }
@@ -1144,7 +1149,7 @@ export function startServer(services: HostServices) {
     if (caller instanceof Response) return caller;
     try {
       const search = new URL(request.url).searchParams;
-      const bytes = await apps.gitFileAt(documentAskedFor(request, caller), search.get("ref"), search.get("path"));
+      const bytes = await apps.gitFileAt(await documentAskedFor(request, caller, "history"), search.get("ref"), search.get("path"));
       if (bytes === null) return new Response(`${search.get("path")} isn't there at ${search.get("ref")}.`, { status: 404, headers: { "X-Mirador-Absent": "1" } });
       return new Response(bytes, { headers: { "Cache-Control": "no-store", "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff" } });
     } catch (error) {
@@ -1157,7 +1162,7 @@ export function startServer(services: HostServices) {
     const caller = pageRequestCaller(request, { openToPeople: true });
     if (caller instanceof Response) return caller;
     try {
-      return Response.json(await apps.gitChangedSince(documentAskedFor(request, caller), new URL(request.url).searchParams.get("ref")), { headers: { "Cache-Control": "no-store" } });
+      return Response.json(await apps.gitChangedSince(await documentAskedFor(request, caller, "history"), new URL(request.url).searchParams.get("ref")), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       return appRefusal(error);
     }

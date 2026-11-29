@@ -145,6 +145,17 @@ export async function projectFiles(directory: string, limit = MAX_SCANNED_FILES)
   return { files: files.slice(0, limit), truncated: files.length > limit };
 }
 
+/**
+ * Whether `projectFiles` lists this file of `directory`, asked of it alone. In a repository, a file of a repository
+ * nested in it, which git won't list on its own, counts as not listed.
+ */
+export async function isProjectFile(directory: string, path: string) {
+  if (!isScannedPath(path)) return false;
+  const listed = await git(directory, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", `:(literal)${path}`]);
+  if (listed.exitCode === 0) return listed.stdout.split("\0").includes(path);
+  return !(await isRepository(directory));
+}
+
 /** Not the change time: opening a file in Finder moves that, and a file made with an old modified time still has its birth. */
 const writtenAt = (stats: { mtimeMs: number; birthtimeMs: number }) => Math.max(stats.mtimeMs, stats.birthtimeMs);
 

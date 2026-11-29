@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AppDocuments, AppFileRefused, takenUpWords, type AppPublisher } from "../host/apps/documents.ts";
+import { AppDocuments, AppFileRefused, takenUpWords, type AppPublisher, type AppViewAsk } from "../host/apps/documents.ts";
 import { AppProblem, loadPlugins } from "../host/apps/plugins.ts";
 import { Store } from "../host/store.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
@@ -1123,6 +1123,79 @@ describe("AppDocuments tasks", () => {
       "The folder of missing/new.txt doesn't exist.",
       "Give the file's path relative to the document's folder.",
     ]);
+    apps.stop();
+  });
+});
+
+describe("AppDocuments.refuseUnshown, for a room's people", () => {
+  const PEOPLE_BUT_GUESTS = ["member", "collaborator", "approver"] as const;
+
+  /** A repository with the document, a note, a clip and a photo it doesn't ignore, and what it ignores: .env, build/ and *.log but a kept.log it tracks. */
+  async function openInRepository() {
+    const set = await setUp();
+    const { workspacePath } = set;
+    const inWorkspace = (...args: string[]) => Bun.spawnSync(["git", "-C", workspacePath, ...args]);
+    Bun.spawnSync(["git", "init", "-q", workspacePath]);
+    writeFileSync(join(workspacePath, ".gitignore"), ".env\nbuild/\n*.log\ncounter.json\n");
+    writeFileSync(join(workspacePath, ".env"), "API_KEY=secret");
+    writeFileSync(join(workspacePath, "note.txt"), "note");
+    writeFileSync(join(workspacePath, "clip.webm"), "clip");
+    writeFileSync(join(workspacePath, "photo.png"), "png");
+    writeFileSync(join(workspacePath, "kept.log"), "kept");
+    mkdirSync(join(workspacePath, "build"));
+    writeFileSync(join(workspacePath, "build", "out.png"), "png");
+    symlinkSync(".env", join(workspacePath, "public.txt"));
+    inWorkspace("add", "note.txt", "public.txt");
+    inWorkspace("add", "-f", "kept.log");
+    Bun.spawnSync(["git", "init", "-q", join(workspacePath, "vendor")]);
+    writeFileSync(join(workspacePath, "vendor", "x.txt"), "vendored");
+    await set.apps.open("c1", "counter", "counter.json");
+    return { ...set, document: documentOf(set.apps) };
+  }
+
+  test("lets a member, collaborator or approver read and stream the files git tracks or doesn't ignore, and its history", async () => {
+    const { apps, document } = await openInRepository();
+    for (const role of PEOPLE_BUT_GUESTS) {
+      for (const asked of [{ read: "note.txt" }, { read: "kept.log" }, { read: ".gitignore" }, { stream: "clip.webm" }, { read: "counter.json" }, "files", "history"] as const) {
+        expect({ role, asked, refused: await apps.refuseUnshown(document, role, asked).catch((error: AppFileRefused) => error.status) }).toEqual({ role, asked, refused: undefined });
+      }
+    }
+    apps.stop();
+  });
+
+  test("keeps what git ignores from them, through a link too, and a nested repository's files", async () => {
+    const { apps, document } = await openInRepository();
+    for (const role of PEOPLE_BUT_GUESTS) {
+      for (const asked of [{ read: ".env" }, { stream: "build/out.png" }, { read: "public.txt" }, { read: "vendor/x.txt" }, { read: "vendor/.git/config" }]) {
+        expect({ role, asked, refused: await apps.refuseUnshown(document, role, asked).catch((error: AppFileRefused) => error.status) }).toEqual({ role, asked, refused: 403 });
+      }
+    }
+    await expect(apps.refuseUnshown(document, "member", { read: ".env" })).rejects.toThrow(".env isn't one of the files the room sees: what git ignores stays the owner's.");
+    apps.stop();
+  });
+
+  test("shows a guest the document, even one git ignores, and the media it streams, but no other file, the list of files nor history", async () => {
+    const { apps, document } = await openInRepository();
+    const refusedToGuest = (asked: AppViewAsk) => apps.refuseUnshown(document, "guest", asked).catch((error: AppFileRefused) => error.status);
+    for (const asked of [{ read: "counter.json" }, { stream: "counter.json" }, { stream: "clip.webm" }, { stream: "photo.png" }] as const) {
+      expect({ asked, refused: await refusedToGuest(asked) }).toEqual({ asked, refused: undefined });
+    }
+    for (const asked of [{ read: "note.txt" }, { read: "clip.webm" }, { stream: "note.txt" }, { stream: "build/out.png" }, "files", "history"] as const) {
+      expect({ asked, refused: await refusedToGuest(asked) }).toEqual({ asked, refused: 403 });
+    }
+    apps.stop();
+  });
+
+  test("outside a repository, lets people but guests read every file but those of the folders tools keep their state in", async () => {
+    const { apps, workspacePath } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    writeFileSync(join(workspacePath, "note.txt"), "note");
+    mkdirSync(join(workspacePath, "node_modules"));
+    writeFileSync(join(workspacePath, "node_modules", "x.js"), "x");
+    const document = documentOf(apps);
+    await expect(apps.refuseUnshown(document, "member", { read: "note.txt" })).resolves.toBeUndefined();
+    await expect(apps.refuseUnshown(document, "member", { read: "node_modules/x.js" })).rejects.toMatchObject({ status: 403 });
+    await expect(apps.refuseUnshown(document, "guest", { read: "note.txt" })).rejects.toMatchObject({ status: 403 });
     apps.stop();
   });
 });

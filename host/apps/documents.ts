@@ -13,11 +13,11 @@ import {
   type OpenApp,
 } from "../../shared/apps.ts";
 import { type Conversation, type Workspace, workingCopyIdOf } from "../../shared/model.ts";
-import { agentStandIn, type Room } from "../../shared/rooms.ts";
+import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
 import { toPosix } from "../paths.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import type { Store } from "../store.ts";
-import { projectFiles } from "../working-tree.ts";
+import { isProjectFile, projectFiles } from "../working-tree.ts";
 import { workingCopyOf } from "../worktrees.ts";
 import { AppMediaGrants } from "./media.ts";
 import { AppProblem, appViewPath, installedApp, messageOf, type AppPlugin } from "./plugins.ts";
@@ -221,6 +221,11 @@ function pathInFolder(documentPath: string, path: unknown, { mayBeNew }: { mayBe
 }
 
 const isInGitFolder = (file: string) => file.split(/[\\/]/).includes(".git");
+
+const isMedia = (file: string) => /^(image|video|audio)\//.test(Bun.file(file).type);
+
+/** What a view asks of its document's workspace: a file to read or to stream, the list of its files, or its git history. */
+export type AppViewAsk = { read: unknown } | { stream: unknown } | "files" | "history";
 
 /** The real path of an existing file a view names from its document's folder: it may lead anywhere in the workspace but its .git folder, and no link on the way may lead out. */
 function viewedFile(opened: AppDocument, path: unknown) {
@@ -525,6 +530,25 @@ export class AppDocuments {
   /** Stops the task an open document has under way. */
   stopTask(documentId: string) {
     this.documentOf(documentId).running?.aborts.abort();
+  }
+
+  /**
+   * Refuses a room's person what isn't theirs to see of an open document's workspace. A guest sees the document and the
+   * media it streams; anyone else in the room also sees the files git tracks or doesn't ignore, and its history. What
+   * git ignores, such as .env, stays the owner's.
+   */
+  async refuseUnshown(documentId: string, role: RoomRole, asked: AppViewAsk) {
+    const opened = this.documentOf(documentId);
+    if (typeof asked === "string") {
+      if (role === "guest") throw new AppFileRefused(403, "A guest sees the document alone, not the workspace's files or history.");
+      return;
+    }
+    const path = "read" in asked ? asked.read : asked.stream;
+    const file = viewedFile(opened, path);
+    if (file === realPathOrNull(opened.path)) return;
+    if (role === "guest" && !("stream" in asked && isMedia(file))) throw new AppFileRefused(403, `A guest sees the document and its media alone, not ${path}.`);
+    const fromWorkspace = toPosix(relative(realPathOrNull(opened.workspacePath)!, file));
+    if (!(await isProjectFile(opened.workspacePath, fromWorkspace))) throw new AppFileRefused(403, `${path} isn't one of the files the room sees: what git ignores stays the owner's.`);
   }
 
   /** The real path of a file for an open document's view, named from the folder of that document and anywhere in its workspace. */
