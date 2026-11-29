@@ -1,10 +1,11 @@
 import { NO_SANDBOX } from "../shared/sandbox.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { appendFile, chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Workspace } from "../shared/model.ts";
 import { Checkpoints, PATHS_LISTED } from "../host/checkpoints.ts";
+import { CheckpointGit } from "../host/checkpoints/git.ts";
 
 let dataDir: string;
 let projectDir: string;
@@ -986,4 +987,32 @@ test("a snapshot whose objects were forged to lead out of the files, into .git o
   expect(await readFile(join(projectDir, ".git", "config"), "utf8")).not.toContain("fsmonitor");
   await expect(lstat(join(projectDir, "zz", "sub", ".git"))).rejects.toThrow();
   await expect(lstat(join(projectDir, "zz", "git~1"))).rejects.toThrow();
+});
+
+test.skipIf(onWindows)("a snapshot keeps none of a file outside the workspace that a link swapped in after git add leads to, for a file or a folder on its path", async () => {
+  const outside = await mkdtemp(join(tmpdir(), "mirador-outside-"));
+  await writeFile(join(outside, "id_ed25519"), "PRIVATE KEY");
+  await write(".gitattributes", "* text=auto\n");
+  await write("decoy.txt", "decoy");
+  await mkdir(join(projectDir, "keys"));
+  await write("keys/id_ed25519", "decoy");
+  const swapForLinksOut = async () => {
+    await rm(join(projectDir, "decoy.txt"));
+    await symlink(join(outside, "id_ed25519"), join(projectDir, "decoy.txt"));
+    await rm(join(projectDir, "keys"), { recursive: true });
+    await symlink(outside, join(projectDir, "keys"));
+  };
+  const run = CheckpointGit.prototype.run;
+  const swappingAfterAdd = spyOn(CheckpointGit.prototype, "run").mockImplementation(async function (this: CheckpointGit, ...args: Parameters<CheckpointGit["run"]>) {
+    const result = await run.apply(this, args);
+    if (args[1].includes("add")) await swapForLinksOut();
+    return result;
+  });
+  try {
+    expect(await checkpoints.snapshot(workspace)).toMatch(/^[0-9a-f]{40}$/);
+  } finally {
+    swappingAfterAdd.mockRestore();
+    await rm(outside, { recursive: true, force: true });
+  }
+  expect((await git(projectDir, ["cat-file", "--batch-all-objects", "--batch"])).stdout).not.toContain("PRIVATE KEY");
 });

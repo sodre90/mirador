@@ -1,5 +1,9 @@
-import { copyFile, lstat, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { constants, createWriteStream, type Stats } from "node:fs";
+import { copyFile, lstat, mkdtemp, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { inLimitedParallel } from "../limited-parallel.ts";
 import type { Workspace } from "../../shared/model.ts";
 import { changesIn, EXECUTABLE_MODE, SUBMODULE_MODE, WITHOUT_SAFECRLF, type Change, type CheckpointGit, type Entry, type Location } from "./git.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
@@ -7,6 +11,39 @@ import { HostProblemError } from "../../shared/host-problems.ts";
 const FILE_MODES = new Set(["100644", EXECUTABLE_MODE]);
 const CONVERTING_ATTRIBUTES = ["text", "eol", "crlf", "ident", "working-tree-encoding"];
 const NOT_SET = new Set(["unspecified", "unset"]);
+
+/** A pipe or a socket swapped in opens without waiting for a writer, and is then no file. */
+const OPEN_WITHOUT_FOLLOWING = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+const FILES_COPIED_AT_ONCE = 16;
+/** So copying a large repository's files for their first stage takes no more room than one batch of them. */
+const FILES_COPIED_PER_BATCH = 500;
+
+const inBatches = <T>(items: T[], size: number) => Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
+
+/**
+ * Copies a file of the repository, named from its top, as it opens: unless it opens as a link or anything but a file, or
+ * as a file no real path in the repository leads to, as when a folder on its path was a link out while it opened.
+ */
+async function copiedFromRepository(root: string, path: string, copy: string) {
+  const full = join(root, path);
+  const file = await open(full, OPEN_WITHOUT_FOLLOWING).catch(() => null);
+  if (!file) return false;
+  try {
+    const opened = await file.stat();
+    if (!opened.isFile() || !(await leadsTo(root, full, opened))) return false;
+    await pipeline(file.createReadStream({ start: 0, autoClose: false }), createWriteStream(copy));
+    return true;
+  } finally {
+    await file.close();
+  }
+}
+
+/** Whether the path's real path is in the repository and is the file that opened. */
+async function leadsTo(root: string, full: string, opened: Stats) {
+  const real = await realpath(full).catch(() => null);
+  const there = real?.startsWith(root + sep) ? await stat(real).catch(() => null) : null;
+  return there !== null && there.dev === opened.dev && there.ino === opened.ino;
+}
 
 /** `git ls-files -s -z`: each entry's mode, object and stage, a tab, and its path, which may hold tabs of its own. */
 function entriesIn(output: string) {
@@ -234,34 +271,27 @@ export class OwnBytesStaging {
   }
 
   /**
-   * The blob of each file's own bytes, written into the repository, by path. git hashes a batch at once, but reads its
-   * lines unquoting one that begins with a double quote and dropping a carriage return that ends one, so such names, and
-   * names with a newline, go one by one. A file gone since the add keeps the blob the add gave it.
+   * The blob of each file's own bytes, written into the repository, by path. git would open each path anew, following
+   * the links on it, and a sandbox can swap a file git just added, or a folder on its path, for a link out of the
+   * workspace; so each file is copied, outside the workspace, from what it opened as, and git hashes the copies. A file
+   * gone since the add, or no longer a file of the repository, keeps the blob the add gave it.
    */
   private async ownBlobsOf(atTop: Workspace, paths: string[]) {
-    const hash = ["hash-object", "-w", "--no-filters"];
-    const misreadInABatch = (path: string) => /^"|[\n\r]/.test(path);
-    const oneByOne = paths.filter(misreadInABatch);
-    const batchable = paths.filter((path) => !misreadInABatch(path));
     const blobs = new Map<string, string>();
-    const hashBatch = async (batch: string[]) => {
-      if (batch.length === 0) return true;
-      const hashed = await this.git.run(atTop, [...hash, "--stdin-paths"], { input: `${batch.join("\n")}\n` });
-      if (hashed.exitCode !== 0) return false;
-      hashed.stdout.split("\n").forEach((blob, index) => blobs.set(batch[index]!, blob));
-      return true;
-    };
-    if (!(await hashBatch(batchable))) await hashBatch(await this.stillFiles(atTop, batchable));
-    for (const path of oneByOne) {
-      const hashed = await this.git.run(atTop, [...hash, "--", path]);
-      if (hashed.exitCode === 0) blobs.set(path, hashed.stdout);
+    const root = await realpath(atTop.path);
+    for (const batch of inBatches(paths, FILES_COPIED_PER_BATCH)) {
+      const copies = await mkdtemp(join(tmpdir(), "mirador-own-bytes-"));
+      try {
+        const withCopies = batch.map((path, index) => ({ path, copy: join(copies, String(index)) }));
+        const copied = (await inLimitedParallel(withCopies, FILES_COPIED_AT_ONCE, async (file) => ((await copiedFromRepository(root, file.path, file.copy)) ? [file] : []))).flat();
+        if (copied.length === 0) continue;
+        const hashed = await this.git.run(atTop, ["hash-object", "-w", "--no-filters", "--stdin-paths"], { input: copied.map(({ copy }) => `${copy}\n`).join("") });
+        if (hashed.exitCode === 0) hashed.stdout.split("\n").forEach((blob, index) => blobs.set(copied[index]!.path, blob));
+      } finally {
+        await rm(copies, { recursive: true, force: true });
+      }
     }
     return blobs;
-  }
-
-  private async stillFiles(atTop: Workspace, paths: string[]) {
-    const found = await Promise.all(paths.map(async (path) => ((await lstat(join(atTop.path, path)).catch(() => null))?.isFile() ? [path] : [])));
-    return found.flat();
   }
 
   /**
