@@ -270,6 +270,7 @@ function MachineFrame({
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const openedWith = useRef(opening);
+  const pendingOpening = useRef<string | null>(null);
   const onOpenBroughtWorkRef = useRef(onOpenBroughtWork);
   onOpenBroughtWorkRef.current = onOpenBroughtWork;
   const [address, setAddress] = useState(() => `${relayAddress(machine)}${opening?.place ?? place}`);
@@ -280,8 +281,13 @@ function MachineFrame({
     if (!opening || opening === openedWith.current) return;
     openedWith.current = opening;
     const next = `${relayAddress(machine)}${opening.place}`;
-    if (loaded) frame.current!.contentWindow!.location.href = next;
-    else setAddress(next);
+    if (loaded) {
+      pendingOpening.current = null;
+      frame.current!.contentWindow!.location.href = next;
+    } else {
+      pendingOpening.current = next;
+      setAddress(next);
+    }
   }, [opening]);
   useEffect(() => {
     if (!shown || loaded) return;
@@ -318,6 +324,7 @@ function MachineFrame({
     return () => window.removeEventListener("message", rememberPlace);
   }, []);
   const retry = () => {
+    pendingOpening.current = null;
     setLoaded(false);
     setSlow(false);
     setAddress(`${relayAddress(machine)}${opening?.place ?? place}`);
@@ -336,6 +343,11 @@ function MachineFrame({
         onLoad={() => {
           setLoaded(true);
           setSlow(false);
+          if (pendingOpening.current) {
+            const next = pendingOpening.current;
+            pendingOpening.current = null;
+            frame.current!.contentWindow!.location.href = next;
+          }
           tellTheMachineItIsShown(frame.current, shown);
           giveThemeToMachine(frame.current);
           giveMessageBox();
