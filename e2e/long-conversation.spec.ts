@@ -22,11 +22,14 @@ const firstEntryAfterScrollingToTheTop = (page: Page) =>
   page.locator(".timeline").evaluate((timeline) => {
     timeline.scrollTop = 0;
     const entry = timeline.querySelector(":scope > .timeline-entry")!;
-    return { text: entry.textContent!, top: entry.getBoundingClientRect().top };
+    return { text: entry.textContent!, top: entry.getBoundingClientRect().top - timeline.getBoundingClientRect().top };
   });
 
 const topOfEntry = (page: Page, text: string) =>
-  entries(page).evaluateAll((all, text) => all.find((entry) => entry.textContent === text)!.getBoundingClientRect().top, text);
+  page.locator(".timeline").evaluate((timeline, text) => {
+    const entry = [...timeline.querySelectorAll(":scope > .timeline-entry")].find((node) => node.textContent === text)!;
+    return entry.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+  }, text);
 
 test("a long conversation shows its newest entries, and earlier ones load as the reader scrolls up, keeping their place", async ({ page }) => {
   await signIn(page, host);

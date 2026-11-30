@@ -2683,9 +2683,21 @@ button.conversation-settings-toggle.on {
     flex-shrink: 0;
   }
 
-  /* Windows' wider glyphs leave a bar of 377px less room for the title than macOS does. */
+  /* Windows' wider glyphs and a "starting"/"running" badge leave a bar of 377px tight unless spacing gives a little. */
+  .chat-header {
+    padding-inline: 10px;
+  }
+
+  .title-line {
+    gap: 4px;
+  }
+
   .title-line h2 {
     min-width: 2em;
+  }
+
+  button.icon.header-icon {
+    width: 24px;
   }
 
   /* A bar this narrow keeps its room for the title; a favourite still shows its star in the sidebar. */
@@ -3003,6 +3015,7 @@ input.picker-search {
 .timeline {
   flex: 1;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 16px 16px 8px;
   display: flex;
   flex-direction: column;

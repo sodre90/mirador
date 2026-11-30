@@ -1285,7 +1285,9 @@ function FailedTurnLine({ message, conversationId, errorSeq }: { message: string
 
 interface ScrollAnchor {
   element: Element;
-  fraction: number;
+  /** Fraction down the element when the viewport top crosses inside it; pixel offset when the element starts below the viewport top. */
+  fraction?: number;
+  offset?: number;
 }
 
 function firstEndingBelow(children: Element[], line: number) {
@@ -1310,19 +1312,20 @@ function anchorAtTop(timeline: HTMLElement): ScrollAnchor | null {
   return { element: crossing, fraction: rect.height ? (top - rect.top) / rect.height : 0 };
 }
 
-/** The first entry not yet scrolled past, and how far down it the top edge of the view is (negative while it starts lower). */
+/** The first entry not yet scrolled past, keeping its exact pixel offset when it starts below the top edge (e.g. under "Show earlier entries"). */
 function entryAtTop(timeline: HTMLElement): ScrollAnchor | null {
   const top = timeline.getBoundingClientRect().top;
   const entry = firstEndingBelow([...timeline.querySelectorAll(":scope > .timeline-entry")], top);
   if (!entry) return null;
   const rect = entry.getBoundingClientRect();
-  return { element: entry, fraction: rect.height ? (top - rect.top) / rect.height : 0 };
+  return rect.top >= top ? { element: entry, offset: rect.top - top } : { element: entry, fraction: rect.height ? (top - rect.top) / rect.height : 0 };
 }
 
-function scrollBackTo(timeline: HTMLElement, { element, fraction }: ScrollAnchor) {
+function scrollBackTo(timeline: HTMLElement, { element, fraction, offset }: ScrollAnchor) {
   if (!element.isConnected) return;
   const rect = element.getBoundingClientRect();
-  timeline.scrollTop += rect.top + fraction * rect.height - timeline.getBoundingClientRect().top;
+  const timelineTop = timeline.getBoundingClientRect().top;
+  timeline.scrollTop += offset !== undefined ? rect.top - timelineTop - offset : rect.top + (fraction ?? 0) * rect.height - timelineTop;
 }
 
 /**
