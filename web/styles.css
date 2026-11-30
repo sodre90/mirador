@@ -5664,7 +5664,7 @@ button.jump-to-latest svg {
 }
 
 /* A page scaled to its room gets shorter as the room narrows, so a scrollbar that took room only when needed would come and go without end. */
-.canvas-body:has(> .ask, > .checklist) {
+.canvas-body:has(> .ask, > .checklist, > .item-under-file > .checklist) {
   overflow-y: scroll;
 }
 
@@ -5687,6 +5687,92 @@ button.jump-to-latest svg {
 
 .canvas-frame.plugin {
   flex: 1;
+}
+
+.item-under-file {
+  display: contents;
+}
+
+.canvas-header .file-toggle {
+  max-width: 16em;
+}
+
+.file-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shown-file {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+:is(.shown-file, .item-under-file)[hidden] {
+  display: none;
+}
+
+.shown-file-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.shown-file-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shown-file-size {
+  flex: none;
+  color: var(--muted);
+}
+
+.shown-file-bar :is(a, button) {
+  flex: none;
+}
+
+.shown-file-download {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.shown-file-download:hover {
+  text-decoration: underline;
+}
+
+.shown-file-text,
+.shown-file-markdown,
+.shown-file-image {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+}
+
+.shown-file-text {
+  font-family: var(--mono);
+  font-size: calc(12.5px * var(--font-scale));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.shown-file-image {
+  display: flex;
+}
+
+.shown-file-image img {
+  margin: auto;
+  max-width: 100%;
 }
 
 /* Bleeds into the tab's padding by as much as Mirador pads the page in the tab (pluginItemPage), so a focus ring or a flash at its edge isn't cut off. */

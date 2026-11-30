@@ -4,11 +4,13 @@ import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } f
 import type { ToolCallContent, ToolCallUpdate, ToolKind } from "@agentclientprotocol/sdk/unstable";
 import type { ChangedFile, ChangeList, ChangeScope, ChangesBase, Committable, FileChanges, MadeCommit, ProjectFiles } from "../shared/changes.ts";
 import type { StoredEvent, Workspace } from "../shared/model.ts";
+import type { ShownFile } from "../shared/shown-file.ts";
 import type { Checkpoints } from "./checkpoints.ts";
 import { commitFiles } from "./commit-files.ts";
 import { currentGitBranch } from "./statusline.ts";
 import { fileChangeDiff, shownPath, snippetDiff, textFileAt } from "./edit-diff.ts";
 import type { FileBefore } from "./edit-diff.ts";
+import { openRegularFile, viewOf } from "./shown-files.ts";
 import type { Store } from "./store.ts";
 import { looksLikeText, openingOf } from "./system-open.ts";
 import {
@@ -419,10 +421,7 @@ export class Changes {
    * and opened as the file it leads to, as the system would open that file whatever the link's name.
    */
   async openFile(conversationId: string, path: string, ownerAgreed = false) {
-    const workspace = this.workspaceOf(conversationId);
-    const realFile = realPathOf(isAbsolute(path) ? normalize(path) : resolve(workspace.path, path));
-    if (realFile === null) throw new HostProblemError(isAbsolute(path) ? { code: "file-does-not-exist", path } : { code: "file-does-not-exist-in", path, workspace: workspace.path });
-    if (!ownerAgreed && !isWorkspaceOrAgentFile(realFile, workspace, this.agentEdits(conversationId, workspace, 0))) throw new OutsideWorkspace(realFile);
+    const realFile = this.linkedFile(conversationId, path, ownerAgreed);
     const opening = openingOf(realFile);
     if (opening === "refused") throw new HostProblemError({ code: "file-would-run", path });
     if (opening === "default") {
@@ -430,6 +429,29 @@ export class Changes {
       if (!(await looksLikeText(realFile))) throw new HostProblemError({ code: "no-program-for-file", path });
     }
     if (!(await this.openAsText(realFile))) throw new HostProblemError({ code: "file-cannot-open-as-text", path });
+  }
+
+  /** The same files, for a page on another computer to show: nothing is opened on the host, and a program is only offered as a download. */
+  async fileToShow(conversationId: string, path: string, ownerAgreed = false): Promise<Omit<ShownFile, "grant">> {
+    const realFile = this.linkedFile(conversationId, path, ownerAgreed);
+    const opened = await openRegularFile(realFile).catch(() => {
+      throw new HostProblemError({ code: "file-cannot-be-read", path });
+    });
+    if (!opened) throw new HostProblemError({ code: "not-a-regular-file", path });
+    try {
+      return { conversationId, name: basename(realFile), path: realFile, size: opened.size, view: await viewOf(realFile, opened) };
+    } finally {
+      await opened.handle.close();
+    }
+  }
+
+  /** The real file a link leads to, once it is one the conversation's links may open. */
+  private linkedFile(conversationId: string, path: string, ownerAgreed: boolean) {
+    const workspace = this.workspaceOf(conversationId);
+    const realFile = realPathOf(isAbsolute(path) ? normalize(path) : resolve(workspace.path, path));
+    if (realFile === null) throw new HostProblemError(isAbsolute(path) ? { code: "file-does-not-exist", path } : { code: "file-does-not-exist-in", path, workspace: workspace.path });
+    if (!ownerAgreed && !isWorkspaceOrAgentFile(realFile, workspace, this.agentEdits(conversationId, workspace, 0))) throw new OutsideWorkspace(realFile);
+    return realFile;
   }
 
   /**

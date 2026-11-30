@@ -97,10 +97,9 @@ export const openWithSystemDefault = (file: string) => opens(systemOpenCommand(f
 
 export const openAsText = (file: string, scriptProgram: string) => opens(scriptOpeningCommand(file, scriptProgram));
 
-const TEXT_SNIFF_BYTES = 8192;
+export const TEXT_SNIFF_BYTES = 8192;
 
 /** Text has no zero byte, which nearly every other kind of file has near its start. */
-export async function looksLikeText(file: string) {
-  const start = await Bun.file(file).slice(0, TEXT_SNIFF_BYTES).bytes();
-  return !start.includes(0);
-}
+export const startsLikeText = (start: Uint8Array) => !start.includes(0);
+
+export const looksLikeText = async (file: string) => startsLikeText(await Bun.file(file).slice(0, TEXT_SNIFF_BYTES).bytes());

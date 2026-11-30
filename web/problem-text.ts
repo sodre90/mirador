@@ -258,6 +258,10 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.noProgramForFile(problem.path);
     case "file-cannot-open-as-text":
       return words.fileCannotOpenAsText(problem.path);
+    case "not-a-regular-file":
+      return words.notARegularFile(problem.path);
+    case "file-cannot-be-read":
+      return words.fileCannotBeRead(problem.path);
     case "executable-not-opened":
       return words.executableNotOpened(problem.file);
     case "script-program-not-found":

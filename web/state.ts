@@ -25,6 +25,7 @@ import type { RoomReading } from "../shared/room-reading.ts";
 import type { BroughtAgentHere, BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import type { RoomQuestionVotes } from "../shared/room-votes.ts";
 import type { NetworkQuestion } from "../shared/sandbox-network.ts";
+import type { ShownFile } from "../shared/shown-file.ts";
 import { NO_SANDBOX_ENGINES, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type OwnedSetup, type SandboxEngines, type SandboxFolders, type SandboxOwner } from "../shared/sandbox.ts";
 import type { SandboxImageFile } from "../shared/sandbox-file.ts";
 
@@ -247,6 +248,10 @@ export interface AppState {
   noticesEverShown: number;
   /** A file outside the workspace that the agent did not change, which a link of a conversation leads to and opens once the owner agrees. */
   fileToOpen: { conversationId: string; file: string } | null;
+  /** The file each conversation's or room's canvas shows from a link, by the conversation or room. */
+  shownFiles: Record<string, ShownFile>;
+  /** The canvas the latest of them came to, anew for each, for the page to bring in front. */
+  fileJustShown: { canvasId: string } | null;
   /** A conversation the user asked to delete, whose worktree holds uncommitted files that would go with it. */
   worktreeToDelete: { conversationId: string; uncommittedFiles: number; branches: string[] } | null;
   /** A workspace the user asked to remove, whose conversations' worktrees hold uncommitted files that would go with it. */
@@ -296,6 +301,7 @@ export type AppAction =
   | { type: "close-overlay" }
   | { type: "dismiss-notice"; id: number }
   | { type: "dismiss-file-to-open" }
+  | { type: "close-shown-file"; canvasId: string }
   | { type: "dismiss-worktree-to-delete" }
   | { type: "dismiss-workspace-to-delete" }
   | { type: "delete-together"; deleting: DeleteTogetherRequest }
@@ -401,6 +407,8 @@ export const initialState: AppState = {
   notices: [],
   noticesEverShown: 0,
   fileToOpen: null,
+  shownFiles: {},
+  fileJustShown: null,
   worktreeToDelete: null,
   workspaceToDelete: null,
   deletingTogether: null,
@@ -704,6 +712,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         broughtWorkShown: state.broughtWorkShown === message.conversationId ? null : state.broughtWorkShown,
         kept: state.kept.filter(({ conversationId }) => conversationId !== message.conversationId),
         sideChats: state.sideChats.filter(({ conversationId }) => conversationId !== message.conversationId),
+        shownFiles: withoutShownFile(state, message.conversationId),
         threadConversations: state.threadConversations.filter(({ conversationId }) => conversationId !== message.conversationId),
         deletingTogether: deletedTogether(state.deletingTogether, message.conversationId) ? null : state.deletingTogether,
       };
@@ -790,6 +799,10 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return withNotice(message.problem?.code === "worktree-needs-repository" ? { ...state, awaitingConversationIn: null } : state, hostErrorText(message));
     case "files.ask-to-open":
       return { ...state, fileToOpen: { conversationId: message.conversationId, file: message.file } };
+    case "files.shown": {
+      const canvasId = canvasOfLinksIn(state, message.file.conversationId);
+      return { ...state, shownFiles: { ...state.shownFiles, [canvasId]: message.file }, fileJustShown: { canvasId } };
+    }
     case "conversation.delete-asks":
       return { ...state, worktreeToDelete: { conversationId: message.conversationId, uncommittedFiles: message.uncommittedFiles, branches: message.branches } };
     case "workspace.delete-asks":
@@ -909,6 +922,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       const next = {
         ...state,
         rooms: state.rooms.filter(({ id }) => id !== message.roomId),
+        shownFiles: withoutShownFile(state, message.roomId),
         roomApprovals: state.roomApprovals.filter(({ roomId }) => roomId !== message.roomId),
         roomTasksWaiting: state.roomTasksWaiting.filter(({ roomId }) => roomId !== message.roomId),
         roomWorkspaceWaiting: state.roomWorkspaceWaiting.filter(({ roomId }) => roomId !== message.roomId),
@@ -991,6 +1005,14 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
   }
 }
 
+/** The canvas in front of the conversation's links: the selected room's when the conversation is one of its agents', else its own. */
+function canvasOfLinksIn({ rooms, selectedRoomId }: AppState, conversationId: string) {
+  const room = rooms.find(({ id }) => id === selectedRoomId);
+  return room?.agents.some((agent) => agent.conversationId === conversationId) ? room.id : conversationId;
+}
+
+const withoutShownFile = ({ shownFiles }: AppState, canvasId: string) => Object.fromEntries(Object.entries(shownFiles).filter(([id]) => id !== canvasId));
+
 export function reducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "server":
@@ -1030,6 +1052,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return { ...state, notices: state.notices.filter(({ id }) => id !== action.id) };
     case "dismiss-file-to-open":
       return { ...state, fileToOpen: null };
+    case "close-shown-file":
+      return { ...state, shownFiles: withoutShownFile(state, action.canvasId) };
     case "dismiss-worktree-to-delete":
       return { ...state, worktreeToDelete: null };
     case "dismiss-workspace-to-delete":

@@ -360,7 +360,7 @@ export const hints: Messages["hints"] = {
   enterWhileBusy:
     "Qué hace Enter con un mensaje mientras el agente trabaja; ⌥Enter (Alt+Enter) hace lo otro. Con opencode, los mensajes siempre esperan a que termine el turno.",
   openFile:
-    "Abre el archivo en el programa que el sistema del host usa para él, en la máquina en la que se ejecuta Mirador. Un script se abre como texto, en el programa que elige Configuración › Conversaciones. Un programa no se abre.",
+    "Abre el archivo en el programa que el sistema del host usa para él, en la máquina en la que se ejecuta Mirador. Un script se abre como texto, en el programa que elige Configuración › Conversaciones. Un programa no se abre. En otro equipo o en un teléfono, el archivo se muestra allí en el lienzo, y se puede descargar.",
   pushRelayChoice: "A dónde envía esta máquina las notificaciones push para tus teléfonos: al relé de Mirador, a uno propio o a ninguno.",
   pushRelayAddress: "La dirección de tu relé: a dónde envía esta máquina las notificaciones push para tus teléfonos. Los teléfonos reciben notificaciones push solo cuando se registran en esta máquina.",
   pushRelayToken: "El token que el dueño del relé creó para esta máquina. Mirador lo guarda y no lo vuelve a mostrar; déjalo vacío para conservar el que está definido.",
@@ -411,8 +411,11 @@ export const hints: Messages["hints"] = {
   pageMarkAdd: "Pon este comentario en la lista y quédate en el modo de puntero: los comentarios sobre varias partes de la página van al agente juntos, en un solo mensaje.",
   pageMarkBatchChange: "Envíalos todos a la vez y pide la página de nuevo con todos ellos aplicados.",
   canvasMarkBatch: "Los comentarios que has puesto en partes de esta página, esperando para enviarse al agente juntos.",
+  canvasQuestionsWaiting: "Una pregunta del agente espera tu respuesta detrás de este archivo. La trae de vuelta.",
   canvasEditsWaiting: "Muestra la edición que el agente espera que permitas o rechaces.",
   canvasChanges: "Los archivos que cambió este turno, o todos los cambios sin commit, con sus cambios de línea.",
+  canvasFile: "El archivo que abriste desde un enlace, tal como estaba entonces en la máquina del host.",
+  shownFileDownload: "Descarga el archivo de la máquina del host a este dispositivo.",
   canvasApp: "La aplicación que esta conversación tiene abierta, que tú y su agente cambian juntos. Otra conversación del espacio de trabajo tiene su propio documento.",
   canvasWorkspaceTab: "La pestaña de un plugin para este espacio de trabajo, la misma en cada una de sus conversaciones.",
   canvasChecklist:

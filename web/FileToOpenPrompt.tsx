@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { openFile } from "./open-file.ts";
 import type { AppAction, AppState } from "./state.ts";
 
 /**
@@ -14,7 +14,7 @@ export function FileToOpenPrompt({ fileToOpen, dispatch }: { fileToOpen: AppStat
   if (!fileToOpen) return null;
   const cancel = () => dispatch({ type: "dismiss-file-to-open" });
   const open = () => {
-    connection.send({ type: "files.open", conversationId: fileToOpen.conversationId, path: fileToOpen.file, ownerAgreed: true });
+    openFile(fileToOpen.conversationId, fileToOpen.file, { ownerAgreed: true });
     cancel();
   };
   return (

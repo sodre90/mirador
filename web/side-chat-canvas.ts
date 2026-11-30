@@ -49,9 +49,9 @@ function stillPicked(pick: CanvasPick, pair: CanvasPair) {
 export const sideChatInFront = (pair: CanvasPair, pick: CanvasPick | undefined) => (pick && stillPicked(pick, pair) ? pick.sideChat : sideChatComesForward(pair));
 
 /** Which of the two canvases the pane shows, and the user's switching between them, for as long as the page lives. */
-export function useSideChatCanvas(main: ConversationCanvas | null, side: ConversationCanvas | null, openApps: OpenApp[]) {
+export function useSideChatCanvas(main: ConversationCanvas | null, side: ConversationCanvas | null, openApps: OpenApp[], sideShowsFile = false) {
   const [picks, setPicks] = useState<Record<string, CanvasPick>>({});
-  if (!main || !side || !arrivalOn(side, openApps)) return null;
+  if (!main || !side || (!arrivalOn(side, openApps) && !sideShowsFile)) return null;
   const pair = { main, side, openApps };
   return {
     inFront: sideChatInFront(pair, picks[side.conversationId]),

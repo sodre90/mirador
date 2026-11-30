@@ -331,7 +331,7 @@ export const hints = {
   formatCodeBlock: "Code block, or type ``` at the start of a line. Enter adds a line, ↓ at its end steps out, ⌘Enter (Ctrl+Enter) sends.",
   enterWhileBusy: "What Enter does with a message while the agent works; ⌥Enter (Alt+Enter) does the other. With opencode, messages always wait for the turn to end.",
   openFile:
-    "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Conversations choose. A program does not open.",
+    "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Conversations choose. A program does not open. On another computer or a phone, the file shows on the canvas there instead, and can be downloaded.",
   pushRelayChoice: "Where this machine sends pushes for your phones: Mirador's relay, one you run yourself, or none.",
   pushRelayAddress: "Your relay's address: where this machine sends pushes for your phones. Phones get pushes only once they register with this machine.",
   pushRelayToken: "The token the relay's owner made for this machine. Mirador keeps it and never shows it again; leave it empty to keep the one set.",
@@ -379,8 +379,11 @@ export const hints = {
   pageMarkAdd: "Put this comment on the list and stay in point mode: comments on several parts of the page go to the agent together, as one message.",
   pageMarkBatchChange: "Send them all at once and ask for the page again with every one of them made.",
   canvasMarkBatch: "The comments you have put on parts of this page, waiting to be sent to the agent together.",
+  canvasQuestionsWaiting: "A question of the agent waits for your answer behind this file. Brings it back.",
   canvasEditsWaiting: "Show the edit the agent waits for you to allow or reject.",
   canvasChanges: "The files this turn changed, or all uncommitted changes, with their line changes.",
+  canvasFile: "The file you opened from a link, as it was on the host's machine then.",
+  shownFileDownload: "Downloads the file from the host's machine to this device.",
   canvasApp: "The app this conversation has open, which you and its agent change together. Another conversation of the workspace has a document of its own.",
   canvasWorkspaceTab: "A plugin's tab for this workspace, the same in each of its conversations.",
   canvasChecklist:

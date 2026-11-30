@@ -62,6 +62,8 @@ export type CanvasFrameMessage =
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "app-stop-task" }
   /** An item the view set in its storage, for the host to keep in the workspace; a null value removes it. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "app-storage-set"; key: unknown; value: unknown }
+  /** The page that draws a PDF is ready for its bytes, which the panel hands it with a "pdf-bytes" message. */
+  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "pdf-ready" }
   /** A plugin item's view is ready for its item. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-ready" }
   /** What the user did in a plugin item's view, for the plugin's host code; the panel answers with an "item-reply" or "item-reply-failed". */

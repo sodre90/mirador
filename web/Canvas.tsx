@@ -4,11 +4,13 @@ import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoom
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, type AskPage } from "../shared/ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, CanvasItem, PluginCanvasItem, ShowItem } from "../shared/model.ts";
-import { nextSelectionAfterSettle, nextSelectionOnArrival, waitingRoomAsks, type CanvasItemAuthor } from "../shared/room-canvas.ts";
+import type { ShownFile } from "../shared/shown-file.ts";
+import { nextSelectionAfterSettle, nextSelectionOnArrival, waitingRoomAsks as waitingQuestions, type CanvasItemAuthor } from "../shared/room-canvas.ts";
 import { AppView } from "./AppView.tsx";
 import { BarMenu, type BarMenuEntry } from "./BarMenu.tsx";
 import { agentMarks } from "./Chat.tsx";
 import { connection } from "./connection.ts";
+import { tabInFront, type AppTab, type CoveringTab, type PluginTab } from "./covering-tab.ts";
 import { settledEditNote, type EditRequest } from "./edit-approval.ts";
 import { ChangesView } from "./Changes.tsx";
 import { ChecklistView, currentTabItem, isTabItem, tabCount, useFlashOnAgentEdit } from "./Checklist.tsx";
@@ -22,6 +24,7 @@ import { useFindOnPageRequests, usePageFind, type FindTarget } from "./PageFind.
 import { usePageMarks } from "./PageMarks.tsx";
 import { canOpenItemWindows, openItemWindow } from "./item-window.ts";
 import { PluginItemView } from "./PluginItemView.tsx";
+import { ShownFileView } from "./ShownFileView.tsx";
 import { SettledNoteLine, type SettledNote } from "./SettledNote.tsx";
 import { answerShown } from "./shown-answer.ts";
 import { shortcutKeys } from "./shortcuts.ts";
@@ -835,12 +838,6 @@ function ShownWorkspaceTab({ tab, viewPath, ...where }: { tab: WorkspacePluginTa
   return <WorkspaceTabView key={`${tab.plugin} ${viewPath}`} tab={tab} viewUrl={`${where.assetsOrigin}${viewPath}`} {...where} />;
 }
 
-/** A tab that covers the canvas until it is closed; an app's is named after the app. */
-type AppTab = `app:${string}`;
-/** A plugin's tab in the workspace, named after the plugin. */
-type PluginTab = `tab:${string}`;
-type CoveringTab = "changes" | "checklist" | AppTab | PluginTab | null;
-
 const appTab = (app: string): AppTab => `app:${app}`;
 const pluginTab = (plugin: string): PluginTab => `tab:${plugin}`;
 
@@ -884,6 +881,11 @@ const leftViews = new Map<string, { latestId: string | undefined; selectedId: st
 /** Each request to bring an item in front is met once, not again when the canvas mounts anew still holding it. */
 const metItemRequests = new WeakSet<{ itemId: string }>();
 
+const NO_QUESTIONS: AskItem[] = [];
+
+/** Each file is brought in front once, when it comes, as the panel may be made anew still holding it. */
+const metFiles = new WeakSet<ShownFile>();
+
 /** The agent's change to the tab's item the user last saw, by item: its changes since flash once the tab opens. */
 interface SeenEdit {
   tabItemId: string | undefined;
@@ -910,6 +912,8 @@ export function CanvasPanel({
   onPluginPrompt,
   onAppPrompt,
   itemToShow = null,
+  shownFile,
+  onCloseFile,
   authorOf,
 }: {
   conversationId: string;
@@ -942,13 +946,17 @@ export function CanvasPanel({
   onAppPrompt?: (openApp: OpenApp, text: string, images: unknown) => void;
   /** The item the user asked to see, brought in front once for each time they ask. */
   itemToShow?: { itemId: string } | null;
+  /** The file a link led to, for a page on another computer than the host's. */
+  shownFile?: ShownFile;
+  onCloseFile?: (canvasId: string) => void;
   /** Who made each item on a room's canvas, for attribution in the bar, history and waiting-question switcher. */
   authorOf?: (item: CanvasItem) => CanvasItemAuthor | null;
 }) {
   const pages = useMemo<CanvasItem[]>(() => items.filter((item) => !isTabItem(item)), [items]);
   const tabItem = currentTabItem(items);
   const newestFirst = useMemo(() => [...pages].sort((a, b) => b.createdAt - a.createdAt), [pages]);
-  const waitingAsks = useMemo(() => (inRoom ? waitingRoomAsks(pages) : []), [inRoom, pages]);
+  const openQuestions = useMemo(() => waitingQuestions(pages), [pages]);
+  const waitingAsks = inRoom ? openQuestions : NO_QUESTIONS;
   const newest = newestFirst[0];
   const onCanvasByDefault = newest && !isSettledQuestion(newest) ? newest.id : null;
   const checklistIsLatest = tabItem !== undefined && tabItem.createdAt > (newest?.createdAt ?? 0);
@@ -958,9 +966,11 @@ export function CanvasPanel({
   const nothingNewSinceLeft = left?.latestId === latestId;
   const [selectedId, setSelectedId] = useState<string | null>(left && nothingNewSinceLeft ? left.selectedId : onCanvasByDefault);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [tab, setTab] = useState<CoveringTab>(left && nothingNewSinceLeft ? left.tab : tabByDefault);
+  const [tabLeftOn, setTab] = useState<CoveringTab>(left && nothingNewSinceLeft ? left.tab : tabByDefault);
+  const tab = tabInFront(tabLeftOn, shownFile);
   const changesOpen = tab === "changes";
   const checklistOpen = tab === "checklist";
+  const fileOpen = tab === "file";
   const toggleTab = (toggled: Exclude<CoveringTab, null>) => setTab((open) => (open === toggled ? null : toggled));
   const shownApp = apps.open.find(({ app }) => tab === appTab(app));
   const shownAppInstalled = shownApp && apps.installed.find(({ name }) => name === shownApp.app);
@@ -983,6 +993,12 @@ export function CanvasPanel({
   }, [latestId, shown]);
   // After the reset to the newest item, so that an app the agent opened while the user was away stays in front.
   useAppTabOnOpen(conversationId, apps.open, setTab, shown, newest?.kind === "ask" && !isSettledQuestion(newest));
+  useEffect(() => {
+    if (!shownFile || metFiles.has(shownFile)) return;
+    metFiles.add(shownFile);
+    setHistoryOpen(false);
+    setTab("file");
+  }, [shownFile]);
   useEffect(() => {
     if (checklistOpen || seenEdit.current.tabItemId !== tabItem?.id) seenEdit.current = { tabItemId: tabItem?.id, at: editAt };
   }, [checklistOpen, tabItem?.id, editAt]);
@@ -1017,6 +1033,12 @@ export function CanvasPanel({
     setSelectedId(id);
     setTab(null);
     placeForReview(pages.find((item) => item.id === id));
+  };
+  /** Where the file in front covers the canvas: the question the user was on, or else the latest that waits. */
+  const questionUnderFile = fileOpen ? (openQuestions.find(({ id }) => id === selectedId) ?? openQuestions.at(-1)) : undefined;
+  const closeFile = () => {
+    if (questionUnderFile) setSelectedId(questionUnderFile.id);
+    onCloseFile?.(conversationId);
   };
   useEffect(() => {
     if (!itemToShow || metItemRequests.has(itemToShow)) return;
@@ -1065,6 +1087,7 @@ export function CanvasPanel({
     ? [
         ...(inRoom ? [] : [{ label: words.bar.changes, checked: changesShown, disabled: !somethingElseShown && !checklistOpen, onChoose: () => toggleTab("changes") }]),
         ...(checklistCountText ? [{ label: checklistCountText, checked: checklistOpen, onChoose: () => toggleTab("checklist") }] : []),
+        ...(shownFile ? [{ label: shownFile.name, checked: fileOpen, onChoose: () => toggleTab("file") }] : []),
         ...apps.open.map(({ app, title }) => ({ label: title, checked: tab === appTab(app), onChoose: () => toggleTab(appTab(app)) })),
         ...workspaceTabs.map(({ plugin, title }) => ({ label: title, checked: tab === pluginTab(plugin), onChoose: () => toggleTab(pluginTab(plugin)) })),
         ...(checklistOpen && tabItem && canActOnPlugins ? [{ label: words.bar.dismiss, onChoose: dismissChecklist }] : []),
@@ -1173,6 +1196,11 @@ export function CanvasPanel({
             {words.bar.editsWaiting(edit.waiting)}
           </button>
         )}
+        {questionUnderFile && !inRoom && (
+          <button type="button" className="canvas-outcome status-waiting edits-waiting" data-hint={hints.canvasQuestionsWaiting} onClick={() => pick(questionUnderFile.id)}>
+            {words.bar.questionsWaiting(openQuestions.length)}
+          </button>
+        )}
         {!inRoom && (
           <button
             type="button"
@@ -1205,6 +1233,11 @@ export function CanvasPanel({
         {checklistOpen && tabItem && canActOnPlugins && (
           <button type="button" className="icon checklist-dismiss" aria-label={words.bar.dismissChecklist} data-hint={hints.checklistDismiss} onClick={dismissChecklist}>
             {words.bar.dismiss}
+          </button>
+        )}
+        {shownFile && (
+          <button type="button" className={`app-toggle file-toggle ${fileOpen ? "on" : ""}`} aria-pressed={fileOpen} data-hint={hints.canvasFile} onClick={() => toggleTab("file")}>
+            <span className={fileOpen ? "canvas-title" : undefined}>{shownFile.name}</span>
           </button>
         )}
         {apps.open.map(({ app, title, file }) => {
@@ -1272,7 +1305,7 @@ export function CanvasPanel({
           {words.bar.hide}
         </button>
       </div>
-      {inRoom && waitingAsks.length > 0 && (waitingAsks.length > 1 || selected?.id !== waitingAsks[0]!.id) && (
+      {inRoom && waitingAsks.length > 0 && (fileOpen || waitingAsks.length > 1 || selected?.id !== waitingAsks[0]!.id) && (
         <div className="canvas-waiting-asks" role="region" aria-label={words.bar.questionsWaiting(waitingAsks.length)}>
           <span className="canvas-waiting-asks-label">{words.bar.questionsWaiting(waitingAsks.length)}</span>
           <div className="canvas-waiting-asks-tabs">
@@ -1311,6 +1344,7 @@ export function CanvasPanel({
           </div>
         )}
         {changesShown && <ChangesView conversationId={conversationId} refreshPoint={changesRefreshPoint} homeDir={homeDir} />}
+        {shownFile && <ShownFileView file={shownFile} shown={fileOpen} assetsOrigin={assetsOrigin} onClose={closeFile} />}
         {checklistOpen && (
           <ChecklistView plan={plan}>
             {tabItem && (

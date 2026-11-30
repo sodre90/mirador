@@ -384,6 +384,9 @@ function useSidebarShownForItsFields(overlay: AppState["overlay"], showSidebar: 
   }, [opensSidebarField]);
 }
 
+/** As the stylesheet has it for the narrowest windows. */
+const WIDEST_PHONE_LAYOUT = 640;
+
 /** A canvas the user hid comes back when the agent puts something new on it: a page, a question, a review, a checklist or an app. */
 function useShowCanvasForNews(news: CanvasNews | undefined, layout: PaneLayout, showCanvas: () => void) {
   useEffect(() => {
@@ -499,7 +502,7 @@ export function App() {
   };
   const sideChatIdBesideSelected = state.selectedConversationId ? sideChatIdBeside(state.selectedConversationId) : null;
   const openSideChat = state.sideChats.find(({ conversationId }) => conversationId === sideChatIdBesideSelected) ?? null;
-  const sideChatCanvas = useSideChatCanvas(open, openSideChat, state.openApps);
+  const sideChatCanvas = useSideChatCanvas(open, openSideChat, state.openApps, openSideChat !== null && state.shownFiles[openSideChat.conversationId] !== undefined);
   const canvasInFrontId = sideChatCanvas?.inFront ? sideChatIdBesideSelected : state.selectedConversationId;
   const newsOn = ({ canvas, conversationId }: OpenConversation) => latestCanvasNews(canvas, state.openApps, conversationId);
   const roomForTimeline = state.roomTimeline ? state.rooms.find(({ id }) => id === state.roomTimeline!.roomId) : undefined;
@@ -515,6 +518,32 @@ export function App() {
     setHidden("canvas", () => false);
     setRoomItemToShow({ roomId, itemId });
   };
+  /** The canvases a shown file took full screen, each with whose layout that is, to give back once the file is closed. */
+  const fullscreenForFile = useRef(new Map<string, string | null>());
+  /** A file the user opened comes in front, whatever hides or covers its canvas; where panes side by side would be too narrow to read it, it fills them. */
+  useEffect(() => {
+    if (!state.fileJustShown) return;
+    const { canvasId } = state.fileJustShown;
+    const ofSideChat = canvasId === openSideChat?.conversationId;
+    const layoutId = ofSideChat ? laidOutId : canvasId;
+    const fills = window.innerWidth <= WIDEST_PHONE_LAYOUT && conversationLayouts.layoutOf(layoutId).fullscreen !== "canvas";
+    if (fills) fullscreenForFile.current.set(canvasId, layoutId);
+    conversationLayouts.change(layoutId, (current) => {
+      const shown = inView(current, "canvas") ? current : toggledInView(current, "canvas");
+      return fills ? { ...shown, fullscreen: "canvas" } : shown;
+    });
+    if (ofSideChat || canvasId === state.selectedConversationId) sideChatCanvas?.pick(ofSideChat);
+  }, [state.fileJustShown]);
+  const closeFile = (canvasId: string) => {
+    dispatch({ type: "close-shown-file", canvasId });
+    const layoutId = fullscreenForFile.current.get(canvasId);
+    if (layoutId === undefined) return;
+    fullscreenForFile.current.delete(canvasId);
+    conversationLayouts.change(layoutId, (current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
+  };
+  const latestCloseFile = useRef(closeFile);
+  latestCloseFile.current = closeFile;
+  const closeShownFile = useCallback((canvasId: string) => latestCloseFile.current(canvasId), []);
   const toggleCanvas = () =>
     changeLayout((current) => {
       const toggled = toggledInView(current, "canvas");
@@ -779,6 +808,8 @@ export function App() {
           assetsOrigin={state.canvasAssetsOrigin}
           homeDir={state.homeDir}
           canvasViews={state.canvasViews}
+          shownFiles={state.shownFiles}
+          onCloseFile={closeShownFile}
           onHide={hideCanvas}
         />
         {shownRoom && (
@@ -796,6 +827,8 @@ export function App() {
             installedApps={state.installedApps}
             appDocuments={state.appDocuments}
             itemToShow={roomItemToShow?.roomId === shownRoom.id ? roomItemToShow : null}
+            shownFile={state.shownFiles[shownRoom.id]}
+            onCloseFile={closeShownFile}
             readOnly={false}
             onHide={hideCanvas}
           />

@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import type { ShownFile } from "../shared/shown-file.ts";
 import { appPromptText, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import type { AskItem, CanvasItem, Conversation, HarnessId, Person, PluginCanvasItem, Profile, StoredEvent } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
@@ -1503,6 +1504,8 @@ export function RoomCanvas({
   installedApps,
   appDocuments,
   itemToShow,
+  shownFile,
+  onCloseFile,
   readOnly,
   canActOnPlugins = true,
   canRunAppTasks = true,
@@ -1520,6 +1523,8 @@ export function RoomCanvas({
   installedApps: InstalledApp[];
   appDocuments: Record<string, AppDocumentState>;
   itemToShow: { itemId: string } | null;
+  shownFile?: ShownFile;
+  onCloseFile?: (canvasId: string) => void;
   readOnly: boolean;
   canActOnPlugins?: boolean;
   canRunAppTasks?: boolean;
@@ -1572,6 +1577,8 @@ export function RoomCanvas({
           onPluginPrompt={promptForPluginItem}
           onAppPrompt={promptForApp}
           itemToShow={itemToShow}
+          shownFile={shownFile}
+          onCloseFile={onCloseFile}
           authorOf={authorOf}
         />
       </CanvasShown.Provider>
