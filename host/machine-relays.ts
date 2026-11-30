@@ -803,6 +803,17 @@ export class MachineRelays {
     const path = pathPastKey(url.pathname, known.relayKey);
     const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
     if (path === null) return this.relayPublicPart(known, relayOrigin, url, request, opensSocket);
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers": "content-type, x-gif-title",
+          "access-control-max-age": "600",
+        },
+      });
+    }
     const machine = await this.tunnels.reached(known);
     if (!machine) return didNotAnswer(known);
     if (path === "/join" || path.startsWith("/join-requests")) return refusedJoinFromPage();

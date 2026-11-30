@@ -158,6 +158,14 @@ export const problems: Messages["problems"] = {
     "spoken-replies-need-voice-model": "Las respuestas habladas necesitan un modelo de voz. Puedes elegir uno en Configuración → Voz.",
     "spoken-replies-off": "Las respuestas habladas están desactivadas. Puedes activarlas en Configuración → Voz.",
     "voice-model-profile-gone": "El perfil del modelo de voz ya no existe. Puedes elegir otro en Configuración → Voz.",
+    "room-message-empty": "Escribe un mensaje o adjunta un GIF.",
+    "room-gif-unsupported": "Solo se pueden enviar imágenes GIF y WebP como GIF de sala.",
+    "room-gif-missing": "Ese GIF ya no está en esta sala.",
+    "room-gif-search-unconfigured": "Todavía no hay una clave API de búsqueda de GIFs configurada en esta máquina.",
+    "room-gif-url-invalid": "Eso no es un enlace público https:// a un GIF.",
+    "room-gif-token-expired": "Ese resultado de búsqueda de GIF caducó. Busca de nuevo.",
+    "room-gif-too-fast": "Estás buscando o enviando GIFs demasiado rápido. Espera un momento e inténtalo de nuevo.",
+    "room-gif-settings-invalid": "Configuración de búsqueda de GIFs no válida.",
     "speech-server-answered-without-text": "El servidor de reconocimiento de voz respondió sin texto.",
     "voice-model-declined": "El modelo de voz se negó a responder.",
     "voice-model-answered-without-text": "El modelo de voz respondió sin texto.",
@@ -556,4 +564,7 @@ export const problems: Messages["problems"] = {
   workspaceSandboxRefusesAgent: (why: string) =>
     `Este espacio de trabajo ejecuta sus agentes en un sandbox, donde este no puede ejecutarse. ${why} Elige un perfil que pueda ejecutarse allí, o apaga el sandbox de este espacio de trabajo.`,
   exportPathIsFolder: (name) => `“${name}” es una carpeta. Ponle otro nombre al archivo.`,
+  roomGifAtMost: (megabytes) => `Un GIF de sala puede pesar como máximo ${megabytes} MB.`,
+  roomGifSearchFailed: (detail) => `Falló la búsqueda de GIFs (${detail}).`,
+  roomGifFetchFailed: (detail) => `No se pudo obtener ese GIF (${detail}).`,
 };

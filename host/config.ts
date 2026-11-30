@@ -103,6 +103,14 @@ export interface HostConfig {
   voiceEnginePython: string | null;
   /** e2e's stand-in for this Mac's memory, which tells the voice models that fit it. */
   voiceEngineMemoryBytes: number | null;
+  /** Where room GIF searches query KLIPY and GIPHY; e2e points them at a local fake. */
+  klipyApiUrl: string;
+  giphyApiUrl: string;
+  /** Optional API keys read from KLIPY_API_KEY / GIPHY_API_KEY when Settings has none saved. */
+  klipyApiKey: string | null;
+  giphyApiKey: string | null;
+  /** True only in tests pointing GIF fetches at a local fake server. */
+  allowLoopbackGifUrls: boolean;
 }
 
 function loadOrCreateToken(dataDir: string, fileName: string) {
@@ -285,5 +293,10 @@ export function loadConfig(env = process.env): HostConfig {
     voiceModelsUrl: env.MIRADOR_VOICE_MODELS_URL ?? "https://huggingface.co",
     voiceEnginePython: env.MIRADOR_VOICE_PYTHON ?? null,
     voiceEngineMemoryBytes: env.MIRADOR_VOICE_MEMORY_GB ? Number(env.MIRADOR_VOICE_MEMORY_GB) * 2 ** 30 : null,
+    klipyApiUrl: (env.MIRADOR_KLIPY_URL ?? "https://api.klipy.com").replace(/\/+$/, ""),
+    giphyApiUrl: (env.MIRADOR_GIPHY_URL ?? "https://api.giphy.com").replace(/\/+$/, ""),
+    klipyApiKey: env.KLIPY_API_KEY?.trim() || null,
+    giphyApiKey: env.GIPHY_API_KEY?.trim() || null,
+    allowLoopbackGifUrls: env.MIRADOR_ALLOW_LOCAL_GIF_URLS === "1" || env.MIRADOR_KLIPY_URL !== undefined || env.MIRADOR_GIPHY_URL !== undefined,
   };
 }

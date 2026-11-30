@@ -225,6 +225,18 @@ export const settings: Messages["settings"] = {
     tokenSet: "已设置",
     save: "保存",
   },
+  roomGifs: {
+    title: "房间 GIF",
+    hint: "在房间里用 KLIPY 或 GIPHY 搜索 GIF，默认不过滤。选中的 GIF 会保存在这台机器上，并由它提供给房间里的所有人。",
+    provider: "搜索服务",
+    filter: "内容过滤",
+    apiKey: "API 密钥",
+    keySaved: "已保存（留空则保留）",
+    keyFromEnv: "由环境变量设置",
+    keyPlaceholder: "粘贴 API 密钥",
+    save: "保存密钥",
+    clearKey: "移除密钥",
+  },
   typing: {
     title: "输入",
     hint: "macOS 在桌面应用中可以对你的文字做什么：输入空格时自动更正，并以灰色显示单词的其余部分。开启“检查拼写”后，无论如何，拼写错误都会保留下划线；右键点击可更正。",

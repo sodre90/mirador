@@ -7,6 +7,7 @@ import type { SandboxFileAnswer, SandboxImage, SandboxImageFile } from "./sandbo
 import type { SandboxDisk, SandboxKept } from "./sandbox-disk.ts";
 import type { PermissionPreset, RoomApprovalAnswer } from "./room-permissions.ts";
 import type { RoomUsage } from "./room-usage.ts";
+import type { GifSearchSetting, GifSearchSettingsRequest, RoomGif } from "./room-gifs.ts";
 import type {
   BroughtAnswerEnd,
   Room,
@@ -248,6 +249,8 @@ export type ClientMessage =
   | { type: "settings.set-machine-name"; machineName: string }
   /** Mirador's relay or none forgets a relay of your own and its token; a null token keeps the one set for the same relay. Answered with settings.saved. */
   | { type: "settings.set-push-relay"; requestId: string; relay: PushRelayRequest }
+  /** Saves which GIF search provider, content filter and API key this machine uses in rooms. Answered with settings.saved. */
+  | { type: "settings.set-gif-search"; requestId: string; settings: GifSearchSettingsRequest }
   /** From a joined phone only. */
   | ({ type: "push.register" } & PushRegistration)
   | { type: "push.unregister" }
@@ -573,7 +576,7 @@ export type ClientMessage =
   | { type: "room.subscribe"; roomId: string }
   | { type: "room.unsubscribe"; roomId: string }
   /** `tags` are profile ids of the room's agents; a follow-up in a thread (`threadId`) tags none, as it goes to the thread's agent. */
-  | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null }
+  | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null; gif?: RoomGif }
   /** You type in the room's message box (`threadId` null) or a thread's, or stopped with it emptied; never what you type. */
   | { type: "room.writing"; roomId: string; threadId: string | null; writing: boolean }
   /** What the room's agents took since then; the host answers `room.usage.got`. */
@@ -666,6 +669,7 @@ export type ServerMessage =
       /** The computer's own name, which the machine goes by while Settings give it none. */
       computerName?: string;
       pushRelay: PushRelaySetting;
+      gifSearch: GifSearchSetting;
       /** The user's profile picture as a small square PNG data URL; null when they set none. */
       avatar: string | null;
       /** Everyone who writes in this machine's conversations, the owner first. */
@@ -775,6 +779,7 @@ export type ServerMessage =
   | { type: "settings.editor"; editor: EditorState }
   | { type: "settings.machine-name"; machineName: string | null }
   | { type: "settings.push-relay"; pushRelay: PushRelaySetting }
+  | { type: "settings.gif-search"; gifSearch: GifSearchSetting }
   /** The user's picture next to every page; null when they set none, leaving the person icon. */
   | { type: "settings.avatar"; image: string | null }
   /** Everyone again, the owner first, whenever someone's name or colour changes. */

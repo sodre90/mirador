@@ -5,6 +5,7 @@ import type { PermissionPreset } from "./room-permissions.ts";
 import type { ClaudeSetup, VariablesChosen } from "./room-agent-setup.ts";
 import type { SandboxSetting } from "./sandbox.ts";
 import type { RoomMention } from "./room-mentions.ts";
+import { roomGifCaption, type RoomGif } from "./room-gifs.ts";
 import { cutWithEllipsis } from "./text-cut.ts";
 import { LINE_BREAKS, oneLine, squareBracketsMadeRound } from "./written-text.ts";
 
@@ -249,6 +250,15 @@ export interface RoomMessage {
   taskHeld?: TaskHeld;
   /** Only on the answer of an agent a person brought: that person, for whom it speaks. */
   broughtBy?: string;
+  /** Only on a message that carries an animated GIF stored on the room's host. */
+  gif?: RoomGif;
+}
+
+/** A message's text with its GIF caption appended when it carries one, or the caption alone for a GIF-only message. */
+export function roomMessageTextOrGif({ text, gif }: Pick<RoomMessage, "text" | "gif">, forAgents = false): string {
+  if (!gif) return text;
+  const caption = roomGifCaption(gif, forAgents);
+  return text ? `${text}\n${caption}` : caption;
 }
 
 /** Someone writing in a room: who, and where, in the room itself (null) or in one of its threads. */
@@ -494,7 +504,7 @@ export function taskOf(asked: RoomMessage, messagesById: Map<string, RoomMessage
   const behind = personMessageBehind(asked, messagesById);
   const personId = behind.broughtBy !== undefined ? behind.broughtBy : writtenByAgent(behind.author) ? null : behind.author.personId;
   if (personId === null) return null;
-  return { personId, role: authorRoleOf(behind, ownerId), text: cutWithEllipsis(oneLine(behind.text), TASK_TEXT_SHOWN) };
+  return { personId, role: authorRoleOf(behind, ownerId), text: cutWithEllipsis(oneLine(roomMessageTextOrGif(behind)), TASK_TEXT_SHOWN) };
 }
 
 /** The turns agents took on other agents' tags after this message of a person: one for each thread started on an agent's answer that goes back to it. */
@@ -569,8 +579,8 @@ export const quotedLines = (text: string) => text.split(LINE_BREAKS).map((line) 
 
 /** A message as an agent reads it: a line with its number, its author's role and name, and its time, then its text quoted. */
 export function framedMessage(message: RoomMessage, authorOf: AuthorOf) {
-  const { seq, at, text } = message;
-  return [`#${seq} ${authorLine(authorOf(message))}, ${timeOf(at)}:`, ...quotedLines(text)].join("\n");
+  const { seq, at } = message;
+  return [`#${seq} ${authorLine(authorOf(message))}, ${timeOf(at)}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
 }
 
 /**
@@ -714,7 +724,7 @@ const takeWhileFitting = (framed: string[], characters: number) =>
 export function roomHistory(sent: RoomMessage[], { before, beforeTime, search, limit = ROOM_HISTORY_COUNT }: RoomHistoryQuery, authorOf: AuthorOf) {
   const searched = search?.trim().toLowerCase();
   const matching = sent.filter(
-    (message) => (before === undefined || message.seq < before) && (beforeTime === undefined || message.at < beforeTime) && (!searched || message.text.toLowerCase().includes(searched)),
+    (message) => (before === undefined || message.seq < before) && (beforeTime === undefined || message.at < beforeTime) && (!searched || roomMessageTextOrGif(message).toLowerCase().includes(searched)),
   );
   if (matching.length === 0) return "No message you were sent in the room matches.";
   const latest = matching.slice(-Math.min(Math.max(limit, 1), ROOM_HISTORY_MOST)).toReversed();

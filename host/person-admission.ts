@@ -11,6 +11,7 @@ import { MOST_OWN_ANSWER_CHARACTERS } from "../shared/room-votes.ts";
 import { isRoomApprovalAnswer } from "../shared/room-permissions.ts";
 import { BROUGHT_STEP_DELTA_MOST_CHARACTERS, isBroughtStepKind, isRoomWorkspaceAnswer, workspaceCallIn } from "../shared/room-workspace.ts";
 import { approvesAs, asksAgentsAs, isBroughtAnswerEnd, mayWriteAs, ROOM_MESSAGE_MOST_CHARACTERS, type RoomRole } from "../shared/rooms.ts";
+import { isRoomGif } from "../shared/room-gifs.ts";
 
 /** A signed-in person other than the machine's owner, as far as what they send goes: the role they have in each room they are in. */
 export interface PersonInRooms {
@@ -125,6 +126,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "settings.set-editor": OWNER_ONLY,
   "settings.set-machine-name": OWNER_ONLY,
   "settings.set-push-relay": OWNER_ONLY,
+  "settings.set-gif-search": OWNER_ONLY,
   "push.register": OWNER_ONLY,
   "push.unregister": OWNER_ONLY,
   "notification.shown": OWNER_ONLY,
@@ -387,8 +389,8 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "room.unsubscribe": ({ roomId }) => {
     if (typeof roomId !== "string") throw unreadable();
   },
-  "room.write": ({ roomId, text, tags, threadId }, person) => {
-    if (typeof text !== "string" || !isStringList(tags) || !isIdOrNone(threadId)) throw unreadable();
+  "room.write": ({ roomId, text, tags, threadId, gif }, person) => {
+    if (typeof text !== "string" || !isStringList(tags) || !isIdOrNone(threadId) || (gif !== undefined && !isRoomGif(gif))) throw unreadable();
     if (!mayWriteAs(roleOf(person, roomId), tags, threadId)) throw new HostProblemError({ code: "room-guests-only-write" });
   },
   "room.writing": ({ roomId, threadId, writing }) => {

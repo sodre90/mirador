@@ -70,6 +70,7 @@ import {
   ROOM_MESSAGE_MOST_CHARACTERS,
   roomHistory,
   roomMessageLength,
+  roomMessageTextOrGif,
   roomPluginsIn,
   shownOnRoomCanvas,
   taskOf,
@@ -121,6 +122,8 @@ import { EVENTS_OF_TURNS, roomUsage } from "./room-usage.ts";
 import { RoomWorkspaceCalls, type WorkspaceCallSent, type WorkspaceCallUnderWay } from "./room-workspace/calls.ts";
 import { inRoomsSandbox } from "./room-workspace/sandbox-place.ts";
 import { onThisComputer, type WorkspacePlace } from "./room-workspace/workspace-place.ts";
+import { isRoomGif, type RoomGif } from "../shared/room-gifs.ts";
+import { cleanGifTitle, type RoomGifStore } from "./room-gifs.ts";
 import type { RoomBroughtTask, Store } from "./store.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 
@@ -338,6 +341,7 @@ export class RoomService implements RoomRules, TurnListener {
    */
   private readonly broughtAsksUnder = new Map<string, Pick<RoomBroughtTask, "roomId" | "agentId" | "letThrough" | "sentAt">>();
   private sandboxes = NO_SANDBOX_CONTROL;
+  private roomGifs: Pick<RoomGifStore, "existsSync" | "deleteRoom"> = { existsSync: () => false, deleteRoom: () => {} };
   private readonly workspaceCalls: RoomWorkspaceCalls;
 
   constructor(
@@ -380,6 +384,10 @@ export class RoomService implements RoomRules, TurnListener {
 
   keepsSandboxesWith(sandboxes: SandboxControl) {
     this.sandboxes = sandboxes;
+  }
+
+  withGifs(gifs: Pick<RoomGifStore, "existsSync" | "deleteRoom">) {
+    this.roomGifs = gifs;
   }
 
   /** Told of the people a change took out of the last room they were in. */
@@ -728,6 +736,7 @@ export class RoomService implements RoomRules, TurnListener {
     this.workspaceCalls.endAll((sent) => sent.roomId === roomId);
     void this.sandboxes.ownerGone(roomSandbox(roomId));
     this.sandboxLeaves(room);
+    this.roomGifs.deleteRoom(roomId);
     this.store.deleteRoom(roomId);
     this.hub.broadcast({ type: "room.deleted", roomId });
     if (room.people.length === 0) return;
@@ -1173,7 +1182,7 @@ export class RoomService implements RoomRules, TurnListener {
       messageId: message.id,
       profileIds: this.agentsAsked(message),
       ...this.taskGiverOf(message),
-      text: message.text,
+      text: roomMessageTextOrGif(message),
       sentAlong: this.sentAlongWith(room, message),
       at: message.at,
       approvers: this.approversOf(room),
@@ -1470,11 +1479,18 @@ export class RoomService implements RoomRules, TurnListener {
    * owner or an approver wrote it in a room whose people's tasks wait, or to an agent let into the room's workspace,
    * when it waits for an approver instead.
    */
-  write(roomId: string, personId: string, text: string, tags: string[], threadId: string | null): RoomMessage {
+  write(roomId: string, personId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif): RoomMessage {
     const room = this.existingRoom(roomId);
     const role = this.roleWriting(room, personId, tags, threadId);
     const written = role === null ? text : shownAsWritten(text);
     if (roomMessageLength(written) > ROOM_MESSAGE_MOST_CHARACTERS) throw new HostProblemError({ code: "room-message-too-long", most: ROOM_MESSAGE_MOST_CHARACTERS });
+    let attachedGif: RoomGif | undefined;
+    if (gif !== undefined) {
+      if (!isRoomGif(gif) || !this.roomGifs.existsSync(roomId, gif.id)) throw new HostProblemError({ code: "room-gif-missing" });
+      const title = cleanGifTitle(role === null ? gif.title : shownAsWritten(gif.title));
+      attachedGif = { id: gif.id, title, ...(gif.width !== undefined && gif.height !== undefined && { width: gif.width, height: gif.height }) };
+    }
+    if (!written.trim() && attachedGif === undefined) throw new HostProblemError({ code: "room-message-empty" });
     const tagged = distinct(tags);
     const thread = threadId === null ? null : this.followedUp(room, threadId, tagged);
     if (tagged.some((profileId) => !this.answers(room, profileId))) throw new HostProblemError({ code: "room-message-misaddressed" });
@@ -1493,6 +1509,7 @@ export class RoomService implements RoomRules, TurnListener {
       ...this.mentionsOf(room, written, { personId }),
       threadId,
       ...(waits && { taskHeld: "waiting" as const }),
+      ...(attachedGif && { gif: attachedGif }),
     });
     this.post(message, tagged);
     if (waits) this.holdTask(room, message, asked);
@@ -1977,7 +1994,7 @@ export class RoomService implements RoomRules, TurnListener {
       .flatMap((profileId) => catchUpShown([...this.unseenBy(room, profileId, task), task], this.authorOf).slice(0, -1));
     return [...new Map(riding.map((message) => [message.id, message])).values()]
       .toSorted((a, b) => a.seq - b.seq)
-      .map((message) => ({ messageId: message.id, author: message.author, role: authorRoleOf(message, ownerId), text: message.text }));
+      .map((message) => ({ messageId: message.id, author: message.author, role: authorRoleOf(message, ownerId), text: roomMessageTextOrGif(message) }));
   }
 
   /** What rides along with a waiting task changes as its agents read the room, and as an answer is written anew. */

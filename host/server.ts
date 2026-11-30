@@ -103,6 +103,8 @@ import { sameSecret, signedInWith } from "./sign-in.ts";
 import { AGENT_TOKENS_ONLY_HERE, BROWSER_TOKEN_ONLY_HERE, fromThisComputer } from "./from-this-computer.ts";
 import { MAX_DROPPED_FILE_BYTES, type DroppedFiles } from "./dropped-files.ts";
 import { MAX_IMAGE_BYTES, type ImageStore } from "./images.ts";
+import { MAX_ROOM_GIF_BYTES, type RoomGifService } from "./room-gifs.ts";
+import { isRoomGifId, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageEvent, wholeToolOutput } from "./low-data.ts";
 import { localImage } from "./local-images.ts";
 import { FileGrants, grantedFileResponse } from "./shown-files.ts";
@@ -191,6 +193,7 @@ export interface HostServices {
   pushes: PushNotifications;
   notifications: SystemNotifications;
   rooms: RoomService;
+  roomGifs: RoomGifService;
   workspaceSandboxes: WorkspaceSandboxes;
   sandboxImageFiles: SandboxImageFiles;
   sandboxFolders: SandboxFolderService;
@@ -318,6 +321,7 @@ export function startServer(services: HostServices) {
     pushes,
     notifications,
     rooms,
+    roomGifs,
     workspaceSandboxes,
     sandboxImageFiles,
     sandboxFolders,
@@ -1090,6 +1094,137 @@ export function startServer(services: HostServices) {
     return new Response(file, { headers: { "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
   }
 
+  const gifSearchLimiter = new SenderLimit(Date.now, 60);
+  const gifUploadLimiter = new SenderLimit(Date.now, 20);
+
+  function roomCallerIn(request: Request, roomId: string) {
+    const caller = pageRequestCaller(request, { openToPeople: true });
+    if (caller instanceof Response) return caller;
+    const room = store.findRoom(roomId);
+    if (!room || (!caller.isOwner && !room.people.some(({ personId }) => personId === caller.personId))) {
+      return problemResponse({ code: "room-gone" }, 404);
+    }
+    return { caller, room };
+  }
+
+  async function addRoomGif(request: Bun.BunRequest<"/rooms/:roomId/gifs">, server: Bun.Server<SocketData>) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner && !gifUploadLimiter.allows(access.caller.personId)) return problemResponse({ code: "room-gif-too-fast" }, 429);
+    letUploadTakeItsTime(request, server);
+    if (Number(request.headers.get("content-length") ?? 0) > MAX_ROOM_GIF_BYTES) {
+      return problemResponse({ code: "room-gif-at-most", megabytes: MAX_ROOM_GIF_BYTES / 1024 / 1024 }, 413);
+    }
+    const title = decodedHeader(request.headers.get("x-gif-title")) ?? "";
+    try {
+      const gif = await roomGifs.gifs.save(request.params.roomId, new Uint8Array(await request.arrayBuffer()), title);
+      return Response.json({ gif });
+    } catch (error) {
+      return errorResponse(error, 400);
+    }
+  }
+
+  async function addRoomGifFromSearch(request: Bun.BunRequest<"/rooms/:roomId/gifs/from-search">, server: Bun.Server<SocketData>) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner && !gifUploadLimiter.allows(access.caller.personId)) return problemResponse({ code: "room-gif-too-fast" }, 429);
+    letUploadTakeItsTime(request, server);
+    const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
+    if (typeof body?.token !== "string" || !body.token) return problemResponse({ code: "room-gif-token-expired" }, 400);
+    try {
+      const gif = await roomGifs.saveFromSearch(request.params.roomId, body.token);
+      return Response.json({ gif });
+    } catch (error) {
+      return errorResponse(error, 400);
+    }
+  }
+
+  async function addRoomGifFromUrl(request: Bun.BunRequest<"/rooms/:roomId/gifs/from-url">, server: Bun.Server<SocketData>) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner && !gifUploadLimiter.allows(access.caller.personId)) return problemResponse({ code: "room-gif-too-fast" }, 429);
+    letUploadTakeItsTime(request, server);
+    const body = (await request.json().catch(() => null)) as { url?: unknown } | null;
+    if (typeof body?.url !== "string" || !body.url.trim()) return problemResponse({ code: "room-gif-url-invalid" }, 400);
+    try {
+      const gif = await roomGifs.saveFromUrl(request.params.roomId, body.url);
+      return Response.json({ gif });
+    } catch (error) {
+      return errorResponse(error, 400);
+    }
+  }
+
+  async function reuseRoomGif(request: Bun.BunRequest<"/rooms/:roomId/gifs/reuse">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner && !gifUploadLimiter.allows(access.caller.personId)) return problemResponse({ code: "room-gif-too-fast" }, 429);
+    const body = (await request.json().catch(() => null)) as { fromRoomId?: unknown; gifId?: unknown; title?: unknown; width?: unknown; height?: unknown } | null;
+    if (typeof body?.fromRoomId !== "string" || typeof body?.gifId !== "string" || !isRoomGifId(body.gifId)) {
+      return problemResponse({ code: "room-gif-missing" }, 400);
+    }
+    const sourceRoom = store.findRoom(body.fromRoomId);
+    if (!sourceRoom || (!access.caller.isOwner && !sourceRoom.people.some(({ personId }) => personId === access.caller.personId))) {
+      return problemResponse({ code: "room-gif-missing" }, 404);
+    }
+    try {
+      const gif = await roomGifs.gifs.copy(
+        body.fromRoomId,
+        body.gifId,
+        request.params.roomId,
+        typeof body.title === "string" ? body.title : "",
+        typeof body.width === "number" ? body.width : undefined,
+        typeof body.height === "number" ? body.height : undefined,
+      );
+      return Response.json({ gif });
+    } catch (error) {
+      return errorResponse(error, 400);
+    }
+  }
+
+  async function listRecentRoomGifs(request: Bun.BunRequest<"/rooms/:roomId/gifs/recent">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    const roomIds = access.caller.isOwner ? store.listRooms().map(({ id }) => id) : store.roomsOf(access.caller.personId).map(({ id }) => id);
+    const query = new URL(request.url).searchParams.get("q") ?? "";
+    const gifs = store.listRecentRoomGifs(roomIds, query).filter(({ roomId, gif }) => roomGifs.gifs.existsSync(roomId, gif.id));
+    return Response.json({ gifs }, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  async function serveRoomGif(request: Bun.BunRequest<"/rooms/:roomId/gifs/:gifId">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    const { roomId, gifId } = request.params;
+    const file = isRoomGifId(gifId) ? roomGifs.gifs.file(roomId, gifId) : null;
+    if (!file || !(await file.exists())) return new Response("not found", { status: 404 });
+    return new Response(file, { headers: { "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
+  }
+
+  async function searchRoomGifs(request: Bun.BunRequest<"/rooms/:roomId/gif-search">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner && !gifSearchLimiter.allows(access.caller.personId)) return problemResponse({ code: "room-gif-too-fast" }, 429);
+    const params = new URL(request.url).searchParams;
+    try {
+      const result = await roomGifs.search(request.params.roomId, params.get("q") ?? "", params.get("cursor") ?? undefined);
+      return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+    } catch (error) {
+      const status = error instanceof HostProblemError && error.problem.code === "room-gif-search-unconfigured" ? 409 : 502;
+      return errorResponse(error, status);
+    }
+  }
+
+  async function serveRoomGifPreview(request: Bun.BunRequest<"/rooms/:roomId/gif-preview/:token">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    try {
+      const preview = await roomGifs.preview(request.params.roomId, request.params.token);
+      if (!preview) return new Response("not found", { status: 404 });
+      return new Response(Buffer.from(preview.bytes), { headers: { "Content-Type": preview.mimeType, "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff" } });
+    } catch {
+      return new Response("bad gateway", { status: 502 });
+    }
+  }
+
   /** Why an app's view can't have what it asked for, with the status that says so: a plugin's or Mirador's reason is the view's to show. */
   const appRefusal = (error: unknown) =>
     new Response(errorMessage(error), { status: error instanceof AppFileRefused || error instanceof WorkspaceGitRefused ? error.status : error instanceof AppProblem ? 400 : 500 });
@@ -1441,6 +1576,11 @@ export function startServer(services: HostServices) {
   function setPushRelay(relay: PushRelayRequest) {
     pushes.chooseRelay(relay);
     hub.broadcast({ type: "settings.push-relay", pushRelay: pushes.relaySetting() });
+  }
+
+  function setGifSearch(settings: GifSearchSettingsRequest) {
+    const updated = roomGifs.saveSetting(settings);
+    hub.broadcast({ type: "settings.gif-search", gifSearch: updated });
   }
 
   function setEditor(setting: EditorSetting) {
@@ -1814,6 +1954,8 @@ export function startServer(services: HostServices) {
         return setMachineName(message.machineName);
       case "settings.set-push-relay":
         return reply({ type: "settings.saved", requestId: message.requestId, ...problemSaving(() => setPushRelay(message.relay)) });
+      case "settings.set-gif-search":
+        return reply({ type: "settings.saved", requestId: message.requestId, ...problemSaving(() => setGifSearch(message.settings)) });
       case "push.register":
         if (socket.data.deviceId) pushes.register(socket.data.deviceId, message);
         return;
@@ -2526,7 +2668,7 @@ export function startServer(services: HostServices) {
         return;
       case "room.write":
         roomPresence.wrote(socket.data.personId, message.roomId);
-        return rooms.write(message.roomId, socket.data.personId, message.text, message.tags, message.threadId);
+        return rooms.write(message.roomId, socket.data.personId, message.text, message.tags, message.threadId, message.gif);
       case "room.writing":
         return roomPresence.signalled(socket.data, message.roomId, message.threadId, message.writing);
       case "room.usage.get":
@@ -2676,6 +2818,14 @@ export function startServer(services: HostServices) {
     "/workspaces/:workspaceId/apps/:app/git/refs": { GET: serveAppGitRefs },
     "/workspaces/:workspaceId/apps/:app/git/file": { GET: serveAppGitFile },
     "/workspaces/:workspaceId/apps/:app/git/changed": { GET: listAppGitChanged },
+    "/rooms/:roomId/gifs": { POST: addRoomGif },
+    "/rooms/:roomId/gifs/from-search": { POST: addRoomGifFromSearch },
+    "/rooms/:roomId/gifs/from-url": { POST: addRoomGifFromUrl },
+    "/rooms/:roomId/gifs/reuse": { POST: reuseRoomGif },
+    "/rooms/:roomId/gifs/recent": { GET: listRecentRoomGifs },
+    "/rooms/:roomId/gifs/:gifId": { GET: serveRoomGif },
+    "/rooms/:roomId/gif-search": { GET: searchRoomGifs },
+    "/rooms/:roomId/gif-preview/:token": { GET: serveRoomGifPreview },
     "/mirador-ca.pem": serveAuthority,
     "/mirador-here": here,
     "/tunnel": { POST: registerTunnel },
@@ -2733,6 +2883,7 @@ export function startServer(services: HostServices) {
       machineName: store.machineNameSetting(),
       computerName: computerName(),
       pushRelay: pushes.relaySetting(),
+      gifSearch: roomGifs.setting(),
       avatar: store.avatarSetting(),
       people: store.listPeople(),
       ownerId: store.ownerId(),

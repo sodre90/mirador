@@ -158,6 +158,14 @@ export const problems: Messages["problems"] = {
     "spoken-replies-need-voice-model": "A felolvasott válaszokhoz hangmodell kell. A Beállítások → Hang részben választhatsz egyet.",
     "spoken-replies-off": "A felolvasott válaszok ki vannak kapcsolva. A Beállítások → Hang részben kapcsolhatod be őket.",
     "voice-model-profile-gone": "A hangmodell profilja már nem létezik. A Beállítások → Hang részben választhatsz másikat.",
+    "room-message-empty": "Írj üzenetet vagy csatolj egy GIF-et.",
+    "room-gif-unsupported": "Csak GIF és WebP kép küldhető szoba-GIF-ként.",
+    "room-gif-missing": "Ez a GIF már nincs ebben a szobában.",
+    "room-gif-search-unconfigured": "Még nincs beállítva GIF-kereső API-kulcs ezen a gépen.",
+    "room-gif-url-invalid": "Ez nem nyilvános https:// GIF-link.",
+    "room-gif-token-expired": "Ez a GIF-találat lejárt. Keress újra.",
+    "room-gif-too-fast": "Túl gyorsan keresel vagy küldesz GIF-eket. Várj egy pillanatot, és próbáld újra.",
+    "room-gif-settings-invalid": "Érvénytelen GIF-keresési beállítások.",
     "speech-server-answered-without-text": "A beszédfelismerő szerver szöveg nélkül válaszolt.",
     "voice-model-declined": "A hangmodell nem volt hajlandó válaszolni.",
     "voice-model-answered-without-text": "A hangmodell szöveg nélkül válaszolt.",
@@ -556,4 +564,7 @@ export const problems: Messages["problems"] = {
   workspaceSandboxRefusesAgent: (why: string) =>
     `Ez a munkaterület sandboxban futtatja az ágenseit, ahol ez nem tud futni. ${why} Válassz olyan profilt, amely futhat benne, vagy kapcsold ki a sandboxot ennél a munkaterületnél.`,
   exportPathIsFolder: (name) => `Ez egy mappa: „${name}”. Adj más nevet a fájlnak.`,
+  roomGifAtMost: (megabytes) => `Egy szoba-GIF legfeljebb ${megabytes} MB lehet.`,
+  roomGifSearchFailed: (detail) => `A GIF-keresés nem sikerült (${detail}).`,
+  roomGifFetchFailed: (detail) => `Nem sikerült lekérni ezt a GIF-et (${detail}).`,
 };

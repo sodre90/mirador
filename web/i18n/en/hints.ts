@@ -417,6 +417,10 @@ export const hints = {
   changesByAgent: "This conversation's agent changed this file with its edit tools.",
   changesOpenInEditor: "Open the file at its first changed line, in the editor Settings › Conversations choose.",
   editDiffStyle: "Unified shows the old and new lines in one column; Split shows the old version on the left and the new one on the right. Remembered in this browser.",
+  roomGifPicker: "Pick, search, upload or link a GIF (or type /gif)",
+  gifProvider: "Which GIF library rooms search when you open the GIF picker or run /gif.",
+  gifFilter: "Content rating cap for GIF search. Unfiltered includes all ratings rather than Slack's G-only filter.",
+  gifApiKey: "Your API key for the chosen GIF provider. Kept on this machine and never shown again; you can also set KLIPY_API_KEY or GIPHY_API_KEY in the host's environment.",
 };
 
 export const waitingHints: Record<WaitingFor, string> = {

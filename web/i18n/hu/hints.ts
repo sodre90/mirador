@@ -441,6 +441,10 @@ export const hints: Messages["hints"] = {
   changesByAgent: "Ennek a beszélgetésnek az ágense a szerkesztőeszközeivel módosította ezt a fájlt.",
   changesOpenInEditor: "A fájl megnyitása az első módosított soránál, a Beállítások › Beszélgetések alatt választott szerkesztőben.",
   editDiffStyle: "Az Egyesített egy oszlopban mutatja a régi és az új sorokat; az Osztott bal oldalon a régi, jobb oldalon az új változatot. Ez a böngésző megjegyzi.",
+  roomGifPicker: "GIF választása, keresése, feltöltése vagy linkelése (vagy írd be: /gif)",
+  gifProvider: "Melyik GIF-könyvtárban keresnek a szobák, amikor megnyitod a GIF-választót vagy beírod a /gif parancsot.",
+  gifFilter: "Korhatár-szűrés a GIF-kereséshez. A Szűretlen minden besorolást enged a Slack csak G-s szűrése helyett.",
+  gifApiKey: "Az API-kulcsod a választott GIF-szolgáltatóhoz. Ezen a gépen marad, és többé nem látszik; a host környezetében a KLIPY_API_KEY vagy GIPHY_API_KEY változóval is megadható.",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

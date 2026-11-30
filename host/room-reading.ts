@@ -2,7 +2,7 @@ import { HostProblemError } from "../shared/host-problems.ts";
 import type { AskItem } from "../shared/model.ts";
 import type { RoomMention } from "../shared/room-mentions.ts";
 import { alertText, ROOM_ALERT_KINDS, type RoomAlert, type RoomReading } from "../shared/room-reading.ts";
-import { agentStandIn, approvesIn, writtenByAgent, type Room, type RoomApproval, type RoomMessage, type RoomTaskApproval } from "../shared/rooms.ts";
+import { agentStandIn, approvesIn, roomMessageTextOrGif, writtenByAgent, type Room, type RoomApproval, type RoomMessage, type RoomTaskApproval } from "../shared/rooms.ts";
 import type { RoomWorkspaceApproval } from "../shared/room-workspace.ts";
 import type { Hub, SocketData } from "./hub.ts";
 import { SenderLimit } from "./join-requests.ts";
@@ -91,7 +91,7 @@ export class RoomReadingService {
     const ownerId = this.store.ownerId();
     [...this.hub.peopleShowing(room.id)].filter((personId) => isIn(room, personId, ownerId)).forEach((personId) => this.markRead(room.id, personId));
     this.tellRoom(room);
-    const alert: RoomAlert = { about: "mention", by, text: alertText(message.text) };
+    const alert: RoomAlert = { about: "mention", by, text: alertText(roomMessageTextOrGif(message)) };
     newlyTagged.forEach(({ personId }) => this.call(room, personId, alert, senderOf(message)));
   }
 

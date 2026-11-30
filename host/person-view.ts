@@ -8,6 +8,7 @@ import { NO_SANDBOX, NO_SANDBOX_ENGINES } from "../shared/sandbox.ts";
 import type { RoomWorkspaceApproval } from "../shared/room-workspace.ts";
 import type { RoomApproval, RoomPresence, RoomTaskApproval } from "../shared/rooms.ts";
 import { agentStandIn, broughtAgentName, PROFILES_MODEL, seesAgentsWorkIn, shownOnRoomCanvas, type Room } from "../shared/rooms.ts";
+import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "../shared/people.ts";
 import type { ShownToPerson, SocketData } from "./hub.ts";
 import type { Store } from "./store.ts";
@@ -412,7 +413,7 @@ export function personView(
     return { here: here.filter((personId) => seen.has(personId)), writing: writing.filter(({ personId, threadId }) => seen.has(personId) && inTheRoom(threadId)) };
   };
 
-  const snapshotFor = ({ hostRunId, roomApprovals, roomTasksWaiting, roomWorkspaceWaiting, conversations, installedApps, openApps, canvasViews }: Snapshot, socket: SocketData): Snapshot => {
+  const snapshotFor = ({ hostRunId, roomApprovals, roomTasksWaiting, roomWorkspaceWaiting, conversations, installedApps, openApps, canvasViews, gifSearch }: Snapshot, socket: SocketData): Snapshot => {
     const rooms = store.roomsOf(socket.personId);
     rooms.forEach(({ id }) => socket.roomsShown.add(id));
     socket.agentConversationsShown.clear();
@@ -447,6 +448,7 @@ export function personView(
       sandboxBaseImage: null,
       editor: { setting: { editor: "first-found" }, found: [], opensIn: null },
       pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },
+      gifSearch: { ...DEFAULT_GIF_SEARCH_SETTING, ready: gifSearch.ready },
       avatar: null,
       people: peopleSeen(socket.personId),
       ownerId: store.ownerId(),
@@ -520,6 +522,7 @@ export function personView(
     "settings.editor": HIDDEN,
     "settings.machine-name": HIDDEN,
     "settings.push-relay": HIDDEN,
+    "settings.gif-search": ({ gifSearch }) => [{ type: "settings.gif-search", gifSearch: { ...DEFAULT_GIF_SEARCH_SETTING, ready: gifSearch.ready } }],
     "settings.avatar": HIDDEN,
     "people.listed": (_, socket) => [{ type: "people.listed", people: peopleSeen(socket.personId) }],
     "voice.settings": HIDDEN,

@@ -570,6 +570,12 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.settingsItemFailed(problem.name, causeText(problem, words));
     case "export-path-is-folder":
       return words.exportPathIsFolder(problem.name);
+    case "room-gif-at-most":
+      return words.roomGifAtMost(problem.megabytes);
+    case "room-gif-search-failed":
+      return words.roomGifSearchFailed(problem.detail);
+    case "room-gif-fetch-failed":
+      return words.roomGifFetchFailed(problem.detail);
     default:
       return words.fixed[problem.code];
   }

@@ -43,6 +43,7 @@ import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxS
 import type { SandboxConnection } from "../shared/sandbox-network.ts";
 import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
 import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomRole, type RoomThread, type TaskHeld } from "../shared/rooms.ts";
+import { isGifContentFilter, isGifProvider, type GifContentFilter, type GifProvider, type GifSearchSettingsRequest, type RecentRoomGif, type RoomGif } from "../shared/room-gifs.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
 import { BROUGHT_STEP_MOST_CHARACTERS, MOST_BROUGHT_STEPS_KEPT, MOST_WORKSPACE_CALLS_KEPT, type BroughtStepKind, type RoomBroughtStep, type RoomWorkspaceAccess, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
 import type { RoomMention } from "../shared/room-mentions.ts";
@@ -378,6 +379,7 @@ const addedColumns = [
   { table: "workspaces", column: "side_chat_access", definition: "TEXT" },
   { table: "workspaces", column: "for_brought_agents", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "rooms", column: "plugins", definition: "TEXT NOT NULL DEFAULT '[]'" },
+  { table: "room_messages", column: "gif", definition: "TEXT" },
   { table: "conversations", column: "side_chat_may_change_files", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "conversations", column: "side_chat_access", definition: "TEXT" },
   { table: "conversations", column: "outside_sandbox", definition: "INTEGER NOT NULL DEFAULT 0" },
@@ -708,6 +710,7 @@ interface RoomMessageRow {
   task_held: TaskHeld | null;
   mentions: string | null;
   brought_by: string | null;
+  gif: string | null;
 }
 
 interface RoomThreadRow {
@@ -733,6 +736,7 @@ const toRoomMessage = (row: RoomMessageRow): RoomMessage => ({
   ...(row.task_held !== null && { taskHeld: row.task_held }),
   ...(row.mentions !== null && { mentions: JSON.parse(row.mentions) as RoomMention[] }),
   ...(row.brought_by !== null && { broughtBy: row.brought_by }),
+  ...(row.gif !== null && { gif: JSON.parse(row.gif) as RoomGif }),
 });
 
 const mentionsColumn = ({ mentions }: Pick<RoomMessage, "mentions">) => (mentions && mentions.length > 0 ? JSON.stringify(mentions) : null);
@@ -2008,7 +2012,7 @@ export class Store {
     const author = writtenByAgent(message.author) ? { personId: null, profileId: message.author.profileId } : { personId: message.author.personId, profileId: null };
     this.db
       .query(
-        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         message.id,
@@ -2027,6 +2031,7 @@ export class Store {
         message.taskHeld ?? null,
         mentionsColumn(message),
         message.broughtBy ?? null,
+        message.gif ? JSON.stringify(message.gif) : null,
       );
     return { ...message, seq };
   }
@@ -2150,6 +2155,40 @@ export class Store {
   findRoomMessage(id: string): RoomMessage | undefined {
     const row = this.db.query("SELECT * FROM room_messages WHERE id = ?").get(id) as RoomMessageRow | null;
     return row ? toRoomMessage(row) : undefined;
+  }
+
+  usedRoomGifIds(roomId: string): Set<string> {
+    const rows = this.db.query<{ gif: string }, [string]>("SELECT gif FROM room_messages WHERE room_id = ? AND gif IS NOT NULL").all(roomId);
+    const ids = new Set<string>();
+    for (const row of rows) {
+      const parsed = JSON.parse(row.gif) as Partial<RoomGif>;
+      if (typeof parsed.id === "string") ids.add(parsed.id);
+    }
+    return ids;
+  }
+
+  /** Recent GIFs sent in `roomIds`, newest first, deduplicated by `(roomId, gif.id)` and optionally filtered by title. */
+  listRecentRoomGifs(roomIds: string[], query = "", limit = 40): RecentRoomGif[] {
+    if (roomIds.length === 0) return [];
+    const placeholders = roomIds.map(() => "?").join(", ");
+    const rows = this.db
+      .query<{ room_id: string; at: number; gif: string }, string[]>(
+        `SELECT room_id, at, gif FROM room_messages WHERE room_id IN (${placeholders}) AND gif IS NOT NULL ORDER BY at DESC LIMIT 200`,
+      )
+      .all(...roomIds);
+    const needle = query.trim().toLowerCase();
+    const seen = new Set<string>();
+    const recent: RecentRoomGif[] = [];
+    for (const row of rows) {
+      const gif = JSON.parse(row.gif) as RoomGif;
+      const key = `${row.room_id}:${gif.id}`;
+      if (seen.has(key)) continue;
+      if (needle && !gif.title.toLowerCase().includes(needle)) continue;
+      seen.add(key);
+      recent.push({ roomId: row.room_id, gif, usedAt: row.at });
+      if (recent.length >= limit) break;
+    }
+    return recent;
   }
 
   insertRoomThread(thread: RoomThread) {
@@ -2405,6 +2444,24 @@ export class Store {
     const sameRelay = address !== null && address === this.setting("push_relay_address");
     this.setSetting("push_relay_address", address);
     if (token !== null || !sameRelay) this.setSetting("push_relay_token", token);
+  }
+
+  gifSearchSettings(): { provider: GifProvider; filter: GifContentFilter; klipyKey: string | null; giphyKey: string | null } {
+    const provider = this.setting("gif_provider");
+    const filter = this.setting("gif_filter");
+    return {
+      provider: isGifProvider(provider) ? provider : "klipy",
+      filter: isGifContentFilter(filter) ? filter : "unfiltered",
+      klipyKey: this.setting("gif_klipy_key"),
+      giphyKey: this.setting("gif_giphy_key"),
+    };
+  }
+
+  setGifSearchSettings({ provider, filter, klipyKey, giphyKey }: GifSearchSettingsRequest) {
+    this.setSetting("gif_provider", provider);
+    this.setSetting("gif_filter", filter);
+    if (klipyKey !== undefined) this.setSetting("gif_klipy_key", klipyKey || null);
+    if (giphyKey !== undefined) this.setSetting("gif_giphy_key", giphyKey || null);
   }
 
   pushesOff() {

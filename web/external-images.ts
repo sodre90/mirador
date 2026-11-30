@@ -18,7 +18,9 @@ export function blockExternalImages() {
   if (strictImagePolicyInForce) return;
   const policy = document.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content = "img-src 'self' data: blob:";
+  // An invited room runs in a sandboxed opaque origin where `'self'` matches nothing; allow only its own relay origin so room media loads.
+  const relayOrigin = location.origin === "null" ? URL.parse(location.href)?.origin : null;
+  policy.content = relayOrigin && relayOrigin !== "null" ? `img-src 'self' ${relayOrigin} data: blob:` : "img-src 'self' data: blob:";
   document.head.append(policy);
   strictImagePolicyInForce = true;
   policyListeners.forEach((listener) => listener());

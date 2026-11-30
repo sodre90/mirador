@@ -158,6 +158,14 @@ export const problems: Messages["problems"] = {
     "spoken-replies-need-voice-model": "Gesprochene Antworten brauchen ein Sprachmodell. Unter Einstellungen → Stimme lässt sich eines festlegen.",
     "spoken-replies-off": "Gesprochene Antworten sind aus. Unter Einstellungen → Stimme lassen sie sich einschalten.",
     "voice-model-profile-gone": "Das Profil des Sprachmodells existiert nicht mehr. Unter Einstellungen → Stimme lässt sich ein anderes wählen.",
+    "room-message-empty": "Schreibe eine Nachricht oder hänge ein GIF an.",
+    "room-gif-unsupported": "Nur GIF- und WebP-Bilder können als Raum-GIF gesendet werden.",
+    "room-gif-missing": "Dieses GIF ist nicht mehr in diesem Raum.",
+    "room-gif-search-unconfigured": "Auf diesem Rechner ist noch kein API-Schlüssel für die GIF-Suche eingerichtet.",
+    "room-gif-url-invalid": "Das ist kein öffentlicher https://-Link zu einem GIF.",
+    "room-gif-token-expired": "Dieses GIF-Suchergebnis ist abgelaufen. Suche erneut.",
+    "room-gif-too-fast": "Du suchst oder sendest GIFs zu schnell. Warte einen Moment und versuche es erneut.",
+    "room-gif-settings-invalid": "Ungültige Einstellungen für die GIF-Suche.",
     "speech-server-answered-without-text": "Der Spracherkennungsserver hat ohne Text geantwortet.",
     "voice-model-declined": "Das Sprachmodell hat die Antwort verweigert.",
     "voice-model-answered-without-text": "Das Sprachmodell hat ohne Text geantwortet.",
@@ -561,4 +569,7 @@ export const problems: Messages["problems"] = {
   workspaceSandboxRefusesAgent: (why: string) =>
     `Dieser Arbeitsbereich lässt seine Agenten in einer Sandbox laufen, in der dieser nicht laufen kann. ${why} Wähle ein Profil, das dort laufen kann, oder schalte die Sandbox für diesen Arbeitsbereich aus.`,
   exportPathIsFolder: (name) => `„${name}“ ist ein Ordner. Gib der Datei einen anderen Namen.`,
+  roomGifAtMost: (megabytes) => `Ein Raum-GIF darf höchstens ${megabytes} MB groß sein.`,
+  roomGifSearchFailed: (detail) => `GIF-Suche fehlgeschlagen (${detail}).`,
+  roomGifFetchFailed: (detail) => `Dieses GIF konnte nicht geladen werden (${detail}).`,
 };

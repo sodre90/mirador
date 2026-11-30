@@ -232,6 +232,18 @@ export const settings: Messages["settings"] = {
     tokenSet: "Definido",
     save: "Guardar",
   },
+  roomGifs: {
+    title: "GIFs en salas",
+    hint: "Busca GIFs en salas con KLIPY o GIPHY, sin filtro por defecto. Los GIFs elegidos se guardan en esta máquina y se sirven a todos en la sala.",
+    provider: "Servicio de búsqueda",
+    filter: "Filtro de contenido",
+    apiKey: "Clave API",
+    keySaved: "Guardada (déjala vacía para conservarla)",
+    keyFromEnv: "Definida por variable de entorno",
+    keyPlaceholder: "Pega la clave API",
+    save: "Guardar clave",
+    clearKey: "Quitar clave",
+  },
   typing: {
     title: "Escritura",
     hint: "Lo que macOS puede hacer con tus palabras en la aplicación de escritorio: corregirlas al escribir un espacio y ofrecer en gris el resto de una palabra. Con «Revisar la ortografía» activado, las faltas de ortografía siguen subrayadas en ambos casos; haz clic derecho en una para corregirla.",

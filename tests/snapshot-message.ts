@@ -1,4 +1,5 @@
 import type { ServerMessage } from "../shared/protocol.ts";
+import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
 import { NO_SANDBOX_ENGINES } from "../shared/sandbox.ts";
 
 export type Snapshot = Extract<ServerMessage, { type: "snapshot" }>;
@@ -32,6 +33,7 @@ export const snapshotMessage = (fields: Partial<Snapshot> = {}): Snapshot => ({
   sandboxBaseImage: null,
   editor: { setting: { editor: "first-found" }, found: [], opensIn: null },
   pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },
+  gifSearch: DEFAULT_GIF_SEARCH_SETTING,
   avatar: null,
   people: [{ id: "owner", name: "", color: null, number: 1000 }],
   ownerId: "owner",

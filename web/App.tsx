@@ -965,7 +965,9 @@ export function App() {
             presence={state.roomPresence?.roomId === shownRoom.id ? state.roomPresence : null}
             joiners={state.roomJoiners.filter(({ roomId }) => roomId === shownRoom.id)}
             muted={isMuted(state.roomReadings, shownRoom.id)}
+            gifSearch={state.gifSearch}
             you={state.you}
+            onOpenGifSettings={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnRoomCanvas(shownRoom.id, itemId)}
           />
@@ -1180,6 +1182,7 @@ export function App() {
           machineName={state.machineName}
           computerName={state.computerName}
           pushRelay={state.pushRelay}
+          gifSearch={state.gifSearch}
           avatar={state.avatar}
           you={state.people.find(({ id }) => id === state.you)}
           people={state.people}

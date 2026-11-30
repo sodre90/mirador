@@ -414,6 +414,10 @@ export const hints: Messages["hints"] = {
   changesByAgent: "这个对话的 Agent 用编辑工具改动了这个文件。",
   changesOpenInEditor: "在“设置 › 对话”中选择的编辑器里打开该文件，定位到第一处更改的行。",
   editDiffStyle: "“统一”把旧行和新行放在同一列；“并排”左边显示旧版本，右边显示新版本。保存在这个浏览器中。",
+  roomGifPicker: "选择、搜索、上传或链接 GIF（或输入 /gif）",
+  gifProvider: "打开 GIF 选择器或输入 /gif 时，房间搜索哪个 GIF 图库。",
+  gifFilter: "GIF 搜索的分级上限。“不过滤”包含所有分级，而不是像 Slack 那样只显示 G 级。",
+  gifApiKey: "所选 GIF 服务的 API 密钥。保存在这台机器上且不会再次显示；也可以在 host 环境中设置 KLIPY_API_KEY 或 GIPHY_API_KEY。",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

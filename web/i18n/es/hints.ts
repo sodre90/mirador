@@ -452,6 +452,10 @@ export const hints: Messages["hints"] = {
   changesOpenInEditor: "Abre el archivo en su primera línea cambiada, en el editor que elijas en Configuración › Conversaciones.",
   editDiffStyle:
     "Unificada muestra las líneas antiguas y nuevas en una sola columna; Dividida muestra la versión antigua a la izquierda y la nueva a la derecha. Se recuerda en este navegador.",
+  roomGifPicker: "Elegir, buscar, subir o enlazar un GIF (o escribir /gif)",
+  gifProvider: "Qué biblioteca de GIFs buscan las salas cuando abres el selector de GIFs o escribes /gif.",
+  gifFilter: "Clasificación máxima para la búsqueda de GIFs. Sin filtro incluye todas las clasificaciones en lugar del filtro solo G de Slack.",
+  gifApiKey: "Tu clave API del proveedor de GIFs elegido. Se guarda en esta máquina y no se vuelve a mostrar; también puedes definir KLIPY_API_KEY o GIPHY_API_KEY en el entorno del host.",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

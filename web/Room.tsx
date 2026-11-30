@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { appPromptText, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import type { AskItem, CanvasItem, Conversation, HarnessId, Person, PluginCanvasItem, Profile, StoredEvent } from "../shared/model.ts";
@@ -10,6 +10,7 @@ import type { RoomApprovalAnswer } from "../shared/room-permissions.ts";
 import { stillTagged, withTagAtCaret, type TaggablePerson } from "../shared/room-mentions.ts";
 import type { RoomQuestionVotes } from "../shared/room-votes.ts";
 import { roomCanvasAuthorOf } from "../shared/room-canvas.ts";
+import { DEFAULT_GIF_SEARCH_SETTING, roomGifCaption, roomGifCommand, type GifSearchSetting, type RoomGif } from "../shared/room-gifs.ts";
 import {
   AGENT_TAGGED_TURNS_AFTER_A_PERSON,
   agentStandIn,
@@ -75,6 +76,8 @@ import { askParentToOpenBroughtWork, shownInAnotherMirador } from "./machine-pla
 import { MarkdownText, MentionsOfMessage, SlackMessageText } from "./Markdown.tsx";
 import { useMessageBox } from "./message-box.ts";
 import { writersIn, writingLine, WritingSignals } from "./room-writing.ts";
+import { gifFilesIn, roomGifAddress, uploadRoomGif } from "./room-gifs.ts";
+import { RoomGifPicker } from "./RoomGifPicker.tsx";
 import { ConversationWithSide } from "./SideChat.tsx";
 import type { AppAction, OpenConversation, RoomTimelineWithCanvas } from "./state.ts";
 import { SuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
@@ -143,7 +146,7 @@ function answerEnding(message: RoomMessage) {
   if (message.ended === "away") return words.away;
   if (message.ended === "refused") return words.refused;
   if (message.ended === "taken-out") return words.takenOut;
-  return message.text ? null : words.noAnswer;
+  return message.text || message.gif || !writtenByAgent(message.author) ? null : words.noAnswer;
 }
 
 const tagsYou = (message: RoomMessage, you: string | null) => message.mentions?.some(({ personId }) => personId === you) === true;
@@ -195,13 +198,25 @@ function RoomEntry({
               <AuthorName author={quoted.author} agentsById={agentsById} />
             </span>
             {quoted.authorRole && <span className="room-role-label">{words.roles[quoted.authorRole]}</span>}
-            <span className="room-quote-text">{quoted.text}</span>
+            <span className="room-quote-text">{quoted.text || (quoted.gif ? roomGifCaption(quoted.gif) : "")}</span>
           </blockquote>
         )}
         {message.text && (
           <MentionsOfMessage.Provider value={mentionsRead}>
             <div className={`message ${byAgent ? "agent" : "user"}`}>{byAgent ? <MarkdownText text={message.text} /> : <SlackMessageText text={message.text} />}</div>
           </MentionsOfMessage.Provider>
+        )}
+        {message.gif && (
+          <figure className="room-gif">
+            <img
+              src={roomGifAddress(message.roomId, message.gif.id)}
+              alt={message.gif.title || words.gifs.gif}
+              title={message.gif.title || undefined}
+              width={message.gif.width}
+              height={message.gif.height}
+              loading="lazy"
+            />
+          </figure>
         )}
         {ending && <div className="notice-line">{ending}</div>}
         {byAgent && message.tags.length > 0 && <div className="room-tags-line">{words.tagged(agentNames(message.tags, agentsById))}</div>}
@@ -302,29 +317,45 @@ interface RoomComposerHandle {
  * the room's people see that you write in it while you do.
  */
 function RoomComposer({
+  roomId,
+  owns,
+  gifSearch,
   placeholder,
   agents,
   people,
   onSend,
+  onOpenGifSettings,
   tellWriting,
   ref,
 }: {
+  roomId: string;
+  owns: boolean;
+  gifSearch: GifSearchSetting;
   placeholder: string;
   agents: RoomAgentShown[];
   people: TaggablePerson[];
-  onSend: (text: string, tags: string[]) => void;
+  onSend: (text: string, tags: string[], gif?: RoomGif) => void;
+  onOpenGifSettings?: () => void;
   tellWriting: (writing: boolean) => void;
   ref?: Ref<RoomComposerHandle>;
 }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [tagged, setTagged] = useState<RoomAgentShown[]>([]);
+  const [pickerState, setPickerState] = useState<{ open: true; initialQuery: string } | null>(null);
+  const [pendingGif, setPendingGif] = useState<RoomGif | null>(null);
+  const [uploadingGif, setUploadingGif] = useState(false);
+  const [gifProblem, setGifProblem] = useState<string | null>(null);
+  const [draggingGif, setDraggingGif] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const gifButton = useRef<HTMLButtonElement>(null);
+  const pickerContainer = useRef<HTMLDivElement>(null);
   const messageBox = useMessageBox();
   const typingAidAttributes = useTypingAidAttributes();
   const { enabled: spellCheck } = useSpellCheck();
   const [writingSignals] = useState(() => new WritingSignals(tellWriting));
   useEffect(() => () => writingSignals.stopped(), []);
+  useClosing(pickerState !== null, [gifButton, pickerContainer], () => setPickerState(null));
   const write = (next: { text: string; caret: number }, taggedAgent: RoomAgentShown | null) => {
     writingSignals.typed(next.text);
     flushSync(() => {
@@ -346,15 +377,65 @@ function RoomComposer({
     setCaret(caretAfter);
     writingSignals.typed(value);
   };
-  const send = () => {
-    if (!text.trim() || tooLong) return;
+  const sendWithGif = (gif: RoomGif | undefined) => {
+    const command = gif === undefined ? roomGifCommand(text) : null;
+    if (command !== null) {
+      setText("");
+      setCaret(0);
+      writingSignals.typed("");
+      setGifProblem(null);
+      setPickerState({ open: true, initialQuery: command.query });
+      return;
+    }
+    const chosenGif = gif ?? pendingGif ?? undefined;
+    if ((!text.trim() && chosenGif === undefined) || tooLong || uploadingGif) return;
     onSend(
       text,
       stillTagged(text, tagged, people, agents).map(({ profileId }) => profileId),
+      chosenGif,
     );
     writingSignals.sent();
     setText("");
     setTagged([]);
+    setPendingGif(null);
+    setGifProblem(null);
+    setPickerState(null);
+  };
+  const send = () => sendWithGif(undefined);
+  const stageGifFile = async (file: File) => {
+    if (uploadingGif) return;
+    setUploadingGif(true);
+    setGifProblem(null);
+    try {
+      const uploaded = await uploadRoomGif(roomId, file);
+      setPendingGif(uploaded);
+      textarea.current?.focus();
+    } catch (error) {
+      setGifProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setUploadingGif(false);
+    }
+  };
+  const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
+    const gifs = gifFilesIn(event.clipboardData);
+    if (gifs.length === 0) return;
+    event.preventDefault();
+    void stageGifFile(gifs[0]!);
+  };
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDraggingGif(true);
+  };
+  const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingGif(false);
+  };
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    setDraggingGif(false);
+    const gifs = gifFilesIn(event.dataTransfer);
+    if (gifs.length === 0) return;
+    event.preventDefault();
+    void stageGifFile(gifs[0]!);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (tagMenu.onKeyDown(event) || movedCaretToLineEdge(event.nativeEvent)) return;
@@ -362,9 +443,41 @@ function RoomComposer({
     event.preventDefault();
     send();
   };
+  const canSend = (Boolean(text.trim()) || pendingGif !== null) && !tooLong && !uploadingGif;
   return (
     <div className="composer-area room-composer">
-      <div className="composer">
+      {pickerState && (
+        <div ref={pickerContainer} className="room-gif-picker-anchor">
+          <RoomGifPicker
+            roomId={roomId}
+            owns={owns}
+            gifSearch={gifSearch}
+            initialQuery={pickerState.initialQuery}
+            onPick={(gif) => sendWithGif(gif)}
+            onOpenSettings={onOpenGifSettings}
+            onClose={() => {
+              setPickerState(null);
+              textarea.current?.focus();
+            }}
+          />
+        </div>
+      )}
+      {pendingGif && (
+        <div className="room-gif-staged">
+          <img src={roomGifAddress(roomId, pendingGif.id)} alt={pendingGif.title || words.gifs.gif} />
+          <span className="room-gif-staged-title">{pendingGif.title || words.gifs.gif}</span>
+          <button type="button" className="icon room-gif-staged-remove" aria-label={words.gifs.removeStaged} onClick={() => setPendingGif(null)}>
+            ×
+          </button>
+        </div>
+      )}
+      <div
+        className={`composer${draggingGif ? " dragging-gif" : ""}`}
+        onPaste={onPaste}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
         {tagMenu.menu}
         {messageBox === "formatted" ? (
           <FormattedBox text={text} facade={textarea} placeholder={placeholder} attributes={boxAttributes} onText={typed} onCaret={setCaret} onKeyDown={onKeyDown} />
@@ -383,11 +496,28 @@ function RoomComposer({
         )}
         <div className="composer-actions">
           {messageBox === "formatted" && <FormatBarToggle />}
-          <button type="button" className="primary" disabled={!text.trim() || tooLong} onClick={send}>
-            {words.send}
+          <button
+            ref={gifButton}
+            type="button"
+            className="room-gif-button"
+            aria-label={words.gifs.openPicker}
+            aria-haspopup="dialog"
+            aria-expanded={pickerState !== null}
+            data-hint={hints.roomGifPicker}
+            onClick={() => setPickerState((current) => (current ? null : { open: true, initialQuery: "" }))}
+          >
+            {words.gifs.button}
+          </button>
+          <button type="button" className="primary" disabled={!canSend} onClick={send}>
+            {uploadingGif ? words.gifs.uploading : words.send}
           </button>
         </div>
       </div>
+      {gifProblem && (
+        <div className="notice-line room-gif-problem" role="alert">
+          {gifProblem}
+        </div>
+      )}
       {tooLong && (
         <div className="notice-line room-message-too-long" role="alert">
           {words.messageTooLong(formatNumber(length), formatNumber(ROOM_MESSAGE_MOST_CHARACTERS))}
@@ -397,7 +527,8 @@ function RoomComposer({
   );
 }
 
-const writeIn = (roomId: string, text: string, tags: string[], threadId: string | null) => connection.send({ type: "room.write", roomId, text, tags, threadId });
+const writeIn = (roomId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif) =>
+  connection.send({ type: "room.write", roomId, text, tags, threadId, ...(gif && { gif }) });
 
 const tellWritingIn = (roomId: string, threadId: string | null) => (writing: boolean) => connection.send({ type: "room.writing", roomId, threadId, writing });
 
@@ -645,6 +776,9 @@ function ThreadColumn({
   workspaceWaitingForYou,
   answersWorkspace,
   you,
+  owns,
+  gifSearch,
+  onOpenGifSettings,
   followsUp,
   onlyReads,
   peopleToTag,
@@ -668,6 +802,9 @@ function ThreadColumn({
   /** You let agents people brought into the room's workspace, and take that away. */
   answersWorkspace: boolean;
   you: string | null;
+  owns: boolean;
+  gifSearch: GifSearchSetting;
+  onOpenGifSettings?: () => void;
   followsUp: boolean;
   /** Someone other than the machine's owner reads the agent's work there, and acts on none of it. */
   onlyReads: boolean;
@@ -780,13 +917,17 @@ function ThreadColumn({
       />
       {followsUp && (
         <RoomComposer
+          roomId={thread.roomId}
+          owns={owns}
+          gifSearch={gifSearch}
           placeholder={words.followUpPlaceholder(agent.name)}
           agents={[]}
           people={peopleToTag}
-          onSend={(text) => {
-            writeIn(thread.roomId, text, [], thread.id);
+          onSend={(text, _tags, gif) => {
+            writeIn(thread.roomId, text, [], thread.id, gif);
             jumpToLatest();
           }}
+          onOpenGifSettings={onOpenGifSettings}
           tellWriting={tellWritingIn(thread.roomId, thread.id)}
         />
       )}
@@ -1237,8 +1378,10 @@ export function RoomView({
   joiners,
   muted,
   offersMute = true,
+  gifSearch = DEFAULT_GIF_SEARCH_SETTING,
   you,
   onOwnProfile,
+  onOpenGifSettings,
   dispatch,
   onOpenOnCanvas,
 }: {
@@ -1274,9 +1417,11 @@ export function RoomView({
   /** Whether the room notifies you. */
   muted: boolean;
   offersMute?: boolean;
+  gifSearch?: GifSearchSetting;
   you: string | null;
   /** Opens your own name and colour, offered with the room's people where the page has no other place for it. */
   onOwnProfile?: () => void;
+  onOpenGifSettings?: () => void;
   dispatch: Dispatch<AppAction>;
   onOpenOnCanvas: (itemId: string) => void;
 }) {
@@ -1437,13 +1582,17 @@ export function RoomView({
       <ApprovalStrip approvals={waitingForYou} tasks={tasksWaitingForYou} workspace={workspaceWaitingForYou} network={networkAsked} agentsById={agentsById} you={you} />
       <RoomComposer
         ref={composer}
+        roomId={room.id}
+        owns={owns}
+        gifSearch={gifSearch}
         placeholder={tagsAgents ? words.placeholder(room.name) : words.guestPlaceholder(room.name)}
         agents={agentsToTag}
         people={peopleToTag}
-        onSend={(text, tags) => {
-          writeIn(room.id, text, tags, null);
+        onSend={(text, tags, gif) => {
+          writeIn(room.id, text, tags, null, gif);
           jumpToLatest();
         }}
+        onOpenGifSettings={onOpenGifSettings}
         tellWriting={tellWritingIn(room.id, null)}
       />
     </>
@@ -1473,6 +1622,9 @@ export function RoomView({
         workspaceWaitingForYou={workspaceWaitingForYou}
         answersWorkspace={owns || approvesIn(room, you)}
         you={you}
+        owns={owns}
+        gifSearch={gifSearch}
+        onOpenGifSettings={onOpenGifSettings}
         followsUp={tagsAgents}
         onlyReads={!owns}
         peopleToTag={peopleToTag}

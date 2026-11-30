@@ -232,6 +232,18 @@ export const settings: Messages["settings"] = {
     tokenSet: "Gesetzt",
     save: "Speichern",
   },
+  roomGifs: {
+    title: "Raum-GIFs",
+    hint: "Suche GIFs in Räumen mit KLIPY oder GIPHY, standardmäßig ungefiltert. Gewählte GIFs werden auf diesem Rechner gespeichert und allen im Raum ausgeliefert.",
+    provider: "Suchdienst",
+    filter: "Inhaltsfilter",
+    apiKey: "API-Schlüssel",
+    keySaved: "Gespeichert (leer lassen zum Behalten)",
+    keyFromEnv: "Über Umgebungsvariable gesetzt",
+    keyPlaceholder: "API-Schlüssel einfügen",
+    save: "Schlüssel speichern",
+    clearKey: "Schlüssel entfernen",
+  },
   typing: {
     title: "Tippen",
     hint: "Was macOS in der Desktop-App mit deinen Wörtern tun darf: sie korrigieren, wenn du ein Leerzeichen tippst, und den Rest eines Wortes in Grau vorschlagen. Ist „Rechtschreibung prüfen“ an, bleiben Tippfehler in jedem Fall unterstrichen; klicke mit rechts auf einen, um ihn zu korrigieren.",

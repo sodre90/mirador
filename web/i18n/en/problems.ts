@@ -158,6 +158,14 @@ export const problems = {
     "spoken-replies-need-voice-model": "Spoken replies need a voice model. Settings → Voice can set one.",
     "spoken-replies-off": "Spoken replies are off. Settings → Voice can turn them on.",
     "voice-model-profile-gone": "The voice model's profile no longer exists. Settings → Voice can pick another.",
+    "room-message-empty": "Write a message or attach a GIF.",
+    "room-gif-unsupported": "Only GIF and WebP images can be sent as room GIFs.",
+    "room-gif-missing": "That GIF is no longer in this room.",
+    "room-gif-search-unconfigured": "No GIF search API key is set on this machine yet.",
+    "room-gif-url-invalid": "That isn't a public https:// link to a GIF.",
+    "room-gif-token-expired": "That GIF search result expired. Search again.",
+    "room-gif-too-fast": "You're searching or sending GIFs too fast. Wait a moment and try again.",
+    "room-gif-settings-invalid": "Invalid GIF search settings.",
     "speech-server-answered-without-text": "The speech recognition server answered without text.",
     "voice-model-declined": "The voice model declined to answer.",
     "voice-model-answered-without-text": "The voice model answered without text.",
@@ -550,4 +558,7 @@ export const problems = {
   workspaceSandboxRefusesAgent: (why: string) =>
     `This workspace runs its agents in a sandbox, where this one can't run. ${why} Pick a profile that can run there, or turn the sandbox off for this workspace.`,
   exportPathIsFolder: (name: string) => `"${name}" is a folder. Name the file differently.`,
+  roomGifAtMost: (megabytes: number) => `A room GIF can be at most ${megabytes} MB.`,
+  roomGifSearchFailed: (detail: string) => `GIF search failed (${detail}).`,
+  roomGifFetchFailed: (detail: string) => `Couldn't fetch that GIF (${detail}).`,
 };

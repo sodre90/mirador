@@ -157,6 +157,14 @@ export const problems: Messages["problems"] = {
     "spoken-replies-need-voice-model": "语音回复需要一个语音模型。可以在设置 → 语音中设置。",
     "spoken-replies-off": "语音回复已关闭。可以在设置 → 语音中打开。",
     "voice-model-profile-gone": "语音模型所用的配置已不存在。可以在设置 → 语音中另选一个。",
+    "room-message-empty": "请输入消息或附加一个 GIF。",
+    "room-gif-unsupported": "房间 GIF 仅支持 GIF 和 WebP 图像。",
+    "room-gif-missing": "这个 GIF 已不在该房间中。",
+    "room-gif-search-unconfigured": "这台机器尚未设置 GIF 搜索 API 密钥。",
+    "room-gif-url-invalid": "这不是指向 GIF 的公开 https:// 链接。",
+    "room-gif-token-expired": "该 GIF 搜索结果已过期，请重新搜索。",
+    "room-gif-too-fast": "搜索或发送 GIF 太快了，请稍等片刻再试。",
+    "room-gif-settings-invalid": "GIF 搜索设置无效。",
     "speech-server-answered-without-text": "语音识别服务器的回应中没有文本。",
     "voice-model-declined": "语音模型拒绝回答。",
     "voice-model-answered-without-text": "语音模型的回应中没有文本。",
@@ -522,4 +530,7 @@ export const problems: Messages["problems"] = {
   workspaceSandboxRefusesAgent: (why: string) =>
     `这个工作区在沙箱中运行它的 Agent，而这个 Agent 无法在其中运行。${why}请选择一个可以在其中运行的配置，或为这个工作区关闭沙箱。`,
   exportPathIsFolder: (name) => `“${name}”是一个文件夹。请给文件换个名称。`,
+  roomGifAtMost: (megabytes) => `房间 GIF 最大为 ${megabytes} MB。`,
+  roomGifSearchFailed: (detail) => `GIF 搜索失败（${detail}）。`,
+  roomGifFetchFailed: (detail) => `无法获取该 GIF（${detail}）。`,
 };

@@ -10,7 +10,7 @@ type StatusListener = (status: ConnectionStatus) => void;
 const MAX_RETRY_DELAY_MS = 10_000;
 
 /** Beside the page rather than at the root: a machine shown as someone else's is under its relay's key, which signs in only what asks there. */
-const besideThePage = (path: string) => new URL(path, location.href);
+export const besideThePage = (path: string) => new URL(path.replace(/^\/+/, ""), location.href);
 
 function socketAddress() {
   const address = besideThePage(`ws?${PROFILE_LAUNCH_PARAMETER}`);

@@ -454,6 +454,10 @@ export const hints: Messages["hints"] = {
   changesOpenInEditor: "Öffne die Datei an ihrer ersten geänderten Zeile, in dem Editor, der unter Einstellungen › Unterhaltungen gewählt ist.",
   editDiffStyle:
     "Vereint zeigt die alten und neuen Zeilen in einer Spalte; Geteilt zeigt die alte Version links und die neue rechts. Wird in diesem Browser gespeichert.",
+  roomGifPicker: "GIF auswählen, suchen, hochladen oder verlinken (oder /gif tippen)",
+  gifProvider: "Welche GIF-Bibliothek Räume durchsuchen, wenn du die GIF-Auswahl öffnest oder /gif eingibst.",
+  gifFilter: "Altersfreigabe für die GIF-Suche. Ungefiltert umfasst alle Freigaben statt Slacks G-Filter.",
+  gifApiKey: "Dein API-Schlüssel für den gewählten GIF-Anbieter. Bleibt auf diesem Rechner und wird nicht wieder angezeigt; du kannst auch KLIPY_API_KEY oder GIPHY_API_KEY in der Host-Umgebung setzen.",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

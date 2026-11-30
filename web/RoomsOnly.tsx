@@ -125,6 +125,7 @@ export function RoomsOnlyApp({
             presence={state.roomPresence?.roomId === room.id ? state.roomPresence : null}
             joiners={[]}
             muted={isMuted(state.roomReadings, room.id)}
+            gifSearch={state.gifSearch}
             you={state.you}
             offersMute={!inTheirMirador || isMuted(state.roomReadings, room.id)}
             onOwnProfile={inTheirMirador ? () => setOwnProfileOpen(true) : undefined}

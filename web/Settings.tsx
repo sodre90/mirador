@@ -1,6 +1,7 @@
 import { knownEditorIds, knownEditorNames, type EditorSetting, type EditorState } from "../shared/editors.ts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { PUSH_RELAY_CHOICES, pushRelayChoiceOf, pushRelayHost, type PushRelayChoice, type PushRelayRequest, type PushRelaySetting } from "../shared/push.ts";
+import { GIF_CONTENT_FILTERS, GIF_PROVIDER_KEY_URLS, GIF_PROVIDERS, type GifContentFilter, type GifProvider, type GifSearchSetting, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import { saveSetting } from "./saved-setting.ts";
 import { CONVERSATIONS_SHOWN_CHOICES, OLDER_AFTER_CHOICES, SIDE_CHAT_ACCESS_CHOICES, type CanvasUse, type KeepAwake, type KeepDeletedCanvas, type OlderAfter, type ConversationsShown, type ClaudeProgram, type Person, type Profile, type PromptTemplate, type SideChatAccess, type Workspace } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
@@ -131,6 +132,7 @@ export function SettingsDialog({
   machineName,
   computerName,
   pushRelay,
+  gifSearch,
   avatar,
   you,
   people,
@@ -166,6 +168,7 @@ export function SettingsDialog({
   machineName: string | null;
   computerName: string;
   pushRelay: PushRelaySetting;
+  gifSearch: GifSearchSetting;
   avatar: string | null;
   /** The person this page signed in as; undefined until the host said who. */
   you: Person | undefined;
@@ -210,6 +213,7 @@ export function SettingsDialog({
         <SendingSettings />
         <PromptTemplateSettings templates={promptTemplates} configFileTemplateIds={configFile?.promptTemplateIds ?? []} />
         <ExternalImageSettings />
+        <GifSearchSettings gifSearch={gifSearch} />
         <FileLinkSettings scriptProgram={scriptProgram} />
         <EditorSettings editor={editor} />
         {isMac && <TypingSettings />}
@@ -1455,6 +1459,116 @@ function TypingSettings() {
           </label>
         ))}
       </div>
+    </SettingsSection>
+  );
+}
+
+function GifSearchSettings({ gifSearch }: { gifSearch: GifSearchSetting }) {
+  const row = useSettingRow();
+  const gifText = text.roomGifs;
+  const roomGifWords = t.rooms.gifs;
+  const [provider, setProvider] = useState<GifProvider>(gifSearch.provider);
+  const [filter, setFilter] = useState<GifContentFilter>(gifSearch.filter);
+  const [keyInput, setKeyInput] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setProvider(gifSearch.provider), [gifSearch.provider]);
+  useEffect(() => setFilter(gifSearch.filter), [gifSearch.filter]);
+
+  const keySet = provider === "klipy" ? gifSearch.klipyKeySet : gifSearch.giphyKeySet;
+  const keyFromEnv = provider === "klipy" ? gifSearch.klipyKeyFromEnv : gifSearch.giphyKeyFromEnv;
+
+  const save = async (request: GifSearchSettingsRequest) => {
+    setSaving(true);
+    const saved = await saveSetting((requestId) => ({ type: "settings.set-gif-search", requestId, settings: request }));
+    setSaving(false);
+    setProblem(saved);
+    if (!saved) setKeyInput("");
+  };
+
+  const saveAll = () =>
+    save({
+      provider,
+      filter,
+      ...(keyInput.trim() && (provider === "klipy" ? { klipyKey: keyInput.trim() } : { giphyKey: keyInput.trim() })),
+    });
+
+  const clearKey = () =>
+    save({
+      provider,
+      filter,
+      ...(provider === "klipy" ? { klipyKey: "" } : { giphyKey: "" }),
+    });
+
+  return (
+    <SettingsSection title={gifText.title} hint={gifText.hint}>
+      <div className="sending-settings gif-search-settings">
+        <label {...row(gifText.provider, hints.gifProvider)}>
+          {gifText.provider}
+          <select
+            className="gif-provider-choice"
+            value={provider}
+            onChange={(event) => {
+              const next = event.target.value as GifProvider;
+              setProvider(next);
+              setKeyInput("");
+              void save({ provider: next, filter });
+            }}
+          >
+            {GIF_PROVIDERS.map((each) => (
+              <option key={each} value={each}>
+                {roomGifWords.providers[each]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label {...row(gifText.filter, hints.gifFilter)}>
+          {gifText.filter}
+          <select
+            className="gif-filter-choice"
+            value={filter}
+            onChange={(event) => {
+              const next = event.target.value as GifContentFilter;
+              setFilter(next);
+              void save({ provider, filter: next });
+            }}
+          >
+            {GIF_CONTENT_FILTERS.map((each) => (
+              <option key={each} value={each}>
+                {roomGifWords.filters[each]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label {...row(gifText.apiKey, hints.gifApiKey)}>
+          {gifText.apiKey}
+          <input
+            type="password"
+            className="gif-api-key"
+            value={keyInput}
+            placeholder={keyFromEnv ? gifText.keyFromEnv : keySet ? gifText.keySaved : gifText.keyPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setKeyInput(event.target.value)}
+            onKeyDown={(event) => event.key === "Enter" && void saveAll()}
+          />
+        </label>
+        <div className="gif-search-settings-actions">
+          <button type="button" className="gif-search-save" disabled={saving || !keyInput.trim()} onClick={() => void saveAll()}>
+            {gifText.save}
+          </button>
+          {keySet && !keyFromEnv && (
+            <button type="button" className="gif-search-clear" disabled={saving} onClick={() => void clearKey()}>
+              {gifText.clearKey}
+            </button>
+          )}
+          <a href={GIF_PROVIDER_KEY_URLS[provider]} target="_blank" rel="noreferrer" className="room-gif-key-link">
+            {roomGifWords.getFreeKey(roomGifWords.providers[provider])}
+          </a>
+        </div>
+      </div>
+      {problem && <p className="gif-search-settings-problem">{problem}</p>}
     </SettingsSection>
   );
 }

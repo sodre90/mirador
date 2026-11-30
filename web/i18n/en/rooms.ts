@@ -6,6 +6,7 @@ import type { ClaudeSetupChoice, ClaudeSetupPart } from "../../../shared/room-ag
 import type { SandboxFolderRefusal, SandboxFolderState, SandboxKind, SandboxNetwork, SandboxSetupStage, SetupStepState } from "../../../shared/sandbox.ts";
 import type { OthersTasks } from "../../../shared/brought-agents.ts";
 import type { RoomWorkspaceAccess, WorkspaceCallKind, WorkspaceCallState } from "../../../shared/room-workspace.ts";
+import type { GifContentFilter, GifProvider } from "../../../shared/room-gifs.ts";
 
 /** The parts of a room's settings, each on a page of its own. */
 export type RoomSettingsTab = "general" | "people" | "agents" | "plugins" | "permissions" | "sandbox" | "usage";
@@ -768,5 +769,42 @@ export const rooms = {
     workspaceStepsAndCallsInThread: "Steps and workspace calls show in its thread",
     workspaceCallsInThread: (_person: string) => "Steps and workspace calls show in its thread once let into the workspace",
     stepsStayOnComputer: (person: string) => `Steps stay on ${person}'s computer`,
+  },
+  gifs: {
+    button: "GIF",
+    gif: "GIF",
+    openPicker: "Add a GIF",
+    pickerTitle: "Choose a GIF",
+    searchPlaceholder: "Search GIFs or paste a GIF link…",
+    searchTab: "Search",
+    recentTab: "Recent",
+    upload: "Upload",
+    uploading: "Uploading…",
+    searching: "Loading GIFs…",
+    noResults: "No GIFs found.",
+    noRecent: "No GIFs sent yet. Upload, paste, drop, or search for one.",
+    loadMore: "Load more",
+    loadingMore: "Loading…",
+    linkDetected: "Paste a direct GIF link or a GIPHY, KLIPY or Tenor share page to send it in this room.",
+    sendFromLink: "Send GIF from link",
+    fetchingLink: "Fetching GIF…",
+    removeStaged: "Remove GIF",
+    setupHint: "Add a free KLIPY or GIPHY key to search unfiltered GIFs here. You can already upload, paste, drop, or link a GIF.",
+    getFreeKey: (provider: string) => `Get a free ${provider} key ↗`,
+    apiKeyPlaceholder: (provider: string) => `${provider} API key`,
+    saveKey: "Save",
+    searchNotSetUpForGuest: "GIF search isn't set up on this machine yet. You can still upload, paste, drop, or paste a GIF link above.",
+    savedOnHost: "Saved on the room's machine",
+    configure: "Settings",
+    providers: {
+      klipy: "KLIPY",
+      giphy: "GIPHY",
+    } satisfies Record<GifProvider, string>,
+    filters: {
+      unfiltered: "Unfiltered",
+      "pg-13": "PG-13",
+      pg: "PG",
+      g: "G",
+    } satisfies Record<GifContentFilter, string>,
   },
 };

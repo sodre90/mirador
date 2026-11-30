@@ -232,6 +232,18 @@ export const settings = {
     tokenSet: "Set",
     save: "Save",
   },
+  roomGifs: {
+    title: "Room GIFs",
+    hint: "Search GIFs in rooms with KLIPY or GIPHY, unfiltered by default. Chosen GIFs are saved on this machine and served to everyone in the room.",
+    provider: "Search service",
+    filter: "Content filter",
+    apiKey: "API key",
+    keySaved: "Saved (leave empty to keep)",
+    keyFromEnv: "Set by environment variable",
+    keyPlaceholder: "Paste API key",
+    save: "Save key",
+    clearKey: "Remove key",
+  },
   typing: {
     title: "Typing",
     hint: "What macOS may do to your words in the desktop app: fix them as you type a space, and offer the rest of a word in grey. With Check spelling on, misspellings stay underlined either way; right-click one to fix it.",

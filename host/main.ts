@@ -47,6 +47,7 @@ import { installedHarnesses } from "./acp/harnesses.ts";
 import { basicEnvironment } from "../shared/room-agent-setup.ts";
 import { giveEveryWorkspaceAProfile, moveProfilelessOntoProfiles, ProfileService } from "./profiles.ts";
 import { RoomService } from "./rooms.ts";
+import { RoomGifService, RoomGifStore } from "./room-gifs.ts";
 import { RoomQuestions } from "./room-questions.ts";
 import { RoomReadingService } from "./room-reading.ts";
 import { applyConfigFile } from "./settings-file/config-file.ts";
@@ -107,6 +108,14 @@ store.forgetExpiredDeletedCanvases();
 const forgettingDeletedCanvases = setInterval(() => store.forgetExpiredDeletedCanvases(), DAY_MS);
 const hub = new Hub();
 const images = new ImageStore(join(config.dataDir, "images"));
+const roomGifStore = new RoomGifStore(join(config.dataDir, "room-gifs"));
+const roomGifs = new RoomGifService(roomGifStore, store, {
+  klipyApiUrl: config.klipyApiUrl,
+  giphyApiUrl: config.giphyApiUrl,
+  klipyApiKey: config.klipyApiKey,
+  giphyApiKey: config.giphyApiKey,
+  allowLoopbackGifUrls: config.allowLoopbackGifUrls,
+});
 const droppedFiles = new DroppedFiles(join(config.dataDir, "dropped-files"));
 const pushes = new PushNotifications(store, { grantRelay: config.pushGrantRelay });
 const notifications = new SystemNotifications(store, hub, pushes);
@@ -216,6 +225,7 @@ const rooms = new RoomService(
   undefined,
   config.canvasAssetsOrigin,
 );
+rooms.withGifs(roomGifStore);
 canvasPlugins.sendsRoomPromptsWith((roomId, personId, profileId, answeringMessageId, text) => void rooms.writeFromPlugin(roomId, personId, profileId, answeringMessageId, text));
 canvasPlugins.approvesHostActionsWith((conversationId, request) => rooms.approveHostAction(conversationId, request));
 conversations.followsRoomRulesOf(rooms);
@@ -533,7 +543,7 @@ hub.whenRunningTurnsCounted((count) => keepAwake.setRunningTurns(count));
 const settingsImport = new SettingsImport({ dataDir: config.dataDir, store, hub, profiles, conversations, workspaceSandboxes, plugins, pluginSettings });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
     console.log(`${edited} changed, so the page is built again`);
@@ -550,6 +560,7 @@ if (config.checksForNewerVersion) newerVersion.start();
 if (config.checksForPluginUpdates) pluginUpdates.start();
 conversations.resumeAfterRestart(takeTurnsStoppedForRestart(config.dataDir));
 void conversations.deleteUnusedPictures().catch((error: unknown) => console.error("deleting unused pictures failed:", error));
+void roomGifStore.deleteUnused((roomId) => store.usedRoomGifIds(roomId), Date.now() - DAY_MS).catch((error: unknown) => console.error("deleting unused room GIFs failed:", error));
 conversations.startReminders();
 canvasPlugins.startBackgroundWork();
 const terminalSessions = new TerminalSessionWatcher(

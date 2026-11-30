@@ -92,6 +92,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "settings.plan-import": true,
   "settings.import": true,
   "settings.set-claude-program": true,
+  "settings.set-gif-search": true,
   "newer-version.check": true,
   "newer-version.pull": true,
   "settings.set-script-program": true,
@@ -969,6 +970,14 @@ describe("a person other than the owner", () => {
       "/join-requests/:id/reveal",
       "/mirador-ca.pem",
       "/mirador-here",
+      "/rooms/:roomId/gif-preview/:token",
+      "/rooms/:roomId/gif-search",
+      "/rooms/:roomId/gifs",
+      "/rooms/:roomId/gifs/:gifId",
+      "/rooms/:roomId/gifs/from-search",
+      "/rooms/:roomId/gifs/from-url",
+      "/rooms/:roomId/gifs/recent",
+      "/rooms/:roomId/gifs/reuse",
       "/workspaces/:workspaceId/apps/:app/file",
       "/workspaces/:workspaceId/apps/:app/files",
       "/workspaces/:workspaceId/apps/:app/git/changed",
@@ -981,6 +990,10 @@ describe("a person other than the owner", () => {
       headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}` },
     });
     expect(foreignAppFile.status).toBe(404);
+    const foreignRoomGif = await fetch(`http://127.0.0.1:${port}/rooms/00000000-0000-0000-0000-000000000000/gifs/recent`, {
+      headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}` },
+    });
+    expect(foreignRoomGif.status).toBe(404);
     const page = await fetch(`http://127.0.0.1:${port}/`, { headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}` } });
     expect(page.status).toBe(200);
   }, 60_000);

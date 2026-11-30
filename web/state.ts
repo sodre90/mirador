@@ -4,6 +4,7 @@ import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram
 import { DEFAULT_MORNING_MINUTES, type ReminderMode } from "../shared/reminders.ts";
 import type { ReminderUndo } from "./reminders.ts";
 import type { PushRelaySetting } from "../shared/push.ts";
+import { DEFAULT_GIF_SEARCH_SETTING, type GifSearchSetting } from "../shared/room-gifs.ts";
 import type { NewerVersion } from "../shared/newer-version.ts";
 import { appKey, type AppDocumentState, type AppliedPluginUpdate, type InstalledApp, type OpenApp, type PluginUpdate, type PluginUpdateMode, type RevokedPlugin } from "../shared/apps.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
@@ -210,6 +211,7 @@ export interface AppState {
   machineName: string | null;
   computerName: string;
   pushRelay: PushRelaySetting;
+  gifSearch: GifSearchSetting;
   /** The user's profile picture as a small square PNG data URL; null when they set none. */
   avatar: string | null;
   /** Everyone who writes in the host's conversations, the owner first. */
@@ -366,6 +368,7 @@ export const initialState: AppState = {
   machineName: null,
   computerName: "",
   pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },
+  gifSearch: DEFAULT_GIF_SEARCH_SETTING,
   avatar: null,
   people: [],
   ownerId: null,
@@ -631,6 +634,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         machineName: message.machineName ?? null,
         computerName: message.computerName ?? "",
         pushRelay: message.pushRelay,
+        gifSearch: message.gifSearch ?? DEFAULT_GIF_SEARCH_SETTING,
         avatar: message.avatar,
         people: message.people,
         ownerId: message.ownerId,
@@ -790,6 +794,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, machineName: message.machineName };
     case "settings.push-relay":
       return { ...state, pushRelay: message.pushRelay };
+    case "settings.gif-search":
+      return { ...state, gifSearch: message.gifSearch };
     case "settings.avatar":
       return { ...state, avatar: message.image };
     case "people.listed":

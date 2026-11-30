@@ -226,6 +226,18 @@ export const settings: Messages["settings"] = {
     tokenSet: "Beállítva",
     save: "Mentés",
   },
+  roomGifs: {
+    title: "Szoba-GIF-ek",
+    hint: "GIF-keresés a szobákban KLIPY-vel vagy GIPHY-vel, alapértelmezés szerint szűretlenül. A választott GIF-ek ezen a gépen mentődnek el, és innen kapja meg őket mindenki a szobában.",
+    provider: "Keresőszolgáltatás",
+    filter: "Tartalomszűrő",
+    apiKey: "API-kulcs",
+    keySaved: "Mentve (hagyd üresen a megtartáshoz)",
+    keyFromEnv: "Környezeti változó állítja be",
+    keyPlaceholder: "Illeszd be az API-kulcsot",
+    save: "Kulcs mentése",
+    clearKey: "Kulcs eltávolítása",
+  },
   typing: {
     title: "Gépelés",
     hint: "Mit tehet a macOS a szavaiddal az asztali alkalmazásban: szóköz leütésekor kijavítja őket, és szürkével felajánlja a szó folytatását. Ha a Helyesírás-ellenőrzés be van kapcsolva, a helyesírási hibák mindkét esetben alá vannak húzva; jobb kattintással javíthatod őket.",
