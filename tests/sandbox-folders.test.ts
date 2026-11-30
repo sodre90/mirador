@@ -641,6 +641,33 @@ describe("a change of a sandbox's folders", () => {
     await conversations.shutdown();
   });
 
+  test("stopping a turn held for a folder change lets a queued message go out", async () => {
+    const { store, conversations, conversationOnItsAgent, latestAgentOf, addFolder } = sandboxedWorkspace();
+    const working = await conversationOnItsAgent();
+    const held = await conversationOnItsAgent();
+    await conversations.send(working.id, "first");
+    working.agent.holdTurns();
+    void conversations.send(working.id, "a long task");
+    await until(() => working.agent.prompts() === 2);
+
+    const taken = addFolder("/Users/owner/notes");
+    void conversations.send(held.id, "held");
+    await until(() => conversations.get(held.id).busyWith === "waiting-for-sandbox-folders");
+    await conversations.send(held.id, "after");
+    expect(conversations.get(held.id).queuedMessages.map(({ text }) => text)).toEqual(["after"]);
+
+    await conversations.cancel(held.id);
+    await until(() => conversations.get(held.id).queuedMessages.length === 0 && conversations.get(held.id).busyWith === "waiting-for-sandbox-folders");
+    expect(latestAgentOf(held.id).prompts()).toBe(0);
+
+    working.agent.letTurnGo();
+    await taken;
+    await until(() => latestAgentOf(held.id).prompts() === 1 && conversations.get(held.id).status === "idle");
+    expect(conversations.get(held.id).queuedMessages).toEqual([]);
+    expect(store.listEventsOfTypes(held.id, ["turn-end"]).map(({ event }) => (event as { stopReason: string }).stopReason)).toEqual(["cancelled", "end_turn"]);
+    await conversations.shutdown();
+  });
+
   test("a VM that doesn't run, or already runs with the folders, waits for nothing", async () => {
     const { conversations, owner, vm, conversationOnItsAgent, addFolder } = sandboxedWorkspace();
     const conversation = await conversationOnItsAgent();

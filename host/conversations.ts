@@ -2386,39 +2386,37 @@ export class ConversationService {
       if (turn.stoppedWaitingForSandboxFolders) {
         this.append(conversationId, { type: "turn-end", stopReason: "cancelled", ...this.measuredTurn(conversationId, turn) });
         this.notifyTurnEnded(conversationId, { stopReason: "cancelled" });
-        this.setStatus(conversationId, "idle");
-        this.turnIsOver(conversationId, turn, turnSeq, undefined);
-        return;
-      }
-      this.lookThroughSandboxFolders(conversationId);
-      const sessionId = await this.ensureSession(conversationId);
-      sessionOpened = true;
-      this.setStatus(conversationId, "running");
-      const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
-      const prompt = [...this.takeSideChatWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
-      const harness = this.harnessFor(this.get(conversationId));
-      turn.promptSent = { text, sentAt: Date.now() };
-      const answered = harness.prompt(sessionId, prompt);
-      if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
-      response = await answered;
-      this.showHeldBackReply(conversationId);
-      const harnessId = this.get(conversationId).harness;
-      const limitReply = usageLimitReplyIn({ stopReason: response.stopReason, lastMessage: turn.lastMessage, messageId: turn.lastReplyMessageId }, harnessId);
-      const errorReply = limitReply === null ? antigravityErrorReplyIn({ stopReason: response.stopReason, lastChunk: turn.lastChunk }, harnessId) : null;
-      const model = runtime.reportedModel ?? chosenModel(this.get(conversationId).configOptions)?.id;
-      const spent = { ...turnUsageOf(response), ...(model && { model }), ...this.measuredTurn(conversationId, turn), ...this.filesEditedSince(conversationId, turnSeq) };
-      if (limitReply !== null) {
-        this.notifyTurnEnded(conversationId, this.recordUsageLimit(conversationId, { message: limitReply }, true, spent));
-      } else if (errorReply !== null) {
-        const authRequired = isAntigravityAuthError(errorReply);
-        this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
-        this.notifyTurnEnded(conversationId, { error: errorReply });
       } else {
-        endedOnItsOwn = response;
-        this.append(conversationId, { type: "turn-end", stopReason: response.stopReason, ...spent });
-        runtime.automaticContinues = 0;
-        this.notifyTurnEnded(conversationId, { stopReason: response.stopReason });
-        this.readCreditsAfterTurn(conversationId);
+        this.lookThroughSandboxFolders(conversationId);
+        const sessionId = await this.ensureSession(conversationId);
+        sessionOpened = true;
+        this.setStatus(conversationId, "running");
+        const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
+        const prompt = [...this.takeSideChatWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
+        const harness = this.harnessFor(this.get(conversationId));
+        turn.promptSent = { text, sentAt: Date.now() };
+        const answered = harness.prompt(sessionId, prompt);
+        if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
+        response = await answered;
+        this.showHeldBackReply(conversationId);
+        const harnessId = this.get(conversationId).harness;
+        const limitReply = usageLimitReplyIn({ stopReason: response.stopReason, lastMessage: turn.lastMessage, messageId: turn.lastReplyMessageId }, harnessId);
+        const errorReply = limitReply === null ? antigravityErrorReplyIn({ stopReason: response.stopReason, lastChunk: turn.lastChunk }, harnessId) : null;
+        const model = runtime.reportedModel ?? chosenModel(this.get(conversationId).configOptions)?.id;
+        const spent = { ...turnUsageOf(response), ...(model && { model }), ...this.measuredTurn(conversationId, turn), ...this.filesEditedSince(conversationId, turnSeq) };
+        if (limitReply !== null) {
+          this.notifyTurnEnded(conversationId, this.recordUsageLimit(conversationId, { message: limitReply }, true, spent));
+        } else if (errorReply !== null) {
+          const authRequired = isAntigravityAuthError(errorReply);
+          this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+          this.notifyTurnEnded(conversationId, { error: errorReply });
+        } else {
+          endedOnItsOwn = response;
+          this.append(conversationId, { type: "turn-end", stopReason: response.stopReason, ...spent });
+          runtime.automaticContinues = 0;
+          this.notifyTurnEnded(conversationId, { stopReason: response.stopReason });
+          this.readCreditsAfterTurn(conversationId);
+        }
       }
     } catch (error) {
       this.failOpenToolCalls(conversationId);
@@ -2446,11 +2444,11 @@ export class ConversationService {
       );
       runtime.running = false;
       this.announceRunningTurnsCount();
-      this.hearActivity(conversationId, { kind: "turn-ended", ended: turnEndedAs(endedOnItsOwn?.stopReason, runtime.killedOnPurpose === true) });
+      this.hearActivity(conversationId, { kind: "turn-ended", ended: turnEndedAs(endedOnItsOwn?.stopReason, runtime.killedOnPurpose === true || turn.stoppedWaitingForSandboxFolders === true) });
       runtime.killedOnPurpose = false;
       this.store.turnEnded(conversationId);
       if (turn.promptSent !== undefined) this.refreshAntigravityQuotas(conversationId, true);
-      if (sessionOpened) this.setStatus(conversationId, "idle");
+      if (sessionOpened || turn.stoppedWaitingForSandboxFolders) this.setStatus(conversationId, "idle");
       endTurn();
     }
     this.turnIsOver(conversationId, turn, turnSeq, endedOnItsOwn);
