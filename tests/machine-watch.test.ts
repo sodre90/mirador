@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { forgetSignInAt, leftEveryRoomAt, signInRevoked } from "../host/machine-sign-in.ts";
-import type { MachineReach } from "../host/machine-tunnels.ts";
+import { DIRECT_REACH, type MachineReach } from "../host/machine-tunnels.ts";
 import { MachineWatch, MOST_ROOM_CALLS_A_MINUTE, roomAlertIn } from "../host/machine-watch.ts";
 import { atAddress, DIALS_THROUGH_SOCKETS, type Way } from "../host/p2p/dial.ts";
 import { Store } from "../host/store.ts";
@@ -68,7 +68,7 @@ afterEach(() => {
 
 const THIS_HOST = { id: "this-laptop-id", origins: ["https://this-laptop.example.ts.net:4700"] };
 
-function watching(origin: string, { joined = true, asPerson = false } = {}) {
+function watching(origin: string, { joined = true, asPerson = false, heartbeatEveryMs }: { joined?: boolean; asPerson?: boolean; heartbeatEveryMs?: number } = {}) {
   const store = new Store(":memory:");
   store.insertMachine({ id: "m1", name: "Home server", origin, createdAt: 1 });
   if (joined) store.setMachineDeviceToken("m1", "device-token");
@@ -89,6 +89,8 @@ function watching(origin: string, { joined = true, asPerson = false } = {}) {
       signedOut.push(machineId);
       watch.stop(machineId);
     },
+    DIRECT_REACH,
+    heartbeatEveryMs,
   );
   cleanUp.push(() => watch.stopAll());
   watch.startAll();
@@ -259,6 +261,64 @@ describe("MachineWatch", () => {
     await Bun.sleep(150);
     expect(statuses.slice(beforeStop)).toEqual([]);
   });
+
+  test("restarting a watched room machine notifies the room listener of close before the new socket opens", async () => {
+    const machine = fakeMachine();
+    cleanUp.push(() => machine.server.stop(true));
+    const { watch, statuses } = watching(machine.origin, { asPerson: true });
+    const roomEvents: string[] = [];
+    watch.hearRoomMachinesWith({
+      opened: (machineId) => roomEvents.push(`opened:${machineId}`),
+      closed: (machineId) => roomEvents.push(`closed:${machineId}`),
+      heard: () => {},
+    });
+    await eventually(() => expect(watch.statuses()[0]!.reachable).toBe(true));
+    roomEvents.length = 0;
+    const beforeRestart = statuses.length;
+
+    watch.start("m1");
+    expect(roomEvents).toEqual(["closed:m1"]);
+    await eventually(() => expect(roomEvents).toEqual(["closed:m1", "opened:m1"]));
+    expect(statuses.slice(beforeRestart).map(({ reachable }) => reachable)).toEqual([false, true]);
+  });
+
+  test("heartbeats a machine reached at its address, notices a silent drop, and reconnects once it answers again", async () => {
+    const HEARTBEAT_MS = 100;
+    let quiet = false;
+    const server = Bun.serve<{ path: string }>({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request, server) {
+        if (quiet) return new Promise<Response>(() => {});
+        return server.upgrade(request, { data: { path: new URL(request.url).pathname } }) ? undefined : new Response("no", { status: 400 });
+      },
+      websocket: {
+        message(socket, message) {
+          if (!quiet && JSON.parse(String(message)).type === "ping") socket.send(JSON.stringify({ type: "pong" }));
+        },
+      },
+    });
+    cleanUp.push(() => server.stop(true));
+
+    const { watch, statuses } = watching(`http://127.0.0.1:${server.port}`, { asPerson: true, heartbeatEveryMs: HEARTBEAT_MS });
+    const roomEvents: string[] = [];
+    watch.hearRoomMachinesWith({
+      opened: (machineId) => roomEvents.push(`opened:${machineId}`),
+      closed: (machineId) => roomEvents.push(`closed:${machineId}`),
+      heard: () => {},
+    });
+    await eventually(() => expect(watch.statuses()[0]!.reachable).toBe(true));
+    await Bun.sleep(HEARTBEAT_MS * 5);
+    expect(statuses.map(({ reachable }) => reachable)).toEqual([true]);
+
+    quiet = true;
+    await eventually(() => expect(watch.statuses()[0]!.reachable).toBe(false));
+    expect(roomEvents).toContain("closed:m1");
+
+    quiet = false;
+    await eventually(() => expect(watch.statuses()[0]!.reachable).toBe(true), 5_000);
+    expect(roomEvents.at(-1)).toBe("opened:m1");
+  }, 10_000);
 
   test("joined as a person, keeps what the machine counts in each of its rooms for the person, cleaned, and only for rooms it lists", async () => {
     const machine = fakeMachine();

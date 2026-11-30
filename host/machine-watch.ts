@@ -16,7 +16,7 @@ import type { Store } from "./store.ts";
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 60_000];
 /** A tunnel's forward takes the connection at once even while the machine is gone, so a socket that doesn't open by then is given up and tried again. */
 const OPEN_TIMEOUT_MS = 10_000;
-/** A socket through a tunnel's forward stays open while the machine beyond it is gone, so the machine is asked to answer this often. */
+/** A half-open socket (through a tunnel, or after a machine sleeps or loses power) stays open while the machine is gone, so the machine is asked to answer this often. */
 const HEARTBEAT_EVERY_MS = 15_000;
 /** How many times a minute one machine's rooms may call this computer's owner, whatever it sends. */
 export const MOST_ROOM_CALLS_A_MINUTE = 10;
@@ -47,7 +47,7 @@ class MachineSocket {
       closed?: (code: number, reached: Machine) => void;
       refused?: (reached: Machine) => void;
     },
-    /** How often the machine is asked to answer while the socket is open; never where it is reached at its address. */
+    /** How often the machine is asked to answer while the socket is open, or null on a one-way socket that does not answer pings. */
     private readonly heartbeatEveryMs: number | null = null,
   ) {}
 
@@ -144,6 +144,7 @@ export interface RoomMachineListener {
 }
 
 interface WatchedMachine {
+  asPerson: boolean;
   sockets: MachineSocket[];
   status: MachineStatus;
   waitingIn: Map<string, WaitingFor>;
@@ -275,12 +276,13 @@ export class MachineWatch {
 
   /** Again from the start, e.g. with the token of a new join. */
   start(machineId: string) {
+    const wasReachable = this.watched.get(machineId)?.status.reachable ?? false;
     this.stop(machineId);
     const machine = this.store.findMachine(machineId);
     if (!machine?.joined) return;
     const rooms = this.store.machineRooms(machineId);
     const status: MachineStatus = { machineId, reachable: false, waiting: [], joinedThere: [], rooms, mutedHere: this.store.joinedRoomsMutedHere(machineId) };
-    const watched: WatchedMachine = { sockets: [], status, waitingIn: new Map(), rooms, left: new Set(this.store.joinedRoomsLeft(machineId)), roomsSavedAt: 0, ownerId: null };
+    const watched: WatchedMachine = { asPerson: Boolean(machine.asPerson), sockets: [], status, waitingIn: new Map(), rooms, left: new Set(this.store.joinedRoomsLeft(machineId)), roomsSavedAt: 0, ownerId: null };
     const signIn = (origin: string) => {
       const token = this.store.machineDeviceToken(machineId);
       return token ? { headers: { Origin: origin, Cookie: `${TOKEN_COOKIE}=${token}` }, ...trusting(this.store.machineAuthority(machineId)) } : null;
@@ -302,20 +304,23 @@ export class MachineWatch {
       },
       refused: (reached: Machine) => signInRevoked(this.store, reached, this.tunnels).then((revoked) => revoked && this.signedOut(machineId)),
     };
-    const page = new MachineSocket("/ws", this.tunnels, machine, signIn, events, machine.peerToPeer ? this.heartbeatEveryMs : null);
+    const page = new MachineSocket("/ws", this.tunnels, machine, signIn, events, this.heartbeatEveryMs);
     const notifications = new MachineSocket("/notifications", this.tunnels, machine, signIn, {
       message: (message) => message.type === "system-notification" && this.notify(this.passedOn(machine, message.notification)),
     });
     watched.sockets = machine.asPerson ? [page] : [page, notifications];
     this.watched.set(machineId, watched);
+    if (wasReachable) this.statusChanged(status);
     watched.sockets.forEach((socket) => socket.start());
   }
 
   stop(machineId: string) {
     const watched = this.watched.get(machineId);
-    watched?.sockets.forEach((socket) => socket.stop());
-    clearTimeout(watched?.roomsToSave);
+    if (!watched) return;
+    watched.sockets.forEach((socket) => socket.stop());
+    clearTimeout(watched.roomsToSave);
     this.watched.delete(machineId);
+    if (watched.asPerson && watched.status.reachable) this.roomMachineListener.closed(machineId);
   }
 
   stopAll() {
