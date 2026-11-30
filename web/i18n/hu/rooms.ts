@@ -4,6 +4,8 @@ const listed = (...parts: (string | false)[]) => parts.filter(Boolean).join(", "
 
 const agentsWant = (agents: string[]) => (agents.length === 0 ? "A szoba egyik ágense szeretné" : agents.length === 1 ? `${agents[0]} szeretné` : `${agents.join(" vagy ")} szeretné`);
 
+const workFreelyInTheRoomsSandbox = "Ha szabadon dolgoznak, az ágensek semmire sem kérnek engedélyt, mert a sandbox bent tartja őket. Különben a szoba engedélybeállítása érvényes, mint ezen a gépen.";
+
 export const rooms: Messages["rooms"] = {
   rooms: "Szobák",
   newRoom: "Új szoba",
@@ -284,6 +286,8 @@ export const rooms: Messages["rooms"] = {
     },
     workFreely: "Az ágensek szabadon dolgoznak benne",
     presetApplies: "A szoba engedélybeállítása továbbra is érvényes",
+    agentPermissions: "Az ágensek engedélyei",
+    workFreelyMeaning: workFreelyInTheRoomsSandbox,
     checking: "Annak ellenőrzése, hogy lehet-e a szobának sandboxa…",
     turnsFailUntil: "Az ágensek körei sikertelenek, amíg ez nincs javítva:",
     kinds: {
@@ -435,7 +439,7 @@ export const rooms: Messages["rooms"] = {
     meaning: [
       "A szoba Claude Code- és pi-ágensei egy saját sandboxban futnak ezen a gépen: Macen egy könnyű virtuális gépen, az Apple container eszközével; Linuxon egy Podman- vagy Docker-konténerben, amely osztozik a gép kernelén, így kevésbé tartja bent az ágenseket, mint egy virtuális gép, és csak akkor kapja a szoba, ha engedélyezed. A sandbox a munkaterületet, a szoba egy mappáját az ágensek beállításainak és munkameneteinek, valamint az erről a gépről hozzáadott mappákat látja, csak olvashatóan vagy olvashatóan és írhatóan; a gépből semmi mást. Az ágensek a Miradoron keresztül érik el a modelljüket, amely hozzáadja a profil kulcsát, így a kulcs sosem kerül a sandboxba, és elérik a Mirador vásznát.",
       "Ezeken túl a sandbox azt éri el, amit a Hálózat alatt kiválasztasz, a Mirador webproxyján át, mert saját hálózata nincs: az SSH, a ping és a proxyt nem használó programok nem jutnak ki. Egy változtatás azonnal érvényes, a folyamatban lévő körökben is, és megszakítja a már nem engedett kapcsolatokat. Kikapcsolás és újbóli bekapcsolás után a sandbox csak a modellt és a Miradort éri el.",
-      "Ha szabadon dolgoznak, az ágensek semmire sem kérnek engedélyt, mert a sandbox bent tartja őket. Különben a szoba engedélybeállítása érvényes, mint ezen a gépen.",
+      workFreelyInTheRoomsSandbox,
       "Az ágensek beállításait, utasításait és MCP-szervereit adó fájlok visszatartva vannak, és azok is, amelyek maguktól futnak: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml és .envrc. Amelyek a sandbox indulásakor megvannak, azok benne csak olvashatók; egy újat azonnal visszaállít, te pedig a szobában engedélyezed vagy elveted.",
       "Minden más fájl, amelyet az ágensek a munkaterületen módosítanak, lefuthat, ha te magad futtatod: tesztek, szkriptek, a package.json, vagy egy commit a terminálodból, amely lefuttatja a repó hookjait. Nézd át, mit változtattak, mielőtt bármit futtatsz ott.",
       "A repó beállításai és hookjai a sandboxban csak olvashatók, ahogy a munkaterületen lévő más repókéi is, valamint a munkaterület azon fájljai, amelyeket ezek saját beállításai behúznak, például egy közös .gitconfig. Ha a sandboxban egy checkout ezek közül bármelyiket módosítaná, nem sikerül, és a munkaterületen új repó és HEAD nevű fájl sem hozható létre ott. A Mirador hookok és fsmonitor nélkül futtatja a gitet a munkaterületen, és amíg a szoba sandboxolt, valamint utána 7 napig, a munkaterületen vagy bármely benne lévő mappában a commitjai, beolvasztásai és új worktree-i is kihagyják a repók hookjait.",

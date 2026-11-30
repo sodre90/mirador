@@ -350,6 +350,11 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await keepScreenshot(chatHeader(page), "header-mark");
     const settings = await openSandboxOf(page, card, "project");
     await expect(settings.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.");
+    await expect(settings.getByRole("heading", { name: "Agent permissions", exact: true })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "What does “Agent permissions” mean?" })).toHaveAttribute(
+      "data-hint",
+      /Working freely, the agents ask for nothing, as the sandbox keeps them in/,
+    );
     const layout = await settings.evaluate((dialog) => {
       const header = dialog.querySelector(":scope > header")!.getBoundingClientRect();
       const lead = dialog.querySelector(".workspace-sandbox-lead")!.getBoundingClientRect();
@@ -426,9 +431,10 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
   await test.step("what it reaches, the places listed among it, is changed at once, in the same VM, and stays through a reload", async () => {
     await sandboxTab(dialog, "Network").click();
     await networkChoice(dialog, "The internet too, but not this computer or its networks").check();
-    const reaches = dialog.locator(".room-sandbox-reaches");
-    await expect(reaches).toContainText("Git over HTTPS, npm and whatever else uses a web proxy get out through Mirador");
-    await expect(reaches).not.toContainText("bring into the room");
+    const networkMeaning = dialog.getByRole("button", { name: "What does “Network” mean?" });
+    await expect(networkMeaning).toHaveAttribute("data-hint", /Git over HTTPS, npm and whatever else uses a web proxy get out through Mirador/);
+    await expect(networkMeaning).not.toHaveAttribute("data-hint", /bring into the room/);
+    await expect(dialog.getByRole("button", { name: "What does “Also reach” mean?" })).toHaveAttribute("data-hint", /One place a line/);
     await expect(dialog.getByRole("button", { name: "Change" })).toHaveCount(0);
     await keepScreenshot(dialog, "network-internet");
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -676,9 +682,12 @@ test("a base image of the owner's own is pulled and checked for what the agents 
     const baseImage = dialog.getByRole("textbox", { name: "Base image" });
     await expect(baseImage).toHaveValue("");
     await expect(baseImage).toHaveAttribute("placeholder", "Mirador's own: Debian with git");
-    await expect(dialog.locator(".room-sandbox-image-setup .hint").first()).toHaveText(
+    await expect(dialog.getByRole("button", { name: "What does “Base image” mean?" })).toHaveAttribute(
+      "data-hint",
       "Any image with a Linux build for Arm (arm64) that has glibc, /bin/sh, /bin/bash and git; Mirador's own programs come in beside it. It is pulled again each time Mirador starts, unless you name its digest.",
     );
+    await expect(dialog.getByRole("button", { name: "What does “Setup commands” mean?" })).toHaveAttribute("data-hint", /One script, run as root/);
+    await expect(dialog.getByRole("button", { name: "What does “Variables” mean?" })).toHaveAttribute("data-hint", /One NAME=value a line/);
     await baseImage.fill("--privileged");
     await expect(dialog.locator(".room-sandbox-base-image-invalid")).toHaveText("That isn't an image name, such as ghcr.io/you/image:tag.");
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -993,6 +1002,10 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
       const dialog = await openSandboxOf(page, projectCard(page), "project");
       await sandboxTab(dialog, "Image").click();
       await expect(dialog.locator(".sandbox-image-file-path")).toHaveText(/^Set up by \S+\/project\/mirador-sandbox\.json$/);
+      await expect(dialog.getByRole("button", { name: "What does “mirador-sandbox.json” mean?" })).toHaveAttribute(
+        "data-hint",
+        /The workspace's file wins over the fields here while it is there/,
+      );
       await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveCount(0);
       await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveCount(0);
       await expect(shownImage(dialog)).toHaveText(["Mirador's own: Debian with git", "None", "None"]);

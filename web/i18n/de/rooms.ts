@@ -5,6 +5,8 @@ const listed = (...parts: (string | false)[]) => parts.filter(Boolean).join(", "
 
 const agentsWant = (agents: string[]) => (agents.length === 0 ? "Ein Agent des Raums will" : agents.length === 1 ? `${agents[0]} will` : `${agents.join(" oder ")} will`);
 
+const workFreelyInTheRoomsSandbox = "Arbeiten sie frei, fragen die Agenten nach nichts, da die Sandbox sie einschließt. Sonst gilt die Berechtigungsvorgabe des Raums wie auf diesem Rechner.";
+
 export const rooms: Messages["rooms"] = {
   rooms: "Räume",
   newRoom: "Neuer Raum",
@@ -285,6 +287,8 @@ export const rooms: Messages["rooms"] = {
     },
     workFreely: "Agenten arbeiten darin frei",
     presetApplies: "Die Berechtigungsvorgabe des Raums gilt weiter",
+    agentPermissions: "Berechtigungen der Agenten",
+    workFreelyMeaning: workFreelyInTheRoomsSandbox,
     checking: "Prüfe, ob dieser Raum eine Sandbox haben kann…",
     turnsFailUntil: "Die Runden der Agenten schlagen fehl, bis das behoben ist:",
     kinds: {
@@ -436,7 +440,7 @@ export const rooms: Messages["rooms"] = {
     meaning: [
       "Die Claude-Code- und pi-Agenten des Raums laufen in einer eigenen Sandbox auf diesem Rechner: auf einem Mac in einer leichten VM, erstellt mit Apples container-Tool; unter Linux in einem Podman- oder Docker-Container, der sich den Kernel des Rechners teilt und die Agenten daher weniger gut einschließt als eine VM; er wird erst genutzt, wenn du es erlaubst. Die Sandbox sieht den Arbeitsbereich, einen Ordner des Raums für die Einstellungen und Sitzungen der Agenten und die Ordner dieses Rechners, die du hinzufügst, schreibgeschützt oder les- und schreibbar; sonst nichts von diesem Rechner. Die Agenten erreichen ihr Modell über Mirador, das den Schlüssel des Profils hinzufügt, sodass er nie in die Sandbox gelangt, und Miradors Canvas.",
       "Darüber hinaus erreicht die Sandbox, was du unter Netzwerk auswählst, über einen Webproxy von Mirador, da sie kein eigenes Netzwerk hat: SSH, Ping und Programme, die keinen Proxy nutzen, kommen nicht hinaus. Eine Änderung gilt sofort, auch in laufenden Runden, und beendet die Verbindungen, die sie nicht mehr erlaubt. Nach dem Aus- und Wiedereinschalten erreicht die Sandbox nur das Modell und Mirador.",
-      "Arbeiten sie frei, fragen die Agenten nach nichts, da die Sandbox sie einschließt. Sonst gilt die Berechtigungsvorgabe des Raums wie auf diesem Rechner.",
+      workFreelyInTheRoomsSandbox,
       "Die Dateien, aus denen Agenten ihre Einstellungen, Anweisungen und MCP-Server laden, werden zurückgehalten, ebenso die Dateien, die von selbst laufen: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml und .envrc. Die beim Start der Sandbox vorhandenen sind darin schreibgeschützt; eine neue wird sofort zurückgesetzt, und du erlaubst oder verwirfst sie im Raum.",
       "Jede andere Datei, die die Agenten im Arbeitsbereich ändern, kann laufen, wenn du sie selbst ausführst: Tests, Skripte, package.json oder ein Commit aus deinem Terminal, der die Hooks des Repositorys ausführt. Sieh dir an, was sie geändert haben, bevor du dort etwas ausführst.",
       "Konfiguration und Hooks des Repositorys sind in der Sandbox schreibgeschützt, ebenso die der Repositorys im Arbeitsbereich und die Dateien des Arbeitsbereichs, die deren eigene Konfiguration einbindet, etwa eine gemeinsame .gitconfig. Ein Checkout in der Sandbox, der eine davon ändern würde, schlägt fehl, und weder ein neues Repository noch eine Datei namens HEAD lässt sich dort im Arbeitsbereich anlegen. Mirador führt Git im Arbeitsbereich ohne Hooks und fsmonitor aus, und solange der Raum eine Sandbox hat und 7 Tage danach überspringen auch seine Commits, Merges und neuen Worktrees im Arbeitsbereich oder einem Ordner darin die Hooks der Repositorys.",

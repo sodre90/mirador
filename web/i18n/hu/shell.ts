@@ -1,5 +1,7 @@
 import type { Messages } from "../en/index.ts";
 
+const workFreelyInTheWorkspacesSandbox = "Ha szabadon dolgoznak, az ágensek semmire sem kérnek engedélyt, mert a sandbox bent tartja őket, és a YOLO is csak akkor működik, amikor a sandbox fut. Különben minden beszélgetés úgy kér engedélyt, ahogy a profilja módja mondja.";
+
 export const shell: Messages["shell"] = {
   close: "Bezárás",
   confirmLabel: (label) => `Megerősítés: ${label}`,
@@ -121,6 +123,7 @@ export const shell: Messages["shell"] = {
     turnOn: "A munkaterület ágensei sandboxban futnak",
     checking: "Annak ellenőrzése, hogy lehet-e a munkaterületnek sandboxa…",
     profileModeApplies: "A profiljuk engedélyezési módja továbbra is érvényes",
+    workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `Az új beszélgetések itt egy olyan profilon indulnak, amely nem futhat a sandboxban. ${why}`,
     startOn: "Az új beszélgetések profilja",
     pickProfile: "Válassz profilt",
@@ -160,7 +163,7 @@ export const shell: Messages["shell"] = {
       "Ezeken túl a sandbox azt éri el, amit a Hálózat alatt kiválasztasz, a Mirador webproxyján át, mert saját hálózata nincs: az SSH, a ping és a proxyt nem használó programok nem jutnak ki. Egy változtatás azonnal érvényes, a folyamatban lévő körökben is, és megszakítja a már nem engedett kapcsolatokat. Kikapcsolás és újbóli bekapcsolás után a sandbox csak a modellt és a Miradort éri el.",
       "A vásznon az ágensek oldalakat mutathatnak neked és kérdezhetnek tőled, de a Mirador többi eszközét nem kapják meg, mert azok ezen a gépen dolgoznak.",
       "Egyelőre csak azok a Claude Code-ágensek futnak benne, amelyeknek a profilja API-kulccsal vagy CLAUDE_CODE_OAUTH_TOKEN értékkel jelentkezik be, és azok a pi-ágensek, amelyeknek a modelljét a pi models.json fájlja kulccsal állítja be. Egy fajta programját a Mirador akkor telepíti, amikor egy ilyen ágens először indul benne. Egy más profilon futó beszélgetés nem indul el: válassz neki olyan profilt, amely futhat benne, vagy kapcsold ki a sandboxot.",
-      "Ha szabadon dolgoznak, az ágensek semmire sem kérnek engedélyt, mert a sandbox bent tartja őket, és a YOLO is csak akkor működik, amikor a sandbox fut. Különben minden beszélgetés úgy kér engedélyt, ahogy a profilja módja mondja.",
+      workFreelyInTheWorkspacesSandbox,
       "Az ágensek beállításait, utasításait és MCP-szervereit adó fájlok visszatartva vannak, és azok is, amelyek maguktól futnak: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml és .envrc. Amelyek a sandbox indulásakor megvannak, azok benne csak olvashatók; egy újat azonnal visszaállít, te pedig abban a beszélgetésben engedélyezed vagy elveted, ahol történt, vagy itt.",
       "Minden más fájl, amelyet az ágensek a projektmappában módosítanak, lefuthat, ha te magad futtatod: tesztek, szkriptek, a package.json, vagy egy commit a terminálodból, amely lefuttatja a repó hookjait. Nézd át, mit változtattak, mielőtt bármit futtatsz ott.",
       "A repó beállításai és hookjai a sandboxban csak olvashatók, ahogy a projektmappában lévő más repókéi is, valamint a projektmappa azon fájljai, amelyeket ezek saját beállításai behúznak, például egy közös .gitconfig. Ha a sandboxban egy checkout ezek közül bármelyiket módosítaná, nem sikerül, és a projektmappában új repó és HEAD nevű fájl sem hozható létre ott. A Mirador hookok és fsmonitor nélkül futtatja a gitet a munkaterületen, és amíg a munkaterület sandboxolt, valamint utána 7 napig, a projektmappában vagy bármely benne lévő mappában a commitjai, beolvasztásai és új worktree-i is kihagyják a repók hookjait.",

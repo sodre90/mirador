@@ -32,6 +32,7 @@ import {
 import { ALSO_REACHES_MOST, alsoReachesText, alsoReachesTextIn, type PlaceProblem } from "../shared/sandbox-places.ts";
 import { DiffView } from "./Chat.tsx";
 import { CopyButton } from "./CopyButton.tsx";
+import { MeaningMark, RoomSection } from "./RoomSection.tsx";
 import { SetupSteps } from "./SandboxSetupSteps.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
@@ -260,13 +261,15 @@ export function SandboxImageField({
   const usable = isName && problems.length === 0 && !tooLong;
   const changed = baseImage !== setting.baseImage || !sameImageSetup({ setup, env }, setting);
   const [baseId, commandsId, variablesId] = [`${id}-sandbox-base-image`, `${id}-sandbox-setup-commands`, `${id}-sandbox-setup-variables`];
-  const needsId = `${baseId}-needs`;
   const save = () => {
     if (usable && changed) onUse({ baseImage, setup, env });
   };
   return (
     <div className="room-sandbox-image-setup">
-      <label htmlFor={baseId}>{words.baseImage.label}</label>
+      <div className="sandbox-field-heading">
+        <label htmlFor={baseId}>{words.baseImage.label}</label>
+        {kind !== null && <MeaningMark of={words.baseImage.label} text={words.baseImage.needs[kind]} />}
+      </div>
       <input
         {...typingAidAttributes}
         id={baseId}
@@ -274,7 +277,6 @@ export function SandboxImageField({
         placeholder={placeholder}
         spellCheck={false}
         aria-invalid={!isName}
-        aria-describedby={kind === null ? undefined : needsId}
         disabled={disabled}
         onChange={(event) => setTypedBase(event.target.value)}
         onKeyDown={(event) => {
@@ -288,12 +290,10 @@ export function SandboxImageField({
           {words.baseImage.notAName}
         </p>
       )}
-      {kind !== null && (
-        <p className="hint" id={needsId}>
-          {words.baseImage.needs[kind]}
-        </p>
-      )}
-      <label htmlFor={commandsId}>{words.imageSetup.label}</label>
+      <div className="sandbox-field-heading">
+        <label htmlFor={commandsId}>{words.imageSetup.label}</label>
+        <MeaningMark of={words.imageSetup.label} text={words.imageSetup.hint} />
+      </div>
       <textarea
         {...typingAidAttributes}
         id={commandsId}
@@ -305,8 +305,10 @@ export function SandboxImageField({
         disabled={disabled}
         onChange={(event) => setCommands(event.target.value)}
       />
-      <p className="hint">{words.imageSetup.hint}</p>
-      <label htmlFor={variablesId}>{words.imageSetup.variablesLabel}</label>
+      <div className="sandbox-field-heading">
+        <label htmlFor={variablesId}>{words.imageSetup.variablesLabel}</label>
+        <MeaningMark of={words.imageSetup.variablesLabel} text={words.imageSetup.variablesHint} />
+      </div>
       <textarea
         {...typingAidAttributes}
         id={variablesId}
@@ -318,7 +320,6 @@ export function SandboxImageField({
         disabled={disabled}
         onChange={(event) => setVariables(event.target.value)}
       />
-      <p className="hint">{words.imageSetup.variablesHint}</p>
       {(tooLong || problems.length > 0) && (
         <ul className="room-sandbox-image-setup-invalid" role="alert">
           {tooLong && <li>{words.imageSetup.tooLong(SETUP_MOST)}</li>}
@@ -378,6 +379,8 @@ export interface SandboxSwitchWords {
   checking: string;
   /** The option under which the agents still ask: the room's preset, or their profile's mode. */
   stillAsks: string;
+  /** What working freely vs asking as the profile or room preset says means. */
+  workFreelyMeaning: string;
   /** Who else's agents reach what the sandbox does, where anyone's. */
   othersReachToo?: string;
 }
@@ -398,36 +401,28 @@ export function NetworkChoice({
   const [network, choose] = useSentChoice(setting.network, (chosen) =>
     connection.send({ type: "sandbox.set-network", owner, network: chosen }),
   );
+  const meaning = (network === "closed"
+    ? [words.network.meaning.internet, words.network.meaning.everything, othersReachToo]
+    : [words.network.meaning[network], othersReachToo]
+  ).filter((part): part is string => Boolean(part));
   return (
     <>
-      <div
-        className="room-sandbox-work room-sandbox-network"
-        role="radiogroup"
-        aria-labelledby={labelId}
-      >
-        <span className="hint" id={labelId}>
-          {words.network.label}
-        </span>
-        {SANDBOX_NETWORKS.map((each) => (
-          <label key={each} className="room-agent-choice">
-            <input
-              type="radio"
-              name={labelId}
-              checked={network === each}
-              disabled={!setting.on}
-              onChange={() => choose(each)}
-            />
-            {words.network.choices[each]}
-          </label>
-        ))}
-        {network !== "closed" && (
-          <p className="hint room-sandbox-reaches">
-            {[words.network.meaning[network], othersReachToo]
-              .filter(Boolean)
-              .join(" ")}
-          </p>
-        )}
-      </div>
+      <RoomSection className="room-sandbox-network" title={words.network.label} titleId={labelId} meaning={meaning}>
+        <div className="room-sandbox-work" role="radiogroup" aria-labelledby={labelId}>
+          {SANDBOX_NETWORKS.map((each) => (
+            <label key={each} className="room-agent-choice">
+              <input
+                type="radio"
+                name={labelId}
+                checked={network === each}
+                disabled={!setting.on}
+                onChange={() => choose(each)}
+              />
+              {words.network.choices[each]}
+            </label>
+          ))}
+        </div>
+      </RoomSection>
       <AlsoReachesField id={id} owner={owner} setting={setting} />
     </>
   );
@@ -461,7 +456,10 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
   const apply = () => connection.send({ type: "sandbox.set-also-reaches", owner, alsoReaches });
   return (
     <div className="room-sandbox-also-reaches">
-      <label htmlFor={fieldId}>{words.network.alsoReaches.label}</label>
+      <div className="sandbox-field-heading">
+        <label htmlFor={fieldId}>{words.network.alsoReaches.label}</label>
+        <MeaningMark of={words.network.alsoReaches.label} text={words.network.alsoReaches.hint} />
+      </div>
       <textarea
         {...typingAidAttributes}
         id={fieldId}
@@ -473,7 +471,6 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
         disabled={!setting.on}
         onChange={(event) => setText(event.target.value)}
       />
-      <p className="hint">{words.network.alsoReaches.hint}</p>
       {problems.length > 0 && (
         <ul className="room-sandbox-also-reaches-invalid" role="alert">
           {problems.map((problem) => (
@@ -629,6 +626,7 @@ export function WorkFreelyField({
   pending,
   choose,
   stillAsks,
+  meaning,
   confirmation = null,
 }: {
   id: string;
@@ -636,32 +634,36 @@ export function WorkFreelyField({
   pending: SandboxSwitchControl["pending"];
   choose: SandboxSwitchControl["choose"];
   stillAsks: string;
+  meaning: string;
   confirmation?: ReactNode;
 }) {
+  const labelId = `${id}-sandbox-work`;
   return (
-    <div className="room-sandbox-work">
-      <label className="room-agent-choice">
-        <input
-          type="radio"
-          name={`${id}-sandbox-work`}
-          checked={shown.workFreely}
-          disabled={pending !== null}
-          onChange={() => choose({ ...shown, workFreely: true }, "work")}
-        />
-        {words.workFreely}
-      </label>
-      <label className="room-agent-choice">
-        <input
-          type="radio"
-          name={`${id}-sandbox-work`}
-          checked={!shown.workFreely}
-          disabled={pending !== null}
-          onChange={() => choose({ ...shown, workFreely: false }, "work")}
-        />
-        {stillAsks}
-      </label>
-      {confirmation}
-    </div>
+    <RoomSection title={words.agentPermissions} titleId={labelId} meaning={meaning}>
+      <div className="room-sandbox-work" role="radiogroup" aria-labelledby={labelId}>
+        <label className="room-agent-choice">
+          <input
+            type="radio"
+            name={labelId}
+            checked={shown.workFreely}
+            disabled={pending !== null}
+            onChange={() => choose({ ...shown, workFreely: true }, "work")}
+          />
+          {words.workFreely}
+        </label>
+        <label className="room-agent-choice">
+          <input
+            type="radio"
+            name={labelId}
+            checked={!shown.workFreely}
+            disabled={pending !== null}
+            onChange={() => choose({ ...shown, workFreely: false }, "work")}
+          />
+          {stillAsks}
+        </label>
+        {confirmation}
+      </div>
+    </RoomSection>
   );
 }
 
@@ -730,7 +732,7 @@ export function SandboxSwitch({
             othersReachToo={switchWords.othersReachToo}
           />
           {activity}
-          <WorkFreelyField id={id} shown={shown} pending={pending} choose={choose} stillAsks={switchWords.stillAsks} confirmation={pendingOrigin === "work" ? warning : null} />
+          <WorkFreelyField id={id} shown={shown} pending={pending} choose={choose} stillAsks={switchWords.stillAsks} meaning={switchWords.workFreelyMeaning} confirmation={pendingOrigin === "work" ? warning : null} />
           {imageFile ?? (
             <SandboxImageField
               id={id}
@@ -754,6 +756,7 @@ const roomSwitchWords: SandboxSwitchWords = {
   turnOn: words.turnOn,
   checking: words.checking,
   stillAsks: words.presetApplies,
+  workFreelyMeaning: words.workFreelyMeaning,
   othersReachToo: words.network.broughtReachToo,
 };
 

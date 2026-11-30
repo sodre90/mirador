@@ -12404,23 +12404,41 @@ select.room-agent-choice-select:focus-visible {
   margin: 0;
 }
 
-.room-sandbox > :is(.hint, .room-sandbox-reasons, .room-sandbox-setup) {
+.room-sandbox > :is(.hint, .room-sandbox-reasons, .room-sandbox-setup, .room-section) {
   padding-left: 26px;
 }
 
 .room-sandbox-work {
   display: grid;
-  gap: 4px;
-  padding-left: 22px;
+  gap: 6px;
+}
+
+.room-sandbox-work input[type="radio"] {
+  margin: 0;
 }
 
 .room-sandbox-network {
   margin-block: 4px 8px;
 }
 
-.room-sandbox-network > .hint {
+.sandbox-field-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sandbox-field-heading:first-child {
+  margin-top: 0;
+}
+
+.sandbox-field-heading > label {
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+
+.sandbox-field-heading > p {
   margin: 0;
-  padding-left: 4px;
 }
 
 .room-sandbox-reasons {
@@ -13197,7 +13215,7 @@ button.link.what-it-means:hover:not(:disabled) {
   width: 220px;
 }
 
-.room-settings h3 {
+:is(.room-settings, .workspace-sandbox) h3 {
   min-width: 0;
   margin: 0;
   font-size: calc(13px * var(--font-scale));

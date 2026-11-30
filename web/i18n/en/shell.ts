@@ -8,6 +8,8 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 /** The pages of a workspace's sandbox settings, each on a tab of its own. */
 export type SandboxPage = "general" | "network" | "activity" | "image" | "folders";
 
+const workFreelyInTheWorkspacesSandbox = "Working freely, the agents ask for nothing, as the sandbox keeps them in, and YOLO works only while the sandbox runs. Otherwise each conversation asks as its profile's permission mode says.";
+
 export const shell = {
   close: "Close",
   confirmLabel: (label: string) => `Confirm: ${label}`,
@@ -133,6 +135,7 @@ export const shell = {
     turnOn: "Run this workspace's agents in a sandbox",
     checking: "Checking whether this workspace can have a sandbox…",
     profileModeApplies: "Their profile's permission mode still applies",
+    workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why: string) => `New conversations here start on a profile that can't run in the sandbox. ${why}`,
     startOn: "Start new conversations on",
     pickProfile: "Pick a profile",
@@ -186,7 +189,7 @@ export const shell = {
       "Besides those, the sandbox reaches what you choose under Network, through a web proxy of Mirador's, as it has no network of its own: SSH, ping and programs that use no proxy get nowhere. A change holds at once, in turns under way too, and ends the connections it no longer allows. Turned off and on again, the sandbox reaches only the model and Mirador.",
       "On the canvas the agents can show you pages and ask you questions, but they get none of Mirador's other tools, as those act on this computer.",
       "Only Claude Code agents whose profile signs in with an API key or a CLAUDE_CODE_OAUTH_TOKEN, and pi agents whose model pi's models.json sets up with a key, run in it for now. Mirador installs each kind's program the first time one starts there. A conversation on another profile doesn't start: pick a profile that can for it, or turn the sandbox off.",
-      "Working freely, the agents ask for nothing, as the sandbox keeps them in, and YOLO works only while the sandbox runs. Otherwise each conversation asks as its profile's permission mode says.",
+      workFreelyInTheWorkspacesSandbox,
       "The files agents load their settings, instructions and MCP servers from are held, and so are the files that run by themselves: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml and .envrc. Those there as the sandbox starts are read-only in it; a new one is put back at once, and you allow or discard it in the conversation where it happened, or here.",
       "Any other file the agents change in the project folder may run when you run it yourself: tests, scripts, package.json, or a commit from your terminal, which runs the repository's hooks. Review what they changed before you run anything there.",
       "The repository's config and hooks are read-only in the sandbox, and so are those of repositories inside the project folder, and the files of the project folder their own config includes, such as a shared .gitconfig. A checkout in the sandbox that would change one of them fails, and no new repository, nor a file called HEAD, can be made in the project folder there. Mirador runs git on the workspace without hooks and fsmonitor, and while the workspace is sandboxed, and for 7 days after, its commits, lands and new worktrees in the project folder, or in any folder inside it, skip the repositories' hooks too.",

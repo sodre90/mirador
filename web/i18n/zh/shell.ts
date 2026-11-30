@@ -1,5 +1,7 @@
 import type { Messages } from "../en/index.ts";
 
+const workFreelyInTheWorkspacesSandbox = "自由工作时，Agent 什么都不用请求批准，因为沙箱把它们关在里面；YOLO 也只在沙箱运行时生效。否则每个对话都按其配置的模式请求批准。";
+
 export const shell: Messages["shell"] = {
   close: "关闭",
   confirmLabel: (label) => `确认：${label}`,
@@ -120,6 +122,7 @@ export const shell: Messages["shell"] = {
     turnOn: "在沙箱中运行这个工作区的 Agent",
     checking: "正在检查这个工作区能否使用沙箱…",
     profileModeApplies: "它们配置的权限模式仍然适用",
+    workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `这里的新对话会以一个无法在沙箱中运行的配置开始。${why}`,
     startOn: "新对话使用的配置",
     pickProfile: "选择一个配置",
@@ -156,7 +159,7 @@ export const shell: Messages["shell"] = {
       "除此之外，沙箱能访问你在“网络”下选择的范围，经由 Mirador 的 Web 代理，因为它没有自己的网络：SSH、ping 和不使用代理的程序都访问不到外部。更改立即生效，进行中的轮次也不例外，并会断开不再允许的连接。关闭后再开启，沙箱只能访问模型和 Mirador。",
       "在画布上，Agent 可以向你展示页面、向你提问，但用不了 Mirador 的其他工具，因为那些工具会在这台电脑上执行操作。",
       "目前只有配置用 API 密钥或 CLAUDE_CODE_OAUTH_TOKEN 登录的 Claude Code Agent，以及模型由 pi 的 models.json 用密钥配置的 pi Agent 能在其中运行。每种 Agent 第一次在其中启动时，Mirador 会安装它的程序。使用其他配置的对话不会启动：请为它选择一个可以运行的配置，或者关闭沙箱。",
-      "自由工作时，Agent 什么都不用请求批准，因为沙箱把它们关在里面；YOLO 也只在沙箱运行时生效。否则每个对话都按其配置的模式请求批准。",
+      workFreelyInTheWorkspacesSandbox,
       "Agent 用来加载设置、指令和 MCP 服务器的文件会被暂扣，会自行运行的文件也是如此：.claude、.mcp.json、CLAUDE.md、AGENTS.md、.codex、opencode.json、.opencode、.pi、.husky、.githooks、.vscode、.pre-commit-config.yaml、lefthook.yml 和 .envrc。沙箱启动时已有的这些文件在其中是只读的；新出现的会立即被还原，由你在发生更改的对话中或在这里允许或丢弃。",
       "Agent 在项目文件夹中更改的其他任何文件，在你自己运行时都可能被执行：测试、脚本、package.json，或者从你的终端提交（这会运行仓库的 Hook）。在那里运行任何东西之前，先检查它们改了什么。",
       "仓库的配置和 Hook 在沙箱中是只读的，项目文件夹内其他仓库的配置和 Hook，以及这些仓库自身配置包含的项目文件夹文件（例如共享的 .gitconfig）也是只读的。沙箱里会改动这些文件的 checkout 会失败，也不能在项目文件夹里新建仓库或名为 HEAD 的文件。Mirador 在工作区中运行 git 时不使用 Hook 和 fsmonitor；在工作区启用沙箱期间以及之后 7 天内，它在项目文件夹或其中任何文件夹里的提交、合并和新工作树也会跳过这些仓库的 Hook。",

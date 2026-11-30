@@ -22,7 +22,7 @@ import type { AppAction, AppState } from "./state.ts";
 
 const words = t.shell.workspaceSandbox;
 
-const switchWords: SandboxSwitchWords = { turnOn: words.turnOn, checking: words.checking, stillAsks: words.profileModeApplies };
+const switchWords: SandboxSwitchWords = { turnOn: words.turnOn, checking: words.checking, stillAsks: words.profileModeApplies, workFreelyMeaning: words.workFreelyMeaning };
 
 const SANDBOX_PAGES: SandboxPage[] = ["general", "network", "activity", "image", "folders"];
 
@@ -187,7 +187,7 @@ export function WorkspaceSandboxDialog({
   ) : null;
   const warningInPage = (page === "general" && pendingOrigin === "work") || (page === "image" && pendingOrigin === "image");
   const pages: Record<SandboxPage, () => React.ReactNode> = {
-    general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} confirmation={pendingOrigin === "work" ? warning : null} />,
+    general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} meaning={switchWords.workFreelyMeaning} confirmation={pendingOrigin === "work" ? warning : null} />,
     network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} othersReachToo={switchWords.othersReachToo} />,
     activity: () => <SandboxNetworkActivityPage owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />,
     image: () => (imageFile ? <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} /> : (

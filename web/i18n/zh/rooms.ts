@@ -4,6 +4,8 @@ const listed = (...parts: (string | false)[]) => parts.filter(Boolean).join("，
 
 const agentsWant = (agents: string[]) => (agents.length === 0 ? "房间里的一个 Agent 想要" : `${agents.join(" 或 ")} 想要`);
 
+const workFreelyInTheRoomsSandbox = "自由工作时，Agent 什么都不用请求批准，因为沙箱把它们关在里面。否则房间的权限预设照常适用，和在这台电脑上一样。";
+
 export const rooms: Messages["rooms"] = {
   rooms: "房间",
   newRoom: "新建房间",
@@ -277,6 +279,8 @@ export const rooms: Messages["rooms"] = {
     },
     workFreely: "Agent 在里面自由工作",
     presetApplies: "房间的权限预设仍然适用",
+    agentPermissions: "Agent 的权限",
+    workFreelyMeaning: workFreelyInTheRoomsSandbox,
     checking: "正在检查这个房间能否使用沙箱…",
     turnsFailUntil: "解决这个问题之前，Agent 的轮次都会失败：",
     kinds: {
@@ -425,7 +429,7 @@ export const rooms: Messages["rooms"] = {
     meaning: [
       "房间的 Claude Code 和 pi Agent 在这台电脑上自己的沙箱里运行：在 Mac 上是一个轻量虚拟机，由 Apple 的 container 工具创建；在 Linux 上是一个 Podman 或 Docker 容器，它与这台电脑共用内核，因此对 Agent 的约束比虚拟机更弱，只有在你允许后才会使用。沙箱能看到工作区、房间的一个文件夹（存放 Agent 的设置和会话），以及你从这台电脑添加的文件夹（只读或读写），看不到这台电脑的其他内容。Agent 通过 Mirador 访问模型，Mirador 会加上配置的密钥，所以密钥从不进入沙箱；它们还能访问 Mirador 的画布。",
       "除此之外，沙箱能访问你在“网络”下选择的范围，经由 Mirador 的 Web 代理，因为它没有自己的网络：SSH、ping 和不使用代理的程序都访问不到外部。更改立即生效，进行中的轮次也不例外，并会断开不再允许的连接。关闭后再开启，沙箱只能访问模型和 Mirador。",
-      "自由工作时，Agent 什么都不用请求批准，因为沙箱把它们关在里面。否则房间的权限预设照常适用，和在这台电脑上一样。",
+      workFreelyInTheRoomsSandbox,
       "Agent 读取设置、指令和 MCP 服务器的文件会被暂扣，会自行运行的文件也一样：.claude、.mcp.json、CLAUDE.md、AGENTS.md、.codex、opencode.json、.opencode、.pi、.husky、.githooks、.vscode、.pre-commit-config.yaml、lefthook.yml 和 .envrc。沙箱启动时已有的这些文件在其中是只读的；新出现的会立即被撤回，由你在房间里批准或丢弃。",
       "Agent 在工作区改动的其他任何文件，在你自己运行时都可能被执行：测试、脚本、package.json，或者在终端里提交（会运行仓库的 Hook）。在那里运行任何东西之前，请先看看它们改了什么。",
       "仓库的配置和 Hook 在沙箱里是只读的，工作区内其他仓库的配置和 Hook，以及这些仓库自身配置包含的工作区文件（例如共享的 .gitconfig）也是只读的。沙箱里会改动这些文件的 checkout 会失败，也不能在工作区里新建仓库或名为 HEAD 的文件。Mirador 在工作区运行 git 时不使用 Hook 和 fsmonitor；在房间开着沙箱期间及之后 7 天内，Mirador 在工作区或其中任何文件夹里的提交、合入和新工作树也不运行这些仓库的 Hook。",

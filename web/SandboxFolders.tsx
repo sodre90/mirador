@@ -6,6 +6,7 @@ import { useDirectoryCompletions } from "./directory-completions.ts";
 import { t } from "./i18n/index.ts";
 import { highlightedCompletion } from "./path-completion.ts";
 import { sandboxBlockerText } from "./problem-text.ts";
+import { RoomSection } from "./RoomSection.tsx";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 
@@ -180,10 +181,9 @@ function AddFolder({ owner, onDone }: { owner: SandboxOwner; onDone: () => void 
  */
 export function SandboxFolderList({ folders: { owner, folders, waiting, running }, homeDir }: { folders: SandboxFolders; homeDir: string }) {
   const [adding, setAdding] = useState(false);
+  const titleId = useId();
   return (
-    <section className="sandbox-folders" aria-label={words.legend}>
-      <h3 className="sandbox-folders-title">{words.legend}</h3>
-      <p className="hint">{words.lead}</p>
+    <RoomSection className="sandbox-folders" title={words.legend} titleId={titleId} meaning={words.lead}>
       {folders.length > 0 && (
         <ul className="sandbox-folder-rows">
           {folders.map((folder) => (
@@ -207,6 +207,6 @@ export function SandboxFolderList({ folders: { owner, folders, waiting, running 
           {words.add}
         </button>
       )}
-    </section>
+    </RoomSection>
   );
 }

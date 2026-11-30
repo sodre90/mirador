@@ -27,11 +27,25 @@ export function MeaningMark({ of, text }: { of: string; text: Meaning }) {
 }
 
 /** A heading of a room's settings, with what it means beside it and what is done there at its end, and the settings under it. */
-export function RoomSection({ title, meaning, action, children }: { title: string; meaning?: Meaning; action?: ReactNode; children: ReactNode }) {
+export function RoomSection({
+  title,
+  titleId,
+  meaning,
+  action,
+  className,
+  children,
+}: {
+  title: string;
+  titleId?: string;
+  meaning?: Meaning;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="room-section">
+    <section className={className ? `room-section ${className}` : "room-section"} aria-labelledby={titleId}>
       <div className="room-section-heading">
-        <h3>{title}</h3>
+        <h3 id={titleId}>{title}</h3>
         {meaning && <MeaningMark of={title} text={meaning} />}
         {action && <span className="room-section-action">{action}</span>}
       </div>

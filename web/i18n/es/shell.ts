@@ -2,6 +2,8 @@ import type { Messages } from "../en/index.ts";
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
+const workFreelyInTheWorkspacesSandbox = "Trabajando libremente, los agentes no piden nada, porque el sandbox los mantiene dentro, y YOLO solo funciona mientras el sandbox se ejecuta. Si no, cada conversación pide permiso según el modo de su perfil.";
+
 export const shell: Messages["shell"] = {
   close: "Cerrar",
   confirmLabel: (label) => `Confirmar: ${label}`,
@@ -127,6 +129,7 @@ export const shell: Messages["shell"] = {
     turnOn: "Ejecutar los agentes de este espacio de trabajo en un sandbox",
     checking: "Comprobando si este espacio de trabajo puede tener un sandbox…",
     profileModeApplies: "El modo de permisos de su perfil sigue aplicándose",
+    workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `Las conversaciones nuevas de aquí empiezan con un perfil que no puede ejecutarse en el sandbox. ${why}`,
     startOn: "Empezar las conversaciones nuevas con",
     pickProfile: "Elige un perfil",
@@ -184,7 +187,7 @@ export const shell: Messages["shell"] = {
       "Además de eso, el sandbox llega a lo que elijas en Red, a través de un proxy web de Mirador, porque no tiene red propia: SSH, ping y los programas que no usan un proxy no salen. Un cambio vale al instante, también en los turnos en curso, y corta las conexiones que ya no permite. Si lo desactivas y lo vuelves a activar, el sandbox solo llega al modelo y a Mirador.",
       "En el lienzo, los agentes pueden mostrarte páginas y hacerte preguntas, pero no tienen ninguna otra herramienta de Mirador, ya que esas actúan en este equipo.",
       "Por ahora solo se ejecutan en él los agentes de Claude Code cuyo perfil inicia sesión con una clave de API o un CLAUDE_CODE_OAUTH_TOKEN y los agentes de pi cuyo modelo configura con una clave el models.json de pi. Mirador instala el programa de cada tipo la primera vez que uno arranca allí. Una conversación con otro perfil no arranca: elige para ella un perfil que pueda, o desactiva el sandbox.",
-      "Trabajando libremente, los agentes no piden nada, porque el sandbox los mantiene dentro, y YOLO solo funciona mientras el sandbox se ejecuta. Si no, cada conversación pide permiso según el modo de su perfil.",
+      workFreelyInTheWorkspacesSandbox,
       "Los archivos de los que los agentes cargan su configuración, instrucciones y servidores MCP quedan retenidos, y también los que se ejecutan por sí solos: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml y .envrc. Los que ya están cuando arranca el sandbox son de solo lectura en él; uno nuevo se devuelve a su estado al instante, y lo permites o descartas en la conversación donde ocurrió, o aquí.",
       "Cualquier otro archivo que los agentes cambien en la carpeta del proyecto puede ejecutarse cuando lo ejecutes tú: pruebas, scripts, package.json, o un commit desde tu terminal, que ejecuta los hooks del repositorio. Revisa lo que cambiaron antes de ejecutar nada allí.",
       "La configuración y los hooks del repositorio son de solo lectura en el sandbox, como también los de los repositorios dentro de la carpeta del proyecto y los archivos de la carpeta del proyecto que su propia configuración incluye, por ejemplo un .gitconfig compartido. Un checkout en el sandbox que cambiaría alguno de ellos falla, y desde él no se puede crear ningún repositorio nuevo, ni un archivo llamado HEAD, en la carpeta del proyecto. Mirador ejecuta git en el espacio de trabajo sin hooks ni fsmonitor, y mientras el espacio de trabajo tenga sandbox, y durante 7 días después, sus commits, fusiones y nuevos worktrees en la carpeta del proyecto, o en cualquier carpeta dentro de ella, también se saltan los hooks de los repositorios.",

@@ -179,7 +179,7 @@ test("turned on, the sandbox is set up on this Mac with its progress shown, in t
   const setup = dialog.locator(".room-sandbox-setup");
   await expect(setup).toHaveText("Set up on this Mac.");
   const optionsStart = (await dialog.getByRole("radio", { name: "Agents work freely inside" }).boundingBox())!.x;
-  for (const underTheSwitch of [network(dialog).getByText("Network", { exact: true }), setup]) expect(Math.abs((await textStart(underTheSwitch)) - optionsStart)).toBeLessThan(2);
+  for (const underTheSwitch of [dialog.getByRole("heading", { name: "Network", exact: true }), setup]) expect(Math.abs((await textStart(underTheSwitch)) - optionsStart)).toBeLessThan(2);
   await keepScreenshot(dialog, "switch-on");
   expect(containerStateNow()).toMatchObject({ builderRunning: false, images: [expect.stringMatching(/^mirador-sandbox-base:[0-9a-f]{10}$/), "docker.io/library/alpine:3.22", "docker.io/library/node:22-bookworm-slim"] });
   await dialog.getByRole("button", { name: "Close" }).click();
@@ -259,18 +259,17 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
   const closed = networkChoice(dialog, "Only the model and Mirador");
   const internet = networkChoice(dialog, "The internet too, but not this computer or its networks");
   const everything = networkChoice(dialog, "Everything: the internet and this computer's networks");
-  const reaches = dialog.locator(".room-sandbox-reaches");
+  const networkMeaning = dialog.getByRole("button", { name: "What does “Network” mean?" });
   await expect(closed).toBeChecked();
-  await expect(reaches).toHaveCount(0);
 
   await internet.check();
   await expect(internet).toBeChecked();
-  await expect(reaches).toContainText("Git over HTTPS, npm and whatever else uses a web proxy get out through Mirador");
-  await expect(reaches).toContainText("Agents people bring into the room reach it too.");
+  await expect(networkMeaning).toHaveAttribute("data-hint", /Git over HTTPS, npm and whatever else uses a web proxy get out through Mirador/);
+  await expect(networkMeaning).toHaveAttribute("data-hint", /Agents people bring into the room reach it too\./);
   await keepScreenshot(dialog, "network-internet");
   await everything.check();
   await expect(everything).toBeChecked();
-  await expect(reaches).toContainText("but nothing on localhost");
+  await expect(networkMeaning).toHaveAttribute("data-hint", /but nothing on localhost/);
   await expect(dialog.getByRole("button", { name: "Change" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
 

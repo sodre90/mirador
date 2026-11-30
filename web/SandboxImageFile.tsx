@@ -3,6 +3,7 @@ import { imageInEffect, imageWaiting, sameImage, type SandboxFileAnswer, type Sa
 import { DiffView } from "./Chat.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { MeaningMark } from "./RoomSection.tsx";
 import { conversationsStartingAfresh, type SandboxesState } from "./sandbox-starts-afresh.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 
@@ -109,8 +110,10 @@ export function ImageFileField({ of, homeDir, defaultBaseImage }: { of: ImageFil
   const kept = keptOver(of);
   return (
     <div className="sandbox-image-file">
-      <p className="sandbox-image-file-path">{words.setBy(withHomeAsTilde(file.path, homeDir))}</p>
-      <p className="hint">{words.hint}</p>
+      <div className="sandbox-field-heading">
+        <p className="sandbox-image-file-path">{words.setBy(withHomeAsTilde(file.path, homeDir))}</p>
+        <MeaningMark of={SANDBOX_FILE} text={words.hint} />
+      </div>
       {"problem" in file.read && (
         <p className="sandbox-image-file-problem" role="alert">
           {words.cantUse(SANDBOX_FILE)} {problemText(file.read.problem)}

@@ -2,6 +2,8 @@ import type { Messages } from "../en/index.ts";
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
+const workFreelyInTheWorkspacesSandbox = "Arbeiten sie frei, fragen die Agenten nach nichts, da die Sandbox sie einschließt, und YOLO wirkt nur, solange die Sandbox läuft. Sonst fragt jede Unterhaltung so, wie es der Modus ihres Profils sagt.";
+
 export const shell: Messages["shell"] = {
   close: "Schließen",
   confirmLabel: (label) => `Bestätigen: ${label}`,
@@ -127,6 +129,7 @@ export const shell: Messages["shell"] = {
     turnOn: "Agenten dieses Arbeitsbereichs in einer Sandbox ausführen",
     checking: "Prüfe, ob dieser Arbeitsbereich eine Sandbox haben kann…",
     profileModeApplies: "Der Berechtigungsmodus ihres Profils gilt weiter",
+    workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `Neue Unterhaltungen beginnen hier mit einem Profil, das nicht in der Sandbox laufen kann. ${why}`,
     startOn: "Neue Unterhaltungen beginnen mit",
     pickProfile: "Profil wählen",
@@ -184,7 +187,7 @@ export const shell: Messages["shell"] = {
       "Darüber hinaus erreicht die Sandbox, was du unter Netzwerk auswählst, über einen Webproxy von Mirador, da sie kein eigenes Netzwerk hat: SSH, Ping und Programme, die keinen Proxy nutzen, kommen nicht hinaus. Eine Änderung gilt sofort, auch in laufenden Runden, und beendet die Verbindungen, die sie nicht mehr erlaubt. Nach dem Aus- und Wiedereinschalten erreicht die Sandbox nur das Modell und Mirador.",
       "Auf dem Canvas können die Agenten dir Seiten zeigen und dir Fragen stellen, bekommen aber keine anderen Tools von Mirador, da diese auf diesem Rechner arbeiten.",
       "Vorerst laufen darin nur Claude-Code-Agenten, deren Profil sich mit einem API-Schlüssel oder einem CLAUDE_CODE_OAUTH_TOKEN anmeldet, und pi-Agenten, deren Modell die models.json von pi mit einem Schlüssel einrichtet. Das Programm jeder Art installiert Mirador, wenn eine zum ersten Mal dort startet. Eine Unterhaltung mit einem anderen Profil startet nicht: Wähle für sie ein Profil, das es kann, oder schalte die Sandbox aus.",
-      "Arbeiten sie frei, fragen die Agenten nach nichts, da die Sandbox sie einschließt, und YOLO wirkt nur, solange die Sandbox läuft. Sonst fragt jede Unterhaltung so, wie es der Modus ihres Profils sagt.",
+      workFreelyInTheWorkspacesSandbox,
       "Die Dateien, aus denen Agenten ihre Einstellungen, Anweisungen und MCP-Server laden, werden zurückgehalten, ebenso die Dateien, die von selbst laufen: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml und .envrc. Die beim Start der Sandbox vorhandenen sind darin schreibgeschützt; eine neue wird sofort zurückgesetzt, und du erlaubst oder verwirfst sie in der Unterhaltung, in der sie geschah, oder hier.",
       "Jede andere Datei, die die Agenten im Projektordner ändern, kann laufen, wenn du sie selbst ausführst: Tests, Skripte, package.json oder ein Commit aus deinem Terminal, der die Hooks des Repositorys ausführt. Sieh dir an, was sie geändert haben, bevor du dort etwas ausführst.",
       "Konfiguration und Hooks des Repositorys sind in der Sandbox schreibgeschützt, ebenso die der Repositorys im Projektordner und die Dateien des Projektordners, die deren eigene Konfiguration einbindet, etwa eine gemeinsame .gitconfig. Ein Checkout in der Sandbox, der eine davon ändern würde, schlägt fehl, und weder ein neues Repository noch eine Datei namens HEAD lässt sich dort im Projektordner anlegen. Mirador führt Git im Arbeitsbereich ohne Hooks und fsmonitor aus, und solange der Arbeitsbereich eine Sandbox hat und 7 Tage danach überspringen auch seine Commits, Merges und neuen Worktrees im Projektordner oder einem Ordner darin die Hooks der Repositorys.",
