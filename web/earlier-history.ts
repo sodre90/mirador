@@ -14,27 +14,45 @@ export interface EarlierHistory {
 export function useEarlierHistory({ conversationId, events, hasEarlier }: OpenConversation): EarlierHistory {
   const [asked, setAsked] = useState<{ requestId: string; conversationId: string; beforeSeq: number } | null>(null);
   const firstSeq = events[0]?.seq;
-  const loading = asked !== null && asked.conversationId === conversationId && asked.beforeSeq === firstSeq;
-  // The listener reads the request it waits on from a ref, and is subscribed once: a listener that
-  // waited for the effect of `asked` would miss an answer that arrives before that effect runs, and
-  // the part would then stay loading, with every later ask refused, for the rest of the page's life.
   const waitingFor = useRef(asked);
-  waitingFor.current = asked;
+  const isWaitingHere = (current: typeof asked) => current !== null && current.conversationId === conversationId && current.beforeSeq === firstSeq;
+  const loading = isWaitingHere(asked);
+  if (waitingFor.current !== null && !isWaitingHere(waitingFor.current)) waitingFor.current = asked;
+  // The listener reads the request it waits on from a ref updated synchronously in `load()`, so
+  // concurrent triggers in the same tick don't send a duplicate request and a fast reply before
+  // render still clears it.
   useEffect(
     () =>
       connection.onMessage((message) => {
-        if (message.type === "conversation.earlier" && message.requestId === waitingFor.current?.requestId) setAsked(null);
+        if (message.type === "conversation.earlier" && message.requestId === waitingFor.current?.requestId) {
+          waitingFor.current = null;
+          setAsked(null);
+        }
       }),
     [],
   );
   // A request the socket dropped under is never answered, and the reconnect brings the same newest part again.
-  useEffect(() => connection.onStatus((status) => status !== "open" && setAsked(null)), []);
+  useEffect(
+    () =>
+      connection.onStatus((status) => {
+        if (status !== "open") {
+          waitingFor.current = null;
+          setAsked(null);
+        }
+      }),
+    [],
+  );
 
   const load = (reaching?: number) => {
-    if (!hasEarlier || firstSeq === undefined || loading) return false;
+    if (!hasEarlier || firstSeq === undefined || loading || isWaitingHere(waitingFor.current)) return false;
     const requestId = crypto.randomUUID();
-    if (!connection.send({ type: "conversation.load-earlier", requestId, conversationId, beforeSeq: firstSeq, ...(reaching !== undefined && { reaching }) })) return false;
-    setAsked({ requestId, conversationId, beforeSeq: firstSeq });
+    const request = { requestId, conversationId, beforeSeq: firstSeq };
+    waitingFor.current = request;
+    if (!connection.send({ type: "conversation.load-earlier", requestId, conversationId, beforeSeq: firstSeq, ...(reaching !== undefined && { reaching }) })) {
+      waitingFor.current = null;
+      return false;
+    }
+    setAsked(request);
     return true;
   };
   return { available: hasEarlier, loading, load };

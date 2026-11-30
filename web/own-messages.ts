@@ -62,11 +62,13 @@ export function useOwnMessageSteps({
   takesSteps: boolean;
 }) {
   const keyToShow = useRef<string | null>(null);
+  const lastShownKey = useRef<string | null>(null);
   /** A step pressed at a moment the page could not take it: its entries were still being drawn, or the part holding it was on its way. */
   const pendingStep = useRef<MessageStep | null>(null);
 
-  const show = (element: HTMLElement, entry: HTMLElement) => {
+  const show = (element: HTMLElement, entry: HTMLElement, key: string) => {
     element.scrollTop = topIn(element, entry) - READING_LINE;
+    lastShownKey.current = key;
     rememberPlace();
     flash(entry);
   };
@@ -79,9 +81,16 @@ export function useOwnMessageSteps({
       pendingStep.current = direction;
       return;
     }
-    const places = timeline.flatMap((block, index) => (isOwn(block) ? [{ index, top: index < firstLoaded ? null : topIn(element, drawn[index - firstLoaded]!) }] : []));
-    const target = ownMessageAway(places, element.scrollTop + READING_LINE, direction);
-    if (target?.top != null) return show(element, drawn[target.index - firstLoaded]!);
+    const readingLine = element.scrollTop + READING_LINE;
+    const places = timeline.flatMap((block, index) => {
+      if (!isOwn(block)) return [];
+      const top = index < firstLoaded ? null : topIn(element, drawn[index - firstLoaded]!);
+      // Small scroll-anchor drift across a part load must not re-pick the message already sitting at the reading line.
+      if (top !== null && block.key === lastShownKey.current && Math.abs(top - readingLine) < 8) return [];
+      return [{ index, top }];
+    });
+    const target = ownMessageAway(places, readingLine, direction);
+    if (target?.top != null) return show(element, drawn[target.index - firstLoaded]!, timeline[target.index]!.key);
     if (target) {
       keyToShow.current = timeline[target.index]!.key;
       return loadFrom(target.index);
@@ -109,8 +118,9 @@ export function useOwnMessageSteps({
       else if (index >= firstLoaded) {
         const entry = drawnEntries(element)[index - firstLoaded];
         if (entry) {
+          const shownKey = keyToShow.current;
           keyToShow.current = null;
-          return show(element, entry);
+          show(element, entry, shownKey);
         }
       }
     }
