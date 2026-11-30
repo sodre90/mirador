@@ -267,6 +267,8 @@ export class HarnessProcess {
   }
 
   async canSteer() {
+    // opencode 2.4 advertises _session/steering, but can answer "injected" and record the message as a turn ends without answering it or reporting it unread.
+    if (this.spec.id === "opencode") return false;
     const capabilities = await this.initialized;
     return (capabilities?._meta?.steering as { supported?: unknown } | undefined)?.supported === true;
   }

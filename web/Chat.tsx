@@ -2216,7 +2216,7 @@ function Composer({
     setText((current) => joinDrafts(current, restoredText));
     textarea.current?.focus();
   };
-  const afterTurnFor = (event: KeyboardEvent<HTMLTextAreaElement>) => (enterWhileBusy === "after-turn") !== event.altKey;
+  const afterTurnFor = (event: KeyboardEvent<HTMLTextAreaElement>) => !canSteer || (enterWhileBusy === "after-turn") !== event.altKey;
   const slashCommands = useSlashCommandMenu({
     conversationId: conversation.id,
     harness: conversation.harness,

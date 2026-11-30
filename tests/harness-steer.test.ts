@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HarnessId } from "../shared/model.ts";
 import { HarnessProcess } from "../host/acp/harness.ts";
 
 /** Answers initialize, advertising steering or not, and every steer with `outcome`. */
@@ -20,12 +21,12 @@ process.stdin.on("data", (chunk) => {
 process.stdin.resume();
 `;
 
-function harnessRunning(agentSource: string) {
+function harnessRunning(agentSource: string, id: HarnessId = "claude") {
   const directory = mkdtempSync(join(tmpdir(), "mirador-harness-steer-"));
   const script = join(directory, "agent.js");
   writeFileSync(script, agentSource);
   return new HarnessProcess(
-    { id: "claude", label: "Test", logName: "test", command: [process.execPath, script], environment: {}, prelaunch: "", startsOneAtATime: false },
+    { id, label: "Test", logName: "test", command: [process.execPath, script], environment: {}, prelaunch: "", startsOneAtATime: false },
     { onSessionUpdate: () => {}, onPermissionRequest: async () => ({ outcome: { outcome: "cancelled" } } as never), onElicitationRequest: async () => ({ action: "cancel" }), onExit: () => {} },
     directory,
   );
@@ -42,6 +43,14 @@ describe("HarnessProcess.steer", () => {
   test("says the agent cannot steer when it does not advertise steering", async () => {
     const harness = harnessRunning(agentSteeringWith(false, "injected"));
     await harness.start();
+    expect(await harness.steer("session", [{ type: "text", text: "also this" }])).toBe("unsupported");
+    await harness.stop();
+  }, 15_000);
+
+  test("does not steer into opencode even when it advertises steering", async () => {
+    const harness = harnessRunning(agentSteeringWith(true, "injected"), "opencode");
+    await harness.start();
+    expect(await harness.canSteer()).toBe(false);
     expect(await harness.steer("session", [{ type: "text", text: "also this" }])).toBe("unsupported");
     await harness.stop();
   }, 15_000);
