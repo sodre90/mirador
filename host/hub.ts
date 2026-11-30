@@ -164,6 +164,10 @@ export class Hub {
     (socket.data.role === "notifier" ? this.notifiers : this.sockets).add(socket);
   }
 
+  isConnected(socket: BrowserSocket) {
+    return this.sockets.has(socket);
+  }
+
   remove(socket: BrowserSocket) {
     this.sockets.delete(socket);
     this.notifiers.delete(socket);
