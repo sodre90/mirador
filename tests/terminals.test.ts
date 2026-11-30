@@ -667,3 +667,45 @@ test("closing a conversation's agent programs ends its sign-in and panel tabs, a
   const left = await tabsOnceSettled(browser.received, (tabs) => tabs.length === 2);
   expect(left.map(({ id }) => id).sort()).toEqual([follow.tabId, shellTab.tabId].sort());
 });
+
+test("openOnceFolderReady shares one shell across new-tab requests from the same window while waiting, and keeps splits separate", async () => {
+  const browser = fakeBrowser();
+  terminals.attach(browser.socket, "c1");
+  const { promise: folderReady, resolve: ready } = Promise.withResolvers<void>();
+
+  const first = terminals.openOnceFolderReady(browser.socket, "c1", folderReady, 80, 24);
+  const second = terminals.openOnceFolderReady(browser.socket, "c1", folderReady, 80, 24);
+  ready();
+
+  const [openedFirst, openedSecond] = await Promise.all([first, second]);
+  expect(openedFirst).not.toBeNull();
+  expect(openedSecond).toEqual(openedFirst);
+  expect(lastTabs(browser.received)?.length).toBe(1);
+
+  const { promise: splitReady, resolve: finishSplit } = Promise.withResolvers<void>();
+  const split = terminals.openOnceFolderReady(browser.socket, "c1", splitReady, 80, 24, beside(openedFirst!.terminalId));
+  finishSplit();
+  const openedSplit = await split;
+  expect(openedSplit).not.toBeNull();
+  expect(openedSplit!.tabId).toBe(openedFirst!.tabId);
+  expect(openedSplit!.terminalId).not.toBe(openedFirst!.terminalId);
+  expect(lastTabs(browser.received)?.[0]?.terminals.length).toBe(2);
+});
+
+test("openOnceFolderReady opens nothing if the window disconnects or leaves the conversation before the folder is ready", async () => {
+  const leaving = fakeBrowser();
+  const closing = fakeBrowser();
+  terminals.attach(leaving.socket, "c1");
+  terminals.attach(closing.socket, "c1");
+  const { promise: folderReady, resolve: ready } = Promise.withResolvers<void>();
+
+  const whileLeaving = terminals.openOnceFolderReady(leaving.socket, "c1", folderReady, 80, 24);
+  const whileClosing = terminals.openOnceFolderReady(closing.socket, "c1", folderReady, 80, 24);
+  terminals.attach(leaving.socket, null);
+  hub.remove(closing.socket);
+  ready();
+
+  expect(await whileLeaving).toBeNull();
+  expect(await whileClosing).toBeNull();
+  expect(store.listTerminalTabs("c1")).toEqual([]);
+});

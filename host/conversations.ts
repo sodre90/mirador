@@ -599,6 +599,7 @@ export class ConversationService {
   private readonly checkpoints: Checkpoints;
   private readonly worktrees: Worktrees;
   private readonly worktreesBeingMade = new Map<string, Promise<void>>();
+  private readonly worktreeSetupCommands = new Map<string, string>();
   readonly changes: Changes;
   /** While the host stops or restarts, messages wait in the queue for the next host, and turns it ends are not the agent's failures. */
   private stopping = false;
@@ -2059,7 +2060,6 @@ export class ConversationService {
     this.sessions.forget(conversationId);
     this.subagentSessions.forget(conversationId);
     const runtime = this.runtimes.get(conversationId);
-    if (runtime?.setupCommandId) this.commands.stop(runtime.setupCommandId);
     const wasRunning = runtime?.running ?? false;
     this.asyncTasks.forget(conversationId);
     if (runtime) {
@@ -2088,8 +2088,12 @@ export class ConversationService {
     this.hub.broadcast({ type: "conversation.deleted", conversationId });
     this.announceWaiting();
     if (wasRunning) this.announceRunningTurnsCount();
-    if (workspace && conversation.worktree && this.store.conversationsInWorktree(conversation.worktree.id).length === 0)
-      this.removeWorktree(workspace, conversation.worktree, keepsUncommittedWork, keepsUnmergedBranch).catch((error: unknown) => console.error(`could not remove the worktree ${conversation.worktree?.root}:`, error));
+    if (conversation.worktree && this.store.conversationsInWorktree(conversation.worktree.id).length === 0) {
+      const setupCommandId = this.worktreeSetupCommands.get(conversation.worktree.id);
+      if (setupCommandId) this.commands.stop(setupCommandId);
+      if (workspace)
+        this.removeWorktree(workspace, conversation.worktree, keepsUncommittedWork, keepsUnmergedBranch).catch((error: unknown) => console.error(`could not remove the worktree ${conversation.worktree?.root}:`, error));
+    }
   }
 
   private async removeWorktree(workspace: Workspace, worktree: ConversationWorktree, keepsUncommittedWork: boolean, keepsUnmergedBranch: boolean) {
@@ -3490,11 +3494,30 @@ export class ConversationService {
 
   /** Before the agent of a worktree conversation first starts, the worktree is made and set up; a turn waiting for that is starting meanwhile. */
   private async prepareWorktree(conversationId: string, worktree: ConversationWorktree) {
+    const owner = this.conversationInWorktree(conversationId, worktree.id);
+    if (!owner) throw new HostProblemError({ code: "conversation-deleted-while-opening" });
+    const notified = new Set<string>([owner.id]);
     try {
-      await this.makeWorktree(this.get(conversationId), worktree);
+      await this.makeWorktree(owner, worktree, notified);
     } finally {
-      if (this.isBusyWithItsWorktree(conversationId)) this.setStatus(conversationId, this.runtime(conversationId).running ? "starting" : "idle");
+      notified.forEach((id) => {
+        if (this.isBusyWithItsWorktree(id)) this.setStatus(id, this.runtime(id).running ? "starting" : "idle");
+      });
     }
+  }
+
+  private conversationInWorktree(preferredId: string, worktreeId: string): Conversation | undefined {
+    const preferred = this.store.findConversation(preferredId);
+    if (preferred) return preferred;
+    const remaining = this.store.conversationsInWorktree(worktreeId)[0];
+    return remaining ? this.store.findConversation(remaining) : undefined;
+  }
+
+  /** Shows worktree progress only when the conversation isn't already running a turn or showing an error. */
+  private setWorktreeBusy(conversationId: string, busyWith: "making-worktree" | "setting-up-worktree") {
+    const current = this.statusOverrides.get(conversationId)?.status;
+    if (current === "running" || current === "error") return;
+    this.setBusy(conversationId, busyWith);
   }
 
   /** Only the status the worktree's making set goes back: a turn running or an error shown meanwhile stays. */
@@ -3508,28 +3531,37 @@ export class ConversationService {
    * so its output is there to read. The agent starts when the command ends, however it ends, and hears of it with the
    * next message only when it failed.
    */
-  private async makeWorktree(conversation: Conversation, worktree: ConversationWorktree) {
+  private async makeWorktree(conversation: Conversation, worktree: ConversationWorktree, notified: Set<string>) {
     const workspace = this.existingWorkspace(conversation.workspaceId);
-    this.setBusy(conversation.id, "making-worktree");
+    this.setWorktreeBusy(conversation.id, "making-worktree");
     await this.worktrees.make(workspace, worktree, { ownersHooks: !this.hooksOffIn(workspace, worktree) });
     await this.refuseWorktreeLeftBehind(workspace, worktree);
-    if (!workspace.worktreeSetup || !this.store.hasConversation(conversation.id)) return;
-    this.setBusy(conversation.id, "setting-up-worktree");
-    const environment = { ...(await profileEnvironmentOnceRead(this.profileOf(conversation))), MIRADOR_WORKSPACE: workspace.path };
+    if (!workspace.worktreeSetup) return;
+    const setupOwner = this.conversationInWorktree(conversation.id, worktree.id);
+    if (!setupOwner) return;
+    notified.add(setupOwner.id);
+    this.setWorktreeBusy(setupOwner.id, "setting-up-worktree");
+    const environment = { ...(await profileEnvironmentOnceRead(this.profileOf(setupOwner))), MIRADOR_WORKSPACE: workspace.path };
+    await this.refuseWorktreeLeftBehind(workspace, worktree);
     let setupCommandId: string | undefined;
     let succeeded = false;
-    const runtime = this.runtimes.get(conversation.id);
-    await this.commands.run(workspace.worktreeSetup, worktree.folder, environment, (event) => {
-      if (event.type === "user-command") {
-        setupCommandId = event.commandId;
-        if (runtime) runtime.setupCommandId = setupCommandId;
-      }
-      if (event.type === "user-command-ended") succeeded = event.exitCode === 0;
-      this.append(conversation.id, event);
-    });
-    if (runtime) runtime.setupCommandId = undefined;
+    const runtime = this.runtimes.get(setupOwner.id);
+    try {
+      await this.commands.run(workspace.worktreeSetup, worktree.folder, environment, (event) => {
+        if (event.type === "user-command") {
+          setupCommandId = event.commandId;
+          this.worktreeSetupCommands.set(worktree.id, setupCommandId);
+          if (runtime) runtime.setupCommandId = setupCommandId;
+        }
+        if (event.type === "user-command-ended") succeeded = event.exitCode === 0;
+        this.append(setupOwner.id, event);
+      });
+    } finally {
+      this.worktreeSetupCommands.delete(worktree.id);
+      if (runtime) runtime.setupCommandId = undefined;
+    }
     await this.refuseWorktreeLeftBehind(workspace, worktree);
-    if (succeeded && setupCommandId && this.store.hasConversation(conversation.id)) this.dropCommandOutputs(conversation.id, [setupCommandId]);
+    if (succeeded && setupCommandId && this.store.hasConversation(setupOwner.id)) this.dropCommandOutputs(setupOwner.id, [setupCommandId]);
   }
 
   /** A worktree whose conversations were all deleted while it was being made goes, rather than stay with none. */

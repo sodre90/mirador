@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { commandShell, findGitBash, findPowerShell, shellInvocation } from "../host/command-shell.ts";
 import { addWorkspace, addWorkspaceFromSidebar, callCanvasTool, checkedOutText, clickWorkspaceButton, createProfile, lastAgentMessage, removeWorkspace as removeWorkspaceCard, sendMessage, signIn, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
-import { scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
+import { foldersOnPath, programIn, scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
 
 const home = scratchPath("worktrees-home");
 const notARepository = scratchPath("worktrees-plain");
@@ -296,7 +297,14 @@ test("one conversation starts in the other place, a clean worktree goes without 
 function setupWaitingFor(gate: string) {
   const script = join(host.root, "setup-waits.mjs");
   writeFileSync(script, `import { existsSync } from "node:fs";\nconst wait = setInterval(() => existsSync(${JSON.stringify(gate)}) && clearInterval(wait), 50);\n`);
-  return `${process.platform === "win32" ? "& " : ""}"${process.execPath}" "${script}"`;
+  const which = (name: string) => programIn(foldersOnPath(), name) ?? null;
+  const setupShell = commandShell(() => "/bin/sh", process.env, {
+    windows: {
+      gitBash: (environment) => findGitBash(environment, existsSync, which),
+      powershell: (environment) => findPowerShell(environment, which),
+    },
+  });
+  return shellInvocation(setupShell, [process.execPath, script]);
 }
 
 async function setSetupCommand(page: Page, command: string) {
@@ -315,32 +323,38 @@ test("a terminal asked for while its conversation's worktree is still being set 
   await signIn(page, host);
   const setup = setupWaitingFor(gate);
   const previousSetup = await setSetupCommand(page, setup);
+  try {
+    await startNewConversation(page, host.projectDir);
+    await expect(page.locator(".timeline:visible .user-command", { hasText: "setup-waits.mjs" })).toBeVisible({ timeout: 60_000 });
+    const terminalTabs = page.locator(".terminal-pane").getByRole("tab");
+    await page.getByRole("button", { name: "Show terminal" }).click();
+    // Wait until the first attach listed empty tabs and sent its terminal.open before hiding and re-showing.
+    await expect(page.locator(".terminal-pane").getByRole("button", { name: "Start a shell" })).toBeVisible();
+    await page.getByRole("button", { name: "Hide terminal" }).click();
+    await page.getByRole("button", { name: "Show terminal" }).click();
+    await expect(page.locator(".terminal-pane").getByRole("button", { name: "Start a shell" })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByText(/so a terminal can't open in it/)).toHaveCount(0);
+    await expect(terminalTabs, "no shell starts before the setup command ends").toHaveCount(0);
 
-  await startNewConversation(page, host.projectDir);
-  await expect(page.locator(".timeline:visible .user-command", { hasText: "setup-waits.mjs" })).toBeVisible({ timeout: 60_000 });
-  const terminalTabs = page.locator(".terminal-pane").getByRole("tab");
-  await page.getByRole("button", { name: "Show terminal" }).click();
-  await page.getByRole("button", { name: "Hide terminal" }).click();
-  await page.getByRole("button", { name: "Show terminal" }).click();
-  await page.waitForTimeout(500);
-  await expect(page.getByText(/so a terminal can't open in it/)).toHaveCount(0);
-  await expect(terminalTabs, "no shell starts before the setup command ends").toHaveCount(0);
+    writeFileSync(gate, "");
+    await expect(terminalTabs).toHaveCount(1, { timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await expect(terminalTabs, "the shells asked for meanwhile are one").toHaveCount(1);
+    await page.locator(".terminal-pane .xterm").click();
+    await page.keyboard.type("pwd");
+    await page.keyboard.press("Enter");
+    const folder = await agentFolder(page);
+    const root = gitIn(folder, "rev-parse", "--show-toplevel");
+    await expect(page.locator(".terminal-pane .xterm-rows")).toContainText(basename(root));
 
-  writeFileSync(gate, "");
-  await expect(terminalTabs).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForTimeout(500);
-  await expect(terminalTabs, "the shells asked for meanwhile are one").toHaveCount(1);
-  await page.locator(".terminal-pane .xterm").click();
-  await page.keyboard.type("pwd");
-  await page.keyboard.press("Enter");
-  const folder = await agentFolder(page);
-  const root = gitIn(folder, "rev-parse", "--show-toplevel");
-  await expect(page.locator(".terminal-pane .xterm-rows")).toContainText(basename(root));
-
-  await page.getByRole("button", { name: "Hide terminal" }).click();
-  await deleteSelectedConversation(page);
-  await expect.poll(() => existsSync(root)).toBe(false);
-  await setSetupCommand(page, previousSetup);
+    await page.getByRole("button", { name: "Hide terminal" }).click();
+    await deleteSelectedConversation(page);
+    await expect.poll(() => existsSync(root)).toBe(false);
+  } finally {
+    writeFileSync(gate, "");
+    await setSetupCommand(page, previousSetup);
+  }
 });
 
 test("deleting a workspace's older conversations together asks in the same prompt before their worktrees' uncommitted files go", async ({ page }) => {

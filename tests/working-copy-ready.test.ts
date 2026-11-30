@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../host/config.ts";
+import { loginShell } from "../host/acp/environment.ts";
+import { commandShell, shellInvocation } from "../host/command-shell.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
@@ -11,11 +13,19 @@ import { Store } from "../host/store.ts";
 import type { Conversation } from "../shared/model.ts";
 
 let scratch: string;
+const originalShell = process.env.SHELL;
+const cleanups: (() => Promise<unknown>)[] = [];
 
 beforeEach(async () => {
+  if (process.platform !== "win32") process.env.SHELL = "/bin/sh";
   scratch = await realpath(await mkdtemp(join(tmpdir(), "working-copy-ready-")));
 });
-afterEach(() => rm(scratch, { recursive: true, force: true }));
+afterEach(async () => {
+  while (cleanups.length > 0) await cleanups.pop()!();
+  if (originalShell === undefined) delete process.env.SHELL;
+  else process.env.SHELL = originalShell;
+  await rm(scratch, { recursive: true, force: true });
+});
 
 async function git(directory: string, args: string[]) {
   const child = Bun.spawn(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -44,6 +54,7 @@ async function worktreeWorkspace() {
   await git(project, ["commit", "-qm", "base"]);
 
   const runs = join(scratch, "setup-runs");
+  const finished = join(scratch, "setup-finished");
   const gate = join(scratch, "gate");
   const setup = join(scratch, "setup.ts");
   writeFileSync(
@@ -51,9 +62,10 @@ async function worktreeWorkspace() {
     `import { appendFileSync, existsSync } from "node:fs";
 appendFileSync(${JSON.stringify(runs)}, "run\\n");
 while (!existsSync(${JSON.stringify(gate)})) await Bun.sleep(20);
+appendFileSync(${JSON.stringify(finished)}, "done\\n");
 `,
   );
-  const command = `${process.platform === "win32" ? "& " : ""}"${process.execPath}" "${setup}"`;
+  const command = shellInvocation(commandShell(loginShell, process.env), [process.execPath, setup]);
 
   const store = new Store(":memory:");
   store.saveProfile({ id: "helper", name: "Helper", harness: "opencode", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
@@ -71,10 +83,15 @@ while (!existsSync(${JSON.stringify(gate)})) await Bun.sleep(20);
   await conversations.setWorktreeSettings("w1", "worktree", command);
 
   const setupRuns = () => (existsSync(runs) ? readFileSync(runs, "utf8").split("\n").filter(Boolean).length : 0);
+  const setupFinished = () => (existsSync(finished) ? readFileSync(finished, "utf8").split("\n").filter(Boolean).length : 0);
   const openGate = () => writeFileSync(gate, "");
+  cleanups.push(async () => {
+    openGate();
+    await (conversations as unknown as { commands: { shutdown(): Promise<void> } }).commands.shutdown();
+  });
   /** A conversation sharing `conversation`'s worktree, as one started beside it does. */
   const beside = (conversation: Conversation) => conversations.create("w1", undefined, undefined, undefined, {}, conversation.worktree);
-  return { conversations, store, project, setupRuns, openGate, beside };
+  return { conversations, store, project, setupRuns, setupFinished, openGate, beside };
 }
 
 const settled = (promise: Promise<unknown>) => promise.then(() => "resolved", (error: unknown) => error);
@@ -134,4 +151,40 @@ test("a worktree whose conversations are all deleted while it is made goes, and 
   expect(existsSync(kept.worktree!.folder)).toBe(true);
   expect(await settled(loneReady)).toMatchObject({ problem: { code: "conversation-deleted-while-opening" } });
   await until(() => !existsSync(lone.worktree!.root));
+});
+
+test("deleting the conversation that started making a shared worktree still finishes setup for the sibling that remains", async () => {
+  const { conversations, setupRuns, setupFinished, openGate, beside } = await worktreeWorkspace();
+
+  const starter = await conversations.start("w1");
+  const sibling = beside(starter);
+  const siblingReady = conversations.workingCopyReady(sibling.id);
+  await until(() => setupRuns() === 1);
+  conversations.delete(starter.id);
+  openGate();
+
+  await siblingReady;
+  expect(existsSync(sibling.worktree!.folder)).toBe(true);
+  expect(setupFinished(), "the setup command ran to completion for the surviving sibling").toBe(1);
+});
+
+test("remaking a missing worktree leaves a running or errored conversation's status alone", async () => {
+  const { conversations, openGate } = await worktreeWorkspace();
+  openGate();
+  const conversation = await conversations.start("w1");
+  await conversations.workingCopyReady(conversation.id);
+
+  const internals = conversations as unknown as {
+    setStatus(conversationId: string, status: Conversation["status"], statusDetail?: string | null): void;
+    statusOverrides: Map<string, Pick<Conversation, "status" | "statusDetail" | "busyWith">>;
+  };
+
+  for (const status of ["running", "error"] as const) {
+    await rm(conversation.worktree!.root, { recursive: true, force: true });
+    internals.setStatus(conversation.id, status, status === "error" ? "something failed" : null);
+    await conversations.workingCopyReady(conversation.id);
+    expect(existsSync(conversation.worktree!.folder)).toBe(true);
+    expect(internals.statusOverrides.get(conversation.id)?.status).toBe(status);
+    if (status === "error") expect(internals.statusOverrides.get(conversation.id)?.statusDetail).toBe("something failed");
+  }
 });
