@@ -54,6 +54,7 @@ let network: SandboxNetwork = "internet";
 
 beforeAll(async () => {
   upstream = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       const url = new URL(request.url);
@@ -306,6 +307,7 @@ describe("a room's model proxy holds only so much of this Mac", () => {
   test("takes so many requests at once, refuses more, and takes one again once an answer was read to its end", async () => {
     const releases: (() => void)[] = [];
     const slow = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch: () => new Promise<Response>((resolve) => releases.push(() => resolve(Response.json({ answered: true })))),
     });
@@ -330,7 +332,7 @@ describe("a room's model proxy holds only so much of this Mac", () => {
   });
 
   test("cuts off a request the model API takes too long over, and gives its place back", async () => {
-    const silent = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) });
+    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Promise<Response>(() => {}) });
     const socket = join(scratch, "timed.sock");
     const proxy = await startModelProxy(socket, MODEL_PORT, () => routeTo(silent.port!), () => "internet", { mostConnections: 128, mostAtOnce: 1, idleSeconds: 255 }, 200);
     try {
@@ -445,7 +447,7 @@ describe("an answer that falls silent for longer than the ten seconds Bun gives 
     chunksIn(await rawRequest(socket, `POST ${path} HTTP/1.1\nHost: 127.0.0.1:${port}\n${headers}Content-Length: ${asking(CLAUDE_MODEL).length}\nConnection: close\n\n${asking(CLAUDE_MODEL)}`)).join("");
 
   test("comes whole, a model's that thinks and a canvas question's that waits for its answer", async () => {
-    const thinking = Bun.serve({ port: 0, idleTimeout: 0, fetch: beginsThenEndsAfterSilence });
+    const thinking = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: beginsThenEndsAfterSilence });
     const [model, canvas] = [join(scratch, "thinking.sock"), join(scratch, "waiting.sock")];
     const sockets = await Promise.all([
       startModelProxy(

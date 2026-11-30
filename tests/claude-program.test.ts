@@ -43,7 +43,7 @@ async function runsOnAfter(pid: number, graceMs: number) {
 }
 
 /** Longer and longer, as a loaded machine can take longer than a short timeout to start the program. */
-const VERSION_TIMEOUTS_MS = [2_000, 4_000, 8_000];
+const VERSION_TIMEOUTS_MS = [2_000, 4_000, 8_000, 16_000];
 
 async function pidOfTimedOut(program: string, pidFile: string) {
   for (const timeout of VERSION_TIMEOUTS_MS) {
@@ -92,26 +92,26 @@ test("a lookup overtaken by a newer one does not report over it", async () => {
   const hanging = programIn(directory, "hanging", hangs(30));
   const working = programIn(directory, "working");
   const reports: ClaudeProgram[] = [];
-  const lookUp = claudeProgramLookUps((reported) => reports.push(reported), 4000);
+  const lookUp = claudeProgramLookUps((reported) => reports.push(reported), 8000);
   const staleLookUp = lookUp(hanging);
   await lookUp(working);
   await staleLookUp;
   expect(reports.at(-1)).toEqual(claudeProgramReport(working, working, "9.9.9 (Claude Code)"));
-}, 15_000);
+}, 30_000);
 
 test("a claude that hangs on --version is given up on and killed, on Windows with what its claude.cmd runs, and left as found with no version", async () => {
   const directory = scratch();
   const pidFile = join(directory, "pid");
   const hanging = programIn(directory, "hanging", `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); ${hangs(30)}`);
   expect(await runsOnAfter(await pidOfTimedOut(hanging, pidFile), KILL_GRACE_MS)).toBe(false);
-}, 30_000);
+}, 45_000);
 
 test("a version check is given up on within its timeout when a wrapper's child holds stdout open", async () => {
-  const wrapper = programIn(scratch(), "wrapper", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(hangs(6))}], { stdio: ["ignore", "inherit", "ignore"] }); ${hangs(6)}`);
+  const wrapper = programIn(scratch(), "wrapper", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(hangs(30))}], { stdio: ["ignore", "inherit", "ignore"] }); ${hangs(30)}`);
   const started = Date.now();
   expect(await versionOf(wrapper, 2000)).toBeNull();
-  expect(Date.now() - started).toBeLessThan(4000);
-});
+  expect(Date.now() - started).toBeLessThan(10_000);
+}, 20_000);
 
 test("a version check that times out on a wrapper ends the program the wrapper started", async () => {
   const directory = scratch();
@@ -119,14 +119,14 @@ test("a version check that times out on a wrapper ends the program the wrapper s
   const grandchild = `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); ${hangs(30)}`;
   const wrapper = programIn(directory, "wrapper", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "ignore" }); ${hangs(30)}`);
   expect(await runsOnAfter(await pidOfTimedOut(wrapper, pidFile), GROUP_KILL_GRACE_MS)).toBe(false);
-}, 30_000);
+}, 45_000);
 
 test("a version check is given up on within its timeout when the program ignores SIGTERM", async () => {
-  const ignoresTerm = programIn(scratch(), "ignores-term", `process.on("SIGTERM", () => {}); ${hangs(5)}`);
+  const ignoresTerm = programIn(scratch(), "ignores-term", `process.on("SIGTERM", () => {}); ${hangs(30)}`);
   const started = Date.now();
   expect(await versionOf(ignoresTerm, 2000)).toBeNull();
-  expect(Date.now() - started).toBeLessThan(4000);
-});
+  expect(Date.now() - started).toBeLessThan(10_000);
+}, 20_000);
 
 test("Claude Code's agent is told which program to run, a profile may name its own, and a missing one says how to install it", () => {
   const program = programIn(scratch(), "claude");

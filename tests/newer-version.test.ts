@@ -36,7 +36,7 @@ describe("comparing versions", () => {
 
 describe("the latest published release", () => {
   let answer: () => Response = () => new Response(null, { status: 404 });
-  const github = Bun.serve({ port: 0, fetch: () => answer() });
+  const github = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => answer() });
   const latestRelease = `http://127.0.0.1:${github.port}/repos/sodre90/mirador/releases/latest`;
   afterAll(() => github.stop(true));
 

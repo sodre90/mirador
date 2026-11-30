@@ -307,6 +307,7 @@ describe("deflated messages", () => {
 describe("webSocketCompression", () => {
   async function firstFrameSent(message: string) {
     const server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch: (request, server) => (server.upgrade(request) ? undefined : new Response(null, { status: 400 })),
       websocket: { perMessageDeflate: webSocketCompression, open: (socket) => void socket.send(message, true), message() {} },
