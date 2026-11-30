@@ -132,6 +132,7 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
     expect(seenByPeople(turnEnd)).toEqual({ type: "turn-end", stopReason: "end_turn", toolCalls: 2, filesEdited: 1 });
     expect(seenByPeople({ type: "context-cleared" })).toEqual({ type: "context-cleared" });
     expect(seenByPeople({ type: "agent-reloaded" })).toEqual({ type: "agent-reloaded" });
+    expect(seenByPeople({ type: "agent-process-ended" })).toEqual({ type: "agent-process-ended" });
     expect(seenByPeople({ type: "usage-limit-wait-stopped" })).toEqual({ type: "usage-limit-wait-stopped" });
   });
 });
