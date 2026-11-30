@@ -252,6 +252,10 @@ function decodedHeader(value: string | null) {
   }
 }
 
+/** A workspace file served for an app's view: sandboxed so workspace HTML or SVG can never run as Mirador if opened directly. */
+export const appFileResponse = (filePath: string) =>
+  new Response(Bun.file(filePath), { headers: { "Cache-Control": "no-store", "Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff" } });
+
 export function startServer(services: HostServices) {
   const {
     config,
@@ -1108,8 +1112,7 @@ export function startServer(services: HostServices) {
     if (caller instanceof Response) return caller;
     try {
       const path = new URL(request.url).searchParams.get("path");
-      const file = Bun.file(apps.fileForView(await documentAskedFor(request, caller, { read: path }), path));
-      return new Response(file, { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+      return appFileResponse(apps.fileForView(await documentAskedFor(request, caller, { read: path }), path));
     } catch (error) {
       return appRefusal(error);
     }

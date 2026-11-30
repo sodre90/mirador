@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { choseToOpen, linkAskedFor, OPEN_TAKES_PRESSES_AFTER_MS } from "../web/outside-links.ts";
+import { choseToOpen, linkAskedFor, OPEN_TAKES_PRESSES_AFTER_MS, openableWebAddress } from "../web/outside-links.ts";
 
 describe("a link someone else's machine asks to open", () => {
   const asked = (url: unknown) => linkAskedFor({ type: "mirador:open-link", url }, ["mirador.example.ts.net"])?.href ?? null;
@@ -55,5 +55,32 @@ describe("the choice to open a link someone else's machine asked for", () => {
     expect(choseToOpen({ shownAt, pressBeganAt: after(300), clickedAt: after(OPEN_TAKES_PRESSES_AFTER_MS + 400), byKeyboard: false })).toBe(false);
     expect(choseToOpen({ shownAt, pressBeganAt: null, clickedAt: after(2_000), byKeyboard: false })).toBe(false);
     expect(choseToOpen({ shownAt, pressBeganAt: null, clickedAt: after(100), byKeyboard: true })).toBe(false);
+  });
+});
+
+describe("a web link opened from a canvas page or terminal", () => {
+  const ownOrigin = "http://127.0.0.1:4600";
+  const openable = (url: string) => openableWebAddress(url, ownOrigin)?.href ?? null;
+
+  test("refuses app routes on Mirador's own origin, however the path or host alias is written", () => {
+    const refused = [
+      "http://127.0.0.1:4600/workspaces/ws-1/apps/media/file?document=d1&path=index.html",
+      "http://127.0.0.1:4600/workspaces/ws-1/apps/media/git/file?document=d1&ref=HEAD&path=index.html",
+      "http://127.0.0.1:4600/workspaces/ws-1/apps/media/files?document=d1",
+      "http://127.0.0.1:4600/workspaces/ws-1/apps/media/open?file=a.json&conversation=c1",
+      "http://127.0.0.1:4600/workspaces/ws-1/apps",
+      "http://127.0.0.1:4600//workspaces/ws-1//apps/media/file?document=d1&path=x.html",
+      "http://127.0.0.1:4600/%77orkspaces/ws-1/%61pps/media/file?document=d1&path=x.html",
+      "http://127.0.0.1:4600/workspaces/ws-1/other/../apps/media/file?document=d1&path=x.html",
+      "http://127.1:4600/workspaces/ws-1/apps/media/file?document=d1&path=x.html",
+    ];
+    expect(refused.filter((url) => openable(url) !== null)).toEqual([]);
+  });
+
+  test("still allows outside links, other local dev servers, and non-app routes", () => {
+    expect(openable("https://example.com/workspaces/ws-1/apps/media/file")).toBe("https://example.com/workspaces/ws-1/apps/media/file");
+    expect(openable("http://127.0.0.1:3000/workspaces/ws-1/apps/media/file")).toBe("http://127.0.0.1:3000/workspaces/ws-1/apps/media/file");
+    expect(openable("http://127.0.0.1:4600/")).toBe("http://127.0.0.1:4600/");
+    expect(openable("javascript:alert(1)")).toBeNull();
   });
 });

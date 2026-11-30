@@ -71,9 +71,35 @@ export function openOutsideLinksInTheBrowser() {
   });
 }
 
-/** Opens a web address that is not a link of the page, such as one in a terminal, the way the page's links to other sites open. */
-export function openWebAddress(address: string) {
+function decodedPathSegments(pathname: string) {
+  return pathname
+    .split("/")
+    .filter((segment) => segment !== "")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
+}
+
+/** Whether a URL points at an app route on this Mirador's own origin (such as workspace files served for app views). */
+function isOwnAppRoute(url: URL, ownOrigin: string) {
+  if (!ownOrigin || url.origin !== ownOrigin) return false;
+  const [root, workspaceId, section] = decodedPathSegments(url.pathname);
+  return root === "workspaces" && workspaceId !== undefined && section === "apps";
+}
+
+/** A web address a canvas page or terminal may ask this page to open: http(s) only, and never an app route on this Mirador's own origin. */
+export function openableWebAddress(address: string, ownOrigin = typeof location === "undefined" ? "" : location.origin) {
   const url = webAddress(address);
+  return url && !isOwnAppRoute(url, ownOrigin) ? url : null;
+}
+
+/** Opens a web address that is not a link of the page, such as one in a terminal or canvas page, the way the page's links to other sites open. */
+export function openWebAddress(address: string) {
+  const url = openableWebAddress(address);
   if (!url) return;
   if (inSomeoneElsesFrame() || (inDesktopApp() && inAFrame())) askTheParentPageToOpen(url.href);
   else if (inDesktopApp() && desktopNonce() !== null) askTheAppToOpen(url.href);

@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppDocuments, AppFileRefused, takenUpWords, type AppPublisher, type AppViewAsk } from "../host/apps/documents.ts";
 import { AppProblem, loadPlugins } from "../host/apps/plugins.ts";
+import { appFileResponse } from "../host/server.ts";
 import { Store } from "../host/store.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
 import { APP_MEDIA_PATH, APP_PLUGIN_API, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
@@ -1521,5 +1522,29 @@ describe("the URLs of a view's files", () => {
 describe("appFileUrl", () => {
   test("names the workspace, the app, the path and the document, each escaped, as the host's route for a file next to the document reads them", () => {
     expect(appFileUrl({ workspaceId: "w 1", app: "counter", documentId: "d/1" }, "../plans/a&b.json")).toBe("/workspaces/w%201/apps/counter/file?path=..%2Fplans%2Fa%26b.json&document=d%2F1");
+  });
+});
+
+describe("appFileResponse", () => {
+  test("sandboxes served workspace files so HTML cannot run as Mirador while keeping content types for app views", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mirador-app-file-response-"));
+    try {
+      const htmlPath = join(dir, "page.html");
+      const pngPath = join(dir, "pic.png");
+      writeFileSync(htmlPath, "<script>alert(1)</script>");
+      writeFileSync(pngPath, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+
+      const html = appFileResponse(htmlPath);
+      expect(html.headers.get("content-security-policy")).toBe("sandbox");
+      expect(html.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(html.headers.get("cache-control")).toBe("no-store");
+      expect(await html.text()).toBe("<script>alert(1)</script>");
+
+      const png = appFileResponse(pngPath);
+      expect(png.headers.get("content-security-policy")).toBe("sandbox");
+      expect(png.headers.get("content-type")).toBe("image/png");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
