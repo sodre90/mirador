@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
 import { isValidQuery, matchCount, matchOffsets, occurrencesIn, textsOf } from "../shared/find.ts";
+import { rawOutputOnHost } from "../shared/low-data.ts";
 import { snippetAround } from "../host/search.ts";
 import { buildTimeline } from "../shared/timeline.ts";
 
@@ -148,22 +149,52 @@ describe("occurrencesIn", () => {
 });
 
 describe("textsOf", () => {
-  test("holds a tool call's input as its words, so a search snippet shows no JSON keys or quotes", () => {
+  test("holds a tool call's keys and values on separate lines, so snippets show no JSON punctuation while keys and booleans are still found", () => {
     const [card] = buildTimeline(
       stored([
         acp({
           sessionUpdate: "tool_call",
           toolCallId: "t",
-          title: "Task",
-          kind: "think",
+          title: "Edit",
+          kind: "edit",
           status: "completed",
-          rawInput: { description: "Find where the test presses Enter", prompt: "line one\nline two", limit: 20 },
+          rawInput: {
+            description: "Find where the test presses Enter",
+            old_string: "line one\nline two",
+            limit: 20,
+            replace_all: true,
+            nested: { dry_run: false },
+          },
         }),
       ]),
     );
     const text = textsOf(card!).join("\n");
     expect(snippetAround(text, matchOffsets(text, "presses Enter")[0]!)).toEqual({ before: "Find where the test ", match: "presses Enter", after: "" });
-    expect(matchOffsets(text, "description")).toEqual([]);
+    expect(matchCount(text, "description")).toBe(1);
+    expect(matchCount(text, "old_string")).toBe(1);
+    expect(matchCount(text, "replace_all")).toBe(1);
+    expect(matchCount(text, "dry_run")).toBe(1);
+    expect(matchCount(text, "true")).toBe(1);
+    expect(matchCount(text, "false")).toBe(1);
     expect(matchCount(text, "20")).toBe(1);
+  });
+
+  test("ignores the placeholder marker when a tool call's raw output stays on the host", () => {
+    const [card] = buildTimeline(
+      stored([
+        acp({
+          sessionUpdate: "tool_call",
+          toolCallId: "t",
+          title: "Bash",
+          kind: "execute",
+          status: "completed",
+          rawInput: { command: "ls" },
+          rawOutput: rawOutputOnHost(0),
+        }),
+      ]),
+    );
+    const text = textsOf(card!).join("\n");
+    expect(matchCount(text, "mirador/raw-output-on-host")).toBe(0);
+    expect(matchCount(text, "true")).toBe(0);
   });
 });

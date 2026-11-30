@@ -1,3 +1,4 @@
+import { isRawOutputOnHost } from "./low-data.ts";
 import { contentText, type TimelineBlock, type ToolBlock } from "./timeline.ts";
 
 export const MIN_SEARCH_LENGTH = 2;
@@ -60,12 +61,12 @@ export function matchCount(text: string, query: string, options = ignoringCase) 
   return count;
 }
 
-/** The words and numbers in a tool call's input or output, without the JSON around them. */
+/** The keys and values in a tool call's input or output, without the JSON punctuation around them. */
 function wordsIn(raw: unknown): string[] {
   if (typeof raw === "string") return [raw];
-  if (typeof raw === "number") return [String(raw)];
+  if (typeof raw === "number" || typeof raw === "boolean") return [String(raw)];
   if (Array.isArray(raw)) return raw.flatMap(wordsIn);
-  return typeof raw === "object" && raw !== null ? Object.values(raw).flatMap(wordsIn) : [];
+  return typeof raw === "object" && raw !== null ? Object.entries(raw).flatMap(([key, value]) => [key, ...wordsIn(value)]) : [];
 }
 
 function toolTexts(block: ToolBlock): string[] {
@@ -78,7 +79,7 @@ function toolTexts(block: ToolBlock): string[] {
       return [];
     }),
     ...wordsIn(block.rawInput),
-    ...wordsIn(block.rawOutput),
+    ...(isRawOutputOnHost(block.rawOutput) ? [] : wordsIn(block.rawOutput)),
     ...(block.terminalOutput ? [block.terminalOutput] : []),
     ...(block.subagent?.blocks.flatMap(textsOf) ?? []),
   ];
