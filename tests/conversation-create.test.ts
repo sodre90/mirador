@@ -133,15 +133,19 @@ test("conversations deleted together lose a worktree only they work in once, whi
   expect(await conversations.uncommittedFilesLostWith(first.id, fork.id, own.id)).toBe(5);
 });
 
-test("conversations deleted together leave out those gone, at work or waiting for the user by now", () => {
+test("conversations deleted together leave out those gone, at work, waiting for the user or with a reminder, and take failed ones", () => {
   const { conversations } = hostWithAWorkspaceOnClaude();
   const resting = conversations.create("w1");
+  const failed = conversations.create("w1");
   const working = conversations.create("w1");
   const finished = conversations.create("w1");
+  const reminded = conversations.create("w1");
+  (conversations as any).statusOverrides.set(failed.id, { status: "error" });
   (conversations as any).statusOverrides.set(working.id, { status: "running" });
   (conversations as any).unseenTurnEnds.set(finished.id, "finished");
+  (conversations as any).store.setReminder(reminded.id, { at: Date.now() + 60_000, mode: "keep" });
 
-  expect(conversations.stillResting([resting.id, working.id, finished.id, "gone"])).toEqual([resting.id]);
+  expect(conversations.stillResting([resting.id, failed.id, working.id, finished.id, reminded.id, "gone"])).toEqual([resting.id, failed.id]);
 });
 
 test("conversations deleted together leave out one whose agent's background task still runs, which deleting it would stop, but not one whose task ended", () => {

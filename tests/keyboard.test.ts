@@ -498,21 +498,23 @@ describe("navigation", () => {
       expect(deletableAround(rows, conversations, "task")).toBeNull();
     });
 
-    test("leave those working, waiting for you, waiting on a job or in a terminal, as the host does", () => {
+    test("leave those working, waiting for you, with a reminder, waiting on a job or in a terminal, and take failed ones, as the host does", () => {
       const jobWait = { id: "job", job: { kind: "process" as const, pid: 1 }, sshHost: null, message: "Carry on", resume: true, since: now };
       const conversations = [
         activeDaysAgo("top", 0),
         activeDaysAgo("working", 1, { status: "running" }),
         activeDaysAgo("waiting", 1, { waitingFor: "finished" }),
+        activeDaysAgo("reminded", 1, { reminder: { at: now + DAY, mode: "keep" } }),
         activeDaysAgo("on-a-job", 1, { jobWaits: [jobWait] }),
         activeDaysAgo("in-terminal", 1, { openInTerminal: "idle" }),
-        activeDaysAgo("resting", 2),
+        activeDaysAgo("failed", 2, { status: "error" }),
+        activeDaysAgo("resting", 3),
       ];
-      const rows = rowsOf(conversations);
-      expect(ids(deletableAround(rows, conversations, "top")!.below.going)).toEqual(["resting"]);
-      expect(ids(deletableAround(rows, conversations, "resting")!.others.going)).toEqual(["top"]);
+      const rows = rowsTopToBottom(conversations, now, "1-week", "8");
+      expect(ids(deletableAround(rows, conversations, "top")!.below.going)).toEqual(["failed", "resting"]);
+      expect(ids(deletableAround(rows, conversations, "resting")!.others.going)).toEqual(["top", "failed"]);
       expect(deletableAround(rows, conversations, "resting")!.below).toEqual({ going: [], staying: 0 });
-      expect(deletableAround(rows, conversations, "top")!.below.staying).toBe(4);
+      expect(deletableAround(rows, conversations, "top")!.below.staying).toBe(5);
     });
 
     test("leave those with a background task running or paused, as deleting them would stop it, but not one whose tasks ended", () => {
