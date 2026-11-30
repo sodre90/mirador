@@ -30,9 +30,16 @@ export class Connection {
   private sendsAsPerson = false;
   /** The run of the host the page was loaded from: a restarted host may speak a newer protocol and serves newer UI code. */
   private loadedFromHostRun: string | null = null;
+  private started = false;
   status: ConnectionStatus = "connecting";
 
   connect() {
+    if (this.started) return;
+    this.started = true;
+    this.openSocket();
+  }
+
+  private openSocket() {
     const socket = new WebSocket(socketAddress());
     this.socket = socket;
     this.snapshotCame = false;
@@ -49,7 +56,7 @@ export class Connection {
       if (code === OUT_OF_ROOMS_CLOSE_CODE) return this.setStatus("out-of-rooms");
       if (!opened && (await this.isUnauthorized())) return this.setStatus("unauthorized");
       this.setStatus("reconnecting");
-      setTimeout(() => this.connect(), this.retryDelay);
+      setTimeout(() => this.openSocket(), this.retryDelay);
       this.retryDelay = Math.min(this.retryDelay * 2, MAX_RETRY_DELAY_MS);
     };
   }

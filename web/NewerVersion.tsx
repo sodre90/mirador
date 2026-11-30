@@ -45,7 +45,7 @@ function newerVersionSentence(newerVersion: NewerVersion, desktopUpdate: Desktop
   return `${label}${blockedBy}.`;
 }
 
-/** Pulls the checkout's upstream into it; on success the host's own code-changed sign offers the restart that runs it. */
+/** Pulls the checkout's upstream into it; on success the host restarts into it, and the page loads again from the new host. */
 function PullToUpdate() {
   const [pulling, setPulling] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -80,7 +80,7 @@ function PullToUpdate() {
 
 /**
  * The desktop app that updates itself downloads a release, and is only asked to look again; until it has said whether it
- * does, there is nothing to offer. A pulled checkout needs no word about restarting: the host offers that itself.
+ * does, there is nothing to offer. A pulled checkout needs no word about restarting: the host restarts by itself.
  */
 function NextStep({ newerVersion, desktopUpdate }: { newerVersion: NewerVersion; desktopUpdate: DesktopUpdate | null }) {
   if (newerVersion.kind === "checkout") return <PullToUpdate />;

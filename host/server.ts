@@ -1789,9 +1789,16 @@ export function startServer(services: HostServices) {
           .lookNow()
           .then((failed) => reply({ type: "newer-version.checked", requestId: message.requestId, failure: failed?.problem ?? null, ...(failed?.problemAbout && { failureAbout: failed.problemAbout }) }));
       case "newer-version.pull":
-        return void pullNewerVersion().then((failure) => {
+        return void pullNewerVersion().then((pullFailure) => {
           newerVersion.recount();
-          reply({ type: "newer-version.pulled", requestId: message.requestId, failure });
+          reply({ type: "newer-version.pulled", requestId: message.requestId, failure: pullFailure });
+          // The pull rewrites the files this host bundles the page from while it still runs the old code: Bun's bundler can
+          // catch them half written and keep that broken page, and a new page can't talk to an old host. A new host can.
+          if (!pullFailure)
+            restart.restart().catch((error: unknown) => {
+              console.error(`restarting after the pull failed:`, error);
+              reply({ type: "error", ...failure(error) });
+            });
         });
       case "settings.set-script-program":
         return setScriptProgram(message.program);

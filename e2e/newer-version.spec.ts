@@ -203,13 +203,21 @@ test("in the desktop app, an update it has ready shows next to the new commits o
   await expect(banner.last()).toContainText("2 new commits on origin/main.");
 });
 
-test("a checkout shows the commits on its upstream that it lacks, and Pull brings them in", async ({ page }) => {
+test("a checkout shows the commits on its upstream that it lacks, and Pull brings them in and restarts the host, whose page loads again", async ({ page }) => {
   await signIn(page, checkoutHost);
   const banner = page.locator(".banner.newer-version");
   await expect(banner).toContainText("2 new commits on origin/main.");
+  const starts = () => checkoutHost.log.match(/Mirador is running/g)?.length ?? 0;
+  const startsBefore = starts();
+  await page.evaluate(() => Object.assign(window, { loadedBeforePull: true }));
 
   await banner.getByRole("button", { name: "Pull" }).click();
+  await expect.poll(starts, { timeout: 60_000 }).toBe(startsBefore + 1);
+  const loadedBeforePull = () => page.evaluate(() => "loadedBeforePull" in window).catch(() => "loading");
+  await expect.poll(loadedBeforePull, { timeout: 30_000 }).toBe(false);
+  await expect(page.getByRole("heading", { name: "No conversation selected" })).toBeVisible({ timeout: 30_000 });
   await expect(banner).toHaveCount(0);
+  await expect(page.getByText("Restarting the host…")).toHaveCount(0);
   expect(checkedOutText(join(checkoutHost.sourceDir, "web", "pulled.txt"))).toBe("pulled\n");
 });
 
