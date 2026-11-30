@@ -90,11 +90,13 @@ function miasMirador({ lettingInMs = 1_000 } = {}) {
   const notified: { conversationId: string; reason: NotificationReason }[] = [];
   const pages: ServerMessage[] = [];
   const dropped: { conversationId: string; taskIds: string[] }[] = [];
+  const cancelled: string[] = [];
   const inHand: string[] = [];
   const sessions: BroughtSessions = {
     createBroughtIntoRoom: (workspaceId, launch, title, inRoomsWorkspace) =>
       store.insertConversation({ ...conversationOf(workspaceId, launch, title), broughtIntoRoom: true, ...(inRoomsWorkspace && { worksInRoomsWorkspace: true }) }),
     send: async (conversationId, text, _images, { broughtTaskId }) => void prompts.push({ conversationId, text, broughtTaskId }),
+    cancel: async (conversationId) => void cancelled.push(conversationId),
     heldTasksChanged: (conversationId) => void held.push(conversationId),
     dropQueuedBroughtTasks: (conversationId, taskIds) => void dropped.push({ conversationId, taskIds }),
     broughtTasksInHand: () => inHand,
@@ -141,7 +143,7 @@ function miasMirador({ lettingInMs = 1_000 } = {}) {
       brought.turnEnded(conversationId, seq);
     };
   };
-  return { store, brought, toAnn, link, prompts, held, notified, pages, clock, dropped, inHand, emptyFolders, startHost, sentToAnn, letIn, bringCoder, task, runTurn, startTurn };
+  return { store, brought, toAnn, link, prompts, held, notified, pages, clock, dropped, cancelled, inHand, emptyFolders, startHost, sentToAnn, letIn, bringCoder, task, runTurn, startTurn };
 }
 
 /** Mia's Coder works in the workspace of Ann's room, on a task of its that is under way. */
@@ -231,6 +233,37 @@ describe("bringing an agent of your own into a room of someone else's machine", 
     expect(store.listBroughtAgents()).toEqual([]);
     expect(store.hasConversation(agent.conversationId!)).toBe(true);
     expect(() => brought.takeOut(agent.id)).toThrow(HostProblemError);
+  });
+
+  test("taking it out while a turn is running cancels the running turn and withdraws waiting asks, while taking out an idle agent does not cancel", async () => {
+    const { brought, bringCoder, task, prompts, startTurn, cancelled, inHand, store } = miasMirador();
+    const conversations = { send: async () => {}, questionsChanged: () => {} } as unknown as ConversationService;
+    const notifications = { notify: () => {} } as unknown as SystemNotifications;
+    const canvas = new CanvasService(store, new Hub(), conversations, notifications, []);
+    brought.answersCanvasWith(canvas);
+
+    const idle = await bringCoder("any-time");
+    brought.takeOut(idle.id);
+    expect(cancelled).toEqual([]);
+
+    const running = await bringCoder("any-time", { agentId: "a2" });
+    task("t1", { agentId: "a2" });
+    startTurn(running.conversationId!, prompts[0]!.broughtTaskId);
+    const item = canvas.openAsk(running.conversationId!, { question: "Proceed?", options: [{ label: "Yes" }, { label: "No" }] });
+    const waited = canvas.waitForAnswer(item, new AbortController().signal).catch((error: Error) => error.message);
+
+    brought.takeOut(running.id);
+    expect(cancelled).toEqual([running.conversationId!]);
+    expect(store.findCanvasItem(item.id)?.status).toBe("cancelled");
+    expect(await waited).toBe("The user withdrew the question.");
+
+    // Also cancels when a conversation still holds a running task in hand before turnStarted fires.
+    const starting = await bringCoder("any-time", { agentId: "a3" });
+    task("t2", { agentId: "a3" });
+    const startingTaskId = prompts.at(-1)!.broughtTaskId;
+    inHand.push(startingTaskId);
+    brought.heard("ann", { type: "room.deleted", roomId: "r1" });
+    expect(cancelled).toEqual([running.conversationId!, starting.conversationId!]);
   });
 
   test("leaving a room takes out those brought into it alone", async () => {

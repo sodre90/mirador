@@ -669,6 +669,7 @@ describe("brought agent plugin proxying (slice 4)", () => {
           const seq = bringerStore.appendEvent(convId, { type: "user-message", text, broughtTaskId: opts.broughtTaskId }).seq;
           broughtAgents.turnStarted(convId, seq);
         },
+        cancel: async () => {},
         heldTasksChanged: () => {},
         dropQueuedBroughtTasks: () => {},
         broughtTasksInHand: () => (activeBroughtTaskLocalId ? [activeBroughtTaskLocalId] : []),

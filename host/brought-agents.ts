@@ -133,6 +133,7 @@ export interface RoomMachines {
 export interface BroughtSessions {
   createBroughtIntoRoom(workspaceId: string, launch: Launch, title: string, inRoomsWorkspace: boolean): Conversation;
   send(conversationId: string, text: string, imageIds: string[], options: { fromScript: true; fromMirador: true; afterTurn: true; broughtTaskId: string }): Promise<void>;
+  cancel(conversationId: string): Promise<void>;
   heldTasksChanged(conversationId: string): void;
   dropQueuedBroughtTasks(conversationId: string, taskIds: string[]): void;
   broughtTasksInHand(conversationId: string): string[];
@@ -224,7 +225,7 @@ export class BroughtAgents {
   private pluginToolsChangedListener: (conversationId: string) => void = () => {};
   private readonly forwardedAsks = new Map<string, { broughtId: string; machineId: string; roomId: string; agentId: string }>();
   private readonly ownWrites: PendingOwnWrite[] = [];
-  private canvas: Pick<CanvasService, "answer" | "hasWaiter" | "recordAnswer"> | null = null;
+  private canvas: Pick<CanvasService, "answer" | "hasWaiter" | "recordAnswer" | "withdrawWaitingAsks"> | null = null;
   private holding: ReadonlySet<string>;
 
   constructor(
@@ -455,7 +456,7 @@ export class BroughtAgents {
   }
 
   /** Delivers confirmed room answers for brought agents' questions to their local canvas service. */
-  answersCanvasWith(canvas: Pick<CanvasService, "answer" | "hasWaiter" | "recordAnswer">) {
+  answersCanvasWith(canvas: Pick<CanvasService, "answer" | "hasWaiter" | "recordAnswer" | "withdrawWaitingAsks">) {
     this.canvas = canvas;
   }
 
@@ -972,7 +973,7 @@ export class BroughtAgents {
       .forEach(({ profileId }) => this.machines.send(machineId, { type: "room.take-agent-out", roomId, agentId: profileId as string }));
   }
 
-  /** The agent is no longer here, nor are its tasks: those queued in its conversation go from there too. */
+  /** The agent is no longer here, nor are its tasks: those queued in its conversation go from there, and any turn under way stops. */
   private forget(brought: BroughtAgentHere) {
     const unanswered = this.store.broughtTasksQueued(brought.id).map(({ id }) => id);
     this.store.deleteBroughtAgentHere(brought.id);
@@ -982,7 +983,14 @@ export class BroughtAgents {
     for (const [itemId, forwarded] of this.forwardedAsks) {
       if (forwarded.broughtId === brought.id) this.forwardedAsks.delete(itemId);
     }
-    if (brought.conversationId) this.sessions.dropQueuedBroughtTasks(brought.conversationId, unanswered);
+    if (brought.conversationId) {
+      const hadRunningTurn = this.turnsOnTasks.delete(brought.conversationId);
+      this.sessions.dropQueuedBroughtTasks(brought.conversationId, unanswered);
+      this.canvas?.withdrawWaitingAsks(brought.conversationId);
+      if (hadRunningTurn || this.sessions.broughtTasksInHand(brought.conversationId).length > 0) {
+        void this.sessions.cancel(brought.conversationId).catch(() => {});
+      }
+    }
     this.settleLettingIn(brought.id, { code: "brought-agent-gone" });
     this.changed();
   }

@@ -129,6 +129,7 @@ function makeBringerMirador(stepFlushMs = 0) {
     send: async (conversationId, _text, _images, { broughtTaskId }) => {
       prompts.push({ conversationId, broughtTaskId });
     },
+    cancel: async () => {},
     heldTasksChanged: () => {},
     dropQueuedBroughtTasks: () => {},
     broughtTasksInHand: () => [],
