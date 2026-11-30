@@ -1,8 +1,9 @@
-import { lstat, mkdir, readdir, rm, rmdir, symlink, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { rm } from "node:fs/promises";
+import { resolve, sep } from "node:path";
 import type { Workspace } from "../../shared/model.ts";
 import { EXECUTABLE_MODE, SYMLINK_MODE, type CheckpointGit, type Entry, type Location } from "./git.ts";
 import { verifyAndReadRestoreBlobs } from "./verify.ts";
+import { openWorkspaceWriter } from "./within-folder.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { asDisksCompare } from "../../shared/disk-names.ts";
 
@@ -37,9 +38,18 @@ export class PutBack {
       throw new HostProblemError({ code: "snapshot-blob-unreadable", blob: commit, directory: workspace.path });
     }
     const contents = await this.contentsOf(workspace, location, commit, entries, added, (path) => cleaned.has(location.prefix + path));
-    await this.deleteFiles(workspace, added);
     const linksAsLinks = entries.some(({ mode }) => mode === SYMLINK_MODE) && (await this.writesLinks(workspace));
-    for (const entry of entries) await this.putBackFile(workspace, entry, contents.get(entry.path)!, linksAsLinks);
+    const writer = openWorkspaceWriter(workspace.path);
+    try {
+      for (const path of added) await writer.deleteFile(path);
+      for (const entry of entries) {
+        const bytes = contents.get(entry.path)!;
+        if (entry.mode === SYMLINK_MODE && linksAsLinks) await writer.writeSymlink(entry.path, new TextDecoder().decode(bytes));
+        else await writer.writeFile(entry.path, bytes, entry.mode === EXECUTABLE_MODE ? 0o777 : 0o666);
+      }
+    } finally {
+      writer.close();
+    }
   }
 
   /**
@@ -53,7 +63,12 @@ export class PutBack {
       throw new HostProblemError({ code: "snapshot-blob-unreadable", blob: commit, directory: workspace.path });
     }
     await verifyAndReadRestoreBlobs(this.git, workspace, location.prefix, commit, entries, added, true);
-    await this.deleteFiles(workspace, added);
+    const writer = openWorkspaceWriter(workspace.path);
+    try {
+      for (const path of added) await writer.deleteFile(path);
+    } finally {
+      writer.close();
+    }
     if (entries.length === 0) return;
     const checkout = this.git.fileOf(workspace, ".restore.index");
     try {
@@ -62,29 +77,6 @@ export class PutBack {
       await this.git.mustRun(workspace, ["checkout-index", "-f", "-z", "--stdin"], { ownIndex: checkout, input: entries.map(({ path }) => `${path}\0`).join("") });
     } finally {
       await rm(checkout, { force: true });
-    }
-  }
-
-  /**
-   * Like git's own checkout of a file: a file or link where a folder of its path should be makes way for the folder, and
-   * whatever stands at the path itself, a folder and what git ignores in it included, makes way for the file.
-   */
-  private async putBackFile(workspace: Workspace, { mode, path }: Entry, bytes: Uint8Array, linksAsLinks: boolean) {
-    const full = join(workspace.path, path);
-    await this.makeFoldersUpTo(workspace.path, dirname(full));
-    await rm(full, { recursive: true, force: true });
-    if (mode === SYMLINK_MODE && linksAsLinks) await symlink(new TextDecoder().decode(bytes), full);
-    else await writeFile(full, bytes, { mode: mode === EXECUTABLE_MODE ? 0o777 : 0o666 });
-  }
-
-  private async makeFoldersUpTo(root: string, folder: string) {
-    let at = root;
-    for (const name of relative(root, folder).split(sep).filter(Boolean)) {
-      at = join(at, name);
-      const found = await lstat(at).catch(() => null);
-      if (found?.isDirectory()) continue;
-      if (found) await rm(at, { force: true });
-      await mkdir(at);
     }
   }
 
@@ -105,23 +97,5 @@ export class PutBack {
       }
     }
     return contents;
-  }
-
-  private async deleteFiles(workspace: Workspace, paths: string[]) {
-    await Promise.all(
-      paths.filter((path) => withinWorkspace(workspace, path)).map(async (path) => {
-        const full = join(workspace.path, path);
-        await rm(full, { force: true });
-        await this.pruneEmptyDirectories(workspace.path, dirname(full));
-      }),
-    );
-  }
-
-  /** A folder that held only deleted files would otherwise be left behind, empty. */
-  private async pruneEmptyDirectories(root: string, from: string) {
-    for (let directory = from; directory !== root && directory.startsWith(root); directory = dirname(directory)) {
-      if ((await readdir(directory).catch(() => [""])).length > 0) return;
-      await rmdir(directory).catch(() => {});
-    }
   }
 }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Workspace } from "../shared/model.ts";
 import { Checkpoints, PATHS_LISTED } from "../host/checkpoints.ts";
 import { CheckpointGit } from "../host/checkpoints/git.ts";
+import { openWorkspaceWriter } from "../host/checkpoints/within-folder.ts";
 
 let dataDir: string;
 let projectDir: string;
@@ -1048,4 +1049,42 @@ test.skipIf(onWindows)("a snapshot keeps none of a file outside the workspace th
   }
   expect((await git(projectDir, ["cat-file", "--batch-all-objects", "--batch"])).stdout).not.toContain("PRIVATE KEY");
   expect((await storeGit(["cat-file", "--batch-all-objects", "--batch"])).stdout).not.toContain("PRIVATE KEY");
+});
+
+test.skipIf(onWindows)("a restore and delete never write or unlink through a symlinked parent folder or a nested symlink inside a replaced folder", async () => {
+  const outside = await mkdtemp(join(tmpdir(), "mirador-outside-putback-"));
+  try {
+    await writeFile(join(outside, "victim.txt"), "keep me\n");
+    await write("replaced", "original\n");
+    const snapshot = (await checkpoints.snapshot(workspace))!;
+
+    // Turn `replaced` into a directory containing a symlink to `outside`, and create an added file under a subdir.
+    await rm(join(projectDir, "replaced"));
+    await mkdir(join(projectDir, "replaced", "nested"), { recursive: true });
+    await symlink(outside, join(projectDir, "replaced", "nested", "escape"));
+    await mkdir(join(projectDir, "sub"));
+    await write("sub/victim.txt", "added\n");
+
+    // Restore puts `replaced` back without touching `outside`, and deletes `sub/victim.txt`.
+    await checkpoints.restore(workspace, snapshot);
+    expect(await read("replaced")).toBe("original\n");
+    expect(await readFile(join(outside, "victim.txt"), "utf8")).toBe("keep me\n");
+
+    // Direct check on WorkspaceWriter: deleting through a symlinked parent never unlinks outside, and writing replaces the parent link.
+    await symlink(outside, join(projectDir, "linked-dir"));
+    const writer = openWorkspaceWriter(projectDir);
+    try {
+      await writer.deleteFile("linked-dir/victim.txt");
+      expect(await readFile(join(outside, "victim.txt"), "utf8")).toBe("keep me\n");
+
+      await writer.writeFile("linked-dir/victim.txt", new TextEncoder().encode("inside\n"), 0o666);
+      expect(await readFile(join(outside, "victim.txt"), "utf8")).toBe("keep me\n");
+      expect((await lstat(join(projectDir, "linked-dir"))).isDirectory()).toBe(true);
+      expect(await read("linked-dir/victim.txt")).toBe("inside\n");
+    } finally {
+      writer.close();
+    }
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
 });
