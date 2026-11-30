@@ -66,6 +66,7 @@ const folderList = (dialog: Locator) => dialog.getByRole("region", { name: "Fold
 const folderRow = (dialog: Locator, path: string) => folderList(dialog).locator(`li[data-folder-path="${path}"]`);
 const waitingNote = (dialog: Locator) => folderList(dialog).getByRole("status");
 const notRunningNote = (dialog: Locator) => folderList(dialog).locator(".sandbox-folders-not-running");
+const sandboxTab = (dialog: Locator, name: string) => dialog.getByRole("tab", { name, exact: true });
 const NOT_RUNNING = "The sandbox isn't running now. It starts with these folders at the next turn.";
 
 /** Each call the fake `container` got, by its arguments. */
@@ -80,10 +81,12 @@ const guardedOf = (run: string[]) => guardedIn(mountsOfRun(run));
 
 const agentLogLines = () => (existsSync(agentLog()) ? readFileSync(agentLog(), "utf8").trim().split("\n") : []);
 
-async function openSandbox(page: Page) {
+/** Opens the workspace's sandbox settings, on their Folders page where the sandbox is on and so shows its pages. */
+async function openSandbox(page: Page, { on = true }: { on?: boolean } = {}) {
   await clickWorkspaceButton(projectCard(page), "Sandbox…");
   const dialog = sandboxDialog(page);
   await expect(dialog.getByText("Checking whether this workspace can have a sandbox…")).toBeHidden();
+  if (on) await sandboxTab(dialog, "Folders").click();
   return dialog;
 }
 
@@ -150,10 +153,11 @@ test("the owner gives the workspace's sandbox folders of this computer, read onl
   await projectCard(page).getByLabel("Agent", { exact: true }).selectOption({ label: "Builder · Claude Code" });
 
   await test.step("the folder list shows once the sandbox is on, empty", async () => {
-    const dialog = await openSandbox(page);
+    const dialog = await openSandbox(page, { on: false });
     await expect(folderList(dialog)).toHaveCount(0);
     await dialog.getByRole("switch", { name: "Run this workspace's agents in a sandbox" }).check();
     await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.");
+    await sandboxTab(dialog, "Folders").click();
     await expect(folderList(dialog)).toBeVisible();
     await expect(folderList(dialog).locator("li")).toHaveCount(0);
     await closeSandbox(dialog);
