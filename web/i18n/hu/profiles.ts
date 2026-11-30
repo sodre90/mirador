@@ -56,6 +56,8 @@ export const profiles: Messages["profiles"] = {
   deleteArmed: "Törlöd?",
   delete: "Törlés",
   saved: "Mentve",
+  sandboxSignedIn: "Bejelentkezve sandboxokhoz.",
+  removeSandboxSignIn: "Eltávolítás",
   test: "Teszt",
   testing: "Tesztelés…",
   testResultLabel: "A profil tesztjének eredménye",

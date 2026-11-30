@@ -760,6 +760,8 @@ function ThreadColumn({
                   agentName={agent.name}
                   onlyReads={onlyReads}
                   turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
+                  inSandbox={sandbox !== null}
+                  profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
                 />
               )}
             </div>

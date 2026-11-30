@@ -95,6 +95,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "workspace-group.delete": OWNER_ONLY,
   "profile.save": OWNER_ONLY,
   "profile.delete": OWNER_ONLY,
+  "profile.remove-sandbox-sign-in": OWNER_ONLY,
   "profile.turn-plugin": OWNER_ONLY,
   "profile.choices.get": OWNER_ONLY,
   "profile.test": OWNER_ONLY,

@@ -504,7 +504,7 @@ class TimelineBuilder {
           ...(wantsSandboxSignIn(event.problem) && { wantsSandboxSignIn: true as const }),
         };
         if (block.authRequired) this.errorsAwaitingSignIn.push(block);
-        if (block.wantsSandboxSignIn) this.errorsAwaitingSandboxSignIn.push(block);
+        if (block.wantsSandboxSignIn || block.authRequired) this.errorsAwaitingSandboxSignIn.push(block);
         if (offersTryAgain(event)) {
           this.leaveFailedTurnBehind();
           block.tryAgainSeq = seq;

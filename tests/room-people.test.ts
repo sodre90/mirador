@@ -71,6 +71,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "workspace-group.delete": true,
   "profile.save": true,
   "profile.delete": true,
+  "profile.remove-sandbox-sign-in": true,
   "profile.turn-plugin": true,
   "profile.choices.get": true,
   "profile.test": true,

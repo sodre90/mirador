@@ -369,6 +369,7 @@ const ConversationBusy = createContext(false);
 
 /** Read by someone other than the machine's owner: nothing in the timeline then acts on the conversation or opens files on the owner's machine. */
 const OnlyReadsTimeline = createContext(false);
+const SandboxSignInContext = createContext({ inSandbox: false, profileSandboxSignedIn: false });
 /** Who writes the messages, who reads them, and the picture the owner set, or null: their initials or the person icon stand in. */
 export const MessageWriters = createContext<{ people: Person[]; ownerId: string | null; ownerPicture: string | null; you: string | null }>({ people: [], ownerId: null, ownerPicture: null, you: null });
 
@@ -1075,6 +1076,8 @@ export function TimelineOfEvents({
   agentName,
   onlyReads,
   turnBegunBefore,
+  inSandbox = false,
+  profileSandboxSignedIn = false,
 }: {
   conversation: Conversation;
   events: StoredEvent[];
@@ -1082,6 +1085,8 @@ export function TimelineOfEvents({
   onlyReads: boolean;
   /** When the turn its first events are of began, where the message that began it is drawn above them, as in a room's thread. */
   turnBegunBefore?: number;
+  inSandbox?: boolean;
+  profileSandboxSignedIn?: boolean;
 }) {
   const built = useTimeline(events);
   const timeline = useMemo(() => built.filter((block) => !tellsOfMode(block)).map((block) => (block.kind === "user" ? { ...block, turnSeq: undefined } : block)), [built]);
@@ -1093,30 +1098,33 @@ export function TimelineOfEvents({
   const runningSteps = useMemo(() => (busy ? stepsRunning(timeline) : new Set<string>()), [timeline, busy]);
   const endsOfReplies = useMemo(() => replyEnds(timeline), [timeline]);
   const endsOfTurns = useMemo(() => turnEnds(timeline, turnBegunBefore), [timeline, turnBegunBefore]);
+  const sandboxSignIn = useMemo(() => ({ inSandbox, profileSandboxSignedIn }), [inSandbox, profileSandboxSignedIn]);
   return (
     <OnlyReadsTimeline.Provider value={onlyReads}>
-      <ToolCallsAwaitingPermission.Provider value={awaitingPermission}>
-        <SubagentStates.Provider value={subagentStates}>
-          <StepsAtWork.Provider value={runningSteps}>
-            <ConversationBusy.Provider value={busy}>
-              <TimelineNow.Provider value={timelineNow}>
-                {timeline.map((block, index) => (
-                  <TimestampedEntry
-                    key={block.key}
-                    block={block}
-                    startsGroup={index === 0 || startsAuthorGroup(timeline, index)}
-                    harness={conversation.harness}
-                    agentName={agentName}
-                    conversationId={conversation.id}
-                    endsReply={endsOfReplies.get(block.key)}
-                    endsTurnBegunAt={endsOfTurns.get(block.key)}
-                  />
-                ))}
-              </TimelineNow.Provider>
-            </ConversationBusy.Provider>
-          </StepsAtWork.Provider>
-        </SubagentStates.Provider>
-      </ToolCallsAwaitingPermission.Provider>
+      <SandboxSignInContext.Provider value={sandboxSignIn}>
+        <ToolCallsAwaitingPermission.Provider value={awaitingPermission}>
+          <SubagentStates.Provider value={subagentStates}>
+            <StepsAtWork.Provider value={runningSteps}>
+              <ConversationBusy.Provider value={busy}>
+                <TimelineNow.Provider value={timelineNow}>
+                  {timeline.map((block, index) => (
+                    <TimestampedEntry
+                      key={block.key}
+                      block={block}
+                      startsGroup={index === 0 || startsAuthorGroup(timeline, index)}
+                      harness={conversation.harness}
+                      agentName={agentName}
+                      conversationId={conversation.id}
+                      endsReply={endsOfReplies.get(block.key)}
+                      endsTurnBegunAt={endsOfTurns.get(block.key)}
+                    />
+                  ))}
+                </TimelineNow.Provider>
+              </ConversationBusy.Provider>
+            </StepsAtWork.Provider>
+          </SubagentStates.Provider>
+        </ToolCallsAwaitingPermission.Provider>
+      </SandboxSignInContext.Provider>
     </OnlyReadsTimeline.Provider>
   );
 }
@@ -1137,6 +1145,7 @@ function ForkThroughTurnButton({ turnSeq }: { turnSeq: number }) {
 function TimelineEntry({ block, conversationId, harness, canRewind, endsReply }: { block: TimelineBlock; conversationId: string; harness: HarnessId; canRewind: boolean; endsReply?: ReplyEnd }) {
   const askToRevert = useContext(AskToRevert);
   const onlyReads = useContext(OnlyReadsTimeline);
+  const { inSandbox, profileSandboxSignedIn } = useContext(SandboxSignInContext);
   const filesOpenIn = onlyReads ? undefined : conversationId;
   switch (block.kind) {
     case "user":
@@ -1219,6 +1228,19 @@ function TimelineEntry({ block, conversationId, harness, canRewind, endsReply }:
       return <AgentNoticeLine block={block} />;
     case "error":
       if (block.authRequired && !block.signedInSince && !onlyReads) {
+        if (inSandbox) {
+          if (harness === "claude" && !block.sandboxSignedInSince) {
+            return (
+              <div className="error-line sign-in-line sandbox-sign-in-line">
+                <span>{errorText(block, t.problems)}</span>
+                <button type="button" data-hint={hints.signInForSandbox} onClick={() => requestSandboxSignIn(conversationId)}>
+                  {words.entry.signInForSandbox}
+                </button>
+              </div>
+            );
+          }
+          return <div className="error-line">{errorText(block, t.problems)}</div>;
+        }
         return (
           <div className="error-line sign-in-line">
             <span>{errorText(block, t.problems)}</span>
@@ -1228,7 +1250,7 @@ function TimelineEntry({ block, conversationId, harness, canRewind, endsReply }:
           </div>
         );
       }
-      if (block.wantsSandboxSignIn && !block.sandboxSignedInSince && !onlyReads) {
+      if (block.wantsSandboxSignIn && !block.sandboxSignedInSince && !profileSandboxSignedIn && !onlyReads) {
         return (
           <div className="error-line sign-in-line sandbox-sign-in-line">
             <span>{errorText(block, t.problems)}</span>
@@ -2499,6 +2521,10 @@ export function ChatPanel({
     [timeline, open.canvas, awaitingPermission],
   );
   const endsOfReplies = useMemo(() => replyEnds(timeline), [timeline]);
+  const sandboxSignIn = useMemo(
+    () => ({ inSandbox: sandbox.sandboxed, profileSandboxSignedIn: Boolean(profiles.find(({ id }) => id === conversation.profileId)?.sandboxSignedIn) }),
+    [sandbox.sandboxed, profiles, conversation.profileId],
+  );
   const sandboxOfChat = sandbox.sandboxed ? { owner: workspaceSandbox(conversation.workspaceId), setting: sandbox.setting, questions: sandbox.networkQuestions } : null;
   const { endsOfTurns, reached } = useTurnsOf(timeline, sandboxOfChat, conversation.id);
   const timelineNow = useRef(timeline);
@@ -2582,6 +2608,7 @@ export function ChatPanel({
                     <MatchesFind.Provider value={find.matches}>
                       <SubagentToShow.Provider value={subagentToShow}>
                         <ForkThroughTurn.Provider value={!side && canFork(conversation, open) ? onFork : null}>
+                          <SandboxSignInContext.Provider value={sandboxSignIn}>
                           <TurnsReachedOfTimeline.Provider value={reached}>
                           <div className="timeline" ref={ref} onScroll={onTimelineScroll}>
                             {!open.loaded && <div className="notice-line">{words.timeline.loading}</div>}
@@ -2607,6 +2634,7 @@ export function ChatPanel({
                             {side && <SendToMainChat parent={side.parent} timeline={timeline} busy={busy} />}
                           </div>
                           </TurnsReachedOfTimeline.Provider>
+                          </SandboxSignInContext.Provider>
                         </ForkThroughTurn.Provider>
                       </SubagentToShow.Provider>
                     </MatchesFind.Provider>

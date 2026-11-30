@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ProfileService } from "../host/profiles.ts";
 import { environmentForSandbox, profileSandboxBlocker } from "../host/sandbox/sandbox-control.ts";
 import { setupTokenCaught } from "../host/sandbox/sandbox-sign-in.ts";
 import { Store } from "../host/store.ts";
@@ -101,6 +102,16 @@ describe("a turn the sandbox refused for want of a sandbox sign-in", () => {
     expect(noticesOf([refusal, unfinished, signedIn])).toEqual(["sandbox-sign-in-unfinished", "sandbox-signed-in"]);
     expect(errorsOf([refusedTurn(refused(signsInElsewhere("bedrock")))])).toEqual([{ wants: undefined, since: undefined }]);
   });
+
+  test("a revoked sandbox token's authRequired error also retires once signed in for the sandbox", () => {
+    const authError: ConversationEvent = { type: "error", message: "Please sign in again.", authRequired: true, endsTurn: true };
+    const signedIn: ConversationEvent = { type: "sandbox-sign-in-ended", signedIn: true };
+    const errorsOf = (events: ConversationEvent[]) =>
+      buildTimeline(stored(events)).flatMap((block) => (block.kind === "error" ? [{ auth: block.authRequired, since: block.sandboxSignedInSince }] : []));
+    expect(errorsOf([{ type: "user-message", text: "hi" }, authError])).toEqual([{ auth: true, since: undefined }]);
+    expect(errorsOf([{ type: "user-message", text: "hi" }, authError, { type: "sandbox-sign-in-ended", signedIn: false }])).toEqual([{ auth: true, since: undefined }]);
+    expect(errorsOf([{ type: "user-message", text: "hi" }, authError, signedIn])).toEqual([{ auth: true, since: true }]);
+  });
 });
 
 describe("a profile's sandbox sign-in, as the store keeps it", () => {
@@ -116,5 +127,40 @@ describe("a profile's sandbox sign-in, as the store keeps it", () => {
     expect(store.sandboxSignInOf("p1")).toBe(TOKEN);
     store.setSandboxSignIn("p1", null);
     expect(store.findProfile("p1")).toEqual({ ...claude, name: "Personal" });
+  });
+
+  test("keeping or removing a sandbox sign-in restarts only sandboxed processes and notifies clients", () => {
+    const store = new Store(":memory:");
+    store.saveProfile(claude);
+    const restarted: Array<{ profileId: string; options: { sandboxOnly?: boolean } | undefined }> = [];
+    const broadcasts: Array<boolean | undefined> = [];
+    let changed = 0;
+    const hub = {
+      sendEach: (make: (socket: { data: { role: "owner" } }) => { type: string; profile?: Profile }) => {
+        const message = make({ data: { role: "owner" } });
+        if (message.type === "profile.upserted") broadcasts.push(message.profile?.sandboxSignedIn);
+      },
+    };
+    const conversations = {
+      restartProfile: (profileId: string, options?: { sandboxOnly?: boolean }) => restarted.push({ profileId, options }),
+    };
+    const profiles = new ProfileService(store, hub as never, conversations as never, {}, () => undefined);
+    profiles.whenProfilesChange(() => changed++);
+
+    profiles.keepSandboxSignIn("p1", TOKEN);
+    expect(store.sandboxSignInOf("p1")).toBe(TOKEN);
+    expect(restarted).toEqual([{ profileId: "p1", options: { sandboxOnly: true } }]);
+    expect(broadcasts).toEqual([true]);
+    expect(changed).toBe(1);
+
+    profiles.removeSandboxSignIn("p1");
+    expect(store.sandboxSignInOf("p1")).toBeNull();
+    expect(store.findProfile("p1")?.sandboxSignedIn).toBeUndefined();
+    expect(restarted).toEqual([
+      { profileId: "p1", options: { sandboxOnly: true } },
+      { profileId: "p1", options: { sandboxOnly: true } },
+    ]);
+    expect(broadcasts).toEqual([true, undefined]);
+    expect(changed).toBe(2);
   });
 });

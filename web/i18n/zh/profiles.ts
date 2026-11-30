@@ -56,6 +56,8 @@ export const profiles: Messages["profiles"] = {
   deleteArmed: "删除？",
   delete: "删除",
   saved: "已保存",
+  sandboxSignedIn: "已为沙箱登录。",
+  removeSandboxSignIn: "移除",
   test: "测试",
   testing: "正在测试…",
   testResultLabel: "配置测试结果",

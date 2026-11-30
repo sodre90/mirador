@@ -58,6 +58,8 @@ export const profiles: Messages["profiles"] = {
   deleteArmed: "¿Eliminar?",
   delete: "Eliminar",
   saved: "Guardado",
+  sandboxSignedIn: "Sesión iniciada para sandboxes.",
+  removeSandboxSignIn: "Quitar",
   test: "Probar",
   testing: "Probando…",
   testResultLabel: "Resultado de la prueba del perfil",

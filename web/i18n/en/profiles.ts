@@ -54,6 +54,8 @@ export const profiles = {
   deleteArmed: "Delete?",
   delete: "Delete",
   saved: "Saved",
+  sandboxSignedIn: "Signed in for sandboxes.",
+  removeSandboxSignIn: "Remove",
   test: "Test",
   testing: "Testing…",
   testResultLabel: "Profile test result",

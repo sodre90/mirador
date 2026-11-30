@@ -1706,6 +1706,7 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
     const previousUrl = page.url();
     await card.getByRole("button", { name: "+ New conversation" }).click();
     await expect(page).not.toHaveURL(previousUrl);
+    const firstConversationUrl = page.url();
     await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveText("Sandboxed");
     const seen = join(host.root, "subscription-seen");
     await sendMessage(page, `WRITE ${JSON.stringify([{ edit: seen, content: "{{env:CLAUDE_CODE_OAUTH_TOKEN}}\n{{env:ANTHROPIC_BASE_URL}}" }])}`);
@@ -1726,6 +1727,14 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
       await expect(signInButton).toBeVisible();
       await keepScreenshot(signInLine, "sandbox-sign-in-offered");
     });
+
+    await card.getByRole("button", { name: "+ New conversation" }).click();
+    await expect(page).not.toHaveURL(firstConversationUrl);
+    const secondConversationUrl = page.url();
+    await sendMessage(page, "Another refused turn before sign-in");
+    await expect(signInButton).toBeVisible();
+    await page.goto(firstConversationUrl);
+    await expect(signInButton).toBeVisible();
 
     await test.step("a sign-in left without a code keeps its tab open to show why, and says it did not finish", async () => {
       await signInButton.click();
@@ -1769,6 +1778,23 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
       const routed = new URL(baseUrlInVm!).pathname;
       expect(await askedThroughModelSocket(socket, `${routed}/v1/messages?beta=true`, { authorization: "Bearer kept-by-mirador" }, "claude-sonnet-5-5")).toBe(`200 {"answered":true}`);
       expect(provider.requests.map(({ path, headers }) => ({ path, authorization: headers.authorization }))).toEqual([{ path: "/v1/messages?beta=true", authorization: `Bearer ${SETUP_TOKEN}` }]);
+    });
+
+    await test.step("an earlier refused conversation on the same profile drops its sign-in button once signed in elsewhere", async () => {
+      await page.goto(secondConversationUrl);
+      await expect(page.locator(".timeline:visible .error-line")).toContainText("Subscriber signs in with a Claude subscription");
+      await expect(signInButton).toHaveCount(0);
+    });
+
+    await test.step("Profiles shows the sandbox sign-in and lets you remove it", async () => {
+      const profilesDialog = await openProfiles(page);
+      await profilesDialog.locator(".profile-list li", { hasText: "Subscriber" }).click();
+      const row = profilesDialog.locator(".profile-sandbox-sign-in");
+      await expect(row).toContainText("Signed in for sandboxes.");
+      await row.getByRole("button", { name: "Remove" }).click();
+      await expect(row).toHaveCount(0);
+      await profilesDialog.getByRole("button", { name: "Close" }).click();
+      await expect(signInButton).toBeVisible();
     });
   } finally {
     provider.close();

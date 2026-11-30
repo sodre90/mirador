@@ -3294,14 +3294,21 @@ export class ConversationService {
    * Conversations pick up a changed or deleted profile from a fresh agent process. Turns in progress stop; with a
    * changed profile they continue where they left off.
    */
-  restartProfile(profileId: string) {
-    this.profileChoicesCache.delete(profileId);
-    this.profileChoiceProbes.delete(profileId);
-    this.planQuotas.forget(profileId);
-    this.antigravityQuotas.forget(profileId);
-    void this.activeProbeHarnesses.get(profileId)?.stop();
-    this.activeProbeHarnesses.delete(profileId);
-    const keys = [...this.agentProcesses.keys()].filter((key) => key === profileId || key.startsWith(`${profileId}/`));
+  restartProfile(profileId: string, { sandboxOnly = false }: { sandboxOnly?: boolean } = {}) {
+    if (!sandboxOnly) {
+      this.profileChoicesCache.delete(profileId);
+      this.profileChoiceProbes.delete(profileId);
+      this.planQuotas.forget(profileId);
+      this.antigravityQuotas.forget(profileId);
+      void this.activeProbeHarnesses.get(profileId)?.stop();
+      this.activeProbeHarnesses.delete(profileId);
+    }
+    const keys = [...this.agentProcesses.keys()].filter((key) => {
+      if (key !== profileId && !key.startsWith(`${profileId}/`)) return false;
+      if (!sandboxOnly) return true;
+      const harness = this.agentProcesses.get(key)!;
+      return key.endsWith(`/${SANDBOXED_KEY_SUFFIX}`) || this.sandboxStarts.has(harness) || this.sandboxStartSteps.has(harness);
+    });
     if (keys.length === 0) return;
     const harnesses = keys.map((key) => this.agentProcesses.get(key)!);
     keys.forEach((key) => this.agentProcesses.delete(key));

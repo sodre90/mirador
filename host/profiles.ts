@@ -168,8 +168,20 @@ export class ProfileService {
   /** Keeps the token of the profile's Claude subscription that its agents use in sandboxes, and tells the pages it has one. */
   keepSandboxSignIn(profileId: string, token: string) {
     this.store.setSandboxSignIn(profileId, token);
+    this.conversations.restartProfile(profileId, { sandboxOnly: true });
     const profile = this.store.findProfile(profileId);
     if (profile) this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
+    this.profilesChanged();
+  }
+
+  /** Drops the token kept for sandboxes on this profile and restarts its running sandboxed processes so none keeps using it. */
+  removeSandboxSignIn(profileId: string) {
+    if (!this.store.findProfile(profileId)) return;
+    this.store.setSandboxSignIn(profileId, null);
+    this.conversations.restartProfile(profileId, { sandboxOnly: true });
+    const profile = this.store.findProfile(profileId);
+    if (profile) this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
+    this.profilesChanged();
   }
 
   /** Turns one plugin on or off for the profile as stored, saved as any edit is, so running conversations gain or lose it. */

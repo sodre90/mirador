@@ -459,6 +459,18 @@ function ProfileEditor({
             </div>
           </div>
           {agentField}
+          {profile?.sandboxSignedIn && (
+            <div className="profile-sandbox-sign-in">
+              <span>{words.sandboxSignedIn}</span>
+              <button
+                type="button"
+                className="link"
+                onClick={() => connection.send({ type: "profile.remove-sandbox-sign-in", profileId: profile.id })}
+              >
+                {words.removeSandboxSignIn}
+              </button>
+            </div>
+          )}
           <div className="field-label">{words.environment}</div>
           <EnvironmentField value={environment} harness={harness} onChange={(value) => set({ environment: value })} startRevealed={!profile || environment !== saved.environment} />
           <div className="hint">
