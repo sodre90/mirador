@@ -350,6 +350,35 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await keepScreenshot(chatHeader(page), "header-mark");
     const settings = await openSandboxOf(page, card, "project");
     await expect(settings.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.");
+    const layout = await settings.evaluate((dialog) => {
+      const header = dialog.querySelector(":scope > header")!.getBoundingClientRect();
+      const lead = dialog.querySelector(".workspace-sandbox-lead")!.getBoundingClientRect();
+      const switchBox = dialog.querySelector(".workspace-sandbox-switch")!.getBoundingClientRect();
+      const setup = dialog.querySelector(".room-sandbox-setup.ready")!;
+      const setupRect = setup.getBoundingClientRect();
+      const setupStyle = getComputedStyle(setup);
+      const beforeStyle = getComputedStyle(setup, "::before");
+      const textRange = document.createRange();
+      textRange.selectNodeContents(setup.firstChild!);
+      const textRect = textRange.getBoundingClientRect();
+      const workStyle = getComputedStyle(dialog.querySelector(".settings-page .room-sandbox-work")!);
+      return {
+        headerToLead: lead.top - header.bottom,
+        leadToSwitch: switchBox.top - lead.bottom,
+        beforePosition: beforeStyle.position,
+        textOffsetFromSetupLeft: textRect.left - setupRect.left,
+        setupMarginTop: setupStyle.marginTop,
+        setupMarginBottom: setupStyle.marginBottom,
+        workPaddingLeft: workStyle.paddingLeft,
+      };
+    });
+    expect(layout.headerToLead).toBeGreaterThanOrEqual(4);
+    expect(layout.leadToSwitch).toBeGreaterThanOrEqual(8);
+    expect(layout.beforePosition).toBe("static");
+    expect(layout.textOffsetFromSetupLeft).toBeGreaterThan(8);
+    expect(layout.setupMarginTop).toBe("0px");
+    expect(layout.setupMarginBottom).toBe("0px");
+    expect(layout.workPaddingLeft).toBe("0px");
     await keepScreenshot(settings, "switch-on");
     await settings.getByRole("button", { name: "Done" }).click();
     await expect(settings).toBeHidden();

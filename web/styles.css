@@ -3454,8 +3454,12 @@ input.picker-search {
   display: flex;
   flex-direction: column;
   width: min(760px, 100%);
-  height: min(640px, 100%);
   max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.modal.workspace-sandbox:has(.settings-body) {
+  height: min(640px, 100%);
   overflow: hidden;
 }
 
@@ -3470,7 +3474,7 @@ input.picker-search {
 }
 
 .workspace-sandbox-lead {
-  margin: -4px 0 0;
+  margin: 6px 0 12px;
   color: var(--muted);
   font-size: calc(12.5px * var(--font-scale));
 }
@@ -3479,13 +3483,39 @@ input.picker-search {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.modal.workspace-sandbox:has(.settings-body) .workspace-sandbox-switch {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
+}
+
+.workspace-sandbox-switch > p.hint {
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.workspace-sandbox-switch .sandbox-setup-steps {
+  margin: 2px 0 4px;
 }
 
 .workspace-sandbox .settings-body {
   flex: 1;
   min-height: 0;
+}
+
+.workspace-sandbox .settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.workspace-sandbox .settings-page :is(.room-sandbox-work, .room-sandbox-also-reaches, .room-sandbox-base-image, .room-sandbox-image-setup, .sandbox-image-file) {
+  padding-left: 0;
+}
+
+.workspace-sandbox .settings-page :is(.room-sandbox-network, .room-sandbox-also-reaches, .sandbox-folders) {
+  margin-block: 0;
 }
 
 .modal.workspace-sandbox > .form-actions {
@@ -12657,25 +12687,33 @@ select.room-agent-choice-select:focus-visible {
 }
 
 .room-sandbox-setup {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  margin: 0;
   color: var(--muted);
   font-size: calc(12px * var(--font-scale));
 }
 
 .room-sandbox-setup.ready {
-  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   color: var(--text);
   font-size: calc(13px * var(--font-scale));
 }
 
 .room-sandbox-setup.ready::before {
   content: "✓";
-  position: absolute;
-  left: 8px;
+  flex: none;
   color: var(--ok);
   font-weight: 600;
+}
+
+.room-sandbox > .room-sandbox-setup.ready {
+  position: relative;
+}
+
+.room-sandbox > .room-sandbox-setup.ready::before {
+  position: absolute;
+  left: 8px;
 }
 
 .room-sandbox-setup.failed {
