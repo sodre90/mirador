@@ -56,11 +56,13 @@ const crashingHost = `
   setTimeout(() => { throw new Error("crash"); }, 10);
 `;
 
+const noColorEnv = { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" };
+
 describe("the host's log", () => {
   test("stamps every line the host logs, and the time it exits after a crash, written to a file", async () => {
     const log = join(mkdtempSync(join(tmpdir(), "mirador-host-log-")), "host.log");
     const fd = openSync(log, "a");
-    const host = Bun.spawn([process.execPath, "-e", crashingHost], { stdout: fd, stderr: fd });
+    const host = Bun.spawn([process.execPath, "-e", crashingHost], { stdout: fd, stderr: fd, env: noColorEnv });
     await host.exited;
     closeSync(fd);
     const lines = readFileSync(log, "utf8").trimEnd().split("\n");
@@ -71,7 +73,7 @@ describe("the host's log", () => {
   }, 15_000);
 
   test("stamps the exit line when the host's output goes to a pipe", async () => {
-    const host = Bun.spawn([process.execPath, "-e", crashingHost], { stdout: "pipe", stderr: "pipe" });
+    const host = Bun.spawn([process.execPath, "-e", crashingHost], { stdout: "pipe", stderr: "pipe", env: noColorEnv });
     const [output, errors] = await Promise.all([new Response(host.stdout).text(), new Response(host.stderr).text()]);
     expect(output).toMatch(new RegExp(`${STAMP.source}started\\n$`));
     expect(errors.slice(errors.indexOf("error: crash"))).toMatch(new RegExp(`${STAMP.source}the host exits with code 1$`, "m"));

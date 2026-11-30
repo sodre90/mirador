@@ -6,7 +6,7 @@ const program = process.execPath;
 const installed = Bun.version;
 
 let announced: unknown = { version: "999.0.0" };
-const releases = Bun.serve({ port: 0, fetch: () => Response.json(announced) });
+const releases = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(announced) });
 const releaseUrl = `http://127.0.0.1:${releases.port}/api/latest-version`;
 afterAll(() => releases.stop(true));
 

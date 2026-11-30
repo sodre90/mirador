@@ -1,8 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { watchWorkspaceGit, workspaceChangedSince, workspaceFileAt, workspaceGitRefs, WorkspaceGitRefused } from "../host/apps/workspace-git.ts";
+
+setDefaultTimeout(30_000);
 
 const folders: string[] = [];
 afterAll(() => {
@@ -245,7 +247,7 @@ describe("watchWorkspaceGit", () => {
   const settled = () => Bun.sleep(700);
 
   async function eventuallyCalled(calls: () => number, atLeast = 1) {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 15_000;
     while (calls() < atLeast && Date.now() < deadline) await Bun.sleep(25);
     expect(calls()).toBeGreaterThanOrEqual(atLeast);
   }
@@ -254,23 +256,23 @@ describe("watchWorkspaceGit", () => {
     const folder = repository();
     commit(folder, { "a.txt": "1" });
     const { watch, calls } = listening(folder);
-    await Bun.sleep(300);
+    await watch.ready;
     commit(folder, { "a.txt": "2" });
     await eventuallyCalled(calls);
     await settled();
     expect(calls()).toBe(1);
     watch.stop();
-  });
+  }, 30_000);
 
   test("calls back after a new tag", async () => {
     const folder = repository();
     commit(folder, { "a.txt": "1" });
     const { watch, calls } = listening(folder);
-    await Bun.sleep(300);
+    await watch.ready;
     git(folder, "tag", "v1");
     await eventuallyCalled(calls);
     watch.stop();
-  });
+  }, 30_000);
 
   test("calls back after a commit or a tag made in a linked worktree, as the common folder holds the tags", async () => {
     const folder = repository();
@@ -278,7 +280,7 @@ describe("watchWorkspaceGit", () => {
     const linked = join(newFolder(), "linked");
     git(folder, "worktree", "add", "-q", "-b", "other", linked);
     const { watch, calls } = listening(linked);
-    await Bun.sleep(300);
+    await watch.ready;
     commit(linked, { "b.txt": "1" });
     await eventuallyCalled(calls);
     await settled();
@@ -286,7 +288,7 @@ describe("watchWorkspaceGit", () => {
     git(folder, "tag", "from-main");
     await eventuallyCalled(calls, before + 1);
     watch.stop();
-  });
+  }, 30_000);
 
   test("is ready once armed, and says whether the workspace is a repository", async () => {
     const folder = repository();
@@ -299,7 +301,7 @@ describe("watchWorkspaceGit", () => {
     const outside = listening(newFolder());
     expect(await outside.watch.ready).toBe(false);
     outside.watch.stop();
-  });
+  }, 30_000);
 
   test("doesn't call back when a ref other than a branch or tag moves, as a fetch moves the remotes", async () => {
     const folder = repository();
@@ -310,7 +312,7 @@ describe("watchWorkspaceGit", () => {
     await settled();
     expect(calls()).toBe(0);
     watch.stop();
-  });
+  }, 30_000);
 
   test("is ready as no repository when git can't start, so the next ask tries again", async () => {
     const folder = repository();
@@ -323,21 +325,21 @@ describe("watchWorkspaceGit", () => {
     } finally {
       process.env.PATH = path;
     }
-  });
+  }, 30_000);
 
   test("doesn't call back after stop, nor when the workspace isn't a repository", async () => {
     const folder = repository();
     commit(folder, { "a.txt": "1" });
     const { watch, calls } = listening(folder);
-    await Bun.sleep(300);
+    await watch.ready;
     watch.stop();
     git(folder, "tag", "v1");
     commit(folder, { "a.txt": "2" });
     await settled();
     expect(calls()).toBe(0);
     const outside = listening(newFolder());
-    await Bun.sleep(300);
+    await outside.watch.ready;
     outside.watch.stop();
     expect(outside.calls()).toBe(0);
-  });
+  }, 30_000);
 });

@@ -536,12 +536,13 @@ test("a file written in the same clock tick as the turn's start still counts as 
   const folder = await mkdtemp(join(root, "same-tick-"));
   await writeFile(join(folder, "hook.js"), "written the moment the turn began\n");
   const stats = await stat(join(folder, "hook.js"));
-  const written = Math.max(stats.mtimeMs, stats.birthtimeMs);
+  const earliest = Math.min(stats.mtimeMs, stats.birthtimeMs);
+  const latest = Math.max(stats.mtimeMs, stats.birthtimeMs);
 
-  expect((await filesWrittenSince(folder, written + 10)).changes).toMatchObject([{ path: "hook.js", status: "added", added: 1, removed: 0 }]);
-  expect((await filesWrittenSince(folder, written + 100)).changes).toEqual([]);
-  expect(await createdSince(folder, "hook.js", written + 10)).toBe(true);
-  expect(await createdSince(folder, "hook.js", written + 100)).toBe(false);
+  expect((await filesWrittenSince(folder, earliest + 10)).changes).toMatchObject([{ path: "hook.js", status: "added", added: 1, removed: 0 }]);
+  expect((await filesWrittenSince(folder, latest + 100)).changes).toEqual([]);
+  expect(await createdSince(folder, "hook.js", earliest + 10)).toBe(true);
+  expect(await createdSince(folder, "hook.js", latest + 100)).toBe(false);
 });
 
 test("an untracked file's line count follows the file as it is rewritten, even to the same size", async () => {

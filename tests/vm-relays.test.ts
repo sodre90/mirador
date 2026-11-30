@@ -11,7 +11,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const RELAYS = join(import.meta.dir, "../host/sandbox/in-vm/relays.mjs");
 
 const freePort = () => {
-  const server = Bun.serve({ port: 0, fetch: () => new Response() });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const { port } = server;
   server.stop(true);
   return port!;

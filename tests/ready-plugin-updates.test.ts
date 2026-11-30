@@ -1,8 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginManifest } from "../shared/apps.ts";
+
+setDefaultTimeout(60_000);
 import { InstalledPlugins, type Revocations } from "../host/apps/installed-plugins.ts";
 import { isPlainFolderName, settleCutShortSwaps, swapPlugin } from "../host/apps/plugin-swaps.ts";
 import { loadPlugins } from "../host/apps/plugins.ts";

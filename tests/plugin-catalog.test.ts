@@ -24,7 +24,7 @@ const checklist = {
 };
 
 let served: unknown = { plugins: [media, checklist] };
-const server = Bun.serve({ port: 0, fetch: () => (served === null ? new Response("gone", { status: 500 }) : Response.json(served)) });
+const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => (served === null ? new Response("gone", { status: 500 }) : Response.json(served)) });
 afterAll(() => server.stop(true));
 const url = `http://127.0.0.1:${server.port}/index.json`;
 

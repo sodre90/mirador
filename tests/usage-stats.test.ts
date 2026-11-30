@@ -638,8 +638,18 @@ describe("profiles and the period before", () => {
     write(store, "c1", 3, turnEnd);
 
     const report = reportOn(store, { compare: true });
+    const formatLocal = (atMs: number) => {
+      const d = new Date(atMs);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    const thirtyDaysMs = 30 * 86_400_000;
     expect(report.totals).toMatchObject({ turns: 1, toolCalls: 1, successPercent: 100 });
-    expect(report.previousPeriod).toMatchObject({ from: "2026-09-01 12:00", to: "2026-10-01 12:00", totals: { turns: 1, toolCalls: 2, successPercent: 50 } });
+    expect(report.previousPeriod).toMatchObject({
+      from: formatLocal(NOW - 2 * thirtyDaysMs),
+      to: formatLocal(NOW - thirtyDaysMs),
+      totals: { turns: 1, toolCalls: 2, successPercent: 50 },
+    });
     expect(report.tools[0]!.before).toEqual({ calls: 2, successPercent: 50 });
     expect(report.profiles[0]).toMatchObject({ before: { turns: 1, toolCalls: 2 }, tools: [{ tool: "Bash", successPercent: 100, successPercentBefore: 50 }] });
     expect(reportOn(store, { since: "2026-10-20", compare: true }).previousPeriod!.totals).toBeNull();

@@ -24,11 +24,15 @@ const posixShell = { kind: "posix", program: "/bin/sh" } as const;
 
 function withPath<T>(path: string, run: () => T): T {
   const saved = process.env.PATH;
+  const savedAgy = process.env.AGY_PATH;
   process.env.PATH = path;
+  delete process.env.AGY_PATH;
   try {
     return run();
   } finally {
     process.env.PATH = saved;
+    if (savedAgy === undefined) delete process.env.AGY_PATH;
+    else process.env.AGY_PATH = savedAgy;
   }
 }
 

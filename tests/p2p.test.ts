@@ -467,6 +467,7 @@ test("without the environment, the host uses the built-in broker and a sidecar i
 function sidecarServer(body: string) {
   const served = { count: 0 };
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: (request) => (new URL(request.url).pathname === "/sidecar" ? (served.count++, new Response(body)) : new Response("Not Found", { status: 404 })),
   });

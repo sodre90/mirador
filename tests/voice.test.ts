@@ -29,6 +29,7 @@ const sentenceOfSound = () => new Uint8Array(toneWav(0.1));
 let sound = sentenceOfSound();
 
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const path = new URL(request.url).pathname;
