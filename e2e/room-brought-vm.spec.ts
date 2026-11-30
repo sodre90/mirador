@@ -124,7 +124,7 @@ test("an agent Mia brought is let into Ann's sandboxed room, and its calls are d
   const annsProfiles = await createProfile(ann, "Builder", `ANTHROPIC_API_KEY=${BUILDERS_KEY}\nANTHROPIC_BASE_URL=${api.url}\nCLAUDE_CODE_MAX_RETRIES=0`, "", "Claude Code");
   await annsProfiles.getByRole("button", { name: "Close" }).click();
   await createRoom(ann, "Garden", ["Builder"]);
-  const settings = await openRoomSettings(ann, "Garden", "Permissions");
+  const settings = await openRoomSettings(ann, "Garden", "Sandbox");
   await settings.getByRole("switch", { name: "Run the agents in a sandbox" }).check();
   await expect(settings.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.", { timeout: 25 * 60_000 });
   await settings.getByRole("button", { name: "Close" }).click();
@@ -183,7 +183,8 @@ test("the VM sees the workspace alone, reaches nothing but a web proxy that lets
 test("what Ann chooses under Network, its commands reach at once, with nothing asked of her again", async () => {
   const lookOut = { command: "git ls-remote https://github.com/octocat/Hello-World.git HEAD 2>&1 || true" };
   await expect(await taskDone("LOOK OUT WHILE CLOSED", "room_run", lookOut)).toContainText("403");
-  const settings = await openRoomSettings(ann, "Garden", "Permissions");
+  const settings = await openRoomSettings(ann, "Garden", "Sandbox");
+  await settings.getByRole("tablist", { name: "Sandbox" }).getByRole("tab", { name: "Network", exact: true }).click();
   const internet = settings.getByRole("radiogroup", { name: "Network" }).getByRole("radio", { name: "The internet too, but not this computer or its networks" });
   await internet.check();
   await expect(internet).toBeChecked();
@@ -216,7 +217,7 @@ test("beside the room's own agent, in two VMs at once, a config file it writes i
 });
 
 test("where agents don't work freely in the sandbox, a command there asks first", async () => {
-  const settings = await openRoomSettings(ann, "Garden", "Permissions");
+  const settings = await openRoomSettings(ann, "Garden", "Sandbox");
   const presetApplies = settings.getByRole("radio", { name: "The room's permission preset still applies" });
   await presetApplies.check();
   await settings.getByRole("button", { name: "Change", exact: true }).click();
@@ -248,7 +249,8 @@ test("what it left running ends with its VM once its workspace is taken away", a
 });
 
 test("taken out while a connection of its VM waits for Ann's answer, what it asked of her goes with it", async () => {
-  const permissions = await openRoomSettings(ann, "Garden", "Permissions");
+  const permissions = await openRoomSettings(ann, "Garden", "Sandbox");
+  await permissions.getByRole("tablist", { name: "Sandbox" }).getByRole("tab", { name: "Network", exact: true }).click();
   const closed = permissions.getByRole("radiogroup", { name: "Network" }).getByRole("radio", { name: "Only the model and Mirador" });
   await closed.check();
   await expect(closed).toBeChecked();

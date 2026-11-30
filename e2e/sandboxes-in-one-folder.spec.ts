@@ -91,7 +91,7 @@ test("a workspace's sandbox and a room's in the same folder protect the same of 
   await expect.poll(() => vmsStarted().length).toBe(1);
 
   await createRoom(page, "Reviews", ["Builder"], { workspace: "project" });
-  const settings = await openRoomSettings(page, "Reviews", "Permissions");
+  const settings = await openRoomSettings(page, "Reviews", "Sandbox");
   await expect(settings.getByText("Checking whether this room can have a sandbox…")).toBeHidden();
   await settings.getByRole("switch", { name: "Run the agents in a sandbox" }).check();
   await settings.getByRole("button", { name: "Close" }).click();

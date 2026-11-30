@@ -76,7 +76,7 @@ async function sandboxSettings(page: Page) {
 
 async function roomKind(page: Page, room: string) {
   await createRoom(page, room, ["Builder"], { workspace: "project" });
-  const dialog = await openRoomSettings(page, room, "Permissions");
+  const dialog = await openRoomSettings(page, room, "Sandbox");
   return { dialog, kind: dialog.locator(".room-sandbox-kind") };
 }
 
@@ -164,7 +164,7 @@ test("a Docker that runs sandboxes only after Mirador started is noticed as Sett
   await dialog.getByRole("button", { name: "Close" }).click();
 
   rmSync(dockerDaemonDown());
-  const reopened = await openRoomSettings(page, "Before Docker starts", "Permissions");
+  const reopened = await openRoomSettings(page, "Before Docker starts", "Sandbox");
   await expect(reopened.locator(".room-sandbox-kind")).toHaveText("Runs in a Docker container, which shares this computer's Linux kernel: weaker than a VM.");
   await sandboxSwitch(reopened).click();
   await reopened.locator(".room-sandbox-shared-kernel").getByRole("button", { name: "Turn on anyway" }).click();

@@ -1374,7 +1374,7 @@ export function RoomView({
             </button>
           )}
           {owns && room.sandbox.on && (
-            <button type="button" className="room-sandboxed" data-hint={words.sandboxedHint} onClick={() => openSettings("permissions")}>
+            <button type="button" className="room-sandboxed" data-hint={words.sandboxedHint} onClick={() => openSettings("sandbox")}>
               <LineIcon shape="shield" />
               {words.sandboxed}
             </button>

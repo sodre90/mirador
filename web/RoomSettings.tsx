@@ -18,14 +18,15 @@ import { PresetChoice } from "./RoomPresetChoice.tsx";
 import { ControlRow, RoomSection, SwitchRow } from "./RoomSection.tsx";
 import { SandboxField } from "./Sandbox.tsx";
 import type { ImageFileOfSandbox } from "./SandboxImageFile.tsx";
+import { sandboxPageBadges } from "./sandbox-badges.ts";
 import { useSentChoice } from "./sent-choice.ts";
-import { SettingsPageList, settingsPanel } from "./SettingsPages.tsx";
+import { SettingsPageList, settingsPanel, type SettingsPageBadge } from "./SettingsPages.tsx";
 import { NAME_FIELD_ATTRIBUTES } from "./typing-aids.ts";
 import { compactTokenCount, formatCost } from "./usage.ts";
 
 const words = t.rooms;
 
-const ROOM_SETTINGS_TABS: RoomSettingsTab[] = ["general", "people", "agents", "plugins", "permissions", "usage"];
+const ROOM_SETTINGS_TABS: RoomSettingsTab[] = ["general", "people", "agents", "plugins", "permissions", "sandbox", "usage"];
 
 /** How often the time an invite has left is told afresh. */
 const EXPIRY_TOLD_EVERY_MS = 30_000;
@@ -294,7 +295,32 @@ function PeopleTab({ room, people, ownerId, invites, joiners, onInvite }: { room
 }
 
 /** What the room's agents may do without asking, then whether they run in a sandbox of their own. */
-function PermissionsTab({
+function PermissionsTab({ room, onOpenSandbox }: { room: Room; onOpenSandbox: () => void }) {
+  const [permissions, choose] = useSentChoice(room.permissions, (permissions) => connection.send({ type: "room.set-permissions", roomId: room.id, permissions }));
+  const setAsideId = useId();
+  const setAside = room.sandbox.on && room.sandbox.workFreely;
+  return (
+    <RoomSection title={words.permissions} meaning={[words.permissionsHint, words.peopleReach[room.permissions]]}>
+      <ul className="settings-rows" role="radiogroup" aria-label={words.permissions} aria-describedby={setAside ? setAsideId : undefined}>
+        {PERMISSION_PRESETS.map((preset) => (
+          <li key={preset} role="none">
+            <PresetChoice className="room-switch" preset={preset} sandboxed={room.sandbox.on} checked={permissions === preset} onChoose={() => choose(preset)} />
+          </li>
+        ))}
+      </ul>
+      {setAside && (
+        <p className="hint room-presets-aside">
+          <span id={setAsideId}>{words.presetsAsideInSandbox}</span>{" "}
+          <button type="button" className="link" onClick={onOpenSandbox}>
+            {words.tabs.sandbox}
+          </button>
+        </p>
+      )}
+    </RoomSection>
+  );
+}
+
+function SandboxTab({
   room,
   profiles,
   roomConversations,
@@ -313,29 +339,10 @@ function PermissionsTab({
   defaultBaseImage: string | null;
   imageFile: ImageFileOfSandbox | null;
 }) {
-  const [permissions, choose] = useSentChoice(room.permissions, (permissions) => connection.send({ type: "room.set-permissions", roomId: room.id, permissions }));
-  const setAsideId = useId();
-  const setAside = room.sandbox.on && room.sandbox.workFreely;
   return (
-    <>
-      <RoomSection title={words.permissions} meaning={[words.permissionsHint, words.peopleReach[room.permissions]]}>
-        <ul className="settings-rows" role="radiogroup" aria-label={words.permissions} aria-describedby={setAside ? setAsideId : undefined}>
-          {PERMISSION_PRESETS.map((preset) => (
-            <li key={preset} role="none">
-              <PresetChoice className="room-switch" preset={preset} sandboxed={room.sandbox.on} checked={permissions === preset} onChoose={() => choose(preset)} />
-            </li>
-          ))}
-        </ul>
-        {setAside && (
-          <p className="hint" id={setAsideId}>
-            {words.presetsAsideInSandbox}
-          </p>
-        )}
-      </RoomSection>
-      <RoomSection title={words.sandbox.legend} meaning={words.sandbox.meaning}>
-        <SandboxField room={room} profiles={profiles} roomConversations={roomConversations} setup={sandboxSetup} folders={sandboxFolders} homeDir={homeDir} defaultBaseImage={defaultBaseImage} imageFile={imageFile} />
-      </RoomSection>
-    </>
+    <RoomSection className="room-sandbox-section" title={words.sandbox.legend} meaning={words.sandbox.meaning}>
+      <SandboxField room={room} profiles={profiles} roomConversations={roomConversations} setup={sandboxSetup} folders={sandboxFolders} homeDir={homeDir} defaultBaseImage={defaultBaseImage} imageFile={imageFile} />
+    </RoomSection>
   );
 }
 
@@ -495,12 +502,23 @@ export function RoomSettingsDialog({
     setOpenedAgentId(null);
     setShownTab(chosen);
   };
+  const sandboxBadges = room.sandbox.on ? Object.values(sandboxPageBadges({ setup: sandboxSetup, imageFile, sandboxFolders }, words.sandbox.badges)) : [];
+  const tabBadges: Partial<Record<RoomSettingsTab, SettingsPageBadge>> | undefined =
+    sandboxBadges.length > 0
+      ? {
+          sandbox: {
+            tone: sandboxBadges.some((badge) => badge.tone === "danger") ? "danger" : "warn",
+            label: sandboxBadges.map((badge) => badge.label).join(" "),
+          },
+        }
+      : undefined;
   const pages: Record<RoomSettingsTab, () => ReactNode> = {
     general: () => <GeneralTab room={room} workspaces={workspaces} onDeleted={onClose} />,
     people: () => <PeopleTab room={room} people={people} ownerId={ownerId} invites={invites} joiners={joiners} onInvite={onInvite} />,
     agents: () => <AgentsTab room={room} profiles={profiles} people={people} roomConversations={roomConversations} openedId={openedAgentId} onOpen={setOpenedAgentId} />,
     plugins: () => <RoomPluginsTab room={room} profiles={profiles} roomConversations={roomConversations} installedApps={installedApps} />,
-    permissions: () => <PermissionsTab room={room} profiles={profiles} roomConversations={roomConversations} sandboxSetup={sandboxSetup} sandboxFolders={sandboxFolders} homeDir={homeDir} defaultBaseImage={defaultBaseImage} imageFile={imageFile} />,
+    permissions: () => <PermissionsTab room={room} onOpenSandbox={() => choosePage("sandbox")} />,
+    sandbox: () => <SandboxTab room={room} profiles={profiles} roomConversations={roomConversations} sandboxSetup={sandboxSetup} sandboxFolders={sandboxFolders} homeDir={homeDir} defaultBaseImage={defaultBaseImage} imageFile={imageFile} />,
     usage: () => <UsageTab room={room} profiles={profiles} people={people} ownerId={ownerId} />,
   };
   return (
@@ -512,7 +530,7 @@ export function RoomSettingsDialog({
         </button>
       </header>
       <div className="settings-body">
-        <SettingsPageList pages={ROOM_SETTINGS_TABS} labels={words.tabs} label={words.editRoom} page={shownTab} onChoose={choosePage} />
+        <SettingsPageList pages={ROOM_SETTINGS_TABS} labels={words.tabs} label={words.editRoom} page={shownTab} badges={tabBadges} onChoose={choosePage} />
         <div className="settings-page" {...settingsPanel(shownTab)}>
           {pages[shownTab]()}
         </div>

@@ -66,7 +66,7 @@ async function sandboxSettings(page: Page) {
 
 async function roomKind(page: Page, room: string) {
   await createRoom(page, room, ["Builder"], { workspace: "project" });
-  const dialog = await openRoomSettings(page, room, "Permissions");
+  const dialog = await openRoomSettings(page, room, "Sandbox");
   return { dialog, kind: dialog.locator(".room-sandbox-kind") };
 }
 
@@ -109,7 +109,7 @@ test("Podman's containers chosen over the light VMs MIRADOR_SANDBOX's podman off
   await dialog.getByRole("button", { name: "Close" }).click();
 
   await test.step("the room turned on in a light VM asks before its agents run in a container", async () => {
-    const turnedOnInVm = await openRoomSettings(page, "In a light VM", "Permissions");
+    const turnedOnInVm = await openRoomSettings(page, "In a light VM", "Sandbox");
     const warning = turnedOnInVm.locator(".room-sandbox-shared-kernel");
     await expect(sandboxSwitch(turnedOnInVm)).toBeChecked();
     await expect(warning).toContainText("The agents' turns fail until you allow it.");

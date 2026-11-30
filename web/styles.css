@@ -13493,6 +13493,57 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
   outline-offset: -2px;
 }
 
+.room-settings .room-sandbox-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.room-sandbox-tab {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+}
+
+.room-sandbox-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.room-sandbox-switch > p.hint {
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.room-sandbox-switch .sandbox-setup-steps {
+  margin: 2px 0 4px;
+}
+
+.room-sandbox-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 14px;
+}
+
+.room-sandbox-page :is(.room-sandbox-work, .room-sandbox-also-reaches, .room-sandbox-base-image, .room-sandbox-image-setup, .sandbox-image-file) {
+  padding-left: 0;
+}
+
+.room-sandbox-page :is(.room-sandbox-network, .room-sandbox-also-reaches, .sandbox-folders) {
+  margin-block: 0;
+}
+
+.room-presets-aside button.link {
+  padding: 0;
+  font-weight: 600;
+}
+
 .room-settings .room-sandbox {
   padding: 8px 12px;
   border: 1px solid var(--border);

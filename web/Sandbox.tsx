@@ -41,9 +41,12 @@ import {
   sandboxUnavailableText,
 } from "./problem-text.ts";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
+import { sandboxPageBadges, sandboxPendingBanners } from "./sandbox-badges.ts";
 import { roomAskerOf } from "./sandbox-connection-text.ts";
-import { SandboxNetworkActivity } from "./SandboxNetworkActivity.tsx";
+import { SandboxNetworkActivityPage } from "./SandboxNetworkActivity.tsx";
 import { ImageFileField, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
+import { settingsPanel, SettingsPageList } from "./SettingsPages.tsx";
+import type { SandboxPage } from "./i18n/en/shell.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 import { useSentChoice } from "./sent-choice.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
@@ -667,90 +670,7 @@ export function WorkFreelyField({
   );
 }
 
-/** A room's or workspace's sandbox switch, which this computer or the room or workspace can keep off with a reason said
- * under it, and the kind of sandbox this computer gives; once on, what it reaches, how the agents work inside and where
- * setting it up on this computer stands, and the folders of this computer it sees. A sandbox that shares this computer's kernel is said
- * to before it is turned on, and taken only once the owner allows it. A change that starts conversations at work
- * afresh waits for the owner to confirm it.
- */
-export function SandboxSwitch({
-  id,
-  owner,
-  setting,
-  check,
-  setup,
-  switchWords,
-  startsAfresh,
-  startsAfreshText,
-  send,
-  folders,
-  activity,
-  defaultBaseImage,
-  imageFile = null,
-  whileOff = null,
-}: {
-  id: string;
-  owner: SandboxOwner;
-  setting: SandboxSetting;
-  check: SandboxCheck | null;
-  setup: SandboxSetup;
-  switchWords: SandboxSwitchWords;
-  /** What starts afresh on a change: the agents or conversations at work. */
-  startsAfresh: string[];
-  startsAfreshText: (startsAfresh: string[], stopsTurn: boolean) => string;
-  send: (sandbox: SandboxSetting) => void;
-  folders: ReactNode;
-  /** What the sandbox's commands reached out to, under what it reaches. */
-  activity: ReactNode;
-  /** The image Settings give the sandboxes that name none of their own; null for Mirador's own. */
-  defaultBaseImage: string | null;
-  /** The workspace's mirador-sandbox.json, which sets up the image in the place of its fields, where it has one. */
-  imageFile?: ReactNode;
-  /** What to choose before turning it on, shown under the switch while it is off. */
-  whileOff?: ReactNode;
-}) {
-  const control = useSandboxSwitch({ id, setting, check, send, startsAfresh });
-  const { shown, saved, pending, pendingOrigin, choose } = control;
-  const warning = pending ? (
-    <StartsAfreshWarning
-      text={startsAfreshText(control.startsAfresh, pending.narrows)}
-      onConfirm={control.confirm}
-      onKeep={control.keep}
-    />
-  ) : null;
-  return (
-    <fieldset className="room-field room-sandbox">
-      <legend>{words.legend}</legend>
-      <SandboxSwitchHeader id={id} control={control} switchWords={switchWords} setup={setup} whileOff={whileOff} />
-      {pendingOrigin === "header" && warning}
-      {shown.on && (
-        <>
-          <NetworkChoice
-            id={id}
-            owner={owner}
-            setting={setting}
-            othersReachToo={switchWords.othersReachToo}
-          />
-          {activity}
-          <WorkFreelyField id={id} shown={shown} pending={pending} choose={choose} stillAsks={switchWords.stillAsks} meaning={switchWords.workFreelyMeaning} confirmation={pendingOrigin === "work" ? warning : null} />
-          {imageFile ?? (
-            <SandboxImageField
-              id={id}
-              setting={shown}
-              savedSetting={saved}
-              placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
-              kind={control.kind}
-              disabled={pending !== null}
-              onUse={(image) => choose({ ...shown, ...image }, "image")}
-              confirmation={pendingOrigin === "image" ? warning : null}
-            />
-          )}
-          {folders}
-        </>
-      )}
-    </fieldset>
-  );
-}
+const ROOM_SANDBOX_PAGES: SandboxPage[] = ["general", "network", "activity", "image", "folders"];
 
 const roomSwitchWords: SandboxSwitchWords = {
   turnOn: words.turnOn,
@@ -760,7 +680,10 @@ const roomSwitchWords: SandboxSwitchWords = {
   othersReachToo: words.network.broughtReachToo,
 };
 
-/** The room's sandbox switch; changing it starts the room's agents at work afresh. */
+/**
+ * The room's sandbox settings: pinned switch and setup status above a horizontal sub-bar of pages (General, Network,
+ * Activity, Image, Folders). Changing a setting that starts agents at work afresh waits for confirmation right under it.
+ */
 export function SandboxField({
   room,
   profiles,
@@ -780,28 +703,109 @@ export function SandboxField({
   defaultBaseImage: string | null;
   imageFile: ImageFileOfSandbox | null;
 }) {
+  const [page, setPage] = useState<SandboxPage>("general");
   const check = useRoomSandboxCheck(room, profiles);
+  const id = `room-${room.id}`;
+  const owner = roomSandbox(room.id);
   const startsAfresh = room.agents
     .filter((agent) => !agent.brought && workingThere(agent, roomConversations))
     .map(({ profileId }) => nameOf(profiles, profileId));
-  return (
-    <SandboxSwitch
-      id={`room-${room.id}`}
-      owner={roomSandbox(room.id)}
-      setting={room.sandbox}
-      check={check}
-      setup={setup}
-      switchWords={roomSwitchWords}
-      startsAfresh={startsAfresh}
-      startsAfreshText={roomStartsAfreshText}
-      send={(sandbox) =>
-        connection.send({ type: "room.set-sandbox", roomId: room.id, sandbox })
-      }
-      folders={<SandboxFolderList folders={folders} homeDir={homeDir} />}
-      activity={<SandboxNetworkActivity id={`room-${room.id}`} owner={roomSandbox(room.id)} setting={room.sandbox} askerOf={roomAskerOf(room, (profileId) => nameOf(profiles, profileId))} />}
-      defaultBaseImage={defaultBaseImage}
-      imageFile={imageFile && <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} />}
+  const control = useSandboxSwitch({
+    id,
+    setting: room.sandbox,
+    check,
+    send: (sandbox) => connection.send({ type: "room.set-sandbox", roomId: room.id, sandbox }),
+    startsAfresh,
+  });
+  const { shown, saved, pending, pendingOrigin, choose } = control;
+
+  useEffect(() => {
+    if (pending === null) return;
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      control.keep();
+    };
+    window.addEventListener("keydown", cancelOnEscape, { capture: true });
+    return () => window.removeEventListener("keydown", cancelOnEscape, { capture: true });
+  }, [pending, control.keep]);
+
+  const warning = pending ? (
+    <StartsAfreshWarning
+      text={roomStartsAfreshText(control.startsAfresh, pending.narrows)}
+      onConfirm={control.confirm}
+      onKeep={control.keep}
     />
+  ) : null;
+  const warningInPage = (page === "general" && pendingOrigin === "work") || (page === "image" && pendingOrigin === "image");
+  const badges = sandboxPageBadges({ setup, imageFile, sandboxFolders: folders }, words.badges);
+  const pendingBanners = shown.on ? sandboxPendingBanners(badges, page) : [];
+  const tabLabels = t.shell.workspaceSandbox.tabs;
+  const pages: Record<SandboxPage, () => ReactNode> = {
+    general: () => (
+      <WorkFreelyField
+        id={id}
+        shown={shown}
+        pending={pending}
+        choose={choose}
+        stillAsks={roomSwitchWords.stillAsks}
+        meaning={roomSwitchWords.workFreelyMeaning}
+        confirmation={pendingOrigin === "work" ? warning : null}
+      />
+    ),
+    network: () => <NetworkChoice id={id} owner={owner} setting={room.sandbox} othersReachToo={roomSwitchWords.othersReachToo} />,
+    activity: () => <SandboxNetworkActivityPage owner={owner} setting={room.sandbox} askerOf={roomAskerOf(room, (profileId) => nameOf(profiles, profileId))} />,
+    image: () =>
+      imageFile ? (
+        <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} />
+      ) : (
+        <SandboxImageField
+          id={id}
+          setting={shown}
+          savedSetting={saved}
+          placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
+          kind={control.kind}
+          disabled={pending !== null}
+          onUse={(image) => choose({ ...shown, ...image }, "image")}
+          confirmation={pendingOrigin === "image" ? warning : null}
+        />
+      ),
+    folders: () => <SandboxFolderList folders={folders} homeDir={homeDir} />,
+  };
+
+  return (
+    <div className="room-sandbox-tab">
+      <div className="room-sandbox-switch">
+        <SandboxSwitchHeader id={id} control={control} switchWords={roomSwitchWords} setup={setup} />
+        {!warningInPage && warning}
+        {pendingBanners.map((banner) => (
+          <div key={banner.page} className={`sandbox-pending-banner ${banner.tone}`} role="status">
+            <span>{banner.text}</span>
+            <button type="button" className="link" onClick={() => setPage(banner.page)}>
+              {words.badges.openPage(tabLabels[banner.page])}
+            </button>
+          </div>
+        ))}
+      </div>
+      {shown.on && (
+        <>
+          <SettingsPageList
+            orientation="horizontal"
+            idPrefix="room-sandbox"
+            className="room-sandbox-subpages"
+            pages={ROOM_SANDBOX_PAGES}
+            labels={tabLabels}
+            label={words.legend}
+            page={page}
+            badges={badges}
+            onChoose={setPage}
+          />
+          <div className="room-sandbox-page" {...settingsPanel(page, "room-sandbox")}>
+            {pages[page]()}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

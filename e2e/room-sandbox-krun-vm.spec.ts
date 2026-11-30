@@ -221,7 +221,7 @@ test("a sandboxed room's Claude agent works in the workspace from a light VM of 
   await createRoom(page, "Boxed", ["Builder"]);
 
   const settingUp = Date.now();
-  const dialog = await openRoomSettings(page, "Boxed", "Permissions");
+  const dialog = await openRoomSettings(page, "Boxed", "Sandbox");
   await expect(dialog.locator(".room-sandbox-kind")).toHaveText("Runs in a light VM of its own on this computer, made with Podman and krun.");
   await dialog.getByRole("switch", { name: "Run the agents in a sandbox" }).check();
   await expect(dialog.locator(".room-sandbox-shared-kernel")).toBeHidden();
@@ -291,7 +291,8 @@ test("a sandboxed room's Claude agent works in the workspace from a light VM of 
     const never = [`127.0.0.1:${host.port}`, `localhost:${host.port}`, "169.254.169.254:80"];
     const refused = Object.fromEntries(never.map((target) => [target, 403]));
     const tunnels = () => tunnelsFrom(vm!, ["example.com:443", ofTheNetwork, ...never]);
-    const settings = await openRoomSettings(page, "Boxed", "Permissions");
+    const settings = await openRoomSettings(page, "Boxed", "Sandbox");
+    await settings.getByRole("tablist", { name: "Sandbox" }).getByRole("tab", { name: "Network", exact: true }).click();
     const choose = async (name: string) => {
       const choice = settings.getByRole("radiogroup", { name: "Network" }).getByRole("radio", { name, exact: true });
       await choice.check();

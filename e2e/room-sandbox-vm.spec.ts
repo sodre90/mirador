@@ -245,7 +245,7 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
   await createRoom(page, "Boxed", ["Builder"]);
 
   const settingUp = Date.now();
-  const dialog = await openRoomSettings(page, "Boxed", "Permissions");
+  const dialog = await openRoomSettings(page, "Boxed", "Sandbox");
   await dialog.getByRole("switch", { name: "Run the agents in a sandbox" }).check();
   await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.", { timeout: 25 * 60_000 });
   timings.setupSeconds = Math.round((Date.now() - settingUp) / 1000);
@@ -298,7 +298,9 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     const never = [`127.0.0.1:${host.port}`, `localhost:${host.port}`, `[::1]:${host.port}`, `0.0.0.0:${host.port}`, "169.254.169.254:80"];
     const tunnels = () => tunnelsFrom(vm!, ["example.com:443", ofTheNetwork, ...never]);
     const refused = Object.fromEntries(never.map((target) => [target, 403]));
-    const settings = await openRoomSettings(page, "Boxed", "Permissions");
+    const settings = await openRoomSettings(page, "Boxed", "Sandbox");
+    const sandboxSubTab = (name: string) => settings.getByRole("tablist", { name: "Sandbox" }).getByRole("tab", { name, exact: true });
+    await sandboxSubTab("Network").click();
     const choose = async (name: string) => {
       const choice = settings.getByRole("radiogroup", { name: "Network" }).getByRole("radio", { name, exact: true });
       await choice.check();
@@ -317,12 +319,12 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     for (const [command, printed] of Object.entries(FETCHED_FROM_THE_INTERNET)) expect(fetched[command]!.stdout, command).toMatch(printed);
     expect(await asAgentsTool(vm!, `bun -e "console.log('quiet')"`), "what a program prints is its own").toEqual({ stdout: "quiet\n", stderr: "" });
 
-    const activity = settings.locator(".room-sandbox-network-activity");
-    await activity.getByRole("button", { name: "Show" }).click();
+    await sandboxSubTab("Activity").click();
+    const activity = settings.getByRole("region", { name: "Network activity" });
     const askersOf = (place: string) => activity.locator("tbody tr").filter({ has: page.locator(".sandbox-connection-place code", { hasText: new RegExp(`^${place.replaceAll(".", "\\.")}$`) }) }).locator(".sandbox-connection-asker").allInnerTexts();
     for (const place of ["github.com", "registry.npmjs.org"]) await expect.poll(() => askersOf(place), `${place}, from the agent's tools`).toContain("Builder");
     await expect.poll(() => askersOf("example.com"), "example.com, from a program given no conversation").toContain("Unknown");
-    await activity.getByRole("button", { name: "Hide" }).click();
+    await sandboxSubTab("Network").click();
 
     await choose("Everything: the internet and this computer's networks");
     expect(tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 200, ...refused });
@@ -445,7 +447,8 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     expect(others).toEqual([]);
     const linesBefore = readFileSync(transcript!, "utf8").trim().split("\n").length;
 
-    const settings = await openRoomSettings(page, "Boxed", "Permissions");
+    const settings = await openRoomSettings(page, "Boxed", "Sandbox");
+    await settings.getByRole("tablist", { name: "Sandbox" }).getByRole("tab", { name: "Folders", exact: true }).click();
     const folders = settings.getByRole("region", { name: "Folders from this computer" });
     await folders.getByRole("button", { name: "Add a folder" }).click();
     await folders.getByRole("textbox", { name: "Folder to add" }).fill(folderOfThisMac);

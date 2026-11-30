@@ -82,6 +82,8 @@ const textStart = (shown: Locator) =>
     text.selectNodeContents(element);
     return text.getBoundingClientRect().left;
   });
+const roomTab = (dialog: Locator, name: string) => dialog.getByRole("tablist", { name: "Room settings" }).getByRole("tab", { name, exact: true });
+const sandboxSubTab = (dialog: Locator, name: string) => dialog.getByRole("tablist", { name: "Sandbox" }).getByRole("tab", { name, exact: true });
 const network = (dialog: Locator) => dialog.getByRole("radiogroup", { name: "Network" });
 const networkChoice = (dialog: Locator, name: string) => network(dialog).getByRole("radio", { name, exact: true });
 const PRESETS_ASIDE = "Agents in the sandbox work freely there, whatever is chosen here.";
@@ -109,21 +111,21 @@ test("the sandbox switch stays off, with the reason under it, where the computer
   await signIn(page, host);
   if (!sandboxesRunHere) {
     await createRoom(page, "Anywhere", ["Builder"]);
-    const dialog = await openRoomSettings(page, "Anywhere", "Permissions");
+    const dialog = await openRoomSettings(page, "Anywhere", "Sandbox");
     await expect(reasons(dialog)).toBeVisible();
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     return;
   }
   await test.step("an agent of another kind", async () => {
     await createRoom(page, "Mixed", ["Builder", "Stub"]);
-    const dialog = await openRoomSettings(page, "Mixed", "Permissions");
+    const dialog = await openRoomSettings(page, "Mixed", "Sandbox");
     await expect(reasons(dialog)).toHaveText("Stub can't run in a sandbox yet: sandboxes run Claude Code and pi agents for now, other kinds are coming.");
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     await dialog.getByRole("button", { name: "Close" }).click();
   });
   await test.step("a Claude agent that signs in with a subscription", async () => {
     await createRoom(page, "Subscribed", ["Subscriber"]);
-    const dialog = await openRoomSettings(page, "Subscribed", "Permissions");
+    const dialog = await openRoomSettings(page, "Subscribed", "Sandbox");
     await expect(reasons(dialog)).toHaveText(/^Subscriber signs in with a Claude subscription/);
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     await keepScreenshot(dialog, "switch-off-with-reason");
@@ -132,7 +134,7 @@ test("the sandbox switch stays off, with the reason under it, where the computer
   await test.step("a workspace that is a git worktree", async () => {
     await addWorkspaceFromSidebar(page, worktree());
     await createRoom(page, "Branched", ["Builder"], { workspace: "worktree" });
-    const dialog = await openRoomSettings(page, "Branched", "Permissions");
+    const dialog = await openRoomSettings(page, "Branched", "Sandbox");
     await expect(reasons(dialog)).toHaveText(/^The workspace is a git worktree/);
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     await dialog.getByRole("button", { name: "Close" }).click();
@@ -145,16 +147,21 @@ test("turned on, the sandbox is set up on this Mac with its progress shown, in t
   await signIn(page, host);
   await createRoom(page, "Sandboxed", ["Builder"], { workspace: "project" });
   const dialog = await openRoomSettings(page, "Sandboxed", "Permissions");
+  await expect(dialog.getByText(REACHED_UNSANDBOXED)).toBeVisible();
+  await roomTab(dialog, "Sandbox").click();
   await expect(dialog.getByText("Checking whether this room can have a sandbox…")).toBeHidden();
   await expect(dialog.locator(".room-sandbox-kind")).toHaveText("Runs in a light VM of its own on this Mac, made with Apple's container tool.");
-  await expect(dialog.getByText(REACHED_UNSANDBOXED)).toBeVisible();
   await sandboxSwitch(dialog).check();
-  await expect(dialog.getByText(REACHED_UNSANDBOXED)).toBeHidden();
 
-  await expect(networkChoice(dialog, "Only the model and Mirador")).toBeChecked();
   await expect(dialog.getByRole("radio", { name: "Agents work freely inside" })).toBeChecked();
+  await sandboxSubTab(dialog, "Network").click();
+  await expect(networkChoice(dialog, "Only the model and Mirador")).toBeChecked();
+  await roomTab(dialog, "Permissions").click();
+  await expect(dialog.getByText(REACHED_UNSANDBOXED)).toBeHidden();
   await expect(presets(dialog)).toHaveAccessibleDescription(PRESETS_ASIDE);
   await expect(dialog.getByText(PRESETS_ASIDE)).toBeVisible();
+  await dialog.locator(".room-presets-aside").getByRole("button", { name: "Sandbox", exact: true }).click();
+  await expect(roomTab(dialog, "Sandbox")).toHaveAttribute("aria-selected", "true");
   const steps = dialog.getByRole("group", { name: "Setting up the sandbox" });
   await expect(steps.getByRole("status")).toHaveText("Step 2 of 6");
   const building = steps.getByRole("listitem").filter({ hasText: "Build Mirador's base image" });
@@ -175,18 +182,18 @@ test("turned on, the sandbox is set up on this Mac with its progress shown, in t
     await expect(answerSaying(page, "Set up.")).toBeVisible();
   });
 
-  await openRoomSettings(page, "Sandboxed", "Permissions");
+  await openRoomSettings(page, "Sandboxed", "Sandbox");
   const setup = dialog.locator(".room-sandbox-setup");
   await expect(setup).toHaveText("Set up on this Mac.");
   const optionsStart = (await dialog.getByRole("radio", { name: "Agents work freely inside" }).boundingBox())!.x;
-  for (const underTheSwitch of [dialog.getByRole("heading", { name: "Network", exact: true }), setup]) expect(Math.abs((await textStart(underTheSwitch)) - optionsStart)).toBeLessThan(2);
+  expect(Math.abs((await textStart(dialog.getByRole("heading", { name: "Agent permissions", exact: true }))) - optionsStart)).toBeLessThan(2);
   await keepScreenshot(dialog, "switch-on");
   expect(containerStateNow()).toMatchObject({ builderRunning: false, images: [expect.stringMatching(/^mirador-sandbox-base:[0-9a-f]{10}$/), "docker.io/library/alpine:3.22", "docker.io/library/node:22-bookworm-slim"] });
   await dialog.getByRole("button", { name: "Close" }).click();
 
   await test.step("the room's bar says it is sandboxed, and opens the sandbox's settings", async () => {
     await page.locator(".room-header:visible").getByRole("button", { name: "Sandboxed", exact: true }).click();
-    await expect(dialog.getByRole("tab", { name: "Permissions" })).toHaveAttribute("aria-selected", "true");
+    await expect(roomTab(dialog, "Sandbox")).toHaveAttribute("aria-selected", "true");
     await expect(sandboxSwitch(dialog)).toBeChecked();
     await dialog.getByRole("button", { name: "Close" }).click();
   });
@@ -227,8 +234,11 @@ test("the workspace's mirador-sandbox.json sets up the room's sandbox too, read 
   try {
     await changeAsBuilderWorks(() => writeFileSync(file, `${JSON.stringify({ setup: ["apt-get install -y gradle"] }, null, 2)}\n`), "Builder wants to add mirador-sandbox.json");
     await expect(changedCard(page)).toBeVisible();
-    const dialog = await openRoomSettings(page, "Sandboxed", "Permissions");
+    const dialog = await openRoomSettings(page, "Sandboxed", "Sandbox");
     await expect(dialog.getByText("Checking whether this room can have a sandbox…")).toBeHidden();
+    await expect(roomTab(dialog, "Sandbox")).toHaveAttribute("data-badge", "warn");
+    await expect(sandboxSubTab(dialog, "Image")).toHaveAttribute("data-badge", "warn");
+    await dialog.locator(".sandbox-pending-banner").getByRole("button", { name: "Open Image" }).click();
     await expect(dialog.locator(".sandbox-image-file-path")).toHaveText(/^Set up by \S+\/project\/mirador-sandbox\.json$/);
     await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveCount(0);
     await expect(changedCard(dialog).locator(".diff-added")).toContainText(['+     "apt-get install -y gradle"']);
@@ -236,12 +246,14 @@ test("the workspace's mirador-sandbox.json sets up the room's sandbox too, read 
 
     await changedCard(page).getByRole("button", { name: "Keep the current image" }).click();
     await expect(changedCard(page)).toHaveCount(0);
-    await openRoomSettings(page, "Sandboxed", "Permissions");
+    await openRoomSettings(page, "Sandboxed", "Sandbox");
+    await sandboxSubTab(dialog, "Image").click();
     await expect(dialog.locator(".sandbox-image-file-kept")).toHaveText("The file describes another image, which you chose not to build. Build it");
     await dialog.getByRole("button", { name: "Close" }).click();
 
     await changeAsBuilderWorks(() => rmSync(file), "Builder wants to delete mirador-sandbox.json");
-    await openRoomSettings(page, "Sandboxed", "Permissions");
+    await openRoomSettings(page, "Sandboxed", "Sandbox");
+    await sandboxSubTab(dialog, "Image").click();
     await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue("");
     await dialog.getByRole("button", { name: "Close" }).click();
   } finally {
@@ -255,7 +267,8 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
   await roomCard(page, "Sandboxed").click();
   const vmsStarted = () => containerCalls().filter(([command]) => command === "run").length;
   const startedBefore = vmsStarted();
-  const dialog = await openRoomSettings(page, "Sandboxed", "Permissions");
+  const dialog = await openRoomSettings(page, "Sandboxed", "Sandbox");
+  await sandboxSubTab(dialog, "Network").click();
   const closed = networkChoice(dialog, "Only the model and Mirador");
   const internet = networkChoice(dialog, "The internet too, but not this computer or its networks");
   const everything = networkChoice(dialog, "Everything: the internet and this computer's networks");
@@ -279,7 +292,8 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
 
   const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
   await test.step("the places it also reaches apply once each line names one it may, as written plainly", async () => {
-    await openRoomSettings(page, "Sandboxed", "Permissions");
+    await openRoomSettings(page, "Sandboxed", "Sandbox");
+    await sandboxSubTab(dialog, "Network").click();
     const apply = dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" });
     await expect(alsoReaches).toHaveValue("");
     await expect(apply).toBeDisabled();
@@ -300,32 +314,40 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
     await dialog.getByRole("button", { name: "Close" }).click();
   });
 
-  await test.step("what its commands reached out to is listed under Network activity once asked for, those refused alone too", async () => {
-    await openRoomSettings(page, "Sandboxed", "Permissions");
-    const activity = dialog.locator(".room-sandbox-network-activity");
-    await expect(activity.locator(".sandbox-network-activity")).toHaveCount(0);
-    await activity.getByRole("button", { name: "Show" }).click();
+  await test.step("what its commands reached out to is listed under Activity, those refused alone too", async () => {
+    await openRoomSettings(page, "Sandboxed", "Sandbox");
+    await sandboxSubTab(dialog, "Activity").click();
+    const activity = dialog.getByRole("region", { name: "Network activity" });
     await expect(activity.locator(".sandbox-network-activity-empty")).toHaveText("No connections yet.");
     await activity.getByRole("button", { name: "Refused", exact: true }).click();
     await expect(activity.getByRole("button", { name: "Refused", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(activity.locator(".sandbox-network-activity-empty")).toHaveText("Nothing was refused.");
-    await activity.getByRole("button", { name: "Hide" }).click();
-    await expect(activity.locator(".sandbox-network-activity")).toHaveCount(0);
+    await sandboxSubTab(dialog, "General").click();
+    await expect(activity).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close" }).click();
   });
 
   await page.reload();
-  await openRoomSettings(page, "Sandboxed", "Permissions");
+  await openRoomSettings(page, "Sandboxed", "Sandbox");
+  await sandboxSubTab(dialog, "Network").click();
   await expect(everything).toBeChecked();
   await expect(alsoReaches).toHaveValue("github.com\n10.0.0.0/8");
 
   await test.step("how the agents work inside is another choice, which leaves what they reach as it is", async () => {
+    await sandboxSubTab(dialog, "General").click();
     await dialog.getByRole("radio", { name: "The room's permission preset still applies" }).check();
     await dialog.getByRole("button", { name: "Change" }).click();
+    await roomTab(dialog, "Permissions").click();
     await expect(dialog.getByText(PRESETS_ASIDE)).toBeHidden();
+    await roomTab(dialog, "Sandbox").click();
+    await sandboxSubTab(dialog, "Network").click();
     await expect(everything).toBeChecked();
+    await sandboxSubTab(dialog, "General").click();
     await dialog.getByRole("radio", { name: "Agents work freely inside" }).check();
+    await roomTab(dialog, "Permissions").click();
     await expect(dialog.getByText(PRESETS_ASIDE)).toBeVisible();
+    await roomTab(dialog, "Sandbox").click();
+    await sandboxSubTab(dialog, "Network").click();
     await expect(everything).toBeChecked();
   });
 
@@ -333,6 +355,7 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
     await sandboxSwitch(dialog).uncheck();
     await expect(network(dialog)).toHaveCount(0);
     await sandboxSwitch(dialog).check();
+    await sandboxSubTab(dialog, "Network").click();
     await expect(everything).toBeChecked();
     await expect(alsoReaches).toHaveValue("github.com\n10.0.0.0/8");
     await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.");
@@ -409,7 +432,8 @@ test("a room agent's connection to a place the sandbox doesn't reach waits for t
     await expect(thread.locator(".turn-network-question")).toHaveCount(0);
     await expect(turns.last().locator(".turn-network-toggle")).toHaveText("Network: 1 place, 1 refused");
     await expect(turns.first().locator(".turn-network")).toHaveCount(0);
-    const dialog = await openRoomSettings(page, "Sandboxed", "Permissions");
+    const dialog = await openRoomSettings(page, "Sandboxed", "Sandbox");
+    await sandboxSubTab(dialog, "Network").click();
     const alsoReaches = dialog.getByRole("textbox", { name: "Also reach" });
     await expect(alsoReaches).toHaveValue("unlisted.test");
     await alsoReaches.fill("");
@@ -494,11 +518,12 @@ test("working freely, the agent asks for nothing in its VM; under the room's pre
   await expect(answerSaying(page, "Run ls: allow")).toBeVisible();
   await expect(page.locator(".room-timeline ~ .room-approvals")).toBeHidden();
 
-  const dialog = await openRoomSettings(page, "Sandboxed", "Permissions");
+  const dialog = await openRoomSettings(page, "Sandboxed", "Sandbox");
   await dialog.getByRole("radio", { name: "The room's permission preset still applies" }).check();
   await expect(dialog.getByRole("alert")).toContainText("Builder");
   await dialog.getByRole("button", { name: "Change" }).click();
   await expect(dialog.getByRole("radio", { name: "The room's permission preset still applies" })).toBeChecked();
+  await roomTab(dialog, "Permissions").click();
   await expect(presets(dialog)).toBeVisible();
   await expect(dialog.getByText(PRESETS_ASIDE)).toBeHidden();
   await dialog.getByRole("button", { name: "Close" }).click();

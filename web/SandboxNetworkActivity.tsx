@@ -166,25 +166,6 @@ function NetworkActivityList({ owner, setting, conversationId, askerOf }: { owne
   );
 }
 
-/** The sandbox's network activity in its settings, of all its conversations and agents, listed and kept up to date only while the owner shows it. */
-export function SandboxNetworkActivity({ id, owner, setting, askerOf }: { id: string; owner: SandboxOwner; setting: SandboxSetting; askerOf: AskerOf }) {
-  const [shown, setShown] = useState(false);
-  const labelId = `${id}-sandbox-network-activity`;
-  return (
-    <section className="room-sandbox-network-activity" aria-labelledby={labelId}>
-      <div className="room-sandbox-network-activity-head">
-        <span className="hint" id={labelId}>
-          {words.title}
-        </span>
-        <button type="button" className="link" aria-expanded={shown} onClick={() => setShown(!shown)}>
-          {shown ? words.hide : words.show}
-        </button>
-      </div>
-      {shown && <NetworkActivityList owner={owner} setting={setting} conversationId={null} askerOf={askerOf} />}
-    </section>
-  );
-}
-
 /** The sandbox's network activity as a page of its settings, of all its conversations and agents: listed, and kept up to date, only while the page is shown. */
 export function SandboxNetworkActivityPage({ owner, setting, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; askerOf: AskerOf }) {
   return (

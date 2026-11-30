@@ -141,7 +141,7 @@ const words = t.chat;
 
 /** The settings of the sandbox the conversation's agent runs in: its room's, where it works for one, else its workspace's. */
 const openSandboxOf = (dispatch: Dispatch<AppAction>, { roomId, workspaceId }: Conversation) =>
-  roomId === undefined ? openWorkspaceSandbox(dispatch, workspaceId) : dispatch({ type: "open-overlay", overlay: { kind: "room", roomId, tab: "permissions" } });
+  roomId === undefined ? openWorkspaceSandbox(dispatch, workspaceId) : dispatch({ type: "open-overlay", overlay: { kind: "room", roomId, tab: "sandbox" } });
 
 /** A command Claude Code opens a panel for only in its own terminal gets one there, on the conversation's profile. */
 const requestPanelCommand = (conversationId: string, line: string) => requestProgram({ type: "terminal.open-panel-command", conversationId, line });

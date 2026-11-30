@@ -612,11 +612,11 @@ export async function openRoomMenu(scope: Page | FrameLocator, room: string) {
 }
 
 /** Opens a room's settings from its card's menu, at a page of them when given. */
-export async function openRoomSettings(scope: Page | FrameLocator, room: string, tab?: "General" | "People" | "Agents" | "Permissions" | "Usage") {
+export async function openRoomSettings(scope: Page | FrameLocator, room: string, tab?: "General" | "People" | "Agents" | "Plugins" | "Permissions" | "Sandbox" | "Usage") {
   const menu = await openRoomMenu(scope, room);
   await menu.getByRole("menuitem", { name: "Room settings" }).click();
   const dialog = scope.getByRole("dialog", { name: "Room settings" });
-  if (tab) await dialog.getByRole("tab", { name: tab }).click();
+  if (tab) await dialog.getByRole("tablist", { name: "Room settings" }).getByRole("tab", { name: tab, exact: true }).click();
   return dialog;
 }
 

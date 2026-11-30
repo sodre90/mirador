@@ -61,7 +61,7 @@ const sandboxSwitch = (dialog: Locator) => dialog.getByRole("switch", { name: "R
 test("a sandbox in a Podman container says it shares this computer's kernel, and turns on only once the owner says so", async ({ page }) => {
   await signIn(page, host);
   await createRoom(page, "Contained", ["Builder"], { workspace: "project" });
-  const dialog = await openRoomSettings(page, "Contained", "Permissions");
+  const dialog = await openRoomSettings(page, "Contained", "Sandbox");
   const kind = dialog.locator(".room-sandbox-kind");
   const warning = dialog.locator(".room-sandbox-shared-kernel");
 
@@ -91,7 +91,7 @@ test("a sandbox in a Podman container says it shares this computer's kernel, and
   });
 
   await test.step("and stays on, allowed, when the room's settings open again", async () => {
-    const again = await openRoomSettings(page, "Contained", "Permissions");
+    const again = await openRoomSettings(page, "Contained", "Sandbox");
     await expect(sandboxSwitch(again)).toBeChecked();
     await expect(again.locator(".room-sandbox-shared-kernel")).toBeHidden();
   });
@@ -102,7 +102,7 @@ test("where SELinux enforces its rules, the warning says the container runs outs
   await host.restart();
   await signIn(page, host);
   await createRoom(page, "Unconfined", ["Builder"], { workspace: "project" });
-  const dialog = await openRoomSettings(page, "Unconfined", "Permissions");
+  const dialog = await openRoomSettings(page, "Unconfined", "Sandbox");
   const warning = dialog.locator(".room-sandbox-shared-kernel");
 
   await sandboxSwitch(dialog).click();
