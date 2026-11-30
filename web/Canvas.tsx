@@ -126,6 +126,7 @@ export function CanvasFrame({
   markable = false,
   panelFinds = false,
   followsTextSize = false,
+  listsErrors = true,
   allow,
   onRendered,
   onContentWidth,
@@ -146,6 +147,8 @@ export function CanvasFrame({
   panelFinds?: boolean;
   /** Whether the page zooms with the text size Settings chose, as a page the agent wrote does: plugin views and apps size their text themselves. */
   followsTextSize?: boolean;
+  /** Whether what failed in the page is listed under it, for a page the agent wrote and fixes; a file a link led to is no one's to fix. */
+  listsErrors?: boolean;
   /** Browser features the page may use, as the iframe's allow attribute names them. */
   allow?: string;
   onRendered?: (errors: string[]) => void;
@@ -274,7 +277,7 @@ export function CanvasFrame({
           if (followsTextSize) postTextScaleTo(frame, zoomRef.current);
         }}
       />
-      {errors.length > 0 && (
+      {listsErrors && errors.length > 0 && (
         <ul className="frame-errors">
           {errors.map((error, index) => (
             <li key={index}>{error}</li>

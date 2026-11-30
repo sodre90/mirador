@@ -116,6 +116,7 @@ function PdfView({ bytes, assetsOrigin }: { bytes: Blob; assetsOrigin: string })
       html={page}
       assetsOrigin={assetsOrigin}
       className="show"
+      listsErrors={false}
       frameRef={frame}
       onMessage={(message) => {
         if (message.kind === "pdf-ready") void handOver();
@@ -136,7 +137,7 @@ function FileContent({ file, assetsOrigin }: { file: ShownFile; assetsOrigin: st
         return (
           <WithText bytes={bytes}>
             {(text) => {
-              if (view.kind === "html") return <CanvasFrame frameId={FRAME_ID} html={text} assetsOrigin={assetsOrigin} className="show" followsTextSize />;
+              if (view.kind === "html") return <CanvasFrame frameId={FRAME_ID} html={text} assetsOrigin={assetsOrigin} className="show" followsTextSize listsErrors={false} />;
               if (view.kind === "markdown")
                 return (
                   <div className="shown-file-markdown">

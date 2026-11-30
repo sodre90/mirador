@@ -299,12 +299,16 @@ test("on another computer, a file link shows text, Markdown and images on the ca
   await page.close();
 });
 
-test("an HTML file shows in the sealed frame, where its script reaches neither the app nor the network", async () => {
+test("an HTML file shows in the sealed frame, where its script reaches neither the app nor the network, and what it was refused lists nothing under it", async () => {
   const page = await openConversation(phone);
+  const refusalReported = page.evaluate(() => new Promise<void>((resolve) => addEventListener("message", ({ data }) => data?.kind === "error" && resolve())));
   await follow(page, "page.html");
   const frame = shownFile(page).locator("iframe");
   await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   await expect(frame.contentFrame().locator("#result")).toHaveText("parent refused, storage refused, cookie refused, network refused");
+  await refusalReported;
+  await page.evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+  await expect(shownFile(page).locator(".frame-errors")).toHaveCount(0);
   await page.close();
 });
 
