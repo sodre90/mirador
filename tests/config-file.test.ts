@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { applyConfigFile } from "../host/settings-file/config-file.ts";
 import { userConfigFilePath } from "../host/settings-file/user-config-file-path.ts";
-import { addWorkspace, aFolder, aProfile, aStore, importInto, textOf } from "./settings-move.ts";
+import { addGroup, addWorkspace, aFolder, aProfile, aStore, importInto, textOf } from "./settings-move.ts";
 
 function aConfigFile(text: string) {
   const path = join(aFolder(), "config.json");
@@ -76,6 +76,39 @@ describe("the config file", () => {
     expect(store.listWorkspaces().map(({ id }) => id)).toEqual([second!.id, first!.id]);
     expect(store.keepAwake()).toBe("never");
     expect(store.listPluginSettings()).toEqual({});
+  });
+
+  test("matches an existing group even after the user nests it inside another group in the sidebar", async () => {
+    const store = aStore();
+    const root = aFolder();
+    const app = join(root, "app");
+    const api = join(root, "api");
+    mkdirSync(app);
+    mkdirSync(api);
+    const configPath = aConfigFile(textOf({ workspaces: [{ group: "Team", workspaces: [{ path: app }] }] }));
+    const start = () => applyConfigFile(configPath, importInto(store, [], { withoutServer: true }), store);
+
+    await start();
+    const team = store.listWorkspaceGroups().find(({ name }) => name === "Team")!;
+    const clients = addGroup(store, "Clients");
+    store.setWorkspaceGroupParent(team.id, clients.id);
+
+    const status = await start();
+    expect(status).toMatchObject({ added: [], overwritten: [], problems: [] });
+    expect(store.listWorkspaceGroups().map(({ name, parentId }) => ({ name, parentId }))).toEqual([
+      { name: "Clients", parentId: null },
+      { name: "Team", parentId: clients.id },
+    ]);
+    expect(store.listWorkspaces()).toMatchObject([{ name: "app", groupId: team.id }]);
+
+    writeFileSync(configPath, textOf({ workspaces: [{ group: "Team", workspaces: [{ path: app }, { path: api }] }] }));
+    const afterAdding = await start();
+    expect(afterAdding.added.map(({ kind, name }) => [kind, name])).toEqual([["workspace", expect.stringContaining("api")]]);
+    expect(store.listWorkspaceGroups()).toHaveLength(2);
+    expect(store.listWorkspaces().map(({ name, groupId }) => [name, groupId])).toEqual([
+      ["app", team.id],
+      ["api", team.id],
+    ]);
   });
 
   test("may be missing; one that can't be read is reported, and Mirador starts as it is", async () => {

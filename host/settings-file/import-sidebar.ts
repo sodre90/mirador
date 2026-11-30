@@ -1,7 +1,7 @@
 import type { ConversationPlace, Launch, SideChatAccess, Workspace } from "../../shared/model.ts";
 import { sameImageSetup, sandboxSettingIn, type SandboxSetting } from "../../shared/sandbox.ts";
 import { isFileGroup, type FileProfileReference, type FileSandbox, type FileSidebarEntry, type FileWorkspace, type FileWorkspaceGroup } from "../../shared/settings-file.ts";
-import { itemsIn, shownGroupOf, sidebarIds, sidebarItems } from "../../shared/sidebar-order.ts";
+import { groupsWithPaths, itemsIn, shownGroupOf, sidebarIds, sidebarItems } from "../../shared/sidebar-order.ts";
 import { insertWorkspaceOf } from "../new-workspace.ts";
 import { existingDirectory, onSameFolder } from "../paths.ts";
 import type { Store } from "../store.ts";
@@ -26,7 +26,7 @@ interface PlacedEntry {
 const placedEntries = (entries: FileSidebarEntry[], above: FileWorkspaceGroup[] = []): PlacedEntry[] =>
   entries.flatMap((entry) => [{ entry, above }, ...(isFileGroup(entry) ? placedEntries(entry.workspaces, [...above, entry]) : [])]);
 
-/** The workspaces and groups of the file; a workspace is the one here of its folder, a group the one of its name in the same group. */
+/** The workspaces and groups of the file; a workspace is the one here of its folder, a group the one of its name in the same group, or the only one of its name nested inside it. */
 export async function sidebarSteps(entries: FileSidebarEntry[], context: ImportContext, writers: WorkspaceWriters): Promise<ImportStep[]> {
   const sidebar = new FileSidebar(entries, context, writers);
   const placed = placedEntries(entries);
@@ -47,21 +47,46 @@ class FileSidebar {
     private readonly context: ImportContext,
     private readonly writers: WorkspaceWriters,
   ) {
-    this.findGroups(entries, null);
+    this.findGroups(entries);
   }
 
   private get store(): Store {
     return this.context.store;
   }
 
-  private findGroups(entries: FileSidebarEntry[], parentId: string | null) {
-    const here = itemsIn(this.itemsNow(), parentId);
-    entries.filter(isFileGroup).forEach((entry) => {
-      const found = here.find((item) => item.kind === "group" && item.group.name === entry.group);
-      if (found?.kind !== "group") return;
-      this.ids.set(entry, found.group.id);
-      this.findGroups(entry.workspaces, found.group.id);
-    });
+  private findGroups(entries: FileSidebarEntry[]) {
+    const items = this.itemsNow();
+    const all = groupsWithPaths(items);
+    const claimed = new Set<string>();
+    const claim = (entry: FileWorkspaceGroup, id: string) => {
+      claimed.add(id);
+      this.ids.set(entry, id);
+    };
+    const matchExact = (level: FileSidebarEntry[], parentId: string | null) => {
+      const here = itemsIn(items, parentId);
+      level.filter(isFileGroup).forEach((entry) => {
+        const found = here.find((item) => item.kind === "group" && item.group.name === entry.group && !claimed.has(item.group.id));
+        if (found?.kind !== "group") return;
+        claim(entry, found.group.id);
+        matchExact(entry.workspaces, found.group.id);
+      });
+    };
+    const matchNested = (level: FileSidebarEntry[], parentId: string | null) => {
+      level.filter(isFileGroup).forEach((entry) => {
+        const matched = this.ids.get(entry);
+        if (matched !== undefined) return matchNested(entry.workspaces, matched);
+        const candidates = all.filter(
+          ({ group, above }) => !claimed.has(group.id) && group.name === entry.group && (parentId === null || above.some((ancestor) => ancestor.id === parentId)),
+        );
+        if (candidates.length !== 1) return;
+        const { id } = candidates[0]!.group;
+        claim(entry, id);
+        matchExact(entry.workspaces, id);
+        matchNested(entry.workspaces, id);
+      });
+    };
+    matchExact(entries, null);
+    matchNested(entries, null);
   }
 
   groupStep(entry: FileWorkspaceGroup, above: FileWorkspaceGroup[]): ImportStep {

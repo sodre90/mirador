@@ -245,6 +245,29 @@ describe("importing settings", () => {
     expect((await importInto(to).plan(text)).items.filter(({ state }) => state !== "same")).toEqual([]);
   });
 
+  test("matches a group nested deeper in the sidebar without stealing a same-named group under another parent", async () => {
+    const root = aFolder();
+    const store = aStore();
+    const org = addGroup(store, "Org");
+    const work = addGroup(store, "Work", org.id);
+    const year = addGroup(store, "2026", work.id);
+    const team = addGroup(store, "Team", year.id);
+    const shop = addWorkspace(store, folderIn(root, "shop"));
+    store.setWorkspaceGroup(shop.id, team.id);
+    store.setSidebarOrder([org.id, work.id, year.id, team.id, shop.id]);
+
+    const multiLevel = textOf({
+      workspaces: [
+        { group: "Work", workspaces: [{ group: "Team", workspaces: [{ path: shop.path }] }] },
+        { group: "Home", workspaces: [{ group: "Team", workspaces: [{ path: folderIn(root, "garden") }] }] },
+      ],
+    });
+    const report = await bringInAll(importInto(store), multiLevel);
+
+    expect(report.problems).toEqual([]);
+    expect(sidebarOf(store)).toEqual(["Home[Team[garden]]", "Org[Work[2026[Team[shop]]]]"]);
+  });
+
   test("a group left out leaves its groups and workspaces to the one it is in", async () => {
     const store = aStore();
     const text = textOf({ workspaces: [{ group: "Work", workspaces: [{ group: "Clients", workspaces: [{ path: folderIn(aFolder(), "shop") }] }] }] });
