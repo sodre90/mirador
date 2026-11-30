@@ -1,5 +1,46 @@
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+
+const MACOS_GIT_SHIM = "/usr/bin/git";
+let darwinGitPath: string | null | undefined;
+
+export interface GitResolution {
+  platform?: NodeJS.Platform;
+  which?: (program: string, path?: string) => string | null;
+  findWithXcrun?: () => string | null;
+  exists?: (path: string) => boolean;
+}
+
+function findDarwinGit(): string | null {
+  const found = Bun.spawnSync(["xcrun", "--find", "git"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const path = found.exitCode === 0 ? found.stdout.toString().trim() : "";
+  return path || null;
+}
+
+/**
+ * The git binary to spawn. On macOS `/usr/bin/git` is an `xcrun` shim that adds ~30 ms per call; when `git` on PATH is
+ * that shim, resolve the real binary behind it once so repeated git calls bypass the shim. Any other `git` on PATH
+ * (such as Homebrew's, a custom PATH, or non-macOS) stays `"git"`.
+ */
+export function resolveGitBinary(
+  env?: Record<string, string | undefined>,
+  { platform = process.platform, which = (program, path) => Bun.which(program, path === undefined ? undefined : { PATH: path }), findWithXcrun = findDarwinGit, exists = existsSync }: GitResolution = {},
+): string {
+  if (platform !== "darwin") return "git";
+  if (which("git", env?.PATH) !== MACOS_GIT_SHIM) return "git";
+  const resolved = findWithXcrun();
+  return resolved && resolved !== MACOS_GIT_SHIM && exists(resolved) ? resolved : "git";
+}
+
+/** Cached `resolveGitBinary` for the running host. */
+export function resolvedGit(env?: Record<string, string | undefined>): string {
+  return resolveGitBinary(env, {
+    findWithXcrun: () => {
+      if (darwinGitPath === undefined) darwinGitPath = findDarwinGit();
+      return darwinGitPath;
+    },
+  });
+}
 
 /** Nobody is there to type a password or a key's passphrase, and a prompt would land in the terminal the host was started from. */
 export const environmentWithoutPrompts = () => ({

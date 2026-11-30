@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { MAX_PLUGIN_ICON_BYTES, isPluginIcon, isPluginVersion, isTagline, type PluginKind, type PluginLook, type PluginManifest, type PluginManifestPicture, type PluginNews, type PluginInfo, type PluginOffer, type PluginSource, type PluginTool, type PluginUpdate, type TakenBackBecause } from "../../shared/apps.ts";
 import { isNewerVersion, newestFirst } from "../../shared/newer-version.ts";
-import { environmentWithoutPrompts, GIT_WITHOUT_REPOSITORY_PROGRAMS } from "../git-environment.ts";
+import { environmentWithoutPrompts, GIT_WITHOUT_REPOSITORY_PROGRAMS, resolvedGit } from "../git-environment.ts";
 import { localImage } from "../local-images.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import { parkedFolderOf, swapPlugin } from "./plugin-swaps.ts";
@@ -26,7 +26,9 @@ const lastPart = (output: string) => (output.length > OUTPUT_SHOWN_CHARACTERS ? 
 /** Its output, or null when git fails or isn't installed. */
 export async function gitOutput(folder: string, args: string[]): Promise<string | null> {
   try {
-    const child = Bun.spawn(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "-C", folder, ...args], { env: environmentWithoutPrompts(), stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const env = environmentWithoutPrompts();
+    const command = ["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "-C", folder, ...args];
+    const child = Bun.spawn([resolvedGit(env), ...command.slice(1)], { env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
     return exitCode === 0 ? output.trim() : null;
   } catch {
@@ -44,17 +46,32 @@ function parsedOrNull(json: string | null): unknown {
 }
 
 /** Runs a command to its end; its output, stdout and stderr together, never shows credentials. */
-async function run(command: string[], cwd: string, env: Record<string, string | undefined>, givesUpAfterMs: number): Promise<{ ok: boolean; output: string }> {
+export async function runPluginCommand(command: string[], cwd: string, env: Record<string, string | undefined>, givesUpAfterMs: number): Promise<{ ok: boolean; output: string }> {
+  let timedOut = false;
+  let timer: Timer | undefined;
   try {
-    const child = Bun.spawn(command, { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: givesUpAfterMs });
+    const executable = command[0] === "git" ? resolvedGit(env) : command[0]!;
+    const child = Bun.spawn([executable, ...command.slice(1)], { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, givesUpAfterMs);
     const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     const output = withoutCredentials(`${stdout}${stderr}`.trim());
-    const stopped = child.signalCode ? `\n(stopped after ${givesUpAfterMs / 60_000} minutes)` : "";
-    return { ok: exitCode === 0, output: output + stopped };
+    const stopped = timedOut
+      ? `\n(stopped after ${givesUpAfterMs / 60_000} minutes)`
+      : child.signalCode
+        ? `\n(stopped by ${child.signalCode})`
+        : "";
+    return { ok: exitCode === 0 && child.signalCode === null, output: output + stopped };
   } catch (error) {
     return { ok: false, output: withoutCredentials(messageOf(error)) };
+  } finally {
+    clearTimeout(timer);
   }
 }
+
+const run = runPluginCommand;
 
 /** git leaves `~` to the shell, and a path typed into Settings has none. */
 const expandedHome = (url: string) => (url === "~" || url.startsWith("~/") ? join(homedir(), url.slice(1)) : url);
@@ -128,18 +145,34 @@ async function fetchReleases(folder: string) {
   if (!fetched.ok) throw new HostProblemError({ code: "git-fetch-failed", output: fetched.output });
 }
 
-export async function sourceOf(folder: string): Promise<PluginSource> {
-  if (lstatSync(folder).isSymbolicLink()) return { kind: "linked", target: resolve(dirname(folder), readlinkSync(folder)) };
-  if (!existsSync(join(folder, ".git"))) return { kind: "folder" };
-  const [remote, branch, commit, subject] = await Promise.all([
+async function headInfo(folder: string): Promise<{ head: string; commit: string; subject: string } | null> {
+  const logged = await gitOutput(folder, ["log", "-1", "--format=%H%x00%h%x00%s"]);
+  if (!logged) return null;
+  const [head = "", commit = "", subject = ""] = logged.split("\0");
+  return head && commit ? { head, commit, subject: subject.trim() } : null;
+}
+
+async function sourceAndHeadOf(folder: string): Promise<{ source: PluginSource; head: string | null }> {
+  if (lstatSync(folder).isSymbolicLink()) {
+    const target = resolve(dirname(folder), readlinkSync(folder));
+    return { source: { kind: "linked", target }, head: existsSync(join(folder, ".git")) ? await headOf(folder) : null };
+  }
+  if (!existsSync(join(folder, ".git"))) return { source: { kind: "folder" }, head: null };
+  const [remote, branch, head, release] = await Promise.all([
     gitOutput(folder, ["remote", "get-url", "origin"]),
     gitOutput(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
-    gitOutput(folder, ["rev-parse", "--short", "HEAD"]),
-    gitOutput(folder, ["log", "-1", "--format=%s"]),
+    headInfo(folder),
+    releaseCheckedOut(folder),
   ]);
-  if (!commit) return { kind: "folder" };
-  const release = branch ? null : await releaseCheckedOut(folder);
-  return { kind: "git", remote: remote && withoutCredentials(remote), branch, release, commit, subject: subject ?? "" };
+  if (!head) return { source: { kind: "folder" }, head: null };
+  return {
+    source: { kind: "git", remote: remote && withoutCredentials(remote), branch, release: branch ? null : release, commit: head.commit, subject: head.subject },
+    head: head.head,
+  };
+}
+
+export async function sourceOf(folder: string): Promise<PluginSource> {
+  return (await sourceAndHeadOf(folder)).source;
 }
 
 /** What plugin.json says, as far as it can be read, for a plugin that may not load. */
@@ -289,7 +322,7 @@ const headOf = (folder: string) => gitOutput(folder, ["rev-parse", "HEAD"]);
 
 /** The commit each folder's checkout is at, for the ones in a git repo. */
 export async function commitsOf(folders: string[]): Promise<Map<string, string>> {
-  const commits = await Promise.all(folders.map(async (folder) => [folder, await headOf(folder)] as const));
+  const commits = await Promise.all(folders.map(async (folder) => [folder, existsSync(join(folder, ".git")) ? await headOf(folder) : null] as const));
   return new Map(commits.flatMap(([folder, commit]) => (commit === null ? [] : [[folder, commit]])));
 }
 
@@ -349,7 +382,12 @@ export class InstalledPlugins {
   /** Lists again once the changes are done when one was under way while it listed, so that it never shows a plugin half gone. */
   async list(): Promise<PluginInfo[]> {
     const [startedBefore, endedBefore] = [this.changesStarted, this.changesEnded];
-    const plugins = await Promise.all(pluginFolders(this.folder).map(async (folder) => this.info(folder, await sourceOf(folder).catch((): PluginSource => ({ kind: "folder" })))));
+    const plugins = await Promise.all(
+      pluginFolders(this.folder).map(async (folder) => {
+        const { source, head } = await sourceAndHeadOf(folder).catch((): { source: PluginSource; head: null } => ({ source: { kind: "folder" }, head: null }));
+        return this.info(folder, source, head);
+      }),
+    );
     const changedMeanwhile = this.changesStarted !== startedBefore || this.changesEnded !== endedBefore || this.changesEnded !== this.changesStarted;
     if (changedMeanwhile) {
       await this.lastChange;
@@ -358,7 +396,7 @@ export class InstalledPlugins {
     return plugins.sort((one, other) => byTitle(one).localeCompare(byTitle(other)));
   }
 
-  private async info(folder: string, source: PluginSource): Promise<PluginInfo> {
+  private async info(folder: string, source: PluginSource, head: string | null): Promise<PluginInfo> {
     const waitsForRestart = this.changed.has(basename(folder));
     const loadedCanvas = this.loadedCanvases.find((canvas) => canvas.folder === folder);
     const { pictures, ...fields } = await manifestFields(folder);
@@ -371,7 +409,7 @@ export class InstalledPlugins {
       waitsForRestart,
       tools: loadedCanvas && !waitsForRestart ? toolsOf(loadedCanvas) : [],
       updatesByItself: source.kind === "git" && this.updatesByItself({ folder: basename(folder), name: fields.name, source }),
-      revokedBecause: this.revocations.revocationOf(await headOf(folder)),
+      revokedBecause: this.revocations.revocationOf(head),
     };
   }
 
@@ -422,16 +460,15 @@ export class InstalledPlugins {
   offerUpdate(folderName: string): Promise<PluginOffer> {
     return this.oneAtATime(async () => {
       const folder = this.clonedPlugin(folderName);
-      const followed = await this.followed(folder);
+      const [followed, installed, installedCommit] = await Promise.all([this.followed(folder), readManifest(folder).catch(() => null), headOf(folder)]);
       const newest = followed.release && ((await this.releaseNews(folder, followed.remote, followed.release)).release ?? followed.release);
-      const installed = await readManifest(folder).catch(() => null);
       const pin = newest ? this.pins.ofPlugin({ name: installed?.name ?? null, remote: followed.remote }) : null;
       const { staged, manifest } = await this.cloned(followed.remote, newest ? releaseTag(newest) : followed.branch, pin?.commit ?? null);
       try {
         if (installed && manifest.name !== installed.name) {
           throw new HostProblemError({ code: "plugin-renamed", name: manifest.name, installedName: installed.name, folder: folderName });
         }
-        const commits = await this.commitsSince(staged, (await gitOutput(folder, ["rev-parse", "HEAD"])) ?? "HEAD");
+        const commits = await this.commitsSince(staged, installedCommit ?? "HEAD");
         return this.offered(staged, manifest, { remote: followed.remote, branch: followed.branch, release: newest }, { folder: folderName, commits });
       } catch (error) {
         rmSync(staged, { recursive: true, force: true });
@@ -499,7 +536,7 @@ export class InstalledPlugins {
     source: Pick<PluginOffer, "remote" | "branch" | "release">,
     replaces: PluginOffer["replaces"],
   ): Promise<PluginOffer> {
-    const [commit, subject] = await Promise.all([gitOutput(staged, ["rev-parse", "HEAD"]), gitOutput(staged, ["log", "-1", "--format=%s"])]);
+    const head = await headInfo(staged);
     const hostCode = (["app", "canvas"] as const).flatMap((part) => (manifest[part] ? [{ part, file: manifest[part].host }] : []));
     const offer: PluginOffer = {
       id: crypto.randomUUID(),
@@ -508,8 +545,8 @@ export class InstalledPlugins {
       version: manifest.version ?? "",
       ...source,
       remote: withoutCredentials(source.remote),
-      commit: commit ?? "",
-      subject: subject ?? "",
+      commit: head?.head ?? "",
+      subject: head?.subject ?? "",
       build: manifest.build ?? null,
       hostCode,
       replaces,
@@ -584,12 +621,11 @@ export class InstalledPlugins {
    */
   async cloneRelease(folderName: string, release: string): Promise<ClonedRelease> {
     const folder = this.clonedPlugin(folderName);
-    const followed = await this.followed(folder);
+    const [followed, installed, installedCommit] = await Promise.all([this.followed(folder), readManifest(folder).catch(() => null), headOf(folder)]);
     if (followed.branch !== null) throw new HostProblemError({ code: "plugin-has-nothing-to-update-from", folder: folderName });
-    const [installed, installedCommit] = await Promise.all([readManifest(folder).catch(() => null), gitOutput(folder, ["rev-parse", "HEAD"])]);
     const pin = this.pins.ofPlugin({ name: installed?.name ?? null, remote: followed.remote });
-    const { staged, manifest } = await this.cloned(followed.remote, releaseTag(release), pin?.commit ?? null);
-    return { staged, manifest, installed, installedCommit, commit: await gitOutput(staged, ["rev-parse", "HEAD"]) };
+    const { staged, manifest, commit } = await this.cloned(followed.remote, releaseTag(release), pin?.commit ?? null);
+    return { staged, manifest, installed, installedCommit, commit };
   }
 
   /** Builds a clone from cloneRelease where it is. */
@@ -642,8 +678,8 @@ export class InstalledPlugins {
    * none of its code. A clone that isn't at the pinned commit given, or that is at a commit the catalog revoked, is
    * refused before anything reads it.
    */
-  private cloned(url: string, branchOrTag: string | null, pinnedCommit: string | null): Promise<{ staged: string; manifest: PluginManifest }> {
-    return this.inStagedClone(url, branchOrTag, async (staged) => ({ staged, manifest: await this.manifestOfClone(staged, branchOrTag, pinnedCommit) }));
+  private cloned(url: string, branchOrTag: string | null, pinnedCommit: string | null): Promise<{ staged: string; manifest: PluginManifest; commit: string | null }> {
+    return this.inStagedClone(url, branchOrTag, async (staged) => ({ staged, ...(await this.manifestOfClone(staged, branchOrTag, pinnedCommit)) }));
   }
 
   /** Clones the repo, as `cloned` does, at its newest release that runs on this Mirador; at its newest of all when none does, whose plugin.json says why it is refused. */
@@ -653,7 +689,8 @@ export class InstalledPlugins {
     return this.inStagedClone(url, newest && releaseTag(newest), async (staged) => {
       const release = (await newestThatRuns(staged, releases, taggedReleaseRef)) ?? newest;
       if (release !== newest) await checkOutRelease(staged, release);
-      return { staged, manifest: await this.manifestOfClone(staged, release && releaseTag(release), null), release };
+      const { manifest } = await this.manifestOfClone(staged, release && releaseTag(release), null);
+      return { staged, manifest, release };
     });
   }
 
@@ -676,7 +713,7 @@ export class InstalledPlugins {
     }
   }
 
-  private async manifestOfClone(staged: string, branchOrTag: string | null, pinnedCommit: string | null): Promise<PluginManifest> {
+  private async manifestOfClone(staged: string, branchOrTag: string | null, pinnedCommit: string | null): Promise<{ manifest: PluginManifest; commit: string | null }> {
     const head = await headOf(staged);
     if (pinnedCommit && head !== pinnedCommit) {
       throw new HostProblemError({ code: "plugin-release-moved", release: releaseOfTag(branchOrTag) ?? String(branchOrTag), pinned: pinnedCommit, found: head });
@@ -690,7 +727,7 @@ export class InstalledPlugins {
       });
     const tagged = releaseOfTag(branchOrTag);
     if (tagged && manifest.version !== tagged) throw new HostProblemError({ code: "plugin-tag-version-mismatch", tag: String(branchOrTag), release: tagged, version: String(manifest.version) });
-    return manifest;
+    return { manifest, commit: head };
   }
 
   /** Runs the plugin's build command in its clone, and checks the files plugin.json names are there then. */
@@ -731,9 +768,12 @@ export class InstalledPlugins {
 
   /** Where updates come from: the remote's releases, for a clone at a release's tag, or else its branch. */
   private async followed(folder: string): Promise<{ remote: string; branch: string; release: null } | { remote: string; branch: null; release: string }> {
-    const [remote, branch] = await Promise.all([gitOutput(folder, ["remote", "get-url", "origin"]), gitOutput(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"])]);
+    const [remote, branch, release] = await Promise.all([
+      gitOutput(folder, ["remote", "get-url", "origin"]),
+      gitOutput(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+      releaseCheckedOut(folder),
+    ]);
     if (remote && branch) return { remote, branch, release: null };
-    const release = remote && (await releaseCheckedOut(folder));
     if (!remote || !release) throw new HostProblemError({ code: "plugin-has-nothing-to-update-from", folder: basename(folder) });
     return { remote, branch: null, release };
   }

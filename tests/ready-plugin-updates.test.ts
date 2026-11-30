@@ -21,6 +21,7 @@ import {
   type OfficialPlugin,
 } from "../host/apps/ready-plugin-updates.ts";
 import { Store } from "../host/store.ts";
+import { resolvedGit } from "../host/git-environment.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
 
 const COUNTER = join(import.meta.dir, "fixtures", "apps", "counter");
@@ -41,7 +42,10 @@ const NONE_REVOKED: Revocations = { revocationOf: () => null };
 mkdirSync(releaseSource);
 
 function git(folder: string, ...args: string[]) {
-  const done = Bun.spawnSync(["git", "-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { stderr: "pipe" });
+  const done = Bun.spawnSync(
+    [resolvedGit(), "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+    { stderr: "pipe" },
+  );
   if (done.exitCode !== 0) throw new Error(done.stderr.toString());
   return done.stdout.toString().trim();
 }
@@ -524,8 +528,11 @@ describe("ready plugin updates", () => {
     expect(existsSync(join(pluginsFolder, "counter"))).toBe(true);
   });
 
-  test("an update found before the user updated by hand isn't prepared once they turn updating by itself on, newer release or the same", async () => {
-    for (const handUpdate of ["1.0.2", "1.0.1"]) {
+  for (const [label, handUpdate] of [
+    ["a newer release", "1.0.2"],
+    ["the same release", "1.0.1"],
+  ] as const) {
+    test(`an update found before the user updated by hand isn't prepared once they turn updating by itself on (${label})`, async () => {
       const { repo, pluginsFolder, store, plugins, ready } = await installedCounter(`hand-update-${handUpdate}`);
       store.setPluginUpdatesByItself("counter", false);
       release(repo, "1.0.1");
@@ -538,8 +545,8 @@ describe("ready plugin updates", () => {
       expect(existsSync(join(readyFolderOf(pluginsFolder), "counter")), handUpdate).toBe(false);
       await restarted(pluginsFolder, store);
       expect(versionIn(join(pluginsFolder, "counter")), "never a downgrade").toBe(handUpdate);
-    }
-  });
+    });
+  }
 
   test("removing a plugin forgets its choices, so another one added in its folder starts afresh", async () => {
     const { store, plugins, ready } = await installedCounter("forgets");
@@ -552,13 +559,15 @@ describe("ready plugin updates", () => {
     expect(store.pluginUpdatesThatDidntLoad()).toEqual({});
   });
 
-  test("a renamed release waits for the user, and a clone that failed is tried again at the next look", async () => {
+  test("a renamed release waits for the user", async () => {
     const renamed = await installedCounter("renamed");
     release(renamed.repo, "1.0.1", { name: "counter-two" });
     const foundRenamed = await renamed.plugins.updatesFound(null);
     await renamed.ready.prepare(foundRenamed);
     expect(renamed.ready.marked(foundRenamed)).toMatchObject([{ ready: false, heldBack: "renamed" }]);
+  });
 
+  test("a clone that failed is tried again at the next look", async () => {
     const { repo, plugins, ready } = await installedCounter("retried");
     release(repo, "1.0.1");
     const found = await plugins.updatesFound(null);

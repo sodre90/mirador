@@ -2,8 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InstalledPlugins, withoutCredentials } from "../host/apps/installed-plugins.ts";
+import { InstalledPlugins, runPluginCommand, withoutCredentials } from "../host/apps/installed-plugins.ts";
 import { loadPlugins } from "../host/apps/plugins.ts";
+import { resolvedGit, resolveGitBinary } from "../host/git-environment.ts";
 import { APP_PLUGIN_API } from "../shared/apps.ts";
 
 const COUNTER = join(import.meta.dir, "fixtures", "apps", "counter");
@@ -13,7 +14,10 @@ const root = mkdtempSync(join(tmpdir(), "mirador-installed-plugins-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 function git(folder: string, ...args: string[]) {
-  const done = Bun.spawnSync(["git", "-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { stderr: "pipe" });
+  const done = Bun.spawnSync(
+    [resolvedGit(), "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+    { stderr: "pipe" },
+  );
   if (done.exitCode !== 0) throw new Error(done.stderr.toString());
   return done.stdout.toString().trim();
 }
@@ -670,5 +674,42 @@ describe("adding, updating and removing plugins", () => {
     const listed = installed.list();
     await installed.remove("counter");
     expect(await listed).toEqual([]);
+  });
+});
+
+describe("resolveGitBinary", () => {
+  const realGit = "/Applications/Xcode.app/Contents/Developer/usr/bin/git";
+
+  test("bypasses the macOS /usr/bin/git xcrun shim when xcrun finds the real binary", () => {
+    expect(
+      resolveGitBinary(undefined, {
+        platform: "darwin",
+        which: () => "/usr/bin/git",
+        findWithXcrun: () => realGit,
+        exists: (path) => path === realGit,
+      }),
+    ).toBe(realGit);
+  });
+
+  test("keeps git from PATH on other platforms, with a non-shim git, or when xcrun finds nothing usable", () => {
+    expect(resolveGitBinary(undefined, { platform: "linux", which: () => "/usr/bin/git", findWithXcrun: () => realGit, exists: () => true })).toBe("git");
+    expect(resolveGitBinary(undefined, { platform: "darwin", which: () => "/opt/homebrew/bin/git", findWithXcrun: () => realGit, exists: () => true })).toBe("git");
+    expect(resolveGitBinary(undefined, { platform: "darwin", which: () => "/usr/bin/git", findWithXcrun: () => null, exists: () => true })).toBe("git");
+    expect(resolveGitBinary(undefined, { platform: "darwin", which: () => "/usr/bin/git", findWithXcrun: () => realGit, exists: () => false })).toBe("git");
+  });
+});
+
+describe("runPluginCommand", () => {
+  test("reports a timeout only when its own deadline stops the command, not when a signal stops it early", async () => {
+    const timedOut = await runPluginCommand([process.execPath, "-e", "await Bun.sleep(5000)"], root, process.env, 120);
+    expect(timedOut.ok).toBe(false);
+    expect(timedOut.output).toContain("(stopped after");
+
+    if (process.platform !== "win32") {
+      const signaled = await runPluginCommand([process.execPath, "-e", "process.kill(process.pid, 'SIGTERM')"], root, process.env, 60_000);
+      expect(signaled.ok).toBe(false);
+      expect(signaled.output).toContain("(stopped by SIGTERM)");
+      expect(signaled.output).not.toContain("(stopped after");
+    }
   });
 });
