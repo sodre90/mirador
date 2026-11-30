@@ -35,6 +35,7 @@ interface Running {
   model: string;
   child: Subprocess;
   port: Promise<number>;
+  stopSignal: AbortController;
   inFlight: number;
   lastUsedAt: number;
   idleStop: Timer | null;
@@ -93,12 +94,19 @@ function isStillServing(server: EngineServer, { pid, port }: LeftRunning) {
   return command.includes(` ${SERVER_MODULES[server].join(" ")} `) && command.includes(` --port ${port} `);
 }
 
-const logTail = (path: string) =>
-  readFileSync(path, "utf8")
-    .trim()
-    .split("\n")
-    .filter((line) => !line.includes("Warning") && line.trim() !== "")
-    .at(-1) ?? "";
+const logTail = (path: string) => {
+  try {
+    return (
+      readFileSync(path, "utf8")
+        .trim()
+        .split("\n")
+        .filter((line) => !line.includes("Warning") && line.trim() !== "")
+        .at(-1) ?? ""
+    );
+  } catch {
+    return "";
+  }
+};
 
 /** Runs the engine's servers: each starts when first used, stops when unused for a while, and stops with the host. */
 export class VoiceEngineServers {
@@ -151,11 +159,13 @@ export class VoiceEngineServers {
     const running = this.running.get(server);
     if (!running) return;
     this.running.delete(server);
+    running.stopSignal.abort();
     if (running.idleStop) clearTimeout(running.idleStop);
     this.killGroup(running.child, "SIGTERM");
     const forceKill = setTimeout(() => this.killGroup(running.child, "SIGKILL"), STOP_GRACE_MS);
     await running.child.exited;
     clearTimeout(forceKill);
+    await running.port.catch(() => {});
   }
 
   async stopAll() {
@@ -192,7 +202,8 @@ export class VoiceEngineServers {
   private start(server: EngineServer, model: string) {
     const port = freePort();
     const child = this.spawn(server, port, model);
-    const running: Running = { model, child, port: this.untilReady(server, child, port, model), inFlight: 0, lastUsedAt: Date.now(), idleStop: null };
+    const stopSignal = new AbortController();
+    const running: Running = { model, child, port: this.untilReady(server, child, port, model, stopSignal.signal), stopSignal, inFlight: 0, lastUsedAt: Date.now(), idleStop: null };
     this.running.set(server, running);
     this.setState(server, "loading");
     running.port.then(
@@ -228,9 +239,10 @@ export class VoiceEngineServers {
     return { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: homedir(), TMPDIR: tmpdir(), HF_HUB_OFFLINE: "1", HF_HUB_CACHE: cache };
   }
 
-  private async untilReady(server: EngineServer, child: Subprocess, port: number, model: string) {
+  private async untilReady(server: EngineServer, child: Subprocess, port: number, model: string, signal: AbortSignal) {
     const deadline = Date.now() + (this.options.startTimeoutMs ?? START_TIMEOUT_MS);
-    while (!(await this.answers(port))) {
+    while (!(await this.answers(port, signal))) {
+      if (signal.aborted) throw new HostProblemError({ code: STOPPED_STARTING[server], log: "" });
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new HostProblemError({ code: STOPPED_STARTING[server], log: logTail(this.logPath(server)) });
       }
@@ -238,15 +250,25 @@ export class VoiceEngineServers {
         this.killGroup(child, "SIGKILL");
         throw new HostProblemError({ code: DID_NOT_START[server], seconds: (this.options.startTimeoutMs ?? START_TIMEOUT_MS) / 1000 });
       }
-      await Bun.sleep(ANSWERING_POLL_MS);
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) return resolve();
+        const done = () => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, ANSWERING_POLL_MS);
+        signal.addEventListener("abort", done, { once: true });
+      });
     }
+    if (signal.aborted) throw new HostProblemError({ code: STOPPED_STARTING[server], log: "" });
     if (server === "speech") await this.warmUpRecognition(port, model);
     if (server === "speaking") await this.warmUpSpeaking(port, model);
     return port;
   }
 
-  private async answers(port: number) {
-    return fetch(`http://${HOST}:${port}/v1/models`, { signal: AbortSignal.timeout(2_000) }).then(
+  private async answers(port: number, signal: AbortSignal) {
+    return fetch(`http://${HOST}:${port}/v1/models`, { signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]) }).then(
       (response) => response.ok,
       () => false,
     );

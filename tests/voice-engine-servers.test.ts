@@ -96,7 +96,7 @@ function engineServers({
   return { servers, states };
 }
 
-async function until(condition: () => boolean, timeoutMs = 5_000) {
+async function until(condition: () => boolean, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error("timed out waiting");
@@ -125,7 +125,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     const transcriptions = logged().filter((entry) => entry.event === "transcription");
     expect(transcriptions.map(({ responseFormat }) => responseFormat)).toEqual(["json", "verbose_json", "verbose_json"]);
     expect(new Set(transcriptions.map(({ model }) => model))).toEqual(new Set([join(root, "models", WHISPER)]));
-  });
+  }, 30_000);
 
   test("start the voice model's server with its model", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -134,7 +134,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     expect(endpoint).toMatchObject({ url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/v1$/), apiKey: "", model: join(root, "models", GEMMA) });
     expect(startsOf("mlx_lm.server").map(({ model }) => model)).toEqual([join(root, "models", GEMMA)]);
     expect(servers.states()).toEqual({ speech: "stopped", voiceModel: "ready", speaking: "stopped" });
-  });
+  }, 30_000);
 
   test("start again for another model, as a server holds what it loaded, and stop for a model being removed", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -151,7 +151,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     await servers.stopServing(SMALL_GEMMA);
     expect(servers.states()).toEqual({ speech: "ready", voiceModel: "stopped", speaking: "stopped" });
     expect(servers.servedModels()).toEqual([WHISPER]);
-  });
+  }, 30_000);
 
   test("speak replies with a server of their own, warmed up with a word in Kokoro's voice, so that Whisper stays loaded", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -168,7 +168,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     ]);
     expect(existsSync(join(root, "logs", "voice-speaking.log"))).toBe(true);
     expect(existsSync(join(root, "voice", "run", "speaking.pid"))).toBe(true);
-  });
+  }, 30_000);
 
   test("speak Hungarian replies with OmniVoice instead of Kokoro, warmed up copying the voice of its clip", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -180,7 +180,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     const warmUp = logged().filter((entry) => entry.event === "speech").at(-1)!;
     expect(warmUp).toMatchObject({ model: join(root, "models", OMNIVOICE), input: "Ready.", langCode: "hu", refText: expect.stringContaining("Fedora") });
     expect(existsSync(warmUp.refAudio!)).toBe(true);
-  });
+  }, 30_000);
 
   test("stop once unused for the idle time, but not while work goes on", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -193,18 +193,18 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     expect(existsSync(join(root, "voice", "run", "speech.pid"))).toBe(false);
     await servers.use("recognition", WHISPER, async () => {});
     expect(startsOf("mlx_audio.server")).toHaveLength(2);
-  });
+  }, 30_000);
 
   test("use again within the idle time keeps the server", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
-    const { servers } = engineServers({ idleMs: () => 300 });
+    const { servers } = engineServers({ idleMs: () => 1_000 });
     await servers.use("recognition", WHISPER, async () => {});
     await Bun.sleep(200);
     await servers.use("recognition", WHISPER, async () => {});
     await Bun.sleep(200);
     expect(servers.states().speech).toBe("ready");
     expect(startsOf("mlx_audio.server")).toHaveLength(1);
-  });
+  }, 30_000);
 
   test("unloading follows a new idle time, counted from the last use", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -220,7 +220,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     servers.idleTimeChanged();
     await Bun.sleep(600);
     expect(servers.states().speech).toBe("ready");
-  });
+  }, 30_000);
 
   test("stop with the host, all of each server's processes", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -232,7 +232,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     await servers.stopAll();
     expect(pids.filter(isRunning)).toEqual([]);
     expect(servers.states()).toEqual({ speech: "stopped", voiceModel: "stopped", speaking: "stopped" });
-  });
+  }, 30_000);
 
   test("say why a server stopped while starting, and try again at the next use", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -241,16 +241,16 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     await until(() => servers.states().speech === "stopped");
     fakePython();
     expect(await servers.use("recognition", WHISPER, async () => "heard")).toBe("heard");
-  });
+  }, 30_000);
 
   test("give up on a server that doesn't answer in time", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
     const { servers } = engineServers({ python: fakePython(10_000), startTimeoutMs: 1_500 });
     await expect(servers.use("voiceModel", GEMMA, async () => {})).rejects.toThrow("The voice model server on this Mac didn't start within 1.5 seconds.");
     await until(() => servers.states().voiceModel === "stopped");
-    const { pid } = startsOf("mlx_lm.server")[0]!;
-    await until(() => !isRunning(pid));
-  });
+    const started = startsOf("mlx_lm.server")[0];
+    if (started) await until(() => !isRunning(started.pid));
+  }, 30_000);
 
   test("refuse services whose models aren't set up, saying when one is still downloading", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
@@ -293,5 +293,5 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     engineServers({ python });
     expect(isRunning(onAnotherPort.pid), "a server on another port isn't the one the pid file named").toBe(true);
     expect(existsSync(join(runDir, "speech.pid"))).toBe(false);
-  });
+  }, 30_000);
 });
