@@ -1149,7 +1149,7 @@ describe("what sandboxes keep on this computer", () => {
     return { ...told, launcher, sandboxes: new Sandboxes(launcher, told.host, IDLE_STOP_MS) };
   }
 
-  test("are Mirador's base images, the images setups built, those it pulled that weren't here and the tools, each with the room it takes and what uses it", async () => {
+  test.skipIf(!RUNS_SANDBOXES)("are Mirador's base images, the images setups built, those it pulled that weren't here and the tools, each with the room it takes and what uses it", async () => {
     const { sandboxes, launcher, owned } = setUp();
     sandboxes.prepareInBackground(ROOM, CLAUDE);
     await until(() => isReady(owned, ROOM));
@@ -1174,7 +1174,7 @@ describe("what sandboxes keep on this computer", () => {
     expect(byKey.get("node-22")).toMatchObject({ kept: { kind: "tool", tool: { kind: "node", version: "22" } }, usedBy: { profileIds: [], everySandbox: true } });
   });
 
-  test("that go are made again by the next sandbox that needs them, as what was made of them is forgotten", async () => {
+  test.skipIf(!RUNS_SANDBOXES)("that go are made again by the next sandbox that needs them, as what was made of them is forgotten", async () => {
     const { sandboxes, launcher, owned, host } = setUp();
     sandboxes.prepareInBackground(ROOM, CLAUDE);
     await until(() => isReady(owned, ROOM));

@@ -6,6 +6,7 @@ import { environmentInVm, KEY_PLACEHOLDER, PI_IN_VM } from "../host/sandbox/agen
 import { secretsOf } from "../host/sandbox/model-proxy.ts";
 import { BUN_FOLDER_IN_VM, NODE_FOLDER_IN_VM, NODE_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { piConfigValue, piSandboxSetupOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
+import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const GATEWAY_KEY = "gw-key-of-the-gateway-4321";
 const TEAM = "team-of-the-gateway";
@@ -176,7 +177,7 @@ describe("pi's environment in the VM", () => {
   });
 });
 
-test("pi.sh writes pi's model setup, then runs pi on the Node.js it is given, leaving the PATH, and none of its own variables, to pi", () => {
+test.skipIf(!RUNS_SANDBOXES)("pi.sh writes pi's model setup, then runs pi on the Node.js it is given, leaving the PATH, and none of its own variables, to pi", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-sh-"));
   try {
     const [imageBin, piBin, config] = ["image-bin", "pi-bin", "config"].map((name) => join(scratch, name));

@@ -7,6 +7,7 @@ import { isSandboxKept, sameKept } from "../shared/sandbox-disk.ts";
 import { PulledImages } from "../host/sandbox/pulled-images.ts";
 import { toolFolderOf, toolInFolder, toolsFolderOf, ToolsFolder } from "../host/sandbox/tools-folder.ts";
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
+import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 async function inFolder(use: (folder: string) => Promise<void>) {
   const folder = await mkdtemp(join(tmpdir(), "mirador-kept-"));
@@ -28,7 +29,7 @@ test("a tools folder's name says the tool in it, a guard of any build, and its v
   expect(toolFolderOf({ kind: "claude", version: "2.1.330" })).toBe("claude-2.1.330");
 });
 
-test("the tools folder lists each tool with the room it takes, and removes one by its folder alone", () =>
+test.skipIf(!RUNS_SANDBOXES)("the tools folder lists each tool with the room it takes", () =>
   inFolder(async (dataDir) => {
     const root = toolsFolderOf(dataDir);
     await mkdir(join(root, "claude-2.1.330", "bin"), { recursive: true });
@@ -42,6 +43,16 @@ test("the tools folder lists each tool with the room it takes, and removes one b
       { folder: "node-22", tool: { kind: "node", version: "22" } },
     ]);
     expect(listed[0]!.bytes).toBeGreaterThanOrEqual(128 * 1024);
+  }));
+
+test("the tools folder removes a tool by its folder alone", () =>
+  inFolder(async (dataDir) => {
+    const root = toolsFolderOf(dataDir);
+    await mkdir(join(root, "claude-2.1.330", "bin"), { recursive: true });
+    await writeFile(join(root, "claude-2.1.330", "bin", "claude"), "claude");
+    await mkdir(join(root, "node-22"), { recursive: true });
+    await mkdir(join(root, ".staging-abc"), { recursive: true });
+    const tools = new ToolsFolder(dataDir, new FakeVmLauncher());
     await tools.remove("../sandbox-tools/node-22");
     await tools.remove("claude-2.1.330");
     expect((await readdir(root)).toSorted()).toEqual([".staging-abc", "node-22"]);
