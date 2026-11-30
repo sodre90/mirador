@@ -23,7 +23,7 @@ export interface TreeChange {
 }
 
 const SUBMODULE_MODE = "160000";
-const MAX_FILE_BYTES = 1024 * 1024;
+export const MAX_FILE_BYTES = 1024 * 1024;
 const LINE_COUNTS_KEPT = 20_000;
 const FILES_HANDLED_AT_ONCE = 32;
 const untrackedLineCounts = new LineCountCache(LINE_COUNTS_KEPT);

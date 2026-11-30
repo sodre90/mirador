@@ -2,6 +2,7 @@ import { lstat, mkdir, readdir, rm, rmdir, symlink, writeFile } from "node:fs/pr
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Workspace } from "../../shared/model.ts";
 import { EXECUTABLE_MODE, SYMLINK_MODE, type CheckpointGit, type Entry, type Location } from "./git.ts";
+import { verifyAndReadRestoreBlobs } from "./verify.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { asDisksCompare } from "../../shared/disk-names.ts";
 
@@ -26,12 +27,17 @@ export class PutBack {
 
   /**
    * Writes back the files the snapshot holds as their own bytes, and through their filter those it holds cleaned. Every
-   * file is read before any is touched, so a snapshot git can no longer read fails with the workspace as it was.
+   * commit, tree and blob is verified and read before any file is touched, so a snapshot git can no longer read, or one
+   * with a forged alternate object, fails with the workspace as it was.
    */
-  async ownBytes(workspace: Workspace, location: Location, plan: PutBackPlan, cleaned: Set<string>) {
+  async ownBytes(workspace: Workspace, location: Location, commit: string, plan: PutBackPlan, cleaned: Set<string>) {
     const entries = plan.kept.filter(({ path }) => withinWorkspace(workspace, path));
-    const contents = await this.contentsOf(workspace, location, entries, (path) => cleaned.has(location.prefix + path));
-    await this.deleteFiles(workspace, plan.added);
+    const added = plan.added.filter((path) => withinWorkspace(workspace, path));
+    if (entries.length !== plan.kept.length || added.length !== plan.added.length) {
+      throw new HostProblemError({ code: "snapshot-blob-unreadable", blob: commit, directory: workspace.path });
+    }
+    const contents = await this.contentsOf(workspace, location, commit, entries, added, (path) => cleaned.has(location.prefix + path));
+    await this.deleteFiles(workspace, added);
     const linksAsLinks = entries.some(({ mode }) => mode === SYMLINK_MODE) && (await this.writesLinks(workspace));
     for (const entry of entries) await this.putBackFile(workspace, entry, contents.get(entry.path)!, linksAsLinks);
   }
@@ -40,14 +46,20 @@ export class PutBack {
    * A snapshot from before files were kept as their own bytes holds them converted, so the files it puts back are checked
    * out as git does, from an index of their own: ours keeps the stat data that saves hashing every file again.
    */
-  async asGitChecksOut(workspace: Workspace, commit: string, plan: PutBackPlan) {
-    await this.deleteFiles(workspace, plan.added);
-    if (plan.kept.length === 0) return;
+  async asGitChecksOut(workspace: Workspace, location: Location, commit: string, plan: PutBackPlan) {
+    const entries = plan.kept.filter(({ path }) => withinWorkspace(workspace, path));
+    const added = plan.added.filter((path) => withinWorkspace(workspace, path));
+    if (entries.length !== plan.kept.length || added.length !== plan.added.length) {
+      throw new HostProblemError({ code: "snapshot-blob-unreadable", blob: commit, directory: workspace.path });
+    }
+    await verifyAndReadRestoreBlobs(this.git, workspace, location.prefix, commit, entries, added, true);
+    await this.deleteFiles(workspace, added);
+    if (entries.length === 0) return;
     const checkout = this.git.fileOf(workspace, ".restore.index");
     try {
       await rm(checkout, { force: true });
       await this.git.mustRun(workspace, ["read-tree", commit], { ownIndex: checkout });
-      await this.git.mustRun(workspace, ["checkout-index", "-f", "-z", "--stdin"], { ownIndex: checkout, input: plan.kept.map(({ path }) => `${path}\0`).join("") });
+      await this.git.mustRun(workspace, ["checkout-index", "-f", "-z", "--stdin"], { ownIndex: checkout, input: entries.map(({ path }) => `${path}\0`).join("") });
     } finally {
       await rm(checkout, { force: true });
     }
@@ -80,34 +92,17 @@ export class PutBack {
     return (await this.git.run(workspace, ["config", "--type=bool", "core.symlinks"])).stdout !== "false";
   }
 
-  /** Each entry's bytes by its path: the blobs held as they are in one `git cat-file` call, the cleaned ones through their filter. */
-  private async contentsOf(workspace: Workspace, { atTop, prefix }: Location, entries: Entry[], isCleaned: (path: string) => boolean) {
+  /** Each entry's bytes by its path: every commit, tree and blob verified against its hash, and cleaned ones run through their filter. */
+  private async contentsOf(workspace: Workspace, { atTop, prefix }: Location, commit: string, entries: Entry[], added: string[], isCleaned: (path: string) => boolean) {
     const throughFilter = ({ mode, path }: Entry) => mode !== SYMLINK_MODE && isCleaned(path);
-    const asTheyAre = entries.filter((entry) => !throughFilter(entry));
-    const blobs = await this.blobsOf(workspace, [...new Set(asTheyAre.map(({ blob }) => blob))]);
-    const contents = new Map(asTheyAre.map(({ blob, path }) => [path, blobs.get(blob)!]));
-    for (const { blob, path } of entries.filter(throughFilter)) {
-      contents.set(path, (await this.git.mustRunForBytes(atTop, ["cat-file", "--filters", `--path=${prefix}${path}`, blob])).stdout);
-    }
-    return contents;
-  }
-
-  /**
-   * The blobs' bytes from one `git cat-file --batch` call, keyed by blob; each answer is a header line naming the blob's
-   * size, the bytes themselves, and a newline.
-   */
-  private async blobsOf(workspace: Workspace, blobs: string[]) {
+    const blobs = await verifyAndReadRestoreBlobs(this.git, workspace, prefix, commit, entries, added, true);
     const contents = new Map<string, Uint8Array>();
-    if (blobs.length === 0) return contents;
-    const { stdout } = await this.git.mustRunForBytes(workspace, ["cat-file", "--batch"], { input: `${blobs.join("\n")}\n` });
-    const decoder = new TextDecoder();
-    let at = 0;
-    for (const blob of blobs) {
-      const headerEnd = stdout.indexOf(0x0a, at);
-      const [, type = "", size = ""] = decoder.decode(stdout.subarray(at, headerEnd === -1 ? stdout.byteLength : headerEnd)).split(" ");
-      if (headerEnd === -1 || type !== "blob") throw new HostProblemError({ code: "snapshot-blob-unreadable", blob, directory: workspace.path });
-      contents.set(blob, stdout.subarray(headerEnd + 1, headerEnd + 1 + Number(size)));
-      at = headerEnd + 1 + Number(size) + 1;
+    for (const entry of entries) {
+      if (throughFilter(entry)) {
+        contents.set(entry.path, (await this.git.mustRunForBytes(atTop, ["cat-file", "--filters", `--path=${prefix}${entry.path}`, entry.blob])).stdout);
+      } else {
+        contents.set(entry.path, blobs.get(entry.blob)!);
+      }
     }
     return contents;
   }

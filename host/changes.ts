@@ -374,7 +374,7 @@ export class Changes {
       return this.filesDiff(workspace, path, baseOf.get(path) ?? (await headOrEmptyTree(workspace.path)), null);
     }
     if (!start.revision) return start.since === undefined ? agentDiffs() : this.writtenSinceDiff(workspace, path, start.since, agentEdits ? agentDiffs() : null);
-    return this.filesDiff(workspace, path, start.revision, agentEdits ? agentDiffs : null);
+    return this.filesDiff(workspace, path, start.revision, agentEdits ? agentDiffs : null, start.base === "turn-start");
   }
 
   private async isTrackedOrUntracked(workspace: Workspace, path: string) {
@@ -382,9 +382,9 @@ export class Changes {
   }
 
   /** The file compared with `revision`, or the agent's own edits to it where it is as it was then. */
-  private async filesDiff(workspace: Workspace, path: string, revision: string, agentDiffs: (() => FileChanges) | null): Promise<FileChanges> {
+  private async filesDiff(workspace: Workspace, path: string, revision: string, agentDiffs: (() => FileChanges) | null, fromCheckpoint = false): Promise<FileChanges> {
     const after = await workspaceFileAt(workspace, path);
-    const before = await fileAtRevision(workspace.path, revision, path);
+    const before = fromCheckpoint ? await this.checkpoints.fileAt(workspace, revision, path) : await fileAtRevision(workspace.path, revision, path);
     const unchanged = before.kind === after.kind && (before.kind !== "text" || (after.kind === "text" && before.text === after.text));
     if (unchanged && agentDiffs) return agentDiffs();
     return { path, source: "files", diffs: unchanged ? [] : [fileChangeDiff(path, before, after)] };

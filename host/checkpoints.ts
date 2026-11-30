@@ -4,7 +4,8 @@ import type { CommittedFiles, ListedPaths, RestoreFiles, RestorePlan, Workspace 
 import { CheckpointGit, changesIn, NO_FILE_MODE, type Location } from "./checkpoints/git.ts";
 import { OwnBytesStaging, type Staged } from "./checkpoints/own-bytes.ts";
 import { PutBack, type PutBackPlan } from "./checkpoints/put-back.ts";
-import { treeChangesIn, type TreeChange } from "./working-tree.ts";
+import { MAX_FILE_BYTES, treeChangesIn, type TreeChange } from "./working-tree.ts";
+import type { FileBefore } from "./edit-diff.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 
 /** Where snapshots hung, one after another, before each got a ref of its own. */
@@ -96,10 +97,21 @@ export class Checkpoints {
       const commit = (await this.git.mustRun(workspace, ["commit-tree", ownBytes, ...(staging ? ["-p", staging] : []), "-F", "-"], { input: message })).stdout;
       this.remember(commit, message);
       if (staging) this.remember(`${commit}^`, stagingMessageOn(location.head));
-      await this.git.mustRun(workspace, ["update-ref", snapshotRefOf(workspace.id, commit, Date.now()), commit]);
+      await this.git.mustRunInStore(workspace, ["update-ref", snapshotRefOf(workspace.id, commit, Date.now()), commit]);
       await this.moveChainToItsOwnRef(workspace, location);
       await this.dropAllButNewest(workspace);
       return commit;
+    });
+  }
+
+  /** A file as the snapshot `commit` holds it, for diffing against the working tree. */
+  fileAt(workspace: Workspace, commit: string, path: string): Promise<FileBefore> {
+    return this.inOrder(workspace.id, async () => {
+      const size = await this.git.run(workspace, ["cat-file", "-s", `${commit}:./${path}`]);
+      if (size.exitCode !== 0) return { kind: "missing" };
+      if (Number(size.stdout) > MAX_FILE_BYTES) return { kind: "unreadable" };
+      const bytes = (await this.git.mustRunForBytes(workspace, ["cat-file", "blob", `${commit}:./${path}`])).stdout;
+      return bytes.includes(0) ? { kind: "unreadable" } : { kind: "text", text: new TextDecoder().decode(bytes) };
     });
   }
 
@@ -145,8 +157,8 @@ export class Checkpoints {
       if (!location) throw new HostProblemError({ code: "not-in-git-repository", directory: workspace.path });
       const keptAs = await this.keptAs(workspace, commit);
       const plan = await this.diffToNow(workspace, location, commit, keptAs);
-      if (keptAs.ownBytes) await this.putBack.ownBytes(workspace, location, plan, keptAs.cleaned);
-      else await this.putBack.asGitChecksOut(workspace, commit, plan);
+      if (keptAs.ownBytes) await this.putBack.ownBytes(workspace, location, commit, plan, keptAs.cleaned);
+      else await this.putBack.asGitChecksOut(workspace, location, commit, plan);
       await this.restoreStaging(workspace, location, commit, plan.written);
       return planOf(plan);
     });
@@ -186,15 +198,15 @@ export class Checkpoints {
     if (this.chainsLookedFor.has(lookedFor)) return;
     const chain = await this.git.run(workspace, ["rev-parse", "--verify", "--quiet", chainRefOf(workspace.id)]);
     if (chain.exitCode === 0) {
-      await this.git.mustRun(workspace, ["update-ref", snapshotRefOf(workspace.id, chain.stdout, 0), chain.stdout]);
+      await this.git.mustRunInStore(workspace, ["update-ref", snapshotRefOf(workspace.id, chain.stdout, 0), chain.stdout]);
       await this.git.mustRun(workspace, ["update-ref", "-d", chainRefOf(workspace.id)]);
     }
     this.chainsLookedFor.add(lookedFor);
   }
 
   /**
-   * Drops what was kept for a folder that is gone, such as a conversation's worktree: its snapshots, which `repository`
-   * still holds, and our index files for it.
+   * Drops what was kept for a folder that is gone, such as a conversation's worktree: its checkpoint store and index
+   * files in Mirador's data folder, plus any legacy refs `repository` still holds from before checkpoints had their own store.
    */
   forget(gone: Workspace, repository: Workspace) {
     return this.inOrder(gone.id, async () => {
@@ -206,9 +218,11 @@ export class Checkpoints {
   }
 
   private async dropAllButNewest(workspace: Workspace) {
-    const refs = await this.git.mustRun(workspace, ["for-each-ref", "--sort=-refname", "--format=%(refname)", snapshotRefsOf(workspace.id)]);
+    const refs = await this.git.mustRunInStore(workspace, ["for-each-ref", "--sort=-refname", "--format=%(refname)", snapshotRefsOf(workspace.id)]);
     const dropped = refs.stdout.split("\n").filter(Boolean).slice(this.keep);
-    if (dropped.length > 0) await this.git.mustRun(workspace, ["update-ref", "--stdin"], { input: dropped.map((ref) => `delete ${ref}\n`).join("") });
+    if (dropped.length === 0) return;
+    await this.git.mustRunInStore(workspace, ["update-ref", "--stdin"], { input: dropped.map((ref) => `delete ${ref}\n`).join("") });
+    await this.git.runInStore(workspace, ["gc", "--auto", "--quiet"]);
   }
 
   /** A snapshot of one workspace at a time: git's own index lock is per file, and the file is ours. */

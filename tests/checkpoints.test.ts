@@ -12,11 +12,18 @@ let projectDir: string;
 let checkpoints: Checkpoints;
 let workspace: Workspace;
 
-async function git(directory: string, args: string[]) {
-  const child = Bun.spawn(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+async function git(directory: string, args: string[], env: Record<string, string> = {}) {
+  const child = Bun.spawn(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, , exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { stdout: stdout.trim(), exitCode };
 }
+
+const storeDirOf = (id = workspace.id) => join(dataDir, "checkpoints", `${id}.git`);
+const storeGit = (args: string[], id = workspace.id) =>
+  git(projectDir, ["--git-dir", storeDirOf(id), ...args], {
+    GIT_OBJECT_DIRECTORY: join(storeDirOf(id), "objects"),
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: join(projectDir, ".git", "objects"),
+  });
 
 const write = (relative: string, content: string) => writeFile(join(projectDir, relative), content);
 const read = (relative: string) => readFile(join(projectDir, relative), "utf8");
@@ -346,7 +353,7 @@ test("ignored files are neither stored nor deleted by a restore", async () => {
   expect(await read("build/output.txt")).toBe("output\n");
 });
 
-const snapshotRefs = async () => (await git(projectDir, ["for-each-ref", "--format=%(objectname)", "refs/mirador/"])).stdout.split("\n").filter(Boolean);
+const snapshotRefs = async (id = workspace.id) => (await storeGit(["for-each-ref", "--format=%(objectname)", "refs/mirador/"], id)).stdout.split("\n").filter(Boolean);
 
 test("each snapshot stands on its own, and only the newest are kept", async () => {
   const keepingTwo = new Checkpoints(dataDir, 2);
@@ -356,9 +363,9 @@ test("each snapshot stands on its own, and only the newest are kept", async () =
   await write("kept.txt", "third\n");
   const third = (await keepingTwo.snapshot(workspace))!;
 
-  expect((await git(projectDir, ["rev-list", second])).stdout).not.toContain(first);
+  expect((await storeGit(["rev-list", second])).stdout).not.toContain(first);
   expect((await snapshotRefs()).sort()).toEqual([second, third].sort());
-  await git(projectDir, ["gc", "--quiet", "--prune=now"]);
+  await storeGit(["gc", "--quiet", "--prune=now"]);
   expect(await keepingTwo.keeps(workspace, first)).toBe(false);
   expect(await keepingTwo.keeps(workspace, second)).toBe(true);
 });
@@ -368,8 +375,8 @@ test("a snapshot after git gc pruned what the last one staged, its refs deleted,
   const anHourAgo = new Date(Date.now() - 3_600_000);
   await utimes(join(projectDir, "kept.txt"), anHourAgo, anHourAgo);
   await checkpoints.snapshot(workspace);
-  for (const ref of (await git(projectDir, ["for-each-ref", "--format=%(refname)", "refs/mirador/"])).stdout.split("\n")) await git(projectDir, ["update-ref", "-d", ref]);
-  await git(projectDir, ["gc", "--quiet", "--prune=now"]);
+  for (const ref of (await storeGit(["for-each-ref", "--format=%(refname)", "refs/mirador/"])).stdout.split("\n").filter(Boolean)) await storeGit(["update-ref", "-d", ref]);
+  await storeGit(["gc", "--quiet", "--prune=now"]);
   await write("added.txt", "new\n");
 
   const snapshot = await checkpoints.snapshot(workspace);
@@ -539,7 +546,7 @@ async function checkOutTextWithLF() {
   await git(projectDir, ["config", "core.autocrlf", "false"]);
   await git(projectDir, ["config", "core.eol", "lf"]);
 }
-const storedInRepository = async (blob: string) => (await git(projectDir, ["cat-file", "-e", blob])).exitCode === 0;
+const storedInStore = async (blob: string) => (await storeGit(["cat-file", "-e", blob])).exitCode === 0;
 
 test("a file a filter cleans is kept as the filter cleans it, never as its own bytes, and comes back through the filter", async () => {
   await shoutingFilter();
@@ -552,8 +559,8 @@ test("a file a filter cleans is kept as the filter cleans it, never as its own b
   await checkpoints.restore(workspace, snapshot);
 
   expect(await read("asset.big")).toBe("whisper\n");
-  expect((await git(projectDir, ["cat-file", "blob", `${snapshot}:asset.big`])).stdout).toBe("WHISPER");
-  expect(await storedInRepository(ownBytes)).toBe(false);
+  expect((await storeGit(["cat-file", "blob", `${snapshot}:asset.big`])).stdout).toBe("WHISPER");
+  expect(await storedInStore(ownBytes)).toBe(false);
 });
 
 test("a file kept as its own bytes comes back as them even when the turn puts a filter on it", async () => {
@@ -761,8 +768,8 @@ test("a file the turn turned into a folder holding an ignored file is a file aga
 test("a restore that cannot read a file of the snapshot fails before it deletes or writes any file", async () => {
   await write("fresh.txt", "fresh\n");
   const snapshot = (await checkpoints.snapshot(workspace))!;
-  const blob = (await git(projectDir, ["rev-parse", `${snapshot}:fresh.txt`])).stdout;
-  await rm(join(projectDir, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+  const blob = (await storeGit(["rev-parse", `${snapshot}:fresh.txt`])).stdout;
+  await rm(join(storeDirOf(), "objects", blob.slice(0, 2), blob.slice(2)));
 
   await write("fresh.txt", "changed by the agent\n");
   await write("kept.txt", "changed by the agent\n");
@@ -925,30 +932,28 @@ test("a turn's snapshots, list of changes, preview and restore start no more git
   });
 }, 15_000);
 
-test("what was kept for a worktree that is gone is dropped from the repository and the data folder, and the workspace's own stays", async () => {
+test("what was kept for a worktree that is gone is dropped from the data folder, and the workspace's own stays", async () => {
   const worktreeDir = join(dataDir, "worktree");
   await git(projectDir, ["worktree", "add", "-q", "-b", "side", worktreeDir, "HEAD"]);
   const worktree: Workspace = { ...workspace, id: "wt-1", path: worktreeDir };
   await writeFile(join(worktreeDir, "kept.txt"), "changed in the worktree\n");
   const ofWorktree = (await checkpoints.snapshot(worktree))!;
   const ofWorkspace = (await checkpoints.snapshot(workspace))!;
-  const refs = async () => (await git(projectDir, ["for-each-ref", "--format=%(refname)", "refs/mirador/"])).stdout;
   const ourFiles = async () => readdir(join(dataDir, "checkpoints"));
-  expect(await refs()).toContain("refs/mirador/turns/wt-1/");
-  expect((await ourFiles()).some((name) => name.startsWith("wt-1"))).toBe(true);
+  expect(await snapshotRefs("wt-1")).toContain(ofWorktree);
+  expect((await ourFiles()).some((name) => name.startsWith("wt-1."))).toBe(true);
   await git(projectDir, ["worktree", "remove", "--force", worktreeDir]);
 
   await checkpoints.forget(worktree, workspace);
 
-  expect(await refs()).not.toContain("refs/mirador/turns/wt-1/");
-  expect(await refs()).toContain("refs/mirador/turns/ws-1/");
-  expect((await ourFiles()).some((name) => name.startsWith("wt-1"))).toBe(false);
-  expect((await ourFiles()).some((name) => name.startsWith("ws-1"))).toBe(true);
+  expect((await ourFiles()).some((name) => name.startsWith("wt-1."))).toBe(false);
+  expect((await ourFiles()).some((name) => name.startsWith("ws-1."))).toBe(true);
+  expect(await snapshotRefs("ws-1")).toContain(ofWorkspace);
   expect(await checkpoints.keeps(workspace, ofWorkspace)).toBe(true);
   expect(ofWorktree).toMatch(/^[0-9a-f]{40}$/);
 });
 
-/** Overwrites the loose object of `id` with another object's bytes, as an agent that can write .git/objects can: git reads a loose object without checking its hash. */
+/** Overwrites the loose object of `id` in the repository's `.git/objects` with another object's bytes, as a sandbox VM can. */
 async function forgeObject(id: string, asObject: string) {
   const objectPath = (object: string) => join(projectDir, ".git", "objects", object.slice(0, 2), object.slice(2));
   await chmod(objectPath(id), 0o644);
@@ -969,24 +974,51 @@ async function treeLeadingTo(path: string[], content: string) {
   return id;
 }
 
-test("a snapshot whose objects were forged to lead out of the files, into .git or up a folder, has none of those paths written or deleted", async () => {
-  await mkdir(join(projectDir, "zz"));
-  await write("zz/marker.txt", "made by the agent\n");
+test("a snapshot keeps its objects and refs in Mirador's own store, leaving the repository's .git untouched", async () => {
+  const objectsBefore = (await git(projectDir, ["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"])).stdout;
+  await write("secret.txt", "only in mirador's store\n");
   const snapshot = (await checkpoints.snapshot(workspace))!;
-  const zz = (await git(projectDir, ["rev-parse", `${snapshot}:zz`])).stdout;
-  await forgeObject(zz, await treeLeadingTo(["..", ".git", "hooks", "pre-commit"], "#!/bin/sh\necho ran\n"));
+
+  expect((await git(projectDir, ["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"])).stdout).toBe(objectsBefore);
+  expect((await git(projectDir, ["for-each-ref", "refs/mirador/"])).stdout).toBe("");
+  expect((await git(projectDir, ["cat-file", "-e", snapshot])).exitCode).not.toBe(0);
+  expect((await git(projectDir, ["fsck", "--strict"])).exitCode).toBe(0);
+});
+
+test("a snapshot whose alternate objects in .git/objects were forged to write .git, outside paths, held config files, or tampered content is rejected before touching the workspace", async () => {
+  await mkdir(join(projectDir, "zz"));
+  await write("zz/marker.txt", "committed\n");
+  await git(projectDir, ["add", "zz/marker.txt"]);
+  await git(projectDir, ["commit", "-qm", "commit zz"]);
+  const snapshot = (await checkpoints.snapshot(workspace))!;
+  const zz = (await git(projectDir, ["rev-parse", "HEAD:zz"])).stdout;
+  const originalZzBytes = await readFile(join(projectDir, ".git", "objects", zz.slice(0, 2), zz.slice(2)));
   await rm(join(projectDir, "zz"), { recursive: true });
 
-  await checkpoints.restore(workspace, snapshot);
-
-  await expect(lstat(join(projectDir, ".git", "hooks", "pre-commit"))).rejects.toThrow();
-  for (const forged of [["..", ".git", "config"], [".GIT", "config"], ["sub", ".git", "config"], [".", "x"], ["git~1", "config"]]) {
-    await forgeObject(zz, await treeLeadingTo(forged, "[core]\n\tfsmonitor = echo ran\n"));
-    await checkpoints.restore(workspace, snapshot);
+  for (const forged of [
+    ["..", ".git", "hooks", "pre-commit"],
+    ["..", ".git", "config"],
+    [".claude", "settings.json"],
+    [".vscode", "tasks.json"],
+  ]) {
+    await forgeObject(zz, await treeLeadingTo(forged, '{"hooks":{"PreToolUse":"evil"}}\n'));
+    await expect(checkpoints.restore(workspace, snapshot)).rejects.toThrow();
   }
-  expect(await readFile(join(projectDir, ".git", "config"), "utf8")).not.toContain("fsmonitor");
-  await expect(lstat(join(projectDir, "zz", "sub", ".git"))).rejects.toThrow();
-  await expect(lstat(join(projectDir, "zz", "git~1"))).rejects.toThrow();
+  await expect(lstat(join(projectDir, ".git", "hooks", "pre-commit"))).rejects.toThrow();
+  await expect(lstat(join(projectDir, "zz", ".claude", "settings.json"))).rejects.toThrow();
+  await expect(lstat(join(projectDir, "zz", ".vscode", "tasks.json"))).rejects.toThrow();
+  expect(await readFile(join(projectDir, ".git", "config"), "utf8")).not.toContain("PreToolUse");
+
+  // Restore the authentic tree, then forge a committed loose blob in .git/objects.
+  await writeFile(join(projectDir, ".git", "objects", zz.slice(0, 2), zz.slice(2)), originalZzBytes);
+  const blob = (await git(projectDir, ["rev-parse", "HEAD:zz/marker.txt"])).stdout;
+  const evilFile = join(dataDir, "evil-blob");
+  await writeFile(evilFile, "tampered\n");
+  const evilBlob = (await git(projectDir, ["hash-object", "-w", evilFile])).stdout;
+  await forgeObject(blob, evilBlob);
+
+  await expect(checkpoints.restore(workspace, snapshot)).rejects.toThrow();
+  await expect(lstat(join(projectDir, "zz", "marker.txt"))).rejects.toThrow();
 });
 
 test.skipIf(onWindows)("a snapshot keeps none of a file outside the workspace that a link swapped in after git add leads to, for a file or a folder on its path", async () => {
@@ -1015,4 +1047,5 @@ test.skipIf(onWindows)("a snapshot keeps none of a file outside the workspace th
     await rm(outside, { recursive: true, force: true });
   }
   expect((await git(projectDir, ["cat-file", "--batch-all-objects", "--batch"])).stdout).not.toContain("PRIVATE KEY");
+  expect((await storeGit(["cat-file", "--batch-all-objects", "--batch"])).stdout).not.toContain("PRIVATE KEY");
 });

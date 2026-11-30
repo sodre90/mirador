@@ -171,7 +171,7 @@ export class OwnBytesStaging {
 
   private async headOf(workspace: Workspace, path: string) {
     if (!(await lstat(join(workspace.path, path, ".git")).catch(() => null))) return null;
-    const head = await this.git.run(workspace, ["-C", path, "rev-parse", "--verify", "--quiet", "HEAD"]);
+    const head = await this.git.run(workspace, ["-C", path, "rev-parse", "--verify", "--quiet", "HEAD"], { ownStore: false });
     return head.exitCode === 0 ? head.stdout.trim() || null : null;
   }
 
