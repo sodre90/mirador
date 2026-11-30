@@ -348,6 +348,7 @@ export class InstalledPlugins {
   /** The clones offered to the user, by offer id, until they agree or decline; the next start empties the staging folder of them. */
   private readonly offers = new Map<string, { staged: string; manifest: PluginManifest; offer: PluginOffer }>();
   private lastChange: Promise<unknown> = Promise.resolve();
+  private readonly newsTail = new Map<string, Promise<unknown>>();
   private changesStarted = 0;
   private changesEnded = 0;
   private updatesByItself: UpdatesByItself = () => false;
@@ -563,12 +564,22 @@ export class InstalledPlugins {
 
   /** What updating would bring: the newer release, or the commits on the plugin's branch it doesn't have yet. */
   news(folderName: string): Promise<PluginNews> {
-    return this.oneAtATime(async () => {
-      const folder = this.clonedPlugin(folderName);
-      const followed = await this.followed(folder);
-      if (followed.branch === null) return this.releaseNews(folder, followed.remote, followed.release);
-      return { release: null, commits: await this.fetchedCommits(folder, followed.branch) };
-    });
+    const previous = this.newsTail.get(folderName) ?? Promise.resolve();
+    const check = previous
+      .catch(() => {})
+      .then(async () => {
+        await this.lastChange;
+        const folder = this.clonedPlugin(folderName);
+        const followed = await this.followed(folder);
+        if (followed.branch === null) return await this.releaseNews(folder, followed.remote, followed.release);
+        return { release: null, commits: await this.fetchedCommits(folder, followed.branch) };
+      });
+    this.newsTail.set(folderName, check);
+    const clear = () => {
+      if (this.newsTail.get(folderName) === check) this.newsTail.delete(folderName);
+    };
+    void check.then(clear, clear);
+    return check;
   }
 
   /** The newest release past the installed one that runs on this Mirador, with what it brings. */

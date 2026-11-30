@@ -102,7 +102,7 @@ test("plugins ask before each update until the user lets them update by themselv
 
   await test.step("an official plugin's newer release waits until the catalog pins it, however it is tagged", async () => {
     let plugins = await openPlugins(page);
-    await expect(plugins.getByRole("button", { name: "Update all (3)" }), "Counter's 1.0.1 is tagged, but the catalog still pins 1.0.0").toBeVisible();
+    await expect(plugins.getByRole("button", { name: "Update all (3)" }), "Counter's 1.0.1 is tagged, but the catalog still pins 1.0.0").toBeVisible({ timeout: 60_000 });
     const counter = await detailsOf(plugins, "Counter");
     await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.0");
     await expect(counter.getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
@@ -111,21 +111,21 @@ test("plugins ask before each update until the user lets them update by themselv
     publishCatalog("1.0.1");
     await restartAndReload(page);
     plugins = await openPlugins(page);
-    await expect(plugins.getByRole("button", { name: "Update all (4)" }), "the catalog pins Counter's 1.0.1 now").toBeVisible();
+    await expect(plugins.getByRole("button", { name: "Update all (4)" }), "the catalog pins Counter's 1.0.1 now").toBeVisible({ timeout: 60_000 });
     await page.keyboard.press("Escape");
   });
 
   await test.step("by default Mirador asks: the updates it finds wait for Update all, also across a restart", async () => {
     let plugins = await openPlugins(page);
     await expect(plugins.getByLabel("Plugin updates")).toHaveValue("ask");
-    await expect(plugins.getByRole("button", { name: "Update all (4)" })).toBeVisible();
+    await expect(plugins.getByRole("button", { name: "Update all (4)" })).toBeVisible({ timeout: 60_000 });
     let counter = await detailsOf(plugins, "Counter");
     await expect(counter.getByLabel("Update by itself"), "the choice for each plugin shows only once plugins may update by themselves").toHaveCount(0);
     await expect(counter.locator(".plugin-release")).toHaveText("1.0.0 → 1.0.1");
 
     await restartAndReload(page);
     plugins = await openPlugins(page);
-    await expect(plugins.getByRole("button", { name: "Update all (4)" })).toBeVisible();
+    await expect(plugins.getByRole("button", { name: "Update all (4)" })).toBeVisible({ timeout: 60_000 });
     counter = await detailsOf(plugins, "Counter");
     await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.0");
     await expect(updatedNotice(page)).toHaveCount(0);

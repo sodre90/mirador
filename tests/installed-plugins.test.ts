@@ -251,7 +251,7 @@ describe("adding, updating and removing plugins", () => {
 
   test("refuses a repo whose build fails, with the end of its output, and leaves nothing behind", async () => {
     const repo = builtCounterRepo("failing-build-repo");
-    commit(repo, "build.ts", 'console.error("the bundler choked"); process.exit(3);\n', "Break the build");
+    commit(repo, "build.ts", 'process.stderr.write("the bundler choked\\n"); process.exit(3);\n', "Break the build");
     const plugins = pluginsIn("failing-build");
     const installed = new InstalledPlugins(plugins, []);
 
