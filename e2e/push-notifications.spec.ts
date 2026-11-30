@@ -55,6 +55,27 @@ const describePushMessage: DescribeMessage = (message) => {
 };
 const trace = traceEachTest(describePushMessage);
 
+let pagePresence: string | null = null;
+test.beforeEach(({ page }) => {
+  pagePresence = null;
+  page.on("websocket", (socket) => {
+    socket.on("close", () => {
+      pagePresence = null;
+    });
+    socket.on("framesent", ({ payload }) => {
+      const message = JSON.parse(String(payload)) as { type: string; conversationId?: string | null };
+      if (message.type === "presence") pagePresence = message.conversationId ?? null;
+    });
+  });
+});
+
+/** Opens `conversationId` and waits until the page has sent its updated presence, so a background event isn't suppressed as seen. */
+async function showConversation(page: Page, conversationId: string) {
+  if (new URL(page.url()).hash !== `#/c/${conversationId}`) pagePresence = null;
+  await page.goto(`${host.origin}/#/c/${conversationId}`);
+  await expect.poll(() => pagePresence).toBe(conversationId);
+}
+
 const pushKey: PushKey = { keyId: Buffer.alloc(16, 4).toString("base64url"), key: Buffer.alloc(32, 5).toString("base64url") };
 const grant = `1795000000.${"g".repeat(43)}`;
 
@@ -119,7 +140,7 @@ async function endTurnWhileShowing(page: Page, elsewhere: string, text: string) 
   await sendMessage(page, text);
   await expect.poll(() => api.held, { timeout: AGENT_START_TIMEOUT_MS }).toContain(text);
   trace().add(`the model holds the requests of ${JSON.stringify(api.held)}`);
-  await page.goto(`${host.origin}/#/c/${elsewhere}`);
+  await showConversation(page, elsewhere);
   trace().add("the model answers the held request");
   api.answerHeld();
 }
@@ -158,7 +179,7 @@ test("a phone that doesn't show a notification gets it pushed through the relay 
   });
 
   const phone = await joinedPhone(page, browser);
-  await page.goto(`${host.origin}/#/c/${answerLater}`);
+  await showConversation(page, answerLater);
 
   await test.step("a phone that says it showed the notification gets no push", async () => {
     await registerForPushes(phone, { answerShown: true });
@@ -173,7 +194,7 @@ test("a phone that doesn't show a notification gets it pushed through the relay 
     await registerForPushes(phone, { answerShown: false });
     another = await startConversation(page);
     trace().add(`another is ${another}`);
-    await page.goto(`${host.origin}/#/c/${answerLater}`);
+    await showConversation(page, answerLater);
     askInBackground(another, "Pushed to the phone?");
     await expect.poll(() => relayed.length, { timeout: 15_000 }).toBe(1);
     const [{ authorization, push }] = relayed;
@@ -245,7 +266,7 @@ test("with no relay of its own set, the Mac pushes through Mirador's relay with 
   const asking = await startConversation(page);
   const elsewhere = await startConversation(page);
   const phone = await joinedPhone(page, browser);
-  await page.goto(`${host.origin}/#/c/${elsewhere}`);
+  await showConversation(page, elsewhere);
   await registerForPushes(phone, { answerShown: false, grant });
   const before = relayed.length;
   askInBackground(asking, "Pushed with the phone's grant?");
@@ -270,7 +291,7 @@ test("with pushes off the Mac pushes nothing, so a phone hears only over its con
   const askedWhileOn = await startConversation(page);
   const elsewhere = await startConversation(page);
   const phone = await joinedPhone(page, browser);
-  await page.goto(`${host.origin}/#/c/${elsewhere}`);
+  await showConversation(page, elsewhere);
   await registerForPushes(phone, { answerShown: false, grant });
   const before = relayed.length;
 
