@@ -2,16 +2,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, createProfile, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
-import { TestHost, writeBunProgram } from "./test-host.ts";
+import { bunProgramPath, TestHost, writeBunProgram } from "./test-host.ts";
 
-const host = new TestHost({ fakePrograms: true });
+const host = new TestHost({ fakePrograms: true, environment: () => ({ AGY_PATH: bunProgramPath(host.fakeProgramsDir, "agy") }) });
 const promptsFile = join(host.root, "prompts");
 const toolDone = join(host.root, "tool-done");
 const JOINING = "Joining the turn.";
 const AFTER_TURN = "After the turn.";
 
 test.beforeAll(async () => {
-  writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile, FAKE_ACP_STEERS: "1" });
+  // Runs under Antigravity (agy) rather than opencode, because the host refuses steering for opencode (50ac6a44).
+  writeBunProgram(host.fakeProgramsDir, "agy", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile, FAKE_ACP_STEERS: "1" });
   await host.start();
 });
 test.afterAll(async () => {
@@ -19,7 +20,7 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-/** The page offers opencode no Steer button, so the messages go out as a page for an agent that steers sends them. */
+/** The page offers Antigravity no Steer button, so the messages go out as a page for an agent that steers sends them. */
 const sendAsASteeringPage = (page: Page, conversationId: string, messages: { text: string; afterTurn: boolean }[]) =>
   page.evaluate(
     ({ conversationId, messages }) =>
@@ -36,9 +37,9 @@ const sendAsASteeringPage = (page: Page, conversationId: string, messages: { tex
 test("a message the agent refuses to take into a turn that ended meanwhile still goes out before one sent for after the turn", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
-  const profiles = await createProfile(page, "steering", "", "", "opencode");
+  const profiles = await createProfile(page, "steering", "", "", "Antigravity");
   await profiles.getByRole("button", { name: "Close" }).click();
-  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "steering · opencode" });
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "steering · Antigravity" });
   await page.getByRole("button", { name: "+ New conversation" }).click();
 
   const command = `TOOL UNTIL ${toolDone}`;

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
-import { TestHost, writeBunProgram } from "./test-host.ts";
+import { addWorkspace, createProfile, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { bunProgramPath, TestHost, writeBunProgram } from "./test-host.ts";
 
 /**
  * Claude Code streams the API's answer to a turn its cancel cut short even after the turn ended, and the host keeps
@@ -10,11 +10,12 @@ import { TestHost, writeBunProgram } from "./test-host.ts";
  * turn as cancelled, and a moment later the reply's rest arrives under the id it streamed under, while its turn was
  * still open (STOPPED REPLY) or after it had stopped without any chunk yet (STOPPED BEFORE).
  */
-const host = new TestHost({ fakePrograms: true });
+const host = new TestHost({ fakePrograms: true, environment: () => ({ AGY_PATH: bunProgramPath(host.fakeProgramsDir, "agy") }) });
 const promptsFile = join(host.root, "prompts");
 
 test.beforeAll(async () => {
-  writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile, FAKE_ACP_STEERS: "1" });
+  // Runs under Antigravity (agy) rather than opencode, because the host refuses steering for opencode (50ac6a44).
+  writeBunProgram(host.fakeProgramsDir, "agy", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile, FAKE_ACP_STEERS: "1" });
   await host.start();
 });
 test.afterAll(async () => {
@@ -25,13 +26,27 @@ test.afterAll(async () => {
 const agentBubbles = (page: Page) => page.locator(".timeline:visible .message.agent");
 const turnEndings = (page: Page) => page.locator(".timeline:visible").getByText("Turn ended: cancelled");
 
+/** The composer only steers for harnesses listed in harnessSteers, so steered prompts go out as a steering page sends them. */
+const sendSteered = (page: Page, conversationId: string, text: string) =>
+  page.evaluate(
+    ({ conversationId, text }) =>
+      new Promise<void>((resolve) => {
+        const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws`);
+        socket.onopen = () => {
+          socket.send(JSON.stringify({ type: "conversation.prompt", conversationId, text, imageIds: [], afterTurn: false }));
+          resolve();
+        };
+      }),
+    { conversationId, text },
+  );
+
 test("the reply a stopped turn keeps streaming after 'Turn ended: cancelled' stays out of the transcript, and the next turn's reply shows", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
-  const profiles = await createProfile(page, "stopped", "", "", "opencode");
+  const profiles = await createProfile(page, "stopped", "", "", "Antigravity");
   await profiles.getByRole("button", { name: "Close" }).click();
-  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "stopped · opencode" });
-  await page.getByRole("button", { name: "+ New conversation" }).click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "stopped · Antigravity" });
+  const conversationId = await startConversation(page, { withModels: false });
 
   const stop = async () => {
     await expect(page.locator(".composer:visible .stop")).toBeVisible();
@@ -106,8 +121,7 @@ test("the reply a stopped turn keeps streaming after 'Turn ended: cancelled' sta
     await waitTurnCancelled(4);
     await sendMessage(page, "REPLY STEERED the plan");
     await waitsForStop("REPLY STEERED the plan");
-    await page.locator(".composer:visible textarea").fill("Steered in");
-    await page.locator(".composer:visible textarea").press("Enter");
+    await sendSteered(page, conversationId, "Steered in");
     await waitForTurnToEnd(page);
     await expect(agentBubbles(page).filter({ hasText: /Starting on the plan|Also Steered in/ })).toHaveText(["Starting on the plan", /Also Steered in/]);
     const shown = await page.locator(".timeline:visible").innerText();
@@ -118,8 +132,7 @@ test("the reply a stopped turn keeps streaming after 'Turn ended: cancelled' sta
   await test.step("a message that joined a turn as it ended, unread, goes out as the next turn", async () => {
     await sendMessage(page, "ENDS UNREAD the late one");
     await waitsForStop("ENDS UNREAD the late one");
-    await page.locator(".composer:visible textarea").fill("SAY Read at last");
-    await page.locator(".composer:visible textarea").press("Enter");
+    await sendSteered(page, conversationId, "SAY Read at last");
     await expect(agentBubbles(page).last()).toHaveText("Read at last", { timeout: 30_000 });
     await waitForTurnToEnd(page);
     await expect(page.locator(".timeline:visible .message.user", { hasText: "SAY Read at last" })).toHaveCount(1);
