@@ -615,7 +615,7 @@ if (process.env.FAKE_ACP_PID_FILE) writeFileSync(process.env.FAKE_ACP_PID_FILE, 
 
 log("started");
 trace("started");
-acp
+const agentConnection = acp
   .agent()
   .onRequest(acp.methods.agent.initialize, (ctx) => {
     trace("initialize");
@@ -746,3 +746,10 @@ acp
     stopAsyncTask(ctx.client, ctx.params.sessionId, ctx.params.asyncTaskId),
   )
   .connect(acp.ndJsonStream(Writable.toWeb(process.stdout) as unknown as WritableStream<Uint8Array>, Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>));
+
+if (!ignoresSigterm) {
+  const exitWhenHostGone = () => process.exit(0);
+  process.stdin.once("end", exitWhenHostGone);
+  process.stdin.once("close", exitWhenHostGone);
+  void agentConnection.closed.then(exitWhenHostGone);
+}

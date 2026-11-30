@@ -106,11 +106,35 @@ export function writeCompiledBunProgram(directory: string, name: string, script:
 /** Windows names it Path; a second key named PATH beside it would leave which one the host gets to chance. */
 const pathVariableOf = (environment: NodeJS.ProcessEnv) => Object.keys(environment).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
 
-/** Set by some of the owner's profiles, so an agent on one hands it to the specs it runs, where Claude Code then offers no background Bash. */
-const OWNERS_AGENT_SETTINGS = ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"];
+/** Set by Mirador or an agent running the specs, so they would reach a test host's own agents unless stripped. */
+const OWNERS_AGENT_VARIABLES = new Set([
+  "CLAUDECODE",
+  "CLAUDE_PID",
+  "CLAUDE_EFFORT",
+  "CLAUDE_PLUGIN_DATA",
+  "CLAUDE_JOB_DIR",
+  "CLAUDE_CONFIG_DIR",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_SMALL_FAST_MODEL",
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "ANTHROPIC_BETAS",
+  "PI_SESSION_ID",
+  "PI_SESSION_FILE",
+  "CODEX_SESSION_ID",
+  "AGY_PATH",
+  "NODE_OPTIONS",
+]);
 
-const withoutOwnersSettings = (environment: NodeJS.ProcessEnv) =>
-  Object.fromEntries(Object.entries(environment).filter(([variable]) => !variable.startsWith("MIRADOR_P2P_") && !OWNERS_AGENT_SETTINGS.includes(variable)));
+const OWNERS_AGENT_PREFIXES = ["MIRADOR_", "CLAUDE_CODE_", "ANTHROPIC_DEFAULT_", "CMUX_", "TMUX", "OPENCODE_", "ANTIGRAVITY_"];
+
+const isOwnersAgentSetting = (variable: string) => {
+  if (variable === "CLAUDE_CODE_GIT_BASH_PATH") return false;
+  return OWNERS_AGENT_VARIABLES.has(variable) || OWNERS_AGENT_PREFIXES.some((prefix) => variable.startsWith(prefix));
+};
+
+export const withoutOwnersSettings = (environment: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(environment).filter(([variable]) => !isOwnersAgentSetting(variable)));
 
 /** A host environment whose PATH is just `folders`, under the name the system gives PATH. */
 export const pathOf = (folders: string[]) => ({ [pathVariableOf(process.env)]: folders.join(delimiter) });
@@ -186,6 +210,7 @@ export class TestHost {
   private output = "";
   private startedAgain?: Promise<void>;
   private stopRequested = false;
+  private readonly orphanedProcesses = new Map<number, string>();
 
   /** A port number first is what specs gave before hosts took free ports themselves; it is not used. */
   constructor(optionsOrUnusedPort: TestHostOptions | number = {}, options: TestHostOptions = {}) {
@@ -355,7 +380,10 @@ export class TestHost {
     });
     const deadline = Date.now() + 15_000;
     while (timesRunningIn(this.output) === timesRunningBefore) {
-      if (Date.now() > deadline || hasEnded(child)) throw new Error(`host did not start:\n${this.output}\n[files in its data folder: ${this.dataFolderFiles()}]`);
+      if (Date.now() > deadline || hasEnded(child)) {
+        if (!hasEnded(child)) child.kill("SIGKILL");
+        throw new Error(`host did not start:\n${this.output}\n[files in its data folder: ${this.dataFolderFiles()}]`);
+      }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     this.authUrl = `http://127.0.0.1:${port}/auth?token=${readFileSync(join(this.dataDir, "browser-token"), "utf8").trim()}`;
@@ -404,6 +432,7 @@ export class TestHost {
     this.stopRequested = true;
     const child = this.process;
     if (!child || hasEnded(child)) return;
+    for (const [pid, startedAt] of processTreeOf(child.pid!)) this.orphanedProcesses.set(pid, startedAt);
     const exited = new Promise((resolve) => child.once("exit", resolve));
     child.kill("SIGKILL");
     await exited;
@@ -430,6 +459,10 @@ export class TestHost {
   }
 
   async cleanUp() {
+    if (this.orphanedProcesses.size > 0) {
+      await waitForProcessesToEnd(this.orphanedProcesses, 1_000);
+      this.orphanedProcesses.clear();
+    }
     this.keepLogs();
     this.unmuteOwnSessions();
     if (process.env.MIRADOR_E2E_KEEP) return;
