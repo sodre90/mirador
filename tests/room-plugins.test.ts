@@ -18,6 +18,7 @@ import { admittedFromPerson, type PersonInRooms } from "../host/person-admission
 import { conversationStandIn, personView } from "../host/person-view.ts";
 import type { PluginCatalog } from "../host/plugin-catalog.ts";
 import { RoomService, type RoomSessions } from "../host/rooms.ts";
+import { pluginActionActor } from "../host/server.ts";
 import type { SystemNotifications } from "../host/system-notifications.ts";
 import type { AppDocumentState, OpenApp } from "../shared/apps.ts";
 import { ALL_OF_CLAUDE_SETUP, roomSetupFingerprint } from "../shared/room-agent-setup.ts";
@@ -789,5 +790,73 @@ describe("brought agent plugin proxying (slice 4)", () => {
       rmSync(workspaceDir, { recursive: true, force: true });
       rmSync(emptyFolders, { recursive: true, force: true });
     }
+  });
+
+  test("a room approver can run approver-gated actions on a brought agent's plugin item, while a non-approver or another room's approver cannot", async () => {
+    const { store, startedConversations } = await roomPluginHarness();
+    store.insertPerson({ id: "zoe", name: "Zoe", color: null });
+    store.insertRoom({
+      id: "r2",
+      name: "Other",
+      workspaceId: "w1",
+      agents: [],
+      people: [{ personId: "zoe", role: "approver" }],
+      permissions: DEFAULT_PERMISSION_PRESET,
+      peoplesTasksWait: true,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: true,
+      sandbox: NO_SANDBOX,
+      plugins: [],
+      createdAt: 2,
+    });
+    const guarded = new CanvasPlugins(store, { publishToConversation: () => {}, publishToRoom: () => {} } as unknown as Hub, [
+      {
+        folder: "/tmp/g",
+        manifest: { name: "guard", title: "Guard", version: "1.0.0", api: 25, canvas: { host: "h.ts", view: "v.js" } },
+        view: { code: new Uint8Array(), hash: "h" },
+        host: {
+          items: { x: { icon: "x", placement: "page" } },
+          tools: {},
+          async action(_item, action, ctx) {
+            if (action === "start") return ctx.startConversation({ profile: "Builder", prompt: "follow up" });
+          },
+        },
+      },
+    ]);
+    guarded.startsConversationsWith((_c, _p, profileName, prompt) => {
+      startedConversations.push(`${profileName}:${prompt}`);
+      return { id: "child-brought", profile: profileName };
+    });
+
+    store.addBroughtAgent("r1", "brought-agent-1", { personId: "mia", name: "Coder", harness: "claude" }, true);
+    const broughtItem: PluginCanvasItem = {
+      id: "brought-g1",
+      conversationId: agentStandIn("r1", "brought-agent-1"),
+      kind: "plugin",
+      plugin: "guard",
+      type: "x",
+      icon: "x",
+      placement: "page",
+      title: "Brought Guard",
+      data: {},
+      status: "shown",
+      createdAt: 3,
+      updatedAt: 3,
+    };
+    store.saveRoomBroughtCanvasItem("r1", "brought-agent-1", broughtItem);
+
+    const avaActor = pluginActionActor(store, broughtItem.id, { personId: "ava", isOwner: false });
+    const miaActor = pluginActionActor(store, broughtItem.id, { personId: "mia", isOwner: false });
+    const zoeActor = pluginActionActor(store, broughtItem.id, { personId: "zoe", isOwner: false });
+
+    expect(avaActor).toEqual({ personId: "ava", isOwner: false, mayApprove: true });
+    expect(miaActor).toEqual({ personId: "mia", isOwner: false, mayApprove: false });
+    expect(zoeActor).toEqual({ personId: "zoe", isOwner: false, mayApprove: false });
+
+    await expect(guarded.act(broughtItem.id, "start", miaActor)).rejects.toThrow(/Only the room's owner or an approver/);
+    await expect(guarded.act(broughtItem.id, "start", zoeActor)).rejects.toThrow(/Only the room's owner or an approver/);
+    expect(await guarded.act(broughtItem.id, "start", avaActor)).toEqual({ id: "child-brought", profile: "Builder" });
+    expect(startedConversations).toEqual(["Builder:follow up"]);
   });
 });

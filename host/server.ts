@@ -256,6 +256,19 @@ function decodedHeader(value: string | null) {
 export const appFileResponse = (filePath: string) =>
   new Response(Bun.file(filePath), { headers: { "Cache-Control": "no-store", "Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff" } });
 
+/** Who acts on a plugin canvas item for a page's action: owners and approvers of the item's room (including brought agents' items) may approve. */
+export function pluginActionActor(
+  store: Pick<Store, "findCanvasItem" | "findConversation" | "findRoomBroughtCanvasItem" | "findRoom">,
+  itemId: string,
+  caller: { personId: string; isOwner: boolean },
+): PluginActionActor {
+  if (caller.isOwner) return { personId: caller.personId, isOwner: true, mayApprove: true };
+  const item = store.findCanvasItem(itemId);
+  const roomId = item ? store.findConversation(item.conversationId)?.roomId : store.findRoomBroughtCanvasItem(itemId)?.roomId;
+  const room = roomId ? store.findRoom(roomId) : undefined;
+  return { personId: caller.personId, isOwner: false, mayApprove: room !== undefined && approvesIn(room, caller.personId) };
+}
+
 export function startServer(services: HostServices) {
   const {
     config,
@@ -2055,19 +2068,11 @@ export function startServer(services: HostServices) {
         return message.askPage
           ? canvas.reportAskPage(message.itemId, message.askPage, { errors: message.errors })
           : canvas.reportRender(message.itemId, { errors: message.errors });
-      case "canvas.item-action": {
-        const actorOf = (): PluginActionActor => {
-          if (socket.data.isOwner) return { personId: socket.data.personId, isOwner: true, mayApprove: true };
-          const item = store.findCanvasItem(message.itemId);
-          const roomId = item ? store.findConversation(item.conversationId)?.roomId : undefined;
-          const room = roomId ? store.findRoom(roomId) : undefined;
-          return { personId: socket.data.personId, isOwner: false, mayApprove: room !== undefined && approvesIn(room, socket.data.personId) };
-        };
-        return void canvasPlugins.act(message.itemId, message.action, actorOf()).then(
+      case "canvas.item-action":
+        return void canvasPlugins.act(message.itemId, message.action, pluginActionActor(store, message.itemId, socket.data)).then(
           (answer) => reply({ type: "canvas.item-acted", requestId: message.requestId, reply: answer, problem: null }),
           (error) => reply({ type: "canvas.item-acted", requestId: message.requestId, reply: null, ...problemFieldsOf(error, messageOf(error)) }),
         );
-      }
       case "canvas.run-command":
         return void canvasPlugins.runCommand(message.conversationId, message.command, message.arguments).then(
           (answer) => reply({ type: "canvas.command-ran", requestId: message.requestId, reply: answer, problem: null }),
