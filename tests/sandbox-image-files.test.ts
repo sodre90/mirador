@@ -11,6 +11,7 @@ import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { NO_SANDBOX, ownerKey, roomSandbox, SANDBOX_FILE, sandboxFileText, workspaceSandbox, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import { SANDBOX_FILE_MOST, type SandboxImage } from "../shared/sandbox-file.ts";
+import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 const jdk: SandboxImage = { baseImage: null, setup: ["apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17" } };
@@ -34,16 +35,20 @@ test("a workspace's file is read as what it describes, and nothing where it isn'
   expect(readSandboxFile(folder)).toEqual({ image: jdk });
 });
 
-test("a link, a folder or a pipe in the file's place is no file, and is read without being followed or waited on", () => {
+test("a link or a folder in the file's place is no file, and is read without being followed", () => {
   const elsewhere = aFolder();
   writeFileSync(join(elsewhere, "real.json"), sandboxFileText(jdk));
   const linked = aFolder();
   symlinkSync(join(elsewhere, "real.json"), join(linked, SANDBOX_FILE));
   const withFolder = aFolder();
   mkdirSync(join(withFolder, SANDBOX_FILE));
+  for (const folder of [linked, withFolder]) expect(readSandboxFile(folder)).toEqual({ problem: { kind: "not-a-file" } });
+});
+
+test.skipIf(!RUNS_SANDBOXES)("a pipe in the file's place is no file, and is read without being waited on", () => {
   const withPipe = aFolder();
   execFileSync("mkfifo", [join(withPipe, SANDBOX_FILE)]);
-  for (const folder of [linked, withFolder, withPipe]) expect(readSandboxFile(folder)).toEqual({ problem: { kind: "not-a-file" } });
+  expect(readSandboxFile(withPipe)).toEqual({ problem: { kind: "not-a-file" } });
 });
 
 test("a file bigger than a sandbox file may be, or not UTF-8, describes no image", () => {

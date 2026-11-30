@@ -1,12 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { fakeProgram } from "./fake-program.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "pi-acp-session-environment-")));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+afterAll(() => removeOnceFree(scratch));
 
 const piAcpEntry = join(dirname(Bun.resolveSync("pi-acp/package.json", import.meta.dir)), "dist/index.js");
 const startsLog = join(scratch, "starts.log");
@@ -29,15 +31,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   process.stdout.write(JSON.stringify({ type: "response", id, command: type, success: true, data: answers[type] ?? {} }) + "\\n");
 });
 `;
-
-function piStandingIn() {
-  const script = join(scratch, "stand-in-pi.ts");
-  const pi = join(scratch, "pi");
-  writeFileSync(script, standInPi);
-  writeFileSync(pi, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`);
-  chmodSync(pi, 0o755);
-  return pi;
-}
 
 type Answer = { result?: { sessionId?: string }; error?: unknown };
 
@@ -62,7 +55,7 @@ function piAcpWith(environment: Record<string, string | undefined>) {
 test("pi-acp starts pi with the variables a session's _meta.env gives, as the session starts and as it is loaded again, and with none where it gives none", async () => {
   const cwd = join(scratch, "work");
   mkdirSync(cwd);
-  const agent = piAcpWith({ ...process.env, HOME: scratch, PI_ACP_PI_COMMAND: piStandingIn() });
+  const agent = piAcpWith({ ...process.env, HOME: scratch, USERPROFILE: scratch, PI_ACP_PI_COMMAND: fakeProgram(scratch, "pi", standInPi) });
   try {
     await agent.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
     const started = await agent.call("session/new", { cwd, mcpServers: [], _meta: { env: { MIRADOR_GIVEN: "as it started" } } });

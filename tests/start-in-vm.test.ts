@@ -5,6 +5,7 @@ import { createServer, type AddressInfo, type Server, type Socket } from "node:n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StartRequest } from "../host/sandbox/in-vm/start-frames.ts";
+import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 type Connector = Subprocess<"pipe", "pipe", "pipe">;
 
@@ -161,7 +162,7 @@ async function goneWithin(pid: number, withinMs: number) {
   return false;
 }
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "stdin reaches the command, whose stdout, stderr and exit code come back apart",
   async () => {
     const { port } = await startStarter();
@@ -174,7 +175,7 @@ test(
   MOST_MS,
 );
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "the command gets exactly the given environment and working directory",
   async () => {
     const folder = mkdtempSync(join(tmpdir(), "start-in-vm-"));
@@ -187,7 +188,7 @@ test(
   MOST_MS,
 );
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "a signal sent to the connector reaches the command",
   async () => {
     const { port } = await startStarter();
@@ -202,7 +203,7 @@ test(
   MOST_MS,
 );
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "the command's home is made for it where it isn't there, as only its own",
   async () => {
     const home = join(mkdtempSync(join(tmpdir(), "start-in-vm-")), "home");
@@ -214,7 +215,7 @@ test(
   MOST_MS,
 );
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "the command is killed once the connector is gone",
   async () => {
     const { port } = await startStarter();
@@ -238,7 +239,7 @@ test(
   MOST_MS,
 );
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "a megabyte of output arrives whole",
   async () => {
     const { port } = await startStarter();
@@ -251,7 +252,7 @@ test(
   MOST_MS,
 );
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "a command ends with its own process, though what it left running in the background holds its output open",
   async () => {
     const { port } = await startStarter();
@@ -263,7 +264,7 @@ test(
   5_000,
 );
 
-test(
+test.skipIf(!RUNS_SANDBOXES)(
   "a command ended by a signal makes the connector exit with 128 plus its number",
   async () => {
     const { port } = await startStarter();

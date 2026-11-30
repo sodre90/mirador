@@ -1,0 +1,2 @@
+# tests/diagrams.test.ts compares them with what scripts/build-diagrams.ts draws, byte for byte.
+/docs/diagrams/*.svg text eol=lf

@@ -6,6 +6,7 @@ import { appleImagesIn, storageFolderIn, unpackedBytes } from "../host/sandbox/a
 import { diskUsageOf } from "../host/sandbox/disk-usage.ts";
 import { dockerImagesIn } from "../host/sandbox/docker.ts";
 import { podmanImagesIn } from "../host/sandbox/podman.ts";
+import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const digest = (character: string) => `sha256:${character.repeat(64)}`;
 
@@ -38,7 +39,7 @@ test("container's status says where it keeps its images", () => {
   expect(storageFolderIn("{}")).toBeNull();
 });
 
-test("an image's unpacked room is that of the snapshot of each platform its index names that container unpacked", () =>
+test.skipIf(!RUNS_SANDBOXES)("an image's unpacked room is that of the snapshot of each platform its index names that container unpacked", () =>
   inFolder(async (storage) => {
     const blobs = join(storage, "content", "blobs", "sha256");
     await mkdir(blobs, { recursive: true });
@@ -74,7 +75,7 @@ test("Podman lists the room each image takes by each of its names", () => {
   ]);
 });
 
-test("du counts the room of each path there, and leaves out one that is not", () =>
+test.skipIf(!RUNS_SANDBOXES)("du counts the room of each path there, and leaves out one that is not", () =>
   inFolder(async (folder) => {
     await writeFile(join(folder, "file"), Buffer.alloc(64 * 1024, 1));
     const used = await diskUsageOf([folder, join(folder, "missing")]);
