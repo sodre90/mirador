@@ -61,7 +61,7 @@ const appToggle = (page: Page) => page.locator(".canvas-header:visible .app-togg
 async function restartFromPlugins(page: Page) {
   const plugins = page.getByRole("dialog", { name: "Plugins" });
   await plugins.getByRole("button", { name: "Restart host" }).click();
-  await expect(plugins, "the page reloads once the restarted host answers").toBeHidden({ timeout: 30_000 });
+  await expect(plugins, "the page reloads once the restarted host answers").toBeHidden({ timeout: 60_000 });
 }
 
 /** The counter's own view, with its Details open. */

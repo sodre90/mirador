@@ -8,6 +8,7 @@ type MessageListener = (message: ServerMessage) => void;
 type StatusListener = (status: ConnectionStatus) => void;
 
 const MAX_RETRY_DELAY_MS = 10_000;
+const RESTART_RETRY_DELAY_MS = 500;
 
 /** Beside the page rather than at the root: a machine shown as someone else's is under its relay's key, which signs in only what asks there. */
 export const besideThePage = (path: string) => new URL(path.replace(/^\/+/, ""), location.href);
@@ -30,6 +31,7 @@ export class Connection {
   private sendsAsPerson = false;
   /** The run of the host the page was loaded from: a restarted host may speak a newer protocol and serves newer UI code. */
   private loadedFromHostRun: string | null = null;
+  private restarting = false;
   private started = false;
   status: ConnectionStatus = "connecting";
 
@@ -46,6 +48,7 @@ export class Connection {
     let opened = false;
     socket.onopen = () => {
       opened = true;
+      this.restarting = false;
       this.retryDelay = 500;
       this.setStatus("open");
     };
@@ -56,8 +59,9 @@ export class Connection {
       if (code === OUT_OF_ROOMS_CLOSE_CODE) return this.setStatus("out-of-rooms");
       if (!opened && (await this.isUnauthorized())) return this.setStatus("unauthorized");
       this.setStatus("reconnecting");
-      setTimeout(() => this.openSocket(), this.retryDelay);
-      this.retryDelay = Math.min(this.retryDelay * 2, MAX_RETRY_DELAY_MS);
+      const delay = this.restarting ? RESTART_RETRY_DELAY_MS : this.retryDelay;
+      setTimeout(() => this.openSocket(), delay);
+      if (!this.restarting) this.retryDelay = Math.min(this.retryDelay * 2, MAX_RETRY_DELAY_MS);
     };
   }
 
@@ -140,6 +144,10 @@ export class Connection {
 
   /** A snapshot of a restarted host loads the page again from it before any of the page reads that snapshot, which its older code may not be able to. */
   dispatchMessage(message: ServerMessage) {
+    if (message.type === "host.restarting") {
+      this.restarting = true;
+      this.retryDelay = RESTART_RETRY_DELAY_MS;
+    }
     if (message.type === "snapshot") {
       this.sendWaitingAs(message);
       if (this.isOfAnotherHostRun(message.hostRunId)) return location.reload();
