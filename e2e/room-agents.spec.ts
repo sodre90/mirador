@@ -293,6 +293,8 @@ test("the people of a room fit their popover, an agent's long name on one line w
 
   await page.locator(".room-here-count").click();
   await test.step("a model and an effort picked in quick succession both stay, the effort never undoing the model", async () => {
+    await expect(model.locator("option", { hasText: longModel })).toHaveCount(1);
+    await expect(effort.locator("option", { hasText: /^High$/ })).toHaveCount(1);
     await pickBeforeTheHostAnswers(people, [
       { select: `Model of ${agent}`, option: longModel },
       { select: `Effort of ${agent}`, option: "High" },
