@@ -326,7 +326,18 @@ function MarkWordsBox({
   return (
     <div className="page-mark-box" role="dialog" aria-label={onSave ? batchPhrases.editLabel(markLabel(mark)) : phrases.boxLabel}>
       <div className="ask-about-label">{onSave ? batchPhrases.editing(markLabel(mark)) : phrases.askAbout(markLabel(mark))}</div>
-      {mark.kind === "area" && <img className="page-mark-area" src={mark.image} alt={phrases.areaAlt} />}
+      {mark.kind === "area" && (
+        <img
+          className="page-mark-area"
+          src={mark.image}
+          alt={phrases.areaAlt}
+          style={
+            mark.box && mark.box.width > 0 && mark.box.height > 0
+              ? { aspectRatio: `${mark.box.width} / ${mark.box.height}`, height: Math.min(120, Math.round(mark.box.height)) }
+              : undefined
+          }
+        />
+      )}
       <textarea
         {...typingAidAttributes}
         autoFocus

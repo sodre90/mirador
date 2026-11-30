@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -60,6 +60,7 @@ const recordedPrompts = () => readFileSync(promptsFile(), "utf8");
 async function collect(page: Page, words: string) {
   const box = wordsBox(page);
   await box.getByRole("textbox").fill(words);
+  await untilFramePainted(page, page.locator(".canvas-panel:visible .canvas-frame.show iframe"));
   await box.getByRole("button", { name: "Add comment" }).click();
   await expect(box).toBeHidden();
 }
@@ -417,28 +418,33 @@ test("the user selects text or points at an element on a page the agent showed, 
 
   await test.step("on a touch screen a selection made without lifting a finger offers to ask about it, a tap in point mode picks the element instead of pressing it, and a finger's drag draws a box", async () => {
     const touchScreen = await browser.newContext({ hasTouch: true });
-    const tablet = await touchScreen.newPage();
-    await signIn(tablet, host);
-    await tablet.goto(page.url());
-    const shownOnTablet = canvasPage(tablet);
-    await expect(shownOnTablet.locator("#save")).toBeVisible();
-    await shownOnTablet.locator("#splits").evaluate((cell) => getSelection()!.selectAllChildren(cell));
-    await shownOnTablet.getByRole("button", { name: "Ask about this" }).tap();
-    await expect(wordsBox(tablet)).toContainText("Ask the agent about “Split conversation panes”");
-    await wordsBox(tablet).getByRole("button", { name: "Cancel" }).tap();
-    await shownOnTablet.locator("#splits").evaluate(() => getSelection()!.removeAllRanges());
-    await pointToggle(tablet).tap();
-    const save = (await shownOnTablet.locator("#save").boundingBox())!;
-    await tablet.touchscreen.tap(save.x + save.width / 2, save.y + save.height / 2);
-    await expect(wordsBox(tablet)).toContainText("Ask the agent about the element button#save");
-    await expect(shownOnTablet.locator("#clicks")).toHaveText("0");
-    await wordsBox(tablet).getByRole("button", { name: "Cancel" }).tap();
+    try {
+      const tablet = await touchScreen.newPage();
+      await signIn(tablet, host);
+      await tablet.goto(page.url());
+      const shownFrame = tablet.locator(".canvas-panel:visible .canvas-frame.show iframe");
+      const shownOnTablet = shownFrame.contentFrame();
+      await expect(shownOnTablet.locator("#save")).toBeVisible();
+      await untilFramePainted(tablet, shownFrame);
+      await shownOnTablet.locator("#splits").evaluate((cell) => getSelection()!.selectAllChildren(cell));
+      await shownOnTablet.getByRole("button", { name: "Ask about this" }).tap();
+      await expect(wordsBox(tablet)).toContainText("Ask the agent about “Split conversation panes”");
+      await wordsBox(tablet).getByRole("button", { name: "Cancel" }).tap();
+      await shownOnTablet.locator("#splits").evaluate(() => getSelection()!.removeAllRanges());
+      await pointToggle(tablet).tap();
+      const save = (await shownOnTablet.locator("#save").boundingBox())!;
+      await tablet.touchscreen.tap(save.x + save.width / 2, save.y + save.height / 2);
+      await expect(wordsBox(tablet)).toContainText("Ask the agent about the element button#save");
+      await expect(shownOnTablet.locator("#clicks")).toHaveText("0");
+      await wordsBox(tablet).getByRole("button", { name: "Cancel" }).tap();
 
-    await pointToggle(tablet).tap();
-    const scene = (await shownOnTablet.locator("#scene").boundingBox())!;
-    await dragAFinger(tablet, { x: scene.x + 20, y: scene.y + 20 }, { x: scene.x + 140, y: scene.y + 90 });
-    await expect(wordsBox(tablet)).toContainText("Ask the agent about the marked area");
-    await expect(pointToggle(tablet)).toHaveAttribute("aria-pressed", "false");
-    await touchScreen.close();
+      await pointToggle(tablet).tap();
+      const scene = (await shownOnTablet.locator("#scene").boundingBox())!;
+      await dragAFinger(tablet, { x: scene.x + 20, y: scene.y + 20 }, { x: scene.x + 140, y: scene.y + 90 });
+      await expect(wordsBox(tablet)).toContainText("Ask the agent about the marked area");
+      await expect(pointToggle(tablet)).toHaveAttribute("aria-pressed", "false");
+    } finally {
+      await touchScreen.close();
+    }
   });
 });
