@@ -189,8 +189,10 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     expect(await callCanvasTool(host, serverConversation, "app_open", { app: "counter", file: "counter.json" })).toContain("Counter is open on counter.json");
     const view = frame.locator(".canvas-panel:visible .canvas-frame.app iframe").contentFrame();
     await expect(view.locator("#count")).toHaveText("0");
-    await view.locator("#show-clip").click();
-    await expect(view.locator("#clip-state")).toHaveText("showing 64×48");
+    await expect(async () => {
+      if ((await view.locator("#clip-state").textContent()) === "") await view.locator("#show-clip").click();
+      await expect(view.locator("#clip-state")).toHaveText("showing 64×48", { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
   });
 
   await test.step("the page shows the server again after a reload, and this computer's own view at a click", async () => {

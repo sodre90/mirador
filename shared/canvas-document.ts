@@ -1773,11 +1773,31 @@ ${HIDDEN_ERROR_SCRIPT}
     }
     turnsWhileFindingOut.set(node, [event]);
     const was = { x: node.scrollLeft, y: node.scrollTop };
-    setTimeout(() => {
+    let frames = 0;
+    let timedOut = false;
+    const scrollTarget = node === (document.scrollingElement || document.documentElement) ? window : node;
+    const finish = () => {
+      if (!turnsWhileFindingOut.has(node)) return;
+      scrollTarget.removeEventListener("scroll", onScroll);
       const moved = node.scrollLeft !== was.x || node.scrollTop !== was.y;
       engineScrolls.set(node, moved);
       if (!moved) turnsWhileFindingOut.get(node).forEach((turn) => scrollByTurn(node, turn));
       turnsWhileFindingOut.delete(node);
+    };
+    const onScroll = () => finish();
+    scrollTarget.addEventListener("scroll", onScroll, { once: true });
+    const maybeFinish = () => {
+      if (frames >= 2 && timedOut) finish();
+    };
+    const stepFrame = () => {
+      frames++;
+      if (frames < 2) requestAnimationFrame(stepFrame);
+      else maybeFinish();
+    };
+    requestAnimationFrame(stepFrame);
+    setTimeout(() => {
+      timedOut = true;
+      maybeFinish();
     }, 64);
   };
   // A page that fits its frame has nothing to scroll, and WebKit does not pass the wheel on to the panel holding it.
