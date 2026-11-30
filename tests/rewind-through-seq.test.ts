@@ -49,4 +49,9 @@ describe("a rewind", () => {
     const state = serve(pageShowing([1, 2]), rewoundFrom(5, 4));
     expect(seqsShown(state)).toEqual([1, 2]);
   });
+
+  test("an older host message without throughSeq still drops everything from fromSeq on", () => {
+    const legacyRewind = { type: "conversation.rewound", conversationId: "a", fromSeq: 3 } as unknown as ServerMessage;
+    expect(seqsShown(serve(pageShowing([1, 2, 3, 4]), legacyRewind))).toEqual([1, 2]);
+  });
 });

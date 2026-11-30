@@ -25,9 +25,16 @@ const eventUpdate = (toolCallId: string, subagentTaskStatus: string): Conversati
 interface Internals {
   runtime(conversationId: string): { harness?: object; sessionId?: Promise<string>; subagentTasksAtWork: Set<string>; pendingPermissions: Map<string, object> };
   handleHarnessExit(harness: object): void;
-  handleSessionUpdate(notification: acp.SessionNotification): void;
+  handleSessionUpdate(notification: acp.SessionNotification, fromHarness?: object): void;
   moveIdleConversationsOff(harness: object): void;
   releaseSession(conversationId: string, runtime: object, sessionId: string | null): Promise<void>;
+  reloadAgent(conversationId: string): Promise<void>;
+  freeSessionIfSettled(conversationId: string, options?: { justPutAway?: boolean }): Promise<void>;
+  stopIdleOwnProcess(conversationId: string): void;
+  bindSession(conversationId: string, sessionId: string, configOptions?: unknown): void;
+  processToOpenOn(conversation: object): object;
+  sessionRequest(conversationId: string): Promise<object>;
+  agentProcesses: Map<string, object>;
   promptOutsideTurns(conversationId: string, text: string, options: { shown: boolean; answeredWithinMs?: number; stopGraceMs?: number }): Promise<acp.StopReason | null>;
   runOutsideTurn(conversationId: string, text: string, options: { shown: boolean }): Promise<{ failedReply: boolean } | null>;
   forkSessionAt(): Promise<string>;
@@ -420,4 +427,101 @@ test("a /clear that can't open a fresh session still hears nothing of the one it
   hear({ ...taskOf("b2", "running"), sessionId: "s2" });
   expect([...runtime.subagentTasksAtWork]).toEqual(["b2"]);
   expect(store.listEvents(conversationId)).toHaveLength(failed.length + 1);
+});
+
+test("a late update from a process moved off an idle conversation lands nowhere, and is not replayed when the session reopens", () => {
+  const { internals, conversationId, runtime, agent, store, eventsNow, processEnds } = conversationWithLog(turnLaunchingSubagent);
+  internals.agentProcesses.set("p1", agent);
+  internals.handleSessionUpdate(taskOf("b1", "running"), agent);
+  internals.moveIdleConversationsOff(agent);
+  const stopped = eventsNow();
+  internals.handleSessionUpdate(taskOf("b1", "running"), agent);
+  internals.handleHarnessExit(agent);
+  expect(eventsNow()).toEqual(stopped);
+  expect(runtime.subagentTasksAtWork.size).toBe(0);
+  expect(processEnds()).toBe(1);
+  // Reopening the same session on a fresh process does not replay what the dying process emitted.
+  const freshAgent = { closeSession: async () => {} };
+  runtime.harness = freshAgent;
+  internals.bindSession(conversationId, "s1", []);
+  expect(eventsNow()).toEqual(stopped);
+  expect(runtime.subagentTasksAtWork.size).toBe(0);
+  const subagents = subagentsIn(buildTimeline(store.listEvents(conversationId))).map((block) => subagentState(block, false));
+  expect(subagents).toEqual(["stopped"]);
+});
+
+test("a late update from the session a /reload leaves lands nowhere while it closes, and is not replayed when it reopens", async () => {
+  const { internals, conversationId, runtime, store, hear, eventsNow } = conversationWithLog(turnLaunchingSubagent);
+  const closing = Promise.withResolvers<void>();
+  const closeStarted = Promise.withResolvers<void>();
+  const harness = {
+    closeSession: async () => {
+      closeStarted.resolve();
+      await closing.promise;
+    },
+    start: async () => ({ agentCapabilities: { sessionCapabilities: { resume: {} } } }),
+    resumeSession: async () => ({ configOptions: [] }),
+  };
+  internals.agentProcesses.set("p1", harness);
+  runtime.harness = harness;
+  runtime.sessionId = Promise.resolve("s1");
+  store.updateConversation({ ...store.findConversation(conversationId)!, acpSessionId: "s1" });
+  internals.processToOpenOn = () => {
+    runtime.harness = harness;
+    return harness;
+  };
+  internals.sessionRequest = async () => ({ cwd: scratch, mcpServers: [], _meta: {} });
+  hear(taskOf("b1", "running"));
+  const reloading = internals.reloadAgent(conversationId);
+  await closeStarted.promise;
+  const reloaded = eventsNow();
+  expect(reloaded.slice(-2)).toEqual([{ type: "agent-process-ended" }, { type: "agent-reloaded" }]);
+  internals.handleSessionUpdate(taskOf("b1", "running"), harness);
+  expect(eventsNow()).toEqual(reloaded);
+  expect(runtime.subagentTasksAtWork.size).toBe(0);
+  closing.resolve();
+  await reloading;
+  expect(eventsNow()).toEqual(reloaded);
+  expect(runtime.subagentTasksAtWork.size).toBe(0);
+  const subagents = subagentsIn(buildTimeline(store.listEvents(conversationId))).map((block) => subagentState(block, false));
+  expect(subagents).toEqual(["stopped"]);
+});
+
+test("a put-away conversation keeps its session while a subagent task is at work, and frees it once the task ends", async () => {
+  const { internals, conversationId, runtime, store, hear } = conversationWithLog(turnLaunchingSubagent);
+  const closed: string[] = [];
+  runtime.harness = {
+    closeSession: async (sessionId: string) => void closed.push(sessionId),
+    reopening: async () => ({ close: true, resume: true, load: true }),
+  };
+  runtime.sessionId = Promise.resolve("s1");
+  store.setReminder(conversationId, { at: Date.now() + 60_000, mode: "away" });
+  hear(taskOf("b1", "running"));
+  await internals.freeSessionIfSettled(conversationId, { justPutAway: true });
+  expect(closed).toEqual([]);
+  expect(runtime.harness).toBeDefined();
+  hear(taskOf("b1", "completed"));
+  await internals.freeSessionIfSettled(conversationId, { justPutAway: true });
+  expect(closed).toEqual(["s1"]);
+  expect(runtime.harness).toBeUndefined();
+});
+
+test("an idle own process stays alive while a subagent task is at work, and stops once it ends", () => {
+  const { internals, conversationId, runtime, hear } = conversationWithLog(turnLaunchingSubagent);
+  let stopped = 0;
+  const ownProcess = {
+    closeSession: async () => {},
+    stop: async () => {
+      stopped += 1;
+    },
+  };
+  internals.agentProcesses.set(`p1/${conversationId}`, ownProcess);
+  runtime.harness = ownProcess;
+  hear(taskOf("b1", "running"));
+  internals.stopIdleOwnProcess(conversationId);
+  expect(stopped).toBe(0);
+  expect(runtime.harness).toBe(ownProcess);
+  hear(taskOf("b1", "completed"));
+  internals.stopIdleOwnProcess(conversationId);
+  expect(stopped).toBe(1);
 });

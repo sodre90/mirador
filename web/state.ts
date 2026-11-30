@@ -529,9 +529,9 @@ function withRoomCanvasItem(state: AppState, item: CanvasItem): AppState {
 
 const notLoaded = (conversationId: string): OpenConversation => ({ conversationId, loaded: false, events: [], hasEarlier: false, canvas: [] });
 
-/** Whether a rewind took the event numbered `seq` away: from `fromSeq` through `throughSeq`. */
-function rewoundAway({ fromSeq, throughSeq }: { fromSeq: number; throughSeq: number }, seq: number) {
-  return seq >= fromSeq && seq <= throughSeq;
+/** Whether a rewind took the event numbered `seq` away: from `fromSeq` through `throughSeq` (or everything from `fromSeq` on when an older host omits `throughSeq`). */
+function rewoundAway({ fromSeq, throughSeq }: { fromSeq: number; throughSeq?: number }, seq: number) {
+  return seq >= fromSeq && seq <= (throughSeq ?? Infinity);
 }
 
 function withOpen(state: AppState, conversationId: string, change: (open: OpenConversation) => OpenConversation) {

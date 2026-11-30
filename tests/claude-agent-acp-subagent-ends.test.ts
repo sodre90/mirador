@@ -101,6 +101,12 @@ const starts = (taskId: string, toolCallId: string, placement: object = { is_bac
 const atWorkInBackground = (...taskIds: string[]) => ({ subtype: "background_tasks_changed", tasks: taskIds.map((task_id) => ({ task_id, task_type: "local_agent", description: "Verify screenshot pass" })) });
 const ends = (taskId: string, toolCallId: string, status: string) => ({ subtype: "task_notification", task_id: taskId, tool_use_id: toolCallId, status, output_file: "", summary: "" });
 const updated = (taskId: string, patch: object) => ({ subtype: "task_updated", task_id: taskId, patch });
+const resumedBySendMessage = (taskId: string, toolUseId = "sm1") => ({
+  type: "user",
+  parent_tool_use_id: null,
+  tool_use_result: { success: true, resumedAgentId: taskId },
+  message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolUseId, content: "ok" }] },
+});
 
 const statusesOf = async (toolCallId: string, frames: object[]) => (await announcedFor(frames)).filter((task) => task.toolCallId === toolCallId).map(({ subagentTaskStatus }) => subagentTaskStatus);
 
@@ -182,4 +188,16 @@ test("a background task that is no subagent is announced no end", async () => {
 
 test("a subagent whose placement Claude Code left out, which the background tasks never name, is announced no end", async () => {
   expect(await statusesOf("b1", [starts("t1", "b1", {}), atWorkInBackground()])).toEqual(["running"]);
+});
+
+test("a finished subagent resumed by a SendMessage result is announced running once, and stopped if a later level leaves it out", async () => {
+  const statuses = await statusesOf("b1", [starts("t1", "b1"), ends("t1", "b1", "completed"), resumedBySendMessage("t1"), atWorkInBackground("t1"), atWorkInBackground()]);
+  expect(statuses).toEqual(["running", "completed", "running", "stopped"]);
+  expect(shownWith(statuses.slice(0, 3))).toEqual(["running"]);
+  expect(shownWith(statuses)).toEqual(["stopped"]);
+  expect(await statusesOf("b1", [starts("t1", "b1"), ends("t1", "b1", "completed"), updated("t1", { status: "running" }), resumedBySendMessage("t1")])).toEqual([
+    "running",
+    "completed",
+    "running",
+  ]);
 });

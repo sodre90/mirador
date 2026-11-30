@@ -1699,6 +1699,7 @@ export class ConversationService {
     const stopped = new Promise<void>((resolve) => change.held.set(conversationId, resolve));
     runtime.harness = undefined;
     runtime.sessionId = undefined;
+    this.sessions.forget(conversationId);
     this.endBackgroundWorkOf(conversationId);
     this.setBusy(conversationId, "waiting-for-sandbox-folders");
     this.restartForFoldersOnceIdle(change);
@@ -2613,7 +2614,8 @@ export class ConversationService {
   private stopIdleOwnProcess(conversationId: string) {
     this.idleOwnProcesses.delete(conversationId);
     const runtime = this.runtimes.get(conversationId);
-    const busy = runtime?.running || runtime?.outsideTurn || runtime?.pendingPermissions.size || runtime?.queuedMessages.length;
+    const busy =
+      runtime?.running || runtime?.outsideTurn || runtime?.pendingPermissions.size || runtime?.queuedMessages.length || runtime?.subagentTasksAtWork.size;
     if (this.stopping || !runtime?.harness || busy || !this.isOwnProcess(conversationId, runtime.harness)) return;
     void this.killAgent(runtime.harness, { kind: "stopped" });
   }
@@ -3028,6 +3030,7 @@ export class ConversationService {
       usageLimitWait: runtime.usageLimit !== undefined,
       jobWaitsThatResume: this.jobWaits.in(conversationId).filter(({ resume }) => resume).length,
       asyncTasks: this.asyncTasks.in(conversationId).length,
+      subagentTasks: runtime.subagentTasksAtWork.size,
       watched: !justPutAway && this.hub.isWatched(conversationId),
     });
     if (settled) await this.releaseSession(conversationId, runtime, sessionId);
@@ -3286,6 +3289,7 @@ export class ConversationService {
       if (runtime.harness !== harness || runtime.running) return;
       runtime.harness = undefined;
       runtime.sessionId = undefined;
+      this.sessions.forget(conversationId);
       this.endBackgroundWorkOf(conversationId);
     });
   }
@@ -3519,6 +3523,7 @@ export class ConversationService {
     runtime.harness = undefined;
     runtime.sessionId = undefined;
     runtime.antigravitySubagents = undefined;
+    this.sessions.forget(conversationId);
     if (!harness || !sessionId) return Promise.resolve();
     // Once the session is released, nothing can stop or report its background tasks through this conversation.
     this.endBackgroundWorkOf(conversationId);
@@ -3644,6 +3649,8 @@ export class ConversationService {
     const canLoad = Boolean(capabilities.agentCapabilities?.loadSession);
     if (conversation.acpSessionId && (canResume || canLoad) && this.agentHasRecorded(conversationId) && setupKept) {
       try {
+        // Drop anything buffered from the previous life of this session before reopening it.
+        this.updatesForUnknownSessions.take(conversation.acpSessionId);
         const replay: acp.SessionNotification[] = [];
         const resumed = canResume
           ? await harness.resumeSession({ ...sessionRequest, sessionId: conversation.acpSessionId })
@@ -3772,6 +3779,7 @@ export class ConversationService {
     const capabilities = await harness.start();
     if (!capabilities.agentCapabilities?.loadSession) throw new HostProblemError({ code: "agent-cannot-load-sessions", agent: harness.spec.label });
     this.setBusy(conversationId, "reading-terminal-turns");
+    this.updatesForUnknownSessions.take(sessionId);
     const replay: acp.SessionNotification[] = [];
     this.replaysBeingRead.set(sessionId, replay);
     try {
@@ -4088,13 +4096,13 @@ export class ConversationService {
         ? { ...onThisComputer, launching: (environment) => this.sandboxedAgentLaunch(harness, launch, profile, { command: onThisComputer.command, environment }) }
         : onThisComputer,
       {
-        onSessionUpdate: (notification) => this.handleSessionUpdate(notification),
+        onSessionUpdate: (notification) => this.handleSessionUpdate(notification, harness),
         onSubagentSession: (rootSessionId, childSessionId) => {
           const conversationId = this.sessions.conversationOf(rootSessionId);
           if (conversationId) this.subagentSessions.record(childSessionId, conversationId);
         },
-        onPermissionRequest: (request, signal) => this.handlePermissionRequest(request, signal),
-        onElicitationRequest: (request, signal) => this.handleElicitationRequest(request, signal),
+        onPermissionRequest: (request, signal) => this.handlePermissionRequest(request, signal, harness),
+        onElicitationRequest: (request, signal) => this.handleElicitationRequest(request, signal, harness),
         onExit: (process) => this.handleHarnessExit(process),
       },
       agentLogsDirectory(this.config.dataDir),
@@ -4234,14 +4242,19 @@ export class ConversationService {
     return profile;
   }
 
-  private handleSessionUpdate(notification: acp.SessionNotification) {
+  private isLiveHarness(harness: HarnessProcess) {
+    return [...this.agentProcesses.values()].includes(harness);
+  }
+
+  private handleSessionUpdate(notification: acp.SessionNotification, fromHarness?: HarnessProcess) {
     const replay = this.replaysBeingRead.get(notification.sessionId);
     if (replay) return void replay.push(notification);
     const conversationId = this.sessions.conversationOf(notification.sessionId);
     if (!conversationId) {
-      this.updatesForUnknownSessions.remember(notification);
+      if (!fromHarness || this.isLiveHarness(fromHarness)) this.updatesForUnknownSessions.remember(notification);
       return;
     }
+    if (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness) return;
     const update = notification.update;
     this.followSubagentTask(conversationId, update);
     const subagentSession = opencodeSubagentSessionOf(update);
@@ -4302,9 +4315,13 @@ export class ConversationService {
   private followSubagentTask(conversationId: string, update: acp.SessionUpdate) {
     const task = subagentTaskStatusOf(update);
     if (!task) return;
-    const { subagentTasksAtWork } = this.runtime(conversationId);
+    const runtime = this.runtime(conversationId);
+    const { subagentTasksAtWork } = runtime;
     if (task.status === "running") subagentTasksAtWork.add(task.toolCallId);
-    else if (isSubagentTaskEnd(task.status)) subagentTasksAtWork.delete(task.toolCallId);
+    else if (isSubagentTaskEnd(task.status)) {
+      subagentTasksAtWork.delete(task.toolCallId);
+      if (subagentTasksAtWork.size === 0 && !runtime.running) this.stopOwnProcessOnceIdle(conversationId);
+    }
   }
 
   /** What Mirador saw of the turn itself, whatever the agent reports of its tokens. */
@@ -4675,10 +4692,10 @@ export class ConversationService {
     this.withdrawQuestions = withdrawQuestions;
   }
 
-  private async handleElicitationRequest(request: acp.CreateElicitationRequest, signal: AbortSignal): Promise<acp.CreateElicitationResponse> {
+  private async handleElicitationRequest(request: acp.CreateElicitationRequest, signal: AbortSignal, fromHarness?: HarnessProcess): Promise<acp.CreateElicitationResponse> {
     const { sessionId } = request as { sessionId?: string };
     const conversationId = sessionId === undefined ? undefined : this.sessions.conversationOf(sessionId);
-    if (!conversationId) return { action: "cancel" };
+    if (!conversationId || (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness)) return { action: "cancel" };
     return this.askForm(conversationId, request, signal);
   }
 
@@ -4723,9 +4740,10 @@ export class ConversationService {
   private async handlePermissionRequest(
     request: acp.RequestPermissionRequest,
     signal: AbortSignal,
+    fromHarness?: HarnessProcess,
   ): Promise<acp.RequestPermissionResponse> {
     const conversationId = this.sessions.conversationOf(request.sessionId);
-    if (!conversationId) return { outcome: { outcome: "cancelled" } };
+    if (!conversationId || (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness)) return { outcome: { outcome: "cancelled" } };
     if (this.runtimes.get(conversationId)?.outsideTurn) return turnedDown(request.options);
     const allowOptionId = optionThatAllows(request.options);
     if (allowOptionId && this.approvesEverything(this.get(conversationId))) {
@@ -4817,6 +4835,7 @@ export class ConversationService {
       if (runtime.harness !== harness) return;
       runtime.harness = undefined;
       runtime.sessionId = undefined;
+      this.sessions.forget(conversationId);
       runtime.pendingPermissions.forEach(({ settle }) => settle(null));
       this.endBackgroundWorkOf(conversationId);
     });
@@ -5345,6 +5364,7 @@ export interface SessionUse {
   usageLimitWait: boolean;
   jobWaitsThatResume: number;
   asyncTasks: number;
+  subagentTasks: number;
   /** A focused page shows it: the user reads it, maybe about to write. */
   watched: boolean;
 }
@@ -5358,6 +5378,7 @@ export const sessionIsSettled = (use: SessionUse) =>
   !use.usageLimitWait &&
   use.jobWaitsThatResume === 0 &&
   use.asyncTasks === 0 &&
+  use.subagentTasks === 0 &&
   !use.watched;
 
 /** Messages queued after a /clear or a /reload wait for it, rather than join the turn in the session it replaces. */
