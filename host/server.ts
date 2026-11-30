@@ -61,7 +61,7 @@ import { FileAlreadyThere } from "./canvas/save-to-project.ts";
 import { saveExportedSettings } from "./settings-file/save-export.ts";
 import { OutsideWorkspace } from "./changes.ts";
 import { extensionFor, isImageId } from "../shared/images.ts";
-import { canvasChangedSince, DEFLATED_MESSAGES_HEADER, type LowDataSubscription } from "../shared/low-data.ts";
+import { DEFLATED_MESSAGES_HEADER, type LowDataSubscription } from "../shared/low-data.ts";
 import { sidebarIdsAfterMove } from "../shared/sidebar-order.ts";
 import { checkGroupMove, checkLanding, type SidebarNow } from "./sidebar-moves.ts";
 import { withChunksCoalesced } from "../shared/timeline.ts";
@@ -103,7 +103,7 @@ import { sameSecret, signedInWith } from "./sign-in.ts";
 import { AGENT_TOKENS_ONLY_HERE, BROWSER_TOKEN_ONLY_HERE, fromThisComputer } from "./from-this-computer.ts";
 import { MAX_DROPPED_FILE_BYTES, type DroppedFiles } from "./dropped-files.ts";
 import { MAX_IMAGE_BYTES, type ImageStore } from "./images.ts";
-import { imagesOf, lowDataEvent, pageEvent, wholeToolOutput } from "./low-data.ts";
+import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageEvent, wholeToolOutput } from "./low-data.ts";
 import { localImage } from "./local-images.ts";
 import { completeDirectories, createsDirectory, directoryToAdd, onSameFolder } from "./paths.ts";
 import { profileFor, type ProfileService } from "./profiles.ts";
@@ -1254,18 +1254,9 @@ export function startServer(services: HostServices) {
 
   const listedCanvas = (conversationId: string) => canvas.list(conversationId).map((item) => (item.kind === "plugin" ? canvasPlugins.listed(item) : item));
 
-  /** A phone that held events before gets only the ones after them, unless a rewind took the last of them away; otherwise the latest turns, and earlier ones when it asks. */
-  function lowDataHistory(conversationId: string, { latestTurns, afterSeq, canvasChangedAfter }: LowDataSubscription): ServerMessage {
-    const inLowData = (events: StoredEvent[]) => events.map((event) => lowDataEvent(conversationId, event));
-    const history = { type: "conversation.history", conversationId, canvas: listedCanvas(conversationId) } as const;
-    const missed = afterSeq === undefined ? null : store.eventsMissedAfter(conversationId, afterSeq);
-    if (missed) {
-      const changedCanvas = canvasChangedAfter === undefined ? history.canvas : canvasChangedSince(history.canvas, canvasChangedAfter);
-      return { ...history, canvas: changedCanvas, events: inLowData(coalescedFromNextTurn(missed)), continuesAfter: afterSeq };
-    }
-    const { fromSeq, hasEarlier } = store.latestTurns(conversationId, latestTurns);
-    return { ...history, events: inLowData(withChunksCoalesced(store.listEventsFrom(conversationId, fromSeq))), hasEarlier };
-  }
+  /** A phone that held events within the latest turns gets only what came after them; otherwise the latest turns, and earlier ones when it asks. */
+  const lowDataHistory = (conversationId: string, subscription: LowDataSubscription): ServerMessage =>
+    lowDataHistoryMessage(store, conversationId, listedCanvas(conversationId), subscription);
 
   /** A page gets the newest turns first, about as much of them at a time as PAGE_HISTORY_SIZE, and earlier ones as it asks. */
   function pageHistory(conversationId: string): ServerMessage {
@@ -1279,12 +1270,6 @@ export function startServer(services: HostServices) {
     const fromSeq = reaching === undefined ? newest : Math.min(newest, store.turnStartOf(conversationId, reaching));
     const events = withChunksCoalesced(store.listEventsBetween(conversationId, fromSeq, beforeSeq)).map(pageEvent);
     return { conversationId, events, hasEarlier: store.hasEventsBefore(conversationId, fromSeq) };
-  }
-
-  /** The phone may hold the first chunks of a message the events it missed go on with, so those stay as they are. */
-  function coalescedFromNextTurn(events: StoredEvent[]) {
-    const nextTurn = events.findIndex(({ event }) => event.type === "user-message");
-    return nextTurn === -1 ? events : [...events.slice(0, nextTurn), ...withChunksCoalesced(events.slice(nextTurn))];
   }
 
   /** The desktop app listens on /notifications with the same token and origin as the pages, and hears only system notifications. */
@@ -1889,7 +1874,7 @@ export function startServer(services: HostServices) {
         const { conversationId, beforeSeq, turns, reaching } = message;
         if (turns === undefined) return reply({ type: "conversation.earlier", requestId: message.requestId, beforeSeq, ...pageHistoryBefore(conversationId, beforeSeq, reaching) });
         const { fromSeq, hasEarlier } = store.turnsBefore(conversationId, beforeSeq, turns);
-        const events = withChunksCoalesced(store.listEventsBetween(conversationId, fromSeq, beforeSeq)).map((event) => lowDataEvent(conversationId, event));
+        const events = lowDataEvents(conversationId, withChunksCoalesced(store.listEventsBetween(conversationId, fromSeq, beforeSeq)));
         return reply({ type: "conversation.earlier", requestId: message.requestId, conversationId, beforeSeq, events, hasEarlier });
       }
       case "conversation.find": {

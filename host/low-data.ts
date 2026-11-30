@@ -1,13 +1,18 @@
 import type { ContentBlock, SessionUpdate, ToolCallContent } from "@agentclientprotocol/sdk/unstable";
-import { eventImagePath, rawOutputOnHost, shortenedMark } from "../shared/low-data.ts";
-import type { StoredEvent } from "../shared/model.ts";
+import { canvasChangedSince, eventImagePath, rawOutputOnHost, shortenedMark, type LowDataSubscription } from "../shared/low-data.ts";
+import type { CanvasItem, StoredEvent } from "../shared/model.ts";
+import type { ServerMessage } from "../shared/protocol.ts";
+import { withChunksCoalesced } from "../shared/timeline.ts";
 
 /** More tool output than a phone shows before its "Show more" stays on the host until asked for. */
 const KEPT_LINES = 20;
 const KEPT_CHARACTERS = 2_000;
+/** Unchanged lines kept around a tool's edit diff on mobile, so whole files don't cross the wire for small edits. */
+const DIFF_CONTEXT_LINES = 3;
 
 type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 type TextBlock = Extract<ContentBlock, { type: "text" }>;
+type DiffItem = Extract<ToolCallContent, { type: "diff" }>;
 type ImageReplacement = (image: ImageBlock, index: number) => ContentBlock;
 
 /** The update with each image it carries replaced, numbered in the order the image route counts them. */
@@ -54,8 +59,33 @@ function shortened(text: TextBlock, seq: number): TextBlock {
   return { ...text, text: kept + closingFence, _meta: { ...text._meta, ...shortenedMark({ seq }) } };
 }
 
-const shorteningText = (content: ToolCallContent[], seq: number) =>
-  content.map((item): ToolCallContent => (item.type === "content" && item.content.type === "text" ? { ...item, content: shortened(item.content, seq) } : item));
+function trimmedDiff(diff: DiffItem): DiffItem {
+  const { oldText, newText } = diff;
+  if (!oldText) return diff;
+  const before = oldText.split("\n");
+  const after = newText.split("\n");
+  let prefix = 0;
+  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix++;
+  if (prefix === before.length && prefix === after.length) {
+    if (before.length <= DIFF_CONTEXT_LINES) return diff;
+    const kept = before.slice(0, DIFF_CONTEXT_LINES).join("\n");
+    return { ...diff, oldText: kept, newText: kept };
+  }
+  let suffix = 0;
+  while (suffix < before.length - prefix && suffix < after.length - prefix && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix++;
+  const start = Math.max(0, prefix - DIFF_CONTEXT_LINES);
+  const beforeEnd = Math.min(before.length, before.length - suffix + DIFF_CONTEXT_LINES);
+  const afterEnd = Math.min(after.length, after.length - suffix + DIFF_CONTEXT_LINES);
+  if (start === 0 && beforeEnd === before.length && afterEnd === after.length) return diff;
+  return { ...diff, oldText: before.slice(start, beforeEnd).join("\n"), newText: after.slice(start, afterEnd).join("\n") };
+}
+
+const shorteningContent = (content: ToolCallContent[], seq: number) =>
+  content.map((item): ToolCallContent => {
+    if (item.type === "content" && item.content.type === "text") return { ...item, content: shortened(item.content, seq) };
+    if (item.type === "diff") return trimmedDiff(item);
+    return item;
+  });
 
 /** Claude Code's own record of the tool's response repeats its whole output; the timeline reads only whether it went to the background. */
 function withoutToolResponse(meta: { [key: string]: unknown } | null | undefined) {
@@ -79,19 +109,40 @@ function lowDataUpdate(conversationId: string, seq: number, update: SessionUpdat
   const { rawOutput, _meta, content, ...rest } = linked;
   return {
     ...rest,
-    ...(content && { content: shorteningText(content, seq) }),
+    ...(content && { content: shorteningContent(content, seq) }),
     ...exitCodeOnly(rawOutput),
     ...(_meta !== undefined && { _meta: withoutToolResponse(_meta) }),
   };
 }
 
 /**
- * A stored event as a phone on mobile data gets it: images as links to the host, long tool output shortened, and the
- * copies of the output that only the browser's raw view shows left out.
+ * A stored event as a phone on mobile data gets it: images as links to the host, long tool output shortened, edit
+ * diffs trimmed to their changed lines with context, and copies of the output that only the browser's raw view shows left out.
  */
 export function lowDataEvent(conversationId: string, stored: StoredEvent): StoredEvent {
   if (stored.event.type !== "acp") return stored;
   return { ...stored, event: { ...stored.event, update: lowDataUpdate(conversationId, stored.seq, stored.event.update) } };
+}
+
+/**
+ * A batch of stored events in their low-data form, omitting identical `rawInput` repeated across status updates of the
+ * same tool call within the batch (which `buildTimeline` keeps from the earlier update).
+ */
+export function lowDataEvents(conversationId: string, events: StoredEvent[]): StoredEvent[] {
+  const seenInput = new Map<string, string>();
+  return events.map((stored) => {
+    const low = lowDataEvent(conversationId, stored);
+    if (low.event.type !== "acp") return low;
+    const { update } = low.event;
+    if ((update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") || update.rawInput === undefined) return low;
+    const serialized = JSON.stringify(update.rawInput);
+    if (seenInput.get(update.toolCallId) === serialized) {
+      const { rawInput: _, ...rest } = update;
+      return { ...low, event: { ...low.event, update: rest } };
+    }
+    seenInput.set(update.toolCallId, serialized);
+    return low;
+  });
 }
 
 function pageUpdate(update: SessionUpdate): SessionUpdate {
@@ -111,6 +162,48 @@ function pageUpdate(update: SessionUpdate): SessionUpdate {
 export function pageEvent(stored: StoredEvent): StoredEvent {
   if (stored.event.type !== "acp") return stored;
   return { ...stored, event: { ...stored.event, update: pageUpdate(stored.event.update) } };
+}
+
+/** What `lowDataHistoryMessage` reads from the store, kept narrow so unit tests can pass a real store cleanly. */
+export interface LowDataEventSource {
+  latestTurns(conversationId: string, turns: number): { fromSeq: number; hasEarlier: boolean };
+  eventsMissedAfter(conversationId: string, seq: number): StoredEvent[] | null;
+  turnStartOf(conversationId: string, seq: number): number;
+  listEventsFrom(conversationId: string, fromSeq: number): StoredEvent[];
+  listEventsBetween(conversationId: string, fromSeq: number, beforeSeq: number): StoredEvent[];
+}
+
+/**
+ * A phone that held events within the latest turns gets only what came after them (coalesced with the rest of its
+ * current turn as context), unless a rewind took the last held event away or more than `latestTurns` full turns passed
+ * since; otherwise it gets the latest turns afresh, and asks for earlier ones as needed.
+ */
+export function lowDataHistoryMessage(
+  source: LowDataEventSource,
+  conversationId: string,
+  canvas: CanvasItem[],
+  { latestTurns, afterSeq, canvasChangedAfter }: LowDataSubscription,
+): Extract<ServerMessage, { type: "conversation.history" }> {
+  const { fromSeq, hasEarlier } = source.latestTurns(conversationId, latestTurns);
+  const missed = afterSeq !== undefined && afterSeq + 1 >= fromSeq ? source.eventsMissedAfter(conversationId, afterSeq) : null;
+  if (missed) {
+    const changedCanvas = canvasChangedAfter === undefined ? canvas : canvasChangedSince(canvas, canvasChangedAfter);
+    const prior = missed.length === 0 ? [] : source.listEventsBetween(conversationId, source.turnStartOf(conversationId, afterSeq!), afterSeq! + 1);
+    return {
+      type: "conversation.history",
+      conversationId,
+      canvas: changedCanvas,
+      events: lowDataEvents(conversationId, withChunksCoalesced(missed, prior)),
+      continuesAfter: afterSeq,
+    };
+  }
+  return {
+    type: "conversation.history",
+    conversationId,
+    canvas,
+    events: lowDataEvents(conversationId, withChunksCoalesced(source.listEventsFrom(conversationId, fromSeq))),
+    hasEarlier,
+  };
 }
 
 /** A tool call's whole output from one stored event, its images still links. */
