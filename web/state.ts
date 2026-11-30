@@ -529,6 +529,11 @@ function withRoomCanvasItem(state: AppState, item: CanvasItem): AppState {
 
 const notLoaded = (conversationId: string): OpenConversation => ({ conversationId, loaded: false, events: [], hasEarlier: false, canvas: [] });
 
+/** Whether a rewind took the event numbered `seq` away: from `fromSeq` through `throughSeq`. */
+function rewoundAway({ fromSeq, throughSeq }: { fromSeq: number; throughSeq: number }, seq: number) {
+  return seq >= fromSeq && seq <= throughSeq;
+}
+
 function withOpen(state: AppState, conversationId: string, change: (open: OpenConversation) => OpenConversation) {
   const changed = (opened: OpenConversation[]) =>
     opened.some((open) => open.conversationId === conversationId) ? opened.map((open) => (open.conversationId === conversationId ? change(open) : open)) : opened;
@@ -728,7 +733,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       });
     case "conversation.rewound":
     case "conversation.rewind-done":
-      return withOpen(state, message.conversationId, (open) => ({ ...open, events: open.events.filter(({ seq }) => seq < message.fromSeq) }));
+      return withOpen(state, message.conversationId, (open) => ({ ...open, events: open.events.filter(({ seq }) => !rewoundAway(message, seq)) }));
     case "canvas.upserted":
       return withRoomCanvasItem(
         withOpen(state, message.item.conversationId, (open) => ({ ...open, canvas: upsert(open.canvas, withThisPagesAssetsOrigin(state, message.item)) })),
