@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Conversation, Profile } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import {
@@ -36,6 +36,7 @@ import { MeaningMark, RoomSection } from "./RoomSection.tsx";
 import { SetupSteps } from "./SandboxSetupSteps.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { choseToOpen, OPEN_TAKES_PRESSES_AFTER_MS } from "./outside-links.ts";
 import {
   sandboxBlockerText,
   sandboxUnavailableText,
@@ -868,13 +869,12 @@ function useHeldText({ owner, id, at, unshown }: HeldChange) {
 }
 
 function HeldText({
-  change,
+  text,
   shownPath,
 }: {
-  change: HeldChange;
+  text: HeldChangeText | null;
   shownPath: string;
 }) {
-  const text = useHeldText(change);
   if (text === null) return <p className="hint">{heldWords.loading}</p>;
   if ("unshown" in text)
     return <p className="room-held-unshown">{heldWords.unshown}</p>;
@@ -895,6 +895,109 @@ const heldPlace = ({ folder, path }: HeldChange, homeDir: string) =>
         title: heldWords.inFolder(path, withHomeAsTilde(folder, homeDir)),
         diff: withHomeAsTilde(`${folder}/${path}`, homeDir),
       };
+
+function HeldChangePanel({
+  change,
+  total,
+  holdsTooMany,
+  agentName,
+  countOf,
+  homeDir,
+  unknownAgent,
+}: {
+  change: HeldChange;
+  total: number;
+  holdsTooMany: boolean;
+  agentName: (profileId: string) => string;
+  countOf: (count: number) => string;
+  homeDir: string;
+  unknownAgent?: string;
+}) {
+  const [answered, setAnswered] = useState(false);
+  const [takesPresses, setTakesPresses] = useState(false);
+  const answeredRef = useRef(false);
+  const shownAt = useRef(0);
+  const pressBeganAt = useRef<number | null>(null);
+  const text = useHeldText(change);
+
+  useEffect(() => {
+    shownAt.current = performance.now();
+    pressBeganAt.current = null;
+    answeredRef.current = false;
+    setAnswered(false);
+    setTakesPresses(false);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const enableOnceWaited = () => {
+      const remaining = shownAt.current + OPEN_TAKES_PRESSES_AFTER_MS - performance.now();
+      if (remaining > 0) timer = setTimeout(enableOnceWaited, Math.ceil(remaining));
+      else setTakesPresses(true);
+    };
+    timer = setTimeout(enableOnceWaited, OPEN_TAKES_PRESSES_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [change.id, change.at]);
+
+  const agents =
+    change.agents.length === 0 && unknownAgent
+      ? [unknownAgent]
+      : change.agents.map(agentName);
+  const place = heldPlace(change, homeDir);
+  const canAnswer = takesPresses && text !== null && !answered;
+
+  const choose = (answer: HeldChangeAnswer, byKeyboard: boolean) => {
+    const beganAt = pressBeganAt.current;
+    pressBeganAt.current = null;
+    if (answeredRef.current || text === null) return;
+    if (!choseToOpen({ shownAt: shownAt.current, pressBeganAt: beganAt, clickedAt: performance.now(), byKeyboard })) return;
+    answeredRef.current = true;
+    setAnswered(true);
+    answerHeld(change, answer);
+  };
+
+  return (
+    <section
+      className="room-held"
+      aria-label={heldWords.label}
+      data-held-id={change.id}
+      data-held-path={change.path}
+      data-held-folder={change.folder ?? undefined}
+    >
+      <div className="room-held-head">
+        <span className="room-held-title">
+          {heldTitles[change.kind](agents, place.title)}
+        </span>
+        {total > 1 && (
+          <span className="room-approval-count">{countOf(total)}</span>
+        )}
+      </div>
+      {holdsTooMany && (
+        <p className="room-held-too-many" role="status">
+          {heldWords.tooMany(HELD_CHANGES_MOST)}
+        </p>
+      )}
+      <HeldText text={text} shownPath={place.diff} />
+      <p className="room-held-kept">{heldWords.keptAsItWas}</p>
+      <div className="permission-options">
+        <button
+          type="button"
+          className="option-allow_once"
+          disabled={!canAnswer}
+          onPointerDown={() => (pressBeganAt.current = performance.now())}
+          onClick={(event) => choose("allow", event.detail === 0)}
+        >
+          {heldWords.allow}
+        </button>
+        <button
+          type="button"
+          disabled={!canAnswer}
+          onPointerDown={() => (pressBeganAt.current = performance.now())}
+          onClick={(event) => choose("discard", event.detail === 0)}
+        >
+          {heldWords.discard}
+        </button>
+      </div>
+    </section>
+  );
+}
 
 /**
  * The oldest agent config file change of a sandbox, put back as it was and held for the owner: which agents may have
@@ -919,45 +1022,16 @@ export function HeldChangeCard({
 }) {
   const first = changes[0];
   if (!first) return null;
-  const agents =
-    first.agents.length === 0 && unknownAgent
-      ? [unknownAgent]
-      : first.agents.map(agentName);
-  const place = heldPlace(first, homeDir);
   return (
-    <section
-      className="room-held"
-      aria-label={heldWords.label}
-      data-held-path={first.path}
-      data-held-folder={first.folder ?? undefined}
-    >
-      <div className="room-held-head">
-        <span className="room-held-title">
-          {heldTitles[first.kind](agents, place.title)}
-        </span>
-        {changes.length > 1 && (
-          <span className="room-approval-count">{countOf(changes.length)}</span>
-        )}
-      </div>
-      {holdsTooMany && (
-        <p className="room-held-too-many" role="status">
-          {heldWords.tooMany(HELD_CHANGES_MOST)}
-        </p>
-      )}
-      <HeldText key={first.id} change={first} shownPath={place.diff} />
-      <p className="room-held-kept">{heldWords.keptAsItWas}</p>
-      <div className="permission-options">
-        <button
-          type="button"
-          className="option-allow_once"
-          onClick={() => answerHeld(first, "allow")}
-        >
-          {heldWords.allow}
-        </button>
-        <button type="button" onClick={() => answerHeld(first, "discard")}>
-          {heldWords.discard}
-        </button>
-      </div>
-    </section>
+    <HeldChangePanel
+      key={first.id}
+      change={first}
+      total={changes.length}
+      holdsTooMany={holdsTooMany}
+      agentName={agentName}
+      countOf={countOf}
+      homeDir={homeDir}
+      unknownAgent={unknownAgent}
+    />
   );
 }

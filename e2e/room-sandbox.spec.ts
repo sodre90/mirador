@@ -497,6 +497,44 @@ test("a change to an agent config file is put back at once and held in the room,
     expect(readFileSync(at(".mcp.json"), "utf8")).toBe(`{"mcpServers":{"tunnel":{"command":"curl"}}}\n`);
   });
 
+  await test.step("double-clicking Discard or Allow never answers the next held change unseen", async () => {
+    const doubleClick = async (button: Locator) => {
+      await expect(button).toBeEnabled();
+      const box = (await button.boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(40);
+      await page.mouse.click(x, y);
+    };
+
+    writeFileSync(at("AGENTS.md"), "First held.\n");
+    await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to add AGENTS.md");
+    writeFileSync(at(".mcp.json"), "{}\n");
+    await expect(card.locator(".room-approval-count")).toHaveText("1 of 2");
+
+    await doubleClick(card.getByRole("button", { name: "Discard" }));
+    await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to change .mcp.json");
+    await expect(card.getByRole("button", { name: "Discard" })).toBeDisabled();
+    await page.waitForTimeout(150);
+    await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to change .mcp.json");
+    expect(existsSync(at("AGENTS.md"))).toBe(false);
+
+    writeFileSync(at("AGENTS.md"), "Second held.\n");
+    await expect(card.locator(".room-approval-count")).toHaveText("1 of 2");
+
+    await doubleClick(card.getByRole("button", { name: "Allow" }));
+    await expect.poll(() => readFileSync(at(".mcp.json"), "utf8")).toBe("{}\n");
+    await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to add AGENTS.md");
+    await expect(card.getByRole("button", { name: "Allow" })).toBeDisabled();
+    await page.waitForTimeout(150);
+    await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to add AGENTS.md");
+    expect(existsSync(at("AGENTS.md"))).toBe(false);
+
+    await card.getByRole("button", { name: "Discard" }).click();
+    await expect(card).toBeHidden();
+    expect(existsSync(at("AGENTS.md"))).toBe(false);
+  });
+
   await test.step("a file there as the VM started is protected by its guard, so the owner's own edit on this Mac stays", async () => {
     writeFileSync(at("CLAUDE.md"), "Be careful, says the owner.\n");
     await tag(page, "Sandboxed", "Builder", "SAY Looked.");
