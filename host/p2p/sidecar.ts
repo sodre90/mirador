@@ -34,6 +34,8 @@ const FIRST_RESTART_AFTER_MS = 1000;
 const LAST_RESTART_AFTER_MS = 30_000;
 /** A sidecar that ran this long had settled, so its next crash restarts it quickly again. */
 const SETTLED_AFTER_MS = 60_000;
+/** How mirador-p2p's error names a port something else took: Rust's io::ErrorKind, the same on every system. */
+const PORT_TAKEN = "AddrInUse";
 
 /**
  * Runs `mirador-p2p sidecar` and tells it which devices to let in, one JSON line each on its stdin. It stops when its
@@ -48,34 +50,42 @@ export class Sidecar {
   private stopped = false;
 
   constructor(
-    private readonly command: string[],
+    /** Asked again at each start, so a start after `portTaken` runs on another port. */
+    private readonly command: () => string[],
     private readonly log: (line: string) => void = (line) => console.log(`p2p: ${line}`),
     /** Called each time the sidecar says the broker started or stopped answering, and with false when it exits. */
     private readonly brokerContact: (reached: boolean) => void = () => {},
     /** Called when an introduction sealed with an admitting invite key names a joiner's own key. */
     private readonly admitted: (joiner: AdmittedJoiner) => void = () => {},
+    /** Called when the sidecar exited as something else had its port, before it starts again. */
+    private readonly portTaken: () => void = () => {},
   ) {}
 
   start() {
     const startedAt = Date.now();
     let process: Subprocess<"pipe", "pipe", "pipe">;
     try {
-      process = Bun.spawn(this.command, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...Bun.env, RUST_LOG: Bun.env.RUST_LOG ?? "info" } });
+      process = Bun.spawn(this.command(), { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...Bun.env, RUST_LOG: Bun.env.RUST_LOG ?? "info" } });
     } catch (error) {
       this.log(`the sidecar did not start: ${error instanceof Error ? error.message : String(error)}`);
       return this.startAgainLater();
     }
     this.process = process;
-    void this.linesOf(process.stderr, this.log);
+    let foundPortTaken = false;
+    const errorsRead = this.linesOf(process.stderr, (line) => {
+      foundPortTaken ||= line.includes(PORT_TAKEN);
+      this.log(line);
+    }).catch(() => {});
     void this.linesOf(process.stdout, (line) => this.heard(line));
     this.pins.forEach((pin) => this.send({ pin }));
-    void process.exited.then((code) => {
+    void Promise.all([process.exited, errorsRead]).then(([code]) => {
       if (this.process !== process) return;
       this.process = null;
       this.brokerContact(false);
       if (this.stopped) return;
       if (Date.now() - startedAt > SETTLED_AFTER_MS) this.restartAfter = FIRST_RESTART_AFTER_MS;
       this.log(`the sidecar exited with ${code}`);
+      if (foundPortTaken) this.portTaken();
       this.startAgainLater();
     });
   }

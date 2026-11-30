@@ -8,7 +8,7 @@ import { inviteKey, isRoomInviteCode } from "../devices.ts";
 import { SenderLimit } from "../join-requests.ts";
 import { problemResponse } from "../problem-response.ts";
 import type { KeyOverKind, PublicTunnelKey, Store } from "../store.ts";
-import { canonicalTunnelAddress, hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity, type TunnelIdentity } from "./identity.ts";
+import { canonicalTunnelAddress, hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity, tunnelIdentityOnAnotherPort, type TunnelIdentity } from "./identity.ts";
 import { Sidecar, type AdmittedJoiner } from "./sidecar.ts";
 import { installSidecar, type DownloadedSidecar, type SidecarDownload } from "./sidecar-download.ts";
 
@@ -179,7 +179,7 @@ function localCandidates(udpPort: number) {
  * MOST_KEYS_OVER_OF_A_KIND of each kind, for KEY_OVER_FOR_MS each, kept in the store across restarts.
  */
 export class PeerToPeer {
-  private readonly identity: TunnelIdentity;
+  private identity: TunnelIdentity;
   private readonly socketFolder: string;
   private readonly sidecar: Sidecar;
   private readonly listeners = new Map<string, TunnelListener>();
@@ -207,24 +207,36 @@ export class PeerToPeer {
     this.socketFolder = join(folder, "s");
     const longestSocket = this.socketFor("device", "any");
     if (Buffer.byteLength(longestSocket) > LONGEST_SOCKET_PATH) throw new Error(`Peer to peer needs a shorter data folder: ${longestSocket} is too long for a Unix socket.`);
-    const { keyFile, prefix, udpPort } = this.identity;
     this.sidecar = new Sidecar(
-      [
-        settings.binary,
-        "sidecar",
-        `--udp=0.0.0.0:${udpPort}`,
-        `--key-file=${keyFile}`,
-        `--address=${hostAddressIn(prefix)}`,
-        `--port=${TUNNEL_PORT}`,
-        `--broker=${settings.broker.address}`,
-        `--broker-key=${settings.broker.key}`,
-        ...(settings.canvasAssetsPort ? [`--forward=${CANVAS_TUNNEL_PORT}=127.0.0.1:${settings.canvasAssetsPort}`] : []),
-        ...[...localCandidates(udpPort), ...(settings.candidates ?? [])].map((candidate) => `--candidate=${candidate}`),
-      ],
+      () => this.sidecarCommand(),
       undefined,
       (reached) => this.brokerContact(reached),
       (joiner) => this.admitJoiner(joiner),
+      () => this.moveToAnotherUdpPort(folder),
     );
+  }
+
+  private sidecarCommand() {
+    const { keyFile, prefix, udpPort } = this.identity;
+    const { binary, broker, canvasAssetsPort, candidates = [] } = this.settings;
+    return [
+      binary,
+      "sidecar",
+      `--udp=0.0.0.0:${udpPort}`,
+      `--key-file=${keyFile}`,
+      `--address=${hostAddressIn(prefix)}`,
+      `--port=${TUNNEL_PORT}`,
+      `--broker=${broker.address}`,
+      `--broker-key=${broker.key}`,
+      ...(canvasAssetsPort ? [`--forward=${CANVAS_TUNNEL_PORT}=127.0.0.1:${canvasAssetsPort}`] : []),
+      ...[...localCandidates(udpPort), ...candidates].map((candidate) => `--candidate=${candidate}`),
+    ];
+  }
+
+  private moveToAnotherUdpPort(folder: string) {
+    const taken = this.identity.udpPort;
+    this.identity = tunnelIdentityOnAnotherPort(folder);
+    console.log(`p2p: UDP port ${taken} is taken, so the sidecar moves to ${this.identity.udpPort}`);
   }
 
   /**

@@ -1,10 +1,10 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { machineAddress, roomInviteLink } from "../shared/machines.ts";
 import { addWorkspace, copiedInvite, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
+import { freeUdpPort } from "./free-ports.ts";
 import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -33,14 +33,6 @@ let usedLink = "";
 test.describe.configure({ mode: "serial" });
 test.skip(!sidecarProgram, `no mirador-p2p release is pinned for ${process.platform}-${process.arch}`);
 
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as { port: number };
-      server.close(() => resolve(port));
-    });
-  });
-
 test.beforeAll(async () => {
   await sidecarReady();
   const folder = join(owners.root, "p2p-test");
@@ -48,7 +40,7 @@ test.beforeAll(async () => {
   const [privateKey, publicKey] = spawnSync(binary, ["keygen"], { encoding: "utf8" }).stdout.trim().split("\n");
   writeFileSync(join(folder, "broker.key"), privateKey!, { mode: 0o600 });
   brokerKey = publicKey!;
-  brokerPort = await freePort();
+  brokerPort = await freeUdpPort();
   broker = spawn(binary, ["broker", `--udp=127.0.0.1:${brokerPort}`, `--key-file=${join(folder, "broker.key")}`], { stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, RUST_LOG: "warn" } });
   writeBunProgram(owners.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
   await Promise.all([owners.start(), visitors.start(), reachedBothWays.start(), eves.start(), finns.start()]);

@@ -7,6 +7,7 @@ import { joinCodeIn, tunnelIn } from "../shared/machines.ts";
 import type { DeviceTunnel, InviteTunnel } from "../shared/tunnel.ts";
 import { TOKEN_COOKIE } from "../shared/protocol.ts";
 import { addWorkspace, callCanvasTool, openSettings, signIn, startConversation } from "./helpers.ts";
+import { freeUdpPort } from "./free-ports.ts";
 import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -93,7 +94,7 @@ test.beforeAll(async () => {
   cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "canvas-plugins", "board"), join(host.dataDir, "plugins", "board"), { recursive: true });
   const broker = keyPair("broker");
   brokerKey = broker.publicKey;
-  brokerPort = (await freePort())!;
+  brokerPort = await freeUdpPort();
   run(["broker", `--udp=127.0.0.1:${brokerPort}`, `--key-file=${broker.keyFile}`]);
   await host.start();
 });
@@ -347,7 +348,7 @@ test("a phone's and a computer's invite give a machine name with accents as Sett
 });
 
 test("when the broker doesn't answer, an invite offers no tunnel, and Settings says why", async ({ page }) => {
-  const nobodyAnswers = await freePort();
+  const nobodyAnswers = await freeUdpPort();
   const unanswered = new TestHost({ environment: () => ({ MIRADOR_P2P_BINARY: binary, MIRADOR_P2P_BROKER: `localhost:${nobodyAnswers}`, MIRADOR_P2P_BROKER_KEY: brokerKey }) });
   await unanswered.start();
   try {

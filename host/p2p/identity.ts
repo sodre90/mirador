@@ -77,18 +77,33 @@ interface StoredIdentity {
   udpPort: number;
 }
 
+const identityFileIn = (folder: string) => join(folder, "identity.json");
+const storedIdentityIn = (folder: string) => JSON.parse(readFileSync(identityFileIn(folder), "utf8")) as StoredIdentity;
+const storeIdentity = (folder: string, stored: StoredIdentity) => writeFileSync(identityFileIn(folder), JSON.stringify(stored), { mode: 0o600 });
+
+const randomUdpPort = () => randomInt(UDP_PORTS.from, UDP_PORTS.to);
+const udpPortOtherThan = (port: number): number => {
+  const other = randomUdpPort();
+  return other === port ? udpPortOtherThan(port) : other;
+};
+
 /** Made once in `folder`, readable by this account alone: the private key stays in its own file, for the sidecar. */
 export function tunnelIdentity(folder: string): TunnelIdentity {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   chmodSync(folder, 0o700);
   const keyFile = join(folder, "key");
-  const identityFile = join(folder, "identity.json");
-  if (!existsSync(keyFile) || !existsSync(identityFile)) {
+  if (!existsSync(keyFile) || !existsSync(identityFileIn(folder))) {
     const { privateKey, publicKey } = newKeyPair();
-    const stored: StoredIdentity = { publicKey, prefix: randomPrefix(), udpPort: randomInt(UDP_PORTS.from, UDP_PORTS.to) };
     writeFileSync(keyFile, privateKey, { mode: 0o600 });
-    writeFileSync(identityFile, JSON.stringify(stored), { mode: 0o600 });
+    storeIdentity(folder, { publicKey, prefix: randomPrefix(), udpPort: randomUdpPort() });
   }
-  const { publicKey, prefix, udpPort } = JSON.parse(readFileSync(identityFile, "utf8")) as StoredIdentity;
+  const { publicKey, prefix, udpPort } = storedIdentityIn(folder);
   return { keyFile, publicKey, prefix, udpPort };
+}
+
+/** The identity in `folder` on another UDP port from now on, for one that something else on this computer took. */
+export function tunnelIdentityOnAnotherPort(folder: string): TunnelIdentity {
+  const stored = storedIdentityIn(folder);
+  storeIdentity(folder, { ...stored, udpPort: udpPortOtherThan(stored.udpPort) });
+  return tunnelIdentity(folder);
 }

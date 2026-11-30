@@ -48,6 +48,16 @@ function fakeSidecar(tells = `{"broker":"reached"}`) {
   return binary;
 }
 
+/** `fakeSidecar()`, but on `port` it says what mirador-p2p says when something else has that port, and exits. */
+function sidecarFindingTaken(port: number) {
+  const everywhereElse = fakeSidecar();
+  const binary = join(folder, "sidecar-finding-port-taken");
+  const portTaken = `Error: Os { code: 48, kind: AddrInUse, message: "Address already in use" }`;
+  writeFileSync(binary, `#!/bin/sh\ncase " $* " in *" --udp=0.0.0.0:${port} "*) echo '${portTaken}' >&2; exit 1;; esac\nexec '${everywhereElse}' "$@"\n`);
+  chmodSync(binary, 0o755);
+  return binary;
+}
+
 async function commandsRead(count: number) {
   const deadline = Date.now() + 5000;
   for (;;) {
@@ -391,12 +401,25 @@ unixOnlyTest("a key that is over is told so again after a restart, until its tim
 
 test("a sidecar that can't start is tried again later, and the host keeps running", async () => {
   const logged: string[] = [];
-  const sidecar = new Sidecar([join(folder, "missing-sidecar")], (line) => logged.push(line));
+  const sidecar = new Sidecar(() => [join(folder, "missing-sidecar")], (line) => logged.push(line));
   sidecar.start();
   sidecar.pin({ key: newKeyPair().publicKey, address: "fd12:3456:789a:1::2", socket: join(folder, "a.sock") });
   sidecar.stop();
   expect(logged[0]).toStartWith("the sidecar did not start");
   expect(logged[1]).toBe("starting the sidecar again in 1 s");
+});
+
+unixOnlyTest("a sidecar whose UDP port something else took moves to another port, keeps it, and is reached there", async () => {
+  const taken = tunnelIdentity(join(folder, "p2p")).udpPort;
+  const { p2p, devices } = host({ binary: sidecarFindingTaken(taken) });
+  const { code, expiresAt } = devices.invite();
+
+  expect(await p2p.invite(code, expiresAt)).not.toBeNull();
+  const moved = tunnelIdentity(join(folder, "p2p")).udpPort;
+  expect(moved).not.toBe(taken);
+  const startedWith = readFileSync(argumentsFile, "utf8").split("\n");
+  expect(startedWith).toContain(`--udp=0.0.0.0:${moved}`);
+  expect(startedWith.filter((argument) => argument.startsWith("--candidate=")).every((candidate) => candidate.endsWith(`:${moved}`))).toBe(true);
 });
 
 unixOnlyTest("paired devices are let in again when the host starts", async () => {

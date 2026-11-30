@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { createSocket } from "node:dgram";
 import { createServer } from "node:net";
 
 /**
@@ -31,4 +32,25 @@ export async function freePorts(count: number, { lowest, highest } = E2E_PORT_RA
     if (free.every(Boolean)) return first;
   }
   throw new Error(`No ${count} free ports in a row between ${lowest} and ${highest}`);
+}
+
+const canBindUdp = (port: number, host: string) =>
+  new Promise<boolean>((resolve) => {
+    const socket = createSocket("udp4");
+    socket.once("error", () => {
+      try {
+        socket.close();
+      } catch {}
+      resolve(false);
+    });
+    socket.bind(port, host, () => socket.close(() => resolve(true)));
+  });
+
+/** A UDP port in the range nothing has bound, for a peer-to-peer broker a spec starts: a free TCP port may not be one. */
+export async function freeUdpPort({ lowest, highest } = E2E_PORT_RANGE, attempts = 50): Promise<number> {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const port = randomInt(lowest, highest + 1);
+    if ((await canBindUdp(port, "127.0.0.1")) && (await canBindUdp(port, "0.0.0.0"))) return port;
+  }
+  throw new Error(`No free UDP port between ${lowest} and ${highest}`);
 }
