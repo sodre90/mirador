@@ -66,6 +66,10 @@ The agent publishes its code review as a page you work through, not a wall of co
 
 Keep or drop each finding, reword it, ask the agent about any lines, and open them in your editor. When you ask about a finding, the agent updates only what changed in place. Then post the findings you kept to the GitHub pull request — as a pending review, or submitted directly as a comment, approval or request for changes.
 
+### Beyond the canvas
+
+Mirador also brings [sandboxes](#sandboxes-experimental) (run agents freely inside a light VM while your keys stay outside), [rooms](#rooms-experimental) (work with teammates and agents together, peer to peer), [voice](#voice) (hands-free dictation and spoken replies, locally on Apple Silicon or via your own servers), [side chats](#conversations-and-agents) (`/btw`), [worktrees per conversation](#sidebar-and-workspaces), and a [plugin gallery](#plugins).
+
 ## Get it
 
 Mirador runs on **macOS** (Apple Silicon), **Linux** (x64 and arm64) and **Windows** (x64, experimental), and in any browser on your network. Android and iOS apps are coming.
@@ -90,6 +94,12 @@ irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | ie
 The app goes in `%LOCALAPPDATA%\com.sodre90.mirador`, and starts. To run the script again, quit Mirador from its tray icon first, with *Run host in the background* off.
 
 The app carries Mirador and the Bun it runs on, so it doesn't require Bun or a checkout. It runs the agents you have installed: Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`, or `irm https://claude.ai/install.ps1 | iex` on Windows), opencode, pi (`npm install -g @earendil-works/pi-coding-agent`, on Node 22.19 or later), Codex (`npm install -g @openai/codex`), Copilot (`npm install -g @github/copilot`) and Antigravity (its CLI, `agy`). The script tells you when none of them is there.
+
+### Your first minute
+
+1. **Pick a profile:** Mirador detects the agents you already have and starts with a default profile — add more under *Profiles…* for work gateways, local models or separate accounts.
+2. **Add a workspace:** click *Add workspace* (`⌥⇧T`), pick a project folder and start a conversation (`⌥T`).
+3. **Try the canvas:** ask *"draw how auth works here"*, *"give me 3 options for this layout"* or *"review this branch"*, then click **Point and ask** on anything it draws.
 
 **With Homebrew**, on macOS or Linux:
 
@@ -149,32 +159,10 @@ Windows support is new and experimental: expect rough edges, and please report w
 
 ## Everything Mirador does
 
-- [The canvas](#the-canvas)
-- [Questions](#questions)
-- [Edit approvals](#edit-approvals)
-- [Code tours](#code-tours)
-- [Code review](#code-review)
-- [Conversations and agents](#conversations-and-agents)
-- [The message box](#the-message-box)
-- [Voice](#voice)
-- [The transcript](#the-transcript)
-- [Sidebar and workspaces](#sidebar-and-workspaces)
-- [Layout](#layout)
-- [Find and search](#find-and-search)
-- [Terminals](#terminals)
-- [Jobs left running and messages from scripts](#jobs-left-running-and-messages-from-scripts)
-- [Notifications and waiting for you](#notifications-and-waiting-for-you)
-- [Devices, other machines and the network](#devices-other-machines-and-the-network)
-- [Rooms (experimental)](#rooms-experimental)
-- [Sandboxes (experimental)](#sandboxes-experimental)
-- [Plugins](#plugins)
-- [Settings](#settings)
-- [Keyboard](#keyboard)
-- [The desktop app](#the-desktop-app-1)
-- [Working on Mirador in Mirador](#working-on-mirador-in-mirador)
-- [Security](#security)
-- [Moving your settings](#moving-your-settings)
-- [Command line and environment](#command-line-and-environment)
+- **Canvas & review:** [The canvas](#the-canvas) · [Questions](#questions) · [Edit approvals](#edit-approvals) · [Code tours](#code-tours) · [Code review](#code-review)
+- **Conversations & tools:** [Conversations and agents](#conversations-and-agents) · [The message box](#the-message-box) · [Voice](#voice) · [The transcript](#the-transcript) · [Sidebar and workspaces](#sidebar-and-workspaces) · [Layout](#layout) · [Find and search](#find-and-search) · [Terminals](#terminals) · [Jobs and scripts](#jobs-left-running-and-messages-from-scripts)
+- **Collaboration & safety:** [Notifications and waiting for you](#notifications-and-waiting-for-you) · [Devices, other machines and the network](#devices-other-machines-and-the-network) · [Rooms (experimental)](#rooms-experimental) · [Sandboxes (experimental)](#sandboxes-experimental) · [Security](#security)
+- **Setup & reference:** [Plugins](#plugins) · [Settings](#settings) · [Keyboard](#keyboard) · [The desktop app](#the-desktop-app-1) · [Moving your settings](#moving-your-settings) · [Command line and environment](#command-line-and-environment) · [Working on Mirador in Mirador](#working-on-mirador-in-mirador)
 
 ### The canvas
 
@@ -249,7 +237,16 @@ Windows support is new and experimental: expect rough edges, and please report w
 
 - **Side chats (`/btw` or `⌥B`)**: ask a quick question about the conversation in a panel beside it without interrupting the active turn, with the conversation's context carried over and read-only by default (enforced for Claude Code, Codex and Antigravity; advisory for opencode, pi and Copilot). Quote an answer back into the main chat with one click, or promote it to a conversation of its own.
 
-- **Claude Code, opencode, pi, Codex, Copilot and Antigravity** over ACP, in the workspace's folder, with your normal settings: Claude Code with `~/.claude` (settings, hooks, MCP servers; claude-notifier is muted for Mirador's sessions), opencode with `~/.config/opencode` (providers, agents, plugins, MCP servers, and its permission settings: Mirador forces nothing, so with opencode's defaults most tools run without asking). opencode is found on `PATH`, else in `/opt/homebrew/bin`, `/usr/local/bin` or `~/.opencode/bin`. pi with `~/.pi/agent` (settings, models, extensions, skills), through [pi-acp](https://github.com/svkozak/pi-acp), which Mirador carries; pi is found on `PATH`. Codex with `~/.codex` (config, sign-in, MCP servers), through [codex-acp](https://github.com/agentclientprotocol/codex-acp), which Mirador carries; Codex is found on `PATH`, else in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. In Codex's Plan mode (*Collaboration mode* in the conversation's settings popover), its questions show as canvas questions. Copilot with `~/.copilot` (config, sign-in via `copilot login` or `COPILOT_GITHUB_TOKEN`, MCP servers), through `copilot --acp`; Copilot is found on `PATH`, else in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`; Mirador lets it read every MCP server's instructions (`--allow-all-mcp-server-instructions`), as that is how the canvas server's reach it. With every agent, the canvas tools that only show things in Mirador (`show`, `ask`, `when_done`, and the plugins' tools such as `tour` and `checklist`) run without asking. Antigravity with `~/.gemini` (sign-in, settings, MCP servers), through `agy acp`; `agy` is found on `PATH`, else in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`; the canvas server's instructions go into its system prompt, since Antigravity keeps MCP servers' instructions from its model. Support for pi, Codex, Copilot and Antigravity is new and experimental.
+- **Six agents over ACP**, in the workspace's folder, with your normal settings (pi, Codex, Copilot and Antigravity support is new and experimental). With every agent, the canvas tools that only show things in Mirador (`show`, `ask`, `when_done`, and plugins' tools such as `tour` and `checklist`) run without asking:
+
+  | Agent | Config & discovery | Capabilities & notes |
+  | --- | --- | --- |
+  | **Claude Code** | `~/.claude` (`PATH`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) | Rewind, steering, sandboxes, custom `statusLine`, enforced read-only side chats; `claude-notifier` muted for Mirador sessions |
+  | **opencode** | `~/.config/opencode` (`PATH`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.opencode/bin`) | Undo files, room workspace brought agents; Mirador leaves opencode's own permission defaults untouched |
+  | **pi** *(exp.)* | `~/.pi/agent` (`PATH`; via bundled [pi-acp](https://github.com/svkozak/pi-acp)) | Rewind, steering, sandboxes, room workspace brought agents |
+  | **Codex** *(exp.)* | `~/.codex` (`PATH`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`; via bundled [codex-acp](https://github.com/agentclientprotocol/codex-acp)) | Rewind, steering, enforced read-only side chats; Plan mode (*Collaboration mode* in the settings popover) asks questions on the canvas |
+  | **Copilot** *(exp.)* | `~/.copilot` (`PATH`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`; via `copilot --acp`) | Undo files, Copilot credits in statusline; runs with `--allow-all-mcp-server-instructions` so canvas instructions reach it |
+  | **Antigravity** *(exp.)* | `~/.gemini` (`PATH`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`; via `agy acp`) | Undo files, enforced read-only side chats, per-conversation process; canvas instructions injected into its system prompt |
 - **Antigravity on a personal Google account**: Google's [terms](https://antigravity.google/terms) rule out third-party software, while its [docs](https://antigravity.google/docs/ide/extensions/acp) let any ACP client run `agy acp`. A maintainer of its CLI [answered](https://github.com/google-antigravity/antigravity-cli/issues/1493) in November 2026 that conversations where you write the prompts are fine, and that prompts other agents write are not. So with a personal sign-in, keep Antigravity out of rooms and of the plugins that have agents prompt each other (delegate, race and Spectra Council): Google may suspend the account's Antigravity access. For those, use a Gemini API key. The same maintainer [says](https://github.com/google-antigravity/antigravity-cli/issues/1542) `GEMINI_API_KEY` alone doesn't replace a Google sign-in `agy` already has, and to set `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. That file is for every `agy` on the computer, so your own conversations move to the key and its billing too. Check Google's current terms yourself.
 - **Profiles** (*Profiles…*): an agent plus the environment it starts with, e.g. Claude Code through a work gateway or a local llama.cpp server, or opencode with another config (`OPENCODE_CONFIG=…`, or inline `OPENCODE_CONFIG_CONTENT='{…}'`), or pi with another agent folder (`PI_CODING_AGENT_DIR=…`) or another pi (`PI_ACP_PI_COMMAND=…`), or Codex with another home (`CODEX_HOME=…`) or settings (`CODEX_CONFIG='{…}'`), or Copilot with another home (`COPILOT_HOME=…`) or another Copilot (`COPILOT_PATH=…`), or Antigravity with another `agy` (`AGY_PATH=…`) or an OpenAI-compatible endpoint (`AGY_LLM_GATEWAY_URL=…`, `AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai`).
   - Every conversation runs on a profile. On first start Mirador asks for an agent and a name only, filled in: an installed agent as it is set up on this machine, with an empty environment. *More options* shows the rest. Conversations from before profiles move onto such a profile per agent.
@@ -384,7 +381,11 @@ Windows support is new and experimental: expect rough edges, and please report w
 
 - **Devices** (*Settings → Devices*): other devices join with an invite (*Invite a device*: valid once, for 15 minutes), a QR code for a phone or a link and a code for a browser or another computer, or they ask to join and are let in by typing the number they show, on any open page or with `mirador approve`. With no page or app of the machine open, its host shows the request through `notify-send` where libnotify is installed, and the notification's *Open Mirador* signs in a browser there. The list shows which devices are connected, with how many pages each has open (or *in the background*, while only its app listens for notifications), and where they connect from, including the Tailscale login. Revoke any of them at once.
 - **How other devices reach Mirador** (*Settings → Devices → Connection*): phones with the app, other computers running Mirador, and people in your rooms connect peer to peer; browsers connect at an address. *Change…* picks the address, one way at a time, and the host uses the chosen one from its next start. **A proxy's address** — *Find the address* asks each candidate whether it answers as this Mirador, on its own port and on the canvas port, and offers the ones that do: this machine's name on its tailnet, and the addresses devices have already reached it at. Where Tailscale is installed but nothing answers yet, *Expose Mirador on Tailscale* runs `tailscale serve` for both ports itself. **This network** — Mirador serves HTTPS itself on its own port, with a certificate authority of its own (download `mirador-ca.pem`) or your certificate (`MIRADOR_TLS_CERTIFICATE`, `MIRADOR_TLS_KEY`). Or **No address**, with only peer to peer left.
-- **Other machines, side by side**: *Machines…* adds another Mirador computer by address or invite link. Its view opens in this window from the rail on the left, with a badge counting its waiting conversations, its notifications arriving here, and a colour of its own. The machines your machines have joined show in the rail too, dashed until this computer joins them: a click adds one and offers *Ask to join*, so a chain of machines ends up in one rail. Each Mirador goes by an id of its own, which a machine learns once it reaches another, so a machine known at two addresses shows once and this computer never offers itself. Right-click a machine you added to open, rename or remove it, or one your machines have joined to hide it; a machine you remove stays hidden too, and *Machines…* lists the hidden ones to show again and renames any machine it lists, someone else's included. The rail holds your own machines alone: a room on someone else's opens beside your sidebar, from *Rooms → Invited*, under a line of your own Mirador saying whose room it is, and its *⋯* leaves it. A machine whose owner signed this computer out of their rooms stays listed there, to come back to with a new invite or to remove. A joining machine pins the certificate authority named in the invite, so a different one is refused.
+- **Other machines, side by side**: *Machines…* adds another Mirador computer by address or invite link, opening its view in this window from the rail on the left with a waiting badge, its notifications arriving here, and a colour of its own.
+  - **Chains of machines**: machines your machines have joined show dashed in the rail; a click adds one and offers *Ask to join*. Each Mirador has an id of its own, so a machine known at two addresses shows once and this computer never offers itself.
+  - **Managing the rail**: right-click a machine you added to open, rename or remove it, or a peer machine to hide it. *Machines…* lists hidden machines to show again and renames any listed machine.
+  - **Invited rooms**: the rail holds your own machines alone; a room on someone else's opens beside your sidebar from *Rooms → Invited* under a line naming whose room it is (with *⋯* to leave). If its owner signs your computer out, it stays listed there to rejoin with a new invite or remove.
+  - **Certificate pinning**: a joining machine pins the certificate authority named in the invite and refuses any other.
 
 ### Rooms (experimental)
 
@@ -455,7 +456,12 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 ![Claude Code delegates a codebase sweep to a local model on opencode through the Delegate plugin, tracking the nested task until it finishes and verifying the answer](docs/gifs/delegate.gif)
 
-*Plugins…* in the sidebar opens a gallery of the plugins: *Installed*, and *Discover* for the official ones you don't have yet, from the [mirador-plugins](https://github.com/sodre90/mirador-plugins) catalog fetched when the page opens. Each tile shows what the plugin does, whether it brings canvas tools or an app, and its state (*Official*, *Update available*, *Didn't load*, used from the next start), and *Install* or *Update* when there is one; clicking the tile opens the plugin's page. A plugin's icon comes from the `icon` SVG its `plugin.json` names, or else from the catalog, and a coloured letter stands in for one without. Its page shows pictures of it at work from the catalog, which open large and step with the arrow keys, the tools it gives the agent, its own settings (such as where reviews open, kept on the host), which profiles have it on or off, its updates, and under *Details* its name, version, source and *Remove*. An agent recommends an official plugin when it would help, and installs it only once you answer *Install* to its question; Mirador uses a new plugin from its next start. At its first start Mirador installs the checklist and code review plugins by itself; remove either and it stays removed. One added from git (*Add from git…*) without a branch installs at its newest release that runs on this Mirador, and Mirador looks for a newer one, or for one that follows a branch, new commits, when it starts and every six hours; a release for a newer plugin API than this Mirador speaks isn't shown. An official plugin installs and updates only to the release the catalog pins for this Mirador's plugin API, and one whose releases all need a newer Mirador isn't under *Discover*. It goes in only at the commit its tag pointed at when the catalog's maintainer read it: a newer tag waits until the catalog pins it, and one moved since is refused. The catalog can also revoke a release, with a reason: Mirador never installs or updates to one, doesn't load one from its next start and says why in *Plugins…*, and while one runs, a banner in the main window names it with *Restart host*. Mirador reads the catalog when it starts, when *Plugins…* opens, and before each look for updates. A count on *Plugins…* shows how many plugins have an update, each plugin lists it ("1.2.0 → 1.3.0" and its commits), and *Update all* installs them for the next start; *Check for updates* looks right away. *Plugin updates* at the top of the gallery decides when they install without asking: *Ask me* (the default) leaves each to you, *With Mirador updates* puts them in at the first start of a newer Mirador, and *At any restart* at every start. Only a plugin's new releases install that way, and only for the plugins whose *Update by itself* is on, which official plugins (by name and repo) have unless you turn it off. Mirador clones and builds such a release as soon as it finds it, so its build runs before it installs; one whose `build` command or host module paths in `plugin.json` differ from the installed plugin's (what those files contain isn't compared), that gives the plugin another name, that comes from another repo than the official one, or that didn't load before, waits for your approval with the reason shown, and a failed build is tried again at the next look. For a Mirador run from a git checkout, a new commit counts as a Mirador update. After a start that installed updates, a notice lists them with *Undo*, which puts the replaced version back from the next restart; one that doesn't load goes back by itself.
+- **Gallery and Discover**: *Plugins…* in the sidebar shows *Installed* plugins and *Discover* for official ones from the [mirador-plugins](https://github.com/sodre90/mirador-plugins) catalog. Each tile shows its icon (from `plugin.json`, the catalog, or a coloured initial), whether it adds canvas tools or an app, its state (*Official*, *Update available*, *Didn't load*), and *Install* / *Update*. Clicking a tile opens its page with catalog screenshots (zoomable with arrow keys), its tools, host-kept settings (such as where reviews open), per-profile on/off toggles, updates, and *Details* (name, version, source, *Remove*).
+- **Built-in defaults & recommendations**: at first start Mirador installs the checklist and code review plugins by itself (remove either and it stays removed). An agent can recommend an official plugin when it would help and installs it only after you answer *Install* to its question; new plugins load on the next restart.
+- **Official pinning & git installs**: official plugins install and update only to the commit the catalog pins for this Mirador's plugin API (a moved tag is refused, and plugins needing a newer API stay hidden). *Add from git…* without a branch installs the newest release for this API; Mirador checks for newer releases or branch commits at start and every six hours.
+- **Revocations**: the catalog can revoke a release with a reason. Mirador never installs or updates to a revoked release, skips loading it on the next start (explaining why in *Plugins…*), and shows a banner with *Restart host* while a revoked one is running.
+- **Updates and auto-updates**: a badge on *Plugins…* counts available updates, each plugin lists its version range (`1.2.0 → 1.3.0`) and commits, and *Update all* / *Check for updates* manage them. *Plugin updates* chooses when official plugins with *Update by itself* on update automatically: *Ask me* (default), *With Mirador updates* (a new commit counts in a checkout), or *At any restart*.
+- **Safety approvals & Undo**: auto-updates clone and build in the background before installing. Any update whose `build` command or host module paths in `plugin.json` changed, that renames the plugin, comes from a non-official repo, or previously failed to load waits for your approval with the reason shown. After a start that installed updates, a notice offers *Undo* (and any plugin that fails to load rolls back automatically).
 
 ### Settings
 
@@ -596,32 +602,9 @@ scripts/linux-desktop.sh                   # builds the desktop app's installer,
 MIRADOR_LINUX_RELEASE=1 scripts/linux-desktop.sh   # the same for the release installer, which carries Mirador
 ```
 
-Build the arm64 release installer on an x64 Linux machine too: in Docker on Apple Silicon, Electrobun's toolchain crashes (see `desktop/README.md`).
+Releasing Mirador (versioning, `make release`, `publish`, `tap`, platform builds, patches and forward-merge policy): see [docs/releasing.md](docs/releasing.md).
 
-A release is made with three goals, each when the one before has been checked. Write the notes into `dist/release-notes-x.y.z.md` first:
-
-```bash
-make release VERSION=x.y.z LINUX_HOST=user@host   # in a worktree of its own: names the release, runs every test, builds and checks every app, and leaves a draft on GitHub whose files are checked against dist/x.y.z
-make publish VERSION=x.y.z                        # publishes the draft as the latest release
-make tap VERSION=x.y.z                            # pushes its Homebrew cask to the tap
-```
-
-An x.y.0 release is made from `main` and starts the branch `release/x.y.x` at its commit. A patch, x.y.1 and on, is made from that branch, so a fix goes out without what `main` gained since: commit it on `release/x.y.x`, forward-merge into every newer release branch and then `main` (keeping `main`'s version number), and run `make release VERSION=x.y.z` from the release branch.
-
-The Windows release workflow on GitHub's Windows runner starts at the gate for the release's commit, and after the gate the Linux and macOS builds run alongside waiting for Windows; patch generation for Linux and Windows waits for the macOS build (which carries Electrobun's patching tools) and builds update files one platform at a time. A step that fails names the steps to go on from once it is fixed (`FROM=step`, or `FROM=step,step` with the failed step of each build). The workflow's e2e survey runs a third of the suite on each of three runners at once, and going on from the `windows` step after a red run runs only its failed jobs again. `WINDOWS=no` makes a release without it and without `install.ps1`. Every app carries the Bun `.bun-version` names, the one the checks run on: a release build refuses any other, and the gate refuses to run on another. The rest it builds with the goals below, which can also be run alone. The release assets go to `dist/` (`make help` lists the goals):
-
-```bash
-make macos                               # the macOS app carrying Mirador, zipped (on a Mac)
-make macos-signed                        # the same, signed with your Developer ID and notarized by Apple (see desktop/README.md)
-make macos-staple                        # staples a notarization that timed out after submission
-make linux                               # both Linux release installers, built and checked as above (on an x64 Linux machine)
-make linux-remote LINUX_HOST=user@host   # from a Mac: make linux on that machine, with the installers and update files copied back
-make update-files                        # what the apps fetch to update themselves, with patches from the last 5 releases (on a Mac, after the builds)
-make checksums                           # install.sh and install.ps1 copied in with them, and the SHA-256 of all of it, for the release notes
-make cask                                # the Homebrew cask for the sodre90/homebrew-tap tap, with the SHA-256 of the macOS zip and the Linux installers
-```
-
-Layout: `host/` (Bun server, ACP client, canvas MCP server, SQLite store), `web/` (React UI bundled by Bun), `shared/` (types and logic both sides use), `desktop/` (the Electrobun app), `plugins/` (default plugins manifest and authoring docs), `push-relay/` (self-hostable APNs/FCM push relay), `site/` (the website, assembled with the website's screenshots and translated diagrams by `bun scripts/build-site.ts` and published to GitHub Pages by `.github/workflows/site.yml`), `video/` (Remotion trailer and README GIF capture), `bin/` (`mirador` CLI wrappers), `scripts/` (build, test and release tooling), `docs/` (README diagrams, GIFs and screenshots), `e2e/` (Playwright specs), `tests/` (unit tests), `spike/` (throwaway feasibility spike, see `spike/FINDINGS.md`). Work is tracked in beads (`bd ready`).
+Layout: `host/` (Bun server, ACP client, canvas MCP server, SQLite store), `web/` (React UI bundled by Bun), `shared/` (types and logic both sides use), `desktop/` (the Electrobun app), `plugins/` (default plugins manifest and authoring docs), `push-relay/` (self-hostable APNs/FCM push relay), `site/` (the website, assembled with the website's screenshots and translated diagrams by `bun scripts/build-site.ts` and published to GitHub Pages by `.github/workflows/site.yml`), `video/` (Remotion trailer and README GIF capture), `bin/` (`mirador` CLI wrappers), `scripts/` (build, test and release tooling), `docs/` (README diagrams, GIFs, screenshots and release docs), `e2e/` (Playwright specs), `tests/` (unit tests), `spike/` (throwaway feasibility spike, see `spike/FINDINGS.md`). Work is tracked in beads (`bd ready`).
 
 ## License
 
