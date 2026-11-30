@@ -5,8 +5,9 @@ export const VOICE = process.env.MIRADOR_VIDEO_VOICE ?? "am_fenrir";
 type Voiced = { text: string; voice: string };
 
 /**
- * The Mirador trailer script: one cohesive story from wall-of-text problem to visual canvas, guided code reviews,
- * side chats, git worktrees, forked turns, multi-agent delegation, remote jobs, official plugins, and peer-to-peer.
+ * The Mirador 0.16 trailer script: one cohesive story from wall-of-text problem to visual canvas, guided code reviews,
+ * side chats, git worktrees, forked turns, multi-agent delegation, remote jobs, official plugins, peer-to-peer,
+ * collaborative rooms, and isolated VM sandboxes.
  * Change a line here, run bun run narrate, and only changed lines are spoken again.
  */
 export const LINES = {
@@ -21,6 +22,8 @@ export const LINES = {
   jobs: "Long build on another server? Mirador watches the job and wakes your agent when it's green.",
   media: "Official plugins add apps like Media: mark what drags on the frame, and your agent cuts and renders the video.",
   p2p: "Link Mirador on another computer peer to peer — encrypted end to end, with nothing to set up.",
+  rooms: "Invite teammates into a room, peer to peer. Tag agents together, vote on the canvas, and confirm the call.",
+  sandbox: "Run agents in an isolated sandbox — keys stay outside, config edits wait for you, and unlisted hosts ask first.",
   mirador: "Mirador.",
   end: "See what your coding agent means.",
   openSource: "Free and open source.",

@@ -21,6 +21,10 @@ const SELECTED_WORDS = { x: 256, y: 20, width: 1024, height: 576 };
 const FORK_TRIGGER = { x: 256, y: 40, width: 580, height: 340 };
 /** The sidebar's new forked row alongside the branched conversation. */
 const FORK_RESULT = { x: 0, y: 48, width: 880, height: 500 };
+/** The room's timeline with the live vote alongside the full shared canvas (keeping # Launch · 3 here in frame). */
+const ROOM_VOTE_AND_CANVAS = { x: 256, y: 0, width: 1280, height: 720 };
+/** The sandboxed conversation header (🛡️ Sandboxed) together with the live network approval card. */
+const SANDBOX_NETWORK_VIEW = { x: 0, y: 0, width: 920, height: 520 };
 
 const NARRATION_AT = 0.25;
 /** The music dips gently under feature chapters to preserve rhythmic drive. */
@@ -30,12 +34,13 @@ const FEATURE_DIP = 0.58;
 const chapter = (kicker: string, title: string, accent: string): Caption[] => [{ kicker, title, at: 0.18, accent }];
 
 /**
- * The Mirador flagship trailer (~88 s, 4K 60fps):
- * - Hook (8 s / 4 bars): accelerating wall of agent text -> live animated Checkout sequence diagram.
+ * The Mirador 0.16 flagship trailer (~106 s, 4K 60fps):
+ * - Hook (8 s / 4 bars): accelerating wall of agent text -> iPhone car-mode previews.
  * - Act 1 (14 s / 7 bars): Canvas & Point-and-ask, Ask visual previews.
  * - Act 2 (14 s / 7 bars): Review & Tours, Side Chat (select any text while the agent works).
  * - Act 3 (22 s / 11 bars): Git Worktrees + Changes, Fork from any turn, Multi-Agent delegation.
  * - Act 4 (22 s / 11 bars): Background Jobs, Plugins & Media, Peer-to-Peer between computers.
+ * - Act 5 (18 s / 9 bars): 0.16 Finale — Rooms (people + agents P2P) and Sandboxes (isolated VM + live guards).
  * - End Card (8 s / 4 bars): direct downbeat resolution, no empty backdrop gap.
  */
 export const STORYBOARD: Scene[] = [
@@ -249,6 +254,51 @@ export const STORYBOARD: Scene[] = [
     slam: true,
     narration: [{ line: "p2p", at: NARRATION_AT, musicDipsTo: FEATURE_DIP }],
     seconds: beats(14),
+  },
+  {
+    kind: "clip",
+    id: "rooms",
+    clip: "rooms",
+    accent: ACCENTS.emerald,
+    tilt: 1,
+    captions: chapter("11 · Rooms", "People and agents in one shared chat, peer to peer", ACCENTS.emerald),
+    shots: [
+      { from: ["opened", 0.0], to: ["miaSent", 0.35], speed: 1.5 },
+      { from: ["mentionMenu", -0.15], to: ["voteShown", 0.25], speed: 3.1, fadeInFrames: 6 },
+      { from: ["voteShown", 0.25], to: ["confirmed", 0.35], speed: 1.35 },
+      { from: ["replied", -0.35], to: ["replied", 1.7], speed: 1.1, fadeInFrames: 6 },
+    ],
+    camera: [
+      { at: ["opened", 0.0], look: "app" },
+      { at: ["voteShown", 0.15], look: ROOM_VOTE_AND_CANVAS, zoom: 1.18 },
+      { at: ["replied", -0.3], look: "app" },
+    ],
+    slam: true,
+    narration: [{ line: "rooms", at: NARRATION_AT, musicDipsTo: FEATURE_DIP }],
+    seconds: beats(18),
+  },
+  {
+    kind: "clip",
+    id: "sandbox",
+    clip: "sandbox",
+    accent: ACCENTS.amber,
+    tilt: -1,
+    captions: chapter("12 · Sandboxes", "Isolated VM sandboxes — keys outside, live network & config guards", ACCENTS.amber),
+    shots: [
+      { from: ["dialogOpened", 0.05], to: ["networkTab", 0.85], speed: 3.1 },
+      { from: ["networkHeld", -0.3], to: ["networkAllowed", 0.35], speed: 1.55, fadeInFrames: 6 },
+      { from: ["configHeld", -0.2], to: ["configDiscarded", 0.35], speed: 1.55, fadeInFrames: 6 },
+      { from: ["turnEnded", -0.25], to: ["turnEnded", 1.4], speed: 1.1, fadeInFrames: 6 },
+    ],
+    camera: [
+      { at: ["dialogOpened", 0.05], look: "sandboxDialog", zoom: 1.32 },
+      { at: ["networkHeld", -0.3], look: SANDBOX_NETWORK_VIEW, zoom: 1.32, cut: true },
+      { at: ["configHeld", -0.2], look: "heldCard", zoom: 1.34, cut: true },
+      { at: ["turnEnded", -0.25], look: "app" },
+    ],
+    slam: true,
+    narration: [{ line: "sandbox", at: NARRATION_AT, musicDipsTo: FEATURE_DIP }],
+    seconds: beats(18),
   },
   {
     kind: "end",

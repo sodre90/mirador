@@ -1,6 +1,6 @@
 # The Mirador trailer & README GIFs
 
-A flagship 0.15.5 trailer (~88 seconds at 4K and 60 fps, dark theme) plus 7 reproducible light-theme feature GIFs for `README.md`, all filmed from a real Mirador host running real Claude Code, opencode, official plugins, and a local peer-to-peer broker against a scripted stand-in model. Apart from the drawn hook and chapter 10, nothing is mocked by hand, and no account, conversation, or setting of yours is used.
+A flagship 0.16 trailer (~106 seconds at 4K and 60 fps, dark theme) plus 7 reproducible light-theme feature GIFs for `README.md`, all filmed from a real Mirador host running real Claude Code, opencode, official plugins, collaborative Rooms, isolated VM Sandboxes, and a local peer-to-peer broker against a scripted stand-in model. Apart from the drawn hook and chapter 10, nothing is mocked by hand, and no account, conversation, or setting of yours is used.
 
 ```bash
 cd video
@@ -37,6 +37,8 @@ It needs Google Chrome, [opencode](https://opencode.ai), ffmpeg, [uv](https://do
 - **08 · Background Jobs (`jobs`)**: Watching a 214-test e2e run on `build-01`, following it live in a terminal, and waking the agent when green.
 - **09 · Plugins & Media (`media`)**: Official *Plugins…* gallery, then Media marking a slow spinner on the frame, cutting it, and playing the rendered clip.
 - **10 · Peer-to-Peer (`p2p`)**: A drawn motion graphic: studio-mac copies an invite from *Devices*, the link flies to ada-laptop's *Machines*, an encrypted tunnel draws between them, and studio-mac's workspaces open on the laptop.
+- **11 · Rooms (`rooms`)**: Real teammates (Ada, Mia, Sam) and `@Builder` in `# Launch` — live typing, `@` mention menu, shared canvas previews, team voting, and confirming the pick.
+- **12 · Sandboxes (`sandbox`)**: Enabling *Sandbox…* for `infra` (setup progress + *Network* tab), starting a sandboxed conversation, approving a live `registry.terraform.io` connection, and discarding a held `.mcp.json` edit.
 - **End Card**: Animated Mirador wordmark, all six supported agents, concise Homebrew install command, platforms, and website/GitHub addresses.
 
 ## Changing it

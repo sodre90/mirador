@@ -155,7 +155,7 @@ describe.skipIf(!filmed)("the storyboard, with the clips filmed", () => {
   });
 
   test("gives each of the score's sections whole bars, so none bends its tempo", () => {
-    const sectionStarts = ["hook", "showPoint", "review", "worktree", "jobs", "end"];
+    const sectionStarts = ["hook", "showPoint", "review", "worktree", "jobs", "rooms", "end"];
     const placed = placeScenes(STORYBOARD, clips, lines, 60, 14);
     const startOf = (id: string) => placed.find(({ scene }) => scene.id === id)!.from / 60;
     for (const [from, to] of sectionStarts.slice(0, -1).map((id, index) => [id, sectionStarts[index + 1]!])) {
@@ -163,9 +163,9 @@ describe.skipIf(!filmed)("the storyboard, with the clips filmed", () => {
     }
   });
 
-  test("runs no longer than a minute and a half", () => {
+  test("runs no longer than 110 seconds", () => {
     const last = placeScenes(STORYBOARD, clips, lines, 60, 14).at(-1)!;
-    expect((last.from + last.frames) / 60).toBeLessThanOrEqual(90);
+    expect((last.from + last.frames) / 60).toBeLessThanOrEqual(110);
   });
 
   test("cuts straight into a slammed scene", () => {

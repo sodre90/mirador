@@ -17,8 +17,9 @@ import {
  * - Act 1 (Canvas & Ask): sleek half-time synth groove in D minor (Dm9 · Fmaj7 · Cadd9 · Gm7).
  * - Act 2 (Review & Side Chat): four-on-the-floor energy with melodic synth hook.
  * - Act 3 (Worktrees, Fork & Multi-Agent): driving peak with octave-doubled hook & crisp percussion.
- * - Act 4 (Jobs, Plugins/Media & P2P): modulates up a step to E minor (Em9 · Gmaj7 · Dadd9 · Am7), building directly
- *   into a luminous E major 9 resolution on the End Card with no blank pause.
+ * - Act 4 (Jobs, Plugins/Media & P2P): modulates up a step to E minor (Em9 · Gmaj7 · Dadd9 · Am7).
+ * - Act 5 (Rooms & Sandboxes): E minor climax with octave-doubled melodic hook, building directly into a luminous
+ *   E major 9 resolution on the End Card with no blank pause.
  * - Heavy sub-booms land only on major Act transitions; intra-act chapter cuts use lighter percussive lifts.
  */
 const video = join(import.meta.dirname, "..");
@@ -46,6 +47,7 @@ function timeline() {
     act2: startOf("review"),
     act3: startOf("worktree"),
     act4: startOf("jobs"),
+    act5: startOf("rooms"),
     p2p: startOf("p2p"),
     slams: placed.filter(({ scene }) => scene.slam).map(({ scene, from }) => ({ id: scene.id, time: from / FRAME.fps })),
     ending: startOf("end"),
@@ -101,6 +103,7 @@ class Score {
     this.actTwo();
     this.actThree();
     this.actFour();
+    this.actFive();
     this.transitions();
     this.ending();
     const mix = new Mix(at.seconds);
@@ -249,16 +252,16 @@ class Score {
     main.add(at.act4 - 2 * g.beat, swell(2 * g.beat), 0.18);
   }
 
-  /** Act 4 (Jobs, Plugins/Media & P2P): modulates up a whole step to E minor and builds straight into the End Card. */
+  /** Act 4 (Jobs, Plugins/Media & P2P): modulates up a whole step to E minor, setting up the 0.16 finale. */
   private actFour() {
     const { at, main } = this;
-    const g = grid(at.act4, at.ending, TEMPO, true);
+    const g = grid(at.act4, at.act5, TEMPO, true);
     const lifted = PROGRESSION.map((chord) => up(chord, 2));
     const lastBar = g.bars - 1;
     range(0, g.bars).forEach((bar) => {
       const last = bar === lastBar;
       this.harmony(g, bar, lifted[bar % 4]!, {
-        cutoff: last ? (t) => 2200 * 2.4 ** (t / g.bar) : 2800,
+        cutoff: last ? (t) => 1800 * 3.0 ** (t / g.bar) : 2800,
         gain: 0.25,
         arp: true,
         arpGain: 0.055,
@@ -266,6 +269,29 @@ class Score {
       this.fourOnTheFloor(g, bar);
     });
     main.add(at.p2p + 0.4, sparkle([76, 83, 88], 0.08, 1.4), 0.26, { delay: 0.3, verb: 0.35 });
+    roll(main, g, lastBar * 4 + 2, g.beats, { from: 0.04, to: 0.18 });
+    main.add(at.act5 - 2 * g.beat, swell(2 * g.beat), 0.18);
+  }
+
+  /** Act 5 (Rooms & Sandboxes): E minor climax with octave-doubled melodic hook straight into the End Card. */
+  private actFive() {
+    const { at, main, drums } = this;
+    const g = grid(at.act5, at.ending, TEMPO, true);
+    const lifted = PROGRESSION.map((chord) => up(chord, 2));
+    const lastBar = g.bars - 1;
+    range(0, g.bars).forEach((bar) => {
+      const last = bar === lastBar;
+      this.harmony(g, bar, lifted[bar % 4]!, {
+        cutoff: last ? (t) => 2200 * 2.5 ** (t / g.bar) : 5400,
+        gain: 0.29,
+        arp: true,
+        arpGain: 0.065,
+      });
+      this.fourOnTheFloor(g, bar);
+      if (bar >= Math.floor(g.bars / 2)) range(0, 4).forEach((offset) => main.add(g.at(bar * 4 + offset + 0.5), drums.snare, 0.04, { verb: 0.1 }));
+    });
+    this.playHook(g, 0, 0, Math.min(4, g.bars), 2, true);
+    if (g.bars >= 8) this.playHook(g, 4, 0, 4, 2, true);
     roll(main, g, lastBar * 4 + 2, g.beats, { from: 0.05, to: 0.22 });
     main.add(at.ending - 2 * g.beat, swell(2 * g.beat), 0.2);
   }
@@ -273,7 +299,7 @@ class Score {
   /** Heavy sub-booms land on Act boundaries; intra-act chapter cuts use lighter stereo lifts to avoid fatigue. */
   private transitions() {
     const { at, main, drums } = this;
-    const majorActs = new Set(["review", "worktree", "jobs"]);
+    const majorActs = new Set(["review", "worktree", "jobs", "rooms"]);
     const slamBoom = shape(boom(SLAM_BOOM_SECONDS), (t) => Math.min(1, (SLAM_BOOM_SECONDS - t) / 0.03));
     at.slams.filter(({ time }) => time > at.act1).forEach(({ id, time }, index) => {
       const dir = index % 2 === 0 ? 1 : -1;
@@ -309,7 +335,7 @@ function compose() {
   const at = timeline();
   writeWav(output, new Score(at).render(), LEVEL);
   console.log(
-    `${output}: ${at.seconds.toFixed(1)} s; flip at ${at.flip.toFixed(2)} s, act1 ${at.act1.toFixed(2)} s, act2 ${at.act2.toFixed(2)} s, act3 ${at.act3.toFixed(2)} s, act4 ${at.act4.toFixed(2)} s, end ${at.ending.toFixed(2)} s`,
+    `${output}: ${at.seconds.toFixed(1)} s; flip at ${at.flip.toFixed(2)} s, act1 ${at.act1.toFixed(2)} s, act2 ${at.act2.toFixed(2)} s, act3 ${at.act3.toFixed(2)} s, act4 ${at.act4.toFixed(2)} s, act5 ${at.act5.toFixed(2)} s, end ${at.ending.toFixed(2)} s`,
   );
 }
 

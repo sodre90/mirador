@@ -89,6 +89,22 @@
       "speed": 1.02,
       "pronunciation": 2
     },
+    "rooms": {
+      "text": "Invite teammates into a room, peer to peer. Tag agents together, vote on the canvas, and confirm the call.",
+      "file": "rooms.wav",
+      "seconds": 6.336,
+      "voice": "am_fenrir",
+      "speed": 1.02,
+      "pronunciation": 2
+    },
+    "sandbox": {
+      "text": "Run agents in an isolated sandbox — keys stay outside, config edits wait for you, and unlisted hosts ask first.",
+      "file": "sandbox.wav",
+      "seconds": 7.594666666666667,
+      "voice": "am_fenrir",
+      "speed": 1.02,
+      "pronunciation": 2
+    },
     "mirador": {
       "text": "Mirador.",
       "file": "mirador.wav",

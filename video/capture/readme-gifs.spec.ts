@@ -15,7 +15,7 @@ import { CAR_MODE_CHOICE, DEAD_FLAGS_ANSWER, PULL_REQUEST, SIDE_CHAT_ANSWER, pro
 import { typeLikeAPerson } from "./typing.ts";
 
 /**
- * Films the 7 light-theme feature GIFs for README.md from a real Mirador 0.15.5 host at 1280x760:
+ * Films the 7 light-theme feature GIFs for README.md from a real Mirador 0.16 host at 1280x760:
  * 1. show-and-point — Show diagram + Point and ask live redraw
  * 2. ask            — Ask with visual iPhone mockup previews
  * 3. tour           — Guided code tour of a fix in execution order

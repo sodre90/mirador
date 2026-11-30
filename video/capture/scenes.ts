@@ -25,6 +25,45 @@ export const prompts = {
   spinnerNote: "The spinner drags on here. Keep a second of it.",
   deadFlags: "Which of our feature flags can we delete? Check every screen.",
   e2eOnBuildServer: "Run the whole e2e suite on build-01, and tell me when it's green.",
+  roomRetryStrategies: "Compare retry strategies on the canvas and let the team vote.",
+  sandboxUpgrade: "Upgrade the Terraform provider and verify the Postgres 18 module.",
+};
+
+export const ROOM_RETRY_QUESTION = "Which retry backoff should checkout use?";
+export const ROOM_RETRY_CHOICE = "Exponential + jitter";
+export const ROOM_RETRY_ANSWER = "Confirmed: implementing exponential backoff with jitter";
+export const SANDBOX_DONE_ANSWER = "Verified the Postgres 18 module inside the sandbox";
+
+const retryCard = (bars: number[], color: string, metric: string) => `<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 12px; font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: light-dark(#faf9ff, #1b1a26); color: light-dark(#1f1d2b, #ecebf5); }
+  .bars { display: flex; align-items: flex-end; gap: 6px; height: 54px; margin-bottom: 8px; }
+  .bar { flex: 1; border-radius: 4px 4px 2px 2px; background: ${color}; }
+  .metric { font-size: 11px; color: light-dark(#5d5a70, #a9a6bd); font-weight: 600; }
+</style>
+<div class="bars">${bars.map((h) => `<div class="bar" style="height:${h}%"></div>`).join("")}</div>
+<div class="metric">${metric}</div>`;
+
+const retryStrategyQuestion = {
+  question: ROOM_RETRY_QUESTION,
+  options: [
+    {
+      label: ROOM_RETRY_CHOICE,
+      description: "Spreads retries across a random window so a brief bank hiccup never triggers a thundering herd.",
+      recommended: true,
+      html: retryCard([18, 36, 62, 92], "#34d399", "200 ms → 450 ms → 1.1 s (jittered)"),
+    },
+    {
+      label: "Fixed 500 ms",
+      description: "Simple constant delay, but timed-out requests all retry in lockstep.",
+      html: retryCard([50, 50, 50, 50], "#58b4ff", "500 ms → 500 ms → 500 ms"),
+    },
+    {
+      label: "Circuit breaker",
+      description: "Trips open after consecutive failures; heavier state to share across workers.",
+      html: retryCard([90, 90, 14, 14], "#fbbf24", "Fail fast after 5 errors"),
+    },
+  ],
 };
 
 export const LOCAL_PROFILE = "opencode · Qwen";
@@ -332,6 +371,29 @@ export function scripts({ projects, assetsOrigin }: { projects: { shopApi: strin
       steps: [
         { thinkMs: 750, call: { tool: "Bash", input: { command: `ssh ${BUILD_SERVER} 'tail -n 4 shop-api/e2e.log'`, description: "Read the end of the e2e log" } } },
         { thinkMs: 550, say: `${E2E_ANSWER}, including the new double-charge test, in 3.4 minutes.` },
+      ],
+    },
+    {
+      prompt: prompts.roomRetryStrategies,
+      steps: [
+        {
+          thinkMs: 550,
+          say: "Put three retry strategies on the canvas — vote in the room.",
+          call: { tool: "canvas.ask", input: retryStrategyQuestion },
+        },
+        { thinkMs: 250, say: "Waiting on the room's confirmed pick." },
+      ],
+    },
+    {
+      prompt: `answered your question "${ROOM_RETRY_QUESTION}"`,
+      steps: [
+        { thinkMs: 600, say: `${ROOM_RETRY_ANSWER} in \`src/retry.ts\`.` },
+      ],
+    },
+    {
+      prompt: `My answer to your question "${ROOM_RETRY_QUESTION}"`,
+      steps: [
+        { thinkMs: 600, say: `${ROOM_RETRY_ANSWER} in \`src/retry.ts\`.` },
       ],
     },
   ];
