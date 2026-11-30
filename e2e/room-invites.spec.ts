@@ -536,3 +536,44 @@ test("switching between rooms on different machines keeps each room filling the 
     await secondOwners.cleanUp();
   }
 });
+
+test("shows a loading state while a slow remote room downloads its bundle, and compresses the bundle on the wire", async ({ page, browser }) => {
+  const visitor = await browser.newPage();
+  try {
+    await signIn(page, owners);
+    const html = await (await fetch(`${owners.origin}/`)).text();
+    const jsPath = html.match(/src="(\/[^"]+\.js)"/)?.[1];
+    expect(jsPath).toBeTruthy();
+    const compressed = await fetch(`${owners.origin}${jsPath}`, { headers: { "accept-encoding": "gzip, br" }, decompress: false } as RequestInit);
+    expect(compressed.headers.get("content-encoding")).toBe("br");
+    expect(compressed.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    await compressed.body?.cancel();
+
+    const invite = await inviteIntoRoom(page, "Garden");
+    await signIn(visitor, visitors);
+
+    let releaseBundle!: () => void;
+    const bundleHeld = new Promise<void>((resolve) => {
+      releaseBundle = resolve;
+    });
+    let intercepted = false;
+    await visitor.route(`**${jsPath}`, async (route) => {
+      if (!intercepted && route.request().url().startsWith("http://127.0.0.1:") && !route.request().url().startsWith(visitors.origin)) {
+        intercepted = true;
+        await bundleHeld;
+      }
+      await route.continue();
+    });
+
+    await expect(await joinRoom(visitor, invite)).toHaveCount(0);
+    const loading = visitor.locator(".invited-room-body .machine-loading");
+    await expect(loading).toBeVisible();
+    await expect(loading).toContainText("Loading Ann's machine…");
+
+    releaseBundle();
+    await expect(loading).toHaveCount(0);
+    await expect(visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
+  } finally {
+    await visitor.close();
+  }
+});

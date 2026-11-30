@@ -18,6 +18,7 @@ import { errorResponse, problemResponse } from "./problem-response.ts";
 import { sameSecret } from "./sign-in.ts";
 import type { Store } from "./store.ts";
 import { fromThisComputer } from "./from-this-computer.ts";
+import { matchesIfNoneMatch } from "./web-bundle.ts";
 import { HostProblemError, PROBLEM_HEADER, problemInHeader, type HostProblem } from "../shared/host-problems.ts";
 import { checkedDeviceTunnel, placesIn, type InviteTunnel } from "../shared/tunnel.ts";
 
@@ -30,8 +31,10 @@ const CANVAS_ORIGIN_ASK_TIMEOUT_MS = 4000;
  */
 const FORWARD_ANSWER_TIMEOUT_MS = 15_000;
 const FORWARD_UPLOAD_ANSWER_TIMEOUT_MS = 120_000;
-/** About the hop to the relay, or this host's own sign-in, rather than what the page asks the machine for. */
-const UNFORWARDED_REQUEST_HEADERS = new Set(["host", "cookie", TOKEN_HEADER, "origin", "referer", "connection", "upgrade", "keep-alive", "transfer-encoding", "content-length"]);
+/** About the hop to the relay, or this host's own sign-in, rather than what the page asks the machine for. Stripping accept-encoding lets Bun ask upstream for br/gzip/zstd over slow tunnels even when the local browser only offers gzip over loopback HTTP. */
+const UNFORWARDED_REQUEST_HEADERS = new Set(["host", "cookie", TOKEN_HEADER, "origin", "referer", "accept-encoding", "connection", "upgrade", "keep-alive", "transfer-encoding", "content-length"]);
+const MAX_CACHED_ASSET_BYTES = 16 * 1024 * 1024;
+const MAX_RELAY_CACHE_BYTES = 64 * 1024 * 1024;
 /**
  * Cookies and site data ignore ports, so a cookie the machine set would land on this host's own address and replace its
  * sign-in, and Clear-Site-Data would sign this computer out of it. fetch has already decoded the body, so its encoding
@@ -62,6 +65,105 @@ const withOpenCors = (headers: Headers) => {
 };
 
 const isPage = (response: Response) => response.headers.get("content-type")?.startsWith("text/html") ?? false;
+
+/** Only public, immutable non-HTML 200 responses (such as hashed JS/CSS bundle chunks) are cached across opaque-origin iframe mounts. */
+export function isCacheableImmutableAsset(response: Response): boolean {
+  if (response.status !== 200 || isPage(response) || !response.body) return false;
+  const directives = new Set(
+    (response.headers.get("cache-control") ?? "")
+      .toLowerCase()
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
+  );
+  return directives.has("public") && directives.has("immutable") && !directives.has("private") && !directives.has("no-store") && !directives.has("no-cache");
+}
+
+interface CachedImmutableAsset {
+  bytes: Uint8Array<ArrayBuffer>;
+  headers: [string, string][];
+  etag: string | null;
+}
+
+/**
+ * Bounded per-machine LRU cache of public immutable assets. Sandboxed opaque-origin iframes (invited rooms) do not
+ * reuse WebKit's HTTP cache across mounts, so keeping hashed chunks here avoids re-downloading megabytes over a tunnel.
+ */
+class ImmutableAssetCache {
+  private readonly entries = new Map<string, CachedImmutableAsset>();
+  private totalBytes = 0;
+
+  constructor(
+    private readonly maxEntryBytes = MAX_CACHED_ASSET_BYTES,
+    private readonly maxTotalBytes = MAX_RELAY_CACHE_BYTES,
+  ) {}
+
+  private key(machineId: string, pathname: string) {
+    return `${machineId}\0${pathname}`;
+  }
+
+  get(machineId: string, pathname: string): CachedImmutableAsset | null {
+    const key = this.key(machineId, pathname);
+    const entry = this.entries.get(key);
+    if (!entry) return null;
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry;
+  }
+
+  set(machineId: string, pathname: string, entry: CachedImmutableAsset) {
+    if (entry.bytes.byteLength > this.maxEntryBytes) return;
+    const key = this.key(machineId, pathname);
+    const previous = this.entries.get(key);
+    if (previous) {
+      this.totalBytes -= previous.bytes.byteLength;
+      this.entries.delete(key);
+    }
+    this.entries.set(key, entry);
+    this.totalBytes += entry.bytes.byteLength;
+    for (const [oldestKey, oldest] of this.entries) {
+      if (this.totalBytes <= this.maxTotalBytes) break;
+      this.entries.delete(oldestKey);
+      this.totalBytes -= oldest.bytes.byteLength;
+    }
+  }
+
+  clearMachine(machineId: string) {
+    const prefix = `${machineId}\0`;
+    for (const [key, entry] of this.entries) {
+      if (!key.startsWith(prefix)) continue;
+      this.entries.delete(key);
+      this.totalBytes -= entry.bytes.byteLength;
+    }
+  }
+}
+
+async function collectWithinLimit(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return merged;
+  } catch {
+    return null;
+  }
+}
 
 /** WebKit matches no address to 'self' in an opaque origin, so the page's own policy names the relay it came from as well, for its fetches. */
 export const connectingToRelay = (page: string, relayOrigin: string) => page.replaceAll("connect-src 'self'", `connect-src 'self' ${relayOrigin}`);
@@ -295,6 +397,7 @@ export class MachineRelays {
   private readonly servers = new Map<string, Bun.Server<RelayedSocket>>();
   private readonly canvasServers = new Map<string, Bun.Server<undefined>>();
   private readonly machineCanvasOrigins = new Map<string, Promise<string | null>>();
+  private readonly assetCache = new ImmutableAssetCache();
   private personWriteListener: (machineId: string, write: PersonRoomWrite) => void = () => {};
 
   constructor(
@@ -349,6 +452,7 @@ export class MachineRelays {
     this.canvasServers.get(machineId)?.stop(true);
     this.canvasServers.delete(machineId);
     this.machineCanvasOrigins.delete(machineId);
+    this.assetCache.clearMachine(machineId);
   }
 
   stopAll() {
@@ -639,10 +743,41 @@ export class MachineRelays {
     return this.relayAsOwnDevice(machine, relayOrigin, url, request, server);
   }
 
+  private cachedImmutableResponse(machineId: string, url: URL, request: Request, wrapHeaders: (headers: Headers) => Headers): Response | null {
+    if ((request.method !== "GET" && request.method !== "HEAD") || url.search !== "" || request.headers.has("range")) return null;
+    const cached = this.assetCache.get(machineId, url.pathname);
+    if (!cached) return null;
+    const headers = wrapHeaders(new Headers(cached.headers));
+    if (cached.etag && matchesIfNoneMatch(request.headers.get("if-none-match"), cached.etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    headers.set("content-length", String(cached.bytes.byteLength));
+    return new Response(request.method === "HEAD" ? null : cached.bytes, { status: 200, headers });
+  }
+
+  private bodyWithImmutableCaching(machineId: string, url: URL, request: Request, response: Response, relayed: Headers) {
+    if (request.method !== "GET" || url.search !== "" || request.headers.has("range") || !isCacheableImmutableAsset(response)) return response.body;
+    const [toPage, toCache] = response.body!.tee();
+    const storedHeaders = [...relayed.entries()];
+    const etag = relayed.get("etag");
+    void collectWithinLimit(toCache, MAX_CACHED_ASSET_BYTES).then((bytes) => {
+      if (bytes && this.servers.has(machineId)) this.assetCache.set(machineId, url.pathname, { bytes, headers: storedHeaders, etag });
+    });
+    return toPage;
+  }
+
   private async relayAsOwnDevice(known: Machine, relayOrigin: string, url: URL, request: Request, server: Bun.Server<RelayedSocket>) {
+    const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
+    const wrapOwnHeaders = (headers: Headers) => {
+      headers.append("content-security-policy", framedOnlyBy(this.thisHostsPages));
+      return headers;
+    };
+    if (!opensSocket) {
+      const cached = this.cachedImmutableResponse(known.id, url, request, wrapOwnHeaders);
+      if (cached) return cached;
+    }
     const machine = await this.tunnels.reached(known);
     if (!machine) return didNotAnswer(known);
-    const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
     if (opensSocket) await this.machineCanvasWay(machine, true);
     const originFillIn = { method: request.method, fillsInMissingOrigin: true };
     const headers = forwardedHeaders(request.headers, machine.origin, this.store.machineDeviceToken(machine.id), await this.canvasAssetsOriginFor(machine), originFillIn);
@@ -652,8 +787,8 @@ export class MachineRelays {
     if (!response) return didNotAnswer(machine);
     if (response.status === 401) this.forgetRevokedSignIn(machine);
     const relayed = relayedHeaders(response.headers, machine.origin, relayOrigin);
-    relayed.append("content-security-policy", framedOnlyBy(this.thisHostsPages));
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: relayed });
+    const body = this.bodyWithImmutableCaching(machine.id, url, request, response, relayed);
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: wrapOwnHeaders(relayed) });
   }
 
   /**
@@ -664,12 +799,12 @@ export class MachineRelays {
   private async relayForPerson(known: Machine, relayOrigin: string, request: Request, server: Bun.Server<RelayedSocket>) {
     const origin = request.headers.get("origin");
     if (origin !== null && origin !== OPAQUE_ORIGIN) return new Response("forbidden origin", { status: 403 });
+    const url = new URL(request.url);
+    const path = pathPastKey(url.pathname, known.relayKey);
+    const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
+    if (path === null) return this.relayPublicPart(known, relayOrigin, url, request, opensSocket);
     const machine = await this.tunnels.reached(known);
     if (!machine) return didNotAnswer(known);
-    const url = new URL(request.url);
-    const path = pathPastKey(url.pathname, machine.relayKey);
-    const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
-    if (path === null) return this.relayPublicPart(machine, relayOrigin, url, request, opensSocket);
     if (path === "/join" || path.startsWith("/join-requests")) return refusedJoinFromPage();
     if (opensSocket) await this.machineCanvasWay(machine, true);
     const headers = forwardedHeaders(request.headers, machine.origin, this.store.machineDeviceToken(machine.id), await this.canvasAssetsOriginFor(machine));
@@ -682,12 +817,19 @@ export class MachineRelays {
     return new Response(body, { status: response.status, statusText: response.statusText, headers: sandboxedAsInTheirFrame(withOpenCors(relayedHeaders(response.headers, machine.origin, relayOrigin, keyPath))) });
   }
 
-  private async relayPublicPart(machine: Machine, relayOrigin: string, url: URL, request: Request, opensSocket: boolean) {
+  private async relayPublicPart(known: Machine, relayOrigin: string, url: URL, request: Request, opensSocket: boolean) {
     if (opensSocket || (request.method !== "GET" && request.method !== "HEAD")) return new Response("unauthorized", { status: 401 });
+    const wrapPersonHeaders = (headers: Headers) => sandboxedAsInTheirFrame(withOpenCors(headers));
+    const cached = this.cachedImmutableResponse(known.id, url, request, wrapPersonHeaders);
+    if (cached) return cached;
+    const machine = await this.tunnels.reached(known);
+    if (!machine) return didNotAnswer(known);
     const headers = forwardedHeaders(request.headers, machine.origin, null, await this.canvasAssetsOriginFor(machine));
     const response = await this.fetchFromMachine(machine, `${url.pathname}${url.search}`, request, headers);
     if (!response) return didNotAnswer(machine);
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: sandboxedAsInTheirFrame(withOpenCors(relayedHeaders(response.headers, machine.origin, relayOrigin))) });
+    const relayed = relayedHeaders(response.headers, machine.origin, relayOrigin);
+    const body = this.bodyWithImmutableCaching(machine.id, url, request, response, relayed);
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: wrapPersonHeaders(relayed) });
   }
 
   /** `machine` as this host reaches it, through a forward only while that forward is still its dial's own. */

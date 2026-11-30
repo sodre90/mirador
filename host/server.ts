@@ -4,7 +4,9 @@ import { isMorningMinutes } from "../shared/reminders.ts";
 import { editorState } from "./editor.ts";
 import { isEditorSetting, type EditorSetting } from "../shared/editors.ts";
 import { homedir } from "node:os";
+import { join as joinPath } from "node:path";
 import index from "../web/index.html";
+import { WebBundle } from "./web-bundle.ts";
 import {
   isCanvasUse,
   isKeepDeletedCanvas,
@@ -2631,8 +2633,10 @@ export function startServer(services: HostServices) {
     );
   }
 
+  const webBundle = config.developmentMode ? null : new WebBundle(joinPath(import.meta.dir, "../web/index.html"));
+
   const routesForDevices = refusingPeople({
-    "/": index,
+    "/": webBundle ? (request: Request) => webBundle.servePage(request) : index,
     "/join": { POST: join },
     "/join-challenges": { POST: challengeRoomJoin },
     "/join-requests": { POST: openJoinRequest },
@@ -2777,6 +2781,7 @@ export function startServer(services: HostServices) {
     const { pathname } = new URL(request.url);
     if (pathname === "/ws") return upgradeBrowser(request, server, "page");
     if (pathname === "/notifications") return upgradeBrowser(request, server, "notifier");
+    if (webBundle) return webBundle.serveAsset(request).then((asset) => asset ?? new Response("not found", { status: 404 }));
     return new Response("not found", { status: 404 });
   }
 
@@ -2891,6 +2896,7 @@ export function startServer(services: HostServices) {
   p2p?.start(serveTunnel, sendDevicesToEveryPage);
   /** The page bundle is built once per set of routes, so setting the same routes again rebuilds it from the current source. */
   const rebuildUi = () => {
+    if (webBundle) return webBundle.rebuild();
     server.reload(options);
     if (networkServer && networkOptions) networkServer.reload(networkOptions);
     tunnelServers.forEach((reload) => reload());

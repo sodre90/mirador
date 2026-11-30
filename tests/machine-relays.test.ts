@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { authorityFingerprint, ownServingCertificate } from "../host/certificates.ts";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { JoinRequestService } from "../host/join-requests.ts";
-import { allowedCanvasOrigin, fetchAnswered, forwardedCanvasHeaders, forwardedHeaders, joinRefusalIn, machineClosedSocket, MachineRelays, pageSocketOpened, pathPastKey, relayedHeaders } from "../host/machine-relays.ts";
+import { allowedCanvasOrigin, fetchAnswered, forwardedCanvasHeaders, forwardedHeaders, isCacheableImmutableAsset, joinRefusalIn, machineClosedSocket, MachineRelays, pageSocketOpened, pathPastKey, relayedHeaders } from "../host/machine-relays.ts";
 import type { MachineReach } from "../host/machine-tunnels.ts";
 import { atAddress, DIALS_THROUGH_SOCKETS, tunnelOriginsOf, type Forward } from "../host/p2p/dial.ts";
 import type { Machine } from "../shared/model.ts";
@@ -928,5 +928,93 @@ describe("joining a machine that made its own certificate", () => {
     expect(await refusingMachine(naming({ code: "workspace-gone" })).refusedWith("ABCD-EFGH-JKLM")).toBe("the machine's own words");
     expect(await refusingMachine(naming({ code: "join-too-often", more: "a link to click" })).refusedWith("ABCD-EFGH-JKLM")).toEqual({ code: "join-too-often" });
     expect(joinRefusalIn(new Response("no problem named", { status: 403 }))).toBeNull();
+  });
+});
+
+describe("immutable remote asset caching", () => {
+  const cleanUps: (() => void)[] = [];
+  afterEach(() => {
+    cleanUps.splice(0).forEach((stop) => stop());
+  });
+
+  test("only caches 200 non-HTML responses with public and immutable directives", () => {
+    expect(isCacheableImmutableAsset(new Response("js", { headers: { "content-type": "text/javascript", "cache-control": "public, max-age=31536000, immutable" } }))).toBe(true);
+    expect(isCacheableImmutableAsset(new Response("<html>", { headers: { "content-type": "text/html", "cache-control": "public, immutable" } }))).toBe(false);
+    expect(isCacheableImmutableAsset(new Response("js", { headers: { "content-type": "text/javascript", "cache-control": "private, immutable" } }))).toBe(false);
+    expect(isCacheableImmutableAsset(new Response("js", { headers: { "content-type": "text/javascript", "cache-control": "no-cache" } }))).toBe(false);
+    expect(isCacheableImmutableAsset(new Response("err", { status: 500, headers: { "content-type": "text/javascript", "cache-control": "public, immutable" } }))).toBe(false);
+  });
+
+  test("caches public immutable bundle chunks per machine across opaque-origin requests and clears on stop", async () => {
+    let chunkHits = 0;
+    let htmlHits = 0;
+    const remote = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/chunk-abc.js") {
+          chunkHits++;
+          return new Response("console.log('cached');", {
+            headers: { "content-type": "text/javascript;charset=utf-8", "cache-control": "public, max-age=31536000, immutable", etag: '"abc123"' },
+          });
+        }
+        if (pathname === "/") htmlHits++;
+        return new Response("<html><body>room</body></html>", {
+          headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-cache" },
+        });
+      },
+    });
+    cleanUps.push(() => remote.stop(true));
+
+    const store = new Store(":memory:");
+    store.insertMachine({ id: "peer", name: "Peer", origin: remote.url.origin, createdAt: 1 });
+    store.setMachineDeviceToken("peer", "dev-token");
+    store.setMachineJoinedAs("peer", { asPerson: true, relayKey: "relay-secret-key" });
+    const relays = new MachineRelays(store, freePorts(2), "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+    relays.startAll();
+    cleanUps.push(() => relays.stopAll());
+    const relayOrigin = `http://127.0.0.1:${store.findMachine("peer")!.relayPort}`;
+
+    const first = await fetch(`${relayOrigin}/chunk-abc.js`);
+    expect(first.status).toBe(200);
+    expect(await first.text()).toBe("console.log('cached');");
+    expect(chunkHits).toBe(1);
+
+    // Wait briefly for background tee collector to finish storing the entry
+    await Bun.sleep(20);
+
+    const second = await fetch(`${relayOrigin}/chunk-abc.js`);
+    expect(second.status).toBe(200);
+    expect(await second.text()).toBe("console.log('cached');");
+    expect(second.headers.get("access-control-allow-origin")).toBe("*");
+    expect(second.headers.get("content-security-policy")).toContain("sandbox ");
+    expect(chunkHits).toBe(1);
+
+    const notModified = await fetch(`${relayOrigin}/chunk-abc.js`, { headers: { "if-none-match": '"abc123"' } });
+    expect(notModified.status).toBe(304);
+    expect(chunkHits).toBe(1);
+
+    const head = await fetch(`${relayOrigin}/chunk-abc.js`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    expect(chunkHits).toBe(1);
+
+    // HTML under relay key is never cached
+    await (await fetch(`${relayOrigin}/relay-secret-key/`)).text();
+    await (await fetch(`${relayOrigin}/relay-secret-key/`)).text();
+    expect(htmlHits).toBe(2);
+
+    // Stopping and restarting the machine clears its cache
+    relays.stop("peer");
+    relays.start(store.findMachine("peer")!);
+    const afterRestart = await fetch(`${relayOrigin}/chunk-abc.js`);
+    expect(await afterRestart.text()).toBe("console.log('cached');");
+    expect(chunkHits).toBe(2);
+  });
+
+  test("strips accept-encoding so Bun asks upstream for brotli/gzip over tunnels", () => {
+    const forwarded = forwardedHeaders(new Headers({ "accept-encoding": "gzip", accept: "*/*" }), machine, null, "http://127.0.0.1:4601");
+    expect(forwarded.has("accept-encoding")).toBe(false);
   });
 });

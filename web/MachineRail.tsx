@@ -53,6 +53,8 @@ export interface PlaceToOpen {
 
 /** A machine's page keeps streaming what its conversations do while hidden, so a machine left for this long lets go of it. */
 export const HIDDEN_MACHINE_STAYS_LOADED_MS = 10 * 60_000;
+/** After this long without the machine's frame finishing its initial load, explain why and offer a retry. */
+const SLOW_MACHINE_LOAD_MS = 10_000;
 
 /** Every machine shown so far, which stay loaded until hidden for HIDDEN_MACHINE_STAYS_LOADED_MS. */
 export function useKeptLoaded(shownId: string | null, onLetGo: (machineId: string) => void = () => {}) {
@@ -270,10 +272,22 @@ function MachineFrame({
   const openedWith = useRef(opening);
   const onOpenBroughtWorkRef = useRef(onOpenBroughtWork);
   onOpenBroughtWorkRef.current = onOpenBroughtWork;
-  const [address] = useState(() => `${relayAddress(machine)}${opening?.place ?? place}`);
+  const [address, setAddress] = useState(() => `${relayAddress(machine)}${opening?.place ?? place}`);
+  const [loaded, setLoaded] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [reloadAttempt, setReloadAttempt] = useState(0);
   useEffect(() => {
-    if (opening && opening !== openedWith.current) frame.current!.contentWindow!.location.href = `${relayAddress(machine)}${opening.place}`;
+    if (!opening || opening === openedWith.current) return;
+    openedWith.current = opening;
+    const next = `${relayAddress(machine)}${opening.place}`;
+    if (loaded) frame.current!.contentWindow!.location.href = next;
+    else setAddress(next);
   }, [opening]);
+  useEffect(() => {
+    if (!shown || loaded) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_MACHINE_LOAD_MS);
+    return () => clearTimeout(timer);
+  }, [shown, loaded, reloadAttempt]);
   useEffect(() => tellTheMachineItIsShown(frame.current, shown), [shown]);
   useEffect(() => {
     const chosen = new MutationObserver(() => giveThemeToMachine(frame.current));
@@ -303,20 +317,47 @@ function MachineFrame({
     window.addEventListener("message", rememberPlace);
     return () => window.removeEventListener("message", rememberPlace);
   }, []);
+  const retry = () => {
+    setLoaded(false);
+    setSlow(false);
+    setAddress(`${relayAddress(machine)}${opening?.place ?? place}`);
+    setReloadAttempt((attempt) => attempt + 1);
+  };
   return (
-    <iframe
-      ref={frame}
-      className={`machine-frame ${shown ? "shown" : ""}`}
-      {...colorAttributes(striped ? machine.color : null)}
-      title={machine.name}
-      src={address}
-      {...frameTrust(machine)}
-      onLoad={() => {
-        tellTheMachineItIsShown(frame.current, shown);
-        giveThemeToMachine(frame.current);
-        giveMessageBox();
-      }}
-    />
+    <>
+      <iframe
+        key={reloadAttempt}
+        ref={frame}
+        className={`machine-frame ${shown ? "shown" : ""}`}
+        {...colorAttributes(striped ? machine.color : null)}
+        title={machine.name}
+        src={address}
+        {...frameTrust(machine)}
+        onLoad={() => {
+          setLoaded(true);
+          setSlow(false);
+          tellTheMachineItIsShown(frame.current, shown);
+          giveThemeToMachine(frame.current);
+          giveMessageBox();
+        }}
+      />
+      {shown && !loaded && (
+        <div className="machine-loading" role="status" aria-live="polite" {...colorAttributes(striped ? machine.color : null)}>
+          <div className="machine-loading-content">
+            <span className="machine-loading-spinner" aria-hidden="true" />
+            <p className="machine-loading-title">{words.loading(machine.name)}</p>
+            {slow && (
+              <>
+                <p className="machine-loading-slow hint">{words.loadingSlow}</p>
+                <button type="button" onClick={retry}>
+                  {words.tryAgain}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
