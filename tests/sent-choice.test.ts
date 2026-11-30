@@ -13,3 +13,10 @@ test("a choice sent over no value yet stands in for it, and a null the host send
   expect(shownChoice({ value: "opus", over: null }, null)).toBe("opus");
   expect(shownChoice<string | null>({ value: "opus", over: "haiku" }, null)).toBeNull();
 });
+
+test("an object choice stays shown when an unrelated host update sends a fresh copy of the unchanged value", () => {
+  const sent = { value: { on: true, network: "none" }, over: { on: false, network: "none" } };
+  expect(shownChoice(sent, { on: false, network: "none" })).toEqual({ on: true, network: "none" });
+  expect(shownChoice(sent, { on: true, network: "none" })).toEqual({ on: true, network: "none" });
+  expect(shownChoice(sent, { on: false, network: "full" })).toEqual({ on: false, network: "full" });
+});
