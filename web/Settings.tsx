@@ -899,10 +899,13 @@ function TerminalSettings() {
 }
 
 function AboutSettings({ version, newerVersion, claudeProgram }: { version: string; newerVersion: NewerVersion | null; claudeProgram: ClaudeProgram }) {
+  const row = useSettingRow();
   return (
     <SettingsSection title={text.about.title} hint={`Mirador ${version}`}>
-      <NewerVersionNote newerVersion={newerVersion} />
-      <UpdateCheckButton version={version} newerVersion={newerVersion} />
+      <div {...row(t.shell.newerVersion.checkForUpdates, undefined, hints.checkForUpdates)}>
+        <NewerVersionNote newerVersion={newerVersion} />
+        <UpdateCheckButton version={version} newerVersion={newerVersion} />
+      </div>
       <p className="hint">Claude Code: {foundClaudeProgram(claudeProgram)}</p>
     </SettingsSection>
   );

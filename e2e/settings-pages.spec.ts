@@ -78,6 +78,25 @@ test("searching Settings shows what it finds on every page under its headings, a
   await expect(found.getByRole("radiogroup", { name: "Text size" })).toBeHidden();
   await expect(heading("Side chats")).toBeHidden();
 
+  await search.fill("export");
+  await expect(pageName("Export and import")).toBeVisible();
+  await expect(heading("Export")).toBeVisible();
+  await expect(found.getByRole("button", { name: "Export settings" })).toBeVisible();
+
+  await search.fill("import");
+  await expect(heading("Import")).toBeVisible();
+  await expect(found.getByLabel("Settings file")).toBeVisible();
+
+  await search.fill("config file");
+  await expect(pageName("Export and import")).toBeVisible();
+  await expect(heading("Config file")).toBeVisible();
+  await expect(heading("Export")).toBeHidden();
+  await expect(heading("Import")).toBeHidden();
+
+  await search.fill("update");
+  await expect(pageName("About")).toBeVisible();
+  await expect(found.getByRole("button", { name: "Check for updates" })).toBeVisible();
+
   await search.fill("zqxwv");
   await expect(found.getByText("No setting matches that.")).toBeVisible();
   await expect(found.getByRole("heading")).toHaveCount(0);

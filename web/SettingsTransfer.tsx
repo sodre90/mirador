@@ -10,6 +10,7 @@ import { replyProblemText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
 import { offerPlugin, PluginConsent, type Settled } from "./Plugins.tsx";
 import { problemText } from "./problem-text.ts";
+import { SettingsSection } from "./SettingsSection.tsx";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 
 const words = t.settings.transfer;
@@ -130,9 +131,7 @@ function SettingsExport() {
     }
   };
   return (
-    <section>
-      <h3>{words.exportTitle}</h3>
-      <p className="hint">{words.exportHint}</p>
+    <SettingsSection title={words.exportTitle} hint={words.exportHint} foundAlsoBy={[words.includeSecrets, words.export, words.secretsLeftOut.before, words.secretsLeftOut.after]}>
       <div className="sending-settings">
         <label>
           <input
@@ -176,7 +175,7 @@ function SettingsExport() {
         </p>
       )}
       <Problem text={problem} />
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -258,9 +257,7 @@ function SettingsImport({ defaultBaseImageStartsAfresh }: { defaultBaseImageStar
     setReading(false);
   };
   return (
-    <section>
-      <h3>{words.importTitle}</h3>
-      <p className="hint">{words.importHint}</p>
+    <SettingsSection title={words.importTitle} hint={words.importHint} foundAlsoBy={[words.file, words.import]}>
       <div className="transfer-file">
         <input
           type="file"
@@ -274,7 +271,7 @@ function SettingsImport({ defaultBaseImageStartsAfresh }: { defaultBaseImageStar
       </div>
       <Problem text={problem} />
       {file && <PlannedImport key={file.text} file={file} defaultBaseImageStartsAfresh={defaultBaseImageStartsAfresh} onClose={() => setFile(null)} />}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -430,9 +427,7 @@ function MissingPlugin({ plugin: { name, repository, branch, commit } }: { plugi
 
 function ConfigFile({ status }: { status: ConfigFileStatus | null }) {
   return (
-    <section aria-label={words.configTitle}>
-      <h3>{words.configTitle}</h3>
-      <p className="hint">{words.configHint}</p>
+    <SettingsSection title={words.configTitle} hint={words.configHint} aria-label={words.configTitle}>
       {status === null ? (
         <p>{words.configOff}</p>
       ) : (
@@ -444,7 +439,7 @@ function ConfigFile({ status }: { status: ConfigFileStatus | null }) {
           <Problems problems={status.problems} />
         </>
       )}
-    </section>
+    </SettingsSection>
   );
 }
 
