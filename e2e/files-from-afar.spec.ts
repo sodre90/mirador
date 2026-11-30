@@ -474,6 +474,8 @@ test("a text file that grew too large after its link was followed is only a down
 
 test("a PDF is drawn at the resolution of a sharper screen", async ({ browser }) => {
   const sharp = await browser.newContext({ deviceScaleFactor: 2, storageState: await phone.storageState() });
+  // Chromium's emulated scale doesn't reach a sandboxed frame, which runs in a process of its own and says 1 there.
+  await sharp.addInitScript(() => Object.defineProperty(window, "devicePixelRatio", { get: () => 2 }));
   const page = await openConversation(sharp);
   await follow(page, "plan.pdf");
   const canvas = shownFile(page).locator("iframe").contentFrame().locator(".page canvas").first();
