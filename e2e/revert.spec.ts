@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, addWorkspaceFromSidebar, createProfile, primaryModifier, sendMessage, signIn, workspaceCard } from "./helpers.ts";
@@ -163,9 +163,14 @@ test("an undo leaves a submodule that moved as it is and says so, and a turn who
   });
 
   await test.step("once git has dropped a turn's files, its undo says Mirador no longer keeps them", async () => {
-    const refs = gitIn(host.projectDir, "for-each-ref", "--format=delete %(refname)", "refs/mirador/");
-    execFileSync("git", ["-C", host.projectDir, "update-ref", "--stdin"], { input: `${refs}\n` });
-    gitIn(host.projectDir, "gc", "--quiet", "--prune=now");
+    const checkpointsDir = join(host.dataDir, "checkpoints");
+    for (const storeName of readdirSync(checkpointsDir).filter((name) => name.endsWith(".git"))) {
+      const store = join(checkpointsDir, storeName);
+      const env = { ...process.env, GIT_OBJECT_DIRECTORY: join(store, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(host.projectDir, ".git", "objects") };
+      const refs = execFileSync("git", ["--git-dir", store, "for-each-ref", "--format=delete %(refname)", "refs/mirador/"], { encoding: "utf8", env }).trim();
+      if (refs) execFileSync("git", ["--git-dir", store, "update-ref", "--stdin"], { input: `${refs}\n`, env });
+      execFileSync("git", ["--git-dir", store, "gc", "--quiet", "--prune=now"], { env });
+    }
     await userMessage(page).hover();
     await undoFiles(page).click();
     const dialog = page.getByRole("dialog", { name: "Undo the files of a turn" });
