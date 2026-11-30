@@ -178,6 +178,7 @@ const EVENT_VIEWS: { [K in ConversationEvent["type"]]: EventView<K> } = {
   "steered-messages-returned": ({ seqs }) => ({ type: "steered-messages-returned", seqs }),
   "context-cleared": () => ({ type: "context-cleared" }),
   "agent-reloaded": () => ({ type: "agent-reloaded" }),
+  "agent-process-ended": () => ({ type: "agent-process-ended" }),
   "usage-limit-wait-stopped": () => ({ type: "usage-limit-wait-stopped" }),
   "files-kept": EVENT_HIDDEN,
   "user-command": EVENT_HIDDEN,
