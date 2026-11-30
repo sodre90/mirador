@@ -8,6 +8,8 @@ import { HostProblemError } from "../../shared/host-problems.ts";
 /** Mirador's own commits need no identity or signing setup from the user's git config. */
 export const IDENTITY = ["-c", "user.name=mirador", "-c", "user.email=mirador@localhost", "-c", "commit.gpgsign=false"];
 const WITHOUT_AUTOCRLF = ["-c", "core.autocrlf=false"];
+/** A snapshot ref names its workspace twice under the data folder, which can run past Windows' 260 characters. */
+const LONG_PATHS = ["-c", "core.longpaths=true"];
 /**
  * core.safecrlf=true makes git add refuse a file whose line endings it would not check out as they are. Undo keeps each
  * file's own bytes beside what git stores and a tour only shows the diff, so neither needs that check. A file a filter
@@ -117,7 +119,7 @@ export class CheckpointGit {
   /** Runs git against Mirador's own bare checkpoint store for this workspace (refs and GC). */
   async runInStore(workspace: Workspace, args: string[], { input }: { input?: string } = {}) {
     const store = await this.ensureStore(workspace);
-    const child = Bun.spawn(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "--git-dir", store, ...IDENTITY, ...args], {
+    const child = Bun.spawn(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "--git-dir", store, ...IDENTITY, ...LONG_PATHS, ...args], {
       env: { ...process.env, ...this.objectsEnvironment(workspace, store) },
       stdin: input === undefined ? "ignore" : new Blob([input]),
       stdout: "pipe",

@@ -218,6 +218,7 @@ test("landing a worktree stops sandboxes working in the workspace first so lande
   const stopped: string[] = [];
   conversations.startsSandboxedAgentsIn({ ...NO_SANDBOXES, settleHeldFilesFor: async () => {}, stopSandboxesWorkingIn: async (directory) => void stopped.push(directory) });
   const project = store.findWorkspace("w1")!.path;
+  Bun.spawnSync(["git", "-C", project, "config", "core.autocrlf", "false"]);
   writeFileSync(join(project, "init.txt"), "init\n");
   Bun.spawnSync(["git", "-C", project, "add", "init.txt"]);
   Bun.spawnSync(["git", "-C", project, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]);
