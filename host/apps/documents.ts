@@ -13,11 +13,12 @@ import {
   type OpenApp,
 } from "../../shared/apps.ts";
 import { type Conversation, type Workspace, workingCopyIdOf } from "../../shared/model.ts";
+import type { PermissionPreset } from "../../shared/room-permissions.ts";
 import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
 import { toPosix } from "../paths.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import type { Store } from "../store.ts";
-import { isProjectFile, projectFiles } from "../working-tree.ts";
+import { isProjectFile, isRepository, projectFiles } from "../working-tree.ts";
 import { workingCopyOf } from "../worktrees.ts";
 import { AppMediaGrants } from "./media.ts";
 import { AppProblem, appViewPath, installedApp, messageOf, type AppPlugin } from "./plugins.ts";
@@ -35,6 +36,12 @@ export type AppOpening =
   | /** Its agent opened it with app_open, its user opened it with /<app>:open, or its user asked to see a document open elsewhere. */ { kind: "opened" }
   | /** Its user picked the file in the app's view, which brings no tab forward anywhere. */ { kind: "in-view" }
   | /** Mirador started again on it, or its agent took it up from another conversation without naming it. */ { kind: "quiet" };
+
+/** Whether a workspace-relative path names a dotenv file (.env, .env.*, .envrc) in any folder. */
+export function isDotenvFile(path: string): boolean {
+  const name = path.split("/").at(-1)?.toLowerCase() ?? "";
+  return name === ".env" || name.startsWith(".env.") || name === ".envrc";
+}
 
 /** Why a view can't have the file it asked for, with the HTTP status that says so. */
 export class AppFileRefused extends AppProblem {
@@ -533,22 +540,31 @@ export class AppDocuments {
   }
 
   /**
-   * Refuses a room's person what isn't theirs to see of an open document's workspace. A guest sees the document and the
-   * media it streams; anyone else in the room also sees the files git tracks or doesn't ignore, and its history. What
-   * git ignores, such as .env, stays the owner's.
+   * Refuses a room's person what isn't theirs to see of an open document's workspace. Under ask-everything, only the
+   * open document itself is shown; otherwise a guest also streams non-ignored media and members and up see the files
+   * git tracks or doesn't ignore (and outside a repository, every project file except dotenv files) and its history.
    */
-  async refuseUnshown(documentId: string, role: RoomRole, asked: AppViewAsk) {
+  async refuseUnshown(documentId: string, role: RoomRole, asked: AppViewAsk, permissions: PermissionPreset = "read-freely") {
     const opened = this.documentOf(documentId);
     if (typeof asked === "string") {
+      if (permissions === "ask-everything") {
+        throw new AppFileRefused(403, "This room asks before reading the workspace, so its files and history stay the owner's.");
+      }
       if (role === "guest") throw new AppFileRefused(403, "A guest sees the document alone, not the workspace's files or history.");
       return;
     }
     const path = "read" in asked ? asked.read : asked.stream;
     const file = viewedFile(opened, path);
     if (file === realPathOrNull(opened.path)) return;
+    if (permissions === "ask-everything") {
+      throw new AppFileRefused(403, `This room asks before reading the workspace, so ${path} stays the owner's.`);
+    }
     if (role === "guest" && !("stream" in asked && isMedia(file))) throw new AppFileRefused(403, `A guest sees the document and its media alone, not ${path}.`);
     const fromWorkspace = toPosix(relative(realPathOrNull(opened.workspacePath)!, file));
     if (!(await isProjectFile(opened.workspacePath, fromWorkspace))) throw new AppFileRefused(403, `${path} isn't one of the files the room sees: what git ignores stays the owner's.`);
+    if (isDotenvFile(fromWorkspace) && !(await isRepository(opened.workspacePath))) {
+      throw new AppFileRefused(403, `${path} isn't one of the files the room sees: environment files stay the owner's outside a git repository.`);
+    }
   }
 
   /** The real path of a file for an open document's view, named from the folder of that document and anywhere in its workspace. */
@@ -565,9 +581,12 @@ export class AppDocuments {
     return this.media.grant(documentId, this.fileForView(documentId, path, Infinity));
   }
 
-  /** The files of the workspace an open document is in, for its view to show. */
-  async workspaceFiles(documentId: string): Promise<AppWorkspaceFiles> {
-    return projectFiles(this.documentOf(documentId).workspacePath);
+  /** The files of the workspace an open document is in, for its view to show; omits dotenv files for room people outside a git repository. */
+  async workspaceFiles(documentId: string, forRoomPerson = false): Promise<AppWorkspaceFiles> {
+    const { workspacePath } = this.documentOf(documentId);
+    const listed = await projectFiles(workspacePath);
+    if (!forRoomPerson || (await isRepository(workspacePath))) return listed;
+    return { ...listed, files: listed.files.filter((file) => !isDotenvFile(file)) };
   }
 
   /**

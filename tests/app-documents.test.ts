@@ -1186,16 +1186,45 @@ describe("AppDocuments.refuseUnshown, for a room's people", () => {
     apps.stop();
   });
 
-  test("outside a repository, lets people but guests read every file but those of the folders tools keep their state in", async () => {
+  test("outside a repository, lets people but guests read every file except tool-state folders and dotenv files", async () => {
     const { apps, workspacePath } = await setUp();
     await apps.open("c1", "counter", "counter.json");
     writeFileSync(join(workspacePath, "note.txt"), "note");
+    writeFileSync(join(workspacePath, ".env"), "SECRET=1");
+    writeFileSync(join(workspacePath, ".env.local"), "SECRET=2");
+    writeFileSync(join(workspacePath, ".envrc"), "export SECRET=3");
+    mkdirSync(join(workspacePath, "api"));
+    writeFileSync(join(workspacePath, "api", ".env.production"), "SECRET=4");
+    symlinkSync(".env", join(workspacePath, "env-link.txt"));
     mkdirSync(join(workspacePath, "node_modules"));
     writeFileSync(join(workspacePath, "node_modules", "x.js"), "x");
     const document = documentOf(apps);
     await expect(apps.refuseUnshown(document, "member", { read: "note.txt" })).resolves.toBeUndefined();
+    for (const role of PEOPLE_BUT_GUESTS) {
+      for (const secret of [".env", ".env.local", ".envrc", "api/.env.production", "env-link.txt"]) {
+        await expect(apps.refuseUnshown(document, role, { read: secret })).rejects.toMatchObject({ status: 403 });
+      }
+    }
     await expect(apps.refuseUnshown(document, "member", { read: "node_modules/x.js" })).rejects.toMatchObject({ status: 403 });
     await expect(apps.refuseUnshown(document, "guest", { read: "note.txt" })).rejects.toMatchObject({ status: 403 });
+    const forPerson = await apps.workspaceFiles(document, true);
+    expect(forPerson.files).toContain("note.txt");
+    expect(forPerson.files).not.toContain(".env");
+    expect(forPerson.files).not.toContain(".env.local");
+    expect(forPerson.files).not.toContain(".envrc");
+    expect(forPerson.files).not.toContain("api/.env.production");
+    apps.stop();
+  });
+
+  test("under the room's ask-everything preset, refuses workspace reads, streams, file lists and history for all non-owner roles while keeping the open document itself", async () => {
+    const { apps, document } = await openInRepository();
+    for (const role of ["guest", ...PEOPLE_BUT_GUESTS] as const) {
+      await expect(apps.refuseUnshown(document, role, { read: "counter.json" }, "ask-everything")).resolves.toBeUndefined();
+      await expect(apps.refuseUnshown(document, role, { stream: "counter.json" }, "ask-everything")).resolves.toBeUndefined();
+      for (const asked of [{ read: "note.txt" }, { stream: "clip.webm" }, { stream: "photo.png" }, "files", "history"] as const) {
+        expect({ role, asked, refused: await apps.refuseUnshown(document, role, asked, "ask-everything").catch((error: AppFileRefused) => error.status) }).toEqual({ role, asked, refused: 403 });
+      }
+    }
     apps.stop();
   });
 });

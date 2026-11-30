@@ -1088,7 +1088,7 @@ export function startServer(services: HostServices) {
     if (!room || !person || !apps.isOpenInRoom(documentId, room.id, request.params.app)) {
       throw new AppFileRefused(404, `No ${request.params.app} document of this room is open as ${documentId}.`);
     }
-    await apps.refuseUnshown(documentId, person.role, asked);
+    await apps.refuseUnshown(documentId, person.role, asked, room.permissions);
     return documentId;
   };
 
@@ -1132,7 +1132,7 @@ export function startServer(services: HostServices) {
     const caller = pageRequestCaller(request, { openToPeople: true });
     if (caller instanceof Response) return caller;
     try {
-      return Response.json(await apps.workspaceFiles(await documentAskedFor(request, caller, "files")), { headers: { "Cache-Control": "no-store" } });
+      return Response.json(await apps.workspaceFiles(await documentAskedFor(request, caller, "files"), !caller.isOwner), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       return appRefusal(error);
     }
