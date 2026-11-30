@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Conversation, HarnessId, Profile } from "../shared/model.ts";
 import {
   ALL_OF_CLAUDE_SETUP,
@@ -56,10 +56,11 @@ export function UnconfinedLine({ harness }: { harness: HarnessId }) {
  * whether it stops their turns under way because it leaves them with less; one that costs nothing is sent at once.
  */
 export function useChangeStartingAfresh<T>(kept: T, send: (value: T) => void) {
-  const [shown, choose] = useSentChoice(kept, send);
+  const [sent, choose] = useSentChoice(kept, send);
   const [pending, setPending] = useState<{ value: T; narrows: boolean } | null>(null);
   return {
-    shown: pending ? pending.value : shown,
+    shown: pending ? pending.value : sent,
+    saved: sent,
     change: (value: T, startsAfresh: string[], narrows: boolean) => (startsAfresh.length > 0 ? setPending({ value, narrows }) : choose(value)),
     pending,
     confirm: () => {
@@ -74,8 +75,12 @@ export function useChangeStartingAfresh<T>(kept: T, send: (value: T) => void) {
 export const roomStartsAfreshText = (agents: string[], stopsTurn: boolean) => (stopsTurn ? words.stopsAndStartsAfresh(agents) : words.startsAfresh(agents));
 
 export function StartsAfreshWarning({ text, onConfirm, onKeep }: { text: string; onConfirm: () => void; onKeep: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
-    <div className="room-starts-afresh" role="alert">
+    <div ref={box} className="room-starts-afresh" role="alert">
       <span>{text}</span>
       <button type="button" className="primary" onClick={onConfirm}>
         {words.applyChange}

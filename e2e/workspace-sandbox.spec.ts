@@ -158,7 +158,7 @@ async function useBaseImage(page: Page, name: string) {
   await sandboxTab(dialog, "Image").click();
   await dialog.getByRole("textbox", { name: "Base image" }).fill(name);
   await dialog.getByRole("button", { name: "Use" }).click();
-  await expect(dialog.getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+  await expect(dialog.locator(".room-sandbox-base-image").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
   await dialog.getByRole("button", { name: "Change" }).click();
   await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveValue(name);
   return dialog;
@@ -171,7 +171,7 @@ async function saveImageSetup(page: Page, commands: string, variables: string) {
   await dialog.getByRole("textbox", { name: "Setup commands" }).fill(commands);
   await dialog.getByRole("textbox", { name: "Variables" }).fill(variables);
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog.getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+  await expect(dialog.locator(".room-sandbox-image-setup").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
   await dialog.getByRole("button", { name: "Change" }).click();
   await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
   return dialog;
@@ -796,6 +796,30 @@ test("setup commands and variables make the image the sandbox runs on, built on 
     await dialog.getByRole("textbox", { name: "Variables" }).fill("JAVA_HOME=/usr/lib/jvm/java-17\nHOME=/root\njust words");
     await expect(dialog.locator(".room-sandbox-image-setup-invalid li")).toHaveText(["The sandbox sets HOME itself.", "Line 3 isn't NAME=value with a variable's name."]);
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  await test.step("saving a variable asks to confirm right under Save, holds Done off, and shows nothing to copy until confirmed", async () => {
+    const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await sandboxTab(dialog, "Image").click();
+    await dialog.getByRole("textbox", { name: "Variables" }).fill("FOO=bar");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    const inlineAlert = dialog.locator(".room-sandbox-image-setup").getByRole("alert");
+    await expect(inlineAlert.locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+    await expect(dialog.locator(".workspace-sandbox-switch").getByRole("alert")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Done" })).toBeDisabled();
+
+    await sandboxTab(dialog, "General").click();
+    await expect(dialog.locator(".workspace-sandbox-switch").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+    await sandboxTab(dialog, "Image").click();
+    await expect(inlineAlert).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    await expect(inlineAlert).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Done" })).toBeEnabled();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();
   });

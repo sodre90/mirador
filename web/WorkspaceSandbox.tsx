@@ -164,18 +164,32 @@ export function WorkspaceSandboxDialog({
     send: (sandbox) => connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn }),
     startsAfresh,
   });
-  const { shown, pending } = control;
+  const { shown, saved, pending, pendingOrigin } = control;
   const id = `workspace-${workspace.id}`;
 
   useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (pending !== null) control.keep();
+      else onClose();
+    };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+  }, [pending, control.keep, onClose]);
 
   const startsAfreshText = (conversationIds: string[], stopsTurn: boolean) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length));
+  const warning = pending ? (
+    <StartsAfreshWarning
+      text={startsAfreshText(startsAfresh, pending.narrows)}
+      onConfirm={control.confirm}
+      onKeep={control.keep}
+    />
+  ) : null;
+  const warningInPage =
+    (page === "general" && pendingOrigin === "work") ||
+    (page === "image" && (pendingOrigin === "base-image" || pendingOrigin === "image-setup"));
   const pages: Record<SandboxPage, () => React.ReactNode> = {
-    general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} />,
+    general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} confirmation={pendingOrigin === "work" ? warning : null} />,
     network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} othersReachToo={switchWords.othersReachToo} />,
     activity: () => <SandboxNetworkActivityPage owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />,
     image: () => (imageFile ? <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} /> : (
@@ -186,9 +200,17 @@ export function WorkspaceSandboxDialog({
           placeholder={defaultBaseImage === null ? t.rooms.sandbox.baseImage.placeholder : t.rooms.sandbox.baseImage.fromSettings(defaultBaseImage)}
           kind={control.kind}
           disabled={pending !== null}
-          onUse={(baseImage) => control.choose({ ...shown, baseImage })}
+          onUse={(baseImage) => control.choose({ ...shown, baseImage }, "base-image")}
+          confirmation={pendingOrigin === "base-image" ? warning : null}
         />
-        <ImageSetupField id={id} setting={shown} disabled={pending !== null} onUse={(setup) => control.choose({ ...shown, ...setup })} />
+        <ImageSetupField
+          id={id}
+          setting={shown}
+          savedSetting={saved}
+          disabled={pending !== null}
+          onUse={(setup) => control.choose({ ...shown, ...setup }, "image-setup")}
+          confirmation={pendingOrigin === "image-setup" ? warning : null}
+        />
       </>
     )),
     folders: () => <SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />,
@@ -211,13 +233,7 @@ export function WorkspaceSandboxDialog({
           setup={setup}
           whileOff={toBringIn > 0 ? <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} /> : null}
         />
-        {pending && (
-          <StartsAfreshWarning
-            text={startsAfreshText(startsAfresh, pending.narrows)}
-            onConfirm={control.confirm}
-            onKeep={control.keep}
-          />
-        )}
+        {!warningInPage && warning}
         {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
         {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
         {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
@@ -233,7 +249,7 @@ export function WorkspaceSandboxDialog({
       )}
       <div className="form-actions">
         {!shown.on && <WhatItMeans text={words.meaning} />}
-        <button type="button" className="primary" onClick={onClose}>
+        <button type="button" className="primary" disabled={pending !== null} onClick={onClose}>
           {words.done}
         </button>
       </div>

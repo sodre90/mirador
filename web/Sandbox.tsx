@@ -130,6 +130,7 @@ export function BaseImageField({
   kind,
   disabled,
   onUse,
+  confirmation = null,
 }: {
   id: string;
   label?: string;
@@ -138,6 +139,7 @@ export function BaseImageField({
   kind: SandboxKind | null;
   disabled: boolean;
   onUse: (baseImage: string | null) => void;
+  confirmation?: ReactNode;
 }) {
   const [typed, setTyped] = useState(baseImage ?? "");
   const typingAidAttributes = useTypingAidAttributes();
@@ -190,6 +192,7 @@ export function BaseImageField({
           {words.baseImage.needs[kind]}
         </p>
       )}
+      {confirmation}
     </div>
   );
 }
@@ -212,7 +215,22 @@ function envLineProblemText({ line, name, problem }: EnvLineProblem) {
   }
 }
 
-export function ImageSetupField({ id, setting, disabled, onUse }: { id: string; setting: SandboxSetting; disabled: boolean; onUse: (setup: Pick<SandboxSetting, "setup" | "env">) => void }) {
+export function ImageSetupField({
+  id,
+  setting,
+  savedSetting = setting,
+  disabled,
+  onUse,
+  confirmation = null,
+}: {
+  id: string;
+  setting: SandboxSetting;
+  /** The setting already sent to the host, so the copy button never shows for an unconfirmed change. */
+  savedSetting?: SandboxSetting;
+  disabled: boolean;
+  onUse: (setup: Pick<SandboxSetting, "setup" | "env">) => void;
+  confirmation?: ReactNode;
+}) {
   const savedCommands = setting.setup.join("\n");
   const savedVariables = envText(setting.env);
   const [commands, setCommands] = useState(savedCommands);
@@ -271,8 +289,9 @@ export function ImageSetupField({ id, setting, disabled, onUse }: { id: string; 
         <button type="button" disabled={disabled || !usable || !changed} onClick={use}>
           {words.imageSetup.save}
         </button>
-        {imageSetupOf(setting) && <CopyButton text={sandboxFileText(setting)} label={words.imageSetup.copyFile(SANDBOX_FILE)} />}
+        {imageSetupOf(savedSetting) && <CopyButton text={sandboxFileText(savedSetting)} label={words.imageSetup.copyFile(SANDBOX_FILE)} />}
       </div>
+      {confirmation}
     </div>
   );
 }
@@ -429,6 +448,9 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
   );
 }
 
+/** Which control of a sandbox's settings proposed the change waiting for confirmation, so the warning sits right under it. */
+export type SandboxChangeOrigin = "header" | "work" | "base-image" | "image-setup";
+
 /**
  * The state of a sandbox switch: what it is set to, the change waiting on the owner where one starts conversations
  * afresh, and the kind of sandbox this computer gives and what it keeps the agents from. Shared by the room's
@@ -448,9 +470,21 @@ export function useSandboxSwitch({
   /** What starts afresh on a change: the agents or conversations at work. */
   startsAfresh: string[];
 }) {
-  const { shown, change, pending, confirm, keep } = useChangeStartingAfresh(setting, send);
+  const { shown, saved, change, pending, confirm: confirmChange, keep: keepChange } = useChangeStartingAfresh(setting, send);
   const [askingToShareKernel, setAskingToShareKernel] = useState(false);
-  const choose = (sandbox: SandboxSetting) => change(sandbox, startsAfresh, narrowsSandbox(setting, sandbox));
+  const [pendingOrigin, setPendingOrigin] = useState<SandboxChangeOrigin | null>(null);
+  const choose = (sandbox: SandboxSetting, origin: SandboxChangeOrigin = "header") => {
+    setPendingOrigin(startsAfresh.length > 0 ? origin : null);
+    change(sandbox, startsAfresh, narrowsSandbox(setting, sandbox));
+  };
+  const confirm = () => {
+    setPendingOrigin(null);
+    confirmChange();
+  };
+  const keep = () => {
+    setPendingOrigin(null);
+    keepChange();
+  };
   const reasons = check ? reasonsOf(check) : [];
   const turnsOn = check !== null && reasons.length === 0;
   const reasonsId = `${id}-sandbox-reasons`;
@@ -459,14 +493,14 @@ export function useSandboxSwitch({
   const withoutSelinux = outsideSelinux(check);
   const turn = (on: boolean) => {
     setAskingToShareKernel(on && kernelShared);
-    if (!on || !kernelShared) choose({ ...shown, on, allowsSharedKernel: false });
+    if (!on || !kernelShared) choose({ ...shown, on, allowsSharedKernel: false }, "header");
   };
   const turnOnSharingKernel = () => {
     setAskingToShareKernel(false);
-    choose({ ...shown, on: true, allowsSharedKernel: true });
+    choose({ ...shown, on: true, allowsSharedKernel: true }, "header");
   };
   return {
-    shown, pending, confirm, keep, choose, turn,
+    shown, saved, pending, pendingOrigin: pending ? pendingOrigin : null, confirm, keep, choose, turn,
     reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux,
     askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel,
     startsAfresh, check,
@@ -553,12 +587,14 @@ export function WorkFreelyField({
   pending,
   choose,
   stillAsks,
+  confirmation = null,
 }: {
   id: string;
   shown: SandboxSetting;
   pending: SandboxSwitchControl["pending"];
   choose: SandboxSwitchControl["choose"];
   stillAsks: string;
+  confirmation?: ReactNode;
 }) {
   return (
     <div className="room-sandbox-work">
@@ -568,7 +604,7 @@ export function WorkFreelyField({
           name={`${id}-sandbox-work`}
           checked={shown.workFreely}
           disabled={pending !== null}
-          onChange={() => choose({ ...shown, workFreely: true })}
+          onChange={() => choose({ ...shown, workFreely: true }, "work")}
         />
         {words.workFreely}
       </label>
@@ -578,10 +614,11 @@ export function WorkFreelyField({
           name={`${id}-sandbox-work`}
           checked={!shown.workFreely}
           disabled={pending !== null}
-          onChange={() => choose({ ...shown, workFreely: false })}
+          onChange={() => choose({ ...shown, workFreely: false }, "work")}
         />
         {stillAsks}
       </label>
+      {confirmation}
     </div>
   );
 }
@@ -629,11 +666,19 @@ export function SandboxSwitch({
   whileOff?: ReactNode;
 }) {
   const control = useSandboxSwitch({ id, setting, check, send, startsAfresh });
-  const { shown, pending, choose } = control;
+  const { shown, saved, pending, pendingOrigin, choose } = control;
+  const warning = pending ? (
+    <StartsAfreshWarning
+      text={startsAfreshText(control.startsAfresh, pending.narrows)}
+      onConfirm={control.confirm}
+      onKeep={control.keep}
+    />
+  ) : null;
   return (
     <fieldset className="room-field room-sandbox">
       <legend>{words.legend}</legend>
       <SandboxSwitchHeader id={id} control={control} switchWords={switchWords} setup={setup} whileOff={whileOff} />
+      {pendingOrigin === "header" && warning}
       {shown.on && (
         <>
           <NetworkChoice
@@ -643,7 +688,7 @@ export function SandboxSwitch({
             othersReachToo={switchWords.othersReachToo}
           />
           {activity}
-          <WorkFreelyField id={id} shown={shown} pending={pending} choose={choose} stillAsks={switchWords.stillAsks} />
+          <WorkFreelyField id={id} shown={shown} pending={pending} choose={choose} stillAsks={switchWords.stillAsks} confirmation={pendingOrigin === "work" ? warning : null} />
           {imageFile ?? (
             <>
               <BaseImageField
@@ -652,20 +697,21 @@ export function SandboxSwitch({
                 placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
                 kind={control.kind}
                 disabled={pending !== null}
-                onUse={(baseImage) => choose({ ...shown, baseImage })}
+                onUse={(baseImage) => choose({ ...shown, baseImage }, "base-image")}
+                confirmation={pendingOrigin === "base-image" ? warning : null}
               />
-              <ImageSetupField id={id} setting={shown} disabled={pending !== null} onUse={(setup) => choose({ ...shown, ...setup })} />
+              <ImageSetupField
+                id={id}
+                setting={shown}
+                savedSetting={saved}
+                disabled={pending !== null}
+                onUse={(setup) => choose({ ...shown, ...setup }, "image-setup")}
+                confirmation={pendingOrigin === "image-setup" ? warning : null}
+              />
             </>
           )}
           {folders}
         </>
-      )}
-      {pending && (
-        <StartsAfreshWarning
-          text={startsAfreshText(control.startsAfresh, pending.narrows)}
-          onConfirm={control.confirm}
-          onKeep={control.keep}
-        />
       )}
     </fieldset>
   );
