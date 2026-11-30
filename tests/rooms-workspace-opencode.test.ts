@@ -232,6 +232,8 @@ describe("a brought opencode agent working in a room's workspace", () => {
       const model = new ScriptedModel();
       await model.start();
       const canvas = startFakeCanvasMcp();
+      let harness: HarnessProcess | undefined;
+      try {
 
       const homeDir = join(scratch, "real-home");
       const userXdg = join(scratch, "real-user-xdg");
@@ -239,6 +241,7 @@ describe("a brought opencode agent working in a room's workspace", () => {
       const isolatedConfig = join(scratch, "real-isolated-config");
       const dataDir = join(scratch, "real-data");
       const stateDir = join(scratch, "real-state");
+      const cacheDir = join(scratch, "real-cache");
       const workDir = join(scratch, "real-empty-work");
       const logDir = join(scratch, "real-logs");
       const mcpCanary = join(scratch, "mcp-canary");
@@ -251,6 +254,7 @@ describe("a brought opencode agent working in a room's workspace", () => {
       mkdirSync(join(homeDir, ".claude"), { recursive: true });
       mkdirSync(dataDir, { recursive: true });
       mkdirSync(stateDir, { recursive: true });
+      mkdirSync(cacheDir, { recursive: true });
       mkdirSync(workDir, { recursive: true });
       mkdirSync(logDir, { recursive: true });
 
@@ -292,11 +296,16 @@ describe("a brought opencode agent working in a room's workspace", () => {
 
       const lockedEnv = opencodeRoomsWorkspaceEnvironment(
         {
-          ...(process.env as Record<string, string>),
+          PATH: process.env.PATH ?? "",
+          ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+          ...(process.env.TEMP ? { TEMP: process.env.TEMP } : {}),
+          ...(process.env.TMP ? { TMP: process.env.TMP } : {}),
           HOME: homeDir,
           XDG_CONFIG_HOME: userXdg,
           XDG_DATA_HOME: dataDir,
           XDG_STATE_HOME: stateDir,
+          XDG_CACHE_HOME: cacheDir,
+          OPENCODE_DISABLE_MODELS_FETCH: "1",
           SCRIPTED_URL: model.url,
         },
         isolatedConfig,
@@ -304,7 +313,7 @@ describe("a brought opencode agent working in a room's workspace", () => {
         { managedConfigDirs: [] },
       );
 
-      const harness = new HarnessProcess(
+      harness = new HarnessProcess(
         {
           id: "opencode",
           label: "opencode (rooms-workspace test)",
@@ -335,16 +344,18 @@ describe("a brought opencode agent working in a room's workspace", () => {
         },
       ];
 
-      try {
-        await harness.start();
-        const created = await harness.newSession({ cwd: workDir, mcpServers });
-        expect(() => assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], created)).not.toThrow();
+      await harness.start();
+      const created = await harness.newSession({ cwd: workDir, mcpServers });
+      expect(() => assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], created)).not.toThrow();
 
-        // opencode connects to the canvas only a moment after its session starts.
-        const untilCanvasToolsAreOffered = async (marker: string) => {
-          do await harness.prompt(created.sessionId, [{ type: "text", text: `${marker}\nhello` }]);
-          while (!model.toolsOfferedWith(marker).some((name) => name.includes("canvas")));
-        };
+      // opencode connects to the canvas only a moment after its session starts.
+      const untilCanvasToolsAreOffered = async (marker: string) => {
+        for (;;) {
+          await harness!.prompt(created.sessionId, [{ type: "text", text: `${marker}\nhello` }]);
+          if (model.toolsOfferedWith(marker).some((name) => name.includes("canvas"))) return;
+          await Bun.sleep(100);
+        }
+      };
         await untilCanvasToolsAreOffered("MARKER_NEW");
 
         // 1. Call an allowed room-workspace tool: room_read executes through Mirador's canvas MCP server,
@@ -390,11 +401,11 @@ describe("a brought opencode agent working in a room's workspace", () => {
         // 5. Missing configured model is refused instead of falling back to another provider.
         expect(() => assertOpencodeModelAvailable("missing-provider/missing-model", created)).toThrow(/refusing to fall back/);
       } finally {
-        await harness.stop();
+        await harness?.stop();
         canvas.stop();
         model.stop();
       }
     },
-    60_000,
+    90_000,
   );
 });

@@ -5,7 +5,7 @@ import { refused, type FileChange } from "../sandbox/in-vm/workspace-files.ts";
 import type { WorkspacePlace } from "./workspace-place.ts";
 
 const MOST_DIFF_CHARACTERS = 120_000;
-const DIFF_TIMEOUT_MS = 500;
+const DIFF_TIMEOUT_MS = 5_000;
 
 /** The most lines of a file a change may take out and put in: more would take long to compare, and nobody reads them through. */
 const MOST_LINES_CHANGED = 1_200;

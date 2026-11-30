@@ -10,7 +10,7 @@ import { CANVAS_SERVER_NAME, findOpencode, opencodeCanvasPlugin } from "./harnes
 /** Config keys carried from the user's opencode setup: model choice and provider definitions alone. */
 const CARRIED_KEYS = ["model", "provider", "providers", "enabled_providers", "disabled_providers"] as const;
 const CONFIG_FILENAMES = ["config.json", "opencode.json", "opencode.jsonc"] as const;
-const VERSION_TIMEOUT_MS = 5_000;
+const VERSION_TIMEOUT_MS = 20_000;
 
 export const OPENCODE_EXPECTED_MODEL_ENV = "MIRADOR_OPENCODE_EXPECTED_MODEL";
 
