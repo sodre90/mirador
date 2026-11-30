@@ -8,13 +8,22 @@ export const HELD_FOR_OWNER_MS = 30_000;
 /** Whose request a held connection is: the conversation's that asked, or the agent's brought into the room whose VM it came from. */
 export type Asker = Pick<NetworkQuestion, "conversationId" | "broughtAgent">;
 
+/** Who works in a sandbox: the conversations of it, and the agents people brought into its room. */
+export interface SandboxMembers {
+  /** Whether the conversation is one of the sandbox's, whose commands the name in its proxy address may be. */
+  belongs(owner: SandboxOwner, conversationId: string): boolean;
+  /** Whether the agent is still brought into the sandbox's room, as its VM outlives its taking out for a moment. */
+  broughtInto(owner: SandboxOwner, agentId: string): boolean;
+}
+
 /**
- * Whose request a connection is, where it can be told: an agent brought into the room has a VM of its own, and a
- * conversation names itself in its proxy address, which counts only where it is one of the sandbox's.
+ * Whose request a connection is, where it can be told: an agent brought into the room has a VM of its own, which counts
+ * while it is still in the room, and a conversation names itself in its proxy address, which counts only where it is
+ * one of the sandbox's.
  */
-export function askerOf(owner: SandboxOwner, broughtAgent: string | null, named: string | null, belongs: (owner: SandboxOwner, conversationId: string) => boolean): Asker | null {
-  if (broughtAgent !== null) return { conversationId: null, broughtAgent };
-  return named !== null && belongs(owner, named) ? { conversationId: named, broughtAgent: null } : null;
+export function askerOf(owner: SandboxOwner, broughtAgent: string | null, named: string | null, members: SandboxMembers): Asker | null {
+  if (broughtAgent !== null) return members.broughtInto(owner, broughtAgent) ? { conversationId: null, broughtAgent } : null;
+  return named !== null && members.belongs(owner, named) ? { conversationId: named, broughtAgent: null } : null;
 }
 
 interface Asking {
@@ -90,6 +99,14 @@ export class NetworkQuestions {
   conversationsLeft(conversationIds: string[]) {
     const leaving = new Set(conversationIds);
     [...this.asking].filter(([, { question }]) => question.conversationId !== null && leaving.has(question.conversationId)).forEach(([key]) => this.settle(key, "reach-changed"));
+  }
+
+  /**
+   * The agent someone brought into the owner's room was taken out of it: its questions go, and the connections waiting
+   * on them are looked at again, as no longer the room's to ask for.
+   */
+  broughtAgentLeft(owner: SandboxOwner, agentId: string) {
+    [...this.asking].filter(([, { question }]) => isOf(question, owner) && question.broughtAgent === agentId).forEach(([key]) => this.settle(key, "reach-changed"));
   }
 
   all(): NetworkQuestion[] {

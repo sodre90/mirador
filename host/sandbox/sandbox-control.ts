@@ -47,6 +47,8 @@ export interface SandboxControl {
   networkChanged(owner: SandboxOwner): void;
   /** The conversations' agents work in the sandbox no longer, moved out to this computer: what they asked of it goes. */
   conversationsLeft(conversationIds: string[]): void;
+  /** The agent someone brought was taken out of the room: what its VM asked of the owner goes. */
+  broughtAgentLeft(owner: SandboxOwner, agentId: string): void;
 }
 
 export const NO_SANDBOX_CONTROL: SandboxControl = {
@@ -65,6 +67,7 @@ export const NO_SANDBOX_CONTROL: SandboxControl = {
   turnEnded: async () => {},
   networkChanged: () => {},
   conversationsLeft: () => {},
+  broughtAgentLeft: () => {},
 };
 
 /**

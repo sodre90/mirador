@@ -1845,6 +1845,7 @@ export class RoomService implements RoomRules, TurnListener {
       }
     }
     this.store.removeBroughtAgent(room.id, agent.profileId);
+    this.sandboxes.broughtAgentLeft(roomSandbox(room.id), agent.profileId);
     if (agent.brought?.workspace !== undefined || heldForOrBy.length > 0) this.waitingChanged(room.id);
   }
 

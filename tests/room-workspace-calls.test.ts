@@ -215,6 +215,7 @@ describe("a brought agent in a sandboxed room", () => {
     store.saveProfile({ ...profile("p1", "Builder"), environment: "ANTHROPIC_API_KEY=sk-ant-builder" });
     const started: BroughtCallInSandbox[] = [];
     const stopped: string[] = [];
+    const left: string[] = [];
     const looked: string[] = [];
     const networkTold: string[] = [];
     rooms.keepsSandboxesWith({
@@ -226,6 +227,7 @@ describe("a brought agent in a sandboxed room", () => {
         return { command: commandHere(call.command), environment: {} };
       },
       stopBrought: async (owner, agent) => void stopped.push(`${ownerKey(owner)} ${agent}`),
+      broughtAgentLeft: (owner, agent) => void left.push(`${ownerKey(owner)} ${agent}`),
       turnEnded: async (owner) => void looked.push(ownerKey(owner)),
       networkChanged: (owner) => void networkTold.push(`${ownerKey(owner)} ${store.findRoom(owner.id)!.sandbox.network}`),
     });
@@ -233,7 +235,7 @@ describe("a brought agent in a sandboxed room", () => {
     rooms.answerWorkspace(room.id, agentId, "allow", ownerId);
     stopped.splice(0);
     networkTold.splice(0);
-    return { ...machine, started, stopped, looked, networkTold, its: `room:${room.id} ${agentId}` };
+    return { ...machine, started, stopped, left, looked, networkTold, its: `room:${room.id} ${agentId}` };
   }
 
   test("has its calls done in its own VM of the sandbox, and nothing on this computer where the sandbox can't run", async () => {
@@ -328,6 +330,18 @@ describe("a brought agent in a sandboxed room", () => {
     const moved = await sandboxedRoom(freely);
     moved.rooms.setWorkspace(moved.room.id, "w2");
     expect(moved.stopped).toEqual([moved.its]);
+  });
+
+  test("taken out, what its VM held for the owner's answer goes with it, but not as its VM stops while it stays in the room", async () => {
+    const declined = await sandboxedRoom(freely);
+    declined.rooms.answerWorkspace(declined.room.id, declined.agentId, "decline", declined.ownerId);
+    expect([declined.stopped, declined.left]).toEqual([[declined.its], []]);
+    const moved = await sandboxedRoom(freely);
+    moved.rooms.setWorkspace(moved.room.id, "w2");
+    expect([moved.stopped, moved.left]).toEqual([[moved.its], []]);
+    const takenOut = await sandboxedRoom(freely);
+    takenOut.rooms.takeAgentOut(takenOut.room.id, takenOut.agentId, takenOut.ownerId);
+    expect(takenOut.left).toEqual([takenOut.its]);
   });
 
   test("the sandbox's held files are looked at once more as it answers its task", async () => {

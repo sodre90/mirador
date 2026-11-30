@@ -246,3 +246,34 @@ test("what it left running ends with its VM once its workspace is taken away", a
   };
   await expect.poll(stillTicking, { timeout: 60_000 }).toBe(false);
 });
+
+test("taken out while a connection of its VM waits for Ann's answer, what it asked of her goes with it", async () => {
+  const permissions = await openRoomSettings(ann, "Garden", "Permissions");
+  const closed = permissions.getByRole("radiogroup", { name: "Network" }).getByRole("radio", { name: "Only the model and Mirador" });
+  await closed.check();
+  await expect(closed).toBeChecked();
+  await permissions.getByRole("button", { name: "Close" }).click();
+  const agents = await openRoomSettings(ann, "Garden", "Agents");
+  const brought = agents.getByRole("list", { name: "Agents people brought" });
+  await brought.getByRole("button", { name: "Let Coder (Mia) work in this room's workspace" }).click();
+  await expect(brought.getByRole("button", { name: "Take this room's workspace away from Coder (Mia)" })).toBeVisible();
+  await agents.getByRole("button", { name: "Close" }).click();
+
+  api.callsWhenSaid.set("REACH OUT", `CALL mcp__canvas__room_run ${JSON.stringify({ command: "git ls-remote https://held.test/x.git 2>&1 || true" })}`);
+  await give("Coder (Mia)", "REACH OUT");
+  await callCard().getByRole("button", { name: "Allow" }).click({ timeout: 120_000 });
+  const approval = ann.locator(".room-network-approval:visible");
+  const needsYou = roomCard(ann, "Garden").locator(".waiting-pill", { hasText: "Needs you" });
+  await expect(approval.locator(".room-approval-asker")).toHaveText("Coder (Mia) wants to reach", { timeout: 120_000 });
+  await expect(approval.locator(".room-approval-detail")).toHaveText("held.test");
+  await expect(needsYou).toHaveCount(1);
+
+  const takingOut = await openRoomSettings(ann, "Garden", "Agents");
+  const stillBrought = takingOut.getByRole("list", { name: "Agents people brought" });
+  await stillBrought.getByRole("button", { name: "Take out Coder (Mia)" }).click();
+  await stillBrought.getByRole("button", { name: "Take out Coder (Mia)" }).click();
+  await expect(stillBrought).toHaveCount(0);
+  await takingOut.getByRole("button", { name: "Close" }).click();
+  await expect(approval).toHaveCount(0);
+  await expect(needsYou).toHaveCount(0);
+});

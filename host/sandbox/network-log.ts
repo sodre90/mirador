@@ -2,7 +2,7 @@ import { turnsReached, type SandboxConnection, type TurnNetwork } from "../../sh
 import { ownerKey, type SandboxOwner } from "../../shared/sandbox.ts";
 import type { EndedConnection, StartedConnection, Store } from "../store.ts";
 import type { ConnectionAsked, ConnectionLog } from "./network-proxy.ts";
-import { askerOf } from "./network-questions.ts";
+import { askerOf, type SandboxMembers } from "./network-questions.ts";
 
 /** How long what the proxies tell waits to be written with all told meanwhile: connections can come many a second. */
 const WRITTEN_AFTER_MS = 1_000;
@@ -23,8 +23,8 @@ export class SandboxNetworkLog {
 
   constructor(
     private readonly store: ConnectionsKept,
-    /** Whether the conversation is one of the sandbox's, whose commands the name in its proxy address may be. */
-    private readonly belongs: (owner: SandboxOwner, conversationId: string) => boolean,
+    /** Who works in the sandbox, whose its connections may be. */
+    private readonly members: SandboxMembers,
     /** Told, once what the proxies told is written, of each sandbox it was of and the conversations whose it was. */
     private readonly written: (owner: SandboxOwner, conversationIds: string[]) => void,
     private readonly now = Date.now,
@@ -38,7 +38,7 @@ export class SandboxNetworkLog {
     const started = ({ asker, method, host, port, path }: ConnectionAsked) => ({
       id: this.nextId++,
       owner,
-      conversationId: askerOf(owner, broughtAgent, asker, this.belongs)?.conversationId ?? null,
+      conversationId: askerOf(owner, broughtAgent, asker, this.members)?.conversationId ?? null,
       broughtAgent,
       startedAt: this.now(),
       method,

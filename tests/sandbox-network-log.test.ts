@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SandboxNetworkLog } from "../host/sandbox/network-log.ts";
 import type { ConnectionAsked } from "../host/sandbox/network-proxy.ts";
+import type { SandboxMembers } from "../host/sandbox/network-questions.ts";
 import { MOST_SANDBOX_CONNECTIONS_KEPT, Store } from "../host/store.ts";
 import { roomSandbox, workspaceSandbox, type SandboxOwner } from "../shared/sandbox.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
 
 const OWNER = workspaceSandbox("w1");
 const asked = (host: string, asker: string | null = "c1"): ConnectionAsked => ({ asker, method: "CONNECT", host, port: 443, path: null });
-const belongsToW1 = (owner: SandboxOwner, conversationId: string) => owner.id === "w1" && conversationId === "c1";
-const logOn = (store: Store, now = () => 1_000, written: (owner: SandboxOwner, conversationIds: string[]) => void = () => {}) => new SandboxNetworkLog(store, belongsToW1, written, now, 60_000);
+const membersOfW1: SandboxMembers = { belongs: (owner, conversationId) => owner.id === "w1" && conversationId === "c1", broughtInto: () => true };
+const logOn = (store: Store, now = () => 1_000, written: (owner: SandboxOwner, conversationIds: string[]) => void = () => {}) => new SandboxNetworkLog(store, membersOfW1, written, now, 60_000);
 const hostsOf = (store: Store, conversationId: string | null = null) => store.listSandboxConnections(OWNER, conversationId, 10_000).map(({ host }) => host);
 
 describe("what a sandbox's proxy tells of its connections", () => {
@@ -50,7 +51,7 @@ describe("what a sandbox's proxy tells of its connections", () => {
 
   test("is written on its own a moment after it is told, and nothing told once it stopped", async () => {
     const store = storeWithConversation();
-    const log = new SandboxNetworkLog(store, belongsToW1, () => {}, Date.now, 10);
+    const log = new SandboxNetworkLog(store, membersOfW1, () => {}, Date.now, 10);
     log.watchOf(OWNER, null).refused(asked("a.test"), "closed", "a.test");
     await Bun.sleep(100);
     expect(hostsOf(store)).toEqual(["a.test"]);

@@ -85,7 +85,7 @@ import { computersOwnOnLinux } from "./sandbox/podman.ts";
 import { appleEnginesHere, linuxEnginesHere } from "./sandbox/engines.ts";
 import { belongsToSandbox, Sandboxes } from "./sandbox/sandboxes.ts";
 import { SandboxNetworkLog } from "./sandbox/network-log.ts";
-import { askerOf, NetworkQuestions } from "./sandbox/network-questions.ts";
+import { askerOf, NetworkQuestions, type SandboxMembers } from "./sandbox/network-questions.ts";
 import { ALSO_REACHES_MOST } from "../shared/sandbox-places.ts";
 import type { SandboxControl } from "./sandbox/sandbox-control.ts";
 import { WorkspaceSandboxes } from "./workspace-sandbox.ts";
@@ -309,7 +309,10 @@ const belongsToSandboxOf = (owner: SandboxOwner, conversationId: string) => {
   const conversation = store.findConversation(conversationId);
   return conversation !== undefined && belongsToSandbox(conversation, owner);
 };
-const sandboxNetworkLog = new SandboxNetworkLog(store, belongsToSandboxOf, (owner, conversationIds) => hub.broadcast({ type: "sandbox.network-written", owner, conversationIds }));
+const broughtIntoSandboxOf = (owner: SandboxOwner, agentId: string) =>
+  owner.kind === "room" && (store.findRoom(owner.id)?.agents ?? []).some((agent) => agent.profileId === agentId && agent.brought);
+const sandboxMembers: SandboxMembers = { belongs: belongsToSandboxOf, broughtInto: broughtIntoSandboxOf };
+const sandboxNetworkLog = new SandboxNetworkLog(store, sandboxMembers, (owner, conversationIds) => hub.broadcast({ type: "sandbox.network-written", owner, conversationIds }));
 const networkQuestions = new NetworkQuestions({
   allow: (owner, place) => {
     const setting = sandboxSettingOf(owner);
@@ -369,7 +372,7 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
   networkWatchOf: (owner, broughtAgent) => ({
     ...sandboxNetworkLog.watchOf(owner, broughtAgent),
     held: (asked, refusal, place) => {
-      const asker = askerOf(owner, broughtAgent, asked.asker, belongsToSandboxOf);
+      const asker = askerOf(owner, broughtAgent, asked.asker, sandboxMembers);
       return asker ? networkQuestions.held(owner, asker, asked, refusal, place) : Promise.resolve("not-asked");
     },
   }),
@@ -398,6 +401,7 @@ const sandboxControl: SandboxControl = {
     return sandboxes.ownerLeft(owner);
   },
   conversationsLeft: (conversationIds) => networkQuestions.conversationsLeft(conversationIds),
+  broughtAgentLeft: (owner, agentId) => networkQuestions.broughtAgentLeft(owner, agentId),
   ownerGone: (owner) => {
     sandboxFolders.ownerGone(owner);
     networkQuestions.reachChanged(owner, undefined);

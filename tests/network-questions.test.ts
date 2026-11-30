@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NetworkQuestions, askerOf, type NetworkQuestionsHost } from "../host/sandbox/network-questions.ts";
+import { NetworkQuestions, askerOf, type NetworkQuestionsHost, type SandboxMembers } from "../host/sandbox/network-questions.ts";
 import { workspaceSandbox, roomSandbox, NO_SANDBOX, type SandboxSetting } from "../shared/sandbox.ts";
 import type { ConnectionAsked } from "../host/sandbox/network-proxy.ts";
 
@@ -152,14 +152,32 @@ describe("the owner's questions about places a sandbox's connection was refused"
     expect(await settled(agent)).toBe("waiting");
     expect(await settled(conversation)).toBe("waiting");
   });
+
+  test("an agent taken out of the room takes its own away there, and its connections are looked at again", async () => {
+    const { questions, told } = questionsWith();
+    const mias = { conversationId: null, broughtAgent: "mias-coder" };
+    const own = questions.held(roomSandbox("r1"), mias, asked("a.test"), "closed", "a.test");
+    const anotherAgent = questions.held(roomSandbox("r1"), { conversationId: null, broughtAgent: "bens-coder" }, asked("a.test"), "closed", "a.test");
+    const anotherRoom = questions.held(roomSandbox("r2"), mias, asked("a.test"), "closed", "a.test");
+    const conversation = questions.held(roomSandbox("r1"), C1, asked("a.test"), "closed", "a.test");
+    questions.broughtAgentLeft(roomSandbox("r1"), "mias-coder");
+    expect(await own).toBe("reach-changed");
+    expect(await settled(anotherAgent)).toBe("waiting");
+    expect(await settled(anotherRoom)).toBe("waiting");
+    expect(await settled(conversation)).toBe("waiting");
+    expect(questions.all().map(({ owner, broughtAgent }) => [owner.id, broughtAgent])).toEqual([["r1", "bens-coder"], ["r2", "mias-coder"], ["r1", null]]);
+    expect(told.changed.at(-1)).toEqual([]);
+    expect([...questions.conversationsAsking()]).toEqual(["c1"]);
+  });
 });
 
 describe("whose request a connection is", () => {
-  test("is a brought agent's by its VM, else the conversation its proxy address names where it is one of the sandbox's", () => {
-    const belongs = (_owner: unknown, conversationId: string) => conversationId === "c1";
-    expect(askerOf(OWNER, "mias-coder", "c1", belongs)).toEqual({ conversationId: null, broughtAgent: "mias-coder" });
-    expect(askerOf(OWNER, null, "c1", belongs)).toEqual({ conversationId: "c1", broughtAgent: null });
-    expect(askerOf(OWNER, null, "c9", belongs)).toBeNull();
-    expect(askerOf(OWNER, null, null, belongs)).toBeNull();
+  test("is a brought agent's by its VM while it is still in the room, else the conversation its proxy address names where it is one of the sandbox's", () => {
+    const members: SandboxMembers = { belongs: (_owner, conversationId) => conversationId === "c1", broughtInto: (_owner, agentId) => agentId === "mias-coder" };
+    expect(askerOf(OWNER, "mias-coder", "c1", members)).toEqual({ conversationId: null, broughtAgent: "mias-coder" });
+    expect(askerOf(OWNER, "taken-out", "c1", members)).toBeNull();
+    expect(askerOf(OWNER, null, "c1", members)).toEqual({ conversationId: "c1", broughtAgent: null });
+    expect(askerOf(OWNER, null, "c9", members)).toBeNull();
+    expect(askerOf(OWNER, null, null, members)).toBeNull();
   });
 });
