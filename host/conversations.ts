@@ -739,18 +739,32 @@ export class ConversationService {
     };
   }
 
-  /** Claude Code's own conversations on a profile that keeps the prompt cache warm, but not a room's agents' or side chats, which the user isn't away from. */
+  /** Claude Code's own conversations on a profile that keeps the prompt cache warm, but not a room's agents', side chats, or delegated conversations, which the user isn't away from. */
   private keepsCacheWarm(conversationId: string) {
     const conversation = this.store.findConversation(conversationId);
     const profile = conversation?.profileId == null ? undefined : this.store.findProfile(conversation.profileId);
-    return conversation?.harness === "claude" && profile?.keepCacheWarm === true && !worksForARoom(conversation) && conversation.sideChatOf === undefined;
+    return (
+      conversation?.harness === "claude" &&
+      profile?.keepCacheWarm === true &&
+      !worksForARoom(conversation) &&
+      conversation.sideChatOf === undefined &&
+      conversation.startedBy === undefined
+    );
   }
 
-  /** Idle on the session already open, with nothing on its way in or waiting on the user. */
+  /** Idle on the session already open, with nothing on its way in, waiting on the user, or resumed in a terminal. */
   private mayKeepCacheWarmNow(conversationId: string) {
     const runtime = this.runtimes.get(conversationId);
     if (this.stopping || !runtime?.harness || !runtime.sessionId || !this.keepsCacheWarm(conversationId)) return false;
-    const busy = runtime.running || runtime.outsideTurn || this.holdsQueue(runtime) || runtime.queuedMessages.length > 0 || runtime.pendingPermissions.size > 0;
+    const busy =
+      runtime.running ||
+      runtime.outsideTurn ||
+      this.holdsQueue(runtime) ||
+      runtime.queuedMessages.length > 0 ||
+      runtime.pendingPermissions.size > 0 ||
+      this.terminalActivity.has(conversationId) ||
+      this.terminalWork.pending(conversationId) ||
+      this.catchingUpWithTerminal.has(conversationId);
     return !busy && this.asyncTasks.in(conversationId).length === 0;
   }
 
@@ -2017,6 +2031,8 @@ export class ConversationService {
     this.runtimes.delete(conversationId);
     this.statusOverrides.delete(conversationId);
     this.terminalActivity.delete(conversationId);
+    this.terminalWork.caughtUp(conversationId);
+    this.promptCacheKeepAlive.disarm(conversationId);
     this.contextUsage.delete(conversationId);
     this.stopReadingCredits(conversationId);
     this.unseenTurnEnds.delete(conversationId);

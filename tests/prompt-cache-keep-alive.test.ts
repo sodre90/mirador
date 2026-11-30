@@ -1,6 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ModelRequest } from "../host/claude-requests.ts";
+import { loadConfig } from "../host/config.ts";
+import { ConversationService } from "../host/conversations.ts";
+import { Hub } from "../host/hub.ts";
 import { KEEP_WARM_EVERY_MS, keepAlivesWorth, overheadOf, PromptCacheKeepAlive, type KeepAliveClock, type KeepAliveHost } from "../host/prompt-cache-keep-alive.ts";
+import { Store } from "../host/store.ts";
+import { SystemNotifications } from "../host/system-notifications.ts";
+import type { TerminalActivity } from "../shared/model.ts";
+
+const scratch = mkdtempSync(join(tmpdir(), "prompt-cache-keep-alive-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const K = 1_000;
 const MINUTE = 60_000;
@@ -126,5 +138,83 @@ describe("keeping the prompt cache warm", () => {
     await gone.clock.runUntil(60 * MINUTE);
     expect(gone.sent).toEqual(slots(1));
     expect(gone.keepAlive.keptWarm("c")).toEqual({ lastAt: KEEP_WARM_EVERY_MS, count: 1 });
+  });
+});
+
+describe("ConversationService keep-alive eligibility", () => {
+  function serviceWithWarmProfile() {
+    const store = new Store(":memory:");
+    const project = join(scratch, `project-${crypto.randomUUID()}`);
+    mkdirSync(project);
+    store.saveProfile({
+      id: "p1",
+      name: "Warm Claude",
+      harness: "claude",
+      environment: "",
+      prelaunch: "",
+      model: null,
+      mode: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      pluginsOff: [],
+      keepCacheWarm: true,
+      createdAt: 1,
+    });
+    store.insertWorkspace({ id: "w1", name: "proj", path: project, defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1 });
+    const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) });
+    const conversations = new ConversationService(store, new Hub(), config, {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+    const internals = conversations as unknown as {
+      runtime(conversationId: string): object;
+      keepsCacheWarm(conversationId: string): boolean;
+      mayKeepCacheWarmNow(conversationId: string): boolean;
+      terminalActivity: Map<string, TerminalActivity>;
+      terminalWork: { seen(id: string, activity: TerminalActivity | null): boolean; caughtUp(id: string): void };
+      catchingUpWithTerminal: Set<string>;
+    };
+    const openSession = (conversationId: string) => {
+      Object.assign(internals.runtime(conversationId), { harness: {}, sessionId: Promise.resolve("ses_1") });
+    };
+    return { store, conversations, internals, openSession };
+  }
+
+  test("excludes conversations started by a plugin's tool from keeping the prompt cache warm", () => {
+    const { store, conversations, internals, openSession } = serviceWithWarmProfile();
+    const caller = conversations.create("w1", { harness: "claude", profileId: "p1" });
+    const delegated = conversations.create("w1", { harness: "claude", profileId: "p1" });
+    store.recordStartedBy(delegated.id, { conversationId: caller.id, plugin: "fanout" });
+    openSession(caller.id);
+    openSession(delegated.id);
+
+    expect(internals.keepsCacheWarm(caller.id)).toBe(true);
+    expect(internals.mayKeepCacheWarmNow(caller.id)).toBe(true);
+    expect(internals.keepsCacheWarm(delegated.id)).toBe(false);
+    expect(internals.mayKeepCacheWarmNow(delegated.id)).toBe(false);
+  });
+
+  test("skips keep-alives while a session is open in a terminal or catching up from terminal turns", () => {
+    const { conversations, internals, openSession } = serviceWithWarmProfile();
+    const conversation = conversations.create("w1", { harness: "claude", profileId: "p1" });
+    openSession(conversation.id);
+
+    expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(true);
+
+    internals.terminalActivity.set(conversation.id, "idle");
+    expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(false);
+
+    internals.terminalActivity.set(conversation.id, "working");
+    internals.terminalWork.seen(conversation.id, "working");
+    expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(false);
+
+    internals.terminalActivity.delete(conversation.id);
+    expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(false);
+
+    internals.terminalWork.caughtUp(conversation.id);
+    internals.catchingUpWithTerminal.add(conversation.id);
+    expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(false);
+
+    internals.catchingUpWithTerminal.delete(conversation.id);
+    expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(true);
   });
 });
