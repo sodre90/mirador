@@ -1,7 +1,7 @@
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, chooseFromCanvasMore, createProfile, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseFromCanvasMore, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 import type { DesktopMenuMessage } from "../shared/desktop-menu.ts";
 
@@ -54,6 +54,7 @@ test("a plugin's item opens in a window of its own, which stays live and is titl
   await startConversation(page);
   await callCanvasTool(host, conversationId, "show_card", { title: "Hello", text: "First" });
   await expect(canvasView(page).locator("#title")).toHaveText("Hello");
+  await untilFramePainted(page, page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe"));
 
   const cardWindow = await popOut(page);
 
@@ -95,7 +96,9 @@ test("the tab's item opens in its own window too, and says when the item is dism
   await signIn(page, host);
   await page.goto(`${host.origin}/#/c/${conversationId}`);
   await callCanvasTool(host, conversationId, "track_steps", { title: "Release", steps: ["Build", "Ship"] });
-  await expect(page.locator(".checklist:visible .canvas-frame.plugin")).toHaveCount(1);
+  const checklistFrame = page.locator(".checklist:visible .canvas-frame.plugin iframe");
+  await expect(checklistFrame.contentFrame().locator("#text")).toHaveText("0 of 2 steps done");
+  await untilFramePainted(page, checklistFrame);
 
   const opened = page.context().waitForEvent("page");
   await openInOwnWindow(page);
@@ -129,6 +132,7 @@ test("inside the desktop app, the app opens the item's window, which tells the a
   await signIn(page, host);
   await page.goto(`${host.origin}/#/c/${conversationId}`);
   await expect(canvasView(page).locator("#title")).toHaveText("Renamed");
+  await untilFramePainted(page, page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe"));
   const pagesBefore = page.context().pages().length;
   await openInOwnWindow(page);
   await expect.poll(() => sentToApp("desktop-open-item-window")).toEqual([

@@ -404,7 +404,11 @@ export const findOnPageEntryText = async (page: Page) => `Find on this page${(aw
 /** The canvas bar's ⋯ menu, which holds what is done with what the canvas shows: find, export, its own window and clear, and what a narrow bar folds. */
 export async function openCanvasMore(page: Page) {
   await page.locator(".canvas-header:visible").getByRole("button", { name: "More" }).click();
-  return canvasMoreMenu(page);
+  const menu = canvasMoreMenu(page);
+  await expect(menu).toBeVisible();
+  // The menu sits over a sandboxed iframe in its own process; let the page paint it before a click lands on it.
+  await page.evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+  return menu;
 }
 
 export async function chooseFromCanvasMore(page: Page, entry: string) {

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, answerCanvasQuestion, callCanvasTool, chooseInSettings, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, callCanvasTool, chooseInSettings, signIn, startConversation, untilFramePainted } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -111,10 +111,15 @@ test("a preview that would squeeze its layout to fit beside the others takes its
     ],
   });
   await expect(options).toHaveCount(2);
-  const [light, dark, row] = await Promise.all([options.nth(0).boundingBox(), options.nth(1).boundingBox(), page.locator(".ask-options").boundingBox()]);
+  await expect
+    .poll(async () => {
+      const [light, dark] = await Promise.all([options.nth(0).boundingBox(), options.nth(1).boundingBox()]);
+      return light && dark ? dark.y - light.y : 0;
+    }, "so they stack")
+    .toBeGreaterThan(0);
+  const row = (await page.locator(".ask-options").boundingBox())!;
   const toolbarWidth = await preview(options.nth(0)).contentFrame().locator(".toolbar").evaluate((toolbar) => toolbar.scrollWidth);
-  expect(2 * toolbarWidth, "two toolbars don't fit side by side").toBeGreaterThan(row!.width);
-  expect(dark!.y, "so they stack").toBeGreaterThan(light!.y);
+  expect(2 * toolbarWidth, "two toolbars don't fit side by side").toBeGreaterThan(row.width);
   for (const option of await options.all()) {
     const heights = await preview(option).contentFrame().locator(".toolbar b").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
     expect(new Set(heights).size, "no item of the toolbar wraps").toBe(1);
@@ -202,6 +207,7 @@ test("a question's page and previews taller than the window show whole, so a whe
   await expect(context.contentFrame().getByText("The plan")).toBeVisible();
   await expect.poll(() => scrollsInside(context)).toBe(false);
   await expect.poll(() => scrollsInside(preview(page.locator(".ask-option").nth(1)))).toBe(false);
+  await untilFramePainted(page, context);
 
   const canvas = page.locator(".canvas-body");
   const { x, y, width } = (await context.boundingBox())!;
@@ -226,6 +232,8 @@ test("a page that scrolls inside itself keeps the wheel, and the canvas takes th
   const inner = insideThePage.locator("#inner");
   const canvas = page.locator(".canvas-body");
   await expect(inner).toBeVisible();
+  await expect(context, "the page has reported its size").toHaveAttribute("style", /height/);
+  await untilFramePainted(page, context);
   const scrollTop = () => canvas.evaluate((element) => element.scrollTop);
 
   await test.step("a box inside the page keeps the wheel, and the canvas stays where it is", async () => {

@@ -185,7 +185,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await expect.poll(() => isRunning(dialBefore!), { timeout: 15_000 }).toBe(false);
     await expect.poll(visitorsDials).toHaveLength(1);
     expect(visitorsDials()).not.toContain(dialBefore);
-    await visitor.reload();
+    await reloadFromRestartedHost(visitor);
     await expect(frame.locator(".room-timeline .room-entry .message")).toHaveText(["Hello through the tunnel"], { timeout: 60_000 });
     await composer.fill("Back after a restart");
     await composer.press("Enter");
@@ -195,7 +195,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
   await test.step("with the owner's machine restarted, the person's Mirador reaches the room through the same tunnel again", async () => {
     await owners.restart();
     await reloadFromRestartedHost(page);
-    await visitor.reload();
+    await reloadFromRestartedHost(visitor);
     await expect(frame.locator(".room-timeline .room-entry .message")).toHaveText(["Hello through the tunnel", "Back after a restart"], { timeout: 60_000 });
     await composer.fill("And after the owner's restart");
     await composer.press("Enter");

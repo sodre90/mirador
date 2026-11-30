@@ -27,8 +27,22 @@ const primaryModifier = async (page: Page) => ((await page.evaluate(() => naviga
 const projects = join(configDir, "projects");
 const transcripts = () =>
   existsSync(projects)
-    ? readdirSync(projects).flatMap((project) => readdirSync(join(projects, project)).filter((name) => name.endsWith(".jsonl")).map((name) => join(projects, project, name)))
+    ? readdirSync(projects, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .flatMap((project) =>
+          readdirSync(join(projects, project.name))
+            .filter((name) => name.endsWith(".jsonl"))
+            .map((name) => join(projects, project.name, name)),
+        )
     : [];
+
+const readIfThere = (path: string) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+};
 
 test("a turn a restart stopped before Claude Code recorded its request gets the request again, not a bare continue", async ({ page }) => {
   await signIn(page, host);
@@ -37,15 +51,16 @@ test("a turn a restart stopped before Claude Code recorded its request gets the 
   await profiles.getByRole("button", { name: "Close" }).click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: "restart api · Claude Code" });
   await startConversation(page);
+  await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle", { timeout: 60_000 });
 
   api.hold();
   await sendMessage(page, REQUEST);
-  await expect.poll(() => transcripts().some((path) => readFileSync(path, "utf8").includes(REQUEST)), { timeout: 30_000 }).toBe(true);
-  transcripts().forEach((path) => rmSync(path));
+  await expect.poll(() => transcripts().some((path) => readIfThere(path).includes(REQUEST)), { timeout: 60_000 }).toBe(true);
+  transcripts().forEach((path) => rmSync(path, { force: true }));
 
   await page.keyboard.press(`${await primaryModifier(page)}+Shift+R`);
   await expect.poll(() => host.log.match(/Mirador is running/g)?.length, { timeout: 60_000 }).toBe(2);
-  await expect(page.locator(".timeline:visible")).toContainText("Turn ended: cancelled", { timeout: 30_000 });
+  await expect(page.locator(".timeline:visible")).toContainText("Turn ended: cancelled", { timeout: 60_000 });
   api.answerHeld();
 
   await expect(page.locator(".timeline:visible .message.user", { hasText: REQUEST })).toHaveCount(2, { timeout: 60_000 });

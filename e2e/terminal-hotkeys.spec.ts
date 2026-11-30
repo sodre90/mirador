@@ -112,6 +112,7 @@ test("on macOS the cmux and iTerm2 keys split side by side and stacked, move bet
 
   await test.step("⌘W on a split running a command asks first: Esc keeps it, Enter ends it", async () => {
     await page.locator(".terminal-pane .terminal-splits.shown .xterm").nth(1).click();
+    await expect(typingInto(page, 1)).toBeFocused();
     await keepShellBusy(page, screenOf(page, 1));
     await page.keyboard.press("Meta+W");
     const confirm = page.getByRole("button", { name: "Confirm: Close terminal 2", exact: true });
@@ -122,6 +123,7 @@ test("on macOS the cmux and iTerm2 keys split side by side and stacked, move bet
     await expect(splits(page)).toHaveCount(2);
 
     await page.locator(".terminal-pane .terminal-splits.shown .xterm").nth(1).click();
+    await expect(typingInto(page, 1)).toBeFocused();
     await page.keyboard.press("Meta+W");
     await expect(confirm).toBeFocused();
     await page.keyboard.press("Enter");
@@ -130,6 +132,7 @@ test("on macOS the cmux and iTerm2 keys split side by side and stacked, move bet
 
   await test.step("⌘W on the only terminal of a tab running a command arms the tab's close", async () => {
     await page.locator(".terminal-pane .terminal-splits.shown .xterm").click();
+    await expect(typingInto(page, 0)).toBeFocused();
     await keepShellBusy(page, screenOf(page, 0));
     await page.keyboard.press("Meta+W");
     const closeTab = page.locator(".terminal-tab.active .close-tab");
@@ -149,8 +152,10 @@ test("on macOS the cmux and iTerm2 keys split side by side and stacked, move bet
     await newTab.click();
     await expect(tabs(page)).toHaveCount(2);
     await page.locator(".terminal-pane .terminal-splits.shown .xterm").click();
+    await expect(typingInto(page, 0)).toBeFocused();
     await page.keyboard.press("Meta+D");
     await expect(splits(page)).toHaveCount(2);
+    await expect(typingInto(page, 1)).toBeFocused();
     await keepShellBusy(page, screenOf(page, 1));
     await tabs(page).nth(1).click({ button: "middle" });
     const closeTab = page.locator(".terminal-tab.active .close-tab");

@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn, whatItMeans } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn, untilFramePainted, whatItMeans } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -213,6 +213,7 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
 
     await mia.keyboard.press("Escape");
     await expect(workPanel(mia)).toHaveCount(0);
+    await untilFramePainted(mia, mia.locator(".invited-room .machine-frame.shown"));
 
     await miasAnswer.getByRole("button", { name: "Open thread" }).click();
     const miasThread = miasRoom.locator(".room-thread");
@@ -223,6 +224,7 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
     await expect(workPanel(mia).locator(".brought-task-sent.jumped")).toContainText("Weeded the beds");
     await workPanel(mia).getByRole("button", { name: "Close its work" }).click();
     await expect(workPanel(mia)).toHaveCount(0);
+    await untilFramePainted(mia, mia.locator(".invited-room .machine-frame.shown"));
     await miasThread.getByRole("button", { name: "Close thread" }).click();
 
     await miasRoom.locator(".room-header .agent-chip", { hasText: "Coder (Mia)" }).getByRole("button").click();

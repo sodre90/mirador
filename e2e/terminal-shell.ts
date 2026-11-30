@@ -63,6 +63,7 @@ export const busyCommandName = "bun";
  * no command running.
  */
 export async function keepShellBusy(page: Page, screen: Locator) {
+  await expect(screen).toContainText(promptMark);
   await page.keyboard.type("bun -e 'console.log(`busy-${6 * 7}`); setTimeout(() => {}, 30000)'\n");
   await expect(screen).toContainText("busy-42");
 }

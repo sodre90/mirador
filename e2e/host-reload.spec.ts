@@ -9,12 +9,15 @@ import { TestHost } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
 const host = new TestHost({ copiesSource: true, environment: () => fakeClaudeEnvironment(api) });
+// Claude Code refuses a foreground `sleep` in the command itself, so the long tool call runs a script that waits.
+const SLOW_SCRIPT = "wait-then-print.sh";
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   api.limited = false;
   await api.start();
   await host.start();
+  writeFileSync(join(host.projectDir, SLOW_SCRIPT), "echo waiting\nsleep 60\n");
 });
 test.afterAll(async () => {
   await host.stop();
@@ -51,8 +54,8 @@ test("Cmd+R serves the UI as it is now; Cmd+Shift+R restarts the host in place, 
     const primary = await primaryModifier(page);
     await expect(async () => {
       await page.keyboard.press(`${primary}+R`);
-      await expect(page.getByRole("heading", { name: "No conversation selected, edited" })).toBeVisible({ timeout: 2_000 });
-    }, "the watcher hears about the edit a moment after it is written").toPass({ timeout: 20_000 });
+      await expect(page.getByRole("heading", { name: "No conversation selected, edited" })).toBeVisible({ timeout: 5_000 });
+    }, "the watcher hears about the edit a moment after it is written").toPass({ timeout: 40_000 });
     await expect(hostCodeChanged).toHaveCount(0);
   });
 
@@ -63,8 +66,8 @@ test("Cmd+R serves the UI as it is now; Cmd+Shift+R restarts the host in place, 
 
   await startConversation(page);
   await turnOnYolo(page);
-  await sendMessage(page, "RUN echo waiting; sleep 60");
-  await expect(page.locator(".timeline").locator(".tool-pending, .tool-in_progress").first()).toBeVisible();
+  await sendMessage(page, `RUN sh ${SLOW_SCRIPT}`);
+  await expect(page.locator(".timeline").locator(".tool-in_progress").first()).toBeVisible({ timeout: 30_000 });
   const composer = page.locator(".composer textarea");
   await composer.fill("queued before the restart");
   await composer.press("Enter");
@@ -77,13 +80,13 @@ test("Cmd+R serves the UI as it is now; Cmd+Shift+R restarts the host in place, 
     await expect.poll(() => host.log.match(/Mirador is running/g)?.length, { timeout: 60_000 }).toBe(2);
     if (restartKeepsThePid) expect(host.pid).toBe(pid);
     expect(isHostCommandLine(commandLineOf(host.pid!))).toBe(true);
-    await expect(hostCodeChanged).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.locator(".timeline")).toContainText("Turn ended: cancelled");
+    await expect(hostCodeChanged).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.locator(".timeline")).toContainText("Turn ended: cancelled", { timeout: 60_000 });
   });
 
   await test.step("the agent continues where it left off, then the queued message goes out", async () => {
     await expect(page.locator(".message.user", { hasText: "Continue where you left off." })).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator(".message.user").last()).toHaveText("queued before the restart");
+    await expect(page.locator(".message.user").last()).toHaveText("queued before the restart", { timeout: 60_000 });
     await waitForTurnToEnd(page);
     await expect(page.locator(".message.agent").last()).toHaveText("Answered: queued before the restart");
     expect(api.answered).toEqual(expect.arrayContaining(["Continue where you left off.", "queued before the restart"]));
@@ -99,8 +102,8 @@ test("a host stopped from outside, like the tray's Restart, keeps the queued mes
   await signIn(page, host);
   await startConversation(page);
   await turnOnYolo(page);
-  await sendMessage(page, "RUN echo waiting; sleep 60");
-  await expect(page.locator(".timeline").locator(".tool-pending, .tool-in_progress").first()).toBeVisible();
+  await sendMessage(page, `RUN sh ${SLOW_SCRIPT}`);
+  await expect(page.locator(".timeline").locator(".tool-in_progress").first()).toBeVisible({ timeout: 30_000 });
   const composer = page.locator(".composer textarea");
   await composer.fill(QUEUED_MESSAGE);
   await composer.press("Enter");

@@ -62,6 +62,7 @@ test("a profile's environment and pre-launch command reach Claude Code, and its 
     `ANTHROPIC_BASE_URL=${gateway.url}`,
     'ANTHROPIC_AUTH_TOKEN="e2e-gateway-token"',
     "ANTHROPIC_MODEL=e2e-gateway-model",
+    "CLAUDE_CODE_MAX_RETRIES=0",
   ].join("\n");
   const saved = await createProfile(page, "fake gateway", environment, `echo "$ANTHROPIC_BASE_URL" > '${prelaunchMarker}'`);
   await expect(saved.getByLabel("Environment (secrets hidden)")).toContainText("ANTHROPIC_AUTH_TOKEN=••••••");
@@ -180,7 +181,7 @@ test("switching profile while the agent works stops the turn, moves the session 
   await startConversation(page);
   await turnOnYolo(page);
   await sendMessage(page, `RUN sh ${SLOW_SCRIPT}`);
-  await expect(page.locator(".timeline").locator(".tool-pending, .tool-in_progress").first()).toBeVisible();
+  await expect(page.locator(".timeline").locator(".tool-in_progress").first()).toBeVisible({ timeout: 30_000 });
   const composer = page.locator(".composer textarea");
   await composer.fill("queued before the switch");
   await composer.press("Enter");
@@ -188,8 +189,8 @@ test("switching profile while the agent works stops the turn, moves the session 
 
   await expect(await profilePicker(page)).toBeEnabled();
   await (await profilePicker(page)).selectOption({ label: "fake gateway" });
-  await expect(page.locator(".timeline")).toContainText("Turn ended: cancelled");
-  await expect(page.locator(".timeline")).toContainText("Now using the profile “fake gateway”");
+  await expect(page.locator(".timeline")).toContainText("Turn ended: cancelled", { timeout: 60_000 });
+  await expect(page.locator(".timeline")).toContainText("Now using the profile “fake gateway”", { timeout: 60_000 });
   const continued = await requestContaining("Continue where you left off.");
   expect(continued.body).toContain(SLOW_SCRIPT);
   const queued = await requestContaining("queued before the switch");

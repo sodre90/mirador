@@ -1,7 +1,7 @@
 import { appendFileSync, cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, openCanvasMore, primaryModifier, sendMessage, signIn, signInWithWorkspace } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, openCanvasMore, primaryModifier, sendMessage, signIn, signInWithWorkspace, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -153,8 +153,10 @@ test("the user finds text on the page the agent showed, from the canvas bar's â‹
 
   await test.step("an app's own find handler receives Ctrl+F and âŒ˜F without the frame cancelling them first", async () => {
     await callCanvasTool(host, conversationId, "app_open", { app: "counter", file: "counter.json" });
-    const app = page.locator(".canvas-panel:visible .canvas-frame.app iframe").contentFrame();
+    const appFrame = page.locator(".canvas-panel:visible .canvas-frame.app iframe");
+    const app = appFrame.contentFrame();
     await expect(app.locator("#count")).toHaveText("0");
+    await untilFramePainted(page, appFrame);
     for (const modifier of ["Control", "Meta"]) {
       await app.locator("#count").click();
       await page.keyboard.press(`${modifier}+f`);
