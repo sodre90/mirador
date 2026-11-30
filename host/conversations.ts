@@ -766,32 +766,55 @@ export class ConversationService {
    * Sends Claude Code a prompt of Mirador's own between the user's turns: a keep-alive, or an idle compaction. No
    * message, turn end or notification shows for it, and messages sent meanwhile wait for it to be answered; only a
    * compaction's own updates show. It goes on the session already open, never opening one, and asks the user nothing,
-   * as what it asks permission for is turned down. One not answered in a while is stopped, so the queue goes on.
-   * Settles with how it ended, null where it failed.
+   * as what it asks permission for is turned down. One not answered in a while is stopped, and its process killed if it
+   * ignores the stop, so the queue goes on. Settles with how it ended, null where it failed.
    */
-  private async promptOutsideTurns(conversationId: string, text: string, { shown }: { shown: boolean }): Promise<acp.StopReason | null> {
+  private async promptOutsideTurns(
+    conversationId: string,
+    text: string,
+    { shown, answeredWithinMs, stopGraceMs = TURN_STOP_TIMEOUT_MS }: { shown: boolean; answeredWithinMs?: number; stopGraceMs?: number },
+  ): Promise<acp.StopReason | null> {
     const runtime = this.runtime(conversationId);
     const { harness, sessionId } = runtime;
     if (!harness || !sessionId || runtime.outsideTurn) return null;
     let settle = () => {};
     runtime.outsideTurn = { shown, settled: new Promise<void>((resolve) => (settle = resolve)) };
     let stopUnanswered: ReturnType<typeof setTimeout> | undefined;
+    let forceStopUnanswered: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
     try {
       const openSession = await sessionId;
-      const answeredWithin = shown ? COMPACTION_ANSWERED_WITHIN_MS : KEEP_ALIVE_ANSWERED_WITHIN_MS;
-      stopUnanswered = setTimeout(() => void harness.cancel(openSession).catch(() => {}), answeredWithin);
+      const answeredWithin = answeredWithinMs ?? (shown ? COMPACTION_ANSWERED_WITHIN_MS : KEEP_ALIVE_ANSWERED_WITHIN_MS);
+      stopUnanswered = setTimeout(() => {
+        if (finished || this.stopping) return;
+        void harness.cancel(openSession).catch(() => {});
+        forceStopUnanswered = setTimeout(() => {
+          if (finished || this.stopping) return;
+          void this.killIgnoredOutsideTurn(harness).catch((error: unknown) =>
+            console.error(`stopping the agent that ignored cancelling Mirador's own prompt to conversation ${conversationId} failed: ${errorMessage(error)}`),
+          );
+        }, stopGraceMs);
+      }, answeredWithin);
       const { stopReason } = await harness.prompt(openSession, [{ type: "text", text }]);
       return stopReason;
     } catch (error) {
       console.error(`Mirador's own prompt to conversation ${conversationId} failed: ${errorMessage(error)}`);
       return null;
     } finally {
+      finished = true;
       clearTimeout(stopUnanswered);
+      clearTimeout(forceStopUnanswered);
       runtime.outsideTurn = undefined;
       settle();
       this.sendQueueAfterPromptsThatWaited(conversationId);
       this.stopOwnProcessOnceIdle(conversationId);
     }
+  }
+
+  /** Kills an agent process that ignored cancelling a keep-alive or idle compaction, continuing any sibling turns on it. */
+  private async killIgnoredOutsideTurn(harness: HarnessProcess) {
+    const stopped = await this.killAgent(harness, { kind: "force-stopped" });
+    if (!this.stopping) this.continueStoppedTurns(stopped);
   }
 
   /**
