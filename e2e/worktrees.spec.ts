@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addWorkspace, addWorkspaceFromSidebar, callCanvasTool, checkedOutText, clickWorkspaceButton, createProfile, lastAgentMessage, removeWorkspace as removeWorkspaceCard, sendMessage, signIn, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
@@ -290,6 +290,57 @@ test("one conversation starts in the other place, a clean worktree goes without 
     await expect(refusal).toBeVisible();
     await expect(workspaceCard(page, notARepository).locator("li")).toHaveCount(0);
   });
+});
+
+/** A setup command, run by the Node.js Playwright runs on, that waits for `gate` to be there, so a test can act while a worktree is still being set up. */
+function setupWaitingFor(gate: string) {
+  const script = join(host.root, "setup-waits.mjs");
+  writeFileSync(script, `import { existsSync } from "node:fs";\nconst wait = setInterval(() => existsSync(${JSON.stringify(gate)}) && clearInterval(wait), 50);\n`);
+  return `${process.platform === "win32" ? "& " : ""}"${process.execPath}" "${script}"`;
+}
+
+async function setSetupCommand(page: Page, command: string) {
+  await openWorktrees(page, host.projectDir);
+  const dialog = worktreesDialog(page, "project");
+  const previous = await dialog.getByLabel("Setup command for a new worktree").inputValue();
+  await dialog.getByLabel("Setup command for a new worktree").fill(command);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  return previous;
+}
+
+test("a terminal asked for while its conversation's worktree is still being set up opens in it once that ends, one shell however often it was asked for", async ({ page }) => {
+  const gate = join(host.root, "setup-gate");
+  rmSync(gate, { force: true });
+  await signIn(page, host);
+  const setup = setupWaitingFor(gate);
+  const previousSetup = await setSetupCommand(page, setup);
+
+  await startNewConversation(page, host.projectDir);
+  await expect(page.locator(".timeline:visible .user-command", { hasText: "setup-waits.mjs" })).toBeVisible({ timeout: 60_000 });
+  const terminalTabs = page.locator(".terminal-pane").getByRole("tab");
+  await page.getByRole("button", { name: "Show terminal" }).click();
+  await page.getByRole("button", { name: "Hide terminal" }).click();
+  await page.getByRole("button", { name: "Show terminal" }).click();
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/so a terminal can't open in it/)).toHaveCount(0);
+  await expect(terminalTabs, "no shell starts before the setup command ends").toHaveCount(0);
+
+  writeFileSync(gate, "");
+  await expect(terminalTabs).toHaveCount(1, { timeout: 30_000 });
+  await page.waitForTimeout(500);
+  await expect(terminalTabs, "the shells asked for meanwhile are one").toHaveCount(1);
+  await page.locator(".terminal-pane .xterm").click();
+  await page.keyboard.type("pwd");
+  await page.keyboard.press("Enter");
+  const folder = await agentFolder(page);
+  const root = gitIn(folder, "rev-parse", "--show-toplevel");
+  await expect(page.locator(".terminal-pane .xterm-rows")).toContainText(basename(root));
+
+  await page.getByRole("button", { name: "Hide terminal" }).click();
+  await deleteSelectedConversation(page);
+  await expect.poll(() => existsSync(root)).toBe(false);
+  await setSetupCommand(page, previousSetup);
 });
 
 test("deleting a workspace's older conversations together asks in the same prompt before their worktrees' uncommitted files go", async ({ page }) => {

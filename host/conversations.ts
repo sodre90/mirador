@@ -585,6 +585,7 @@ export class ConversationService {
   private readonly asyncTasks = new AsyncTasks();
   private readonly checkpoints: Checkpoints;
   private readonly worktrees: Worktrees;
+  private readonly worktreesBeingMade = new Map<string, Promise<void>>();
   readonly changes: Changes;
   /** While the host stops or restarts, messages wait in the queue for the next host, and turns it ends are not the agent's failures. */
   private stopping = false;
@@ -2999,6 +3000,7 @@ export class ConversationService {
     this.refuseCommandsInSandbox(conversation);
     const workspace = this.store.findWorkspace(conversation.workspaceId);
     if (!workspace) throw new HostProblemError({ code: "conversation-workspace-gone" });
+    await this.workingCopyReady(conversationId);
     void this.commands.run(command, workingCopyOf(workspace, conversation).path, environment, (event) => this.append(conversationId, event), authorId);
   }
 
@@ -3382,10 +3384,24 @@ export class ConversationService {
 
   /** A worktree conversation opens once its worktree is a real checkout, making again one a kill left half-made. */
   private async openAfterItsWorktree(conversationId: string, open: () => Promise<string>) {
-    const { worktree } = this.get(conversationId);
-    if (!worktree) return open();
-    if (!(await this.worktrees.isMade(worktree))) await this.prepareWorktree(conversationId, worktree);
+    await this.workingCopyReady(conversationId);
     return open();
+  }
+
+  /**
+   * Once the conversation's folder is there: a worktree conversation's is made and set up, or waited for while that
+   * goes on, once for all the conversations sharing the worktree.
+   */
+  workingCopyReady(conversationId: string): Promise<void> {
+    const worktree = this.store.findConversation(conversationId)?.worktree;
+    if (!worktree) return Promise.resolve();
+    const making = this.worktreesBeingMade.get(worktree.id);
+    if (making) return making;
+    const made = (async () => {
+      if (!(await this.worktrees.isMade(worktree))) await this.prepareWorktree(conversationId, worktree);
+    })().finally(() => this.worktreesBeingMade.delete(worktree.id));
+    this.worktreesBeingMade.set(worktree.id, made);
+    return made;
   }
 
   /** Before the agent of a worktree conversation first starts, the worktree is made and set up; a turn waiting for that is starting meanwhile. */
@@ -3393,10 +3409,14 @@ export class ConversationService {
     try {
       await this.makeWorktree(this.get(conversationId), worktree);
     } finally {
-      if (this.store.hasConversation(conversationId)) {
-        this.setStatus(conversationId, this.runtime(conversationId).running ? "starting" : "idle");
-      }
+      if (this.isBusyWithItsWorktree(conversationId)) this.setStatus(conversationId, this.runtime(conversationId).running ? "starting" : "idle");
     }
+  }
+
+  /** Only the status the worktree's making set goes back: a turn running or an error shown meanwhile stays. */
+  private isBusyWithItsWorktree(conversationId: string) {
+    const busyWith = this.statusOverrides.get(conversationId)?.busyWith;
+    return this.store.hasConversation(conversationId) && (busyWith === "making-worktree" || busyWith === "setting-up-worktree");
   }
 
   /**
@@ -3408,11 +3428,8 @@ export class ConversationService {
     const workspace = this.existingWorkspace(conversation.workspaceId);
     this.setBusy(conversation.id, "making-worktree");
     await this.worktrees.make(workspace, worktree, { ownersHooks: !this.hooksOffIn(workspace, worktree) });
-    if (!this.store.hasConversation(conversation.id)) {
-      await this.worktrees.remove(workspace, worktree);
-      throw new HostProblemError({ code: "conversation-deleted-while-opening" });
-    }
-    if (!workspace.worktreeSetup) return;
+    await this.refuseWorktreeLeftBehind(workspace, worktree);
+    if (!workspace.worktreeSetup || !this.store.hasConversation(conversation.id)) return;
     this.setBusy(conversation.id, "setting-up-worktree");
     const environment = { ...(await profileEnvironmentOnceRead(this.profileOf(conversation))), MIRADOR_WORKSPACE: workspace.path };
     let setupCommandId: string | undefined;
@@ -3427,11 +3444,15 @@ export class ConversationService {
       this.append(conversation.id, event);
     });
     if (runtime) runtime.setupCommandId = undefined;
-    if (!this.store.hasConversation(conversation.id)) {
-      await this.worktrees.remove(workspace, worktree);
-      throw new HostProblemError({ code: "conversation-deleted-while-opening" });
-    }
-    if (succeeded && setupCommandId) this.dropCommandOutputs(conversation.id, [setupCommandId]);
+    await this.refuseWorktreeLeftBehind(workspace, worktree);
+    if (succeeded && setupCommandId && this.store.hasConversation(conversation.id)) this.dropCommandOutputs(conversation.id, [setupCommandId]);
+  }
+
+  /** A worktree whose conversations were all deleted while it was being made goes, rather than stay with none. */
+  private async refuseWorktreeLeftBehind(workspace: Workspace, worktree: ConversationWorktree) {
+    if (this.store.conversationsInWorktree(worktree.id).length > 0) return;
+    await this.worktrees.remove(workspace, worktree);
+    throw new HostProblemError({ code: "conversation-deleted-while-opening" });
   }
 
   private releaseSession(conversationId: string, runtime: Runtime, sessionId: string | null) {

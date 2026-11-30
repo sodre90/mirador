@@ -2175,8 +2175,13 @@ export function startServer(services: HostServices) {
       case "terminals.attach":
         return terminals.attach(socket, message.conversationId);
       case "terminal.open":
-        return reply({ type: "terminal.opened", requestId: message.requestId, ...terminals.open(message.conversationId, message.columns, message.rows, message.split) });
+        return terminals
+          .openOnceFolderReady(socket, message.conversationId, conversations.workingCopyReady(message.conversationId), message.columns, message.rows, message.split)
+          .then((opened) => opened && reply({ type: "terminal.opened", requestId: message.requestId, ...opened }))
+          // A conversation deleted while its worktree was being made has no terminal to tell of.
+          .catch((error) => store.findConversation(message.conversationId) && reply({ type: "error", ...failure(error) }));
       case "terminal.open-login": {
+        await conversations.workingCopyReady(message.conversationId);
         const program = await conversations.loginProgram(message.conversationId, pageOnHost(socket.data));
         const { exited, ...opened } = terminals.openProgram(message.conversationId, message.columns, message.rows, program);
         void exited?.then((exitCode) => conversations.loginEnded(message.conversationId, exitCode === 0));
@@ -2184,6 +2189,7 @@ export function startServer(services: HostServices) {
       }
       case "terminal.open-sandbox-sign-in": {
         const { conversationId } = message;
+        await conversations.workingCopyReady(conversationId);
         let signedIn = false;
         const program = await conversations.sandboxSignInProgram(conversationId, (profile, token) => {
           if (signedIn) return;
@@ -2196,11 +2202,13 @@ export function startServer(services: HostServices) {
         return reply({ type: "terminal.opened", requestId: message.requestId, ...opened });
       }
       case "terminal.follow-job": {
+        await conversations.workingCopyReady(message.conversationId);
         const program = conversations.jobFollowProgram(message.conversationId, message.waitId);
         const { exited: _, ...opened } = terminals.openProgram(message.conversationId, message.columns, message.rows, program);
         return reply({ type: "terminal.opened", requestId: message.requestId, ...opened });
       }
       case "terminal.open-panel-command": {
+        await conversations.workingCopyReady(message.conversationId);
         const program = await conversations.panelCommandProgram(message.conversationId, message.line);
         const { exited: _, ...opened } = terminals.openProgram(message.conversationId, message.columns, message.rows, program);
         return reply({ type: "terminal.opened", requestId: message.requestId, ...opened });
