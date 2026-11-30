@@ -1057,6 +1057,10 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
       await changedCard(dialog).getByRole("button", { name: "Keep the current image" }).click();
       await expect(changedCard(dialog)).toHaveCount(0);
       await expect(dialog.locator(".sandbox-image-file-kept")).toHaveText("The file describes another image, which you chose not to build. Build it");
+      await dialog.locator(".sandbox-image-file-kept").getByRole("button", { name: "Build it" }).click();
+      await expect(dialog.locator(".room-starts-afresh")).toContainText("starts 1 conversation afresh");
+      await dialog.locator(".room-starts-afresh").getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog.locator(".room-starts-afresh")).toHaveCount(0);
       await dialog.getByRole("button", { name: "Done" }).click();
       await expect(changedCard(page)).toHaveCount(0);
       expect(await runsOn("Still on the file's first image.")).toBe(builtOn);

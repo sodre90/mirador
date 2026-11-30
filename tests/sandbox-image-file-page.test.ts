@@ -34,7 +34,13 @@ const state = {
 };
 
 test("building a file's image starts afresh the conversations at work in the sandboxes it would change, of the workspace and its rooms", () => {
-  expect(imageFileOfSandbox(state, workspaceSandbox("w1"))).toMatchObject({ running: { setup: [] }, waiting: jdk, buildStartsAfresh: 3 });
+  expect(imageFileOfSandbox(state, workspaceSandbox("w1"))).toMatchObject({ running: { setup: [] }, waiting: jdk, buildStartsAfresh: 3, keptStartsAfresh: 0 });
+  expect(imageFileOfSandbox({ ...state, sandboxImageFiles: [{ ...file, kept: jdk }] }, workspaceSandbox("w1"))).toMatchObject({
+    running: { setup: [] },
+    waiting: null,
+    buildStartsAfresh: 0,
+    keptStartsAfresh: 3,
+  });
 });
 
 test("a sandbox that already runs on the file's image has nothing waiting, and one that is off has no file", () => {

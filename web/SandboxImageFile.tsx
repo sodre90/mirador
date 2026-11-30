@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import { ENV_VALUE_MOST, envText, SANDBOX_FILE, sandboxFileText, type SandboxOwner } from "../shared/sandbox.ts";
 import { imageInEffect, imageWaiting, sameImage, type SandboxFileAnswer, type SandboxFileProblem, type SandboxImage, type SandboxImageFile } from "../shared/sandbox-file.ts";
 import { DiffView } from "./Chat.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { StartsAfreshWarning } from "./RoomAgentSetup.tsx";
 import { MeaningMark } from "./RoomSection.tsx";
 import { conversationsStartingAfresh, type SandboxesState } from "./sandbox-starts-afresh.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
@@ -20,11 +22,16 @@ export interface ImageFileOfSandbox {
   running: SandboxImage;
   waiting: SandboxImage | null;
   buildStartsAfresh: number;
+  keptStartsAfresh?: number;
 }
 
 /** The conversations with an agent's session in the sandboxes of the file's workspace and its rooms that an image built from it would run on another. */
 const startingAfreshOnBuild = (state: SandboxesState, file: SandboxImageFile, image: SandboxImage) =>
   conversationsStartingAfresh(state, (own, workspaceId) => workspaceId === file.workspaceId && !sameImage(imageInEffect(own, file), image));
+
+/** The image the file describes that the owner chose not to build, while the sandbox runs on another. */
+const keptImageIn = (file: SandboxImageFile, running: SandboxImage) =>
+  "image" in file.read && file.kept && sameImage(file.kept, file.read.image) && !sameImage(file.read.image, running) ? file.read.image : null;
 
 export function imageFileOfSandbox(state: SandboxesState, owner: SandboxOwner): ImageFileOfSandbox | null {
   const room = owner.kind === "room" ? state.rooms.find(({ id }) => id === owner.id) : undefined;
@@ -32,8 +39,16 @@ export function imageFileOfSandbox(state: SandboxesState, owner: SandboxOwner): 
   const workspaceId = owner.kind === "room" ? room?.workspaceId : owner.id;
   const file = state.sandboxImageFiles.find((each) => each.workspaceId === workspaceId);
   if (!file || !own?.on) return null;
+  const running = imageInEffect(own, file);
   const waiting = imageWaiting(own, file);
-  return { file, running: imageInEffect(own, file), waiting, buildStartsAfresh: waiting ? startingAfreshOnBuild(state, file, waiting) : 0 };
+  const kept = keptImageIn(file, running);
+  return {
+    file,
+    running,
+    waiting,
+    buildStartsAfresh: waiting ? startingAfreshOnBuild(state, file, waiting) : 0,
+    keptStartsAfresh: kept ? startingAfreshOnBuild(state, file, kept) : 0,
+  };
 }
 
 const answerImageFile = (workspaceId: string, image: SandboxImage, answer: SandboxFileAnswer) => connection.send({ type: "sandbox.answer-image-file", workspaceId, image, answer });
@@ -98,16 +113,27 @@ export function ImageFileChangedCard({ of }: { of: ImageFileOfSandbox | null }) 
   );
 }
 
-/** The image the file describes that the owner chose not to build, while the sandbox runs on another. */
-const keptOver = ({ file, running }: ImageFileOfSandbox) => ("image" in file.read && file.kept && sameImage(file.kept, file.read.image) && !sameImage(file.read.image, running) ? file.read.image : null);
-
 /**
  * In a sandbox's settings, in the place of its image's fields: the workspace's mirador-sandbox.json that sets it up, why
  * it can't be used where it can't, the image the sandbox runs on, read only, and what waits for the owner.
  */
 export function ImageFileField({ of, homeDir, defaultBaseImage }: { of: ImageFileOfSandbox; homeDir: string; defaultBaseImage: string | null }) {
   const { file, running } = of;
-  const kept = keptOver(of);
+  const kept = keptImageIn(file, running);
+  const keptStartsAfresh = of.keptStartsAfresh ?? 0;
+  const keptKey = kept ? sandboxFileText(kept) : null;
+  const [confirmingBuild, setConfirmingBuild] = useState(false);
+
+  useEffect(() => {
+    setConfirmingBuild(false);
+  }, [keptKey]);
+
+  const buildKept = () => {
+    if (!kept) return;
+    if (keptStartsAfresh > 0) setConfirmingBuild(true);
+    else answerImageFile(file.workspaceId, kept, "build");
+  };
+
   return (
     <div className="sandbox-image-file">
       <div className="sandbox-field-heading">
@@ -129,12 +155,24 @@ export function ImageFileField({ of, homeDir, defaultBaseImage }: { of: ImageFil
         <dd>{Object.keys(running.env).length > 0 ? <pre>{envText(running.env)}</pre> : words.none}</dd>
       </dl>
       {kept && (
-        <p className="sandbox-image-file-kept">
-          {words.kept}{" "}
-          <button type="button" className="link" onClick={() => answerImageFile(file.workspaceId, kept, "build")}>
-            {words.buildIt}
-          </button>
-        </p>
+        <>
+          <p className="sandbox-image-file-kept">
+            {words.kept}{" "}
+            <button type="button" className="link" disabled={confirmingBuild} onClick={buildKept}>
+              {words.buildIt}
+            </button>
+          </p>
+          {confirmingBuild && (
+            <StartsAfreshWarning
+              text={words.buildStartsAfresh(keptStartsAfresh)}
+              onConfirm={() => {
+                setConfirmingBuild(false);
+                answerImageFile(file.workspaceId, kept, "build");
+              }}
+              onKeep={() => setConfirmingBuild(false)}
+            />
+          )}
+        </>
       )}
       <ImageFileChangedCard of={of} />
     </div>
