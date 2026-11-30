@@ -443,6 +443,9 @@ function placeProblemText({ line, written, problem }: PlaceProblem) {
   }
 }
 
+const ALSO_REACHES_ROWS_LEAST = 4;
+const ALSO_REACHES_ROWS_MOST = 15;
+
 /**
  * The places the sandbox also reaches, one a line: saved once the owner says so and only where each line names one it
  * may, and then at once, in turns under way too.
@@ -456,6 +459,7 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
   }, [saved]);
   const { alsoReaches, problems } = alsoReachesTextIn(text);
   const changed = alsoReachesText(alsoReaches) !== saved;
+  const rows = Math.min(ALSO_REACHES_ROWS_MOST, Math.max(ALSO_REACHES_ROWS_LEAST, text.split("\n").length));
   const fieldId = `${id}-sandbox-also-reaches`;
   const apply = () => connection.send({ type: "sandbox.set-also-reaches", owner, alsoReaches });
   return (
@@ -467,7 +471,7 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
       <textarea
         {...typingAidAttributes}
         id={fieldId}
-        rows={3}
+        rows={rows}
         value={text}
         placeholder={words.network.alsoReaches.placeholder}
         spellCheck={false}
