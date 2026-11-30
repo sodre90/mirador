@@ -7529,13 +7529,100 @@ button.plugin-chip:focus-visible {
   overflow-y: auto;
 }
 
+.settings-pages.horizontal {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow: visible;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
 .settings-pages [role="tab"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   padding: 6px 8px;
   border: 0;
   border-radius: 6px;
   background: none;
   color: inherit;
   text-align: left;
+}
+
+.settings-pages.horizontal [role="tab"] {
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.settings-tab-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1;
+}
+
+.settings-tab-badge.dot {
+  min-width: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+}
+
+.settings-tab-badge.warn {
+  background: var(--warn-soft);
+  color: var(--warn-on-soft);
+}
+
+.settings-tab-badge.warn.dot {
+  background: var(--warn);
+}
+
+.settings-tab-badge.danger {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.settings-tab-badge.danger.dot {
+  background: var(--danger);
+}
+
+.sandbox-pending-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.sandbox-pending-banner.warn {
+  background: var(--warn-soft);
+  color: var(--warn-on-soft);
+}
+
+.sandbox-pending-banner.danger {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+.sandbox-pending-banner > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sandbox-pending-banner > button.link {
+  padding: 0;
+  font-weight: 600;
 }
 
 .settings-pages [role="tab"]:hover {

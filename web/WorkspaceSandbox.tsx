@@ -13,6 +13,7 @@ import { sandboxBlockerText } from "./problem-text.ts";
 import { WhatItMeans } from "./RoomSection.tsx";
 import { HeldChangeCard, NetworkChoice, SandboxImageField, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
+import { sandboxPageBadges, sandboxPendingBanners } from "./sandbox-badges.ts";
 import { workspaceAskerOf } from "./sandbox-connection-text.ts";
 import { ConversationNetworkActivityDialog, SandboxNetworkActivityPage } from "./SandboxNetworkActivity.tsx";
 import { ImageFileField, imageFileOfSandbox, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
@@ -205,6 +206,12 @@ export function WorkspaceSandboxDialog({
     folders: () => <SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />,
   };
 
+  const badges = sandboxPageBadges(
+    { setup, heldChanges, hasProfileWarning: Boolean(check?.startsOn), inWorktrees, imageFile, sandboxFolders },
+    t.rooms.sandbox.badges,
+  );
+  const pendingBanners = shown.on ? sandboxPendingBanners(badges, page) : [];
+
   return (
     <Modal label={words.title(workspace.name)} className="workspace-sandbox" onClose={onClose}>
       <header>
@@ -227,10 +234,18 @@ export function WorkspaceSandboxDialog({
         {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
         {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
         <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={profileName(profiles)} countOf={t.rooms.approvalPosition} homeDir={homeDir} unknownAgent={words.anAgentHere} />
+        {pendingBanners.map((banner) => (
+          <div key={banner.page} className={`sandbox-pending-banner ${banner.tone}`} role="status">
+            <span>{banner.text}</span>
+            <button type="button" className="link" onClick={() => setPage(banner.page)}>
+              {t.rooms.sandbox.badges.openPage(words.tabs[banner.page])}
+            </button>
+          </div>
+        ))}
       </div>
       {shown.on && (
         <div className="settings-body">
-          <SettingsPageList pages={SANDBOX_PAGES} labels={words.tabs} label={words.title(workspace.name)} page={page} onChoose={setPage} />
+          <SettingsPageList pages={SANDBOX_PAGES} labels={words.tabs} label={words.title(workspace.name)} page={page} badges={badges} onChoose={setPage} />
           <div className="settings-page" {...settingsPanel(page)}>
             {pages[page]()}
           </div>

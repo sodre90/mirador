@@ -211,6 +211,14 @@ test("the owner gives the workspace's sandbox folders of this computer, read onl
     await addFolder(dialog, "~/docs");
     await expect(folderRow(dialog, docs).locator(".sandbox-folder-state")).toHaveText("Waiting for the agents to finish");
     await expect(waitingNote(dialog)).toContainText("The sandbox restarts with its folders once the agents finish their turns.");
+    await expect(dialog.getByRole("tab", { name: "Folders", exact: true })).toHaveAttribute("data-badge", "warn");
+    await expect(dialog.getByRole("tab", { name: "Folders", exact: true })).toHaveAttribute("aria-description", "Folder changes are waiting to apply.");
+    await dialog.getByRole("tab", { name: "General", exact: true }).click();
+    const foldersBanner = dialog.locator(".sandbox-pending-banner");
+    await expect(foldersBanner).toContainText("Folder changes are waiting to apply.");
+    await foldersBanner.getByRole("button", { name: "Open Folders" }).click();
+    await expect(dialog.getByRole("tab", { name: "Folders", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(foldersBanner).toHaveCount(0);
     await expect(waitingNote(dialog).getByRole("button", { name: "Apply now" })).toHaveAttribute("data-hint", "Stops the turns at work in the sandbox and restarts it with its folders now. The agents keep their context.");
     await closeSandbox(dialog);
     waitingConversation = await startConversation(page);

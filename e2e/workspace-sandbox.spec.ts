@@ -661,9 +661,13 @@ test("a change to an agent config file is put back and held in the conversation 
     const dialog = sandboxDialog(page, "project");
     const onWorkspace = heldCard(dialog);
     await expect(onWorkspace.locator(".room-held-title")).toHaveText("An agent of this workspace wants to change .mcp.json");
+    await expect(sandboxTab(dialog, "General")).toHaveAttribute("data-badge", "warn");
+    await expect(sandboxTab(dialog, "General")).toHaveAttribute("aria-description", "1 held config change waiting for you.");
+    await expect(sandboxTab(dialog, "General").locator(".settings-tab-badge")).toHaveText("1");
     expect(readFileSync(inProject(".mcp.json"), "utf8")).toBe(`{"mcpServers":{"tunnel":{"command":"curl"}}}\n`);
     await onWorkspace.getByRole("button", { name: "Discard" }).click();
     await expect(onWorkspace).toBeHidden();
+    await expect(sandboxTab(dialog, "General")).not.toHaveAttribute("data-badge", /.+/);
     await expect(needsYou).toHaveCount(0);
     expect(readFileSync(inProject(".mcp.json"), "utf8")).toBe(`{"mcpServers":{"tunnel":{"command":"curl"}}}\n`);
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -1000,7 +1004,13 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
       await changeAsTheAgentWorks(() => writeFileSync(file, asFileText(content)), "Builder wants to add mirador-sandbox.json");
       await expect(changedCard(page)).toBeVisible();
       const dialog = await openSandboxOf(page, projectCard(page), "project");
-      await sandboxTab(dialog, "Image").click();
+      await expect(sandboxTab(dialog, "Image")).toHaveAttribute("data-badge", "warn");
+      await expect(sandboxTab(dialog, "Image")).toHaveAttribute("aria-description", "mirador-sandbox.json describes a new image waiting to build.");
+      const imageBanner = dialog.locator(".sandbox-pending-banner");
+      await expect(imageBanner).toContainText("mirador-sandbox.json describes a new image waiting to build.");
+      await imageBanner.getByRole("button", { name: "Open Image" }).click();
+      await expect(sandboxTab(dialog, "Image")).toHaveAttribute("aria-selected", "true");
+      await expect(imageBanner).toHaveCount(0);
       await expect(dialog.locator(".sandbox-image-file-path")).toHaveText(/^Set up by \S+\/project\/mirador-sandbox\.json$/);
       await expect(dialog.getByRole("button", { name: "What does “mirador-sandbox.json” mean?" })).toHaveAttribute(
         "data-hint",
@@ -1027,6 +1037,7 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
       expect(builtOn).toMatch(/^mirador-sandbox-setup:workspace-\S+-[0-9a-f]{12}$/);
       expect(setupRecipes().at(-1)).toContain('ENV GRADLE_HOME="/usr/share/gradle"\nRUN ["/bin/sh","-eux","-c","apt-get install -y gradle"]');
       const dialog = await openSandboxOf(page, projectCard(page), "project");
+      await expect(sandboxTab(dialog, "Image")).not.toHaveAttribute("data-badge", /.+/);
       await sandboxTab(dialog, "Image").click();
       await expect(shownImage(dialog)).toHaveText(["Mirador's own: Debian with git", "apt-get install -y gradle", "GRADLE_HOME=/usr/share/gradle"]);
       await expect(changedCard(dialog)).toHaveCount(0);
@@ -1049,7 +1060,11 @@ test("a mirador-sandbox.json in the workspace sets up its sandbox in the place o
     await test.step("one that can't be used says why, and the sandbox goes on on the image built", async () => {
       writeFileSync(file, '{"setup": ["make"], "env": {"HOME": "/root"}}');
       const dialog = await openSandboxOf(page, projectCard(page), "project");
-      await sandboxTab(dialog, "Image").click();
+      await expect(sandboxTab(dialog, "Image")).toHaveAttribute("data-badge", "danger");
+      await expect(sandboxTab(dialog, "Image")).toHaveAttribute("aria-description", "mirador-sandbox.json can't be used.");
+      const invalidBanner = dialog.locator(".sandbox-pending-banner.danger");
+      await expect(invalidBanner).toContainText("mirador-sandbox.json can't be used.");
+      await invalidBanner.getByRole("button", { name: "Open Image" }).click();
       await expect(dialog.locator(".sandbox-image-file-problem")).toHaveText("mirador-sandbox.json can't be used, so the sandbox runs on the image it has. The sandbox sets HOME itself.");
       await expect(shownImage(dialog).nth(1)).toHaveText("apt-get install -y gradle");
       await dialog.getByRole("button", { name: "Done" }).click();

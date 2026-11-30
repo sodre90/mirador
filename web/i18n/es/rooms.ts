@@ -448,6 +448,16 @@ export const rooms: Messages["rooms"] = {
       "Una carpeta que añadas en lectura y escritura tiene las mismas protecciones que el espacio de trabajo. Debe ser la carpeta superior de un repositorio de git, para que veas y deshagas lo que cambian los agentes, y ningún otro sandbox puede trabajar en ella. La configuración y los hooks de su repositorio, y los archivos de la carpeta que esa configuración incluye, son de solo lectura en el sandbox, sus archivos de configuración de agentes quedan retenidos para ti como los del espacio de trabajo, y los commits, fusiones y nuevos worktrees de Mirador allí omiten los hooks de los repositorios mientras el sandbox trabaja en ella y durante 7 días después.",
       "Activarlo o desactivarlo, cambiar cómo trabajan los agentes en él o cambiar su imagen base o su preparación hace que empiecen de nuevo.",
     ],
+    badges: {
+      heldChanges: (count) => (count === 1 ? "1 cambio de configuración retenido esperándote." : `${count} cambios de configuración retenidos esperándote.`),
+      setupFailed: "Falló la preparación del sandbox.",
+      warning: "Requiere tu atención.",
+      imageWaiting: "mirador-sandbox.json describe una imagen nueva pendiente de construir.",
+      imageInvalid: "No se puede usar mirador-sandbox.json.",
+      foldersWaiting: "Hay cambios de carpetas esperando a aplicarse.",
+      foldersIssue: (count) => (count === 1 ? "1 carpeta falta o quedó fuera." : `${count} carpetas faltan o quedaron fuera.`),
+      openPage: (page) => `Abrir: ${page}`,
+    },
     folders: {
       legend: "Carpetas de este equipo",
       lead: "Los agentes ven cada una en la misma ruta, en solo lectura o en lectura y escritura, como elijas. Añadir, cambiar o quitar una reinicia el sandbox cuando terminan sus turnos, y conservan su contexto.",

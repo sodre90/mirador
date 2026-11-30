@@ -457,6 +457,16 @@ export const rooms = {
       "A folder you add read and write has the same guards as the workspace. It must be a git repository's own top folder, so you can see and undo what the agents change, and no other sandbox may work in it. Its repository's config and hooks, and the files of the folder that config includes, are read-only in the sandbox, its agent config files are held for you as the workspace's are, and Mirador's commits, lands and new worktrees there skip the repositories' hooks while the sandbox works in it and for 7 days after.",
       "Turning it on or off, changing how the agents work in it, or changing its base image or its setup starts them afresh.",
     ],
+    badges: {
+      heldChanges: (count: number) => (count === 1 ? "1 held config change waiting for you." : `${count} held config changes waiting for you.`),
+      setupFailed: "Setting up the sandbox failed.",
+      warning: "Needs your attention.",
+      imageWaiting: "mirador-sandbox.json describes a new image waiting to build.",
+      imageInvalid: "mirador-sandbox.json can't be used.",
+      foldersWaiting: "Folder changes are waiting to apply.",
+      foldersIssue: (count: number) => (count === 1 ? "1 folder is missing or left out." : `${count} folders are missing or left out.`),
+      openPage: (page: string) => `Open ${page}`,
+    },
     folders: {
       legend: "Folders from this computer",
       lead: "The agents see each one at the same path, read only or read and write as you choose. Adding, changing or removing one restarts the sandbox once they finish their turns, and they keep their context.",

@@ -436,6 +436,16 @@ export const rooms: Messages["rooms"] = {
       "以读写方式添加的文件夹与工作区有同样的保护。它必须是一个 git 仓库自己的顶层文件夹，这样你能看到并撤销 Agent 的改动，而且其他沙箱都不能在其中工作。它的仓库配置和 Hook，以及该配置包含的文件夹文件，在沙箱里是只读的，它的 Agent 配置文件会像工作区的一样为你暂扣；在沙箱于其中工作期间及之后 7 天内，Mirador 在那里的提交、合入和新工作树也不运行这些仓库的 Hook。",
       "开启或关闭它、更改 Agent 在里面的工作方式，或者更换它的基础镜像或准备命令，都会让 Agent 重新开始。",
     ],
+    badges: {
+      heldChanges: (count) => `${count} 项暂扣的配置更改正在等你处理。`,
+      setupFailed: "沙箱准备失败。",
+      warning: "需要你的注意。",
+      imageWaiting: "mirador-sandbox.json 描述了一个等待构建的新镜像。",
+      imageInvalid: "无法使用 mirador-sandbox.json。",
+      foldersWaiting: "有文件夹更改等待应用。",
+      foldersIssue: (count) => `${count} 个文件夹缺失或未挂载。`,
+      openPage: (page) => `打开${page}`,
+    },
     folders: {
       legend: "这台电脑上的文件夹",
       lead: "Agent 在相同的路径下看到每个文件夹，按你的选择只读或读写。添加、更改或移除文件夹后，沙箱会在 Agent 完成各自的轮次后重启，Agent 的上下文会保留。",

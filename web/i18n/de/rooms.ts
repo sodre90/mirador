@@ -447,6 +447,16 @@ export const rooms: Messages["rooms"] = {
       "Ein Ordner, den du les- und schreibbar hinzufügst, hat denselben Schutz wie der Arbeitsbereich. Er muss der oberste Ordner eines Git-Repositorys sein, damit du siehst und rückgängig machen kannst, was die Agenten ändern, und keine andere Sandbox darf darin arbeiten. Konfiguration und Hooks seines Repositorys und die Dateien des Ordners, die diese Konfiguration einbindet, sind in der Sandbox schreibgeschützt, seine Agent-Einstellungsdateien werden für dich zurückgehalten wie die des Arbeitsbereichs, und Miradors Commits, Merges und neue Worktrees dort überspringen die Hooks der Repositorys, solange die Sandbox darin arbeitet und 7 Tage danach.",
       "Sie ein- oder auszuschalten, zu ändern, wie die Agenten darin arbeiten, oder ihr Basis-Image oder ihre Einrichtung zu wechseln, lässt sie neu anfangen.",
     ],
+    badges: {
+      heldChanges: (count) => (count === 1 ? "1 zurückgehaltene Konfigurationsänderung wartet auf dich." : `${count} zurückgehaltene Konfigurationsänderungen warten auf dich.`),
+      setupFailed: "Die Einrichtung der Sandbox ist fehlgeschlagen.",
+      warning: "Erfordert deine Aufmerksamkeit.",
+      imageWaiting: "mirador-sandbox.json beschreibt ein neues Image, das auf den Build wartet.",
+      imageInvalid: "mirador-sandbox.json kann nicht verwendet werden.",
+      foldersWaiting: "Ordneränderungen warten darauf, angewendet zu werden.",
+      foldersIssue: (count) => (count === 1 ? "1 Ordner fehlt oder wurde ausgelassen." : `${count} Ordner fehlen oder wurden ausgelassen.`),
+      openPage: (page) => `${page} öffnen`,
+    },
     folders: {
       legend: "Ordner von diesem Rechner",
       lead: "Die Agenten sehen jeden unter demselben Pfad, schreibgeschützt oder les- und schreibbar, wie du wählst. Nach dem Hinzufügen, Ändern oder Entfernen eines Ordners startet die Sandbox neu, sobald die Agenten ihre Runden beendet haben, und sie behalten ihren Kontext.",

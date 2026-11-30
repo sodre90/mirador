@@ -446,6 +446,16 @@ export const rooms: Messages["rooms"] = {
       "Egy olvashatóan és írhatóan hozzáadott mappát ugyanazok a védelmek óvnak, mint a munkaterületet. Egy git-repó saját legfelső mappájának kell lennie, hogy lásd és visszavonhasd, mit változtatnak az ágensek, és más sandbox nem dolgozhat benne. A repója beállításai és hookjai, valamint a mappa azon fájljai, amelyeket ezek a beállítások behúznak, a sandboxban csak olvashatók, az ágensbeállítás-fájljai ugyanúgy visszatartva vannak, mint a munkaterületéi, és a Mirador commitjai, beolvasztásai és új worktree-i ott kihagyják a repók hookjait, amíg a sandbox dolgozik benne, és utána 7 napig.",
       "Be- vagy kikapcsolása, annak módosítása, hogyan dolgoznak benne az ágensek, vagy az alap-image-ének vagy az előkészítésének cseréje elölről kezdeti őket.",
     ],
+    badges: {
+      heldChanges: (count) => `${count} visszatartott konfigurációs változtatás rád vár.`,
+      setupFailed: "A sandbox előkészítése nem sikerült.",
+      warning: "Figyelmet igényel.",
+      imageWaiting: "A mirador-sandbox.json új, megépítésre váró image-et ír le.",
+      imageInvalid: "A mirador-sandbox.json nem használható.",
+      foldersWaiting: "Mappaváltoztatások várnak alkalmazásra.",
+      foldersIssue: (count) => `${count} mappa hiányzik vagy kimaradt.`,
+      openPage: (page) => `Megnyitás: ${page}`,
+    },
     folders: {
       legend: "Mappák erről a gépről",
       lead: "Az ágensek mindegyiket ugyanazon az útvonalon látják, csak olvashatóan vagy olvashatóan és írhatóan, ahogy választod. Egy mappa hozzáadása, módosítása vagy eltávolítása után a sandbox újraindul, amint az ágensek befejezik a körüket, és a kontextusuk megmarad.",
