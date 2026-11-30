@@ -364,7 +364,7 @@ export const hints: Messages["hints"] = {
   enterWhileBusy:
     "Was Enter mit einer Nachricht macht, während der Agent arbeitet; ⌥Enter (Alt+Enter) macht das andere. Mit opencode warten Nachrichten immer auf das Ende der Runde.",
   openFile:
-    "Öffnet die Datei in dem Programm, das das System des Hosts dafür nutzt, auf dem Rechner, auf dem Mirador läuft. Ein Skript öffnet sich als Text, in dem Programm, das unter Einstellungen › Unterhaltungen gewählt ist. Ein ausführbares Programm wird nicht geöffnet.",
+    "Öffnet die Datei in dem Programm, das das System des Hosts dafür nutzt, auf dem Rechner, auf dem Mirador läuft. Ein Skript öffnet sich als Text, in dem Programm, das unter Einstellungen › Unterhaltungen gewählt ist. Ein ausführbares Programm wird nicht geöffnet. Auf einem anderen Computer oder einem Handy zeigt sich die Datei stattdessen dort im Canvas und lässt sich herunterladen.",
   pushRelayChoice: "Wohin dieser Rechner Pushes für deine Handys schickt: an Miradors Relay, an ein eigenes oder nirgendwohin.",
   pushRelayAddress: "Die Adresse deines Relays: wohin dieser Rechner Pushes für deine Handys schickt. Handys bekommen Pushes erst, wenn sie sich bei diesem Rechner registriert haben.",
   pushRelayToken: "Das Token, das der Betreiber des Relays für diesen Rechner erstellt hat. Mirador speichert es und zeigt es nie wieder; lass das Feld leer, um das gesetzte zu behalten.",
@@ -415,8 +415,11 @@ export const hints: Messages["hints"] = {
   pageMarkAdd: "Setze diese Anmerkung auf die Liste und bleib im Zeigemodus: Anmerkungen zu mehreren Teilen der Seite gehen zusammen als eine Nachricht an den Agenten.",
   pageMarkBatchChange: "Sende sie alle auf einmal und bitte den Agenten, die Seite mit allen Änderungen zu zeigen.",
   canvasMarkBatch: "Die Anmerkungen, die du auf Teile dieser Seite geschrieben hast, warten darauf, zusammen an den Agenten gesendet zu werden.",
+  canvasQuestionsWaiting: "Eine Frage des Agenten wartet hinter dieser Datei auf deine Antwort. Holt sie zurück.",
   canvasEditsWaiting: "Zeige die Änderung, bei der der Agent darauf wartet, dass du sie erlaubst oder ablehnst.",
   canvasChanges: "Die Dateien, die diese Runde geändert hat, oder alle nicht committeten Änderungen, mit ihren Zeilenänderungen.",
+  canvasFile: "Die Datei, die du über einen Link geöffnet hast, wie sie da auf dem Rechner des Hosts war.",
+  shownFileDownload: "Lädt die Datei vom Rechner des Hosts auf dieses Gerät.",
   canvasApp: "Die App, die diese Unterhaltung offen hat und die du und ihr Agent gemeinsam ändert. Eine andere Unterhaltung des Arbeitsbereichs hat ein eigenes Dokument.",
   canvasWorkspaceTab: "Der Tab eines Plugins für diesen Arbeitsbereich, in jeder seiner Unterhaltungen derselbe.",
   canvasChecklist:

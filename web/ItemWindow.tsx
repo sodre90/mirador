@@ -10,6 +10,7 @@ import { HintLayer } from "./Hint.tsx";
 import { t } from "./i18n/index.ts";
 import { followTitleInDesktopApp, showItemWindowTitle } from "./item-window.ts";
 import { PluginItemView } from "./PluginItemView.tsx";
+import { ShownFileView } from "./ShownFileView.tsx";
 import { initialStateFor, reducer, selectedOpen, type AppState } from "./state.ts";
 
 /** Subscribes to the item's conversation once connected, and again after each reconnect. */
@@ -47,6 +48,7 @@ export function ItemWindow({ route }: { route: ItemWindowRoute }) {
     return unsubscribe;
   }, []);
   const item = shownItem(state, route.itemId);
+  const shownFile = state.shownFiles[route.conversationId];
   useEffect(() => {
     if (item) showItemWindowTitle(item.title);
   }, [item?.title]);
@@ -58,7 +60,12 @@ export function ItemWindow({ route }: { route: ItemWindowRoute }) {
       <div className="canvas-body">
         {item === undefined && <div className="empty-state">{t.canvas.itemWindow.loading}</div>}
         {item === null && <div className="empty-state item-gone">{t.canvas.itemWindow.gone}</div>}
-        {item && <ItemView item={item} state={state} />}
+        {item && (
+          <div className="item-under-file" hidden={shownFile !== undefined}>
+            <ItemView item={item} state={state} />
+          </div>
+        )}
+        {shownFile && <ShownFileView file={shownFile} assetsOrigin={state.canvasAssetsOrigin} onClose={() => dispatch({ type: "close-shown-file", canvasId: route.conversationId })} />}
       </div>
       <HintLayer />
     </div>

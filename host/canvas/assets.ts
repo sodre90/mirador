@@ -3,6 +3,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { HERE_PATH } from "../addresses.ts";
 import { APP_MEDIA_PATH } from "../../shared/apps.ts";
 import { canvasAssetsOriginOnLoopback } from "../../shared/protocol.ts";
+import { PDFJS_PATHS, PDFJS_ROOT } from "../../shared/pdf-page.ts";
 import { CANVAS_SHELL_PAGE, CANVAS_SHELL_PATH, canvasShellPolicy, CAPTURE_LIBRARY_PATH, shellPolicyAskedFor } from "../../shared/canvas-document.ts";
 
 const packageDir = (name: string) => dirname(Bun.resolveSync(`${name}/package.json`, import.meta.dir));
@@ -19,6 +20,7 @@ const mounts: Record<string, string> = {
 const singleFiles: Record<string, string> = {
   "/d3.min.js": join(packageDir("d3"), "dist", "d3.min.js"),
   "/mermaid.min.js": join(packageDir("mermaid"), "dist", "mermaid.min.js"),
+  ...Object.fromEntries(PDFJS_PATHS.map((path) => [path, join(packageDir("pdfjs-dist"), path.slice(PDFJS_ROOT.length))])),
   [CAPTURE_LIBRARY_PATH]: join(packageDir("modern-screenshot"), "dist", "index.mjs"),
 };
 

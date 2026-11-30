@@ -86,6 +86,8 @@ export type HostProblem =
   | { code: "file-would-run"; path: string }
   | { code: "no-program-for-file"; path: string }
   | { code: "file-cannot-open-as-text"; path: string }
+  | { code: "not-a-regular-file"; path: string }
+  | { code: "file-cannot-be-read"; path: string }
   | { code: "executable-not-opened"; file: string }
   | { code: "script-program-not-found"; program: string }
   | { code: "editor-launcher-missing"; editor: string; launcher: string }
