@@ -102,3 +102,18 @@ test("a reply that goes on streaming after the history loaded stays one event, u
   expect(held.map(({ seq }) => seq)).toEqual([1, 4]);
   expect(held[1]).toMatchObject({ at: 4000, event: { update: { content: { text: "Hello!" }, _meta: { "mirador/coalesced": { chunks: 3, firstSeq: 2, firstAt: 2000 } } } } });
 });
+
+test("missed events coalesced mid-turn with prior events as context make the same timeline as the raw chunks, even when joined onto held events", () => {
+  for (let seed = 1; seed <= 120; seed++) {
+    const next = random(seed);
+    const events = stored([...streamedTurn(next), ...streamedTurn(next)]);
+    const expected = buildTimeline(events);
+    for (let split = 0; split <= events.length; split++) {
+      const prior = events.slice(0, split);
+      const missed = withChunksCoalesced(events.slice(split), prior);
+      const held = withChunksCoalesced(prior);
+      expect({ seed, split, timeline: buildTimeline([...held, ...missed]) }).toEqual({ seed, split, timeline: expected });
+      expect({ seed, split, joined: buildTimeline(missed.reduce(withStreamedEvent, held)) }).toEqual({ seed, split, joined: expected });
+    }
+  }
+});

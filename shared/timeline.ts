@@ -1025,11 +1025,16 @@ class ChunkRun {
 /**
  * Agents stream their replies and thinking a few words per chunk, each stored as an event of its own; a long
  * conversation holds hundreds of thousands. Sent as one chunk per message, its history is a fraction of the size, and
- * its timeline the same. The events must start at a turn, so no message's chunks start before them.
+ * its timeline the same. When `events` begin mid-turn, pass the turn's earlier events as `prior` so repeat detection
+ * matches what a reader holding those earlier events will see.
  */
-export function withChunksCoalesced(events: StoredEvent[]): StoredEvent[] {
+export function withChunksCoalesced(events: StoredEvent[], prior: StoredEvent[] = []): StoredEvent[] {
   const coalesced: StoredEvent[] = [];
   const streamed = new StreamedMessages();
+  for (const stored of prior) {
+    const counted = countedChunk(stored);
+    if (counted) streamed.repeats(counted.messageId, counted.text, chunksIn(stored));
+  }
   let run: ChunkRun | null = null;
   const endRun = () => {
     if (run) coalesced.push(run.asEvent());
@@ -1039,7 +1044,7 @@ export function withChunksCoalesced(events: StoredEvent[]): StoredEvent[] {
     const counted = countedChunk(stored);
     const streamedBefore = counted && streamed.soFar(counted.messageId);
     const chunk = coalescibleChunk(stored);
-    const repeat = counted !== null && streamed.repeats(counted.messageId, counted.text, 1);
+    const repeat = counted !== null && streamed.repeats(counted.messageId, counted.text, chunksIn(stored));
     if (!chunk || repeat) {
       endRun();
       coalesced.push(stored);
@@ -1067,11 +1072,11 @@ function joinedToLastRun(events: StoredEvent[], stored: StoredEvent): StoredEven
   const last = events.at(-1);
   const chunk = coalescibleChunk(stored);
   const run = last && coalescibleChunk(last);
-  if (!last || !chunk || !run || !sameMessage(chunk.update, asFirstChunk(run.update))) return null;
+  if (!last || !chunk || !run || !sameMessage(asFirstChunk(chunk.update), asFirstChunk(run.update))) return null;
   const counted = countedChunk(stored);
   if (counted && !joinsWithoutRepeating(events, counted.messageId, run.text + chunk.text, counted.text)) return null;
   const coalesced = coalescedIn(run.update);
-  const joinedRun: Coalesced = { chunks: (coalesced?.chunks ?? 1) + 1, firstSeq: coalesced?.firstSeq ?? last.seq, firstAt: coalesced?.firstAt ?? last.at };
+  const joinedRun: Coalesced = { chunks: (coalesced?.chunks ?? 1) + chunksIn(stored), firstSeq: coalesced?.firstSeq ?? last.seq, firstAt: coalesced?.firstAt ?? last.at };
   const content = { ...(run.update.content as Extract<ContentBlock, { type: "text" }>), text: run.text + chunk.text };
   return { seq: stored.seq, at: stored.at, event: { type: "acp", update: { ...run.update, content, _meta: { ...run.update._meta, [COALESCED_KEY]: joinedRun } } } };
 }
