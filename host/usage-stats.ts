@@ -1,5 +1,6 @@
 import type { PermissionOptionKind, StopReason, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import { askModeLabels, endsTurnWithSpend, harnessLabels, type ConversationEvent, type HarnessId, type StoredEvent, type TurnUsage } from "../shared/model.ts";
+import { antigravitySessionOfCall } from "../shared/timeline.ts";
 import { toolNameOf, useToolPayloadOf } from "../shared/tool-title.ts";
 import { PLUGIN_INSTALL_TOOL } from "./canvas/guidance.ts";
 import { BUILT_IN_CANVAS_TOOLS, canvasToolName, USE_TOOL_TOOL } from "./canvas/tool-names.ts";
@@ -376,7 +377,7 @@ export function foldConversation(conversationId: string, profile: string, events
         title: "",
         rawInput: {},
         failureText: "",
-        bySubagent: parentToolUseIdOf(update) !== undefined,
+        bySubagent: parentToolUseIdOf(update) !== undefined || antigravitySessionOfCall(update.toolCallId) !== null,
         permission: askedAhead.get(update.toolCallId) ?? null,
       };
       if (record.permission) record.permission.call = record;

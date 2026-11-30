@@ -730,7 +730,8 @@ function ApprovalsWaiting({ approvals, timeline, onShow }: { approvals: Permissi
 
 function permissionSubject(toolCall: PermissionBlock["toolCall"]) {
   if (toolCall.kind !== "execute") return toolCall.title ?? words.permission.toolCall;
-  const description = (toolCall.rawInput as { description?: unknown } | null | undefined)?.description;
+  const input = toolCall.rawInput as { description?: unknown; toolSummary?: unknown } | null | undefined;
+  const description = input?.description ?? input?.toolSummary;
   return typeof description === "string" ? description : words.permission.runShellCommand;
 }
 

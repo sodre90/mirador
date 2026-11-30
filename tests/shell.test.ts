@@ -49,6 +49,18 @@ describe("shell commands", () => {
     expect(command.output).toBe("red plain");
   });
 
+  test("Antigravity: CommandLine, toolSummary and exit_code are read", () => {
+    const command = shellCommandOf(
+      toolBlock({
+        title: "git status -sb",
+        rawInput: { CommandLine: "git status -sb", toolSummary: "Check git status" },
+        content: [text("Command output:\n## main\n")],
+        rawOutput: { output: "Command output:\n## main\n", exit_code: 0 },
+      }),
+    );
+    expect(command).toEqual({ command: "git status -sb", description: "Check git status", output: "Command output:\n## main", exitCode: 0, directory: null });
+  });
+
   test("only execute tools are shell commands", () => {
     expect(isShellCommand(toolBlock({}))).toBe(true);
     expect(isShellCommand(toolBlock({ toolKind: "read" }))).toBe(false);

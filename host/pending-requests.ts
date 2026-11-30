@@ -22,7 +22,7 @@ export function askedPermissionOf(toolCall: acp.ToolCallUpdate, kindSeenBefore: 
   return {
     toolKind,
     title,
-    command: toolKind === "execute" ? (stringField(toolCall.rawInput, "command") ?? title) : null,
+    command: toolKind === "execute" ? (stringField(toolCall.rawInput, "command") ?? stringField(toolCall.rawInput, "CommandLine") ?? title) : null,
     paths: [...new Set([...(toolCall.locations ?? []).map(({ path }) => path), ...diffPaths])],
   };
 }
@@ -39,7 +39,7 @@ export function pendingPermission(
     title,
     toolKind,
     command: command === null ? null : shortened(command),
-    description: command === null ? null : stringField(toolCall.rawInput, "description"),
+    description: command === null ? null : (stringField(toolCall.rawInput, "description") ?? stringField(toolCall.rawInput, "toolSummary")),
     options,
   };
 }

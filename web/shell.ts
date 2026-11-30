@@ -18,7 +18,7 @@ const leadingExitCode = /^Exit code (\d+)\n?/;
 export const isShellCommand = (block: ToolBlock) => block.toolKind === "execute";
 
 export function shellCommandOf(block: ToolBlock): ShellCommand {
-  const description = stringField(block.rawInput, "description");
+  const description = stringField(block.rawInput, "description") ?? stringField(block.rawInput, "toolSummary");
   const printed = [...block.content.flatMap((content) => textOf(content)), ...(block.terminalOutput ? [block.terminalOutput] : [])]
     .filter((text) => text !== description)
     .map((text) => text.match(fencedOutput)?.[1] ?? text)
@@ -35,7 +35,8 @@ export function shellCommandOf(block: ToolBlock): ShellCommand {
   };
 }
 
-export const commandLineOf = (rawInput: unknown, fallback: string) => stringField(rawInput, "command") ?? fallback;
+export const commandLineOf = (rawInput: unknown, fallback: string) =>
+  stringField(rawInput, "command") ?? stringField(rawInput, "CommandLine") ?? fallback;
 
 function textOf(content: ToolCallContent): string[] {
   return content.type === "content" ? [contentText(content.content as ContentBlock)] : [];
@@ -46,8 +47,9 @@ function stringField(value: unknown, key: string) {
   return typeof field === "string" ? field : null;
 }
 
-/** opencode reports the exit code; Claude Code only marks a failed command as failed. */
+/** opencode reports the exit code under `metadata.exit`, Antigravity as `exit_code`; Claude Code only marks a failed command as failed. */
 function exitCodeOf(rawOutput: unknown) {
-  const exit = (rawOutput as { metadata?: { exit?: unknown } } | null | undefined)?.metadata?.exit;
+  const output = rawOutput as { metadata?: { exit?: unknown }; exit_code?: unknown } | null | undefined;
+  const exit = output?.metadata?.exit ?? output?.exit_code;
   return typeof exit === "number" ? exit : null;
 }

@@ -26,6 +26,8 @@ describe("a pending permission request", () => {
       description: "Push the branch",
       options,
     });
+    const antigravity = { toolCallId: "t2", title: "echo hi", kind: "execute" as const, rawInput: { CommandLine: "echo hi", toolSummary: "Run echo hi" } };
+    expect(pendingFor(antigravity)).toMatchObject({ command: "echo hi", description: "Run echo hi" });
   });
 
   test("takes the title for a command the input does not name, and cuts a long one short", () => {

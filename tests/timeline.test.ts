@@ -5,7 +5,30 @@ import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import { lineDiff } from "../web/diff.ts";
 import { pageEvent } from "../host/low-data.ts";
 import { canTryAgain } from "../shared/try-again.ts";
-import { approvalsWaiting, authorOf, buildTimeline, latestPlan, runsInBackground, spokenSeverity, startsAuthorGroup, stepsAtWork, stepsRunning, subagentAsking, subagentEndedAt, subagentsAround, subagentsIn, subagentState, timelineWithStreamedText, toolCallsAwaitingPermission, withStreamedEvent, writtenByAPerson, type SubagentBlock, type TimelineBlock } from "../shared/timeline.ts";
+import {
+  ANTIGRAVITY_SUBAGENT_META_KEY,
+  approvalsWaiting,
+  authorOf,
+  buildTimeline,
+  latestPlan,
+  runsInBackground,
+  spokenSeverity,
+  startsAuthorGroup,
+  stepsAtWork,
+  stepsRunning,
+  subagentAsking,
+  subagentEndedAt,
+  subagentInput,
+  subagentsAround,
+  subagentsIn,
+  subagentState,
+  timelineWithStreamedText,
+  toolCallsAwaitingPermission,
+  withStreamedEvent,
+  writtenByAPerson,
+  type SubagentBlock,
+  type TimelineBlock,
+} from "../shared/timeline.ts";
 
 function stored(events: ConversationEvent[]): StoredEvent[] {
   return events.map((event, index) => ({ seq: index + 1, at: (index + 1) * 1000, event }));
@@ -729,6 +752,128 @@ describe("opencode 2 subagents", () => {
     ]);
 
     expect(timeline).toMatchObject([{ kind: "plan", entries: [{ content: "Main step" }] }, { kind: "agent", text: "Main says more." }]);
+  });
+});
+
+describe("Antigravity subagents", () => {
+  const invoke = (toolCallId: string, rawInput: Record<string, unknown>, status: "in_progress" | "completed" | "failed" = "completed"): ConversationEvent[] => [
+    acp({ sessionUpdate: "tool_call", toolCallId, name: "invoke_subagent", title: "Run invoke_subagent", kind: "other", status: "in_progress", rawInput } as SessionUpdate),
+    acp({ sessionUpdate: "tool_call_update", toolCallId, name: "invoke_subagent", title: "Run invoke_subagent", kind: "other", status, rawInput } as SessionUpdate),
+  ];
+  const childCommand = (childId: string, callId: string, command: string, parentToolCallId?: string): ConversationEvent =>
+    acp({
+      sessionUpdate: "tool_call",
+      toolCallId: `${childId}:${callId}`,
+      name: "run_command",
+      title: command,
+      kind: "execute",
+      status: "completed",
+      rawInput: { CommandLine: command, toolSummary: `Run ${command}` },
+      ...(parentToolCallId && { _meta: { [ANTIGRAVITY_SUBAGENT_META_KEY]: { id: childId, parentToolCallId } } }),
+    } as SessionUpdate);
+  const manage = (toolCallId: string, rawInput: Record<string, unknown>): ConversationEvent[] => [
+    acp({ sessionUpdate: "tool_call", toolCallId, name: "manage_subagents", title: "Run manage_subagents", kind: "other", status: "in_progress", rawInput } as SessionUpdate),
+    acp({ sessionUpdate: "tool_call_update", toolCallId, name: "manage_subagents", title: "Run manage_subagents", kind: "other", status: "completed", rawInput } as SessionUpdate),
+  ];
+  const card = (timeline: TimelineBlock[], toolCallId: string) => subagentsIn(timeline).find((block) => block.toolCallId === toolCallId);
+  const titlesOf = (block: SubagentBlock | undefined) => block?.subagent.blocks.flatMap((child) => (child.kind === "tool" ? [child.title] : []));
+
+  test("invoke_subagent creates a background subagent card reading PascalCase inputs and stays running until the turn ends", () => {
+    const childId = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const events: ConversationEvent[] = [
+      ...invoke("call_1", { Role: "PR 117 Reviewer", TypeName: "research", Prompt: "Review PR #117", Model: "flash_lite" }),
+      ...invoke("call_2", { Role: "Default Model Worker", TypeName: "self", Prompt: "Check status", Model: "inherit" }),
+      childCommand(childId, "call_r1", "git status", "call_1"),
+    ];
+    const running = buildTimeline(stored(events));
+    const [first, second] = subagentsIn(running);
+
+    expect(running.map((block) => block.kind)).toEqual(["tool", "tool"]);
+    expect(subagentInput(first!)).toEqual({ description: "PR 117 Reviewer", prompt: "Review PR #117", subagent_type: "research", model: "flash_lite" });
+    expect(subagentInput(second!)).toEqual({ description: "Default Model Worker", prompt: "Check status", subagent_type: "self", model: undefined });
+    expect(runsInBackground(first!)).toBe(true);
+    expect(subagentState(first!, true)).toBe("running");
+    expect(titlesOf(first)).toEqual(["git status"]);
+
+    const finished = buildTimeline(stored([...events, { type: "turn-end", stopReason: "end_turn" }]));
+    expect(subagentState(card(finished, "call_1")!, false)).toBe("done");
+  });
+
+  test("host-annotated child calls route to the right parallel subagent even when they speak out of launch order", () => {
+    const childA = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const childB = "c59719b3-d2d5-4f44-a030-7d18632a07af";
+    const timeline = buildTimeline(
+      stored([
+        ...invoke("call_a", { Role: "PR 117 Reviewer", TypeName: "research", Prompt: "Review #117" }),
+        ...invoke("call_b", { Role: "PR 119 Reviewer", TypeName: "research", Prompt: "Review #119" }),
+        childCommand(childB, "call_1", "grep pr119", "call_b"),
+        childCommand(childA, "call_2", "grep pr117", "call_a"),
+        childCommand(childB, "call_3", "cat pr119.diff", "call_b"),
+      ]),
+    );
+
+    expect(timeline.map((block) => block.kind)).toEqual(["tool", "tool"]);
+    expect(titlesOf(card(timeline, "call_a"))).toEqual(["grep pr117"]);
+    expect(titlesOf(card(timeline, "call_b"))).toEqual(["grep pr119", "cat pr119.diff"]);
+  });
+
+  test("unannotated child calls still fold under untaken invoke_subagent cards instead of leaking into the main timeline", () => {
+    const childA = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const childB = "c59719b3-d2d5-4f44-a030-7d18632a07af";
+    const timeline = buildTimeline(
+      stored([
+        ...invoke("call_a", { Role: "First", TypeName: "research", Prompt: "One" }),
+        ...invoke("call_b", { Role: "Second", TypeName: "research", Prompt: "Two" }),
+        childCommand(childA, "call_1", "echo first-1"),
+        childCommand(childB, "call_2", "echo second-1"),
+        childCommand(childA, "call_3", "echo first-2"),
+      ]),
+    );
+
+    expect(timeline.map((block) => block.kind)).toEqual(["tool", "tool"]);
+    expect(titlesOf(card(timeline, "call_a"))).toEqual(["echo first-1", "echo first-2"]);
+    expect(titlesOf(card(timeline, "call_b"))).toEqual(["echo second-1"]);
+  });
+
+  test("manage_subagents kill and kill_all mark running Antigravity subagents as stopped", () => {
+    const childA = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const childB = "c59719b3-d2d5-4f44-a030-7d18632a07af";
+    const afterKillOne = buildTimeline(
+      stored([
+        ...invoke("call_a", { Role: "First", TypeName: "self", Prompt: "One" }),
+        ...invoke("call_b", { Role: "Second", TypeName: "self", Prompt: "Two" }),
+        childCommand(childA, "call_1", "ls", "call_a"),
+        childCommand(childB, "call_2", "pwd", "call_b"),
+        ...manage("call_kill", { Action: "kill", ConversationIds: [childA] }),
+      ]),
+    );
+    expect(subagentState(card(afterKillOne, "call_a")!, true)).toBe("stopped");
+    expect(subagentState(card(afterKillOne, "call_b")!, true)).toBe("running");
+
+    const afterKillAll = buildTimeline(
+      stored([
+        ...invoke("call_a", { Role: "First", TypeName: "self", Prompt: "One" }),
+        ...invoke("call_b", { Role: "Second", TypeName: "self", Prompt: "Two" }),
+        ...manage("call_kill_all", { Action: "kill_all" }),
+      ]),
+    );
+    expect(subagentState(card(afterKillAll, "call_a")!, true)).toBe("stopped");
+    expect(subagentState(card(afterKillAll, "call_b")!, true)).toBe("stopped");
+  });
+
+  test("a waiting permission on an Antigravity child call names the subagent that asked", () => {
+    const childId = "4c5fd10c-57c8-4435-8e8c-e94e2fa052d6";
+    const childCallId = `${childId}:call_4027`;
+    const timeline = buildTimeline(
+      stored([
+        ...invoke("call_sub", { Role: "Echo Tester", TypeName: "research", Prompt: "Run echo hi" }),
+        acp({ sessionUpdate: "tool_call", toolCallId: childCallId, name: "run_command", title: "echo hi", kind: "execute", status: "pending", _meta: { [ANTIGRAVITY_SUBAGENT_META_KEY]: { id: childId, parentToolCallId: "call_sub" } } } as SessionUpdate),
+        { type: "permission", permissionId: "p1", toolCall: { toolCallId: childCallId, title: "echo hi", kind: "execute" }, options: [] },
+      ]),
+    );
+
+    const [waiting] = approvalsWaiting(timeline);
+    expect(subagentAsking(timeline, waiting!)?.toolCallId).toBe("call_sub");
   });
 });
 

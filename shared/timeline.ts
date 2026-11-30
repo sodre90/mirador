@@ -66,15 +66,29 @@ export type SubagentBlock = ToolBlock & { subagent: Subagent };
 
 export type SubagentState = "running" | "done" | "failed" | "stopped";
 
-const SUBAGENT_TOOLS = new Set(["Agent", "Task", "subagent"]);
+const OPENCODE_SUBAGENT_TOOL = "subagent";
+const ANTIGRAVITY_SUBAGENT_TOOL = "invoke_subagent";
+const ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL = "manage_subagents";
+const SUBAGENT_TOOLS = new Set(["Agent", "Task", OPENCODE_SUBAGENT_TOOL, ANTIGRAVITY_SUBAGENT_TOOL]);
+export const ANTIGRAVITY_SUBAGENT_META_KEY = "mirador/antigravity-subagent";
 
 export const subagentInput = (block: ToolBlock) => {
-  const input = (block.rawInput ?? {}) as { description?: unknown; prompt?: unknown; subagent_type?: unknown; agent?: unknown; model?: unknown };
+  const input = (block.rawInput ?? {}) as {
+    description?: unknown;
+    prompt?: unknown;
+    subagent_type?: unknown;
+    agent?: unknown;
+    model?: unknown;
+    Role?: unknown;
+    Prompt?: unknown;
+    TypeName?: unknown;
+    Model?: unknown;
+  };
   return {
-    description: input.description,
-    prompt: input.prompt,
-    subagent_type: input.subagent_type ?? input.agent,
-    model: input.model,
+    description: input.description ?? input.Role,
+    prompt: input.prompt ?? input.Prompt,
+    subagent_type: input.subagent_type ?? input.agent ?? input.TypeName,
+    model: input.model ?? (input.Model !== "inherit" ? input.Model : undefined),
   };
 };
 
@@ -352,10 +366,27 @@ function terminalMeta(update: ToolUpdate) {
   return { output: typeof output === "string" ? output : "", exitCode: typeof exitCode === "number" ? exitCode : undefined };
 }
 
-const OPENCODE_SUBAGENT_TOOL = "subagent";
-
 /** opencode puts the id of the child session that made a call before the call's id; the conversation's own calls have none. */
 const opencodeSessionOfCall = (toolCallId: string) => /^(ses_[^:]+):/.exec(toolCallId)?.[1] ?? null;
+
+const ANTIGRAVITY_SUBAGENT_CALL = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/i;
+
+/** Antigravity puts the child conversation's UUID before a subagent tool call's own id; the main conversation's calls have none. */
+export const antigravitySessionOfCall = (toolCallId: string) => ANTIGRAVITY_SUBAGENT_CALL.exec(toolCallId)?.[1] ?? null;
+
+interface AntigravityChild {
+  id: string;
+  parentToolCallId?: string;
+}
+
+function antigravityChildMeta(update: { _meta?: { [key: string]: unknown } | null } | SessionUpdate): AntigravityChild | null {
+  const meta = "_meta" in update ? update._meta : undefined;
+  const annotated = meta?.[ANTIGRAVITY_SUBAGENT_META_KEY] as { id?: unknown; parentToolCallId?: unknown } | undefined;
+  const session = "toolCallId" in update && typeof update.toolCallId === "string" ? antigravitySessionOfCall(update.toolCallId) : null;
+  const parentToolCallId = typeof annotated?.parentToolCallId === "string" ? annotated.parentToolCallId : undefined;
+  const id = session ?? (typeof annotated?.id === "string" ? annotated.id : parentToolCallId);
+  return id ? { id, ...(parentToolCallId && { parentToolCallId }) } : null;
+}
 
 function opencodeChildMeta(update: { _meta?: { [key: string]: unknown } | null } | SessionUpdate): OpencodeChild | null {
   const meta = "_meta" in update ? update._meta : undefined;
@@ -392,6 +423,22 @@ const OPENCODE_SESSION_NAMED = /sessionID(?:="|: )(ses_[\w-]+)/;
 const opencodeSessionNamedIn = (content: ToolCallContent[]) =>
   content.map((item) => (item.type === "content" && item.content.type === "text" ? OPENCODE_SESSION_NAMED.exec(item.content.text)?.[1] : undefined)).find(Boolean);
 
+const ANTIGRAVITY_CONVERSATION_NAMED = /"conversationId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
+
+function antigravitySessionNamedIn(update: ToolUpdate): string | undefined {
+  const raw = update.rawOutput;
+  if (typeof raw === "object" && raw !== null && typeof (raw as { conversationId?: unknown }).conversationId === "string") {
+    return (raw as { conversationId: string }).conversationId;
+  }
+  if (typeof raw === "string") {
+    const matched = ANTIGRAVITY_CONVERSATION_NAMED.exec(raw)?.[1];
+    if (matched) return matched;
+  }
+  return (update.content ?? [])
+    .map((item) => (item.type === "content" && item.content.type === "text" ? ANTIGRAVITY_CONVERSATION_NAMED.exec(item.content.text)?.[1] : undefined))
+    .find(Boolean);
+}
+
 /** The subagent call each opencode child session is the work of, for the sessions whose calls' results name them. */
 function opencodeCallBySession(events: StoredEvent[]) {
   const toolUpdates = events.flatMap(({ event }) =>
@@ -401,6 +448,20 @@ function opencodeCallBySession(events: StoredEvent[]) {
   const callBySession = new Map<string, string>();
   for (const update of toolUpdates) {
     const session = update.content && subagentCalls.has(update.toolCallId) ? opencodeSessionNamedIn(update.content) : undefined;
+    if (session && !callBySession.has(session)) callBySession.set(session, update.toolCallId);
+  }
+  return callBySession;
+}
+
+/** The invoke_subagent call each Antigravity child conversation is the work of, when the call's output names it. */
+function antigravityCallBySession(events: StoredEvent[]) {
+  const toolUpdates = events.flatMap(({ event }) =>
+    event.type === "acp" && (event.update.sessionUpdate === "tool_call" || event.update.sessionUpdate === "tool_call_update") ? [event.update] : [],
+  );
+  const subagentCalls = new Set(toolUpdates.filter((update) => toolNameIn(update) === ANTIGRAVITY_SUBAGENT_TOOL).map((update) => update.toolCallId));
+  const callBySession = new Map<string, string>();
+  for (const update of toolUpdates) {
+    const session = subagentCalls.has(update.toolCallId) ? antigravitySessionNamedIn(update) : undefined;
     if (session && !callBySession.has(session)) callBySession.set(session, update.toolCallId);
   }
   return callBySession;
@@ -423,8 +484,10 @@ class TimelineBuilder {
   private readonly subagentsOfThisTurn: Subagent[] = [];
   private readonly toolsOfThisTurn: ToolBlock[] = [];
   private readonly subagentByOpencodeSession = new Map<string, Subagent>();
+  private readonly subagentByAntigravitySession = new Map<string, Subagent>();
   private readonly takenSubagents = new Set<Subagent>();
   private readonly callsNamingASession: Set<string>;
+  private readonly antigravityCallsNamingASession: Set<string>;
   private readonly commands = new UserCommandLog();
   private readonly errorsAwaitingSignIn: ErrorBlock[] = [];
   private readonly errorsAwaitingSandboxSignIn: ErrorBlock[] = [];
@@ -437,8 +500,12 @@ class TimelineBuilder {
   /** What each turn began with, for the note a revert leaves. */
   private readonly messageTexts = new Map<number, string>();
 
-  constructor(private readonly opencodeCallBySession: Map<string, string>) {
+  constructor(
+    private readonly opencodeCallBySession: Map<string, string>,
+    private readonly antigravitySessionToCall: Map<string, string>,
+  ) {
     this.callsNamingASession = new Set(opencodeCallBySession.values());
+    this.antigravityCallsNamingASession = new Set(antigravitySessionToCall.values());
   }
 
   add({ seq, at, event }: StoredEvent) {
@@ -601,7 +668,67 @@ class TimelineBuilder {
     const { parentToolUseId } = claudeCodeMeta(update);
     if (parentToolUseId) return this.toolBlocks.get(parentToolUseId)?.subagent;
     const child = opencodeChildMeta(update);
-    return child ? this.opencodeSubagent(child, at) : undefined;
+    if (child) return this.opencodeSubagent(child, at);
+    const antigravityChild = antigravityChildMeta(update);
+    return antigravityChild ? this.antigravitySubagent(antigravityChild, at) : undefined;
+  }
+
+  /**
+   * An Antigravity subagent's tool calls carry its conversation UUID ahead of the call's own id. The host annotates
+   * them with the invoke_subagent call that started it when the transcript names it; without that, each new UUID pairs
+   * with the next untaken invoke_subagent call rather than spilling into the main timeline.
+   */
+  private antigravitySubagent(child: AntigravityChild, at: number) {
+    if (child.parentToolCallId) {
+      const explicit = this.toolBlocks.get(child.parentToolCallId)?.subagent;
+      if (explicit) {
+        this.subagentByAntigravitySession.set(child.id, explicit);
+        this.takenSubagents.add(explicit);
+        return explicit;
+      }
+    }
+    const known = this.subagentByAntigravitySession.get(child.id);
+    if (known) return known;
+    const subagent =
+      this.antigravityCallNaming(child.id)?.subagent ?? this.likelyAntigravityCall()?.subagent ?? { blocks: [], lastActivityAt: at, turnEnded: null };
+    this.subagentByAntigravitySession.set(child.id, subagent);
+    this.takenSubagents.add(subagent);
+    return subagent;
+  }
+
+  private antigravityCallNaming(sessionId: string) {
+    const toolCallId = this.antigravitySessionToCall.get(sessionId);
+    return toolCallId === undefined ? undefined : this.toolBlocks.get(toolCallId);
+  }
+
+  private likelyAntigravityCall() {
+    const candidates = [...this.toolBlocks.values()].filter(
+      (block) =>
+        block.toolName === ANTIGRAVITY_SUBAGENT_TOOL &&
+        block.subagent !== undefined &&
+        !this.takenSubagents.has(block.subagent) &&
+        !this.antigravityCallsNamingASession.has(block.toolCallId),
+    );
+    return candidates.find((block) => block.subagent!.turnEnded === null) ?? candidates[0];
+  }
+
+  private followAntigravityManageSubagents(rawInput: unknown) {
+    const { Action, ConversationIds } = (rawInput ?? {}) as { Action?: unknown; ConversationIds?: unknown };
+    if (Action === "kill" && Array.isArray(ConversationIds)) {
+      for (const id of ConversationIds) {
+        if (typeof id !== "string") continue;
+        const subagent = this.subagentByAntigravitySession.get(id) ?? this.antigravityCallNaming(id)?.subagent;
+        if (subagent && !subagent.ended) subagent.ended = "stopped";
+      }
+      return;
+    }
+    if (Action === "kill_all") {
+      for (const block of this.toolBlocks.values()) {
+        if (block.toolName === ANTIGRAVITY_SUBAGENT_TOOL && block.subagent && block.subagent.turnEnded === null && !block.subagent.ended) {
+          block.subagent.ended = "stopped";
+        }
+      }
+    }
   }
 
   /**
@@ -708,7 +835,7 @@ class TimelineBuilder {
     const { toolName, launchedInBackground, subagentTaskStatus } = claudeCodeMeta(update);
     const title = ownTitle(update);
     const name = toolName ?? toolNameIn(update, title);
-    const background = launchedInBackground || askedForBackground(update.rawInput);
+    const background = launchedInBackground || askedForBackground(update.rawInput) || name === ANTIGRAVITY_SUBAGENT_TOOL;
     const terminal = terminalMeta(update);
     if (existing) {
       if (name) this.name(existing, name, origin.at);
@@ -724,6 +851,7 @@ class TimelineBuilder {
       if (terminal.output) existing.terminalOutput = (existing.terminalOutput ?? "") + terminal.output;
       if (terminal.exitCode !== undefined) existing.terminalExitCode = terminal.exitCode;
       if (existing.subagent && subagentTaskStatus) followSubagentTask(existing.subagent, subagentTaskStatus);
+      if (existing.toolName === ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL && update.status === "completed") this.followAntigravityManageSubagents(existing.rawInput);
       return;
     }
     const block: ToolBlock = {
@@ -743,6 +871,7 @@ class TimelineBuilder {
       ...(background && { launchedInBackground: true }),
     };
     if (name) this.name(block, name, origin.at);
+    if (block.toolName === ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL && update.status === "completed") this.followAntigravityManageSubagents(block.rawInput);
     this.toolBlocks.set(update.toolCallId, block);
     this.toolsOfThisTurn.push(block);
     this.push(block, into);
@@ -786,13 +915,18 @@ const coalescedOrigin = (update: SessionUpdate): Origin | null => {
 export function latestPlan(events: StoredEvent[]): PlanEntry[] | null {
   const update = events.findLast(({ event }) => {
     if (event.type !== "acp" || event.update.sessionUpdate !== "plan") return false;
-    return event.update.entries.length > 0 && !claudeCodeMeta(event.update).parentToolUseId && !opencodeChildMeta(event.update);
+    return (
+      event.update.entries.length > 0 &&
+      !claudeCodeMeta(event.update).parentToolUseId &&
+      !opencodeChildMeta(event.update) &&
+      !antigravityChildMeta(event.update)
+    );
   });
   return update?.event.type === "acp" && update.event.update.sessionUpdate === "plan" ? update.event.update.entries : null;
 }
 
 export function buildTimeline(events: StoredEvent[]): TimelineBlock[] {
-  const builder = new TimelineBuilder(opencodeCallBySession(events));
+  const builder = new TimelineBuilder(opencodeCallBySession(events), antigravityCallBySession(events));
   events.forEach((event) => builder.add(event));
   return builder.blocks;
 }
@@ -815,7 +949,13 @@ function textAddedToLastEvent(before: StoredEvent[], after: StoredEvent[]): { ki
   if (!lastBefore || !lastAfter || before.length !== after.length || !before.every((stored, index) => index === before.length - 1 || stored === after[index])) return null;
   const [chunkBefore, chunkAfter] = [coalescibleChunk(lastBefore), coalescibleChunk(lastAfter)];
   if (!chunkBefore || !chunkAfter || !sameMessage(asFirstChunk(chunkBefore.update), asFirstChunk(chunkAfter.update))) return null;
-  if (claudeCodeMeta(chunkAfter.update).parentToolUseId || opencodeChildMeta(chunkAfter.update) || !chunkAfter.text.startsWith(chunkBefore.text)) return null;
+  if (
+    claudeCodeMeta(chunkAfter.update).parentToolUseId ||
+    opencodeChildMeta(chunkAfter.update) ||
+    antigravityChildMeta(chunkAfter.update) ||
+    !chunkAfter.text.startsWith(chunkBefore.text)
+  )
+    return null;
   const kind = chunkAfter.update.sessionUpdate === "agent_message_chunk" ? "agent" : "thought";
   return { kind, before: chunkBefore.text, text: chunkAfter.text.slice(chunkBefore.text.length) };
 }

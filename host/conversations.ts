@@ -69,7 +69,7 @@ import { isPending, isPutAway, isReminder, reminderCommandIn, reminderFromComman
 import { agentAnsweredIn, lastWordsOf, replyOf } from "../shared/last-words.ts";
 import { isRealModel } from "../shared/claude-models.ts";
 import { cutWithEllipsis, firstGraphemes } from "../shared/text-cut.ts";
-import { isInformational } from "../shared/timeline.ts";
+import { antigravitySessionOfCall, isInformational } from "../shared/timeline.ts";
 import type { ConversationChoices, ConversationReply, ConversationUsage, ModelRequestSample, RanOn, StartedConversation, WorkspaceConversationStart } from "../shared/canvas-plugins.ts";
 import { canTryAgain, messageLeftForSandboxSignIn } from "../shared/try-again.ts";
 import { currentActivity, isAgentsNextStep, OpenToolCalls } from "./activity.ts";
@@ -154,6 +154,7 @@ import { isInWorktreesDirectory, Worktrees, workingCopyOf } from "./worktrees.ts
 import { ConversationSessions } from "./conversation-sessions.ts";
 import { SubagentSessions } from "./subagent-sessions.ts";
 import { SubagentUsageReader } from "./subagent-usage.ts";
+import { AntigravitySubagentLinks, antigravityAppDataDir, readAntigravitySubagentLaunch } from "./antigravity-subagents.ts";
 import { ClaudeRequestLog } from "./claude-requests.ts";
 import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost } from "./prompt-cache-keep-alive.ts";
 import { UnknownSessionUpdates } from "./unknown-session-updates.ts";
@@ -438,6 +439,7 @@ interface Runtime {
   steerInFlight?: boolean;
   openToolCalls: OpenToolCalls;
   toolCallReportsHeard: ToolCallReportsHeard;
+  antigravitySubagents?: AntigravitySubagentLinks;
   usageLimit?: { wait: UsageLimitWait; timer?: ReturnType<typeof setTimeout> };
   /** How often in a row the agent continued by itself after a usage limit's reset, without a turn that succeeded. */
   automaticContinues: number;
@@ -3461,6 +3463,7 @@ export class ConversationService {
     const harness = runtime.harness;
     runtime.harness = undefined;
     runtime.sessionId = undefined;
+    runtime.antigravitySubagents = undefined;
     if (!harness || !sessionId) return Promise.resolve();
     // Once the session is released, nothing can stop or report its background tasks through this conversation.
     this.forgetAsyncTasks(conversationId);
@@ -4220,7 +4223,8 @@ export class ConversationService {
     if (this.handledAntigravityNoticeOutsideTurn(conversationId, update)) return;
     if (isTurnsOwnToolCall(update)) this.showHeldBackReply(conversationId);
     this.trackReplyProgress(conversationId, update);
-    this.append(conversationId, { type: "acp", update: this.withModeName(conversationId, update) });
+    const annotated = this.withAntigravitySubagent(conversationId, this.withModeName(conversationId, update));
+    this.append(conversationId, { type: "acp", update: annotated });
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") this.runtime(conversationId).toolCallReportsHeard.heard(update.toolCallId);
     this.followToolCalls(conversationId, update);
   }
@@ -4337,6 +4341,30 @@ export class ConversationService {
     const picker = this.get(conversationId).configOptions.find((option) => option.category === "mode" && option.type === "select");
     const name = picker?.type === "select" ? flatSelectOptions(picker).find(({ value }) => value === update.currentModeId)?.name : undefined;
     return name ? { ...update, _meta: { ...update._meta, [MODE_NAME_META_KEY]: name } } : update;
+  }
+
+  /** Pairs Antigravity subagent tool calls (`<childUuid>:call_...`) with the `invoke_subagent` call that started them. */
+  private withAntigravitySubagent(conversationId: string, update: acp.SessionUpdate): acp.SessionUpdate {
+    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return update;
+    const conversation = this.get(conversationId);
+    if (conversation.harness !== "antigravity") return update;
+    const runtime = this.runtime(conversationId);
+    const links = (runtime.antigravitySubagents ??= new AntigravitySubagentLinks((childId) =>
+      readAntigravitySubagentLaunch(this.antigravityAppDataDirOf(conversation), childId),
+    ));
+    links.note(update);
+    if (antigravitySessionOfCall(update.toolCallId) !== null && !links.hasInvocations) {
+      this.store.toolCallEventsFrom(conversationId, 0).forEach(({ event }) => {
+        if (event.type === "acp") links.note(event.update);
+      });
+    }
+    return links.annotate(update, conversation.acpSessionId);
+  }
+
+  private antigravityAppDataDirOf(conversation: Conversation) {
+    const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
+    const environment = profileEnvironment(profile ?? null, profile && this.environmentGivenTo(conversation, profile));
+    return antigravityAppDataDir(environment);
   }
 
   /** The reply held back since a stop, once the running turn proves it its own or a steer leaves that untold: it shows where it streamed, before what came next. */
@@ -5067,9 +5095,14 @@ export function opencodeSubagentSessionOf(update: acp.SessionUpdate): string | n
 const isAgentReplyChunk = (update: acp.SessionUpdate) =>
   update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk";
 
+/** Antigravity marks what a subagent runs with the subagent's conversation UUID ahead of the tool call's id. */
+const antigravitySubagentSessionOf = (update: acp.SessionUpdate): string | null =>
+  "toolCallId" in update && typeof update.toolCallId === "string" ? antigravitySessionOfCall(update.toolCallId) : null;
+
 /** What an agent's subagent wrote or ran, reported through the conversation's session: not the turn's own reply or tool call. */
 const isSubagentReport = (update: acp.SessionUpdate) =>
   opencodeSubagentSessionOf(update) !== null ||
+  antigravitySubagentSessionOf(update) !== null ||
   ((update._meta?.claudeCode ?? {}) as { parentToolUseId?: unknown }).parentToolUseId !== undefined;
 
 const turnUsageOf = ({ usage }: acp.PromptResponse) =>

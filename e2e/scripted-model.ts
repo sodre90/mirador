@@ -71,13 +71,23 @@ const SCRIPTED_MODEL_LIST = { object: "list", data: [{ id: "scripted", object: "
 /** Antigravity sends the user's message inside `<USER_REQUEST>`, followed by metadata such as the local time. */
 const withoutAntigravityWrapping = (text: string) => /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(text)?.[1] ?? text;
 
-/** Antigravity may follow the user's message with a notice of its own, such as that a restart stopped its background tasks. */
-const isAntigravityNotice = (message: ChatMessage) => message.role === "user" && textOf(message).includes("<SYSTEM_MESSAGE>") && !textOf(message).includes("<USER_REQUEST>");
+/** Antigravity delivers messages between a parent session and its subagent inside `<SYSTEM_MESSAGE>`, with a conversation UUID as sender. */
+function antigravitySubagentMessage(message: ChatMessage | undefined): { sender: string; content: string } | null {
+  if (message?.role !== "user") return null;
+  const matched = /\[Message\][^\n]*?\bsender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[^\n]*?\bcontent=([\s\S]*?)(?:\n<\/SYSTEM_MESSAGE>|$)/i.exec(textOf(message));
+  if (!matched) return null;
+  const content = matched[2]!.trim();
+  return content.startsWith("[Notice]") ? null : { sender: matched[1]!, content };
+}
 
-/** Antigravity refuses a tool call without the `toolSummary` it asks of every call; its shell tool, run_command, tells it apart. */
+/** Antigravity may follow the user's message with a notice of its own, such as that a restart stopped its background tasks. */
+const isAntigravityNotice = (message: ChatMessage) =>
+  message.role === "user" && textOf(message).includes("<SYSTEM_MESSAGE>") && !textOf(message).includes("<USER_REQUEST>") && antigravitySubagentMessage(message) === null;
+
+/** Antigravity refuses a run_command or MCP tool call without `toolSummary`; its own subagent tools don't take it. */
 function withAntigravityToolSummary(request: ChatRequest, reply: Reply): Reply {
   const offersRunCommand = (request.tools ?? []).some(({ function: { name } }) => name === "run_command");
-  if (!offersRunCommand || !("call" in reply)) return reply;
+  if (!offersRunCommand || !("call" in reply) || reply.call.name === "invoke_subagent" || reply.call.name === "send_message") return reply;
   return { call: { ...reply.call, arguments: { toolSummary: "Scripted call", ...reply.call.arguments } } };
 }
 
@@ -216,8 +226,19 @@ export class ScriptedModel {
     const tools = (request.tools ?? []).map(({ function: { name } }) => name);
     const last = request.messages.findLast((message) => !isAntigravityNotice(message));
     if (tools.length === 0) return { text: titleFor(last) };
-    if (last?.role === "tool") return { text: `Tool result: ${toolResultOf(last)}` };
-    const text = withoutAntigravityWrapping(textOf(last)).trim();
+    const isAntigravitySubagent =
+      tools.includes("send_message") && !request.messages.some((message) => message.role === "user" && textOf(message).includes("<USER_REQUEST>"));
+    const firstSubagentMessage = isAntigravitySubagent ? antigravitySubagentMessage(request.messages.find((message) => message.role === "user")) : null;
+    if (last?.role === "tool") {
+      const result = toolResultOf(last);
+      if (firstSubagentMessage && !result.includes("Message sent to")) {
+        return { call: { name: "send_message", arguments: { Recipient: firstSubagentMessage.sender, Message: `Subagent tool result: ${result}` } } };
+      }
+      return { text: firstSubagentMessage ? "DONE" : `Tool result: ${result}` };
+    }
+    const subagentReply = !isAntigravitySubagent ? antigravitySubagentMessage(last) : null;
+    if (subagentReply) return { text: `Subagent replied: ${subagentReply.content}` };
+    const text = (firstSubagentMessage ? firstSubagentMessage.content : withoutAntigravityWrapping(textOf(last))).trim();
     const canvasTool = (action: string) => tools.find((name) => name.includes("canvas") && name.endsWith(action))!;
     const script = text.split("\n").at(-1)!.trim().replace(/^(?:> ?)+/, ""); // opencode 2 puts its own lines before a subagent's prompt; a room and a brought task each quote each line of their messages
 
@@ -225,7 +246,12 @@ export class ScriptedModel {
     const argument = rest.join(" ");
     if (directive === "RUN") return { call: shellCall(tools, argument) };
     if (directive === "QUESTIONS") return { call: { name: "request_user_input", arguments: JSON.parse(argument) } };
-    if (directive === "DELEGATE") return { call: { name: "subagent", arguments: { agent: "general", description: "Scripted subagent", prompt: argument } } };
+    if (directive === "DELEGATE") {
+      if (tools.includes("invoke_subagent")) {
+        return { call: { name: "invoke_subagent", arguments: { TypeName: "research", Role: "Scripted subagent", Prompt: argument } } };
+      }
+      return { call: { name: "subagent", arguments: { agent: "general", description: "Scripted subagent", prompt: argument } } };
+    }
     if (directive === "CALL") {
       const [tool, ...json] = rest;
       return { call: { name: canvasTool(tool!), arguments: JSON.parse(json.join(" ")) } };
