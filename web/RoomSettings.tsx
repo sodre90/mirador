@@ -294,7 +294,7 @@ function PeopleTab({ room, people, ownerId, invites, joiners, onInvite }: { room
   );
 }
 
-/** What the room's agents may do without asking, then whether they run in a sandbox of their own. */
+/** What the room's agents may do without asking. */
 function PermissionsTab({ room, onOpenSandbox }: { room: Room; onOpenSandbox: () => void }) {
   const [permissions, choose] = useSentChoice(room.permissions, (permissions) => connection.send({ type: "room.set-permissions", roomId: room.id, permissions }));
   const setAsideId = useId();

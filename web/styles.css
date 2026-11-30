@@ -3486,6 +3486,8 @@ input.picker-search {
 }
 
 .modal.workspace-sandbox:has(.settings-body) .workspace-sandbox-switch {
+  max-height: 45%;
+  overflow-y: auto;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
@@ -7703,6 +7705,7 @@ button.plugin-chip:focus-visible {
   }
 
   .settings-pages [role="tab"] {
+    flex: none;
     white-space: nowrap;
   }
 }
@@ -13050,16 +13053,6 @@ select.room-agent-choice-select:focus-visible {
   flex-direction: column;
   gap: 6px;
   margin-top: 6px;
-}
-
-.sandbox-folders-title {
-  margin: 0;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
-}
-
-.sandbox-folders > p.hint {
-  margin: 0;
 }
 
 .sandbox-folder-rows {

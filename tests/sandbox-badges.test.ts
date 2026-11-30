@@ -58,6 +58,26 @@ describe("sandboxPageBadges", () => {
       count: undefined,
       label: "Needs your attention.",
     });
+
+    const blockers = sandboxPageBadges(
+      { setup: readySetup, hasBlockers: true, imageFile: null, sandboxFolders: emptyFolders },
+      words,
+    );
+    expect(blockers.general).toEqual({
+      tone: "danger",
+      count: undefined,
+      label: "Needs your attention.",
+    });
+
+    const sharedKernel = sandboxPageBadges(
+      { setup: readySetup, needsSharedKernelApproval: true, imageFile: null, sandboxFolders: emptyFolders },
+      words,
+    );
+    expect(sharedKernel.general).toEqual({
+      tone: "danger",
+      count: undefined,
+      label: "Needs your attention.",
+    });
   });
 
   test("marks Image as warn when mirador-sandbox.json waits to build and danger when invalid", () => {

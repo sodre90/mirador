@@ -6,8 +6,8 @@ import {
   ENV_VALUE_MOST,
   envText,
   envTextIn,
+  hasOwnSandboxImage,
   HELD_CHANGES_MOST,
-  imageSetupOf,
   isImageName,
   narrowsSandbox,
   roomSandbox,
@@ -335,7 +335,7 @@ export function SandboxImageField({
         <button type="button" disabled={disabled || !usable || !changed} onClick={save}>
           {words.imageSetup.save}
         </button>
-        {imageSetupOf(savedSetting) && <CopyButton text={sandboxFileText(savedSetting)} label={words.imageSetup.copyFile(SANDBOX_FILE)} />}
+        {hasOwnSandboxImage(savedSetting) && <CopyButton text={sandboxFileText(savedSetting)} label={words.imageSetup.copyFile(SANDBOX_FILE)} />}
       </div>
       {confirmation}
     </div>
@@ -738,7 +738,16 @@ export function SandboxField({
     />
   ) : null;
   const warningInPage = (page === "general" && pendingOrigin === "work") || (page === "image" && pendingOrigin === "image");
-  const badges = sandboxPageBadges({ setup, imageFile, sandboxFolders: folders }, words.badges);
+  const badges = sandboxPageBadges(
+    {
+      setup,
+      hasBlockers: control.reasons.length > 0,
+      needsSharedKernelApproval: shown.on && control.kernelShared && !shown.allowsSharedKernel,
+      imageFile,
+      sandboxFolders: folders,
+    },
+    words.badges,
+  );
   const pendingBanners = shown.on ? sandboxPendingBanners(badges, page) : [];
   const tabLabels = t.shell.workspaceSandbox.tabs;
   const pages: Record<SandboxPage, () => ReactNode> = {

@@ -170,7 +170,7 @@ export function WorkspaceSandboxDialog({
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       if (pending !== null) control.keep();
       else onClose();
     };
@@ -207,16 +207,25 @@ export function WorkspaceSandboxDialog({
   };
 
   const badges = sandboxPageBadges(
-    { setup, heldChanges, hasProfileWarning: Boolean(check?.startsOn), inWorktrees, imageFile, sandboxFolders },
+    {
+      setup,
+      heldChanges,
+      hasProfileWarning: Boolean(check?.startsOn),
+      hasBlockers: control.reasons.length > 0,
+      needsSharedKernelApproval: shown.on && control.kernelShared && !shown.allowsSharedKernel,
+      inWorktrees,
+      imageFile,
+      sandboxFolders,
+    },
     t.rooms.sandbox.badges,
   );
   const pendingBanners = shown.on ? sandboxPendingBanners(badges, page) : [];
 
   return (
-    <Modal label={words.title(workspace.name)} className="workspace-sandbox" onClose={onClose}>
+    <Modal label={words.title(workspace.name)} className="workspace-sandbox" onClose={() => { if (pending === null) onClose(); }}>
       <header>
         <h2>{words.title(workspace.name)}</h2>
-        <button type="button" className="icon" title={t.settings.close} aria-label={t.settings.close} onClick={onClose}>
+        <button type="button" className="icon" title={t.settings.close} aria-label={t.settings.close} disabled={pending !== null} onClick={onClose}>
           ×
         </button>
       </header>

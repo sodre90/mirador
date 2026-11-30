@@ -720,6 +720,9 @@ test("a base image of the owner's own is pulled and checked for what the agents 
     await expect(setupSteps(dialog).locator(".sandbox-setup-problem")).toHaveText(
       /^Claude Code \S+ doesn't run on the sandbox's base image team\/old-glibc:1: claude: \/lib\/aarch64-linux-gnu\/libc\.so\.6: version `GLIBC_2\.38' not found$/,
     );
+    const bodyHeight = await dialog.locator(".settings-body").evaluate((el) => el.getBoundingClientRect().height);
+    expect(bodyHeight).toBeGreaterThan(150);
+    await expect(dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" })).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
   });
 
@@ -869,6 +872,7 @@ test("setup commands and variables make the image the sandbox runs on, built on 
     await expect(dialog.locator(".workspace-sandbox-switch").getByRole("alert")).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Done" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeDisabled();
 
     await sandboxTab(dialog, "General").click();
     await expect(dialog.locator(".workspace-sandbox-switch").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
@@ -879,6 +883,7 @@ test("setup commands and variables make the image the sandbox runs on, built on 
     await expect(dialog).toBeVisible();
     await expect(inlineAlert).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Done" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeEnabled();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();
   });

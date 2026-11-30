@@ -172,6 +172,10 @@ export interface ImageSetup {
 
 export const imageSetupOf = ({ setup, env }: Pick<SandboxSetting, "setup" | "env">): ImageSetup | null => (setup.length === 0 && Object.keys(env).length === 0 ? null : { setup, env });
 
+/** Whether the sandbox names any image setup of its own: a base image, setup commands, or variables. */
+export const hasOwnSandboxImage = (setting: Pick<SandboxSetting, "baseImage" | "setup" | "env">) =>
+  setting.baseImage !== null || imageSetupOf(setting) !== null;
+
 const sameEnv = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([name, value]) => b[name] === value);
 
 export const sameImageSetup = (a: Pick<SandboxSetting, "setup" | "env">, b: Pick<SandboxSetting, "setup" | "env">) => a.setup.join("\n") === b.setup.join("\n") && sameEnv(a.env, b.env);

@@ -28,6 +28,8 @@ export interface SandboxBadgeInput {
   setup: SandboxSetup;
   heldChanges?: readonly HeldChange[];
   hasProfileWarning?: boolean;
+  hasBlockers?: boolean;
+  needsSharedKernelApproval?: boolean;
   inWorktrees?: number;
   imageFile: ImageFileOfSandbox | null;
   sandboxFolders: SandboxFolders;
@@ -35,14 +37,15 @@ export interface SandboxBadgeInput {
 
 /** Per-tab badges for actionable sandbox state so pending items stay visible from any page. */
 export function sandboxPageBadges(
-  { setup, heldChanges = [], hasProfileWarning = false, inWorktrees = 0, imageFile, sandboxFolders }: SandboxBadgeInput,
+  { setup, heldChanges = [], hasProfileWarning = false, hasBlockers = false, needsSharedKernelApproval = false, inWorktrees = 0, imageFile, sandboxFolders }: SandboxBadgeInput,
   words: SandboxBadgeWords,
 ): Partial<Record<SandboxPage, SandboxPageBadge>> {
   const badges: Partial<Record<SandboxPage, SandboxPageBadge>> = {};
 
   const heldCount = heldChanges.length;
   const setupFailed = setup.stage === "failed";
-  const hasWarning = hasProfileWarning || inWorktrees > 0;
+  const hasDanger = setupFailed || hasBlockers || needsSharedKernelApproval;
+  const hasWarning = hasProfileWarning || hasBlockers || needsSharedKernelApproval || inWorktrees > 0;
   if (heldCount > 0 || setupFailed || hasWarning) {
     const label = [
       heldCount > 0 ? words.heldChanges(heldCount) : null,
@@ -52,7 +55,7 @@ export function sandboxPageBadges(
       .filter((part): part is string => part !== null)
       .join(" ");
     badges.general = {
-      tone: setupFailed ? "danger" : "warn",
+      tone: hasDanger ? "danger" : "warn",
       count: heldCount > 0 ? heldCount : undefined,
       label,
     };

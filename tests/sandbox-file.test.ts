@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ENV_MOST, SETUP_MOST, sandboxFileText } from "../shared/sandbox.ts";
+import { ENV_MOST, hasOwnSandboxImage, SETUP_MOST, sandboxFileText } from "../shared/sandbox.ts";
 import { imageInEffect, imageWaiting, sandboxFileIn, type SandboxImage, type SandboxImageFile } from "../shared/sandbox-file.ts";
 
 const jdk: SandboxImage = { baseImage: null, setup: ["apt-get update", "apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17" } };
@@ -17,6 +17,10 @@ const fileOf = (read: SandboxImageFile["read"], approved: SandboxImage | null = 
 
 test("what Copy as mirador-sandbox.json gives is read back as the same image", () => {
   for (const image of [jdk, fedora, { baseImage: null, setup: [], env: {} }]) expect(sandboxFileIn(sandboxFileText(image))).toEqual({ image });
+  expect(hasOwnSandboxImage({ baseImage: null, setup: [], env: {} })).toBe(false);
+  expect(hasOwnSandboxImage({ baseImage: "fedora:41", setup: [], env: {} })).toBe(true);
+  expect(hasOwnSandboxImage({ baseImage: null, setup: ["make"], env: {} })).toBe(true);
+  expect(hasOwnSandboxImage({ baseImage: null, setup: [], env: { A: "1" } })).toBe(true);
 });
 
 test("a file may leave out the base image, the commands or the variables, and its commands lose the blanks the dialog drops", () => {
