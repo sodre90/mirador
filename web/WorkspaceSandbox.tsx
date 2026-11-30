@@ -10,11 +10,11 @@ import { launchLabel } from "./launch-label.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { Modal } from "./Palette.tsx";
 import { sandboxBlockerText } from "./problem-text.ts";
-import { RoomSection, WhatItMeans } from "./RoomSection.tsx";
+import { WhatItMeans } from "./RoomSection.tsx";
 import { BaseImageField, HeldChangeCard, ImageSetupField, NetworkChoice, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
 import { workspaceAskerOf } from "./sandbox-connection-text.ts";
-import { ConversationNetworkActivityDialog, SandboxNetworkActivity } from "./SandboxNetworkActivity.tsx";
+import { ConversationNetworkActivityDialog, SandboxNetworkActivityPage } from "./SandboxNetworkActivity.tsx";
 import { ImageFileField, imageFileOfSandbox, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { settingsPanel, SettingsPageList } from "./SettingsPages.tsx";
 import { StartsAfreshWarning } from "./RoomAgentSetup.tsx";
@@ -176,8 +176,8 @@ export function WorkspaceSandboxDialog({
   const startsAfreshText = (conversationIds: string[], stopsTurn: boolean) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length));
   const pages: Record<SandboxPage, () => React.ReactNode> = {
     general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} />,
-    network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={shown} othersReachToo={switchWords.othersReachToo} />,
-    activity: () => <SandboxNetworkActivity id={id} owner={workspaceSandbox(workspace.id)} setting={shown} askerOf={workspaceAskerOf(own)} />,
+    network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} othersReachToo={switchWords.othersReachToo} />,
+    activity: () => <SandboxNetworkActivityPage owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />,
     image: () => (imageFile ? <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} /> : (
       <>
         <BaseImageField

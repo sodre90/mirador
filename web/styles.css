@@ -12519,6 +12519,26 @@ select.room-agent-choice-select:focus-visible {
   border-radius: 6px;
 }
 
+.sandbox-network-activity-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.sandbox-network-activity-page > .sandbox-network-activity {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+}
+
+.sandbox-network-activity-page .sandbox-network-activity-rows {
+  min-height: 0;
+  max-height: none;
+}
+
 .sandbox-network-activity-rows table {
   width: 100%;
   border-collapse: collapse;

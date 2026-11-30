@@ -525,17 +525,15 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await dialog.locator(".room-sandbox-also-reaches").getByRole("button", { name: "Apply" }).click();
     await expect(alsoReaches).toHaveValue("");
     await sandboxTab(dialog, "Activity").click();
-    const ofTheSandbox = dialog.locator(".room-sandbox-network-activity");
-    await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
-    await ofTheSandbox.getByRole("button", { name: "Show" }).click();
+    const ofTheSandbox = dialog.getByRole("region", { name: "Network activity" });
     const rows = ofTheSandbox.locator("tbody tr");
     await expect(rows.locator(".sandbox-connection-place")).toHaveText(["jvm.test:8443", "later.test", "later.test", "refused.test", "refused.test", "unlisted.test"]);
     await expect(rows.locator(".sandbox-connection-asker")).toHaveText(["Unknown", title, title, title, title, title]);
     await expect(rows.first().locator(".sandbox-connection-asker")).toHaveAttribute("data-hint", "Its program didn't say which conversation it ran for, as a JVM's don't.");
     await expect(rows.first().locator(".sandbox-connection-allow")).toHaveText("Allow");
-    await keepScreenshot(ofTheSandbox, "network-activity-sandbox");
-    await ofTheSandbox.getByRole("button", { name: "Hide" }).click();
-    await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
+    await keepScreenshot(dialog, "network-activity-sandbox");
+    await sandboxTab(dialog, "General").click();
+    await expect(ofTheSandbox).toHaveCount(0);
     await dialog.getByRole("button", { name: "Done" }).click();
   });
 

@@ -185,6 +185,15 @@ export function SandboxNetworkActivity({ id, owner, setting, askerOf }: { id: st
   );
 }
 
+/** The sandbox's network activity as a page of its settings, of all its conversations and agents: listed, and kept up to date, only while the page is shown. */
+export function SandboxNetworkActivityPage({ owner, setting, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; askerOf: AskerOf }) {
+  return (
+    <section className="sandbox-network-activity-page" aria-label={words.title}>
+      <NetworkActivityList owner={owner} setting={setting} conversationId={null} askerOf={askerOf} />
+    </section>
+  );
+}
+
 /** One conversation's network activity, opened from its sandbox mark. */
 export function ConversationNetworkActivityDialog({ conversation, setting, onClose }: { conversation: Conversation; setting: SandboxSetting; onClose: () => void }) {
   useClosesAsDialog(() => {
