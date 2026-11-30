@@ -390,6 +390,7 @@ Windows support is new and experimental: expect rough edges, and please report w
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/room-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/room.svg">
   <img alt="A room runs on your Mirador: you own it, people join from their own Mirador with an invite, each with a role, and agents answer when tagged, each in a thread of its own" src="docs/diagrams/room.svg">
 </picture>
 
@@ -408,6 +409,7 @@ A room is a chat on your Mirador where other people work with your agents on one
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-inside-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/sandbox-inside.svg">
   <img alt="On a Mac the agent runs in a light VM of its own, as user 1000, seeing only the workspace through Mirador's guard and the folders you add; it reaches the model, the internet and the canvas only through Mirador's proxies, and your key stays outside" src="docs/diagrams/sandbox-inside.svg">
 </picture>
 
@@ -422,6 +424,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-network-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/sandbox-network.svg">
   <img alt="What each network choice reaches: Closed, the default, reaches only the model; Internet adds the public internet; Everything adds your LAN, tailnet and this computer's addresses. None reaches SSH, ping, localhost, link-local or cloud metadata" src="docs/diagrams/sandbox-network.svg">
 </picture>
 
@@ -432,6 +435,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-image-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/sandbox-image.svg">
   <img alt="The base image, then the setup commands, then a check that the agents still run on it, then the VM runs on the image they made" src="docs/diagrams/sandbox-image.svg">
 </picture>
 
@@ -439,6 +443,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-security-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/sandbox-security.svg">
   <img alt="Six layers: a VM of its own, no network of its own, keys stay out, the workspace alone through a guard, agent config held for you, and a VM that stops when what git reads or runs changes. What it doesn't stop: an agent can spend your key, the internet lets files leave, changed files may run later, links can point anywhere, Linux shares the kernel, and the Terminal tab is on your computer" src="docs/diagrams/sandbox-security.svg">
 </picture>
 

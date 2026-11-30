@@ -9,15 +9,17 @@ export type Theme = "light" | "dark";
 export type DiagramWords = SiteWords["diagrams"];
 export type DiagramName = "room" | "sandbox-inside" | "sandbox-security" | "sandbox-network" | "sandbox-image";
 
-/** What a diagram is drawn from: the words and language for those the website shows, and the theme. */
-export type Drawing = { words: DiagramWords; language: string; theme: Theme };
+/** What a diagram is drawn from: the words and language for those the website shows, the theme, and whether it stands alone with a backdrop (for README images). */
+export type Drawing = { words: DiagramWords; language: string; theme: Theme; standalone?: boolean };
 
 const VIOLET = "#7676f2";
 const CORAL = "#ff8a6b";
+const STANDALONE_PAD = 12;
 
 const STYLE = `<style>
-.diagram{--ink:#1d1b3a;--muted:#5f5c85;--card:#f6f5ff;--line:#d2d0ec;--coral:#f0704f;--indigo:#3836a3;--green:#1f9d6b;--red:#d64545;--vm:#eeeeff;--outside:#f3f2f7;--chip:#ffffff}
-.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117}
+.diagram{--ink:#1b1838;--muted:#4e4b74;--card:#f7f6ff;--line:#cac7e8;--coral:#e25f3f;--warn:#d64f2f;--indigo:#3836a3;--green:#198c5f;--red:#cf3b3b;--vm:#ecebff;--outside:#f3f3f8;--chip:#ffffff;--backdrop:#ffffff;--backdrop-line:#dfddf0;--l1:#f7f6ff;--l2:#efeeff;--l3:#e5e4ff;--l4:#dad8ff;--l5:#ceccff;--gaps:#fff5f2}
+.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--warn:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117;--backdrop:#0d1117;--backdrop-line:#30363d;--l1:rgba(118,118,242,.07);--l2:rgba(118,118,242,.10);--l3:rgba(118,118,242,.14);--l4:rgba(118,118,242,.19);--l5:rgba(118,118,242,.25);--gaps:rgba(255,138,107,.10)}
+.diagram .backdrop{fill:var(--backdrop);stroke:var(--backdrop-line);stroke-width:1}
 .diagram text{fill:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:14px}
 .diagram .muted{fill:var(--muted)} .diagram .s{font-size:13px} .diagram .t{font-size:12px} .diagram .h{font-size:15px;font-weight:600} .diagram .title{font-size:18px;font-weight:700}
 .diagram .cap{font-size:12px;font-weight:700;letter-spacing:.08em;fill:var(--muted)} .diagram .white{fill:#fff} .diagram .ok{fill:var(--green)} .diagram .bad{fill:var(--red)} .diagram .big{font-size:19px}
@@ -25,9 +27,9 @@ const STYLE = `<style>
 .diagram .vm{fill:var(--vm);stroke:${VIOLET};stroke-width:2.4} .diagram .frame{fill:none;stroke:var(--line);stroke-width:1.6} .diagram .outside{fill:var(--outside);stroke:var(--line);stroke-width:1.2}
 .diagram .wire{fill:none;stroke:${VIOLET};stroke-width:2} .diagram .wire.coral{stroke:var(--coral)} .diagram .dashed{stroke-dasharray:6 5}
 .diagram .violet{fill:${VIOLET}} .diagram .avatar-indigo{fill:#4f4dc4} .diagram .coralfill{fill:var(--coral)} .diagram .rule{stroke:var(--line);stroke-width:1.2}
-.diagram .agent{stroke:${VIOLET}} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:${CORAL}}
-.diagram .l1{fill:rgba(118,118,242,.07)} .diagram .l2{fill:rgba(118,118,242,.10)} .diagram .l3{fill:rgba(118,118,242,.14)} .diagram .l4{fill:rgba(118,118,242,.19)} .diagram .l5{fill:rgba(118,118,242,.25)}
-.diagram .layer{stroke:${VIOLET};stroke-width:1.5} .diagram .gaps{fill:rgba(255,138,107,.10);stroke:var(--coral);stroke-width:1.5}
+.diagram .agent{stroke:${VIOLET}} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:var(--warn)}
+.diagram .l1{fill:var(--l1)} .diagram .l2{fill:var(--l2)} .diagram .l3{fill:var(--l3)} .diagram .l4{fill:var(--l4)} .diagram .l5{fill:var(--l5)}
+.diagram .layer{stroke:${VIOLET};stroke-width:1.5} .diagram .gaps{fill:var(--gaps);stroke:var(--coral);stroke-width:1.5}
 </style>`;
 
 const escapeXml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -52,12 +54,16 @@ const arrowHeads = (name: DiagramName) => `<defs>
 <marker id="${name}-arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${CORAL}"/></marker>
 </defs>`;
 
-function svg(name: DiagramName, width: number, height: number, label: string, theme: Theme, body: string) {
+function svg(name: DiagramName, width: number, height: number, label: string, theme: Theme, body: string, standalone = false) {
   const classes = theme === "dark" ? "diagram dark" : "diagram";
   const wired = body.replaceAll('marker-end="url(#arrow)"', `marker-end="url(#${name}-arrow)"`).replaceAll('marker-end="url(#arrowc)"', `marker-end="url(#${name}-arrowc)"`);
-  return `<svg xmlns="http://www.w3.org/2000/svg" class="${classes}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeXml(label)}">
+  const pad = standalone ? STANDALONE_PAD : 0;
+  const fullWidth = width + pad * 2;
+  const fullHeight = height + pad * 2;
+  const backdrop = standalone ? `\n<rect x="${-pad + 0.5}" y="${-pad + 0.5}" width="${fullWidth - 1}" height="${fullHeight - 1}" rx="16" class="backdrop"/>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="${classes}" viewBox="${-pad} ${-pad} ${fullWidth} ${fullHeight}" width="${fullWidth}" height="${fullHeight}" role="img" aria-label="${escapeXml(label)}">
 ${STYLE}
-${arrowHeads(name)}
+${arrowHeads(name)}${backdrop}
 ${wired.trim()}
 </svg>
 `;
@@ -65,7 +71,7 @@ ${wired.trim()}
 
 const capital = (text: string, language: string) => text.toLocaleUpperCase(language);
 
-function room({ words: { room: said }, language, theme }: Drawing) {
+function room({ words: { room: said }, language, theme, standalone }: Drawing) {
   const person = (y: number, letter: string, fill: string, name: string, note: string) => `<rect x="24" y="${y}" width="262" height="64" rx="14" class="card"/>
 <circle cx="56" cy="${y + 32}" r="16" class="${fill}"/>${words(56, y + 37, 24, letter, { style: "white h", middle: true })}
 ${words(84, y + 28, 190, name, { style: "h" })}${words(84, y + 47, 190, note, { style: "t muted" })}`;
@@ -100,15 +106,15 @@ ${agent(204, said.broughtName, said.broughtNote, true)}
 <path d="M674,156 C652,156 652,268 618,268" class="wire" marker-end="url(#arrow)"/>
 <path d="M674,236 C650,236 650,300 632,300" class="wire coral dashed" marker-end="url(#arrowc)"/>
 ${lines(805, 300, 18, 300, said.yoursRunHere, { style: "t muted", middle: true })}
-${words(24, 400, 900, capital(said.rolesTitle, language), { style: "cap" })}
-${said.roles.map((each, at) => role(24 + at * 240, each, at === said.roles.length - 1)).join("\n")}
-<path d="M240,443 L260,443" class="wire" marker-end="url(#arrow)"/>
-<path d="M480,443 L500,443" class="wire" marker-end="url(#arrow)"/>
-<path d="M720,443 L740,443" class="wire" marker-end="url(#arrow)"/>
-`);
+${words(16, 400, 900, capital(said.rolesTitle, language), { style: "cap" })}
+${said.roles.map((each, at) => role(16 + at * 238, each, at === said.roles.length - 1)).join("\n")}
+<path d="M232,443 L250,443" class="wire" marker-end="url(#arrow)"/>
+<path d="M470,443 L488,443" class="wire" marker-end="url(#arrow)"/>
+<path d="M708,443 L726,443" class="wire" marker-end="url(#arrow)"/>
+`, standalone);
 }
 
-function sandboxInside({ words: { sandboxInside: said }, language, theme }: Drawing) {
+function sandboxInside({ words: { sandboxInside: said }, language, theme, standalone }: Drawing) {
   const chip = (y: number, mark: string, text: string) => `<rect x="284" y="${y}" width="282" height="32" rx="8" class="chip"/>
 ${sign(294, y + 21, mark, "s")}${words(316, y + 21, 242, text, { style: "s" })}`;
   const service = (y: number, height: number, { name, notes }: { name: string; notes: string[] }, stroke?: string) => `<rect x="610" y="${y}" width="160" height="${height}" rx="12" class="chip"${stroke ? ` style="stroke:${stroke}"` : ""}/>
@@ -153,10 +159,10 @@ ${away(256, said.internet)}
 <path d="M770,166 L802,164" class="wire" marker-end="url(#arrow)"/>
 <path d="M770,290 L802,290" class="wire coral" marker-end="url(#arrowc)"/>
 ${words(24, 590, 920, said.linux, { style: "t muted" })}
-`);
+`, standalone);
 }
 
-function sandboxSecurity({ words: { sandboxSecurity: said }, theme }: Drawing) {
+function sandboxSecurity({ words: { sandboxSecurity: said }, theme, standalone }: Drawing) {
   const layer = (at: number, { title, note }: { title: string; note: string }) => {
     const [x, y, width, height] = [20 + at * 24, 20 + at * 62, 560 - at * 48, 440 - at * 74];
     return `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="24" class="layer l${at + 1}"/>
@@ -173,7 +179,7 @@ ${words(300, 381, 300, watched!.note, { style: "t white", middle: true })}
 <rect x="604" y="20" width="336" height="440" rx="22" class="gaps"/>
 ${words(624, 52, 296, said.gapsTitle, { style: "h" })}
 ${said.gaps.map((each, at) => gap(at, each)).join("\n")}
-`);
+`, standalone);
 }
 
 const NETWORK_ROWS: [string, string][] = [
@@ -185,7 +191,7 @@ const NETWORK_ROWS: [string, string][] = [
 ];
 const NETWORK_COLUMNS = [440, 630, 820];
 
-function sandboxNetwork({ theme }: Drawing) {
+function sandboxNetwork({ theme, standalone }: Drawing) {
   const row = ([label, marks]: [string, string], at: number) => {
     const y = 98 + at * 44;
     const cells = [...marks].map((mark, column) => `<text x="${NETWORK_COLUMNS[column]}" y="${y + 2}" text-anchor="middle" class="big ${mark === "●" ? "ok" : "bad"}">${mark}</text>`);
@@ -200,7 +206,7 @@ ${words(NETWORK_COLUMNS[2]!, 30, 160, "Everything", { style: "h", middle: true }
 <line x1="20" y1="62" x2="940" y2="62" class="rule"/>
 ${NETWORK_ROWS.map(row).join("\n")}
 ${words(24, 310, 920, "The VM has no network of its own in any choice: Mirador's web proxy decides each connection, and a change holds at once.", { style: "t muted" })}
-`);
+`, standalone);
 }
 
 const IMAGE_STEPS: [string, string[]][] = [
@@ -210,7 +216,7 @@ const IMAGE_STEPS: [string, string[]][] = [
   ["The VM", ["runs on it, with Mirador's", "tools read only: the guard,", "Bun, Node.js, Claude Code, pi"]],
 ];
 
-function sandboxImage({ theme }: Drawing) {
+function sandboxImage({ theme, standalone }: Drawing) {
   const step = ([name, notes]: [string, string[]], at: number) => {
     const x = 24 + at * 236;
     const last = at === IMAGE_STEPS.length - 1;
@@ -222,7 +228,7 @@ ${lines(x + 16, 80, 19, 174, notes, { style: "t muted" })}${arrow}`;
   return svg("sandbox-image", 960, 200, "How a sandbox's image is made", theme, `
 ${IMAGE_STEPS.map(step).join("\n")}
 ${words(24, 180, 920, "Built once on this computer, and again when the commands, the variables or the base image change. The build gets no files from your computer.", { style: "t muted" })}
-`);
+`, standalone);
 }
 
 export const DIAGRAMS: Record<DiagramName, (drawing: Drawing) => string> = {

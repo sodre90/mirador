@@ -11,6 +11,19 @@ test("the README's diagrams are what the drawing makes of them, each in a light 
   for (const { file, svg } of drawn) expect(readFileSync(join(DIAGRAMS_FOLDER, file), "utf8"), `${file}: run bun scripts/build-diagrams.ts`).toBe(svg);
 });
 
+test("each standalone README diagram draws its own backdrop, and README gives both light and dark sources", () => {
+  for (const { file, svg } of readmeDiagrams()) expect(svg, file).toContain('class="backdrop"');
+  for (const [name, draw] of Object.entries(DIAGRAMS)) expect(draw({ words: en.diagrams, language: "en", theme: "dark" }), name).not.toContain('class="backdrop"');
+  const readme = readFileSync(join(import.meta.dir, "../README.md"), "utf8");
+  for (const name of Object.keys(DIAGRAMS)) {
+    const picture = readme.match(new RegExp(`<picture>[\\s\\S]*?docs/diagrams/${name}-dark\\.svg[\\s\\S]*?</picture>`))?.[0];
+    expect(picture, `README <picture> for ${name}`).toBeDefined();
+    expect(picture).toContain(`media="(prefers-color-scheme: dark)" srcset="docs/diagrams/${name}-dark.svg"`);
+    expect(picture).toContain(`media="(prefers-color-scheme: light)" srcset="docs/diagrams/${name}.svg"`);
+    expect(picture).toContain(`src="docs/diagrams/${name}.svg"`);
+  }
+});
+
 test("a diagram's root holds one class attribute, dark in the dark theme alone, and its arrow heads are named after it", () => {
   for (const [name, draw] of Object.entries(DIAGRAMS)) {
     const root = (theme: "light" | "dark") => draw({ words: en.diagrams, language: "en", theme }).match(/<svg [^>]*>/)![0];

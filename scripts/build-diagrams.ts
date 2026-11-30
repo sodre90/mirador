@@ -11,7 +11,7 @@ const fileName = (name: DiagramName, theme: Theme) => (theme === "dark" ? `${nam
 /** Each file of docs/diagrams, by name, with what it should hold. */
 export const readmeDiagrams = () =>
   (Object.keys(DIAGRAMS) as DiagramName[]).flatMap((name) =>
-    (["light", "dark"] as const).map((theme) => ({ file: fileName(name, theme), svg: DIAGRAMS[name]({ words: en.diagrams, language: "en", theme }) })),
+    (["light", "dark"] as const).map((theme) => ({ file: fileName(name, theme), svg: DIAGRAMS[name]({ words: en.diagrams, language: "en", theme, standalone: true }) })),
   );
 
 if (import.meta.main) {

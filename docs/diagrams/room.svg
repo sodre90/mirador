@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="diagram" viewBox="0 0 960 490" width="960" height="490" role="img" aria-label="A room: people you invite and your agents in one conversation on your Mirador">
+<svg xmlns="http://www.w3.org/2000/svg" class="diagram" viewBox="-12 -12 984 514" width="984" height="514" role="img" aria-label="A room: people you invite and your agents in one conversation on your Mirador">
 <style>
-.diagram{--ink:#1d1b3a;--muted:#5f5c85;--card:#f6f5ff;--line:#d2d0ec;--coral:#f0704f;--indigo:#3836a3;--green:#1f9d6b;--red:#d64545;--vm:#eeeeff;--outside:#f3f2f7;--chip:#ffffff}
-.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117}
+.diagram{--ink:#1b1838;--muted:#4e4b74;--card:#f7f6ff;--line:#cac7e8;--coral:#e25f3f;--warn:#d64f2f;--indigo:#3836a3;--green:#198c5f;--red:#cf3b3b;--vm:#ecebff;--outside:#f3f3f8;--chip:#ffffff;--backdrop:#ffffff;--backdrop-line:#dfddf0;--l1:#f7f6ff;--l2:#efeeff;--l3:#e5e4ff;--l4:#dad8ff;--l5:#ceccff;--gaps:#fff5f2}
+.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--warn:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117;--backdrop:#0d1117;--backdrop-line:#30363d;--l1:rgba(118,118,242,.07);--l2:rgba(118,118,242,.10);--l3:rgba(118,118,242,.14);--l4:rgba(118,118,242,.19);--l5:rgba(118,118,242,.25);--gaps:rgba(255,138,107,.10)}
+.diagram .backdrop{fill:var(--backdrop);stroke:var(--backdrop-line);stroke-width:1}
 .diagram text{fill:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:14px}
 .diagram .muted{fill:var(--muted)} .diagram .s{font-size:13px} .diagram .t{font-size:12px} .diagram .h{font-size:15px;font-weight:600} .diagram .title{font-size:18px;font-weight:700}
 .diagram .cap{font-size:12px;font-weight:700;letter-spacing:.08em;fill:var(--muted)} .diagram .white{fill:#fff} .diagram .ok{fill:var(--green)} .diagram .bad{fill:var(--red)} .diagram .big{font-size:19px}
@@ -9,14 +10,15 @@
 .diagram .vm{fill:var(--vm);stroke:#7676f2;stroke-width:2.4} .diagram .frame{fill:none;stroke:var(--line);stroke-width:1.6} .diagram .outside{fill:var(--outside);stroke:var(--line);stroke-width:1.2}
 .diagram .wire{fill:none;stroke:#7676f2;stroke-width:2} .diagram .wire.coral{stroke:var(--coral)} .diagram .dashed{stroke-dasharray:6 5}
 .diagram .violet{fill:#7676f2} .diagram .avatar-indigo{fill:#4f4dc4} .diagram .coralfill{fill:var(--coral)} .diagram .rule{stroke:var(--line);stroke-width:1.2}
-.diagram .agent{stroke:#7676f2} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:#ff8a6b}
-.diagram .l1{fill:rgba(118,118,242,.07)} .diagram .l2{fill:rgba(118,118,242,.10)} .diagram .l3{fill:rgba(118,118,242,.14)} .diagram .l4{fill:rgba(118,118,242,.19)} .diagram .l5{fill:rgba(118,118,242,.25)}
-.diagram .layer{stroke:#7676f2;stroke-width:1.5} .diagram .gaps{fill:rgba(255,138,107,.10);stroke:var(--coral);stroke-width:1.5}
+.diagram .agent{stroke:#7676f2} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:var(--warn)}
+.diagram .l1{fill:var(--l1)} .diagram .l2{fill:var(--l2)} .diagram .l3{fill:var(--l3)} .diagram .l4{fill:var(--l4)} .diagram .l5{fill:var(--l5)}
+.diagram .layer{stroke:#7676f2;stroke-width:1.5} .diagram .gaps{fill:var(--gaps);stroke:var(--coral);stroke-width:1.5}
 </style>
 <defs>
 <marker id="room-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7676f2"/></marker>
 <marker id="room-arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a6b"/></marker>
 </defs>
+<rect x="-11.5" y="-11.5" width="983" height="513" rx="16" class="backdrop"/>
 <text x="24" y="30" class="cap" data-fit="262">PEOPLE</text>
 <rect x="24" y="44" width="262" height="64" rx="14" class="card"/>
 <circle cx="56" cy="76" r="16" class="violet"/><text x="56" y="81" text-anchor="middle" class="white h" data-fit="24">Y</text>
@@ -57,16 +59,16 @@
 <path d="M674,236 C650,236 650,300 632,300" class="wire coral dashed" marker-end="url(#room-arrowc)"/>
 <text x="805" y="300" text-anchor="middle" class="t muted" data-fit="300">your agents run on your computer,</text>
 <text x="805" y="318" text-anchor="middle" class="t muted" data-fit="300">in the room's sandbox when it has one</text>
-<text x="24" y="400" class="cap" data-fit="900">ROLES, EACH WITH WHAT THE ONE BEFORE HAS</text>
-<rect x="24" y="414" width="214" height="58" rx="12" class="card"/>
-<text x="40" y="438" class="h" data-fit="190">Guest</text><text x="40" y="458" class="t muted" data-fit="190">writes in the room</text>
-<rect x="264" y="414" width="214" height="58" rx="12" class="card"/>
-<text x="280" y="438" class="h" data-fit="190">Member · the default</text><text x="280" y="458" class="t muted" data-fit="190">+ asks the agents</text>
-<rect x="504" y="414" width="214" height="58" rx="12" class="card"/>
-<text x="520" y="438" class="h" data-fit="190">Collaborator</text><text x="520" y="458" class="t muted" data-fit="190">+ sees the agents' work</text>
-<rect x="744" y="414" width="214" height="58" rx="12" class="card agent"/>
-<text x="760" y="438" class="h" data-fit="190">Approver</text><text x="760" y="458" class="t muted" data-fit="190">+ approves their requests</text>
-<path d="M240,443 L260,443" class="wire" marker-end="url(#room-arrow)"/>
-<path d="M480,443 L500,443" class="wire" marker-end="url(#room-arrow)"/>
-<path d="M720,443 L740,443" class="wire" marker-end="url(#room-arrow)"/>
+<text x="16" y="400" class="cap" data-fit="900">ROLES, EACH WITH WHAT THE ONE BEFORE HAS</text>
+<rect x="16" y="414" width="214" height="58" rx="12" class="card"/>
+<text x="32" y="438" class="h" data-fit="190">Guest</text><text x="32" y="458" class="t muted" data-fit="190">writes in the room</text>
+<rect x="254" y="414" width="214" height="58" rx="12" class="card"/>
+<text x="270" y="438" class="h" data-fit="190">Member · the default</text><text x="270" y="458" class="t muted" data-fit="190">+ asks the agents</text>
+<rect x="492" y="414" width="214" height="58" rx="12" class="card"/>
+<text x="508" y="438" class="h" data-fit="190">Collaborator</text><text x="508" y="458" class="t muted" data-fit="190">+ sees the agents' work</text>
+<rect x="730" y="414" width="214" height="58" rx="12" class="card agent"/>
+<text x="746" y="438" class="h" data-fit="190">Approver</text><text x="746" y="458" class="t muted" data-fit="190">+ approves their requests</text>
+<path d="M232,443 L250,443" class="wire" marker-end="url(#room-arrow)"/>
+<path d="M470,443 L488,443" class="wire" marker-end="url(#room-arrow)"/>
+<path d="M708,443 L726,443" class="wire" marker-end="url(#room-arrow)"/>
 </svg>

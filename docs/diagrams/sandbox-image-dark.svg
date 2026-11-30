@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="diagram dark" viewBox="0 0 960 200" width="960" height="200" role="img" aria-label="How a sandbox's image is made">
+<svg xmlns="http://www.w3.org/2000/svg" class="diagram dark" viewBox="-12 -12 984 224" width="984" height="224" role="img" aria-label="How a sandbox's image is made">
 <style>
-.diagram{--ink:#1d1b3a;--muted:#5f5c85;--card:#f6f5ff;--line:#d2d0ec;--coral:#f0704f;--indigo:#3836a3;--green:#1f9d6b;--red:#d64545;--vm:#eeeeff;--outside:#f3f2f7;--chip:#ffffff}
-.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117}
+.diagram{--ink:#1b1838;--muted:#4e4b74;--card:#f7f6ff;--line:#cac7e8;--coral:#e25f3f;--warn:#d64f2f;--indigo:#3836a3;--green:#198c5f;--red:#cf3b3b;--vm:#ecebff;--outside:#f3f3f8;--chip:#ffffff;--backdrop:#ffffff;--backdrop-line:#dfddf0;--l1:#f7f6ff;--l2:#efeeff;--l3:#e5e4ff;--l4:#dad8ff;--l5:#ceccff;--gaps:#fff5f2}
+.diagram.dark{--ink:#f1f0ff;--muted:#aeabd0;--card:#17162b;--line:#34325a;--coral:#ff8a6b;--warn:#ff8a6b;--indigo:#9d9cf7;--green:#4fd1a0;--red:#ff7a7a;--vm:#1c1b3c;--outside:#13121f;--chip:#0d1117;--backdrop:#0d1117;--backdrop-line:#30363d;--l1:rgba(118,118,242,.07);--l2:rgba(118,118,242,.10);--l3:rgba(118,118,242,.14);--l4:rgba(118,118,242,.19);--l5:rgba(118,118,242,.25);--gaps:rgba(255,138,107,.10)}
+.diagram .backdrop{fill:var(--backdrop);stroke:var(--backdrop-line);stroke-width:1}
 .diagram text{fill:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:14px}
 .diagram .muted{fill:var(--muted)} .diagram .s{font-size:13px} .diagram .t{font-size:12px} .diagram .h{font-size:15px;font-weight:600} .diagram .title{font-size:18px;font-weight:700}
 .diagram .cap{font-size:12px;font-weight:700;letter-spacing:.08em;fill:var(--muted)} .diagram .white{fill:#fff} .diagram .ok{fill:var(--green)} .diagram .bad{fill:var(--red)} .diagram .big{font-size:19px}
@@ -9,14 +10,15 @@
 .diagram .vm{fill:var(--vm);stroke:#7676f2;stroke-width:2.4} .diagram .frame{fill:none;stroke:var(--line);stroke-width:1.6} .diagram .outside{fill:var(--outside);stroke:var(--line);stroke-width:1.2}
 .diagram .wire{fill:none;stroke:#7676f2;stroke-width:2} .diagram .wire.coral{stroke:var(--coral)} .diagram .dashed{stroke-dasharray:6 5}
 .diagram .violet{fill:#7676f2} .diagram .avatar-indigo{fill:#4f4dc4} .diagram .coralfill{fill:var(--coral)} .diagram .rule{stroke:var(--line);stroke-width:1.2}
-.diagram .agent{stroke:#7676f2} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:#ff8a6b}
-.diagram .l1{fill:rgba(118,118,242,.07)} .diagram .l2{fill:rgba(118,118,242,.10)} .diagram .l3{fill:rgba(118,118,242,.14)} .diagram .l4{fill:rgba(118,118,242,.19)} .diagram .l5{fill:rgba(118,118,242,.25)}
-.diagram .layer{stroke:#7676f2;stroke-width:1.5} .diagram .gaps{fill:rgba(255,138,107,.10);stroke:var(--coral);stroke-width:1.5}
+.diagram .agent{stroke:#7676f2} .diagram .brought{stroke:var(--coral);stroke-dasharray:6 5} .diagram .warn{fill:var(--warn)}
+.diagram .l1{fill:var(--l1)} .diagram .l2{fill:var(--l2)} .diagram .l3{fill:var(--l3)} .diagram .l4{fill:var(--l4)} .diagram .l5{fill:var(--l5)}
+.diagram .layer{stroke:#7676f2;stroke-width:1.5} .diagram .gaps{fill:var(--gaps);stroke:var(--coral);stroke-width:1.5}
 </style>
 <defs>
 <marker id="sandbox-image-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7676f2"/></marker>
 <marker id="sandbox-image-arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a6b"/></marker>
 </defs>
+<rect x="-11.5" y="-11.5" width="983" height="223" rx="16" class="backdrop"/>
 <rect x="24" y="24" width="206" height="124" rx="14" class="card"/>
 <text x="40" y="54" class="h" data-fit="174">Base image</text>
 <text x="40" y="80" class="t muted" data-fit="174">Mirador's: Debian with git,</text>
