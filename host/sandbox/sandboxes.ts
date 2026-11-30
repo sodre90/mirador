@@ -371,6 +371,7 @@ export class Sandboxes {
   /** The last VM's start asked for, over however it came out: the next VM is planned and mounted only then. */
   private lastStart: Promise<unknown> = Promise.resolve();
   private readonly hostLabel: string;
+  private readonly heldStorageDir: string;
 
   constructor(
     private readonly launcher: VmLauncher,
@@ -382,8 +383,12 @@ export class Sandboxes {
     private readonly planLookedAtMs = 2_000,
   ) {
     this.hostLabel = hostLabelOf(host.dataDir);
+    this.heldStorageDir = join(host.dataDir, "sandbox", "held-files");
     this.pulledImages = new PulledImages(host.dataDir);
     this.tools = new ToolsFolder(host.dataDir, { installerImage: (image, progress) => this.installerHere(image, progress), runOnce: (run, timeoutMs) => launcher.runOnce(run, timeoutMs) });
+    for (const persisted of HeldFiles.loadPersisted(this.heldStorageDir, (held) => this.heldSandbox(() => held().owners(), new Set()))) {
+      this.stoppedHeld.add(persisted);
+    }
   }
 
   availability() {
@@ -1294,7 +1299,7 @@ export class Sandboxes {
 
   private async newHeldFiles(folder: string, vm: SandboxVm) {
     const vms = new Set([vm]);
-    const held: HeldFiles = new HeldFiles(folder, this.heldSandbox(() => held.owners(), vms));
+    const held: HeldFiles = new HeldFiles(folder, this.heldSandbox(() => held.owners(), vms), this.heldStorageDir);
     this.vmsAmong.set(held, vms);
     return held;
   }

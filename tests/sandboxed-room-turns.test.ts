@@ -213,6 +213,28 @@ test("putting a conversation's files back stops the VMs of rooms working in its 
   await conversations.shutdown();
 });
 
+test("landing a worktree stops sandboxes working in the workspace first so landed held files stay on disk", async () => {
+  const { store, conversations } = sandboxedRoom(NO_SANDBOX);
+  const stopped: string[] = [];
+  conversations.startsSandboxedAgentsIn({ ...NO_SANDBOXES, settleHeldFilesFor: async () => {}, stopSandboxesWorkingIn: async (directory) => void stopped.push(directory) });
+  const project = store.findWorkspace("w1")!.path;
+  writeFileSync(join(project, "init.txt"), "init\n");
+  Bun.spawnSync(["git", "-C", project, "add", "init.txt"]);
+  Bun.spawnSync(["git", "-C", project, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]);
+  const worktreeChat = await conversations.start("w1", { harness: "claude", profileId: "builder" }, undefined, "worktree");
+  await conversations.send(worktreeChat.id, "go");
+  const root = store.findConversation(worktreeChat.id)!.worktree!.root;
+  writeFileSync(join(root, "AGENTS.md"), "# Rules\n");
+  Bun.spawnSync(["git", "-C", root, "add", "AGENTS.md"]);
+  Bun.spawnSync(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "add AGENTS.md"]);
+
+  await conversations.land(worktreeChat.id, { byAgent: false });
+
+  expect(stopped).toEqual([project]);
+  expect(readFileSync(join(project, "AGENTS.md"), "utf8")).toBe("# Rules\n");
+  await conversations.shutdown();
+});
+
 test("a sandboxed room's agent never gets this computer's whole environment, even where the room gave it", async () => {
   const { store, conversations, conversation, sandboxHost } = sandboxedRoom(SANDBOX_ON);
   store.setRoomAgents("r1", ["builder"]);

@@ -1,4 +1,5 @@
-import { watch, type FSWatcher } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { lstat, readdir, readlink } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { HELD_CHANGES_MOST, HELD_TEXT_SHOWN, holdsAllInside, isHeldConfigPath, isNeverHeldFolder, type HeldChange, type HeldChangeAnswer, type HeldChangeText, ownerKey, type SandboxOwner } from "../../shared/sandbox.ts";
@@ -60,28 +61,76 @@ const isPathUnderAny = (path: string, places: string[]) => !path.split("/").some
 /** The roots no other of them holds. */
 const outermost = (roots: string[]) => roots.filter((root, index) => !roots.some((other, otherIndex) => otherIndex !== index && isUnder(root, other) && (other !== root || otherIndex < index)));
 
-const textOf = (entry: PlaceEntry): string | null | undefined => {
+type StoredEntry = PlaceEntry | { kind: "stored"; file: string };
+
+const storageFolderOf = (storageDir: string, workspace: string) => join(storageDir, createHash("sha256").update(workspace).digest("hex").slice(0, 16));
+
+function storeEntry(folder: string, id: string, slot: "before" | "proposed", entry: PlaceEntry): StoredEntry {
+  if (entry.kind !== "file") return entry;
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const file = `${id}.${slot}`;
+  const full = join(folder, file);
+  writeFileSync(`${full}.tmp`, Buffer.from(entry.base64, "base64"), { mode: 0o600 });
+  renameSync(`${full}.tmp`, full);
+  return { kind: "stored", file };
+}
+
+function readStoredEntry(folder: string | undefined, entry: StoredEntry): PlaceEntry {
+  if (entry.kind !== "stored") return entry;
+  if (!folder) return { kind: "unkept" };
+  try {
+    return { kind: "file", base64: readFileSync(join(folder, entry.file)).toString("base64") };
+  } catch {
+    return { kind: "unkept" };
+  }
+}
+
+function textOf(entry: StoredEntry, folder?: string): string | null | undefined {
   if (entry.kind === "none") return null;
   if (entry.kind === "unkept") return undefined;
   if (entry.kind === "link") return `→ ${entry.target}`;
-  const bytes = Buffer.from(entry.base64, "base64");
-  if (bytes.length > HELD_TEXT_SHOWN) return undefined;
+  const bytes =
+    entry.kind === "stored"
+      ? (() => {
+          if (!folder) return null;
+          try {
+            return bytesAtMost(join(folder, entry.file), HELD_TEXT_SHOWN);
+          } catch {
+            return null;
+          }
+        })()
+      : Buffer.from(entry.base64, "base64");
+  if (!bytes || bytes.length > HELD_TEXT_SHOWN) return undefined;
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return undefined;
   }
-};
+}
 
-const kindOfChange = (before: PlaceEntry, after: PlaceEntry): HeldChange["kind"] => (before.kind === "none" ? "add" : after.kind === "none" ? "delete" : "change");
+const kindOfChange = (before: StoredEntry, after: StoredEntry): HeldChange["kind"] => (before.kind === "none" ? "add" : after.kind === "none" ? "delete" : "change");
 
 interface Held {
   change: ChangeKept;
-  before: PlaceEntry;
-  proposed: PlaceEntry;
+  before: StoredEntry;
+  proposed: StoredEntry;
   byBrought: boolean;
   /** Whose sandboxes are told of it, by `ownerKey`: those working there as it came, or that came to work there since. */
   toldTo: Set<string>;
+}
+
+interface PersistedHeld {
+  version: 1;
+  workspace: string;
+  working: [string, WorksThere][];
+  entries: {
+    path: string;
+    change: ChangeKept;
+    before: StoredEntry;
+    proposed: StoredEntry;
+    byBrought: boolean;
+    toldTo: string[];
+  }[];
 }
 
 /**
@@ -104,21 +153,62 @@ export class HeldFiles {
   /** Whose sandboxes work there or did while these were held, each told of every change of it, by `ownerKey`. */
   private readonly working = new Map<string, WorksThere>();
 
+  private readonly storageFolder?: string;
+
   /** `workspace` is the folder whose files it holds: the workspace of each sandbox that works there, or a folder added to one read and write. */
   constructor(
     readonly workspace: string,
     private readonly sandbox: HeldSandbox,
-  ) {}
+    storageDir?: string,
+  ) {
+    this.storageFolder = storageDir ? storageFolderOf(storageDir, workspace) : undefined;
+  }
+
+  /** Restores any unanswered held changes persisted on disk before the host restarted. */
+  static loadPersisted(storageDir: string, sandboxFor: (held: () => HeldFiles) => HeldSandbox): HeldFiles[] {
+    let folders: string[];
+    try {
+      folders = readdirSync(storageDir);
+    } catch {
+      return [];
+    }
+    const loaded: HeldFiles[] = [];
+    for (const name of folders) {
+      const folder = join(storageDir, name);
+      try {
+        const parsed = JSON.parse(readFileSync(join(folder, "index.json"), "utf8")) as PersistedHeld;
+        if (parsed.version !== 1 || typeof parsed.workspace !== "string" || !Array.isArray(parsed.entries) || parsed.entries.length === 0) continue;
+        let instance!: HeldFiles;
+        instance = new HeldFiles(parsed.workspace, sandboxFor(() => instance), storageDir);
+        parsed.working.forEach(([key, working]) => instance.working.set(key, working));
+        parsed.entries.forEach((entry) => {
+          instance.held.set(entry.path, {
+            change: entry.change,
+            before: entry.before,
+            proposed: entry.proposed,
+            byBrought: entry.byBrought,
+            toldTo: new Set(entry.toldTo),
+          });
+        });
+        loaded.push(instance);
+      } catch {
+        // Ignore corrupt or incomplete persisted folders.
+      }
+    }
+    return loaded;
+  }
 
   /** The sandbox works in the folder from now on, and is told of every change waiting there too. */
   worksThere(owner: SandboxOwner, asAddedFolder = false) {
     const key = ownerKey(owner);
     this.working.set(key, { owner, asAddedFolder, left: false });
     this.held.forEach(({ toldTo }) => toldTo.add(key));
+    if (this.held.size > 0) this.persist();
   }
 
   worksThereNoLonger(owner: SandboxOwner) {
     this.working.delete(ownerKey(owner));
+    if (this.held.size > 0) this.persist();
   }
 
   /** The sandbox was turned off, or its room moved to another workspace: it still answers what it was told of here, and is told of nothing new. */
@@ -127,6 +217,7 @@ export class HeldFiles {
     if (!working) return;
     working.left = true;
     this.forgetLeftWithNothingToAnswer();
+    if (this.held.size > 0) this.persist();
   }
 
   private forgetLeftWithNothingToAnswer() {
@@ -189,6 +280,7 @@ export class HeldFiles {
   takeOver(previous: HeldFiles) {
     previous.held.forEach((kept, path) => this.held.set(path, kept));
     previous.working.forEach((working, key) => this.working.has(key) || this.working.set(key, working));
+    if (this.held.size > 0) this.persist();
   }
 
   /** What it holds, as the room or workspace is told of it; nothing where its sandbox doesn't work there. */
@@ -222,7 +314,7 @@ export class HeldFiles {
   textOf(changeId: string): HeldChangeText | null {
     const found = [...this.held.values()].find(({ change }) => change.id === changeId);
     if (!found) return null;
-    const [before, after] = [textOf(found.before), textOf(found.proposed)];
+    const [before, after] = [textOf(found.before, this.storageFolder), textOf(found.proposed, this.storageFolder)];
     return before === undefined || after === undefined ? { unshown: true } : { before, after };
   }
 
@@ -230,7 +322,8 @@ export class HeldFiles {
   async answer(changeId: string, answer: HeldChangeAnswer) {
     const found = [...this.held.entries()].find(([, { change }]) => change.id === changeId);
     if (!found) return;
-    const [path, { proposed }] = found;
+    const [path, entry] = found;
+    const proposed = readStoredEntry(this.storageFolder, entry.proposed);
     this.held.delete(path);
     if (answer === "allow" && proposed.kind !== "unkept") {
       this.allowedOver.set(path, this.expected.get(path) ?? NONE);
@@ -238,8 +331,10 @@ export class HeldFiles {
       else this.expected.set(path, proposed);
       await this.queue(path);
     }
-    this.sandbox.changed();
+    this.removeStoredFiles(entry);
     this.forgetLeftWithNothingToAnswer();
+    this.persist();
+    this.sandbox.changed();
   }
 
   private async heard(path: string) {
@@ -324,20 +419,58 @@ export class HeldFiles {
   private hold(path: string, proposed: PlaceEntry, byBrought: boolean) {
     const kept = this.held.get(path);
     if (!kept && (byBrought ? this.fullForBrought() : this.full())) return false;
+    const id = kept?.change.id ?? crypto.randomUUID();
     const before = this.expected.get(path) ?? NONE;
     const [beforeText, afterText] = [textOf(before), textOf(proposed)];
     const unshown = beforeText === undefined || afterText === undefined;
     const change: ChangeKept = {
-      id: kept?.change.id ?? crypto.randomUUID(),
+      id,
       path,
       ...this.sandbox.atWork(),
       kind: kindOfChange(before, proposed),
       ...(unshown && { unshown: true as const }),
       at: Date.now(),
     };
-    this.held.set(path, { change, before, proposed, byBrought: kept?.byBrought ?? byBrought, toldTo: new Set(this.stillThere()) });
+    const storedBefore = this.storageFolder ? storeEntry(this.storageFolder, id, "before", before) : before;
+    const storedProposed = this.storageFolder ? storeEntry(this.storageFolder, id, "proposed", proposed) : proposed;
+    if (kept) this.removeStoredFiles(kept, storedBefore, storedProposed);
+    this.held.set(path, { change, before: storedBefore, proposed: storedProposed, byBrought: kept?.byBrought ?? byBrought, toldTo: new Set(this.stillThere()) });
     this.forgetLeftWithNothingToAnswer();
+    this.persist();
     return true;
+  }
+
+  private removeStoredFiles(entry: Held, keepBefore?: StoredEntry, keepProposed?: StoredEntry) {
+    if (!this.storageFolder) return;
+    const keptFiles = new Set([keepBefore?.kind === "stored" ? keepBefore.file : null, keepProposed?.kind === "stored" ? keepProposed.file : null]);
+    for (const stored of [entry.before, entry.proposed]) {
+      if (stored.kind === "stored" && !keptFiles.has(stored.file)) rmSync(join(this.storageFolder, stored.file), { force: true });
+    }
+  }
+
+  private persist() {
+    if (!this.storageFolder) return;
+    if (this.held.size === 0) {
+      rmSync(this.storageFolder, { recursive: true, force: true });
+      return;
+    }
+    mkdirSync(this.storageFolder, { recursive: true, mode: 0o700 });
+    const data: PersistedHeld = {
+      version: 1,
+      workspace: this.workspace,
+      working: [...this.working.entries()],
+      entries: [...this.held.entries()].map(([path, { change, before, proposed, byBrought, toldTo }]) => ({
+        path,
+        change,
+        before,
+        proposed,
+        byBrought,
+        toldTo: [...toldTo],
+      })),
+    };
+    const indexFile = join(this.storageFolder, "index.json");
+    writeFileSync(`${indexFile}.tmp`, JSON.stringify(data), { mode: 0o600 });
+    renameSync(`${indexFile}.tmp`, indexFile);
   }
 
   /** Paths the agents can't write, or that are never held: what the guard protects, and git's and the packages' folders. */

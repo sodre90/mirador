@@ -1954,6 +1954,7 @@ export class ConversationService {
     const waitsForTheAnswer = (id: string) => byAgent && id === conversationId;
     const mayRebase = () => this.store.conversationsInWorktree(worktree.id).every((id) => waitsForTheAnswer(id) || !this.runtimes.get(id)?.running);
     const workspace = this.existingWorkspace(workspaceId);
+    await this.sandboxes.stopSandboxesWorkingIn(workspace.path);
     return this.worktrees.land(workspace, worktree, { mayRebase, ownersHooks: !this.hooksOffIn(workspace, worktree) });
   }
 
@@ -4630,6 +4631,17 @@ export class ConversationService {
         this.append(conversationId, { type: "permission-resolved", permissionId, optionId });
         if (this.store.hasConversation(conversationId)) this.publish(this.get(conversationId));
         if (roomId) this.roomRules.waitingChanged(roomId);
+        const writesSettingsOutsideSandbox =
+          optionId !== null &&
+          !this.runsInSandbox(conversation) &&
+          request.options.some((option) => option.optionId === optionId && option.kind === "allow_always");
+        if (writesSettingsOutsideSandbox) {
+          void this.sandboxes
+            .stopSandboxesWorkingIn(this.workspaceOf(conversationId).path)
+            .catch(() => {})
+            .finally(() => resolve({ outcome: { outcome: "selected", optionId } }));
+          return;
+        }
         resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } });
       };
       runtime.pendingPermissions.set(permissionId, { settle, allowOptionId, request: pendingPermission(permissionId, asked, { toolCall, options: request.options }), asked, at: Date.now() });

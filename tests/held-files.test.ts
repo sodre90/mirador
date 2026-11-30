@@ -355,6 +355,45 @@ describe("the held files of a sandboxed room", () => {
     expect(changeAt(".claude/unreadable")).toMatchObject({ kind: "add", unshown: true });
     await held.stop();
   });
+
+  test("held changes persist on disk across a host restart and can still be allowed or discarded afterward", async () => {
+    const storageDir = join(scratch, `held-storage-${crypto.randomUUID()}`);
+    const workspace = join(scratch, `workspace-${crypto.randomUUID()}`);
+    mkdirSync(join(workspace, ".git"), { recursive: true });
+    const firstRoom = new FakeRoom();
+    const first = new HeldFiles(workspace, firstRoom, storageDir);
+    first.worksThere(ROOM);
+    await first.start();
+    firstRoom.running = false;
+    mkdirSync(join(workspace, ".claude"), { recursive: true });
+    writeFileSync(join(workspace, ".claude", "settings.local.json"), `{"permissions":{"allow":["Bash(bun test)"]}}\n`);
+    writeFileSync(join(workspace, "AGENTS.md"), "Keep tests green.\n");
+    expect(await first.check()).toBe(true);
+    expect(existsSync(join(workspace, ".claude", "settings.local.json"))).toBe(false);
+    expect(existsSync(join(workspace, "AGENTS.md"))).toBe(false);
+    await first.stop();
+
+    // Simulate host restart: reload solely from disk without any VM running.
+    const reloaded = HeldFiles.loadPersisted(storageDir, () => {
+      const stopped = new FakeRoom();
+      stopped.running = false;
+      return stopped;
+    });
+    expect(reloaded).toHaveLength(1);
+    const restored = reloaded[0]!;
+    const settingsChange = restored.changesFor(ROOM).find((c) => c.path === ".claude/settings.local.json")!;
+    const agentsChange = restored.changesFor(ROOM).find((c) => c.path === "AGENTS.md")!;
+    expect(settingsChange).toBeDefined();
+    expect(agentsChange).toBeDefined();
+    expect(restored.textOf(settingsChange.id)).toEqual({ before: null, after: `{"permissions":{"allow":["Bash(bun test)"]}}\n` });
+
+    await restored.answer(settingsChange.id, "allow");
+    expect(readFileSync(join(workspace, ".claude", "settings.local.json"), "utf8")).toBe(`{"permissions":{"allow":["Bash(bun test)"]}}\n`);
+
+    await restored.answer(agentsChange.id, "discard");
+    expect(existsSync(join(workspace, "AGENTS.md"))).toBe(false);
+    expect(HeldFiles.loadPersisted(storageDir, () => new FakeRoom())).toEqual([]);
+  });
 });
 
 test("held are the files agents read their settings, instructions and MCP servers from, and those that run by themselves, at any depth, besides the repository's own and installed packages", () => {
