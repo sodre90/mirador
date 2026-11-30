@@ -49,6 +49,12 @@ const responsesEvent = (type: string, data: object) => `event: ${type}\ndata: ${
 const textOf = (message: ChatMessage | undefined) =>
   typeof message?.content === "string" ? message.content : (message?.content ?? []).map(({ text }) => text ?? "").join("");
 
+/** opencode 2 asks for a conversation's title with its first message between these tags. */
+const FIRST_MESSAGE_ASKED_TO_NAME = /<message>\n(.*)/;
+
+/** The first line of the message opencode asks to name, as the row shows it while the conversation has no title; a fixed one for any other request without tools, such as Codex's side tasks. */
+const titleFor = (message: ChatMessage | undefined) => FIRST_MESSAGE_ASKED_TO_NAME.exec(textOf(message))?.[1]?.trim() || "Scripted title";
+
 /** opencode 2 hands the model a failed tool's result as JSON with the error in it, opencode 1 as the bare message. */
 const toolResultOf = (message: ChatMessage) => {
   const text = textOf(message);
@@ -209,7 +215,7 @@ export class ScriptedModel {
   private scriptedReply(request: ChatRequest): Reply {
     const tools = (request.tools ?? []).map(({ function: { name } }) => name);
     const last = request.messages.findLast((message) => !isAntigravityNotice(message));
-    if (tools.length === 0) return { text: "Scripted title" };
+    if (tools.length === 0) return { text: titleFor(last) };
     if (last?.role === "tool") return { text: `Tool result: ${toolResultOf(last)}` };
     const text = withoutAntigravityWrapping(textOf(last)).trim();
     const canvasTool = (action: string) => tools.find((name) => name.includes("canvas") && name.endsWith(action))!;
