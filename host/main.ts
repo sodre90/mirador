@@ -85,7 +85,7 @@ import { computersOwnOnLinux } from "./sandbox/podman.ts";
 import { appleEnginesHere, linuxEnginesHere } from "./sandbox/engines.ts";
 import { belongsToSandbox, Sandboxes } from "./sandbox/sandboxes.ts";
 import { SandboxNetworkLog } from "./sandbox/network-log.ts";
-import { askerOf, NetworkQuestions, type SandboxMembers } from "./sandbox/network-questions.ts";
+import { heldForSandbox, NetworkQuestions, type SandboxMembers } from "./sandbox/network-questions.ts";
 import { ALSO_REACHES_MOST } from "../shared/sandbox-places.ts";
 import type { SandboxControl } from "./sandbox/sandbox-control.ts";
 import { WorkspaceSandboxes } from "./workspace-sandbox.ts";
@@ -371,10 +371,7 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
   reachOf: (owner) => reachWhileOn(sandboxSettingOf(owner)),
   networkWatchOf: (owner, broughtAgent) => ({
     ...sandboxNetworkLog.watchOf(owner, broughtAgent),
-    held: (asked, refusal, place) => {
-      const asker = askerOf(owner, broughtAgent, asked.asker, sandboxMembers);
-      return asker ? networkQuestions.held(owner, asker, asked, refusal, place) : Promise.resolve("not-asked");
-    },
+    held: (asked, refusal, place) => heldForSandbox(networkQuestions, owner, broughtAgent, asked, refusal, place, sandboxMembers),
   }),
   otherSandboxes: (owner) => otherSandboxesOf(store, owner),
   agentsVmChanged: (owner) => sandboxFolders.vmChanged(owner),

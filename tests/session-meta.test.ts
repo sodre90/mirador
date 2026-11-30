@@ -94,9 +94,10 @@ test("a profile that keeps the prompt cache warm puts Claude Code on the five-mi
   });
 });
 
-test("an agent in a sandbox reaches out through the web proxy under its conversation's id, which git sends at once, and one on this computer is given no proxy", () => {
+test("an agent in a sandbox reaches out through the web proxy under its conversation's id, which git sends at once and JVMs answer 407 with, and one on this computer is given no proxy", () => {
   const proxy = "http://c-1:sandbox@127.0.0.1:7703";
-  const throughTheProxy = { HTTP_PROXY: proxy, http_proxy: proxy, HTTPS_PROXY: proxy, https_proxy: proxy, GIT_HTTP_PROXY_AUTHMETHOD: "basic" };
+  const jdkOptions = "-Dhttp.proxyUser=c-1 -Dhttp.proxyPassword=sandbox -Dhttps.proxyUser=c-1 -Dhttps.proxyPassword=sandbox -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=";
+  const throughTheProxy = { HTTP_PROXY: proxy, http_proxy: proxy, HTTPS_PROXY: proxy, https_proxy: proxy, GIT_HTTP_PROXY_AUTHMETHOD: "basic", JDK_JAVA_OPTIONS: jdkOptions };
   const sandbox: SessionInSandbox = { conversationId: "c-1", folders: [] };
   type Meta = { env?: Record<string, string>; claudeCode?: { options: { env: Record<string, string> } } };
   const metaOf = (harness: "claude" | "pi", inRoom: boolean, inSandbox: SessionInSandbox | null) => sessionMeta(harness, "often", { canvasAssetsOrigin: ASSETS_ORIGIN, inRoom, sandbox: inSandbox }) as Meta;

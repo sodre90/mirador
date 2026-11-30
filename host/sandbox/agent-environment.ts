@@ -37,12 +37,27 @@ const THROUGH_THE_PROXY = {
 const ASKER_PASSWORD = "sandbox";
 
 /**
+ * What has a session's JVMs (Java 9+, Gradle and its wrapper among them) answer the web proxy's 407 challenge under
+ * its conversation's id, in JDK_JAVA_OPTIONS so it adds to JAVA_TOOL_OPTIONS without replacing the profile's own.
+ * OpenJDK disables Basic auth for HTTPS CONNECT tunnels by default, so both disabledSchemes lists are cleared.
+ */
+function javaSessionProxyOptions(conversationId: string): string {
+  const user = encodeURIComponent(conversationId);
+  return [
+    ...["http", "https"].flatMap((scheme) => [`-D${scheme}.proxyUser=${user}`, `-D${scheme}.proxyPassword=${ASKER_PASSWORD}`]),
+    "-Djdk.http.auth.tunneling.disabledSchemes=",
+    "-Djdk.http.auth.proxying.disabledSchemes=",
+  ].join(" ");
+}
+
+/**
  * The web proxy as a session's commands go through it, under its conversation's id, so what they reach is told by
- * conversation. Git sends the name at once rather than wait to be asked for it, which the proxy never does.
+ * conversation. Git sends the name at once rather than wait for a 407, and JVMs send it through JDK_JAVA_OPTIONS once
+ * challenged.
  */
 export function sessionProxyEnvironment(conversationId: string): Record<string, string> {
   const proxy = `http://${encodeURIComponent(conversationId)}:${ASKER_PASSWORD}@127.0.0.1:${NETWORK_RELAY_PORT}`;
-  return { HTTP_PROXY: proxy, http_proxy: proxy, HTTPS_PROXY: proxy, https_proxy: proxy, GIT_HTTP_PROXY_AUTHMETHOD: "basic" };
+  return { HTTP_PROXY: proxy, http_proxy: proxy, HTTPS_PROXY: proxy, https_proxy: proxy, GIT_HTTP_PROXY_AUTHMETHOD: "basic", JDK_JAVA_OPTIONS: javaSessionProxyOptions(conversationId) };
 }
 
 /** The agent user's home, in the VM's own /tmp: made by that user as its commands start, so no image need have it. */

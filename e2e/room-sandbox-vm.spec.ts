@@ -305,13 +305,13 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
       await expect(choice).toBeChecked();
     };
 
-    expect(tunnels()).toEqual({ "example.com:443": 403, [ofTheNetwork]: 403, ...refused });
+    expect(tunnels()).toEqual({ "example.com:443": 407, [ofTheNetwork]: 407, ...refused });
     const gitWhileClosed = await asAgentsTool(vm!, "git ls-remote https://github.com/octocat/Hello-World.git HEAD");
     expect(gitWhileClosed.stdout).toBe("");
     expect(gitWhileClosed.stderr).toContain("403");
 
     await choose("The internet too, but not this computer or its networks");
-    expect(tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 403, ...refused });
+    expect(tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 407, ...refused });
     const fetched = Object.fromEntries(await Promise.all(Object.keys(FETCHED_FROM_THE_INTERNET).map(async (command) => [command, await asAgentsTool(vm!, command)] as const)));
     console.log(`sandbox VM e2e fetched through the web proxy: ${JSON.stringify(fetched)}`);
     for (const [command, printed] of Object.entries(FETCHED_FROM_THE_INTERNET)) expect(fetched[command]!.stdout, command).toMatch(printed);
@@ -334,7 +334,7 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     await expect.poll(() => said).toBe("opened 200\n");
     await choose("Only the model and Mirador");
     await expect.poll(() => said).toBe("opened 200\nended\n");
-    expect(tunnels()).toEqual({ "example.com:443": 403, [ofTheNetwork]: 403, ...refused });
+    expect(tunnels()).toEqual({ "example.com:443": 407, [ofTheNetwork]: 407, ...refused });
 
     const alsoReaches = settings.getByRole("textbox", { name: "Also reach" });
     const list = async (places: string) => {
@@ -344,7 +344,7 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     await list(`example.com\n${ownAddress}`);
     await expect.poll(() => tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 200, ...refused });
     await list("");
-    await expect.poll(() => tunnels()).toEqual({ "example.com:443": 403, [ofTheNetwork]: 403, ...refused });
+    await expect.poll(() => tunnels()).toEqual({ "example.com:443": 407, [ofTheNetwork]: 407, ...refused });
     expect(ourVms()).toEqual([vm]);
     onThisMacsNetwork.close();
     await settings.getByRole("button", { name: "Close" }).click();

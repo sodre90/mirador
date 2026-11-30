@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NetworkQuestions, askerOf, type NetworkQuestionsHost, type SandboxMembers } from "../host/sandbox/network-questions.ts";
+import { NetworkQuestions, askerOf, heldForSandbox, type NetworkQuestionsHost, type SandboxMembers } from "../host/sandbox/network-questions.ts";
 import { workspaceSandbox, roomSandbox, NO_SANDBOX, type SandboxSetting } from "../shared/sandbox.ts";
 import type { ConnectionAsked } from "../host/sandbox/network-proxy.ts";
 
@@ -179,5 +179,25 @@ describe("whose request a connection is", () => {
     expect(askerOf(OWNER, null, "c1", members)).toEqual({ conversationId: "c1", broughtAgent: null });
     expect(askerOf(OWNER, null, "c9", members)).toBeNull();
     expect(askerOf(OWNER, null, null, members)).toBeNull();
+  });
+
+  test("asks who a connection is when a shared VM gave no name, holds for a member or brought agent, and refuses unknown names", async () => {
+    const members: SandboxMembers = { belongs: (_owner, conversationId) => conversationId === "c1", broughtInto: (_owner, agentId) => agentId === "mias-coder" };
+    const { questions } = questionsWith();
+    const anonymous: ConnectionAsked = { ...asked("a.test"), asker: null };
+    const unknown: ConnectionAsked = { ...asked("a.test"), asker: "c9" };
+    expect(await heldForSandbox(questions, OWNER, null, anonymous, "closed", "a.test", members)).toBe("ask-who");
+    expect(await heldForSandbox(questions, OWNER, null, unknown, "closed", "a.test", members)).toBe("not-asked");
+    expect(await heldForSandbox(questions, OWNER, "taken-out", anonymous, "closed", "a.test", members)).toBe("not-asked");
+    expect(questions.all()).toEqual([]);
+
+    const ofConversation = heldForSandbox(questions, OWNER, null, asked("a.test"), "closed", "a.test", members);
+    const ofBrought = heldForSandbox(questions, roomSandbox("r1"), "mias-coder", anonymous, "closed", "a.test", members);
+    expect(await settled(ofConversation)).toBe("waiting");
+    expect(await settled(ofBrought)).toBe("waiting");
+    expect(questions.all().map(({ conversationId, broughtAgent }) => [conversationId, broughtAgent])).toEqual([
+      ["c1", null],
+      [null, "mias-coder"],
+    ]);
   });
 });

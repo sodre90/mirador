@@ -1,8 +1,9 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sessionProxyEnvironment, vmEnvironment } from "../host/sandbox/agent-environment.ts";
 import { askedIn, connectionAskedIn, NETWORK_PROXY_LIMITS, startNetworkProxy, type Carried, type ConnectionAsked, type NetworkProxy, type NetworkProxyLimits, type NetworkWatch } from "../host/sandbox/network-proxy.ts";
 import type { AskableRefusal, ConnectionRefusal } from "../shared/sandbox-network.ts";
 import type { SandboxNetwork, SandboxReach } from "../shared/sandbox.ts";
@@ -581,6 +582,115 @@ describe("a connection the owner could let through", () => {
     await eventually(() => proxy.told.refused.length === 1);
     expect(proxy.told.refused.map(([{ host }, refusal]) => [host, refusal])).toEqual([["away.test", "closed"]]);
   });
+
+  test("answers 407 without logging a refusal when held asks who it is, lets a retry with Proxy-Authorization wait and go through, and never challenges allowed or unlistable requests", async () => {
+    const { port } = await place((connection) => void connection.end("HTTP/1.1 204 No Content\r\n\r\n", "latin1"));
+    const asked = Promise.withResolvers<void>();
+    const proxy = await proxyWith({
+      network: "closed",
+      names: { "jvm.test": [HERE], "allowed.test": [HERE] },
+      alsoReaches: ["allowed.test"],
+      held: ({ asker }) => {
+        if (asker === null) return Promise.resolve("ask-who");
+        asked.resolve();
+        return new Promise(() => {});
+      },
+    });
+
+    const allowed = await answerTo(proxy.socketPath, `GET http://allowed.test:${port}/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n`);
+    expect(statusOf(allowed)).toBe("HTTP/1.1 204 No Content");
+    expect(proxy.told.held).toEqual([]);
+
+    const unlistable = await answerTo(proxy.socketPath, connectTo("127.0.0.1", port));
+    expect(statusOf(unlistable)).toBe("HTTP/1.1 403 Forbidden");
+    expect(proxy.told.refused.map(([{ host }, refusal]) => [host, refusal])).toEqual([["127.0.0.1", "closed"]]);
+
+    const challenge = await answerTo(proxy.socketPath, `GET http://jvm.test:${port}/ HTTP/1.1\r\nHost: jvm.test\r\n\r\n`);
+    expect(statusOf(challenge)).toBe("HTTP/1.1 407 Proxy Authentication Required");
+    expect(challenge).toContain('\r\nProxy-Authenticate: Basic realm="mirador"\r\n');
+    expect(proxy.told.refused).toHaveLength(1);
+
+    const { say, hears } = program(proxy.socketPath);
+    say(`GET http://jvm.test:${port}/ HTTP/1.1\r\nHost: jvm.test\r\n${OF_C1}`);
+    await asked.promise;
+    proxy.list(["allowed.test", "jvm.test"]);
+    await hears("204 No Content");
+    expect(proxy.told.refused).toHaveLength(1);
+    expect(proxy.told.letThrough.map(([{ asker, host }]) => [asker, host])).toEqual([
+      [null, "allowed.test"],
+      ["c-1", "jvm.test"],
+    ]);
+  });
+
+  test.skipIf(!Bun.which("java"))("a real JVM with session JDK_JAVA_OPTIONS answers the 407 challenge on an HTTPS CONNECT tunnel and succeeds once allowed", async () => {
+    const { port: upstreamPort } = await place((connection) => void connection.end("tunnel-reached"));
+    const asked = Promise.withResolvers<string | null>();
+    const proxy = await proxyWith({
+      network: "closed",
+      names: { "gradle.test": [HERE] },
+      held: ({ asker }) => {
+        if (asker === null) return Promise.resolve("ask-who");
+        asked.resolve(asker);
+        return new Promise(() => {});
+      },
+    });
+    const relay = createServer((client) => {
+      const toProxy = connect(proxy.socketPath);
+      let stripped = false;
+      client.on("error", () => toProxy.destroy());
+      toProxy.on("error", () => client.destroy());
+      toProxy.on("data", (chunk: Buffer) => {
+        const out = stripped ? chunk : chunk.subarray(chunk[0] === 0x06 ? 1 : 0);
+        stripped = true;
+        if (out.length > 0) client.write(out);
+      });
+      toProxy.on("close", () => client.end());
+      client.on("close", () => toProxy.destroy());
+      client.pipe(toProxy);
+    });
+    opened.servers.push(relay);
+    await new Promise<void>((listening) => relay.listen(0, HERE, listening));
+    const relayPort = (relay.address() as AddressInfo).port;
+
+    const probe = join(scratch, "Probe.java");
+    writeFileSync(
+      probe,
+      [
+        "import java.net.*;",
+        "public class Probe {",
+        "  public static void main(String[] args) throws Exception {",
+        '    Authenticator.setDefault(new Authenticator() {',
+        '      protected PasswordAuthentication getPasswordAuthentication() {',
+        '        if (getRequestorType() != RequestorType.PROXY) return null;',
+        '        String u = System.getProperty("https.proxyUser");',
+        '        String p = System.getProperty("https.proxyPassword", "");',
+        '        return u == null ? null : new PasswordAuthentication(u, p.toCharArray());',
+        '      }',
+        '    });',
+        '    try { ((HttpURLConnection) new URL(args[0]).openConnection()).getResponseCode(); }',
+        '    catch (Exception e) { System.out.println(e.getClass().getSimpleName() + ": " + e.getMessage()); }',
+        "  }",
+        "}",
+      ].join("\n"),
+    );
+
+    const vmJava = vmEnvironment({ image: "", path: null }, null).JAVA_TOOL_OPTIONS!.replaceAll("7703", String(relayPort));
+    const sessionJava = sessionProxyEnvironment("c-jvm").JDK_JAVA_OPTIONS!;
+    const child = Bun.spawn(["java", probe, `https://gradle.test:${upstreamPort}/`], {
+      env: { PATH: process.env.PATH ?? "", JAVA_TOOL_OPTIONS: vmJava, JDK_JAVA_OPTIONS: sessionJava },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(await asked.promise).toBe("c-jvm");
+    proxy.list(["gradle.test"]);
+    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect(code, stderr).toBe(0);
+    // Upstream is plain TCP, so once the 200 CONNECT tunnel opens, Java's TLS handshake fails on plain bytes rather than 407/403.
+    expect(stdout).not.toContain("407");
+    expect(stdout).not.toContain("403");
+    expect(proxy.told.letThrough.map(([{ asker, method, host }]) => [asker, method, host])).toEqual([["c-jvm", "CONNECT", "gradle.test"]]);
+  }, 15_000);
 });
 
 describe("what the owner is shown of a request", () => {

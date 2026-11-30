@@ -52,9 +52,10 @@ export interface Carried {
 
 /**
  * How a connection held for its owner's answer stopped waiting: what the sandbox reaches changed, so it is looked at again;
- * the owner refused the place; nobody answered in time, or it waits on past its while; or nobody could be asked.
+ * the owner refused the place; nobody answered in time, or it waits on past its while; it named no conversation, so the
+ * proxy must challenge it for one first; or nobody could be asked.
  */
-export type HeldEnd = "reach-changed" | "refused-by-owner" | "unanswered" | "not-asked";
+export type HeldEnd = "reach-changed" | "refused-by-owner" | "unanswered" | "ask-who" | "not-asked";
 
 /** What is told of each connection the proxy refuses or lets through. */
 export interface ConnectionLog {
@@ -85,6 +86,8 @@ const CLOSED = "This sandbox reaches only the agent's model and Mirador, and the
 const UNREADABLE = "This is a web proxy: it takes CONNECT, and requests of http:// addresses.";
 const TOO_MANY = "This sandbox has as many connections as it may; let one of them end first.";
 const NOT_REACHED = "It did not answer.";
+const WHO_IS_ASKING = "This sandbox's web proxy asks which conversation the request came from.";
+const ASK_FOR_WHO = ['Proxy-Authenticate: Basic realm="mirador"'];
 const waitingText = (place: string) =>
   `This sandbox reaches ${place} only once its owner allows it. They were asked in Mirador: tell them what it is for, and try again once they have allowed it.`;
 const refusedByOwnerText = (place: string) => `This sandbox's owner refused ${place} for the agent this request came from.`;
@@ -251,7 +254,7 @@ export async function startNetworkProxy(socketPath: string, reachNow: () => Sand
     return mayAskFor(reach, places, asked) && (address === null || mayConnect(reach, places, asked, address, ways.mayDial));
   };
 
-  const refused = (client: Socket, status: string, why: string) => refuse(client, status, why, limits.headWithinMs);
+  const refused = (client: Socket, status: string, why: string, headers: string[] = []) => refuse(client, status, why, limits.headWithinMs, headers);
 
   /** The connections held for their owner's answer, each looked at again as what the sandbox reaches changes. */
   const held = new Set<() => void>();
@@ -305,6 +308,10 @@ export async function startNetworkProxy(socketPath: string, reachNow: () => Sand
       const { refusal, place } = verdict;
       const end = place === null ? "not-asked" : await heldFor(client, seen, refusal, place);
       if (end === "reach-changed" && !client.destroyed) continue;
+      if (end === "ask-who") {
+        if (!client.destroyed) refused(client, "407 Proxy Authentication Required", WHO_IS_ASKING, ASK_FOR_WHO);
+        return null;
+      }
       watch.refused(seen, refusal, place);
       if (client.destroyed) return null;
       refusedAs(client, refusal, place, end, reach.network);

@@ -298,14 +298,14 @@ test("a sandboxed room's Claude agent works in the workspace from a light VM of 
       await expect(choice).toBeChecked();
     };
 
-    expect(tunnels()).toEqual({ "example.com:443": 403, [ofTheNetwork]: 403, ...refused });
+    expect(tunnels()).toEqual({ "example.com:443": 407, [ofTheNetwork]: 407, ...refused });
     await choose("The internet too, but not this computer or its networks");
-    expect(tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 403, ...refused });
+    expect(tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 407, ...refused });
     expect((await asAgentsTool(vm!, "git ls-remote https://github.com/octocat/Hello-World.git HEAD")).stdout).toMatch(/^[0-9a-f]{40}\s+HEAD\n$/);
     await choose("Everything: the internet and this computer's networks");
     expect(tunnels()).toEqual({ "example.com:443": 200, [ofTheNetwork]: 200, ...refused });
     await choose("Only the model and Mirador");
-    expect(tunnels()).toEqual({ "example.com:443": 403, [ofTheNetwork]: 403, ...refused });
+    expect(tunnels()).toEqual({ "example.com:443": 407, [ofTheNetwork]: 407, ...refused });
     onThisNetwork.close();
     await settings.getByRole("button", { name: "Close" }).click();
   });

@@ -24,12 +24,12 @@ export interface ConnectionsTaken {
   turnAway(client: Socket): void;
 }
 
-const refusal = (status: string, why: string) =>
-  `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(why) + 1}\r\nConnection: close\r\n\r\n${why}\n`;
+const refusal = (status: string, why: string, headers: string[] = []) =>
+  [`HTTP/1.1 ${status}`, ...headers, "Content-Type: text/plain; charset=utf-8", `Content-Length: ${Buffer.byteLength(why) + 1}`, "Connection: close", "", `${why}\n`].join("\r\n");
 
 /** Tells an HTTP client why it is refused and ends its connection, however little of that it reads. */
-export function refuse(client: Socket, status: string, why: string, goneWithinMs: number) {
-  client.end(refusal(status, why));
+export function refuse(client: Socket, status: string, why: string, goneWithinMs: number, headers: string[] = []) {
+  client.end(refusal(status, why, headers));
   client.resume();
   setTimeout(() => client.destroy(), goneWithinMs).unref();
 }

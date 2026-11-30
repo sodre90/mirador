@@ -26,6 +26,24 @@ export function askerOf(owner: SandboxOwner, broughtAgent: string | null, named:
   return named !== null && members.belongs(owner, named) ? { conversationId: named, broughtAgent: null } : null;
 }
 
+/**
+ * Holds a proxy's connection for its owner's answer where its asker is known; asks who it is where a shared VM's
+ * connection named no conversation, so a JVM that waits for a 407 retries with its conversation's id.
+ */
+export function heldForSandbox(
+  questions: Pick<NetworkQuestions, "held">,
+  owner: SandboxOwner,
+  broughtAgent: string | null,
+  asked: ConnectionAsked,
+  refusal: AskableRefusal,
+  place: string,
+  members: SandboxMembers,
+): Promise<HeldEnd> {
+  if (broughtAgent === null && asked.asker === null) return Promise.resolve("ask-who");
+  const asker = askerOf(owner, broughtAgent, asked.asker, members);
+  return asker ? questions.held(owner, asker, asked, refusal, place) : Promise.resolve("not-asked");
+}
+
 interface Asking {
   question: NetworkQuestion;
   /** The connections waiting on it, each told how its wait ended. */

@@ -47,7 +47,7 @@ test("a setup gives variables of its own names alone, on one line each, never th
 });
 
 test("every variable the VM sets for its agents, but PATH, which the image's own setup leads, is one a setup can't give", () => {
-  const setByTheVm = [...Object.keys(vmEnvironment({ image: "", path: null }, null)), "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "PI_OFFLINE"];
+  const setByTheVm = [...Object.keys(vmEnvironment({ image: "", path: null }, null)), "JDK_JAVA_OPTIONS", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "PI_OFFLINE"];
   expect(setByTheVm.filter((name) => name !== "PATH" && envNameProblem(name) !== "set-by-sandbox")).toEqual([]);
 });
 

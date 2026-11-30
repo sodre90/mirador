@@ -460,18 +460,19 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
   });
 
   const proxySocket = () => mountsOfRun(run).find(({ source }) => source.endsWith("/network.sock"))!.source;
-  /** The proxy's status line to the request, past the byte its socket says first, once it answers or closes. */
-  const answerThroughTheProxy = (request: string) =>
+  /** What the proxy answers to the request, past the byte its socket says first, once it answers or closes. */
+  const responseThroughTheProxy = (request: string) =>
     new Promise<string>((answered) => {
       const proxy = connect(proxySocket());
       let head = "";
-      const statusLine = () => answered(pastTaken(head).split("\r\n")[0]!);
+      const done = () => answered(pastTaken(head));
       proxy.setEncoding("latin1");
       proxy.on("data", (chunk: string) => (head += chunk));
-      proxy.on("error", statusLine);
-      proxy.on("close", statusLine);
+      proxy.on("error", done);
+      proxy.on("close", done);
       proxy.write(request, "latin1");
     });
+  const answerThroughTheProxy = async (request: string) => (await responseThroughTheProxy(request)).split("\r\n")[0]!;
   const asking = (conversationId: string) => `Proxy-Authorization: Basic ${Buffer.from(`${conversationId}:sandbox`).toString("base64")}\r\n`;
   const connectFromBuilder = (place: string) => answerThroughTheProxy(`CONNECT ${place} HTTP/1.1\r\n${asking(builderConversation)}\r\n`);
 
@@ -527,7 +528,7 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
   });
 
   await test.step("what its commands reached out to is listed by conversation, a refused place allowed from there, and in the sandbox's settings by whose each was", async () => {
-    expect(await answerThroughTheProxy("CONNECT jvm.test:8443 HTTP/1.1\r\n\r\n")).toBe("HTTP/1.1 403 Forbidden");
+    expect(await answerThroughTheProxy(`CONNECT jvm.test:8443 HTTP/1.1\r\n${asking("outside-conversation")}\r\n`)).toBe("HTTP/1.1 403 Forbidden");
 
     const title = (await chatHeader(page).locator("h2").innerText()).trim();
     await headerMark.click();
@@ -564,6 +565,22 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await sandboxTab(dialog, "General").click();
     await expect(ofTheSandbox).toHaveCount(0);
     await dialog.getByRole("button", { name: "Done" }).click();
+  });
+
+  await test.step("an auth-less connection to a listable place, as a JVM's begins, gets a 407 Basic challenge without logging a refusal, and retrying with the conversation's id shows its Allow/Refuse card even after the turn ended", async () => {
+    const challenge = await responseThroughTheProxy("CONNECT gradle.test:443 HTTP/1.1\r\n\r\n");
+    expect(challenge.split("\r\n")[0]).toBe("HTTP/1.1 407 Proxy Authentication Required");
+    expect(challenge).toContain('\r\nProxy-Authenticate: Basic realm="mirador"\r\n');
+
+    const needsYou = page.locator(`.workspace li[data-reorder-id="${builderConversation}"] .waiting-pill`, { hasText: "Needs you" });
+    const question = page.locator(".timeline:visible .turn-network").last().locator(".turn-network-question");
+    const retried = connectFromBuilder("gradle.test:443");
+    await expect(question.locator("code")).toHaveText("gradle.test");
+    await expect(needsYou).toHaveCount(1);
+    await question.getByRole("button", { name: "Allow" }).click();
+    expect(await retried).toBe("HTTP/1.1 403 Forbidden");
+    await expect(question).toHaveCount(0);
+    await expect(needsYou).toHaveCount(0);
   });
 
   /** A new conversation of the sandbox, whose one turn ended, and its mark in the sidebar while a connection of it waits for the owner. */
