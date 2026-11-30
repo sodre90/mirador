@@ -112,7 +112,7 @@ import {
   type EnvironmentGiven,
 } from "./acp/harnesses.ts";
 import { NO_PROTECTIONS, protectionsKept, settingsFiles, type SettingSource } from "./acp/claude-protections.ts";
-import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
+import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
 import { HarnessProcess, type AgentLaunch, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
@@ -3726,7 +3726,11 @@ export class ConversationService {
     const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
     const idleCompaction = profile?.idleCompaction !== false;
     const keepCacheWarm = profile?.keepCacheWarm === true;
-    const claudeSetup = conversation.roomId ? (this.store.findRoom(conversation.roomId)?.claudeSetup ?? ALL_OF_CLAUDE_SETUP) : ALL_OF_CLAUDE_SETUP;
+    const claudeSetup = conversation.roomId
+      ? (this.store.findRoom(conversation.roomId)?.claudeSetup ?? ALL_OF_CLAUDE_SETUP)
+      : conversation.broughtIntoRoom
+        ? NONE_OF_CLAUDE_SETUP
+        : ALL_OF_CLAUDE_SETUP;
     const cwd = await recordedDirectory(this.workspaceOf(conversationId));
     if (!this.runsInSandbox(conversation)) await this.sandboxes.settleHeldFilesFor(cwd);
     const sandbox = this.sessionSandboxOf(conversation);
@@ -3759,9 +3763,9 @@ export class ConversationService {
     return { conversationId: conversation.id, folders: sandbox ? this.sandboxes.mountedFolders(sandbox.owner) : [] };
   }
 
-  /** A room's Claude Code session keeps the deny and ask rules and the sandbox of the settings it leaves out. */
+  /** A room or brought agent's Claude Code session keeps the deny and ask rules and the sandbox of the settings it leaves out. */
   private async claudeProtectionsKept(conversation: Conversation, leftOut: SettingSource[], cwd: string) {
-    if (!conversation.roomId || conversation.harness !== "claude" || leftOut.length === 0) return NO_PROTECTIONS;
+    if (!worksForARoom(conversation) || conversation.harness !== "claude" || leftOut.length === 0) return NO_PROTECTIONS;
     return protectionsKept(leftOut, await settingsFiles(this.claudeConfigDirOf(conversation), cwd));
   }
 

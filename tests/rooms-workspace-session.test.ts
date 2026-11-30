@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContentBlock, RequestPermissionRequest, RequestPermissionResponse, SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
@@ -342,4 +342,38 @@ describe("the canvas tools of an agent that works in a room's workspace", () => 
     expect((await callTool("room_edit", { path: "a.txt", content: "x".repeat(1_000_000) })).isError).toBe(true);
     expect(calls).toEqual([]);
   });
+});
+
+test("a brought agent working in its bringer's own workspace loads none of the bringer's Claude Code setup, while keeping its deny and ask protections", async () => {
+  const project = join(scratch, `own-project-${crypto.randomUUID()}`);
+  mkdirSync(join(project, ".claude"), { recursive: true });
+  writeFileSync(
+    join(project, ".claude", "settings.json"),
+    JSON.stringify({ permissions: { allow: ["Bash(curl:*)"], deny: ["Read(.env)"], ask: ["Bash(rm:*)"] } }),
+  );
+  const setup = heldToTheRoomsWorkspace();
+  setup.store.insertWorkspace({ id: "bringer-ws", name: "Bringer", path: project, defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1 });
+  const brought = setup.withItsAgent(() =>
+    setup.conversations.createBroughtIntoRoom("bringer-ws", { harness: "claude", profileId: "p1" }, "Garden · Ann's machine", false),
+  );
+  await setup.conversations.send(brought.id, "check files", []);
+  await until(() => setup.prompts.length === 1 && setup.conversations.get(brought.id).status === "idle");
+
+  expect(setup.sessionsAsked).toHaveLength(1);
+  const options = setup.sessionsAsked[0]!._meta.claudeCode.options;
+  expect(options).toMatchObject({
+    settingSources: [],
+    strictMcpConfig: true,
+    settings: {
+      disableAllHooks: true,
+      autoMemoryEnabled: false,
+      claudeMdExcludes: ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/rules/**"],
+      permissions: {
+        deny: ["Read(.env)"],
+        ask: expect.arrayContaining(["Bash(rm:*)"]),
+      },
+    },
+  });
+  expect(options.settings).not.toHaveProperty("permissions.allow");
+  await setup.conversations.shutdown();
 });
