@@ -332,9 +332,9 @@ export class HeldFiles {
       await this.queue(path);
     }
     this.removeStoredFiles(entry);
+    this.sandbox.changed();
     this.forgetLeftWithNothingToAnswer();
     this.persist();
-    this.sandbox.changed();
   }
 
   private async heard(path: string) {
