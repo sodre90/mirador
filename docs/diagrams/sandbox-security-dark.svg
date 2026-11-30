@@ -37,8 +37,8 @@
 <text x="624" y="92" class="s warn">⚠</text><text x="646" y="92" class="s" data-fit="280">The agent can spend your key</text><text x="646" y="111" class="t muted" data-fit="280">it can't read the key, but can use your models</text>
 <text x="624" y="144" class="s warn">⚠</text><text x="646" y="144" class="s" data-fit="280">Internet lets files leave</text><text x="646" y="163" class="t muted" data-fit="280">anything in the workspace can be sent out</text>
 <text x="624" y="196" class="s warn">⚠</text><text x="646" y="196" class="s" data-fit="280">Changed files may run later</text><text x="646" y="215" class="t muted" data-fit="280">tests, scripts, Makefiles: review them first</text>
-<text x="624" y="248" class="s warn">⚠</text><text x="646" y="248" class="s" data-fit="280">Links can point anywhere</text><text x="646" y="267" class="t muted" data-fit="280">harmless inside; on your Mac they may lead out</text>
+<text x="624" y="248" class="s warn">⚠</text><text x="646" y="248" class="s" data-fit="280">Links can point anywhere</text><text x="646" y="267" class="t muted" data-fit="280">harmless inside; on the host they may lead out</text>
 <text x="624" y="300" class="s warn">⚠</text><text x="646" y="300" class="s" data-fit="280">Containers share the kernel</text><text x="646" y="319" class="t muted" data-fit="280">without krun, Linux keeps agents in less well</text>
-<text x="624" y="352" class="s warn">⚠</text><text x="646" y="352" class="s" data-fit="280">The Terminal tab is on your Mac</text><text x="646" y="371" class="t muted" data-fit="280">a shell there, not in the sandbox, for now</text>
+<text x="624" y="352" class="s warn">⚠</text><text x="646" y="352" class="s" data-fit="280">The Terminal tab is on your computer</text><text x="646" y="371" class="t muted" data-fit="280">a shell there, not in the sandbox, for now</text>
 <text x="624" y="404" class="s warn">⚠</text><text x="646" y="404" class="s" data-fit="280">Experimental</text><text x="646" y="423" class="t muted" data-fit="280">macOS 26 on Apple silicon, or Linux</text>
 </svg>

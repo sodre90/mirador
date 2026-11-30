@@ -68,7 +68,7 @@
 <rect x="610" y="366" width="160" height="80" rx="12" class="chip"/>
 <text x="622" y="391" class="h" data-fit="140">Canvas</text>
 <text x="622" y="412" class="t muted" data-fit="140">show, ask and</text>
-<text x="622" y="428" class="t muted" data-fit="140">a room's tools</text>
+<text x="622" y="428" class="t muted" data-fit="140">plugins' tools</text>
 <path d="M580,166 L606,166" class="wire" marker-end="url(#sandbox-inside-arrow)"/>
 <path d="M580,290 L606,290" class="wire coral" marker-end="url(#sandbox-inside-arrowc)"/>
 <path d="M580,406 L606,406" class="wire" marker-end="url(#sandbox-inside-arrow)"/>
