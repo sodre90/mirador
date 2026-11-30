@@ -345,6 +345,8 @@ export function scriptedOpencodeEnvironment(model: ScriptedModel, root: string) 
     `XDG_CONFIG_HOME=${root}/opencode-config`,
     `XDG_DATA_HOME=${root}/opencode-data`,
     `XDG_STATE_HOME=${root}/opencode-state`,
+    `XDG_CACHE_HOME=${root}/opencode-cache`,
+    "OPENCODE_DISABLE_MODELS_FETCH=1",
     `OPENCODE_CONFIG_CONTENT='${JSON.stringify(config)}'`,
   ].join("\n");
 }

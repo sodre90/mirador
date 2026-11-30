@@ -20,11 +20,11 @@ test.afterAll(async () => {
 test("a profile sets the mode, YOLO and Questions of the conversations that start with it or move to it", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
-  const plainProfile = await createProfile(page, "plain", scriptedOpencodeEnvironment(model, host.root), "", "opencode");
+  const plainProfile = await createProfile(page, "plain", scriptedOpencodeEnvironment(model, `${host.root}/plain`), "", "opencode");
   await plainProfile.getByRole("button", { name: "Close" }).click();
-  const created = await createProfile(page, PROFILE, scriptedOpencodeEnvironment(model, host.root), "", "opencode");
+  const created = await createProfile(page, PROFILE, scriptedOpencodeEnvironment(model, `${host.root}/${PROFILE}`), "", "opencode");
   await openProfileTab(created, "Defaults");
-  await expect(created.getByLabel("Profile mode", { exact: true }).locator("option")).toHaveText(["Agent's default", "Build", "Plan"]);
+  await expect(created.getByLabel("Profile mode", { exact: true }).locator("option")).toHaveText(["Agent's default", "Build", "Plan"], { timeout: 40_000 });
   await created.getByRole("button", { name: "Close" }).click();
 
   const sessionMode = async () => (await conversationSettings(page)).getByLabel("Session Mode", { exact: true });

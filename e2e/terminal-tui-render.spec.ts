@@ -11,6 +11,7 @@ test.afterAll(async () => {
 });
 
 const posixTuiScript = String.raw`
+stty -echo
 draw() {
   set -- $(stty size); h=$1; w=$2
   i=1
@@ -24,7 +25,7 @@ while :; do
   [ "$cur" != "$prev" ] && { prev=$cur; draw; }
   sleep 0.2
 done
-`;
+`.trim();
 
 /** The same program in PowerShell, which reads the size from the console that ConPTY keeps at the terminal's. */
 const powershellTuiScript = String.raw`$e = [char]27; [Console]::Write("$e[?1049h$e[2J"); $prev = ''; while ($true) { $h = [Console]::WindowHeight; $w = [Console]::WindowWidth; if ("$h $w" -ne $prev) { $prev = "$h $w"; for ($i = 1; $i -le $h; $i++) { [Console]::Write("$e[$i;1H$e[KROW-$i-$w") }; [Console]::Write("$e[$h;1H$e[KSTATUS") }; Start-Sleep -Milliseconds 200 }`;
