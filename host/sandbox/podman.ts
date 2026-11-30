@@ -195,9 +195,11 @@ async function buildImage(cli: ContainerCli, tag: string, progress: (setup: Sand
   const base = baseImageOf(await readFile(BASE_RECIPE, "utf8"));
   const baseWasThere = base !== null && (await imageExists(cli, base));
   const emptyContext = await mkdtemp(join(tmpdir(), "mirador-image-"));
+  const tracker = buildProgress(progress);
   try {
-    await mustRun(cli, ["build", "--layers=false", "-f", BASE_RECIPE, "-t", tag, emptyContext], { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) });
+    await mustRun(cli, ["build", "--layers=false", "-f", BASE_RECIPE, "-t", tag, emptyContext], { timeoutMs: BUILD_TIMEOUT_MS, onLine: tracker.onLine });
   } finally {
+    tracker.stop();
     await rm(emptyContext, { recursive: true, force: true });
     if (base !== null && !baseWasThere) await cli.run(["image", "rm", base]);
   }
@@ -287,9 +289,14 @@ export class Podman implements VmLauncher {
     const cli = this.usable();
     if (!(await imageExists(cli, build.tag))) {
       progress({ stage: "building-image" });
-      await buildSetupImage(build, (recipeFile, emptyContext) =>
-        cli.run(["build", "--layers=false", "-f", recipeFile, "-t", build.tag, emptyContext], { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) }),
-      );
+      const tracker = buildProgress(progress);
+      try {
+        await buildSetupImage(build, (recipeFile, emptyContext) =>
+          cli.run(["build", "--layers=false", "-f", recipeFile, "-t", build.tag, emptyContext], { timeoutMs: BUILD_TIMEOUT_MS, onLine: tracker.onLine }),
+        );
+      } finally {
+        tracker.stop();
+      }
     }
     return { image: build.tag, content: build.tag };
   }

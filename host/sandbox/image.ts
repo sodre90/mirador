@@ -120,11 +120,76 @@ export async function builderRuns(cli: ContainerCli) {
   }
 }
 
-/** Each line of a build that says its step, told as progress. */
-export const buildProgress = (progress: (setup: SandboxSetup) => void) => (line: string) => {
-  const step = buildStepIn(line);
-  if (step) progress({ stage: "building-image", step });
-};
+const ANSI_ESCAPE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g;
+const BUILD_OUTPUT_LINES = 50;
+const BUILD_OUTPUT_LINE_MOST = 400;
+const BUILD_OUTPUT_THROTTLE_MS = 200;
+
+/** A line a container build printed, stripped of terminal escapes and capped for display; null when blank. */
+export function buildOutputLine(line: string): string | null {
+  const cleaned = line.replace(ANSI_ESCAPE, "").replace(CONTROL_CHARS, "").trimEnd();
+  if (cleaned.trim() === "") return null;
+  return cleaned.length > BUILD_OUTPUT_LINE_MOST ? `${cleaned.slice(0, BUILD_OUTPUT_LINE_MOST - 1)}…` : cleaned;
+}
+
+/**
+ * Tracks a build's step and rolling output tail, reporting progress immediately on each step change or first line and
+ * throttling noisy output in between. Stop it when the build ends so a delayed flush never lands on the next stage.
+ */
+export function buildProgress(progress: (setup: SandboxSetup) => void, throttleMs = BUILD_OUTPUT_THROTTLE_MS) {
+  let step: SandboxSetup["step"] | undefined;
+  const output: string[] = [];
+  let lastSent = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
+
+  const send = () => {
+    if (stopped) return;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    lastSent = Date.now();
+    progress({
+      stage: "building-image",
+      ...(step ? { step } : {}),
+      ...(output.length > 0 ? { output: [...output] } : {}),
+    });
+  };
+
+  const onLine = (line: string) => {
+    if (stopped) return;
+    const nextStep = buildStepIn(line);
+    const stepChanged = nextStep != null && (step?.at !== nextStep.at || step?.of !== nextStep.of);
+    if (nextStep != null) step = nextStep;
+
+    const wasEmpty = output.length === 0;
+    const cleaned = buildOutputLine(line);
+    if (cleaned !== null) {
+      output.push(cleaned);
+      if (output.length > BUILD_OUTPUT_LINES) output.shift();
+    }
+
+    if (!stepChanged && cleaned === null) return;
+    const elapsed = Date.now() - lastSent;
+    if (stepChanged || wasEmpty || throttleMs <= 0 || elapsed >= throttleMs) {
+      send();
+    } else if (timer === null) {
+      timer = setTimeout(send, throttleMs - elapsed);
+    }
+  };
+
+  const stop = () => {
+    stopped = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  return { onLine, stop };
+}
 
 /**
  * Builds Mirador's base image on this Mac from its recipe, with an empty folder as the build's context, then removes the
@@ -137,9 +202,15 @@ export async function buildImage(cli: ContainerCli, tag: string, progress: (setu
   const base = baseImageOf(await readFile(BASE_RECIPE, "utf8"));
   const baseWasThere = base !== null && (await listImages(cli)).has(base);
   const emptyContext = await mkdtemp(join(tmpdir(), "mirador-image-"));
+  const tracker = buildProgress(progress);
   try {
-    await withBuilder(cli, () => mustRun(cli, appleBuildArguments(BASE_RECIPE, tag, emptyContext), { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) }));
+    await withBuilder(
+      cli,
+      () => mustRun(cli, appleBuildArguments(BASE_RECIPE, tag, emptyContext), { timeoutMs: BUILD_TIMEOUT_MS, onLine: tracker.onLine }),
+      tracker.onLine,
+    );
   } finally {
+    tracker.stop();
     await rm(emptyContext, { recursive: true, force: true });
     if (base !== null && !baseWasThere) await cli.run(["image", "delete", base]);
   }
@@ -149,18 +220,28 @@ export async function buildImage(cli: ContainerCli, tag: string, progress: (setu
 /** Builds the image an owner's setup makes on this Mac, as Mirador's base is built, but for removing any image after. */
 export async function buildAppleSetupImage(cli: ContainerCli, build: SetupBuild, progress: (setup: SandboxSetup) => void) {
   progress({ stage: "building-image" });
-  await withBuilder(cli, () =>
-    buildSetupImage(build, (recipeFile, emptyContext) => cli.run(appleBuildArguments(recipeFile, build.tag, emptyContext), { timeoutMs: BUILD_TIMEOUT_MS, onLine: buildProgress(progress) })),
-  );
+  const tracker = buildProgress(progress);
+  try {
+    await withBuilder(
+      cli,
+      () =>
+        buildSetupImage(build, (recipeFile, emptyContext) =>
+          cli.run(appleBuildArguments(recipeFile, build.tag, emptyContext), { timeoutMs: BUILD_TIMEOUT_MS, onLine: tracker.onLine }),
+        ),
+      tracker.onLine,
+    );
+  } finally {
+    tracker.stop();
+  }
 }
 
 const appleBuildArguments = (recipeFile: string, tag: string, context: string) => ["build", "--platform", "linux/arm64", "--progress", "plain", "-f", recipeFile, "-t", tag, context];
 
 /** Runs a build with the builder running: started for it where it was not, then removed, and left as it was where it ran before. */
-async function withBuilder<T>(cli: ContainerCli, build: () => Promise<T>) {
+async function withBuilder<T>(cli: ContainerCli, build: () => Promise<T>, onLine?: (line: string) => void) {
   const builderRanBefore = await builderRuns(cli);
   try {
-    if (!builderRanBefore) await mustRun(cli, ["builder", "start"], { timeoutMs: SERVICE_START_TIMEOUT_MS });
+    if (!builderRanBefore) await mustRun(cli, ["builder", "start"], { timeoutMs: SERVICE_START_TIMEOUT_MS, onLine });
     return await build();
   } finally {
     if (!builderRanBefore) await removeBuilder(cli);

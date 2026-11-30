@@ -537,6 +537,8 @@ export interface SandboxSetup {
   stage: SandboxSetupStage;
   /** While the image builds: the step it is on, of how many, as the build says. */
   step?: { at: number; of: number };
+  /** While an image builds: the last lines the build printed, as they come. */
+  output?: string[];
   /** While a tool is installed: which. */
   tool?: SandboxTool;
   /** While the owner's base image is pulled or checked: which, as they named it. */

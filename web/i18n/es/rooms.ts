@@ -362,6 +362,7 @@ export const rooms: Messages["rooms"] = {
       firstKernel: "La primera vez descarga un kernel de Linux.",
       baseBuild: "Construir la imagen base de Mirador",
       buildPart: (at: number, of: number) => `Parte ${at} de ${of} de la construcción`,
+      buildOutput: "Salida de la construcción",
       basePull: (image: string) => `Descargar ${image}`,
       baseCheck: (image: string) => `Comprobar que ${image} tiene lo que necesitan los agentes`,
       guard: "Construir el guard de Mirador",

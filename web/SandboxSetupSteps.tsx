@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SandboxKind, SandboxSetup, SetupPiece, SetupStep } from "../shared/sandbox.ts";
 import { t } from "./i18n/index.ts";
 import { unusableBaseText, unusableSetupText } from "./problem-text.ts";
@@ -58,8 +58,29 @@ function failureText(setup: SandboxSetup, kind: SandboxKind) {
   return problem ? sandboxWords.setupFailed(problem) : sandboxWords.setup[kind].failed;
 }
 
+/** The live tail of what a build prints, pinned to its latest line unless the user scrolled up to read earlier ones. */
+function BuildOutput({ lines }: { lines: string[] }) {
+  const ref = useRef<HTMLPreElement>(null);
+  const pinned = useRef(true);
+  useEffect(() => {
+    const element = ref.current;
+    if (element && pinned.current) element.scrollTop = element.scrollHeight;
+  }, [lines]);
+  const onScroll = () => {
+    const element = ref.current;
+    if (!element) return;
+    pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+  };
+  return (
+    <pre className="sandbox-setup-output" ref={ref} role="log" aria-label={words.buildOutput} aria-live="off" onScroll={onScroll}>
+      {lines.join("\n")}
+    </pre>
+  );
+}
+
 function SetupStepRow({ step: { piece, state }, setup, stepTime }: { step: SetupStep; setup: SandboxSetup; stepTime: number | null }) {
   const detail = state === "now" ? underWayDetail(piece, setup) : null;
+  const output = state === "now" && (piece.kind === "base-build" || piece.kind === "setup-build") && setup.output && setup.output.length > 0 ? setup.output : null;
   return (
     <li className={`sandbox-setup-step ${state}`}>
       <span className="sandbox-setup-mark" role="img" aria-label={words.states[state]} />
@@ -71,6 +92,7 @@ function SetupStepRow({ step: { piece, state }, setup, stepTime }: { step: Setup
           <SetupBar label={words.howFar} value={detail.value} max={detail.max} />
         </span>
       )}
+      {output && <BuildOutput lines={output} />}
     </li>
   );
 }

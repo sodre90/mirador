@@ -353,6 +353,7 @@ export const rooms: Messages["rooms"] = {
       firstKernel: "第一次会下载一个 Linux 内核。",
       baseBuild: "构建 Mirador 的基础镜像",
       buildPart: (at: number, of: number) => `构建的第 ${at} 部分，共 ${of} 部分`,
+      buildOutput: "构建输出",
       basePull: (image: string) => `拉取 ${image}`,
       baseCheck: (image: string) => `检查 ${image} 是否具备 Agent 所需的一切`,
       guard: "构建 Mirador 的 guard",

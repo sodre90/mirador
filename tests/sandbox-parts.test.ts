@@ -8,7 +8,7 @@ import { agentCheck, agentVerdictIn, baseCheck, verdictIn } from "../host/sandbo
 import { appleContainerAvailability, appleContainerRuntime, podmanAvailability, podmanStorageIn, selinuxEnforcingAt } from "../host/sandbox/availability.ts";
 import { execProcessEnvironment } from "../host/sandbox/exec-environment.ts";
 import { versionSaidIn } from "../host/sandbox/agent-version.ts";
-import { BASE_RECIPE, baseImageOf, BaseNotPulled, buildStepIn, defaultBaseTag, imageReferencesIn, pulledOrHere } from "../host/sandbox/image.ts";
+import { BASE_RECIPE, baseImageOf, BaseNotPulled, buildOutputLine, buildProgress, buildStepIn, defaultBaseTag, imageReferencesIn, pulledOrHere } from "../host/sandbox/image.ts";
 import { GUARD_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { ownBaseIn as podmansOwnBaseIn, PODMAN_READS } from "../host/sandbox/podman.ts";
 import { guardPlanOf, sandboxRefusalOf, type MiradorPlaces, type ProtectedParts } from "../host/sandbox/guarded-workspace.ts";
@@ -246,6 +246,45 @@ test("the base image is told apart by its recipe, which builds on Debian, and it
   const listed = `[{"descriptor":{"digest":"sha256:abc"},"fullSize":"79,9 MB","reference":"docker.io/library/node:22"},{"descriptor":{"annotations":{"io.containerd.image.name":"docker.io/library/mirador-sandbox-base:0123456789"}},"reference":"mirador-sandbox-base:0123456789"}]`;
   expect(imageReferencesIn(listed)).toEqual(new Set(["docker.io/library/node:22", "mirador-sandbox-base:0123456789"]));
   expect(imageReferencesIn("not json")).toEqual(new Set());
+});
+
+test("buildProgress strips terminal escapes, keeps the latest step with a rolling tail of output, throttles noisy lines, and cancels pending flushes on stop", async () => {
+  expect(buildOutputLine("   \x1b[32m\x1b[0m  ")).toBeNull();
+  expect(buildOutputLine("\x1b[1;34m#6 0.21 + dnf install -y jq\x1b[0m   ")).toBe("#6 0.21 + dnf install -y jq");
+  expect(buildOutputLine("x".repeat(500))).toBe(`${"x".repeat(399)}…`);
+
+  const seen: { step?: { at: number; of: number }; output?: string[] }[] = [];
+  const tracker = buildProgress((setup) => seen.push({ step: setup.step, output: setup.output }), 30);
+  tracker.onLine("#5 [1/2] FROM fedora:43");
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toEqual({ step: { at: 1, of: 2 }, output: ["#5 [1/2] FROM fedora:43"] });
+
+  tracker.onLine("#5 0.10 resolving metadata");
+  tracker.onLine("#5 0.20 downloading layer");
+  expect(seen).toHaveLength(1);
+  await Bun.sleep(50);
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).toEqual({
+    step: { at: 1, of: 2 },
+    output: ["#5 [1/2] FROM fedora:43", "#5 0.10 resolving metadata", "#5 0.20 downloading layer"],
+  });
+
+  tracker.onLine("#6 [2/2] RUN /bin/sh -eux -c ...");
+  expect(seen).toHaveLength(3);
+  expect(seen[2]?.step).toEqual({ at: 2, of: 2 });
+
+  for (let i = 1; i <= 60; i++) tracker.onLine(`#6 1.${i} line ${i}`);
+  tracker.stop();
+  await Bun.sleep(50);
+  expect(seen).toHaveLength(3);
+
+  const unthrottled: (string[] | undefined)[] = [];
+  const full = buildProgress((setup) => unthrottled.push(setup.output), 0);
+  for (let i = 1; i <= 60; i++) full.onLine(`line ${i}`);
+  full.stop();
+  expect(unthrottled.at(-1)).toHaveLength(50);
+  expect(unthrottled.at(-1)?.[0]).toBe("line 11");
+  expect(unthrottled.at(-1)?.at(-1)).toBe("line 60");
 });
 
 test("the VMs left behind are found by this host's label alone", () => {

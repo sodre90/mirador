@@ -297,6 +297,7 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
   const building = stepRow(steps, "Build Mirador's base image");
   await expect(building.getByRole("img", { name: "Under way" })).toBeVisible();
   await expect(building.locator(".sandbox-setup-detail")).toHaveText("Part 2 of 3 of the build");
+  await expect(building.getByRole("log", { name: "Build output" })).toContainText("#6 [2/3] RUN apt-get update");
   await expect(building.getByRole("progressbar", { name: "How far this step got" })).toHaveAttribute("aria-valuenow", "2");
   await expect(steps.getByRole("progressbar", { name: "Steps done" })).toHaveAttribute("aria-valuenow", "1");
   await keepScreenshot(dialog, "setup-progress");
@@ -366,7 +367,10 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
       const textRange = document.createRange();
       textRange.selectNodeContents(setup.firstChild!);
       const textRect = textRange.getBoundingClientRect();
-      const workStyle = getComputedStyle(dialog.querySelector(".settings-page .room-sandbox-work")!);
+      const workStyle = getComputedStyle(dialog.querySelector(".workspace-sandbox-page .room-sandbox-work")!);
+      const tabs = dialog.querySelector<HTMLElement>('[role="tablist"]')!;
+      const tabsStyle = getComputedStyle(tabs);
+      const switchStyle = getComputedStyle(dialog.querySelector(".workspace-sandbox-switch")!);
       return {
         headerToLead: lead.top - header.bottom,
         leadToSwitch: switchBox.top - lead.bottom,
@@ -375,6 +379,9 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
         setupMarginTop: setupStyle.marginTop,
         setupMarginBottom: setupStyle.marginBottom,
         workPaddingLeft: workStyle.paddingLeft,
+        tabsOrientation: tabs.getAttribute("aria-orientation"),
+        tabsOverflowY: tabsStyle.overflowY,
+        switchOverflowY: switchStyle.overflowY,
       };
     });
     expect(layout.headerToLead).toBeGreaterThanOrEqual(4);
@@ -384,6 +391,9 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     expect(layout.setupMarginTop).toBe("0px");
     expect(layout.setupMarginBottom).toBe("0px");
     expect(layout.workPaddingLeft).toBe("0px");
+    expect(layout.tabsOrientation).toBe("horizontal");
+    expect(layout.tabsOverflowY).toBe("visible");
+    expect(layout.switchOverflowY).toBe("visible");
     await keepScreenshot(settings, "switch-on");
     await settings.getByRole("button", { name: "Done" }).click();
     await expect(settings).toBeHidden();
@@ -736,8 +746,19 @@ test("a base image of the owner's own is pulled and checked for what the agents 
     await expect(setupSteps(dialog).locator(".sandbox-setup-problem")).toHaveText(
       /^Claude Code \S+ doesn't run on the sandbox's base image team\/old-glibc:1: claude: \/lib\/aarch64-linux-gnu\/libc\.so\.6: version `GLIBC_2\.38' not found$/,
     );
-    const bodyHeight = await dialog.locator(".settings-body").evaluate((el) => el.getBoundingClientRect().height);
-    expect(bodyHeight).toBeGreaterThan(150);
+    const scrollLayout = await dialog.evaluate((el) => {
+      const body = el.querySelector<HTMLElement>(".workspace-sandbox-body")!;
+      const switchBox = el.querySelector<HTMLElement>(".workspace-sandbox-switch")!;
+      const tabs = el.querySelector<HTMLElement>('[role="tablist"]')!;
+      return {
+        bodyOverflowY: getComputedStyle(body).overflowY,
+        switchClipped: switchBox.scrollHeight > switchBox.clientHeight + 1,
+        tabsClipped: tabs.scrollHeight > tabs.clientHeight + 1,
+      };
+    });
+    expect(scrollLayout.bodyOverflowY).toBe("auto");
+    expect(scrollLayout.switchClipped).toBe(false);
+    expect(scrollLayout.tabsClipped).toBe(false);
     await expect(dialog.getByRole("button", { name: "Copy as mirador-sandbox.json" })).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
   });
@@ -910,6 +931,7 @@ test("setup commands and variables make the image the sandbox runs on, built on 
     const building = stepRow(steps, "Run the setup commands");
     await expect(building.getByRole("img", { name: "Under way" })).toBeVisible();
     await expect(building.locator(".sandbox-setup-detail")).toHaveText("Part 2 of 2 of the build");
+    await expect(building.getByRole("log", { name: "Build output" })).toContainText("#6 [2/2] RUN /bin/sh -eux -c ...");
     await expect(steps.locator(".sandbox-setup-name")).toHaveText([
       ...STEPS_OF_CLAUDE_CODE.slice(0, 5),
       "Run the setup commands",

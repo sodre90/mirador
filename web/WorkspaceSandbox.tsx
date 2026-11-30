@@ -242,42 +242,54 @@ export function WorkspaceSandboxDialog({
           ×
         </button>
       </header>
-      <p className="hint workspace-sandbox-lead">{words.lead}</p>
-      <div className="workspace-sandbox-switch">
-        <SandboxSwitchHeader
-          id={id}
-          control={control}
-          switchWords={switchWords}
-          setup={setup}
-          whileOff={toBringIn > 0 ? <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} /> : null}
-        />
-        {!warningInPage && warning}
-        {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
-        {switchedProfile && (
-          <p className="hint workspace-sandbox-switched-profile" role="status">
-            {words.switchedDefaultProfile(launchLabel({ harness: switchedProfile.harness, profileId: switchedProfile.id }, profiles))}
-          </p>
-        )}
-        {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
-        {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
-        <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={profileName(profiles)} countOf={t.rooms.approvalPosition} homeDir={homeDir} unknownAgent={words.anAgentHere} />
-        {pendingBanners.map((banner) => (
-          <div key={banner.page} className={`sandbox-pending-banner ${banner.tone}`} role="status">
-            <span>{banner.text}</span>
-            <button type="button" className="link" onClick={() => setPage(banner.page)}>
-              {t.rooms.sandbox.badges.openPage(words.tabs[banner.page])}
-            </button>
-          </div>
-        ))}
-      </div>
-      {shown.on && (
-        <div className="settings-body">
-          <SettingsPageList pages={SANDBOX_PAGES} labels={words.tabs} label={words.title(workspace.name)} page={page} badges={badges} onChoose={setPage} />
-          <div className="settings-page" {...settingsPanel(page)}>
-            {pages[page]()}
-          </div>
+      <div className="workspace-sandbox-body">
+        <p className="hint workspace-sandbox-lead">{words.lead}</p>
+        <div className="workspace-sandbox-switch">
+          <SandboxSwitchHeader
+            id={id}
+            control={control}
+            switchWords={switchWords}
+            setup={setup}
+            whileOff={toBringIn > 0 ? <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} /> : null}
+          />
+          {!warningInPage && warning}
+          {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
+          {switchedProfile && (
+            <p className="hint workspace-sandbox-switched-profile" role="status">
+              {words.switchedDefaultProfile(launchLabel({ harness: switchedProfile.harness, profileId: switchedProfile.id }, profiles))}
+            </p>
+          )}
+          {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
+          {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
+          <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={profileName(profiles)} countOf={t.rooms.approvalPosition} homeDir={homeDir} unknownAgent={words.anAgentHere} />
+          {pendingBanners.map((banner) => (
+            <div key={banner.page} className={`sandbox-pending-banner ${banner.tone}`} role="status">
+              <span>{banner.text}</span>
+              <button type="button" className="link" onClick={() => setPage(banner.page)}>
+                {t.rooms.sandbox.badges.openPage(words.tabs[banner.page])}
+              </button>
+            </div>
+          ))}
         </div>
-      )}
+        {shown.on && (
+          <>
+            <SettingsPageList
+              orientation="horizontal"
+              idPrefix="workspace-sandbox"
+              className="workspace-sandbox-tabs"
+              pages={SANDBOX_PAGES}
+              labels={words.tabs}
+              label={words.title(workspace.name)}
+              page={page}
+              badges={badges}
+              onChoose={setPage}
+            />
+            <div className="workspace-sandbox-page" {...settingsPanel(page, "workspace-sandbox")}>
+              {pages[page]()}
+            </div>
+          </>
+        )}
+      </div>
       <div className="form-actions">
         {!shown.on && <WhatItMeans text={words.meaning} />}
         <button type="button" className="primary" disabled={pending !== null} onClick={onClose}>

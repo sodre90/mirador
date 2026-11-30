@@ -360,6 +360,7 @@ export const rooms: Messages["rooms"] = {
       firstKernel: "Első alkalommal letölt egy Linux-kernelt.",
       baseBuild: "A Mirador alap-image-ének építése",
       buildPart: (at: number, of: number) => `Az építés ${of} részéből a(z) ${at}.`,
+      buildOutput: "Az építés kimenete",
       basePull: (image: string) => `${image} letöltése`,
       baseCheck: (image: string) => `Megvan-e a(z) ${image} image-ben, ami az ágenseknek kell`,
       guard: "A Mirador guardjának építése",

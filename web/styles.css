@@ -3465,15 +3465,15 @@ input.picker-search {
   flex-direction: column;
   width: min(760px, 100%);
   max-height: calc(100vh - 48px);
-  overflow-y: auto;
-}
-
-.modal.workspace-sandbox:has(.settings-body) {
-  height: min(640px, 100%);
   overflow: hidden;
 }
 
+.modal.workspace-sandbox:has(.workspace-sandbox-page) {
+  min-height: min(520px, calc(100vh - 48px));
+}
+
 .modal.workspace-sandbox > header {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3483,23 +3483,30 @@ input.picker-search {
   margin: 0;
 }
 
+.workspace-sandbox-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 6px;
+  /* Room for the rings drawn outside a chosen option or a focused field, which the scroll area would cut */
+  padding: 0 2px 2px;
+}
+
 .workspace-sandbox-lead {
-  margin: 6px 0 12px;
+  flex: none;
+  margin: 0;
   color: var(--muted);
   font-size: calc(12.5px * var(--font-scale));
 }
 
 .workspace-sandbox-switch {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.modal.workspace-sandbox:has(.settings-body) .workspace-sandbox-switch {
-  max-height: 45%;
-  overflow-y: auto;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
 }
 
 .workspace-sandbox-switch > p.hint {
@@ -3511,22 +3518,18 @@ input.picker-search {
   margin: 2px 0 4px;
 }
 
-.workspace-sandbox .settings-body {
-  flex: 1;
-  min-height: 0;
-}
-
-.workspace-sandbox .settings-page {
+.workspace-sandbox-page {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.workspace-sandbox .settings-page :is(.room-sandbox-work, .room-sandbox-also-reaches, .room-sandbox-base-image, .room-sandbox-image-setup, .sandbox-image-file) {
+.workspace-sandbox-page :is(.room-sandbox-work, .room-sandbox-also-reaches, .room-sandbox-base-image, .room-sandbox-image-setup, .sandbox-image-file) {
   padding-left: 0;
 }
 
-.workspace-sandbox .settings-page :is(.room-sandbox-network, .room-sandbox-also-reaches, .sandbox-folders) {
+.workspace-sandbox-page :is(.room-sandbox-network, .room-sandbox-also-reaches, .sandbox-folders) {
   margin-block: 0;
 }
 
@@ -7542,6 +7545,7 @@ button.plugin-chip:focus-visible {
 }
 
 .settings-pages.horizontal {
+  flex: none;
   flex-direction: row;
   flex-wrap: wrap;
   gap: 4px;
@@ -12919,7 +12923,7 @@ select.room-agent-choice-select:focus-visible {
 
 .sandbox-setup-step {
   display: grid;
-  grid-template-columns: 18px 1fr auto;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 6px;
   padding: 2px 0;
@@ -13016,6 +13020,25 @@ select.room-agent-choice-select:focus-visible {
 
 .sandbox-setup-detail .sandbox-setup-bar {
   height: 4px;
+}
+
+.sandbox-setup-output {
+  grid-column: 2 / 4;
+  min-width: 0;
+  margin: 2px 0 4px;
+  padding: 6px 8px;
+  max-height: 150px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .sandbox-setup-waiting {

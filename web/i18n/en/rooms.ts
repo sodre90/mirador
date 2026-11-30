@@ -371,6 +371,7 @@ export const rooms = {
       firstKernel: "The first time, it downloads a Linux kernel.",
       baseBuild: "Build Mirador's base image",
       buildPart: (at: number, of: number) => `Part ${at} of ${of} of the build`,
+      buildOutput: "Build output",
       basePull: (image: string) => `Pull ${image}`,
       baseCheck: (image: string) => `Check that ${image} has what the agents need`,
       guard: "Build Mirador's guard",
