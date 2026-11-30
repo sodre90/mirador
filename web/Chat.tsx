@@ -54,6 +54,7 @@ import { isRawOutputOnHost } from "../shared/low-data.ts";
 import { FindBar, MatchesFind, useFind } from "./FindBar.tsx";
 import { useDragToReorder } from "./drag-to-reorder.ts";
 import { useEarlierHistory, type EarlierHistory } from "./earlier-history.ts";
+import { openFile } from "./open-file.ts";
 import { useOwnMessageSteps } from "./own-messages.ts";
 import { joinDrafts, useDraft } from "./drafts.ts";
 import { onWordsForComposer } from "./tab-handoffs.ts";
@@ -486,7 +487,7 @@ function ToolLocation({ path, line, conversationId }: { path: string; line: numb
   const shown = `${path}${line ? `:${line}` : ""}`;
   if (onlyReads) return <span className="location">{shown}</span>;
   return (
-    <button type="button" className="location" data-hint={hints.openFile} onClick={() => connection.send({ type: "files.open", conversationId, path })}>
+    <button type="button" className="location" data-hint={hints.openFile} onClick={() => openFile(conversationId, path)}>
       {shown}
     </button>
   );

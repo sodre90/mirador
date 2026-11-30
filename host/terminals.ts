@@ -161,10 +161,16 @@ async function foregroundCommand(shellPid: number): Promise<string | null> {
  * output is replayed). Their output is never logged, but the store keeps it with the tabs and splits: shells end when
  * the host stops, and the next run starts new ones in their place, under what the old ones showed.
  */
+export interface OpenedTerminal {
+  tabId: string;
+  terminalId: string;
+}
+
 export class TerminalService {
   private readonly shells = new Map<string, Shell>();
   private readonly tabs = new Map<string, Tab>();
   private readonly restartedConversations = new Set<string>();
+  private readonly newTabsWaitingForFolder = new WeakMap<BrowserSocket, Map<string, Promise<OpenedTerminal | null>>>();
   private readonly unsavedScrollback = new Set<Shell>();
   private scrollbackSave: ReturnType<typeof setTimeout> | undefined;
   private stopping = false;
@@ -187,8 +193,24 @@ export class TerminalService {
     if (shell) this.hub.send(socket, { type: "terminal.replayed", terminalId, data: replayedOutput(shell) });
   }
 
+  /**
+   * Like `open`, once `folderReady` settles, which may take the whole of a new worktree's setup command. A window's
+   * requests for a new tab meanwhile share one shell, and a window that closed or left the conversation gets none.
+   */
+  openOnceFolderReady(socket: BrowserSocket, conversationId: string, folderReady: Promise<void>, columns: number, rows: number, split: TerminalSplit | null = null) {
+    const stillWanted = () => this.hub.isConnected(socket) && socket.data.terminalConversationId === conversationId;
+    if (split) return folderReady.then(() => (stillWanted() ? this.open(conversationId, columns, rows, split) : null));
+    const waiting = this.newTabsWaitingForFolder.get(socket) ?? new Map<string, Promise<OpenedTerminal | null>>();
+    this.newTabsWaitingForFolder.set(socket, waiting);
+    const pending = waiting.get(conversationId);
+    if (pending) return pending;
+    const opening = folderReady.then(() => (stillWanted() ? this.open(conversationId, columns, rows) : null)).finally(() => waiting.delete(conversationId));
+    waiting.set(conversationId, opening);
+    return opening;
+  }
+
   /** Starts a shell in a new tab, or beside or below the terminal `split` names. */
-  open(conversationId: string, columns: number, rows: number, split: TerminalSplit | null = null) {
+  open(conversationId: string, columns: number, rows: number, split: TerminalSplit | null = null): OpenedTerminal {
     const cwd = this.existingFolderOf(conversationId);
     this.restartSavedTabs(conversationId);
     const tab = split ? this.splittableTabOf(split.terminalId) : this.newTab(conversationId);
@@ -312,13 +334,14 @@ export class TerminalService {
 
   /**
    * Once a host run, before the conversation's terminals are first listed or added to: the tabs the last run left, each
-   * terminal with a new shell under what the old one showed. A folder that is gone leaves them saved for later.
+   * terminal with a new shell under what the old one showed. A folder that is not there yet, or is gone, leaves them saved
+   * for the first time it is.
    */
   private restartSavedTabs(conversationId: string) {
     if (this.restartedConversations.has(conversationId)) return;
-    this.restartedConversations.add(conversationId);
     const cwd = this.folderOf(conversationId);
     if (!cwd || !existsSync(cwd)) return;
+    this.restartedConversations.add(conversationId);
     this.store.listTerminalTabs(conversationId).forEach(({ id, name, layout, scrollback }) => {
       const tab: Tab = { id, conversationId, name, layout, saved: true };
       this.tabs.set(id, tab);

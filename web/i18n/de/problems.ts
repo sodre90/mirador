@@ -256,6 +256,8 @@ export const problems: Messages["problems"] = {
   fileWouldRun: (path) => `${path} würde als Programm laufen, daher öffnet Mirador es nicht.`,
   noProgramForFile: (path) => `Zum Öffnen von ${path} ist kein Programm festgelegt, und es ist kein Text, daher kann Mirador es nicht öffnen.`,
   fileCannotOpenAsText: (path) => `Mirador konnte ${path} nicht als Text öffnen.`,
+  notARegularFile: (path) => `${path} ist ein Ordner oder eine Spezialdatei, daher kann Mirador es nicht zeigen.`,
+  fileCannotBeRead: (path) => `Mirador konnte ${path} nicht lesen.`,
   executableNotOpened: (file) =>
     `${file} ist ausführbar, und xdg-open könnte es ausführen, daher öffnet Mirador es nicht. Unter Einstellungen › Unterhaltungen kannst du ein Programm angeben, in dem Skripte geöffnet werden.`,
   editorLauncherMissing: (editor, launcher) =>

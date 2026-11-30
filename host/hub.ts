@@ -71,6 +71,9 @@ const thisMachine: ClientAddress = { fromAddress: "127.0.0.1", tailscaleUser: nu
 export const pageOnHost = ({ deviceId, from }: Pick<SocketData, "deviceId" | "from">) =>
   deviceId === null && from.tailscaleUser === null && isLoopback(from.fromAddress);
 
+/** Whether a file link's file shows on the page itself rather than opening on the host. A page may say that it is elsewhere, never that it is on the host. */
+export const showsFilesItself = (socket: Pick<SocketData, "deviceId" | "from">, { addressedElsewhere }: { addressedElsewhere?: boolean }) => !pageOnHost(socket) || addressedElsewhere === true;
+
 export const isLoopback = (address: string) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address);
 
 /** Who a request or socket signed in as; nobody is null. */
@@ -162,6 +165,10 @@ export class Hub {
 
   add(socket: BrowserSocket) {
     (socket.data.role === "notifier" ? this.notifiers : this.sockets).add(socket);
+  }
+
+  isConnected(socket: BrowserSocket) {
+    return this.sockets.has(socket);
   }
 
   remove(socket: BrowserSocket) {

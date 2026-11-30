@@ -238,6 +238,28 @@ export const canvas = {
         ? `Asked the agent to change ${count} ${count === 1 ? "part" : "parts"} of the page. The new page comes on the canvas.`
         : `Sent ${count} ${count === 1 ? "comment" : "comments"} to the agent. The answer comes in the chat.`,
   },
+  shownFile: {
+    download: "Download",
+    close: "Close",
+    loading: "Loading…",
+    gone: "The file could not be read: it was moved or deleted, or it was opened too long ago. Follow its link again.",
+    cannotShow: "The file could not be shown. You can download it.",
+    downloadOnly: {
+      program: "This file is a program, so Mirador does not open it. You can download it.",
+      "too-large": "This file is too large to show here. You can download it.",
+      "no-view": "Mirador cannot show this kind of file. You can download it.",
+    },
+    pdf: {
+      loading: "Loading…",
+      needsPassword: "This PDF is protected with a password, so it cannot be shown here. You can download it.",
+      cannotShow: "The PDF could not be shown. You can download it.",
+      pageCannotShow: "This page could not be shown.",
+      pageOf: (page: string, pages: string) => `Page ${page} of ${pages}`,
+      zoomIn: "Zoom in",
+      zoomOut: "Zoom out",
+      fitWidth: "Fit the width",
+    },
+  },
   fileToOpen: {
     title: "Open a file outside this workspace?",
     outside: "is outside this workspace, and the agent did not change it in this conversation.",

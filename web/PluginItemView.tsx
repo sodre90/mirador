@@ -20,6 +20,7 @@ import { useExternalImagesBlocked } from "./external-images.ts";
 import { useFontScale } from "./font-scale.ts";
 import { KnownConversations, startedFrom } from "./known-conversations.ts";
 import { showFramedHint } from "./Hint.tsx";
+import { openFile } from "./open-file.ts";
 import { useShownTheme } from "./theme.ts";
 import { useTypingAids } from "./typing-aids.ts";
 import { usePaneFullscreen } from "./Workspace.tsx";
@@ -187,7 +188,7 @@ export function PluginItemView({
     }
     if (message.kind === "item-hint-gone") showFramedHint(null);
     if (message.kind === "item-open-file" && typeof message.path === "string" && opensFiles) {
-      connection.send({ type: "files.open", conversationId: item.conversationId, path: message.path });
+      openFile(item.conversationId, message.path);
     }
   };
 

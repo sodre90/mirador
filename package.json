@@ -31,6 +31,7 @@
     "lexical": "0.53.0",
     "mermaid": "^12.3.0",
     "modern-screenshot": "4.7.0",
+    "pdfjs-dist": "6.5.438",
     "pi-acp": "0.0.35",
     "prismjs": "1.30.0",
     "react": "^19.3.1",

@@ -663,6 +663,7 @@ export function personView(
     "error": (message) => [message],
     "pong": (message) => [message],
     "files.ask-to-open": HIDDEN,
+    "files.shown": HIDDEN,
     "conversation.delete-asks": HIDDEN,
     "conversations.delete-asks": HIDDEN,
     "workspace.delete-asks": HIDDEN,

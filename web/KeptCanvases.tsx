@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import type { AppDocumentState, InstalledApp, OpenApp } from "../shared/apps.ts";
+import type { ShownFile } from "../shared/shown-file.ts";
 import { latestPlan } from "../shared/timeline.ts";
 import { CanvasPanel, CanvasShown } from "./Canvas.tsx";
 import { changesRefreshPoint } from "./changes.ts";
@@ -44,6 +45,8 @@ export function KeptCanvases({
   assetsOrigin,
   homeDir,
   canvasViews,
+  shownFiles,
+  onCloseFile,
   onHide,
 }: {
   kept: OpenConversation[];
@@ -54,6 +57,8 @@ export function KeptCanvases({
   assetsOrigin: string;
   homeDir: string;
   canvasViews: Record<string, string>;
+  shownFiles: Record<string, ShownFile>;
+  onCloseFile: (canvasId: string) => void;
   onHide: () => void;
 }) {
   const shownOnce = useShownOnce(shownId);
@@ -72,6 +77,8 @@ export function KeptCanvases({
         assetsOrigin={assetsOrigin}
         homeDir={homeDir}
         canvasViews={canvasViews}
+        shownFile={shownFiles[open.conversationId]}
+        onCloseFile={onCloseFile}
         onHide={onHide}
       />
     ));
@@ -87,6 +94,8 @@ const KeptCanvas = memo(function KeptCanvas({
   assetsOrigin,
   homeDir,
   canvasViews,
+  shownFile,
+  onCloseFile,
   onHide,
 }: {
   open: OpenConversation;
@@ -98,6 +107,8 @@ const KeptCanvas = memo(function KeptCanvas({
   assetsOrigin: string;
   homeDir: string;
   canvasViews: Record<string, string>;
+  shownFile: ShownFile | undefined;
+  onCloseFile: (canvasId: string) => void;
   onHide: () => void;
 }) {
   const plan = useMemo(() => latestPlan(open.events), [open.events]);
@@ -131,6 +142,8 @@ const KeptCanvas = memo(function KeptCanvas({
           workspaceTabs={tabs}
           workspaceId={workspaceId}
           canvasViews={canvasViews}
+          shownFile={shownFile}
+          onCloseFile={onCloseFile}
           onHide={onHide}
         />
       </CanvasShown.Provider>

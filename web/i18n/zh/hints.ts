@@ -331,7 +331,7 @@ export const hints: Messages["hints"] = {
   formatCodeBlock: "代码块，或在行首输入 ```。按 Enter 添加一行，在末尾按 ↓ 跳出，⌘Enter（Ctrl+Enter）发送。",
   enterWhileBusy: "Agent 工作时，Enter 对消息的处理方式；⌥Enter（Alt+Enter）执行另一种。使用 opencode 时，消息始终等到轮次结束。",
   openFile:
-    "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 对话 中选定的程序。程序文件不会被打开。",
+    "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 对话 中选定的程序。程序文件不会被打开。在另一台电脑或手机上，文件会改为显示在那里的画布上，并可下载。",
   pushRelayChoice: "这台机器把推送发往你手机的途径：Mirador 的中继、你自己运行的中继，或者不发送。",
   pushRelayAddress: "你自己中继的地址：这台机器把推送发往你手机的地址。手机只有在向这台机器注册后才会收到推送。",
   pushRelayToken: "中继的所有者为这台机器生成的令牌。Mirador 会保存它，之后不再显示；留空则保留已设置的那个。",
@@ -378,8 +378,11 @@ export const hints: Messages["hints"] = {
   pageMarkAdd: "把这条评论放到列表里，并留在指点模式：你写在页面各处的评论会一起作为一条消息发给 Agent。",
   pageMarkBatchChange: "把它们一起发出去，并请 Agent 按每一处重新显示这个页面。",
   canvasMarkBatch: "你写在这页面各处的评论，正等着一起发给 Agent。",
+  canvasQuestionsWaiting: "Agent 有一个问题在这个文件后面等待你的回答。点击可回到该问题。",
   canvasEditsWaiting: "显示 Agent 等你允许或拒绝的编辑。",
   canvasChanges: "这一轮改动的文件，或所有未提交的更改，附带各自的行更改。",
+  canvasFile: "你从链接打开的文件，内容为打开时 host 机器上的样子。",
+  shownFileDownload: "把文件从 host 的机器下载到这台设备。",
   canvasApp: "此对话打开的应用，你和它的 Agent 一起修改。工作区的另一个对话有自己的文档。",
   canvasWorkspaceTab: "插件为这个工作区提供的标签页，在工作区的每个对话中都相同。",
   canvasChecklist:

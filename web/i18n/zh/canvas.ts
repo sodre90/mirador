@@ -231,6 +231,28 @@ export const canvas: Messages["canvas"] = {
     sent: (count, intent) =>
       intent === "change" ? `已请 Agent 更改页面的 ${count} 处。新页面会出现在画布上。` : `已把 ${count} 条评论发给 Agent。回答会出现在聊天中。`,
   },
+  shownFile: {
+    download: "下载",
+    close: "关闭",
+    loading: "正在加载…",
+    gone: "无法读取该文件：它已被移动或删除，或者打开的时间太久了。请再次点击它的链接。",
+    cannotShow: "无法显示该文件。你可以下载它。",
+    downloadOnly: {
+      program: "这个文件是程序，因此 Mirador 不会打开它。你可以下载它。",
+      "too-large": "这个文件太大，无法在这里显示。你可以下载它。",
+      "no-view": "Mirador 无法显示这种文件。你可以下载它。",
+    },
+    pdf: {
+      loading: "正在加载…",
+      needsPassword: "这个 PDF 受密码保护，无法在这里显示。你可以下载它。",
+      cannotShow: "无法显示该 PDF。你可以下载它。",
+      pageCannotShow: "无法显示这一页。",
+      pageOf: (page, pages) => `第 ${page} 页，共 ${pages} 页`,
+      zoomIn: "放大",
+      zoomOut: "缩小",
+      fitWidth: "适合宽度",
+    },
+  },
   fileToOpen: {
     title: "要打开这个工作区之外的文件吗？",
     outside: "在这个工作区之外，且 Agent 没有在这个对话中改动过它。",

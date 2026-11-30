@@ -255,6 +255,8 @@ export const problems: Messages["problems"] = {
   fileWouldRun: (path) => `Ez programként futna, ezért a Mirador nem nyitja meg: ${path}`,
   noProgramForFile: (path) => `Nincs beállítva program a megnyitásához, és nem is szöveg, ezért a Mirador nem tudja megnyitni: ${path}`,
   fileCannotOpenAsText: (path) => `A Mirador nem tudta szövegként megnyitni: ${path}`,
+  notARegularFile: (path) => `Ez mappa vagy különleges fájl, ezért a Mirador nem tudja megjeleníteni: ${path}`,
+  fileCannotBeRead: (path) => `A Mirador nem tudta beolvasni: ${path}`,
   executableNotOpened: (file) =>
     `Ez futtatható, és az xdg-open elindíthatná, ezért a Mirador nem nyitja meg: ${file}. A Beállítások › Beszélgetések alatt megadhatsz egy programot a szkriptek megnyitásához.`,
   editorLauncherMissing: (editor, launcher) =>

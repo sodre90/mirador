@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Removes from a staged Mirador's node_modules what it never loads, which is most of their size: the packages only
- * mermaid needs, as the canvas serves one self-contained file of mermaid's; three.js's sources, as it serves the built
+ * mermaid or pdf.js needs, as the canvas serves a few self-contained files of theirs; three.js's sources, as it serves the built
  * files; every package's source maps and type declarations; the folders of the tools its authors work with; and the
  * coverage reports of their tests.
  */
@@ -10,6 +10,21 @@ import { join, normalize, relative } from "node:path";
 
 /** What host/canvas/assets.ts serves of mermaid, with what resolving the package and its licence need. */
 export const MERMAID_FILES_KEPT = ["package.json", "LICENSE", "dist/mermaid.min.js"];
+/** What host/canvas/assets.ts serves of pdf.js, with what resolving the package needs, its licence, and those of the decoders it serves. */
+export const PDFJS_FILES_KEPT = [
+  "package.json",
+  "LICENSE",
+  "legacy/build/pdf.min.mjs",
+  "legacy/build/pdf.worker.min.mjs",
+  "wasm/jbig2_nowasm_fallback.js",
+  "wasm/openjpeg_nowasm_fallback.js",
+  "wasm/LICENSE_JBIG2",
+  "wasm/LICENSE_OPENJPEG",
+  "wasm/LICENSE_PDFJS_JBIG2",
+  "wasm/LICENSE_PDFJS_OPENJPEG",
+];
+const FILES_KEPT: Record<string, string[]> = { mermaid: MERMAID_FILES_KEPT, "pdfjs-dist": PDFJS_FILES_KEPT };
+const SERVED_AS_FILES = Object.keys(FILES_KEPT);
 const UNSERVED_FOLDERS = ["three/src"];
 const NEVER_LOADED = /\.(js|mjs|cjs|css|ts|mts|cts)\.map$|\.d\.[mc]?ts$/;
 /** Some packages publish their CI's, editors' and coding agents' folders, such as lib0 its Playwright MCP's console logs. */
@@ -44,12 +59,13 @@ export function packagesNeededBy(modules: string, roots: string[]): Set<string> 
   return needed;
 }
 
-export function packagesOnlyMermaidNeeds(modules: string, appDependencies: string[]) {
+/** The packages the app only serves files of, and those only they need. */
+export function packagesOnlyServedAsFiles(modules: string, appDependencies: string[]) {
   const neededByTheRest = packagesNeededBy(
     modules,
-    appDependencies.filter((name) => name !== "mermaid"),
+    appDependencies.filter((name) => !SERVED_AS_FILES.includes(name)),
   );
-  return [...packagesNeededBy(modules, ["mermaid"])].filter((name) => !neededByTheRest.has(name));
+  return [...packagesNeededBy(modules, SERVED_AS_FILES)].filter((name) => !neededByTheRest.has(name));
 }
 
 const entriesUnder = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true });
@@ -89,10 +105,10 @@ function keepOnly(folder: string, kept: string[]) {
 
 export function pruneUnusedModules(stage: string) {
   const modules = join(stage, "node_modules");
-  packagesOnlyMermaidNeeds(modules, dependenciesOf(manifestIn(stage) ?? {}))
-    .filter((name) => name !== "mermaid")
+  packagesOnlyServedAsFiles(modules, dependenciesOf(manifestIn(stage) ?? {}))
+    .filter((name) => !SERVED_AS_FILES.includes(name))
     .forEach((name) => rmSync(join(modules, name), { recursive: true, force: true }));
-  keepOnly(join(modules, "mermaid"), MERMAID_FILES_KEPT);
+  Object.entries(FILES_KEPT).forEach(([name, kept]) => keepOnly(join(modules, name), kept));
   UNSERVED_FOLDERS.forEach((folder) => rmSync(join(modules, folder), { recursive: true, force: true }));
   authorsToolFoldersUnder(modules).forEach((folder) => rmSync(folder, { recursive: true, force: true }));
   coverageReportsUnder(modules).forEach((folder) => rmSync(folder, { recursive: true, force: true }));
