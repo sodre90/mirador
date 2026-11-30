@@ -95,9 +95,12 @@ function useChoice<Source extends { kind: string }>(saved: Source) {
   const [draft, setDraft] = useState(saved);
   const typed = useRef(new Map<string, Source>(typedKinds.includes(saved.kind) ? [[saved.kind, saved]] : []));
   useEffect(() => setDraft(JSON.parse(savedJson) as Source), [savedJson]);
-  const change = (next: Source) => {
-    if (typedKinds.includes(next.kind)) typed.current.set(next.kind, next);
-    setDraft(next);
+  const change = (update: Source | ((current: Source) => Source)) => {
+    setDraft((current) => {
+      const next = typeof update === "function" ? (update as (current: Source) => Source)(current) : update;
+      if (typedKinds.includes(next.kind)) typed.current.set(next.kind, next);
+      return next;
+    });
   };
   return { draft, change, typedBefore: (kind: string) => typed.current.get(kind), unsaved: JSON.stringify(draft) !== savedJson };
 }
@@ -112,20 +115,20 @@ function SaveTyped({ unsaved, onSave }: { unsaved: boolean; onSave: () => void }
   );
 }
 
-function EndpointFields({ endpoint, modelPlaceholder, onChange }: { endpoint: CustomEndpoint; modelPlaceholder: string; onChange: (endpoint: CustomEndpoint) => void }) {
+function EndpointFields({ endpoint, modelPlaceholder, onChange }: { endpoint: CustomEndpoint; modelPlaceholder: string; onChange: (patch: Partial<CustomEndpoint>) => void }) {
   return (
     <div className="sending-settings voice-endpoint">
       <label data-hint={hints.voiceAddress}>
         {words.address}
-        <input type="url" value={endpoint.url} placeholder="http://127.0.0.1:8000/v1" spellCheck={false} onChange={(event) => onChange({ ...endpoint, url: event.target.value })} />
+        <input type="url" value={endpoint.url} placeholder="http://127.0.0.1:8000/v1" spellCheck={false} onChange={(event) => onChange({ url: event.target.value })} />
       </label>
       <label>
         {words.apiKey}
-        <input type="password" value={endpoint.apiKey} placeholder={words.noApiKey} autoComplete="off" onChange={(event) => onChange({ ...endpoint, apiKey: event.target.value })} />
+        <input type="password" value={endpoint.apiKey} placeholder={words.noApiKey} autoComplete="off" onChange={(event) => onChange({ apiKey: event.target.value })} />
       </label>
       <label>
         {words.model}
-        <input type="text" value={endpoint.model} placeholder={modelPlaceholder} spellCheck={false} onChange={(event) => onChange({ ...endpoint, model: event.target.value })} />
+        <input type="text" value={endpoint.model} placeholder={modelPlaceholder} spellCheck={false} onChange={(event) => onChange({ model: event.target.value })} />
       </label>
     </div>
   );
@@ -211,7 +214,11 @@ function RecognitionChoice({ saved, engine, idleMinutes, save }: { saved: VoiceS
       </div>
       {draft.kind === "custom" && (
         <>
-          <EndpointFields endpoint={draft.endpoint} modelPlaceholder="whisper-1" onChange={(endpoint) => change({ kind: "custom", endpoint })} />
+          <EndpointFields
+            endpoint={draft.endpoint}
+            modelPlaceholder="whisper-1"
+            onChange={(patch) => change((current) => (current.kind === "custom" ? { ...current, endpoint: { ...current.endpoint, ...patch } } : current))}
+          />
           <SaveTyped unsaved={unsaved} onSave={() => save({ recognition: draft }, { showOnceSaved: true })} />
         </>
       )}
@@ -280,7 +287,11 @@ function VoiceModelChoice({
       </div>
       {draft.kind === "custom" && (
         <>
-          <EndpointFields endpoint={draft.endpoint} modelPlaceholder="gpt-5-mini" onChange={(endpoint) => change({ ...draft, endpoint })} />
+          <EndpointFields
+            endpoint={draft.endpoint}
+            modelPlaceholder="gpt-5-mini"
+            onChange={(patch) => change((current) => (current.kind === "custom" ? { ...current, endpoint: { ...current.endpoint, ...patch } } : current))}
+          />
           <div className="sending-settings">
             <label data-hint={hints.voiceModelThinkingOff}>
               <input type="checkbox" checked={draft.turnsThinkingOff ?? false} onChange={(event) => change({ ...draft, turnsThinkingOff: event.target.checked })} />
@@ -363,7 +374,11 @@ function ReplyChoice({
       {draft.kind === "this-mac" && <ThisMacReplyVoice language={language} engine={engine} idleMinutes={idleMinutes} />}
       {draft.kind === "custom" && (
         <>
-          <EndpointFields endpoint={draft.endpoint} modelPlaceholder="gpt-4o-mini-tts" onChange={(endpoint) => change({ ...draft, endpoint })} />
+          <EndpointFields
+            endpoint={draft.endpoint}
+            modelPlaceholder="gpt-4o-mini-tts"
+            onChange={(patch) => change((current) => (current.kind === "custom" ? { ...current, endpoint: { ...current.endpoint, ...patch } } : current))}
+          />
           <SaveTyped unsaved={unsaved} onSave={() => save({ replyVoice: draft }, { showOnceSaved: true })} />
         </>
       )}

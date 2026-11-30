@@ -16,6 +16,13 @@ const sha256 = (content: Buffer) => createHash("sha256").update(content).digest(
 const gitBlobSha1 = (content: Buffer) => createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
 
 let slowly = false;
+let releaseSlow: (() => void) | null = null;
+const releaseDownloads = () => {
+  slowly = false;
+  const release = releaseSlow;
+  releaseSlow = null;
+  release?.();
+};
 let corrupted = false;
 let listsAFileOutsideItsFolder = false;
 const escapingFile = { path: "../escaped.bin", content: Buffer.from("escaped"), lfs: false };
@@ -36,11 +43,24 @@ const huggingFace = createServer(async (request, response) => {
   downloaded.push(path);
   const content = corrupted && file.lfs ? Buffer.alloc(file.content.length, 1) : file.content;
   if (!slowly) return response.end(content);
-  for (let sent = 0; sent < content.length && !response.destroyed; sent += 1_000) {
-    response.write(content.subarray(sent, sent + 1_000));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  const head = Math.min(1_000, content.length);
+  response.write(content.subarray(0, head));
+  if (file.lfs && !response.destroyed) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        response.off("close", done);
+        resolve();
+      };
+      response.once("close", done);
+      if (!slowly || response.destroyed) return done();
+      const previous = releaseSlow;
+      releaseSlow = () => {
+        previous?.();
+        done();
+      };
+    });
   }
-  response.end();
+  if (!response.destroyed) response.end(content.subarray(head));
 });
 
 const scratch = scratchPath("voice-engine");
@@ -166,7 +186,7 @@ test("Settings → Voice set up voice on this Mac: the download shows its progre
   });
 
   await test.step("once set up, the setup box gives way to Models on this Mac, listing speech recognition beside Kokoro, and every window shows it", async () => {
-    slowly = false;
+    releaseDownloads();
     downloaded = [];
     await setUpButton.click();
     await expect(thisMac).toHaveCount(0);
@@ -297,7 +317,7 @@ test("Voice on this Mac downloads each model where it is chosen, loads them when
     await expect(removeAll).toHaveAttribute("aria-disabled", "true");
     await removeAll.click({ force: true });
     await expect(models.getByRole("button", { name: "Confirm: Remove voice from this Mac" })).toHaveCount(0);
-    slowly = false;
+    releaseDownloads();
     await expect(voiceModelState).toHaveText("Unloaded");
     await expect(lastCell(smallerVoiceModelRow)).toHaveText("In use");
     await expect(removeBiggerModel).toBeVisible();
