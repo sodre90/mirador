@@ -142,3 +142,27 @@ describe("Connection.sendAndAwait", () => {
     expect(connection.listenerCount).toEqual({ messages: 0, statuses: 0 });
   });
 });
+
+describe("Connection.connect", () => {
+  test("calling connect more than once opens only one WebSocket", () => {
+    const previousWebSocket = globalThis.WebSocket;
+    const previousLocation = globalThis.location;
+    let opened = 0;
+    class FakeWebSocket {
+      constructor() {
+        opened++;
+      }
+    }
+    globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+    globalThis.location = { href: "http://127.0.0.1:4600/" } as unknown as Location;
+    try {
+      const connection = new Connection();
+      connection.connect();
+      connection.connect();
+      expect(opened).toBe(1);
+    } finally {
+      globalThis.WebSocket = previousWebSocket;
+      globalThis.location = previousLocation;
+    }
+  });
+});

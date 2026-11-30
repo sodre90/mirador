@@ -45,3 +45,20 @@ test("an error while rendering shows a way to reload instead of a blank page, an
     await expect(page.getByRole("heading", { name: "No conversation selected" })).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
 });
+
+test("a page that breaks on its first render still loads again by itself once the host comes back from a restart", async ({ page }) => {
+  await signIn(page, host);
+  editSource("web/i18n/en/shell.ts", `connecting: "Connecting…"`, `get connecting(): string { throw new Error("e2e initial render error"); }`);
+  const brokePage = page.getByRole("alert");
+  await expect(async () => {
+    await page.reload();
+    await expect(brokePage.getByRole("heading", { name: "Something went wrong on this page" })).toBeVisible({ timeout: 2_000 });
+  }, "the watcher hears about the edit a moment after it is written").toPass({ timeout: 20_000 });
+  await expect.poll(() => host.log).toContain("page error: Error: e2e initial render error");
+  await page.evaluate(() => Object.assign(window, { loadedBeforeRestart: true }));
+
+  editSource("web/i18n/en/shell.ts", `get connecting(): string { throw new Error("e2e initial render error"); }`, `connecting: "Connecting…"`);
+  await host.restart();
+  await expect(page.getByRole("heading", { name: "No conversation selected" })).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => "loadedBeforeRestart" in window)).toBe(false);
+});
