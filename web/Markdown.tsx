@@ -5,8 +5,8 @@ import { isFromAnotherSite, siteOf, useExternalImagesBlocked } from "./external-
 import { isLocalImagePath, localImageUrl } from "../shared/images.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
+import { openFile } from "./open-file.ts";
 import { looksLikeFilePath } from "../shared/file-paths.ts";
-import { connection } from "./connection.ts";
 import { highlightCode } from "./highlight.ts";
 import { blocksOfMessage, linesOfInlines, type Block, type Inline, type LineInline, type Mark } from "../shared/slack-markdown.ts";
 import { textAroundMentions, type RoomMention } from "../shared/room-mentions.ts";
@@ -162,7 +162,7 @@ function MarkdownCode({ node: _node, children, ...props }: ComponentProps<"code"
   if (insideCodeBlock && fenceName && typeof children === "string") return <HighlightedCode code={text} fenceName={fenceName} className={props.className} />;
   if (!conversationId || insideCodeBlock || !looksLikeFilePath(text)) return <code {...props}>{children}</code>;
   return (
-    <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => connection.send({ type: "files.open", conversationId, path: text })}>
+    <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => openFile(conversationId, text)}>
       <code>{text}</code>
     </button>
   );

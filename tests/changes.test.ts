@@ -653,6 +653,38 @@ test("the session scope lists every file the agent changed since the conversatio
   expect((await changes.list("c1", "turn")).project).toEqual([]);
 });
 
+test("a file shown to a page elsewhere is the workspace's or one the agent changed, and nothing opens on the host", async () => {
+  const outside = join(outsideDir, "notes.md");
+  await writeFile(outside, "notes\n");
+  await write("app.ts", "export {};\n");
+  await write("run.sh", "#!/bin/sh\n");
+  await write("tool.jar", "x");
+  await symlink(join(projectDir, "app.ts"), join(projectDir, "link.md"));
+  await startTurn();
+  const app = realpathSync.native(join(projectDir, "app.ts"));
+  expect(await changes.fileToShow("c1", "app.ts")).toEqual({ conversationId: "c1", name: "app.ts", path: app, size: 11, view: { kind: "text" } });
+  expect(await changes.fileToShow("c1", "link.md")).toMatchObject({ name: "app.ts", path: app, view: { kind: "text" } });
+  expect((await changes.fileToShow("c1", "run.sh")).view).toEqual({ kind: "text" });
+  expect((await changes.fileToShow("c1", "tool.jar")).view).toEqual({ kind: "download", because: "program" });
+  await expect(changes.fileToShow("c1", outside)).rejects.toBeInstanceOf(OutsideWorkspace);
+  expect(await changes.fileToShow("c1", outside, true)).toMatchObject({ path: realpathSync.native(outside), view: { kind: "markdown" } });
+  agentEdits("t1", outside, null, "notes\n");
+  expect(await changes.fileToShow("c1", outside)).toMatchObject({ path: realpathSync.native(outside) });
+  expect([...openedByDefault, ...openedAsText]).toEqual([]);
+});
+
+test("a page elsewhere is shown no folder, nothing missing, and no link out of the workspace without asking", async () => {
+  await mkdir(join(projectDir, "docs"));
+  const secret = join(outsideDir, "secret.txt");
+  await writeFile(secret, "secret");
+  await symlink(secret, join(projectDir, "notes.md"));
+  await startTurn();
+  await expect(changes.fileToShow("c1", "docs")).rejects.toThrow("docs is a folder or a special file, so Mirador cannot show it.");
+  await expect(changes.fileToShow("c1", "missing.ts")).rejects.toThrow(`missing.ts does not exist in ${projectDir}.`);
+  await expect(changes.fileToShow("c1", "notes.md")).rejects.toThrow(`${realpathSync.native(secret)} is neither a file of this workspace`);
+  expect([...openedByDefault, ...openedAsText]).toEqual([]);
+});
+
 test("a file that is gone is refused rather than handed to the system's default program", async () => {
   await startTurn();
   await symlink(join(projectDir, "missing.ts"), join(projectDir, "dangling.md"));

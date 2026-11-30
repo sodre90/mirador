@@ -92,6 +92,7 @@ import type { WaitingSummary } from "./waiting.ts";
 import type { SplitAxis } from "./terminal-layout.ts";
 import type { SystemNotification } from "./system-notifications.ts";
 import type { PushRegistration, PushRelayRequest, PushRelaySetting } from "./push.ts";
+import type { ShownFile } from "./shown-file.ts";
 import type { SubagentUsage } from "./subagent-usage.ts";
 import type { VoiceSettings } from "./voice.ts";
 import type { VoiceEngineStatus } from "./voice-engine.ts";
@@ -418,9 +419,10 @@ export type ClientMessage =
   | { type: "changes.open-in-editor"; conversationId: string; path: string; line: number }
   /**
    * Opens a file in the program the host's system uses for it, when it is in the workspace or the agent changed it, or
-   * when the owner agreed to open it although it is neither.
+   * when the owner agreed to open it although it is neither. A page on another computer gets a "files.shown" instead:
+   * one the host sees is elsewhere, or one whose own address says so, as `addressedElsewhere`.
    */
-  | { type: "files.open"; conversationId: string; path: string; ownerAgreed?: boolean }
+  | { type: "files.open"; conversationId: string; path: string; ownerAgreed?: boolean; addressedElsewhere?: boolean }
   | { type: "fs.complete"; requestId: string; prefix: string }
   | { type: "statusline.render"; requestId: string; conversationId: string; columns: number; runCommand: boolean }
   | { type: "subagent-usage.get"; requestId: string; conversationId: string; toolCallIds: string[] }
@@ -962,6 +964,8 @@ export type ServerMessage =
   | { type: "pong" }
   /** A file link leads to a file outside the workspace that the agent did not change: the page asks before it opens `file`, the real file. */
   | { type: "files.ask-to-open"; conversationId: string; file: string }
+  /** A file link followed on another computer than the host's: the page shows the file on the canvas, its bytes asked for with the grant. */
+  | { type: "files.shown"; file: ShownFile }
   | { type: "conversation.delete-asks"; conversationId: string; uncommittedFiles: number; branches: string[] }
   /** Deleting the conversations together would delete the uncommitted files of their worktrees, each counted once, so they stay until the page sends `discardsUncommitted`. */
   | { type: "conversations.delete-asks"; conversationIds: string[]; uncommittedFiles: number; branches: string[] }

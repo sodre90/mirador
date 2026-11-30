@@ -235,6 +235,28 @@ export const canvas: Messages["canvas"] = {
         ? `Megkérted az ágenst, hogy változtasson meg ${count} részt az oldalon. Az új oldal a vásznon érkezik.`
         : `Elküldted a ${count} megjegyzést az ágensnek. A válasz a chatben érkezik.`,
   },
+  shownFile: {
+    download: "Letöltés",
+    close: "Bezárás",
+    loading: "Betöltés…",
+    gone: "A fájlt nem sikerült beolvasni: áthelyezték vagy törölték, vagy túl régen nyílt meg. Kattints újra a hivatkozására.",
+    cannotShow: "A fájlt nem sikerült megjeleníteni. Letöltheted.",
+    downloadOnly: {
+      program: "Ez a fájl program, ezért a Mirador nem nyitja meg. Letöltheted.",
+      "too-large": "Ez a fájl túl nagy ahhoz, hogy itt megjelenjen. Letöltheted.",
+      "no-view": "A Mirador nem tud ilyen fájlt megjeleníteni. Letöltheted.",
+    },
+    pdf: {
+      loading: "Betöltés…",
+      needsPassword: "Ezt a PDF-et jelszó védi, ezért itt nem jeleníthető meg. Letöltheted.",
+      cannotShow: "A PDF-et nem sikerült megjeleníteni. Letöltheted.",
+      pageCannotShow: "Ezt az oldalt nem sikerült megjeleníteni.",
+      pageOf: (page, pages) => `${page}. oldal, összesen ${pages}`,
+      zoomIn: "Nagyítás",
+      zoomOut: "Kicsinyítés",
+      fitWidth: "Szélességhez igazítás",
+    },
+  },
   fileToOpen: {
     title: "Megnyitsz egy fájlt a munkaterületen kívül?",
     outside: "a munkaterületen kívül van, és az ágens nem módosította ebben a beszélgetésben.",

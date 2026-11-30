@@ -238,6 +238,28 @@ export const canvas: Messages["canvas"] = {
         ? `Agent gebeten, ${count} ${count === 1 ? "Teil" : "Teile"} der Seite zu ändern. Die neue Seite kommt im Canvas.`
         : `${count} ${count === 1 ? "Anmerkung" : "Anmerkungen"} an den Agenten gesendet. Die Antwort kommt im Chat.`,
   },
+  shownFile: {
+    download: "Herunterladen",
+    close: "Schließen",
+    loading: "Wird geladen…",
+    gone: "Die Datei konnte nicht gelesen werden: Sie wurde verschoben oder gelöscht, oder sie wurde vor zu langer Zeit geöffnet. Folge ihrem Link erneut.",
+    cannotShow: "Die Datei konnte nicht gezeigt werden. Du kannst sie herunterladen.",
+    downloadOnly: {
+      program: "Diese Datei ist ein Programm, daher öffnet Mirador sie nicht. Du kannst sie herunterladen.",
+      "too-large": "Diese Datei ist zu groß, um sie hier zu zeigen. Du kannst sie herunterladen.",
+      "no-view": "Mirador kann diese Art von Datei nicht zeigen. Du kannst sie herunterladen.",
+    },
+    pdf: {
+      loading: "Wird geladen…",
+      needsPassword: "Dieses PDF ist mit einem Passwort geschützt und kann hier nicht gezeigt werden. Du kannst es herunterladen.",
+      cannotShow: "Das PDF konnte nicht gezeigt werden. Du kannst es herunterladen.",
+      pageCannotShow: "Diese Seite konnte nicht gezeigt werden.",
+      pageOf: (page, pages) => `Seite ${page} von ${pages}`,
+      zoomIn: "Vergrößern",
+      zoomOut: "Verkleinern",
+      fitWidth: "An Breite anpassen",
+    },
+  },
   fileToOpen: {
     title: "Eine Datei außerhalb dieses Arbeitsbereichs öffnen?",
     outside: "liegt außerhalb dieses Arbeitsbereichs, und der Agent hat sie in dieser Unterhaltung nicht geändert.",

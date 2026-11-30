@@ -239,6 +239,28 @@ export const canvas: Messages["canvas"] = {
         ? `Pediste al agente que cambie ${count} ${count === 1 ? "parte" : "partes"} de la página. La nueva página llega al lienzo.`
         : `Enviaste ${count} ${count === 1 ? "comentario" : "comentarios"} al agente. La respuesta llega en el chat.`,
   },
+  shownFile: {
+    download: "Descargar",
+    close: "Cerrar",
+    loading: "Cargando…",
+    gone: "No se pudo leer el archivo: se movió o se eliminó, o se abrió hace demasiado tiempo. Sigue su enlace de nuevo.",
+    cannotShow: "No se pudo mostrar el archivo. Puedes descargarlo.",
+    downloadOnly: {
+      program: "Este archivo es un programa, así que Mirador no lo abre. Puedes descargarlo.",
+      "too-large": "Este archivo es demasiado grande para mostrarlo aquí. Puedes descargarlo.",
+      "no-view": "Mirador no puede mostrar este tipo de archivo. Puedes descargarlo.",
+    },
+    pdf: {
+      loading: "Cargando…",
+      needsPassword: "Este PDF está protegido con una contraseña, así que no se puede mostrar aquí. Puedes descargarlo.",
+      cannotShow: "No se pudo mostrar el PDF. Puedes descargarlo.",
+      pageCannotShow: "No se pudo mostrar esta página.",
+      pageOf: (page, pages) => `Página ${page} de ${pages}`,
+      zoomIn: "Acercar",
+      zoomOut: "Alejar",
+      fitWidth: "Ajustar al ancho",
+    },
+  },
   fileToOpen: {
     title: "¿Abrir un archivo fuera de este espacio de trabajo?",
     outside: "está fuera de este espacio de trabajo, y el agente no lo cambió en esta conversación.",

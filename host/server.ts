@@ -91,7 +91,7 @@ import { personName } from "../shared/person-names.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
 import { placesIn, type InviteTunnel } from "../shared/tunnel.ts";
-import { isLoopback, pageOnHost, socketData, webSocketCompression, type BrowserSocket, type Hub, type SignedIn, type SocketData } from "./hub.ts";
+import { isLoopback, pageOnHost, showsFilesItself, socketData, webSocketCompression, type BrowserSocket, type Hub, type SignedIn, type SocketData } from "./hub.ts";
 import { insertWorkspaceOf } from "./new-workspace.ts";
 import { newestOnly } from "./newest-only.ts";
 import type { MachineRelays } from "./machine-relays.ts";
@@ -105,6 +105,7 @@ import { MAX_DROPPED_FILE_BYTES, type DroppedFiles } from "./dropped-files.ts";
 import { MAX_IMAGE_BYTES, type ImageStore } from "./images.ts";
 import { imagesOf, lowDataEvent, pageEvent, wholeToolOutput } from "./low-data.ts";
 import { localImage } from "./local-images.ts";
+import { FileGrants, grantedFileResponse } from "./shown-files.ts";
 import { completeDirectories, createsDirectory, directoryToAdd, onSameFolder } from "./paths.ts";
 import { profileFor, type ProfileService } from "./profiles.ts";
 import { errorResponse, problemResponse } from "./problem-response.ts";
@@ -209,6 +210,8 @@ const MOST_PROFILE_CHANGES_A_MINUTE = 10;
 const MOST_JOINS_PER_SENDER_A_MINUTE = 60;
 const MOST_JOINS_A_MINUTE = 120;
 const problemReply = (problem: HostProblem): ServerMessage => ({ type: "error", message: englishProblem(problem), problem });
+type FileLink = Extract<ClientMessage, { type: "files.open" }>;
+
 const ONLY_OWN_PAGES_SET_UP_VOICE = problemReply({ code: "only-own-pages-set-up-voice" });
 const MODEL_IN_USE = problemReply({ code: "voice-model-in-use" });
 /** What a failed request gets back: the error in English, and the problem it was about when the host described it. */
@@ -639,6 +642,7 @@ export function startServer(services: HostServices) {
     }
   }
 
+  const fileGrants = new FileGrants();
   const askingToJoin = new SenderLimit();
   const changingOwnProfile = new SenderLimit(Date.now, MOST_PROFILE_CHANGES_A_MINUTE);
   const sendJoinRequestsToEveryPage = () => hub.broadcast({ type: "join-requests.listed", joinRequests: joinRequests.waiting() });
@@ -1233,6 +1237,13 @@ export function startServer(services: HostServices) {
     return new Response(image.file, { headers: { "Content-Type": image.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
   }
 
+  /** A file a link led to, for the page on another computer that shows it. */
+  async function serveShownFile(request: Bun.BunRequest<"/conversations/:conversationId/files/:grant">) {
+    const { conversationId, grant } = request.params;
+    const refused = refusedAttachmentRequest(request, conversationId);
+    return refused ?? grantedFileResponse(fileGrants, conversationId, grant);
+  }
+
   /** A picture of an official plugin at work, from the catalog, through the host so the page's image policy lets it show. */
   async function servePluginScreenshot(request: Request) {
     const refused = refusedPageRequest(request);
@@ -1250,6 +1261,12 @@ export function startServer(services: HostServices) {
     const picture = await plugins.picture(asked.get("folder") ?? "", asked.get("path") ?? "");
     if (!picture) return new Response("not found", { status: 404 });
     return new Response(picture.file, { headers: { "Content-Type": picture.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
+  }
+
+  async function followFileLink({ conversationId, path, ownerAgreed }: FileLink, showsItself: boolean, reply: (message: ServerMessage) => void) {
+    if (!showsItself) return conversations.changes.openFile(conversationId, path, ownerAgreed === true);
+    const file = await conversations.changes.fileToShow(conversationId, path, ownerAgreed === true);
+    reply({ type: "files.shown", file: { ...file, grant: fileGrants.grant(conversationId, file.path) } });
   }
 
   const listedCanvas = (conversationId: string) => canvas.list(conversationId).map((item) => (item.kind === "plugin" ? canvasPlugins.listed(item) : item));
@@ -1309,6 +1326,7 @@ export function startServer(services: HostServices) {
     canvas.withdrawWaitingAsks(conversationId);
     terminals.closeConversation(conversationId);
     apps.forgetConversation(conversationId);
+    fileGrants.forgetConversation(conversationId);
     conversations.delete(conversationId, worktree);
     mcp.forget(conversationId);
     [...store.conversationsStartedBy(conversationId), ...store.sideChatsOf(conversationId)].forEach((closing) => deleteConversation(closing, worktree));
@@ -2158,11 +2176,9 @@ export function startServer(services: HostServices) {
       case "changes.open-in-editor":
         return conversations.changes.openInEditor(message.conversationId, message.path, message.line);
       case "files.open":
-        return conversations.changes
-          .openFile(message.conversationId, message.path, message.ownerAgreed === true)
-          .catch((error) =>
-            reply(error instanceof OutsideWorkspace ? { type: "files.ask-to-open", conversationId: message.conversationId, file: error.file } : { type: "error", ...failure(error) }),
-          );
+        return followFileLink(message, showsFilesItself(socket.data, message), reply).catch((error) =>
+          reply(error instanceof OutsideWorkspace ? { type: "files.ask-to-open", conversationId: message.conversationId, file: error.file } : { type: "error", ...failure(error) }),
+        );
       case "fs.complete":
         return reply({
           type: "fs.completions",
@@ -2650,6 +2666,7 @@ export function startServer(services: HostServices) {
     "/conversations/:conversationId/images/:imageId": { GET: serveImage },
     "/conversations/:conversationId/events/:seq/images/:index": { GET: serveEventImage },
     "/conversations/:conversationId/local-image": { GET: serveLocalImage },
+    "/conversations/:conversationId/files/:grant": { GET: serveShownFile },
     "/plugin-screenshot": { GET: servePluginScreenshot },
     "/plugin-picture": { GET: serveInstalledPluginPicture },
     "/workspaces/:workspaceId/apps/:app/file": { GET: serveAppFile },

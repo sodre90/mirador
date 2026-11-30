@@ -255,6 +255,8 @@ export const problems = {
   fileWouldRun: (path: string) => `${path} would run as a program, so Mirador does not open it.`,
   noProgramForFile: (path: string) => `No program is set to open ${path}, and it is not text, so Mirador cannot open it.`,
   fileCannotOpenAsText: (path: string) => `Mirador could not open ${path} as text.`,
+  notARegularFile: (path: string) => `${path} is a folder or a special file, so Mirador cannot show it.`,
+  fileCannotBeRead: (path: string) => `Mirador could not read ${path}.`,
   executableNotOpened: (file: string) =>
     `${file} is executable, and xdg-open could run it, so Mirador does not open it. Settings › Conversations can name a program to open scripts in.`,
   editorLauncherMissing: (editor: string, launcher: string) =>

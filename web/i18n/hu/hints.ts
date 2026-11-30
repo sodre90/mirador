@@ -353,7 +353,7 @@ export const hints: Messages["hints"] = {
   formatCodeBlock: "Kódblokk, vagy gépelj ```-t egy sor elején. Az Enter új sort ad hozzá, a végén a ↓ kilép belőle, a ⌘Enter (Ctrl+Enter) elküldi.",
   enterWhileBusy: "Mit tesz az Enter egy üzenettel, amíg az ágens dolgozik; az ⌥Enter (Alt+Enter) a másikat teszi. Az opencode-dal az üzenetek mindig a kör végéig várnak.",
   openFile:
-    "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Beszélgetések részben választasz. Egy programfájl nem nyílik meg.",
+    "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Beszélgetések részben választasz. Egy programfájl nem nyílik meg. Másik számítógépen vagy telefonon a fájl ehelyett ott, a vásznon jelenik meg, és letölthető.",
   pushRelayChoice: "Ahová ez a gép a telefonjaidnak szóló push-értesítéseket küldi: a Mirador továbbítója, egy saját, vagy sehová.",
   pushRelayAddress: "A saját továbbítód címe: ahová ez a gép a telefonjaidnak szóló push-értesítéseket küldi. A telefonok csak akkor kapnak értesítést, ha regisztráltak ennél a gépnél.",
   pushRelayToken: "A token, amelyet a továbbító gazdája készített ennek a gépnek. A Mirador megőrzi, és többé nem mutatja; hagyd üresen, hogy a beállított megmaradjon.",
@@ -403,8 +403,11 @@ export const hints: Messages["hints"] = {
   pageMarkAdd: "Tedd ezt a megjegyzést a listára és maradj pontmódban: az oldal többi részére írt megjegyzések az ágensnek egy üzenetben mennek el.",
   pageMarkBatchChange: "Mindet egyszerre küld el, és kérd el az oldalt úgy, hogy mindegyik módosítás megtörténjen.",
   canvasMarkBatch: "A megjegyzések, amiket az oldal részeire tettél, és az ágensre várnak, hogy együtt menjenek el.",
+  canvasQuestionsWaiting: "Az ágens egy kérdése a válaszodra vár e fájl mögött. Visszahozza.",
   canvasEditsWaiting: "Annak a szerkesztésnek a megjelenítése, amelynek engedélyezésére vagy elutasítására az ágens vár.",
   canvasChanges: "A kör által módosított fájlok, vagy az összes nem commitolt változás, a sorváltozásaikkal.",
+  canvasFile: "A hivatkozásból megnyitott fájl, ahogy akkor a host gépén volt.",
+  shownFileDownload: "Letölti a fájlt a host gépéről erre a készülékre.",
   canvasApp: "Az alkalmazás, amelyet ez a beszélgetés tart nyitva, és amelyet te és az ágense együtt módosítotok. A munkaterület egy másik beszélgetésének saját dokumentuma van.",
   canvasWorkspaceTab: "Egy bővítmény lapja ehhez a munkaterülethez, amely a munkaterület minden beszélgetésében ugyanaz.",
   canvasChecklist:
