@@ -1582,15 +1582,23 @@ export class Sandboxes {
     this.host.setupChanged(owner, setup);
   }
 
-  /** What every sandbox needs moves on: each of those being set up now hears of it, but those that wait for their own image's pull. */
+  /** Whether the preparing sandbox still needs at least one piece that isn't made yet. */
+  private needsAnyPiece(owner: SandboxOwner) {
+    const agents = this.preparing.get(ownerKey(owner))?.agents ?? [];
+    return this.stepsOf(owner, agents).some(({ key }) => key === null || !this.ready.has(key));
+  }
+
+  /** What every sandbox needs moves on: each of those being set up now hears of it, but those that wait for their own image's pull or need nothing more. */
   private readonly toEveryOnePreparing = (setup: SandboxSetup) => {
     this.toldEveryOne = setup;
-    [...this.preparing.values()].filter(({ pulling }) => pulling === 0).forEach(({ owner }) => this.tellOfPieceMade(owner, setup));
+    [...this.preparing.values()]
+      .filter(({ owner, pulling }) => pulling === 0 && this.needsAnyPiece(owner))
+      .forEach(({ owner }) => this.tellOfPieceMade(owner, setup));
   };
 
-  /** A sandbox hears of the piece being made, where one is: how far it got, as it told every sandbox, or which it is, where it told only its own, as a check does. */
+  /** A sandbox hears of the piece being made, where one is and this sandbox still needs a piece: how far it got, as it told every sandbox, or which it is, where it told only its own, as a check does. */
   private tellOfPieceUnderWay(owner: SandboxOwner) {
-    if (this.making) this.tellOfPieceMade(owner, this.toldEveryOne ?? setupStarting(this.making.piece));
+    if (this.making && this.needsAnyPiece(owner)) this.tellOfPieceMade(owner, this.toldEveryOne ?? setupStarting(this.making.piece));
   }
 
   /** Each sandbox being set up hears of a piece as it starts being made, however soon it turns out to be there, but those that wait for their own image's pull. */

@@ -1010,6 +1010,27 @@ describe("a sandbox's setup steps", () => {
     expect(otherUnderWay.at(-1)!.waitingBehind).toBeUndefined();
   });
 
+  test("never reports waiting behind another sandbox when every piece it needs is already ready", async () => {
+    const { host, toldWithSteps } = hostFor(repository());
+    const launcher = new FakeVmLauncher();
+    const sandboxes = new Sandboxes(launcher, host, IDLE_STOP_MS);
+    sandboxes.prepareInBackground(ROOM, null);
+    expect(await until(() => lastOf(toldWithSteps, ROOM)?.stage === "ready")).toBe(true);
+    const install = Promise.withResolvers<void>();
+    launcher.runningOnce = install.promise;
+    sandboxes.prepareInBackground(ROOM, CLAUDE);
+    expect(await until(() => launcher.installed().includes("@anthropic-ai/claude-code@2.1.330"))).toBe(true);
+
+    sandboxes.prepareInBackground(OTHER, null);
+    expect(await until(() => lastOf(toldWithSteps, OTHER)?.stage === "ready")).toBe(true);
+
+    const otherEvents = toldWithSteps.filter(({ owner }) => sameOwner(owner, OTHER)).map(({ setup }) => setup);
+    expect(otherEvents.some(({ waitingBehind }) => waitingBehind !== undefined)).toBe(false);
+    expect(otherEvents.map(({ stage }) => stage)).toEqual(["ready"]);
+    install.resolve();
+    expect(await until(() => lastOf(toldWithSteps, ROOM)?.stage === "ready")).toBe(true);
+  });
+
   test("one whose own image is pulled while another's is checked says it waits behind that check, which tells only its own", async () => {
     const MIRADORS = workspaceSandbox("w4");
     const imageOf = (owner: SandboxOwner) => (sameOwner(owner, ROOM) ? "team/dev" : sameOwner(owner, OTHER) ? "acme/tools" : null);
