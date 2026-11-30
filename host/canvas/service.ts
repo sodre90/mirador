@@ -281,6 +281,18 @@ export class CanvasService {
     });
   }
 
+  /** Marks a waiting question answered without sending a follow-up message, returning the message text that would be sent. */
+  recordAnswer(itemId: string, answer: AskAnswerEntry, answers?: AskAnswerEntry[], answerer?: RoomAnswerer): string {
+    const item = this.store.findCanvasItem(itemId);
+    if (!item || item.kind !== "ask") throw new HostProblemError({ code: "unknown-question" });
+    if (item.status !== "waiting") throw new HostProblemError({ code: "question-already-answered" });
+    const chosen = answersFor(item, answer, answers);
+    const given: GivenAnswer = answerer ? { ...chosen, answerer } : chosen;
+    this.answerWaiters.delete(itemId);
+    this.save({ ...item, status: "answered", answer: { ...chosen, deliveredAs: "next-message" } });
+    return answerAsMessage(item, given);
+  }
+
   /**
    * An answer the agent no longer waits on goes to it as the next message, written by the person who answered. A room's
    * agent hears it after the turn it may be in, as going on with the room message whose turn asked, so that its answer

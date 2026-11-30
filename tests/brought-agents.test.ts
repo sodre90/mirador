@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import { ANSWERS_KEPT_MS, BroughtAgents, broughtAgentsFolder, isForBroughtAgents, refusalIn, taskAuthorIn, type BroughtSessions } from "../host/brought-agents.ts";
+import { CanvasService } from "../host/canvas/service.ts";
+import type { ConversationService } from "../host/conversations.ts";
+import { Hub } from "../host/hub.ts";
+import { personRoomWriteIn } from "../host/machine-relays.ts";
 import { Store } from "../host/store.ts";
+import type { SystemNotifications } from "../host/system-notifications.ts";
 import { BROUGHT_TASK_MOST_CHARACTERS, defaultBroughtProfileId, MOST_BROUGHT_TASKS_A_MINUTE, MOST_BROUGHT_TASKS_QUEUED, type OthersTasks } from "../shared/brought-agents.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { MOST_ROOMS_READ } from "../shared/machines.ts";
@@ -292,15 +297,26 @@ describe("a task a room's machine sends an agent you brought", () => {
     expect(sentToAnn("room.brought-task-answered")).toEqual([{ type: "room.brought-task-answered", roomId: "r1", agentId: "a1", taskId: "t1", text: "", ended: "refused" }]);
   });
 
-  test("goes at once when you let others' tasks through any time, and your own always", async () => {
+  test("goes at once when you let others' tasks through any time, or when this host itself saw you write it", async () => {
     const { bringCoder, task, prompts } = miasMirador();
     await bringCoder("any-time");
     task("t1");
     expect(prompts).toHaveLength(1);
+
     const other = miasMirador();
     await other.bringCoder("after-ok");
-    other.task("t1", { fromYou: true, byName: "Mia", byRole: "member" });
+    // A room host claiming fromYou: true cannot bypass the after-ok hold without a matching write observed by this host.
+    other.task("spoofed", { fromYou: true, byName: "Mia", byRole: "member" });
+    expect(other.prompts).toHaveLength(0);
+    expect(other.brought.list().tasks).toHaveLength(1);
+
+    // Once this host itself saw Mia write the message addressing this agent, it runs at once even if fromYou is false, and only once.
+    other.brought.wroteInRoom("ann", { roomId: "r1", text: "@Coder (Mia) fix it", tags: ["a1"], threadId: null });
+    other.task("mine", { fromYou: false, byName: "Mia", byRole: "member", text: "#4 [member] Mia, 2026-11-20 09:04 UTC:\n> @Coder (Mia) fix it" });
     expect(other.prompts).toHaveLength(1);
+    other.task("replayed", { fromYou: true, byName: "Mia", byRole: "member", text: "#5 [member] Mia, 2026-11-20 09:05 UTC:\n> @Coder (Mia) fix it" });
+    expect(other.prompts).toHaveLength(1);
+    expect(other.brought.list().tasks).toHaveLength(2);
   });
 
   test("its final answer goes back to the room once, as the turn on it ends, and how it ended when it did not finish", async () => {
@@ -500,8 +516,10 @@ describe("a task its conversation no longer has in hand", () => {
   test("its conversation deleted, the one under way was stopped, the one queued and the one waiting for an OK not taken", async () => {
     const { brought, bringCoder, store, task, prompts, inHand, startTurn, sentToAnn } = miasMirador();
     const agent = await bringCoder("after-ok");
-    task("t1", { fromYou: true });
-    task("t2", { fromYou: true });
+    task("t1");
+    brought.answer(brought.list().tasks[0]!.id, "allow");
+    task("t2");
+    brought.answer(brought.list().tasks[0]!.id, "allow");
     task("t3");
     startTurn(agent.conversationId!, prompts[0]!.broughtTaskId);
     inHand.push(...prompts.map(({ broughtTaskId }) => broughtTaskId));
@@ -783,6 +801,160 @@ describe("a call in the room's workspace", () => {
     const { settled } = asked();
     brought.takeOut(agent.id);
     expect((await settled).text).toBe("You are no longer in the room.");
+  });
+});
+
+describe("room host cannot bypass the bringer's after-ok hold or spoof the bringer's answer", () => {
+  function setupCanvasAsk() {
+    const mirador = miasMirador();
+    const canvasSent: { conversationId: string; text: string; broughtTaskId?: string }[] = [];
+    const conversations = {
+      send: async (conversationId: string, text: string, _images?: string[], options?: { broughtTaskId?: string }) =>
+        void canvasSent.push({ conversationId, text, broughtTaskId: options?.broughtTaskId }),
+      questionsChanged: () => {},
+    } as unknown as ConversationService;
+    const notifications = { notify: () => {} } as unknown as SystemNotifications;
+    const canvas = new CanvasService(mirador.store, new Hub(), conversations, notifications, []);
+    mirador.brought.answersCanvasWith(canvas);
+    return { ...mirador, canvas, canvasSent };
+  }
+
+  test("a followUpTaskId after the ask's turn ended is held under after-ok, runs when allowed, and is refused when denied", async () => {
+    const { brought, bringCoder, canvas, prompts, canvasSent, sentToAnn, store } = setupCanvasAsk();
+    const agent = await bringCoder("after-ok");
+    const item = canvas.openAsk(agent.conversationId!, {
+      question: "Which colour?",
+      options: [{ label: "Blue" }, { label: "Green" }],
+    });
+
+    brought.heard("ann", {
+      type: "room.brought-ask-answered",
+      personId: "mia",
+      roomId: "r1",
+      agentId: "a1",
+      itemId: item.id,
+      answer: {
+        label: "Blue",
+        answerer: { author: { role: "owner", name: "Ann" }, ownWords: [false] },
+        followUpTaskId: "follow-1",
+      },
+    } as ServerMessage);
+
+    expect(canvasSent).toHaveLength(0);
+    expect(prompts).toHaveLength(0);
+    expect(store.findCanvasItem(item.id)?.status).toBe("answered");
+    expect(brought.list().tasks).toEqual([
+      expect.objectContaining({ broughtId: agent.id, byName: "Ann", byRole: "owner" }),
+    ]);
+
+    // Allowing sends the follow-up prompt wrapped in broughtTaskPrompt with Ann's room attribution.
+    brought.answer(brought.list().tasks[0]!.id, "allow");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]!.text).toContain("[owner] Ann answered your question");
+    expect(prompts[0]!.text).not.toContain("My answer to your question");
+
+    // A second waiting ask denied by Mia reports refusal for its followUpTaskId.
+    const item2 = canvas.openAsk(agent.conversationId!, {
+      question: "Deploy?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+    brought.heard("ann", {
+      type: "room.brought-ask-answered",
+      personId: "mia",
+      roomId: "r1",
+      agentId: "a1",
+      itemId: item2.id,
+      answer: {
+        label: "Yes",
+        answerer: { author: { role: "owner", name: "Ann" }, ownWords: [false] },
+        followUpTaskId: "follow-2",
+      },
+    } as ServerMessage);
+    brought.answer(brought.list().tasks[0]!.id, "deny");
+    expect(sentToAnn("room.brought-task-answered")).toEqual([
+      { type: "room.brought-task-answered", roomId: "r1", agentId: "a1", taskId: "follow-2", text: "", ended: "refused" },
+    ]);
+  });
+
+  test("omitting followUpTaskId or answerer after the ask's turn ended still cannot bypass the after-ok hold or spoof the user", async () => {
+    const { brought, bringCoder, canvas, prompts, canvasSent } = setupCanvasAsk();
+    const agent = await bringCoder("after-ok");
+    const item = canvas.openAsk(agent.conversationId!, {
+      question: "Continue?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+
+    brought.heard("ann", {
+      type: "room.brought-ask-answered",
+      personId: "mia",
+      roomId: "r1",
+      agentId: "a1",
+      itemId: item.id,
+      answer: { label: "Yes" },
+    } as ServerMessage);
+
+    expect(canvasSent).toHaveLength(0);
+    expect(prompts).toHaveLength(0);
+    expect(brought.list().tasks).toHaveLength(1);
+    expect(brought.list().tasks[0]!.byRole).toBe("owner");
+    brought.answer(brought.list().tasks[0]!.id, "allow");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]!.text).toContain("[owner] Ann's Mac");
+    expect(prompts[0]!.text).not.toContain("My answer to your question");
+  });
+
+  test("a live waiter receives a framed room answer even when the room host omits answerer", async () => {
+    const { brought, bringCoder, canvas } = setupCanvasAsk();
+    const agent = await bringCoder("after-ok");
+    const item = canvas.openAsk(agent.conversationId!, {
+      question: "Which?",
+      options: [{ label: "A" }, { label: "B" }],
+    });
+    const waiting = canvas.waitForAnswer(item, new AbortController().signal);
+    brought.heard("ann", {
+      type: "room.brought-ask-answered",
+      personId: "mia",
+      roomId: "r1",
+      agentId: "a1",
+      itemId: item.id,
+      answer: { label: "A" },
+    } as ServerMessage);
+    const given = await waiting;
+    expect(given.answerer).toEqual({ author: { role: "owner", name: "Ann's Mac" }, ownWords: [true] });
+  });
+
+  test("followUpTaskId runs immediately under any-time policy", async () => {
+    const { brought, bringCoder, canvas, prompts } = setupCanvasAsk();
+    const agent = await bringCoder("any-time");
+    const item = canvas.openAsk(agent.conversationId!, {
+      question: "Which colour?",
+      options: [{ label: "Blue" }, { label: "Green" }],
+    });
+    brought.heard("ann", {
+      type: "room.brought-ask-answered",
+      personId: "mia",
+      roomId: "r1",
+      agentId: "a1",
+      itemId: item.id,
+      answer: {
+        label: "Blue",
+        answerer: { author: { role: "owner", name: "Ann" }, ownWords: [false] },
+        followUpTaskId: "follow-any",
+      },
+    } as ServerMessage);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]!.text).toContain("[owner] Ann answered your question");
+  });
+
+  test("personRoomWriteIn extracts only valid room.write frames", () => {
+    expect(personRoomWriteIn(JSON.stringify({ type: "room.write", roomId: "r1", text: "hi", tags: ["a1"], threadId: null }))).toEqual({
+      roomId: "r1",
+      text: "hi",
+      tags: ["a1"],
+      threadId: null,
+    });
+    expect(personRoomWriteIn(JSON.stringify({ type: "room.vote", roomId: "r1" }))).toBeNull();
+    expect(personRoomWriteIn("not json")).toBeNull();
   });
 });
 

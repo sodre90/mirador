@@ -1113,10 +1113,18 @@ export class RoomService implements RoomRules, TurnListener {
       }
     }
 
+    const resolvedAnswerer: RoomAnswerer =
+      answerer ?? {
+        author: {
+          role: answeredBy === this.store.ownerId() ? "owner" : (room.people.find((person) => person.personId === answeredBy)?.role ?? "member"),
+          name: this.nameOf({ personId: answeredBy }),
+        },
+        ownWords: (answers ?? [chosen]).map(() => false),
+      };
     const answer: BroughtAskAnswer = {
       label: chosen.label,
       ...(answers && { answers }),
-      ...(answerer && { answerer }),
+      answerer: resolvedAnswerer,
       ...(followUpTaskId && { followUpTaskId }),
     };
     const payload = { personId: agent.brought.personId, roomId, agentId, itemId, answer };

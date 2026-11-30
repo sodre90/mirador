@@ -502,6 +502,7 @@ const relays = new MachineRelays(
   ownersKey,
   tunnels,
 );
+relays.hearPersonWritesWith((machineId, write) => broughtAgents.wroteInRoom(machineId, write));
 tunnels.startAll();
 relays.startAll();
 watch.startAll();

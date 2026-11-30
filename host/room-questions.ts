@@ -85,7 +85,7 @@ export class RoomQuestions {
     if (answers.length !== questions.length) throw new HostProblemError({ code: "answer-all-questions", count: questions.length });
     if (!this.picking.allows(personId)) throw new HostProblemError({ code: "room-voting-too-fast" });
     const entries = answers.map((answer, index) => this.entryOf(room, questions[index]!, answer, personId));
-    const answerer = this.answererOf(room, personId, answers);
+    const answerer = this.answererOf(room, personId, answers, broughtAgentId !== null);
     const chosen = item.questions ? { label: answersSummary(entries) } : entries[0]!;
     const multi = item.questions ? entries : undefined;
     if (broughtAgentId !== null) this.broughtAskAnswered(room.id, broughtAgentId, itemId, chosen, multi, personId, answerer);
@@ -130,10 +130,11 @@ export class RoomQuestions {
     throw new HostProblemError({ code: "unknown-question" });
   }
 
-  /** A confirmer other than the owner, as the agent is told of them: their role in the room, their name, and which answers are their own words. */
-  private answererOf(room: Room, personId: string, answers: RoomConfirmedAnswer[]): RoomAnswerer | undefined {
-    if (personId === this.store.ownerId()) return undefined;
-    const { role } = room.people.find((person) => person.personId === personId)!;
+  /** A confirmer other than the owner (or the owner too for a brought agent, whose user is its bringer), as the agent is told of them. */
+  private answererOf(room: Room, personId: string, answers: RoomConfirmedAnswer[], includeOwner = false): RoomAnswerer | undefined {
+    const isOwner = personId === this.store.ownerId();
+    if (isOwner && !includeOwner) return undefined;
+    const role = isOwner ? "owner" : room.people.find((person) => person.personId === personId)!.role;
     const name = personGoesBy(
       this.store.listPeople().find(({ id }) => id === personId),
       PERSON_WITHOUT_A_NAME,

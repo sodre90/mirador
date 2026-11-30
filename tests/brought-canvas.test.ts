@@ -185,7 +185,16 @@ describe("room host brought-agent canvas show, ask, voting, and teardown", () =>
     questions.confirm(room.id, "ask-1", [{ option: 0 }], ownerId);
     const updated = rooms.canvas(room.id).find(({ id }) => id === "ask-1");
     expect(updated?.status).toBe("answered");
-    expect(sentToAgents.some(({ message }) => message.type === "room.brought-ask-answered" && message.itemId === "ask-1" && message.answer.label === "Blue")).toBe(true);
+    expect(
+      sentToAgents.some(
+        ({ message }) =>
+          message.type === "room.brought-ask-answered" &&
+          message.itemId === "ask-1" &&
+          message.answer.label === "Blue" &&
+          message.answer.answerer?.author.role === "owner" &&
+          message.answer.answerer?.author.name === "Ann",
+      ),
+    ).toBe(true);
   });
 
   test("an answer confirmed after its task ended opens a task that the room lets through only as it did the first, until the first's time is over", () => {

@@ -494,7 +494,7 @@ test("a brought agent's canvas drawings and questions appear on the room's canva
 
     await expect(annVote.locator(".room-vote-status")).toHaveText("Ann confirmed: Boop");
     await expect(miaVote.locator(".room-vote-status")).toHaveText("Ann confirmed: Boop");
-    await expect(answersOfCoder(ann).last().locator(".message.agent")).toContainText("The user chose: Boop");
+    await expect(answersOfCoder(ann).last().locator(".message.agent")).toContainText("[owner] Ann chose: Boop");
   });
 });
 

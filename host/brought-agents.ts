@@ -44,12 +44,13 @@ import {
   type WorkspaceCall,
   type WorkspaceCallResult,
 } from "../shared/room-workspace.ts";
-import { broughtTaskPrompt, isRoomAuthorRole, MOST_AGENTS_BROUGHT, ROOM_MESSAGE_MOST_CHARACTERS, type BroughtAnswerEnd, type FramedAuthor } from "../shared/rooms.ts";
+import { broughtTaskPrompt, isRoomAuthorRole, isRoomRole, MOST_AGENTS_BROUGHT, ROOM_MESSAGE_MOST_CHARACTERS, type BroughtAnswerEnd, type FramedAuthor } from "../shared/rooms.ts";
 import { isInformational } from "../shared/timeline.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
-import type { CanvasService } from "./canvas/service.ts";
+import type { CanvasService, RoomAnswerer } from "./canvas/service.ts";
 import type { Hub } from "./hub.ts";
 import { SenderLimit } from "./join-requests.ts";
+import type { PersonRoomWrite } from "./machine-relays.ts";
 import { isInside, realOrAsIs } from "./sandbox/paths-on-disk.ts";
 import type { BroughtTask, Store } from "./store.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
@@ -163,6 +164,34 @@ const answerOf = (events: StoredEvent[]) => {
   return { text: (text ?? "").slice(0, ROOM_MESSAGE_MOST_CHARACTERS), ended: ended === "finished" ? null : ended };
 };
 
+/** How long a room write made by this computer's person stays matchable as their own task. */
+export const OWN_WRITES_KEPT_MS = 15 * 60_000;
+const MOST_OWN_WRITES_KEPT = 100;
+
+/** A room message this computer's person sent through the relay, kept so their own tasks skip the after-OK hold without trusting the room's host. */
+interface PendingOwnWrite {
+  machineId: string;
+  roomId: string;
+  text: string;
+  /** The agents tagged on a top-level write, or null for a thread reply (which addresses the thread's agent once). */
+  tags: Set<string> | null;
+  at: number;
+}
+
+const normalizeWrittenText = (text: string) => shownAsWritten(text).replace(/\r\n?/g, "\n").trim();
+
+/** The text of the last framed message in a room catch-up prompt, or null when the prompt holds no framed message. */
+function askedTextInRoomTask(taskText: string): string | null {
+  const lines = taskText.replace(/\r\n?/g, "\n").split("\n");
+  const lastHeader = lines.findLastIndex((line) => !(line === ">" || line.startsWith("> ")));
+  if (lastHeader === -1 || lastHeader === lines.length - 1) return null;
+  return lines
+    .slice(lastHeader + 1)
+    .map((line) => (line === ">" ? "" : line.slice(2)))
+    .join("\n")
+    .trim();
+}
+
 /** The events up to the end of the turn they begin with, so that none of the turns after it is told. */
 const firstTurnOf = (events: StoredEvent[]) => {
   const end = events.findIndex(endsTurn);
@@ -194,7 +223,8 @@ export class BroughtAgents {
   private readonly roomPluginCatalogs = new Map<string, BroughtRoomPluginCatalog>();
   private pluginToolsChangedListener: (conversationId: string) => void = () => {};
   private readonly forwardedAsks = new Map<string, { broughtId: string; machineId: string; roomId: string; agentId: string }>();
-  private canvas: Pick<CanvasService, "answer" | "hasWaiter"> | null = null;
+  private readonly ownWrites: PendingOwnWrite[] = [];
+  private canvas: Pick<CanvasService, "answer" | "hasWaiter" | "recordAnswer"> | null = null;
   private holding: ReadonlySet<string>;
 
   constructor(
@@ -314,9 +344,28 @@ export class BroughtAgents {
     this.endPluginCalls((call) => call.machineId === machineId, CONNECTION_LOST);
   }
 
+  /** Records a message this computer's person wrote in a remote room so its resulting brought task is recognized as theirs without trusting the room's host. */
+  wroteInRoom(machineId: string, write: PersonRoomWrite) {
+    this.pruneOwnWrites();
+    const text = normalizeWrittenText(write.text);
+    if (!text) return;
+    if (write.threadId === null && write.tags.length === 0) return;
+    this.ownWrites.push({
+      machineId,
+      roomId: write.roomId,
+      text,
+      tags: write.threadId === null ? new Set(write.tags) : null,
+      at: this.now(),
+    });
+    if (this.ownWrites.length > MOST_OWN_WRITES_KEPT) this.ownWrites.splice(0, this.ownWrites.length - MOST_OWN_WRITES_KEPT);
+  }
+
   /** The machine is gone or signed this computer out: forget every agent brought there and drop their queued tasks. */
   forgotMachine(machineId: string) {
     this.you.delete(machineId);
+    for (let index = this.ownWrites.length - 1; index >= 0; index -= 1) {
+      if (this.ownWrites[index]!.machineId === machineId) this.ownWrites.splice(index, 1);
+    }
     this.dropOpenSteps((step) => step.machineId === machineId);
     for (const key of [...this.roomPluginCatalogs.keys()]) {
       if (key.startsWith(`${machineId}\n`)) this.roomPluginCatalogs.delete(key);
@@ -406,7 +455,7 @@ export class BroughtAgents {
   }
 
   /** Delivers confirmed room answers for brought agents' questions to their local canvas service. */
-  answersCanvasWith(canvas: Pick<CanvasService, "answer" | "hasWaiter">) {
+  answersCanvasWith(canvas: Pick<CanvasService, "answer" | "hasWaiter" | "recordAnswer">) {
     this.canvas = canvas;
   }
 
@@ -653,18 +702,44 @@ export class BroughtAgents {
     waiting.settle(problem);
   }
 
+  private pruneOwnWrites() {
+    const cutoff = this.now() - OWN_WRITES_KEPT_MS;
+    while (this.ownWrites.length > 0 && this.ownWrites[0]!.at < cutoff) this.ownWrites.shift();
+  }
+
+  /** Whether this host itself saw its owner write the asked message in that room for that agent; consumes the match so it cannot be replayed. */
+  private takeOwnWrite(machineId: string, roomId: string, agentId: string, by: FramedAuthor, taskText: string): boolean {
+    if (!isRoomRole(by.role)) return false;
+    const asked = askedTextInRoomTask(taskText);
+    if (!asked) return false;
+    this.pruneOwnWrites();
+    const index = this.ownWrites.findIndex(
+      (entry) => entry.machineId === machineId && entry.roomId === roomId && entry.text === asked && (entry.tags === null || entry.tags.has(agentId)),
+    );
+    if (index === -1) return false;
+    const matched = this.ownWrites[index]!;
+    if (matched.tags === null) {
+      this.ownWrites.splice(index, 1);
+    } else {
+      matched.tags.delete(agentId);
+      if (matched.tags.size === 0) this.ownWrites.splice(index, 1);
+    }
+    return true;
+  }
+
   private taskArrived(machineId: string, said: Said) {
-    const { roomId, agentId, taskId, text, byName, byRole, fromYou } = said;
+    const { roomId, agentId, taskId, text, byName, byRole } = said;
     if (!isRoomId(roomId) || !isRoomId(agentId) || !isRoomId(taskId)) return;
     const known = this.store.findBroughtTask(machineId, taskId);
     if (known) return this.sentAgain(known);
     const brought = this.broughtInto(machineId, roomId).find((each) => each.agentId === agentId);
     const by = taskAuthorIn(byName, byRole);
-    const takesIt = brought && by && typeof text === "string" && typeof fromYou === "boolean";
+    const takesIt = brought && by && typeof text === "string";
     if (!takesIt || this.store.broughtTasksQueued(brought.id).length >= MOST_BROUGHT_TASKS_QUEUED || !this.tasksArriving.allows(machineId)) {
       this.machines.send(machineId, { type: "room.brought-task-answered", roomId, agentId, taskId, text: "", ended: "refused" });
       return;
     }
+    const taskText = shownAsWritten(text.slice(0, BROUGHT_TASK_MOST_CHARACTERS));
     const task: BroughtTask = {
       id: crypto.randomUUID(),
       machineId,
@@ -673,12 +748,13 @@ export class BroughtAgents {
       state: "waiting",
       byName: by.name,
       byRole: by.role,
-      text: shownAsWritten(text.slice(0, BROUGHT_TASK_MOST_CHARACTERS)),
+      text: taskText,
       at: this.now(),
       answer: null,
       ended: null,
     };
     this.store.insertBroughtTask(task);
+    const fromYou = this.takeOwnWrite(machineId, roomId, agentId, by, taskText);
     if (fromYou || brought.othersTasks === "any-time") this.run(task);
     else this.hold(task, brought);
     this.changed();
@@ -755,30 +831,45 @@ export class BroughtAgents {
     const cleaned = broughtAskAnswerIn(answer);
     if (!cleaned) return;
     this.forwardedAsks.delete(itemId);
-    let followUpLocalId: string | undefined;
-    if (!this.canvas.hasWaiter(itemId) && cleaned.followUpTaskId) {
-      const existing = this.store.findBroughtTask(machineId, cleaned.followUpTaskId);
+    const answerer: RoomAnswerer = cleaned.answerer ?? {
+      author: { role: "owner", name: this.placeOf(brought).machineName || "Room owner" },
+      ownWords: (cleaned.answers ?? [{ label: cleaned.label }]).map(() => true),
+    };
+    if (this.canvas.hasWaiter(itemId)) {
+      this.canvas.answer(itemId, { label: cleaned.label }, cleaned.answers, undefined, answerer);
+      return;
+    }
+    const remoteTaskId = cleaned.followUpTaskId;
+    if (remoteTaskId) {
+      const existing = this.store.findBroughtTask(machineId, remoteTaskId);
       if (existing) {
-        followUpLocalId = existing.id;
-      } else {
-        const task: BroughtTask = {
-          id: crypto.randomUUID(),
-          machineId,
-          taskId: cleaned.followUpTaskId,
-          broughtId: brought.id,
-          state: "sent",
-          byName: cleaned.answerer?.author.name ?? "",
-          byRole: cleaned.answerer?.author.role ?? "owner",
-          text: cleaned.label,
-          at: this.now(),
-          answer: null,
-          ended: null,
-        };
-        this.store.insertBroughtTask(task);
-        followUpLocalId = task.id;
+        this.canvas.recordAnswer(itemId, { label: cleaned.label }, cleaned.answers, answerer);
+        this.sentAgain(existing);
+        return;
       }
     }
-    this.canvas.answer(itemId, { label: cleaned.label }, cleaned.answers, undefined, cleaned.answerer, followUpLocalId);
+    if (this.store.broughtTasksQueued(brought.id).length >= MOST_BROUGHT_TASKS_QUEUED || !this.tasksArriving.allows(machineId)) {
+      if (remoteTaskId) this.machines.send(machineId, { type: "room.brought-task-answered", roomId, agentId, taskId: remoteTaskId, text: "", ended: "refused" });
+      return;
+    }
+    const followUpText = this.canvas.recordAnswer(itemId, { label: cleaned.label }, cleaned.answers, answerer);
+    const task: BroughtTask = {
+      id: crypto.randomUUID(),
+      machineId,
+      taskId: remoteTaskId ?? crypto.randomUUID(),
+      broughtId: brought.id,
+      state: "waiting",
+      byName: answerer.author.name,
+      byRole: answerer.author.role,
+      text: shownAsWritten(followUpText.slice(0, BROUGHT_TASK_MOST_CHARACTERS)),
+      at: this.now(),
+      answer: null,
+      ended: null,
+    };
+    this.store.insertBroughtTask(task);
+    if (brought.othersTasks === "any-time") this.run(task);
+    else this.hold(task, brought);
+    this.changed();
   }
 
   private callsUnderWay(conversationId: string) {

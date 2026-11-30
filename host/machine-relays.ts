@@ -68,12 +68,37 @@ export const connectingToRelay = (page: string, relayOrigin: string) => page.rep
 
 export const thisHostAsDevice = (store: Store) => `Mirador on ${store.machineName()}`;
 
+/** A room message sent by this computer's person through the relay to a machine joined as a person. */
+export interface PersonRoomWrite {
+  roomId: string;
+  text: string;
+  tags: string[];
+  threadId: string | null;
+}
+
+/** Extracts a `room.write` message sent by the page on a relayed socket, or null for any other frame. */
+export function personRoomWriteIn(message: unknown): PersonRoomWrite | null {
+  if (typeof message !== "string") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(message);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { type, roomId, text, tags, threadId } = parsed as Record<string, unknown>;
+  if (type !== "room.write" || !isRoomId(roomId) || typeof text !== "string" || !Array.isArray(tags) || tags.some((tag) => !isRoomId(tag))) return null;
+  if (threadId !== null && !isRoomId(threadId)) return null;
+  return { roomId, text, tags: tags as string[], threadId };
+}
+
 export interface RelayedSocket {
   upstream: WebSocket;
   page: Bun.ServerWebSocket<RelayedSocket> | null;
   /** What the machine sent before the page's end of the socket opened. */
   waiting: (string | ArrayBuffer)[];
   closedBeforeOpen: { code: number; reason: string } | null;
+  onPageMessage?: (message: string | Buffer) => void;
 }
 
 /**
@@ -270,6 +295,7 @@ export class MachineRelays {
   private readonly servers = new Map<string, Bun.Server<RelayedSocket>>();
   private readonly canvasServers = new Map<string, Bun.Server<undefined>>();
   private readonly machineCanvasOrigins = new Map<string, Promise<string | null>>();
+  private personWriteListener: (machineId: string, write: PersonRoomWrite) => void = () => {};
 
   constructor(
     private readonly store: Store,
@@ -283,6 +309,11 @@ export class MachineRelays {
     private readonly ownerKey: OwnerKey,
     private readonly tunnels: MachineReach = DIRECT_REACH,
   ) {}
+
+  /** Fires when this computer's person posts a room message through a relay to a machine joined as a person. */
+  hearPersonWritesWith(listener: (machineId: string, write: PersonRoomWrite) => void) {
+    this.personWriteListener = listener;
+  }
 
   /** Each machine's page relay first, so no canvas relay takes a port a machine had before. */
   startAll() {
@@ -576,6 +607,7 @@ export class MachineRelays {
         websocket: {
           open: pageSocketOpened,
           message(socket, message) {
+            socket.data.onPageMessage?.(message);
             socket.data.upstream.send(message);
           },
           close(socket, code, reason) {
@@ -683,7 +715,13 @@ export class MachineRelays {
     if (!way) return new Response(`${machine.name} did not open the socket.`, { status: 502 });
     const upstream = await openUpstream(way, path, headers, this.store.machineAuthority(machine.id));
     if (!upstream) return new Response(`${machine.name} did not open the socket.`, { status: 502 });
-    const data: RelayedSocket = { upstream, page: null, waiting: [], closedBeforeOpen: null };
+    const onPageMessage = machine.asPerson
+      ? (message: string | Buffer) => {
+          const write = personRoomWriteIn(typeof message === "string" ? message : undefined);
+          if (write) this.personWriteListener(machine.id, write);
+        }
+      : undefined;
+    const data: RelayedSocket = { upstream, page: null, waiting: [], closedBeforeOpen: null, onPageMessage };
     upstream.onmessage = (event) => (data.page ? data.page.send(event.data) : data.waiting.push(event.data));
     upstream.onclose = (event) => machineClosedSocket(data, event.code, event.reason);
     if (server.upgrade(request, { data })) return undefined;
