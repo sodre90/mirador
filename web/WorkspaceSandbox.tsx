@@ -11,7 +11,7 @@ import { LineIcon } from "./LineIcon.tsx";
 import { Modal } from "./Palette.tsx";
 import { sandboxBlockerText } from "./problem-text.ts";
 import { WhatItMeans } from "./RoomSection.tsx";
-import { BaseImageField, HeldChangeCard, ImageSetupField, NetworkChoice, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
+import { HeldChangeCard, NetworkChoice, SandboxImageField, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
 import { workspaceAskerOf } from "./sandbox-connection-text.ts";
 import { ConversationNetworkActivityDialog, SandboxNetworkActivityPage } from "./SandboxNetworkActivity.tsx";
@@ -185,33 +185,22 @@ export function WorkspaceSandboxDialog({
       onKeep={control.keep}
     />
   ) : null;
-  const warningInPage =
-    (page === "general" && pendingOrigin === "work") ||
-    (page === "image" && (pendingOrigin === "base-image" || pendingOrigin === "image-setup"));
+  const warningInPage = (page === "general" && pendingOrigin === "work") || (page === "image" && pendingOrigin === "image");
   const pages: Record<SandboxPage, () => React.ReactNode> = {
     general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} confirmation={pendingOrigin === "work" ? warning : null} />,
     network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} othersReachToo={switchWords.othersReachToo} />,
     activity: () => <SandboxNetworkActivityPage owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />,
     image: () => (imageFile ? <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} /> : (
-      <>
-        <BaseImageField
-          id={id}
-          baseImage={shown.baseImage}
-          placeholder={defaultBaseImage === null ? t.rooms.sandbox.baseImage.placeholder : t.rooms.sandbox.baseImage.fromSettings(defaultBaseImage)}
-          kind={control.kind}
-          disabled={pending !== null}
-          onUse={(baseImage) => control.choose({ ...shown, baseImage }, "base-image")}
-          confirmation={pendingOrigin === "base-image" ? warning : null}
-        />
-        <ImageSetupField
-          id={id}
-          setting={shown}
-          savedSetting={saved}
-          disabled={pending !== null}
-          onUse={(setup) => control.choose({ ...shown, ...setup }, "image-setup")}
-          confirmation={pendingOrigin === "image-setup" ? warning : null}
-        />
-      </>
+      <SandboxImageField
+        id={id}
+        setting={shown}
+        savedSetting={saved}
+        placeholder={defaultBaseImage === null ? t.rooms.sandbox.baseImage.placeholder : t.rooms.sandbox.baseImage.fromSettings(defaultBaseImage)}
+        kind={control.kind}
+        disabled={pending !== null}
+        onUse={(image) => control.choose({ ...shown, ...image }, "image")}
+        confirmation={pendingOrigin === "image" ? warning : null}
+      />
     )),
     folders: () => <SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />,
   };

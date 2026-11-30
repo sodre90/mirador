@@ -157,8 +157,8 @@ async function useBaseImage(page: Page, name: string) {
   const dialog = await openSandboxOf(page, projectCard(page), "project");
   await sandboxTab(dialog, "Image").click();
   await dialog.getByRole("textbox", { name: "Base image" }).fill(name);
-  await dialog.getByRole("button", { name: "Use" }).click();
-  await expect(dialog.locator(".room-sandbox-base-image").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.locator(".room-sandbox-image-setup").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
   await dialog.getByRole("button", { name: "Change" }).click();
   await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveValue(name);
   return dialog;
@@ -659,12 +659,12 @@ test("a base image of the owner's own is pulled and checked for what the agents 
     const baseImage = dialog.getByRole("textbox", { name: "Base image" });
     await expect(baseImage).toHaveValue("");
     await expect(baseImage).toHaveAttribute("placeholder", "Mirador's own: Debian with git");
-    await expect(dialog.locator(".room-sandbox-base-image .hint")).toHaveText(
+    await expect(dialog.locator(".room-sandbox-image-setup .hint").first()).toHaveText(
       "Any image with a Linux build for Arm (arm64) that has glibc, /bin/sh, /bin/bash and git; Mirador's own programs come in beside it. It is pulled again each time Mirador starts, unless you name its digest.",
     );
     await baseImage.fill("--privileged");
     await expect(dialog.locator(".room-sandbox-base-image-invalid")).toHaveText("That isn't an image name, such as ghcr.io/you/image:tag.");
-    await expect(dialog.getByRole("button", { name: "Use" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();
   });
@@ -904,8 +904,36 @@ test("setup commands and variables make the image the sandbox runs on, built on 
     expect(vmRuns()).toHaveLength(runsBefore);
   });
 
+  await test.step("a base image saved with setup commands starts the conversation afresh once, and the setup is built once, on that image", async () => {
+    const buildsBefore = setupRecipes().length;
+    const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await sandboxTab(dialog, "Image").click();
+    await dialog.getByRole("textbox", { name: "Base image" }).fill("team/dev:1");
+    await dialog.getByRole("textbox", { name: "Setup commands" }).fill("apt-get install -y maven");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.locator(".room-sandbox-image-setup").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+    await dialog.getByRole("button", { name: "Change" }).click();
+    await expect(dialog.locator(".room-starts-afresh")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveValue("team/dev:1");
+    await expect(dialog.getByRole("textbox", { name: "Setup commands" })).toHaveValue("apt-get install -y maven");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    expect(await runsOn("On a base of my own, with Maven.")).toMatch(/^mirador-sandbox-setup:workspace-\S+-[0-9a-f]{12}$/);
+    expect(setupRecipes().slice(buildsBefore)).toHaveLength(1);
+    expect(setupRecipes().at(-1)).toMatch(/^FROM docker\.io\/team\/dev:1\n/);
+  });
+
   await test.step("cleared, the sandbox runs on Mirador's base again", async () => {
-    await (await saveImageSetup(page, "", "")).getByRole("button", { name: "Done" }).click();
+    const dialog = await openSandboxOf(page, projectCard(page), "project");
+    await sandboxTab(dialog, "Image").click();
+    await dialog.getByRole("textbox", { name: "Base image" }).fill("");
+    await dialog.getByRole("textbox", { name: "Setup commands" }).fill("");
+    await dialog.getByRole("textbox", { name: "Variables" }).fill("");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.locator(".room-sandbox-image-setup").getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+    await dialog.getByRole("button", { name: "Change" }).click();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Done" }).click();
     expect(await runsOn("Without a setup.")).toMatch(/^mirador-sandbox-base:[0-9a-f]{10}$/);
   });
 });
@@ -1019,7 +1047,7 @@ test("a sandbox whose next step comes after another sandbox's says what it waits
   const nameBaseImageIn = async (dialog: Locator, name: string, { startsConversationsAfresh }: { startsConversationsAfresh: boolean }) => {
     await sandboxTab(dialog, "Image").click();
     await dialog.getByRole("textbox", { name: "Base image" }).fill(name);
-    await dialog.getByRole("button", { name: "Use" }).click();
+    await dialog.getByRole("button", { name: "Save" }).click();
     if (startsConversationsAfresh) await dialog.getByRole("button", { name: "Change" }).click();
     await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveValue(name);
   };

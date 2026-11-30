@@ -3519,6 +3519,7 @@ input.picker-search {
 }
 
 .modal.workspace-sandbox > .form-actions {
+  flex: none;
   justify-content: flex-end;
   gap: 12px;
   margin-top: 12px;
@@ -7515,6 +7516,7 @@ button.plugin-chip:focus-visible {
   min-height: 0;
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 20px;
   margin-top: 12px;
 }
@@ -7523,6 +7525,8 @@ button.plugin-chip:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .settings-pages [role="tab"] {
@@ -12498,10 +12502,15 @@ select.room-agent-choice-select:focus-visible {
   font-size: calc(12px * var(--font-scale));
 }
 
+.room-sandbox-image-setup input,
 .room-sandbox-image-setup textarea,
 .room-sandbox-also-reaches textarea {
   min-width: 0;
   font-family: var(--mono);
+}
+
+.room-sandbox-image-setup textarea,
+.room-sandbox-also-reaches textarea {
   resize: vertical;
 }
 

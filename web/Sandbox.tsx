@@ -215,10 +215,16 @@ function envLineProblemText({ line, name, problem }: EnvLineProblem) {
   }
 }
 
-export function ImageSetupField({
+/**
+ * The image a sandbox runs on — its base image, shell commands and variables — saved together as one change so
+ * switching base image and setup commands together starts conversations afresh and builds the image once.
+ */
+export function SandboxImageField({
   id,
   setting,
   savedSetting = setting,
+  placeholder,
+  kind,
   disabled,
   onUse,
   confirmation = null,
@@ -227,30 +233,66 @@ export function ImageSetupField({
   setting: SandboxSetting;
   /** The setting already sent to the host, so the copy button never shows for an unconfirmed change. */
   savedSetting?: SandboxSetting;
+  placeholder: string;
+  kind: SandboxKind | null;
   disabled: boolean;
-  onUse: (setup: Pick<SandboxSetting, "setup" | "env">) => void;
+  onUse: (image: Pick<SandboxSetting, "baseImage" | "setup" | "env">) => void;
   confirmation?: ReactNode;
 }) {
+  const savedBaseImage = setting.baseImage ?? "";
   const savedCommands = setting.setup.join("\n");
   const savedVariables = envText(setting.env);
+  const [typedBase, setTypedBase] = useState(savedBaseImage);
   const [commands, setCommands] = useState(savedCommands);
   const [variables, setVariables] = useState(savedVariables);
   const typingAidAttributes = useTypingAidAttributes();
   useEffect(() => {
+    setTypedBase(savedBaseImage);
     setCommands(savedCommands);
     setVariables(savedVariables);
-  }, [savedCommands, savedVariables]);
+  }, [savedBaseImage, savedCommands, savedVariables]);
+  const baseName = typedBase.trim();
+  const isName = baseName === "" || isImageName(baseName);
+  const baseImage = baseName === "" ? null : baseName;
   const setup = setupIn(commands.split("\n"));
   const { env, problems } = envTextIn(variables);
   const tooLong = commands.length > SETUP_MOST;
-  const usable = problems.length === 0 && !tooLong;
-  const changed = !sameImageSetup({ setup, env }, setting);
-  const [commandsId, variablesId] = [`${id}-sandbox-setup-commands`, `${id}-sandbox-setup-variables`];
-  const use = () => {
-    if (usable && changed) onUse({ setup, env });
+  const usable = isName && problems.length === 0 && !tooLong;
+  const changed = baseImage !== setting.baseImage || !sameImageSetup({ setup, env }, setting);
+  const [baseId, commandsId, variablesId] = [`${id}-sandbox-base-image`, `${id}-sandbox-setup-commands`, `${id}-sandbox-setup-variables`];
+  const needsId = `${baseId}-needs`;
+  const save = () => {
+    if (usable && changed) onUse({ baseImage, setup, env });
   };
   return (
     <div className="room-sandbox-image-setup">
+      <label htmlFor={baseId}>{words.baseImage.label}</label>
+      <input
+        {...typingAidAttributes}
+        id={baseId}
+        value={typedBase}
+        placeholder={placeholder}
+        spellCheck={false}
+        aria-invalid={!isName}
+        aria-describedby={kind === null ? undefined : needsId}
+        disabled={disabled}
+        onChange={(event) => setTypedBase(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          save();
+        }}
+      />
+      {!isName && (
+        <p className="room-sandbox-base-image-invalid" role="alert">
+          {words.baseImage.notAName}
+        </p>
+      )}
+      {kind !== null && (
+        <p className="hint" id={needsId}>
+          {words.baseImage.needs[kind]}
+        </p>
+      )}
       <label htmlFor={commandsId}>{words.imageSetup.label}</label>
       <textarea
         {...typingAidAttributes}
@@ -286,7 +328,7 @@ export function ImageSetupField({
         </ul>
       )}
       <div className="room-sandbox-image-setup-actions">
-        <button type="button" disabled={disabled || !usable || !changed} onClick={use}>
+        <button type="button" disabled={disabled || !usable || !changed} onClick={save}>
           {words.imageSetup.save}
         </button>
         {imageSetupOf(savedSetting) && <CopyButton text={sandboxFileText(savedSetting)} label={words.imageSetup.copyFile(SANDBOX_FILE)} />}
@@ -449,7 +491,7 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
 }
 
 /** Which control of a sandbox's settings proposed the change waiting for confirmation, so the warning sits right under it. */
-export type SandboxChangeOrigin = "header" | "work" | "base-image" | "image-setup";
+export type SandboxChangeOrigin = "header" | "work" | "image";
 
 /**
  * The state of a sandbox switch: what it is set to, the change waiting on the owner where one starts conversations
@@ -690,25 +732,16 @@ export function SandboxSwitch({
           {activity}
           <WorkFreelyField id={id} shown={shown} pending={pending} choose={choose} stillAsks={switchWords.stillAsks} confirmation={pendingOrigin === "work" ? warning : null} />
           {imageFile ?? (
-            <>
-              <BaseImageField
-                id={id}
-                baseImage={shown.baseImage}
-                placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
-                kind={control.kind}
-                disabled={pending !== null}
-                onUse={(baseImage) => choose({ ...shown, baseImage }, "base-image")}
-                confirmation={pendingOrigin === "base-image" ? warning : null}
-              />
-              <ImageSetupField
-                id={id}
-                setting={shown}
-                savedSetting={saved}
-                disabled={pending !== null}
-                onUse={(setup) => choose({ ...shown, ...setup }, "image-setup")}
-                confirmation={pendingOrigin === "image-setup" ? warning : null}
-              />
-            </>
+            <SandboxImageField
+              id={id}
+              setting={shown}
+              savedSetting={saved}
+              placeholder={defaultBaseImage === null ? words.baseImage.placeholder : words.baseImage.fromSettings(defaultBaseImage)}
+              kind={control.kind}
+              disabled={pending !== null}
+              onUse={(image) => choose({ ...shown, ...image }, "image")}
+              confirmation={pendingOrigin === "image" ? warning : null}
+            />
           )}
           {folders}
         </>

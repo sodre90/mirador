@@ -57,7 +57,7 @@ async function useBaseImage(page: Page, name: string) {
   const dialog = page.getByRole("dialog", { name: "Sandbox for project" });
   await dialog.getByRole("tab", { name: "Image", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Base image" }).fill(name);
-  await dialog.getByRole("button", { name: "Use" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog.getByRole("textbox", { name: "Base image" })).toHaveValue(name);
   return dialog;
 }
