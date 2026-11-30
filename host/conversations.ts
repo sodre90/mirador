@@ -156,7 +156,7 @@ import { SubagentSessions } from "./subagent-sessions.ts";
 import { SubagentUsageReader } from "./subagent-usage.ts";
 import { AntigravitySubagentLinks, antigravityAppDataDir, readAntigravitySubagentLaunch } from "./antigravity-subagents.ts";
 import { ClaudeRequestLog } from "./claude-requests.ts";
-import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost } from "./prompt-cache-keep-alive.ts";
+import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost, type TurnToKeepWarm } from "./prompt-cache-keep-alive.ts";
 import { UnknownSessionUpdates } from "./unknown-session-updates.ts";
 import { conversationCanvasToken } from "./canvas-token.ts";
 import { holdsAFavourite, restsWithAllItHolds } from "../shared/deleting-together.ts";
@@ -343,6 +343,8 @@ interface TurnInProgress {
   ended: boolean;
   /** The turn's own prompt, once handed to the agent, with the moment it went out. */
   promptSent?: { text: string; sentAt: number };
+  /** When the turn's last model request started (prompt sent, or after the last main-thread tool call). */
+  lastRequestAt?: number;
   /** The task of a room of another machine it works on. */
   broughtTaskId?: string;
   /** The user stopped the turn before its prompt went out, as while the turn's files are kept. */
@@ -458,7 +460,7 @@ interface Runtime {
   /** The reply the last stopped turn still owes: its late chunks are dropped, or held back until another reply's id or the next turn's end tells whether they were the orphan or that turn's answer. */
   cancelledReply?: CancelledReplyChunks;
   /** A prompt of Mirador's own between the user's turns, a keep-alive or an idle compaction, until it is answered; `shown` lets its updates show. */
-  outsideTurn?: { shown: boolean; settled: Promise<void> };
+  outsideTurn?: { shown: boolean; settled: Promise<void>; lastMessage: string; lastChunk: string; lastReplyMessageId: string | null };
 }
 
 /** A change asked of the agent: the option as it stood, and the agent's answer, which settles without failing. */
@@ -732,21 +734,31 @@ export class ConversationService {
 
   private keepAliveHost(): KeepAliveHost {
     return {
-      recentRequestsOf: (conversationId) => this.modelRequestsOf(conversationId, Date.now() - RECENT_REQUESTS_FOR_KEEP_ALIVES_MS),
+      recentRequestsOf: async (conversationId) =>
+        this.store.findConversation(conversationId)?.harness === "claude"
+          ? this.modelRequestsOf(conversationId, Date.now() - RECENT_REQUESTS_FOR_KEEP_ALIVES_MS)
+          : null,
+      contextTokensOf: (conversationId) => this.contextUsage.get(conversationId)?.used ?? null,
       mayKeepWarm: (conversationId) => this.mayKeepCacheWarmNow(conversationId),
-      sendKeepAlive: async (conversationId) => (await this.promptOutsideTurns(conversationId, KEEP_WARM_PROMPT, { shown: false })) === "end_turn",
+      sendKeepAlive: async (conversationId) => {
+        const result = await this.runOutsideTurn(conversationId, KEEP_WARM_PROMPT, { shown: false });
+        return {
+          answered: result !== null && result.response.stopReason === "end_turn" && !result.failedReply,
+          usage: result?.response.usage ? turnUsageOf(result.response).usage : null,
+        };
+      },
       compactsAt: (conversationId, contextTokens) => this.compactsIdleAt(conversationId, contextTokens),
       compact: async (conversationId) => void (await this.promptOutsideTurns(conversationId, `/${COMPACT_COMMAND}`, { shown: true })),
       keptWarmChanged: (conversationId) => this.republish(conversationId),
     };
   }
 
-  /** Claude Code's own conversations on a profile that keeps the prompt cache warm, but not a room's agents', side chats, or delegated conversations, which the user isn't away from. */
+  /** Conversations on a profile that keeps the prompt cache warm, but not a room's agents', side chats, or delegated conversations, which the user isn't away from. */
   private keepsCacheWarm(conversationId: string) {
     const conversation = this.store.findConversation(conversationId);
     const profile = conversation?.profileId == null ? undefined : this.store.findProfile(conversation.profileId);
     return (
-      conversation?.harness === "claude" &&
+      conversation !== undefined &&
       profile?.keepCacheWarm === true &&
       !worksForARoom(conversation) &&
       conversation.sideChatOf === undefined &&
@@ -770,7 +782,7 @@ export class ConversationService {
     return !busy && this.asyncTasks.in(conversationId).length === 0;
   }
 
-  /** Where Claude Code's own idle compaction would compact it, as the profile and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS ask. */
+  /** Where idle compaction compacts a long conversation once kept warm no longer, as the profile, /compact availability, and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS ask. */
   private compactsIdleAt(conversationId: string, contextTokens: number) {
     const { profileId } = this.get(conversationId);
     const profile = profileId === null ? undefined : this.store.findProfile(profileId);
@@ -779,7 +791,7 @@ export class ConversationService {
   }
 
   /**
-   * Sends Claude Code a prompt of Mirador's own between the user's turns: a keep-alive, or an idle compaction. No
+   * Sends the agent a prompt of Mirador's own between the user's turns: a keep-alive, or an idle compaction. No
    * message, turn end or notification shows for it, and messages sent meanwhile wait for it to be answered; only a
    * compaction's own updates show. It goes on the session already open, never opening one, and asks the user nothing,
    * as what it asks permission for is turned down. One not answered in a while is stopped, and its process killed if it
@@ -788,13 +800,22 @@ export class ConversationService {
   private async promptOutsideTurns(
     conversationId: string,
     text: string,
-    { shown, answeredWithinMs, stopGraceMs = TURN_STOP_TIMEOUT_MS }: { shown: boolean; answeredWithinMs?: number; stopGraceMs?: number },
+    options: { shown: boolean; answeredWithinMs?: number; stopGraceMs?: number },
   ): Promise<acp.StopReason | null> {
+    return (await this.runOutsideTurn(conversationId, text, options))?.response.stopReason ?? null;
+  }
+
+  private async runOutsideTurn(
+    conversationId: string,
+    text: string,
+    { shown, answeredWithinMs, stopGraceMs = TURN_STOP_TIMEOUT_MS }: { shown: boolean; answeredWithinMs?: number; stopGraceMs?: number },
+  ): Promise<{ response: acp.PromptResponse; failedReply: boolean } | null> {
     const runtime = this.runtime(conversationId);
     const { harness, sessionId } = runtime;
     if (!harness || !sessionId || runtime.outsideTurn) return null;
     let settle = () => {};
-    runtime.outsideTurn = { shown, settled: new Promise<void>((resolve) => (settle = resolve)) };
+    const outsideTurn = { shown, settled: new Promise<void>((resolve) => (settle = resolve)), lastMessage: "", lastChunk: "", lastReplyMessageId: null as string | null };
+    runtime.outsideTurn = outsideTurn;
     let stopUnanswered: ReturnType<typeof setTimeout> | undefined;
     let forceStopUnanswered: ReturnType<typeof setTimeout> | undefined;
     let finished = false;
@@ -811,8 +832,14 @@ export class ConversationService {
           );
         }, stopGraceMs);
       }, answeredWithin);
-      const { stopReason } = await harness.prompt(openSession, [{ type: "text", text }]);
-      return stopReason;
+      const response = await harness.prompt(openSession, [{ type: "text", text }]);
+      const harnessId = this.store.findConversation(conversationId)?.harness;
+      const failedReply =
+        !shown &&
+        harnessId !== undefined &&
+        (usageLimitReplyIn({ stopReason: response.stopReason, lastMessage: outsideTurn.lastMessage, messageId: outsideTurn.lastReplyMessageId }, harnessId) !== null ||
+          antigravityErrorReplyIn({ stopReason: response.stopReason, lastChunk: outsideTurn.lastChunk }, harnessId) !== null);
+      return { response, failedReply };
     } catch (error) {
       console.error(`Mirador's own prompt to conversation ${conversationId} failed: ${errorMessage(error)}`);
       return null;
@@ -2437,6 +2464,7 @@ export class ConversationService {
         const prompt = [...this.takeSideChatWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
         const harness = this.harnessFor(this.get(conversationId));
         turn.promptSent = { text, sentAt: Date.now() };
+        turn.lastRequestAt = turn.promptSent.sentAt;
         const answered = harness.prompt(sessionId, prompt);
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
         response = await answered;
@@ -2498,7 +2526,7 @@ export class ConversationService {
 
   /** What follows a turn once it has ended, however it ended: the plugin that started it hears, and the queue moves on. */
   private turnIsOver(conversationId: string, turn: TurnInProgress, turnSeq: number | undefined, endedOnItsOwn: acp.PromptResponse | undefined) {
-    if (endedOnItsOwn && !this.stopping && this.keepsCacheWarm(conversationId)) this.keepCacheWarmAfterTurn(conversationId);
+    if (endedOnItsOwn && !this.stopping && this.keepsCacheWarm(conversationId)) this.keepCacheWarmAfterTurn(conversationId, turn, endedOnItsOwn);
     if (!this.stopping) this.deliverOwedReply(conversationId);
     if (!this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
     this.takeUpFolderChangesAfterTurn(conversationId);
@@ -2518,8 +2546,20 @@ export class ConversationService {
   }
 
   /** Armed before anything that may start the next turn, which disarms it. */
-  private keepCacheWarmAfterTurn(conversationId: string) {
-    this.promptCacheKeepAlive.armAfterTurn(conversationId).catch((error: unknown) => console.error(`keeping the prompt cache of conversation ${conversationId} warm failed:`, error));
+  private keepCacheWarmAfterTurn(conversationId: string, turn: TurnInProgress, endedOnItsOwn: acp.PromptResponse) {
+    const conversation = this.store.findConversation(conversationId);
+    const runtime = this.runtimes.get(conversationId);
+    const reportedUsage = endedOnItsOwn.usage ? turnUsageOf(endedOnItsOwn).usage : null;
+    const reportedContext = this.contextUsage.get(conversationId)?.used ?? 0;
+    const singleCallInput = turn.toolCalls.length === 0 && reportedUsage ? reportedUsage.inputTokens + reportedUsage.cachedReadTokens + reportedUsage.cachedWriteTokens : 0;
+    const turnInfo: TurnToKeepWarm = {
+      lastRequestAt: turn.lastRequestAt ?? turn.promptSent?.sentAt ?? Date.now(),
+      model: runtime?.reportedModel ?? (conversation ? chosenModel(conversation.configOptions)?.id : undefined) ?? "",
+      contextTokens: reportedContext > 0 ? reportedContext : singleCallInput > 0 ? singleCallInput : null,
+      reportsUsage: reportedUsage !== null,
+      wroteCache: (reportedUsage?.cachedWriteTokens ?? 0) > 0,
+    };
+    this.promptCacheKeepAlive.armAfterTurn(conversationId, turnInfo).catch((error: unknown) => console.error(`keeping the prompt cache of conversation ${conversationId} warm failed:`, error));
   }
 
   /**
@@ -4218,7 +4258,21 @@ export class ConversationService {
     if (update.sessionUpdate === "session_info_update" && update.title && !this.get(conversationId).titleSetByUser) {
       this.save({ ...this.get(conversationId), title: shownSessionTitle(this.get(conversationId).title, update.title) });
     }
-    if (this.runtimes.get(conversationId)?.outsideTurn?.shown === false && !SESSION_STATE_UPDATES.has(update.sessionUpdate)) return;
+    const outsideTurn = this.runtimes.get(conversationId)?.outsideTurn;
+    if (outsideTurn?.shown === false && !SESSION_STATE_UPDATES.has(update.sessionUpdate)) {
+      if (isAgentReplyChunk(update) && !isSubagentReport(update)) {
+        if (typeof update.messageId === "string") {
+          if (update.messageId !== outsideTurn.lastReplyMessageId) outsideTurn.lastMessage = "";
+          outsideTurn.lastReplyMessageId = update.messageId;
+        }
+        if (update.sessionUpdate === "agent_thought_chunk") outsideTurn.lastChunk = "";
+        if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text" && !isInformational(update._meta)) {
+          outsideTurn.lastMessage += update.content.text;
+          if (update.content.text) outsideTurn.lastChunk = update.content.text;
+        }
+      }
+      return;
+    }
     if (this.dropsCancelledReplyChunk(conversationId, update)) return;
     if (this.handledAntigravityNoticeOutsideTurn(conversationId, update)) return;
     if (isTurnsOwnToolCall(update)) this.showHeldBackReply(conversationId);
@@ -4440,10 +4494,12 @@ export class ConversationService {
     const turn = this.runtime(conversationId).turn;
     if (!turn || turn.ended) return;
     if (isTurnsOwnToolCall(update)) {
+      const now = Date.now();
       turn.reply = "";
       turn.lastMessage = "";
       turn.lastChunk = "";
-      turn.toolCalls.push({ at: Date.now(), canvasTool: canvasToolName(toolNameOf(update)) });
+      turn.lastRequestAt = now;
+      turn.toolCalls.push({ at: now, canvasTool: canvasToolName(toolNameOf(update)) });
     }
     if (!isAgentReplyChunk(update) || isSubagentReport(update)) return;
     turn.awaitedUser = false;
@@ -4472,6 +4528,7 @@ export class ConversationService {
     const activityBefore = this.activity(conversationId);
     const madeBySubagent = isSubagentReport(update);
     const finishedOne = runtime.openToolCalls.follow(update, madeBySubagent);
+    if (finishedOne && !madeBySubagent && runtime.turn && !runtime.turn.ended) runtime.turn.lastRequestAt = Date.now();
     if (!isDeepStrictEqual(this.activity(conversationId), activityBefore)) this.publish(this.get(conversationId));
     if (finishedOne || this.tookTurnSinceSteerCameEarly(runtime.turn, update, madeBySubagent)) this.steerQueuedMessages(conversationId);
   }

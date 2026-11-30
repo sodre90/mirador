@@ -126,20 +126,22 @@ function QuotaMeter({ name, window }: { name: QuotaName; window: QuotaWindow }) 
 const CACHE_CLOCK_MS = 10_000;
 
 /** How long the conversation's prompt cache still lasts, counting down by itself between the host's readings, and when Mirador last kept it warm. */
-function PromptCacheChip({ cache, keptWarm }: { cache: PromptCache; keptWarm: KeptWarm | null }) {
+function PromptCacheChip({ cache, keptWarm }: { cache: PromptCache | null; keptWarm: KeptWarm | null }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
     const clock = setInterval(() => setNow(Date.now()), CACHE_CLOCK_MS);
     return () => clearInterval(clock);
-  }, [cache.expiresAt, keptWarm?.lastAt]);
-  const cold = cache.expiresAt <= now;
+  }, [cache?.expiresAt, keptWarm?.lastAt]);
+  const cold = cache !== null && cache.expiresAt <= now;
   const keptWarmAgo = keptWarm && timeUntil(now, keptWarm.lastAt);
   return (
     <>
-      <span className={`chip prompt-cache ${cold ? "cold" : ""}`} data-hint={cold ? hints.promptCacheCold : hints.promptCache(cacheLifetimeLabel(cache.lifetimeMs))}>
-        {cold ? words.cacheCold : words.cacheLeft(timeUntil(cache.expiresAt, now))}
-      </span>
+      {cache && (
+        <span className={`chip prompt-cache ${cold ? "cold" : ""}`} data-hint={cold ? hints.promptCacheCold : hints.promptCache(cacheLifetimeLabel(cache.lifetimeMs))}>
+          {cold ? words.cacheCold : words.cacheLeft(timeUntil(cache.expiresAt, now))}
+        </span>
+      )}
       {keptWarm && keptWarmAgo && (
         <span className="chip kept-warm" data-hint={hints.promptCacheKeptWarm(keptWarm.count, keptWarmAgo)}>
           {words.keptWarm(keptWarmAgo)}
@@ -330,7 +332,7 @@ function BuiltInStatusline({
         </span>
       )}
       {usage && usage.size > 0 && <ContextMeter conversationId={conversation.id} usage={usage} advice={contextHints} />}
-      {promptCache && <PromptCacheChip cache={promptCache} keptWarm={keptWarm} />}
+      {(promptCache || keptWarm) && <PromptCacheChip cache={promptCache} keptWarm={keptWarm} />}
       {knownWindows(quotas).map(({ name, window }) => (
         <QuotaMeter key={name} name={name} window={window} />
       ))}
@@ -389,10 +391,10 @@ export function Statusline({ conversation, profiles }: { conversation: Conversat
           />
         )}
       </div>
-      {commandOutput !== null && (pluginChips.length > 0 || advisedUsage || promptCache) && (
+      {commandOutput !== null && (pluginChips.length > 0 || advisedUsage || promptCache || keptWarm) && (
         <div className="statusline-plugins">
           {advisedUsage && <ContextMeter conversationId={conversation.id} usage={advisedUsage} advice={contextHints} />}
-          {promptCache && <PromptCacheChip cache={promptCache} keptWarm={keptWarm} />}
+          {(promptCache || keptWarm) && <PromptCacheChip cache={promptCache} keptWarm={keptWarm} />}
           <PluginChips groups={pluginChips} />
         </div>
       )}

@@ -243,8 +243,9 @@ export interface Profile {
   /** Claude Code only: false stops it compacting a long conversation that sits idle. Unset leaves it on, as Claude Code has it. */
   idleCompaction?: boolean;
   /**
-   * Claude Code only: true puts its conversations on the five-minute prompt cache and keeps that warm with a short
-   * request every 4 minutes 40 seconds while the user is away, for as long as those cost less than writing it again.
+   * True keeps the profile's conversations' prompt cache warm with a short hidden request every 4 minutes 40 seconds
+   * while the user is away, for up to an hour and while those cost less than rewriting or re-reading it again. On
+   * Claude Code it also sets the session's prompt cache to five minutes.
    */
   keepCacheWarm?: boolean;
   /** Shown as a dot wherever the profile is named, so a workspace on the wrong one stands out. */

@@ -1,7 +1,7 @@
-import type { KeptWarm } from "../shared/model.ts";
+import type { KeptWarm, TurnUsage } from "../shared/model.ts";
 import type { ModelRequest } from "./claude-requests.ts";
 
-/** What Mirador sends Claude Code to keep the prompt cache warm while the user is away. */
+/** What Mirador sends the agent to keep the prompt cache warm while the user is away. */
 export const KEEP_WARM_PROMPT = "Mirador is keeping the prompt cache warm while the user is away. Reply with just: ok. Use no tools.";
 
 const MINUTE_MS = 60_000;
@@ -13,6 +13,8 @@ export const KEEP_WARM_FOR_MS = 60 * MINUTE_MS;
 const DUE_WITHIN_MS = 1_000;
 
 const FIVE_MINUTE_WRITE = 1.25;
+/** Providers with implicit caching (no cache-write surcharge) charge uncached input at 1x when the cache expires. */
+const UNCACHED_REWRITE = 1;
 const OUTPUT = 5;
 /** About what a keep-alive costs beside re-reading the cache, in uncached input tokens, until one has been measured. */
 const FIRST_GUESS_OVERHEAD = 2_000;
@@ -44,22 +46,53 @@ const onFiveMinuteCache = (requests: ModelRequest[]) => requests.findLast((reque
 /** What a keep-alive cost beside re-reading the cache: its message, written to the cache, and its answer. */
 export const overheadOf = (keepAlive: ModelRequest) => keepAlive.inputTokens + writtenOf(keepAlive) * FIVE_MINUTE_WRITE + keepAlive.outputTokens * OUTPUT;
 
-/** As many keep-alives as cost less, together, than writing what the cache holds again. */
-export function keepAlivesWorth(cached: number, model: string, overhead: number) {
+/** Same overhead as `overheadOf`, from the ACP usage of a single-request keep-alive turn. */
+export const usageOverheadOf = (usage: TurnUsage) => usage.inputTokens + usage.cachedWriteTokens * FIVE_MINUTE_WRITE + usage.outputTokens * OUTPUT;
+
+/** As many keep-alives as cost less, together, than rewriting or re-reading what the cache holds again. */
+export function keepAlivesWorth(cached: number, model: string, overhead: number, writeRatio = FIVE_MINUTE_WRITE) {
   const cacheRead = cacheReadRatioOf(model);
-  return Math.max(0, Math.floor((cached * (FIVE_MINUTE_WRITE - cacheRead)) / (cached * cacheRead + overhead)));
+  return Math.max(0, Math.floor((cached * (writeRatio - cacheRead)) / (cached * cacheRead + overhead)));
 }
 
 /** A keep-alive that read much less than the request before it left cached found the cache gone already, so keeping it warm failed. */
 export const foundCacheGone = (keepAlive: ModelRequest, before: ModelRequest) => keepAlive.cachedReadTokens < cachedAfter(before) / 2;
 
+/** Same check from a keep-alive's ACP usage: if less than half of its input (or what the previous ping left cached) came from the cache, it missed. */
+export function foundUsageCacheGone(usage: TurnUsage, expectedCached = 0) {
+  const totalInput = usage.inputTokens + usage.cachedReadTokens + usage.cachedWriteTokens;
+  return totalInput === 0 || usage.cachedReadTokens < Math.max(totalInput, expectedCached) / 2;
+}
+
+/** What a non-Claude turn knows when it ends, for scheduling keep-alives without a per-request transcript. */
+export interface TurnToKeepWarm {
+  /** When the turn's last model request started (or when the turn ended, where unknown). */
+  lastRequestAt: number;
+  /** The model that answered the turn, for cache-read pricing; empty where unknown. */
+  model: string;
+  /** The conversation's context size after the turn; null where unknown. */
+  contextTokens: number | null;
+  /** Whether the agent reported ACP token usage for the turn; false falls back to the one-hour cap until a ping reports usage. */
+  reportsUsage: boolean;
+  /** Whether the turn wrote explicit cache tokens (1.25x write surcharge); false uses 1x uncached rewrite cost. */
+  wroteCache: boolean;
+}
+
+export interface KeepAliveReply {
+  answered: boolean;
+  /** The keep-alive turn's ACP token usage, where the agent reported it. */
+  usage?: TurnUsage | null;
+}
+
 export interface KeepAliveHost {
-  /** The conversation's model requests of the last hours, oldest first, as Claude Code's transcript tells them. */
-  recentRequestsOf(conversationId: string): Promise<ModelRequest[]>;
-  /** The conversation sits idle on a live Claude Code session, and its profile keeps the cache warm. */
+  /** The conversation's model requests of the last hours, oldest first, as Claude Code's transcript tells them; null for harnesses without one. */
+  recentRequestsOf(conversationId: string): Promise<ModelRequest[] | null>;
+  /** The conversation's current context size from ACP usage_update; null where unknown. */
+  contextTokensOf?(conversationId: string): number | null;
+  /** The conversation sits idle on a live session, and its profile keeps the cache warm. */
   mayKeepWarm(conversationId: string): boolean;
-  /** Sends a keep-alive outside any turn, and settles once it is answered: false where it failed. */
-  sendKeepAlive(conversationId: string): Promise<boolean>;
+  /** Sends a keep-alive outside any turn, and settles once it is answered. */
+  sendKeepAlive(conversationId: string): Promise<KeepAliveReply>;
   /** Whether a conversation with this much context is compacted once it is kept warm no longer. */
   compactsAt(conversationId: string, contextTokens: number): boolean;
   compact(conversationId: string): Promise<void>;
@@ -83,11 +116,15 @@ const realClock: KeepAliveClock = {
 
 /** The time since the user's last turn, while the conversation's cache is kept warm, and what was sent so far. */
 interface IdleStretch {
+  mode: "transcript" | "acp";
   /** When the user's last request started; the stretch lasts `keepWarmFor` from it at most. */
   since: number;
   /** What that request left in the cache, and on which model, which the keep-alives are worth keeping warm. */
   cached: number;
+  /** What the previous ACP keep-alive left cached, to spot a mid-stretch cache eviction. */
+  lastCached: number;
   model: string;
+  writeRatio: number;
   most: number;
   count: number;
   lastAt: number | null;
@@ -95,10 +132,10 @@ interface IdleStretch {
 }
 
 /**
- * Keeps a Claude Code conversation's five-minute prompt cache warm while its user is away: after each turn that ended,
+ * Keeps a conversation's five-minute prompt cache warm while its user is away: after each turn that ended,
  * a keep-alive goes shortly before the cache would expire, and again after each one, for as long as their cost stays
- * below writing the cache again, and an hour at most. In the slot after the last one a long conversation is compacted,
- * while its cache is still warm. A turn starting disarms it.
+ * below writing or re-reading the cache again, and an hour at most. In the slot after the last one a long conversation
+ * is compacted, while its cache is still warm. A turn starting disarms it.
  */
 export class PromptCacheKeepAlive {
   private readonly stretches = new Map<string, IdleStretch>();
@@ -111,15 +148,43 @@ export class PromptCacheKeepAlive {
   ) {}
 
   /** Starts keeping the cache warm from the turn's last request on. Settles once the first keep-alive is scheduled, or found not worth it. */
-  async armAfterTurn(conversationId: string) {
+  async armAfterTurn(conversationId: string, turn?: TurnToKeepWarm) {
     this.disarm(conversationId);
-    const stretch: IdleStretch = { since: this.clock.now(), cached: 0, model: "", most: 0, count: 0, lastAt: null, cancelTimer: () => {} };
+    const stretch: IdleStretch = {
+      mode: "transcript",
+      since: this.clock.now(),
+      cached: 0,
+      lastCached: 0,
+      model: "",
+      writeRatio: FIVE_MINUTE_WRITE,
+      most: 0,
+      count: 0,
+      lastAt: null,
+      cancelTimer: () => {},
+    };
     this.stretches.set(conversationId, stretch);
     const requests = await this.host.recentRequestsOf(conversationId);
-    const last = requests.at(-1);
-    if (!this.isCurrent(conversationId, stretch) || !last || !onFiveMinuteCache(requests)) return;
-    Object.assign(stretch, { since: last.startedAt, cached: cachedAfter(last), model: last.model, most: keepAlivesWorth(cachedAfter(last), last.model, FIRST_GUESS_OVERHEAD) });
-    this.scheduleAt(conversationId, stretch, last.startedAt + this.every);
+    if (!this.isCurrent(conversationId, stretch)) return;
+    if (requests !== null) {
+      const last = requests.at(-1);
+      if (!last || !onFiveMinuteCache(requests)) return;
+      Object.assign(stretch, {
+        mode: "transcript" as const,
+        since: last.startedAt,
+        cached: cachedAfter(last),
+        model: last.model,
+        writeRatio: FIVE_MINUTE_WRITE,
+        most: keepAlivesWorth(cachedAfter(last), last.model, FIRST_GUESS_OVERHEAD),
+      });
+      this.scheduleAt(conversationId, stretch, last.startedAt + this.every);
+      return;
+    }
+    if (!turn) return;
+    const writeRatio = turn.wroteCache ? FIVE_MINUTE_WRITE : UNCACHED_REWRITE;
+    const cached = turn.contextTokens ?? 0;
+    const most = turn.reportsUsage && cached > 0 ? keepAlivesWorth(cached, turn.model, FIRST_GUESS_OVERHEAD, writeRatio) : Infinity;
+    Object.assign(stretch, { mode: "acp" as const, since: turn.lastRequestAt, cached, lastCached: 0, model: turn.model, writeRatio, most });
+    this.scheduleAt(conversationId, stretch, turn.lastRequestAt + this.every);
   }
 
   disarm(conversationId: string) {
@@ -133,7 +198,7 @@ export class PromptCacheKeepAlive {
   }
 
   private async lastRequestOf(conversationId: string) {
-    return (await this.host.recentRequestsOf(conversationId)).at(-1) ?? null;
+    return (await this.host.recentRequestsOf(conversationId))?.at(-1) ?? null;
   }
 
   private isCurrent(conversationId: string, stretch: IdleStretch) {
@@ -142,11 +207,12 @@ export class PromptCacheKeepAlive {
 
   private scheduleAt(conversationId: string, stretch: IdleStretch, at: number) {
     stretch.cancelTimer = this.clock.after(Math.max(0, at - this.clock.now()), () => {
-      this.fire(conversationId, stretch).catch((error: unknown) => console.error(`keeping the prompt cache of conversation ${conversationId} warm failed:`, error));
+      const fire = stretch.mode === "transcript" ? this.fireTranscript(conversationId, stretch) : this.fireAcp(conversationId, stretch);
+      fire.catch((error: unknown) => console.error(`keeping the prompt cache of conversation ${conversationId} warm failed:`, error));
     });
   }
 
-  private async fire(conversationId: string, stretch: IdleStretch) {
+  private async fireTranscript(conversationId: string, stretch: IdleStretch) {
     const last = await this.lastRequestOf(conversationId);
     if (!this.isCurrent(conversationId, stretch) || !last) return;
     const dueAt = last.startedAt + this.every;
@@ -157,7 +223,7 @@ export class PromptCacheKeepAlive {
       return;
     }
     const sentAt = this.clock.now();
-    const answered = await this.host.sendKeepAlive(conversationId);
+    const { answered } = await this.host.sendKeepAlive(conversationId);
     if (!this.isCurrent(conversationId, stretch) || !answered) return;
     stretch.count += 1;
     stretch.lastAt = sentAt;
@@ -168,5 +234,29 @@ export class PromptCacheKeepAlive {
     if (!answeredByTheModel || foundCacheGone(keepAlive, last)) return;
     stretch.most = keepAlivesWorth(stretch.cached, stretch.model, overheadOf(keepAlive));
     this.scheduleAt(conversationId, stretch, keepAlive.startedAt + this.every);
+  }
+
+  private async fireAcp(conversationId: string, stretch: IdleStretch) {
+    if (!this.isCurrent(conversationId, stretch) || !this.host.mayKeepWarm(conversationId)) return;
+    if (stretch.count >= stretch.most || this.clock.now() - stretch.since >= this.keepWarmFor) {
+      const context = this.host.contextTokensOf?.(conversationId) ?? stretch.cached;
+      if (this.host.compactsAt(conversationId, context)) await this.host.compact(conversationId);
+      return;
+    }
+    const sentAt = this.clock.now();
+    const { answered, usage } = await this.host.sendKeepAlive(conversationId);
+    if (!this.isCurrent(conversationId, stretch) || !answered) return;
+    stretch.count += 1;
+    stretch.lastAt = sentAt;
+    this.host.keptWarmChanged(conversationId);
+    if (usage) {
+      if (foundUsageCacheGone(usage, stretch.lastCached)) return;
+      const totalInput = usage.inputTokens + usage.cachedReadTokens + usage.cachedWriteTokens;
+      stretch.lastCached = usage.cachedWriteTokens > 0 ? usage.cachedReadTokens + usage.cachedWriteTokens : totalInput;
+      if (usage.cachedWriteTokens > 0) stretch.writeRatio = FIVE_MINUTE_WRITE;
+      if (stretch.cached === 0) stretch.cached = usage.cachedReadTokens;
+      stretch.most = keepAlivesWorth(stretch.cached, stretch.model, usageOverheadOf(usage), stretch.writeRatio);
+    }
+    this.scheduleAt(conversationId, stretch, sentAt + this.every);
   }
 }

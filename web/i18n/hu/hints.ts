@@ -255,6 +255,8 @@ export const hints: Messages["hints"] = {
   profileYolo: "Mindent jóváhagy, amire az ágens engedélyt kér. Egy beszélgetés akkor veszi át, amikor ezzel a profillal indul, vagy átkerül rá; ezután a saját fejléce módosítja.",
   profileIdleCompaction: "A Claude Code összefoglalja a hosszú beszélgetést, ha nagyjából egy órája tétlen, közvetlenül azelőtt, hogy a prompt gyorsítótára lejár, így a következő üzeneted kevesebbe kerül. A beszélgetések akkor veszik át, amikor elindulnak vagy újra megnyílnak.",
   profileKeepCacheWarm: "A Claude Code az ötperces prompt gyorsítótárát használja, amelynek írása olcsóbb az egyórásénál. Amíg távol vagy, a Mirador pár percenként egy rövid, a beszélgetésben nem látszó üzenettel melegen tartja, legfeljebb egy óráig, és csak amíg ez olcsóbb, mint újraírni a gyorsítótárat; utána tömöríti a hosszú beszélgetést, ha a tétlen tömörítés be van kapcsolva. A hookjaid minden ilyen üzenetnél lefutnak. A beszélgetések akkor veszik át, amikor elindulnak vagy újra megnyílnak.",
+  profileKeepCacheWarmOther:
+    "Amíg távol vagy, a Mirador pár percenként egy rövid, a beszélgetésben nem látszó üzenettel melegen tartja a prompt gyorsítótárát, legfeljebb egy óráig, és csak amíg ez olcsóbb, mint gyorsítótár nélkül újraolvasni a beszélgetést; utána tömöríti a hosszú beszélgetést, ha az ágens kínál /compact parancsot.",
   onlyProfile: "Ez az egyetlen profilod, és minden beszélgetésnek kell egy, ezért megmarad, amíg nem hozol létre másikat.",
   unsavedProfileEdits: "Még nem mentett módosítások. Megmaradnak, amíg a Profilok nyitva van; a Mentés őrzi meg őket.",
   splitter: "Húzd az átméretezéshez, dupla kattintással visszaáll.",

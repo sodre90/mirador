@@ -6,10 +6,21 @@ import type { ModelRequest } from "../host/claude-requests.ts";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
-import { KEEP_WARM_EVERY_MS, keepAlivesWorth, overheadOf, PromptCacheKeepAlive, type KeepAliveClock, type KeepAliveHost } from "../host/prompt-cache-keep-alive.ts";
+import {
+  KEEP_WARM_EVERY_MS,
+  KEEP_WARM_PROMPT,
+  keepAlivesWorth,
+  overheadOf,
+  PromptCacheKeepAlive,
+  usageOverheadOf,
+  type KeepAliveClock,
+  type KeepAliveHost,
+  type KeepAliveReply,
+  type TurnToKeepWarm,
+} from "../host/prompt-cache-keep-alive.ts";
 import { Store } from "../host/store.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
-import type { TerminalActivity } from "../shared/model.ts";
+import { harnessIds, type HarnessId, type TerminalActivity, type TurnUsage } from "../shared/model.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "prompt-cache-keep-alive-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -60,13 +71,13 @@ function keptWarmBy(requests: ModelRequest[], { idle = true, compactsFrom = Infi
   const host: KeepAliveHost = {
     recentRequestsOf: async () => [...requests],
     mayKeepWarm: () => idle,
-    sendKeepAlive: async () => {
+    sendKeepAlive: async (): Promise<KeepAliveReply> => {
       sent.push(clock.now());
-      if (sent.length > recordedKeepAlives) return true;
+      if (sent.length > recordedKeepAlives) return { answered: true };
       const before = requests.at(-1)!;
       const read = cacheGone ? 0 : before.cachedReadTokens + before.cachedWriteTokens.fiveMinutes;
       requests.push(request(clock.now(), { model: before.model, read, fiveMinutes: 50, keptWarm: true }));
-      return true;
+      return { answered: true };
     },
     compactsAt: (_, context) => context >= compactsFrom,
     compact: async () => void compacted.push(clock.now()),
@@ -141,15 +152,109 @@ describe("keeping the prompt cache warm", () => {
   });
 });
 
+function acpKeptWarmBy(
+  replyOf: (pingNumber: number) => KeepAliveReply,
+  { idle = true, contextTokens = null as number | null, compactsFrom = Infinity } = {},
+) {
+  const clock = new ManualClock();
+  const sent: number[] = [];
+  const compacted: number[] = [];
+  const host: KeepAliveHost = {
+    recentRequestsOf: async () => null,
+    contextTokensOf: () => contextTokens,
+    mayKeepWarm: () => idle,
+    sendKeepAlive: async () => {
+      sent.push(clock.now());
+      return replyOf(sent.length);
+    },
+    compactsAt: (_, context) => context >= compactsFrom,
+    compact: async () => void compacted.push(clock.now()),
+    keptWarmChanged: () => {},
+  };
+  return { keepAlive: new PromptCacheKeepAlive(host, KEEP_WARM_EVERY_MS, 60 * MINUTE, clock), clock, sent, compacted };
+}
+
+describe("keeping the prompt cache warm on non-Claude ACP harnesses", () => {
+  test("uses 1x uncached rewrite cost for implicit caching (e.g. Antigravity), stops at the cost cap, and compacts a long conversation", async () => {
+    const pingUsage: TurnUsage = { inputTokens: 200, outputTokens: 20, cachedReadTokens: 250 * K, cachedWriteTokens: 0 };
+    const { keepAlive, clock, sent, compacted } = acpKeptWarmBy(() => ({ answered: true, usage: pingUsage }), {
+      contextTokens: 250 * K,
+      compactsFrom: 200 * K,
+    });
+    const turn: TurnToKeepWarm = { lastRequestAt: 0, model: "gemini-4-neon", contextTokens: 250 * K, reportsUsage: true, wroteCache: false };
+    await keepAlive.armAfterTurn("c", turn);
+    await clock.runUntil(2 * 60 * MINUTE);
+    const worth = keepAlivesWorth(250 * K, "gemini-4-neon", usageOverheadOf(pingUsage), 1);
+    expect(worth).toBe(8);
+    expect(sent).toEqual(slots(worth));
+    expect(compacted).toEqual([(worth + 1) * KEEP_WARM_EVERY_MS]);
+    expect(keepAlive.keptWarm("c")).toEqual({ lastAt: worth * KEEP_WARM_EVERY_MS, count: worth });
+  });
+
+  test("uses 1.25x cache write cost when explicit cache writes are reported (e.g. pi or opencode on Opus 5.5) up to the one-hour cap", async () => {
+    const pingUsage: TurnUsage = { inputTokens: 10, outputTokens: 20, cachedReadTokens: 150 * K, cachedWriteTokens: 50 };
+    const { keepAlive, clock, sent, compacted } = acpKeptWarmBy(() => ({ answered: true, usage: pingUsage }), {
+      contextTokens: 150 * K,
+      compactsFrom: 200 * K,
+    });
+    const turn: TurnToKeepWarm = { lastRequestAt: 0, model: "anthropic/claude-opus-5-5", contextTokens: 150 * K, reportsUsage: true, wroteCache: true };
+    await keepAlive.armAfterTurn("c", turn);
+    await clock.runUntil(2 * 60 * MINUTE);
+    expect(sent).toEqual(slots(12));
+    expect(compacted).toEqual([]);
+  });
+
+  test("stops after a keep-alive whose ACP usage shows a cache miss, a mid-stretch cache drop, or zero tokens", async () => {
+    const firstMiss = acpKeptWarmBy(() => ({ answered: true, usage: { inputTokens: 100 * K, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0 } }), {
+      contextTokens: 100 * K,
+    });
+    await firstMiss.keepAlive.armAfterTurn("c", { lastRequestAt: 0, model: "gemini-4-neon", contextTokens: 100 * K, reportsUsage: true, wroteCache: false });
+    await firstMiss.clock.runUntil(60 * MINUTE);
+    expect(firstMiss.sent).toEqual(slots(1));
+
+    const droppedMidStretch = acpKeptWarmBy(
+      (n) => ({
+        answered: true,
+        usage:
+          n === 1
+            ? { inputTokens: 100, outputTokens: 20, cachedReadTokens: 100 * K, cachedWriteTokens: 0 }
+            : { inputTokens: 20 * K, outputTokens: 20, cachedReadTokens: 30 * K, cachedWriteTokens: 0 },
+      }),
+      { contextTokens: 100 * K },
+    );
+    await droppedMidStretch.keepAlive.armAfterTurn("c", { lastRequestAt: 0, model: "gemini-4-neon", contextTokens: 100 * K, reportsUsage: true, wroteCache: false });
+    await droppedMidStretch.clock.runUntil(60 * MINUTE);
+    expect(droppedMidStretch.sent).toEqual(slots(2));
+
+    const zeroTokens = acpKeptWarmBy(() => ({ answered: true, usage: { inputTokens: 0, outputTokens: 0, cachedReadTokens: 0, cachedWriteTokens: 0 } }), {
+      contextTokens: 100 * K,
+    });
+    await zeroTokens.keepAlive.armAfterTurn("c", { lastRequestAt: 0, model: "gemini-4-neon", contextTokens: 100 * K, reportsUsage: true, wroteCache: false });
+    await zeroTokens.clock.runUntil(60 * MINUTE);
+    expect(zeroTokens.sent).toEqual(slots(1));
+  });
+
+  test("falls back to the one-hour cap when a harness omits ACP usage (e.g. Copilot)", async () => {
+    const { keepAlive, clock, sent, compacted } = acpKeptWarmBy(() => ({ answered: true, usage: null }), {
+      contextTokens: 5 * K,
+      compactsFrom: 200 * K,
+    });
+    await keepAlive.armAfterTurn("c", { lastRequestAt: 0, model: "gpt-6.2-astra", contextTokens: 5 * K, reportsUsage: false, wroteCache: false });
+    await clock.runUntil(2 * 60 * MINUTE);
+    expect(sent).toEqual(slots(12));
+    expect(compacted).toEqual([]);
+  });
+});
+
 describe("ConversationService keep-alive eligibility", () => {
-  function serviceWithWarmProfile() {
+  function serviceWithWarmProfile(harness: HarnessId = "claude") {
     const store = new Store(":memory:");
     const project = join(scratch, `project-${crypto.randomUUID()}`);
     mkdirSync(project);
     store.saveProfile({
       id: "p1",
-      name: "Warm Claude",
-      harness: "claude",
+      name: `Warm ${harness}`,
+      harness,
       environment: "",
       prelaunch: "",
       model: null,
@@ -162,22 +267,54 @@ describe("ConversationService keep-alive eligibility", () => {
       keepCacheWarm: true,
       createdAt: 1,
     });
-    store.insertWorkspace({ id: "w1", name: "proj", path: project, defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1 });
+    store.insertWorkspace({ id: "w1", name: "proj", path: project, defaultLaunch: { harness, profileId: "p1" }, createdAt: 1 });
     const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) });
     const conversations = new ConversationService(store, new Hub(), config, {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
     const internals = conversations as unknown as {
       runtime(conversationId: string): object;
       keepsCacheWarm(conversationId: string): boolean;
       mayKeepCacheWarmNow(conversationId: string): boolean;
+      keepAliveHost(): KeepAliveHost;
+      sessions: { bind(conversationId: string, sessionId: string): void };
+      handleSessionUpdate(notification: unknown): void;
       terminalActivity: Map<string, TerminalActivity>;
       terminalWork: { seen(id: string, activity: TerminalActivity | null): boolean; caughtUp(id: string): void };
       catchingUpWithTerminal: Set<string>;
     };
-    const openSession = (conversationId: string) => {
-      Object.assign(internals.runtime(conversationId), { harness: {}, sessionId: Promise.resolve("ses_1") });
+    const openSession = (conversationId: string, agent: object = {}) => {
+      internals.sessions.bind(conversationId, "ses_1");
+      Object.assign(internals.runtime(conversationId), { harness: agent, sessionId: Promise.resolve("ses_1") });
     };
     return { store, conversations, internals, openSession };
   }
+
+  test("keeps the prompt cache warm on every supported harness", () => {
+    for (const harness of harnessIds) {
+      const { conversations, internals, openSession } = serviceWithWarmProfile(harness);
+      const conversation = conversations.create("w1", { harness, profileId: "p1" });
+      openSession(conversation.id);
+      expect(internals.keepsCacheWarm(conversation.id)).toBe(true);
+      expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(true);
+    }
+  });
+
+  test("treats an Antigravity error reply during a hidden keep-alive as unanswered so pinging stops", async () => {
+    const { conversations, internals, openSession } = serviceWithWarmProfile("antigravity");
+    const conversation = conversations.create("w1", { harness: "antigravity", profileId: "p1" });
+    openSession(conversation.id, {
+      prompt: async () => {
+        internals.handleSessionUpdate({
+          sessionId: "ses_1",
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n⚠ Quota exhausted for this model\n" } },
+        });
+        return { stopReason: "end_turn" };
+      },
+      cancel: async () => {},
+    });
+    expect(await internals.keepAliveHost().sendKeepAlive(conversation.id)).toEqual({ answered: false, usage: null });
+    expect(conversations.get(conversation.id).status).toBe("idle");
+    expect(KEEP_WARM_PROMPT.length).toBeGreaterThan(0);
+  });
 
   test("excludes conversations started by a plugin's tool from keeping the prompt cache warm", () => {
     const { store, conversations, internals, openSession } = serviceWithWarmProfile();

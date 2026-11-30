@@ -315,7 +315,7 @@ function ProfileEditor({
     bypassPermissions,
     askMode,
     ...(harness === "claude" && !idleCompaction && { idleCompaction: false }),
-    ...(harness === "claude" && keepCacheWarm && { keepCacheWarm: true }),
+    ...(keepCacheWarm && { keepCacheWarm: true }),
     color,
     pluginSettings,
     pluginsOff,
@@ -571,12 +571,10 @@ function ProfileEditor({
               <span>{words.idleCompaction}</span>
             </label>
           )}
-          {harness === "claude" && (
-            <label className="checkbox" data-hint={hints.profileKeepCacheWarm}>
-              <input type="checkbox" aria-label={words.keepCacheWarmLabel} checked={keepCacheWarm} onChange={(event) => set({ keepCacheWarm: event.target.checked })} />
-              <span>{words.keepCacheWarm}</span>
-            </label>
-          )}
+          <label className="checkbox" data-hint={harness === "claude" ? hints.profileKeepCacheWarm : hints.profileKeepCacheWarmOther}>
+            <input type="checkbox" aria-label={words.keepCacheWarmLabel} checked={keepCacheWarm} onChange={(event) => set({ keepCacheWarm: event.target.checked })} />
+            <span>{words.keepCacheWarm}</span>
+          </label>
         </div>
         {pluginsTabHasRows && (
           <div {...panelOf("plugins")}>
