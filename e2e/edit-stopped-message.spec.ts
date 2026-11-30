@@ -45,8 +45,8 @@ async function stopWhileWorking(page: Page, task: string, meanwhile = () => {}) 
   api.hold();
   await sendMessage(page, task);
   await expect(page.locator(".composer:visible .stop")).toBeVisible();
-  await expect(userMessages(page).last()).toHaveText(task);
-  await expect.poll(() => api.held.includes(task), { timeout: 60_000 }).toBe(true);
+  await expect(userMessages(page).last()).toContainText(task.split("\n")[0]!);
+  await expect.poll(() => api.held.some((entry) => entry.includes(task)), { timeout: 60_000 }).toBe(true);
   meanwhile();
   await composer(page).press("Escape");
   await waitForTurnToEnd(page);
@@ -104,4 +104,40 @@ test("Esc keeps the stopped message, and the edit goes out as a new message afte
   await waitForTurnToEnd(page);
   await expect(userMessages(page)).toHaveText(["First task", "Paint it blue", "Paint it green", "Paint it yellow"]);
   expect(historyOf("Paint it yellow")).toContain("Paint it green");
+});
+
+test("↑ after stopping a multi-line or long message fits its lines and scrolls the caret into view at once", async ({ page }) => {
+  test.setTimeout(300_000);
+  await signIn(page, host);
+  await page.locator(".workspace li").first().click();
+  await page.locator(".conversation-title").first().click();
+  await expect(composer(page)).toBeVisible();
+
+  const threeLines = "Line one\nLine two\nLine three";
+  await stopWhileWorking(page, threeLines);
+  await composer(page).focus();
+  await composer(page).press("ArrowUp");
+  await expect(composer(page)).toHaveValue(threeLines);
+  await expect.poll(() =>
+    composer(page).evaluate((box: HTMLTextAreaElement) => ({
+      rows: box.rows,
+      fits: box.clientHeight >= box.scrollHeight,
+      caret: box.selectionStart,
+    })),
+  ).toEqual({ rows: 3, fits: true, caret: threeLines.length });
+
+  await composer(page).press("Escape");
+  await composer(page).fill("");
+
+  const longMessage = Array.from({ length: 14 }, (_, i) => `Stopped line ${i + 1}`).join("\n");
+  await stopWhileWorking(page, longMessage);
+  await composer(page).focus();
+  await composer(page).press("ArrowUp");
+  await expect(composer(page)).toHaveValue(longMessage);
+  await expect.poll(() =>
+    composer(page).evaluate((box: HTMLTextAreaElement) => ({
+      caretAtEnd: box.selectionStart === box.value.length && box.selectionEnd === box.value.length,
+      scrolledToEnd: box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2,
+    })),
+  ).toEqual({ caretAtEnd: true, scrolledToEnd: true });
 });

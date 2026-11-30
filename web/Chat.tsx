@@ -78,6 +78,7 @@ import { hints, statusHints } from "./hints.ts";
 import { formatNumber, locale, t } from "./i18n/index.ts";
 import { useMentionMenu } from "./MentionMenu.tsx";
 import { usePromptHistory } from "./PromptHistory.ts";
+import { revealPlainBoxText } from "./plain-box-reveal.ts";
 import { TemplateFinder, TemplatePicker } from "./PromptTemplates.tsx";
 import { useSlashCommandMenu } from "./SlashCommandMenu.tsx";
 import { noSuggestions } from "./SuggestionList.tsx";
@@ -2109,6 +2110,15 @@ function Composer({
   const queued = conversation.queuedMessages;
   const command = commandIn(text);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const messageBox = useMessageBox();
+  const [placedByCode, setPlacedByCode] = useState(0);
+  const revealPlainBox = () => {
+    if (messageBox === "plain") setPlacedByCode((count) => count + 1);
+  };
+  useLayoutEffect(() => {
+    if (!placedByCode || !textarea.current) return;
+    revealPlainBoxText(textarea.current, document.activeElement === textarea.current);
+  }, [placedByCode]);
   useWordsFromTabs(conversation.id, setText, textarea);
   const composerHeight = useComposerHeight();
   const images = useComposerImages(conversation.id, text, setText, textarea);
@@ -2188,6 +2198,7 @@ function Composer({
   };
   const insertTemplate = (message: string) => {
     setText((current) => joinDrafts(current, message));
+    revealPlainBox();
     closeTemplates();
   };
   const select = (range: TextRange) =>
@@ -2236,6 +2247,7 @@ function Composer({
     remove(message);
     const restoredText = images.restore(message.text, message.imageIds);
     setText((current) => joinDrafts(current, restoredText));
+    revealPlainBox();
     textarea.current?.focus();
   };
   const afterTurnFor = (event: KeyboardEvent<HTMLTextAreaElement>) => !canSteer || (enterWhileBusy === "after-turn") !== event.altKey;
@@ -2260,11 +2272,11 @@ function Composer({
       images.replace(content.attachments);
       setText(content.text);
       setCaret(content.text.length);
+      revealPlainBox();
       stoppedEdit.recalled(recalled);
     },
   });
   const suggestions = history.showing ? noSuggestions : slashCommands.menu ? slashCommands : mentions;
-  const messageBox = useMessageBox();
   const placeholder = busy
     ? stopStage === "force"
       ? words.composer.notResponding
