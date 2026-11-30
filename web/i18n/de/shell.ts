@@ -131,6 +131,7 @@ export const shell: Messages["shell"] = {
     profileModeApplies: "Der Berechtigungsmodus ihres Profils gilt weiter",
     workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `Neue Unterhaltungen beginnen hier mit einem Profil, das nicht in der Sandbox laufen kann. ${why}`,
+    switchedDefaultProfile: (profile) => `Neue Unterhaltungen beginnen jetzt mit ${profile}, da dieses Profil in der Sandbox laufen kann.`,
     startOn: "Neue Unterhaltungen beginnen mit",
     pickProfile: "Profil wählen",
     noProfileRuns: "Keines deiner Profile kann in der Sandbox laufen. Ein Claude-Code-Profil, das sich mit einem API-Schlüssel oder einem CLAUDE_CODE_OAUTH_TOKEN anmeldet, kann es, und ebenso ein pi-Profil, dessen Modell die models.json von pi mit einem Schlüssel einrichtet.",

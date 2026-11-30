@@ -137,6 +137,7 @@ export const shell = {
     profileModeApplies: "Their profile's permission mode still applies",
     workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why: string) => `New conversations here start on a profile that can't run in the sandbox. ${why}`,
+    switchedDefaultProfile: (profile: string) => `New conversations now start on ${profile}, which can run in the sandbox.`,
     startOn: "Start new conversations on",
     pickProfile: "Pick a profile",
     noProfileRuns: "None of your profiles can run in the sandbox. A Claude Code profile that signs in with an API key or a CLAUDE_CODE_OAUTH_TOKEN can, and so can a pi profile whose model pi's models.json sets up with a key.",

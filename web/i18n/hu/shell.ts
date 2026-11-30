@@ -125,6 +125,7 @@ export const shell: Messages["shell"] = {
     profileModeApplies: "A profiljuk engedélyezési módja továbbra is érvényes",
     workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `Az új beszélgetések itt egy olyan profilon indulnak, amely nem futhat a sandboxban. ${why}`,
+    switchedDefaultProfile: (profile) => `Az új beszélgetések mostantól a(z) ${profile} profilon indulnak, amely futhat a sandboxban.`,
     startOn: "Az új beszélgetések profilja",
     pickProfile: "Válassz profilt",
     noProfileRuns: "Egyik profil sem futhat a sandboxban. Egy API-kulccsal vagy CLAUDE_CODE_OAUTH_TOKEN értékkel bejelentkező Claude Code-profil futhat benne, és egy olyan pi-profil is, amelynek a modelljét a pi models.json fájlja kulccsal állítja be.",

@@ -150,6 +150,7 @@ export function WorkspaceSandboxDialog({
 }) {
   const check = useWorkspaceSandboxCheck(workspace, profiles);
   const [bringingIn, setBringingIn] = useState(false);
+  const [switchedTo, setSwitchedTo] = useState<string | null>(null);
   const [page, setPage] = useState<SandboxPage>("general");
   const own = ownConversations(workspace, conversations);
   const inSandbox = own.filter(({ outsideSandbox }) => !outsideSandbox);
@@ -162,9 +163,21 @@ export function WorkspaceSandboxDialog({
     id: `workspace-${workspace.id}`,
     setting: workspace.sandbox,
     check,
-    send: (sandbox) => connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn }),
+    send: (sandbox) => {
+      connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn });
+      if (sandbox.on && !workspace.sandbox.on && check?.startsOn && check.profilesThatRun.length === 1) {
+        const only = profiles.find(({ id }) => id === check.profilesThatRun[0]);
+        if (only) {
+          connection.send({ type: "workspace.set-default-launch", workspaceId: workspace.id, launch: { harness: only.harness, profileId: only.id } });
+          setSwitchedTo(only.id);
+        }
+      } else if (!sandbox.on) {
+        setSwitchedTo(null);
+      }
+    },
     startsAfresh,
   });
+  const switchedProfile = switchedTo && !check?.startsOn && workspace.defaultLaunch.profileId === switchedTo ? profiles.find(({ id }) => id === switchedTo) : undefined;
   const { shown, saved, pending, pendingOrigin } = control;
   const id = `workspace-${workspace.id}`;
 
@@ -240,6 +253,11 @@ export function WorkspaceSandboxDialog({
         />
         {!warningInPage && warning}
         {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
+        {switchedProfile && (
+          <p className="hint workspace-sandbox-switched-profile" role="status">
+            {words.switchedDefaultProfile(launchLabel({ harness: switchedProfile.harness, profileId: switchedProfile.id }, profiles))}
+          </p>
+        )}
         {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
         {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
         <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={profileName(profiles)} countOf={t.rooms.approvalPosition} homeDir={homeDir} unknownAgent={words.anAgentHere} />

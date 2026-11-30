@@ -1221,6 +1221,20 @@ test("turned off, the workspace's conversations start afresh on this computer on
   const where = page.getByRole("dialog", { name: "Where conversations work in project" });
   await expect(where.getByRole("radio", { name: /A worktree of their own/ })).toBeChecked();
   await expect(where.getByRole("radio", { name: /A worktree of their own/ })).toBeEnabled();
+  await where.getByRole("button", { name: "Cancel" }).click();
+
+  await test.step("turning the sandbox on switches a refused default profile automatically when exactly one profile can run there", async () => {
+    await card.getByLabel("Agent", { exact: true }).selectOption({ label: "Coder · Codex" });
+    const reopen = await openSandboxOf(page, card, "project");
+    await expect(reopen.locator(".workspace-sandbox-starts-on")).toBeVisible();
+    await sandboxSwitch(reopen).check();
+    await expect(reopen.locator(".workspace-sandbox-switched-profile")).toHaveText("New conversations now start on Builder · Claude Code, which can run in the sandbox.");
+    await expect(reopen.locator(".workspace-sandbox-starts-on")).toHaveCount(0);
+    await expect(card.locator(".agent-chip-label")).toHaveText("Builder · Claude Code");
+    await sandboxSwitch(reopen).uncheck();
+    await expect(sandboxSwitch(reopen)).not.toBeChecked();
+    await reopen.getByRole("button", { name: "Done" }).click();
+  });
 });
 
 test("turned on, the workspace's sandbox leaves its conversations on this computer unless brought in, new ones start in it marked in the sidebar, and one moves in and out from its mark", async ({ page }) => {

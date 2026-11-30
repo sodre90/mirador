@@ -124,6 +124,7 @@ export const shell: Messages["shell"] = {
     profileModeApplies: "它们配置的权限模式仍然适用",
     workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `这里的新对话会以一个无法在沙箱中运行的配置开始。${why}`,
+    switchedDefaultProfile: (profile) => `新对话现在会以 ${profile} 开始，该配置可在沙箱中运行。`,
     startOn: "新对话使用的配置",
     pickProfile: "选择一个配置",
     noProfileRuns: "你的配置都无法在沙箱中运行。用 API 密钥或 CLAUDE_CODE_OAUTH_TOKEN 登录的 Claude Code 配置可以；模型由 pi 的 models.json 用密钥配置的 pi 配置也可以。",

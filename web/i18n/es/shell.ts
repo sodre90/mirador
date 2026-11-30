@@ -131,6 +131,7 @@ export const shell: Messages["shell"] = {
     profileModeApplies: "El modo de permisos de su perfil sigue aplicándose",
     workFreelyMeaning: workFreelyInTheWorkspacesSandbox,
     startsOnRefused: (why) => `Las conversaciones nuevas de aquí empiezan con un perfil que no puede ejecutarse en el sandbox. ${why}`,
+    switchedDefaultProfile: (profile) => `Las conversaciones nuevas ahora empiezan con ${profile}, que puede ejecutarse en el sandbox.`,
     startOn: "Empezar las conversaciones nuevas con",
     pickProfile: "Elige un perfil",
     noProfileRuns: "Ninguno de tus perfiles puede ejecutarse en el sandbox. Un perfil de Claude Code que inicie sesión con una clave de API o un CLAUDE_CODE_OAUTH_TOKEN sí puede, y también un perfil de pi cuyo modelo configure con una clave el models.json de pi.",
