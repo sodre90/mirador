@@ -19,11 +19,22 @@ const flat: SelectOption = {
 };
 
 describe("choices", () => {
-  test("flat options are grouped by the provider before the slash", () => {
+  test("flat options are grouped by the provider before the slash, with or without spaces around it", () => {
     expect(choiceGroups(flat).map(({ name, choices }) => [name, choices.map(({ label }) => label)])).toEqual([
       ["Hugging Face", ["Kimi K3", "GLM-5"]],
       ["Anthropic", ["Claude Opus 5.5"]],
       ["", ["Local model"]],
+    ]);
+    const spaced: SelectOption = {
+      ...flat,
+      options: [
+        { value: "e2e/scripted", name: "E2E / Scripted" },
+        { value: "spare/spare-1", name: "Spare / Spare model 1" },
+      ],
+    };
+    expect(choiceGroups(spaced)).toEqual([
+      { name: "E2E", choices: [{ value: "e2e/scripted", label: "Scripted", name: "E2E / Scripted", description: null }] },
+      { name: "Spare", choices: [{ value: "spare/spare-1", label: "Spare model 1", name: "Spare / Spare model 1", description: null }] },
     ]);
   });
 

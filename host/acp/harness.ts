@@ -34,6 +34,41 @@ const ASYNC_TASK_STOP_METHOD = "_session/async_task/stop";
  * a background task's update never reaches a handler registered on `session/update`; those ride on this method.
  */
 const ASYNC_TASK_UPDATE_METHOD = "_session/async_task/update";
+/** opencode 2.4+ sends child-session status and updates on this notification once the client asks for `opencode/child-session-updates`. */
+const OPENCODE_CHILD_UPDATE_METHOD = "opencode/session/child_update";
+
+interface OpencodeChildUpdate {
+  rootSessionId?: unknown;
+  childSessionId?: unknown;
+  parentSessionId?: unknown;
+  depth?: unknown;
+  title?: unknown;
+  type?: unknown;
+  update?: unknown;
+}
+
+function forwardOpencodeChildUpdate(params: OpencodeChildUpdate, listener: HarnessListener) {
+  if (typeof params.rootSessionId !== "string") return;
+  if (typeof params.childSessionId === "string") listener.onSubagentSession?.(params.rootSessionId, params.childSessionId);
+  if (params.type !== "update" || typeof params.update !== "object" || params.update === null) return;
+  const update = params.update as acp.SessionUpdate;
+  const withChildMeta =
+    typeof params.childSessionId === "string" && !update._meta?.["opencode/child-session"]
+      ? {
+          ...update,
+          _meta: {
+            ...update._meta,
+            "opencode/child-session": {
+              id: params.childSessionId,
+              ...(typeof params.parentSessionId === "string" && { parentID: params.parentSessionId }),
+              ...(typeof params.depth === "number" && { depth: params.depth }),
+              ...(typeof params.title === "string" && { title: params.title }),
+            },
+          },
+        }
+      : update;
+  listener.onSessionUpdate({ sessionId: params.rootSessionId, update: withChildMeta });
+}
 
 const sessionUpdateOf = (message: acp.AnyMessage): unknown =>
   "method" in message && message.method === acp.methods.client.session.update
@@ -92,6 +127,9 @@ const spawnAgent = (program: string, args: string[], environment: Record<string,
  */
 const commandOutputCapability = (harness: HarnessId) => (harness === "codex" ? { terminal_output: true } : {});
 
+/** opencode 2.4+ sends child-session updates only to a client that opts in here. */
+const opencodeChildSessionCapability = (harness: HarnessId) => (harness === "opencode" ? { "opencode/child-session-updates": true } : {});
+
 /** Codex asks its questions as forms, which Mirador shows as canvas questions. Claude Code reads the capability too, so it alone hears of it. */
 const formQuestionsCapability = (harness: HarnessId): Pick<acp.ClientCapabilities, "elicitation"> => (harness === "codex" ? { elicitation: { form: {} } } : {});
 
@@ -130,6 +168,7 @@ export interface AgentLaunch {
 
 export interface HarnessListener {
   onSessionUpdate(notification: acp.SessionNotification): void;
+  onSubagentSession?(rootSessionId: string, childSessionId: string): void;
   onPermissionRequest(request: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse>;
   onElicitationRequest(request: acp.CreateElicitationRequest, signal: AbortSignal): Promise<acp.CreateElicitationResponse>;
   onExit(harness: HarnessProcess, gone: AgentGone): void;
@@ -361,6 +400,9 @@ export class HarnessProcess {
       .onNotification(ASYNC_TASK_UPDATE_METHOD, (params) => params as { sessionId: string; update: object }, (ctx) =>
         this.listener.onSessionUpdate({ sessionId: ctx.params.sessionId, update: ctx.params.update as acp.SessionUpdate }),
       )
+      .onNotification(OPENCODE_CHILD_UPDATE_METHOD, (params) => (typeof params === "object" && params !== null ? (params as OpencodeChildUpdate) : {}), (ctx) =>
+        forwardOpencodeChildUpdate(ctx.params, this.listener),
+      )
       .onRequest(acp.methods.client.session.requestPermission, (ctx) =>
         this.listener.onPermissionRequest(ctx.params, ctx.signal),
       )
@@ -416,7 +458,11 @@ export class HarnessProcess {
             ...formQuestionsCapability(this.spec.id),
             // Claude Code's background tasks come as session updates only to a client that claims the AIR asyncTasks
             // capability; an agent that knows no `_meta` ignores it.
-            _meta: { jetbrains: { air: { version: 1, capabilities: ["asyncTasks"] } }, ...commandOutputCapability(this.spec.id) },
+            _meta: {
+              jetbrains: { air: { version: 1, capabilities: ["asyncTasks"] } },
+              ...commandOutputCapability(this.spec.id),
+              ...opencodeChildSessionCapability(this.spec.id),
+            },
           },
           clientInfo: { name: "mirador", version: MIRADOR_VERSION },
         }),

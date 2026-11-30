@@ -3982,6 +3982,10 @@ export class ConversationService {
         : onThisComputer,
       {
         onSessionUpdate: (notification) => this.handleSessionUpdate(notification),
+        onSubagentSession: (rootSessionId, childSessionId) => {
+          const conversationId = this.sessions.conversationOf(rootSessionId);
+          if (conversationId) this.subagentSessions.record(childSessionId, conversationId);
+        },
         onPermissionRequest: (request, signal) => this.handlePermissionRequest(request, signal),
         onElicitationRequest: (request, signal) => this.handleElicitationRequest(request, signal),
         onExit: (process) => this.handleHarnessExit(process),

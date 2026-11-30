@@ -16,15 +16,15 @@ export interface ChoiceGroup {
   choices: Choice[];
 }
 
-/** opencode lists every provider's models flat, as "Provider/Model"; the provider becomes the group. */
+/** opencode lists every provider's models flat, as "Provider/Model" or "Provider / Model"; the provider becomes the group. */
 function groupedByNamePrefix(options: SessionConfigSelectOption[]): ChoiceGroup[] {
   const groups = new Map<string, Choice[]>();
   options.forEach((option) => {
     const { value, description } = option;
     const name = nameWithPrice(option);
     const separator = name.indexOf("/");
-    const group = separator > 0 ? name.slice(0, separator) : "";
-    const label = separator > 0 ? name.slice(separator + 1) : name;
+    const group = separator > 0 ? name.slice(0, separator).trim() : "";
+    const label = group ? name.slice(separator + 1).trim() : name;
     groups.set(group, [...(groups.get(group) ?? []), { value, label, name, description: description ?? null }]);
   });
   return [...groups].map(([name, choices]) => ({ name, choices }));

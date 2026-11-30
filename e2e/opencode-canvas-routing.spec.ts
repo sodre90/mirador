@@ -64,7 +64,9 @@ test("each opencode conversation on one agent gets its own canvas calls, and its
   await expect(subagent.locator(".subagent-work .tool")).toHaveCount(1);
   await expect(subagent.locator(".subagent-work .message.agent")).toHaveCount(1);
   const subagentReply = ((await subagent.locator(".subagent-work .message.agent").textContent()) ?? "").trim();
-  await expect(page.locator(".timeline:visible .message.agent:not(.subagent-work .message)").filter({ hasText: subagentReply })).toHaveText(/^Tool result: <subagent /);
+  await expect(page.locator(".timeline:visible .message.agent:not(.subagent-work .message)").filter({ hasText: subagentReply })).toHaveText(
+    /^(?:Tool result: <subagent |Echo: <background-result kind="subagent" )/,
+  );
 });
 
 const roomComposer = (page: Page, room: string) => page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });

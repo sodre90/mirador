@@ -51,7 +51,7 @@ test("an opencode conversation asks for permission in the browser and uses the c
   await expect(page.locator(".chat-header:visible .conversation-settings-toggle")).toHaveAttribute("data-agent", "opencode");
   await expect((await conversationSettings(page)).getByLabel("Profile", { exact: true }).locator("option:checked")).toHaveText(PROFILE);
   const modelPicker = page.getByRole("button", { name: "Model", exact: true });
-  await expect(modelPicker).toHaveText("e2e/Scripted");
+  await expect(modelPicker).toHaveText(/^(?:e2e\/|E2E \/ )Scripted$/);
   const modelPill = page.locator(".config.picker:visible");
   await modelPill.hover();
   expect(await modelPill.evaluate((element) => getComputedStyle(element).backgroundColor), "the pill highlights while its list is closed").not.toBe("rgba(0, 0, 0, 0)");
@@ -72,11 +72,11 @@ test("an opencode conversation asks for permission in the browser and uses the c
   await expect(choices.getByRole("option")).toHaveCount(2);
   await expect(choices.getByRole("group", { name: "Spare" }).getByRole("option", { name: "Spare model 17" })).toBeVisible();
   await search.fill("scripted");
-  await expect(choices.getByRole("group", { name: "e2e" }).getByRole("option", { name: "Scripted", selected: true })).toBeVisible();
+  await expect(choices.getByRole("group", { name: /^e2e$/i }).getByRole("option", { name: "Scripted", selected: true })).toBeVisible();
   await search.press("Enter");
   await expect(search).toHaveCount(0);
   await expect(modelPicker).toBeFocused();
-  await expect(modelPicker).toHaveText("e2e/Scripted");
+  await expect(modelPicker).toHaveText(/^(?:e2e\/|E2E \/ )Scripted$/);
 
   await sendMessage(page, "RUN echo e2e-bash-output");
   const permission = page.locator(".permission.pending");
