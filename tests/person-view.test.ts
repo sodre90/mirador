@@ -47,8 +47,91 @@ describe("an error of a room agent, for a person who reads its work", () => {
 });
 
 describe("a user message in a room agent's thread, for a person who reads its work", () => {
-  test("drops stored imageIds that only the owner's image route can serve, while keeping the message itself", () => {
-    const sent: ConversationEvent = { type: "user-message", text: "Check this", imageIds: ["img-1", "img-2"], roomMessageId: "m-1" };
-    expect(seenByPeople(sent)).toEqual({ type: "user-message", text: "Check this", roomMessageId: "m-1" });
+  test("drops stored imageIds and owner-only metadata while keeping the message itself", () => {
+    const sent: ConversationEvent = {
+      type: "user-message",
+      text: "Check this",
+      authorId: "p-1",
+      imageIds: ["img-1", "img-2"],
+      checkpoint: "deadbeef1234",
+      attachedCommandIds: ["cmd-1"],
+      attachedRevertIds: ["rev-1"],
+      broughtTaskId: "bt-1",
+      roomMessageId: "m-1",
+    };
+    expect(seenByPeople(sent)).toEqual({ type: "user-message", text: "Check this", authorId: "p-1", roomMessageId: "m-1" });
+  });
+});
+
+describe("eventSeen allow-list for room collaborators and approvers", () => {
+  test("strips the owner's ! command events and their output", () => {
+    const commandEvents: ConversationEvent[] = [
+      { type: "user-command", commandId: "c1", command: "printenv", authorId: "owner" },
+      { type: "user-command-output", commandId: "c1", stream: "stdout", text: "SECRET_TOKEN=hunter2\n" },
+      { type: "user-command-ended", commandId: "c1", exitCode: 0 },
+      { type: "user-command-dropped", commandIds: ["c1"] },
+    ];
+    expect(commandEvents.map(seenByPeople)).toEqual([null, null, null, null]);
+  });
+
+  test("strips owner-only host, profile, update, checkpoint and session events", () => {
+    const ownerOnly: ConversationEvent[] = [
+      { type: "files-kept", turnSeq: 1, checkpoint: "a1b2c3d4e5f6" },
+      {
+        type: "job-wait-ended",
+        wait: { id: "jw-1", job: { kind: "process", pid: 4242 }, sshHost: "admin@prod.internal", message: "done", resume: true, since: 1 },
+        end: "ended",
+      },
+      { type: "update-available", harness: "claude", installed: "1.0.0", latest: "1.1.0", command: "/Users/owner/.local/bin/claude update" },
+      {
+        type: "profile-changed",
+        profileName: "Work",
+        agent: "claude",
+        from: { profileId: "p-secret", profileName: "Personal Secret Profile", harness: "pi" },
+      },
+      { type: "revert", revertId: "r-1", toSeq: 1, restored: 2, removed: 0 },
+      { type: "login-ended", signedIn: true },
+      { type: "sandbox-sign-in-ended", signedIn: true },
+      { type: "acp", update: { sessionUpdate: "available_commands_update", availableCommands: [] } },
+      { type: "acp", update: { sessionUpdate: "session_info_update", title: "Private title" } },
+      { type: "acp", update: { sessionUpdate: "config_option_update", configOptions: [] } },
+      { type: "acp", update: { sessionUpdate: "usage_update", size: 100, used: 50 } },
+    ];
+    expect(ownerOnly.map(seenByPeople)).toEqual(ownerOnly.map(() => null));
+  });
+
+  test("strips commandIds from steered-messages-returned while keeping message seqs", () => {
+    expect(seenByPeople({ type: "steered-messages-returned", seqs: [3, 4], commandIds: ["c1"] })).toEqual({
+      type: "steered-messages-returned",
+      seqs: [3, 4],
+    });
+  });
+
+  test("passes legitimate agent work events through", () => {
+    const chunk: ConversationEvent = { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } } };
+    const thought: ConversationEvent = { type: "acp", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking..." } } };
+    const toolCall: ConversationEvent = { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read file", status: "in_progress" } };
+    const toolUpdate: ConversationEvent = { type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" } };
+    const plan: ConversationEvent = { type: "acp", update: { sessionUpdate: "plan", entries: [{ content: "Fix bug", priority: "high", status: "in_progress" }] } };
+    const perm: ConversationEvent = {
+      type: "permission",
+      permissionId: "perm-1",
+      toolCall: { toolCallId: "t2", title: "Run tests" },
+      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+    };
+    const resolved: ConversationEvent = { type: "permission-resolved", permissionId: "perm-1", optionId: "allow" };
+    const turnEnd: ConversationEvent = { type: "turn-end", stopReason: "end_turn", toolCalls: 2, filesEdited: 1, model: "opus", costSoFar: { amount: 1, currency: "USD" } };
+
+    expect(seenByPeople(chunk)).toEqual(chunk);
+    expect(seenByPeople(thought)).toEqual(thought);
+    expect(seenByPeople(toolCall)).toEqual(toolCall);
+    expect(seenByPeople(toolUpdate)).toEqual(toolUpdate);
+    expect(seenByPeople(plan)).toEqual(plan);
+    expect(seenByPeople(perm)).toEqual(perm);
+    expect(seenByPeople(resolved)).toEqual(resolved);
+    expect(seenByPeople(turnEnd)).toEqual({ type: "turn-end", stopReason: "end_turn", toolCalls: 2, filesEdited: 1 });
+    expect(seenByPeople({ type: "context-cleared" })).toEqual({ type: "context-cleared" });
+    expect(seenByPeople({ type: "agent-reloaded" })).toEqual({ type: "agent-reloaded" });
+    expect(seenByPeople({ type: "usage-limit-wait-stopped" })).toEqual({ type: "usage-limit-wait-stopped" });
   });
 });

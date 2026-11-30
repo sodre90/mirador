@@ -114,8 +114,17 @@ const MEASURES_SEEN = ["startedAt", "toolCalls", "filesEdited"] as const;
 const measuresSeen = (spend: Partial<Record<(typeof MEASURES_SEEN)[number], number>>) =>
   Object.fromEntries(MEASURES_SEEN.flatMap((measure) => (spend[measure] === undefined ? [] : [[measure, spend[measure]]])));
 
-/** What an agent's session tells of its own state, which is the owner's: its commands, its title and its model choices. */
-const OWNERS_SESSION_STATE = new Set(["available_commands_update", "session_info_update", "config_option_update"]);
+/** The ACP updates of an agent's work that a person reading it may see; session state, quotas and model choices stay the owner's. */
+const WORK_SESSION_UPDATES = new Set<Extract<ConversationEvent, { type: "acp" }>["update"]["sessionUpdate"]>([
+  "user_message_chunk",
+  "agent_message_chunk",
+  "agent_thought_chunk",
+  "tool_call",
+  "tool_call_update",
+  "plan",
+  "current_mode_update",
+  "notice",
+]);
 
 type ConversationError = Extract<ConversationEvent, { type: "error" }>;
 
@@ -132,23 +141,65 @@ function errorSeen(event: ConversationError): ConversationError | null {
   return endsTurn ? { type: "error", message: englishProblem(TURN_NOT_STARTED), problem: TURN_NOT_STARTED, endsTurn, ...measuresSeen(event) } : null;
 }
 
+type EventView<K extends ConversationEvent["type"]> = (event: Extract<ConversationEvent, { type: K }>) => ConversationEvent | null;
+
+const EVENT_HIDDEN = () => null;
+
 /**
- * An event of a room agent's conversation as a person who reads its work sees it: none of the session's own state, a
- * turn's end or failure without what it took, and of a turn that could not start only that; null for one they don't see.
+ * Every event kind a conversation can hold, explicitly allowed (with only the fields safe for room collaborators and
+ * approvers) or hidden. A new ConversationEvent kind missing here does not compile.
+ */
+const EVENT_VIEWS: { [K in ConversationEvent["type"]]: EventView<K> } = {
+  "user-message": ({ text, authorId, fromScript, fromMirador, fromPlugin, roomMessageId }) => ({
+    type: "user-message",
+    text,
+    ...(authorId !== undefined && { authorId }),
+    ...(fromScript && { fromScript }),
+    ...(fromMirador && { fromMirador }),
+    ...(fromPlugin !== undefined && { fromPlugin }),
+    ...(roomMessageId !== undefined && { roomMessageId }),
+  }),
+  acp: (event) => (WORK_SESSION_UPDATES.has(event.update.sessionUpdate) ? { type: "acp", update: event.update } : null),
+  permission: ({ permissionId, toolCall, options, edits }) => ({
+    type: "permission",
+    permissionId,
+    toolCall,
+    options,
+    ...(edits !== undefined && { edits }),
+  }),
+  "permission-resolved": ({ permissionId, optionId }) => ({ type: "permission-resolved", permissionId, optionId }),
+  "turn-end": (event) => ({
+    type: "turn-end",
+    stopReason: event.stopReason,
+    ...(event.cutShortByRestart && { cutShortByRestart: true }),
+    ...measuresSeen(event),
+  }),
+  error: errorSeen,
+  "steered-messages-returned": ({ seqs }) => ({ type: "steered-messages-returned", seqs }),
+  "context-cleared": () => ({ type: "context-cleared" }),
+  "agent-reloaded": () => ({ type: "agent-reloaded" }),
+  "usage-limit-wait-stopped": () => ({ type: "usage-limit-wait-stopped" }),
+  "files-kept": EVENT_HIDDEN,
+  "user-command": EVENT_HIDDEN,
+  "user-command-output": EVENT_HIDDEN,
+  "user-command-ended": EVENT_HIDDEN,
+  "user-command-dropped": EVENT_HIDDEN,
+  "profile-changed": EVENT_HIDDEN,
+  "update-available": EVENT_HIDDEN,
+  "login-ended": EVENT_HIDDEN,
+  "sandbox-sign-in-ended": EVENT_HIDDEN,
+  revert: EVENT_HIDDEN,
+  "job-wait-ended": EVENT_HIDDEN,
+};
+
+/**
+ * An event of a room agent's conversation as a person who reads its work sees it: only explicitly allow-listed agent
+ * work events and fields, excluding the owner's ! commands, checkpoints, session state, and host-specific notices.
  */
 export function eventSeen(stored: StoredEvent): StoredEvent | null {
-  const { event } = stored;
-  if (event.type === "acp" && OWNERS_SESSION_STATE.has(event.update.sessionUpdate)) return null;
-  if (event.type === "user-message" && event.imageIds?.length) {
-    const { imageIds: _omitted, ...rest } = event;
-    return { ...stored, event: rest };
-  }
-  if (event.type === "turn-end") return { ...stored, event: { type: "turn-end", stopReason: event.stopReason, ...(event.cutShortByRestart && { cutShortByRestart: true }), ...measuresSeen(event) } };
-  if (event.type === "error") {
-    const error = errorSeen(event);
-    return error && { ...stored, event: error };
-  }
-  return stored;
+  const view = EVENT_VIEWS[stored.event.type] as EventView<ConversationEvent["type"]> | undefined;
+  const seen = view ? view(stored.event) : null;
+  return seen === null ? null : { seq: stored.seq, at: stored.at, event: seen };
 }
 
 const eventsSeen = (events: StoredEvent[]) => events.flatMap((event) => eventSeen(event) ?? []);
