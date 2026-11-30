@@ -3,7 +3,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { HERE_PATH } from "../addresses.ts";
 import { APP_MEDIA_PATH } from "../../shared/apps.ts";
 import { canvasAssetsOriginOnLoopback } from "../../shared/protocol.ts";
-import { PDFJS_PATHS, PDFJS_ROOT } from "../../shared/pdf-page.ts";
+import { PDFJS_CMAP_MODULE_SUFFIX, PDFJS_CMAPS_PATH, PDFJS_PATHS, PDFJS_ROOT } from "../../shared/pdf-page.ts";
 import { CANVAS_SHELL_PAGE, CANVAS_SHELL_PATH, canvasShellPolicy, CAPTURE_LIBRARY_PATH, shellPolicyAskedFor } from "../../shared/canvas-document.ts";
 
 const packageDir = (name: string) => dirname(Bun.resolveSync(`${name}/package.json`, import.meta.dir));
@@ -29,6 +29,16 @@ const corsHeaders = { "Access-Control-Allow-Origin": "*", "Cache-Control": "publ
 
 /** Not cached: after an update, the panel and the shell it writes into must speak the same version. The policy names the address each request came in on, so it is per request. */
 const shellHeaders = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" };
+
+const pdfjsCmapsDir = join(packageDir("pdfjs-dist"), "cmaps");
+const PDFJS_CMAP_NAME = /^[A-Za-z0-9_-]+\.bcmap$/;
+
+/** A pdf.js Adobe CMap requested as a JS module (`/pdfjs/cmaps/<name>.bcmap.mjs`), resolved to its `.bcmap` file on disk. */
+export function resolvePdfCmap(pathname: string): string | null {
+  if (!pathname.startsWith(PDFJS_CMAPS_PATH) || !pathname.endsWith(PDFJS_CMAP_MODULE_SUFFIX)) return null;
+  const name = pathname.slice(PDFJS_CMAPS_PATH.length, -PDFJS_CMAP_MODULE_SUFFIX.length);
+  return PDFJS_CMAP_NAME.test(name) ? join(pdfjsCmapsDir, name) : null;
+}
 
 export function resolveAsset(pathname: string): string | null {
   if (singleFiles[pathname]) return singleFiles[pathname];
@@ -76,6 +86,15 @@ export function serveCanvasAssets(port: number, { certificate = null, knownOrigi
         const media = appMediaFile(pathname);
         if (!media || !(await Bun.file(media).exists())) return new Response("not found", { status: 404, headers: corsHeaders });
         return new Response(Bun.file(media), { headers: appMediaHeaders });
+      }
+      const cmap = resolvePdfCmap(pathname);
+      if (cmap) {
+        const file = Bun.file(cmap);
+        if (!(await file.exists())) return new Response("not found", { status: 404, headers: corsHeaders });
+        const encoded = Buffer.from(await file.arrayBuffer()).toString("base64");
+        return new Response(`export default ${JSON.stringify(encoded)};\n`, {
+          headers: { ...corsHeaders, "Content-Type": "text/javascript; charset=utf-8" },
+        });
       }
       const file = resolveAsset(pathname);
       if (!file || !(await Bun.file(file).exists())) return new Response("not found", { status: 404, headers: corsHeaders });

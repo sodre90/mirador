@@ -6,7 +6,7 @@
  * coverage reports of their tests.
  */
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
-import { join, normalize, relative } from "node:path";
+import { join, normalize, relative, sep } from "node:path";
 
 /** What host/canvas/assets.ts serves of mermaid, with what resolving the package and its licence need. */
 export const MERMAID_FILES_KEPT = ["package.json", "LICENSE", "dist/mermaid.min.js"];
@@ -23,7 +23,16 @@ export const PDFJS_FILES_KEPT = [
   "wasm/LICENSE_PDFJS_JBIG2",
   "wasm/LICENSE_PDFJS_OPENJPEG",
 ];
-const FILES_KEPT: Record<string, string[]> = { mermaid: MERMAID_FILES_KEPT, "pdfjs-dist": PDFJS_FILES_KEPT };
+/** Folders of pdf.js kept whole: Adobe CMaps and their licence, served on demand as JS modules. */
+export const PDFJS_FOLDERS_KEPT = ["cmaps"];
+interface KeptInPackage {
+  files: string[];
+  folders?: string[];
+}
+const FILES_KEPT: Record<string, KeptInPackage> = {
+  mermaid: { files: MERMAID_FILES_KEPT },
+  "pdfjs-dist": { files: PDFJS_FILES_KEPT, folders: PDFJS_FOLDERS_KEPT },
+};
 const SERVED_AS_FILES = Object.keys(FILES_KEPT);
 const UNSERVED_FOLDERS = ["three/src"];
 const NEVER_LOADED = /\.(js|mjs|cjs|css|ts|mts|cts)\.map$|\.d\.[mc]?ts$/;
@@ -96,10 +105,14 @@ function removeEmptyFolders(folder: string) {
     .forEach((each) => readdirSync(each).length === 0 && rmdirSync(each));
 }
 
-function keepOnly(folder: string, kept: string[]) {
-  const keptPaths = kept.map(normalize);
+function keepOnly(folder: string, { files, folders = [] }: KeptInPackage) {
+  const keptPaths = files.map(normalize);
+  const keptFolders = folders.map((each) => normalize(each) + sep);
   filesUnder(folder)
-    .filter((file) => !keptPaths.includes(relative(folder, file)))
+    .filter((file) => {
+      const path = relative(folder, file);
+      return !keptPaths.includes(path) && !keptFolders.some((prefix) => path.startsWith(prefix));
+    })
     .forEach((file) => rmSync(file));
 }
 

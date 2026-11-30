@@ -47,6 +47,30 @@ function pdfOf(pages: number, { encrypted = false } = {}) {
   return `${text}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R${encryption} >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
+/** A real PDF whose CJK text uses a non-embedded CID font (STSong-Light + UniGB-UTF16-H), which needs Adobe CMaps. */
+function cjkPdf(words: string) {
+  const hex = [...words].map((character) => character.codePointAt(0)!.toString(16).padStart(4, "0").toUpperCase()).join("");
+  const content = `0 g BT /F1 48 Tf 72 600 Td <${hex}> Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+    "<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UTF16-H /DescendantFonts [5 0 R] >>",
+    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /FontDescriptor 7 0 R /DW 1000 >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "<< /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [-250 -143 1000 889] /ItalicAngle 0 /Ascent 889 /Descent -143 /CapHeight 737 /StemV 91 >>",
+  ];
+  let text = "%PDF-1.4\n";
+  const offsets = objects.map((body, index) => {
+    const at = text.length;
+    text += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = text.length;
+  const entries = offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
+  return `${text}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
+
 const HOSTILE_PAGE = `<h1>A page of the workspace</h1><pre id="result"></pre><script>
   const attempts = { parent: () => parent.document.title, storage: () => localStorage.length, cookie: () => document.cookie };
   const result = Object.entries(attempts).map(([name, attempt]) => { try { attempt(); return name + " reached"; } catch { return name + " refused"; } });
@@ -55,7 +79,7 @@ const HOSTILE_PAGE = `<h1>A page of the workspace</h1><pre id="result"></pre><sc
   });
 </script>`;
 
-const FILES = ["notes.txt", "app.ts", "README.md", "shot.png", "logo.svg", "page.html", "plan.pdf", "locked.pdf", "broken.pdf", "data.bin", "run.jar", "run.sh", "docs.d"];
+const FILES = ["notes.txt", "app.ts", "README.md", "shot.png", "logo.svg", "page.html", "plan.pdf", "invoice.pdf", "locked.pdf", "broken.pdf", "data.bin", "run.jar", "run.sh", "docs.d"];
 
 function writeFiles() {
   mkdirSync(inProject("docs.d"), { recursive: true });
@@ -66,6 +90,7 @@ function writeFiles() {
   writeFileSync(inProject("shot.png"), PNG_2X2);
   writeFileSync(inProject("logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><script>parent.document.title = "reached"</script><rect width="40" height="20" fill="red"/></svg>');
   writeFileSync(inProject("plan.pdf"), pdfOf(30));
+  writeFileSync(inProject("invoice.pdf"), cjkPdf("你好世界"));
   writeFileSync(inProject("locked.pdf"), pdfOf(1, { encrypted: true }));
   writeFileSync(inProject("broken.pdf"), "%PDF-1.4\nnothing that is a PDF\n");
   writeFileSync(inProject("data.bin"), new Uint8Array([0, 1, 2, 3, 0, 255]));
@@ -315,7 +340,9 @@ test("an HTML file shows in the sealed frame, where its script reaches neither t
 test("a PDF shows its pages as they come into view, fits the width, zooms, and says why when it cannot show", async () => {
   const page = await openConversation(phone);
   const problems: string[] = [];
-  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  page.on("console", (message) => {
+    if (message.type() === "error" || (message.type() === "warning" && message.text().includes("translateFont"))) problems.push(message.text());
+  });
   await follow(page, "plan.pdf");
   const pdf = shownFile(page).locator("iframe").contentFrame();
   const pages = pdf.locator(".page");
@@ -359,8 +386,6 @@ test("a PDF shows its pages as they come into view, fits the width, zooms, and s
     await expect(pdf.locator("#count")).toHaveText(/Page (29|30) of 30/);
   });
 
-  expect(problems).toEqual([]);
-
   await test.step("its link again shows it as it is now", async () => {
     writeFileSync(inProject("plan.pdf"), pdfOf(2));
     await link(page, "plan.pdf").click();
@@ -368,6 +393,13 @@ test("a PDF shows its pages as they come into view, fits the width, zooms, and s
     await expect(pages.first().locator(".textLayer")).toHaveText("Hello page 1");
     writeFileSync(inProject("plan.pdf"), pdfOf(30));
   });
+
+  await test.step("one with a non-embedded CJK font keeps its text", async () => {
+    await follow(page, "invoice.pdf");
+    await expect(pages.first().locator(".textLayer")).toHaveText("你好世界");
+  });
+
+  expect(problems).toEqual([]);
 
   await test.step("one with a password, or that is none, says so and can be downloaded", async () => {
     await follow(page, "locked.pdf");

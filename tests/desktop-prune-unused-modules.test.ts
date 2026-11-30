@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
-import { MERMAID_FILES_KEPT, packagesOnlyServedAsFiles, PDFJS_FILES_KEPT, pruneUnusedModules } from "../desktop/scripts/prune-unused-modules.ts";
-import { resolveAsset } from "../host/canvas/assets.ts";
-import { PDFJS_PATHS } from "../shared/pdf-page.ts";
+import { dirname, join, relative, sep } from "node:path";
+import { MERMAID_FILES_KEPT, packagesOnlyServedAsFiles, PDFJS_FILES_KEPT, PDFJS_FOLDERS_KEPT, pruneUnusedModules } from "../desktop/scripts/prune-unused-modules.ts";
+import { resolveAsset, resolvePdfCmap } from "../host/canvas/assets.ts";
+import { PDFJS_CMAPS_PATH, PDFJS_CMAP_MODULE_SUFFIX, PDFJS_PATHS } from "../shared/pdf-page.ts";
 
 const stage = mkdtempSync(join(tmpdir(), "mirador-prune-"));
 const modules = join(stage, "node_modules");
@@ -24,7 +24,7 @@ beforeEach(() => {
   installed("mermaid", { "@mermaid-js/parser": "1", khroma: "2", "shared-helper": "1" });
   ["LICENSE", "README.md", "dist/mermaid.min.js", "dist/mermaid.js", "dist/mermaid.min.js.map", "dist/chunks/flowchart.mjs"].forEach((file) => write(`node_modules/mermaid/${file}`));
   write("node_modules/pdfjs-dist/package.json", JSON.stringify({ name: "pdfjs-dist", optionalDependencies: { "@napi-rs/canvas": "1" } }));
-  [...PDFJS_FILES_KEPT.filter((file) => file !== "package.json"), "README.md", "build/pdf.mjs", "legacy/build/pdf.mjs", "legacy/build/pdf.worker.min.mjs.map", "wasm/openjpeg.wasm", "cmaps/78-H.bcmap"].forEach((file) =>
+  [...PDFJS_FILES_KEPT.filter((file) => file !== "package.json"), "README.md", "build/pdf.mjs", "legacy/build/pdf.mjs", "legacy/build/pdf.worker.min.mjs.map", "wasm/openjpeg.wasm", "cmaps/78-H.bcmap", "cmaps/LICENSE", "standard_fonts/FoxitFixed.pfb"].forEach((file) =>
     write(`node_modules/pdfjs-dist/${file}`),
   );
   write("node_modules/@napi-rs/canvas/package.json", JSON.stringify({ name: "@napi-rs/canvas", optionalDependencies: { "@napi-rs/canvas-linux-x64-gnu": "1" } }));
@@ -60,12 +60,13 @@ test("the packages only mermaid and pdf.js need are their own dependencies that 
   ]);
 });
 
-test("pruning keeps of pdf.js only its served files and the licences that go with them", () => {
+test("pruning keeps of pdf.js only its served files, its Adobe CMaps and the licences that go with them", () => {
   pruneUnusedModules(stage);
 
   PDFJS_FILES_KEPT.forEach((kept) => expect(present(`pdfjs-dist/${kept}`)).toBe(true));
   expect(PDFJS_FILES_KEPT).toContain("LICENSE");
-  ["pdfjs-dist/README.md", "pdfjs-dist/build", "pdfjs-dist/legacy/build/pdf.mjs", "pdfjs-dist/wasm/openjpeg.wasm", "pdfjs-dist/cmaps", "@napi-rs"].forEach((gone) => expect(present(gone)).toBe(false));
+  ["pdfjs-dist/cmaps/78-H.bcmap", "pdfjs-dist/cmaps/LICENSE"].forEach((kept) => expect(present(kept)).toBe(true));
+  ["pdfjs-dist/README.md", "pdfjs-dist/build", "pdfjs-dist/legacy/build/pdf.mjs", "pdfjs-dist/wasm/openjpeg.wasm", "pdfjs-dist/standard_fonts", "@napi-rs"].forEach((gone) => expect(present(gone)).toBe(false));
 });
 
 test("pruning keeps mermaid's served file and what the rest of the app needs, and drops sources, maps, types and the links left dead", () => {
@@ -103,5 +104,7 @@ test("every file the canvas serves from a pruned package survives pruning", () =
 
   expect(MERMAID_FILES_KEPT.map((file) => join("mermaid", file))).toContain(servedFromModules("/mermaid.min.js"));
   PDFJS_PATHS.forEach((pathname) => expect(PDFJS_FILES_KEPT.map((file) => join("pdfjs-dist", file))).toContain(servedFromModules(pathname)));
+  const cmapFile = relative(appModules, resolvePdfCmap(`${PDFJS_CMAPS_PATH}UniGB-UTF16-H.bcmap${PDFJS_CMAP_MODULE_SUFFIX}`)!);
+  expect(PDFJS_FOLDERS_KEPT.some((folder) => cmapFile.startsWith(join("pdfjs-dist", folder) + sep))).toBe(true);
   ["/three/build/three.module.js", "/three/addons/controls/OrbitControls.js"].forEach((pathname) => expect(servedFromModules(pathname)).not.toStartWith("three/src/"));
 });

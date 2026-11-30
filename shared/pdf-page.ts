@@ -7,6 +7,9 @@ export const PDFJS_ROOT = "/pdfjs/";
 const LIBRARY_PATH = `${PDFJS_ROOT}legacy/build/pdf.min.mjs`;
 const WORKER_PATH = `${PDFJS_ROOT}legacy/build/pdf.worker.min.mjs`;
 const DECODERS_PATH = `${PDFJS_ROOT}wasm/`;
+/** Where the canvas assets serve Adobe CMap files as JS modules, one `<name>.bcmap.mjs` per `.bcmap`. */
+export const PDFJS_CMAPS_PATH = `${PDFJS_ROOT}cmaps/`;
+export const PDFJS_CMAP_MODULE_SUFFIX = ".mjs";
 
 /** A canvas page fetches nothing, so it takes the decoders as modules rather than as WebAssembly. */
 export const PDFJS_PATHS = [LIBRARY_PATH, WORKER_PATH, `${DECODERS_PATH}jbig2_nowasm_fallback.js`, `${DECODERS_PATH}openjpeg_nowasm_fallback.js`];
@@ -162,9 +165,29 @@ const SCRIPT = `
     }
   };
 
+  class CMapModules {
+    constructor({ cMapUrl }) {
+      this.cMapUrl = cMapUrl;
+    }
+    async fetch({ kind, filename }) {
+      if (kind !== "cMapUrl" || !/^[A-Za-z0-9_-]+\\.bcmap$/.test(filename)) throw new Error("Not served: " + filename);
+      const { default: encoded } = await import(this.cMapUrl + filename + ".mjs");
+      return Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+    }
+  }
+
   const show = async (bytes) => {
     const pdfjs = await libraries;
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(bytes), wasmUrl: decodersUrl, useWasm: false, useWorkerFetch: false, useSystemFonts: true }).promise;
+    const pdf = await pdfjs.getDocument({
+      data: new Uint8Array(bytes),
+      wasmUrl: decodersUrl,
+      cMapUrl: cmapsUrl,
+      cMapPacked: true,
+      BinaryDataFactory: CMapModules,
+      useWasm: false,
+      useWorkerFetch: false,
+      useSystemFonts: true,
+    }).promise;
     const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
     width = roomWidth();
     pages = Array.from({ length: pdf.numPages }, (_, index) => {
@@ -222,12 +245,13 @@ export function pdfPage(assetsOrigin: string, itemId: string, words: PdfPageWord
     libraryUrl: `${assetsOrigin}${LIBRARY_PATH}`,
     workerUrl: `${assetsOrigin}${WORKER_PATH}`,
     decodersUrl: `${assetsOrigin}${DECODERS_PATH}`,
+    cmapsUrl: `${assetsOrigin}${PDFJS_CMAPS_PATH}`,
   };
   const button = (id: string, label: string, text: string) => `<button type="button" id="${id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${escapeHtml(text)}</button>`;
   return `<style>${STYLE}</style>
 <header><span id="count"></span>${button("zoom-out", words.zoomOut, "−")}<output id="level"></output>${button("zoom-in", words.zoomIn, "+")}${button("fit-width", words.fitWidth, words.fitWidth)}</header>
 <main id="pages" tabindex="0"><p id="note">${escapeHtml(words.loading)}</p></main>
 <script type="module">
-  const { source, itemId, words, libraryUrl, workerUrl, decodersUrl } = ${inScript(given)};
+  const { source, itemId, words, libraryUrl, workerUrl, decodersUrl, cmapsUrl } = ${inScript(given)};
 ${SCRIPT}</script>`;
 }
