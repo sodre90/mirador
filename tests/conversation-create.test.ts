@@ -224,3 +224,16 @@ test("keeps a worktree's app state when uncommitted files keep the worktree", as
   expect(store.listOpenApps()).toEqual([]);
   expect(store.appStorage("wt1", "counter")).toEqual({ zoom: "2" });
 });
+
+test("a conversation deleted takes away what its sandbox asks you about its connections", () => {
+  const store = storeWithConversation();
+  const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) });
+  const files = { deleteConversation: () => {} };
+  const conversations = new ConversationService(store, new Hub(), config, {} as never, files as never, files as never, new SystemNotifications(store, new Hub()));
+  const left: string[][] = [];
+  conversations.followsNetworkAsksOf({ conversationsAsking: () => new Set(), conversationsLeft: (conversationIds) => void left.push(conversationIds) });
+
+  conversations.delete("c1");
+
+  expect(left).toEqual([["c1"]]);
+});

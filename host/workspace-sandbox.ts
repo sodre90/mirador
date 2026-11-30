@@ -116,6 +116,7 @@ export class WorkspaceSandboxes {
     const moving = [conversationId, ...this.store.sideChatsOf(conversationId)];
     this.conversations.startAfreshUnderNewSetup(moving, { stopsTurn: true });
     if (sandboxed) moving.forEach((id) => this.terminals.closeAgentPrograms(id));
+    else this.sandboxes.conversationsLeft(moving);
   }
 
   /** What the workspace's sandbox reaches besides the model and Mirador, while it is on: from now on, in sessions under way too. */

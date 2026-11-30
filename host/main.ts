@@ -397,6 +397,7 @@ const sandboxControl: SandboxControl = {
     networkQuestions.reachChanged(owner, undefined);
     return sandboxes.ownerLeft(owner);
   },
+  conversationsLeft: (conversationIds) => networkQuestions.conversationsLeft(conversationIds),
   ownerGone: (owner) => {
     sandboxFolders.ownerGone(owner);
     networkQuestions.reachChanged(owner, undefined);

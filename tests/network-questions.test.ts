@@ -128,6 +128,20 @@ describe("the owner's questions about places a sandbox's connection was refused"
     expect(questions.all()).toEqual([]);
   });
 
+  test("a conversation that leaves its sandbox takes its own away, and its connections are looked at again", async () => {
+    const { questions, told } = questionsWith();
+    const own = questions.held(OWNER, C1, asked("a.test"), "closed", "a.test");
+    const other = questions.held(OWNER, { conversationId: "c2", broughtAgent: null }, asked("a.test"), "closed", "a.test");
+    const brought = questions.held(roomSandbox("r1"), { conversationId: null, broughtAgent: "mias-coder" }, asked("a.test"), "closed", "a.test");
+    questions.conversationsLeft(["c1"]);
+    expect(await own).toBe("reach-changed");
+    expect(await settled(other)).toBe("waiting");
+    expect(await settled(brought)).toBe("waiting");
+    expect(questions.all().map(({ conversationId }) => conversationId)).toEqual(["c2", null]);
+    expect(told.changed.at(-1)).toEqual(["c1"]);
+    expect([...questions.conversationsAsking()]).toEqual(["c2"]);
+  });
+
   test("an agent brought into the room asks for itself, apart from the room's conversations", async () => {
     const { questions } = questionsWith();
     const brought = { conversationId: null, broughtAgent: "mias-coder" };

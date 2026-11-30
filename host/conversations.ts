@@ -303,9 +303,11 @@ const NO_BROUGHT_TASKS: BroughtTaskRules = { conversationsHoldingTasks: () => ne
 /** What the sandboxes' web proxies ask the owner: the conversations with a connection held for their answer. */
 export interface NetworkAsks {
   conversationsAsking(): ReadonlySet<string>;
+  /** The conversations are gone: what they asked goes with them. */
+  conversationsLeft(conversationIds: string[]): void;
 }
 
-const NO_NETWORK_ASKS: NetworkAsks = { conversationsAsking: () => new Set() };
+const NO_NETWORK_ASKS: NetworkAsks = { conversationsAsking: () => new Set(), conversationsLeft: () => {} };
 
 type TurnFailure = Extract<TurnOutcome, { error: string }>;
 
@@ -2000,6 +2002,7 @@ export class ConversationService {
     const workspace = this.store.findWorkspace(conversation.workspaceId);
     this.store.deleteConversation(conversationId);
     this.broughtTasks.settleLost(conversationId);
+    this.networkAsks.conversationsLeft([conversationId]);
     this.images.deleteConversation(conversationId);
     this.droppedFiles.deleteConversation(conversationId);
     this.hub.broadcast({ type: "conversation.deleted", conversationId });

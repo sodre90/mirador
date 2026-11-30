@@ -538,6 +538,42 @@ test("turned on, the workspace's sandbox is set up with its progress shown, in a
     await expect(ofTheSandbox.locator(".sandbox-network-activity")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Done" }).click();
   });
+
+  /** A new conversation of the sandbox, whose one turn ended, and its mark in the sidebar while a connection of it waits for the owner. */
+  const sandboxedConversationWithATurn = async () => {
+    const conversationId = await startConversation(page);
+    await sendMessage(page, "FOLDER");
+    await waitForTurnToEnd(page);
+    return { conversationId, needsYou: page.locator(`.workspace li[data-reorder-id="${conversationId}"] .waiting-pill`, { hasText: "Needs you" }) };
+  };
+  const connectFrom = (conversationId: string, place: string) => answerThroughTheProxy(`CONNECT ${place} HTTP/1.1\r\n${asking(conversationId)}\r\n`);
+
+  await test.step("moved out of the sandbox while a connection of it waits for the owner, the conversation asks no longer, and the connection is refused as the sandbox's no longer", async () => {
+    const { conversationId, needsYou } = await sandboxedConversationWithATurn();
+    const question = page.locator(".timeline:visible .turn-network-question");
+    const waiting = connectFrom(conversationId, "moved.test:443");
+    await expect(question.locator("code")).toHaveText("moved.test");
+    await expect(needsYou).toHaveCount(1);
+    await headerMark.click();
+    await page.getByRole("menu", { name: "Where this conversation's agent runs" }).getByRole("menuitemcheckbox", { name: "Run in the sandbox" }).click();
+    await page.getByRole("alertdialog", { name: "Where this conversation's agent runs" }).getByRole("button", { name: "Move it out" }).click();
+    expect(await waiting).toBe("HTTP/1.1 403 Forbidden");
+    await expect(question).toHaveCount(0);
+    await expect(needsYou).toHaveCount(0);
+  });
+
+  await test.step("deleted while a connection of it waits for the owner, the conversation takes its question along, and the connection is refused as the sandbox's no longer", async () => {
+    const { conversationId, needsYou } = await sandboxedConversationWithATurn();
+    const waiting = connectFrom(conversationId, "deleted.test:443");
+    await expect(needsYou).toHaveCount(1);
+    const row = page.locator(`.workspace li[data-reorder-id="${conversationId}"]`);
+    const deleteButton = row.getByRole("button", { name: "Delete conversation" });
+    await row.hover();
+    await deleteButton.click();
+    await deleteButton.click();
+    await expect(row).toHaveCount(0);
+    expect(await waiting).toBe("HTTP/1.1 403 Forbidden");
+  });
 });
 
 test("a change to an agent config file is put back and held in the conversation it happened in, and on the workspace, until the owner allows or discards it", async ({ page }) => {

@@ -111,6 +111,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
   const preparedFor: string[][] = [];
   const networkTold: string[] = [];
   const leftBy: string[] = [];
+  const leftSandbox: string[][] = [];
   const control: SandboxControl = {
     ...NO_SANDBOX_CONTROL,
     availability: () => sandboxes.availability(),
@@ -121,12 +122,13 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
     ownerGone: (owner) => sandboxes.ownerGone(owner),
     ownerLeft: async (owner) => void leftBy.push(ownerKey(owner)),
     networkChanged: (owner) => void networkTold.push(`${ownerKey(owner)} ${store.findWorkspace(owner.id)!.sandbox.network}`),
+    conversationsLeft: (conversationIds) => void leftSandbox.push(conversationIds),
   };
   const agentTabsClosed: string[] = [];
   const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversations, { closeAgentPrograms: (conversationId) => void agentTabsClosed.push(conversationId) });
   workspaceSandboxes.keepsSandboxesWith(control);
   const turnFailure = (conversationId: string) => store.listEvents(conversationId).findLast(({ event }) => event.type === "error" && event.endsTurn)?.event as { problem?: HostProblem } | undefined;
-  return { store, hub, config, conversations, conversationsOnThisHost, launcher, sandboxes, workspaceSandboxes, agentTabsClosed, claude, project, other, turnFailure, preparedFor, networkTold, leftBy };
+  return { store, hub, config, conversations, conversationsOnThisHost, launcher, sandboxes, workspaceSandboxes, agentTabsClosed, claude, project, other, turnFailure, preparedFor, networkTold, leftBy, leftSandbox };
 }
 
 type Inside = {
@@ -895,7 +897,7 @@ test("turned on bringing its conversations in, a workspace's sandbox takes each 
 });
 
 test("one conversation moves into its workspace's sandbox and out again, starting afresh each time, while the others go on in their sessions", async () => {
-  const { store, conversations, workspaceSandboxes, launcher, agentTabsClosed } = sandboxedWorkspace(NO_SANDBOX);
+  const { store, conversations, workspaceSandboxes, launcher, agentTabsClosed, leftSandbox } = sandboxedWorkspace(NO_SANDBOX);
   const shared = fakeAgent();
   inside(conversations).agentProcesses.set("builder", shared.agent);
   const moving = conversations.create("w1", BUILDER);
@@ -911,8 +913,10 @@ test("one conversation moves into its workspace's sandbox and out again, startin
   await conversations.send(moving.id, "go on");
   expect(store.listEventsOfTypes(moving.id, ["context-cleared"])).toHaveLength(1);
   expect(launcher.agents.length).toBeGreaterThan(0);
+  expect(leftSandbox).toEqual([]);
 
   workspaceSandboxes.setConversationSandboxed(moving.id, false);
+  expect(leftSandbox).toEqual([[moving.id]]);
   const turnsBefore = shared.prompts();
   await conversations.send(moving.id, "back here");
   expect(shared.prompts()).toBe(turnsBefore + 1);

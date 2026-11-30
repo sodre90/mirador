@@ -45,6 +45,8 @@ export interface SandboxControl {
   turnEnded(owner: SandboxOwner): Promise<void>;
   /** What the sandbox reaches changed, as stored: what it may reach no longer is cut off. */
   networkChanged(owner: SandboxOwner): void;
+  /** The conversations' agents work in the sandbox no longer, moved out to this computer: what they asked of it goes. */
+  conversationsLeft(conversationIds: string[]): void;
 }
 
 export const NO_SANDBOX_CONTROL: SandboxControl = {
@@ -62,6 +64,7 @@ export const NO_SANDBOX_CONTROL: SandboxControl = {
   stopBrought: async () => {},
   turnEnded: async () => {},
   networkChanged: () => {},
+  conversationsLeft: () => {},
 };
 
 /**

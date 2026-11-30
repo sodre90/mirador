@@ -83,6 +83,15 @@ export class NetworkQuestions {
     [...this.asking].filter(([, { question }]) => isOf(question, owner) && (!setting?.on || reachLetsThrough(setting, question))).forEach(([key]) => this.settle(key, "reach-changed"));
   }
 
+  /**
+   * The conversations work in their sandbox no longer, moved out of it or deleted: their questions go, and the
+   * connections waiting on them are looked at again, as no longer the sandbox's to ask for.
+   */
+  conversationsLeft(conversationIds: string[]) {
+    const leaving = new Set(conversationIds);
+    [...this.asking].filter(([, { question }]) => question.conversationId !== null && leaving.has(question.conversationId)).forEach(([key]) => this.settle(key, "reach-changed"));
+  }
+
   all(): NetworkQuestion[] {
     return [...this.asking.values()].map(({ question }) => question);
   }
