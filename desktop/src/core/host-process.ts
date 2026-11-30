@@ -30,20 +30,21 @@ export function spawnOwnedHost(
 ) {
   if (platform === "win32") {
     const env = { ...process.env, ...overrides, [HOST_RELAUNCH.restartExitCode]: String(HOST_RESTART_EXIT_CODE) };
-    const host = spawnHost([bun, HOST_ENTRY], { cwd: hostDirectory, env, windowsHide: true }, logPath);
-    host.on("exit", (exitCode) => exitCode === HOST_RESTART_EXIT_CODE && restartRequested());
+    const host = spawnHost([bun, HOST_ENTRY], { cwd: hostDirectory, env, windowsHide: true }, logPath, { unref: false });
+    if (host.exitCode === HOST_RESTART_EXIT_CODE) restartRequested();
+    else host.once("exit", (exitCode) => exitCode === HOST_RESTART_EXIT_CODE && restartRequested());
     return host.pid!;
   }
-  return spawnHost(hostArgv(shell, bun, overrides, hostDirectory), { cwd: hostDirectory, detached: true }, logPath).pid!;
+  return spawnHost(hostArgv(shell, bun, overrides, hostDirectory), { cwd: hostDirectory, detached: true }, logPath, { unref: true }).pid!;
 }
 
-function spawnHost(argv: string[], options: SpawnOptions, logPath: string) {
+function spawnHost(argv: string[], options: SpawnOptions, logPath: string, { unref }: { unref: boolean }) {
   mkdirSync(dirname(logPath), { recursive: true });
   const log = openSync(logPath, "a");
   const [executable, ...args] = argv;
   const child = spawn(executable!, args, { ...options, stdio: ["ignore", log, log] });
   child.on("error", () => {});
-  child.unref();
+  if (unref) child.unref();
   closeSync(log);
   if (child.pid === undefined) throw new Error(`Could not start the host in ${options.cwd}. Check "hostDirectory" and "bun" in desktop.json.`);
   return child;
