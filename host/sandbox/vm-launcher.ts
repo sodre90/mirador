@@ -155,7 +155,10 @@ export interface VmLauncher {
   runOnce(run: ThrowawayRun, timeoutMs: number): Promise<{ exitCode: number; output: string }>;
   /** Starts the VM, once its first process says it is ready; throws SandboxNotReady where it does not get there. */
   start(plan: VmPlan): Promise<void>;
-  /** The process on this computer that runs the agent in its VM, its stdin, stdout and signals the agent's. */
+  /**
+   * The process on this computer that runs the agent in its VM, its stdin and stdout the agent's, lasting as long as the
+   * agent does: a signal sent to it may end it, but never reaches the agent.
+   */
   agentProcess(agent: AgentInVm): Pick<AgentLaunch, "command" | "environment">;
   /** Runs a command in the VM as this user, dropped as an agent is, reading `input`: its exit code and stdout. */
   runAsAgent(vm: string, user: string, command: string[], input: string, timeoutMs: number): Promise<{ exitCode: number; stdout: string }>;

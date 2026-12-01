@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -47,6 +47,7 @@ import { startCanvasSocket, type SandboxCanvas } from "./canvas-socket.ts";
 import { guardMounts, MANIFEST_FOLDER_IN_VM, RAW_FOLDERS_IN_VM, SOCKETS_IN_VM, unprotected, type GuardedFolder } from "./guard.ts";
 import { guardPlanOf, partsNamedFrom, sandboxRefusalOf, withMoreParts, type GuardPlan, type MiradorPlaces, type NamedByGit } from "./guarded-workspace.ts";
 import { HeldFiles, HeldFilesRefused, type HeldSandbox } from "./held-files.ts";
+import { AGENT_RUN_VARIABLE } from "./in-vm/end-run.ts";
 import type { PlacesPutBack, PlacesRequest } from "./in-vm/held-places.ts";
 import { agentCheck, agentVerdictIn, baseCheck, CHECK_TIMEOUT_MS, verdictIn } from "./base-check.ts";
 import { lastLineOf } from "./container-cli.ts";
@@ -70,6 +71,8 @@ export const MODEL_RELAY_PORT = 7702;
 
 const IN_VM_SCRIPTS = join(import.meta.dir, "in-vm");
 const PUT_BACK_WITHIN_MS = 30_000;
+/** How long ending an agent's run in its VM may take: what the harness waits for it, at most, before it kills the agent's process regardless. */
+const END_RUN_WITHIN_MS = 5_000;
 
 /** Claude Code took about 600 MiB after a short turn; two agents at once fit in this. */
 const VM_MEMORY = "3G";
@@ -734,13 +737,16 @@ export class Sandboxes {
     if (this.tooManyHeldFor(owner, brought)) throw new SandboxNotReady({ kind: "too-many-held-changes", most: HELD_CHANGES_MOST });
   }
 
-  private launchedIn(vm: SandboxVm, process: Pick<AgentInVm, "workingDirectory" | "environment" | "command">): AgentLaunch {
-    const started = this.launcher.agentProcess({ vm: vm.name, user: AGENT_USER, ...process });
+  /** Its run marked in its environment, so that it is ended in the VM with all it started there, alone of the VM's agents. */
+  private launchedIn(vm: SandboxVm, { environment, ...process }: Pick<AgentInVm, "workingDirectory" | "environment" | "command">): AgentLaunch {
+    const run = randomUUID();
+    const started = this.launcher.agentProcess({ vm: vm.name, user: AGENT_USER, ...process, environment: { ...environment, [AGENT_RUN_VARIABLE]: run } });
     vm.agents += 1;
     clearTimeout(vm.stopTimer);
     let gone = false;
     return {
       ...started,
+      endInside: () => this.endRunInVm(vm, run),
       gone: () => {
         if (gone) return;
         gone = true;
@@ -748,6 +754,12 @@ export class Sandboxes {
       },
       goneAs: () => vm.stoppedAs,
     };
+  }
+
+  /** Ends the agent's run in its VM as the agents' user, the one user there allowed to signal them. */
+  private async endRunInVm(vm: SandboxVm, run: string) {
+    const ended = await this.launcher.runAsAgent(vm.name, AGENT_USER, [BUN_IN_VM, `${SCRIPTS_IN_VM}/end-run.ts`, run], "", END_RUN_WITHIN_MS);
+    if (ended.exitCode !== 0) console.error(`could not end an agent's run in the sandbox ${vm.name}: exit ${ended.exitCode}`);
   }
 
   private oneLaunchAtATime<T>(owner: SandboxOwner, launch: () => Promise<T>): Promise<T> {

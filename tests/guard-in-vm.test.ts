@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { NO_REACH, roomSandbox, type SandboxFolder } from "../shared/sandbox.ts";
+import { isSandboxKind, NO_REACH, roomSandbox, type SandboxFolder } from "../shared/sandbox.ts";
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { linuxEnginesHere } from "../host/sandbox/engines.ts";
@@ -12,8 +12,9 @@ import { UNWATCHED } from "./unwatched-network.ts";
 
 /**
  * A sandbox's guard in a real VM, started as Mirador starts one: with Apple's `container` on a Mac, in a container of
- * rootless Podman on Linux, or of the engine MIRADOR_SANDBOX names there, such as `docker`. Opted into, as it sets the
- * sandbox up on this computer first, its base image and tools:
+ * rootless Podman on Linux, or of the engine MIRADOR_SANDBOX names there, such as `docker`, the one of its engines
+ * MIRADOR_SANDBOX_ENGINE chooses where there are several, such as `podman` beside krun's `podman-krun`. Opted into, as it
+ * sets the sandbox up on this computer first, its base image and tools:
  * `MIRADOR_SANDBOX_VM_E2E=1 bun test tests/guard-in-vm.test.ts --timeout 60000`.
  */
 const optedIn = process.env.MIRADOR_SANDBOX_VM_E2E === "1";
@@ -84,7 +85,8 @@ function sandboxHere() {
     runtimeChanged: () => {},
     places: { home: scratch, dataDir: join(scratch, "mirador-data"), checkout: "/nonexistent-checkout", computersOwn: [] },
   };
-  const launcher = process.platform === "linux" ? linuxEnginesHere(process.env.MIRADOR_SANDBOX, null, path).launcher : AppleContainer.here(undefined, path);
+  const chosen = process.env.MIRADOR_SANDBOX_ENGINE;
+  const launcher = process.platform === "linux" ? linuxEnginesHere(process.env.MIRADOR_SANDBOX, isSandboxKind(chosen) ? chosen : null, path).launcher : AppleContainer.here(undefined, path);
   const sandboxes = new Sandboxes(launcher, host, 10 * 60_000);
   const launch = (agent: string[]) =>
     sandboxes.launch({
@@ -125,6 +127,11 @@ const read = (path) => { try { return fs.readFileSync(path, "utf8"); } catch { r
 const told = (path) => Object.fromEntries(read(path).split("\\n").map((line) => line.split(/:\\s+/)).filter(([name]) => /^(Uid|Gid|Groups|Cap...|NoNewPrivs)$/.test(name)));
 const pids = fs.readdirSync("/proc").filter((name) => /^\\d+$/.test(name));
 console.log(JSON.stringify(pids.map((pid) => ({ pid: Number(pid), name: read("/proc/" + pid + "/comm").trim(), command: read("/proc/" + pid + "/cmdline").replaceAll("\\0", " ").trim(), threads: fs.readdirSync("/proc/" + pid + "/task").map((thread) => told("/proc/" + pid + "/task/" + thread + "/status")) }))));
+`;
+/** The command line of each process of the VM, one a line. */
+const COMMANDS = `
+const commandOf = (pid) => { try { return fs.readFileSync("/proc/" + pid + "/cmdline", "utf8").replaceAll("\\0", " ").trim(); } catch { return ""; } };
+console.log(fs.readdirSync("/proc").filter((name) => /^\\d+$/.test(name)).map(commandOf).join("\\n"));
 `;
 interface ProcessInVm {
   pid: number;
@@ -245,6 +252,36 @@ describe.skipIf(!optedIn)("a sandbox's guard, in a real VM", () => {
     for (const file of [".git/config", "vendor/lib/.git/config", "CLAUDE.md", "pkg/CLAUDE.md", ".claude/settings.json"]) expect(readFileSync(at(file), "utf8"), file).not.toContain("planted");
     expect([".claude/planted", ".git/hooks/post-checkout", "pkg/.git"].filter((path) => existsSync(at(path)))).toEqual([]);
     expect(readdirSync(at("src")).filter((name) => name.startsWith("planted"))).toEqual(["planted"]);
+  });
+
+  test("ends an agent stopped while wedged, with what it started, where no signal of its process reaches, and leaves another agent there be", async () => {
+    const wedged = (seconds: number) => ["bash", "-c", `trap '' TERM; sleep ${seconds} & while :; do sleep 1; done`];
+    const started = async (seconds: number) => {
+      const launched = await sandbox.launch(wedged(seconds));
+      return { launched, process: Bun.spawn(launched.command, { env: launched.environment, stdin: "pipe", stdout: "ignore", stderr: "ignore" }) };
+    };
+    const commandsInVm = async () => (await sandbox.asAgent(["bun", "-e", COMMANDS])).stdout.split("\n");
+    const runningOf = async (seconds: number) => (await commandsInVm()).filter((command) => command.includes(`sleep ${seconds}`));
+    const stopped = await started(4101);
+    const other = await started(4102);
+    for (const giveUpAt = Date.now() + SHOWN_WITHIN_MS; Date.now() < giveUpAt && ((await runningOf(4101)).length < 2 || (await runningOf(4102)).length < 2); ) await Bun.sleep(100);
+    expect([(await runningOf(4101)).length, (await runningOf(4102)).length]).toEqual([2, 2]);
+
+    stopped.process.stdin.end();
+    stopped.process.kill("SIGKILL");
+    await stopped.process.exited;
+    await Bun.sleep(500);
+    expect(await runningOf(4101)).toHaveLength(2);
+
+    const ending = Date.now();
+    await stopped.launched.endInside!();
+    expect(Date.now() - ending).toBeLessThan(5_000);
+    expect([(await runningOf(4101)).length, (await runningOf(4102)).length]).toEqual([0, 2]);
+
+    await other.launched.endInside!();
+    expect(await Promise.race([other.process.exited, Bun.sleep(5_000).then(() => "still running")])).not.toBe("still running");
+    expect(await runningOf(4102)).toEqual([]);
+    [stopped, other].forEach(({ launched }) => launched.gone!());
   });
 
   test("leaves the owner's own work as it was: git there runs nothing an agent made, and nothing of the guard stays once the VM stopped", async () => {

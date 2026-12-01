@@ -17,8 +17,10 @@ const PRELAUNCH_TIMEOUT_MS = 60_000;
 const INITIALIZE_TIMEOUT_MS = 60_000;
 const PRELAUNCH_OUTPUT_IN_ERRORS = 600;
 const FORCE_KILL_GRACE_MS = 3000;
-/** A connection closes just before its process exits; a stop that has to SIGKILL the agent takes the grace period. */
-const EXIT_WAIT_MS = FORCE_KILL_GRACE_MS + 2000;
+/** The longest a stop waits for an agent to be ended where it runs before its process is killed regardless. */
+const END_INSIDE_WITHIN_MS = 5000;
+/** A connection closes just before its process exits; a stop that has to end the agent where it runs and SIGKILL it takes the grace period and that. */
+const EXIT_WAIT_MS = FORCE_KILL_GRACE_MS + END_INSIDE_WITHIN_MS + 2000;
 /**
  * The connection does not wait any longer for the end of an exited agent's output: a child it started can hold the
  * output open, and Bun on Windows sometimes never reports its end, which would leave the turn running for good.
@@ -115,6 +117,15 @@ function startWritingInto(logPath: string) {
 /** Windows runs a .cmd or .bat, such as the opencode.cmd npm installs, only through cmd.exe, and refuses to spawn it otherwise. */
 const isWindowsBatchFile = (program: string) => process.platform === "win32" && /\.(cmd|bat)$/i.test(program);
 
+const isRunning = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
+
+/** An agent still running once the grace is up is ended where it runs first, for as long as that may take, then its process is killed. */
+async function killedAfterGrace(child: ChildProcess, endInside: (() => Promise<void>) | undefined) {
+  if (!isRunning(child)) return;
+  if (endInside) await Promise.race([endInside().catch(() => {}), Bun.sleep(END_INSIDE_WITHIN_MS)]);
+  if (isRunning(child)) child.kill("SIGKILL");
+}
+
 /** The agent's arguments are the host's own, such as `acp`, so only the program's path, which may hold spaces, needs quoting for cmd.exe. */
 const spawnAgent = (program: string, args: string[], environment: Record<string, string>): ChildProcess =>
   isWindowsBatchFile(program)
@@ -164,6 +175,11 @@ export interface AgentLaunch {
   environment: Record<string, string>;
   gone?: () => void;
   goneAs?: () => AgentGone | undefined;
+  /**
+   * Ends the agent, with all it started, where it runs out of reach of its process's signals, as in a sandbox's VM; its
+   * process then ends by itself. A launch with it stops by the end of its input alone, and is ended so after the grace.
+   */
+  endInside?: () => Promise<void>;
 }
 
 export interface HarnessListener {
@@ -176,6 +192,7 @@ export interface HarnessListener {
 
 export class HarnessProcess {
   private child?: ChildProcess;
+  private endInside?: () => Promise<void>;
   /** Settles with why the agent process went away, e.g. it exited with 1. */
   private exited: Promise<AgentGone> = Promise.resolve({ kind: "not-running" });
   private connection?: acp.ClientConnection;
@@ -300,6 +317,9 @@ export class HarnessProcess {
    * period ends with SIGKILL; a connection left closed and uncleaned would fail every later prompt of its own kind.
    * Windows has no stop signal, so there the agent cannot end what it started: it is killed at once with all of it.
    * Either way the agent process went away because it was stopped, not with the exit code or signal that ended it.
+   * An agent its process runs out of reach, in a sandbox's VM, gets no signal: the runtime's `exec` there passes on
+   * neither, and may end of SIGTERM while the agent goes on, so its process lasts as long as the agent and the end of its
+   * input alone asks it to stop; once the grace is up, it is ended where it runs before its process is killed.
    * A pre-launch command still running ends the way its timeout ends it, the shell alone, so a proxy it started in the
    * background stays up for the next start.
    */
@@ -307,12 +327,13 @@ export class HarnessProcess {
     this.stopReason = reason;
     this.prelaunchProcess?.kill();
     this.readingEnvironment?.abort();
-    const child = this.child;
+    const { child, endInside } = this;
     this.connection?.close();
     if (process.platform === "win32" && child?.pid !== undefined) void killProcessTree(child.pid);
     else if (child) {
-      child.kill();
-      setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), FORCE_KILL_GRACE_MS).unref();
+      if (endInside) child.stdin?.end();
+      else child.kill();
+      setTimeout(() => void killedAfterGrace(child, endInside), FORCE_KILL_GRACE_MS).unref();
     }
     // A start still waiting its turn or running the pre-launch command has no process to wait for; settles once its
     // launch has ended and let go of `initialized`, so the next start begins afresh rather than join this one.
@@ -365,6 +386,7 @@ export class HarnessProcess {
     const [command, ...args] = launched.command;
     const child = this.spawnedOrGone(launched, () => spawnAgent(command!, args, launched.environment));
     this.child = child;
+    this.endInside = launched.endInside;
     let exitedBecause = (_reason: AgentGone) => {};
     this.exited = new Promise((resolve) => (exitedBecause = resolve));
     let gone = false;
@@ -376,6 +398,7 @@ export class HarnessProcess {
         this.connection = undefined;
         this.initialized = undefined;
         this.child = undefined;
+        this.endInside = undefined;
         this.stopReason = undefined;
         this.listener.onExit(this, reason);
       }

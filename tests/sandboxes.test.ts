@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { HELD_CHANGES_MOST, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type ImageSetup, type OwnedSetup, type SandboxAvailability, type SandboxNetwork, type SandboxNotReadyWhy, type SandboxOwner, type SandboxSetup, type SetupStep } from "../shared/sandbox.ts";
 import { englishProblem } from "../shared/host-problems.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
+import { AGENT_RUN_VARIABLE } from "../host/sandbox/in-vm/end-run.ts";
 import { BASE_IMAGE_NAME, BASE_RECIPE, defaultBaseTag } from "../host/sandbox/image.ts";
 import { BUN_IN_VM, GUARD_IN_VM, NODE_FOLDER_IN_VM, toolsFolderOf } from "../host/sandbox/tools-folder.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
@@ -341,6 +342,23 @@ describe("a room's sandbox", () => {
     vmStarts.resolve();
     (await Promise.all([first.launching, beside.launching])).forEach(({ gone }) => gone!());
     expect(launcher.started).toHaveLength(1);
+    await sandboxes.stopAll();
+  });
+
+  test.skipIf(!RUNS_SANDBOXES)("ends an agent in its VM as the agents' user, by the mark of its own launch, so another agent there goes on", async () => {
+    const workspace = repository();
+    const launcher = new FakeVmLauncher();
+    launcher.ranAsAgentGives = () => ({ exitCode: 0, stdout: "" });
+    const sandboxes = new Sandboxes(launcher, hostFor(workspace).host, IDLE_STOP_MS);
+    const builder = await sandboxes.launch(agentIn(workspace));
+    const reviewer = await sandboxes.launch(agentIn(workspace, { profileId: "reviewer" }));
+    const [buildersMark, reviewersMark] = launcher.agents.map(({ environment }) => environment[AGENT_RUN_VARIABLE]);
+    expect([buildersMark, reviewersMark]).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    expect(buildersMark).not.toBe(reviewersMark);
+
+    await reviewer.endInside!();
+    expect(launcher.ranAsAgent.at(-1)).toEqual([BUN_IN_VM, "/mirador/sandbox/end-run.ts", reviewersMark!]);
+    [builder, reviewer].forEach(({ gone }) => gone!());
     await sandboxes.stopAll();
   });
 

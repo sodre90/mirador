@@ -6,6 +6,7 @@ import { HELD_CHANGES_MOST, roomSandbox, type HeldChange, type SandboxAvailabili
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
 import { vmEnvironment, withAnyFolderSafe } from "../host/sandbox/agent-environment.ts";
 import { DEFAULT_BASE_PATH } from "../host/sandbox/image.ts";
+import { AGENT_RUN_VARIABLE } from "../host/sandbox/in-vm/end-run.ts";
 import { BUN_FOLDER_IN_VM, BUN_IN_VM, GUARD_IN_VM, NODE_FOLDER_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { mayDial } from "../host/sandbox/dialable-addresses.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
@@ -144,7 +145,7 @@ describe("the VM of an agent someone brought into a sandboxed room", () => {
     expect(exec.slice(-6, -2)).toEqual([GUARD_IN_VM, "as", "1000:1000", "--"]);
     expect(Object.keys(launched.environment).filter((name) => /^(ANTHROPIC|CLAUDE|DEPLOY)/.test(name))).toEqual([]);
     const setByTheVm = Object.keys(withAnyFolderSafe(vmEnvironment({ image: "", path: null }, null)));
-    expect(exec.flatMap((arg, index) => (exec[index - 1] === "-e" ? [arg.split("=")[0]!] : [])).toSorted()).toEqual(setByTheVm.toSorted());
+    expect(exec.flatMap((arg, index) => (exec[index - 1] === "-e" ? [arg.split("=")[0]!] : [])).toSorted()).toEqual([...setByTheVm, AGENT_RUN_VARIABLE].toSorted());
     expect(exec).toContain(`PATH=${DEFAULT_BASE_PATH}:${BUN_FOLDER_IN_VM}:${NODE_FOLDER_IN_VM}`);
     own.gone!();
     launched.gone!();
