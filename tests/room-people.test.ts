@@ -981,6 +981,15 @@ describe("a person other than the owner", () => {
       headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}` },
     });
     expect(foreignAppFile.status).toBe(404);
+    const relayedAppFile = await fetch(`http://127.0.0.1:${port}/workspaces/ws/apps/counter/file?document=missing&path=note.txt`, {
+      headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}`, "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(relayedAppFile.status).toBe(404);
+    const ownerToken = readFileSync(join(dataDir, "browser-token"), "utf8").trim();
+    const ownerCrossSiteAppFile = await fetch(`http://127.0.0.1:${port}/workspaces/ws/apps/counter/file?document=missing&path=note.txt`, {
+      headers: { Cookie: `${TOKEN_COOKIE}=${ownerToken}`, "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(ownerCrossSiteAppFile.status).toBe(403);
     const page = await fetch(`http://127.0.0.1:${port}/`, { headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}` } });
     expect(page.status).toBe(200);
   }, 60_000);

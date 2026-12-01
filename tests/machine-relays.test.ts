@@ -28,6 +28,10 @@ describe("forwardedHeaders", () => {
       "mirador-token": "this-hosts-phone",
       origin: "http://127.0.0.1:4620",
       referer: "http://127.0.0.1:4620/",
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-mode": "no-cors",
+      "sec-fetch-dest": "image",
+      "sec-fetch-user": "?1",
       "sec-websocket-key": "abc",
       accept: "application/json",
     });

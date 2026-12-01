@@ -32,7 +32,23 @@ const CANVAS_ORIGIN_ASK_TIMEOUT_MS = 4000;
 const FORWARD_ANSWER_TIMEOUT_MS = 15_000;
 const FORWARD_UPLOAD_ANSWER_TIMEOUT_MS = 120_000;
 /** About the hop to the relay, or this host's own sign-in, rather than what the page asks the machine for. Stripping accept-encoding lets Bun ask upstream for br/gzip/zstd over slow tunnels even when the local browser only offers gzip over loopback HTTP. */
-const UNFORWARDED_REQUEST_HEADERS = new Set(["host", "cookie", TOKEN_HEADER, "origin", "referer", "accept-encoding", "connection", "upgrade", "keep-alive", "transfer-encoding", "content-length"]);
+const UNFORWARDED_REQUEST_HEADERS = new Set([
+  "host",
+  "cookie",
+  TOKEN_HEADER,
+  "origin",
+  "referer",
+  "sec-fetch-site",
+  "sec-fetch-mode",
+  "sec-fetch-dest",
+  "sec-fetch-user",
+  "accept-encoding",
+  "connection",
+  "upgrade",
+  "keep-alive",
+  "transfer-encoding",
+  "content-length",
+]);
 const MAX_CACHED_ASSET_BYTES = 16 * 1024 * 1024;
 const MAX_RELAY_CACHE_BYTES = 64 * 1024 * 1024;
 /**
@@ -814,6 +830,17 @@ export class MachineRelays {
     const path = pathPastKey(url.pathname, known.relayKey);
     const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
     if (path === null) return this.relayPublicPart(known, relayOrigin, url, request, opensSocket);
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers": "content-type, x-gif-title",
+          "access-control-max-age": "600",
+        },
+      });
+    }
     const machine = await this.tunnels.reached(known);
     if (!machine) return didNotAnswer(known);
     if (path === "/join" || path.startsWith("/join-requests")) return refusedJoinFromPage();
