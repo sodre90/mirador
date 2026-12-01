@@ -463,6 +463,7 @@ export const shell: Messages["shell"] = {
     compactNow: "Compactar ahora",
     cacheLeft: (time: string) => `caché ${time}`,
     cacheCold: "caché caducada",
+    cacheStats: (percent: string, ago: string) => `caché ${percent} · hace ${ago}`,
     keptWarm: (time: string) => `mantenida caliente hace ${time}`,
     credits: (amount) => `${amount} créditos`,
     priceCategories: { low: "costo bajo", medium: "costo medio", high: "costo alto", very_high: "costo muy alto" },

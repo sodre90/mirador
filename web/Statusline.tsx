@@ -2,7 +2,19 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObjec
 import { chosenModel } from "../shared/config-options.ts";
 import { withPrice } from "./model-names.ts";
 import type { StatuslineChip } from "../shared/canvas-plugins.ts";
-import type { ContextUsage, Conversation, KeptWarm, PlanQuotas, PluginContextHint, PluginStatuslineChips, Profile, PromptCache, QuotaWindow, StatuslineRender } from "../shared/model.ts";
+import type {
+  ContextUsage,
+  Conversation,
+  KeptWarm,
+  PlanQuotas,
+  PluginContextHint,
+  PluginStatuslineChips,
+  Profile,
+  PromptCache,
+  PromptCacheStats,
+  QuotaWindow,
+  StatuslineRender,
+} from "../shared/model.ts";
 import { COMPACT_COMMAND } from "../shared/slash-commands.ts";
 import { placedAbove, useClosing } from "./BarMenu.tsx";
 import { parseAnsi, plainTextOf, type AnsiRun } from "./ansi.ts";
@@ -28,6 +40,7 @@ import {
   quotaLabels,
   quotaPercentLabel,
   quotaShare,
+  timeSince,
   timeUntil,
   usedPercentLabel,
   usedShare,
@@ -125,21 +138,31 @@ function QuotaMeter({ name, window }: { name: QuotaName; window: QuotaWindow }) 
 
 const CACHE_CLOCK_MS = 10_000;
 
-/** How long the conversation's prompt cache still lasts, counting down by itself between the host's readings, and when Mirador last kept it warm. */
-function PromptCacheChip({ cache, keptWarm }: { cache: PromptCache | null; keptWarm: KeptWarm | null }) {
+/** How long the conversation's prompt cache still lasts (or its hit rate and age when there is no fixed TTL), ticking between host readings, and when Mirador last kept it warm. */
+function PromptCacheChip({ cache, stats, keptWarm }: { cache: PromptCache | null; stats: PromptCacheStats | null; keptWarm: KeptWarm | null }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
     const clock = setInterval(() => setNow(Date.now()), CACHE_CLOCK_MS);
     return () => clearInterval(clock);
-  }, [cache?.expiresAt, keptWarm?.lastAt]);
+  }, [cache?.expiresAt, stats?.lastRequestAt, keptWarm?.lastAt]);
   const cold = cache !== null && cache.expiresAt <= now;
+  const statsAgo = stats && timeSince(stats.lastRequestAt, now);
+  const statsPercent = stats ? `${stats.hitPercent}%` : "";
   const keptWarmAgo = keptWarm && timeUntil(now, keptWarm.lastAt);
   return (
     <>
       {cache && (
         <span className={`chip prompt-cache ${cold ? "cold" : ""}`} data-hint={cold ? hints.promptCacheCold : hints.promptCache(cacheLifetimeLabel(cache.lifetimeMs))}>
           {cold ? words.cacheCold : words.cacheLeft(timeUntil(cache.expiresAt, now))}
+        </span>
+      )}
+      {!cache && stats && statsAgo && (
+        <span
+          className="chip prompt-cache cache-stats"
+          data-hint={hints.promptCacheStats(statsPercent, compactTokenCount(stats.cachedReadTokens), compactTokenCount(stats.totalInputTokens), statsAgo)}
+        >
+          {words.cacheStats(statsPercent, statsAgo)}
         </span>
       )}
       {keptWarm && keptWarmAgo && (
@@ -303,6 +326,7 @@ function BuiltInStatusline({
   gitBranch,
   quotas,
   promptCache,
+  promptCacheStats,
   keptWarm,
   pluginChips,
   contextHints,
@@ -312,6 +336,7 @@ function BuiltInStatusline({
   gitBranch: string | null;
   quotas: PlanQuotas | null;
   promptCache: PromptCache | null;
+  promptCacheStats: PromptCacheStats | null;
   keptWarm: KeptWarm | null;
   pluginChips: PluginStatuslineChips[];
   contextHints: PluginContextHint[];
@@ -332,7 +357,7 @@ function BuiltInStatusline({
         </span>
       )}
       {usage && usage.size > 0 && <ContextMeter conversationId={conversation.id} usage={usage} advice={contextHints} />}
-      {(promptCache || keptWarm) && <PromptCacheChip cache={promptCache} keptWarm={keptWarm} />}
+      {(promptCache || promptCacheStats || keptWarm) && <PromptCacheChip cache={promptCache} stats={promptCacheStats} keptWarm={keptWarm} />}
       {knownWindows(quotas).map(({ name, window }) => (
         <QuotaMeter key={name} name={name} window={window} />
       ))}
@@ -369,6 +394,7 @@ export function Statusline({ conversation, profiles }: { conversation: Conversat
   const pluginChips = render?.pluginChips ?? [];
   const contextHints = render?.contextHints ?? [];
   const promptCache = render?.promptCache ?? null;
+  const promptCacheStats = render?.promptCacheStats ?? null;
   const keptWarm = render?.keptWarm ?? null;
   const usage = conversation.contextUsage;
   const advisedUsage = contextHints.length > 0 && usage && usage.size > 0 ? usage : null;
@@ -385,16 +411,17 @@ export function Statusline({ conversation, profiles }: { conversation: Conversat
             gitBranch={render?.gitBranch ?? null}
             quotas={render?.quotas ?? null}
             promptCache={promptCache}
+            promptCacheStats={promptCacheStats}
             keptWarm={keptWarm}
             pluginChips={pluginChips}
             contextHints={contextHints}
           />
         )}
       </div>
-      {commandOutput !== null && (pluginChips.length > 0 || advisedUsage || promptCache || keptWarm) && (
+      {commandOutput !== null && (pluginChips.length > 0 || advisedUsage || promptCache || promptCacheStats || keptWarm) && (
         <div className="statusline-plugins">
           {advisedUsage && <ContextMeter conversationId={conversation.id} usage={advisedUsage} advice={contextHints} />}
-          {(promptCache || keptWarm) && <PromptCacheChip cache={promptCache} keptWarm={keptWarm} />}
+          {(promptCache || promptCacheStats || keptWarm) && <PromptCacheChip cache={promptCache} stats={promptCacheStats} keptWarm={keptWarm} />}
           <PluginChips groups={pluginChips} />
         </div>
       )}

@@ -395,6 +395,8 @@ export const hints: Messages["hints"] = {
   promptCache: (lifetime: string) =>
     `Tiempo que le queda a la caché del prompt: el proveedor del modelo guarda la conversación hasta aquí durante ${lifetime} tras cada solicitud, y la lee desde ahí a cerca de una décima parte del precio. Cuando se agota, el siguiente mensaje vuelve a leerse entero.`,
   promptCacheCold: "La caché del prompt caducó: con el siguiente mensaje el modelo vuelve a leer toda la conversación a precio completo, y empieza una caché nueva.",
+  promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
+    `Tasa de aciertos de la caché del prompt en esta conversación: ${percent} (${cached} de ${total} tokens de entrada leídos desde la caché). Última solicitud al modelo hace ${ago}. La caché de Antigravity no tiene un tiempo de caducidad fijo.`,
   promptCacheKeptWarm: (count: number, ago: string) =>
     `Mirador mantuvo caliente la caché del prompt mientras no estabas, con ${count} ${count === 1 ? "mensaje corto" : "mensajes cortos"} que la conversación no muestra, el último hace ${ago}.`,
   quota: (limit, percent, resetsIn) =>

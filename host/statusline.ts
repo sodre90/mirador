@@ -4,8 +4,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chosenEffort, chosenModel } from "../shared/config-options.ts";
 import { COMPACT_COMMAND } from "../shared/slash-commands.ts";
-import { harnessLabels, type Conversation, type ContextUsage, type PlanQuotas, type PluginContextHint, type PluginStatuslineChips, type QuotaWindow, type StatuslineRender } from "../shared/model.ts";
+import { harnessLabels, type Conversation, type ContextUsage, type KeptWarm, type PlanQuotas, type PluginContextHint, type PluginStatuslineChips, type PromptCacheStats, type QuotaWindow, type StatuslineRender } from "../shared/model.ts";
 import type { CanvasPlugins } from "./canvas/plugins.ts";
+import { AntigravityCacheReader, cacheStatsFromTurnEvents } from "./antigravity-cache.ts";
+import { antigravityAppDataDir } from "./antigravity-subagents.ts";
 import { claudeTranscriptEnd, promptCacheOf } from "./claude-transcript.ts";
 import { profileEnvironment } from "./acp/harnesses.ts";
 import type { ConversationService } from "./conversations.ts";
@@ -179,6 +181,8 @@ export const offeringCompactWhereItCan = (hints: PluginContextHint[], agentCompa
   !hints.some(({ action }) => action === "compact") || agentCompacts() ? hints : hints.map(({ action: _, ...hint }) => hint);
 
 export class StatuslineService {
+  private readonly antigravityCache = new AntigravityCacheReader();
+
   constructor(
     private readonly store: Store,
     private readonly conversations: ConversationService,
@@ -198,14 +202,16 @@ export class StatuslineService {
     const environment = this.environmentOf(conversation);
     const configDir = environment && claudeConfigDir(environment);
     const runsClaudeCode = conversation.harness === "claude";
-    const [gitBranch, command, promptCache, pluginHints] = await Promise.all([
+    const keptWarm = this.conversations.keptWarmOf(conversationId);
+    const [gitBranch, command, promptCache, promptCacheStats, pluginHints] = await Promise.all([
       currentGitBranch(directory),
       configDir && this.runsUserCommands && runsClaudeCode && !this.inSandbox(conversation) ? statusLineCommandIn(configDir) : null,
       configDir && runsClaudeCode && conversation.acpSessionId ? claudeTranscriptEnd(configDir, conversation.acpSessionId).then(promptCacheOf) : null,
+      this.antigravityCacheStats(conversation, environment, keptWarm),
       this.plugins.contextHints(conversationId),
     ]);
     const contextHints = offeringCompactWhereItCan(pluginHints, () => this.conversations.agentHasCommand(conversationId, COMPACT_COMMAND));
-    const facts = { gitBranch, command, quotas, pluginChips, contextHints, promptCache, keptWarm: this.conversations.keptWarmOf(conversationId) };
+    const facts = { gitBranch, command, quotas, pluginChips, contextHints, promptCache, promptCacheStats, keptWarm };
     if (!command || !configDir || !environment || !runCommand) return { ...facts, output: null, error: null };
     const transcriptPath = conversation.acpSessionId ? claudeTranscriptPath(configDir, directory, conversation.acpSessionId) : null;
     const result = await runStatusLineCommand(command, {
@@ -215,6 +221,16 @@ export class StatuslineService {
       columns: clampColumns(columns),
     });
     return "output" in result ? { ...facts, output: result.output, error: null } : { ...facts, output: null, error: result.error, errorAbout: result.errorAbout };
+  }
+
+  private async antigravityCacheStats(conversation: Conversation, environment: Record<string, string> | null, keptWarm: KeptWarm | null): Promise<PromptCacheStats | null> {
+    if (conversation.harness !== "antigravity") return null;
+    const fromTranscript =
+      environment && conversation.acpSessionId
+        ? await this.antigravityCache.statsOf(antigravityAppDataDir(environment), conversation.acpSessionId, keptWarm)
+        : null;
+    if (fromTranscript) return fromTranscript;
+    return cacheStatsFromTurnEvents(this.store.listEventsOfTypes(conversation.id, ["turn-end", "context-cleared", "profile-changed"]), keptWarm);
   }
 
   /** The owner's statusline command would run on this computer in a workspace that a sandboxed room's or workspace's agents write. */

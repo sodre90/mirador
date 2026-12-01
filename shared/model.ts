@@ -545,6 +545,8 @@ export interface StatuslineRender {
   contextHints: PluginContextHint[];
   /** Known for a Claude Code conversation whose session wrote a prompt cache. */
   promptCache: PromptCache | null;
+  /** Known for an Antigravity conversation once it has made a model request, since its implicit cache has no fixed lifetime. */
+  promptCacheStats: PromptCacheStats | null;
   /** Set once Mirador kept the conversation's prompt cache warm since the user's last turn. */
   keptWarm: KeptWarm | null;
 }
@@ -554,6 +556,16 @@ export interface PromptCache {
   expiresAt: number;
   /** How long the cache lives after a request: 5 minutes or 1 hour, by the plan. */
   lifetimeMs: number;
+}
+
+/** Conversation-wide prompt cache hit rate and age since the last model request, where the cache has no fixed TTL. */
+export interface PromptCacheStats {
+  /** Whole-conversation share of input tokens served from cache, 0 to 100. */
+  hitPercent: number;
+  /** When the model was last reached in this conversation (epoch ms). */
+  lastRequestAt: number;
+  cachedReadTokens: number;
+  totalInputTokens: number;
 }
 
 /** The keep-alives Mirador sent to keep a conversation's prompt cache warm since the user's last turn. */

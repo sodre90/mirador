@@ -397,6 +397,8 @@ export const hints: Messages["hints"] = {
   promptCache: (lifetime: string) =>
     `Verbleibende Zeit des Prompt-Caches: Der Modellanbieter behält die bisherige Unterhaltung nach jeder Anfrage ${lifetime} lang und liest sie von dort für etwa ein Zehntel des Preises. Läuft er ab, wird mit der nächsten Nachricht wieder alles gelesen.`,
   promptCacheCold: "Der Prompt-Cache ist abgelaufen: Mit der nächsten Nachricht liest das Modell die ganze Unterhaltung zum vollen Preis neu und beginnt einen neuen Cache.",
+  promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
+    `Prompt-Cache-Trefferquote dieser Unterhaltung: ${percent} (${cached} von ${total} Eingabe-Tokens aus dem Cache gelesen). Letzte Modellanfrage vor ${ago}. Der Cache von Antigravity hat keine feste Ablaufzeit.`,
   promptCacheKeptWarm: (count: number, ago: string) =>
     `Mirador hat den Prompt-Cache warm gehalten, während du weg warst, mit ${count} ${count === 1 ? "kurzen Nachricht" : "kurzen Nachrichten"}, die die Unterhaltung nicht zeigt, die letzte vor ${ago}.`,
   quota: (limit, percent, resetsIn) =>

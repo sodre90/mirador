@@ -386,6 +386,8 @@ export const hints: Messages["hints"] = {
   promptCache: (lifetime: string) =>
     `A prompt gyorsítótárából hátralévő idő: a modell szolgáltatója minden kérés után ${lifetime} ideig megőrzi a beszélgetés eddigi részét, és onnan nagyjából tizedáron olvassa. Ha lejár, a következő üzenetnél újra az egészet olvassa.`,
   promptCacheCold: "A prompt gyorsítótára lejárt: a következő üzenetnél a modell teljes áron újraolvassa az egész beszélgetést, és új gyorsítótárat kezd.",
+  promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
+    `A beszélgetés prompt-gyorsítótárának találati aránya: ${percent} (${cached} / ${total} bemeneti token a gyorsítótárból olvasva). Az utolsó modellkérés ideje: ${ago} ezelőtt. Az Antigravity gyorsítótárának nincs rögzített lejárati ideje.`,
   promptCacheKeptWarm: (count: number, ago: string) =>
     `A Mirador melegen tartotta a prompt gyorsítótárát, amíg távol voltál: ${count} rövid, a beszélgetésben nem látszó üzenettel, az utolsóval ${ago} ezelőtt.`,
   quota: (limit, percent, resetsIn) =>

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { KEEP_WARM_PROMPT } from "../host/prompt-cache-keep-alive.ts";
-import { addWorkspace, createProfile, openProfiles, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, openProfiles, openProfileTab, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const KEEP_WARM_EVERY_MS = 1_500;
@@ -61,7 +61,7 @@ test("a non-Claude profile (Antigravity) keeps its prompt cache warm with hidden
   await page.getByRole("navigation").getByLabel("Agent", { exact: true }).selectOption({ label: "Warm Antigravity · Antigravity" });
   const warm = await startConversation(page);
 
-  await test.step("hidden keep-alives run, show kept warm without a Claude cache countdown, and compact the long conversation at the end", async () => {
+  await test.step("hidden keep-alives run, show kept warm beside conversation cache stats instead of a Claude countdown, and compact the long conversation at the end", async () => {
     await sendMessage(page, "hello antigravity");
     await waitForTurnToEnd(page);
     await startConversation(page);
@@ -75,7 +75,7 @@ test("a non-Claude profile (Antigravity) keeps its prompt cache warm with hidden
 
     const statusline = page.locator(".statusline:visible");
     await expect(statusline.locator(".chip.kept-warm")).toHaveText(/^kept warm \dm ago$/);
-    await expect(statusline.locator(".chip.prompt-cache")).toHaveCount(0);
+    await expect(statusline.locator(".chip.prompt-cache.cache-stats")).toHaveText(/^cache 0% · \dm ago$/);
 
     await expect(page.locator(".timeline:visible")).toContainText("Compacted conversation.", { timeout: KEEP_WARM_FOR_MS + 15_000 });
     const sentAtCompact = keepAlivesSent();
@@ -93,4 +93,36 @@ test("a non-Claude profile (Antigravity) keeps its prompt cache warm with hidden
     expect(keepAlivesSent()).toBe(before + 1);
     rmSync(missPath(), { force: true });
   });
+});
+
+test("an Antigravity conversation's statusline shows the whole-conversation cache hit rate and ticks up the age since the last request", async ({ page }) => {
+  await page.clock.install();
+  await signInWithWorkspace(page, host);
+
+  const agyHome = join(host.root, "agy-cache-home");
+  const env = `AGY_PATH=${join(host.fakeProgramsDir, "agy")}\nFAKE_AGY_LOG=${logPath()}\nFAKE_AGY_WRITE_TRANSCRIPT=1\nHOME=${agyHome}`;
+  const profiles = await createProfile(page, "Cache Stats Antigravity", env, "", "Antigravity");
+  await profiles.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("navigation").getByLabel("Agent", { exact: true }).selectOption({ label: "Cache Stats Antigravity · Antigravity" });
+  await startConversation(page);
+
+  const statusline = page.locator(".statusline:visible");
+  const cache = statusline.locator(".chip.prompt-cache.cache-stats");
+  await expect(cache, "nothing before the first model request").toHaveCount(0);
+
+  await sendMessage(page, "cold turn");
+  await waitForTurnToEnd(page);
+  await expect(cache).toHaveText(/^cache 0% · 0m ago$/);
+
+  await sendMessage(page, "cached turn");
+  await waitForTurnToEnd(page);
+  await expect(cache).toHaveText(/^cache 78% · 0m ago$/);
+  await expect(cache).toHaveAttribute("data-hint", /78% \(78k of 100k input tokens read from cache\).*no fixed expiry time/);
+
+  await page.clock.fastForward("00:12:00");
+  await expect(cache).toHaveText("cache 78% · 12m ago");
+
+  await page.clock.fastForward("01:05:00");
+  await expect(cache).toHaveText("cache 78% · 1h 17m ago");
 });

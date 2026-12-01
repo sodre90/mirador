@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compactTokenCount, contextHint, formatCost, formatCredits, contextLevel, usedPercentLabel, usedShare } from "../web/usage.ts";
+import { compactTokenCount, contextHint, formatCost, formatCredits, contextLevel, timeSince, timeUntil, usedPercentLabel, usedShare } from "../web/usage.ts";
 
 describe("context usage", () => {
   test("token counts read like 86k, 1.2k and 1M", () => {
@@ -44,5 +44,17 @@ describe("AI credits", () => {
 
   test("the context hint names the cost only when there is one, credits or not", () => {
     expect(contextHint({ used: 1, size: 2, cost: null, credits: 3 })).not.toContain("Cost");
+  });
+});
+
+describe("relative minutes", () => {
+  const MIN = 60_000;
+  test("timeUntil rounds up while timeSince rounds down whole minutes", () => {
+    expect(timeUntil(10_000, 0)).toBe("1m");
+    expect(timeSince(0, 10_000)).toBe("0m");
+    expect(timeSince(0, 59_999)).toBe("0m");
+    expect(timeSince(0, MIN)).toBe("1m");
+    expect(timeSince(0, 77 * MIN)).toBe("1h 17m");
+    expect(timeSince(0, 26 * 60 * MIN)).toBe("1d 2h");
   });
 });

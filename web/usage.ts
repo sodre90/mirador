@@ -53,10 +53,15 @@ const HOUR_MS = 60 * MINUTE_MS;
 /** "1h" or "5m": how long a prompt cache lives after a request. */
 export const cacheLifetimeLabel = (lifetimeMs: number) => (lifetimeMs >= HOUR_MS ? words.hours(Math.round(lifetimeMs / HOUR_MS)) : words.minutes(Math.round(lifetimeMs / MINUTE_MS)));
 
-/** "2d 15h", "2h 28m" or "12m" from now until then. */
-export function timeUntil(at: number, now: number) {
-  const minutes = Math.max(0, Math.ceil((at - now) / MINUTE_MS));
+/** "2d 15h", "2h 28m" or "12m" from a whole number of minutes. */
+function formatMinutes(minutes: number) {
   const [days, hours, restMinutes] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60), minutes % 60];
   if (days > 0) return `${words.days(days)} ${words.hours(hours)}`;
   return hours > 0 ? `${words.hours(hours)} ${words.minutes(restMinutes)}` : words.minutes(restMinutes);
 }
+
+/** "2d 15h", "2h 28m" or "12m" from now until then. */
+export const timeUntil = (at: number, now: number) => formatMinutes(Math.max(0, Math.ceil((at - now) / MINUTE_MS)));
+
+/** "2d 15h", "2h 28m" or "0m" elapsed since `at`. */
+export const timeSince = (at: number, now: number) => formatMinutes(Math.max(0, Math.floor((now - at) / MINUTE_MS)));

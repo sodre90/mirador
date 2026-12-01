@@ -361,6 +361,8 @@ export const hints: Messages["hints"] = {
   promptCache: (lifetime: string) =>
     `提示缓存的剩余时间：每次请求后，模型提供方会把到目前为止的对话保留 ${lifetime}，并以约十分之一的价格从缓存读取。缓存过期后，下一条消息会重新完整读取。`,
   promptCacheCold: "提示缓存已过期：下一条消息会让模型以全价重新读取整个对话，并开始新的缓存。",
+  promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
+    `整个对话的提示缓存命中率：${percent}（共 ${total} 个输入 token，其中 ${cached} 个从缓存读取）。上次模型请求在 ${ago}前。Antigravity 的缓存没有固定过期时间。`,
   promptCacheKeptWarm: (count: number, ago: string) => `你离开期间，Mirador 用 ${count} 条对话中不显示的简短消息保持了提示缓存预热，最近一条在 ${ago}前。`,
   quota: (limit: string, percent: string, resetsIn: string | null) =>
     `你的套餐的${limit}用量上限：已用 ${percent}${resetsIn ? `，${resetsIn}后重新开始` : ""}。\n\nAgent 在每次响应后报告它，对应这个对话所用配置的账号。`,

@@ -363,6 +363,8 @@ export const hints = {
   promptCache: (lifetime: string) =>
     `Time left on the prompt cache: the model provider keeps this conversation so far for ${lifetime} after each request, and reads it from there at about a tenth of the price. Once it runs out, the next message is read in full again.`,
   promptCacheCold: "The prompt cache ran out: with the next message the model reads the whole conversation again at full price, and starts a new cache.",
+  promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
+    `Prompt cache hit rate across this conversation: ${percent} (${cached} of ${total} input tokens read from cache). Last model request was ${ago} ago. Antigravity's cache has no fixed expiry time.`,
   promptCacheKeptWarm: (count: number, ago: string) =>
     `Mirador kept the prompt cache warm while you were away, with ${count} short ${count === 1 ? "message" : "messages"} the conversation doesn't show, the last ${ago} ago.`,
   quota: (limit: string, percent: string, resetsIn: string | null) =>
