@@ -141,7 +141,6 @@ export function InvitedRoomPane({
             profiles={profiles}
             dispatch={dispatch}
           />
-          <BroughtAgentsWaiting here={here} />
         </div>
       )}
       <div ref={bodyRef} className="invited-room-body" style={bodyStyle}>
@@ -168,6 +167,7 @@ export function InvitedRoomPane({
           </>
         )}
       </div>
+      {machine && <BroughtAgentsWaiting here={here} workShown={workBeside?.conversation.id ?? null} dispatch={dispatch} />}
     </section>
   );
 }

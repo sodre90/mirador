@@ -315,7 +315,7 @@ button.icon.layout-toggle svg {
 /* Explicit height so WebKit sizes the 1fr row's iframe against the remaining height, not the full viewport. */
 .invited-room {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -428,15 +428,34 @@ button.icon.layout-toggle svg {
   vertical-align: 1px;
 }
 
+@keyframes brought-waiting-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 .brought-agents-waiting {
+  grid-row: 3;
+  grid-column: 1;
+  position: relative;
+  z-index: 21;
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-height: 40vh;
   overflow-y: auto;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  padding: 10px 16px 12px;
+  border-top: 2px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 7%, var(--panel));
+  box-shadow: 0 -6px 20px rgb(0 0 0 / 0.14);
+  animation: brought-waiting-in 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brought-agents-waiting {
+    animation: none;
+  }
 }
 
 .brought-agents-waiting:not(:has(.permission.pending)),
@@ -449,6 +468,37 @@ button.icon.layout-toggle svg {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.brought-agent-waiting-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.brought-waiting-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  flex: none;
+  animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
+}
+
+.brought-agent-waiting-title {
+  font-weight: 600;
+  color: var(--warn-on-soft);
+}
+
+.brought-agent-waiting-work {
+  margin-left: auto;
+  padding: 0;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.brought-agents-waiting .brought-task {
+  margin: 0;
 }
 
 .brought-work-earlier {

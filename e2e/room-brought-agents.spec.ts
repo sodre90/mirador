@@ -153,8 +153,16 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
     await tagCoder("SAY Weeded the beds");
     await expect(joinedCard(mia)).toHaveClass(/\bwaiting\b/);
     await expect(workToggle(mia)).toHaveClass(/\bwaits\b/);
+    await expect(waitingStrip(mia).locator(".brought-agent-waiting-title")).toHaveText("Coder waits for you");
     await expect(okCard(mia)).toContainText("Ann (Owner) gives this agent a task in Garden on Ann's machine");
     await expect(okCard(mia).locator(".brought-task-text")).toContainText("@Coder (Mia) SAY Weeded the beds");
+    const [frameBox, stripBox] = await Promise.all([
+      mia.locator(".invited-room .machine-frame.shown").boundingBox(),
+      waitingStrip(mia).boundingBox(),
+    ]);
+    expect(frameBox).not.toBeNull();
+    expect(stripBox).not.toBeNull();
+    expect(stripBox!.y).toBeGreaterThanOrEqual(frameBox!.y + frameBox!.height - 1);
     await screenshot(mia, "ok-card");
     expect(readFileSync(coderPrompts(), "utf8")).not.toContain("Weeded");
     await expect(ann.locator(".room-active-dock")).toContainText("Coder (Mia) has not started on it yet.");
@@ -301,12 +309,24 @@ test("brought to take others' tasks any time, the agent answers without a card; 
     await ann.locator(".room-thread").getByRole("button", { name: "Close thread" }).click();
   });
 
-  await test.step("a command it would run waits under the line above the room, where Mia allows it without leaving the room", async () => {
+  await test.step("a command it would run waits at the bottom of the room, where Mia allows it without leaving the room", async () => {
     await joinedCard(mia).click();
     await tagCoder('ASK [{"kind":"execute","title":"Run ls","command":"ls"}]');
     const asked = waitingStrip(mia).locator(".permission.pending");
     await expect(asked).toContainText("Permission needed: run a shell command");
     await expect(asked.locator(".shell-body")).toContainText("ls");
+    await expect(waitingStrip(mia).locator(".brought-agent-waiting-title")).toHaveText("Coder waits for you");
+    const [frameBox, stripBox] = await Promise.all([
+      mia.locator(".invited-room .machine-frame.shown").boundingBox(),
+      waitingStrip(mia).boundingBox(),
+    ]);
+    expect(frameBox).not.toBeNull();
+    expect(stripBox).not.toBeNull();
+    expect(stripBox!.y).toBeGreaterThanOrEqual(frameBox!.y + frameBox!.height - 1);
+    await waitingStrip(mia).getByRole("button", { name: "Show the work of Coder" }).click();
+    await expect(workPanel(mia)).toBeVisible();
+    await workPanel(mia).getByRole("button", { name: "Close its work" }).click();
+    await expect(workPanel(mia)).toHaveCount(0);
     await expect(joinedCard(mia)).toHaveClass(/\bwaiting\b/);
     await expect(workToggle(mia)).toHaveClass(/\bwaits\b/);
     await asked.getByRole("button", { name: "Allow", exact: true }).click();

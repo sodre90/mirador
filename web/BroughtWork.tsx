@@ -145,20 +145,36 @@ function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: Bro
   );
 }
 
-/** Under that line: the tasks of others and the requests of its tools your agents wait on you for, to answer without leaving the room. */
-export function BroughtAgentsWaiting({ here }: { here: BroughtHere[] }) {
+/** At the bottom of the room: the tasks of others and the requests of its tools your agents wait on you for, to answer without leaving the room. */
+export function BroughtAgentsWaiting({ here, workShown, dispatch }: { here: BroughtHere[]; workShown: string | null; dispatch: Dispatch<AppAction> }) {
   const waiting = here.filter((agent) => agent.tasks.length > 0 || agent.opened?.loaded);
   if (waiting.length === 0) return null;
   return (
     <section className="brought-agents-waiting" aria-label={words.waitingForYouHere}>
-      {waiting.map(({ conversation, name, opened, tasks }) => (
-        <div key={conversation.id} className="brought-agent-waiting" data-brought-conversation={conversation.id}>
-          {tasks.map((task) => (
-            <BroughtTaskCard key={task.id} task={task} />
-          ))}
-          {opened?.loaded && <PendingApprovalsOf name={name} conversationId={conversation.id} opened={opened} />}
-        </div>
-      ))}
+      {waiting.map(({ conversation, name, opened, tasks }) => {
+        const shown = workShown === conversation.id;
+        return (
+          <div key={conversation.id} className="brought-agent-waiting" data-brought-conversation={conversation.id}>
+            <div className="brought-agent-waiting-head">
+              <span className="brought-waiting-dot" aria-hidden="true" />
+              <span className="brought-agent-waiting-title">{words.waitsForYou(name)}</span>
+              <button
+                type="button"
+                className="link brought-agent-waiting-work"
+                aria-label={words.showWorkOf(name)}
+                aria-pressed={shown}
+                onClick={() => dispatch({ type: "show-brought-work", conversationId: shown ? null : conversation.id })}
+              >
+                {words.itsWork}
+              </button>
+            </div>
+            {tasks.map((task) => (
+              <BroughtTaskCard key={task.id} task={task} />
+            ))}
+            {opened?.loaded && <PendingApprovalsOf name={name} conversationId={conversation.id} opened={opened} />}
+          </div>
+        );
+      })}
     </section>
   );
 }
