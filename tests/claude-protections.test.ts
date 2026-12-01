@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NO_PROTECTIONS, protectionsKept, settingsFiles } from "../host/acp/claude-protections.ts";
+import { NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept } from "../host/acp/claude-protections.ts";
 
 const SETTINGS = {
   user: { permissions: { allow: ["Bash(ls:*)"], deny: ["Bash(rm:*)"], ask: ["Bash(git push:*)"] }, sandbox: { enabled: true, network: { allowedDomains: ["a.example"] } } },
@@ -43,6 +43,23 @@ describe("the protections a room's Claude Code session keeps of the settings it 
 
   test("skip what is not settings", () => {
     expect(protectionsKept(["user", "project"], { user: "not settings", project: { permissions: { deny: ["Bash", 3] }, sandbox: [] } })).toEqual({ deny: ["Bash"], ask: [] });
+  });
+});
+
+describe("the owner's default model kept when user settings are left out", () => {
+  const WITH_MODELS = {
+    user: { model: " claude-opus-5-5[1m] " },
+    project: { model: "claude-haiku-4-5" },
+    local: { model: "claude-sonnet-5-5" },
+  };
+
+  test("comes from user settings when user is left out, never from workspace settings", () => {
+    expect(userModelKept(["user"], WITH_MODELS)).toBe("claude-opus-5-5[1m]");
+    expect(userModelKept(["user", "project", "local"], WITH_MODELS)).toBe("claude-opus-5-5[1m]");
+    expect(userModelKept(["project", "local"], WITH_MODELS)).toBeUndefined();
+    expect(userModelKept(["user", "project", "local"], { project: WITH_MODELS.project, local: WITH_MODELS.local })).toBeUndefined();
+    expect(userModelKept(["user"], { user: { model: "  " } })).toBeUndefined();
+    expect(userModelKept(["user"], { user: { model: 42 } })).toBeUndefined();
   });
 });
 

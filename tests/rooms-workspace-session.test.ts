@@ -346,14 +346,21 @@ describe("the canvas tools of an agent that works in a room's workspace", () => 
   });
 });
 
-test("a brought agent working in its bringer's own workspace loads none of the bringer's Claude Code setup, while keeping its deny and ask protections", async () => {
+test("a brought agent working in its bringer's own workspace loads none of the bringer's Claude Code setup, while keeping its deny and ask protections and user model", async () => {
   const project = join(scratch, `own-project-${crypto.randomUUID()}`);
+  const configDir = join(scratch, `claude-config-${crypto.randomUUID()}`);
   mkdirSync(join(project, ".claude"), { recursive: true });
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(
+    join(configDir, "settings.json"),
+    JSON.stringify({ model: "claude-opus-5-5[1m]", permissions: { allow: ["Bash(wget:*)"] }, env: { SECRET_TOKEN: "nope" } }),
+  );
   writeFileSync(
     join(project, ".claude", "settings.json"),
-    JSON.stringify({ permissions: { allow: ["Bash(curl:*)"], deny: ["Read(.env)"], ask: ["Bash(rm:*)"] } }),
+    JSON.stringify({ model: "claude-haiku-4-5", permissions: { allow: ["Bash(curl:*)"], deny: ["Read(.env)"], ask: ["Bash(rm:*)"] } }),
   );
   const setup = heldToTheRoomsWorkspace();
+  setup.store.saveProfile({ ...profileOf("p1", "claude"), environment: `CLAUDE_CONFIG_DIR=${configDir}` });
   setup.store.insertWorkspace({ id: "bringer-ws", name: "Bringer", path: project, defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1 });
   const brought = setup.withItsAgent(() =>
     setup.conversations.createBroughtIntoRoom("bringer-ws", { harness: "claude", profileId: "p1" }, "Garden · Ann's machine", false),
@@ -367,6 +374,7 @@ test("a brought agent working in its bringer's own workspace loads none of the b
     settingSources: [],
     strictMcpConfig: true,
     settings: {
+      model: "claude-opus-5-5[1m]",
       disableAllHooks: true,
       autoMemoryEnabled: false,
       claudeMdExcludes: ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/rules/**"],
@@ -377,5 +385,10 @@ test("a brought agent working in its bringer's own workspace loads none of the b
     },
   });
   expect(options.settings).not.toHaveProperty("permissions.allow");
+  expect(options.settings).not.toHaveProperty("env");
+
+  await setup.conversations.send(setup.conversation.id, "check room workspace", []);
+  await until(() => setup.prompts.length === 2 && setup.conversations.get(setup.conversation.id).status === "idle");
+  expect(setup.sessionsAsked[1]!._meta.claudeCode.options.settings).toMatchObject({ model: "claude-opus-5-5[1m]" });
   await setup.conversations.shutdown();
 });

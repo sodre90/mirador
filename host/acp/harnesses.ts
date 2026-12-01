@@ -295,6 +295,7 @@ export function sessionMeta(
     inRoomsWorkspace = false,
     claudeSetup = ALL_OF_CLAUDE_SETUP,
     keptProtections = NO_PROTECTIONS,
+    keptModel,
     sandbox = null,
   }: {
     canvasAssetsOrigin: string;
@@ -306,14 +307,15 @@ export function sessionMeta(
     inRoomsWorkspace?: boolean;
     claudeSetup?: ClaudeSetup;
     keptProtections?: ClaudeProtections;
+    keptModel?: string;
     /** The sandbox the agent works in; null where it works on this computer. */
     sandbox?: SessionInSandbox | null;
   },
 ) {
-  if (harness === "claude" && inRoomsWorkspace) return claudeRoomsWorkspaceSessionMeta(canvasUse, idleCompaction, canvasPlugins);
+  if (harness === "claude" && inRoomsWorkspace) return claudeRoomsWorkspaceSessionMeta(canvasUse, idleCompaction, canvasPlugins, keptModel);
   if (harness === "claude")
     return inRoom
-      ? claudeRoomSessionMeta(canvasUse, { withoutUserSettings, canvasPlugins, idleCompaction, claudeSetup, keptProtections, sandbox })
+      ? claudeRoomSessionMeta(canvasUse, { withoutUserSettings, canvasPlugins, idleCompaction, claudeSetup, keptProtections, keptModel, sandbox })
       : claudeSessionMeta(canvasUse, { withoutUserSettings, canvasPlugins, idleCompaction, keepCacheWarm, sandbox });
   if (harness === "pi")
     return inRoom
@@ -409,13 +411,15 @@ export function claudeRoomSessionMeta(
     idleCompaction = true,
     claudeSetup = ALL_OF_CLAUDE_SETUP,
     keptProtections = NO_PROTECTIONS,
+    keptModel,
     sandbox = null,
-  }: { withoutUserSettings?: boolean; canvasPlugins?: CanvasPluginGuidance; idleCompaction?: boolean; claudeSetup?: ClaudeSetup; keptProtections?: ClaudeProtections; sandbox?: SessionInSandbox | null } = {},
+  }: { withoutUserSettings?: boolean; canvasPlugins?: CanvasPluginGuidance; idleCompaction?: boolean; claudeSetup?: ClaudeSetup; keptProtections?: ClaudeProtections; keptModel?: string; sandbox?: SessionInSandbox | null } = {},
 ) {
   const { env, disallowedTools } = claudeSessionMeta(canvasUse, { sandbox }).claudeCode.options;
   const { deny, ask, sandbox: claudeSandbox } = keptProtections;
   const settings = {
     ...(!idleCompaction && { idleCompaction: false }),
+    ...(keptModel && { model: keptModel }),
     ...settingsLeavingOut(claudeSetup),
     permissions: { ...(deny.length > 0 && { deny }), ask: [...ask, ...ROOM_ASKS_BEFORE_EDITING] },
     ...(claudeSandbox && { sandbox: claudeSandbox }),
@@ -444,8 +448,8 @@ const NO_CLAUDE_IN_CHROME = { CLAUDE_CODE_ENABLE_CFC: "0" };
  * so that nothing the room says has it read, change or run anything of this computer, nor hears of a repository its empty
  * folder may be inside.
  */
-export function claudeRoomsWorkspaceSessionMeta(canvasUse: CanvasUse, idleCompaction = true, canvasPlugins = NO_CANVAS_PLUGINS) {
-  const meta = claudeRoomSessionMeta(canvasUse, { idleCompaction, canvasPlugins, claudeSetup: NONE_OF_CLAUDE_SETUP });
+export function claudeRoomsWorkspaceSessionMeta(canvasUse: CanvasUse, idleCompaction = true, canvasPlugins = NO_CANVAS_PLUGINS, keptModel?: string) {
+  const meta = claudeRoomSessionMeta(canvasUse, { idleCompaction, canvasPlugins, claudeSetup: NONE_OF_CLAUDE_SETUP, keptModel });
   const { options } = meta.claudeCode;
   const allowedTools = [...ROOMS_WORKSPACE_CANVAS_TOOLS, ...canvasPlugins.toolNames].map((tool) => `mcp__${CANVAS_SERVER_NAME}__${tool}`);
   return {

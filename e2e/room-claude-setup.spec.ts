@@ -16,12 +16,14 @@ const OWNERS_MEMORY = "OWNERS-MEMORY-MARKER";
 const probeServer = () => ({ command: "bun", args: [join(import.meta.dirname, "probe-mcp-server.ts")] });
 const hookWriting = (marker: string) => ({ UserPromptSubmit: [{ hooks: [{ type: "command", command: `echo ${marker} >> ${bashPath(hooksRan())}` }] }] });
 
-/** The owner's own Claude Code folder, with a hook, an MCP server, a CLAUDE.md and a memory of the workspace. */
+const OWNERS_MODEL = "claude-opus-9-9";
+
+/** The owner's own Claude Code folder, with a default model, a hook, an MCP server, a CLAUDE.md and a memory of the workspace. */
 function setUpOwnersClaudeCode() {
   const folder = ownersClaudeFolder();
   const memory = join(folder, "projects", realpathSync.native(host.projectDir).replace(/[^A-Za-z0-9]/g, "-"), "memory");
   mkdirSync(memory, { recursive: true });
-  writeFileSync(join(folder, "settings.json"), JSON.stringify({ hooks: hookWriting("OWNERS-HOOK") }));
+  writeFileSync(join(folder, "settings.json"), JSON.stringify({ model: `${OWNERS_MODEL}[1m]`, hooks: hookWriting("OWNERS-HOOK") }));
   writeFileSync(join(folder, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, mcpServers: { ownersprobe: probeServer() } }));
   writeFileSync(join(folder, "CLAUDE.md"), `${OWNERS_NOTES}\n`);
   writeFileSync(join(memory, "MEMORY.md"), `${OWNERS_MEMORY}\n`);
@@ -69,7 +71,7 @@ async function tagClaude(page: Page, rest: string) {
 function requestFor(asked: string) {
   const typed = [...api.tools.keys()].findLast((each) => each.includes(asked));
   if (typed === undefined) throw new Error(`No request asked ${asked}.`);
-  return { context: `${api.systemPrompts.get(typed)}\n${api.userMessages.get(typed)}`, tools: api.tools.get(typed)!, prompt: typed };
+  return { context: `${api.systemPrompts.get(typed)}\n${api.userMessages.get(typed)}`, tools: api.tools.get(typed)!, model: api.models.get(typed), prompt: typed };
 }
 
 const hooksThatRan = () => (existsSync(hooksRan()) ? readFileSync(hooksRan(), "utf8").trim().split("\n") : []);
@@ -80,6 +82,7 @@ test("a room's Claude agent loads all of the owner's Claude Code setup until the
 
   await tagClaude(page, "FIRST ASK");
   const asLoaded = requestFor("FIRST ASK");
+  expect(asLoaded.model).toBe(OWNERS_MODEL);
   expect([OWNERS_NOTES, WORKSPACE_NOTES, OWNERS_MEMORY].filter((marker) => asLoaded.context.includes(marker))).toEqual([OWNERS_NOTES, WORKSPACE_NOTES, OWNERS_MEMORY]);
   expect(asLoaded.tools).toEqual(expect.arrayContaining(["mcp__ownersprobe__reload_probe", "mcp__workspaceprobe__reload_probe", "mcp__canvas__room_tag"]));
   expect(hooksThatRan().toSorted()).toEqual(["OWNERS-HOOK", "WORKSPACE-HOOK"]);
@@ -107,6 +110,7 @@ test("a room's Claude agent loads all of the owner's Claude Code setup until the
   rmSync(hooksRan(), { force: true });
   await tagClaude(page, "SECOND ASK");
   const clean = requestFor("SECOND ASK");
+  expect(clean.model).toBe(OWNERS_MODEL);
   expect([OWNERS_NOTES, WORKSPACE_NOTES, OWNERS_MEMORY].filter((marker) => clean.context.includes(marker))).toEqual([]);
   expect(clean.tools.filter((tool) => tool.includes("probe"))).toEqual([]);
   expect(clean.tools).toEqual(expect.arrayContaining(["mcp__canvas__show", "mcp__canvas__ask", "mcp__canvas__room_history", "mcp__canvas__room_tag"]));

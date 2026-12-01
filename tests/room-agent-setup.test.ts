@@ -81,7 +81,8 @@ describe("what a room's Claude agents load of the owner's Claude Code setup", ()
 
   test("keeps the deny and ask rules and the sandbox of the settings it leaves out, before its own asks", () => {
     const keptProtections = { deny: ["Bash(rm:*)"], ask: ["Bash(git push:*)"], sandbox: { enabled: true } };
-    expect(claudeRoomSessionMeta("often", { claudeSetup: CLEAN, keptProtections }).claudeCode.options.settings).toMatchObject({
+    expect(claudeRoomSessionMeta("often", { claudeSetup: CLEAN, keptProtections, keptModel: "claude-opus-5-5[1m]" }).claudeCode.options.settings).toMatchObject({
+      model: "claude-opus-5-5[1m]",
       permissions: { deny: ["Bash(rm:*)"], ask: ["Bash(git push:*)", ...ROOM_ASKS_BEFORE_EDITING] },
       sandbox: { enabled: true },
     });

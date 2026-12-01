@@ -53,6 +53,13 @@ export function protectionsKept(leftOut: SettingSource[], settingsOf: Partial<Re
   };
 }
 
+/** The owner's own default model from their user settings, kept when `user` settings are left out (never a workspace's). */
+export function userModelKept(leftOut: SettingSource[], settingsOf: Partial<Record<SettingSource, unknown>>): string | undefined {
+  if (!leftOut.includes("user")) return undefined;
+  const model = settingsIn(settingsOf.user)?.model;
+  return typeof model === "string" && model.trim() ? model.trim() : undefined;
+}
+
 const settingsFileOf = (source: SettingSource, configDir: string, workspace: string) =>
   ({ user: join(configDir, "settings.json"), project: join(workspace, ".claude", "settings.json"), local: join(workspace, ".claude", "settings.local.json") })[source];
 

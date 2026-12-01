@@ -112,7 +112,7 @@ import {
   withEnvironment,
   type EnvironmentGiven,
 } from "./acp/harnesses.ts";
-import { NO_PROTECTIONS, protectionsKept, settingsFiles, type SettingSource } from "./acp/claude-protections.ts";
+import { NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
 import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
 import { HarnessProcess, type AgentLaunch, type ConfigValue } from "./acp/harness.ts";
@@ -3999,6 +3999,7 @@ export class ConversationService {
     const sandbox = this.sessionSandboxOf(conversation);
     const folders = sandbox?.folders ?? [];
     const additionalDirectories = folders.length > 0 && (await this.currentProcessOf(conversation)?.takesAdditionalDirectories()) ? folders.map(({ path }) => path) : [];
+    const kept = await this.claudeSettingsKept(conversation, settingSourcesLeftOut(claudeSetup, withoutUserSettings), cwd);
     return {
       cwd,
       mcpServers: [this.runsInSandbox(conversation) ? this.canvasServerFor(conversationId, sandboxCanvasAddress(conversationId)) : this.canvasServerFor(conversationId)],
@@ -4011,7 +4012,8 @@ export class ConversationService {
         inRoom: worksForARoom(conversation),
         inRoomsWorkspace: conversation.worksInRoomsWorkspace === true,
         claudeSetup,
-        keptProtections: await this.claudeProtectionsKept(conversation, settingSourcesLeftOut(claudeSetup, withoutUserSettings), cwd),
+        keptProtections: kept.protections,
+        keptModel: kept.model,
         sandbox,
       }),
       ...(systemPrompt && { systemPrompt }),
@@ -4026,10 +4028,11 @@ export class ConversationService {
     return { conversationId: conversation.id, folders: sandbox ? this.sandboxes.mountedFolders(sandbox.owner) : [] };
   }
 
-  /** A room or brought agent's Claude Code session keeps the deny and ask rules and the sandbox of the settings it leaves out. */
-  private async claudeProtectionsKept(conversation: Conversation, leftOut: SettingSource[], cwd: string) {
-    if (!worksForARoom(conversation) || conversation.harness !== "claude" || leftOut.length === 0) return NO_PROTECTIONS;
-    return protectionsKept(leftOut, await settingsFiles(this.claudeConfigDirOf(conversation), cwd));
+  /** A room or brought agent's Claude Code session keeps the deny and ask rules, the sandbox, and the owner's default model of the settings it leaves out. */
+  private async claudeSettingsKept(conversation: Conversation, leftOut: SettingSource[], cwd: string) {
+    if (!worksForARoom(conversation) || conversation.harness !== "claude" || leftOut.length === 0) return { protections: NO_PROTECTIONS };
+    const files = await settingsFiles(this.claudeConfigDirOf(conversation), cwd);
+    return { protections: protectionsKept(leftOut, files), model: userModelKept(leftOut, files) };
   }
 
   /** claude-notifier hooks into Claude Code only. */
