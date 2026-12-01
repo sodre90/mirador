@@ -93,7 +93,7 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     await builderThread.getByRole("button", { name: "Close thread" }).click();
   });
 
-  await test.step("another agent tagged later is sent everything it missed, the first agent's answers too", async () => {
+  await test.step("another agent tagged in main chat catches up on main messages without leaking another agent's thread", async () => {
     await tag(page, "Reviewer", "@Re", "SAY Looks good");
     await expect(roomEntries(page).locator(".message.agent")).toHaveText(["Shipped it", "Notes written", "Looks good"]);
     const prompt = recordedPrompts("Reviewer");
@@ -102,11 +102,10 @@ test("people write in a room, a tagged agent answers in its thread, and another 
       ["Owner", "Morning all"],
       ["Owner", "The release is Friday"],
       ["Owner", "@Builder SAY Shipped it"],
-      ["Builder", "Shipped it"],
-      ["Owner", "@Builder SAY Notes written"],
-      ["Builder", "Notes written"],
     ] as const)
       expect(prompt).toMatch(new RegExp(framed(author, text)));
+    expect(prompt).not.toContain("Just a quick note between humans");
+    expect(prompt).not.toContain("Notes written");
     expect(prompt).toMatch(new RegExp(`${framed("Owner", "@Reviewer SAY Looks good")}$`));
   });
 
@@ -375,13 +374,13 @@ test("a workspace a room works in stays until the room moves to another, where i
     await expect(page.getByRole("heading", { name: "# Moving" })).toBeVisible();
   });
 
-  await test.step("its agent starts afresh in the new workspace, introduced to the room again with what it said there", async () => {
+  await test.step("its agent starts afresh in the new workspace, introduced to the room again with its scoped history", async () => {
     const promptsBefore = readFileSync(moverPrompts, "utf8").length;
     await tagMover("FOLDER");
     await expect(roomEntries(page).locator(".message.agent")).toHaveText([workingIn(elsewhere), workingIn(host.projectDir)]);
     const sentAfresh = readFileSync(moverPrompts, "utf8").slice(promptsBefore);
     expect(sentAfresh).toContain('You are an attendee of the room "Moving"');
-    expect(sentAfresh).toMatch(new RegExp(`> ${literally(workingIn(elsewhere))}\\n#\\d+ \\[owner\\] Owner, [^\\n]*\\n> @Mover FOLDER\\n$`));
+    expect(sentAfresh).toMatch(new RegExp(`> @Mover FOLDER\\n#\\d+ \\[owner\\] Owner, [^\\n]*\\n> @Mover FOLDER\\n$`));
   });
 });
 

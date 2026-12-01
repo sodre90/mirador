@@ -737,13 +737,13 @@ export function catchUpShown(unseen: RoomMessage[], authorOf: AuthorOf, reactorN
 export type AgentAttendance = "own" | "brought";
 
 const passingWorkOn: Record<AgentAttendance, string> = {
-  own: `To pass work on to another agent, name it with the ${ROOM_TAG_TOOL} tool before you end your turn: your final answer then tags it, and it answers in the thread.`,
-  brought: "To pass work on to another agent, write @ and its whole name in your final answer: it then answers in the thread.",
+  own: `To pass work on to another agent, name it with the ${ROOM_TAG_TOOL} tool before you end your turn: your final answer then tags it, and it answers in the same thread.`,
+  brought: "To pass work on to another agent, write @ and its whole name in your final answer: it then answers in the same thread.",
 };
 
 const sentEachTime: Record<AgentAttendance, string> = {
-  own: `Each time, you are sent only the messages you have not seen yet; the ${ROOM_HISTORY_TOOL} tool reads older ones, and ${ROOM_REACT_TOOL} lets you react to messages with an emoji.`,
-  brought: "Each time, you are sent only the messages you have not seen yet.",
+  own: `Each time, you are sent only the unread messages of the thread (or main chat) where you were tagged; the ${ROOM_HISTORY_TOOL} tool reads other messages in the room, and ${ROOM_REACT_TOOL} lets you react to messages with an emoji.`,
+  brought: "Each time, you are sent only the unread messages of the thread (or main chat) where you were tagged.",
 };
 
 const ownRole: Record<AgentAttendance, RoomAuthorRole> = { own: "agent", brought: BROUGHT_AGENT_ROLE };

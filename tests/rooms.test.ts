@@ -330,7 +330,7 @@ describe("the prompt that catches an agent up on a room", () => {
     expect(prompt).toContain("posted to the room for everyone in it to read");
     expect(prompt).toContain("The room's other agents are Builder, Designer.");
     expect(prompt).toContain(`name it with the ${ROOM_TAG_TOOL} tool`);
-    expect(prompt).toContain(`the ${ROOM_HISTORY_TOOL} tool reads older ones`);
+    expect(prompt).toContain(`the ${ROOM_HISTORY_TOOL} tool reads other messages in the room`);
     expect(prompt).toEndWith(
       `${ROOM_MESSAGES_HEADING}\n#1 [owner] Ann, 2026-11-20 09:01 UTC:\n> the plan\n#2 [agent] Builder, 2026-11-20 09:02 UTC:\n> done\n#3 [owner] Ann, 2026-11-20 09:03 UTC:\n> @Reviewer check it`,
     );
@@ -557,28 +557,46 @@ describe("a room", () => {
     expect(askBoth.threadId).toBe(thread!.id);
   });
 
-  test("catches another agent up on everything it missed, the first agent's answer too", () => {
-    const { rooms, room, ownerId, sent, answer, conversationOf } = machineWithRooms();
+  test("scopes main-chat catch-up to main messages and thread catch-up to that thread without leaking other threads", async () => {
+    const { rooms, room, ownerId, sent, posted, answer, conversationOf, callTool } = machineWithRooms();
     rooms.write(room.id, ownerId, "morning", [], null);
     rooms.write(room.id, ownerId, "@Builder ship it", ["p1"], null);
+    const [builderThread] = posted().at(-1)!.threads;
     answer(conversationOf("p1"), "Shipped.");
+
+    // A top-level main tag of Reviewer gets main-chat messages, not Builder's private thread reply.
     rooms.write(room.id, ownerId, "@Reviewer look at it", ["p2"], null);
+    const [reviewerThread] = posted().at(-1)!.threads;
     expect(sent[1]!.conversationId).toBe(conversationOf("p2"));
-    expect(sent[1]!.text).toMatch(/> morning\n.*\n> @Builder ship it\n#3 \[agent\] Builder, .*\n> Shipped\.\n.*\n> @Reviewer look at it$/);
+    expect(quotedTexts(sent[1]!.text)).toEqual(["morning", "@Builder ship it", "@Reviewer look at it"]);
+    answer(conversationOf("p2"), "Reviewed.");
+
+    // Activity in Reviewer's thread and main banter must never bleed into Builder's thread.
+    rooms.write(room.id, ownerId, "unrelated main banter", [], null);
+    rooms.write(room.id, ownerId, "@Reviewer update the README", ["p2"], reviewerThread!.id);
+    rooms.write(room.id, ownerId, "human note inside Builder's thread", [], builderThread!.id);
+    rooms.write(room.id, ownerId, "@Builder verify SSH", ["p1"], builderThread!.id);
+    expect(quotedTexts(sent.at(-1)!.text)).toEqual(["human note inside Builder's thread", "@Builder verify SSH"]);
+    expect(sent.at(-1)!.text).not.toContain("update the README");
+    expect(sent.at(-1)!.text).not.toContain("unrelated main banter");
+
+    // room_history still lets an agent inspect broader room history when explicitly asked.
+    expect((await callTool(conversationOf("p1"), ROOM_HISTORY_TOOL, { search: "README" })).text).toContain("update the README");
   });
 
-  test("introduces an agent on a new session again, with the room's messages through the one it is asked, its own among them, in place of that catch-up", () => {
-    const { store, rooms, room, ownerId, sent, answer, turnOn, conversationOf } = machineWithRooms();
+  test("introduces an agent on a new session again, with the scoped messages through the one it is asked, in place of that catch-up", () => {
+    const { store, rooms, room, ownerId, sent, posted, answer, turnOn, conversationOf } = machineWithRooms();
     rooms.write(room.id, ownerId, "morning", [], null);
     rooms.write(room.id, ownerId, "@Builder go", ["p1"], null);
+    const [thread] = posted().at(-1)!.threads;
     const builder = conversationOf("p1");
     answer(builder, "First done.");
-    const again = rooms.write(room.id, ownerId, "@Builder again", ["p1"], null);
+    const again = rooms.write(room.id, ownerId, "@Builder again", ["p1"], thread!.id);
     expect(sent.at(-1)!.text).not.toContain("You are an attendee");
     const reintroduced = rooms.reintroduced(builder, turnOn(builder, again.id), sent.at(-1)!.text);
     expect(reintroduced).toStartWith('You are an attendee of the room "Launch" in Mirador');
     expect(reintroduced).toContain("There you are the agent Builder: messages of [agent] Builder are your own.");
-    expect(quotedTexts(reintroduced)).toEqual(["morning", "@Builder go", "First done.", "@Builder again"]);
+    expect(quotedTexts(reintroduced)).toEqual(["@Builder go", "First done.", "@Builder again"]);
     expect(reintroduced.split(ROOM_MESSAGES_HEADING)).toHaveLength(2);
 
     const answering = "My answer to your question: Blue";
@@ -587,12 +605,13 @@ describe("a room", () => {
     expect(rooms.reintroduced(elsewhere, turnOn(elsewhere), "hello")).toBe("hello");
   });
 
-  test("introduces an agent whose conversation there went afresh, with the room so far, its own answers among them", () => {
-    const { store, rooms, room, ownerId, sent, answer, conversationOf } = machineWithRooms();
+  test("introduces an agent whose conversation there went afresh, with its scoped history including its own answers", () => {
+    const { store, rooms, room, ownerId, sent, posted, answer, conversationOf } = machineWithRooms();
     rooms.write(room.id, ownerId, "@Builder go", ["p1"], null);
+    const [thread] = posted().at(-1)!.threads;
     answer(conversationOf("p1"), "First done.");
     store.deleteConversation(conversationOf("p1"));
-    rooms.write(room.id, ownerId, "@Builder back", ["p1"], null);
+    rooms.write(room.id, ownerId, "@Builder back", ["p1"], thread!.id);
     expect(sent.at(-1)!.conversationId).toBe(conversationOf("p1"));
     expect(sent.at(-1)!.text).toContain("There you are the agent Builder");
     expect(quotedTexts(sent.at(-1)!.text)).toEqual(["@Builder go", "First done.", "@Builder back"]);
@@ -654,16 +673,17 @@ describe("a room", () => {
   });
 
   test("moves to another workspace, where each agent starts afresh and is introduced to the room again", () => {
-    const { store, rooms, room, ownerId, sent, deleted, answer, conversationOf } = machineWithRooms();
+    const { store, rooms, room, ownerId, sent, deleted, posted, answer, conversationOf } = machineWithRooms();
     store.insertWorkspace({ id: "w2", name: "other", path: "/tmp/other", defaultLaunch: { harness: "opencode", profileId: "p1" }, createdAt: 2 });
     rooms.write(room.id, ownerId, "@Builder go", ["p1"], null);
+    const [thread] = posted().at(-1)!.threads;
     const before = conversationOf("p1");
     answer(before, "Done here.");
     expect(() => rooms.setWorkspace(room.id, "gone")).toThrow(HostProblemError);
     rooms.setWorkspace(room.id, "w2");
     expect(deleted).toEqual([before]);
     expect(store.findRoom(room.id)).toMatchObject({ workspaceId: "w2", agents: [{ profileId: "p1", conversationId: null }, { profileId: "p2", conversationId: null }] });
-    rooms.write(room.id, ownerId, "@Builder again", ["p1"], null);
+    rooms.write(room.id, ownerId, "@Builder again", ["p1"], thread!.id);
     expect(store.findConversation(conversationOf("p1"))!.workspaceId).toBe("w2");
     expect(sent.at(-1)!.text).toContain("There you are the agent Builder");
     expect(quotedTexts(sent.at(-1)!.text)).toEqual(["@Builder go", "Done here.", "@Builder again"]);

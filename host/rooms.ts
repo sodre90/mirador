@@ -358,6 +358,8 @@ export class RoomService implements RoomRules, TurnListener {
   /** Recent room-side brought task ids mapped to their asked room message, so resumed turns and background waits find their thread. */
   private readonly recentBroughtTasks = new Map<string, { roomId: string; agentId: string; messageId: string }>();
   /** Resumed brought-agent turns (e.g. after `when_done`) currently under way, keyed by `turnId`. */
+  private readonly introducedOwnConversations = new Set<string>();
+  private readonly lastAskedSeq = new Map<string, number>();
   private readonly activeBroughtFollowups = new Map<string, { roomId: string; agentId: string; messageId: string; personId: string; sentAt: number }>();
   /** Already-posted resumed brought-agent turn ids, to keep reconnect replays idempotent. */
   private readonly answeredBroughtFollowups = new Set<string>();
@@ -663,7 +665,9 @@ export class RoomService implements RoomRules, TurnListener {
   private catchUpAgainWhatWaits(roomId: string, { profileId, conversationId }: RoomAgent) {
     const waiting = conversationId ? this.sessions.takeQueuedRoomPrompts(conversationId) : [];
     if (!conversationId || waiting.length === 0) return;
-    this.store.setRoomSeenThrough(roomId, profileId, this.askedIn(conversationId, Number.MAX_SAFE_INTEGER)?.seq ?? 0);
+    const askedThrough = this.askedIn(conversationId, Number.MAX_SAFE_INTEGER)?.seq ?? 0;
+    this.store.setRoomSeenThrough(roomId, profileId, askedThrough);
+    if (askedThrough === 0) this.introducedOwnConversations.delete(conversationId);
     waiting.forEach(({ roomMessageId, authorId }) => {
       const asked = this.store.findRoomMessage(roomMessageId);
       if (asked) this.ask(this.existingRoom(roomId), profileId, asked, authorId);
@@ -1973,9 +1977,9 @@ export class RoomService implements RoomRules, TurnListener {
     const conversation = this.store.findConversation(conversationId);
     const room = conversation?.roomId ? this.store.findRoom(conversation.roomId) : undefined;
     if (!conversation || !room || conversation.profileId === null) return null;
-    const seenThrough = this.store.roomSeenThrough(room.id, conversation.profileId);
+    const through = this.agentReadableThrough(room.id, conversation.profileId, conversationId);
     const message = this.store.findRoomMessageBySeq(room.id, seq);
-    if (!message || message.seq > seenThrough || !readByAgentsOf(room, this.store.ownerId())(message)) {
+    if (!message || message.seq > through || !readByAgentsOf(room, this.store.ownerId())(message)) {
       return { ok: false, text: `No message #${seq} you were sent exists in the room.` };
     }
     const customNames = new Set((room.customEmojis ?? []).map(({ name }) => name));
@@ -2005,12 +2009,13 @@ export class RoomService implements RoomRules, TurnListener {
     this.hub.broadcast({ type: "room.emojis.updated", roomId, customEmojis: this.store.listRoomCustomEmojis(roomId) });
   }
 
-  /** The room_history tool: older messages of the room the caller was sent, framed as its catch-ups. Null for a conversation that is no agent's in a room. */
+  /** The room_history tool: older messages of the room up through the agent's latest turn, framed as its catch-ups. Null for a conversation that is no agent's in a room. */
   readBack(conversationId: string, query: RoomHistoryQuery): string | null {
     const conversation = this.store.findConversation(conversationId);
     const room = conversation?.roomId ? this.store.findRoom(conversation.roomId) : undefined;
     if (!conversation || !room || conversation.profileId === null) return null;
-    const sent = this.store.listRoomMessagesBetween(room.id, 0, this.store.roomSeenThrough(room.id, conversation.profileId));
+    const through = this.agentReadableThrough(room.id, conversation.profileId, conversationId);
+    const sent = this.store.listRoomMessagesBetween(room.id, 0, through);
     const threadContextOf = threadContextOfTimeline({ messages: sent, threads: this.store.listRoomThreads(room.id) });
     return roomHistory(sent.filter(readByAgentsOf(room, this.store.ownerId())), query, this.authorOf, (author) => this.nameOf(author), threadContextOf);
   }
@@ -2327,9 +2332,9 @@ export class RoomService implements RoomRules, TurnListener {
    */
   private askBrought(room: Room, agent: RoomAgent, brought: BroughtAgent, message: RoomMessage, letThrough: boolean) {
     if (!this.hub.carriesAgentsOf(brought.personId)) return this.postEnding(message, agent.profileId, "away");
-    const introduced = this.store.roomSeenThrough(room.id, agent.profileId) === 0;
+    const introduced = this.broughtNeedsIntroduction(room, agent.profileId, brought.personId);
     const { prompt, imageIds } = this.catchUpWithImages(room, agent.profileId, introduced ? this.roomThrough(room, message) : this.unseenBy(room, agent.profileId, message), message, introduced);
-    this.store.markRoomSeen(room.id, agent.profileId, message.seq);
+    if (message.threadId === null) this.store.markRoomSeen(room.id, agent.profileId, message.seq);
     const { name, role } = this.authorOf(message);
     const task: RoomBroughtTask = {
       id: crypto.randomUUID(),
@@ -2349,17 +2354,51 @@ export class RoomService implements RoomRules, TurnListener {
     this.tasksMayCarryOthers(room.id);
   }
 
-  /** The room's messages up to and with the one the agent is asked that it has not seen and may read; never its own. */
-  private unseenBy(room: Room, profileId: string, asked: RoomMessage) {
-    const readByAgents = readByAgentsOf(room, this.store.ownerId());
-    return this.store
-      .listRoomMessagesBetween(room.id, this.store.roomSeenThrough(room.id, profileId), asked.seq)
-      .filter((each) => readByAgents(each) && !(writtenByAgent(each.author) && each.author.profileId === profileId));
+  /** Whether a brought agent has never received a prompt in this room yet (neither in main chat nor in a thread). */
+  private broughtNeedsIntroduction(room: Room, profileId: string, personId: string) {
+    if (this.store.roomSeenThrough(room.id, profileId) > 0) return false;
+    if (this.store.roomBroughtTasksOf(personId).some((task) => task.roomId === room.id && task.agentId === profileId)) return false;
+    return !this.store.listRoomMessages(room.id).some((each) => writtenByAgent(each.author) && each.author.profileId === profileId && !standsForNoTurn(each));
   }
 
-  /** What an agent introduced to the room reads of it: every message through the one it is asked that agents may read, its own too. */
+  /** Whether a room-owned agent has never received a prompt in its current conversation yet. */
+  private ownNeedsIntroduction(room: Room, agent: RoomAgent) {
+    if (agent.conversationId === null) return true;
+    if (this.introducedOwnConversations.has(agent.conversationId) || this.store.roomSeenThrough(room.id, agent.profileId) > 0) return false;
+    return this.store.listEventsOfTypes(agent.conversationId, ["user-message"]).length === 0;
+  }
+
+  /** Messages in the scope of `asked`: inside a thread, only that thread's messages (including its root); in main chat, only top-level main messages. */
+  private scopedMessagesThrough(room: Room, asked: RoomMessage): RoomMessage[] {
+    const readByAgents = readByAgentsOf(room, this.store.ownerId());
+    const through = this.store.listRoomMessagesBetween(room.id, 0, asked.seq).filter(readByAgents);
+    if (asked.threadId === null) return through.filter((each) => each.threadId === null);
+    const thread = this.store.findRoomThread(asked.threadId);
+    if (!thread) return [asked];
+    return through.filter((each) => each.id === thread.messageId || each.threadId === thread.id);
+  }
+
+  /** The room's messages in `asked`'s scope up to and with `asked` that the agent has not seen yet; never its own. */
+  private unseenBy(room: Room, profileId: string, asked: RoomMessage) {
+    const scoped = this.scopedMessagesThrough(room, asked);
+    if (asked.threadId === null) {
+      const seenThrough = this.store.roomSeenThrough(room.id, profileId);
+      return scoped.filter((each) => each.seq > seenThrough && !(writtenByAgent(each.author) && each.author.profileId === profileId));
+    }
+    const thread = this.store.findRoomThread(asked.threadId);
+    let lastInThread = 0;
+    for (const each of scoped) {
+      if (each.seq >= asked.seq) break;
+      const wroteIt = writtenByAgent(each.author) && each.author.profileId === profileId;
+      const askedBefore = each.tags.includes(profileId) || (thread !== undefined && each.id === thread.messageId && thread.profileId === profileId);
+      if (wroteIt || askedBefore) lastInThread = each.seq;
+    }
+    return scoped.filter((each) => each.seq > lastInThread && !(writtenByAgent(each.author) && each.author.profileId === profileId));
+  }
+
+  /** What an agent introduced to the room reads of it: every message in `asked`'s scope through `asked` that agents may read, its own too. */
   private roomThrough(room: Room, asked: RoomMessage) {
-    return this.store.listRoomMessagesBetween(room.id, 0, asked.seq).filter(readByAgentsOf(room, this.store.ownerId()));
+    return this.scopedMessagesThrough(room, asked);
   }
 
   private catchUp(room: Room, profileId: string, unseen: RoomMessage[], asked: RoomMessage, introduced: boolean) {
@@ -2424,11 +2463,14 @@ export class RoomService implements RoomRules, TurnListener {
   private ask(room: Room, profileId: string, message: RoomMessage, personId: string | undefined, letThrough = false) {
     const agent = room.agents.find((each) => each.profileId === profileId)!;
     if (agent.brought) return this.askBrought(room, agent, agent.brought, message, letThrough);
+    const introduced = this.ownNeedsIntroduction(room, agent);
     const conversationId = agent.conversationId ?? this.startSession(room, profileId);
-    const introduced = agent.conversationId === null || this.store.roomSeenThrough(room.id, profileId) === 0;
+    this.introducedOwnConversations.add(conversationId);
     const { prompt, imageIds } = this.catchUpWithImages(room, profileId, introduced ? this.roomThrough(room, message) : this.unseenBy(room, profileId, message), message, introduced);
     const attached = this.copyRoomImagesToConversation(room.id, conversationId, imageIds);
-    this.store.markRoomSeen(room.id, profileId, message.seq);
+    const key = agentKey(room.id, profileId);
+    this.lastAskedSeq.set(key, Math.max(this.lastAskedSeq.get(key) ?? 0, message.seq));
+    if (message.threadId === null) this.store.markRoomSeen(room.id, profileId, message.seq);
     this.sessions.send(conversationId, prompt, attached, { authorId: personId, afterTurn: true, roomMessageId: message.id }).catch(() => {});
     this.tasksMayCarryOthers(room.id);
   }
@@ -2521,6 +2563,14 @@ export class RoomService implements RoomRules, TurnListener {
     this.store.setRoomAgentConversation(room.id, profileId, id);
     this.publish(room.id);
     return id;
+  }
+
+  private agentReadableThrough(roomId: string, profileId: string, conversationId: string) {
+    return Math.max(
+      this.store.roomSeenThrough(roomId, profileId),
+      this.askedIn(conversationId, Number.MAX_SAFE_INTEGER)?.seq ?? 0,
+      this.lastAskedSeq.get(agentKey(roomId, profileId)) ?? 0,
+    );
   }
 
   /** The room message the turn answers: the one that began it, or, for a turn that went on from one a stop or a wait cut short, the one before. */
