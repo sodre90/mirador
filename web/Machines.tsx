@@ -25,9 +25,19 @@ const words = t.shell.machines;
  * once, while the machines of one's own stay listed here, to open or colour.
  * A link that reaches the machine peer to peer names the machine, so its name may stay empty.
  */
-function AddMachine({ machines, person, onJoined }: { machines: Machine[]; person: JoiningPerson; onJoined: (machineId: string, roomId: string | null, waiting: boolean) => void }) {
+function AddMachine({
+  machines,
+  person,
+  initialInvite,
+  onJoined,
+}: {
+  machines: Machine[];
+  person: JoiningPerson;
+  initialInvite?: string;
+  onJoined: (machineId: string, roomId: string | null, waiting: boolean) => void;
+}) {
   const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(initialInvite ?? "");
   const [adding, setAdding] = useState(false);
   const [nameRefusal, setNameRefusal] = useState<string | null>(null);
   const parsed = machineAddress(address);
@@ -184,6 +194,7 @@ export function MachinesDialog({
   machines,
   hidden,
   person,
+  initialInvite,
   onOpen,
   onJoined,
   onClose,
@@ -191,6 +202,7 @@ export function MachinesDialog({
   machines: Machine[];
   hidden: MachineToJoin[];
   person: JoiningPerson;
+  initialInvite?: string;
   onOpen: (machine: Machine) => void;
   onJoined: (machineId: string, roomId: string | null, waiting: boolean) => void;
   onClose: () => void;
@@ -221,7 +233,7 @@ export function MachinesDialog({
           {machines.length === 0 && <li className="machine-none">{words.noneYet}</li>}
         </ul>
         <HiddenMachines hidden={hidden} machines={machines} />
-        <AddMachine machines={machines} person={person} onJoined={onJoined} />
+        <AddMachine machines={machines} person={person} initialInvite={initialInvite} onJoined={onJoined} />
       </div>
     </div>
   );

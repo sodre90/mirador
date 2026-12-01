@@ -429,15 +429,17 @@ function machineOfInvite(machines: Machine[], text: string) {
 export function JoinRoomDialog({
   machines,
   person,
+  initialInvite,
   onJoined,
   onClose,
 }: {
   machines: Machine[];
   person: JoiningPerson;
+  initialInvite?: string;
   onJoined: (machineId: string, roomId: string | null, waiting: boolean) => void;
   onClose: () => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialInvite ?? "");
   const [joining, setJoining] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const nameToJoin = useNameToJoinWith(person, true);

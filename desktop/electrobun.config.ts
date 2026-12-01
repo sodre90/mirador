@@ -16,6 +16,7 @@ export default {
     name: "Mirador",
     identifier: "com.sodre90.mirador",
     version: MIRADOR_VERSION,
+    urlSchemes: ["mirador"],
   },
   build: {
     mainProcess: "bun",

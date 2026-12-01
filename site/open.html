@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="{{@lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{attributes.openTitle}}</title>
+  <meta name="description" content="{{attributes.openDescription}}">
+  <meta name="robots" content="noindex, nofollow">
+  <meta property="og:title" content="{{attributes.openTitle}}">
+  <meta property="og:description" content="{{attributes.openDescription}}">
+  <meta property="og:image" content="https://mirador.sodre90.com/og.jpg">
+  <meta property="og:type" content="website">
+  <link rel="canonical" href="{{@canonical}}">
+  {{@alternates}}
+  <link rel="icon" href="{{@root}}favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0c0b16">
+  <link rel="preload" href="{{@root}}inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{@root}}site.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="{{@home}}"><img src="{{@root}}icon.svg" alt="" width="32" height="32">Mirador</a>
+    <nav aria-label="{{attributes.sections}}">
+      <a href="{{@home}}#features">{{nav.features}}</a>
+      <a href="{{@home}}#install">{{nav.install}}</a>
+      <a href="https://github.com/sodre90/mirador">GitHub</a>
+    </nav>
+    {{@picker}}
+  </header>
+
+  <main>
+    <section class="open-invite" id="open-invite" data-state="checking">
+      <h1 id="open-heading">{{open.title}}</h1>
+      <p class="lede" id="open-body">{{open.body}}</p>
+      <div class="actions" id="open-actions">
+        <a class="button primary" id="open-app" href="#">{{open.openApp}}</a>
+        <button class="button" id="copy-invite" type="button">{{open.copyLink}}</button>
+      </div>
+      <p class="open-hint" id="open-hint">{{open.pasteHint}}</p>
+      <p class="open-privacy">{{open.privacy}}</p>
+      <p class="open-install"><a href="{{@home}}#install">{{open.install}}</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <p><img src="{{@root}}icon.svg" alt="" width="20" height="20"> {{footer.madeBy}}</p>
+    <p><a href="https://github.com/sodre90/mirador">GitHub</a> · <a href="https://github.com/sodre90/mirador/releases/latest">{{footer.releases}}</a> · <a href="{{@home}}privacy.html">{{footer.privacy}}</a></p>
+  </footer>
+  <script>
+    (() => {
+      const words = {
+        roomTitle: {{@openRoomTitle}},
+        roomBody: {{@openRoomBody}},
+        roomHint: {{@openRoomHint}},
+        deviceTitle: {{@openDeviceTitle}},
+        deviceBody: {{@openDeviceBody}},
+        deviceHint: {{@openDeviceHint}},
+        invalidTitle: {{@openInvalidTitle}},
+        invalidBody: {{@openInvalidBody}},
+        copyLink: {{@openCopyLink}},
+        copied: {{@openCopied}},
+      };
+      const section = document.getElementById("open-invite");
+      const heading = document.getElementById("open-heading");
+      const body = document.getElementById("open-body");
+      const hint = document.getElementById("open-hint");
+      const actions = document.getElementById("open-actions");
+      const openButton = document.getElementById("open-app");
+      const copyButton = document.getElementById("copy-invite");
+
+      let miradorUrl = null;
+
+      function applyHash() {
+        const raw = location.hash.replace(/^#\/?/, "");
+        const match = /^(room-invite|join)\/([\w-]+)\?tunnel=([\w-]+)$/.exec(raw);
+        if (!match) {
+          miradorUrl = null;
+          section.dataset.state = "invalid";
+          heading.textContent = words.invalidTitle;
+          body.textContent = words.invalidBody;
+          hint.hidden = true;
+          actions.hidden = true;
+          return;
+        }
+        const isRoom = match[1] === "room-invite";
+        miradorUrl = "mirador://" + match[0];
+        section.dataset.state = isRoom ? "room" : "device";
+        heading.textContent = isRoom ? words.roomTitle : words.deviceTitle;
+        body.textContent = isRoom ? words.roomBody : words.deviceBody;
+        hint.textContent = isRoom ? words.roomHint : words.deviceHint;
+        hint.hidden = false;
+        actions.hidden = false;
+        openButton.setAttribute("href", miradorUrl);
+      }
+
+      copyButton.addEventListener("click", async () => {
+        if (!miradorUrl) return;
+        try {
+          await navigator.clipboard.writeText(miradorUrl);
+          copyButton.textContent = words.copied;
+          setTimeout(() => { copyButton.textContent = words.copyLink; }, 1600);
+        } catch {}
+      });
+
+      const languageLinks = [...document.querySelectorAll(".languages a")].map((link) => ({
+        link,
+        base: link.getAttribute("href"),
+      }));
+
+      function syncLanguageHashes() {
+        for (const { link, base } of languageLinks) {
+          link.setAttribute("href", base + location.hash);
+        }
+      }
+
+      applyHash();
+      syncLanguageHashes();
+      window.addEventListener("hashchange", () => {
+        applyHash();
+        syncLanguageHashes();
+      });
+      if (miradorUrl) {
+        window.addEventListener("load", () => {
+          setTimeout(() => {
+            if (!miradorUrl) return;
+            try {
+              location.href = miradorUrl;
+            } catch {}
+          }, 0);
+        }, { once: true });
+      }
+    })();
+  </script>
+{{@scripts}}</body>
+</html>

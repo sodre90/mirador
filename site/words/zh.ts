@@ -21,6 +21,8 @@ export const zh: SiteWords = {
     terminalsAlt: "对话下方并排的两个终端",
     privacyTitle: "隐私政策 · Mirador",
     privacyDescription: "Mirador 和 Mirador Android 版如何处理你的数据：数据只留在你自己的设备上。",
+    openTitle: "打开邀请 · Mirador",
+    openDescription: "在 Mirador 中打开此邀请。",
   },
   nav: { features: "功能", install: "安装", faq: "常见问题" },
   hero: {
@@ -240,5 +242,22 @@ export const zh: SiteWords = {
     changesTitle: "变更与疑问",
     changes:
       '本政策的变更会发布在此页面上，并注明新的日期。如有疑问，请在 <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a> 提 issue。',
+  },
+  open: {
+    title: "正在 Mirador 中打开",
+    body: "此邀请会在你电脑或手机上的 Mirador 应用中打开。",
+    roomTitle: "在 Mirador 中加入房间",
+    roomBody: "在 Mirador 中打开此房间邀请，以点对点方式连接。",
+    roomHint: "在浏览器里使用 Mirador？复制邀请链接，粘贴到“房间 → 加入房间”中。",
+    deviceTitle: "在 Mirador 中加入机器",
+    deviceBody: "在电脑或手机上的 Mirador 中打开此邀请，以点对点方式连接。",
+    deviceHint: "在浏览器里使用 Mirador？复制邀请链接，粘贴到“机器”中。",
+    invalidTitle: "此邀请链接不完整",
+    invalidBody: "请让发送者从 Mirador 中重新复制完整的邀请链接。",
+    openApp: "在 Mirador 中打开",
+    copyLink: "复制邀请链接",
+    pasteHint: "在浏览器里使用 Mirador？复制邀请链接并粘贴到 Mirador 中。",
+    privacy: "邀请内容只留在你的浏览器里，绝不会发送到 mirador.sodre90.com。",
+    install: "还没有安装 Mirador？前往安装",
   },
 };

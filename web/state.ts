@@ -51,7 +51,7 @@ export type Overlay =
   | { kind: "search" }
   /** `pluginRow` opens that profile on its Plugins tab, with that plugin's row open. */
   | { kind: "profiles"; pluginRow?: { profileId: string; plugin: string } }
-  | { kind: "machines" }
+  | { kind: "machines"; invite?: string }
   | { kind: "plugins" }
   | { kind: "sessions"; workspaceId: string }
   | { kind: "workspace-color"; workspaceId: string }
@@ -65,7 +65,7 @@ export type Overlay =
   /** Making an invite into the room for one person. */
   | { kind: "room-invite"; roomId: string }
   /** Joining someone else's room with the invite they sent. */
-  | { kind: "join-room" }
+  | { kind: "join-room"; invite?: string }
   /** An agent of one of your profiles into a room of a machine you joined as a person. */
   | { kind: "bring-agent"; machineId: string; roomId: string }
   /** `rewind` takes the conversation and the files back; without it only the files are put back. */

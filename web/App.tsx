@@ -3,7 +3,7 @@ import { useMouseSteps } from "./mouse-steps.ts";
 import { EMPTY_TRAIL, stepped, visited } from "./visit-trail.ts";
 import { Activity, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type Dispatch, type ReactNode } from "react";
 import { DESKTOP_SETTINGS_EVENT, SETTINGS_ROUTE } from "../shared/desktop-menu.ts";
-import { isHidden, machinesSeen } from "../shared/machines.ts";
+import { inviteInRoute, isHidden, machinesSeen } from "../shared/machines.ts";
 import { harnessRewinds, workingCopyIdOf, type Conversation, type Machine, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
 import { turnTitle, turnsFrom, undoableTurns, type Turn } from "../shared/reverts.ts";
 import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shared/sidebar-order.ts";
@@ -724,7 +724,17 @@ export function App() {
   useTabTitle(countWaiting(state.conversations) + roomsWaitingFor(state).size);
 
   useEffect(() => {
+    const openInviteFromHash = () => {
+      const invite = inviteInRoute(location.hash);
+      if (!invite) return false;
+      dispatch({
+        type: "open-overlay",
+        overlay: invite.kind === "room" ? { kind: "join-room", invite: invite.link } : { kind: "machines", invite: invite.link },
+      });
+      return true;
+    };
     const selectFromHash = () => {
+      if (openInviteFromHash()) return;
       const conversationId = conversationFromHash();
       const roomId = roomFromHash();
       const joinedRoom = joinedRoomFromHash();
@@ -732,6 +742,7 @@ export function App() {
       else if (roomId) dispatch({ type: "select-room", roomId });
       else if (joinedRoom) dispatch({ type: "select-joined-room", ...joinedRoom });
     };
+    openInviteFromHash();
     window.addEventListener("hashchange", selectFromHash);
     return () => window.removeEventListener("hashchange", selectFromHash);
   }, []);
@@ -776,7 +787,7 @@ export function App() {
             : "";
     if (location.hash !== hash) history.replaceState(null, "", hash || location.pathname);
     tellTheRailThePlace(hash);
-  }, [state.selectedConversationId, state.selectedRoomId, state.selectedJoinedRoom, state.conversationsPicked, machines.shownId]);
+  }, [state.selectedConversationId, state.selectedRoomId, state.selectedJoinedRoom, state.conversationsPicked, state.overlay, machines.shownId]);
 
   if (status === "unauthorized") return <JoinMachine />;
   if (!knowsWhoSignedIn(state))
@@ -1154,9 +1165,11 @@ export function App() {
       )}
       {overlay?.kind === "machines" && (
         <MachinesDialog
+          key={overlay.invite ?? ""}
           machines={state.machines}
           hidden={seenMachines.filter((machine) => isHidden(machine, state.hiddenMachines))}
           person={owner}
+          initialInvite={overlay.invite}
           onOpen={(machine) => {
             closeOverlay();
             showMachine(machine);
@@ -1275,7 +1288,7 @@ export function App() {
       )}
       {bringingInto && <BringAgentDialog machine={bringingInto.machine} room={bringingInto.room} profiles={state.profiles} workspaces={state.workspaces} onClose={closeOverlay} />}
       {overlay?.kind === "join-room" && (
-        <JoinRoomDialog machines={state.machines} person={owner} onJoined={joinedRoom} onClose={closeOverlay} />
+        <JoinRoomDialog key={overlay.invite ?? ""} machines={state.machines} person={owner} initialInvite={overlay.invite} onJoined={joinedRoom} onClose={closeOverlay} />
       )}
     </div>
   );

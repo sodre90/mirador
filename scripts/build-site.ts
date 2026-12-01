@@ -1,6 +1,6 @@
 /** Assembles the website from site/ and the README's screenshots and icons, into the folder given (site-build/ by default): English at the root, each other language in a folder of its own. */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { LANGUAGES, languageNames, languageTags, type Language } from "../shared/i18n/languages.ts";
 import { de } from "../site/words/de.ts";
 import { en, type SiteWords } from "../site/words/en.ts";
@@ -12,16 +12,19 @@ import { DIAGRAMS, type DiagramName } from "./diagrams.ts";
 const SITE = "https://mirador.sodre90.com/";
 const LANGUAGE_KEY = "mirador-site-language";
 const SUGGESTED_KEY = "mirador-site-suggested";
-const PAGES = ["index.html", "privacy.html"] as const;
+const PAGES = ["index.html", "privacy.html", "open.html"] as const;
 type Page = (typeof PAGES)[number];
 
 const wordsIn: Record<Language, SiteWords> = { en, hu, es, zh, de };
 
 const folderOf = (language: Language) => (language === "en" ? "" : `${language}/`);
-const rootFrom = (language: Language) => (language === "en" ? "" : "../");
-const pagePath = (language: Language, page: Page) => folderOf(language) + (page === "index.html" ? "" : page);
+const outputOf = (page: Page) => (page === "open.html" ? "open/index.html" : page);
+const rootFrom = (language: Language, page: Page) => "../".repeat((language === "en" ? 0 : 1) + (page === "open.html" ? 1 : 0));
+const homeFrom = (page: Page) => (page === "open.html" ? "../" : "./");
+const pagePath = (language: Language, page: Page) => folderOf(language) + (page === "index.html" ? "" : page === "open.html" ? "open/" : page);
 
 const escapeAttribute = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const scriptString = (text: string) => JSON.stringify(text).replaceAll("</", "<\\/");
 
 function wordAt(words: SiteWords, key: string): string {
   const value = key.split(".").reduce<unknown>((entry, part) => (entry as Record<string, unknown> | undefined)?.[part], words);
@@ -31,7 +34,7 @@ function wordAt(words: SiteWords, key: string): string {
 
 function languagePicker(language: Language, page: Page) {
   const links = LANGUAGES.map((other) => {
-    const href = rootFrom(language) + pagePath(other, page) || "./";
+    const href = rootFrom(language, page) + pagePath(other, page) || "./";
     const current = other === language ? ' aria-current="page"' : "";
     return `<li><a href="${href}" hreflang="${languageTags[other]}" lang="${languageTags[other]}" data-language="${other}"${current}>${languageNames[other]}</a></li>`;
   });
@@ -90,7 +93,8 @@ function render(template: string, language: Language, page: Page) {
   const words = wordsIn[language];
   const special: Record<string, string> = {
     lang: languageTags[language],
-    root: rootFrom(language),
+    root: rootFrom(language, page),
+    home: homeFrom(page),
     canonical: SITE + pagePath(language, page),
     alternates: alternates(page),
     picker: languagePicker(language, page),
@@ -100,6 +104,16 @@ function render(template: string, language: Language, page: Page) {
     roomDiagram: diagramIn(language, "room"),
     sandboxDiagram: diagramIn(language, "sandbox-inside"),
     securityDiagram: diagramIn(language, "sandbox-security"),
+    openRoomTitle: scriptString(words.open.roomTitle),
+    openRoomBody: scriptString(words.open.roomBody),
+    openRoomHint: scriptString(words.open.roomHint),
+    openDeviceTitle: scriptString(words.open.deviceTitle),
+    openDeviceBody: scriptString(words.open.deviceBody),
+    openDeviceHint: scriptString(words.open.deviceHint),
+    openInvalidTitle: scriptString(words.open.invalidTitle),
+    openInvalidBody: scriptString(words.open.invalidBody),
+    openCopyLink: scriptString(words.open.copyLink),
+    openCopied: scriptString(words.attributes.copied),
   };
   return template.replace(/\{\{(@?)([\w.]+)\}\}/g, (_, isSpecial: string, key: string) => {
     if (!isSpecial) return wordAt(words, key);
@@ -117,7 +131,10 @@ cpSync(join(repo, "docs/screenshots"), join(out, "screenshots"), { recursive: tr
 cpSync(join(repo, "desktop/assets/app-icon.svg"), join(out, "icon.svg"));
 cpSync(join(repo, "web/favicon.svg"), join(out, "favicon.svg"));
 for (const language of LANGUAGES) {
-  mkdirSync(join(out, folderOf(language)), { recursive: true });
-  for (const page of PAGES) writeFileSync(join(out, folderOf(language), page), render(readFileSync(join(repo, "site", page), "utf8"), language, page));
+  for (const page of PAGES) {
+    const destination = join(out, folderOf(language), outputOf(page));
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, render(readFileSync(join(repo, "site", page), "utf8"), language, page));
+  }
 }
 console.log(out);

@@ -57,8 +57,12 @@ export const tunnelIn = (hash: string) => tunnelOf(joinPath.exec(hash)?.[3]);
 export const inviteLink = (origin: string, code: string, authorityFingerprint: string | null = null, tunnel: InviteTunnel | null = null) =>
   `${origin}/#/join/${code}${authorityFingerprint ? `/${authorityFingerprint}` : ""}${tunnel ? `?tunnel=${encodedInviteTunnel(tunnel)}` : ""}`;
 
-/** A device invite link only Mirador opens, carrying the machine's tunnel alone for another computer's Mirador to paste under Machines. */
-export const deviceTunnelInviteLink = (code: string, tunnel: InviteTunnel) => `mirador://join/${code}?tunnel=${encodedInviteTunnel(tunnel)}`;
+/** Static handoff page on Mirador's site: clickable in messaging apps, while everything after # stays in the browser. */
+export const MIRADOR_OPEN_ORIGIN = "https://mirador.sodre90.com";
+export const MIRADOR_OPEN_PREFIX = `${MIRADOR_OPEN_ORIGIN}/open/#`;
+
+/** A device invite link only Mirador opens, carrying the machine's tunnel alone for another computer's Mirador to open or paste under Machines. */
+export const deviceTunnelInviteLink = (code: string, tunnel: InviteTunnel) => `${MIRADOR_OPEN_PREFIX}join/${code}?tunnel=${encodedInviteTunnel(tunnel)}`;
 
 /**
  * A room invite link's #part: the code, then the fingerprint of the machine's own certificate authority when it has one,
@@ -66,14 +70,21 @@ export const deviceTunnelInviteLink = (code: string, tunnel: InviteTunnel) => `m
  */
 const roomInvitePath = /^#\/room-invite\/([\w-]+?)(?:\/([\w-]+))?(?:\?(tunnel|name)=([\w-]+))?$/;
 
+const miradorSchemeLink = /^mirador:\/\/\/?(\S*)$/i;
+const miradorOpenLink = /^https:\/\/mirador\.sodre90\.com\/open\/?(?:#\/?(\S*))?$/i;
+
+/** Whether text is a mirador:// link or a mirador.sodre90.com/open/ handoff link, valid or broken. */
+const isMiradorAppLink = (text: string) => miradorSchemeLink.test(text) || miradorOpenLink.test(text);
+
 /**
- * The #part that a link only Mirador opens stands for, or null for any other text. Such a link, mirador://…, is for a
- * machine its tunnel alone reaches, which has no address a browser could open: what follows mirador:// in it is what
- * follows #/ in a link to an address.
+ * The #part that a link only Mirador opens stands for, or null for any other text. Accepts both mirador://… and the
+ * clickable https://mirador.sodre90.com/open/#… handoff form: what follows the prefix is what follows #/ in a link to
+ * an address.
  */
 export function hashOfMiradorLink(text: string) {
-  const path = /^mirador:\/\/(\S+)$/i.exec(text.trim())?.[1];
-  return path === undefined ? null : `#/${path}`;
+  const trimmed = text.trim();
+  const path = miradorSchemeLink.exec(trimmed)?.[1] ?? miradorOpenLink.exec(trimmed)?.[1];
+  return path ? `#/${path}` : null;
 }
 
 /**
@@ -105,9 +116,9 @@ export type RoomInviteWay = { tunnel: InviteTunnel } | { origin: string; authori
 const LONGEST_ENCODED_NAME = 400;
 const LONGEST_NAME_IN_INVITE = 200;
 
-/** A room invite's whole text, which is all a person pastes into Join a room: a link that carries one way to the machine alone. */
+/** A room invite's whole text, which a person can click or paste into Join a room: a link that carries one way to the machine alone. */
 export function roomInviteText(code: string, way: RoomInviteWay) {
-  if ("tunnel" in way) return `mirador://room-invite/${code}?tunnel=${encodedInviteTunnel(way.tunnel)}`;
+  if ("tunnel" in way) return `${MIRADOR_OPEN_PREFIX}room-invite/${code}?tunnel=${encodedInviteTunnel(way.tunnel)}`;
   const name = way.machineName.trim();
   return `${roomInviteLink(way.origin, code, way.authorityFingerprint)}${name ? `?name=${base64UrlOf(name)}` : ""}`;
 }
@@ -120,7 +131,7 @@ function nameOf(encoded: string | undefined) {
 }
 
 /** The code in what reads as an invite link, however broken the rest of it is. */
-const codeInBrokenLink = (text: string) => /(?:#\/|mirador:\/\/)(?:room-invite|join)\/([\w-]+)/i.exec(text)?.[1] ?? null;
+const codeInBrokenLink = (text: string) => /(?:#\/?|mirador:\/\/\/?)(?:room-invite|join)\/([\w-]+)/i.exec(text)?.[1] ?? null;
 
 /**
  * What someone pastes to join a machine: the invite code itself, or the whole invite link, which may carry the way
@@ -153,12 +164,36 @@ function addressInTunnel(hash: string): MachineAddress | null {
   return { origin: tunnelOrigin(tunnel), joinCode: roomInvite?.[1] ?? joinCodeIn(hash), authorityFingerprint: null, forRoom: roomInvite !== null, tunnel, name: null };
 }
 
+/**
+ * The route hash (#/room-invite/… or #/join/…) for a well-formed peer-to-peer invite link opened by the OS
+ * (either mirador://… or https://mirador.sodre90.com/open/#…), or null for anything else.
+ */
+export function incomingInviteRoute(text: string): string | null {
+  const hash = hashOfMiradorLink(text);
+  return hash && addressInTunnel(hash) ? hash : null;
+}
+
+/**
+ * What a peer-to-peer invite route hash (#/room-invite/… or #/join/…) opens inside Mirador:
+ * which dialog to open and the link to pre-fill it with; null for any other hash.
+ */
+export function inviteInRoute(hash: string): { kind: "room" | "device"; link: string } | null {
+  const address = addressInTunnel(hash);
+  if (!address?.joinCode || !address.tunnel) return null;
+  const link = address.forRoom
+    ? roomInviteText(address.joinCode, { tunnel: address.tunnel })
+    : deviceTunnelInviteLink(address.joinCode, address.tunnel);
+  return { kind: address.forRoom ? "room" : "device", link };
+}
+
 /** What someone types or pastes for a machine: its name on the network, its address, or an invite link from it; an invite link whose tunnel isn't one is none. */
 export function machineAddress(text: string): MachineAddress | null {
   const trimmed = text.trim();
   if (!trimmed || isInviteCodeAlone(trimmed) || isRoomInviteCodeAlone(trimmed)) return null;
-  const miradorLinkHash = hashOfMiradorLink(trimmed);
-  if (miradorLinkHash) return addressInTunnel(miradorLinkHash);
+  if (isMiradorAppLink(trimmed)) {
+    const miradorLinkHash = hashOfMiradorLink(trimmed);
+    return miradorLinkHash ? addressInTunnel(miradorLinkHash) : null;
+  }
   try {
     const url = new URL(/^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;

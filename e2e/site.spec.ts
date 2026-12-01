@@ -27,6 +27,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".woff2": "font/woff2",
   ".txt": "text/plain",
+  ".json": "application/json",
 };
 
 let site: string;
@@ -290,3 +291,55 @@ for (const [language, expectedLines] of TWO_LINE_HEADLINES) {
     expect(lines).toEqual(expectedLines);
   });
 }
+
+test("the /open/ handoff page turns a room or machine invite fragment into a mirador:// button and copyable link, keeping the language picker's fragment", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const roomHash = "#room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=abc123_XYZ";
+  const { problems } = await openSite(page, `open/${roomHash}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(en.open.roomTitle);
+  await expect(page.locator("#open-app")).toHaveAttribute("href", "mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=abc123_XYZ");
+  await page.getByRole("button", { name: en.open.copyLink }).click();
+  await expect(page.getByRole("button", { name: en.attributes.copied })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=abc123_XYZ");
+
+  await page.locator(".languages summary").click();
+  await page.getByRole("link", { name: "Deutsch" }).click();
+  await expect(page).toHaveURL(`${siteUrl}de/open/${roomHash}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(de.open.roomTitle);
+
+  await page.setViewportSize({ width: 375, height: 760 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+  const deviceHash = "#join/ABCD-EFGH-JKLM?tunnel=abc123_XYZ";
+  await openSite(page, `open/${deviceHash}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(en.open.deviceTitle);
+  await expect(page.locator("#open-app")).toHaveAttribute("href", "mirador://join/ABCD-EFGH-JKLM?tunnel=abc123_XYZ");
+
+  const unexpected = problems.filter((message) => !/^(?:Failed|Not allowed) to launch 'mirador:\/\//.test(message));
+  expect(unexpected).toEqual([]);
+});
+
+test("the /open/ page rejects missing or malformed fragments instead of offering a broken mirador:// link", async ({ page }) => {
+  for (const path of ["open/", "open/#room-invite/ROOM-ABCD-EFGH-JKLM", "open/#javascript:alert(1)"]) {
+    const { problems } = await openSite(page, path);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(en.open.invalidTitle);
+    await expect(page.locator("#open-actions")).toBeHidden();
+    expect(problems).toEqual([]);
+  }
+});
+
+test("Universal Links and Android App Links manifests are published under .well-known for /open/", async ({ request }) => {
+  const apple = await request.get(`${siteUrl}.well-known/apple-app-site-association`);
+  expect(apple.ok()).toBe(true);
+  expect(await apple.json()).toEqual({
+    applinks: {
+      details: [{ appIDs: ["P8NM5HKXRJ.com.sodre90.mirador"], components: [{ "/": "/open" }, { "/": "/open/" }] }],
+    },
+  });
+
+  const android = await request.get(`${siteUrl}.well-known/assetlinks.json`);
+  expect(android.ok()).toBe(true);
+  const statements = (await android.json()) as { target: { package_name: string; sha256_cert_fingerprints: string[] } }[];
+  expect(statements[0]?.target.package_name).toBe("com.sodre90.mirador");
+  expect(statements[0]?.target.sha256_cert_fingerprints.length).toBeGreaterThan(0);
+});

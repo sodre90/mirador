@@ -21,6 +21,8 @@ export const de: SiteWords = {
     terminalsAlt: "Zwei Terminals nebeneinander unter der Unterhaltung",
     privacyTitle: "Datenschutzerklärung · Mirador",
     privacyDescription: "Was Mirador und Mirador für Android mit deinen Daten machen: Sie bleiben auf deinen eigenen Geräten.",
+    openTitle: "Einladung öffnen · Mirador",
+    openDescription: "Öffne diese Einladung in Mirador.",
   },
   nav: { features: "Features", install: "Installieren", faq: "FAQ" },
   hero: {
@@ -240,5 +242,22 @@ export const de: SiteWords = {
     changesTitle: "Änderungen und Fragen",
     changes:
       'Änderungen an dieser Erklärung werden auf dieser Seite mit neuem Datum veröffentlicht. Bei Fragen eröffne ein Issue unter <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+  },
+  open: {
+    title: "In Mirador öffnen",
+    body: "Diese Einladung öffnet sich in der Mirador-App auf deinem Computer oder Handy.",
+    roomTitle: "Einem Raum in Mirador beitreten",
+    roomBody: "Öffne diese Raumeinladung in Mirador, um dich direkt (Peer-to-Peer) zu verbinden.",
+    roomHint: "Du nutzt Mirador im Browser? Kopiere den Einladungslink und füge ihn unter Räume → Raum beitreten ein.",
+    deviceTitle: "Einem Rechner in Mirador beitreten",
+    deviceBody: "Öffne diese Einladung in Mirador auf deinem Computer oder Handy, um dich direkt (Peer-to-Peer) zu verbinden.",
+    deviceHint: "Du nutzt Mirador im Browser? Kopiere den Einladungslink und füge ihn unter Rechner ein.",
+    invalidTitle: "Dieser Einladungslink ist unvollständig",
+    invalidBody: "Bitte die Person, die ihn geschickt hat, den vollständigen Einladungslink noch einmal aus Mirador zu kopieren.",
+    openApp: "In Mirador öffnen",
+    copyLink: "Einladungslink kopieren",
+    pasteHint: "Du nutzt Mirador im Browser? Kopiere den Einladungslink und füge ihn in Mirador ein.",
+    privacy: "Die Einladungsdaten bleiben in deinem Browser und werden nie an mirador.sodre90.com gesendet.",
+    install: "Du hast Mirador noch nicht? Installieren",
   },
 };

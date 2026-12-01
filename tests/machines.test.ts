@@ -5,8 +5,10 @@ import {
   deviceTunnelInviteLink,
   fittedMachineName,
   hashOfMiradorLink,
+  incomingInviteRoute,
   inviteConnectFor,
   inviteIn,
+  inviteInRoute,
   inviteLink,
   isHidden,
   isInviteCodeAlone,
@@ -16,6 +18,7 @@ import {
   joinedRoomsIn,
   machineAddress,
   machinesSeen,
+  MIRADOR_OPEN_PREFIX,
   MOST_JOINED_ROOMS,
   networkAddressFor,
   roomInviteLink,
@@ -199,11 +202,15 @@ test("a room invite's link whose tunnel isn't one is no link at all, so it never
 
 test("a link only Mirador opens names the machine by its tunnel alone, so without a whole tunnel it is no link and only gives its code", () => {
   expect(machineAddress(`  ${roomInviteText("ROOM-ABCD-EFGH-JKLM", { tunnel })}\n`)).toMatchObject({ origin: tunnelOrigin(tunnel), forRoom: true, tunnel });
+  expect(machineAddress(`mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`)).toMatchObject({ origin: tunnelOrigin(tunnel), forRoom: true, tunnel });
+  expect(machineAddress(`https://mirador.sodre90.com/open#/room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`)).toMatchObject({ origin: tunnelOrigin(tunnel), forRoom: true, tunnel });
   const broken = [
     "mirador://room-invite/ROOM-ABCD-EFGH-JKLM",
     "mirador://room-invite/ROOM-ABCD-EFGH-JKLM?name=U3R1ZGlv",
     "mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=bm90LWEtdHVubmVs",
     `mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=${encoded({ ...tunnel, hostKey: "not a key" })}`,
+    `${MIRADOR_OPEN_PREFIX}room-invite/ROOM-ABCD-EFGH-JKLM`,
+    `${MIRADOR_OPEN_PREFIX}room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=bm90LWEtdHVubmVs`,
   ];
   broken.forEach((link) => {
     expect(machineAddress(link)).toBeNull();
@@ -211,16 +218,38 @@ test("a link only Mirador opens names the machine by its tunnel alone, so withou
   });
   expect(machineAddress("mirador://")).toBeNull();
   expect(machineAddress("mirador://somewhere/else")).toBeNull();
+  expect(machineAddress("https://mirador.sodre90.com/open/")).toBeNull();
+  expect(machineAddress("https://mirador.sodre90.com/open/#")).toBeNull();
+  expect(machineAddress("https://mirador.sodre90.com/open/#somewhere/else")).toBeNull();
 });
 
 test("a device's invite as a link only Mirador opens gives another computer or a phone the code and the way through the tunnel", () => {
   const link = deviceTunnelInviteLink("ABCD-EFGH-JKLM", tunnel);
-  expect(link).toBe(`mirador://join/ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`);
+  expect(link).toBe(`${MIRADOR_OPEN_PREFIX}join/ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`);
   expect(machineAddress(link)).toEqual({ origin: tunnelOrigin(tunnel), joinCode: "ABCD-EFGH-JKLM", authorityFingerprint: null, forRoom: false, tunnel, name: null });
   expect(inviteIn(link)).toEqual({ code: "ABCD-EFGH-JKLM", authorityFingerprint: null, tunnel });
   expect(tunnelIn(hashOfMiradorLink(link)!)).toEqual(tunnel);
+  expect(tunnelIn(hashOfMiradorLink(`mirador://join/ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`)!)).toEqual(tunnel);
   expect(hashOfMiradorLink("https://box.local/#/join/ABCD-EFGH-JKLM")).toBeNull();
   expect(machineAddress("mirador://join/ABCD-EFGH-JKLM")).toBeNull();
+});
+
+test("incoming deep links turn into an internal route hash only when they carry a valid peer-to-peer invite", () => {
+  const room = roomInviteText("ROOM-ABCD-EFGH-JKLM", { tunnel });
+  const device = deviceTunnelInviteLink("ABCD-EFGH-JKLM", tunnel);
+  expect(incomingInviteRoute(room)).toBe(`#/room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`);
+  expect(incomingInviteRoute(`mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`)).toBe(`#/room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`);
+  expect(incomingInviteRoute(device)).toBe(`#/join/ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`);
+  expect(incomingInviteRoute(`mirador://join/ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`)).toBe(`#/join/ABCD-EFGH-JKLM?tunnel=${encoded(tunnel)}`);
+  expect(incomingInviteRoute("mirador://settings")).toBeNull();
+  expect(incomingInviteRoute("mirador://room-invite/ROOM-ABCD-EFGH-JKLM")).toBeNull();
+  expect(incomingInviteRoute("https://mirador.sodre90.com/open/")).toBeNull();
+  expect(incomingInviteRoute("https://box.local/#/join/ABCD-EFGH-JKLM")).toBeNull();
+
+  expect(inviteInRoute(incomingInviteRoute(room)!)).toEqual({ kind: "room", link: room });
+  expect(inviteInRoute(incomingInviteRoute(device)!)).toEqual({ kind: "device", link: device });
+  expect(inviteInRoute("#/c/some-conversation")).toBeNull();
+  expect(inviteInRoute("#/join/ABCD-EFGH-JKLM")).toBeNull();
 });
 
 test("a device's place a host answered with is taken only with every field as a host makes it", () => {
@@ -314,7 +343,7 @@ test("a hidden machine is the one at its address, or with its id at another", ()
 
 test("a room invite's text carries one way to the machine: peer to peer its tunnel and no address, at its address no tunnel", () => {
   const peerToPeer = roomInviteText("ROOM-ABCD-EFGH-JKLM", { tunnel });
-  expect(peerToPeer).toMatch(/^mirador:\/\/room-invite\/ROOM-ABCD-EFGH-JKLM\?tunnel=[\w-]+$/);
+  expect(peerToPeer).toMatch(/^https:\/\/mirador\.sodre90\.com\/open\/#room-invite\/ROOM-ABCD-EFGH-JKLM\?tunnel=[\w-]+$/);
   expect(inviteIn(peerToPeer)).toEqual({ code: "ROOM-ABCD-EFGH-JKLM", authorityFingerprint: null, tunnel });
   expect(machineAddress(peerToPeer)).toEqual({ origin: tunnelOrigin(tunnel), joinCode: "ROOM-ABCD-EFGH-JKLM", authorityFingerprint: null, forRoom: true, tunnel, name: null });
 

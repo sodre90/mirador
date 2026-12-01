@@ -21,6 +21,8 @@ export const es: SiteWords = {
     terminalsAlt: "Dos terminales lado a lado debajo del chat",
     privacyTitle: "Política de privacidad · Mirador",
     privacyDescription: "Qué hacen Mirador y Mirador para Android con tus datos: se quedan en tus propios dispositivos.",
+    openTitle: "Abrir invitación · Mirador",
+    openDescription: "Abre esta invitación en Mirador.",
   },
   nav: { features: "Funciones", install: "Instalar", faq: "Preguntas" },
   hero: {
@@ -240,5 +242,22 @@ export const es: SiteWords = {
     changesTitle: "Cambios y preguntas",
     changes:
       'Los cambios en esta política se publican en esta página con una nueva fecha. Si tienes preguntas, abre un issue en <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+  },
+  open: {
+    title: "Abriendo en Mirador",
+    body: "Esta invitación se abre en la aplicación de Mirador en tu equipo o teléfono.",
+    roomTitle: "Unirse a una sala en Mirador",
+    roomBody: "Abre esta invitación a una sala en Mirador para conectarte peer to peer.",
+    roomHint: "¿Usas Mirador en un navegador? Copia el enlace de invitación y pégalo en Salas → Unirse a una sala.",
+    deviceTitle: "Unirse a una máquina en Mirador",
+    deviceBody: "Abre esta invitación en Mirador en tu equipo o teléfono para conectarte peer to peer.",
+    deviceHint: "¿Usas Mirador en un navegador? Copia el enlace de invitación y pégalo en Máquinas.",
+    invalidTitle: "Este enlace de invitación está incompleto",
+    invalidBody: "Pide a quien te lo envió que vuelva a copiar el enlace de invitación completo desde Mirador.",
+    openApp: "Abrir en Mirador",
+    copyLink: "Copiar enlace de invitación",
+    pasteHint: "¿Usas Mirador en un navegador? Copia el enlace de invitación y pégalo en Mirador.",
+    privacy: "Los datos de la invitación se quedan en tu navegador y nunca se envían a mirador.sodre90.com.",
+    install: "¿Aún no tienes Mirador? Instálalo",
   },
 };

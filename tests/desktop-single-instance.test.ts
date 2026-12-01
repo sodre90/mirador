@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimSingleInstance } from "../desktop/src/core/single-instance.ts";
+import { claimSingleInstance, sendUrlToRunningInstance } from "../desktop/src/core/single-instance.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "mirador-instance-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
@@ -38,4 +38,25 @@ test("of two launches at the same moment, exactly one gets the socket and the ot
   expect(winners).toHaveLength(1);
   expect(await claimSingleInstance(socketPath, () => {})).toBeNull();
   winners[0]!.release();
+});
+
+test("sending a URL over the socket delivers it to the running instance without triggering a bare relaunch", async () => {
+  const socketPath = join(directory, "open-url.sock");
+  let launchedAgain = 0;
+  const opened: string[] = [];
+  const lock = await claimSingleInstance(
+    socketPath,
+    () => launchedAgain++,
+    (url) => opened.push(url),
+  );
+  expect(lock).not.toBeNull();
+
+  const invite = "mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=abc123";
+  expect(await sendUrlToRunningInstance(socketPath, invite)).toBe(true);
+  await Bun.sleep(50);
+  expect(opened).toEqual([invite]);
+  expect(launchedAgain).toBe(0);
+
+  lock!.release();
+  expect(await sendUrlToRunningInstance(socketPath, invite)).toBe(false);
 });

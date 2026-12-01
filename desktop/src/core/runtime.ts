@@ -57,9 +57,15 @@ export interface DataPaths {
   /** Written before the app hands over to the updater, and cleared by the next start: that start is running new files. */
   pendingUpdate: string;
   windowFrame: string;
+  /** Single-instance socket on Linux and Windows, which also receives incoming mirador:// URLs. */
+  desktopSocket: string;
+  /** Helper run by the OS URL handler on Linux and Windows, since Electrobun's launcher drops CLI arguments. */
+  urlHandlerScript: string;
+  /** Invisible Windows Script Host wrapper for urlHandlerScript so opening a mirador:// link never flashes a console. */
+  urlHandlerVbs: string;
 }
 
-export const dataPaths = (dataDir: string): DataPaths => ({
+export const dataPaths = (dataDir: string, port = DEFAULT_PORT): DataPaths => ({
   settings: join(dataDir, "desktop.json"),
   ownedHostPid: join(dataDir, "desktop-host.pid"),
   backgroundHostPid: join(dataDir, "background-host.pid"),
@@ -70,6 +76,9 @@ export const dataPaths = (dataDir: string): DataPaths => ({
   browserToken: join(dataDir, "browser-token"),
   pendingUpdate: join(dataDir, "desktop-update-pending"),
   windowFrame: join(dataDir, "desktop-window.json"),
+  desktopSocket: join(dataDir, `desktop-${port}.sock`),
+  urlHandlerScript: join(dataDir, "desktop-open-url.mjs"),
+  urlHandlerVbs: join(dataDir, "desktop-open-url.vbs"),
 });
 
 export const authUrl = (runtime: Runtime, token: string) => `${runtime.origin}/auth?token=${token}`;

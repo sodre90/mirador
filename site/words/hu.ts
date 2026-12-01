@@ -21,6 +21,8 @@ export const hu: SiteWords = {
     terminalsAlt: "Két terminál egymás mellett a beszélgetés alatt",
     privacyTitle: "Adatvédelmi irányelvek · Mirador",
     privacyDescription: "Mit kezd a Mirador és az androidos Mirador az adataiddal: a saját készülékeiden maradnak.",
+    openTitle: "Meghívó megnyitása · Mirador",
+    openDescription: "Nyisd meg ezt a meghívót a Miradorban.",
   },
   nav: { features: "Funkciók", install: "Telepítés", faq: "GYIK" },
   hero: {
@@ -240,5 +242,22 @@ export const hu: SiteWords = {
     changesTitle: "Változások és kérdések",
     changes:
       'Az irányelvek változásait ezen az oldalon tesszük közzé, új dátummal. Kérdés esetén nyiss egy issue-t itt: <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+  },
+  open: {
+    title: "Megnyitás a Miradorban",
+    body: "Ez a meghívó a számítógépeden vagy telefonodon futó Mirador alkalmazásban nyílik meg.",
+    roomTitle: "Csatlakozás szobához a Miradorban",
+    roomBody: "Nyisd meg ezt a szobameghívót a Miradorban a peer-to-peer csatlakozáshoz.",
+    roomHint: "Böngészőben használod a Miradort? Másold ki a meghívólinket, és illeszd be a Szobák → Csatlakozás szobához alatt.",
+    deviceTitle: "Csatlakozás géphez a Miradorban",
+    deviceBody: "Nyisd meg ezt a meghívót a számítógépeden vagy telefonodon futó Miradorban a peer-to-peer csatlakozáshoz.",
+    deviceHint: "Böngészőben használod a Miradort? Másold ki a meghívólinket, és illeszd be a Gépek alatt.",
+    invalidTitle: "Ez a meghívólink hiányos",
+    invalidBody: "Kérd meg azt, aki küldte, hogy másolja ki újra a teljes meghívólinket a Miradorból.",
+    openApp: "Megnyitás a Miradorban",
+    copyLink: "Meghívólink másolása",
+    pasteHint: "Böngészőben használod a Miradort? Másold ki a meghívólinket, és illeszd be a Miradorban.",
+    privacy: "A meghívó adatai a böngésződben maradnak, és soha nem jutnak el a mirador.sodre90.com szerverére.",
+    install: "Még nincs Miradorod? Telepítsd innen",
   },
 };

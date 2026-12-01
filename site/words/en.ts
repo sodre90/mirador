@@ -23,6 +23,8 @@ export const en = {
     terminalsAlt: "Two terminals side by side under the conversation",
     privacyTitle: "Privacy policy · Mirador",
     privacyDescription: "What Mirador and Mirador for Android do with your data: it stays on your own devices.",
+    openTitle: "Open invite · Mirador",
+    openDescription: "Open this invite in Mirador.",
   },
   nav: { features: "Features", install: "Install", faq: "FAQ" },
   hero: {
@@ -242,6 +244,23 @@ export const en = {
     changesTitle: "Changes and questions",
     changes:
       'Changes to this policy are published on this page with a new date. For questions, open an issue at <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+  },
+  open: {
+    title: "Opening in Mirador",
+    body: "This invite opens in the Mirador app on your computer or phone.",
+    roomTitle: "Join a room in Mirador",
+    roomBody: "Open this room invite in Mirador to connect peer to peer.",
+    roomHint: "Using Mirador in a browser? Copy the invite link and paste it under Rooms → Join a room.",
+    deviceTitle: "Join a machine in Mirador",
+    deviceBody: "Open this invite in Mirador on your computer or phone to connect peer to peer.",
+    deviceHint: "Using Mirador in a browser? Copy the invite link and paste it under Machines.",
+    invalidTitle: "This invite link is incomplete",
+    invalidBody: "Ask the person who sent it to copy the full invite link from Mirador again.",
+    openApp: "Open in Mirador",
+    copyLink: "Copy invite link",
+    pasteHint: "Using Mirador in a browser? Copy the invite link and paste it in Mirador.",
+    privacy: "The invite details stay in your browser and are never sent to mirador.sodre90.com.",
+    install: "Don't have Mirador yet? Install it",
   },
 };
 

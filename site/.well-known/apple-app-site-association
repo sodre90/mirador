@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["P8NM5HKXRJ.com.sodre90.mirador"],
+        "components": [
+          { "/": "/open" },
+          { "/": "/open/" }
+        ]
+      }
+    ]
+  }
+}

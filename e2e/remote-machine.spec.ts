@@ -17,7 +17,7 @@ import {
   workspaceCard,
 } from "./helpers.ts";
 import { CANVAS_SHELL_PATH } from "../shared/canvas-document.ts";
-import { roomInviteText } from "../shared/machines.ts";
+import { deviceTunnelInviteLink, incomingInviteRoute, roomInviteText } from "../shared/machines.ts";
 import { SIDECAR_SHA256 } from "../host/p2p/sidecar-download.ts";
 import type { InviteTunnel } from "../shared/tunnel.ts";
 import { freePorts } from "./free-ports.ts";
@@ -484,5 +484,37 @@ test("an invite whose mirador-p2p ends as it starts says peer to peer didn't sta
     await outdated.stop();
     await outdated.cleanUp();
     rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("opening a peer-to-peer invite route pre-fills Join a room or Machines without joining until confirmed", async ({ page }) => {
+  const host = new TestHost();
+  try {
+    await host.start();
+    const roomRoute = incomingInviteRoute(studioRoomInvite)!;
+    const deviceInvite = deviceTunnelInviteLink("ABCD-EFGH-JKLM", studioTunnel);
+    const deviceRoute = incomingInviteRoute(deviceInvite)!;
+
+    // Cold-start route delivered at sign-in (the way the desktop app opens a mirador:// link when closed).
+    await page.goto(`${host.authUrl}${roomRoute}`);
+    const joinRoomDialog = page.getByRole("dialog", { name: "Join a room" });
+    await expect(joinRoomDialog).toBeVisible();
+    await expect(joinRoomDialog.getByLabel("Paste the invite")).toHaveValue(studioRoomInvite);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+    await joinRoomDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(joinRoomDialog).toBeHidden();
+
+    // Runtime route delivered via hashchange (the way the desktop app hands a mirador:// link to an open window).
+    await page.evaluate((hash) => {
+      location.hash = hash;
+    }, deviceRoute);
+    const machinesDialog = page.getByRole("dialog", { name: "Machines" });
+    await expect(machinesDialog).toBeVisible();
+    await expect(machinesDialog.getByLabel("Address or invite link")).toHaveValue(deviceInvite);
+    await expect(machinesDialog.locator(".machine-list li")).toHaveText(["No machines yet."]);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  } finally {
+    await host.stop();
+    await host.cleanUp();
   }
 });

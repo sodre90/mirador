@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sodre90.mirador",
+      "sha256_cert_fingerprints": [
+        "F2:5E:12:CE:B9:0D:12:9D:B7:6A:0D:16:33:8C:3A:A2:2E:42:E7:EB:F1:F2:56:EE:E9:9E:2A:E7:F2:DC:F4:D1"
+      ]
+    }
+  }
+]

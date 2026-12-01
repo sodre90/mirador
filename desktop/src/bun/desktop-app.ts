@@ -2,6 +2,7 @@ import { Utils } from "electrobun/main";
 import { readFileSync } from "node:fs";
 import { SETTINGS_ROUTE, type DesktopSpellCheck } from "../../../shared/desktop-menu.ts";
 import type { Language } from "../../../shared/i18n/languages.ts";
+import { incomingInviteRoute } from "../../../shared/machines.ts";
 import type { NewerVersion } from "../../../shared/newer-version.ts";
 import type { WaitingConversation } from "../../../shared/waiting.ts";
 import { inLanguage } from "../../../web/notification-text.ts";
@@ -18,6 +19,7 @@ import type { SettingsStore } from "../core/settings.ts";
 import { giveSpellCheckLanguagesScript, sameSpellCheck } from "../core/spell-check.ts";
 import { restartDetail, type TrayAction, type TrayState } from "../core/tray-menu.ts";
 import { hostRunsReplacedFiles, markUpdatePending, takePendingUpdate, updateRestartStopsTheHost } from "../core/update-checks.ts";
+import { registerUrlScheme } from "../core/url-scheme.ts";
 import {
   closeWhatHasFocusScript,
   conversationRoute,
@@ -51,6 +53,8 @@ export interface DesktopEnvironment {
   shell: string;
   home: string;
   configHome: string;
+  dataHome: string;
+  bunPath: string;
   appPath: string | null;
   isPackaged: boolean;
   /** What the app was built from, for the host to tell when its checkout has moved on; a release build has none. */
@@ -73,6 +77,8 @@ export class DesktopApp {
   private runningTurns = 0;
   private waiting: WaitingConversation[] = [];
   private busy = false;
+  /** An incoming mirador:// invite route waiting for the main window to open or finish loading. */
+  private pendingRoute: string | null = null;
   /** Linux only: WebKitGTK is told its spelling languages through the dictionaries the system has. */
   private linuxSpellChecker: LinuxSpellChecker | null = null;
   /** Only the window's own page gets it, never a frame in it, so only that page makes the app act. */
@@ -138,14 +144,34 @@ export class DesktopApp {
     this.renderTray();
   }
 
-  async start() {
+  async start(initialUrl: string | null = null) {
     await this.startLinuxSpellChecking();
     this.showApplicationMenu();
     await this.reconcileOpenAtLogin();
+    this.reconcileUrlScheme();
     this.notifications.start();
-    await this.openWindow();
+    const initialRoute = initialUrl ? (incomingInviteRoute(initialUrl) ?? "") : "";
+    await this.openWindow(initialRoute);
     setInterval(() => void this.refreshStatus(), STATUS_POLL_MILLISECONDS);
     await this.startSelfUpdate();
+  }
+
+  private reconcileUrlScheme() {
+    try {
+      registerUrlScheme({
+        platform: process.platform,
+        appName: this.environment.appName,
+        dataHome: this.environment.dataHome,
+        bunPath: this.environment.bunPath,
+        launcherPath: this.environment.appPath,
+        socketPath: this.environment.paths.desktopSocket,
+        scriptPath: this.environment.paths.urlHandlerScript,
+        vbsPath: this.environment.paths.urlHandlerVbs,
+        overrides: hostEnvironmentOverrides(this.environment.runtime, this.environment.home),
+      });
+    } catch (error) {
+      console.error("URL scheme registration failed:", error);
+    }
   }
 
   private async startLinuxSpellChecking() {
@@ -187,14 +213,31 @@ export class DesktopApp {
   }
 
   async openWindow(route = "") {
-    if (this.window.isOpen) return this.window.bringToFront();
+    if (this.window.isOpen) {
+      if (route) this.window.runInPage(showRouteScript(route));
+      return this.window.bringToFront();
+    }
     await this.busyWith("starting", async () => {
       const statusBeforeStart = await this.supervisor.status();
       await this.supervisor.start();
       await this.reloadHostAfterUpdate(statusBeforeStart);
-      this.window.open(await singleUseAuthUrl(this.environment.runtime, this.browserToken(), route));
+      const target = this.pendingRoute ?? route;
+      this.pendingRoute = null;
+      this.window.open(await singleUseAuthUrl(this.environment.runtime, this.browserToken(), target));
     });
     if (!this.window.isOpen) setDockIconVisible(false);
+  }
+
+  async openUrl(url: string) {
+    const route = incomingInviteRoute(url);
+    if (!route) return;
+    if (this.window.isOpen && !this.busy) {
+      this.window.runInPage(showRouteScript(route));
+      this.window.bringToFront();
+      return;
+    }
+    this.pendingRoute = route;
+    if (!this.busy) await this.openWindow(route);
   }
 
   private words() {
@@ -385,6 +428,11 @@ export class DesktopApp {
       this.window.runInPage(giveNonceScript(this.pageNonce));
       if (this.linuxSpellChecker?.languages.length) this.window.runInPage(giveSpellCheckLanguagesScript(this.linuxSpellChecker.languages));
       this.showUpdateInWindow();
+      if (this.pendingRoute) {
+        const route = this.pendingRoute;
+        this.pendingRoute = null;
+        this.window.runInPage(showRouteScript(route));
+      }
     }
     if (request?.type === "open-link") this.window.openInBrowser(request.url);
     if (request?.type === "close-window") void this.window.closeAfterAsking(this.words());

@@ -292,6 +292,15 @@ h1 {
 .policy li { margin: 6px 0; }
 .policy .updated { margin: 10px 0 28px; color: var(--muted); font-size: 15px; }
 
+.open-invite { max-width: 640px; margin: 0 auto; padding: 72px 0 88px; text-align: center; }
+.open-invite h1 { font-size: clamp(32px, 5vw, 48px); }
+.open-invite .lede { margin: 18px auto 0; max-width: 540px; }
+.open-invite .actions { justify-content: center; margin-top: 28px; }
+.open-invite .open-hint { margin: 24px auto 0; max-width: 520px; color: #cfcde8; font-size: 15px; }
+.open-invite .open-privacy { margin: 12px auto 0; max-width: 520px; color: var(--muted); font-size: 14px; }
+.open-invite .open-install { margin: 28px 0 0; font-size: 15px; }
+.open-invite [hidden] { display: none; }
+
 footer { padding: 40px 16px 56px; text-align: center; color: var(--muted); font-size: 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
 footer p { margin: 6px 0; display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; }
 
