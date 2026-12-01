@@ -10,8 +10,10 @@ import { fileLinkPath, looksLikeFilePath } from "../shared/file-paths.ts";
 import { highlightCode } from "./highlight.ts";
 import { blocksOfMessage, linesOfInlines, type Block, type Inline, type LineInline, type Mark } from "../shared/slack-markdown.ts";
 import { textAroundMentions, type RoomMention } from "../shared/room-mentions.ts";
+import { textAroundReferences, type RoomReference, type RoomReferenceKind } from "../shared/room-references.ts";
 import { splitCustomEmojiTokens } from "../shared/emojis.ts";
 import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
+import { LineIcon } from "./LineIcon.tsx";
 import { roomEmojiAddress } from "./room-emojis.ts";
 
 /** How long a Copy button says it copied, or couldn't. */
@@ -43,7 +45,44 @@ export interface RoomCustomEmojisProvided {
 
 export const RoomCustomEmojisContext = createContext<RoomCustomEmojisProvided | null>(null);
 
+export interface RoomReferenceMeta {
+  label: string;
+  hint: string;
+}
+
+/** Room message and thread links (`#118`, `thread #118`) available while rendering messages inside a room. */
+export interface RoomReferencesProvided {
+  hasMessage: (seq: number) => boolean;
+  hasThread: (seq: number) => boolean;
+  describe: (ref: RoomReference) => RoomReferenceMeta | null;
+  onJump: (ref: RoomReference) => void;
+}
+
+export const RoomReferencesContext = createContext<RoomReferencesProvided | null>(null);
+
 const mentionClasses = (mention: RoomMention, you: string | null) => ["room-mention", ...(mention.personId === you ? ["you"] : [])];
+
+function RoomReferenceChip({ kind, seq, text }: { kind: RoomReferenceKind; seq: number; text: string }) {
+  const roomRefs = useContext(RoomReferencesContext);
+  if (!roomRefs) return text;
+  const ref: RoomReference = { kind, seq, text };
+  const meta = roomRefs.describe(ref);
+  if (!meta) return text;
+  return (
+    <button
+      type="button"
+      className={`room-ref-link${kind === "thread" ? " room-ref-thread" : ""}`}
+      data-room-ref-kind={kind}
+      data-room-ref-seq={seq}
+      aria-label={meta.label}
+      data-hint={meta.hint}
+      onClick={() => roomRefs.onJump(ref)}
+    >
+      {kind === "thread" && <LineIcon shape="thread" />}
+      <span>{text}</span>
+    </button>
+  );
+}
 
 function TextWithCustomEmojis({ text }: { text: string }) {
   const roomEmojis = useContext(RoomCustomEmojisContext);
@@ -65,12 +104,28 @@ function TextWithCustomEmojis({ text }: { text: string }) {
   );
 }
 
+function TextWithReferences({ text }: { text: string }) {
+  const roomRefs = useContext(RoomReferencesContext);
+  if (!roomRefs) return <TextWithCustomEmojis text={text} />;
+  const pieces = textAroundReferences(text, roomRefs.hasMessage, roomRefs.hasThread);
+  if (pieces.length === 1 && !pieces[0]!.reference) return <TextWithCustomEmojis text={text} />;
+  return pieces.map((piece, index) => (
+    <Fragment key={index}>
+      {piece.reference ? (
+        <RoomReferenceChip kind={piece.reference.kind} seq={piece.reference.seq} text={piece.text} />
+      ) : (
+        <TextWithCustomEmojis text={piece.text} />
+      )}
+    </Fragment>
+  ));
+}
+
 function TextWithMentions({ text }: { text: string }) {
   const read = useContext(MentionsOfMessage);
   const pieces = useMemo(() => textAroundMentions(text, read?.mentions ?? []), [text, read?.mentions]);
   return pieces.map(({ text: piece, mention }, index) => (
     <Fragment key={index}>
-      {mention ? <span className={mentionClasses(mention, read?.you ?? null).join(" ")}>{piece}</span> : <TextWithCustomEmojis text={piece} />}
+      {mention ? <span className={mentionClasses(mention, read?.you ?? null).join(" ")}>{piece}</span> : <TextWithReferences text={piece} />}
     </Fragment>
   ));
 }
@@ -94,6 +149,37 @@ const remarkMentions =
         return textAroundMentions(node.value, mentions).map(({ text, mention }) =>
           mention ? { type: "roomMention", data: { hName: "span", hProperties: { className: mentionClasses(mention, you) } }, children: [{ type: "text", value: text }] } : { type: "text", value: text },
         );
+      if (node.children && !KEPT_WHOLE.has(node.type)) node.children = node.children.flatMap(split);
+      return [node];
+    };
+    split(tree);
+  };
+
+/** Turns `#118` and `thread #118` references in an agent's markdown answer into clickable jump buttons, leaving links and code alone. */
+const remarkRoomReferences =
+  (roomRefs: RoomReferencesProvided) =>
+  () =>
+  (tree: MarkdownNode) => {
+    const split = (node: MarkdownNode): MarkdownNode[] => {
+      if (node.type === "text" && node.value) {
+        const pieces = textAroundReferences(node.value, roomRefs.hasMessage, roomRefs.hasThread);
+        if (pieces.length === 1 && !pieces[0]!.reference) return [node];
+        return pieces.map((piece) =>
+          piece.reference
+            ? {
+                type: "roomReference",
+                data: {
+                  hName: "button",
+                  hProperties: {
+                    "data-room-ref-kind": piece.reference.kind,
+                    "data-room-ref-seq": String(piece.reference.seq),
+                  },
+                },
+                children: [{ type: "text", value: piece.text }],
+              }
+            : { type: "text", value: piece.text },
+        );
+      }
       if (node.children && !KEPT_WHOLE.has(node.type)) node.children = node.children.flatMap(split);
       return [node];
     };
@@ -250,7 +336,21 @@ function MarkdownCode({ node: _node, children, ...props }: ComponentProps<"code"
   );
 }
 
-const markdownComponents: Components = { a: MarkdownLink, img: MarkdownImage, pre: CodeBlock, code: MarkdownCode };
+function MarkdownButton({
+  node: _node,
+  children,
+  ...props
+}: ComponentProps<"button"> & ExtraProps & { "data-room-ref-kind"?: string; "data-room-ref-seq"?: string }) {
+  const kind = props["data-room-ref-kind"];
+  const seq = Number(props["data-room-ref-seq"]);
+  if ((kind === "message" || kind === "thread") && Number.isSafeInteger(seq) && seq >= 1) {
+    const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : kind === "thread" ? `thread #${seq}` : `#${seq}`;
+    return <RoomReferenceChip kind={kind} seq={seq} text={text} />;
+  }
+  return <button {...props}>{children}</button>;
+}
+
+const markdownComponents: Components = { a: MarkdownLink, img: MarkdownImage, pre: CodeBlock, code: MarkdownCode, button: MarkdownButton };
 
 const STREAM_RENDER_INTERVAL_MS = 150;
 
@@ -276,13 +376,15 @@ function useThrottledText(text: string) {
 const RenderedMarkdown = memo(function RenderedMarkdown({ text }: { text: string }) {
   const read = useContext(MentionsOfMessage);
   const roomEmojis = useContext(RoomCustomEmojisContext);
+  const roomRefs = useContext(RoomReferencesContext);
   const remarkPlugins = useMemo(
     () => [
       remarkGfm,
       ...(read && read.mentions.length > 0 ? [remarkMentions(read)] : []),
+      ...(roomRefs ? [remarkRoomReferences(roomRefs)] : []),
       ...(roomEmojis && roomEmojis.byName.size > 0 ? [remarkCustomEmojis(roomEmojis)] : []),
     ],
-    [read, roomEmojis],
+    [read, roomRefs, roomEmojis],
   );
   return (
     <Markdown remarkPlugins={remarkPlugins} components={markdownComponents} urlTransform={keepingLocalPaths}>

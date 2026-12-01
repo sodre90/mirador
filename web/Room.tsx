@@ -84,10 +84,19 @@ import { LayoutToggles } from "./LayoutToggles.tsx";
 import { movedCaretToLineEdge } from "./line-edge-keys.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { askParentToOpenBroughtWork, shownInAnotherMirador } from "./machine-place.ts";
-import { MarkdownText, MentionsOfMessage, RoomCustomEmojisContext, SlackMessageText, type RoomCustomEmojisProvided } from "./Markdown.tsx";
+import { MarkdownText, MentionsOfMessage, RoomCustomEmojisContext, RoomReferencesContext, SlackMessageText, type RoomCustomEmojisProvided, type RoomReferencesProvided } from "./Markdown.tsx";
 import { customEmojiNameInToken } from "../shared/emojis.ts";
+import {
+  buildRoomReferenceIndex,
+  resolveRoomReference,
+  threadForSeq,
+  withReferenceAtCaret,
+  type RoomReference,
+  type RoomReferenceSuggestion,
+} from "../shared/room-references.ts";
 import { EmojiPicker } from "./EmojiPicker.tsx";
 import { useEmojiShortcodeMenu } from "./EmojiShortcodeMenu.tsx";
+import { useRoomReferenceMenu } from "./RoomReferenceMenu.tsx";
 import { roomEmojiAddress } from "./room-emojis.ts";
 import { useMessageBox } from "./message-box.ts";
 import { imageFilesIn, imagesToPaste, roomImageAddress } from "./pasted-images.ts";
@@ -171,9 +180,9 @@ const writtenBy = (message: RoomMessage | undefined, you: string | null) => mess
 /** Whether the whole entry stands out for you: it tags you, and is not merely an agent answering what you wrote, whose tag of you alone shows. */
 const callsOnYou = (message: RoomMessage, answered: RoomMessage | undefined, you: string | null) => tagsYou(message, you) && !writtenBy(answered, you);
 
-const entryClasses = (message: RoomMessage, answered: RoomMessage | undefined, agentsById: Map<string, RoomAgentShown>, you: string | null) => {
+const entryClasses = (message: RoomMessage, answered: RoomMessage | undefined, agentsById: Map<string, RoomAgentShown>, you: string | null, highlighted = false) => {
   const harness = writtenByAgent(message.author) ? (agentsById.get(message.author.profileId)?.harness ?? "gone") : null;
-  return ["timeline-entry", "group-start", "room-entry", ...(harness ? ["written-by-agent", `agent-${harness}`] : []), ...(callsOnYou(message, answered, you) ? ["tags-you"] : [])].join(" ");
+  return ["timeline-entry", "group-start", "room-entry", ...(harness ? ["written-by-agent", `agent-${harness}`] : []), ...(callsOnYou(message, answered, you) ? ["tags-you"] : []), ...(highlighted ? ["highlighted"] : [])].join(" ");
 };
 
 function RoomReactions({
@@ -263,6 +272,9 @@ function RoomEntry({
   answered,
   quoted,
   agentsById,
+  highlighted = false,
+  onInsertReference,
+  onJumpToMessage,
   onReplyInThread,
   children,
 }: {
@@ -271,6 +283,9 @@ function RoomEntry({
   answered: RoomMessage | undefined;
   quoted?: RoomMessage;
   agentsById: Map<string, RoomAgentShown>;
+  highlighted?: boolean;
+  onInsertReference?: (token: string) => void;
+  onJumpToMessage?: (message: RoomMessage) => void;
   onReplyInThread?: () => void;
   children?: ReactNode;
 }) {
@@ -288,7 +303,7 @@ function RoomEntry({
   };
   const mentionsRead = useMemo(() => (message.mentions ? { mentions: message.mentions, you } : null), [message.mentions, you]);
   return (
-    <div className={entryClasses(message, answered, agentsById, you)} data-room-message={message.id}>
+    <div className={entryClasses(message, answered, agentsById, you, highlighted)} data-room-message={message.id} data-room-seq={message.seq}>
       <div className="gutter">
         <AuthorMark author={message.author} agentsById={agentsById} />
       </div>
@@ -298,6 +313,20 @@ function RoomEntry({
           {broughtAuthor && <WorkspaceScopePill scope={broughtWorkspaceScope(broughtAuthor)} label={broughtScopeLabel(broughtAuthor)} />}
           {message.authorRole && <span className="room-role-label">{words.roles[message.authorRole]}</span>}
           <Timestamp at={message.at} />
+          {onInsertReference ? (
+            <button
+              type="button"
+              className="room-message-seq"
+              data-room-seq-button={message.seq}
+              aria-label={words.insertMessageReference(message.seq)}
+              data-hint={words.insertMessageReferenceHint(message.seq)}
+              onClick={() => onInsertReference(`#${message.seq}`)}
+            >
+              #{message.seq}
+            </button>
+          ) : (
+            <span className="room-message-seq">#{message.seq}</span>
+          )}
           <button
             ref={reactButton}
             type="button"
@@ -331,15 +360,32 @@ function RoomEntry({
             />
           </div>
         )}
-        {quoted && (
-          <blockquote className="room-quote">
-            <span className="room-quote-author">
-              <AuthorName author={quoted.author} agentsById={agentsById} />
-            </span>
-            {quoted.authorRole && <span className="room-role-label">{words.roles[quoted.authorRole]}</span>}
-            <span className="room-quote-text">{roomMessageTextOrGif(quoted)}</span>
-          </blockquote>
-        )}
+        {quoted &&
+          (onJumpToMessage ? (
+            <button
+              type="button"
+              className="room-quote room-quote-link"
+              aria-label={words.jumpToMessage(quoted.seq)}
+              data-hint={words.jumpToMessage(quoted.seq)}
+              onClick={() => onJumpToMessage(quoted)}
+            >
+              <span className="room-quote-author">
+                <AuthorName author={quoted.author} agentsById={agentsById} />
+              </span>
+              {quoted.authorRole && <span className="room-role-label">{words.roles[quoted.authorRole]}</span>}
+              <span className="room-quote-seq">#{quoted.seq}</span>
+              <span className="room-quote-text">{roomMessageTextOrGif(quoted)}</span>
+            </button>
+          ) : (
+            <blockquote className="room-quote">
+              <span className="room-quote-author">
+                <AuthorName author={quoted.author} agentsById={agentsById} />
+              </span>
+              {quoted.authorRole && <span className="room-role-label">{words.roles[quoted.authorRole]}</span>}
+              <span className="room-quote-seq">#{quoted.seq}</span>
+              <span className="room-quote-text">{roomMessageTextOrGif(quoted)}</span>
+            </blockquote>
+          ))}
         {message.text && (
           <MentionsOfMessage.Provider value={mentionsRead}>
             <div className={`message ${byAgent ? "agent" : "user"}`}>{byAgent ? <MarkdownText text={message.text} /> : <SlackMessageText text={message.text} />}</div>
@@ -379,12 +425,12 @@ function RoomEntry({
   );
 }
 
-function WorkspaceDecisionEntry({ message, agentsById }: { message: RoomMessage; agentsById: Map<string, RoomAgentShown> }) {
+function WorkspaceDecisionEntry({ message, agentsById, highlighted = false }: { message: RoomMessage; agentsById: Map<string, RoomAgentShown>; highlighted?: boolean }) {
   const event = message.workspaceEvent!;
   const personName = usePersonName(writtenByAgent(message.author) ? null : message.author.personId);
   const agentName = agentsById.get(event.agentId)?.name ?? event.agentName;
   return (
-    <div className="timeline-entry group-start room-event-entry" data-room-message={message.id} data-workspace-decision={event.decision}>
+    <div className={`timeline-entry group-start room-event-entry${highlighted ? " highlighted" : ""}`} data-room-message={message.id} data-room-seq={message.seq} data-workspace-decision={event.decision}>
       <div className="gutter">
         <span className="room-event-mark" aria-hidden="true">
           <LineIcon shape="home" />
@@ -393,6 +439,7 @@ function WorkspaceDecisionEntry({ message, agentsById }: { message: RoomMessage;
       <div className="entry-body room-event-body">
         <span className="room-event-text">{words.workspaceDecision[event.decision](personName, agentName)}</span>
         <Timestamp at={message.at} />
+        <span className="room-message-seq">#{message.seq}</span>
       </div>
     </div>
   );
@@ -488,6 +535,7 @@ function ThreadsPanel({
   summaries,
   underWayByThread,
   agentsById,
+  canonicalSeqByThreadId,
   openThreadId,
   onOpenThread,
   onClose,
@@ -495,6 +543,7 @@ function ThreadsPanel({
   summaries: RoomThreadSummary[];
   underWayByThread: Map<string, WorkUnderWayItem>;
   agentsById: Map<string, RoomAgentShown>;
+  canonicalSeqByThreadId: ReadonlyMap<string, number>;
   openThreadId: string | null;
   onOpenThread: (threadId: string) => void;
   onClose: () => void;
@@ -515,6 +564,7 @@ function ThreadsPanel({
     const prompt = promptMessage ? threadPromptSnippet(promptMessage, stripTagOf, 90) : "";
     const isOpen = openThreadId === summary.thread.id;
     const isBackground = work?.background !== undefined && !work.active;
+    const threadSeq = canonicalSeqByThreadId.get(summary.thread.id) ?? summary.root?.seq;
     return (
       <li key={summary.thread.id} className="room-threads-item">
         <button type="button" className={`room-threads-card${work?.active || isBackground ? " active" : ""}${isBackground ? " is-background" : ""}${isOpen ? " is-open" : ""}`} aria-current={isOpen ? "true" : undefined} onClick={() => onOpenThread(summary.thread.id)}>
@@ -527,6 +577,7 @@ function ThreadsPanel({
             <span className="room-threads-card-agent">
               {human ? (summary.root ? <AuthorName author={summary.root.author} agentsById={agentsById} /> : words.humanThread) : (agent?.name ?? words.agentGone)}
             </span>
+            {threadSeq !== undefined && <span className="room-message-seq">#{threadSeq}</span>}
             {(work?.active || isBackground) && <span className={`room-working-dot${isBackground ? " is-background" : ""}`} aria-hidden="true" />}
             {summary.lastAt > 0 && <Timestamp at={summary.lastAt} />}
           </div>
@@ -642,6 +693,8 @@ function useTagMenu({ taggable, text, caret, take }: { taggable: Taggable[]; tex
 interface RoomComposerHandle {
   /** Tags the agent where the caret is and gives the composer the focus, to go on writing its task. */
   tag: (agent: RoomAgentShown) => void;
+  /** Inserts a message or thread reference (such as `#118` or `thread #118`) where the caret is and focuses the box. */
+  insertReference: (token: string) => void;
 }
 
 /**
@@ -655,6 +708,7 @@ function RoomComposer({
   placeholder,
   agents,
   people,
+  referenceCandidates = [],
   onSend,
   onOpenGifSettings,
   tellWriting,
@@ -666,6 +720,7 @@ function RoomComposer({
   placeholder: string;
   agents: RoomAgentShown[];
   people: TaggablePerson[];
+  referenceCandidates?: readonly RoomReferenceSuggestion[];
   onSend: (text: string, tags: string[], gif?: RoomGif, imageIds?: string[]) => void;
   onOpenGifSettings?: () => void;
   tellWriting: (writing: boolean) => void;
@@ -705,8 +760,25 @@ function RoomComposer({
     textarea.current?.setSelectionRange(next.caret, next.caret);
   };
   const take = (taken: Taggable) => write(withMention(text, caret, { path: nameToTag(taken), directory: false }), "agent" in taken ? taken.agent : null);
-  useImperativeHandle(ref, () => ({ tag: (agent) => write(withTagAtCaret(text, caret, agent.name), agent) }));
+  useImperativeHandle(ref, () => ({
+    tag: (agent) => write(withTagAtCaret(text, caret, agent.name), agent),
+    insertReference: (token) => {
+      const at = textarea.current?.selectionStart ?? caret;
+      write(withReferenceAtCaret(text, at, token), null);
+    },
+  }));
   const tagMenu = useTagMenu({ taggable: [...agents.map((agent) => ({ agent })), ...people.map((person) => ({ person }))], text, caret, take });
+  const referenceMenu = useRoomReferenceMenu({
+    text,
+    caret,
+    setText: (nextText) => {
+      setText(nextText);
+      writingSignals.typed(nextText);
+    },
+    setCaret,
+    textarea,
+    candidates: referenceCandidates,
+  });
   const emojiMenu = useEmojiShortcodeMenu({
     text,
     caret,
@@ -727,7 +799,7 @@ function RoomComposer({
     setEmojiPickerOpen(false);
     write({ text: nextText, caret: nextCaret }, null);
   };
-  const activeMenu = tagMenu.menu ? tagMenu : emojiMenu;
+  const activeMenu = tagMenu.menu ? tagMenu : referenceMenu.menu ? referenceMenu : emojiMenu;
   const boxAttributes = { ...typingAidAttributes, spellCheck, ...activeMenu.textareaAttributes };
   const length = roomMessageLength(text);
   const tooLong = length > ROOM_MESSAGE_MOST_CHARACTERS;
@@ -819,7 +891,7 @@ function RoomComposer({
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (tagMenu.onKeyDown(event) || emojiMenu.onKeyDown(event) || movedCaretToLineEdge(event.nativeEvent)) return;
+    if (tagMenu.onKeyDown(event) || referenceMenu.onKeyDown(event) || emojiMenu.onKeyDown(event) || movedCaretToLineEdge(event.nativeEvent)) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !enterSends(event)) return;
     event.preventDefault();
     send();
@@ -1203,6 +1275,7 @@ const isGuestIn = (room: Room, you: string | null) => room.people.some(({ person
 
 function ThreadColumn({
   thread,
+  threadSeq,
   timeline,
   pending,
   agent,
@@ -1224,12 +1297,18 @@ function ThreadColumn({
   followsUp,
   onlyReads,
   peopleToTag,
+  referenceCandidates,
   writing,
   inSandbox,
   sandbox,
+  jumpMessageTarget,
+  highlightedMessageId,
+  onInsertRoomReference,
+  onJumpToMessage,
   onClose,
 }: {
   thread: RoomThread;
+  threadSeq: number | null;
   timeline: RoomTimeline;
   pending: WorkPending[];
   agent: RoomAgentShown;
@@ -1254,10 +1333,15 @@ function ThreadColumn({
   /** Someone other than the machine's owner reads the agent's work there, and acts on none of it. */
   onlyReads: boolean;
   peopleToTag: TaggablePerson[];
+  referenceCandidates: readonly RoomReferenceSuggestion[];
   writing: RoomWriter[];
   inSandbox: boolean;
   /** The room's sandbox, where the agent's turns in it are shown with what they reached, to its owner. */
   sandbox: SandboxOfConversation | null;
+  jumpMessageTarget: { messageId: string; nonce: number } | null;
+  highlightedMessageId: string | null;
+  onInsertRoomReference: (token: string) => void;
+  onJumpToMessage: (message: RoomMessage) => void;
   onClose: () => void;
 }) {
   const shownHere = messagesOfThread(timeline, thread);
@@ -1283,6 +1367,28 @@ function ThreadColumn({
   const stepsHere = broughtSteps.filter(({ threadId }) => threadId === thread.id);
   const access = agent.brought?.workspace;
   const { ref: threadTimeline, onScroll, jumpToLatest } = useScrollAnchor();
+  const threadComposer = useRef<RoomComposerHandle>(null);
+  const insertInThreadOrRoom = (token: string) => {
+    if (followsUp && threadComposer.current) threadComposer.current.insertReference(token);
+    else onInsertRoomReference(token);
+  };
+  useEffect(() => {
+    if (!jumpMessageTarget) return;
+    const frame = requestAnimationFrame(() => {
+      const container = threadTimeline.current;
+      if (!container) return;
+      const target = messagesById.get(jumpMessageTarget.messageId);
+      const candidates = [jumpMessageTarget.messageId, target?.answers, thread.messageId].filter((id): id is string => Boolean(id));
+      for (const id of candidates) {
+        const node = container.querySelector(`[data-room-message="${CSS.escape(id)}"]`);
+        if (node instanceof HTMLElement) {
+          node.scrollIntoView({ behavior: "smooth", block: "center" });
+          break;
+        }
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jumpMessageTarget]);
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
@@ -1307,6 +1413,19 @@ function ThreadColumn({
               {agent.brought ? <BroughtAgentName prefix={threadPrefix} name={agent.brought.name} bringer={agent.brought.bringer} suffix={threadSuffix} /> : words.thread(agent.name)}
             </HintedWhenCutShort>
           </h2>
+          {threadSeq !== null && (
+            <button
+              type="button"
+              className="room-thread-ref-button"
+              data-thread-ref-seq={threadSeq}
+              aria-label={words.insertThreadReference(threadSeq)}
+              data-hint={words.insertThreadReferenceHint(threadSeq)}
+              onClick={() => onInsertRoomReference(`thread #${threadSeq}`)}
+            >
+              <LineIcon shape="thread" />
+              <span>#{threadSeq}</span>
+            </button>
+          )}
           {activeWork && (
             <span className={`room-thread-working-pill${activeWork.waiting ? " waiting" : ""}`}>
               <span className={`room-working-dot${activeWork.waiting ? " waiting" : ""}`} aria-hidden="true" />
@@ -1361,7 +1480,14 @@ function ThreadColumn({
             const finalAnswerText = nextForAuthor && isAnswerOfAgent(nextForAuthor, authorId) ? nextForAuthor.text : undefined;
             return (
               <div key={message.id} className="room-thread-turn">
-                <RoomEntry message={message} answered={messagesById.get(message.answers)} agentsById={agentsById} />
+                <RoomEntry
+                  message={message}
+                  answered={messagesById.get(message.answers)}
+                  agentsById={agentsById}
+                  highlighted={highlightedMessageId === message.id}
+                  onInsertReference={insertInThreadOrRoom}
+                  onJumpToMessage={onJumpToMessage}
+                />
                 {!authorAgent?.conversation && (
                   <BroughtThreadActivity
                     agentAvatar={<AuthorMark author={{ profileId: authorId }} agentsById={agentsById} />}
@@ -1377,7 +1503,14 @@ function ThreadColumn({
           const askedAgents = message.id === thread.messageId ? [agent.profileId] : message.tags.length > 0 ? message.tags : [agent.profileId];
           return (
             <div key={message.id} className="room-thread-turn">
-              <RoomEntry message={message} answered={message.answers === undefined ? undefined : messagesById.get(message.answers)} agentsById={agentsById} />
+              <RoomEntry
+                message={message}
+                answered={message.answers === undefined ? undefined : messagesById.get(message.answers)}
+                agentsById={agentsById}
+                highlighted={highlightedMessageId === message.id}
+                onInsertReference={insertInThreadOrRoom}
+                onJumpToMessage={onJumpToMessage}
+              />
               {askedAgents.map((profileId) => {
                 const target = agentsById.get(profileId);
                 if (!target) return null;
@@ -1467,12 +1600,14 @@ function ThreadColumn({
       />
       {followsUp && (
         <RoomComposer
+          ref={threadComposer}
           roomId={thread.roomId}
           owns={owns}
           gifSearch={gifSearch}
           placeholder={words.followUpPlaceholder(agent.name)}
           agents={agentsToTag}
           people={peopleToTag}
+          referenceCandidates={referenceCandidates}
           onSend={(text, tags, gif, imageIds) => {
             writeIn(thread.roomId, text, tags, thread.id, gif, undefined, imageIds);
             jumpToLatest();
@@ -1489,6 +1624,7 @@ function ThreadColumn({
 function HumanThreadColumn({
   roomId,
   thread,
+  threadSeq,
   root,
   timeline,
   underWay,
@@ -1506,12 +1642,18 @@ function HumanThreadColumn({
   onOpenGifSettings,
   onlyReads,
   peopleToTag,
+  referenceCandidates,
   writing,
   inSandbox,
+  jumpMessageTarget,
+  highlightedMessageId,
+  onInsertRoomReference,
+  onJumpToMessage,
   onClose,
 }: {
   roomId: string;
   thread: RoomThread | null;
+  threadSeq: number | null;
   root: RoomMessage | undefined;
   timeline: RoomTimeline;
   underWay: WorkUnderWayItem[];
@@ -1529,8 +1671,13 @@ function HumanThreadColumn({
   onOpenGifSettings?: () => void;
   onlyReads: boolean;
   peopleToTag: TaggablePerson[];
+  referenceCandidates: readonly RoomReferenceSuggestion[];
   writing: RoomWriter[];
   inSandbox: boolean;
+  jumpMessageTarget: { messageId: string; nonce: number } | null;
+  highlightedMessageId: string | null;
+  onInsertRoomReference: (token: string) => void;
+  onJumpToMessage: (message: RoomMessage) => void;
   onClose: () => void;
 }) {
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
@@ -1543,6 +1690,28 @@ function HumanThreadColumn({
   const renderedWorkKeys = new Set<string>();
   const activeHumanWork = workingHere.find((work) => work.active || work.waiting) ?? null;
   const { ref: threadTimeline, onScroll, jumpToLatest } = useScrollAnchor();
+  const threadComposer = useRef<RoomComposerHandle>(null);
+  const insertInThreadOrRoom = (token: string) => {
+    if (threadComposer.current) threadComposer.current.insertReference(token);
+    else onInsertRoomReference(token);
+  };
+  useEffect(() => {
+    if (!jumpMessageTarget) return;
+    const frame = requestAnimationFrame(() => {
+      const container = threadTimeline.current;
+      if (!container) return;
+      const target = messagesById.get(jumpMessageTarget.messageId);
+      const candidates = [jumpMessageTarget.messageId, target?.answers, thread?.messageId ?? root?.id].filter((id): id is string => Boolean(id));
+      for (const id of candidates) {
+        const node = container.querySelector(`[data-room-message="${CSS.escape(id)}"]`);
+        if (node instanceof HTMLElement) {
+          node.scrollIntoView({ behavior: "smooth", block: "center" });
+          break;
+        }
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jumpMessageTarget]);
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
@@ -1558,6 +1727,19 @@ function HumanThreadColumn({
       <header className="side-chat-header">
         <div className="side-chat-heading">
           <h2>{words.humanThread}</h2>
+          {threadSeq !== null && (
+            <button
+              type="button"
+              className="room-thread-ref-button"
+              data-thread-ref-seq={threadSeq}
+              aria-label={words.insertThreadReference(threadSeq)}
+              data-hint={words.insertThreadReferenceHint(threadSeq)}
+              onClick={() => onInsertRoomReference(`thread #${threadSeq}`)}
+            >
+              <LineIcon shape="thread" />
+              <span>#{threadSeq}</span>
+            </button>
+          )}
           {activeHumanWork && (
             <span className={`room-thread-working-pill${activeHumanWork.waiting ? " waiting" : ""}`}>
               <span className={`room-working-dot${activeHumanWork.waiting ? " waiting" : ""}`} aria-hidden="true" />
@@ -1585,14 +1767,28 @@ function HumanThreadColumn({
             if (opened && reachedAmong(opened.events, message.answers)) return null;
             return (
               <div key={message.id} className="room-thread-turn">
-                <RoomEntry message={message} answered={messagesById.get(message.answers)} agentsById={agentsById} />
+                <RoomEntry
+                  message={message}
+                  answered={messagesById.get(message.answers)}
+                  agentsById={agentsById}
+                  highlighted={highlightedMessageId === message.id}
+                  onInsertReference={insertInThreadOrRoom}
+                  onJumpToMessage={onJumpToMessage}
+                />
               </div>
             );
           }
           const taggedInThread = thread && message.threadId === thread.id ? message.tags : [];
           return (
             <div key={message.id} className="room-thread-turn">
-              <RoomEntry message={message} answered={message.answers === undefined ? undefined : messagesById.get(message.answers)} agentsById={agentsById} />
+              <RoomEntry
+                message={message}
+                answered={message.answers === undefined ? undefined : messagesById.get(message.answers)}
+                agentsById={agentsById}
+                highlighted={highlightedMessageId === message.id}
+                onInsertReference={insertInThreadOrRoom}
+                onJumpToMessage={onJumpToMessage}
+              />
               {taggedInThread.map((profileId) => {
                 const agent = agentsById.get(profileId);
                 if (!agent) return null;
@@ -1663,12 +1859,14 @@ function HumanThreadColumn({
         />
       )}
       <RoomComposer
+        ref={threadComposer}
         roomId={roomId}
         owns={owns}
         gifSearch={gifSearch}
         placeholder={tagsAgents ? words.replyInThreadPlaceholder : words.guestReplyInThreadPlaceholder}
         agents={agentsToTag}
         people={peopleToTag}
+        referenceCandidates={referenceCandidates}
         onSend={(text, tags, gif, imageIds) => {
           writeIn(roomId, text, tags, thread?.id ?? null, gif, thread ? undefined : root?.id, imageIds);
           jumpToLatest();
@@ -2422,8 +2620,130 @@ export function RoomView({
   const messageCountByThread = new Map(allThreadSummaries.map(({ thread: each, messageCount }) => [each.id, messageCount]));
   const threadSummaries = allThreadSummaries.filter(({ thread: each }) => isHumanThread(each) || (each.profileId !== null && agentsById.has(each.profileId)));
   const activeThreadsCount = threadSummaries.filter(({ pending: each }) => each !== undefined).length;
+  const referenceIndex = useMemo(() => (timeline ? buildRoomReferenceIndex(timeline) : null), [timeline]);
+  const peopleById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
+  const agentNameById = useMemo(() => new Map(agents.map((agent) => [agent.profileId, agent.name])), [room.agents, profiles, people]);
+  const authorNameOf = (author: RoomAuthor) =>
+    writtenByAgent(author)
+      ? (agentNameById.get(author.profileId) ?? words.agentGone)
+      : personGoesBy(peopleById.get(author.personId), words.nameless);
+  const referenceCandidates = useMemo<RoomReferenceSuggestion[]>(() => {
+    if (!timeline || !referenceIndex) return [];
+    const threadItems: RoomReferenceSuggestion[] = [];
+    for (const summary of allThreadSummaries) {
+      const seq = referenceIndex.canonicalSeqByThreadId.get(summary.thread.id) ?? summary.root?.seq;
+      if (seq === undefined) continue;
+      const human = isHumanThread(summary.thread);
+      const label = human
+        ? (summary.root ? authorNameOf(summary.root.author) : words.humanThread)
+        : (agentNameById.get(summary.thread.profileId!) ?? words.agentGone);
+      const snippet = summary.root ? threadPromptSnippet(summary.root, human ? undefined : label, 70) : "";
+      threadItems.push({
+        kind: "thread",
+        seq,
+        token: `thread #${seq}`,
+        label,
+        snippet,
+        threadId: summary.thread.id,
+        messageCount: summary.messageCount,
+      });
+    }
+    const messageItems: RoomReferenceSuggestion[] = [];
+    for (let i = timeline.messages.length - 1; i >= 0; i--) {
+      const message = timeline.messages[i]!;
+      if (message.workspaceEvent) continue;
+      const inThreadSeq =
+        message.threadId !== null && !shownInRoom(message)
+          ? referenceIndex.canonicalSeqByThreadId.get(message.threadId)
+          : undefined;
+      messageItems.push({
+        kind: "message",
+        seq: message.seq,
+        token: `#${message.seq}`,
+        label: authorNameOf(message.author),
+        snippet: cutWithEllipsis(oneLine(roomMessageTextOrGif(message)), 70),
+        ...(inThreadSeq !== undefined && { inThreadSeq }),
+      });
+    }
+    return [...threadItems, ...messageItems];
+  }, [timeline, referenceIndex, peopleById, agentNameById]);
+  const [jumpTarget, setJumpTarget] = useState<{ messageId: string; location: "room" | "thread"; threadId?: string; nonce: number } | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const jumpNonce = useRef(0);
+  const flashHighlightedMessage = (messageId: string) => {
+    setHighlightedMessageId(messageId);
+  };
+  useEffect(() => {
+    if (!highlightedMessageId) return;
+    const timer = window.setTimeout(() => setHighlightedMessageId(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [highlightedMessageId, jumpTarget?.nonce]);
+  const jumpToReference = (ref: RoomReference) => {
+    if (!referenceIndex) return;
+    const resolved = resolveRoomReference(ref, referenceIndex);
+    if (!resolved) return;
+    const nonce = ++jumpNonce.current;
+    if (resolved.kind === "thread" && resolved.thread) {
+      openThread(resolved.thread.id);
+      setJumpTarget({ messageId: resolved.message.id, location: "thread", threadId: resolved.thread.id, nonce });
+      flashHighlightedMessage(resolved.message.id);
+      return;
+    }
+    if (shownInRoom(resolved.message)) {
+      setJumpTarget({ messageId: resolved.message.id, location: "room", nonce });
+      flashHighlightedMessage(resolved.message.id);
+      return;
+    }
+    if (resolved.thread) {
+      openThread(resolved.thread.id);
+      setJumpTarget({ messageId: resolved.message.id, location: "thread", threadId: resolved.thread.id, nonce });
+      flashHighlightedMessage(resolved.message.id);
+    }
+  };
+  const jumpToMessage = (message: RoomMessage) => jumpToReference({ kind: "message", seq: message.seq, text: `#${message.seq}` });
+  const jumpToReferenceRef = useRef(jumpToReference);
+  jumpToReferenceRef.current = jumpToReference;
+  const insertRoomReference = (token: string) => composer.current?.insertReference(token);
+  const roomReferences = useMemo<RoomReferencesProvided | null>(() => {
+    if (!referenceIndex) return null;
+    return {
+      hasMessage: (seq) => referenceIndex.messagesBySeq.has(seq),
+      hasThread: (seq) => threadForSeq(seq, referenceIndex) !== undefined,
+      describe: (ref) => {
+        const resolved = resolveRoomReference(ref, referenceIndex);
+        if (!resolved) return null;
+        if (resolved.kind === "thread" && resolved.thread) {
+          const root = referenceIndex.messagesById.get(resolved.thread.messageId) ?? resolved.message;
+          const human = isHumanThread(resolved.thread);
+          const label = human
+            ? authorNameOf(root.author)
+            : (agentNameById.get(resolved.thread.profileId!) ?? words.agentGone);
+          const snippet = threadPromptSnippet(root, human ? undefined : label, 80);
+          return {
+            label: words.jumpToThread(ref.seq),
+            hint: words.threadReferencePreview(ref.seq, label, snippet),
+          };
+        }
+        const author = authorNameOf(resolved.message.author);
+        const snippet = cutWithEllipsis(oneLine(roomMessageTextOrGif(resolved.message)), 80);
+        return {
+          label: words.jumpToMessage(ref.seq),
+          hint: words.referencePreview(ref.seq, author, snippet),
+        };
+      },
+      onJump: (ref) => jumpToReferenceRef.current(ref),
+    };
+  }, [referenceIndex, peopleById, agentNameById]);
   const writing = presence?.writing ?? [];
   const { ref: roomTimeline, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  useEffect(() => {
+    if (!jumpTarget || jumpTarget.location !== "room") return;
+    const frame = requestAnimationFrame(() => {
+      const entry = roomTimeline.current?.querySelector(`[data-room-message="${CSS.escape(jumpTarget.messageId)}"]`);
+      if (entry instanceof HTMLElement) entry.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jumpTarget]);
   useEffect(() => {
     if (!voteToShow) return;
     const frame = requestAnimationFrame(() => {
@@ -2506,7 +2826,7 @@ export function RoomView({
         {!timeline && <div className="notice-line">{words.loading}</div>}
         {timeline && shown.length === 0 && <EmptyRoom tagsAgents={tagsAgents} agentsToTag={agentsToTag} onTag={(agent) => composer.current?.tag(agent)} onInvite={owns ? invite : null} />}
         {shown.map((message, index) => {
-          if (message.workspaceEvent) return <WorkspaceDecisionEntry key={message.id} message={message} agentsById={agentsById} />;
+          if (message.workspaceEvent) return <WorkspaceDecisionEntry key={message.id} message={message} agentsById={agentsById} highlighted={highlightedMessageId === message.id} />;
           const madeOnCanvas = shownCanvasItemsOfAnswer(canvasOfAnswers.get(message.id) ?? []);
           const answered = message.answers === undefined ? undefined : messagesById.get(message.answers);
           const quoted = quotedInRoom(message, shown[index - 1], messagesById);
@@ -2525,6 +2845,9 @@ export function RoomView({
               answered={answered}
               quoted={quoted}
               agentsById={agentsById}
+              highlighted={highlightedMessageId === message.id}
+              onInsertReference={insertRoomReference}
+              onJumpToMessage={jumpToMessage}
               onReplyInThread={message.threadId === null && !humanThread ? () => startThreadOn(message.id) : undefined}
             >
               {callsForAnswer.length > 0 && message.threadId && <WorkspaceActivityLine calls={callsForAnswer} onOpenThread={() => openThread(message.threadId!)} />}
@@ -2616,6 +2939,7 @@ export function RoomView({
         placeholder={tagsAgents ? words.placeholder(room.name) : words.guestPlaceholder(room.name)}
         agents={agentsToTag}
         people={peopleToTag}
+        referenceCandidates={referenceCandidates}
         onSend={(text, tags, gif, imageIds) => {
           writeIn(room.id, text, tags, null, gif, undefined, imageIds);
           jumpToLatest();
@@ -2625,6 +2949,11 @@ export function RoomView({
       />
     </>
   );
+  const openThreadSeq = thread ? (referenceIndex?.canonicalSeqByThreadId.get(thread.id) ?? messagesById.get(thread.messageId)?.seq ?? null) : null;
+  const threadJumpTarget =
+    jumpTarget && jumpTarget.location === "thread" && thread && jumpTarget.threadId === thread.id
+      ? { messageId: jumpTarget.messageId, nonce: jumpTarget.nonce }
+      : null;
   const side =
     sidePanel?.kind === "workspace" && timeline ? (
       <WorkspaceActivityPanel
@@ -2638,6 +2967,7 @@ export function RoomView({
         summaries={threadSummaries}
         underWayByThread={underWayByThread}
         agentsById={agentsById}
+        canonicalSeqByThreadId={referenceIndex?.canonicalSeqByThreadId ?? EMPTY_THREAD_SEQS}
         openThreadId={threadId}
         onOpenThread={openThread}
         onClose={closeSidePanel}
@@ -2647,6 +2977,7 @@ export function RoomView({
         key={thread ? thread.id : `new:${sidePanel?.kind === "new-thread" ? sidePanel.messageId : ""}`}
         roomId={room.id}
         thread={thread}
+        threadSeq={openThreadSeq}
         root={thread ? messagesById.get(thread.messageId) : sidePanel?.kind === "new-thread" ? messagesById.get(sidePanel.messageId) : undefined}
         timeline={timeline}
         underWay={underWay}
@@ -2664,14 +2995,20 @@ export function RoomView({
         onOpenGifSettings={onOpenGifSettings}
         onlyReads={!owns}
         peopleToTag={peopleToTag}
+        referenceCandidates={referenceCandidates}
         writing={writing}
         inSandbox={owns && room.sandbox.on}
+        jumpMessageTarget={threadJumpTarget}
+        highlightedMessageId={highlightedMessageId}
+        onInsertRoomReference={insertRoomReference}
+        onJumpToMessage={jumpToMessage}
         onClose={closeSidePanel}
       />
     ) : thread && threadAgent && timeline ? (
       <ThreadColumn
         key={thread.id}
         thread={thread}
+        threadSeq={openThreadSeq}
         timeline={timeline}
         pending={pending}
         agent={threadAgent}
@@ -2693,6 +3030,7 @@ export function RoomView({
         followsUp={tagsAgents}
         onlyReads={!owns}
         peopleToTag={peopleToTag}
+        referenceCandidates={referenceCandidates}
         writing={writing}
         inSandbox={owns && room.sandbox.on}
         sandbox={
@@ -2700,6 +3038,10 @@ export function RoomView({
             ? { owner: roomSandbox(room.id), setting: room.sandbox, questions: networkQuestions.filter(({ conversationId }) => conversationId === threadConversationId) }
             : null
         }
+        jumpMessageTarget={threadJumpTarget}
+        highlightedMessageId={highlightedMessageId}
+        onInsertRoomReference={insertRoomReference}
+        onJumpToMessage={jumpToMessage}
         onClose={closeSidePanel}
       />
     ) : null;
@@ -2715,7 +3057,9 @@ export function RoomView({
   return (
     <MessageWriters.Provider value={messageWriters}>
       <RoomCustomEmojisContext.Provider value={roomCustomEmojis}>
-        <ConversationWithSide main={main} side={side} />
+        <RoomReferencesContext.Provider value={roomReferences}>
+          <ConversationWithSide main={main} side={side} />
+        </RoomReferencesContext.Provider>
       </RoomCustomEmojisContext.Provider>
     </MessageWriters.Provider>
   );
@@ -2822,3 +3166,4 @@ export function RoomCanvas({
 
 const NO_EDITS: EditRequest[] = [];
 const NO_WORKSPACE_TABS: WorkspacePluginTab[] = [];
+const EMPTY_THREAD_SEQS: ReadonlyMap<string, number> = new Map();

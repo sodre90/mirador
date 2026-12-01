@@ -15573,3 +15573,179 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
   font-size: calc(12.5px * var(--font-scale));
   flex: 1;
 }
+
+.room-message-seq {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: calc(11px * var(--font-scale));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  vertical-align: baseline;
+}
+
+button.room-message-seq {
+  cursor: pointer;
+}
+
+button.room-message-seq:hover,
+button.room-message-seq:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.room-thread-ref-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: calc(11px * var(--font-scale));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.room-thread-ref-button .line-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.room-thread-ref-button:hover,
+.room-thread-ref-button:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.room-ref-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  margin: 0 1px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.9em;
+  font-weight: 500;
+  line-height: 1.35;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+.room-ref-link .line-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.room-ref-link:hover,
+.room-ref-link:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.room-ref-link.room-ref-thread {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  font-weight: 600;
+}
+
+.room-quote-link {
+  width: 100%;
+  border: 0;
+  border-left: 3px solid var(--accent);
+  color: inherit;
+  font: inherit;
+  font-size: calc(12.5px * var(--font-scale));
+  text-align: left;
+  cursor: pointer;
+}
+
+.room-quote-link:hover,
+.room-quote-link:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.room-quote-seq {
+  flex: none;
+  font-family: var(--mono);
+  font-size: calc(11px * var(--font-scale));
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.room-entry.highlighted,
+.room-event-entry.highlighted {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  transition: background-color 0.35s ease, outline-color 0.35s ease;
+}
+
+.room-reference-suggestions {
+  max-width: min(520px, calc(100vw - 32px));
+}
+
+.room-ref-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.room-ref-suggestion-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-family: var(--mono);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.room-ref-suggestion-token .line-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.room-ref-suggestion-label {
+  flex: none;
+  font-weight: 600;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-ref-suggestion-snippet {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-ref-suggestion-meta {
+  flex: none;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--muted);
+  white-space: nowrap;
+}

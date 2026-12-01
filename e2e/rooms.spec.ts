@@ -21,8 +21,8 @@ test.afterAll(async () => {
 const roomComposer = (page: Page) => page.getByRole("textbox", { name: "Write in Launch, @ tags an agent…" });
 const roomEntries = (page: Page) => page.locator(".room-timeline .room-entry");
 const thread = (page: Page, agent: string) => page.getByRole("complementary", { name: `Thread of ${agent}` });
-/** A message as an agent is sent it: a line with its number, its author's role and name and the time, then its text after "> ". */
-const framed = (author: "Owner" | "Builder", text: string) => `#\\d+ \\[${author === "Owner" ? "owner" : "agent"}\\] ${author}, \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC:\\n> ${literally(text)}\\n`;
+/** A message as an agent is sent it: a line with its number, its author's role and name and the time (and thread context when in a thread), then its text after "> ". */
+const framed = (author: "Owner" | "Builder", text: string) => `#\\d+ \\[${author === "Owner" ? "owner" : "agent"}\\] ${author}, \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC(?: \\(in thread #[^)]+\\))?:\\n> ${literally(text)}\\n`;
 
 async function write(page: Page, text: string) {
   await roomComposer(page).fill(text);

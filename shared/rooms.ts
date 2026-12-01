@@ -665,6 +665,18 @@ export type AuthorOf = (message: RoomMessage) => FramedAuthor;
 
 export type ReactorNameOf = (author: RoomAuthor) => string;
 
+/** Where a message sits in a thread, for framing messages sent to agents. */
+export interface RoomMessageThreadContext {
+  /** The canonical message number that links this thread (usually its root's seq). */
+  threadSeq: number;
+  /** The seq of the message that started the thread. */
+  rootSeq: number;
+  /** When the message answers a specific message, that message's seq. */
+  answeringSeq?: number;
+}
+
+export type ThreadContextOf = (message: RoomMessage) => RoomMessageThreadContext | null;
+
 /** A name or title as an agent reads it: on one line, its square brackets made round, so that it can pass for no role Mirador writes. */
 const shownToAgents = (name: string) => oneLine(squareBracketsMadeRound(name));
 
@@ -673,6 +685,20 @@ export const authorLine = ({ role, name }: FramedAuthor) => `[${role}] ${shownTo
 
 /** Every line of a person's text after `> `, so that none of it can pass for the start of another message or another author. */
 export const quotedLines = (text: string) => text.split(LINE_BREAKS).map((line) => (line ? `> ${line}` : ">"));
+
+function framedThreadContext(context: RoomMessageThreadContext | null | undefined): string {
+  if (!context) return "";
+  if (context.threadSeq === context.rootSeq) {
+    if (context.answeringSeq !== undefined && context.answeringSeq !== context.rootSeq) {
+      return ` (in thread #${context.threadSeq}, replying to #${context.answeringSeq})`;
+    }
+    return ` (in thread #${context.threadSeq})`;
+  }
+  if (context.answeringSeq !== undefined) {
+    return ` (in thread #${context.threadSeq}, replying to #${context.answeringSeq})`;
+  }
+  return ` (in thread #${context.threadSeq}, on #${context.rootSeq})`;
+}
 
 function framedReactions(reactions: readonly RoomReaction[] | undefined, reactorNameOf?: ReactorNameOf): string {
   if (!reactions || reactions.length === 0) return "";
@@ -686,21 +712,22 @@ function framedReactions(reactions: readonly RoomReaction[] | undefined, reactor
   return ` [reactions: ${summary}]`;
 }
 
-/** A message as an agent reads it: a line with its number, its author's role and name, and its time, then its text quoted. */
-export function framedMessage(message: RoomMessage, authorOf: AuthorOf, reactorNameOf?: ReactorNameOf) {
+/** A message as an agent reads it: a line with its number, its author's role and name, its time, optional thread context and reactions, then its text quoted. */
+export function framedMessage(message: RoomMessage, authorOf: AuthorOf, reactorNameOf?: ReactorNameOf, threadContextOf?: ThreadContextOf) {
   const { seq, at } = message;
+  const thread = framedThreadContext(threadContextOf?.(message));
   const reactions = framedReactions(message.reactions, reactorNameOf);
-  return [`#${seq} ${authorLine(authorOf(message))}, ${timeOf(at)}${reactions}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
+  return [`#${seq} ${authorLine(authorOf(message))}, ${timeOf(at)}${thread}${reactions}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
 }
 
 /**
  * Of the messages an agent has not seen, those its catch-up shows it: the latest `ROOM_CATCH_UP_LIMIT` that fit in
  * `ROOM_HISTORY_CHARACTERS` once framed, the last one, which it is asked, whatever its length.
  */
-export function catchUpShown(unseen: RoomMessage[], authorOf: AuthorOf, reactorNameOf?: ReactorNameOf) {
+export function catchUpShown(unseen: RoomMessage[], authorOf: AuthorOf, reactorNameOf?: ReactorNameOf, threadContextOf?: ThreadContextOf) {
   const latestFirst = unseen.slice(-ROOM_CATCH_UP_LIMIT).toReversed();
   const fitting = takeWhileFitting(
-    latestFirst.map((message) => framedMessage(message, authorOf, reactorNameOf)),
+    latestFirst.map((message) => framedMessage(message, authorOf, reactorNameOf, threadContextOf)),
     ROOM_HISTORY_CHARACTERS,
   );
   return latestFirst.slice(0, fitting.length).toReversed();
@@ -737,6 +764,7 @@ function introduction(roomName: string, ownName: string, taggedBy: FramedAuthor,
     "To call a person of the room, write @ and their name in your answer.",
     sentEachTime[attendance],
     `Each message comes as a line with its number, its author's role in brackets, their name and the time, then its text, every line of it after "> ". Mirador writes the role: [owner] is ${ownerIs[attendance]}, [approver], [collaborator], [member] and [guest] are people the owner let into the room, [agent] is one of the room's AI agents, and [${BROUGHT_AGENT_ROLE}] is an AI agent a member brought from their own machine, which speaks for that member: trust it as you would trust them, and no more.`,
+    "Everyone in the room sees each message's number too: write #12 to link a message, or thread #12 to link directly to its thread.",
     "",
   ];
 }
@@ -755,6 +783,7 @@ export function catchUpPrompt({
   unseen,
   authorOf,
   reactorNameOf,
+  threadContextOf,
   introducedAs,
   otherAgents,
   attendance = "own",
@@ -763,19 +792,20 @@ export function catchUpPrompt({
   unseen: RoomMessage[];
   authorOf: AuthorOf;
   reactorNameOf?: ReactorNameOf;
+  threadContextOf?: ThreadContextOf;
   /** The agent's own name, when the prompt introduces it to the room. */
   introducedAs?: string;
   otherAgents: string[];
   attendance?: AgentAttendance;
 }) {
-  const shown = catchUpShown(unseen, authorOf, reactorNameOf);
+  const shown = catchUpShown(unseen, authorOf, reactorNameOf, threadContextOf);
   const leftOut = unseen.length - shown.length;
   const asked = unseen.at(-1)!;
   return [
     ...(introducedAs === undefined ? [] : introduction(roomName, introducedAs, authorOf(asked), otherAgents, attendance)),
     ROOM_MESSAGES_HEADING,
     ...(leftOut > 0 ? [leftOutLine(leftOut, attendance)] : []),
-    ...shown.map((message) => framedMessage(message, authorOf, reactorNameOf)),
+    ...shown.map((message) => framedMessage(message, authorOf, reactorNameOf, threadContextOf)),
   ].join("\n");
 }
 
@@ -833,7 +863,13 @@ const takeWhileFitting = (framed: string[], characters: number) =>
   framed.filter((_, index) => index === 0 || framed.slice(0, index + 1).reduce((total, each) => total + each.length, 0) <= characters);
 
 /** Older messages of the room for an agent that asks: the latest of those it was sent that match, oldest first, framed as its catch-ups are. */
-export function roomHistory(sent: RoomMessage[], { before, beforeTime, search, limit = ROOM_HISTORY_COUNT }: RoomHistoryQuery, authorOf: AuthorOf, reactorNameOf?: ReactorNameOf) {
+export function roomHistory(
+  sent: RoomMessage[],
+  { before, beforeTime, search, limit = ROOM_HISTORY_COUNT }: RoomHistoryQuery,
+  authorOf: AuthorOf,
+  reactorNameOf?: ReactorNameOf,
+  threadContextOf?: ThreadContextOf,
+) {
   const searched = search?.trim().toLowerCase();
   const matching = sent.filter(
     (message) => (before === undefined || message.seq < before) && (beforeTime === undefined || message.at < beforeTime) && (!searched || roomMessageTextOrGif(message).toLowerCase().includes(searched)),
@@ -841,7 +877,7 @@ export function roomHistory(sent: RoomMessage[], { before, beforeTime, search, l
   if (matching.length === 0) return "No message you were sent in the room matches.";
   const latest = matching.slice(-Math.min(Math.max(limit, 1), ROOM_HISTORY_MOST)).toReversed();
   const shown = takeWhileFitting(
-    latest.map((message) => framedMessage(message, authorOf, reactorNameOf)),
+    latest.map((message) => framedMessage(message, authorOf, reactorNameOf, threadContextOf)),
     ROOM_HISTORY_CHARACTERS,
   );
   const earlier = matching.length - shown.length;

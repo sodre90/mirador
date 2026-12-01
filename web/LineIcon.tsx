@@ -138,6 +138,12 @@ const lineIconShapes = {
       <path d="M12.25 1.75v4M10.25 3.75h4" />
     </>
   ),
+  thread: (
+    <>
+      <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.25a1 1 0 0 1-1 1H6.75L3.5 14v-2.25h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
+      <path d="M5.5 6.5h5M5.5 9h3.25" />
+    </>
+  ),
 };
 
 export type LineIconShape = keyof typeof lineIconShapes;

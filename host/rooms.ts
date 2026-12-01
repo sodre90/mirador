@@ -49,6 +49,7 @@ import {
   type PermissionPreset,
   type RoomApprovalAnswer,
 } from "../shared/room-permissions.ts";
+import { threadContextOfTimeline } from "../shared/room-references.ts";
 import {
   AGENT_TAGGED_TURNS_AFTER_A_PERSON,
   agentStandIn,
@@ -2011,7 +2012,8 @@ export class RoomService implements RoomRules, TurnListener {
     const room = conversation?.roomId ? this.store.findRoom(conversation.roomId) : undefined;
     if (!conversation || !room || conversation.profileId === null) return null;
     const sent = this.store.listRoomMessagesBetween(room.id, 0, this.store.roomSeenThrough(room.id, conversation.profileId));
-    return roomHistory(sent.filter(readByAgentsOf(room, this.store.ownerId())), query, this.authorOf, (author) => this.nameOf(author));
+    const threadContextOf = threadContextOfTimeline({ messages: sent, threads: this.store.listRoomThreads(room.id) });
+    return roomHistory(sent.filter(readByAgentsOf(room, this.store.ownerId())), query, this.authorOf, (author) => this.nameOf(author), threadContextOf);
   }
 
   private approvalOf(room: Room, profileId: string, conversationId: string, { request, asked: { toolKind, paths }, at }: WaitingPermission, messagesById: Map<string, RoomMessage>): RoomApproval {
@@ -2372,12 +2374,17 @@ export class RoomService implements RoomRules, TurnListener {
   private catchUpWithImages(room: Room, profileId: string, unseen: RoomMessage[], asked: RoomMessage, introduced: boolean) {
     const messages = unseen.length > 0 ? unseen : [asked];
     const reactorNameOf = (author: RoomAuthor) => this.nameOf(author);
-    const shown = catchUpShown(messages, this.authorOf, reactorNameOf);
+    const threadContextOf = threadContextOfTimeline({
+      messages: this.store.listRoomMessagesBetween(room.id, 0, asked.seq),
+      threads: this.store.listRoomThreads(room.id),
+    });
+    const shown = catchUpShown(messages, this.authorOf, reactorNameOf, threadContextOf);
     const prompt = catchUpPrompt({
       roomName: room.name,
       unseen: messages,
       authorOf: this.authorOf,
       reactorNameOf,
+      threadContextOf,
       ...(introduced && { introducedAs: this.nameOf({ profileId }) }),
       otherAgents: this.otherAgentNames(room, profileId),
       attendance: room.agents.some((agent) => agent.profileId === profileId && agent.brought) ? "brought" : "own",
