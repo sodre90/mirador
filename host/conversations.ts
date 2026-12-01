@@ -585,8 +585,11 @@ export class ConversationService {
   /** Each workspace's last save of where its new conversations work, which checks the repository first; settled, failed or not. */
   private readonly worktreeSettingsSaved = new Map<string, Promise<unknown>>();
   private readonly planQuotas = new PlanQuotasByProfile();
-  private readonly antigravityQuotas = new AntigravityQuotaReader((profileId, groups, conversationIds) => {
-    if (this.planQuotas.recordGroups(profileId, groups, Date.now())) {
+  private readonly antigravityAccounts = new Map<string | null, string>();
+  private readonly antigravityQuotas = new AntigravityQuotaReader((profileId, usage, conversationIds) => {
+    const quotasChanged = this.planQuotas.recordGroups(profileId, usage.groups, Date.now());
+    const accountChanged = this.recordAntigravityAccount(profileId, usage.account);
+    if (quotasChanged || accountChanged) {
       conversationIds.forEach((conversationId) => this.republish(conversationId));
     }
   });
@@ -720,6 +723,20 @@ export class ConversationService {
 
   planQuotasOfProfile(profileId: string | null, now: number, model?: ModelIdentity | null) {
     return this.planQuotas.of(profileId, now, model);
+  }
+
+  accountOf(conversationId: string): string | null {
+    const conversation = this.get(conversationId);
+    if (conversation.harness !== "antigravity") return null;
+    return this.antigravityAccounts.get(conversation.profileId) ?? null;
+  }
+
+  private recordAntigravityAccount(profileId: string | null, account: string | null): boolean {
+    const previous = this.antigravityAccounts.get(profileId) ?? null;
+    if (account === previous) return false;
+    if (account === null) this.antigravityAccounts.delete(profileId);
+    else this.antigravityAccounts.set(profileId, account);
+    return true;
   }
 
   slashCommands(conversationId: string) {
@@ -3465,6 +3482,7 @@ export class ConversationService {
       this.profileChoiceProbes.delete(profileId);
       this.planQuotas.forget(profileId);
       this.antigravityQuotas.forget(profileId);
+      this.antigravityAccounts.delete(profileId);
       void this.activeProbeHarnesses.get(profileId)?.stop();
       this.activeProbeHarnesses.delete(profileId);
     }

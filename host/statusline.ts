@@ -199,6 +199,7 @@ export class StatuslineService {
     const directory = workingCopyOf(workspace, conversation).path;
     const now = Date.now();
     const quotas = this.conversations.planQuotasOf(conversationId, now);
+    const account = this.conversations.accountOf(conversationId);
     const pluginChips = this.plugins.statuslineChips(conversationId);
     const environment = this.environmentOf(conversation);
     const configDir = environment && claudeConfigDir(environment);
@@ -212,7 +213,7 @@ export class StatuslineService {
       this.plugins.contextHints(conversationId),
     ]);
     const contextHints = offeringCompactWhereItCan(pluginHints, () => this.conversations.agentHasCommand(conversationId, COMPACT_COMMAND));
-    const facts = { gitBranch, command, quotas, pluginChips, contextHints, promptCache, promptCacheStats, keptWarm };
+    const facts = { gitBranch, command, quotas, account, pluginChips, contextHints, promptCache, promptCacheStats, keptWarm };
     if (!command || !configDir || !environment || !runCommand) return { ...facts, output: null, error: null };
     const transcriptPath = conversation.acpSessionId ? claudeTranscriptPath(configDir, directory, conversation.acpSessionId) : null;
     const result = await runStatusLineCommand(command, {

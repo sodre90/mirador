@@ -47,12 +47,25 @@ test.afterAll(async () => {
   model.stop();
 });
 
-test("an Antigravity conversation shows its five-hour and weekly usage limits in the statusline, updates after each turn, and exposes them to plan_usage", async ({ page }) => {
+test("an Antigravity conversation shows its five-hour and weekly usage limits and signed-in account in the statusline, updates after each turn, and exposes limits to plan_usage", async ({ page }) => {
   const usageFile = join(host.root, "antigravity-usage.json");
+  const accountFile = join(host.root, "antigravity-account.txt");
   const wrapper = join(host.root, "agy-quota-wrapper");
   writeFileSync(
     wrapper,
-    `#!/bin/sh\nif [ "$*" = "-p /usage --output-format json" ]; then cat "${usageFile}"; exit 0; fi\nexec "${antigravityProgram()}" "$@"\n`,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "-p" ] && [ "$2" = "/usage" ] && [ "$3" = "--output-format" ] && [ "$4" = "json" ]; then',
+      '  if [ "$5" = "--log-file" ] && [ -n "$6" ]; then',
+      `    email="$(cat "${accountFile}")"`,
+      '    printf \'I1201 15:45:30.731916 1 server_oauth.go:221] applyAuthResult: email=%s, authMethod=consumer, quotaProject=\\n\' "$email" > "$6"',
+      "  fi",
+      `  cat "${usageFile}"`,
+      "  exit 0",
+      "fi",
+      `exec "${antigravityProgram()}" "$@"`,
+      "",
+    ].join("\n"),
   );
   chmodSync(wrapper, 0o755);
 
@@ -60,6 +73,7 @@ test("an Antigravity conversation shows its five-hour and weekly usage limits in
   const fiveHourReset = new Date(now + 2 * HOUR_MS + 30 * MINUTE_MS).toISOString();
   const weeklyReset = new Date(now + 2 * 24 * HOUR_MS + 15 * HOUR_MS + 30 * MINUTE_MS).toISOString();
   writeFileSync(usageFile, usageReport(0.63, fiveHourReset, 0.12, weeklyReset));
+  writeFileSync(accountFile, "alice@example.com");
 
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
@@ -73,16 +87,22 @@ test("an Antigravity conversation shows its five-hour and weekly usage limits in
   await expect(statusline.locator(".quota-meter").nth(0)).toHaveClass(/level-ok/);
   await expect(statusline.locator(".quota-meter").nth(1)).toHaveClass(/level-high/);
   await expect(statusline.getByLabel("Five-hour limit 37% used")).toHaveAttribute("data-hint", /usage limit of your plan: 37% used/);
+  await expect(statusline.locator(".account-chip")).toHaveText("alice@example.com");
+  await expect(statusline.locator(".account-chip")).toHaveAttribute("data-hint", "The account this conversation's agent is signed in to.");
 
   writeFileSync(usageFile, usageReport(0.59, fiveHourReset, 0.11, weeklyReset));
+  writeFileSync(accountFile, "bob@example.com");
   await sendMessage(page, "first turn");
   await waitForTurnToEnd(page);
   await expect(statusline.locator(".quota-meter")).toHaveText([/^5h 41% · /, /^7d 89% · /], { timeout: 15_000 });
+  await expect(statusline.locator(".account-chip")).toHaveText("bob@example.com");
 
   writeFileSync(usageFile, usageReport(1, "1970-01-01T00:00:00Z", 0.5, weeklyReset));
+  writeFileSync(accountFile, "");
   await sendMessage(page, "CALL plan_usage {}");
   await waitForTurnToEnd(page);
   await expect(lastAgentMessage(page)).toContainText('"usedPercent":41');
   await expect(statusline.locator(".quota-meter")).toHaveText([/^5h 0%$/, /^7d 50% · /], { timeout: 15_000 });
   await expect(statusline.getByLabel("Five-hour limit 0% used")).toHaveAttribute("data-hint", /usage limit of your plan: 0% used\./);
+  await expect(statusline.locator(".account-chip")).toHaveCount(0);
 });

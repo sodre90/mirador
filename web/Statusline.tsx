@@ -325,6 +325,7 @@ function BuiltInStatusline({
   profiles,
   gitBranch,
   quotas,
+  account,
   promptCache,
   promptCacheStats,
   keptWarm,
@@ -335,6 +336,7 @@ function BuiltInStatusline({
   profiles: Profile[];
   gitBranch: string | null;
   quotas: PlanQuotas | null;
+  account: string | null;
   promptCache: PromptCache | null;
   promptCacheStats: PromptCacheStats | null;
   keptWarm: KeptWarm | null;
@@ -378,6 +380,11 @@ function BuiltInStatusline({
           {profile.name}
         </span>
       )}
+      {account && (
+        <span className="chip account-chip" data-hint={hints.accountChip}>
+          {account}
+        </span>
+      )}
     </div>
   );
 }
@@ -410,6 +417,7 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
             profiles={profiles}
             gitBranch={render?.gitBranch ?? null}
             quotas={render?.quotas ?? null}
+            account={render?.account ?? null}
             promptCache={promptCache}
             promptCacheStats={promptCacheStats}
             keptWarm={keptWarm}

@@ -547,6 +547,8 @@ export interface StatuslineRender {
   errorAbout?: HostProblem;
   /** The plan's usage limits as the agent last reported them for the conversation's profile; null until it has. */
   quotas: PlanQuotas | null;
+  /** The account the conversation's agent is signed in to, when known (Antigravity). */
+  account: string | null;
   /** What the plugins show in the statusline, by plugin, in the order they loaded. */
   pluginChips: PluginStatuslineChips[];
   /** The plugins' advice on the conversation's context, for its context meter, in the order they loaded. */

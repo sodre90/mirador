@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PlanQuotas, QuotaWindow } from "../shared/model.ts";
 import { killProcessTree } from "./windows-processes.ts";
 
@@ -15,6 +18,12 @@ export interface AntigravityQuotaGroup {
   quotas: PlanQuotas;
 }
 
+export interface AntigravityUsage {
+  groups: AntigravityQuotaGroup[];
+  /** Signed-in Google account email, when Antigravity authenticated with one. */
+  account: string | null;
+}
+
 export interface ModelIdentity {
   id: string;
   name: string;
@@ -24,7 +33,7 @@ type RawBucket = { id?: unknown; name?: unknown; window?: unknown; remaining_fra
 type RawGroup = { name?: unknown; description?: unknown; models?: unknown; model_ids?: unknown; buckets?: unknown };
 type UsageCommandOutput = {
   status?: unknown;
-  command?: { name?: unknown; data?: { groups?: unknown } };
+  command?: { name?: unknown; data?: { account?: unknown; email?: unknown; groups?: unknown } };
 };
 
 const isWindowsBatchFile = (program: string) => process.platform === "win32" && /\.(cmd|bat)$/i.test(program);
@@ -66,11 +75,31 @@ function modelsInDescription(description: unknown): string[] {
     .filter(Boolean);
 }
 
+const nonEmptyString = (value: unknown): string | null => (typeof value === "string" && value.trim().length > 0 ? value.trim() : null);
+
+function lastCapture(pattern: RegExp, text: string): { matched: boolean; value: string | null } {
+  let matched = false;
+  let value: string | null = null;
+  for (const match of text.matchAll(pattern)) {
+    matched = true;
+    const trimmed = match[1]?.trim() ?? "";
+    value = trimmed.length > 0 ? trimmed : null;
+  }
+  return { matched, value };
+}
+
+/** Extracts the signed-in account email from Antigravity's log output, or null for API-key/gateway auth. */
+export function antigravityAccountFromLog(log: string): string | null {
+  const fromAuthResult = lastCapture(/\bapplyAuthResult:\s*email=([^,\r\n]*)/g, log);
+  if (fromAuthResult.matched) return fromAuthResult.value;
+  return lastCapture(/\bOAuth:\s*authenticated successfully as (\S+)/g, log).value;
+}
+
 /**
- * Parses `agy -p /usage --output-format json`. Returns the parsed groups (empty when the account has no quota groups,
- * e.g. an LLM gateway) or null when the output is not a successful usage report.
+ * Parses `agy -p /usage --output-format json` (and its `--log-file` output for the signed-in account email,
+ * which `/usage` JSON does not carry yet). Returns null when the output is not a successful usage report.
  */
-export function antigravityQuotasFrom(output: string): AntigravityQuotaGroup[] | null {
+export function antigravityUsageFrom(output: string, log = ""): AntigravityUsage | null {
   let parsed: UsageCommandOutput;
   try {
     parsed = JSON.parse(output.trim()) as UsageCommandOutput;
@@ -78,7 +107,8 @@ export function antigravityQuotasFrom(output: string): AntigravityQuotaGroup[] |
     return null;
   }
   if (parsed?.status !== "SUCCESS" || parsed?.command?.name !== "usage") return null;
-  const rawGroups = parsed.command.data?.groups;
+  const data = parsed.command.data;
+  const rawGroups = data?.groups;
   if (!Array.isArray(rawGroups)) return null;
   const groups: AntigravityQuotaGroup[] = [];
   for (const item of rawGroups) {
@@ -93,8 +123,15 @@ export function antigravityQuotasFrom(output: string): AntigravityQuotaGroup[] |
     const models = [...new Set([...stringList(group.models), ...stringList(group.model_ids), ...modelsInDescription(group.description)])];
     groups.push({ name: typeof group.name === "string" ? group.name.trim() : "", models, quotas: { fiveHour, sevenDay } });
   }
-  return groups;
+  const account = nonEmptyString(data?.account) ?? nonEmptyString(data?.email) ?? antigravityAccountFromLog(log);
+  return { groups, account };
 }
+
+/**
+ * Parses `agy -p /usage --output-format json`. Returns the parsed groups (empty when the account has no quota groups,
+ * e.g. an LLM gateway) or null when the output is not a successful usage report.
+ */
+export const antigravityQuotasFrom = (output: string): AntigravityQuotaGroup[] | null => antigravityUsageFrom(output)?.groups ?? null;
 
 function modelMatchesListed(model: ModelIdentity, listed: string): boolean {
   const target = listed.trim().toLowerCase();
@@ -140,16 +177,18 @@ function killChild(pid: number) {
   } catch {}
 }
 
-/** Runs `agy -p /usage --output-format json` in a neutral directory so no workspace settings or hooks load. */
+/** Runs `agy -p /usage --output-format json --log-file <tmp>` in a neutral directory so no workspace settings or hooks load. */
 export async function readAntigravityQuotas(
   program: string,
   environment: Record<string, string>,
   { timeoutMs = QUERY_TIMEOUT_MS, signal }: { timeoutMs?: number; signal?: AbortSignal } = {},
-): Promise<AntigravityQuotaGroup[] | null> {
+): Promise<AntigravityUsage | null> {
   if (signal?.aborted) return null;
+  const logPath = join(tmpdir(), `mirador-agy-usage-${randomUUID()}.log`);
+  const args = ["-p", "/usage", "--output-format", "json", "--log-file", logPath];
   const command = isWindowsBatchFile(program)
-    ? [environment.ComSpec ?? process.env.ComSpec ?? "cmd.exe", "/d", "/s", "/c", program, "-p", "/usage", "--output-format", "json"]
-    : [program, "-p", "/usage", "--output-format", "json"];
+    ? [environment.ComSpec ?? process.env.ComSpec ?? "cmd.exe", "/d", "/s", "/c", program, ...args]
+    : [program, ...args];
   let child: ReturnType<typeof Bun.spawn>;
   try {
     child = Bun.spawn(command, {
@@ -178,11 +217,13 @@ export async function readAntigravityQuotas(
     await child.exited;
     await Promise.race([output.finished, Bun.sleep(LATE_OUTPUT_GRACE_MS)]);
     if (stopped || child.exitCode !== 0) return null;
-    return antigravityQuotasFrom(output.text());
+    const log = await readFile(logPath, "utf8").catch(() => "");
+    return antigravityUsageFrom(output.text(), log);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
     output.stop();
+    await unlink(logPath).catch(() => {});
   }
 }
 
@@ -203,14 +244,14 @@ export class AntigravityQuotaReader {
   private stopped = false;
 
   constructor(
-    private readonly onUpdate: (profileId: string | null, groups: AntigravityQuotaGroup[], conversationIds: string[]) => void,
+    private readonly onUpdate: (profileId: string | null, usage: AntigravityUsage, conversationIds: string[]) => void,
     private readonly now = () => Date.now(),
   ) {}
 
   refresh(
     profileId: string | null,
     conversationId: string,
-    load: (signal: AbortSignal) => Promise<AntigravityQuotaGroup[] | null>,
+    load: (signal: AbortSignal) => Promise<AntigravityUsage | null>,
     { force = false, hasExpiredWindow = false }: { force?: boolean; hasExpiredWindow?: boolean } = {},
   ) {
     if (this.stopped) return;
@@ -258,7 +299,7 @@ export class AntigravityQuotaReader {
     profileId: string | null,
     state: ProfileFetchState,
     conversationId: string,
-    load: (signal: AbortSignal) => Promise<AntigravityQuotaGroup[] | null>,
+    load: (signal: AbortSignal) => Promise<AntigravityUsage | null>,
   ) {
     const controller = new AbortController();
     state.inFlight = controller;
@@ -266,14 +307,14 @@ export class AntigravityQuotaReader {
     state.waitingConversations.add(conversationId);
     void load(controller.signal)
       .catch(() => null)
-      .then((groups) => {
+      .then((usage) => {
         if (this.stopped || state.inFlight !== controller) return;
         state.inFlight = null;
         state.lastAttemptAt = this.now();
-        state.lastResult = groups === null ? "error" : groups.length > 0 ? "groups" : "empty";
+        state.lastResult = usage === null ? "error" : usage.groups.length > 0 ? "groups" : "empty";
         const waiters = [...state.waitingConversations];
         state.waitingConversations.clear();
-        if (groups !== null) this.onUpdate(profileId, groups, waiters);
+        if (usage !== null) this.onUpdate(profileId, usage, waiters);
         if (state.rerun && waiters.length > 0) {
           this.start(profileId, state, waiters[waiters.length - 1]!, load);
         }

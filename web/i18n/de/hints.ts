@@ -394,6 +394,7 @@ export const hints: Messages["hints"] = {
   cost: "Was die Unterhaltung bisher gekostet hat, wie der Agent es meldet.",
   credits: "KI-Credits, die diese Unterhaltung bisher verbraucht hat, wie GitHub Copilot sie zählt.",
   profileChip: "Das Profil, mit dem der Agent dieser Unterhaltung läuft.",
+  accountChip: "Das Konto, bei dem der Agent dieser Unterhaltung angemeldet ist.",
   promptCache: (lifetime: string) =>
     `Verbleibende Zeit des Prompt-Caches: Der Modellanbieter behält die bisherige Unterhaltung nach jeder Anfrage ${lifetime} lang und liest sie von dort für etwa ein Zehntel des Preises. Läuft er ab, wird mit der nächsten Nachricht wieder alles gelesen.`,
   promptCacheCold: "Der Prompt-Cache ist abgelaufen: Mit der nächsten Nachricht liest das Modell die ganze Unterhaltung zum vollen Preis neu und beginnt einen neuen Cache.",

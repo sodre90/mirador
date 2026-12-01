@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AntigravityQuotaReader, antigravityQuotasFrom, quotasForAntigravityModel, readAntigravityQuotas } from "../host/antigravity-quotas.ts";
+import {
+  AntigravityQuotaReader,
+  antigravityAccountFromLog,
+  antigravityQuotasFrom,
+  antigravityUsageFrom,
+  quotasForAntigravityModel,
+  readAntigravityQuotas,
+} from "../host/antigravity-quotas.ts";
 
 const sampleUsageJson = JSON.stringify({
   conversation_id: "",
@@ -67,6 +74,43 @@ describe("antigravityQuotasFrom", () => {
   });
 });
 
+describe("antigravityAccountFromLog and antigravityUsageFrom", () => {
+  test("extracts the signed-in account email from applyAuthResult or falls back to the OAuth line", () => {
+    const consumerLog = [
+      "I1201 15:45:30.731916       1 server_oauth.go:221] applyAuthResult: email=alice@example.com, authMethod=consumer, quotaProject=",
+      "I1201 15:45:30.731925       1 server_oauth.go:226] OAuth: authenticated successfully as alice@example.com",
+    ].join("\n");
+    expect(antigravityAccountFromLog(consumerLog)).toBe("alice@example.com");
+
+    const oauthOnlyLog = "I1201 15:45:30.731925       1 server_oauth.go:226] OAuth: authenticated successfully as bob@example.com\n";
+    expect(antigravityAccountFromLog(oauthOnlyLog)).toBe("bob@example.com");
+
+    const switchedLog = [
+      "I1201 15:45:30.731916       1 server_oauth.go:221] applyAuthResult: email=old@example.com, authMethod=consumer, quotaProject=",
+      "I1201 15:45:31.000000       1 server_oauth.go:221] applyAuthResult: email=new@example.com, authMethod=enterprise, quotaProject=p",
+    ].join("\n");
+    expect(antigravityAccountFromLog(switchedLog)).toBe("new@example.com");
+  });
+
+  test("returns null when gateway or unauthenticated auth logs an empty email", () => {
+    const gatewayLog = [
+      "I1201 15:47:47.229310       1 server_oauth.go:221] applyAuthResult: email=, authMethod=gateway, quotaProject=",
+      "I1201 15:47:47.229315       1 server_oauth.go:226] OAuth: authenticated successfully as ",
+    ].join("\n");
+    expect(antigravityAccountFromLog(gatewayLog)).toBeNull();
+    expect(antigravityAccountFromLog("")).toBeNull();
+  });
+
+  test("prefers an explicit account or email field in JSON over the log and preserves account even without quota groups", () => {
+    const log = "I1201 15:45:30.731916 1 server_oauth.go:221] applyAuthResult: email=from-log@example.com, authMethod=consumer, quotaProject=\n";
+    const fromLog = antigravityUsageFrom(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [] } } }), log);
+    expect(fromLog).toEqual({ groups: [], account: "from-log@example.com" });
+
+    const fromJson = antigravityUsageFrom(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { account: "from-json@example.com", groups: [] } } }), log);
+    expect(fromJson).toEqual({ groups: [], account: "from-json@example.com" });
+  });
+});
+
 describe("quotasForAntigravityModel", () => {
   const groups = antigravityQuotasFrom(sampleUsageJson)!;
 
@@ -85,19 +129,19 @@ describe("quotasForAntigravityModel", () => {
 });
 
 describe("AntigravityQuotaReader", () => {
-  const groups = antigravityQuotasFrom(sampleUsageJson)!;
+  const usage = { groups: antigravityQuotasFrom(sampleUsageJson)!, account: "alice@example.com" };
 
   test("coalesces concurrent refreshes per profile and re-runs once when forced mid-flight", async () => {
     let clock = 10_000;
-    const updates: Array<{ profileId: string | null; conversations: string[] }> = [];
-    const reader = new AntigravityQuotaReader((profileId, _groups, conversations) => updates.push({ profileId, conversations }), () => clock);
+    const updates: Array<{ profileId: string | null; conversations: string[]; account: string | null }> = [];
+    const reader = new AntigravityQuotaReader((profileId, reported, conversations) => updates.push({ profileId, conversations, account: reported.account }), () => clock);
 
     let resolves: Array<() => void> = [];
     let calls = 0;
     const load = () =>
-      new Promise<typeof groups>((resolve) => {
+      new Promise<typeof usage>((resolve) => {
         calls += 1;
-        resolves.push(() => resolve(groups));
+        resolves.push(() => resolve(usage));
       });
 
     reader.refresh("p1", "c1", load);
@@ -109,7 +153,7 @@ describe("AntigravityQuotaReader", () => {
 
     resolves.shift()!();
     await Bun.sleep(0);
-    expect(updates).toEqual([{ profileId: "p1", conversations: ["c1", "c2"] }]);
+    expect(updates).toEqual([{ profileId: "p1", conversations: ["c1", "c2"], account: "alice@example.com" }]);
     expect(calls).toBe(2);
 
     resolves.shift()!();
@@ -134,7 +178,7 @@ describe("AntigravityQuotaReader", () => {
     let calls = 0;
     const load = async () => {
       calls += 1;
-      return [];
+      return { groups: [], account: null };
     };
 
     reader.refresh("p1", "c1", load);
@@ -155,15 +199,32 @@ describe("AntigravityQuotaReader", () => {
 });
 
 if (process.platform !== "win32") {
-  test("readAntigravityQuotas runs the given agy executable with -p /usage --output-format json", async () => {
+  test("readAntigravityQuotas runs agy with -p /usage --output-format json --log-file, reads the account, and deletes the temp log", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mirador-agy-quotas-"));
+    const recordedLogPath = join(dir, "log-path.txt");
     try {
       const fakeAgy = join(dir, "agy");
-      writeFileSync(fakeAgy, `#!/bin/sh\nif [ "$*" = "-p /usage --output-format json" ]; then printf '%s' '${sampleUsageJson.replace(/'/g, "'\\''")}'; else exit 1; fi\n`);
+      writeFileSync(
+        fakeAgy,
+        [
+          "#!/bin/sh",
+          'if [ "$1" = "-p" ] && [ "$2" = "/usage" ] && [ "$3" = "--output-format" ] && [ "$4" = "json" ] && [ "$5" = "--log-file" ] && [ -n "$6" ]; then',
+          `  printf '%s' "$6" > '${recordedLogPath}'`,
+          `  printf 'I1201 15:45:30.731916 1 server_oauth.go:221] applyAuthResult: email=alice@example.com, authMethod=consumer, quotaProject=\\n' > "$6"`,
+          `  printf '%s' '${sampleUsageJson.replace(/'/g, "'\\''")}'`,
+          "else",
+          "  exit 1",
+          "fi",
+          "",
+        ].join("\n"),
+      );
       chmodSync(fakeAgy, 0o755);
       const result = await readAntigravityQuotas(fakeAgy, process.env as Record<string, string>);
-      expect(result).toHaveLength(2);
-      expect(result![0]!.name).toBe("Gemini Models");
+      expect(result?.groups).toHaveLength(2);
+      expect(result?.groups[0]!.name).toBe("Gemini Models");
+      expect(result?.account).toBe("alice@example.com");
+      const usedLogPath = readFileSync(recordedLogPath, "utf8");
+      expect(existsSync(usedLogPath)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
