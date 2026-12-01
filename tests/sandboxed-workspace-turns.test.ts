@@ -701,7 +701,7 @@ test("the mode a sandbox's work-freely set never follows its conversation to thi
   await conversations.shutdown();
 });
 
-test("a sandboxed workspace's side chat that may change files starts in its VM too, never in the mode its conversation works freely in, and asks before it does anything", async () => {
+test("a sandboxed workspace's side chat that may change files starts in its VM too, inherits its conversation's work-freely mode while its VM runs, and stops working freely if switched to reading", async () => {
   const { store, conversations, launcher, claude } = sandboxedWorkspace();
   store.setSideChatAccess("can-change-files");
   const log: string[] = [];
@@ -709,6 +709,7 @@ test("a sandboxed workspace's side chat that may change files starts in its VM t
   await until(() => conversations.get(conversation.id).status === "error");
   const worksFreely: SessionConfigOption = { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "bypassPermissions", options: [{ value: "bypassPermissions", name: "Bypass permissions" }] };
   store.updateConversation({ ...store.findConversation(conversation.id)!, configOptions: [worksFreely] });
+  store.setSetupOfSession(conversation.id, JSON.stringify({ sandbox: "works-freely" }));
   const launchedBefore = launcher.agents.length;
 
   const sideChat = conversations.startSideChat(conversation.id, "fix it", store.ownerId());
@@ -717,20 +718,57 @@ test("a sandboxed workspace's side chat that may change files starts in its VM t
   expect(claude.ranHere()).toBe(false);
 
   conversations.startsSandboxedAgentsIn({ ...NO_SANDBOXES, confirmedRunning: () => true });
-  inItsVm(conversations, store, sideChat.id, agentWithModes("side", log, "bypassPermissions"));
+  inItsVm(conversations, store, sideChat.id, agentWithModes("side", log, "default"));
   await conversations.send(sideChat.id, "and now?");
   expect(store.findConversation(sideChat.id)?.sideChatMayChangeFiles).toBe(true);
-  expect(log).toEqual(["side:mode=default"]);
+  expect(log).toEqual(["side:mode=bypassPermissions"]);
+  expect(modeOf(store, sideChat.id)).toBe("bypassPermissions");
 
   const sessionId = store.findConversation(sideChat.id)!.acpSessionId!;
-  const answered = await Promise.race([
+  const askEdit = () =>
     inside(conversations).handlePermissionRequest(
       { sessionId, toolCall: { toolCallId: "edit", title: "Edit README.md", kind: "edit" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "reject", name: "Reject", kind: "reject_once" }] },
       new AbortController().signal,
-    ),
-    Bun.sleep(300).then(() => "asks the owner"),
-  ]);
-  expect(answered).toBe("asks the owner");
+    );
+  expect(await askEdit()).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+
+  await conversations.switchSideChatAccess(sideChat.id, "read-only");
+  expect(modeOf(store, sideChat.id)).toBe("plan");
+  expect(await askEdit()).toEqual({ outcome: { outcome: "selected", optionId: "reject" } });
+
+  await conversations.switchSideChatAccess(sideChat.id, "can-change-files");
+  expect(modeOf(store, sideChat.id)).toBe("bypassPermissions");
+  expect(await askEdit()).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+  await conversations.shutdown();
+});
+
+test("a file-changing side chat never carries a stale sandbox work-freely mode onto a sandbox where work-freely is off or onto this computer", async () => {
+  const { store, conversations, workspaceSandboxes } = sandboxedWorkspace();
+  store.setSideChatAccess("can-change-files");
+  conversations.startsSandboxedAgentsIn({ ...NO_SANDBOXES, confirmedRunning: () => true });
+  const log: string[] = [];
+  const conversation = conversations.create("w1", BUILDER);
+  await until(() => conversations.get(conversation.id).status === "error");
+  inItsVm(conversations, store, conversation.id, agentWithModes("vm", log));
+  await conversations.send(conversation.id, "go");
+  expect(modeOf(store, conversation.id)).toBe("bypassPermissions");
+
+  await workspaceSandboxes.setSandbox("w1", { ...SANDBOX_ON, workFreely: false }, true);
+  log.length = 0;
+  const inProfileSandbox = conversations.startSideChat(conversation.id, "fix it", store.ownerId());
+  await until(() => store.listEvents(inProfileSandbox.id).some(({ event }) => event.type === "error"));
+  inItsVm(conversations, store, inProfileSandbox.id, agentWithModes("profile-vm", log, "bypassPermissions"));
+  await conversations.send(inProfileSandbox.id, "try again");
+  expect(modeOf(store, inProfileSandbox.id)).toBe("default");
+  expect(log).toEqual(["profile-vm:mode=default"]);
+
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
+  log.length = 0;
+  inside(conversations).agentProcesses.set("builder", agentWithModes("computer", log, "default"));
+  const onComputer = conversations.startSideChat(conversation.id, "fix it here", store.ownerId());
+  await until(() => conversations.get(onComputer.id).status === "idle" && store.findConversation(onComputer.id)?.acpSessionId !== null);
+  expect(modeOf(store, onComputer.id)).toBe("default");
+  expect(log).not.toContain("computer:mode=bypassPermissions");
   await conversations.shutdown();
 });
 

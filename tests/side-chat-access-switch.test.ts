@@ -151,6 +151,29 @@ describe("a side chat held to reading, switched to change files", () => {
     expect(prompts[2]!.words).not.toContain("The user switched");
   });
 
+  test("inherits its conversation's YOLO setting when switched to change files", async () => {
+    const { conversations, conversation, ask, settled, store } = besideAConversation();
+    conversations.setBypassPermissions(conversation.id, true);
+    const sideChat = ask("What does this do");
+    await settled(sideChat.id, 1);
+    const sessionId = store.findConversation(sideChat.id)!.acpSessionId!;
+    expect(store.findConversation(sideChat.id)?.bypassPermissions).toBe(false);
+    expect(await inside(conversations).handlePermissionRequest(askToRun(sessionId), new AbortController().signal)).toEqual({
+      outcome: { outcome: "selected", optionId: "reject" },
+    });
+
+    await conversations.switchSideChatAccess(sideChat.id, "can-change-files");
+    expect(store.findConversation(sideChat.id)?.bypassPermissions).toBe(true);
+    expect(await inside(conversations).handlePermissionRequest(askToRun(sessionId), new AbortController().signal)).toEqual({
+      outcome: { outcome: "selected", optionId: "allow" },
+    });
+
+    await conversations.switchSideChatAccess(sideChat.id, "read-only");
+    expect(await inside(conversations).handlePermissionRequest(askToRun(sessionId), new AbortController().signal)).toEqual({
+      outcome: { outcome: "selected", optionId: "reject" },
+    });
+  });
+
   test("is remembered by its conversation, whose next side chats start that way ahead of the workspace, while its others stay as they are", async () => {
     const { store, conversations, conversation, ask, mayChangeFiles, settled } = besideAConversation();
     conversations.setSideChatAccess("w1", "read-only");

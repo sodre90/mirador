@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, clickWorkspaceButton, createProfile, openSettings, sendMessage, signIn, startConversation, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
+import { addWorkspace, clickWorkspaceButton, conversationSettings, createProfile, openSettings, sendMessage, signIn, startConversation, turnOnYolo, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 import type { ClientMessage } from "../shared/protocol.ts";
 
@@ -484,4 +484,50 @@ test("there is nothing to switch beside an agent that can't be held to reading",
   await askWithBtw("SAY noted");
   await expect(sideChat().locator(".side-chat-access")).toHaveText("Can change files");
   await expect(sideChat().getByLabel("What this side chat may do")).toHaveCount(0);
+});
+
+test("a file-changing side chat inherits its conversation's YOLO setting when opened, switched, or opened as a conversation", async () => {
+  const switched = () => sideChat().getByLabel("What this side chat may do");
+  await startOn("Agy", "Antigravity");
+  await sendMessage(page, "SAY ready");
+  await waitForTurnToEnd(page);
+  await turnOnYolo(page);
+
+  await test.step("while read-only, it still turns down permissions; once switched to change files, it inherits YOLO", async () => {
+    await askWithBtw('TOOLS [{"kind":"edit","title":"Fix typo"}]');
+    await expect(sideAnswers().last()).toHaveText("Fix typo: reject");
+    await switched().selectOption({ label: "Can change files" });
+    await sendIn(sideChat(), 'TOOLS [{"kind":"edit","title":"Fix typo"}]');
+    await expect(sideAnswers().last()).toHaveText("Fix typo: allow");
+    await expect(page.locator(".permission.pending:visible")).toHaveCount(0);
+  });
+
+  await test.step("the next file-changing side chat inherits YOLO at start, and turning YOLO off on the main chat affects only later ones", async () => {
+    await askWithBtw('TOOLS [{"kind":"edit","title":"Fix another"}]');
+    await expect(sideAnswers().last()).toHaveText("Fix another: allow");
+
+    const yolo = (await conversationSettings(page)).getByLabel("YOLO", { exact: true });
+    await yolo.click();
+    await expect(yolo).not.toBeChecked();
+    await page.keyboard.press("Escape");
+
+    await sendIn(sideChat(), 'TOOLS [{"kind":"edit","title":"Still approved"}]');
+    await expect(sideAnswers().last()).toHaveText("Still approved: allow");
+
+    await askWithBtw('TOOLS [{"kind":"edit","title":"Ask now"}]');
+    const permission = page.locator(".permission.pending:visible");
+    await expect(permission).toHaveCount(1);
+    await permission.getByRole("button", { name: "Reject", exact: true }).click();
+    await expect(sideAnswers().last()).toHaveText("Ask now: reject");
+  });
+
+  await test.step("opening a read-only side chat as a conversation inherits the main chat's YOLO setting", async () => {
+    await turnOnYolo(page);
+    await switched().selectOption({ label: "Read-only" });
+    await askWithBtw("SAY promote me");
+    await expect(sideAnswers().last()).toHaveText("promote me");
+    await sideChat().getByRole("button", { name: "Open as conversation" }).click();
+    await expect(sideChat()).toHaveCount(0);
+    await expect(page.locator(".chat-header:visible .yolo-on")).toBeVisible();
+  });
 });

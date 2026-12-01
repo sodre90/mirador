@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
+import type { ContentBlock, RequestPermissionRequest, SessionConfigOption, SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
@@ -194,5 +194,68 @@ describe("a side chat that Settings or its workspace let change files", () => {
   test("refuses a workspace choice it does not know", () => {
     const { conversations } = serviceWith("claude", "acceptEdits", claudeModes);
     expect(() => conversations.setSideChatAccess("w1", "anything" as never)).toThrow();
+  });
+
+  test("inherits its conversation's YOLO setting when it may change files, without following later changes, while a read-only side chat stays off", async () => {
+    const { store, conversations, conversation, promptedIn } = serviceWith("claude", "acceptEdits", claudeModes);
+    const inside = conversations as unknown as {
+      handlePermissionRequest(request: RequestPermissionRequest, signal: AbortSignal): Promise<{ outcome: { outcome: string; optionId?: string } }>;
+    };
+    const askToRun = (sessionId: string): RequestPermissionRequest => ({
+      sessionId,
+      toolCall: { toolCallId: "run", title: "npm test", kind: "execute" },
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "reject", name: "Reject", kind: "reject_once" },
+      ],
+    });
+
+    conversations.setBypassPermissions(conversation.id, true);
+    const readOnly = conversations.startSideChat(conversation.id, "Only look", store.ownerId());
+    await until(() => promptedIn.length === 1 && conversations.get(readOnly.id).status === "idle");
+    expect(store.findConversation(readOnly.id)?.bypassPermissions).toBe(false);
+    expect(await inside.handlePermissionRequest(askToRun(store.findConversation(readOnly.id)!.acpSessionId!), new AbortController().signal)).toEqual({
+      outcome: { outcome: "selected", optionId: "reject" },
+    });
+
+    store.setSideChatAccess("can-change-files");
+    const canChange = conversations.startSideChat(conversation.id, "Run tests", store.ownerId());
+    await until(() => promptedIn.length === 2 && conversations.get(canChange.id).status === "idle");
+    expect(store.findConversation(canChange.id)?.bypassPermissions).toBe(true);
+    expect(await inside.handlePermissionRequest(askToRun(store.findConversation(canChange.id)!.acpSessionId!), new AbortController().signal)).toEqual({
+      outcome: { outcome: "selected", optionId: "allow" },
+    });
+
+    conversations.setBypassPermissions(conversation.id, false);
+    expect(store.findConversation(canChange.id)?.bypassPermissions).toBe(true);
+
+    const afterTurnedOff = conversations.startSideChat(conversation.id, "Ask first", store.ownerId());
+    await until(() => promptedIn.length === 3 && conversations.get(afterTurnedOff.id).status === "idle");
+    expect(store.findConversation(afterTurnedOff.id)?.bypassPermissions).toBe(false);
+  });
+
+  test("inherits the conversation's mode when the agent updates it through current_mode_update", async () => {
+    const { store, conversations, conversation, promptedIn } = serviceWith("claude", "default", claudeModes);
+    store.setSideChatAccess("can-change-files");
+    await conversations.send(conversation.id, "Start", []);
+    await until(() => promptedIn.length === 1 && conversations.get(conversation.id).status === "idle");
+    const sessionId = store.findConversation(conversation.id)!.acpSessionId!;
+    const inside = conversations as unknown as { handleSessionUpdate(notification: SessionNotification): void };
+    inside.handleSessionUpdate({ sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: "acceptEdits" } });
+
+    const sideChat = conversations.startSideChat(conversation.id, "Fix the typo", store.ownerId());
+    await until(() => promptedIn.length === 2 && conversations.get(sideChat.id).status === "idle");
+    expect(promptedIn[1]).toBe("acceptEdits");
+  });
+
+  test("inherits its conversation's YOLO setting when opened as a conversation of its own", async () => {
+    const { store, conversations, conversation, promptedIn } = serviceWith("claude", "acceptEdits", claudeModes);
+    conversations.setBypassPermissions(conversation.id, true);
+    const sideChat = conversations.startSideChat(conversation.id, "What does this do", store.ownerId());
+    await until(() => promptedIn.length === 1 && conversations.get(sideChat.id).status === "idle");
+    expect(store.findConversation(sideChat.id)?.bypassPermissions).toBe(false);
+
+    await conversations.promoteSideChat(sideChat.id);
+    expect(store.findConversation(sideChat.id)?.bypassPermissions).toBe(true);
   });
 });

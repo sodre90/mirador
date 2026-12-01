@@ -15,6 +15,7 @@ export function agentWithModes(label: string, log: string[], startsIn = "default
       options: [
         { value: "default", name: "Default" },
         { value: "acceptEdits", name: "Accept edits" },
+        { value: "plan", name: "Plan" },
         { value: "bypassPermissions", name: "Bypass permissions" },
       ],
     },

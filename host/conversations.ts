@@ -1415,7 +1415,7 @@ export class ConversationService {
       setting: this.store.sideChatAccess(),
     });
     const title = titleFrom(askedOutsideQuotes(text)) || UNTITLED;
-    const sideChat = this.insertConversation(workspaceId, { harness, profileId }, title, true, worktree, { of: parent.id, mayChangeFiles }, {
+    const sideChat = this.insertConversation(workspaceId, { harness, profileId }, title, true, worktree, { of: parent.id, mayChangeFiles, bypassPermissions: mayChangeFiles && parent.bypassPermissions }, {
       broughtIntoRoom: broughtIntoRoom || roomId !== undefined ? true : undefined,
       worksInRoomsWorkspace,
       outsideSandbox: parent.outsideSandbox,
@@ -1480,11 +1480,11 @@ export class ConversationService {
 
   /**
    * Only an agent whose process runs in its sandbox's VM, while that VM is known to run and its room or workspace lets it
-   * work freely there. A side chat is held to reading or asks, and an agent brought into someone else's room asks as usual.
+   * work freely there. A side chat held to reading never works freely, and an agent brought into someone else's room asks as usual.
    */
   private worksFreelyInSandbox(conversation: Conversation) {
     const sandbox = this.sandboxOf(conversation);
-    if (!sandbox?.setting.workFreely || conversation.sideChatOf || conversation.broughtIntoRoom) return false;
+    if (!sandbox?.setting.workFreely || isToReadOnly(conversation) || conversation.broughtIntoRoom) return false;
     return this.runsInSandbox(conversation) && this.sandboxes.confirmedRunning(sandbox.owner);
   }
 
@@ -1810,6 +1810,7 @@ export class ConversationService {
     const runtime = this.runtime(sideChatId);
     this.store.setSideChatMayChangeFiles(sideChatId, access === "can-change-files");
     runtime.sideChatAccessToTell = access;
+    if (access === "can-change-files") this.inheritParentBypassPermissions(sideChatId);
     this.republish(sideChatId);
     if (access === "read-only") this.turnDownWaitingPermissions(sideChatId);
     const open = await runtime.sessionId?.catch(() => null);
@@ -1817,6 +1818,15 @@ export class ConversationService {
     if (!open || !mode) return;
     const modeSet = this.setConfigOption(sideChatId, mode.configId, mode.value);
     await Promise.all([modeSet, this.stopTurnThatCouldStillChangeFiles(sideChatId)]);
+  }
+
+  /** A side chat that may change files takes on its conversation's YOLO setting; one with YOLO already on keeps it. */
+  private inheritParentBypassPermissions(sideChatId: string) {
+    const sideChat = this.get(sideChatId);
+    const parent = sideChat.sideChatOf === undefined ? undefined : this.store.findConversation(sideChat.sideChatOf);
+    if (parent?.bypassPermissions && !sideChat.bypassPermissions && !worksForARoom(sideChat)) {
+      this.store.updateConversation({ ...sideChat, bypassPermissions: true, updatedAt: Date.now() });
+    }
   }
 
   private async stopTurnThatCouldStillChangeFiles(sideChatId: string) {
@@ -1850,34 +1860,56 @@ export class ConversationService {
   }
 
   /**
-   * The mode the conversation it is beside is in, else the one it would start in by itself: its profile's, or in a sandbox
-   * the one that asks. Never the mode a sandboxed conversation works freely in, as a side chat in a sandbox never works
-   * freely, nor the agent's read-only mode, which the conversation or the profile may plan in and which would hold the side
-   * chat to reading: one left without another mode changes files in its agent's most asking one that can.
+   * The parent conversation's current mode when it still applies under the current setup: a stale `bypassPermissions`
+   * left from a sandbox that was turned off, or whose VM isn't confirmed running for this conversation, is never carried over.
+   */
+  private parentModeFor(conversation: Conversation, parent: Conversation | undefined): string | null {
+    if (!parent) return null;
+    const parentMode = modeOptionOf(parent)?.currentValue;
+    if (typeof parentMode !== "string" || !allowsMode(conversation, parentMode)) return null;
+    if (
+      parentMode === WORKS_FREELY_MODE &&
+      (!this.keepsSessionSetup(parent) || (this.sandboxOf(parent)?.setting.workFreely === true && !this.worksFreelyInSandbox(conversation)))
+    ) {
+      return null;
+    }
+    return parentMode;
+  }
+
+  /**
+   * The mode the conversation it is beside is in, else the one it would start in by itself: working freely in a sandbox
+   * where its VM is confirmed running, else its profile's, or in a sandbox the one that asks. Never the agent's read-only
+   * mode, which the conversation or the profile may plan in and which would hold the side chat to reading: one left without
+   * another mode changes files in its agent's most asking one that can.
    */
   private modeOfFileChangingSideChat(sideChat: Conversation) {
     const parent = sideChat.sideChatOf === undefined ? undefined : this.store.findConversation(sideChat.sideChatOf);
-    const parentMode = parent && modeOptionOf(parent)?.currentValue;
-    const worksFreelyInSandbox = parent !== undefined && parentMode === WORKS_FREELY_MODE && this.sandboxOf(parent) !== null;
+    const parentMode = this.parentModeFor(sideChat, parent);
     const readOnlyMode = sideChatModeOf(sideChat.harness);
-    if (typeof parentMode === "string" && !worksFreelyInSandbox && parentMode !== readOnlyMode) return parentMode;
+    if (parentMode !== null && parentMode !== readOnlyMode) return parentMode;
     const profile = sideChat.profileId === null ? undefined : this.store.findProfile(sideChat.profileId);
     const startingMode = this.startingModeOf(sideChat, profile);
     const wouldReadOnly = (startingMode ?? modeOptionOf(sideChat)?.currentValue) === readOnlyMode;
     return wouldReadOnly ? fileChangingModeOf(sideChat.harness) : startingMode;
   }
 
-  /** The side chat goes on as a conversation of its own, in the mode the conversation it was beside is in, else its profile's. */
+  /** The side chat goes on as a conversation of its own, in the mode and YOLO of the conversation it was beside, else its profile's. */
   async promoteSideChat(sideChatId: string) {
     const { sideChatOf, profileId } = this.get(sideChatId);
     if (!sideChatOf) return;
+    const parent = this.store.findConversation(sideChatOf);
+    const profile = profileId === null ? undefined : this.store.findProfile(profileId);
     this.store.endSideChat(sideChatId);
     this.runtime(sideChatId).sideChatAccessToTell = undefined;
-    this.save(this.get(sideChatId));
-    const parentMode = this.store.findConversation(sideChatOf)?.configOptions.find(({ category }) => category === "mode")?.currentValue;
-    const mode = parentMode ?? (profileId === null ? undefined : this.store.findProfile(profileId)?.mode);
-    const modeOption = this.get(sideChatId).configOptions.find(({ category }) => category === "mode");
-    if (mode !== undefined && mode !== null && modeOption) await this.setConfigOption(sideChatId, modeOption.id, mode);
+    const promoted = this.get(sideChatId);
+    const inheritBypass = !worksForARoom(promoted) && !promoted.bypassPermissions && Boolean(parent?.bypassPermissions ?? profile?.bypassPermissions);
+    this.save(inheritBypass ? { ...promoted, bypassPermissions: true } : promoted);
+    if (inheritBypass) {
+      this.runtime(sideChatId).pendingPermissions.forEach(({ settle, allowOptionId }) => allowOptionId && settle(allowOptionId));
+    }
+    const mode = this.parentModeFor(promoted, parent) ?? this.startingModeOf(promoted, profile);
+    const modeOption = modeOptionOf(this.get(sideChatId));
+    if (mode !== undefined && mode !== null && modeOption && offersValue(modeOption, mode)) await this.setConfigOption(sideChatId, modeOption.id, mode);
   }
 
   /**
@@ -1906,7 +1938,7 @@ export class ConversationService {
     title: string,
     titleSetByUser = false,
     worktree?: ConversationWorktree,
-    sideChat?: { of: string; mayChangeFiles: boolean },
+    sideChat?: { of: string; mayChangeFiles: boolean; bypassPermissions: boolean },
     worksFor: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "outsideSandbox"> = {},
   ): Conversation {
     const { roomId, broughtIntoRoom, worksInRoomsWorkspace, outsideSandbox } = this.existingWorkspace(workspaceId).forBroughtAgents ? { ...worksFor, ...HELD_TO_A_ROOMS_WORKSPACE } : worksFor;
@@ -1921,7 +1953,7 @@ export class ConversationService {
       titleSetByUser,
       acpSessionId: null,
       askMode: roomId ? "next-message" : profile.askMode,
-      bypassPermissions: sideChat === undefined && !worksForARoom({ roomId, broughtIntoRoom, worksInRoomsWorkspace }) && profile.bypassPermissions,
+      bypassPermissions: !worksForARoom({ roomId, broughtIntoRoom, worksInRoomsWorkspace }) && (sideChat ? sideChat.bypassPermissions : profile.bypassPermissions),
       status: "idle",
       statusDetail: null,
       openInTerminal: null,
@@ -4344,6 +4376,14 @@ export class ConversationService {
     }
     if (update.sessionUpdate === "config_option_update") {
       this.save({ ...this.get(conversationId), configOptions: update.configOptions });
+    }
+    if (update.sessionUpdate === "current_mode_update") {
+      const conversation = this.get(conversationId);
+      const modeOption = modeOptionOf(conversation);
+      if (modeOption?.type === "select" && modeOption.currentValue !== update.currentModeId && offersValue(modeOption, update.currentModeId)) {
+        const configOptions = conversation.configOptions.map((option) => (option === modeOption ? { ...option, currentValue: update.currentModeId } : option));
+        this.save({ ...conversation, configOptions });
+      }
     }
     if (update.sessionUpdate === "session_info_update" && update.title && !this.get(conversationId).titleSetByUser) {
       this.save({ ...this.get(conversationId), title: shownSessionTitle(this.get(conversationId).title, update.title) });
