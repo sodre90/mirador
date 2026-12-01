@@ -37,6 +37,8 @@ export const profiles: Messages["profiles"] = {
   idleCompaction: "Ruhende Unterhaltungen verdichten",
   keepCacheWarmLabel: "Profil hält den Prompt-Cache warm",
   keepCacheWarm: "Prompt-Cache warm halten",
+  freeModelLabel: "Profil nutzt ein kostenloses oder lokales Modell",
+  freeModel: "Kostenloses oder lokales Modell",
   environmentFormat: {
     commandHintBefore: "Mit ",
     commandHintAfter: " liest du ein Token aus einem Schlüsselbund oder Tresor, statt es zu speichern.",

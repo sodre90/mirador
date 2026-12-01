@@ -182,6 +182,7 @@ interface ProfileForm {
   askMode: AskMode;
   idleCompaction: boolean;
   keepCacheWarm: boolean;
+  freeModel: boolean;
   color: Pastel | null;
   pluginSettings: ProfilePluginSettings;
   pluginsOff: string[];
@@ -199,6 +200,7 @@ const savedForm = (profile: Profile): ProfileForm => ({
   askMode: profile.askMode,
   idleCompaction: profile.idleCompaction ?? true,
   keepCacheWarm: profile.keepCacheWarm ?? false,
+  freeModel: profile.freeModel ?? false,
   color: profile.color,
   pluginSettings: profile.pluginSettings ?? {},
   pluginsOff: profile.pluginsOff,
@@ -216,6 +218,7 @@ const blankForm = (harness: HarnessId, name: string): ProfileForm => ({
   askMode: "wait",
   idleCompaction: true,
   keepCacheWarm: false,
+  freeModel: false,
   color: null,
   pluginSettings: {},
   pluginsOff: [],
@@ -228,7 +231,7 @@ type EditorTab = (typeof editorTabs)[number];
 
 const fieldsOfTab: Record<EditorTab, FormField[]> = {
   launch: ["name", "harness", "color", "environment", "prelaunch"],
-  defaults: ["model", "mode", "effort", "bypassPermissions", "askMode", "idleCompaction", "keepCacheWarm"],
+  defaults: ["model", "mode", "effort", "bypassPermissions", "askMode", "idleCompaction", "keepCacheWarm", "freeModel"],
   plugins: ["pluginSettings", "pluginsOff"],
 };
 
@@ -275,7 +278,7 @@ function ProfileEditor({
   onMoreOptions?: () => void;
   onSaved: (profileId: string) => void;
 }) {
-  const { name, harness, environment, prelaunch, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, color, pluginSettings, pluginsOff } = form;
+  const { name, harness, environment, prelaunch, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, color, pluginSettings, pluginsOff } = form;
   const set = (fields: Partial<ProfileForm>) => onChange((current) => ({ ...current, ...fields }));
   const choosePluginSetting = (plugin: string, settingId: string, value: string) =>
     onChange((current) => ({ ...current, pluginSettings: { ...current.pluginSettings, [plugin]: { ...current.pluginSettings[plugin], [settingId]: value } } }));
@@ -316,6 +319,7 @@ function ProfileEditor({
     askMode,
     ...(harness === "claude" && !idleCompaction && { idleCompaction: false }),
     ...(keepCacheWarm && { keepCacheWarm: true }),
+    ...(freeModel && { freeModel: true }),
     color,
     pluginSettings,
     pluginsOff,
@@ -574,6 +578,10 @@ function ProfileEditor({
           <label className="checkbox" data-hint={harness === "claude" ? hints.profileKeepCacheWarm : hints.profileKeepCacheWarmOther}>
             <input type="checkbox" aria-label={words.keepCacheWarmLabel} checked={keepCacheWarm} onChange={(event) => set({ keepCacheWarm: event.target.checked })} />
             <span>{words.keepCacheWarm}</span>
+          </label>
+          <label className="checkbox" data-hint={hints.profileFreeModel}>
+            <input type="checkbox" aria-label={words.freeModelLabel} checked={freeModel} onChange={(event) => set({ freeModel: event.target.checked })} />
+            <span>{words.freeModel}</span>
           </label>
         </div>
         {pluginsTabHasRows && (

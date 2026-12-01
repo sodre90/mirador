@@ -31,9 +31,13 @@ import { newestFirst } from "./newer-version.ts";
  * workspace tab and background work notify the user, on this computer and on phones; API 25 reads times in plain words
  * for a canvas plugin and a workspace tab, as /remind does, with the user's morning; API 26 tells a canvas plugin the
  * model requests of a Claude Code conversation, and its profile's, each with its cache writes by how long they last, and
- * lets its advice on the context come as a promise.
+ * lets its advice on the context come as a promise; API 27 lets a canvas plugin report a conversation's real spend, e.g.
+ * from a gateway's logs, in place of the agent's estimate.
  */
-export const APP_PLUGIN_API = 26;
+export const APP_PLUGIN_API = 27;
+
+/** The first plugin API whose canvas host may report a conversation's real spend. */
+export const CONVERSATION_SPEND_API = 27;
 
 /**
  * The first plugin API whose profile settings may be typed or toggled, and whose canvas host may draw statusline chips,

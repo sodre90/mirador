@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, watch } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
@@ -285,6 +285,10 @@ function canvasHostFrom(module: Record<string, unknown>, { api, settings = [] }:
   }
   if (host.contextHint !== undefined && !isFunction(host.contextHint)) needs.push({ code: "canvas-need-context-hint-function" });
   if (host.contextHint !== undefined && api < CONTEXT_HINT_API) throw new HostProblemError({ code: "plugin-context-hint-needs-newer-api", brought: CONTEXT_HINT_API, named: api });
+  if (host.conversationSpend !== undefined && !isFunction(host.conversationSpend)) needs.push({ code: "canvas-need-conversation-spend-function" });
+  if (host.conversationSpend !== undefined && api < CONVERSATION_SPEND_API) {
+    throw new HostProblemError({ code: "plugin-conversation-spend-needs-newer-api", brought: CONVERSATION_SPEND_API, named: api });
+  }
   if (Object.values(tools).some((tool) => isObject(tool) && tool.command !== undefined) && api < PLUGIN_COMMAND_API) {
     throw new HostProblemError({ code: "plugin-command-needs-newer-api", brought: PLUGIN_COMMAND_API, named: api });
   }

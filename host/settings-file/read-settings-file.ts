@@ -71,6 +71,7 @@ const profileFields: Fields<FileProfile> = {
   askMode: (value) => typeof value === "string" && Object.hasOwn(askModeLabels, value),
   idleCompaction: isFlag,
   keepCacheWarm: isFlag,
+  freeModel: isFlag,
   color: orNull(isPastel),
   prelaunch: isText,
   environment: isEnvironment,

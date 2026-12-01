@@ -248,6 +248,8 @@ export const hints = {
   profileKeepCacheWarm: "Claude Code uses the five-minute prompt cache, which costs less to write than the one-hour one. While you're away, Mirador keeps it warm with a short message every few minutes that the conversation doesn't show, for up to an hour and only while that costs less than writing the cache again; then it compacts a long conversation, where idle compaction is on. Your hooks run on each of these messages. Conversations take this when they start or are reopened.",
   profileKeepCacheWarmOther:
     "While you're away, Mirador keeps the prompt cache warm with a short message every few minutes that the conversation doesn't show, for up to an hour and only while that costs less than reading the conversation uncached again; then it compacts a long conversation where the agent offers /compact.",
+  profileFreeModel:
+    "Ignore the dollar cost the agent estimates for this profile, e.g. when Claude Code talks to a free local server: the statusline hides the estimate and room usage counts it as $0.00.",
   onlyProfile: "This is your only profile, and every conversation needs one, so it stays until you create another.",
   unsavedProfileEdits: "Changes that are not saved yet. They stay while Profiles is open; Save keeps them.",
   splitter: "Drag to resize, double-click to reset.",

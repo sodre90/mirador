@@ -497,12 +497,12 @@ describe("taking a brought agent out", () => {
     expect(agentOf(agentId)).toBeUndefined();
   });
 
-  test("the owner's choice of agents leaves those people brought, which the room's usage counts none of", () => {
+  test("the owner's choice of agents leaves those people brought, which the room's usage counts none of", async () => {
     const { rooms, room, agentOf } = roomWithMia();
     const agentId = rooms.bringAgent(room.id, "m1", "Coder", "claude");
     rooms.setAgents(room.id, []);
     expect(agentOf(agentId)).toBeDefined();
-    expect(rooms.usage(room.id, null).agents.map(({ profileId }) => profileId)).not.toContain(agentId);
+    expect((await rooms.usage(room.id, null)).agents.map(({ profileId }) => profileId)).not.toContain(agentId);
   });
 
   test("a brought agent's model and environment are its bringer's, not the room's to set", () => {

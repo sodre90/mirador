@@ -94,4 +94,86 @@ describe("what a room's agents took", () => {
     const usage = roomUsage("launch", null, [orphan], messages);
     expect([usage.total.turns, usage.agents[0]!.spend.turns, usage.people]).toEqual([1, 1, []]);
   });
+
+  test("counts a free/local model profile's turns as $0.00 and ignores agent-reported cost", () => {
+    const localDeepseek: AgentInRoom = { ...builder, costSource: { kind: "free" } };
+    const usage = roomUsage("launch", null, [localDeepseek, idle], messages);
+    expect(rounded(usage.total).cost).toEqual(usd(0));
+    expect(usage.agents.map(({ profileId, spend }) => [profileId, rounded(spend).cost])).toEqual([
+      ["builder", usd(0)],
+      ["idle", null],
+    ]);
+    expect(usage.people.map(({ personId, spend }) => [personId, rounded(spend).cost])).toEqual([
+      ["owner", usd(0)],
+      ["mia", usd(0)],
+    ]);
+  });
+
+  test("uses a plugin's timestamped spend entries in place of agent cost, attributes each request to its turn and person, and respects since", () => {
+    const piWithLiteLLM: AgentInRoom = {
+      ...reviewer,
+      events: events(
+        [1_000, sent("owners-task")],
+        [2_000, { type: "turn-end", stopReason: "end_turn", startedAt: 1_000, usage: tokens(100, 20) }],
+        [3_000, sent("mias-task")],
+        [4_000, { type: "turn-end", stopReason: "end_turn", startedAt: 3_000, usage: tokens(200, 40) }],
+      ),
+      costSource: {
+        kind: "plugin",
+        spend: {
+          entries: [
+            { at: 1_500, amount: 0.12, currency: "USD" },
+            { at: 1_800, amount: 0.08, currency: "USD" },
+            { at: 3_500, amount: 0.45, currency: "USD" },
+          ],
+        },
+      },
+    };
+    const claudeWithLiteLLM: AgentInRoom = {
+      ...builder,
+      costSource: {
+        kind: "plugin",
+        spend: {
+          entries: [
+            { at: 1_500, amount: 0.25, currency: "USD" },
+            { at: 3_500, amount: 0.6, currency: "USD" },
+          ],
+        },
+      },
+    };
+    const all = roomUsage("launch", null, [claudeWithLiteLLM, piWithLiteLLM], messages);
+    expect(rounded(all.total).cost).toEqual(usd(1.5));
+    expect(all.agents.map(({ profileId, spend }) => [profileId, rounded(spend).cost])).toEqual([
+      ["builder", usd(0.85)],
+      ["reviewer", usd(0.65)],
+    ]);
+    expect(all.people.map(({ personId, spend }) => [personId, rounded(spend).cost])).toEqual([
+      ["owner", usd(0.45)],
+      ["mia", usd(1.05)],
+    ]);
+
+    const recent = roomUsage("launch", 3_000, [claudeWithLiteLLM, piWithLiteLLM], messages);
+    expect(rounded(recent.total).cost).toEqual(usd(1.05));
+    expect(recent.people.map(({ personId, spend }) => [personId, rounded(spend).cost])).toEqual([["mia", usd(1.05)]]);
+  });
+
+  test("keeps in-period plugin spend entries that don't align with any finished turn in agent and room totals", () => {
+    const agent: AgentInRoom = {
+      profileId: "builder",
+      events: events([1_000, sent("owners-task")], [2_000, { type: "turn-end", stopReason: "end_turn", startedAt: 1_000, usage: tokens(10, 5) }]),
+      costSource: {
+        kind: "plugin",
+        spend: {
+          entries: [
+            { at: 1_500, amount: 0.1, currency: "USD" },
+            { at: 500_000, amount: 0.3, currency: "USD" },
+          ],
+        },
+      },
+    };
+    const usage = roomUsage("launch", null, [agent], messages);
+    expect(rounded(usage.total).cost).toEqual(usd(0.4));
+    expect(rounded(usage.agents[0]!.spend).cost).toEqual(usd(0.4));
+    expect(rounded(usage.people[0]!.spend).cost).toEqual(usd(0.1));
+  });
 });

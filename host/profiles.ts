@@ -149,6 +149,7 @@ export class ProfileService {
       askMode: draft.askMode,
       ...(draft.idleCompaction === false && { idleCompaction: false }),
       ...(draft.keepCacheWarm && { keepCacheWarm: true }),
+      ...(draft.freeModel && { freeModel: true }),
       color: draft.color,
       ...(draft.pluginSettings && { pluginSettings: draft.pluginSettings }),
       pluginsOff: pluginNames(draft.pluginsOff),

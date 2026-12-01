@@ -331,6 +331,7 @@ const addedColumns = [
   { table: "profiles", column: "plugin_settings", definition: "TEXT" },
   { table: "profiles", column: "idle_compaction", definition: "INTEGER NOT NULL DEFAULT 1" },
   { table: "profiles", column: "keep_cache_warm", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "profiles", column: "free_model", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "conversations", column: "started_by", definition: "TEXT" },
   { table: "conversations", column: "started_by_plugin", definition: "TEXT" },
   { table: "conversations", column: "delegated_reply", definition: "TEXT" },
@@ -467,6 +468,7 @@ type ProfileRow = {
   ask_mode: AskMode;
   idle_compaction: number;
   keep_cache_warm: number;
+  free_model: number;
   color: string | null;
   plugin_settings: string | null;
   plugins_off: string;
@@ -547,6 +549,7 @@ const toProfile = (row: ProfileRow): Profile => ({
   askMode: row.ask_mode,
   ...(row.idle_compaction === 0 && { idleCompaction: false }),
   ...(row.keep_cache_warm === 1 && { keepCacheWarm: true }),
+  ...(row.free_model === 1 && { freeModel: true }),
   color: isPastel(row.color) ? row.color : null,
   ...(row.plugin_settings && { pluginSettings: JSON.parse(row.plugin_settings) as Record<string, Record<string, string>> }),
   pluginsOff: JSON.parse(row.plugins_off) as string[],
@@ -2638,10 +2641,10 @@ export class Store {
   saveProfile(profile: Profile) {
     this.db
       .query(
-        `INSERT INTO profiles (id, name, harness, environment, prelaunch, model, mode, effort, bypass_permissions, ask_mode, idle_compaction, keep_cache_warm, color, plugin_settings, plugins_off, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO profiles (id, name, harness, environment, prelaunch, model, mode, effort, bypass_permissions, ask_mode, idle_compaction, keep_cache_warm, free_model, color, plugin_settings, plugins_off, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, environment = excluded.environment, prelaunch = excluded.prelaunch,
            model = excluded.model, mode = excluded.mode, effort = excluded.effort, bypass_permissions = excluded.bypass_permissions, ask_mode = excluded.ask_mode,
-           idle_compaction = excluded.idle_compaction, keep_cache_warm = excluded.keep_cache_warm, color = excluded.color, plugin_settings = excluded.plugin_settings, plugins_off = excluded.plugins_off`,
+           idle_compaction = excluded.idle_compaction, keep_cache_warm = excluded.keep_cache_warm, free_model = excluded.free_model, color = excluded.color, plugin_settings = excluded.plugin_settings, plugins_off = excluded.plugins_off`,
       )
       .run(
         profile.id,
@@ -2656,6 +2659,7 @@ export class Store {
         profile.askMode,
         Number(profile.idleCompaction ?? true),
         Number(profile.keepCacheWarm ?? false),
+        Number(profile.freeModel ?? false),
         profile.color,
         profile.pluginSettings ? JSON.stringify(profile.pluginSettings) : null,
         JSON.stringify(profile.pluginsOff),

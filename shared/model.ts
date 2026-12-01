@@ -250,6 +250,8 @@ export interface Profile {
    * Claude Code it also sets the session's prompt cache to five minutes.
    */
   keepCacheWarm?: boolean;
+  /** True when the profile runs a free or local model: Mirador ignores agent-reported cost in the statusline and counts room usage as $0.00. */
+  freeModel?: boolean;
   /** Shown as a dot wherever the profile is named, so a workspace on the wrong one stands out. */
   color: Pastel | null;
   /** What it set for plugins' profile settings, by plugin and setting id; a setting it didn't set has its default. */

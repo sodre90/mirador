@@ -33,6 +33,8 @@ export const profiles = {
   idleCompaction: "Compact idle conversations",
   keepCacheWarmLabel: "Profile keeps the prompt cache warm",
   keepCacheWarm: "Keep the prompt cache warm",
+  freeModelLabel: "Profile runs a free or local model",
+  freeModel: "Free or local model",
   environmentFormat: {
     commandHintBefore: "Use ",
     commandHintAfter: " to read a token from a keychain or vault instead of storing it.",

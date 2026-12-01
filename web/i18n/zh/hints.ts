@@ -246,6 +246,8 @@ export const hints: Messages["hints"] = {
   profileKeepCacheWarm: "Claude Code 使用五分钟的提示缓存，写入它比写入一小时的缓存便宜。你离开期间，Mirador 每隔几分钟发一条对话中不显示的简短消息来保持缓存预热，最长一小时，且只在这比重新写入缓存便宜时才发；之后，如果开启了空闲压缩，它会压缩长对话。你的 Hook 会在每条这样的消息上运行。对话在启动或重新打开时采用这个设置。",
   profileKeepCacheWarmOther:
     "你离开期间，Mirador 每隔几分钟发一条对话中不显示的简短消息来保持提示缓存预热，最长一小时，且只在这比无缓存重读对话更便宜时才发；之后，如果 Agent 提供 /compact，它会压缩长对话。",
+  profileFreeModel:
+    "忽略 Agent 为该配置估算的费用，例如 Claude Code 连接免费本地服务器时：状态栏不显示估算费用，房间用量按 $0.00 计入。",
   onlyProfile: "这是你唯一的配置，而每个对话都需要一个配置，所以在你创建另一个之前它会保留。",
   unsavedProfileEdits: "尚未保存的更改。只要“配置”窗口开着，它们就会保留；点“保存”才会存下来。",
   splitter: "拖动调整大小，双击重置。",

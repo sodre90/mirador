@@ -38,6 +38,7 @@ const fieldNames: Record<string, string> = {
   askMode: t.profiles.questions,
   idleCompaction: t.profiles.idleCompaction,
   keepCacheWarm: t.profiles.keepCacheWarm,
+  freeModel: t.profiles.freeModel,
   color: t.profiles.colour,
   prelaunch: t.profiles.prelaunch,
   environment: t.profiles.environment,

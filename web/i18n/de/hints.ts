@@ -269,6 +269,8 @@ export const hints: Messages["hints"] = {
   profileKeepCacheWarm: "Claude Code nutzt den Fünf-Minuten-Prompt-Cache, dessen Schreiben weniger kostet als beim Ein-Stunden-Cache. Während du weg bist, hält Mirador ihn alle paar Minuten mit einer kurzen Nachricht warm, die die Unterhaltung nicht zeigt, höchstens eine Stunde lang und nur, solange das weniger kostet, als den Cache neu zu schreiben; danach verdichtet es eine lange Unterhaltung, wenn die Leerlauf-Verdichtung an ist. Deine Hooks laufen bei jeder dieser Nachrichten. Unterhaltungen übernehmen das, wenn sie starten oder wieder geöffnet werden.",
   profileKeepCacheWarmOther:
     "Während du weg bist, hält Mirador den Prompt-Cache alle paar Minuten mit einer kurzen Nachricht warm, die die Unterhaltung nicht zeigt, höchstens eine Stunde lang und nur, solange das weniger kostet, als die Unterhaltung wieder ohne Cache zu lesen; danach verdichtet es eine lange Unterhaltung, wenn der Agent /compact anbietet.",
+  profileFreeModel:
+    "Ignoriert die vom Agenten geschätzten Kosten für dieses Profil, z. B. wenn Claude Code mit einem kostenlosen lokalen Server spricht: Die Statuszeile blendet die Schätzung aus und die Raumnutzung zählt sie als $0.00.",
   onlyProfile: "Das ist dein einziges Profil, und jede Unterhaltung braucht eines, also bleibt es, bis du ein weiteres erstellst.",
   unsavedProfileEdits: "Noch nicht gespeicherte Änderungen. Sie bleiben, solange Profile geöffnet ist; Speichern behält sie.",
   splitter: "Ziehen zum Ändern der Größe, Doppelklick zum Zurücksetzen.",

@@ -35,6 +35,8 @@ export const profiles: Messages["profiles"] = {
   idleCompaction: "压缩空闲对话",
   keepCacheWarmLabel: "配置保持提示缓存预热",
   keepCacheWarm: "保持提示缓存预热",
+  freeModelLabel: "配置使用免费或本地模型",
+  freeModel: "免费或本地模型",
   environmentFormat: {
     commandHintBefore: "使用 ",
     commandHintAfter: " 从钥匙串或密码库读取令牌，而无需将其保存。",

@@ -33,6 +33,7 @@ export interface FileProfile {
   askMode?: AskMode;
   idleCompaction?: boolean;
   keepCacheWarm?: boolean;
+  freeModel?: boolean;
   color?: Pastel | null;
   prelaunch?: string;
   environment?: Record<string, FileEnvironmentValue>;

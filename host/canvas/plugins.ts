@@ -22,6 +22,7 @@ import {
   type StatuslineChip,
   type StatuslineContext,
   type ConversationChoices,
+  type ConversationSpend,
   type ConversationStart,
   type ConversationUsage,
   type WorkspaceTabContext,
@@ -41,7 +42,7 @@ import { roomMessageAnswered } from "../../shared/rooms.ts";
 import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
 import { conversationSettingValue, type ConversationPlugin, isChoiceSetting, pluginsOffFor, isTextSetting, modelSettingsOf, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, type PluginProfileSetting } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
-import { validContextHint, validStatuslineChips } from "./statusline-chips.ts";
+import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
 import { usageHistoryOf, type ModelRequestsOf } from "../turn-samples.ts";
 import { categoryChoices } from "../../shared/config-options.ts";
 import { canvasViewPath, messageOf, type CanvasPlugin } from "../apps/plugins.ts";
@@ -57,8 +58,12 @@ import { sandboxOfConversation } from "../sandbox/sandboxes.ts";
 
 const commandName = (plugin: CanvasPlugin, tool: string) => `${plugin.manifest.name}:${tool}`;
 
-const actsOnConversations = ({ tools, guidance, guidanceFor, note, statusline, contextHint, activity }: CanvasPlugin["host"]) =>
-  Object.keys(tools).length > 0 || [guidance, guidanceFor, note, statusline, contextHint, activity].some((part) => part !== undefined);
+const actsOnConversations = ({ tools, guidance, guidanceFor, note, statusline, contextHint, conversationSpend, activity }: CanvasPlugin["host"]) =>
+  Object.keys(tools).length > 0 || [guidance, guidanceFor, note, statusline, contextHint, conversationSpend, activity].some((part) => part !== undefined);
+
+/** A plugin with no agent-facing tools, items, guidance or notes — only host-side observers like spend or statusline chips. */
+const isHostObserverOnly = ({ tools, items, guidance, guidanceFor, note }: CanvasPlugin["host"]) =>
+  Object.keys(tools).length === 0 && Object.keys(items).length === 0 && guidance === undefined && guidanceFor === undefined && note === undefined;
 
 /** With tool search on, Claude Code hides MCP tools until the agent searches for them; a plugin's tools are offered as the canvas's own are. */
 const loadedUpFront = { "anthropic/alwaysLoad": true };
@@ -146,6 +151,8 @@ const namedChoices = (options: Conversation["configOptions"], category: "model" 
 
 /** The statusline waits no longer for a plugin's advice on the context: it shows the rest in the meantime. */
 const CONTEXT_HINT_WAIT_MS = 1_000;
+/** Usage queries wait no longer for a plugin's spend lookup, falling back to what the agent reported. */
+const CONVERSATION_SPEND_WAIT_MS = 10_000;
 const TIMED_OUT = Symbol("timed out");
 
 function settledWithin<T>(promise: Promise<T>, waitMs: number): Promise<T | typeof TIMED_OUT> {
@@ -367,6 +374,22 @@ export class CanvasPlugins {
     return this.plugins.filter(({ manifest }) => !turnedOff.includes(manifest.name));
   }
 
+  /** Plugins enabled on the conversation's profile, ignoring room/sandbox tool opt-in. */
+  private profilePluginsOf(conversationId: string): CanvasPlugin[] {
+    const conversation = this.store.findConversation(conversationId);
+    const turnedOff = this.pluginsOffFor(conversation?.profileId ? this.store.findProfile(conversation.profileId) : undefined);
+    return this.plugins.filter(({ manifest }) => !turnedOff.includes(manifest.name));
+  }
+
+  /**
+   * Plugins whose host-side observers (statusline, activity, context hints) hear the conversation: those active for the
+   * conversation plus any profile-enabled plugin with no agent-facing surface (e.g. a gateway spend tracker in a room).
+   */
+  private observerPluginsOf(conversationId: string): CanvasPlugin[] {
+    const active = new Set(this.pluginsOf(conversationId));
+    return this.profilePluginsOf(conversationId).filter((plugin) => active.has(plugin) || isHostObserverOnly(plugin.host));
+  }
+
   /** The plugins that give a conversation something of their own, by name, with their titles and tools; a profile can turn each off. */
   conversationPlugins(): ConversationPlugin[] {
     return this.plugins
@@ -467,7 +490,7 @@ export class CanvasPlugins {
   statuslineChips(conversationId: string): PluginStatuslineChips[] {
     const conversation = this.store.findConversation(conversationId);
     if (!conversation) return [];
-    return this.pluginsOf(conversationId).flatMap((plugin) => {
+    return this.observerPluginsOf(conversationId).flatMap((plugin) => {
       if (!plugin.host.statusline) return [];
       try {
         const chips: StatuslineChip[] = validStatuslineChips(plugin.host.statusline(this.statuslineContext(plugin, conversation)));
@@ -479,11 +502,29 @@ export class CanvasPlugins {
     });
   }
 
+  /** What a profile-enabled plugin knows the conversation actually cost, in place of its agent's estimate; null if none reports one or it times out. */
+  async conversationSpend(conversationId: string, since: number | null, waitMs = CONVERSATION_SPEND_WAIT_MS): Promise<ConversationSpend | null> {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) return null;
+    for (const plugin of this.profilePluginsOf(conversationId)) {
+      if (!plugin.host.conversationSpend) continue;
+      try {
+        const given = await settledWithin(Promise.resolve(plugin.host.conversationSpend(this.statuslineContext(plugin, conversation), since)), waitMs);
+        if (given === TIMED_OUT) continue;
+        const spend = validConversationSpend(given);
+        if (spend) return spend;
+      } catch (error) {
+        console.error(`the conversationSpend hook of the ${plugin.manifest.name} plugin failed for conversation ${conversationId}:`, error);
+      }
+    }
+    return null;
+  }
+
   /** Each plugin's advice on the conversation's context, as it gave it; a plugin whose hook fails, gives none or doesn't answer in time is left out. */
   async contextHints(conversationId: string, waitMs = CONTEXT_HINT_WAIT_MS): Promise<PluginContextHint[]> {
     const conversation = this.store.findConversation(conversationId);
     if (!conversation) return [];
-    const hints = await Promise.all(this.pluginsOf(conversationId).map((plugin) => this.contextHintOf(plugin, conversation, waitMs)));
+    const hints = await Promise.all(this.observerPluginsOf(conversationId).map((plugin) => this.contextHintOf(plugin, conversation, waitMs)));
     return hints.flatMap((hint) => hint ?? []);
   }
 
@@ -559,7 +600,7 @@ export class CanvasPlugins {
 
   /** Hands every plugin that hears activity what happened in a conversation, once the event is done with, so no plugin holds up the agent. */
   activity(conversationId: string, activity: PluginActivity) {
-    const listening = this.pluginsOf(conversationId).filter(({ host }) => host.activity);
+    const listening = this.observerPluginsOf(conversationId).filter(({ host }) => host.activity);
     const conversation = listening.length > 0 ? this.store.findConversation(conversationId) : undefined;
     if (!conversation) return;
     const event: PluginActivityEvent = { ...activity, conversationId, conversationTitle: conversation.title, sessionId: conversation.acpSessionId, at: Date.now() };

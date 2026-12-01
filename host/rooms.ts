@@ -22,6 +22,7 @@ import { isImageId, MOST_ROOM_MESSAGE_IMAGES } from "../shared/images.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { replyOf } from "../shared/last-words.ts";
 import { harnessIds, type AskAnswerEntry, type AskItem, type CanvasItem, type Conversation, type HarnessId, type Launch, type Profile, type ShowItem } from "../shared/model.ts";
+import type { ConversationSpend } from "../shared/canvas-plugins.ts";
 import type { RoomUsage } from "../shared/room-usage.ts";
 import { agentsTaggedIn, mentionsIn, type RoomMention, type TaggableAgent } from "../shared/room-mentions.ts";
 import {
@@ -141,7 +142,7 @@ import type { RoomRules, TurnListener, WaitingPermission } from "./conversations
 import type { Hub, SocketData } from "./hub.ts";
 import { SenderLimit } from "./join-requests.ts";
 import { permissionDetailText } from "./pending-requests.ts";
-import { EVENTS_OF_TURNS, roomUsage } from "./room-usage.ts";
+import { EVENTS_OF_TURNS, roomUsage, type AgentCostSource } from "./room-usage.ts";
 import { RoomWorkspaceCalls, type WorkspaceCallSent, type WorkspaceCallUnderWay } from "./room-workspace/calls.ts";
 import { inRoomsSandbox } from "./room-workspace/sandbox-place.ts";
 import { onThisComputer, type WorkspacePlace } from "./room-workspace/workspace-place.ts";
@@ -374,6 +375,7 @@ export class RoomService implements RoomRules, TurnListener {
   private readonly answeredBroughtFollowups = new Set<string>();
   private readonly broughtPluginCalls = new Map<string, BroughtPluginCallUnderWay>();
   private pluginBridge: BroughtPluginBridge = NO_PLUGIN_BRIDGE;
+  private readConversationSpend: (conversationId: string, since: number | null) => Promise<ConversationSpend | null> = async () => null;
   /** Own-agent conversations that were still answering when the previous host stopped or died. */
   private readonly orphanedAnswering: Set<string>;
   private outOfEveryRoom: (personIds: string[]) => void = () => {};
@@ -485,6 +487,10 @@ export class RoomService implements RoomRules, TurnListener {
   /** Connects the room service to the host's canvas & app plugins for proxying to brought agents. */
   proxiesPluginsWith(bridge: BroughtPluginBridge) {
     this.pluginBridge = bridge;
+  }
+
+  readsConversationSpendWith(reader: (conversationId: string, since: number | null) => Promise<ConversationSpend | null>) {
+    this.readConversationSpend = reader;
   }
 
   /** A person an invite just let into the room: pages hear of them as of one the owner let in, cleaning up if an existing member's role was lowered. */
@@ -1700,11 +1706,25 @@ export class RoomService implements RoomRules, TurnListener {
    * What the room's agents took for their turns since then, read from their conversations in the room: an agent taken
    * out of it, or a workspace the room left, takes its conversation there with it, and what it took.
    */
-  usage(roomId: string, since: number | null): RoomUsage {
-    const agents = this.existingRoom(roomId).agents.filter(({ brought }) => !brought).map(({ profileId, conversationId }) => ({
-      profileId,
-      events: conversationId ? this.store.listEventsOfTypes(conversationId, EVENTS_OF_TURNS) : [],
-    }));
+  async usage(roomId: string, since: number | null): Promise<RoomUsage> {
+    const ownAgents = this.existingRoom(roomId).agents.filter(({ brought }) => !brought);
+    const agents = await Promise.all(
+      ownAgents.map(async ({ profileId, conversationId }) => {
+        const profile = this.store.findProfile(profileId);
+        let costSource: AgentCostSource = { kind: "agent" };
+        if (profile?.freeModel) {
+          costSource = { kind: "free" };
+        } else if (conversationId) {
+          const spend = await this.readConversationSpend(conversationId, since);
+          if (spend) costSource = { kind: "plugin", spend };
+        }
+        return {
+          profileId,
+          events: conversationId ? this.store.listEventsOfTypes(conversationId, EVENTS_OF_TURNS) : [],
+          costSource,
+        };
+      }),
+    );
     return roomUsage(roomId, since, agents, this.store.listRoomMessages(roomId));
   }
 

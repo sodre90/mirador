@@ -259,6 +259,8 @@ export const hints: Messages["hints"] = {
   profileKeepCacheWarm: "A Claude Code az ötperces prompt gyorsítótárát használja, amelynek írása olcsóbb az egyórásénál. Amíg távol vagy, a Mirador pár percenként egy rövid, a beszélgetésben nem látszó üzenettel melegen tartja, legfeljebb egy óráig, és csak amíg ez olcsóbb, mint újraírni a gyorsítótárat; utána tömöríti a hosszú beszélgetést, ha a tétlen tömörítés be van kapcsolva. A hookjaid minden ilyen üzenetnél lefutnak. A beszélgetések akkor veszik át, amikor elindulnak vagy újra megnyílnak.",
   profileKeepCacheWarmOther:
     "Amíg távol vagy, a Mirador pár percenként egy rövid, a beszélgetésben nem látszó üzenettel melegen tartja a prompt gyorsítótárát, legfeljebb egy óráig, és csak amíg ez olcsóbb, mint gyorsítótár nélkül újraolvasni a beszélgetést; utána tömöríti a hosszú beszélgetést, ha az ágens kínál /compact parancsot.",
+  profileFreeModel:
+    "Figyelmen kívül hagyja az ágens által becsült költséget ennél a profilnál, pl. ha a Claude Code ingyenes helyi szerverrel beszél: az állapotsor elrejti a becslést, a szoba használata pedig $0.00-ként számolja.",
   onlyProfile: "Ez az egyetlen profilod, és minden beszélgetésnek kell egy, ezért megmarad, amíg nem hozol létre másikat.",
   unsavedProfileEdits: "Még nem mentett módosítások. Megmaradnak, amíg a Profilok nyitva van; a Mentés őrzi meg őket.",
   splitter: "Húzd az átméretezéshez, dupla kattintással visszaáll.",

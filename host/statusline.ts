@@ -75,9 +75,17 @@ export const costOfPluginChips = (pluginChips: PluginStatuslineChips[]): Cost | 
  * The JSON Claude Code feeds its statusline command, as far as the app knows the same facts; `pluginCost`, a plugin's
  * figure for the conversation's cost, is given in place of the agent's own.
  */
-export function statuslineInput(conversation: Conversation, directory: string, transcriptPath: string | null, quotas: PlanQuotas | null, now: number, pluginCost: Cost | null = null) {
+export function statuslineInput(
+  conversation: Conversation,
+  directory: string,
+  transcriptPath: string | null,
+  quotas: PlanQuotas | null,
+  now: number,
+  pluginCost: Cost | null = null,
+  freeModel = false,
+) {
   const usage = conversation.contextUsage;
-  const cost = pluginCost ?? usage?.cost;
+  const cost = pluginCost ?? (freeModel ? null : usage?.cost);
   const usedPercentage = usage && usage.size > 0 ? Math.round((usage.used / usage.size) * 100) : null;
   const model = chosenModel(conversation.configOptions);
   const effort = chosenEffort(conversation.configOptions);
@@ -216,8 +224,9 @@ export class StatuslineService {
     const facts = { gitBranch, command, quotas, account, pluginChips, contextHints, promptCache, promptCacheStats, keptWarm };
     if (!command || !configDir || !environment || !runCommand) return { ...facts, output: null, error: null };
     const transcriptPath = conversation.acpSessionId ? claudeTranscriptPath(configDir, directory, conversation.acpSessionId) : null;
+    const profile = conversation.profileId === null ? null : (this.store.findProfile(conversation.profileId) ?? null);
     const result = await runStatusLineCommand(command, {
-      input: statuslineInput(conversation, directory, transcriptPath, quotas, now, costOfPluginChips(pluginChips)),
+      input: statuslineInput(conversation, directory, transcriptPath, quotas, now, costOfPluginChips(pluginChips), profile?.freeModel === true),
       directory,
       environment,
       columns: clampColumns(columns),

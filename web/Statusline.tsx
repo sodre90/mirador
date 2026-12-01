@@ -346,6 +346,8 @@ function BuiltInStatusline({
   const model = chosenModel(conversation.configOptions);
   const profile = profiles.find(({ id }) => id === conversation.profileId);
   const usage = conversation.contextUsage;
+  const hideAgentCost = profile?.freeModel === true;
+  const meterUsage = usage && hideAgentCost ? { ...usage, cost: null } : usage;
   return (
     <div className="statusline-chips">
       {gitBranch && (
@@ -358,13 +360,13 @@ function BuiltInStatusline({
           {withPrice(model.name, model.price)}
         </span>
       )}
-      {usage && usage.size > 0 && <ContextMeter conversationId={conversation.id} usage={usage} advice={contextHints} />}
+      {meterUsage && meterUsage.size > 0 && <ContextMeter conversationId={conversation.id} usage={meterUsage} advice={contextHints} />}
       {(promptCache || promptCacheStats || keptWarm) && <PromptCacheChip cache={promptCache} stats={promptCacheStats} keptWarm={keptWarm} />}
       {knownWindows(quotas).map(({ name, window }) => (
         <QuotaMeter key={name} name={name} window={window} />
       ))}
       <PluginChips groups={pluginChips} />
-      {usage?.cost && !showsCost(pluginChips) && (
+      {usage?.cost && !hideAgentCost && !showsCost(pluginChips) && (
         <span className="chip" data-hint={hints.cost}>
           {formatCost(usage.cost)}
         </span>

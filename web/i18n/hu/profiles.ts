@@ -35,6 +35,8 @@ export const profiles: Messages["profiles"] = {
   idleCompaction: "Tétlen beszélgetések tömörítése",
   keepCacheWarmLabel: "Profil melegen tartja a prompt gyorsítótárát",
   keepCacheWarm: "Prompt gyorsítótárának melegen tartása",
+  freeModelLabel: "A profil ingyenes vagy helyi modellt használ",
+  freeModel: "Ingyenes vagy helyi modell",
   environmentFormat: {
     commandHintBefore: "Írj ",
     commandHintAfter: " sort, hogy a tokent kulcstartóból vagy széfből olvassa be tárolás helyett.",

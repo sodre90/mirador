@@ -2852,7 +2852,7 @@ export function startServer(services: HostServices) {
       case "room.writing":
         return roomPresence.signalled(socket.data, message.roomId, message.threadId, message.writing);
       case "room.usage.get":
-        return reply({ type: "room.usage.got", requestId: message.requestId, usage: rooms.usage(message.roomId, message.since) });
+        return rooms.usage(message.roomId, message.since).then((usage) => reply({ type: "room.usage.got", requestId: message.requestId, usage }));
       case "room.vote":
         return roomQuestions.vote(message.roomId, message.itemId, message.question, message.option, socket.data.personId);
       case "room.confirm":

@@ -6,6 +6,9 @@ import { loadPlugins } from "../host/apps/plugins.ts";
 import { PluginSettingsStore } from "../host/plugin-settings.ts";
 import { costOfPluginChips, offeringCompactWhereItCan, statuslineInput } from "../host/statusline.ts";
 import { readTextSetting, type PluginTextProfileSetting } from "../shared/apps.ts";
+import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
+import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
+import { NO_SANDBOX } from "../shared/sandbox.ts";
 import type { CanvasHost, PluginActivityEvent, StatuslineContext } from "../shared/canvas-plugins.ts";
 import type { Profile } from "../shared/model.ts";
 import { canvasPluginHost, storeWithConversation } from "./canvas-plugin-host.ts";
@@ -94,6 +97,57 @@ describe("a plugin's statusline chips", () => {
     const conversation = { ...store.findConversation("c1")!, contextUsage: { used: 10, size: 100, cost: { amount: 3.5, currency: "USD" } } };
     expect(statuslineInput(conversation, "/work", null, null, 0).cost.total_cost_usd).toBe(3.5);
     expect(statuslineInput(conversation, "/work", null, null, 0, costOfPluginChips(plugins.statuslineChips("c1"))).cost.total_cost_usd).toBe(1.25);
+    expect(statuslineInput(conversation, "/work", null, null, 0, null, true).cost.total_cost_usd).toBe(0);
+  });
+
+  test("host-observer-only plugins still see room conversations without being opted in to Room → Plugins", async () => {
+    const heard: PluginActivityEvent[] = [];
+    const { store } = await meteredConversation({ metered: "on" });
+    store.insertRoom({
+      id: "r1",
+      name: "Workshop",
+      workspaceId: "w1",
+      agents: [{ profileId: "p1", conversationId: "c-room", answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }],
+      people: [],
+      permissions: DEFAULT_PERMISSION_PRESET,
+      peoplesTasksWait: true,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: false,
+      broughtAgentsFollowPermissions: false,
+      sandbox: NO_SANDBOX,
+      plugins: [],
+      createdAt: 1,
+    });
+    store.insertConversation({ ...store.findConversation("c1")!, id: "c-room", roomId: "r1" });
+    const { plugins } = await canvasPluginHost(FIXTURES, store, {
+      meter: {
+        items: {},
+        tools: {},
+        statusline: () => [{ text: "Session $0.50", cost: { amount: 0.5, currency: "USD" } }],
+        activity: (event) => void heard.push(event),
+        conversationSpend: async () => ({ entries: [{ at: 1_500, amount: 0.5, currency: "USD" }] }),
+      },
+    });
+    expect(plugins.statuslineChips("c-room")[0]?.chips[0]?.text).toBe("Session $0.50");
+    expect(await plugins.conversationSpend("c-room", null)).toEqual({ entries: [{ at: 1_500, amount: 0.5, currency: "USD" }] });
+    plugins.activity("c-room", { kind: "turn-ended", ended: "finished" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(heard.map(({ kind }) => kind)).toEqual(["turn-ended"]);
+  });
+
+  test("conversationSpend ignores profiles that turned the plugin off and returns null when the hook fails or times out", async () => {
+    const { store } = await meteredConversation({ metered: "off" });
+    const { plugins: offPlugins } = await canvasPluginHost(FIXTURES, store, {
+      meter: { items: {}, tools: {}, conversationSpend: async () => ({ entries: [{ at: 10, amount: 1, currency: "USD" }] }) },
+    });
+    expect(await offPlugins.conversationSpend("c1", null)).toBeNull();
+
+    const { store: onStore } = await meteredConversation({ metered: "on" });
+    const { plugins: slowPlugins } = await canvasPluginHost(FIXTURES, onStore, {
+      meter: { items: {}, tools: {}, conversationSpend: () => new Promise(() => {}) },
+    });
+    expect(await slowPlugins.conversationSpend("c1", null, 20)).toBeNull();
   });
 });
 
@@ -294,6 +348,17 @@ describe("loading a plugin with typed settings or statusline chips", () => {
     expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 22 }), advising))).toEqual([]);
     expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 22 }), `export default { items: {}, tools: {}, contextHint: "compact" };`))).toEqual([
       "the canvas host module needs contextHint only as a function",
+    ]);
+  });
+
+  test("refuses conversationSpend in a plugin.json for an API before 27, or as anything but a function", async () => {
+    const reporting = `export default { items: {}, tools: {}, conversationSpend: () => null };`;
+    expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 26 }), reporting))).toEqual([
+      "the canvas host module reports a conversation's spend, which plugin API 27 brought; plugin.json names API 26",
+    ]);
+    expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 27 }), reporting))).toEqual([]);
+    expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 27 }), `export default { items: {}, tools: {}, conversationSpend: 5 };`))).toEqual([
+      "the canvas host module needs conversationSpend only as a function",
     ]);
   });
 });

@@ -206,6 +206,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-statusline-function": "statusline csak függvényként",
     "canvas-need-check-profile-function": "checkProfile csak függvényként",
     "canvas-need-context-hint-function": "contextHint csak függvényként",
+    "canvas-need-conversation-spend-function": "conversationSpend csak függvényként",
     "landing-needs-worktree": "Csak a saját worktree-jében futó beszélgetésnek vannak commitjai, amelyeket a projektmappa ágába lehet beolvasztani.",
   },
   couldNotResume: (cause) => `Az ágens előző munkamenetét nem sikerült folytatni (${cause}), ezért új indul.`,
@@ -431,6 +432,8 @@ export const problems: Messages["problems"] = {
     `a vászon host modulja elemeket rajzol az állapotsorba vagy profilt ellenőriz, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>
     `a vászon host modulja tanácsot ad a kontextusról, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
+  pluginConversationSpendNeedsNewerApi: (brought, named) =>
+    `a vászon host modulja jelenti egy beszélgetés költségét, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   canvasHostModuleNeeds: (needs) => `a vászon host moduljához ez kell: ${needs.join("; ")}`,
   canvasNeedItemShape: (item, placements) =>
     `items.${item} ikonnal (icon), ${placements.join(" vagy ")} elhelyezéssel (placement), a count, outcome és listed pedig csak függvényként`,
