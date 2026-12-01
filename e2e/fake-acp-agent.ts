@@ -475,6 +475,8 @@ async function answerAsked(client: acp.AgentContext, sessionId: string, asked: s
   const mode = /\bMODE (\S+) /.exec(asked)?.[1];
   if (mode) await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: mode } });
   const after = (word: string) => (asked.includes(word) ? asked.slice(asked.lastIndexOf(word) + word.length) : null);
+  const canvasMany = after("CANVAS_MANY ");
+  if (canvasMany !== null) return sayCanvasMany(client, sessionId, JSON.parse(canvasMany));
   const canvasCall = after("CANVAS ");
   if (canvasCall !== null) return sayCanvasAnswer(client, sessionId, canvasCall);
   const steps = after("ASK ");
@@ -545,6 +547,12 @@ async function callCanvasTool(sessionId: string, name: string, input: unknown) {
 async function sayCanvasAnswer(client: acp.AgentContext, sessionId: string, call: string) {
   const [tool, ...input] = call.split(" ");
   return sayText(client, sessionId, await callCanvasTool(sessionId, tool!, JSON.parse(input.join(" "))));
+}
+
+async function sayCanvasMany(client: acp.AgentContext, sessionId: string, calls: { tool: string; input: Record<string, unknown> }[]) {
+  const results: string[] = [];
+  for (const { tool, input } of calls) results.push(await callCanvasTool(sessionId, tool, input));
+  return sayText(client, sessionId, results.at(-1) ?? "Done.");
 }
 
 async function runTools(client: acp.AgentContext, sessionId: string, tools: { title: string; kind: acp.ToolKind; rawInput: unknown }[]) {

@@ -29,6 +29,7 @@ import {
   roomMessageLength,
   roomOpenApps,
   roomThreadsSummary,
+  shownCanvasItemsOfAnswer,
   shownInRoom,
   taskWaits,
   threadPromptSnippet,
@@ -1778,7 +1779,7 @@ export function RoomView({
         {timeline && shown.length === 0 && <EmptyRoom tagsAgents={tagsAgents} agentsToTag={agentsToTag} onTag={(agent) => composer.current?.tag(agent)} onInvite={owns ? invite : null} />}
         {shown.map((message, index) => {
           if (message.workspaceEvent) return <WorkspaceDecisionEntry key={message.id} message={message} agentsById={agentsById} />;
-          const madeOnCanvas = canvasOfAnswers.get(message.id) ?? [];
+          const madeOnCanvas = shownCanvasItemsOfAnswer(canvasOfAnswers.get(message.id) ?? []);
           const answered = message.answers === undefined ? undefined : messagesById.get(message.answers);
           const quoted = quotedInRoom(message, shown[index - 1], messagesById);
           const answeringAgentId = writtenByAgent(message.author) ? message.author.profileId : null;

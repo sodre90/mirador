@@ -399,3 +399,26 @@ test("two agents asking at the same time stay attributed, never steal canvas foc
     await expect(vote(page, q2).locator(".room-vote-status")).toHaveText("Olivia confirmed: Red");
   });
 });
+
+test("an agent that repeats its ask in one turn or duplicates a single question in questions shows one single-question vote card", async ({ page }) => {
+  await signIn(page, host);
+  await roomCard(page, "Shed").click();
+  const question = "How should we finish the checks?";
+  const single = { question, options: [{ label: "Use existing access" }, { label: "Configure here" }] };
+  const calls = [
+    { tool: "ask", input: { ...single, html: "<p>First draft</p>", questions: [{ ...single, html: "" }, { ...single, html: "" }] } },
+    { tool: "ask", input: { ...single, html: "<p>Final report</p>", questions: [{ ...single, html: "" }, { ...single, html: "" }] } },
+  ];
+  await writeTagging(memberComposer(page, "Shed"), tagMenu(page), "Bu", "Builder", `CANVAS_MANY ${JSON.stringify(calls)}`);
+
+  const card = vote(page, question);
+  await expect(card).toHaveCount(1);
+  await expect(card.locator(".room-vote-question")).toHaveCount(1);
+  await expect(answerSaying(page, "The question is now showing").last().locator(".room-canvas-line")).toContainText("1 question");
+  await expect(page.locator(".canvas-panel:visible .ask h3")).toHaveText(question);
+  await expect(page.locator(".canvas-panel:visible .canvas-waiting-asks")).toHaveCount(0);
+
+  await option(page, question, "Use existing access").getByRole("button").click();
+  await card.getByRole("button", { name: "Confirm: Use existing access" }).click();
+  await expect(card.locator(".room-vote-status")).toHaveText("Olivia confirmed: Use existing access");
+});

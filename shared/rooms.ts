@@ -566,6 +566,16 @@ export function canvasItemsOfAnswers(messages: RoomMessage[], items: CanvasItem[
   return new Map(answers.map(({ id }) => [id, held.filter(({ answerId }) => answerId === id).map(({ item }) => item)]));
 }
 
+/**
+ * The canvas items shown under an agent's answer in a room: once a turn replaced an earlier question with another, the
+ * withdrawn draft stays out of the room's vote cards and canvas count; if every question was withdrawn, they stay so
+ * people see why.
+ */
+export function shownCanvasItemsOfAnswer(items: CanvasItem[]): CanvasItem[] {
+  const hasLiveAsk = items.some((item) => item.kind === "ask" && item.status !== "cancelled");
+  return hasLiveAsk ? items.filter((item) => item.kind !== "ask" || item.status !== "cancelled") : items;
+}
+
 export const ROOM_CATCH_UP_LIMIT = 50;
 
 export const ROOM_MESSAGES_HEADING = "New messages in the room, the last one for you:";

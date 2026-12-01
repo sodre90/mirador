@@ -31,6 +31,7 @@ import {
   roomThreadsSummary,
   threadPromptSnippet,
   canvasItemsOfAnswers,
+  shownCanvasItemsOfAnswer,
   catchUpPrompt,
   eventsAnswering,
   turnOnMessageBegunAt,
@@ -805,6 +806,65 @@ describe("a room's canvas", () => {
     const refused = { text: expect.stringContaining("vote for one option"), isError: true };
     expect(await callTool(conversationOf("p1"), "ask", { ...question, multiple: true })).toEqual(refused);
     expect(await callTool(conversationOf("p1"), "ask", { questions: [question, { ...question, multiple: true }] })).toEqual(refused);
+  });
+
+  test("a strict-schema single question with empty or duplicated questions stays one question, and asking again in the same turn replaces the earlier waiting vote", async () => {
+    const machine = machineWithRooms();
+    const { store, rooms, room, ownerId, conversationOf, turnOnLastSent } = machine;
+    const { canvas } = canvasOfRoom(machine);
+    const conversations = {
+      get: (conversationId: string) => store.findConversation(conversationId)!,
+      conversationOfSession: async () => undefined,
+    } as unknown as ConversationService;
+    const endpoints = new CanvasMcpEndpoints({ canvas, conversations, assetsOrigin: "http://127.0.0.1:4601", store, rooms });
+    const callAsk = async (conversationId: string, args: Record<string, unknown>) => {
+      const response = await endpoints.handle(
+        conversationId,
+        new Request(`http://127.0.0.1/mcp/${conversationId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask", arguments: args } }),
+        }),
+      );
+      const body = await response.text();
+      return JSON.parse(body.split("\n").find((line) => line.startsWith("data: "))?.slice("data: ".length) ?? body).result as { isError?: boolean };
+    };
+
+    rooms.write(room.id, ownerId, "@Builder check the clusters", ["p1"], null);
+    const builder = conversationOf("p1");
+    turnOnLastSent(builder);
+    const single = { question: "How to finish?", options: [{ label: "Use Tomi's access" }, { label: "Configure here" }] };
+
+    const first = await callAsk(builder, {
+      ...single,
+      html: "<p>Report</p>",
+      questions: [{ ...single, html: "" }, { ...single, html: "" }],
+    });
+    expect(first.isError).not.toBe(true);
+    const afterFirst = store.listCanvasItems(builder).filter((item) => item.kind === "ask");
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]).toMatchObject({ status: "waiting", question: "How to finish?", html: "<p>Report</p>" });
+    expect(afterFirst[0]!.questions).toBeUndefined();
+
+    const second = await callAsk(builder, {
+      ...single,
+      html: "<p>Updated report</p>",
+      questions: [],
+    });
+    expect(second.isError).not.toBe(true);
+    const afterSecond = store.listCanvasItems(builder).filter((item) => item.kind === "ask");
+    expect(afterSecond).toHaveLength(2);
+    expect(afterSecond[0]!.status).toBe("cancelled");
+    expect(afterSecond[1]).toMatchObject({ status: "waiting", question: "How to finish?", html: "<p>Updated report</p>" });
+    expect(afterSecond[1]!.questions).toBeUndefined();
+  });
+
+  test("hides superseded withdrawn questions under a room answer once another question replaced them, while keeping a withdrawn question that stands alone", () => {
+    const page = { id: "p1", kind: "show", status: "shown" } as CanvasItem;
+    const withdrawn = { id: "a1", kind: "ask", status: "cancelled" } as CanvasItem;
+    const waiting = { id: "a2", kind: "ask", status: "waiting" } as CanvasItem;
+    expect(shownCanvasItemsOfAnswer([page, withdrawn, waiting]).map(({ id }) => id)).toEqual(["p1", "a2"]);
+    expect(shownCanvasItemsOfAnswer([page, withdrawn]).map(({ id }) => id)).toEqual(["p1", "a1"]);
   });
 
   test("marks each agent's answer with the pages and questions made while it answered that message, by the order of the room, whatever the clocks say", () => {

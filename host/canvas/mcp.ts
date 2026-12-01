@@ -301,27 +301,30 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
         "Ask the user to choose between options in their browser, optionally with an HTML preview per option and a shared HTML context page. The user can also type an answer of their own, so don't add an option such as \"Other\" for it. Use this instead of asking multiple-choice questions in plain text. Depending on the user's setting, the choice is returned as this tool's result or arrives as the user's next message (the result tells you which). When you have two or more things to ask, pass questions instead of question and options, one entry per question with its own options: the user answers them page by page, and all their answers come back together. Never fold several questions into one question, and never offer options such as \"Accept all\" or \"Change some answers\" that stand for several answers: the user then has no way to say which.",
       inputSchema: z.object({
         ...describedAskQuestionShape,
-        question: z.string().min(1).optional().describe("The question, when you ask just one."),
-        options: z.array(describedOptionSchema).min(2).max(8).optional().describe("The choices to the question, when you ask just one."),
+        question: z.string().optional().describe("The question, when you ask just one."),
+        options: z.array(describedOptionSchema).max(8).optional().describe("The choices to the question, when you ask just one."),
         questions: z
           .array(z.object({ ...askQuestionShape, question: z.string().min(1), options: z.array(z.object(optionShape)).min(2).max(8) }))
-          .min(2)
           .max(10)
           .optional()
           .describe(
-            "Two or more questions in the order to ask them, each with its own options; give these instead of question and options whenever you have more than one thing to ask. Their fields mean what the single question's do.",
+            "Two or more questions in the order to ask them, each with its own options; give these instead of question and options whenever you have more than one thing to ask. Leave empty or omit when asking just one question. Their fields mean what the single question's do.",
           ),
       }),
       _meta: loadedUpFront,
       ...reviewFree,
     },
     async ({ questions, question, options, ...rest }, ctx) => {
-      if (!questions && (!question || !options)) return toolError("Give question and options, or questions.");
-      if ((questions ?? [{ ...rest, options: options! }]).some(recommendsMoreThanCanBePicked)) return toolError(ONE_RECOMMENDED_WHERE_ONE_IS_PICKED);
+      const hasQuestions = questions !== undefined && questions.length > 0;
+      if (!hasQuestions && (!question?.trim() || !options || options.length < 2)) return toolError("Give question and at least two options, or questions.");
+      const request = hasQuestions ? severalQuestionsRequest(questions, rest.html) : { question: question!, options: options!, ...rest };
+      const askedQuestions = "questions" in request ? request.questions : [request];
+      if (askedQuestions.some(recommendsMoreThanCanBePicked)) return toolError(ONE_RECOMMENDED_WHERE_ONE_IS_PICKED);
       const caller = await callingConversation(ctx);
-      if ((roomId || worksForARoomHere(store, caller)) && (questions ?? [rest]).some(({ multiple }) => multiple)) return toolError(ONE_OPTION_EACH_IN_A_ROOM);
+      if ((roomId || worksForARoomHere(store, caller)) && askedQuestions.some(({ multiple }) => multiple)) return toolError(ONE_OPTION_EACH_IN_A_ROOM);
       canvas.takeBackBrokenAsks(caller);
-      const item = canvas.openAsk(caller, withSomethingElse(questions ? severalQuestionsRequest(questions, rest.html) : { question: question!, options: options!, ...rest }));
+      canvas.takeBackTurnAsks(caller);
+      const item = canvas.openAsk(caller, withSomethingElse(request));
       broughtCanvas?.forwardAsk(caller, item);
       if (conversations.get(caller).askMode === "next-message") {
         return { content: [{ type: "text", text: describeAsk(await canvas.errorsOfOpeningPages(item)) }] };

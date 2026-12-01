@@ -3,6 +3,7 @@ import type { PluginOffer } from "../../shared/apps.ts";
 import type {
   AskAnswerEntry,
   AskItem,
+  AskOption,
   AskQuestion,
   CanvasAnswer,
   CanvasItem,
@@ -43,14 +44,38 @@ const offeringSomethingElse = (question: AskQuestion): AskQuestion => ({ ...ques
 export const withSomethingElse = (request: AskRequest): AskRequest =>
   "questions" in request ? { questions: request.questions.map(offeringSomethingElse) } : offeringSomethingElse(request);
 
+const sameOption = (a: AskOption, b: AskOption) =>
+  a.label.trim() === b.label.trim() &&
+  (a.description ?? "").trim() === (b.description ?? "").trim() &&
+  (a.html ?? "").trim() === (b.html ?? "").trim() &&
+  Boolean(a.recommended) === Boolean(b.recommended);
+
+const repeatsQuestion = (kept: AskQuestion, candidate: AskQuestion) => {
+  const candidateHtml = (candidate.html ?? "").trim();
+  const sameOrOmittedHtml = candidateHtml === "" || candidateHtml === (kept.html ?? "").trim();
+  return (
+    sameOrOmittedHtml &&
+    kept.question.trim() === candidate.question.trim() &&
+    Boolean(kept.multiple) === Boolean(candidate.multiple) &&
+    kept.options.length === candidate.options.length &&
+    kept.options.every((option, index) => sameOption(option, candidate.options[index]!))
+  );
+};
+
 /**
- * GPT models fill in every field a tool takes, so a call with questions can also carry a single question's fields
- * beside them; the questions win. A context page given only beside them goes to the first question, so it isn't lost.
+ * GPT models fill in every field a tool takes, so a call with questions can carry a single question's fields beside
+ * them, or repeat the one question it had to ask to fill `questions`. Duplicate copies drop, a context page given only
+ * beside them goes to the first question, and one question left becomes a single-question request.
  */
 export function severalQuestionsRequest(questions: AskQuestion[], htmlBesideThem: string | undefined): AskRequest {
-  const [first, ...rest] = questions;
-  const firstTakesHtml = first !== undefined && !first.html && !!htmlBesideThem;
-  return { questions: firstTakesHtml ? [{ ...first, html: htmlBesideThem }, ...rest] : questions };
+  const unique: AskQuestion[] = [];
+  for (const entry of questions) {
+    if (!unique.some((kept) => repeatsQuestion(kept, entry))) unique.push(entry);
+  }
+  const [first, ...rest] = unique;
+  if (first === undefined) return { questions: [] };
+  const firstWithHtml = !first.html && !!htmlBesideThem ? { ...first, html: htmlBesideThem } : first;
+  return rest.length === 0 ? firstWithHtml : { questions: [firstWithHtml, ...rest] };
 }
 
 export interface RenderReport {
@@ -260,6 +285,19 @@ export class CanvasService {
   takeBackBrokenAsks(conversationId: string) {
     this.brokenAsksOfTurn.get(conversationId)?.forEach((itemId) => this.cancelAsk(itemId));
     this.brokenAsksOfTurn.delete(conversationId);
+  }
+
+  /**
+   * An agent that asks again in the same turn while an earlier question of that turn is still waiting without a tool
+   * call waiting on it (as in rooms and next-message mode) is replacing it, so the earlier one is taken back instead of
+   * piling up as another vote card.
+   */
+  takeBackTurnAsks(conversationId: string) {
+    const userSpokeAt = this.store.lastUserMessageAt(conversationId) ?? 0;
+    this.store
+      .listCanvasItems(conversationId)
+      .filter((item): item is AskItem => item.kind === "ask" && item.status === "waiting" && !this.answerWaiters.has(item.id) && item.createdAt >= userSpokeAt)
+      .forEach((item) => this.cancelAsk(item.id));
   }
 
   /** The errors a question's pages reported that the agent has not heard of, for the tool result that tells it of them. */
@@ -481,7 +519,7 @@ export class CanvasService {
   /** A question replaces the page on the canvas, so it carries the pages its turn showed before it. */
   private pagesShownSinceUserSpoke(conversationId: string) {
     const items = this.store.listCanvasItems(conversationId);
-    const sinceLastQuestion = items.slice(items.findLastIndex((item) => item.kind === "ask") + 1);
+    const sinceLastQuestion = items.slice(items.findLastIndex((item) => item.kind === "ask" && item.status !== "cancelled") + 1);
     const userSpokeAt = this.store.lastUserMessageAt(conversationId) ?? 0;
     return sinceLastQuestion.filter((item) => item.kind === "show" && item.createdAt >= userSpokeAt);
   }

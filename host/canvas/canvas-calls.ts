@@ -69,7 +69,7 @@ const showRequestOf = ({ title, html }: Record<string, unknown>): ShowRequest | 
   typeof title === "string" && typeof html === "string" ? { title, html } : null;
 
 function askRequestOf({ questions, question, options, html, multiple, optionWidth }: Record<string, unknown>): AskRequest | null {
-  if (Array.isArray(questions)) return severalQuestionsRequest(questions as AskQuestion[], typeof html === "string" ? html : undefined);
+  if (Array.isArray(questions) && questions.length > 0) return severalQuestionsRequest(questions as AskQuestion[], typeof html === "string" ? html : undefined);
   if (typeof question !== "string" || !Array.isArray(options)) return null;
   return {
     question,

@@ -350,6 +350,17 @@ describe("severalQuestionsRequest", () => {
     expect(severalQuestionsRequest([color, size], undefined)).toEqual({ questions: [color, size] });
     expect(severalQuestionsRequest([], "<p>Wall</p>")).toEqual({ questions: [] });
   });
+
+  test("one question or duplicate copies of the same question collapse into a single question with the shared page", () => {
+    expect(severalQuestionsRequest([color], "<p>Wall</p>")).toEqual({ ...color, html: "<p>Wall</p>" });
+    expect(severalQuestionsRequest([{ ...color, html: "" }, { ...color, html: "" }], "<p>Wall</p>")).toEqual({ ...color, html: "<p>Wall</p>" });
+    expect(severalQuestionsRequest([{ ...color, html: "<p>Own</p>" }, { ...color, html: "" }], undefined)).toEqual({ ...color, html: "<p>Own</p>" });
+    const distinctPages = [
+      { ...color, html: "<p>Page A</p>" },
+      { ...color, html: "<p>Page B</p>" },
+    ];
+    expect(severalQuestionsRequest(distinctPages, undefined)).toEqual({ questions: distinctPages });
+  });
 });
 
 describe("CanvasService pages shown while nobody viewed them", () => {
@@ -571,6 +582,28 @@ describe("CanvasService questions whose pages report errors", () => {
     canvas.takeBackBrokenAsks("c1");
     expect(asAsk(store.findCanvasItem(broken.id))).toMatchObject({ status: "answered", answer: { label: "Blue", deliveredAs: "next-message" } });
     expect(nextMessages).toEqual(['My answer to your question "Color?": Blue']);
+  });
+
+  test("takeBackTurnAsks cancels waiting questions of the current turn that have no live waiter, leaving earlier turns and waited questions alone", () => {
+    const { store, canvas, ask } = setUp();
+    const earlier = ask();
+    const turnStartedAt = earlier.createdAt + 10;
+    const realNow = Date.now;
+    Date.now = () => turnStartedAt;
+    try {
+      store.appendEvent("c1", { type: "user-message", text: "Try again" });
+      const nonBlocking = ask();
+      const waited = ask();
+      const pending = canvas.waitForAnswer(waited, uncancelled());
+      canvas.takeBackTurnAsks("c1");
+      expect(store.findCanvasItem(earlier.id)?.status).toBe("waiting");
+      expect(store.findCanvasItem(nonBlocking.id)?.status).toBe("cancelled");
+      expect(store.findCanvasItem(waited.id)?.status).toBe("waiting");
+      canvas.answer(waited.id, { label: "Red" });
+      return pending;
+    } finally {
+      Date.now = realNow;
+    }
   });
 });
 
