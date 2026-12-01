@@ -199,6 +199,11 @@ describe("an agent's question in a room, as a vote", () => {
     for (const page of [pages.owner, pages.mia, pages.gus, pages.stan]) expect(page.lastOf("room.votes")?.votes).toEqual({ itemId: item.id, ballots, confirmers: ["mia", ownerId] });
     expect(pages.olga.allOf("room.votes")).toEqual([]);
     expect(questions.votesIn(room.id)).toEqual([{ itemId: item.id, ballots, confirmers: ["mia", ownerId] }]);
+
+    questions.vote(room.id, item.id, 0, null, "gus");
+    const withoutGus = ballots.filter(({ personId }) => personId !== "gus");
+    for (const page of [pages.owner, pages.mia, pages.gus, pages.stan]) expect(page.lastOf("room.votes")?.votes).toEqual({ itemId: item.id, ballots: withoutGus, confirmers: ["mia", ownerId] });
+    expect(questions.votesIn(room.id)).toEqual([{ itemId: item.id, ballots: withoutGus, confirmers: ["mia", ownerId] }]);
   });
 
   test("refuses a vote from anyone not in the room, on what is no question of its agents, on a question or option it doesn't have, on a question answered, and past a few a minute", () => {
@@ -210,7 +215,19 @@ describe("an agent's question in a room, as a vote", () => {
     expect(refusal(() => questions.vote("no-such-room", item.id, 0, 0, "mia"))).toBe("room-gone");
     expect(refusal(() => questions.vote(room.id, "no-such-item", 0, 0, "mia"))).toBe("unknown-question");
     expect(refusal(() => questions.vote(room.id, outside.id, 0, 0, "mia"))).toBe("unknown-question");
-    expect([[1, 0], [0, 3], [0, -1], [0, 0.5], [-1, 0]].map(([question, option]) => refusal(() => questions.vote(room.id, item.id, question!, option!, "mia")))).toEqual(Array(5).fill("refused"));
+    expect(
+      (
+        [
+          [1, 0],
+          [1, null],
+          [0, 3],
+          [0, -1],
+          [0, 0.5],
+          [-1, 0],
+          [0.5, null],
+        ] as [number, number | null][]
+      ).map(([question, option]) => refusal(() => questions.vote(room.id, item.id, question, option, "mia"))),
+    ).toEqual(Array(7).fill("refused"));
     expect(store.listRoomVotes(item.id)).toEqual([]);
 
     Array.from({ length: MOST_VOTES_A_MINUTE }, (_, index) => questions.vote(room.id, item.id, 0, index % 3, "gus"));
@@ -221,6 +238,7 @@ describe("an agent's question in a room, as a vote", () => {
 
     questions.confirm(room.id, item.id, [{ option: 0 }], ownerId);
     expect(refusal(() => questions.vote(room.id, item.id, 0, 1, "mia"))).toBe("room-question-not-waiting");
+    expect(refusal(() => questions.vote(room.id, item.id, 0, null, "gus"))).toBe("room-question-not-waiting");
     expect(refusal(() => questions.confirm(room.id, item.id, [{ option: 1 }], ownerId))).toBe("room-question-not-waiting");
   });
 
@@ -413,7 +431,7 @@ describe("what a person other than the owner may send of votes, confirmations an
   const mute = { type: "room.mute", roomId: "garden", muted: true };
 
   test("lets through each of their shape, for a room they are in", () => {
-    expect([vote, { ...vote, roomId: "garden" }, confirm, mute, { ...mute, muted: false }].map(admitted)).toEqual(Array(5).fill(null));
+    expect([vote, { ...vote, option: null }, { ...vote, roomId: "garden" }, confirm, mute, { ...mute, muted: false }].map(admitted)).toEqual(Array(6).fill(null));
   });
 
   test("refuses each for a room they are not in, and a confirmation from a guest of the room", () => {
@@ -429,7 +447,8 @@ describe("what a person other than the owner may send of votes, confirmations an
         { ...vote, question: 0.5 },
         { ...vote, question: "0" },
         { ...vote, option: 100 },
-        { ...vote, option: null },
+        { ...vote, option: "1" },
+        { ...vote, option: undefined },
         { ...confirm, itemId: null },
         { ...confirm, answers: "Teal" },
         { ...confirm, answers: [{}] },
@@ -443,7 +462,7 @@ describe("what a person other than the owner may send of votes, confirmations an
         { ...confirm, answers: [null] },
         { ...mute, muted: "yes" },
       ].map(admitted),
-    ).toEqual(Array(18).fill("unreadable"));
+    ).toEqual(Array(19).fill("unreadable"));
   });
 });
 

@@ -2107,6 +2107,12 @@ export class Store {
       .run(itemId, roomId, personId, question, option);
   }
 
+  /** Withdraws the person's pick for the question at `question` of the item. */
+  clearRoomVote(itemId: string, personId: string, question: number) {
+    const table = this.findRoomBroughtCanvasItem(itemId) ? "room_brought_votes" : "room_votes";
+    this.db.query(`DELETE FROM ${table} WHERE item_id = ? AND person_id = ? AND question = ?`).run(itemId, personId, question);
+  }
+
   /** Everyone's picks on the item's questions, in the order they first picked. */
   listRoomVotes(itemId: string): RoomBallot[] {
     const table = this.findRoomBroughtCanvasItem(itemId) ? "room_brought_votes" : "room_votes";

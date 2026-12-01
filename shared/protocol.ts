@@ -581,8 +581,8 @@ export type ClientMessage =
   | { type: "room.writing"; roomId: string; threadId: string | null; writing: boolean }
   /** What the room's agents took since then; the host answers `room.usage.got`. */
   | { type: "room.usage.get"; requestId: string; roomId: string; since: number | null }
-  /** Your pick for one question an agent of the room asks, by the places of the question and the option; a new pick replaces the last. */
-  | { type: "room.vote"; roomId: string; itemId: string; question: number; option: number }
+  /** Your pick for one question an agent of the room asks, by the places of the question and the option; a new pick replaces the last, and null withdraws it. */
+  | { type: "room.vote"; roomId: string; itemId: string; question: number; option: number | null }
   /** The answer its agent gets, one for each of its questions, from the person whose task it works on or the owner. */
   | { type: "room.confirm"; roomId: string; itemId: string; answers: RoomConfirmedAnswer[] }
   /** Whether the room notifies you; muted, it still counts what you have not read. */

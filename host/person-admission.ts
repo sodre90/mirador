@@ -401,7 +401,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   },
   "room.usage.get": OWNER_ONLY,
   "room.vote": ({ roomId, itemId, question, option }, person) => {
-    if (typeof itemId !== "string" || !isPlace(question) || !isPlace(option)) throw unreadable();
+    if (typeof itemId !== "string" || !isPlace(question) || (option !== null && !isPlace(option))) throw unreadable();
     void roleOf(person, roomId);
   },
   /** Only the person whose task the agent works on confirms, besides the owner, and only while they may ask agents themselves; the room's host checks which. */

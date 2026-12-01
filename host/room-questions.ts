@@ -15,7 +15,7 @@ export const MOST_VOTES_A_MINUTE = 60;
 
 export type QuestionsStore = Pick<
   Store,
-  "findRoom" | "findCanvasItem" | "listCanvasItems" | "findRoomBroughtCanvasItem" | "listRoomBroughtCanvasItems" | "ownerId" | "listRoomMessages" | "setRoomVote" | "listRoomVotes" | "listPeople"
+  "findRoom" | "findCanvasItem" | "listCanvasItems" | "findRoomBroughtCanvasItem" | "listRoomBroughtCanvasItems" | "ownerId" | "listRoomMessages" | "setRoomVote" | "clearRoomVote" | "listRoomVotes" | "listPeople"
 >;
 
 /** Called when a room confirms an answer to a question asked by a brought agent. */
@@ -54,8 +54,9 @@ export function questionsIn(store: Pick<QuestionsStore, "listCanvasItems" | "lis
 
 /**
  * An agent's question in a room is everyone's to vote on: each person there picks one option of each of its questions,
- * and may pick again until the answer is confirmed. The person whose task the agent works on, or the owner, confirms
- * the answer, which the agent gets as from them. A pick names an option by its place, never words of its own.
+ * and may pick again or take their pick back until the answer is confirmed. The person whose task the agent works on,
+ * or the owner, confirms the answer, which the agent gets as from them. A pick names an option by its place, never
+ * words of its own.
  */
 export class RoomQuestions {
   constructor(
@@ -66,11 +67,13 @@ export class RoomQuestions {
     private readonly broughtAskAnswered: BroughtAskConfirmer = () => {},
   ) {}
 
-  vote(roomId: string, itemId: string, question: number, option: number, personId: string) {
+  vote(roomId: string, itemId: string, question: number, option: number | null, personId: string) {
     const { room, item } = this.waitingQuestion(roomId, itemId, personId);
-    if (!isOptionOf(questionsOf(item)[question], option)) throw new Error("That question has no such option.");
+    const asked = Number.isInteger(question) ? questionsOf(item)[question] : undefined;
+    if (asked === undefined || (option !== null && !isOptionOf(asked, option))) throw new Error("That question has no such option.");
     if (!this.picking.allows(personId)) throw new HostProblemError({ code: "room-voting-too-fast" });
-    this.store.setRoomVote(itemId, roomId, { personId, question, option });
+    if (option === null) this.store.clearRoomVote(itemId, personId, question);
+    else this.store.setRoomVote(itemId, roomId, { personId, question, option });
     this.changed(room, item);
   }
 

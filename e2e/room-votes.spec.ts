@@ -94,6 +94,11 @@ test("an agent's question in a room is everyone's vote, which the person whose t
 
   await test.step("everyone picks an option, the guest too, and sees who picked which", async () => {
     await option(gus, question, "Green").getByRole("button").click();
+    await expect(option(gus, question, "Green").getByRole("button")).toHaveAttribute("aria-pressed", "true");
+    await option(gus, question, "Green").getByRole("button").click();
+    await expect(option(gus, question, "Green").getByRole("button")).toHaveAttribute("aria-pressed", "false");
+    await expect(option(page, question, "Green").locator(".room-vote-count")).toHaveCount(0);
+    await option(gus, question, "Green").getByRole("button").click();
     await option(page, question, "Blue").getByRole("button").click();
     await option(mia, question, "Green").getByRole("button").click();
     for (const each of [page, mia, gus]) {
@@ -119,6 +124,11 @@ test("an agent's question in a room is everyone's vote, which the person whose t
     await expect(vote(mia, question).getByRole("textbox")).toHaveCount(0);
     await option(mia, question, "Blue").getByRole("button").click();
     await expect(vote(mia, question).getByRole("button", { name: "Confirm: Blue" })).toBeVisible();
+    await option(mia, question, "Blue").getByRole("button").click();
+    await expect(option(mia, question, "Blue").getByRole("button")).toHaveAttribute("aria-pressed", "false");
+    await expect(option(page, question, "Blue").locator(".room-vote-count")).toHaveText("1");
+    await expect(vote(mia, question).getByRole("button", { name: "Confirm", exact: true })).toBeDisabled();
+    await expect(vote(mia, question).locator(".room-vote-hint")).toHaveText("Pick an answer to confirm it.");
     await option(mia, question, "Green").getByRole("button").click();
   });
 
@@ -162,6 +172,10 @@ test("a member whose tasks wait for approval can't answer in words of their own,
   await expect(noneOfThese).toHaveAttribute("aria-pressed", "true");
   await expect(option(mia, question, "Small").getByRole("button")).toHaveAttribute("aria-pressed", "false");
   await expect(vote(mia, question).getByRole("button", { name: "Confirm: None of these" })).toBeEnabled();
+  await option(mia, question, "Small").getByRole("button").click();
+  await expect(noneOfThese, "picking the same option again takes None of these back and selects it").toHaveAttribute("aria-pressed", "false");
+  await expect(option(mia, question, "Small").getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await noneOfThese.click();
   await option(mia, question, "Large").getByRole("button").click();
   await expect(noneOfThese, "picking an option takes None of these back").toHaveAttribute("aria-pressed", "false");
   await expect(vote(mia, question).getByRole("button", { name: "Confirm: Large" })).toBeVisible();

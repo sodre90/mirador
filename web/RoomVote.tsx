@@ -178,8 +178,9 @@ export function RoomVote({
     if (confirms && ready) connection.send({ type: "room.confirm", roomId, itemId: item.id, answers: given });
   };
   const vote = (question: number, option: number) => {
+    const picked = pickOf(ballots, question, you) === option && noneFits[question] !== true;
     setNoneFits((current) => replacedAt(current, question, false));
-    connection.send({ type: "room.vote", roomId, itemId: item.id, question, option });
+    connection.send({ type: "room.vote", roomId, itemId: item.id, question, option: picked ? null : option });
   };
   return (
     <section className={`room-vote${open ? " open" : ""}`} aria-label={item.title} data-item-id={item.id}>
