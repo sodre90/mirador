@@ -4,10 +4,8 @@ import { UNTITLED, type Conversation } from "../shared/model.ts";
 import {
   adjacentConversation,
   conversationsIn,
-  delegatedInJoinedRoom,
   delegatedInRoom,
   delegatedInRooms,
-  joinedRoomDelegationKey,
   nextWaitingConversation,
   numberedConversation,
   roomDelegationKey,
@@ -247,29 +245,5 @@ describe("the sidebar's list", () => {
 
     // When the room is no longer listed, the delegated conversation falls back to its workspace instead of disappearing.
     expect(conversationsIn({ ...state, rooms: [] }, "w").map(({ id }) => id)).toEqual(["room-task", "room-waiting", "own"]);
-  });
-
-  test("groups conversations delegated by a brought agent under its listed joined room", () => {
-    const joinedTask = conversation("joined-task", {
-      createdAt: 2,
-      position: 0,
-      startedBy: { conversationId: "brought-conv", plugin: "delegate", reply: null, dismissed: false },
-    });
-    const ownConversation = conversation("own", { createdAt: 1, position: 1 });
-    const state = {
-      workspaces: [{ id: "w" } as never],
-      conversations: [joinedTask, ownConversation],
-      selectedConversationId: null,
-      broughtAgents: [{ machineId: "m1", roomId: "jr1", conversationId: "brought-conv" }],
-      machines: [{ id: "m1", asPerson: true }],
-      machineStatuses: [{ machineId: "m1", rooms: [{ id: "jr1", name: "radiance" }] as never }],
-      broughtShownInRooms: true,
-    };
-
-    expect(conversationsIn(state, "w").map(({ id }) => id)).toEqual(["own"]);
-    expect(delegatedInJoinedRoom(state, "m1", "jr1").map(({ id }) => id)).toEqual(["joined-task"]);
-    expect(roomDelegationKeyOf(state, joinedTask)).toBe(joinedRoomDelegationKey("m1", "jr1"));
-    expect(roomNameOfDelegated(state, joinedTask)).toBe("radiance");
-    expect(conversationsIn({ ...state, broughtShownInRooms: false }, "w").map(({ id }) => id)).toEqual(["joined-task", "own"]);
   });
 });

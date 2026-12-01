@@ -14,7 +14,7 @@ import { ColorSwatches } from "./ColorSwatches.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { ContextMenu, type AnyMenuEntry, type ContextMenuEntry } from "./ContextMenu.tsx";
 import { broughtWaitingOnYou, roomsYourAgentsWaitIn } from "./brought-waiting.ts";
-import { invitedOf, joinedRoomsOf, RoomsSection } from "./RoomsSidebar.tsx";
+import { invitedOf, RoomsSection } from "./RoomsSidebar.tsx";
 import { LineIcon, type LineIconShape } from "./LineIcon.tsx";
 import { connectedDevicesLabel, useConnectedDevicesInSidebar } from "./connected-devices.ts";
 import { connection } from "./connection.ts";
@@ -33,13 +33,11 @@ import { launchLabel } from "./launch-label.ts";
 import {
   callerIdOf,
   conversationsIn,
-  delegatedInJoinedRoom,
   delegatedInRoom,
   delegatedInRooms,
   deletableAround,
   type Deletable,
   isUnderCaller,
-  joinedRoomDelegationKey,
   putAwayIn,
   roomDelegationKey,
   roomDelegationKeyOf,
@@ -982,13 +980,9 @@ function useFoldsOfDeletedForgotten(state: AppState) {
   const hostHasListedThem = state.hostRunId !== null;
   useEffect(() => {
     if (!hostHasListedThem) return;
-    const roomDelegationKeys = [
-      ...state.rooms.map(({ id }) => roomDelegationKey(id)),
-      ...joinedRoomsOf(state.machines, state.machineStatuses).map(({ machine, room }) => joinedRoomDelegationKey(machine.id, room.id)),
-      ...state.broughtAgents.map(({ machineId, roomId }) => joinedRoomDelegationKey(machineId, roomId)),
-    ];
+    const roomDelegationKeys = state.rooms.map(({ id }) => roomDelegationKey(id));
     forgetFoldsOfDeleted(state.workspaces, state.workspaceGroups, state.conversations, roomDelegationKeys);
-  }, [hostHasListedThem, state.workspaces, state.workspaceGroups, state.conversations, state.rooms, state.machines, state.machineStatuses, state.broughtAgents]);
+  }, [hostHasListedThem, state.workspaces, state.workspaceGroups, state.conversations, state.rooms]);
 }
 
 function WaitingEdge({ side, hidden, onClick }: { side: "above" | "below"; hidden: HiddenWaiting | null; onClick: () => void }) {
@@ -1159,7 +1153,6 @@ export function Sidebar({
           agentsWaitIn={roomsYourAgentsWaitIn(state)}
           delegated={{
             forRoom: (roomId) => delegatedInRoom(state, roomId),
-            forJoinedRoom: (machineId, roomId) => delegatedInJoinedRoom(state, machineId, roomId),
             opened: openedDelegations,
             renderToggle: (callerKey, under) => <DelegatedToggle callerId={callerKey} under={under} open={openedDelegations.has(callerKey)} hint={hints.roomDelegatedFold} />,
             renderRow: (conversation) => (

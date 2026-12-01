@@ -15,7 +15,7 @@ import { formatNumber, t } from "./i18n/index.ts";
 import { LayoutToggles } from "./LayoutToggles.tsx";
 import { LineIcon } from "./LineIcon.tsx";
 import { machineRemovalAsked, removeMachine } from "./machine-removal.ts";
-import { joinedRoomDelegationKey, roomDelegationKey, showsUnderRoom } from "./navigation.ts";
+import { roomDelegationKey, showsUnderRoom } from "./navigation.ts";
 import { pastelVariables } from "./pastels.ts";
 import type { AppAction, AppState } from "./state.ts";
 import { waitingLabels, type RoomWait } from "./waiting.ts";
@@ -23,7 +23,6 @@ import { waitingLabels, type RoomWait } from "./waiting.ts";
 /** Conversations delegated by agents in a room, shown folded under that room's card just as under a conversation row. */
 export interface RoomDelegatedRows {
   forRoom: (roomId: string) => Conversation[];
-  forJoinedRoom: (machineId: string, roomId: string) => Conversation[];
   opened: ReadonlySet<string>;
   renderToggle: (callerKey: string, under: Conversation[]) => ReactNode;
   renderRow: (conversation: Conversation) => ReactNode;
@@ -364,7 +363,6 @@ function JoinedRoomCard({
   selected,
   broughtAgents,
   agentsWait,
-  delegatedToggle,
   profiles,
   workspaces,
   dispatch,
@@ -375,7 +373,6 @@ function JoinedRoomCard({
   broughtAgents: BroughtAgentHere[];
   /** An agent you brought there waits on you. */
   agentsWait: boolean;
-  delegatedToggle?: ReactNode;
   profiles: Profile[];
   workspaces: Workspace[];
   dispatch: Dispatch<AppAction>;
@@ -406,7 +403,6 @@ function JoinedRoomCard({
           {subline}
         </HintedWhenCutShort>
       </span>
-      {delegatedToggle}
       <ReadingMarks reading={room} />
       <MuteHereToggle joined={joined} />
       <JoinedRoomMenu joined={joined} broughtAgents={broughtAgents} profiles={profiles} dispatch={dispatch} />
@@ -465,7 +461,6 @@ function InvitedRooms({
   selectedJoinedRoom,
   broughtAgents,
   agentsWaitIn,
-  delegated,
   profiles,
   workspaces,
   dispatch,
@@ -476,7 +471,6 @@ function InvitedRooms({
   selectedJoinedRoom: AppState["selectedJoinedRoom"];
   broughtAgents: BroughtAgentHere[];
   agentsWaitIn: ReadonlySet<string>;
-  delegated?: RoomDelegatedRows;
   profiles: Profile[];
   workspaces: Workspace[];
   dispatch: Dispatch<AppAction>;
@@ -491,27 +485,19 @@ function InvitedRooms({
         {words.invited}
       </h3>
       <ul aria-labelledby={heading}>
-        {joinedRooms.map((joined) => {
-          const key = joinedRoomDelegationKey(joined.machine.id, joined.room.id);
-          const under = delegated?.forJoinedRoom(joined.machine.id, joined.room.id) ?? [];
-          const shownUnder = delegated ? under.filter((conversation) => showsUnderRoom(conversation, key, delegated.opened)) : [];
-          return (
-            <Fragment key={`${joined.machine.id}:${joined.room.id}`}>
-              <JoinedRoomCard
-                joined={joined}
-                selected={joined === joinedShown}
-                broughtAgents={broughtAgents}
-                agentsWait={agentsWaitIn.has(joinedRoomKey(joined.machine.id, joined.room.id))}
-                delegatedToggle={delegated?.renderToggle(key, under)}
-                profiles={profiles}
-                workspaces={workspaces}
-                dispatch={dispatch}
-                onOpen={() => onOpenJoinedRoom(joined.machine.id, joined.room.id)}
-              />
-              {shownUnder.map((conversation) => delegated!.renderRow(conversation))}
-            </Fragment>
-          );
-        })}
+        {joinedRooms.map((joined) => (
+          <JoinedRoomCard
+            key={`${joined.machine.id}:${joined.room.id}`}
+            joined={joined}
+            selected={joined === joinedShown}
+            broughtAgents={broughtAgents}
+            agentsWait={agentsWaitIn.has(joinedRoomKey(joined.machine.id, joined.room.id))}
+            profiles={profiles}
+            workspaces={workspaces}
+            dispatch={dispatch}
+            onOpen={() => onOpenJoinedRoom(joined.machine.id, joined.room.id)}
+          />
+        ))}
         {knocks.map(({ machine, knock }) => (
           <KnockCard
             key={`knock:${machine.id}:${knock.roomId}`}
@@ -625,7 +611,6 @@ export function RoomsSection({
           selectedJoinedRoom={selectedJoinedRoom}
           broughtAgents={broughtAgents}
           agentsWaitIn={agentsWaitIn}
-          delegated={delegated}
           profiles={profiles}
           workspaces={workspaces}
           dispatch={dispatch}

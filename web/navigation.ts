@@ -1,6 +1,5 @@
-import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, olderAfterMs, shownAtMost, type ConversationsShown, type Machine, type MachineStatus, type OlderAfter } from "../shared/model.ts";
+import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, olderAfterMs, shownAtMost, type ConversationsShown, type OlderAfter } from "../shared/model.ts";
 import type { Conversation, Workspace } from "../shared/model.ts";
-import type { BroughtAgentHere } from "../shared/brought-agents.ts";
 import type { Room } from "../shared/rooms.ts";
 import { isPutAway } from "../shared/reminders.ts";
 import { CUSTOM_ORDER, inConversationOrder, lastActivityOf, type ConversationOrder } from "../shared/conversation-order.ts";
@@ -14,10 +13,6 @@ export interface NavigationState {
   selectedConversationId: string | null;
   rooms?: Pick<Room, "id" | "name">[];
   roomConversations?: Pick<Conversation, "id" | "roomId">[];
-  broughtAgents?: Pick<BroughtAgentHere, "machineId" | "roomId" | "conversationId">[];
-  machines?: Pick<Machine, "id" | "asPerson">[];
-  machineStatuses?: Pick<MachineStatus, "machineId" | "rooms">[];
-  broughtShownInRooms?: boolean;
   conversationOrder?: ConversationOrder;
   /** While the pointer is over the list: the times it sorts by, as they were when the pointer got there, so no row moves just as it is clicked. */
   heldTurnTimes?: HeldTurnTimes | null;
@@ -32,42 +27,25 @@ export type HeldTurnTimes = Map<string, Pick<Conversation, "lastMessageAt" | "la
 export const turnTimesOf = (conversations: Conversation[]): HeldTurnTimes =>
   new Map(conversations.map(({ id, lastMessageAt, lastReplyAt }) => [id, { lastMessageAt, lastReplyAt }]));
 
-/** Fold keys in `openedDelegations` for rooms and joined rooms, kept distinct from conversation ids. */
+/** Fold keys in `openedDelegations` for rooms, kept distinct from conversation ids. */
 export const roomDelegationKey = (roomId: string) => `room:${roomId}`;
-export const joinedRoomDelegationKey = (machineId: string, roomId: string) => `joined-room:${machineId}:${roomId}`;
 
-type RoomDelegationLookup = Pick<NavigationState, "rooms" | "roomConversations" | "broughtAgents" | "machines" | "machineStatuses" | "broughtShownInRooms">;
+type RoomDelegationLookup = Pick<NavigationState, "rooms" | "roomConversations">;
 type RoomDelegationState = Pick<NavigationState, "conversations" | "conversationOrder" | "heldTurnTimes"> & RoomDelegationLookup;
-
-function listedJoinedRooms(state: Pick<NavigationState, "machines" | "machineStatuses" | "broughtShownInRooms">) {
-  if (state.broughtShownInRooms === false || !state.machines || !state.machineStatuses) return [];
-  return state.machines
-    .filter(({ asPerson }) => asPerson)
-    .flatMap((machine) => {
-      const status = state.machineStatuses!.find(({ machineId }) => machineId === machine.id);
-      return (status?.rooms ?? []).map((room) => ({ machineId: machine.id, roomId: room.id, name: room.name }));
-    });
-}
 
 function roomOwnerOf(state: RoomDelegationLookup, conversation: Pick<Conversation, "startedBy" | "sideChatOf">) {
   const callerId = callerIdOf(conversation);
   if (callerId === undefined) return null;
-  const roomCaller = state.roomConversations?.find(({ id }) => id === callerId);
-  if (roomCaller?.roomId) {
-    const room = state.rooms?.find(({ id }) => id === roomCaller.roomId);
-    if (room) return { kind: "room" as const, roomId: room.id, name: room.name, key: roomDelegationKey(room.id) };
-  }
-  const brought = state.broughtAgents?.find(({ conversationId }) => conversationId === callerId);
-  if (brought) {
-    const joined = listedJoinedRooms(state).find(({ machineId, roomId }) => machineId === brought.machineId && roomId === brought.roomId);
-    if (joined) return { kind: "joined-room" as const, machineId: joined.machineId, roomId: joined.roomId, name: joined.name, key: joinedRoomDelegationKey(joined.machineId, joined.roomId) };
-  }
-  return null;
+  const roomId = state.roomConversations?.find(({ id }) => id === callerId)?.roomId;
+  if (!roomId) return null;
+  return state.rooms?.find(({ id }) => id === roomId) ?? null;
 }
 
 /** The room's fold key when this conversation was delegated by an agent in a listed room; null otherwise. */
-export const roomDelegationKeyOf = (state: RoomDelegationLookup, conversation: Pick<Conversation, "startedBy" | "sideChatOf">) =>
-  roomOwnerOf(state, conversation)?.key ?? null;
+export const roomDelegationKeyOf = (state: RoomDelegationLookup, conversation: Pick<Conversation, "startedBy" | "sideChatOf">) => {
+  const room = roomOwnerOf(state, conversation);
+  return room ? roomDelegationKey(room.id) : null;
+};
 
 /** The room's name when this conversation was delegated by an agent in a listed room; null otherwise. */
 export const roomNameOfDelegated = (state: RoomDelegationLookup, conversation: Pick<Conversation, "startedBy" | "sideChatOf">) =>
@@ -89,26 +67,12 @@ function orderedVisible(
 
 /** Conversations delegated by agents in an own room, in the user's chosen conversation order. */
 export function delegatedInRoom(state: RoomDelegationState, roomId: string): Conversation[] {
-  return orderedVisible(state, (conversation) => {
-    const owner = roomOwnerOf(state, conversation);
-    return owner?.kind === "room" && owner.roomId === roomId;
-  });
-}
-
-/** Conversations delegated by agents you brought into a listed room of another machine, in the user's chosen order. */
-export function delegatedInJoinedRoom(state: RoomDelegationState, machineId: string, roomId: string): Conversation[] {
-  return orderedVisible(state, (conversation) => {
-    const owner = roomOwnerOf(state, conversation);
-    return owner?.kind === "joined-room" && owner.machineId === machineId && owner.roomId === roomId;
-  });
+  return orderedVisible(state, (conversation) => roomOwnerOf(state, conversation)?.id === roomId);
 }
 
 /** Every conversation delegated by an agent in a listed room, in the order the Rooms section lists them. */
 export function delegatedInRooms(state: RoomDelegationState): Conversation[] {
-  return [
-    ...(state.rooms ?? []).flatMap(({ id }) => delegatedInRoom(state, id)),
-    ...listedJoinedRooms(state).flatMap(({ machineId, roomId }) => delegatedInJoinedRoom(state, machineId, roomId)),
-  ];
+  return (state.rooms ?? []).flatMap(({ id }) => delegatedInRoom(state, id));
 }
 
 /** A conversation delegated from a room shows under that room while its fold is open, or while it waits for the user. */
