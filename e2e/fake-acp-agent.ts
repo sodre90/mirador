@@ -48,8 +48,8 @@ import { END_OF_OTHERS_WORDS, ROOM_MESSAGES_HEADING } from "../shared/rooms.ts";
  * `ASYNC TASK` starts a background task the way claude-agent-acp does with its `asyncTasks` capability: a spawn update,
  * a progress beat shortly after, and output lines appended to a file under `FAKE_ACP_TASK_OUTPUT_DIR`; with ` DONE`
  * after it the task completes on its own too, with ` STUCK` a Stop fails on it with an error, and with ` LONG` it
- * completes with a many-line command as its description. The
- * `_session/async_task/stop` request stops one and says so, logging it.
+ * completes with a many-line command as its description, and with ` WORDY` it completes with a several-hundred-line
+ * summary and long output. The `_session/async_task/stop` request stops one and says so, logging it.
  * A room's message reaching it is answered with a look through the room, then the words after the last `SAY ` in the
  * last line, the message it is asked. `CANVAS ` works there too. `PINGPONG ` and two agents' names, another's
  * and its own, tag the other with room_tag and answer `PINGPONG ` with the names swapped, so two agents tag each other
@@ -190,11 +190,15 @@ const tasksThatWillNotStop = new Set<string>();
 
 const LONG_TASK_DESCRIPTION = `cd /work; cat > probe.ts <<'EOF'\n${"const probe = measureEverythingInTheSidebar(); ".repeat(40)}\nEOF\nbun probe.ts`;
 
-async function startAsyncTask(client: acp.AgentContext, sessionId: string, done: boolean, willNotStop = false, description = "sleep 30") {
+const WORDY_TASK_SUMMARY = Array.from({ length: 400 }, (_, line) => `Line ${line + 1} of a very wordy summary`).join("\n");
+
+const WORDY_TASK_OUTPUT = Array.from({ length: 200 }, (_, line) => `Output line ${line + 1}\n`).join("");
+
+async function startAsyncTask(client: acp.AgentContext, sessionId: string, done: boolean, willNotStop = false, description = "sleep 30", summary = "Task completed", firstOutput = "the task started\n") {
   if (!asyncTasksAdvertised) return sayText(client, sessionId, "Nothing to run in the background here.");
   const asyncTaskId = `fake-task-${process.pid}-${++nextAsyncTask}`;
   const outputFilePath = `${taskOutputDir}/async-task-${asyncTaskId}.log`;
-  writeFileSync(outputFilePath, "the task started\n");
+  writeFileSync(outputFilePath, firstOutput);
   asyncTaskStates.set(asyncTaskId, "running");
   if (willNotStop) tasksThatWillNotStop.add(asyncTaskId);
   await taskUpdate(client, sessionId, { sessionUpdate: "async_task_spawned", asyncTaskId, taskType: "shell", description, canStop: true, outputFilePath });
@@ -208,7 +212,7 @@ async function startAsyncTask(client: acp.AgentContext, sessionId: string, done:
       if (asyncTaskStates.get(asyncTaskId) !== "running") return;
       asyncTaskStates.set(asyncTaskId, "completed");
       appendFileSync(outputFilePath, "done sleeping\n");
-      void taskUpdate(client, sessionId, { sessionUpdate: "async_task_state_update", asyncTaskId, state: "completed", summary: "Task completed", outputFilePath });
+      void taskUpdate(client, sessionId, { sessionUpdate: "async_task_state_update", asyncTaskId, state: "completed", summary, outputFilePath });
     }, 900);
   }
   return { stopReason: "end_turn" as const };
@@ -740,6 +744,7 @@ const agentConnection = acp
     if (startsWith(prompt, "NOTICE")) return sendNotices(ctx.client, ctx.params.sessionId);
     if (startsWith(prompt, "ASYNC TASK DONE")) return startAsyncTask(ctx.client, ctx.params.sessionId, true);
     if (startsWith(prompt, "ASYNC TASK LONG")) return startAsyncTask(ctx.client, ctx.params.sessionId, true, false, LONG_TASK_DESCRIPTION);
+    if (startsWith(prompt, "ASYNC TASK WORDY")) return startAsyncTask(ctx.client, ctx.params.sessionId, true, false, "sleep 30", WORDY_TASK_SUMMARY, WORDY_TASK_OUTPUT);
     if (startsWith(prompt, "ASYNC TASK STUCK")) return startAsyncTask(ctx.client, ctx.params.sessionId, false, true);
     if (startsWith(prompt, "ASYNC TASK")) return startAsyncTask(ctx.client, ctx.params.sessionId, false);
     if (startsWith(prompt, "FAIL ")) throw acp.RequestError.internalError(undefined, text.slice("FAIL ".length));
