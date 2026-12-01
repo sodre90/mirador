@@ -88,6 +88,7 @@ import {
   type Room,
   type RoomAnswerEnd,
   type RoomAgent,
+  type RoomAgentEvent,
   type RoomAgentBackground,
   type RoomApproval,
   type RoomAgentModel,
@@ -171,6 +172,8 @@ export interface RoomSessions {
   startAfreshInRoom(conversationId: string, change: { stopsTurn: boolean }): void;
   /** Clears a room agent's ACP context so its next turn starts a fresh session. */
   clearSession?(conversationId: string): void;
+  /** Stops a removed room agent's conversation and releases its session/queue while keeping its saved history. */
+  retireRoomConversation?(conversationId: string): void;
 }
 
 /** A catch-up waiting in an agent's queue: the room message it asks and who asked it. */
@@ -526,16 +529,45 @@ export class RoomService implements RoomRules, TurnListener {
     this.publish(roomId);
   }
 
-  /** An agent taken out of the room goes with its conversation there; one added later starts afresh. */
+  /** An agent taken out of the room keeps its saved conversation and messages, and the room records its removal once. */
   setAgents(roomId: string, profileIds: string[]) {
     const staying = new Set(this.existingProfiles(profileIds));
-    this.existingRoom(roomId)
-      .agents.filter(({ profileId, brought }) => !brought && !staying.has(profileId))
-      .forEach(({ profileId, conversationId }) => {
-        this.agentBackground.delete(agentKey(roomId, profileId));
-        if (conversationId !== null) this.sessions.deleteWithAllItHolds(conversationId);
-      });
+    const room = this.existingRoom(roomId);
+    const removed = room.agents.filter(({ profileId, brought }) => !brought && !staying.has(profileId));
+    const removedInfo = removed.map(({ profileId, conversationId }) => {
+      const profile = this.store.findProfile(profileId);
+      return { profileId, conversationId, agentName: profile?.name ?? AGENT_GONE, harness: profile?.harness };
+    });
+    for (const { profileId, conversationId } of removedInfo) {
+      const key = agentKey(roomId, profileId);
+      this.agentBackground.delete(key);
+      this.coalescedMessages.delete(key);
+      this.clearedBeforeSeq.delete(key);
+      this.lastAskedSeq.delete(key);
+      if (conversationId !== null) {
+        this.introducedOwnConversations.delete(conversationId);
+        this.allowedForTurn.delete(conversationId);
+        this.allowedHostForTurn.delete(conversationId);
+        this.denyPendingHostApprovals((pending) => pending.conversationId === conversationId);
+        this.sessions.retireRoomConversation?.(conversationId);
+      }
+    }
     this.store.setRoomAgents(roomId, [...staying]);
+    if (removedInfo.length > 0) {
+      const updated = this.existingRoom(roomId);
+      const heldForRemoved = this.store
+        .listRoomTasksWaiting(roomId)
+        .filter((task) => this.agentsAsked(task).every((id) => !this.answers(updated, id)));
+      heldForRemoved.forEach((task) => this.declineTask(updated, task));
+      for (const { profileId, agentName, harness } of removedInfo) {
+        this.postAgentEvent(roomId, this.store.ownerId(), {
+          agentId: profileId,
+          agentName,
+          ...(harness && { harness }),
+          event: "removed",
+        });
+      }
+    }
     this.publish(roomId);
     this.waitingChanged(roomId);
   }
@@ -817,7 +849,11 @@ export class RoomService implements RoomRules, TurnListener {
     const room = this.existingRoom(roomId);
     this.denyPendingHostApprovals((pending) => pending.roomId === roomId);
     this.stopBroughtPluginCalls((call) => call.roomId === roomId);
-    room.agents.forEach(({ conversationId }) => conversationId && this.sessions.deleteWithAllItHolds(conversationId));
+    const conversationIds = distinct([
+      ...room.agents.flatMap(({ conversationId }) => (conversationId ? [conversationId] : [])),
+      ...this.store.listRoomConversations(roomId).map(({ id }) => id),
+    ]);
+    conversationIds.forEach((conversationId) => this.sessions.deleteWithAllItHolds(conversationId));
     this.workspaceCalls.endAll((sent) => sent.roomId === roomId);
     for (const [key, activity] of this.broughtActivities) {
       if (activity.roomId === roomId) this.broughtActivities.delete(key);
@@ -1072,13 +1108,31 @@ export class RoomService implements RoomRules, TurnListener {
     }
   }
 
-  /** Its bringer, or the owner, takes the agent out: the tasks it has not answered say so in their threads. */
+  /** Records a single system notice in the room's main timeline when an agent is removed. */
+  private postAgentEvent(roomId: string, personId: string, agentEvent: RoomAgentEvent) {
+    const room = this.store.findRoom(roomId);
+    const authorRole = room?.people.find((person) => person.personId === personId)?.role;
+    const message = this.store.appendRoomMessage({
+      id: crypto.randomUUID(),
+      roomId,
+      at: Date.now(),
+      author: { personId },
+      ...(authorRole && { authorRole }),
+      text: "",
+      tags: [],
+      threadId: null,
+      agentEvent,
+    });
+    this.hub.publishToRoom(roomId, { type: "room.message", message, threads: [] });
+  }
+
+  /** Its bringer, or the owner, takes the agent out, recording its removal once on the main chat. */
   takeAgentOut(roomId: string, agentId: string, personId: string) {
     const room = this.existingRoom(roomId);
     const agent = room.agents.find((each) => each.profileId === agentId && each.brought);
     if (!agent?.brought) throw new HostProblemError({ code: "brought-agent-gone" });
     if (personId !== this.store.ownerId() && agent.brought.personId !== personId) throw new HostProblemError({ code: "room-agent-not-yours" });
-    this.takeOut(room, agent);
+    this.takeOut(room, agent, personId);
     this.publish(roomId);
   }
 
@@ -1765,10 +1819,15 @@ export class RoomService implements RoomRules, TurnListener {
     });
   }
 
-  /** The pages and questions the room's agents (own and brought) made there, oldest first. */
+  /** The pages and questions the room's agents (own, past, and brought) made there, oldest first. */
   canvas(roomId: string): CanvasItem[] {
+    const room = this.existingRoom(roomId);
+    const conversationIds = distinct([
+      ...room.agents.flatMap(({ conversationId }) => (conversationId ? [conversationId] : [])),
+      ...this.store.listRoomConversations(roomId).map(({ id }) => id),
+    ]);
     return [
-      ...this.existingRoom(roomId).agents.flatMap(({ conversationId }) => (conversationId ? this.store.listCanvasItems(conversationId) : [])),
+      ...conversationIds.flatMap((conversationId) => this.store.listCanvasItems(conversationId)),
       ...this.store.listRoomBroughtCanvasItems(roomId),
     ]
       .filter(shownOnRoomCanvas)
@@ -1791,7 +1850,7 @@ export class RoomService implements RoomRules, TurnListener {
     let targetThread: RoomThread | null = existingThread;
     if (replyToMessageId !== undefined) {
       const root = this.store.findRoomMessage(replyToMessageId);
-      if (!root || root.roomId !== room.id || root.threadId !== null || root.workspaceEvent !== undefined) {
+      if (!root || root.roomId !== room.id || root.threadId !== null || root.workspaceEvent !== undefined || root.agentEvent !== undefined) {
         throw new HostProblemError({ code: "room-message-misaddressed" });
       }
       const existingHuman = this.store.listRoomThreads(room.id).find((each) => each.messageId === root.id && isHumanThread(each));
@@ -1890,6 +1949,7 @@ export class RoomService implements RoomRules, TurnListener {
     const asked = this.askedIn(conversationId, turnSeq);
     const thread = asked && this.threadOf(asked, conversation.profileId);
     if (!room || !asked || !thread) return;
+    if (!room.agents.some((agent) => agent.conversationId === conversationId)) return;
     const turn = this.store.listEventsFrom(conversationId, turnSeq);
     const reply = replyOf(turn);
     const ended = cutShortByRestart && reply.ended !== "finished" ? "stopped" : reply.ended;
@@ -2265,7 +2325,9 @@ export class RoomService implements RoomRules, TurnListener {
     this.store.roomsOf(personId).forEach(({ id }) => this.takeOutAgentsOf(id, personId));
   }
 
-  private takeOut(room: Room, agent: RoomAgent) {
+  private takeOut(room: Room, agent: RoomAgent, actorId = this.store.ownerId()) {
+    const agentName = this.nameOf({ profileId: agent.profileId });
+    const harness = agent.brought?.harness;
     this.agentBackground.delete(agentKey(room.id, agent.profileId));
     for (const [turnId, active] of this.activeBroughtFollowups) {
       if (active.roomId === room.id && active.agentId === agent.profileId) this.activeBroughtFollowups.delete(turnId);
@@ -2286,10 +2348,6 @@ export class RoomService implements RoomRules, TurnListener {
           (this.agentsAsked(task).includes(agent.profileId) && this.agentsAsked(task).every((id) => id === agent.profileId || !this.answers(room, id))),
       );
     heldForOrBy.forEach((task) => this.declineTask(room, task));
-    this.store.roomBroughtTasksOfAgent(room.id, agent.profileId).forEach(({ messageId }) => {
-      const asked = this.store.findRoomMessage(messageId);
-      if (asked) this.postEnding(asked, agent.profileId, "taken-out");
-    });
     this.endsInWorkspace(room.id, agent.profileId);
     this.clearBroughtActivity(room.id, agent.profileId);
     for (const step of this.store.finishBroughtToolSteps(room.id, agent.profileId, "failed")) {
@@ -2306,6 +2364,12 @@ export class RoomService implements RoomRules, TurnListener {
     }
     this.store.removeBroughtAgent(room.id, agent.profileId);
     this.sandboxes.broughtAgentLeft(roomSandbox(room.id), agent.profileId);
+    this.postAgentEvent(room.id, actorId, {
+      agentId: agent.profileId,
+      agentName,
+      ...(harness && { harness }),
+      event: "removed",
+    });
     if (agent.brought?.workspace !== undefined || heldForOrBy.length > 0) this.waitingChanged(room.id);
   }
 
@@ -2650,12 +2714,29 @@ export class RoomService implements RoomRules, TurnListener {
   }
 
   /** The role the host knows a message's author by, and their name, as agents are told them. */
-  private readonly authorOf: AuthorOf = (message) => ({ role: authorRoleOf(message, this.store.ownerId()), name: this.nameOf(message.author) });
+  private readonly authorOf: AuthorOf = (message) => ({ role: authorRoleOf(message, this.store.ownerId()), name: this.nameOf(message.author, message.roomId) });
 
-  private nameOf(author: RoomAuthor): string {
-    if (writtenByAgent(author)) return this.store.findProfile(author.profileId)?.name ?? this.broughtAgentNamed(author.profileId) ?? AGENT_GONE;
+  private nameOf(author: RoomAuthor, roomId?: string): string {
+    if (writtenByAgent(author)) {
+      return (
+        this.store.findProfile(author.profileId)?.name ??
+        this.broughtAgentNamed(author.profileId) ??
+        (roomId !== undefined ? this.removedAgentNamed(roomId, author.profileId) : undefined) ??
+        AGENT_GONE
+      );
+    }
     const person = this.store.listPeople().find(({ id }) => id === author.personId);
     return author.personId === this.store.ownerId() ? person?.name || OWNER_WITHOUT_A_NAME : personGoesBy(person, PERSON_WITHOUT_A_NAME);
+  }
+
+  private removedAgentNamed(roomId: string, agentId: string): string | undefined {
+    const messages = this.store.listRoomMessages(roomId);
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]!;
+      if (message.agentEvent?.agentId === agentId) return message.agentEvent.agentName;
+      if (message.workspaceEvent?.agentId === agentId) return message.workspaceEvent.agentName;
+    }
+    return undefined;
   }
 
   private broughtAgentNamed(agentId: string): string | undefined {

@@ -26,12 +26,16 @@ type View<K extends ServerMessage["type"]> = (message: Extract<ServerMessage, { 
 export const conversationStandIn = (roomId: string, profileId: string, conversationId: string) =>
   `${agentStandIn(roomId, profileId)}/${new Bun.CryptoHasher("sha256").update(conversationId).digest("hex").slice(0, 16)}`;
 
-/** The conversation a room agent works in now, by the stand-in the person knows it by, in a room where they read the agents' work; null for any other. */
-export function conversationBehindStandIn(store: Pick<Store, "roomsOf">, personId: string, standIn: string): string | null {
+/** The conversation of a room agent (active or previously removed), by the stand-in the person knows it by, in a room where they read the agents' work; null for any other. */
+export function conversationBehindStandIn(store: Pick<Store, "roomsOf" | "listRoomConversations">, personId: string, standIn: string): string | null {
   const watched = store
     .roomsOf(personId)
     .filter((room) => seesAgentsWorkIn(room, personId))
-    .flatMap((room) => room.agents.flatMap(({ profileId, conversationId }) => (conversationId !== null && conversationStandIn(room.id, profileId, conversationId) === standIn ? [conversationId] : [])));
+    .flatMap((room) => {
+      const fromAgents = room.agents.flatMap(({ profileId, conversationId }) => (conversationId !== null ? [[conversationId, profileId] as const] : []));
+      const fromSaved = store.listRoomConversations(room.id).flatMap(({ id, profileId }) => (profileId !== null ? [[id, profileId] as const] : []));
+      return [...fromAgents, ...fromSaved].flatMap(([conversationId, profileId]) => (conversationStandIn(room.id, profileId, conversationId) === standIn ? [conversationId] : []));
+    });
   return watched[0] ?? null;
 }
 
@@ -292,7 +296,7 @@ const NO_APPS_VIEW: PersonViewApps = { installed: () => [], roomsHoldingDocument
  * approver there, as made for them; nothing else. A message type missing here does not compile.
  */
 export function personView(
-  store: PeopleSeen & Pick<Store, "findRoom" | "listProfiles" | "findConversation" | "findRoomThread" | "findRoomBroughtCanvasItem">,
+  store: PeopleSeen & Pick<Store, "findRoom" | "listProfiles" | "findConversation" | "listRoomConversations" | "findRoomThread" | "findRoomBroughtCanvasItem">,
   canvasViewsOf: () => Record<string, string> = () => ({}),
   apps: PersonViewApps = NO_APPS_VIEW,
 ): ShownToPerson {
@@ -334,13 +338,17 @@ export function personView(
 
   const agentsOf = (rooms: Room[]) => agentsOfRooms(store, rooms);
 
-  /** The agents' conversations of the room whose work the person reads there, each by its real id with its stand-in. */
-  const watchedIn = (room: Room, personId: string) =>
-    new Map(
-      seesAgentsWorkIn(room, personId)
-        ? room.agents.flatMap(({ profileId, conversationId }) => (conversationId === null ? [] : [[conversationId, conversationStandIn(room.id, profileId, conversationId)] as const]))
-        : [],
-    );
+  /** The agents' conversations of the room whose work the person reads there (including those of removed agents whose history is kept), each by its real id with its stand-in. */
+  const watchedIn = (room: Room, personId: string) => {
+    if (!seesAgentsWorkIn(room, personId)) return new Map<string, string>();
+    const entries: [string, string][] = [
+      ...room.agents.flatMap(({ profileId, conversationId }): [string, string][] => (conversationId === null ? [] : [[conversationId, conversationStandIn(room.id, profileId, conversationId)]])),
+      ...store
+        .listRoomConversations(room.id)
+        .flatMap(({ id, profileId }): [string, string][] => (profileId === null ? [] : [[id, conversationStandIn(room.id, profileId, id)]])),
+    ];
+    return new Map(entries);
+  };
 
   /** A conversation an agent works in now, by its stand-in and room, in a room where the person reads the agents' work; null for any other. */
   const watched = (conversationId: string, socket: SocketData) => {
@@ -412,7 +420,9 @@ export function personView(
   const timelineCanvasSeen = (roomId: string, items: CanvasItem[]) => {
     const agents = store.findRoom(roomId)?.agents ?? [];
     return items.flatMap((item) => {
-      const profileId = agents.find(({ conversationId }) => conversationId === item.conversationId)?.profileId;
+      const activeProfileId = agents.find(({ conversationId }) => conversationId === item.conversationId)?.profileId;
+      const saved = activeProfileId === undefined ? store.findConversation(item.conversationId) : undefined;
+      const profileId = activeProfileId ?? (saved?.roomId === roomId && saved.profileId !== null ? saved.profileId : undefined);
       if (profileId !== undefined) return [canvasItemSeen(item, roomId, profileId)];
       return item.conversationId.startsWith(`${roomId}/`) ? [item] : [];
     });

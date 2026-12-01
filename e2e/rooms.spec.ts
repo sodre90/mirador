@@ -236,9 +236,10 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     };
 
     await removeAgent("Builder");
+    await expect(page.locator('.room-event-entry[data-agent-event="removed"] .room-event-text')).toHaveText(["Builder was removed from the room"]);
 
     await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
-    const goneThread = page.getByRole("complementary", { name: "Thread" });
+    const goneThread = page.getByRole("complementary", { name: "Thread of Builder" });
     await expect(goneThread).toBeVisible();
     await expect(goneThread.locator(".message.agent")).toHaveText([
       "Shipped it",
@@ -268,11 +269,13 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     await page.locator(".room-header .room-threads-button").click();
     const threadsPanel = page.getByRole("complementary", { name: "Threads" });
     await expect(threadsPanel.locator(".room-threads-card")).toHaveCount(3);
-    await threadsPanel.locator(".room-threads-card", { hasText: "An agent no longer in the room" }).first().click();
+    await expect(threadsPanel).not.toContainText("An agent no longer in the room");
+    await threadsPanel.locator(".room-threads-card", { hasText: "Builder" }).first().click();
     await expect(goneThread).toBeVisible();
     await goneThread.getByRole("button", { name: "Close thread" }).click();
 
     await removeAgent("Reviewer");
+    await expect(page.locator('.room-event-entry[data-agent-event="removed"]')).toHaveCount(2);
     await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     await expect(goneThread).toBeVisible();
     await expect(goneThread.locator(".message.agent")).toHaveText([

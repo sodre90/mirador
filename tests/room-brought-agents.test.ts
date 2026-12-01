@@ -434,15 +434,22 @@ describe("a brought agent's answer is its bringer's word", () => {
 });
 
 describe("taking a brought agent out", () => {
-  test("its bringer or the owner takes it out, nobody else, and the tasks it has not answered say so", () => {
+  test("its bringer or the owner takes it out, nobody else, and records one main-chat removal notice instead of per-task endings", () => {
     const { rooms, room, ownerId, miaArrives, posted, agentOf, store } = roomWithMia();
     miaArrives();
     const agentId = rooms.bringAgent(room.id, "m1", "Coder", "claude");
     rooms.write(room.id, ownerId, "@Coder (Mia) fix it", [agentId], null);
+    rooms.write(room.id, ownerId, "@Coder (Mia) also this", [agentId], null);
     expect(refusal(() => rooms.takeAgentOut(room.id, agentId, "g1"))).toBe("room-agent-not-yours");
     rooms.takeAgentOut(room.id, agentId, ownerId);
     expect(agentOf(agentId)).toBeUndefined();
-    expect(posted().at(-1)).toMatchObject({ author: { profileId: agentId }, ended: "taken-out" });
+    const removed = posted().filter((message) => message.agentEvent !== undefined);
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toMatchObject({
+      threadId: null,
+      agentEvent: { agentId, agentName: "Coder (Mia)", harness: "claude", event: "removed" },
+    });
+    expect(posted().some((message) => message.ended === "taken-out")).toBe(false);
     expect(store.roomBroughtTasksOf("m1")).toEqual([]);
     expect(refusal(() => rooms.takeAgentOut(room.id, agentId, "m1"))).toBe("brought-agent-gone");
   });

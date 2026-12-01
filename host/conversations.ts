@@ -1622,6 +1622,36 @@ export class ConversationService {
     void runtime.turnEnded?.then(() => this.startAfresh(conversationId));
   }
 
+  /** Stops a removed room agent's conversation, releasing its session, queue, and waiting prompts while keeping its chat saved. */
+  retireRoomConversation(conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) return;
+    this.takeQueuedRoomPrompts(conversationId);
+    this.stopWaitingForUser(conversationId);
+    this.asyncTasks.forget(conversationId);
+    this.jobWaits.forget(conversationId);
+    this.notifyBackground(conversationId);
+    this.promptCacheKeepAlive.disarm(conversationId);
+    this.networkAsks.conversationsLeft([conversationId]);
+    const runtime = this.runtimes.get(conversationId);
+    if (runtime?.running) {
+      this.stopTurnUnderOldSetup(conversationId);
+      void runtime.turnEnded?.then(() => this.clearRetiredSession(conversationId));
+    } else {
+      this.clearRetiredSession(conversationId);
+    }
+  }
+
+  private clearRetiredSession(conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    if (this.stopping || !conversation) return;
+    this.leaveProcess(conversationId);
+    if (conversation.acpSessionId !== null) {
+      this.forgetContextUsage(conversationId);
+      this.save({ ...conversation, acpSessionId: null });
+    }
+  }
+
   /**
    * A workspace's own conversations that went into its sandbox or out of it, or whose sandbox changed, leave the
    * processes they ran on, in the sandbox or on this computer, at once, or, at work, once their turn ends; one at work

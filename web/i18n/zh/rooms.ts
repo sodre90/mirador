@@ -47,7 +47,7 @@ export const rooms: Messages["rooms"] = {
   removeArmed: "确定移除？",
   removePerson: (person) => `移除 ${person}`,
   removePersonArmedHint: "再次点击。移出最后一个房间后，对方的设备会被登出。",
-  removeAgentArmedHint: "再次点击。它在房间里的对话会被删除。",
+  removeAgentArmedHint: "再次点击。它之前的对话会保留在房间里。",
   addPerson: "添加你以前让进来过的人",
   addAgent: "添加 Agent",
   inviteSomeone: "邀请某人",
@@ -710,6 +710,7 @@ export const rooms: Messages["rooms"] = {
     declined: (person, agent) => `${person} 拒绝了 ${agent} 在这个房间的工作区里工作`,
     revoked: (person, agent) => `${person} 收回了 ${agent} 对这个房间工作区的使用`,
   },
+  agentRemoved: (agent) => `${agent} 已移出房间`,
   worksInOwnWorkspaceOf: (person) => `在 ${person} 的工作区里工作`,
   workspaceScope: {
     room: "房间工作区",

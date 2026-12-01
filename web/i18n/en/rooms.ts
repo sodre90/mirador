@@ -59,7 +59,7 @@ export const rooms = {
   removeArmed: "Remove for good?",
   removePerson: (person: string) => `Remove ${person}`,
   removePersonArmedHint: "Click again. Taken out of their last room, their devices are signed out.",
-  removeAgentArmedHint: "Click again. Its conversation in the room is deleted.",
+  removeAgentArmedHint: "Click again. Its previous chat stays in the room.",
   addPerson: "Add someone you let in before",
   addAgent: "Add an agent",
   inviteSomeone: "Invite someone",
@@ -739,6 +739,7 @@ export const rooms = {
     declined: (person: string, agent: string) => `${person} declined ${agent} from working in this room's workspace`,
     revoked: (person: string, agent: string) => `${person} took this room's workspace away from ${agent}`,
   } satisfies Record<RoomWorkspaceDecision, (person: string, agent: string) => string>,
+  agentRemoved: (agent: string) => `${agent} was removed from the room`,
   worksInOwnWorkspaceOf: (person: string) => `Works in ${person}'s workspace`,
   workspaceScope: {
     room: "Room workspace",

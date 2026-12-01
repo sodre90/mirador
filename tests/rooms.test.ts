@@ -37,6 +37,7 @@ import {
   eventsAnswering,
   turnOnMessageBegunAt,
   firstReachingTheAgent,
+  keptFromAgents,
   messagesOfThread,
   framedMessage,
   quotedInRoom,
@@ -140,6 +141,7 @@ function machineWithRooms(dataDir = mkdtempSync(join(tmpdir(), "room-data-")), h
   hub.add(page as unknown as BrowserSocket);
   const sent: Sent[] = [];
   const deleted: string[] = [];
+  const retired: string[] = [];
   const waiting = new Map<string, WaitingPermission[]>();
   const answered: { conversationId: string; permissionId: string; allowed: boolean }[] = [];
   const presetsFollowed: string[] = [];
@@ -178,6 +180,7 @@ function machineWithRooms(dataDir = mkdtempSync(join(tmpdir(), "room-data-")), h
     followRoomPreset: async (conversationId) => void presetsFollowed.push(conversationId),
     followRoomAgentModel: async (conversationId) => void modelsFollowed.push(conversationId),
     startAfreshInRoom: (conversationId, { stopsTurn }) => void startedAfresh.push({ conversationId, stopsTurn }),
+    retireRoomConversation: (conversationId) => void retired.push(conversationId),
   };
   const clock = { now: Date.UTC(2026, 10, 20, 9) };
   const notifications = { notify: (conversationId: string, reason: NotificationReason) => void notified.push({ conversationId, reason }), roomTaskHeld: () => {} };
@@ -238,6 +241,7 @@ function machineWithRooms(dataDir = mkdtempSync(join(tmpdir(), "room-data-")), h
     ownerId,
     sent,
     deleted,
+    retired,
     received,
     posted,
     turnOn,
@@ -2714,5 +2718,62 @@ describe("room agent background jobs and tasks", () => {
     expect(reintroduced).not.toContain("old main task");
     expect(reintroduced).not.toContain("untagged pre-clear thread note");
     expect(first.id).not.toBe(afterMain.id);
+  });
+
+  test("removing an agent saves its previous chat, clears pending work, ignores late turn ends, and posts one main-chat notice", () => {
+    const { store, rooms, room, ownerId, deleted, retired, posted, answer, turnOn, endTurn, conversationOf } = machineWithRooms();
+    const first = rooms.write(room.id, ownerId, "@Builder build feature", ["p1"], null);
+    const builderId = conversationOf("p1");
+    answer(builderId, "Built it.");
+    store.saveCanvasItem({
+      id: "canvas-1",
+      conversationId: builderId,
+      kind: "show",
+      title: "Architecture",
+      html: "<p>diagram</p>",
+      status: "shown",
+      createdAt: 100,
+      updatedAt: 100,
+      madeInRoom: { answering: first.id, afterSeq: first.seq },
+    });
+    const threadId = rooms.timeline(room.id).threads[0]!.id;
+    const queued1 = rooms.write(room.id, ownerId, "@Builder first unanswered", ["p1"], threadId);
+    const queued2 = rooms.write(room.id, ownerId, "@Builder second unanswered", ["p1"], threadId);
+    const turnSeq = turnOn(builderId, queued1.id);
+    expect(workPending(rooms.timeline(room.id), store.findRoom(room.id)!.agents)).toHaveLength(2);
+
+    rooms.setAgents(room.id, ["p2"]);
+
+    // Previous conversation and its canvas items stay saved instead of being deleted.
+    expect(deleted).toEqual([]);
+    expect(retired).toEqual([builderId]);
+    expect(store.findConversation(builderId)).toBeDefined();
+    expect(rooms.canvas(room.id).map(({ id }) => id)).toEqual(["canvas-1"]);
+
+    // Pending work for the removed agent vanishes immediately even with multiple unanswered messages.
+    expect(workPending(rooms.timeline(room.id), store.findRoom(room.id)!.agents)).toEqual([]);
+
+    // Exactly one system notice appears on the main chat when the agent is removed.
+    const removalEvents = rooms.timeline(room.id).messages.filter((message) => message.agentEvent !== undefined);
+    expect(removalEvents).toHaveLength(1);
+    expect(removalEvents[0]).toMatchObject({
+      threadId: null,
+      text: "",
+      agentEvent: { agentId: "p1", agentName: "Builder", harness: "opencode", event: "removed" },
+    });
+    expect(keptFromAgents(removalEvents[0]!)).toBe(true);
+    expect(() => rooms.write(room.id, ownerId, "reply to notice", [], null, undefined, removalEvents[0]!.id)).toThrow(HostProblemError);
+
+    // A late turnEnded from the stopped retired conversation does not post a spurious reply.
+    const postedBefore = posted().length;
+    endTurn(builderId, turnSeq, "Late cancelled output");
+    expect(posted()).toHaveLength(postedBefore);
+
+    // Unread count ignores the removal notice.
+    expect(store.countRoomUnread(room.id, "m1", queued2.seq).unread).toBe(0);
+
+    // Deleting the room cleans up the saved archived conversation too.
+    rooms.delete(room.id);
+    expect(deleted).toContain(builderId);
   });
 });

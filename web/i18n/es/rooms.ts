@@ -48,7 +48,7 @@ export const rooms: Messages["rooms"] = {
   removeArmed: "¿Quitar para siempre?",
   removePerson: (person) => `Quitar a ${person}`,
   removePersonArmedHint: "Haz clic de nuevo. Fuera de su última sala, sus dispositivos cierran sesión.",
-  removeAgentArmedHint: "Haz clic de nuevo. Su conversación en la sala se elimina.",
+  removeAgentArmedHint: "Haz clic de nuevo. Su conversación anterior se queda en la sala.",
   addPerson: "Agregar a alguien que dejaste entrar antes",
   addAgent: "Agregar un agente",
   inviteSomeone: "Invitar a alguien",
@@ -726,6 +726,7 @@ export const rooms: Messages["rooms"] = {
     declined: (person, agent) => `${person} no dejó que ${agent} trabajara en el espacio de trabajo de esta sala`,
     revoked: (person, agent) => `${person} le retiró el espacio de trabajo de esta sala a ${agent}`,
   },
+  agentRemoved: (agent) => `Se quitó a ${agent} de la sala`,
   worksInOwnWorkspaceOf: (person) => `Trabaja en el espacio de trabajo de ${person}`,
   workspaceScope: {
     room: "Espacio de la sala",

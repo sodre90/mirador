@@ -47,7 +47,7 @@ export const rooms: Messages["rooms"] = {
   removeArmed: "Végleg eltávolítod?",
   removePerson: (person) => `${person} eltávolítása`,
   removePersonArmedHint: "Kattints újra. Ha az utolsó szobájából veszed ki, a készülékei kijelentkeznek.",
-  removeAgentArmedHint: "Kattints újra. A szobabeli beszélgetése törlődik.",
+  removeAgentArmedHint: "Kattints újra. A korábbi beszélgetése megmarad a szobában.",
   addPerson: "Valaki, akit korábban már beengedtél",
   addAgent: "Ágens hozzáadása",
   inviteSomeone: "Valaki meghívása",
@@ -724,6 +724,7 @@ export const rooms: Messages["rooms"] = {
     declined: (person, agent) => `${person} nem engedte be a szoba munkaterületére: ${agent}`,
     revoked: (person, agent) => `${person} elvette a szoba munkaterületét tőle: ${agent}`,
   },
+  agentRemoved: (agent) => `${agent} eltávolítva a szobából`,
   worksInOwnWorkspaceOf: (person) => `${person} munkaterületén dolgozik`,
   workspaceScope: {
     room: "Szoba munkaterülete",

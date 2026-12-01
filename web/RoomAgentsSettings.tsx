@@ -83,7 +83,7 @@ function AgentRow({
   );
 }
 
-/** One agent of the room: what it gets of its environment, and taking it out, which deletes its conversation in the room. */
+/** One agent of the room: what it gets of its environment, and taking it out while keeping its previous chat in the room. */
 function AgentPage({ room, agent, profiles, roomConversations, onBack }: { room: Room; agent: RoomAgent; profiles: Profile[]; roomConversations: Conversation[]; onBack: () => void }) {
   const profile = profiles.find(({ id }) => id === agent.profileId);
   const name = nameOf(profiles, agent.profileId);

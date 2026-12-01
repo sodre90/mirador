@@ -258,6 +258,18 @@ export interface RoomWorkspaceEvent {
   decision: RoomWorkspaceDecision;
 }
 
+/** A change to which agents belong to the room, recorded once in the room's main history. */
+export type RoomAgentEventKind = "removed";
+
+export interface RoomAgentEvent {
+  agentId: string;
+  /** How the room called the agent when it left, kept for history if its profile is deleted or it was brought. */
+  agentName: string;
+  /** Its harness when known, so past messages and threads keep its mark. */
+  harness?: HarnessId;
+  event: RoomAgentEventKind;
+}
+
 export interface RoomReaction {
   /** Unicode emoji (e.g. "👍") or custom room emoji shortcode (e.g. ":partyparrot:"). */
   emoji: string;
@@ -297,6 +309,8 @@ export interface RoomMessage {
   imageIds?: string[];
   /** Only on a history entry recording an approver's decision on a brought agent's access to the room's workspace. */
   workspaceEvent?: RoomWorkspaceEvent;
+  /** Only on a history entry recording an agent leaving the room, kept once in the main timeline. */
+  agentEvent?: RoomAgentEvent;
   /** Only on a thread message someone explicitly shared into the main room timeline. */
   sharedInRoom?: boolean;
   /** Emoji reactions added by people and agents in the room, omitted when empty. */
@@ -519,6 +533,7 @@ export function unanswered({ messages, threads }: RoomTimeline): WorkPending[] {
  */
 export function workPending(timeline: RoomTimeline, agents: RoomAgent[]): WorkPending[] {
   const { messages, threads } = timeline;
+  const present = new Set(agents.map(({ profileId }) => profileId));
   const answeredBy = (message: RoomMessage, profileId: string) => messages.some(({ answers, author }) => answers === message.id && writtenByAgent(author) && author.profileId === profileId);
   const threadFor = (message: RoomMessage, profileId: string) =>
     message.threadId !== null
@@ -530,7 +545,7 @@ export function workPending(timeline: RoomTimeline, agents: RoomAgent[]): WorkPe
     const thread = threadFor(message, profileId);
     return thread ? [{ message, thread, profileId }] : [];
   });
-  const waiting = unanswered(timeline);
+  const waiting = unanswered(timeline).filter(({ profileId }) => present.has(profileId));
   const activeKeys = new Set([...goingOn, ...waiting].map(({ thread, profileId }) => `${thread.id} ${profileId}`));
   const inBackground = agents.flatMap(({ profileId, background }) => {
     if (!background || background.count <= 0) return [];
@@ -629,8 +644,9 @@ export const standsForNoTurn = ({ ended }: RoomMessage) => ended !== undefined &
 
 export const taskWaits = ({ taskHeld }: RoomMessage) => taskHeld === "waiting";
 
-/** No agent reads a task an approver has not allowed, the line that says one was declined, or room workspace approval notices. */
-export const keptFromAgents = (message: RoomMessage) => message.taskHeld !== undefined || standsForNoTurn(message) || message.workspaceEvent !== undefined;
+/** No agent reads a task an approver has not allowed, the line that says one was declined, or room system notices. */
+export const keptFromAgents = (message: RoomMessage) =>
+  message.taskHeld !== undefined || standsForNoTurn(message) || message.workspaceEvent !== undefined || message.agentEvent !== undefined;
 
 /** A person's message counts as a guest's unless the owner, or someone whose role asks the agents, wrote it. */
 const writtenByGuest = ({ author, authorRole }: RoomMessage, ownerId: string | null) => !writtenByAgent(author) && author.personId !== ownerId && !(authorRole !== undefined && asksAgentsAs(authorRole));
@@ -647,13 +663,19 @@ export const readByAgentsOf =
  * after a question, makes an answer of its own. With none posted after, it goes with the last, which an answer written
  * anew in its place keeps the number of.
  */
-export function canvasItemsOfAnswers(messages: RoomMessage[], items: CanvasItem[], conversationOf: (profileId: string) => string | null | undefined): Map<string, CanvasItem[]> {
+export function canvasItemsOfAnswers(
+  messages: RoomMessage[],
+  items: CanvasItem[],
+  conversationOf: (profileId: string) => string | readonly string[] | null | undefined,
+): Map<string, CanvasItem[]> {
   const answers = messages
-    .flatMap((message) => (writtenByAgent(message.author) && message.answers !== undefined && !standsForNoTurn(message) ? [{ ...message, conversationId: conversationOf(message.author.profileId) }] : []))
+    .flatMap((message) => (writtenByAgent(message.author) && message.answers !== undefined && !standsForNoTurn(message) ? [{ ...message, conversations: conversationOf(message.author.profileId) }] : []))
     .toSorted((a, b) => a.seq - b.seq);
+  const holdsConversation = (mapped: string | readonly string[] | null | undefined, conversationId: string) =>
+    Array.isArray(mapped) ? mapped.includes(conversationId) : mapped === conversationId;
   const answerHolding = ({ conversationId, madeInRoom }: CanvasItem) => {
     if (!madeInRoom) return undefined;
-    const toTheMessage = answers.filter((answer) => answer.conversationId === conversationId && answer.answers === madeInRoom.answering);
+    const toTheMessage = answers.filter((answer) => holdsConversation(answer.conversations, conversationId) && answer.answers === madeInRoom.answering);
     return (toTheMessage.find(({ seq }) => seq > madeInRoom.afterSeq) ?? toTheMessage.at(-1))?.id;
   };
   const held = items.map((item) => ({ item, answerId: answerHolding(item) }));

@@ -43,7 +43,7 @@ import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen }
 import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxPluginsIn, sandboxSettingIn, workspaceSandbox, type SandboxFolder, type SandboxKind, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import type { SandboxConnection } from "../shared/sandbox-network.ts";
 import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
-import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthor, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomReaction, type RoomRole, type RoomThread, type RoomWorkspaceEvent, type TaskHeld } from "../shared/rooms.ts";
+import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentEvent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthor, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomReaction, type RoomRole, type RoomThread, type RoomWorkspaceEvent, type TaskHeld } from "../shared/rooms.ts";
 import { isGifContentFilter, isGifProvider, type GifContentFilter, type GifProvider, type GifSearchSettingsRequest, type RecentRoomGif, type RoomGif } from "../shared/room-gifs.ts";
 import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
@@ -413,6 +413,7 @@ const addedColumns = [
   { table: "room_brought_steps", column: "status", definition: "TEXT" },
   { table: "room_messages", column: "image_ids", definition: "TEXT" },
   { table: "room_messages", column: "shared_in_room", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "room_messages", column: "agent_event", definition: "TEXT" },
   { table: "room_brought_tasks", column: "image_ids", definition: "TEXT" },
   { table: "brought_tasks", column: "image_ids", definition: "TEXT" },
 ];
@@ -790,6 +791,7 @@ interface RoomMessageRow {
   gif: string | null;
   image_ids: string | null;
   workspace_event: string | null;
+  agent_event: string | null;
   shared_in_room: number;
 }
 
@@ -819,6 +821,7 @@ const toRoomMessage = (row: RoomMessageRow): RoomMessage => ({
   ...(row.gif !== null && { gif: JSON.parse(row.gif) as RoomGif }),
   ...(row.image_ids !== null && { imageIds: JSON.parse(row.image_ids) as string[] }),
   ...(row.workspace_event !== null && { workspaceEvent: JSON.parse(row.workspace_event) as RoomWorkspaceEvent }),
+  ...(row.agent_event !== null && { agentEvent: JSON.parse(row.agent_event) as RoomAgentEvent }),
   ...(row.shared_in_room === 1 && { sharedInRoom: true }),
 });
 
@@ -1911,6 +1914,14 @@ export class Store {
     this.db.query("UPDATE rooms SET permissions = ? WHERE id = ?").run(permissions, id);
   }
 
+  /** Every conversation created for this room, including those of agents since removed whose history is kept. */
+  listRoomConversations(roomId: string): Conversation[] {
+    return this.db
+      .query("SELECT * FROM conversations WHERE room_id = ? ORDER BY created_at")
+      .all(roomId)
+      .map((row) => toConversation(row as ConversationRow));
+  }
+
   /** The agents of profiles stay in the order they joined; those that stay keep their conversations and what they have read. Agents people brought stay. */
   setRoomAgents(roomId: string, profileIds: string[]) {
     const kept = JSON.stringify(profileIds);
@@ -2262,7 +2273,7 @@ export class Store {
     const author = writtenByAgent(message.author) ? { personId: null, profileId: message.author.profileId } : { personId: message.author.personId, profileId: null };
     this.db
       .query(
-        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, image_ids, workspace_event, shared_in_room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, image_ids, workspace_event, agent_event, shared_in_room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         message.id,
@@ -2284,6 +2295,7 @@ export class Store {
         message.gif ? JSON.stringify(message.gif) : null,
         message.imageIds && message.imageIds.length > 0 ? JSON.stringify(message.imageIds) : null,
         message.workspaceEvent ? JSON.stringify(message.workspaceEvent) : null,
+        message.agentEvent ? JSON.stringify(message.agentEvent) : null,
         message.sharedInRoom ? 1 : 0,
       );
     return { ...message, seq };
@@ -2391,7 +2403,7 @@ export class Store {
     return this.db
       .query(
         `SELECT
-           COUNT(*) FILTER (WHERE (thread_id IS NULL OR answers IS NOT NULL) AND workspace_event IS NULL AND (person_id IS NULL OR person_id != ?2)) AS unread,
+           COUNT(*) FILTER (WHERE (thread_id IS NULL OR answers IS NOT NULL) AND workspace_event IS NULL AND agent_event IS NULL AND (person_id IS NULL OR person_id != ?2)) AS unread,
            COUNT(*) FILTER (WHERE mentions IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(mentions) WHERE json_extract(value, '$.personId') = ?2)) AS mentions
          FROM room_messages WHERE room_id = ?1 AND seq > ?3`,
       )

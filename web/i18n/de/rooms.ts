@@ -48,7 +48,7 @@ export const rooms: Messages["rooms"] = {
   removeArmed: "Endgültig entfernen?",
   removePerson: (person) => `${person} entfernen`,
   removePersonArmedHint: "Klicke erneut. Aus dem letzten Raum entfernt, werden die Geräte der Person abgemeldet.",
-  removeAgentArmedHint: "Klicke erneut. Seine Unterhaltung im Raum wird gelöscht.",
+  removeAgentArmedHint: "Klicke erneut. Seine bisherige Unterhaltung bleibt im Raum.",
   addPerson: "Jemanden hinzufügen, den du schon hereingelassen hast",
   addAgent: "Agenten hinzufügen",
   inviteSomeone: "Jemanden einladen",
@@ -725,6 +725,7 @@ export const rooms: Messages["rooms"] = {
     declined: (person, agent) => `${person} hat ${agent} den Arbeitsbereich dieses Raums verwehrt`,
     revoked: (person, agent) => `${person} hat ${agent} den Arbeitsbereich dieses Raums wieder genommen`,
   },
+  agentRemoved: (agent) => `${agent} wurde aus dem Raum entfernt`,
   worksInOwnWorkspaceOf: (person) => `Arbeitet im Arbeitsbereich von ${person}`,
   workspaceScope: {
     room: "Raum-Arbeitsbereich",
