@@ -12368,8 +12368,15 @@ button.link.more-rows {
   color: var(--faint);
 }
 
+.room-event-mark .line-icon {
+  flex: none;
+  width: calc(14px * var(--font-scale));
+  height: calc(14px * var(--font-scale));
+}
+
 .room-event-body {
   display: flex;
+  flex-direction: row;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;

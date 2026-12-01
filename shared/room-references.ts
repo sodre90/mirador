@@ -1,4 +1,4 @@
-import type { RoomMessage, RoomMessageThreadContext, RoomThread, RoomTimeline, ThreadContextOf } from "./rooms.ts";
+import { isRoomSystemEvent, type RoomMessage, type RoomMessageThreadContext, type RoomThread, type RoomTimeline, type ThreadContextOf } from "./rooms.ts";
 
 export type RoomReferenceKind = "message" | "thread";
 
@@ -112,7 +112,7 @@ export function buildRoomReferenceIndex({ messages, threads }: RoomTimeline): Ro
   const firstMessageByThread = new Map<string, RoomMessage>();
   for (const message of messages) {
     messagesById.set(message.id, message);
-    messagesBySeq.set(message.seq, message);
+    if (!isRoomSystemEvent(message)) messagesBySeq.set(message.seq, message);
     if (message.threadId !== null && !firstMessageByThread.has(message.threadId)) {
       firstMessageByThread.set(message.threadId, message);
     }

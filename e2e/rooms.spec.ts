@@ -236,7 +236,22 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     };
 
     await removeAgent("Builder");
-    await expect(page.locator('.room-event-entry[data-agent-event="removed"] .room-event-text')).toHaveText(["Builder was removed from the room"]);
+    const removedNotice = page.locator('.room-event-entry[data-agent-event="removed"]');
+    await expect(removedNotice.locator(".room-event-text")).toHaveText(["Builder was removed from the room"]);
+    await expect(removedNotice.locator(".room-message-seq")).toHaveCount(0);
+    const removedLayout = await removedNotice.evaluate((entry) => {
+      const body = entry.querySelector(".room-event-body");
+      const text = entry.querySelector(".room-event-text");
+      const time = entry.querySelector(".timestamp");
+      if (!body || !text || !time) return null;
+      const textBox = text.getBoundingClientRect();
+      const timeBox = time.getBoundingClientRect();
+      return {
+        flexDirection: getComputedStyle(body).flexDirection,
+        sameRow: Math.abs(textBox.top - timeBox.top) < 8 && timeBox.left >= textBox.right,
+      };
+    });
+    expect(removedLayout).toEqual({ flexDirection: "row", sameRow: true });
 
     await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     const goneThread = page.getByRole("complementary", { name: "Thread of Builder" });

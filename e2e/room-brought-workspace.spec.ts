@@ -182,7 +182,25 @@ test("Ann lets it in, and it reads the room's workspace, changes a file and runs
   await test.step("let in, it reads a file", async () => {
     await accessCard(ann).getByRole("button", { name: "Let it work here" }).click();
     await expect(accessCard(ann)).toHaveCount(0);
-    await expect(ann.locator('.room-event-entry[data-workspace-decision="allowed"]')).toContainText("Ann let Coder (Mia) work in this room's workspace");
+    const allowedNotice = ann.locator('.room-event-entry[data-workspace-decision="allowed"]');
+    await expect(allowedNotice).toContainText("Ann let Coder (Mia) work in this room's workspace");
+    await expect(allowedNotice.locator(".room-message-seq")).toHaveCount(0);
+    const noticeLayout = await allowedNotice.evaluate((entry) => {
+      const icon = entry.querySelector(".room-event-mark .line-icon");
+      const body = entry.querySelector(".room-event-body");
+      const text = entry.querySelector(".room-event-text");
+      const time = entry.querySelector(".timestamp");
+      if (!icon || !body || !text || !time) return null;
+      const iconBox = icon.getBoundingClientRect();
+      const textBox = text.getBoundingClientRect();
+      const timeBox = time.getBoundingClientRect();
+      return {
+        iconVisible: iconBox.width > 0 && iconBox.height > 0,
+        flexDirection: getComputedStyle(body).flexDirection,
+        sameRow: Math.abs(textBox.top - timeBox.top) < 8 && timeBox.left >= textBox.right,
+      };
+    });
+    expect(noticeLayout).toEqual({ iconVisible: true, flexDirection: "row", sameRow: true });
     await expect(mia.frameLocator('iframe[title="Ann\'s machine"]').locator('.room-event-entry[data-workspace-decision="allowed"]')).toContainText("Ann let Coder (Mia) work in this room's workspace");
     await expect(agentChip(ann)).toHaveAttribute("data-workspace-scope", "room");
     await expect(agentChip(ann)).toHaveAttribute("data-hint", "On Mia's computer · Works in this room's workspace");

@@ -127,6 +127,29 @@ describe("room reference resolution and canonical thread numbers", () => {
     expect(resolvedPiThread?.message.id).toBe("m4");
   });
 
+  test("excludes room system events from #seq references", () => {
+    const withEvents: RoomTimeline = {
+      messages: [
+        msg(1, "", { workspaceEvent: { agentId: "pi", agentName: "Pi (Mia)", decision: "allowed" } }),
+        msg(2, "hello"),
+        msg(3, "", { agentEvent: { event: "removed", agentId: "claude", agentName: "Claude", harness: "claude" } }),
+      ],
+      threads: [],
+    };
+    const eventIndex = buildRoomReferenceIndex(withEvents);
+
+    expect(eventIndex.messagesBySeq.has(1)).toBe(false);
+    expect(eventIndex.messagesBySeq.has(2)).toBe(true);
+    expect(eventIndex.messagesBySeq.has(3)).toBe(false);
+    expect(resolveRoomReference({ kind: "message", seq: 1 }, eventIndex)).toBeNull();
+    expect(resolveRoomReference({ kind: "message", seq: 3 }, eventIndex)).toBeNull();
+    expect(textAroundReferences("See #1, #2, and #3", (seq) => eventIndex.messagesBySeq.has(seq))).toEqual([
+      { text: "See #1, " },
+      { text: "#2", reference: { kind: "message", seq: 2, text: "#2" } },
+      { text: ", and #3" },
+    ]);
+  });
+
   test("frames thread context in catch-ups and room_history and teaches agents the link syntax on introduction", () => {
     const authorOf: AuthorOf = (m) => ("profileId" in m.author ? { role: "agent", name: m.author.profileId } : { role: "owner", name: "Ann" });
     const ctxOf = threadContextOfTimeline(timeline);

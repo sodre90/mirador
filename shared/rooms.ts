@@ -644,9 +644,13 @@ export const standsForNoTurn = ({ ended }: RoomMessage) => ended !== undefined &
 
 export const taskWaits = ({ taskHeld }: RoomMessage) => taskHeld === "waiting";
 
+/** System notices stored in the room timeline (workspace decisions, agent removals) rather than chat messages. */
+export const isRoomSystemEvent = (message: RoomMessage) =>
+  message.workspaceEvent !== undefined || message.agentEvent !== undefined;
+
 /** No agent reads a task an approver has not allowed, the line that says one was declined, or room system notices. */
 export const keptFromAgents = (message: RoomMessage) =>
-  message.taskHeld !== undefined || standsForNoTurn(message) || message.workspaceEvent !== undefined || message.agentEvent !== undefined;
+  message.taskHeld !== undefined || standsForNoTurn(message) || isRoomSystemEvent(message);
 
 /** A person's message counts as a guest's unless the owner, or someone whose role asks the agents, wrote it. */
 const writtenByGuest = ({ author, authorRole }: RoomMessage, ownerId: string | null) => !writtenByAgent(author) && author.personId !== ownerId && !(authorRole !== undefined && asksAgentsAs(authorRole));

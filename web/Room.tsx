@@ -23,6 +23,7 @@ import {
   firstReachingTheAgent,
   isHumanThread,
   isRoomRole,
+  isRoomSystemEvent,
   messagesOfThread,
   quotedInRoom,
   reachedAmong,
@@ -469,7 +470,6 @@ function WorkspaceDecisionEntry({ message, agentsById, highlighted = false }: { 
       <div className="entry-body room-event-body">
         <span className="room-event-text">{words.workspaceDecision[event.decision](personName, agentName)}</span>
         <Timestamp at={message.at} />
-        <span className="room-message-seq">#{message.seq}</span>
       </div>
     </div>
   );
@@ -487,7 +487,6 @@ function AgentEventEntry({ message, highlighted = false }: { message: RoomMessag
       <div className="entry-body room-event-body">
         <span className="room-event-text">{words.agentRemoved(event.agentName)}</span>
         <Timestamp at={message.at} />
-        <span className="room-message-seq">#{message.seq}</span>
       </div>
     </div>
   );
@@ -3082,7 +3081,7 @@ export function RoomView({
     const messageItems: RoomReferenceSuggestion[] = [];
     for (let i = timeline.messages.length - 1; i >= 0; i--) {
       const message = timeline.messages[i]!;
-      if (message.workspaceEvent || message.agentEvent) continue;
+      if (isRoomSystemEvent(message)) continue;
       const inThreadSeq =
         message.threadId !== null && !shownInRoom(message)
           ? referenceIndex.canonicalSeqByThreadId.get(message.threadId)
