@@ -100,6 +100,7 @@ export const rooms: Messages["rooms"] = {
   invitePeople: "Emberek meghívása",
   placeholder: (room) => `Írj ide: ${room}, a @ megjelöl egy ágenst…`,
   followUpPlaceholder: (agent) => `Írj még neki: ${agent}…`,
+  tagToFollowUpPlaceholder: "Jelölj meg egy ágenst @-cal a folytatáshoz…",
   send: "Küldés",
   messageTooLong: (count, most) => `${count} karakter: egy szobaüzenet legfeljebb ${most} karakter lehet.`,
   tagMenu: "A szoba ágensei és emberei",

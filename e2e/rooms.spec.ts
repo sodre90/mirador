@@ -188,6 +188,69 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     await roomComposer(page).fill("");
   });
 
+  await test.step("a thread whose original agent was removed from the room still opens, shows in Threads, and lets you tag a remaining agent", async () => {
+    const removeAgent = async (name: string) => {
+      await page.locator(".room-header:visible").getByRole("button", { name: "Room settings" }).click();
+      const dialog = page.getByRole("dialog", { name: "Room settings" });
+      await dialog.getByRole("tab", { name: "Agents" }).click();
+      await dialog.getByRole("button", { name: `Settings of ${name}` }).click();
+      await dialog.getByRole("button", { name: `Remove ${name}` }).click();
+      await dialog.getByRole("button", { name: `Confirm: Remove ${name}` }).click();
+      await dialog.getByRole("button", { name: "Close" }).click();
+    };
+
+    await removeAgent("Builder");
+
+    await roomEntries(page).filter({ hasText: "Reviewed in thread" }).getByRole("button", { name: "Open thread" }).click();
+    const goneThread = page.getByRole("complementary", { name: "Thread" });
+    await expect(goneThread).toBeVisible();
+    await expect(goneThread.locator(".message.agent")).toHaveText([
+      "Shipped it",
+      "Notes written",
+      "Clamped quote",
+      "Reviewed in thread",
+      "Tagged myself",
+    ]);
+
+    const followUp = goneThread.getByRole("textbox", { name: "Tag an agent with @ to follow up…" });
+    await followUp.fill("@");
+    const tagMenu = goneThread.getByRole("listbox", { name: "Agents and people of the room" });
+    await expect(tagMenu.getByRole("option")).toHaveText(["@Reviewer"]);
+    await tagMenu.getByRole("option", { name: "@Reviewer" }).click();
+    await followUp.pressSequentially("SAY Still open after removal");
+    await followUp.press("Enter");
+    await expect(goneThread.locator(".message.agent")).toHaveText([
+      "Shipped it",
+      "Notes written",
+      "Clamped quote",
+      "Reviewed in thread",
+      "Tagged myself",
+      "Still open after removal",
+    ]);
+    await goneThread.getByRole("button", { name: "Close thread" }).click();
+
+    await page.locator(".room-header .room-threads-button").click();
+    const threadsPanel = page.getByRole("complementary", { name: "Threads" });
+    await expect(threadsPanel.locator(".room-threads-card")).toHaveCount(2);
+    await threadsPanel.locator(".room-threads-card", { hasText: "An agent no longer in the room" }).click();
+    await expect(goneThread).toBeVisible();
+    await goneThread.getByRole("button", { name: "Close thread" }).click();
+
+    await removeAgent("Reviewer");
+    await roomEntries(page).filter({ hasText: "Still open after removal" }).getByRole("button", { name: "Open thread" }).click();
+    await expect(goneThread).toBeVisible();
+    await expect(goneThread.locator(".message.agent")).toHaveText([
+      "Shipped it",
+      "Notes written",
+      "Clamped quote",
+      "Reviewed in thread",
+      "Tagged myself",
+      "Still open after removal",
+    ]);
+    await expect(goneThread.getByRole("textbox")).toHaveCount(0);
+    await goneThread.getByRole("button", { name: "Close thread" }).click();
+  });
+
   await test.step("the room's settings open from its bar, and deleting the room on their General page takes it away", async () => {
     await page.locator(".room-header:visible").getByRole("button", { name: "Room settings" }).click();
     const dialog = page.getByRole("dialog", { name: "Room settings" });

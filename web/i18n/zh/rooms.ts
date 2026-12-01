@@ -100,6 +100,7 @@ export const rooms: Messages["rooms"] = {
   invitePeople: "邀请他人",
   placeholder: (room) => `在 ${room} 中写点什么，@ 标记 Agent…`,
   followUpPlaceholder: (agent) => `继续问 ${agent}…`,
+  tagToFollowUpPlaceholder: "用 @ 标记 Agent 来继续…",
   send: "发送",
   messageTooLong: (count, most) => `${count} 个字符：房间消息最多 ${most} 个字符。`,
   tagMenu: "房间的 Agent 和成员",

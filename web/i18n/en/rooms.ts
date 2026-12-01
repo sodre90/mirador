@@ -112,6 +112,7 @@ export const rooms = {
   invitePeople: "Invite people",
   placeholder: (room: string) => `Write in ${room}, @ tags an agent…`,
   followUpPlaceholder: (agent: string) => `Follow up with ${agent}…`,
+  tagToFollowUpPlaceholder: "Tag an agent with @ to follow up…",
   send: "Send",
   messageTooLong: (count: string, most: string) => `${count} characters: a room message holds at most ${most}.`,
   tagMenu: "Agents and people of the room",
