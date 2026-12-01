@@ -114,12 +114,14 @@ import { alsoReachesIn } from "../shared/sandbox-places.ts";
 import { assertSandboxCanRun, NO_SANDBOX_CONTROL, profileSandboxBlocker, type SandboxControl } from "./sandbox/sandbox-control.ts";
 import { sandboxLeft, sandboxLeftWritableFolders } from "./sandbox/hooks-off.ts";
 import { isRoomWorkspaceAnswer, MOST_BROUGHT_STEP_UPDATES_A_MINUTE, type BroughtStepKind, type RoomBroughtStep, type RoomWorkspaceAnswer, type RoomWorkspaceApproval, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
+import { finishedReasonOf, roomTaskNotificationText } from "../shared/system-notifications.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
 import { firstGraphemes } from "../shared/text-cut.ts";
 import type { RoomAnswerer, RoomQuestionListener } from "./canvas/service.ts";
 import type { RoomRules, TurnListener, WaitingPermission } from "./conversations.ts";
 import type { Hub, SocketData } from "./hub.ts";
 import { SenderLimit } from "./join-requests.ts";
+import { permissionDetailText } from "./pending-requests.ts";
 import { EVENTS_OF_TURNS, roomUsage } from "./room-usage.ts";
 import { RoomWorkspaceCalls, type WorkspaceCallSent, type WorkspaceCallUnderWay } from "./room-workspace/calls.ts";
 import { inRoomsSandbox } from "./room-workspace/sandbox-place.ts";
@@ -1334,7 +1336,8 @@ export class RoomService implements RoomRules, TurnListener {
       };
       this.pendingHostApprovals.set(permissionId, { roomId: room.id, conversationId, profileId, allowanceKey: request.allowanceKey, approval, settle: finish });
       request.signal?.addEventListener("abort", onAbort, { once: true });
-      this.notifications.notify(conversationId, { kind: "permission", tool: request.title });
+      const detail = permissionDetailText(request.title, request.detail);
+      this.notifications.notify(conversationId, { kind: "permission", tool: request.title, ...(detail && { detail }) });
       this.waitingChanged(room.id);
     });
   }
@@ -1509,7 +1512,8 @@ export class RoomService implements RoomRules, TurnListener {
       };
       this.pendingHostApprovals.set(permissionId, { roomId: room.id, conversationId: standIn, profileId: agentId, allowanceKey: request.allowanceKey, approval, settle: finish });
       request.signal?.addEventListener("abort", onAbort, { once: true });
-      this.notifications.roomTaskHeld(room, { kind: "permission", tool: request.title });
+      const detail = permissionDetailText(request.title, request.detail);
+      this.notifications.roomTaskHeld(room, { kind: "permission", tool: request.title, ...(detail && { detail }) });
       this.waitingChanged(room.id);
     });
   }
@@ -1624,7 +1628,8 @@ export class RoomService implements RoomRules, TurnListener {
     const asked = this.askedIn(conversationId, turnSeq);
     const thread = asked && this.threadOf(asked, conversation.profileId);
     if (!room || !asked || !thread) return;
-    const reply = replyOf(this.store.listEventsFrom(conversationId, turnSeq));
+    const turn = this.store.listEventsFrom(conversationId, turnSeq);
+    const reply = replyOf(turn);
     const ended = cutShortByRestart && reply.ended !== "finished" ? "stopped" : reply.ended;
     const finished = ended === "finished";
     const named = finished ? this.tagsFor(namedInTurn, room, asked).filter((profileId) => this.answers(room, profileId)) : [];
@@ -1645,7 +1650,7 @@ export class RoomService implements RoomRules, TurnListener {
     const posted = unfinished ? this.store.rewriteRoomMessage({ ...answer, id: unfinished.id }) : this.store.appendRoomMessage({ ...answer, id: crypto.randomUUID() });
     this.post(posted, passedOn, unfinished?.mentions ?? []);
     passedOn.forEach((profileId) => this.ask(room, profileId, posted, undefined));
-    if (finished && this.writtenByTheOwner(asked)) this.notifications.notify(conversationId, { kind: "finished" });
+    if (finished && this.writtenByTheOwner(asked)) this.notifications.notify(conversationId, finishedReasonOf(turn));
   }
 
   /**
@@ -1915,7 +1920,8 @@ export class RoomService implements RoomRules, TurnListener {
   private holdTask(room: Room, task: RoomMessage, asked: string[]) {
     const agent = room.agents.find(({ profileId, brought }) => !brought && asked.includes(profileId));
     const { role, name } = this.authorOf(task);
-    const waiting = { kind: "permission" as const, ask: { kind: "task" as const, by: name, role } };
+    const text = roomTaskNotificationText(task.text);
+    const waiting = { kind: "permission" as const, ask: { kind: "task" as const, by: name, role, ...(text && { text }) } };
     if (agent) this.notifications.notify(agent.conversationId ?? this.startSession(room, agent.profileId), waiting);
     else this.notifications.roomTaskHeld(room, waiting);
     this.waitingChanged(room.id);

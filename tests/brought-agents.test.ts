@@ -289,7 +289,9 @@ describe("a task a room's machine sends an agent you brought", () => {
     ]);
     expect([...brought.conversationsHoldingTasks()]).toEqual([agent.conversationId!]);
     expect(held).toEqual([agent.conversationId!]);
-    expect(notified).toEqual([{ conversationId: agent.conversationId!, reason: { kind: "permission", ask: { kind: "task", by: "Ann" } } }]);
+    expect(notified).toEqual([
+      { conversationId: agent.conversationId!, reason: { kind: "permission", ask: { kind: "task", by: "Ann", text: "#3 [owner] Ann, 2026-11-20 09:03 UTC: > fix it" } } },
+    ]);
   });
 
   test("says which machine a waiting task came from by the name this computer gives it now", async () => {

@@ -1,10 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { notificationWords } from "../desktop/src/core/desktop-words.ts";
 import { Hub, socketData, type BrowserSocket, type SocketData } from "../host/hub.ts";
+import { askedPermissionOf, permissionDetailOf, permissionDetailText } from "../host/pending-requests.ts";
+import type { StoredEvent } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import type { RoomAlert } from "../shared/room-reading.ts";
 import { BROUGHT_AGENT_ROLE, ROOM_ROLES, type RoomAuthorRole } from "../shared/rooms.ts";
-import { bodyWithWorkspace, joinRequestNotification, pluginNotification, roomNotification, systemNotification, turnEndReason, type NotificationReason, type RoomAsk, type SystemNotification } from "../shared/system-notifications.ts";
+import {
+  bodyWithWorkspace,
+  finishedReasonOf,
+  joinRequestNotification,
+  pluginNotification,
+  roomNotification,
+  roomTaskNotificationText,
+  systemNotification,
+  turnEndReason,
+  type NotificationReason,
+  type RoomAsk,
+  type SystemNotification,
+} from "../shared/system-notifications.ts";
 import { inLanguage } from "../web/notification-text.ts";
 
 const conversation = { id: "c1", title: "Fix the tray menu", titleSetByUser: false };
@@ -24,12 +38,88 @@ describe("system notification text", () => {
       about: { kind: "conversation", reason: { kind: "question", question: "Which layout?" } },
     });
     expect(systemNotification(conversation, "mirador", { kind: "permission", tool: "bun run test" }).body).toBe("Wants permission: bun run test");
+    expect(systemNotification(conversation, "mirador", { kind: "permission", tool: "Bash", detail: "bun run test" }).body).toBe("Wants permission: Bash — bun run test");
+    expect(systemNotification(conversation, "mirador", { kind: "permission", tool: "Run ls", detail: "ls" }).body).toBe("Wants permission: Run ls");
+    expect(systemNotification(conversation, "mirador", { kind: "permission", tool: "Bash", detail: "sh" }).body).toBe("Wants permission: Bash — sh");
     expect(systemNotification(conversation, "mirador", { kind: "permission", tool: null }).body).toBe("Wants permission: a tool");
+    expect(systemNotification(conversation, "mirador", { kind: "permission", tool: null, detail: "bun test" }).body).toBe("Wants permission: a tool — bun test");
     expect(bodyOf({ kind: "permission", ask: { kind: "task", by: "Ann" } })).toBe("Wants permission: a task from Ann");
     expect(bodyOf({ kind: "permission", ask: { kind: "task", by: "Mia", role: "member" } })).toBe("Wants permission: a task of Mia, member");
+    expect(bodyOf({ kind: "permission", ask: { kind: "task", by: "Mia", role: "member", text: "@Builder Build the page" } })).toBe(
+      "Wants permission: a task of Mia, member — @Builder Build the page",
+    );
     expect(bodyOf({ kind: "permission", ask: { kind: "workspace", agent: "Coder (Mia)" } })).toBe("Wants permission: the room's workspace, for Coder (Mia)");
     expect(systemNotification(conversation, "mirador", { kind: "finished" }).body).toBe("Finished, waiting for you");
+    expect(bodyOf({ kind: "finished", reply: "Fixed the race." })).toBe("Finished: Fixed the race.");
+    expect(bodyOf({ kind: "finished", tookMs: 45_000 })).toBe("Finished, waiting for you");
+    expect(bodyOf({ kind: "finished", tookMs: 6 * 60_000 })).toBe("Finished after 6 min");
+    expect(bodyOf({ kind: "finished", filesEdited: 1 })).toBe("Finished · 1 file edited");
+    expect(bodyOf({ kind: "finished", filesEdited: 3, reply: "Fixed the race." })).toBe("Finished · 3 files edited: Fixed the race.");
+    expect(bodyOf({ kind: "finished", tookMs: 65 * 60_000, filesEdited: 3, reply: "Fixed the race." })).toBe("Finished after 1 h 5 min · 3 files edited: Fixed the race.");
     expect(systemNotification(conversation, "mirador", { kind: "error", message: "exited" }).body).toBe("Stopped with an error: exited");
+  });
+
+  test("extracts reply, duration, and edited files from a finished turn's events", () => {
+    const events = ({
+      reply,
+      startedAt,
+      endedAt,
+      filesEdited,
+    }: {
+      reply?: string;
+      startedAt?: number;
+      endedAt: number;
+      filesEdited?: number;
+    }): StoredEvent[] => [
+      { seq: 1, at: startedAt ?? endedAt - 1_000, event: { type: "user-message", text: "go", imageIds: [] } },
+      ...(reply
+        ? [
+            {
+              seq: 2,
+              at: endedAt - 100,
+              event: { type: "acp" as const, update: { sessionUpdate: "agent_message_chunk" as const, content: { type: "text" as const, text: reply } } },
+            },
+          ]
+        : []),
+      { seq: 3, at: endedAt, event: { type: "turn-end", stopReason: "end_turn", ...(startedAt !== undefined && { startedAt }), ...(filesEdited !== undefined && { filesEdited }) } },
+    ];
+
+    expect(finishedReasonOf(events({ endedAt: 10_000, startedAt: 5_000 }))).toEqual({ kind: "finished" });
+    expect(finishedReasonOf(events({ reply: "Line 1\n\nLine 2", startedAt: 0, endedAt: 6 * 60_000, filesEdited: 2 }))).toEqual({
+      kind: "finished",
+      reply: "Line 1 Line 2",
+      tookMs: 6 * 60_000,
+      filesEdited: 2,
+    });
+    expect(finishedReasonOf(events({ reply: "Quick reply", startedAt: 0, endedAt: 30_000, filesEdited: 0 }))).toEqual({
+      kind: "finished",
+      reply: "Quick reply",
+    });
+  });
+
+  test("extracts command, workspace-relative paths, or URLs as permission details without repeating what the title already says", () => {
+    const workspace = "/work/project";
+    const detailFor = (toolCall: Parameters<typeof askedPermissionOf>[0]) => permissionDetailOf(toolCall, askedPermissionOf(toolCall, null), workspace);
+
+    expect(detailFor({ toolCallId: "t1", kind: "execute", title: "Bash", rawInput: { command: "bun test tests/push.test.ts" } })).toBe("bun test tests/push.test.ts");
+    expect(detailFor({ toolCallId: "t2", kind: "execute", title: "Run ls", rawInput: { command: "ls" } })).toBeUndefined();
+    expect(detailFor({ toolCallId: "t3", kind: "execute", title: "Bash", rawInput: { command: "sh" } })).toBe("sh");
+    expect(detailFor({ toolCallId: "t4", kind: "edit", title: "Edit", locations: [{ path: "/work/project/host/server.ts" }] })).toBe("host/server.ts");
+    expect(
+      detailFor({
+        toolCallId: "t5",
+        kind: "edit",
+        title: "Edit",
+        locations: [{ path: "/work/project/host/a.ts" }, { path: "/other/b.ts" }, { path: "/work/project/host/a.ts" }],
+      }),
+    ).toBe("host/a.ts, /other/b.ts");
+    expect(detailFor({ toolCallId: "t6", kind: "edit", title: "Edit notes.md", locations: [{ path: "/work/project/notes.md" }] })).toBeUndefined();
+    expect(detailFor({ toolCallId: "t7", kind: "read", title: "Read", rawInput: { file_path: "/work/project/README.md" } })).toBe("README.md");
+    expect(detailFor({ toolCallId: "t8", kind: "fetch", title: "WebFetch", rawInput: { url: "https://example.com/docs" } })).toBe("https://example.com/docs");
+    expect(permissionDetailText("Run git push", "git push origin main")).toBe("git push origin main");
+    expect(permissionDetailText("Run git push", "git push")).toBeUndefined();
+    expect(roomTaskNotificationText("Line 1\u202E\n\nLine 2")).toBe("Line 1 Line 2");
+    expect(roomTaskNotificationText("   ")).toBeUndefined();
   });
 
   test("keeps the body to one short line", () => {
@@ -170,7 +260,22 @@ describe("a notification in the page's or the desktop app's language", () => {
   test("says why the conversation needs you, and names an untitled one by the default name", () => {
     const untitled = systemNotification({ ...conversation, title: "New conversation" }, "mirador", { kind: "permission", tool: null });
     expect(inLanguage(untitled, hungarian)).toMatchObject({ title: "Új beszélgetés", workspace: "mirador", body: "Engedélyt kér: egy eszköz" });
+    expect(inLanguage(systemNotification(conversation, "mirador", { kind: "permission", tool: "Bash", detail: "bun test" }), hungarian).body).toBe(
+      "Engedélyt kér: Bash — bun test",
+    );
     expect(inLanguage(systemNotification(conversation, "mirador", { kind: "finished" }), hungarian)).toMatchObject({ title: "Fix the tray menu", body: "Kész, rád vár" });
+    expect(
+      inLanguage(systemNotification(conversation, "mirador", { kind: "finished", tookMs: 6 * 60_000, filesEdited: 3, reply: "Javítva." }), hungarian).body,
+    ).toBe("Kész · 6 perc · 3 szerkesztett fájl: Javítva.");
+    expect(
+      inLanguage(systemNotification(conversation, "mirador", { kind: "finished", tookMs: 6 * 60_000, filesEdited: 3, reply: "已修复。" }), notificationWords("zh")).body,
+    ).toBe("已完成 · 用时 6 分钟 · 编辑了 3 个文件：已修复。");
+    expect(
+      inLanguage(systemNotification(conversation, "mirador", { kind: "finished", tookMs: 6 * 60_000, filesEdited: 1, reply: "Fertig." }), notificationWords("de")).body,
+    ).toBe("Fertig nach 6 min · 1 Datei bearbeitet: Fertig.");
+    expect(
+      inLanguage(systemNotification(conversation, "mirador", { kind: "finished", tookMs: 6 * 60_000, filesEdited: 2, reply: "Listo." }), notificationWords("es")).body,
+    ).toBe("Terminó tras 6 min · 2 archivos editados: Listo.");
   });
 
   test("says an error the host described in that language, and one from the agent as it came", () => {
@@ -183,6 +288,7 @@ describe("a notification in the page's or the desktop app's language", () => {
     const inHungarian = (ask: RoomAsk) => inLanguage(systemNotification(conversation, "mirador", { kind: "permission", ask }), hungarian).body;
     expect(inHungarian({ kind: "task", by: "Ann" })).toBe("Engedélyt kér: Ann feladata");
     expect(inHungarian({ kind: "task", by: "Mia", role: "member" })).toBe("Engedélyt kér: Mia feladata (tag)");
+    expect(inHungarian({ kind: "task", by: "Mia", role: "member", text: "@Builder Build" })).toBe("Engedélyt kér: Mia feladata (tag) — @Builder Build");
     expect(inHungarian({ kind: "task", by: "Coder (Mia)", role: "member's agent" })).toBe("Engedélyt kér: Coder (Mia) feladata (tag ágense)");
     expect(inHungarian({ kind: "workspace", agent: "Coder (Mia)" })).toBe("Engedélyt kér: a szoba munkaterülete, Coder (Mia) számára");
   });
@@ -192,11 +298,19 @@ describe("a notification in the page's or the desktop app's language", () => {
     const reasons: NotificationReason[] = [
       { kind: "question", question: `Line one\n${"x".repeat(300)}` },
       { kind: "permission", tool: "bun run test" },
+      { kind: "permission", tool: "Bash", detail: "bun run test" },
+      { kind: "permission", tool: "Run ls", detail: "ls" },
       { kind: "permission", tool: null },
+      { kind: "permission", tool: null, detail: "bun run test" },
       { kind: "permission", ask: { kind: "task", by: "Ann" } },
+      { kind: "permission", ask: { kind: "task", by: "Ann", text: "@Builder Check it" } },
       ...ROOM_AUTHOR_ROLES.map((role): NotificationReason => ({ kind: "permission", ask: { kind: "task", by: "Mia", role } })),
       { kind: "permission", ask: { kind: "workspace", agent: "Coder (Mia)" } },
       { kind: "finished" },
+      { kind: "finished", reply: "All tests pass." },
+      { kind: "finished", tookMs: 6 * 60_000 },
+      { kind: "finished", filesEdited: 1 },
+      { kind: "finished", tookMs: 65 * 60_000, filesEdited: 3, reply: "All tests pass." },
       { kind: "error", message: "exited" },
       { kind: "error", message: "The workspace no longer exists.", problem: { code: "workspace-gone" } },
       { kind: "job-ended", message: "The build ended" },

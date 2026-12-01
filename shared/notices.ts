@@ -1,3 +1,4 @@
+import { englishDuration } from "./duration.ts";
 import { jobWaitEndedNotice } from "./job-waits.ts";
 import { harnessLabels, type HarnessId, type JobWait, type JobWaitEnd } from "./model.ts";
 import { whatWasLeft, type Revert } from "./reverts.ts";
@@ -34,11 +35,6 @@ export const RECAPPED_FROM_MS = 2 * 60 * 1000;
 
 export const turnRecapOf = (endedAt: number, { startedAt, filesEdited = 0 }: { startedAt?: number; filesEdited?: number }): NoticeAbout | null =>
   startedAt !== undefined && endedAt - startedAt >= RECAPPED_FROM_MS ? { kind: "turn-recap", tookMs: endedAt - startedAt, filesEdited } : null;
-
-function englishDuration(milliseconds: number) {
-  const minutes = Math.floor(Math.round(milliseconds / 1000) / 60);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
 
 const englishFilesEdited = (count: number) => (count === 1 ? "1 file edited" : `${count} files edited`);
 

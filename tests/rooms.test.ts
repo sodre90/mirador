@@ -1494,7 +1494,7 @@ describe("telling the owner of a room's answers", () => {
     const turn = turnOnLastSent(builder);
     await callTool(builder, ROOM_TAG_TOOL, { agents: ["Reviewer"] });
     endTurn(builder, turn, "Built. Reviewer, have a look.");
-    expect(notified).toEqual([{ conversationId: builder, reason: { kind: "finished" } }]);
+    expect(notified).toEqual([{ conversationId: builder, reason: { kind: "finished", reply: "Built. Reviewer, have a look." } }]);
     answer(conversationOf("p2"), "Looks good.");
     expect(notified).toHaveLength(1);
   });
@@ -1952,7 +1952,7 @@ describe("a task a person other than the owner asks of a room's agents", () => {
     expect(rooms.tasksWaiting(room.id)).toEqual([waiting]);
     expect(rooms.allTasksWaiting()).toEqual([waiting]);
     expect(lastApprovals()).toEqual({ type: "room.approvals", roomId: room.id, approvals: [], tasks: [waiting], workspace: [] });
-    expect(notified).toEqual([{ conversationId: builder, reason: { kind: "permission", ask: { kind: "task", by: "Mia", role: "member" } } }]);
+    expect(notified).toEqual([{ conversationId: builder, reason: { kind: "permission", ask: { kind: "task", by: "Mia", role: "member", text: "@Builder build it" } } }]);
     expect(problemOf(() => rooms.answerTask(room.id, task.id, "allow", "m1"))).toBe("room-approval-not-yours");
 
     rooms.answerTask(room.id, task.id, "allow", ownerId);

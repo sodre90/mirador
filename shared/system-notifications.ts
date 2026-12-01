@@ -1,19 +1,24 @@
+import { englishDuration } from "./duration.ts";
 import type { HostProblem } from "./host-problems.ts";
-import { isUntitled, type Conversation, type JoinRequest } from "./model.ts";
+import { replyOf } from "./last-words.ts";
+import { isUntitled, type Conversation, type JoinRequest, type StoredEvent } from "./model.ts";
+import { RECAPPED_FROM_MS } from "./notices.ts";
 import type { RoomAlert } from "./room-reading.ts";
 import type { RoomAuthorRole } from "./rooms.ts";
 import { cutWithEllipsis } from "./text-cut.ts";
-import { oneLine } from "./written-text.ts";
+import { oneLine, shownAsWritten } from "./written-text.ts";
 
-/** What waits in a room for your OK that no tool asks for: a task, by whose name and role where the room knows it, or the room's workspace for an agent someone brought. */
 /** What a request for permission asks, where it isn't a tool: a task in a room, a brought agent's call into its workspace, or a place a sandbox's connection waits to reach. */
-export type RoomAsk = { kind: "task"; by: string; role?: RoomAuthorRole } | { kind: "workspace"; agent: string } | { kind: "network"; place: string };
+export type RoomAsk =
+  | { kind: "task"; by: string; role?: RoomAuthorRole; text?: string }
+  | { kind: "workspace"; agent: string }
+  | { kind: "network"; place: string };
 
 /** Why a conversation needs you: everything that makes it your move. */
 export type NotificationReason =
   | { kind: "question"; question: string }
-  | { kind: "permission"; tool?: string | null; ask?: RoomAsk }
-  | { kind: "finished" }
+  | { kind: "permission"; tool?: string | null; detail?: string; ask?: RoomAsk }
+  | { kind: "finished"; reply?: string; tookMs?: number; filesEdited?: number }
   | { kind: "error"; message: string; problem?: HostProblem }
   /** A job the agent left running ended, and its message is for you rather than the agent. */
   | { kind: "job-ended"; message: string }
@@ -46,11 +51,46 @@ export interface SystemNotification {
 }
 
 const BODY_LENGTH = 200;
+const DETAIL_BOUNDARY = /[\s:/\\"'`([{\],.;-]/;
+
+/** Whether a permission's title already names the detail as a whole token or path segment, so repeating it would clutter the notification. */
+export function titleIncludesDetail(title: string, detail: string) {
+  const normalizedTitle = oneLine(title).toLowerCase();
+  const normalizedDetail = oneLine(detail).toLowerCase();
+  if (!normalizedDetail) return true;
+  if (normalizedTitle === normalizedDetail) return true;
+  for (let from = 0; ; ) {
+    const index = normalizedTitle.indexOf(normalizedDetail, from);
+    if (index === -1) return false;
+    const before = index === 0 ? "" : normalizedTitle[index - 1]!;
+    const after = index + normalizedDetail.length === normalizedTitle.length ? "" : normalizedTitle[index + normalizedDetail.length]!;
+    if ((before === "" || DETAIL_BOUNDARY.test(before)) && (after === "" || DETAIL_BOUNDARY.test(after))) return true;
+    from = index + 1;
+  }
+}
+
+/** Tool name plus its command or path detail when the title doesn't already carry it. */
+export function permissionToolText(tool: string | null | undefined, detail: string | undefined, fallbackTool: string) {
+  const name = tool && oneLine(tool) ? tool : fallbackTool;
+  const extra = detail ? oneLine(detail) : "";
+  return extra && !(tool && titleIncludesDetail(tool, extra)) ? `${name} — ${extra}` : name;
+}
 
 function roomAskText(ask: RoomAsk) {
   if (ask.kind === "network") return `to reach ${ask.place}`;
   if (ask.kind === "workspace") return `the room's workspace, for ${ask.agent}`;
-  return ask.role ? `a task of ${ask.by}, ${ask.role}` : `a task from ${ask.by}`;
+  const base = ask.role ? `a task of ${ask.by}, ${ask.role}` : `a task from ${ask.by}`;
+  const text = ask.text ? oneLine(ask.text) : "";
+  return text ? `${base} — ${text}` : base;
+}
+
+function finishedText({ reply, tookMs, filesEdited }: Extract<NotificationReason, { kind: "finished" }>) {
+  const duration = tookMs !== undefined && tookMs >= RECAPPED_FROM_MS ? englishDuration(tookMs) : null;
+  const files = filesEdited !== undefined && filesEdited > 0 ? (filesEdited === 1 ? "1 file edited" : `${filesEdited} files edited`) : null;
+  const snippet = reply ? oneLine(reply) : "";
+  if (!duration && !files && !snippet) return "Finished, waiting for you";
+  const head = [duration ? `Finished after ${duration}` : "Finished", files].filter(Boolean).join(" · ");
+  return snippet ? `${head}: ${snippet}` : head;
 }
 
 function reasonText(reason: NotificationReason) {
@@ -58,9 +98,9 @@ function reasonText(reason: NotificationReason) {
     case "question":
       return `Asks: ${reason.question}`;
     case "permission":
-      return `Wants permission: ${reason.ask ? roomAskText(reason.ask) : reason.tool || "a tool"}`;
+      return `Wants permission: ${reason.ask ? roomAskText(reason.ask) : permissionToolText(reason.tool, reason.detail, "a tool")}`;
     case "finished":
-      return "Finished, waiting for you";
+      return finishedText(reason);
     case "error":
       return `Stopped with an error: ${reason.message}`;
     case "job-ended":
@@ -72,6 +112,30 @@ function reasonText(reason: NotificationReason) {
 
 /** On one line, and short enough for a notification to show it whole. */
 export const notificationBody = (text: string) => cutWithEllipsis(oneLine(text), BODY_LENGTH - 1, BODY_LENGTH);
+
+/** Room task text as a permission notification carries it: visible characters only, on one line, short enough for the notification. */
+export const roomTaskNotificationText = (text: string) => notificationBody(shownAsWritten(text)) || undefined;
+
+/** Details a finished turn's notification carries: what the agent said, how long a longer turn worked, and how many files it edited. */
+export function finishedReasonOf(turn: StoredEvent[]): Extract<NotificationReason, { kind: "finished" }> {
+  const rawReply = replyOf(turn).text;
+  const reply = rawReply ? notificationBody(rawReply) : undefined;
+  const turnEnd = turn.findLast(({ event }) => event.type === "turn-end");
+  const tookMs =
+    turnEnd?.event.type === "turn-end" && turnEnd.event.startedAt !== undefined && turnEnd.at - turnEnd.event.startedAt >= RECAPPED_FROM_MS
+      ? turnEnd.at - turnEnd.event.startedAt
+      : undefined;
+  const filesEdited =
+    turnEnd?.event.type === "turn-end" && turnEnd.event.filesEdited !== undefined && turnEnd.event.filesEdited > 0
+      ? turnEnd.event.filesEdited
+      : undefined;
+  return {
+    kind: "finished",
+    ...(reply && { reply }),
+    ...(tookMs !== undefined && { tookMs }),
+    ...(filesEdited !== undefined && { filesEdited }),
+  };
+}
 
 export const systemNotification = (
   conversation: Pick<Conversation, "id" | "title" | "titleSetByUser">,

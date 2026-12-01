@@ -1,28 +1,47 @@
+import { formatDurationWith, type DurationWords } from "../shared/duration.ts";
+import { RECAPPED_FROM_MS } from "../shared/notices.ts";
 import type { RoomAlert } from "../shared/room-reading.ts";
-import { notificationBody, type NotificationAbout, type NotificationReason, type RoomAsk, type SystemNotification } from "../shared/system-notifications.ts";
+import { notificationBody, permissionToolText, type NotificationAbout, type NotificationReason, type RoomAsk, type SystemNotification } from "../shared/system-notifications.ts";
+import { oneLine } from "../shared/written-text.ts";
 import type { desktop } from "./i18n/en/desktop.ts";
 import { errorText, type ProblemWords } from "./problem-text.ts";
 
 /** The words of a language a notification needs, from the page's dictionaries or the desktop app's. */
 export interface NotificationWords {
   desktop: Pick<typeof desktop, "untitled" | "notifications">;
+  chat: { duration: DurationWords };
   problems: ProblemWords;
 }
 
 function roomAskText(ask: RoomAsk, words: NotificationWords["desktop"]["notifications"]) {
   if (ask.kind === "network") return words.toReach(ask.place);
   if (ask.kind === "workspace") return words.roomWorkspaceFor(ask.agent);
-  return ask.role ? words.taskOf(ask.by, words.authorRoles[ask.role]) : words.taskFrom(ask.by);
+  const base = ask.role ? words.taskOf(ask.by, words.authorRoles[ask.role]) : words.taskFrom(ask.by);
+  const text = ask.text ? oneLine(ask.text) : "";
+  return text ? `${base} — ${text}` : base;
 }
 
-function reasonText(reason: NotificationReason, { desktop: { notifications: words }, problems }: NotificationWords) {
+function finishedText(
+  { reply, tookMs, filesEdited }: Extract<NotificationReason, { kind: "finished" }>,
+  words: NotificationWords["desktop"]["notifications"],
+  durationWords: DurationWords,
+) {
+  const duration = tookMs !== undefined && tookMs >= RECAPPED_FROM_MS ? formatDurationWith(tookMs, durationWords) : null;
+  const files = filesEdited !== undefined && filesEdited > 0 ? words.filesEdited(filesEdited) : null;
+  const snippet = reply ? oneLine(reply) : "";
+  if (!duration && !files && !snippet) return words.finished;
+  const head = [duration ? words.finishedAfter(duration) : words.finishedShort, files].filter(Boolean).join(" · ");
+  return snippet ? words.finishedWithReply(head, snippet) : head;
+}
+
+function reasonText(reason: NotificationReason, { desktop: { notifications: words }, chat: { duration }, problems }: NotificationWords) {
   switch (reason.kind) {
     case "question":
       return words.asks(reason.question);
     case "permission":
-      return words.wantsPermission(reason.ask ? roomAskText(reason.ask, words) : reason.tool || words.aTool);
+      return words.wantsPermission(reason.ask ? roomAskText(reason.ask, words) : permissionToolText(reason.tool, reason.detail, words.aTool));
     case "finished":
-      return words.finished;
+      return finishedText(reason, words, duration);
     case "error":
       return words.stoppedWithError(errorText(reason, problems));
     case "job-ended":

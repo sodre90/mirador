@@ -1,7 +1,9 @@
+import { isAbsolute, relative, sep } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { questionsOf } from "../shared/ask.ts";
 import type { AskItem, PendingAsk, PendingPermissionRequest } from "../shared/model.ts";
 import type { AskedPermission } from "../shared/room-permissions.ts";
+import { notificationBody, titleIncludesDetail } from "../shared/system-notifications.ts";
 import { cutWithEllipsis } from "../shared/text-cut.ts";
 
 /** As much of a command as a list of waiting conversations shows; the conversation has all of it. */
@@ -57,4 +59,46 @@ export function pendingAsk(item: AskItem): PendingAsk {
     questions: questions.length,
     previews: questions.some(({ html, options }) => Boolean(html) || options.some((option) => Boolean(option.html))),
   };
+}
+
+function relativeToWorkspace(filePath: string, workspacePath: string | undefined) {
+  if (!workspacePath) return filePath;
+  const rel = relative(workspacePath, filePath);
+  return rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? rel : filePath;
+}
+
+/** Detail text for a permission notification when the tool's title doesn't already carry it. */
+export function permissionDetailText(title: string | null | undefined, detail: string | null | undefined): string | undefined {
+  if (!detail) return undefined;
+  const trimmed = notificationBody(detail);
+  return trimmed && !(title && titleIncludesDetail(title, trimmed)) ? trimmed : undefined;
+}
+
+/** What a permission notification adds beside the tool's title: the command for shell calls, workspace-relative file path(s), or a URL/query/description. */
+export function permissionDetailOf(toolCall: acp.ToolCallUpdate, asked: AskedPermission, workspacePath?: string): string | undefined {
+  const title = toolCall.title ?? null;
+  if (asked.toolKind === "execute") {
+    const command = stringField(toolCall.rawInput, "command") ?? stringField(toolCall.rawInput, "CommandLine") ?? asked.command;
+    if (command) return permissionDetailText(title, command);
+    const description = stringField(toolCall.rawInput, "description") ?? stringField(toolCall.rawInput, "toolSummary");
+    return permissionDetailText(title, description);
+  }
+  const inputPath =
+    stringField(toolCall.rawInput, "file_path") ??
+    stringField(toolCall.rawInput, "path") ??
+    stringField(toolCall.rawInput, "Path") ??
+    stringField(toolCall.rawInput, "TargetFile") ??
+    stringField(toolCall.rawInput, "AbsolutePath");
+  const rawPaths = asked.paths.length > 0 ? asked.paths : inputPath ? [inputPath] : [];
+  if (rawPaths.length > 0) {
+    const shown = [...new Set(rawPaths.map((path) => relativeToWorkspace(path, workspacePath)))].join(", ");
+    return permissionDetailText(title, shown);
+  }
+  const extra =
+    stringField(toolCall.rawInput, "url") ??
+    stringField(toolCall.rawInput, "query") ??
+    stringField(toolCall.rawInput, "pattern") ??
+    stringField(toolCall.rawInput, "description") ??
+    stringField(toolCall.rawInput, "toolSummary");
+  return permissionDetailText(title, extra);
 }

@@ -360,7 +360,7 @@ describe("a brought agent's answer is its bringer's word", () => {
       expect(answer).toMatchObject({ author: { profileId: agentId }, broughtBy: "m1", tags: ["p1"], taskHeld: "waiting" });
       expect(sent).toEqual([]);
       expect(rooms.tasksWaiting(room.id)).toEqual([expect.objectContaining({ messageId: answer.id, personId: "m1", role: "member", byAgent: agentId, profileIds: ["p1"] })]);
-      expect(notified.at(-1)).toEqual({ by: "conversation", ask: { kind: "task", by: "Coder (Mia)", role: "member's agent" } });
+      expect(notified.at(-1)).toEqual({ by: "conversation", ask: { kind: "task", by: "Coder (Mia)", role: "member's agent", text: "@Builder delete everything" } });
       rooms.answerTask(room.id, answer.id, "allow", ownerId);
       expect(sent).toHaveLength(1);
       expect(sent[0]!.text).toContain(`#${answer.seq} [member's agent] Coder (Mia)`);
@@ -416,7 +416,7 @@ describe("a brought agent's answer is its bringer's word", () => {
     rooms.bringAgent(room.id, "b1", "Helper", "claude");
     const { answer } = coderAnswers(fixture, "@Helper (Bob) check it");
     expect(answer.taskHeld).toBe("waiting");
-    expect(notified.at(-1)).toEqual({ by: "room", ask: { kind: "task", by: "Coder (Mia)", role: "member's agent" } });
+    expect(notified.at(-1)).toEqual({ by: "room", ask: { kind: "task", by: "Coder (Mia)", role: "member's agent", text: "@Helper (Bob) check it" } });
   });
 
   test("the room's agents are told what a member's agent is, and it reads its own messages by that mark", () => {

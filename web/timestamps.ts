@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatDurationWith } from "../shared/duration.ts";
 import { locale, t } from "./i18n/index.ts";
 
 const STORAGE_KEY = "mirador-timestamps";
@@ -33,11 +34,5 @@ const fullTime = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle:
 
 export const formatClockTime = (at: number) => clockTime.format(at);
 
-export function formatDuration(milliseconds: number) {
-  const seconds = Math.max(0, Math.round(milliseconds / 1000));
-  if (seconds < 60) return t.chat.duration.seconds(seconds);
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return t.chat.duration.minutes(minutes);
-  return t.chat.duration.hours(Math.floor(minutes / 60), minutes % 60);
-}
+export const formatDuration = (milliseconds: number) => formatDurationWith(milliseconds, t.chat.duration);
 export const formatFullTime = (at: number) => fullTime.format(at);

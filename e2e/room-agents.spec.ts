@@ -147,7 +147,10 @@ test("a question asked in a room while you look elsewhere notifies, marks the ro
   await expect(page).toHaveTitle("Mirador");
   writeFileSync(go, "");
 
-  await expect.poll(async () => (await notificationsShown(page)).map(({ body }) => body)).toEqual(["project · Asks: Which size?", "project · Finished, waiting for you"]);
+  await expect.poll(async () => (await notificationsShown(page)).map(({ body }) => body)).toEqual([
+    "project · Asks: Which size?",
+    "project · Finished: The question is now showing in the user's browser. Their answer will arrive as their next message. End your turn now without assuming an answer.",
+  ]);
   await expect(roomCard(page, "Sizes")).toHaveAttribute("data-waiting-tone", "decision");
   await expect(page).toHaveTitle("(1) Mirador");
   await clickNotification(page, "project · Asks: Which size?");

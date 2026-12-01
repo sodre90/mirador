@@ -134,7 +134,28 @@ test("questions elsewhere notify, in the browser or else through the desktop app
     await expect.poll(() => api.held).toContain("OK");
     api.answerHeld();
     const bodiesAbout = async (conversationId: string) => (await notificationsShown(page)).filter(({ tag }) => tag === conversationId).map(({ body }) => body);
-    await expect.poll(() => bodiesAbout(first)).toContain("project · Finished, waiting for you");
+    await expect.poll(() => bodiesAbout(first)).toContain("project · Finished: Answered: OK");
+  });
+
+  await test.step("a permission request includes its command or file path, and a finished turn that edited a file says so", async () => {
+    await page.locator(".workspace li:not(.selected) .conversation-title").click();
+    await expect(page).toHaveURL(new RegExp(`#/c/${first}$`));
+    api.hold();
+    await sendMessage(page, `WRITE ${join(host.projectDir, "notes.txt")} hello`);
+    await page.locator(".workspace li:not(.selected) .conversation-title").click();
+    await expect(page).toHaveURL(new RegExp(`#/c/${second}$`));
+    await expect.poll(() => api.held.some((text) => text.startsWith("WRITE "))).toBe(true);
+    api.answerHeld();
+    await expect.poll(() => notificationBodiesAbout(page, first)).toEqual(expect.arrayContaining([expect.stringMatching(/^project · Wants permission: .*notes\.txt/)]));
+    await clickNotification(page, (await notificationBodiesAbout(page, first)).find((body) => body?.includes("notes.txt"))!);
+    await expect(page).toHaveURL(new RegExp(`#/c/${first}$`));
+    api.hold();
+    await page.locator(".timeline:visible .permission.pending button.option-allow_once").click();
+    await page.locator(".workspace li:not(.selected) .conversation-title").click();
+    await expect(page).toHaveURL(new RegExp(`#/c/${second}$`));
+    await expect.poll(() => api.held.length).toBeGreaterThan(0);
+    api.answerHeld();
+    await expect.poll(() => notificationBodiesAbout(page, first)).toEqual(expect.arrayContaining([expect.stringMatching(/^project · Finished · 1 file edited: /)]));
   });
 
   await test.step("in Hungarian, the notification speaks Hungarian, naming an untitled conversation by the Hungarian default", async () => {
@@ -161,7 +182,7 @@ test("a conversation a plugin's tool started stays quiet when its turn ends, whi
   const handedOver = await callCanvasTool(host, caller, "hand_over", { profile: "local", task: "Find the callers" });
   const started = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
   // The plugin passes the task's reply on to the caller, and the turn that answers it is the one that notifies.
-  await expect.poll(() => notificationBodiesAbout(page, caller)).toEqual(["project · Finished, waiting for you"]);
+  await expect.poll(() => notificationBodiesAbout(page, caller)).toEqual([expect.stringMatching(/^project · Finished: Answered: The handed-over task finished: Answered: Find the callers/)]);
   expect(await notificationBodiesAbout(page, started)).toEqual([]);
 
   askInBackground(started, "Which callers count?");
@@ -177,7 +198,7 @@ test("a conversation started by a plugin that doesn't say it tells its caller no
 
   const handedOver = await callCanvasTool(host, caller, "hand_over_untold", { profile: "local", task: "Find the callers" });
   const started = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
-  await expect.poll(() => notificationBodiesAbout(page, started)).toEqual(["project · Finished, waiting for you"]);
+  await expect.poll(() => notificationBodiesAbout(page, started)).toEqual(["project · Finished: Answered: Find the callers"]);
   expect(await notificationBodiesAbout(page, caller)).toEqual([]);
 
   await test.step("dismissing it takes its Done mark, so it no longer counts as waiting once the sidebar hides it", async () => {

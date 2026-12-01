@@ -74,7 +74,7 @@ import type { ConversationChoices, ConversationReply, ConversationUsage, ModelRe
 import { canTryAgain, messageLeftForSandboxSignIn } from "../shared/try-again.ts";
 import { currentActivity, isAgentsNextStep, OpenToolCalls } from "./activity.ts";
 import { editDiffsOf } from "./edit-diff.ts";
-import { askedPermissionOf, pendingAsk, pendingPermission } from "./pending-requests.ts";
+import { askedPermissionOf, pendingAsk, pendingPermission, permissionDetailOf } from "./pending-requests.ts";
 import { allowsMode, askingDefaultModeOf, permissionsRuledByRoom, presetModeOf, type AskedPermission } from "../shared/room-permissions.ts";
 import { END_OF_OTHERS_WORDS, PROFILES_MODEL, type Room, type RoomAgentModel } from "../shared/rooms.ts";
 import { newestWaitingAsk } from "../shared/ask.ts";
@@ -83,7 +83,7 @@ import { openAsText, openWithSystemDefault } from "./system-open.ts";
 import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
-import { turnEndReason, type TurnOutcome } from "../shared/system-notifications.ts";
+import { finishedReasonOf, turnEndReason, type TurnOutcome } from "../shared/system-notifications.ts";
 import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, staysOnItsAgent } from "../shared/agent-moves.ts";
 import { hasBegun, sessionHasRecord, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
@@ -1225,7 +1225,7 @@ export class ConversationService {
       .catch((error: unknown) => {
         console.error(`the ${startedBy.plugin} plugin failed to hear the reply of ${conversationId}:`, error);
         if (this.pluginTellsItsCaller(startedBy.plugin)) {
-          this.notifications.notify(conversationId, { kind: "finished" });
+          this.notifications.notify(conversationId, finishedReasonOf(turn));
         }
       });
   }
@@ -4932,7 +4932,8 @@ export class ConversationService {
       options: request.options,
       ...(edits && { edits }),
     });
-    this.notifications.notify(conversationId, { kind: "permission", tool: toolCall.title });
+    const detail = permissionDetailOf(toolCall, asked, this.workspaceOf(conversationId).path);
+    this.notifications.notify(conversationId, { kind: "permission", tool: toolCall.title, ...(detail && { detail }) });
     return new Promise((resolve) => {
       const settle: PermissionResolver = (optionId) => {
         if (!runtime.pendingPermissions.delete(permissionId)) return;
@@ -5206,11 +5207,13 @@ export class ConversationService {
     });
     if (!reason || this.stopping) return;
     if (this.itsPluginTellsTheCaller(conversationId) || worksForARoom(this.get(conversationId))) return;
-    this.notifications.notify(conversationId, reason);
-    if (this.hub.isWatched(conversationId)) return;
+    const watched = this.hub.isWatched(conversationId);
+    const turn = watched ? null : this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0);
+    this.notifications.notify(conversationId, reason.kind === "finished" && turn ? finishedReasonOf(turn) : reason);
+    if (watched) return;
     this.unseenTurnEnds.set(conversationId, reason.kind);
     this.store.setUnseenTurnEnd(conversationId, reason.kind);
-    this.keepLastWords(conversationId);
+    this.keepLastWords(conversationId, turn!);
   }
 
   /**
@@ -5235,9 +5238,9 @@ export class ConversationService {
   }
 
   /** Worked out once when a turn ends unseen, since publishing, which happens all the time, must not read the events. */
-  private keepLastWords(conversationId: string) {
-    const turnStart = this.store.latestTurnStart(conversationId)?.seq ?? 0;
-    const words = lastWordsOf(this.store.listEventsFrom(conversationId, turnStart));
+  private keepLastWords(conversationId: string, turn?: StoredEvent[]) {
+    const events = turn ?? this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0);
+    const words = lastWordsOf(events);
     if (words) this.lastWords.set(conversationId, words);
     else this.lastWords.delete(conversationId);
   }

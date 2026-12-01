@@ -236,8 +236,8 @@ test("a request waiting and a finished answer to your message notify while you l
     await roomCard(page, "Elsewhere").click();
     await expect(page.getByRole("heading", { name: "# Elsewhere" })).toBeVisible();
     writeFileSync(finish, "");
-    await expect.poll(bodies).toContain("project · Finished, waiting for you");
-    await clickNotification(page, "project · Finished, waiting for you");
+    await expect.poll(bodies).toContain("project · Finished: Done.");
+    await clickNotification(page, "project · Finished: Done.");
     await expect(page).toHaveURL(new RegExp(`${awayRoom}$`));
     await expect(answerSaying(page, "Done.")).toHaveCount(1);
   });
@@ -297,8 +297,12 @@ test("a member's task waits until the owner, told who asks and as what, allows i
     await roomCard(page, "Lookout").click();
     await tag(miaPage, "People", "Builder", "Build the page\n\n\n\n\n\nSAY Done for Mia");
     await expect(workingLine(miaPage, "Builder starts once this task is allowed.")).toBeVisible();
-    await expect.poll(async () => (await notificationsShown(page)).map(({ body }) => body)).toEqual(["project · Wants permission: a task of Mia, member"]);
-    await expect.poll(async () => (await notificationsShown(hungarianPage)).map(({ body }) => body)).toEqual(["project · Engedélyt kér: Mia feladata (tag)"]);
+    await expect.poll(async () => (await notificationsShown(page)).map(({ body }) => body)).toEqual([
+      "project · Wants permission: a task of Mia, member — @Builder Build the page SAY Done for Mia",
+    ]);
+    await expect.poll(async () => (await notificationsShown(hungarianPage)).map(({ body }) => body)).toEqual([
+      "project · Engedélyt kér: Mia feladata (tag) — @Builder Build the page SAY Done for Mia",
+    ]);
     await hungarianContext.close();
     await expect(roomCard(page, "People")).toHaveAttribute("data-waiting-tone", "decision");
     await expect(roomCard(page, "People").locator(".waiting-pill")).toHaveText("Needs you");

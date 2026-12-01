@@ -90,7 +90,7 @@ test("the agent has the host wait for a job it left running, then resume the age
     await expect(sidebarDot).toHaveClass(/waiting-on-job/);
 
     job.kill();
-    await expect.poll(notificationsAbout).toEqual(["project · Finished, waiting for you"]);
+    await expect.poll(notificationsAbout).toEqual(["project · Finished: Echo: build-finished-elsewhere"]);
     await page.locator(`li[data-reorder-id="${conversationId}"] .conversation-title`).click();
     await expect(fromScript.filter({ hasText: "build-finished-elsewhere" })).toHaveCount(1);
     await waitForTurnToEnd(page);

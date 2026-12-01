@@ -46,6 +46,7 @@ import {
   type WorkspaceCallResult,
 } from "../shared/room-workspace.ts";
 import { broughtTaskPrompt, isRoomAuthorRole, isRoomRole, MOST_AGENTS_BROUGHT, ROOM_MESSAGE_MOST_CHARACTERS, type BroughtAnswerEnd, type FramedAuthor } from "../shared/rooms.ts";
+import { roomTaskNotificationText } from "../shared/system-notifications.ts";
 import { isInformational } from "../shared/timeline.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
 import type { CanvasService, RoomAnswerer } from "./canvas/service.ts";
@@ -773,7 +774,8 @@ export class BroughtAgents {
   private hold(task: BroughtTask, brought: BroughtAgentHere) {
     const conversationId = this.conversationOf(brought);
     if (!conversationId) return this.finish(task, "", "failed");
-    this.notifications.notify(conversationId, { kind: "permission", ask: { kind: "task", by: task.byName } });
+    const text = roomTaskNotificationText(task.text);
+    this.notifications.notify(conversationId, { kind: "permission", ask: { kind: "task", by: task.byName, ...(text && { text }) } });
   }
 
   private run(task: BroughtTask) {
