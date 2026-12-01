@@ -394,6 +394,11 @@ export const shell: Messages["shell"] = {
     hostCodeChanged: "A host kódja megváltozott az indulása óta.",
     revokedPluginsLabel: "Futás közben visszavont bővítmények",
     revokedPluginRunning: (title: string, reason: string) => `A hivatalos bővítmények listája visszavonta a futó ${title} kiadást: ${reason} Indítsd újra a Miradort, hogy leálljon.`,
+    revokedPluginRollsBack: (title: string, reason: string, release: string) =>
+      `A hivatalos bővítmények listája visszavonta a futó ${title} kiadást: ${reason} A Bővítményekben visszaállíthatod erre: ${release}. Vagy indítsd újra a Miradort, hogy leálljon.`,
+    revokedPluginUpdates: (title: string, reason: string, release: string) =>
+      `A hivatalos bővítmények listája visszavonta a futó ${title} kiadást: ${reason} A Bővítményekben frissítheted erre: ${release}. Vagy indítsd újra a Miradort, hogy leálljon.`,
+    openPlugins: "Bővítmények megnyitása",
     restartHost: "Host újraindítása",
     desktopAppOutdatedBefore: "A Mirador alkalmazás elavult a kódjához képest. Futtasd ezt a Mirador mappájában:",
     desktopAppOutdatedAfter: ", aztán lépj ki az alkalmazásból: az új változattal nyílik meg újra.",

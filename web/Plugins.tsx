@@ -136,7 +136,7 @@ async function findNews(folder: string): Promise<PluginNews & { problem: string 
       (message, requestId) => (message.type === "plugins.commits-found" && message.requestId === requestId ? { ...message, problem: replyProblemText(message) } : undefined),
     );
   } catch (error) {
-    return { release: null, commits: [], problem: error instanceof Error ? error.message : String(error) };
+    return { release: null, commits: [], rollsBack: false, problem: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -170,6 +170,12 @@ export function UpdatesWaiting({ count }: { count: number }) {
 }
 
 const isNothingNew = ({ release, commits }: PluginNews) => release === null && commits.length === 0;
+
+/** The words of an update, or of a rollback from a revoked release to the one the catalog pins. */
+const updateWordsOf = (rollsBack: boolean) =>
+  rollsBack
+    ? { action: words.rollBack, question: words.rollBackQuestion, decline: words.dontRollBack, hint: hints.rollBackPlugin }
+    : { action: words.update, question: words.updateQuestion, decline: words.dontUpdate, hint: hints.updatePlugin };
 
 /** When a found update goes in by itself, or why it waits for the user; nothing while the user is asked for each. */
 function whenItGoesIn(found: FoundUpdate | undefined, mode: PluginUpdateMode): string | null {
@@ -229,8 +235,8 @@ function PluginUpdate({ plugin, found, goesIn, startUpdating }: { plugin: Plugin
               </li>
             ))}
           </ul>
-          <button type="button" data-hint={hints.updatePlugin} onClick={() => offerUpdate(updating.news)}>
-            {words.update}
+          <button type="button" data-hint={updateWordsOf(updating.news.rollsBack).hint} onClick={() => offerUpdate(updating.news)}>
+            {updateWordsOf(updating.news.rollsBack).action}
           </button>
         </>
       );
@@ -239,10 +245,10 @@ function PluginUpdate({ plugin, found, goesIn, startUpdating }: { plugin: Plugin
     case "consenting":
       return (
         <PluginConsent
-          question={words.updateQuestion(updating.offer.title)}
+          question={updateWordsOf(updating.news.rollsBack).question(updating.offer.title)}
           offers={[updating.offer]}
-          agree={words.update}
-          decline={words.dontUpdate}
+          agree={updateWordsOf(updating.news.rollsBack).action}
+          decline={updateWordsOf(updating.news.rollsBack).decline}
           onSettled={(outcome) => settled(updating.news, outcome)}
         />
       );
@@ -396,7 +402,7 @@ function PluginBadges({ plugin, news }: { plugin: GalleryPlugin; news: FoundUpda
           {words.official}
         </span>
       )}
-      {news && (news.ready ? <span className="plugin-badge plugin-update-ready">{words.updateReady}</span> : <span className="plugin-badge plugin-has-update">{words.updateAvailable}</span>)}
+      {news && !news.rollsBack && (news.ready ? <span className="plugin-badge plugin-update-ready">{words.updateReady}</span> : <span className="plugin-badge plugin-has-update">{words.updateAvailable}</span>)}
       {installed?.revokedBecause ? (
         <span className="plugin-badge plugin-failed">{words.revokedBadge}</span>
       ) : (
@@ -410,7 +416,7 @@ function PluginBadges({ plugin, news }: { plugin: GalleryPlugin; news: FoundUpda
 type Start = "install" | "update" | null;
 
 const mainActionOf = (plugin: GalleryPlugin, news: PluginNews | undefined) =>
-  !plugin.installed ? { label: words.install, start: "install" as const } : news ? { label: words.update, start: "update" as const } : null;
+  !plugin.installed ? { label: words.install, start: "install" as const } : news ? { label: updateWordsOf(news.rollsBack).action, start: "update" as const } : null;
 
 /** The whole tile opens the plugin's page; its title is the button that does so for the keyboard. */
 function PluginTile({ plugin, news, updating, onOpen }: { plugin: GalleryPlugin; news: FoundUpdate | undefined; updating: boolean; onOpen: (start: Start) => void }) {
@@ -707,8 +713,9 @@ function newsFor(plugin: PluginInfo, pluginUpdates: FoundUpdate[]): FoundUpdate 
   return found && plugin.source.kind === "git" && plugin.source.commit === found.from ? found : undefined;
 }
 
-/** Clones every plugin's update, then asks once for all of them; stops at the first clone or build that fails. A tile's Update starts it right away for just that plugin. */
+/** Clones every plugin's update, then asks once for all of them; stops at the first clone or build that fails. A tile's Update or Roll back starts it right away for just that plugin. */
 function UpdateAll({ updates, startNow = false, onDone, onBusy }: { updates: FoundUpdate[]; startNow?: boolean; onDone?: () => void; onBusy?: (busy: boolean) => void }) {
+  const asked = updateWordsOf(updates.some(({ rollsBack }) => rollsBack));
   const [cloning, setCloning] = useState<string | null>(null);
   const [offers, setOffers] = useState<PluginOffer[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -750,10 +757,10 @@ function UpdateAll({ updates, startNow = false, onDone, onBusy }: { updates: Fou
         <span className="plugin-status">{words.cloningPlugin(cloning)}</span>
       ) : offers ? (
         <PluginConsent
-          question={offers.length === 1 ? words.updateQuestion(offers[0]!.title) : words.updateSeveralQuestion(offers.length)}
+          question={offers.length === 1 ? asked.question(offers[0]!.title) : words.updateSeveralQuestion(offers.length)}
           offers={offers}
-          agree={startNow ? words.update : words.updateAll}
-          decline={words.dontUpdate}
+          agree={startNow ? asked.action : words.updateAll}
+          decline={asked.decline}
           onSettled={settled}
         />
       ) : (
@@ -848,7 +855,7 @@ export function PluginsDialog({
   }, [onClose]);
   const gallery = listed ? galleryOf(listed) : { installed: [], discover: [] };
   const newsOf = ({ installed }: GalleryPlugin) => (installed ? newsFor(installed, pluginUpdates) : undefined);
-  const waiting = pluginUpdates.filter(({ folder }) => listed?.plugins.some((plugin) => plugin.folder === folder && newsFor(plugin, pluginUpdates)));
+  const waiting = pluginUpdates.filter(({ folder, rollsBack }) => !rollsBack && listed?.plugins.some((plugin) => plugin.folder === folder && newsFor(plugin, pluginUpdates)));
   const openedPlugin = opened && [...gallery.installed, ...gallery.discover].find(({ key }) => key === opened.key);
   usePicturesFetchedAhead(listed?.official);
   const tileUpdates = useTileUpdates();

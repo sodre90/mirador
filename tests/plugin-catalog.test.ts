@@ -163,7 +163,7 @@ test("a plugin running since the start at a release revoked since is named once,
     ["/plugins/checklist", checklist.commit],
   ]);
   const revocations = { revocationOf: (commit: string | null) => (commit === media.commit ? "It sends your files away." : null) };
-  expect(revokedWhileRunning(running, commitsAtStart, revocations)).toEqual([{ title: "Media", reason: "It sends your files away." }]);
+  expect(revokedWhileRunning(running, commitsAtStart, revocations)).toEqual([{ folder: "media", title: "Media", reason: "It sends your files away." }]);
 });
 
 test("installs only an official plugin that isn't installed yet", async () => {

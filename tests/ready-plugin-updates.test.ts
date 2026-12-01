@@ -404,6 +404,39 @@ describe("ready plugin updates", () => {
     expect(ready.marked(found)).toMatchObject([{ ready: true }]);
   });
 
+  test("a rollback from a revoked release is never prepared, and the plugin's ready update goes, so only the user rolls it back", async () => {
+    const repo = counterRepo("rolls-back");
+    const pluginsFolder = join(root, "rolls-back", "plugins");
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("any-restart");
+    const firstRelease = { release: "1.0.0", commit: git(repo, "rev-parse", "HEAD") };
+    release(repo, "1.0.1");
+    const installedRelease = { release: "1.0.1", commit: git(repo, "rev-parse", "HEAD") };
+    let official: OfficialPlugin[] = [{ name: "counter", repo, ...installedRelease }];
+    const revoked = new Map<string, string>();
+    const revocations: Revocations = { revocationOf: (commit) => (commit === null ? null : (revoked.get(commit) ?? null)) };
+    const plugins = new InstalledPlugins(pluginsFolder, []);
+    const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+    plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+    plugins.followsPinsWith(ready.pins);
+    plugins.refusesRevokedFrom(revocations);
+    await plugins.add(repo, null);
+    release(repo, "1.0.2");
+    official = [{ name: "counter", repo, release: "1.0.2", commit: git(repo, "rev-parse", "HEAD") }];
+    await ready.prepare(await plugins.updatesFound(null));
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "plugin")), "1.0.2 is ready").toBe(true);
+
+    revoked.set(installedRelease.commit, "It counts your keystrokes.");
+    official = [{ name: "counter", repo, ...firstRelease }];
+    const found = await plugins.updatesFound(null);
+    expect(found).toMatchObject([{ release: "1.0.0", rollsBack: true }]);
+    await ready.prepare(found);
+    expect(ready.marked(found)).toMatchObject([{ release: "1.0.0", ready: false, heldBack: null }]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter")), "the catalog no longer pins the ready 1.0.2").toBe(false);
+    expect((await restarted(pluginsFolder, store, revocations)).applied).toEqual([]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.1");
+  }, 60_000);
+
   test("a pinned release whose tag moved since is neither found, offered nor prepared", async () => {
     const repo = counterRepo("moved");
     const pluginsFolder = join(root, "moved", "plugins");

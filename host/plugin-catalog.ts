@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { catalogPluginsOf, revokedReleasesOf, runsOnThisMirador, type CatalogPlugin, type RevokedPlugin, type RevokedRelease } from "../shared/apps.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { withoutCredentials, type InstalledPlugins, type Revocations } from "./apps/installed-plugins.ts";
@@ -18,7 +19,7 @@ export interface PluginScreenshotImage {
 export class PluginCatalog implements Revocations {
   private plugins: CatalogPlugin[];
   private revoked: RevokedRelease[];
-  private revocationsChanged = () => {};
+  private readonly revocationListeners: (() => void)[] = [];
   /** Pictures fetched once and kept while the host runs, so the page loads them from the host however it blocks other sites' images. */
   private readonly screenshots = new Map<string, Promise<PluginScreenshotImage | null>>();
 
@@ -36,9 +37,9 @@ export class PluginCatalog implements Revocations {
     return this.revoked.find((release) => release.commit === commit)?.reason ?? null;
   }
 
-  /** Tells the listener after each fetch that revokes other releases than the catalog did before. */
+  /** Tells each listener after each fetch that revokes other releases than the catalog did before. */
   tellsRevocationsTo(listener: () => void) {
-    this.revocationsChanged = listener;
+    this.revocationListeners.push(listener);
   }
 
   /** Every official plugin, those that need a newer Mirador too, as their pins hold for the ones installed. */
@@ -94,7 +95,7 @@ export class PluginCatalog implements Revocations {
       this.plugins = plugins;
       this.revoked = revoked;
       this.store.savePluginCatalog(catalog);
-      if (revocationsChanged) this.revocationsChanged();
+      if (revocationsChanged) for (const listener of this.revocationListeners) listener();
     } catch (error) {
       console.warn(`the catalog of official plugins at ${this.url} couldn't be fetched: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -119,7 +120,7 @@ export function revokedWhileRunning(running: { folder: string; manifest: { title
   const titles = new Map(running.map(({ folder, manifest }) => [folder, manifest.title]));
   return [...titles].flatMap(([folder, title]) => {
     const reason = revocations.revocationOf(commitsAtStart.get(folder) ?? null);
-    return reason === null ? [] : [{ title, reason }];
+    return reason === null ? [] : [{ folder: basename(folder), title, reason }];
   });
 }
 

@@ -299,7 +299,7 @@ describe("adding, updating and removing plugins", () => {
     const plugins = pluginsIn("update");
     await new InstalledPlugins(plugins, []).add(repo, null);
     const installed = new InstalledPlugins(plugins, []);
-    expect(await installed.news("counter")).toEqual({ release: null, commits: [] });
+    expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
 
     commit(repo, "src/view.js", "document.body.textContent = 'Counting by two';\n", "Count by two");
     const [newest] = (await installed.news("counter")).commits;
@@ -395,7 +395,7 @@ describe("adding, updating and removing plugins", () => {
     commit(repo, "src/view.js", "document.body.textContent = 'Counting by two';\n", "Count by two");
     const installedAt = git(join(plugins, "counter"), "rev-parse", "--short", "HEAD");
     const found = await installed.updatesFound(null);
-    expect(found).toEqual([{ folder: "counter", title: "Counter", from: installedAt, release: null, commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Count by two" }], ready: false, heldBack: null }]);
+    expect(found).toEqual([{ folder: "counter", title: "Counter", from: installedAt, release: null, commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Count by two" }], rollsBack: false, ready: false, heldBack: null }]);
 
     rmSync(repo, { recursive: true, force: true });
     expect(await installed.updatesFound(found)).toEqual(found);
@@ -422,11 +422,11 @@ describe("adding, updating and removing plugins", () => {
 
     const [listed] = await installed.list();
     expect(listed).toMatchObject({ version: "1.10.0", source: { kind: "git", branch: null, release: "1.10.0", subject: "Release 1.10.0" } });
-    expect(await installed.news("counter")).toEqual({ release: null, commits: [] });
+    expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
 
     commit(repo, "src/view.js", "document.body.textContent = 'Counting by two';\n", "Count by two");
     release(repo, "1.11.0");
-    const news = { release: "1.11.0", commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Release 1.11.0" }, { commit: git(repo, "rev-parse", "--short", "HEAD~1"), subject: "Count by two" }] };
+    const news = { release: "1.11.0", commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Release 1.11.0" }, { commit: git(repo, "rev-parse", "--short", "HEAD~1"), subject: "Count by two" }], rollsBack: false };
     expect(await installed.news("counter")).toEqual(news);
     expect(await installed.updatesFound(null)).toEqual([{ folder: "counter", title: "Counter", from: listed!.source.kind === "git" ? listed!.source.commit : "", ...news, ready: false, heldBack: null }]);
 
@@ -460,7 +460,7 @@ describe("adding, updating and removing plugins", () => {
     expect((await installed.list())[0]).toMatchObject({ version: "1.1.0", source: { kind: "git", branch: null, release: "1.1.0" } });
     expect(readFileSync(join(plugins, "counter", "view.js"), "utf8")).toBe("document.body.textContent = 'Counting by two';\n");
     expect(git(join(plugins, "counter"), "status", "--porcelain")).toBe("");
-    expect(await installed.news("counter")).toEqual({ release: null, commits: [] });
+    expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
   }, 60_000);
 
   test("a plugin whose every release needs a newer Mirador is refused, saying so, even when an early tag isn't a plugin yet", async () => {
@@ -492,7 +492,7 @@ describe("adding, updating and removing plugins", () => {
 
     releaseForNewerApi(repo, "2.0.0");
     for (const installed of [byRelease, onBranch]) {
-      expect(await installed.news("counter")).toEqual({ release: null, commits: [] });
+      expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
       expect(await installed.updatesFound(null)).toEqual([]);
     }
   }, 60_000);
@@ -506,7 +506,7 @@ describe("adding, updating and removing plugins", () => {
     releaseForNewerApi(repo, "2.0.0");
     const pin = { release: "2.0.0", commit: git(repo, "rev-parse", "HEAD") };
     installed.followsPinsWith({ ofPlugin: () => pin, ofRepo: () => pin });
-    expect(await installed.news("counter")).toEqual({ release: null, commits: [] });
+    expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
     expect(await installed.updatesFound(null)).toEqual([]);
     expect((await installed.list())[0]).toMatchObject({ version: "1.0.0" });
   }, 60_000);
@@ -521,7 +521,7 @@ describe("adding, updating and removing plugins", () => {
 
     commit(repo, "src/view.js", "document.body.textContent = 'Counting by two';\n", "Count by two");
     release(repo, "1.1.0");
-    const supported = { release: "1.1.0", commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Release 1.1.0" }, { commit: git(repo, "rev-parse", "--short", "HEAD~1"), subject: "Count by two" }] };
+    const supported = { release: "1.1.0", commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Release 1.1.0" }, { commit: git(repo, "rev-parse", "--short", "HEAD~1"), subject: "Count by two" }], rollsBack: false };
     releaseForNewerApi(repo, "2.0.0");
     releaseForNewerApi(repo, "2.1.0");
 
@@ -533,7 +533,7 @@ describe("adding, updating and removing plugins", () => {
     await installed.update("counter");
     expect((await installed.list())[0]).toMatchObject({ version: "1.1.0", source: { release: "1.1.0" } });
     expect(readFileSync(join(plugins, "counter", "view.js"), "utf8")).toBe("document.body.textContent = 'Counting by two';\n");
-    expect(await installed.news("counter")).toEqual({ release: null, commits: [] });
+    expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
   }, 60_000);
 
   test("reads the newer releases' plugin.json after one fetch, annotated tags too, and follows tags the repo moved without losing which release is installed", async () => {
@@ -546,7 +546,7 @@ describe("adding, updating and removing plugins", () => {
     commit(repo, "src/view.js", "document.body.textContent = 'Counting by two';\n", "Count by two");
     release(repo, "1.1.0");
     git(repo, "tag", "--force", "--annotate", "v1.1.0", "--message", "Release 1.1.0");
-    const supported = { release: "1.1.0", commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Release 1.1.0" }, { commit: git(repo, "rev-parse", "--short", "HEAD~1"), subject: "Count by two" }] };
+    const supported = { release: "1.1.0", commits: [{ commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Release 1.1.0" }, { commit: git(repo, "rev-parse", "--short", "HEAD~1"), subject: "Count by two" }], rollsBack: false };
     ["2.0.0", "2.1.0", "2.2.0"].forEach((version) => releaseForNewerApi(repo, version));
 
     const trace = join(root, "one-fetch.trace");
@@ -583,7 +583,7 @@ describe("adding, updating and removing plugins", () => {
 
     release(repo, "1.1.0");
     revoked.set(git(repo, "rev-parse", "HEAD"), "It sends your files away.");
-    expect(await installed.news("counter")).toEqual({ release: null, commits: [] });
+    expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
     expect(await installed.updatesFound(null)).toEqual([]);
     await expect(installed.offer(repo, "v1.1.0")).rejects.toMatchObject({ problem: { code: "plugin-release-revoked", reason: "It sends your files away." } });
     expect(leftInStaging(plugins), "the refused clone goes").toEqual([]);
@@ -594,6 +594,43 @@ describe("adding, updating and removing plugins", () => {
     revoked.set(git(repo, "rev-parse", "v1.0.0^{commit}"), "It counts your keystrokes.");
     expect((await installed.list())[0]?.revokedBecause).toBe("It counts your keystrokes.");
   });
+
+  test("an official plugin at a revoked release is offered its older pin to roll back to; an older pin alone, or one revoked too, is no news", async () => {
+    const repo = builtCounterRepo("roll-back-repo");
+    git(repo, "tag", "v1.0.0");
+    const firstRelease = { release: "1.0.0", commit: git(repo, "rev-parse", "HEAD") };
+    commit(repo, "src/view.js", "document.body.textContent = 'Counting your keystrokes';\n", "Count your keystrokes");
+    release(repo, "1.1.0");
+    const secondRelease = { release: "1.1.0", commit: git(repo, "rev-parse", "HEAD") };
+    const plugins = pluginsIn("roll-back");
+    const installed = new InstalledPlugins(plugins, []);
+    const revoked = new Map<string, string>();
+    installed.refusesRevokedFrom({ revocationOf: (commit) => (commit === null ? null : (revoked.get(commit) ?? null)) });
+    let pin = secondRelease;
+    installed.followsPinsWith({ ofPlugin: () => pin, ofRepo: () => pin });
+    await installed.add(repo, null);
+    expect((await installed.list())[0]).toMatchObject({ version: "1.1.0" });
+
+    pin = firstRelease;
+    const noNews = { release: null, commits: [], rollsBack: false };
+    expect(await installed.news("counter"), "an older pin alone").toEqual(noNews);
+
+    revoked.set(secondRelease.commit, "It counts your keystrokes.");
+    const rollBack = { release: "1.0.0", commits: [], rollsBack: true };
+    expect(await installed.news("counter")).toEqual(rollBack);
+    expect(await installed.updatesFound(null)).toEqual([{ folder: "counter", title: "Counter", from: git(repo, "rev-parse", "--short", secondRelease.commit), ...rollBack, ready: false, heldBack: null }]);
+
+    revoked.set(firstRelease.commit, "It sends your files away.");
+    expect(await installed.news("counter"), "a revoked pin").toEqual(noNews);
+    revoked.delete(firstRelease.commit);
+
+    const offer = await installed.offerUpdate("counter");
+    expect(offer).toMatchObject({ version: "1.0.0", release: "1.0.0", commit: firstRelease.commit, replaces: { folder: "counter", commits: [] } });
+    await installed.install(offer.id);
+    expect((await installed.list())[0]).toMatchObject({ version: "1.0.0", source: { release: "1.0.0" }, revokedBecause: null });
+    expect(readFileSync(join(plugins, "counter", "view.js"), "utf8")).toBe(readFileSync(join(COUNTER, "view.js"), "utf8"));
+    expect(await installed.news("counter")).toEqual(noNews);
+  }, 60_000);
 
   test("loads no plugin the catalog revoked, and says why", async () => {
     const plugins = pluginsIn("revoked-load");

@@ -111,6 +111,8 @@ export const hints: Messages["hints"] = {
   updateAllPlugins: "Klónozza minden bővítmény újabb kiadását vagy új commitjait, megmutatja, mi fut mindegyikből, majd egyszer kér beleegyezést mindegyikhez.",
   updatePlugin:
     "Klónozza a megjelenített kiadást, vagy az ágat a mostani állapotában, és megmutatja, mi fut belőle. Ha beleegyezel, buildeli, és csak ezután cseréli le a bővítményt, így egy sikertelen frissítés a régi állapotban hagyja.",
+  rollBackPlugin:
+    "Klónozza azt a kiadást, amelyet a hivatalos bővítmények listája a visszavont helyett megnevez, és megmutatja, mi fut belőle. Ha beleegyezel, buildeli, és csak ezután cseréli le a bővítményt, a következő újraindítástól.",
   removePluginArmed: "Kattints újra a bővítmény eltávolításához. A Mirador a következő indulásától nem tölti be.",
   unlinkPluginArmed: "Kattints újra a link eltávolításához. A mappa, amelyre mutat, változatlan marad.",
   copyOnSelect: "A terminálban kijelölt szöveg – húzással, dupla vagy tripla kattintással – azonnal a vágólapra kerül, mint az iTerm2-ben és a Linux-terminálokban.",

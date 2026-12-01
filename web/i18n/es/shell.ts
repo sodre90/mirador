@@ -431,6 +431,11 @@ export const shell: Messages["shell"] = {
     hostCodeChanged: "El código del host cambió desde que se inició.",
     revokedPluginsLabel: "Plugins retirados mientras se ejecutan",
     revokedPluginRunning: (title: string, reason: string) => `La lista de plugins oficiales retiró la versión de ${title} que se está ejecutando: ${reason} Reinicia Mirador para detenerla.`,
+    revokedPluginRollsBack: (title: string, reason: string, release: string) =>
+      `La lista de plugins oficiales retiró la versión de ${title} que se está ejecutando: ${reason} Revierte el plugin a la versión ${release} en Plugins o reinicia Mirador para detenerla.`,
+    revokedPluginUpdates: (title: string, reason: string, release: string) =>
+      `La lista de plugins oficiales retiró la versión de ${title} que se está ejecutando: ${reason} Actualiza el plugin a la versión ${release} en Plugins o reinicia Mirador para detenerla.`,
+    openPlugins: "Abrir Plugins",
     restartHost: "Reiniciar host",
     desktopAppOutdatedBefore: "La aplicación de Mirador es más antigua que su código. Ejecuta",
     desktopAppOutdatedAfter: " en la carpeta de Mirador y luego cierra la aplicación: se abre de nuevo con la nueva versión.",

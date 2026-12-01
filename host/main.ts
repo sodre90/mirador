@@ -455,6 +455,7 @@ const pluginUpdates = new Lookout(
   },
   (found) => hub.announcePluginUpdates(readyPluginUpdates.marked(found ?? [])),
 );
+catalog.tellsRevocationsTo(() => pluginUpdates.recount());
 const devices = new DeviceService(store);
 const ownersKey = ownerKey(config.dataDir);
 const joinRequests = new JoinRequestService(store, devices, ownAuthorityFingerprint);

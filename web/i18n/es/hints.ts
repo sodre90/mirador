@@ -117,6 +117,8 @@ export const hints: Messages["hints"] = {
   updateAllPlugins: "Clona la versión más nueva o los commits nuevos de cada plugin y muestra qué parte de cada uno se ejecuta, y luego pregunta una sola vez por todos.",
   updatePlugin:
     "Clona la versión indicada, o la rama tal como está ahora, y muestra qué parte se ejecuta. Cuando aceptas, hace el build y solo entonces reemplaza el plugin, así que una actualización fallida lo deja como estaba.",
+  rollBackPlugin:
+    "Clona la versión que la lista de plugins oficiales indica en lugar de la retirada y muestra qué parte se ejecuta. Cuando aceptas, hace el build y solo entonces reemplaza el plugin, a partir del próximo reinicio.",
   removePluginArmed: "Haz clic de nuevo para quitar este plugin. Mirador deja de cargarlo desde su próximo inicio.",
   unlinkPluginArmed: "Haz clic de nuevo para quitar el enlace. La carpeta a la que apunta se queda como está.",
   copyOnSelect:

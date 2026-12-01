@@ -419,6 +419,7 @@ export interface RevokedRelease {
 
 /** A plugin Mirador runs from its start at a release the catalog revoked since, until a restart stops it. */
 export interface RevokedPlugin {
+  folder: string;
   title: string;
   reason: string;
 }
@@ -454,6 +455,8 @@ export interface PluginCommit {
 export interface PluginNews {
   release: string | null;
   commits: PluginCommit[];
+  /** The release is the catalog's pin, no newer than the installed one, which the catalog revoked. */
+  rollsBack: boolean;
 }
 
 /**

@@ -60,6 +60,7 @@ import { useSystemNotifications } from "./system-notifications.ts";
 import { useTabTitle } from "./tab-title.ts";
 import { canMarkUnread, markUnread } from "./unread.ts";
 import { isPending } from "../shared/reminders.ts";
+import type { PluginUpdate, RevokedPlugin } from "../shared/apps.ts";
 import { openReminderPicker, reminderTimeText } from "./reminders.ts";
 import { ReminderPicker } from "./ReminderPicker.tsx";
 import { ReminderToast } from "./ReminderViews.tsx";
@@ -118,16 +119,28 @@ export function HostBanner({ status, state }: { status: ConnectionStatus; state:
   );
 }
 
+/** What the banner says of a revoked plugin, with the release Plugins offers in its place, when it offers one. */
+function revokedPluginLine({ title, reason }: RevokedPlugin, wayOut: PluginUpdate | undefined) {
+  if (!wayOut?.release) return t.shell.app.revokedPluginRunning(title, reason);
+  return wayOut.rollsBack ? t.shell.app.revokedPluginRollsBack(title, reason, wayOut.release) : t.shell.app.revokedPluginUpdates(title, reason, wayOut.release);
+}
+
 /** In the main window only, unlike HostBanner: one restart stops the plugins for every window. */
-function RevokedPluginsBanner({ state }: { state: AppState }) {
+function RevokedPluginsBanner({ state, onOpenPlugins }: { state: AppState; onOpenPlugins: () => void }) {
   if (state.revokedPlugins.length === 0) return null;
+  const wayOutOf = ({ folder }: RevokedPlugin) => state.pluginUpdates.find((update) => update.folder === folder);
   return (
     <div className="banner plugins-revoked" role="alert" aria-label={t.shell.app.revokedPluginsLabel}>
       <ul>
-        {state.revokedPlugins.map(({ title, reason }) => (
-          <li key={title}>{t.shell.app.revokedPluginRunning(title, reason)}</li>
+        {state.revokedPlugins.map((plugin) => (
+          <li key={plugin.folder}>{revokedPluginLine(plugin, wayOutOf(plugin))}</li>
         ))}
       </ul>
+      {state.revokedPlugins.some((plugin) => wayOutOf(plugin)?.release) && (
+        <button type="button" data-hint={hints.plugins} onClick={onOpenPlugins}>
+          {t.shell.app.openPlugins}
+        </button>
+      )}
       <button type="button" data-hint={hints.restartHost} onClick={restartHost}>
         {t.shell.app.restartHost} <kbd>{shortcutKeys().restartHost}</kbd>
       </button>
@@ -899,7 +912,7 @@ export function App() {
       <LayoutToggleState.Provider value={layoutToggles}>
         <HostBanner status={status} state={state} />
         <DesktopAppBanner state={state} />
-        <RevokedPluginsBanner state={state} />
+        <RevokedPluginsBanner state={state} onOpenPlugins={() => dispatch({ type: "open-overlay", overlay: { kind: "plugins" } })} />
         <NewerVersionBanner newerVersion={state.newerVersion} />
         <PluginsUpdatedBanner hostRunId={state.hostRunId} updates={state.pluginsUpdatedAtStart} />
         {inFixedOrder(state.kept).map((kept) => {

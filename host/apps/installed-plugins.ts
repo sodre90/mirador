@@ -121,7 +121,7 @@ async function newestThatRuns(folder: string, releases: string[], refOf: (releas
   return null;
 }
 
-const NO_NEWS: PluginNews = { release: null, commits: [] };
+const NO_NEWS: PluginNews = { release: null, commits: [], rollsBack: false };
 
 /** Where a plugin's clone keeps the releases its update checks fetch, apart from its own tags, which say what it has installed. */
 const FETCHED_RELEASES = "refs/mirador/releases/";
@@ -270,15 +270,19 @@ async function commitsOfFetchedRelease(folder: string, release: string) {
   return commitsOfLog(log);
 }
 
-const newsOf = async (folder: string, release: string | null): Promise<PluginNews> =>
-  release === null ? NO_NEWS : { release, commits: await commitsOfFetchedRelease(folder, release) };
+const newsOf = async (folder: string, release: string | null, rollsBack = false): Promise<PluginNews> =>
+  release === null ? NO_NEWS : { release, commits: await commitsOfFetchedRelease(folder, release), rollsBack };
 
-/** An official plugin's news: the release it is pinned to, once past the installed one, and never a newer tag nobody read. */
-async function pinnedNews(folder: string, installed: string, pin: PluginPin): Promise<PluginNews> {
-  if (!isNewerVersion(pin.release, installed)) return NO_NEWS;
+/**
+ * An official plugin's news: the release it is pinned to, once past the installed one, and never a newer tag nobody
+ * read. A plugin at a release the catalog revoked gets the pin even when it is older, for the user to roll back to.
+ */
+async function pinnedNews(folder: string, installed: string, pin: PluginPin, installedIsRevoked: boolean): Promise<PluginNews> {
+  const rollsBack = !isNewerVersion(pin.release, installed);
+  if (rollsBack && !installedIsRevoked) return NO_NEWS;
   await fetchReleases(folder);
   await refuseUnlessFetchedAtPin(folder, pin);
-  return newsOf(folder, await newestThatRuns(folder, [pin.release], fetchedReleaseRef));
+  return newsOf(folder, await newestThatRuns(folder, [pin.release], fetchedReleaseRef), rollsBack);
 }
 
 /** Every text in a problem, without credentials, as the page may show any of them. */
@@ -572,7 +576,7 @@ export class InstalledPlugins {
         const folder = this.clonedPlugin(folderName);
         const followed = await this.followed(folder);
         if (followed.branch === null) return await this.releaseNews(folder, followed.remote, followed.release);
-        return { release: null, commits: await this.fetchedCommits(folder, followed.branch) };
+        return { release: null, commits: await this.fetchedCommits(folder, followed.branch), rollsBack: false };
       });
     this.newsTail.set(folderName, check);
     const clear = () => {
@@ -582,10 +586,13 @@ export class InstalledPlugins {
     return check;
   }
 
-  /** The newest release past the installed one that runs on this Mirador, with what it brings. */
+  /** The newest release past the installed one that runs on this Mirador, with what it brings; for an official plugin, its pin. */
   private async releaseNews(folder: string, remote: string, installed: string): Promise<PluginNews> {
     const pin = this.pins.ofPlugin({ name: (await manifestFields(folder)).name, remote });
-    if (pin) return this.revocations.revocationOf(pin.commit) === null ? pinnedNews(folder, installed, pin) : NO_NEWS;
+    if (pin) {
+      if (this.revocations.revocationOf(pin.commit) !== null) return NO_NEWS;
+      return pinnedNews(folder, installed, pin, this.revocations.revocationOf(await headOf(folder)) !== null);
+    }
     const newer = (await releasesOf(remote)).filter((release) => isNewerVersion(release, installed));
     if (newer.length === 0) return NO_NEWS;
     await fetchReleases(folder);

@@ -232,8 +232,8 @@ const isAtRelease = ({ source }: Pick<PluginInfo, "source">) => source.kind === 
 
 /**
  * Prepares the releases the host finds for the plugins that may update by themselves: clones and builds each in the
- * ready folder, where it waits for a start the mode says, or notes why it waits for the user instead. Also what this
- * start put in, for the user to undo.
+ * ready folder, where it waits for a start the mode says, or notes why it waits for the user instead. A rollback from
+ * a revoked release always waits for the user. Also what this start put in, for the user to undo.
  */
 export class ReadyPluginUpdates {
   private readonly readyFolder: string;
@@ -320,6 +320,10 @@ export class ReadyPluginUpdates {
         continue;
       }
       if (plugin.source.commit !== update.from) continue;
+      if (update.rollsBack) {
+        this.discard(update.folder);
+        continue;
+      }
       const known = this.statuses.get(update.folder);
       if (known && known.release === update.release && known.heldBack !== "build-failed") continue;
       const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote: remoteOf(plugin), official: this.official() };

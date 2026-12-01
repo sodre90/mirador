@@ -437,6 +437,11 @@ export const shell: Messages["shell"] = {
     hostCodeChanged: "Der Code des Hosts hat sich seit seinem Start geändert.",
     revokedPluginsLabel: "Während des Laufs zurückgezogene Plugins",
     revokedPluginRunning: (title: string, reason: string) => `Die Liste der offiziellen Plugins hat das laufende Release von ${title} zurückgezogen: ${reason} Starte Mirador neu, um es zu stoppen.`,
+    revokedPluginRollsBack: (title: string, reason: string, release: string) =>
+      `Die Liste der offiziellen Plugins hat das laufende Release von ${title} zurückgezogen: ${reason} Setze es in Plugins auf ${release} zurück, oder starte Mirador neu, um es zu stoppen.`,
+    revokedPluginUpdates: (title: string, reason: string, release: string) =>
+      `Die Liste der offiziellen Plugins hat das laufende Release von ${title} zurückgezogen: ${reason} Aktualisiere es in Plugins auf ${release}, oder starte Mirador neu, um es zu stoppen.`,
+    openPlugins: "Plugins öffnen",
     restartHost: "Host neu starten",
     desktopAppOutdatedBefore: "Die Mirador-App ist älter als ihr Code. Führe",
     desktopAppOutdatedAfter: " im Mirador-Ordner aus und beende dann die App: Sie öffnet sich mit der neuen Version wieder.",

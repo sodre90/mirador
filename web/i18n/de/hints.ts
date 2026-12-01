@@ -117,6 +117,8 @@ export const hints: Messages["hints"] = {
   updateAllPlugins: "Klont das neuere Release oder die neuen Commits jedes Plugins, zeigt, was von jedem ausgeführt wird, und fragt dann einmal für alle.",
   updatePlugin:
     "Klont das angezeigte Release oder den Branch, wie er jetzt ist, und zeigt, was davon ausgeführt wird. Sobald du zustimmst, baut es ihn und ersetzt erst dann das Plugin, sodass ein fehlgeschlagenes Update es lässt, wie es war.",
+  rollBackPlugin:
+    "Klont das Release, das die Liste der offiziellen Plugins anstelle des zurückgezogenen nennt, und zeigt, was davon ausgeführt wird. Sobald du zustimmst, baut es das Release und ersetzt erst dann das Plugin, ab dem nächsten Neustart.",
   removePluginArmed: "Klicke erneut, um dieses Plugin zu entfernen. Mirador lädt es ab seinem nächsten Start nicht mehr.",
   unlinkPluginArmed: "Klicke erneut, um die Verknüpfung zu entfernen. Der Ordner, auf den sie zeigt, bleibt, wie er ist.",
   copyOnSelect:
