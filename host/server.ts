@@ -1012,14 +1012,15 @@ export function startServer(services: HostServices) {
   /**
    * Only the owner's own pages, signed in with the browser cookie, may read or add a conversation's images and dropped files,
    * or read an app's files. WebView2 on Windows can send a page's same-origin POST without an Origin; Sec-Fetch-Site, which
-   * page scripts cannot set, then says it is same-origin instead.
+   * page scripts cannot set, then says it is same-origin instead. Invited people never hold a browser cookie on this host —
+   * their Mirador relays requests from a sandboxed opaque-origin frame, so older relays may still forward Sec-Fetch-Site: cross-site.
    */
   function pageRequestCaller(request: Request, { openToPeople }: { openToPeople: boolean }): SignedIn | Response {
     if (!hasAllowedHost(request)) return new Response("forbidden host", { status: 403 });
     const caller = signedInCaller(request, { openToPeople });
     if (caller instanceof Response) return caller;
     const site = request.headers.get("sec-fetch-site");
-    if (site && site !== "same-origin") return new Response("forbidden", { status: 403 });
+    if (caller.isOwner && site && site !== "same-origin") return new Response("forbidden", { status: 403 });
     const sameOriginWithoutOrigin = site === "same-origin" && !request.headers.has("origin");
     if (request.method !== "GET" && !sameOriginWithoutOrigin && !isPageOrigin(request)) return new Response("forbidden origin", { status: 403 });
     return caller;

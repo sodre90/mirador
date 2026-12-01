@@ -1479,27 +1479,33 @@ function GifSearchSettings({ gifSearch }: { gifSearch: GifSearchSetting }) {
   const keySet = provider === "klipy" ? gifSearch.klipyKeySet : gifSearch.giphyKeySet;
   const keyFromEnv = provider === "klipy" ? gifSearch.klipyKeyFromEnv : gifSearch.giphyKeyFromEnv;
 
-  const save = async (request: GifSearchSettingsRequest) => {
+  const save = async (request: GifSearchSettingsRequest, clearKeyInput = false) => {
     setSaving(true);
     const saved = await saveSetting((requestId) => ({ type: "settings.set-gif-search", requestId, settings: request }));
     setSaving(false);
     setProblem(saved);
-    if (!saved) setKeyInput("");
+    if (!saved && clearKeyInput) setKeyInput("");
   };
 
   const saveAll = () =>
-    save({
-      provider,
-      filter,
-      ...(keyInput.trim() && (provider === "klipy" ? { klipyKey: keyInput.trim() } : { giphyKey: keyInput.trim() })),
-    });
+    save(
+      {
+        provider,
+        filter,
+        ...(keyInput.trim() && (provider === "klipy" ? { klipyKey: keyInput.trim() } : { giphyKey: keyInput.trim() })),
+      },
+      true,
+    );
 
   const clearKey = () =>
-    save({
-      provider,
-      filter,
-      ...(provider === "klipy" ? { klipyKey: "" } : { giphyKey: "" }),
-    });
+    save(
+      {
+        provider,
+        filter,
+        ...(provider === "klipy" ? { klipyKey: "" } : { giphyKey: "" }),
+      },
+      true,
+    );
 
   return (
     <SettingsSection title={gifText.title} hint={gifText.hint}>

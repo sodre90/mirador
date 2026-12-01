@@ -1,8 +1,8 @@
 import { createServer, type Server } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, signIn } from "./helpers.ts";
+import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, reachedAtOwnPort, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** Minimal valid 4x4 GIF89a image. */
@@ -22,11 +22,13 @@ const gifRequests: string[] = [];
 
 const host = new TestHost({
   fakePrograms: true,
-  environment: () => ({
+  environment: (port) => ({
+    ...reachedAtOwnPort(port),
     MIRADOR_KLIPY_URL: gifOrigin,
     MIRADOR_GIPHY_URL: gifOrigin,
   }),
 });
+const visitors = new TestHost();
 
 const promptsFile = () => join(host.root, "builder-prompts");
 const recordedPrompts = () => readFileSync(promptsFile(), "utf8");
@@ -92,20 +94,22 @@ test.beforeAll(async () => {
 
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
   writeFileSync(promptsFile(), "");
-  await host.start();
+  await Promise.all([host.start(), visitors.start()]);
 });
 
 test.afterAll(async () => {
-  await host.stop();
-  await host.cleanUp();
+  await Promise.all([host.stop(), visitors.stop()]);
+  await Promise.all([host.cleanUp(), visitors.cleanUp()]);
   await new Promise<void>((resolve) => gifServer.close(() => resolve()));
 });
 
-const roomComposer = (page: Page) => page.getByRole("textbox", { name: "Write in Lounge, @ tags an agent…" });
-const roomGifs = (page: Page) => page.locator(".room-timeline .room-gif img");
+const roomComposer = (page: Page | FrameLocator) => page.getByRole("textbox", { name: "Write in Lounge, @ tags an agent…" });
+const roomGifs = (page: Page | FrameLocator) => page.locator(".room-timeline .room-gif img");
 
-test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/GIPHY search, /gif, recent tab, and threads while agents receive captions", async ({ page }) => {
+test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/GIPHY search, /gif, recent tab, and threads while agents receive captions", async ({ page, browser }) => {
   await signIn(page, host);
+  await nameOwnProfile(page, "Ann");
+  await nameMachine(page, "Ann's machine");
   await addWorkspace(page, host.projectDir);
   const profiles = await createProfile(page, "Builder", `OPENCODE_FAKE_ACP_PROMPTS=${promptsFile()}`, "", "opencode");
   await profiles.getByRole("button", { name: "Close" }).click();
@@ -233,5 +237,40 @@ test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/G
     await expect(roomGifs(page)).toHaveCount(5);
     const loaded = await roomGifs(page).first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
     expect(loaded).toBe(true);
+  });
+
+  await test.step("an invited person in their own Mirador sees the room's GIFs loaded and can search and send GIFs back", async () => {
+    const invite = await inviteIntoRoom(page, "Lounge", { role: "Approver" });
+    const visitor = await browser.newPage();
+    try {
+      await signIn(visitor, visitors);
+      await nameOwnProfile(visitor, "Dora");
+      await addWorkspace(visitor, visitors.projectDir);
+      const join = await joinRoom(visitor, invite);
+      await expect(join).toHaveCount(0);
+
+      const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+      await expect(frame.getByRole("heading", { name: "# Lounge" })).toBeVisible();
+      await expect(roomGifs(frame)).toHaveCount(5);
+      await expect
+        .poll(() => roomGifs(frame).first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+        .toBe(true);
+
+      await frame.getByRole("button", { name: "Add a GIF" }).click();
+      const picker = frame.getByRole("dialog", { name: "Choose a GIF" });
+      await expect(picker.locator(".room-gif-tile img").first()).toBeVisible();
+      await expect
+        .poll(() => picker.locator(".room-gif-tile img").first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+        .toBe(true);
+      await picker.getByRole("button", { name: "GIPHY trending reaction" }).click();
+      await expect(picker).toBeHidden();
+      await expect(roomGifs(frame)).toHaveCount(6);
+      await expect(roomGifs(page)).toHaveCount(6);
+      await expect
+        .poll(() => roomGifs(page).nth(5).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+        .toBe(true);
+    } finally {
+      await visitor.close();
+    }
   });
 });

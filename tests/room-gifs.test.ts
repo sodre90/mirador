@@ -154,13 +154,38 @@ describe("room GIF helpers", () => {
             original: { url: "https://media.giphy.com/orig.gif", width: "400", height: "280", size: "900000" },
           },
         },
+        {
+          title: "   ",
+          alt_text: "Drummer nodding",
+          images: {
+            fixed_width: { url: "https://media.giphy.com/alt-200w.gif", width: "200", height: "140" },
+            original: { url: "https://media.giphy.com/alt-orig.gif", width: "400", height: "280", size: "500000" },
+          },
+        },
       ],
-      pagination: { count: 1, offset: 0, total_count: 10 },
+      pagination: { count: 2, offset: 0, total_count: 10 },
     });
     expect(giphy).toEqual({
-      items: [{ title: "Clap", previewUrl: "https://media.giphy.com/200w.gif", fullUrl: "https://media.giphy.com/orig.gif", width: 200, height: 140 }],
-      nextCursor: "1",
+      items: [
+        { title: "Clap", previewUrl: "https://media.giphy.com/200w.gif", fullUrl: "https://media.giphy.com/orig.gif", width: 200, height: 140 },
+        { title: "Drummer nodding", previewUrl: "https://media.giphy.com/alt-200w.gif", fullUrl: "https://media.giphy.com/alt-orig.gif", width: 200, height: 140 },
+      ],
+      nextCursor: "2",
     });
+
+    const klipyFallback = parseKlipyResults({
+      results: [
+        {
+          content_description: "",
+          title: "Whiplash tempo",
+          media_formats: {
+            tinygif: { url: "https://static.klipy.com/whiplash-tiny.gif", dims: [180, 120] },
+            gif: { url: "https://static.klipy.com/whiplash.gif", dims: [360, 240], size: 500_000 },
+          },
+        },
+      ],
+    });
+    expect(klipyFallback.items[0]?.title).toBe("Whiplash tempo");
   });
 });
 

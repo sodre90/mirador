@@ -994,6 +994,15 @@ describe("a person other than the owner", () => {
       headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}` },
     });
     expect(foreignRoomGif.status).toBe(404);
+    const relayedRoomGif = await fetch(`http://127.0.0.1:${port}/rooms/${roomA.id}/gifs/recent`, {
+      headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}`, "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(relayedRoomGif.status).toBe(200);
+    const ownerToken = readFileSync(join(dataDir, "browser-token"), "utf8").trim();
+    const ownerCrossSiteRoomGif = await fetch(`http://127.0.0.1:${port}/rooms/${roomA.id}/gifs/recent`, {
+      headers: { Cookie: `${TOKEN_COOKIE}=${ownerToken}`, "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(ownerCrossSiteRoomGif.status).toBe(403);
     const page = await fetch(`http://127.0.0.1:${port}/`, { headers: { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}` } });
     expect(page.status).toBe(200);
   }, 60_000);

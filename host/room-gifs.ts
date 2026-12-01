@@ -332,6 +332,8 @@ const positiveInt = (value: unknown, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : fallback;
 };
 
+const firstNonEmpty = (...values: unknown[]) => values.find((value): value is string => typeof value === "string" && value.trim().length > 0) ?? "";
+
 /** Parses KLIPY's Tenor-v2 response (`results[].media_formats`) and falls back to KLIPY v1 (`data.data[].files`). */
 export function parseKlipyResults(payload: unknown): { items: RawGifResult[]; nextCursor: string | null } {
   if (typeof payload !== "object" || payload === null) return { items: [], nextCursor: null };
@@ -348,7 +350,7 @@ export function parseKlipyResults(payload: unknown): { items: RawGifResult[]; ne
       if (!preview?.url || !full?.url) continue;
       const dims = Array.isArray(preview.dims) ? preview.dims : Array.isArray(full.dims) ? full.dims : [];
       items.push({
-        title: cleanGifTitle(typeof item.content_description === "string" ? item.content_description : typeof item.title === "string" ? item.title : ""),
+        title: cleanGifTitle(firstNonEmpty(item.content_description, item.title, item.h1_title)),
         previewUrl: preview.url,
         fullUrl: full.url,
         width: positiveInt(dims[0], 200),
@@ -370,7 +372,7 @@ export function parseKlipyResults(payload: unknown): { items: RawGifResult[]; ne
     const full = files.md?.gif ?? files.hd?.gif ?? preview;
     if (!preview?.url || !full?.url) continue;
     items.push({
-      title: cleanGifTitle(typeof item.title === "string" ? item.title : ""),
+      title: cleanGifTitle(firstNonEmpty(item.title)),
       previewUrl: preview.url,
       fullUrl: full.url,
       width: positiveInt(preview.width ?? full.width, 200),
@@ -399,7 +401,7 @@ export function parseGiphyResults(payload: unknown): { items: RawGifResult[]; ne
         : (images.original?.url ? images.original : (images.downsized ?? preview));
     if (!preview?.url || !full?.url) continue;
     items.push({
-      title: cleanGifTitle(typeof item.title === "string" ? item.title : ""),
+      title: cleanGifTitle(firstNonEmpty(item.title, item.alt_text)),
       previewUrl: preview.url,
       fullUrl: full.url,
       width: positiveInt(preview.width, 200),
