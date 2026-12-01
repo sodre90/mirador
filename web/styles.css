@@ -4538,6 +4538,12 @@ button.jump-to-latest svg {
   background: var(--warn);
 }
 
+.working.queued::before {
+  background: var(--muted);
+  opacity: 0.6;
+  animation: none;
+}
+
 .info-line {
   color: var(--muted);
   font-size: calc(12px * var(--font-scale));
@@ -11654,6 +11660,38 @@ button.link.more-rows {
 
 .room-working-row > .working {
   padding: 0;
+}
+
+.room-thread .side-chat-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.room-thread-working-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--accent-on-soft);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  white-space: nowrap;
+}
+
+.room-thread-working-pill > span:not(.room-working-dot):not(.room-working-elapsed) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-thread-working-pill.waiting {
+  color: var(--warn-on-soft);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 
 .room-working-dot {

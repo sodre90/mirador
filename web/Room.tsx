@@ -411,9 +411,10 @@ function ElapsedSince({ since, inline = false }: { since: number; inline?: boole
 
 function ThreadWorkingLine({ work, startedAt }: { work: WorkUnderWayItem; startedAt?: number | null }) {
   const since = startedAt ?? work.startedAt;
+  const queued = !work.active && !work.waiting;
   return (
-    <div className={`room-working-row${work.waiting ? " waiting" : ""}`} data-waiting={work.waiting || undefined}>
-      <div className={`working${work.waiting ? " waiting" : ""}`}>{work.baseText}</div>
+    <div className={`room-working-row${work.waiting ? " waiting" : ""}${queued ? " queued" : ""}`} data-waiting={work.waiting || undefined} data-queued={queued || undefined}>
+      <div className={`working${work.waiting ? " waiting" : ""}${queued ? " queued" : ""}`}>{work.baseText}</div>
       {work.progress && work.text !== work.baseText && <div className="room-working-progress">{work.progress}</div>}
       {work.active && since !== null && <ElapsedSince since={since} />}
     </div>
@@ -1248,8 +1249,13 @@ function ThreadColumn({
   const reached = useTurnsReachedOfEvents(sandbox && opened?.loaded ? opened.events : NO_EVENTS, sandbox, agent.conversation?.id ?? "");
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
   const firstReached = firstReachingTheAgent(timeline, thread, agent.answering);
-  const workingItem = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, broughtSteps, broughtActivities, sandboxSetup).find((work) => work.thread.id === thread.id);
-  const workingStartedAt = workingItem && agent.conversation && opened?.loaded ? (turnOnMessageBegunAt(opened.events, workingItem.message.id) ?? workingItem.startedAt) : workingItem?.startedAt ?? null;
+  const workHere = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, broughtSteps, broughtActivities, sandboxSetup).filter((work) => work.thread.id === thread.id);
+  const workByMessage = new Map(workHere.map((work) => [work.message.id, work]));
+  const activeWork = workHere.find((work) => work.active || work.waiting) ?? null;
+  const startedAtFor = (work: WorkUnderWayItem) =>
+    agent.conversation && opened?.loaded ? (turnOnMessageBegunAt(opened.events, work.message.id) ?? work.startedAt) : work.startedAt;
+  const shownIds = new Set(shownHere.map(({ id }) => id));
+  const unmatchedWork = workHere.filter((work) => !shownIds.has(work.message.id));
   const callsHere = workspaceCalls.filter(({ threadId }) => threadId === thread.id);
   const stepsHere = broughtSteps.filter(({ threadId }) => threadId === thread.id);
   const access = agent.brought?.workspace;
@@ -1262,6 +1268,7 @@ function ThreadColumn({
   const [threadPrefix = "", threadSuffix = ""] = words.thread("\0").split("\0");
   const isYourBroughtAgent = agent.brought !== undefined && you !== null && agent.brought.personId === you;
   const opensWorkInParent = isYourBroughtAgent && shownInAnotherMirador();
+  const activeWorkStartedAt = activeWork ? startedAtFor(activeWork) : null;
   return (
     <aside className="side-chat room-thread" aria-label={words.thread(agent.name)} onKeyDown={closeOnEscape}>
       <header className="side-chat-header">
@@ -1271,6 +1278,13 @@ function ThreadColumn({
               {agent.brought ? <BroughtAgentName prefix={threadPrefix} name={agent.brought.name} bringer={agent.brought.bringer} suffix={threadSuffix} /> : words.thread(agent.name)}
             </HintedWhenCutShort>
           </h2>
+          {activeWork && (
+            <span className={`room-thread-working-pill${activeWork.waiting ? " waiting" : ""}`}>
+              <span className={`room-working-dot${activeWork.waiting ? " waiting" : ""}`} aria-hidden="true" />
+              <span>{activeWork.progress ?? words.agentWorking}</span>
+              {activeWork.active && activeWorkStartedAt !== null && <ElapsedSince since={activeWorkStartedAt} inline />}
+            </span>
+          )}
         </div>
         <button type="button" className="icon" aria-label={words.closeThread} onClick={onClose}>
           ×
@@ -1301,6 +1315,7 @@ function ThreadColumn({
           const stepsForTurn = threadItemsBetween(stepsHere, from, to);
           const finalAnswerText = next && isAnswerOfAgent(next, agent.profileId) ? next.text : undefined;
           const stepsStayOnComputer = access !== undefined ? access !== "allowed" : !agent.brought?.sharesSteps;
+          const workForMessage = workByMessage.get(message.id);
           return (
             <div key={message.id} className="room-thread-turn">
               <RoomEntry message={message} answered={message.answers === undefined ? undefined : messagesById.get(message.answers)} agentsById={agentsById} />
@@ -1336,10 +1351,13 @@ function ThreadColumn({
                   profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
                 />
               )}
+              {workForMessage && <ThreadWorkingLine work={workForMessage} startedAt={startedAtFor(workForMessage)} />}
             </div>
           );
         })}
-        {workingItem && <ThreadWorkingLine work={workingItem} startedAt={workingStartedAt} />}
+        {unmatchedWork.map((work) => (
+          <ThreadWorkingLine key={work.key} work={work} startedAt={startedAtFor(work)} />
+        ))}
         <WritingLine writing={writing} threadId={thread.id} you={you} />
       </div>
       </TurnsReachedOfTimeline.Provider>
@@ -1423,6 +1441,9 @@ function HumanThreadColumn({
   const callsHere = thread ? workspaceCalls.filter(({ threadId }) => threadId === thread.id) : [];
   const stepsHere = thread ? broughtSteps.filter(({ threadId }) => threadId === thread.id) : [];
   const workingHere = thread ? underWay.filter((work) => work.thread.id === thread.id) : [];
+  const workByTurn = new Map(workingHere.map((work) => [`${work.message.id}:${work.profileId}`, work]));
+  const renderedWorkKeys = new Set<string>();
+  const activeHumanWork = workingHere.find((work) => work.active || work.waiting) ?? null;
   const { ref: threadTimeline, onScroll, jumpToLatest } = useScrollAnchor();
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -1439,6 +1460,13 @@ function HumanThreadColumn({
       <header className="side-chat-header">
         <div className="side-chat-heading">
           <h2>{words.humanThread}</h2>
+          {activeHumanWork && (
+            <span className={`room-thread-working-pill${activeHumanWork.waiting ? " waiting" : ""}`}>
+              <span className={`room-working-dot${activeHumanWork.waiting ? " waiting" : ""}`} aria-hidden="true" />
+              <span>{activeHumanWork.progress ?? words.agentWorking}</span>
+              {activeHumanWork.active && activeHumanWork.startedAt !== null && <ElapsedSince since={activeHumanWork.startedAt} inline />}
+            </span>
+          )}
         </div>
         <button type="button" className="icon" aria-label={words.closeThread} onClick={onClose}>
           ×
@@ -1470,20 +1498,26 @@ function HumanThreadColumn({
               {taggedInThread.map((profileId) => {
                 const agent = agentsById.get(profileId);
                 if (!agent) return null;
+                const workForTurn = workByTurn.get(`${message.id}:${profileId}`);
+                if (workForTurn) renderedWorkKeys.add(workForTurn.key);
                 if (agent.conversation) {
                   const opened = openedForAgent(profileId);
-                  if (!opened) return null;
+                  const startedAt = workForTurn && opened ? (turnOnMessageBegunAt(opened.events, message.id) ?? workForTurn.startedAt) : workForTurn?.startedAt;
                   return (
-                    <TimelineOfEvents
-                      key={`${message.id}-${profileId}`}
-                      conversation={agent.conversation}
-                      events={eventsAnswering(opened.events, message.id)}
-                      agentName={agent.name}
-                      onlyReads={onlyReads}
-                      turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
-                      inSandbox={inSandbox}
-                      profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
-                    />
+                    <div key={`${message.id}-${profileId}`}>
+                      {opened && (
+                        <TimelineOfEvents
+                          conversation={agent.conversation}
+                          events={eventsAnswering(opened.events, message.id)}
+                          agentName={agent.name}
+                          onlyReads={onlyReads}
+                          turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
+                          inSandbox={inSandbox}
+                          profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
+                        />
+                      )}
+                      {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} />}
+                    </div>
                   );
                 }
                 const next = shownHere[index + 1];
@@ -1501,21 +1535,23 @@ function HumanThreadColumn({
                 );
                 const finalAnswerText = next && isAnswerOfAgent(next, profileId) ? next.text : undefined;
                 return (
-                  <BroughtThreadActivity
-                    key={`${message.id}-${profileId}`}
-                    agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
-                    agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
-                    calls={callsForTurn}
-                    steps={stepsForTurn}
-                    finalAnswerText={finalAnswerText}
-                  />
+                  <div key={`${message.id}-${profileId}`}>
+                    <BroughtThreadActivity
+                      agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
+                      agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
+                      calls={callsForTurn}
+                      steps={stepsForTurn}
+                      finalAnswerText={finalAnswerText}
+                    />
+                    {workForTurn && <ThreadWorkingLine work={workForTurn} />}
+                  </div>
                 );
               })}
             </div>
           );
         })}
         {!thread && <div className="notice-line">{words.replyInThreadHint}</div>}
-        {workingHere.map((work) => (
+        {workingHere.filter((work) => !renderedWorkKeys.has(work.key)).map((work) => (
           <ThreadWorkingLine key={work.key} work={work} />
         ))}
         {thread && <WritingLine writing={writing} threadId={thread.id} you={you} />}
@@ -1762,6 +1798,7 @@ function AgentChip({
         aria-expanded={placement !== null}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
       >
+        {agent.answering !== null && <span className="room-working-dot" aria-hidden="true" />}
         {scope && <LineIcon shape={scope === "own" ? "laptop" : "home"} />}
         <HintedWhenCutShort className="room-agent-label" whole={[agent.name, model, whereItRuns].filter(Boolean).join(" · ")}>
           {agent.brought ? <BroughtAgentName prefix={markPrefix} name={agent.brought.name} bringer={agent.brought.bringer} /> : `${markPrefix}${agent.name}`}
@@ -2230,14 +2267,25 @@ export function RoomView({
   };
   const pending = timeline ? workPending(timeline, room.agents) : [];
   const underWay = workUnderWay(pending, agentsById, waitedIn, timeline?.workspaceCalls ?? [], timeline?.broughtSteps ?? [], timeline?.broughtActivities ?? [], sandboxSetup);
-  const underWayByThread = new Map(underWay.map((item) => [item.thread.id, item]));
+  const underWayByThread = new Map<string, WorkUnderWayItem>();
+  for (const item of underWay) {
+    if (!underWayByThread.has(item.thread.id)) underWayByThread.set(item.thread.id, item);
+  }
+  const latestShownInThread = new Map<string, string>();
+  for (const message of shown) {
+    if (message.threadId !== null) latestShownInThread.set(message.threadId, message.id);
+  }
   const lastShown = shown.at(-1);
   const inlineActiveByMessage = new Map<string, WorkUnderWayItem[]>();
+  const inlineThreadsAdded = new Set<string>();
   for (const item of underWay) {
-    if (item.message.id === lastShown?.id) continue;
-    const list = inlineActiveByMessage.get(item.message.id) ?? [];
+    if (inlineThreadsAdded.has(item.thread.id)) continue;
+    const anchorId = item.message.threadId === null ? item.message.id : (latestShownInThread.get(item.thread.id) ?? item.thread.messageId);
+    if (anchorId === lastShown?.id) continue;
+    inlineThreadsAdded.add(item.thread.id);
+    const list = inlineActiveByMessage.get(anchorId) ?? [];
     list.push(item);
-    inlineActiveByMessage.set(item.message.id, list);
+    inlineActiveByMessage.set(anchorId, list);
   }
   const allThreadSummaries = timeline ? roomThreadsSummary(timeline, pending) : [];
   const messageCountByThread = new Map(allThreadSummaries.map(({ thread: each, messageCount }) => [each.id, messageCount]));

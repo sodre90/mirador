@@ -354,6 +354,36 @@ test("while an agent works in a room thread, the room shows its live progress in
     await thread(page, "Checker").getByRole("button", { name: "Close thread" }).click();
   });
 
+  await test.step("follow-ups after an answer show working and queued indicators under their own turns, in the thread header, on the agent chip, and in the Threads panel", async () => {
+    const holdFollowUp = join(host.root, "hold-follow-up");
+    const lastAnswer = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Checked again" }) });
+    await lastAnswer.getByRole("button", { name: "Open thread" }).click();
+    const checkerThread = thread(page, "Checker");
+    const followUp = checkerThread.getByRole("textbox", { name: "Follow up with Checker…" });
+    await followUp.fill(`fix them HOLDTOOL Fix_clusters ${holdFollowUp} SAY Fixed them`);
+    await followUp.press("Enter");
+    await followUp.fill("what else? SAY Answered second");
+    await followUp.press("Enter");
+
+    const fixTurn = checkerThread.locator(".room-thread-turn", { hasText: "fix them" });
+    const queuedTurn = checkerThread.locator(".room-thread-turn", { hasText: "what else?" });
+    await expect(fixTurn.locator(".working")).toHaveText("Checker is working…");
+    await expect(fixTurn.locator(".room-working-progress")).toHaveText("Fix clusters · 2 tool calls");
+    await expect(queuedTurn.locator(".working.queued")).toHaveText("Checker answers after its current task.");
+    await expect(checkerThread.locator(".room-thread-working-pill")).toContainText("Fix clusters · 2 tool calls");
+    await expect(page.locator(".room-header .agent-chip", { hasText: "Checker" }).locator(".room-working-dot")).toBeVisible();
+
+    await page.locator(".room-header .room-threads-button").click();
+    const panel = page.getByRole("complementary", { name: "Threads" });
+    const activeCard = panel.getByRole("region", { name: "Active" }).locator(".room-threads-card.active");
+    await expect(activeCard).toContainText("Fix clusters · 2 tool calls");
+
+    writeFileSync(holdFollowUp, "");
+    await expect(roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Answered second" }) })).toBeVisible();
+    await expect(page.locator(".room-header .agent-chip", { hasText: "Checker" }).locator(".room-working-dot")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Close threads" }).click();
+  });
+
   await test.step("a human can start a thread on any room message, chat without waking agents, and tag an agent inside that thread", async () => {
     await composer.fill("Let's discuss the rollout");
     await composer.press("Enter");
