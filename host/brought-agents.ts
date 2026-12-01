@@ -1,5 +1,4 @@
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { workspaceSandboxActive } from "./sandbox/sandboxes.ts";
 import { join, resolve } from "node:path";
 import {
@@ -1421,12 +1420,26 @@ export class BroughtAgents {
     const root = resolve(this.emptyFolders);
     const folder = resolve(workspace.path);
     if (folder !== root && isInside(folder, root)) {
-      try {
-        if (lstatSync(folder).isDirectory()) rmSync(folder, { recursive: true, force: true });
-      } catch {
-        // On Windows a stopping agent process can still hold its cwd handle for a few ms; retry asynchronously until it releases.
-        void rm(folder, { recursive: true, force: true, maxRetries: 25, retryDelay: 100 }).catch(() => {});
-      }
+      if (!this.tryRemoveDirectory(folder)) void this.removeDirectoryOnceFree(folder, workspace.path);
+    }
+  }
+
+  private tryRemoveDirectory(folder: string) {
+    try {
+      if (lstatSync(folder).isDirectory()) rmSync(folder, { recursive: true, force: true });
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
+  }
+
+  /** On Windows a stopping agent process can hold its cwd handle until killed; retry until free unless the room's workspace was created again. */
+  private async removeDirectoryOnceFree(folder: string, workspacePath: string) {
+    const giveUpAt = Date.now() + 15_000;
+    while (Date.now() < giveUpAt) {
+      await Bun.sleep(100);
+      if (this.store.findWorkspaceByPath(workspacePath)) return;
+      if (this.tryRemoveDirectory(folder)) return;
     }
   }
 
