@@ -1325,6 +1325,8 @@ export class ConversationService {
     const sessions: ExternalSession[] = [];
     const seenSessions = new Set<string>();
     const seenCursors = new Set<string>();
+    // Antigravity's session/list groups by directory instead of ordering globally by updatedAt, so worktree sessions can trail older project-folder ones across pages.
+    const readsAllPages = harness.spec.id === "antigravity";
     let cursor: string | undefined;
     while (true) {
       outdated?.throwIfAborted();
@@ -1335,13 +1337,14 @@ export class ConversationService {
         if (session.cwd !== directory && !inWorktree) continue;
         seenSessions.add(session.sessionId);
         sessions.push(externalSession(session, conversationIdBySession, inWorktree));
-        if (limit !== undefined && sessions.length >= limit) return { profile, sessions };
       }
+      if (limit !== undefined && !readsAllPages && sessions.length >= limit) break;
       if (!page.nextCursor || seenCursors.has(page.nextCursor)) break;
       seenCursors.add(page.nextCursor);
       cursor = page.nextCursor;
     }
-    return { profile, sessions };
+    sessions.sort(byNewestFirst);
+    return { profile, sessions: limit === undefined ? sessions : sessions.slice(0, limit) };
   }
 
   /**
@@ -5657,6 +5660,18 @@ const externalSession = (
   conversationId: conversationIdBySession.get(sessionId) ?? null,
   ...(inWorktree && { inWorktree: true }),
 });
+
+const sessionTimestamp = (updatedAt: string | null) => {
+  if (!updatedAt) return Number.NEGATIVE_INFINITY;
+  const ms = Date.parse(updatedAt);
+  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
+};
+
+const byNewestFirst = (a: ExternalSession, b: ExternalSession) => {
+  const aTime = sessionTimestamp(a.updatedAt);
+  const bTime = sessionTimestamp(b.updatedAt);
+  return aTime === bTime ? 0 : bTime - aTime;
+};
 
 /** An error event the host writes itself: in English, and as the problem for the page to translate. */
 const problemEvent = (problem: HostProblem) => ({ type: "error" as const, message: englishProblem(problem), problem });

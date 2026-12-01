@@ -25,7 +25,7 @@ function initRepo(dir: string) {
   execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dir });
 }
 
-const profileOf = (id: string, harness: "claude" | "opencode", environment = ""): Profile => ({
+const profileOf = (id: string, harness: "claude" | "opencode" | "antigravity", environment = ""): Profile => ({
   id,
   name: id,
   harness,
@@ -42,7 +42,7 @@ const profileOf = (id: string, harness: "claude" | "opencode", environment = "")
 });
 
 function harnessHarness(
-  harness: "claude" | "opencode",
+  harness: "claude" | "opencode" | "antigravity",
   pages: { sessions: { sessionId: string; cwd: string; title?: string; updatedAt?: string }[]; nextCursor?: string | null }[],
 ) {
   const calls: { cwd: string | undefined; cursor: string | undefined }[] = [];
@@ -204,4 +204,58 @@ test("adopt opens a worktree session in a fresh worktree and keeps a project-fol
   await expect(
     conversations.adopt(workspace.id, { harness: "claude", profileId: profile.id }, { sessionId: "s-wt", title: "From worktree", inWorktree: true }, "continue"),
   ).rejects.toMatchObject({ problem: { code: "session-already-open" } });
+});
+
+test("listSessionsInWorkspace sorts directory-grouped sessions newest first across the project folder and worktrees", async () => {
+  const store = new Store(":memory:");
+  const project = join(scratch, "proj-agy-order");
+  mkdirSync(project, { recursive: true });
+  const dataDir = join(scratch, "data-agy-order");
+  mkdirSync(dataDir, { recursive: true });
+  const profile = profileOf("p-agy", "antigravity");
+  store.saveProfile(profile);
+  const workspace = { id: "44444444-0000-0000-0000-000000000004", name: "app", path: project, defaultLaunch: { harness: "antigravity" as const, profileId: profile.id }, createdAt: 1 };
+  store.insertWorkspace(workspace);
+  const conversations = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: dataDir }), {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const wtDir = await new Worktrees(dataDir).directoryOf(workspace);
+
+  const oldFolderSessions = Array.from({ length: 30 }, (_, i) => ({
+    sessionId: `old-folder-${i}`,
+    cwd: project,
+    title: `Old folder ${i}`,
+    updatedAt: new Date(Date.UTC(2026, 9, 1, 0, 0, 30 - i)).toISOString(),
+  }));
+  const { agent, calls } = harnessHarness("antigravity", [
+    {
+      sessions: [
+        ...oldFolderSessions,
+        { sessionId: "other-project", cwd: join(scratch, "other"), title: "Other", updatedAt: "2026-12-01T15:00:00Z" },
+      ],
+      nextCursor: "1",
+    },
+    {
+      sessions: [
+        { sessionId: "wt-older", cwd: join(wtDir, "bbbb2222"), title: "Yesterday worktree", updatedAt: "2026-11-30T10:00:00Z" },
+        { sessionId: "wt-newest", cwd: join(wtDir, "aaaa1111"), title: "Today worktree", updatedAt: "2026-12-01T14:00:00Z" },
+        { sessionId: "folder-recent", cwd: project, title: "Recent folder", updatedAt: "2026-12-01T12:00:00Z" },
+        { sessionId: "wt-undated", cwd: join(wtDir, "cccc3333"), title: "Undated worktree" },
+      ],
+    },
+  ]);
+  (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(profile.id, agent);
+
+  const listed = await conversations.listSessionsInWorkspace(workspace.id, { harness: "antigravity", profileId: profile.id });
+
+  expect(calls).toEqual([
+    { cwd: undefined, cursor: undefined },
+    { cwd: undefined, cursor: "1" },
+  ]);
+  expect(listed).toHaveLength(30);
+  expect(listed.slice(0, 4).map(({ sessionId, inWorktree }) => ({ sessionId, inWorktree }))).toEqual([
+    { sessionId: "wt-newest", inWorktree: true },
+    { sessionId: "folder-recent", inWorktree: undefined },
+    { sessionId: "wt-older", inWorktree: true },
+    { sessionId: "old-folder-0", inWorktree: undefined },
+  ]);
+  expect(listed.some(({ sessionId }) => sessionId === "wt-undated" || sessionId === "old-folder-29")).toBe(false);
 });
