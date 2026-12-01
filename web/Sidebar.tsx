@@ -14,7 +14,7 @@ import { ColorSwatches } from "./ColorSwatches.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { ContextMenu, type AnyMenuEntry, type ContextMenuEntry } from "./ContextMenu.tsx";
 import { broughtWaitingOnYou, roomsYourAgentsWaitIn } from "./brought-waiting.ts";
-import { invitedOf, RoomsSection } from "./RoomsSidebar.tsx";
+import { invitedOf, joinedRoomsOf, RoomsSection } from "./RoomsSidebar.tsx";
 import { LineIcon, type LineIconShape } from "./LineIcon.tsx";
 import { connectedDevicesLabel, useConnectedDevicesInSidebar } from "./connected-devices.ts";
 import { connection } from "./connection.ts";
@@ -30,7 +30,25 @@ import { hints, statusHints, waitingHints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { waitingOnJobsHint } from "./job-waits.ts";
 import { launchLabel } from "./launch-label.ts";
-import { callerIdOf, conversationsIn, deletableAround, type Deletable, isUnderCaller, putAwayIn, rowsAmong, rowsTopToBottom, showsInSidebar, sidebarParts } from "./navigation.ts";
+import {
+  callerIdOf,
+  conversationsIn,
+  delegatedInJoinedRoom,
+  delegatedInRoom,
+  delegatedInRooms,
+  deletableAround,
+  type Deletable,
+  isUnderCaller,
+  joinedRoomDelegationKey,
+  putAwayIn,
+  roomDelegationKey,
+  roomDelegationKeyOf,
+  roomNameOfDelegated,
+  rowsAmong,
+  rowsTopToBottom,
+  showsInSidebar,
+  sidebarParts,
+} from "./navigation.ts";
 import { isPending } from "../shared/reminders.ts";
 import { openReminderPicker, removeReminder } from "./reminders.ts";
 import { LaterGroup, ReminderChip } from "./ReminderViews.tsx";
@@ -276,14 +294,19 @@ const profileOf = (profiles: Profile[], { profileId }: Conversation) => profiles
 /** The workspaces the sidebar lists: never those made for agents you brought into rooms. */
 const workspacesListed = ({ workspaces }: AppState) => workspaces.filter(({ forBroughtAgents }) => !forBroughtAgents);
 
-/** Every conversation waiting for you, across the workspaces and, where joined rooms show, the rooms you brought agents into; the stylesheet shows it only when chosen in Settings. */
+/** Every conversation waiting for you, across the rooms, the workspaces and, where joined rooms show, the rooms you brought agents into; the stylesheet shows it only when chosen in Settings. */
 function WaitingList({ state, dispatch }: { state: AppState; dispatch: Dispatch<AppAction> }) {
   const waiting = waitingByUrgency([
+    ...delegatedInRooms(state),
     ...state.workspaces.flatMap((workspace) => conversationsIn(state, workspace.id)),
     ...(state.broughtShownInRooms ? broughtWaitingOnYou(state) : []),
   ]);
   if (waiting.length === 0) return null;
-  const workspaceName = (workspaceId: string) => state.workspaces.find(({ id }) => id === workspaceId)?.name ?? "";
+  const placeName = (conversation: Conversation) => {
+    const roomName = roomNameOfDelegated(state, conversation);
+    if (roomName) return `#${roomName}`;
+    return state.workspaces.find(({ id }) => id === conversation.workspaceId)?.name ?? "";
+  };
   return (
     <section className="waiting-list" aria-label={words.waitingForYou}>
       <h2>{words.waitingForYouCount(waiting.length)}</h2>
@@ -297,7 +320,7 @@ function WaitingList({ state, dispatch }: { state: AppState; dispatch: Dispatch<
             <ProfileEdge profile={profileOf(state.profiles, conversation)} />
             {statusDot(conversation)}
             <span className="waiting-title">{shownTitle(conversation)}</span>
-            <span className="waiting-workspace">{workspaceName(conversation.workspaceId)}</span>
+            <span className="waiting-workspace">{placeName(conversation)}</span>
           </li>
         ))}
       </ul>
@@ -388,11 +411,11 @@ function useHostSaysForkable(conversationId: string) {
   return forkable;
 }
 
-const rowClasses = (conversation: Conversation, listed: Conversation[], selectedConversationId: string | null) =>
+const rowClasses = (conversation: Conversation, underCaller: boolean, selectedConversationId: string | null) =>
   [
     conversation.id === selectedConversationId && "selected",
     conversation.waitingFor && "waiting",
-    isUnderCaller(conversation, listed) && "under-caller",
+    underCaller && "under-caller",
     conversation.sideChatOf && "side-chat-row",
   ].filter(Boolean);
 
@@ -424,6 +447,63 @@ function DelegatedToggle({ callerId, under, open }: { callerId: string; under: C
       {open ? "▾" : "▸"} {under.length}
       {working > 0 && <span className="delegated-toggle-working">{words.delegatedWorking(working)}</span>}
     </button>
+  );
+}
+
+function ConversationRow({
+  conversation,
+  underCaller,
+  listedUnder = [],
+  delegated = [],
+  openedDelegations,
+  profiles,
+  selectedConversationId,
+  dragClasses = [],
+  onPointerDown,
+  dispatch,
+  onConversationMenu,
+}: {
+  conversation: Conversation;
+  underCaller: boolean;
+  listedUnder?: Conversation[];
+  delegated?: Conversation[];
+  openedDelegations: ReadonlySet<string>;
+  profiles: Profile[];
+  selectedConversationId: string | null;
+  dragClasses?: string[];
+  onPointerDown?: (event: PointerEvent<HTMLElement>) => void;
+  dispatch: Dispatch<AppAction>;
+  onConversationMenu: (conversation: Conversation, event: ReactMouseEvent) => void;
+}) {
+  return (
+    <li
+      data-reorder-id={conversation.id}
+      data-waiting-tone={conversation.waitingFor ? waitingTones[conversation.waitingFor] : undefined}
+      className={[...rowClasses(conversation, underCaller, selectedConversationId), ...dragClasses].join(" ")}
+      onPointerDown={onPointerDown}
+      onClick={() => dispatch({ type: "select", conversationId: conversation.id })}
+      onContextMenu={(event) => onConversationMenu(conversation, event)}
+    >
+      <ProfileEdge profile={profileOf(profiles, conversation)} />
+      {statusDot(conversation, delegated)}
+      <ConversationTitle conversation={conversation} startEditingOn="double-click" className="conversation-title" />
+      {conversation.worktree && <WorktreeMark branch={conversation.worktree.branch} />}
+      {conversation.inSandbox && <SandboxedRowMark />}
+      <DelegatedToggle callerId={conversation.id} under={listedUnder} open={openedDelegations.has(conversation.id)} />
+      {conversation.waitingFor && <WaitingPill waitingFor={conversation.waitingFor} />}
+      <ReminderChip conversation={conversation} dispatch={dispatch} />
+      <FavouriteStar conversation={conversation} />
+      <ConfirmButton
+        className="icon"
+        label={words.deleteConversation}
+        hint={hints.deleteConversation}
+        armedText={words.deleteArmed}
+        armedHint={hints.deleteConversationArmed}
+        onConfirm={() => connection.send({ type: "conversation.delete", conversationId: conversation.id })}
+      >
+        ×
+      </ConfirmButton>
+    </li>
   );
 }
 
@@ -551,7 +631,6 @@ function WorkspaceSection({
   const toggleFromHeading = (event: ReactMouseEvent<HTMLElement>) => !(event.target as Element).closest("button, input, .agent-chip") && toggleFolded();
   const waitingHere = folded ? waitingInFoldedGroup(conversations) : null;
   const deleteWorkspace = () => connection.send({ type: "workspace.delete", workspaceId: workspace.id });
-  const deleteConversation = (conversation: Conversation) => connection.send({ type: "conversation.delete", conversationId: conversation.id });
   const openedDelegations = useOpenedDelegations();
   const listedUnder = (caller: Conversation) => conversations.filter((conversation) => isUnderCaller(conversation, conversations) && callerIdOf(conversation) === caller.id);
   const delegatedTo = (caller: Conversation) => listedUnder(caller).filter(({ startedBy }) => startedBy);
@@ -572,35 +651,20 @@ function WorkspaceSection({
   );
 
   const conversationRow = (conversation: Conversation, dragClasses: string[] = [], onPointerDown?: (event: PointerEvent<HTMLElement>) => void) => (
-    <li
+    <ConversationRow
       key={conversation.id}
-      data-reorder-id={conversation.id}
-      data-waiting-tone={conversation.waitingFor ? waitingTones[conversation.waitingFor] : undefined}
-      className={[...rowClasses(conversation, conversations, selectedConversationId), ...dragClasses].join(" ")}
+      conversation={conversation}
+      underCaller={isUnderCaller(conversation, conversations)}
+      listedUnder={listedUnder(conversation)}
+      delegated={delegatedTo(conversation)}
+      openedDelegations={openedDelegations}
+      profiles={profiles}
+      selectedConversationId={selectedConversationId}
+      dragClasses={dragClasses}
       onPointerDown={onPointerDown}
-      onClick={() => dispatch({ type: "select", conversationId: conversation.id })}
-      onContextMenu={(event) => onConversationMenu(conversation, event)}
-    >
-      <ProfileEdge profile={profileOf(profiles, conversation)} />
-      {statusDot(conversation, delegatedTo(conversation))}
-      <ConversationTitle conversation={conversation} startEditingOn="double-click" className="conversation-title" />
-      {conversation.worktree && <WorktreeMark branch={conversation.worktree.branch} />}
-      {conversation.inSandbox && <SandboxedRowMark />}
-      <DelegatedToggle callerId={conversation.id} under={listedUnder(conversation)} open={openedDelegations.has(conversation.id)} />
-      {conversation.waitingFor && <WaitingPill waitingFor={conversation.waitingFor} />}
-      <ReminderChip conversation={conversation} dispatch={dispatch} />
-      <FavouriteStar conversation={conversation} />
-      <ConfirmButton
-        className="icon"
-        label={words.deleteConversation}
-        hint={hints.deleteConversation}
-        armedText={words.deleteArmed}
-        armedHint={hints.deleteConversationArmed}
-        onConfirm={() => deleteConversation(conversation)}
-      >
-        ×
-      </ConfirmButton>
-    </li>
+      dispatch={dispatch}
+      onConversationMenu={onConversationMenu}
+    />
   );
 
   return (
@@ -894,25 +958,37 @@ function sidebarRows(sidebar: HTMLElement): SidebarRow[] {
 }
 
 /**
- * Picking a conversation in a folded workspace or groups, or among a caller's folded delegated conversations, unfolds
- * them, the open one picked again too, so the open conversation always shows in the sidebar.
+ * Picking a conversation in a folded workspace or groups, or among a caller's or room's folded delegated conversations,
+ * unfolds them, the open one picked again too, so the open conversation always shows in the sidebar.
  */
 function useUnfoldAroundOpenConversation(state: AppState) {
   useEffect(() => {
     const selected = state.conversations.find(({ id }) => id === state.selectedConversationId);
-    const callerId = selected && callerIdOf(selected);
+    if (!selected) return;
+    const roomKey = roomDelegationKeyOf(state, selected);
+    if (roomKey) {
+      setDelegationsOpen(roomKey, true);
+      return;
+    }
+    const callerId = callerIdOf(selected);
     if (callerId) setDelegationsOpen(callerId, true);
-    const workspaceId = selected?.workspaceId;
-    if (workspaceId) setWorkspaceFolded(workspaceId, false);
-    if (workspaceId) groupsAround(sidebarItems(state.workspaces, state.workspaceGroups), workspaceId)?.forEach(({ id }) => setGroupFolded(id, false));
+    const workspaceId = selected.workspaceId;
+    setWorkspaceFolded(workspaceId, false);
+    groupsAround(sidebarItems(state.workspaces, state.workspaceGroups), workspaceId)?.forEach(({ id }) => setGroupFolded(id, false));
   }, [state.selectedConversationId, state.conversationsPicked]);
 }
 
 function useFoldsOfDeletedForgotten(state: AppState) {
   const hostHasListedThem = state.hostRunId !== null;
   useEffect(() => {
-    if (hostHasListedThem) forgetFoldsOfDeleted(state.workspaces, state.workspaceGroups, state.conversations);
-  }, [hostHasListedThem, state.workspaces, state.workspaceGroups, state.conversations]);
+    if (!hostHasListedThem) return;
+    const roomDelegationKeys = [
+      ...state.rooms.map(({ id }) => roomDelegationKey(id)),
+      ...joinedRoomsOf(state.machines, state.machineStatuses).map(({ machine, room }) => joinedRoomDelegationKey(machine.id, room.id)),
+      ...state.broughtAgents.map(({ machineId, roomId }) => joinedRoomDelegationKey(machineId, roomId)),
+    ];
+    forgetFoldsOfDeleted(state.workspaces, state.workspaceGroups, state.conversations, roomDelegationKeys);
+  }, [hostHasListedThem, state.workspaces, state.workspaceGroups, state.conversations, state.rooms, state.machines, state.machineStatuses, state.broughtAgents]);
 }
 
 function WaitingEdge({ side, hidden, onClick }: { side: "above" | "below"; hidden: HiddenWaiting | null; onClick: () => void }) {
@@ -971,6 +1047,7 @@ export function Sidebar({
   const scrollToWaiting = (side: "above" | "below") => sidebar.current && scrollToNearestWaiting(sidebar.current, side);
   const folded = useFoldedGroups();
   const foldedWorkspaces = useFoldedWorkspaces();
+  const openedDelegations = useOpenedDelegations();
   useUnfoldAroundOpenConversation(state);
   useFoldsOfDeletedForgotten(state);
   useWorkspaceIconsFound(state.workspaces);
@@ -1080,6 +1157,24 @@ export function Sidebar({
           people={state.people}
           broughtAgents={state.broughtAgents}
           agentsWaitIn={roomsYourAgentsWaitIn(state)}
+          delegated={{
+            forRoom: (roomId) => delegatedInRoom(state, roomId),
+            forJoinedRoom: (machineId, roomId) => delegatedInJoinedRoom(state, machineId, roomId),
+            opened: openedDelegations,
+            renderToggle: (callerKey, under) => <DelegatedToggle callerId={callerKey} under={under} open={openedDelegations.has(callerKey)} />,
+            renderRow: (conversation) => (
+              <ConversationRow
+                key={conversation.id}
+                conversation={conversation}
+                underCaller
+                openedDelegations={openedDelegations}
+                profiles={state.profiles}
+                selectedConversationId={state.selectedConversationId}
+                dispatch={dispatch}
+                onConversationMenu={openConversationMenu}
+              />
+            ),
+          }}
           manages
           dispatch={dispatch}
           onOpenJoinedRoom={onOpenJoinedRoom}

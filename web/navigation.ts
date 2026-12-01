@@ -1,5 +1,7 @@
-import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, olderAfterMs, shownAtMost, type ConversationsShown, type OlderAfter } from "../shared/model.ts";
+import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, olderAfterMs, shownAtMost, type ConversationsShown, type Machine, type MachineStatus, type OlderAfter } from "../shared/model.ts";
 import type { Conversation, Workspace } from "../shared/model.ts";
+import type { BroughtAgentHere } from "../shared/brought-agents.ts";
+import type { Room } from "../shared/rooms.ts";
 import { isPutAway } from "../shared/reminders.ts";
 import { CUSTOM_ORDER, inConversationOrder, lastActivityOf, type ConversationOrder } from "../shared/conversation-order.ts";
 import { hasBackgroundTaskUnderway, holdsAFavourite, restsWithAllItHolds } from "../shared/deleting-together.ts";
@@ -10,6 +12,12 @@ export interface NavigationState {
   workspaces: Workspace[];
   conversations: Conversation[];
   selectedConversationId: string | null;
+  rooms?: Pick<Room, "id" | "name">[];
+  roomConversations?: Pick<Conversation, "id" | "roomId">[];
+  broughtAgents?: Pick<BroughtAgentHere, "machineId" | "roomId" | "conversationId">[];
+  machines?: Pick<Machine, "id" | "asPerson">[];
+  machineStatuses?: Pick<MachineStatus, "machineId" | "rooms">[];
+  broughtShownInRooms?: boolean;
   conversationOrder?: ConversationOrder;
   /** While the pointer is over the list: the times it sorts by, as they were when the pointer got there, so no row moves just as it is clicked. */
   heldTurnTimes?: HeldTurnTimes | null;
@@ -24,21 +32,97 @@ export type HeldTurnTimes = Map<string, Pick<Conversation, "lastMessageAt" | "la
 export const turnTimesOf = (conversations: Conversation[]): HeldTurnTimes =>
   new Map(conversations.map(({ id, lastMessageAt, lastReplyAt }) => [id, { lastMessageAt, lastReplyAt }]));
 
-/**
- * A workspace's conversations in the order the sidebar lists them: favourites first, then the order the user chose (by
- * default where they put them, a new one first), with one a plugin's tool started, and a side chat, right under the
- * conversation it belongs to; a delegated task until the user dismisses it, and a dismissed one again while it waits
- * for the user.
- */
-export function conversationsIn(state: Pick<NavigationState, "conversations" | "conversationOrder" | "heldTurnTimes">, workspaceId: string): Conversation[] {
+/** Fold keys in `openedDelegations` for rooms and joined rooms, kept distinct from conversation ids. */
+export const roomDelegationKey = (roomId: string) => `room:${roomId}`;
+export const joinedRoomDelegationKey = (machineId: string, roomId: string) => `joined-room:${machineId}:${roomId}`;
+
+type RoomDelegationLookup = Pick<NavigationState, "rooms" | "roomConversations" | "broughtAgents" | "machines" | "machineStatuses" | "broughtShownInRooms">;
+type RoomDelegationState = Pick<NavigationState, "conversations" | "conversationOrder" | "heldTurnTimes"> & RoomDelegationLookup;
+
+function listedJoinedRooms(state: Pick<NavigationState, "machines" | "machineStatuses" | "broughtShownInRooms">) {
+  if (state.broughtShownInRooms === false || !state.machines || !state.machineStatuses) return [];
+  return state.machines
+    .filter(({ asPerson }) => asPerson)
+    .flatMap((machine) => {
+      const status = state.machineStatuses!.find(({ machineId }) => machineId === machine.id);
+      return (status?.rooms ?? []).map((room) => ({ machineId: machine.id, roomId: room.id, name: room.name }));
+    });
+}
+
+function roomOwnerOf(state: RoomDelegationLookup, conversation: Pick<Conversation, "startedBy" | "sideChatOf">) {
+  const callerId = callerIdOf(conversation);
+  if (callerId === undefined) return null;
+  const roomCaller = state.roomConversations?.find(({ id }) => id === callerId);
+  if (roomCaller?.roomId) {
+    const room = state.rooms?.find(({ id }) => id === roomCaller.roomId);
+    if (room) return { kind: "room" as const, roomId: room.id, name: room.name, key: roomDelegationKey(room.id) };
+  }
+  const brought = state.broughtAgents?.find(({ conversationId }) => conversationId === callerId);
+  if (brought) {
+    const joined = listedJoinedRooms(state).find(({ machineId, roomId }) => machineId === brought.machineId && roomId === brought.roomId);
+    if (joined) return { kind: "joined-room" as const, machineId: joined.machineId, roomId: joined.roomId, name: joined.name, key: joinedRoomDelegationKey(joined.machineId, joined.roomId) };
+  }
+  return null;
+}
+
+/** The room's fold key when this conversation was delegated by an agent in a listed room; null otherwise. */
+export const roomDelegationKeyOf = (state: RoomDelegationLookup, conversation: Pick<Conversation, "startedBy" | "sideChatOf">) =>
+  roomOwnerOf(state, conversation)?.key ?? null;
+
+/** The room's name when this conversation was delegated by an agent in a listed room; null otherwise. */
+export const roomNameOfDelegated = (state: RoomDelegationLookup, conversation: Pick<Conversation, "startedBy" | "sideChatOf">) =>
+  roomOwnerOf(state, conversation)?.name ?? null;
+
+function orderedVisible(
+  state: Pick<NavigationState, "conversations" | "conversationOrder" | "heldTurnTimes">,
+  predicate: (conversation: Conversation) => boolean,
+): Conversation[] {
   const order = inConversationOrder(state.conversationOrder ?? CUSTOM_ORDER);
   const asHeld = (conversation: Conversation) => {
     const held = state.heldTurnTimes?.get(conversation.id);
     return held ? { ...conversation, ...held } : conversation;
   };
-  const inOrder = state.conversations
-    .filter((conversation) => conversation.workspaceId === workspaceId && !isDismissedAndSettled(conversation) && !isPutAway(conversation.reminder))
+  return state.conversations
+    .filter((conversation) => !isDismissedAndSettled(conversation) && !isPutAway(conversation.reminder) && predicate(conversation))
     .sort((a, b) => order(asHeld(a), asHeld(b)));
+}
+
+/** Conversations delegated by agents in an own room, in the user's chosen conversation order. */
+export function delegatedInRoom(state: RoomDelegationState, roomId: string): Conversation[] {
+  return orderedVisible(state, (conversation) => {
+    const owner = roomOwnerOf(state, conversation);
+    return owner?.kind === "room" && owner.roomId === roomId;
+  });
+}
+
+/** Conversations delegated by agents you brought into a listed room of another machine, in the user's chosen order. */
+export function delegatedInJoinedRoom(state: RoomDelegationState, machineId: string, roomId: string): Conversation[] {
+  return orderedVisible(state, (conversation) => {
+    const owner = roomOwnerOf(state, conversation);
+    return owner?.kind === "joined-room" && owner.machineId === machineId && owner.roomId === roomId;
+  });
+}
+
+/** Every conversation delegated by an agent in a listed room, in the order the Rooms section lists them. */
+export function delegatedInRooms(state: RoomDelegationState): Conversation[] {
+  return [
+    ...(state.rooms ?? []).flatMap(({ id }) => delegatedInRoom(state, id)),
+    ...listedJoinedRooms(state).flatMap(({ machineId, roomId }) => delegatedInJoinedRoom(state, machineId, roomId)),
+  ];
+}
+
+/** A conversation delegated from a room shows under that room while its fold is open, or while it waits for the user. */
+export const showsUnderRoom = (conversation: Conversation, roomKey: string, callersOpened: ReadonlySet<string>) =>
+  callersOpened.has(roomKey) || Boolean(conversation.waitingFor);
+
+/**
+ * A workspace's conversations in the order the sidebar lists them: favourites first, then the order the user chose (by
+ * default where they put them, a new one first), with one a plugin's tool started, and a side chat, right under the
+ * conversation it belongs to; a delegated task until the user dismisses it, and a dismissed one again while it waits
+ * for the user. Those delegated by a listed room's agent appear under that room instead.
+ */
+export function conversationsIn(state: RoomDelegationState, workspaceId: string): Conversation[] {
+  const inOrder = orderedVisible(state, (conversation) => conversation.workspaceId === workspaceId && roomOwnerOf(state, conversation) === null);
   const callerOf = (conversation: Conversation) => (isUnderCaller(conversation, inOrder) ? callerIdOf(conversation) : null);
   return inOrder.filter((conversation) => !callerOf(conversation)).flatMap((caller) => [caller, ...inOrder.filter((conversation) => callerOf(conversation) === caller.id)]);
 }
@@ -168,7 +252,10 @@ const steppedThrough = (state: NavigationState, workspaceId: string) => {
   return inTheList.filter((conversation) => !isSideChat(conversation));
 };
 
-const sidebarOrder = (state: NavigationState) => state.workspaces.flatMap(({ id }) => steppedThrough(state, id));
+const sidebarOrder = (state: NavigationState) => [
+  ...delegatedInRooms(state).filter((conversation) => !isSideChat(conversation)),
+  ...state.workspaces.flatMap(({ id }) => steppedThrough(state, id)),
+];
 
 const wrapped = <T>(items: T[], index: number) => items[(index + items.length) % items.length];
 

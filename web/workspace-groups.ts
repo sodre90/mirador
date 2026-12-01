@@ -54,9 +54,9 @@ const openedDelegations = createFoldStore("mirador-opened-delegations");
 export const setDelegationsOpen = openedDelegations.setFolded;
 export const useOpenedDelegations = openedDelegations.useFolded;
 
-/** Once the host has said which workspaces, groups and conversations there are, the folds of deleted ones are dropped. */
-export function forgetFoldsOfDeleted(workspaces: { id: string }[], groups: { id: string }[], conversations: { id: string }[]) {
+/** Once the host has said which workspaces, groups, conversations and rooms there are, the folds of deleted ones are dropped. */
+export function forgetFoldsOfDeleted(workspaces: { id: string }[], groups: { id: string }[], conversations: { id: string }[], roomDelegationKeys: string[] = []) {
   foldedWorkspaces.keepOnly(workspaces.map(({ id }) => id));
   foldedGroups.keepOnly(groups.map(({ id }) => id));
-  openedDelegations.keepOnly(conversations.map(({ id }) => id));
+  openedDelegations.keepOnly([...conversations.map(({ id }) => id), ...roomDelegationKeys]);
 }

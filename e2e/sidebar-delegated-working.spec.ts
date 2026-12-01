@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, answerCanvasQuestion, callCanvasTool, createProfile, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, callCanvasTool, createProfile, createRoom, openRoomSettings, roomCard, sendMessage, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -115,4 +116,55 @@ test("a task that waits for you shows under its caller though folded, dismissing
   expect(await askedAgain).toBe("The user chose: Yes");
   await expect(taskRow, "answered, the dismissed task leaves the sidebar again").toHaveCount(0);
   await expect.poll(waitingInTitle).toBe(waitingBefore);
+});
+
+test("a task delegated by a room's agent folds under the room instead of showing in its workspace", async ({ page }) => {
+  await signIn(page, host);
+  await createRoom(page, "Workshop", ["Local"]);
+
+  const composer = page.getByRole("textbox", { name: "Write in Workshop, @ tags an agent…" });
+  await composer.fill("@Lo");
+  await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Local" }).click();
+  await composer.pressSequentially(" SAY Ready");
+  await composer.press("Enter");
+  await expect(page.locator(".room-timeline .room-entry .message")).toContainText(["Ready"]);
+
+  const dialog = await openRoomSettings(page, "Workshop");
+  await dialog.getByRole("tab", { name: "Plugins" }).click();
+  await dialog.getByRole("switch", { name: "Use Board in this room" }).click();
+  await dialog.getByRole("button", { name: "Change" }).click();
+  await expect(dialog.getByRole("switch", { name: "Use Board in this room" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Close" }).click();
+
+  const roomConversationId = execFileSync("bun", [join(import.meta.dirname, "room-agent-conversations.ts"), join(host.dataDir, "state.sqlite"), "Workshop"], { encoding: "utf8" }).trim();
+  const taskTitle = "STOPPED QUIET Audit workshop docs";
+  const handingOver = callCanvasTool(host, roomConversationId, "hand_over", { profile: "Local", task: taskTitle });
+  await page.locator(".room-approvals").getByRole("button", { name: "Allow", exact: true }).click();
+  const handedOver = await handingOver;
+  const taskId = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+
+  const card = roomCard(page, "Workshop");
+  const toggle = card.getByRole("button", { name: "1 delegated" });
+  const roomTaskRow = page.locator(`.rooms li.under-caller[data-reorder-id="${taskId}"]`);
+
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(`.workspace li[data-reorder-id="${taskId}"]`), "does not appear in the workspace list").toHaveCount(0);
+  await expect(roomTaskRow, "stays folded under the room until unfolded").toHaveCount(0);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(roomTaskRow).toContainText(taskTitle);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(roomTaskRow).toHaveCount(0);
+
+  const asked = callCanvasTool(host, taskId, "ask", { question: "Keep going?", options: [{ label: "Yes" }, { label: "No" }] });
+  await expect(roomTaskRow.locator(".waiting-pill"), "shows under the room while waiting for you even when folded").toHaveText("Needs you");
+  await roomTaskRow.click();
+  await expect(roomTaskRow).toHaveClass(/selected/);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await answerCanvasQuestion(page, "Yes");
+  expect(await asked).toBe("The user chose: Yes");
 });

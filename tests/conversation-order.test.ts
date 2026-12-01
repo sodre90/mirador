@@ -1,7 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { CUSTOM_ORDER, customOrderAfterDrag, inConversationOrder, isConversationOrder, landingBeforeInCustomOrder, usualDirection, type ConversationOrder } from "../shared/conversation-order.ts";
 import { UNTITLED, type Conversation } from "../shared/model.ts";
-import { conversationsIn, numberedConversation, showsInSidebar, turnTimesOf } from "../web/navigation.ts";
+import {
+  adjacentConversation,
+  conversationsIn,
+  delegatedInJoinedRoom,
+  delegatedInRoom,
+  delegatedInRooms,
+  joinedRoomDelegationKey,
+  nextWaitingConversation,
+  numberedConversation,
+  roomDelegationKey,
+  roomDelegationKeyOf,
+  roomNameOfDelegated,
+  showsInSidebar,
+  showsUnderRoom,
+  turnTimesOf,
+} from "../web/navigation.ts";
 
 type Listed = Pick<Conversation, "id" | "title" | "titleSetByUser" | "favourite" | "lastMessageAt" | "lastReplyAt" | "position" | "createdAt">;
 
@@ -146,7 +161,7 @@ describe("what a drag in the custom order does to positions", () => {
 });
 
 describe("the sidebar's list", () => {
-  const conversation = (id: string, details: Partial<Conversation>) => ({ id, workspaceId: "w", title: id, position: 0, createdAt: 0, updatedAt: 0, ...details }) as Conversation;
+  const conversation = (id: string, details: Partial<Conversation>) => ({ id, workspaceId: "w", title: id, waitingFor: null, position: 0, createdAt: 0, updatedAt: 0, ...details }) as Conversation;
   const conversations = [
     conversation("caller", { createdAt: 1, position: 2 }),
     conversation("task", { createdAt: 2, position: 0, startedBy: { conversationId: "caller", plugin: "delegate", reply: null, dismissed: false } }),
@@ -193,5 +208,68 @@ describe("the sidebar's list", () => {
     expect(showsInSidebar(task, listed, new Set(["caller"]))).toBe(true);
     expect(showsInSidebar({ ...task, waitingFor: "finished" }, listed, new Set())).toBe(true);
     expect(showsInSidebar(task, [task], new Set()), "with its caller not listed, it stands on its own").toBe(true);
+  });
+
+  test("groups conversations delegated by a room's agent under that room instead of its workspace", () => {
+    const roomTask = conversation("room-task", {
+      createdAt: 4,
+      position: 0,
+      startedBy: { conversationId: "room-agent", plugin: "delegate", reply: null, dismissed: false },
+    });
+    const waitingRoomTask = conversation("room-waiting", {
+      createdAt: 5,
+      position: 1,
+      waitingFor: "question",
+      startedBy: { conversationId: "room-agent", plugin: "delegate", reply: null, dismissed: false },
+    });
+    const ownConversation = conversation("own", { createdAt: 1, position: 2 });
+    const state = {
+      workspaces: [{ id: "w" } as never],
+      conversations: [roomTask, waitingRoomTask, ownConversation],
+      selectedConversationId: null,
+      rooms: [{ id: "r1", name: "workshop" }],
+      roomConversations: [{ id: "room-agent", roomId: "r1" }],
+    };
+
+    expect(conversationsIn(state, "w").map(({ id }) => id)).toEqual(["own"]);
+    expect(delegatedInRoom(state, "r1").map(({ id }) => id)).toEqual(["room-task", "room-waiting"]);
+    expect(delegatedInRooms(state).map(({ id }) => id)).toEqual(["room-task", "room-waiting"]);
+    expect(roomDelegationKeyOf(state, roomTask)).toBe(roomDelegationKey("r1"));
+    expect(roomNameOfDelegated(state, roomTask)).toBe("workshop");
+    expect(roomDelegationKeyOf(state, ownConversation)).toBeNull();
+
+    const key = roomDelegationKey("r1");
+    expect(showsUnderRoom(roomTask, key, new Set())).toBe(false);
+    expect(showsUnderRoom(roomTask, key, new Set([key]))).toBe(true);
+    expect(showsUnderRoom(waitingRoomTask, key, new Set())).toBe(true);
+    expect(nextWaitingConversation(state)).toBe("room-waiting");
+    expect(adjacentConversation({ ...state, selectedConversationId: "own" }, 1)).toBe("room-task");
+
+    // When the room is no longer listed, the delegated conversation falls back to its workspace instead of disappearing.
+    expect(conversationsIn({ ...state, rooms: [] }, "w").map(({ id }) => id)).toEqual(["room-task", "room-waiting", "own"]);
+  });
+
+  test("groups conversations delegated by a brought agent under its listed joined room", () => {
+    const joinedTask = conversation("joined-task", {
+      createdAt: 2,
+      position: 0,
+      startedBy: { conversationId: "brought-conv", plugin: "delegate", reply: null, dismissed: false },
+    });
+    const ownConversation = conversation("own", { createdAt: 1, position: 1 });
+    const state = {
+      workspaces: [{ id: "w" } as never],
+      conversations: [joinedTask, ownConversation],
+      selectedConversationId: null,
+      broughtAgents: [{ machineId: "m1", roomId: "jr1", conversationId: "brought-conv" }],
+      machines: [{ id: "m1", asPerson: true }],
+      machineStatuses: [{ machineId: "m1", rooms: [{ id: "jr1", name: "radiance" }] as never }],
+      broughtShownInRooms: true,
+    };
+
+    expect(conversationsIn(state, "w").map(({ id }) => id)).toEqual(["own"]);
+    expect(delegatedInJoinedRoom(state, "m1", "jr1").map(({ id }) => id)).toEqual(["joined-task"]);
+    expect(roomDelegationKeyOf(state, joinedTask)).toBe(joinedRoomDelegationKey("m1", "jr1"));
+    expect(roomNameOfDelegated(state, joinedTask)).toBe("radiance");
+    expect(conversationsIn({ ...state, broughtShownInRooms: false }, "w").map(({ id }) => id)).toEqual(["joined-task", "own"]);
   });
 });
