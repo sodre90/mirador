@@ -48,7 +48,11 @@ test("humans and agents link messages and threads with #seq, # picker, click-to-
     await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
     await composer.pressSequentially("SAY Reacted to #1-ra and kept `#1` and #999 plain");
     await composer.press("Enter");
-    const answer = page.locator('.room-timeline .room-entry[data-room-seq="3"]');
+    const promptEntry = page.locator('.room-timeline .room-entry[data-room-seq="2"]');
+    await expect(promptEntry.locator(".room-thread-summary")).toContainText("Reacted to #1-ra");
+    await promptEntry.locator(".room-thread-summary-main").click();
+    const threadAside = page.locator("aside.room-thread");
+    const answer = threadAside.locator(".message.agent").first();
     await expect(answer).toContainText("Reacted to #1-ra");
 
     const refButton = answer.locator('button.room-ref-link[data-room-ref-kind="message"][data-room-ref-seq="1"]');
@@ -58,6 +62,7 @@ test("humans and agents link messages and threads with #seq, # picker, click-to-
 
     await refButton.click();
     await expect(page.locator('.room-timeline .room-entry[data-room-seq="1"]')).toHaveClass(/highlighted/);
+    await threadAside.getByRole("button", { name: "Close thread" }).click();
 
     expect(recordedPrompts()).toContain("write #12 to link a message, or thread #12 to link directly to its thread");
   });
@@ -94,6 +99,10 @@ test("humans and agents link messages and threads with #seq, # picker, click-to-
     const threadComposer = threadAside.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
     await threadComposer.pressSequentially("SAY Replied inside thread #2 after #1");
     await threadComposer.press("Enter");
+
+    const followUpTurn = threadAside.locator(".room-thread-turn", { hasText: "Replied inside thread #2 after #1" });
+    await expect(followUpTurn.locator(".message.agent")).toContainText("Replied inside thread #2 after #1");
+    await followUpTurn.locator(".room-thread-share-row").getByRole("button", { name: "Share to room" }).click();
 
     const followUpAnswer = page.locator('.room-timeline .room-entry[data-room-seq="6"]');
     await expect(followUpAnswer).toContainText("Replied inside thread #2 after #1");

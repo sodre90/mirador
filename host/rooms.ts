@@ -1951,6 +1951,18 @@ export class RoomService implements RoomRules, TurnListener {
     return { tagged: tagged.map(({ name }) => name), itself, unknown, others: others.map(({ name }) => name) };
   }
 
+  /** Shares or unshares a thread message into the main room timeline; guests cannot change what shows in main. */
+  shareMessage(roomId: string, personId: string, messageId: string, shared: boolean) {
+    const room = this.existingRoom(roomId);
+    const role = this.memberRole(room, personId);
+    if (role !== null && !asksAgentsAs(role)) throw new HostProblemError({ code: "room-guests-only-write" });
+    const message = this.store.findRoomMessage(messageId);
+    if (!message || message.roomId !== roomId || message.threadId === null || standsForNoTurn(message)) return;
+    if (Boolean(message.sharedInRoom) === shared) return;
+    const updated = this.store.setRoomMessageShared(messageId, shared);
+    if (updated) this.hub.publishToRoom(roomId, { type: "room.message", message: updated, threads: [] });
+  }
+
   /** Toggles a person's emoji reaction on a message in the room. */
   react(roomId: string, personId: string, messageId: string, rawEmoji: string) {
     const room = this.existingRoom(roomId);

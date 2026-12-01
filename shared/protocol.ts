@@ -590,6 +590,7 @@ export type ClientMessage =
   | { type: "room.images.discard"; roomId: string; imageIds: string[] }
   /** Toggles your emoji reaction on a message in the room. */
   | { type: "room.react"; roomId: string; messageId: string; emoji: string }
+  | { type: "room.share-message"; roomId: string; messageId: string; shared: boolean }
   /** You type in the room's message box (`threadId` null) or a thread's, or stopped with it emptied; never what you type. */
   | { type: "room.writing"; roomId: string; threadId: string | null; writing: boolean }
   /** What the room's agents took since then; the host answers `room.usage.got`. */

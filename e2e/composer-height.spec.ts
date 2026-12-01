@@ -91,8 +91,8 @@ test("a room's message box and its thread's can be dragged taller or smaller in 
   await page.keyboard.type("SAY Ready");
   await page.keyboard.press("Enter");
   const entry = page.locator(".room-timeline:visible .room-entry").last();
-  await expect(entry.locator(".message.agent")).toHaveText("Ready");
-  await entry.getByRole("button", { name: "Open thread" }).click();
+  await expect(entry.locator(".room-thread-summary")).toContainText("Ready");
+  await entry.locator(".room-thread-summary-main").click();
 
   const thread = page.getByRole("complementary", { name: `Thread of ${ROOM_AGENT}` });
   const threadBox = thread.getByRole("textbox", { name: `Reply in thread — tag @${ROOM_AGENT} to ask it…` });

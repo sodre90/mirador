@@ -58,12 +58,12 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     expect(recordedPrompts("Reviewer")).toBe("");
   });
 
-  await test.step("a tagged agent is sent what was written before, and its answer omits a duplicate quote right below the message", async () => {
+  await test.step("a tagged agent answers inside its thread and shows a summary pill under the prompt in main chat", async () => {
     await tag(page, "Builder", "@Bu", "SAY Shipped it");
-    const answer = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Shipped it" }) });
-    await expect(answer.locator(".message.agent")).toHaveText("Shipped it");
-    await expect(answer.locator(".room-quote")).toHaveCount(0);
-    await expect(answer.locator(".author")).toContainText("Builder");
+    const promptEntry = roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" });
+    await expect(promptEntry.locator(".room-thread-summary")).toContainText("Builder");
+    await expect(promptEntry.locator(".room-thread-summary")).toContainText("Shipped it");
+    await expect(roomEntries(page).locator(".message.agent")).toHaveCount(0);
     const prompt = recordedPrompts("Builder");
     expect(prompt).toContain('You are an attendee of the room "Launch"');
     expect(prompt).toContain("The room's other agents are Reviewer.");
@@ -73,7 +73,7 @@ test("people write in a room, a tagged agent answers in its thread, and another 
   });
 
   await test.step("the thread shows the agent's work, keeps untagged chat quiet, and wakes the agent on a tagged follow-up", async () => {
-    await roomEntries(page).filter({ hasText: "Shipped it" }).getByRole("button", { name: "Open thread" }).click();
+    await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     await expect(thread(page, "Builder").locator(".tool-title")).toHaveText(["Read the room"]);
     await expect(thread(page, "Builder").locator(".message.agent")).toHaveText(["Shipped it"]);
     const builderThread = thread(page, "Builder");
@@ -87,15 +87,15 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     await followUp.pressSequentially("SAY Notes written");
     await followUp.press("Enter");
     await expect(builderThread.locator(".message.agent")).toHaveText(["Shipped it", "Notes written"]);
-    const secondAnswer = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Notes written" }) });
-    await expect(secondAnswer.locator(".room-quote")).toContainText("SAY Notes written");
+    await expect(roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary")).toContainText("Notes written");
+    await expect(roomEntries(page).locator(".message.agent")).toHaveCount(0);
     expect(recordedPrompts("Builder").match(/Morning all/g)).toHaveLength(1);
     await builderThread.getByRole("button", { name: "Close thread" }).click();
   });
 
   await test.step("another agent tagged in main chat catches up on main messages without leaking another agent's thread", async () => {
     await tag(page, "Reviewer", "@Re", "SAY Looks good");
-    await expect(roomEntries(page).locator(".message.agent")).toHaveText(["Shipped it", "Notes written", "Looks good"]);
+    await expect(roomEntries(page).filter({ hasText: "@Reviewer SAY Looks good" }).locator(".room-thread-summary")).toContainText("Looks good");
     const prompt = recordedPrompts("Reviewer");
     expect(prompt).toContain("[owner] Owner tagged you there.");
     for (const [author, text] of [
@@ -109,26 +109,33 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     expect(prompt).toMatch(new RegExp(`${framed("Owner", "@Reviewer SAY Looks good")}$`));
   });
 
-  await test.step("after a reload the room shows all of it, and its agents' conversations stay out of the sidebar", async () => {
+  await test.step("after a reload the room shows top-level messages and thread summaries, and its agents' conversations stay out of the sidebar", async () => {
     await page.reload();
     await expect(page.getByRole("heading", { name: "# Launch" })).toBeVisible();
-    await expect(roomEntries(page).locator(".message")).toHaveText(["Morning all", "The release is Friday", "@Builder SAY Shipped it", "Shipped it", "Notes written", "@Reviewer SAY Looks good", "Looks good"]);
+    await expect(roomEntries(page).locator(".message")).toHaveText(["Morning all", "The release is Friday", "@Builder SAY Shipped it", "@Reviewer SAY Looks good"]);
     await expect(page.locator(".sidebar .workspace:not(.rooms) li")).toHaveCount(0);
     await expect(page.locator(".sidebar")).not.toContainText("Launch: Builder");
-    await roomEntries(page).filter({ hasText: "Shipped it" }).getByRole("button", { name: "Open thread" }).click();
+    await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     await expect(thread(page, "Builder").locator(".tool-title")).toHaveText(["Read the room", "Read the room"]);
     await expect(thread(page, "Builder").locator(".message.agent")).toHaveText(["Shipped it", "Notes written"]);
     await thread(page, "Builder").getByRole("button", { name: "Close thread" }).click();
   });
 
-  await test.step("a long multi-line quoted message clamps to whole lines instead of slicing a line in half", async () => {
-    await roomEntries(page).filter({ hasText: "Shipped it" }).getByRole("button", { name: "Open thread" }).click();
+  await test.step("sharing a thread answer posts it to the main room with a clamped multi-line quote, and unsharing removes it", async () => {
+    await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     const builderThread = thread(page, "Builder");
     await builderThread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
     const followUp = builderThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
     await followUp.fill("@Builder first line of the quoted prompt\nsecond line of the quoted prompt\n\nfourth line should stay hidden\nSAY Clamped quote");
     await followUp.press("Enter");
+    await expect(builderThread.locator(".message.agent")).toHaveText(["Shipped it", "Notes written", "Clamped quote"]);
+    await expect(roomEntries(page).locator(".message.agent")).toHaveCount(0);
+
+    const shareButton = builderThread.locator(".room-thread-turn", { hasText: "Clamped quote" }).locator(".room-thread-share-row").getByRole("button", { name: "Share to room" });
+    await shareButton.click();
     const clampedAnswer = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Clamped quote" }) });
+    await expect(clampedAnswer).toBeVisible();
+    await expect(clampedAnswer.locator(".room-shared-origin")).toHaveText("Shared from thread #3");
     const quote = clampedAnswer.locator(".room-quote");
     await expect(quote).toContainText("second line of the quoted prompt");
     const metrics = await quote.evaluate((el) => {
@@ -149,11 +156,14 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
     expect(Math.abs(metrics.textHeight - 3 * metrics.lineHeight)).toBeLessThanOrEqual(1);
     expect(Math.abs(metrics.quoteHeight - (metrics.textHeight + metrics.paddingY))).toBeLessThanOrEqual(1);
-    await thread(page, "Builder").getByRole("button", { name: "Close thread" }).click();
+
+    await builderThread.locator(".room-thread-turn", { hasText: "Clamped quote" }).locator(".room-thread-share-row").getByRole("button", { name: "Shared to room" }).click();
+    await expect(roomEntries(page).locator(".message.agent")).toHaveCount(0);
+    await builderThread.getByRole("button", { name: "Close thread" }).click();
   });
 
   await test.step("a follow-up in an agent's thread can tag another agent or the thread's own agent, keeping both answers in that thread", async () => {
-    await roomEntries(page).filter({ hasText: "Shipped it" }).getByRole("button", { name: "Open thread" }).click();
+    await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     const builderThread = thread(page, "Builder");
     const followUp = builderThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
     const builderPromptsBefore = recordedPrompts("Builder");
@@ -177,7 +187,7 @@ test("people write in a room, a tagged agent answers in its thread, and another 
 
     await page.reload();
     await expect(page.getByRole("heading", { name: "# Launch" })).toBeVisible();
-    await roomEntries(page).filter({ hasText: "Reviewed in thread" }).getByRole("button", { name: "Open thread" }).click();
+    await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     await expect(thread(page, "Builder").locator(".message.agent")).toHaveText(["Shipped it", "Notes written", "Clamped quote", "Reviewed in thread", "Tagged myself"]);
     await thread(page, "Builder").getByRole("button", { name: "Close thread" }).click();
   });
@@ -355,7 +365,7 @@ test("a workspace a room works in stays until the room moves to another, where i
     await expect(composer).toBeFocused();
     await composer.pressSequentially("FOLDER");
     await composer.press("Enter");
-    await expect(roomEntries(page).locator(".message.agent")).toHaveText([workingIn(elsewhere)]);
+    await expect(roomEntries(page).first().locator(".room-thread-summary")).toContainText(workingIn(elsewhere));
     await expect(empty).toHaveCount(0);
   });
 
@@ -377,7 +387,7 @@ test("a workspace a room works in stays until the room moves to another, where i
   await test.step("its agent starts afresh in the new workspace, introduced to the room again with its scoped history", async () => {
     const promptsBefore = readFileSync(moverPrompts, "utf8").length;
     await tagMover("FOLDER");
-    await expect(roomEntries(page).locator(".message.agent")).toHaveText([workingIn(elsewhere), workingIn(host.projectDir)]);
+    await expect(roomEntries(page).last().locator(".room-thread-summary")).toContainText(workingIn(host.projectDir));
     const sentAfresh = readFileSync(moverPrompts, "utf8").slice(promptsBefore);
     expect(sentAfresh).toContain('You are an attendee of the room "Moving"');
     expect(sentAfresh).toMatch(new RegExp(`> @Mover FOLDER\\n#\\d+ \\[owner\\] Owner, [^\\n]*\\n> @Mover FOLDER\\n$`));
@@ -444,9 +454,9 @@ test("while an agent works in a room thread, the room shows its live progress in
     await expect(panel.getByRole("region", { name: "Active" })).toContainText("1 message");
 
     writeFileSync(holdFile, "");
-    const answerEntry = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "All green" }) });
-    await expect(answerEntry).toBeVisible();
-    await expect(answerEntry.locator(".room-thread-count")).toHaveText("2 messages");
+    const promptEntry = roomEntries(page).filter({ hasText: "check Tomi's clusters" });
+    await expect(promptEntry.locator(".room-thread-summary")).toContainText("All green");
+    await expect(promptEntry.locator(".room-thread-count")).toHaveText("2 messages");
     await expect(page.locator(".room-header .room-threads-button")).toHaveText("Threads (1)");
     await expect(panel.getByRole("region", { name: "Active" })).toHaveCount(0);
     await expect(panel.getByRole("region", { name: "Recent" }).locator(".room-threads-card")).toHaveCount(1);
@@ -460,14 +470,14 @@ test("while an agent works in a room thread, the room shows its live progress in
     const followUp = checkerThread.getByRole("textbox", { name: "Reply in thread — tag @Checker to ask it…" });
     await followUp.pressSequentially("SAY Checked again");
     await followUp.press("Enter");
-    await expect(roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Checked again" }) }).locator(".room-thread-count")).toHaveText("4 messages");
+    await expect(promptEntry.locator(".room-thread-count")).toHaveText("4 messages");
     await checkerThread.getByRole("button", { name: "Close thread" }).click();
   });
 
   await test.step("follow-ups after an answer show working and queued indicators under their own turns, in the thread header, on the agent chip, and in the Threads panel", async () => {
     const holdFollowUp = join(host.root, "hold-follow-up");
-    const lastAnswer = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Checked again" }) });
-    await lastAnswer.getByRole("button", { name: "Open thread" }).click();
+    const promptEntry = roomEntries(page).filter({ hasText: "check Tomi's clusters" });
+    await promptEntry.locator(".room-thread-summary-main").click();
     const checkerThread = thread(page, "Checker");
     const followUp = checkerThread.getByRole("textbox", { name: "Reply in thread — tag @Checker to ask it…" });
     await checkerThread.locator(".room-thread-tag-chip", { hasText: "@Checker" }).click();
@@ -491,7 +501,7 @@ test("while an agent works in a room thread, the room shows its live progress in
     await expect(activeCard).toContainText("Fix clusters · 2 tool calls");
 
     writeFileSync(holdFollowUp, "");
-    await expect(roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Answered second" }) })).toBeVisible();
+    await expect(promptEntry.locator(".room-thread-summary")).toContainText("Answered second");
     await expect(page.locator(".room-header .agent-chip", { hasText: "Checker" }).locator(".room-working-dot")).toHaveCount(0);
     await panel.getByRole("button", { name: "Close threads" }).click();
   });
@@ -524,7 +534,7 @@ test("while an agent works in a room thread, the room shows its live progress in
     await page.reload();
     await expect(page.getByRole("heading", { name: "# Clusters" })).toBeVisible();
     await expect(roomEntries(page).filter({ hasText: "Let's discuss the rollout" }).locator(".room-thread-count")).toHaveText("4 messages");
-    await roomEntries(page).filter({ hasText: "Let's discuss the rollout" }).getByRole("button", { name: "Open thread" }).click();
+    await roomEntries(page).filter({ hasText: "Let's discuss the rollout" }).locator(".room-thread-summary-main").click();
     await expect(page.getByRole("complementary", { name: "Thread" }).locator(".message.user")).toContainText(["Let's discuss the rollout", "Can we ship Thursday?"]);
     await expect(page.getByRole("complementary", { name: "Thread" }).locator(".message.agent")).toHaveText(["Thursday works"]);
   });

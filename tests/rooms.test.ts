@@ -50,6 +50,7 @@ import {
   reachedAmong,
   roomMessageAnswered,
   roomTimeOf,
+  shownInRoom,
   taskOf,
   unanswered,
   workPending,
@@ -2553,6 +2554,36 @@ describe("human-created threads", () => {
       "@Builder check the checklist",
       "Checklist looks clean.",
     ]);
+  });
+
+  test("keeps thread replies inside their thread unless explicitly shared to the room, and blocks guests from sharing", () => {
+    const { store, rooms, room, ownerId, posted, answer, conversationOf } = machineWithRooms();
+    store.insertPerson({ id: "m1", name: "Mia", color: null });
+    store.insertPerson({ id: "g1", name: "Gus", color: null });
+    rooms.setPersonRole(room.id, "m1", "member");
+    rooms.setPersonRole(room.id, "g1", "guest");
+
+    const root = rooms.write(room.id, ownerId, "@Builder check clusters", ["p1"], null);
+    const [thread] = posted().at(-1)!.threads;
+    answer(conversationOf("p1"), "All eight clusters are green.");
+    const reply = posted().at(-1)!.message;
+
+    expect(shownInRoom(root)).toBe(true);
+    expect(shownInRoom(reply)).toBe(false);
+
+    expect(problemCode(() => rooms.shareMessage(room.id, "g1", reply.id, true))).toBe("room-guests-only-write");
+    rooms.shareMessage(room.id, "m1", reply.id, true);
+    expect(store.findRoomMessage(reply.id)!.sharedInRoom).toBe(true);
+    expect(shownInRoom(store.findRoomMessage(reply.id)!)).toBe(true);
+
+    rooms.shareMessage(room.id, ownerId, reply.id, false);
+    expect(store.findRoomMessage(reply.id)!.sharedInRoom).toBeUndefined();
+    expect(shownInRoom(store.findRoomMessage(reply.id)!)).toBe(false);
+
+    // Top-level messages stay unaffected.
+    rooms.shareMessage(room.id, ownerId, root.id, true);
+    expect(store.findRoomMessage(root.id)!.sharedInRoom).toBeUndefined();
+    expect(thread!.id).toBeTruthy();
   });
 
   test("lets guests start and reply in human threads without tagging agents, while still blocking agent tags and agent threads", () => {

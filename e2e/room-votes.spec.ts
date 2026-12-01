@@ -41,7 +41,7 @@ test.afterAll(async () => {
 
 const memberComposer = (page: Page, room: string) => page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });
 const roomEntries = (page: Page) => page.locator(".room-timeline .room-entry");
-const answerSaying = (page: Page, text: string) => roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: text }) });
+const answerSaying = (page: Page, text: string) => roomEntries(page).filter({ has: page.locator(".room-thread-summary", { hasText: text }) });
 const vote = (page: Page, question: string) => page.getByRole("region", { name: question });
 const option = (page: Page, question: string, label: string) => vote(page, question).locator(".room-vote-option").filter({ has: page.getByRole("button", { name: label, exact: true }) });
 const tagMenu = (page: Page) => page.getByRole("listbox", { name: "Agents and people of the room" });
@@ -143,7 +143,7 @@ test("an agent's question in a room is everyone's vote, which the person whose t
   });
 
   await test.step("the canvas shows the question for reading, and the votes stay after the host restarts", async () => {
-    await answerSaying(page, "The question is now showing").getByRole("button", { name: "Open on canvas" }).click();
+    await answerSaying(page, "Going with Green").getByRole("button", { name: "Open on canvas" }).click();
     await expect(page.locator(".canvas-panel:visible .ask-answer")).toHaveText("Answered: Green");
     await expect(page.locator(".canvas-panel:visible .ask").getByRole("button", { name: "Submit" })).toHaveCount(0);
     await host.restart();
@@ -187,7 +187,7 @@ test("a member whose tasks wait for approval can't answer in words of their own,
   await expect.poll(() => readFileSync(builderPrompts(), "utf8")).toContain('[member] Mia answered your question "Which size?": none of the options');
 
   await test.step("on the agent's canvas the answer reads None of these too, never as words of anyone's own", async () => {
-    await answerSaying(page, "The question is now showing").last().getByRole("button", { name: "Open on canvas" }).click();
+    await roomEntries(page).filter({ has: vote(page, question) }).getByRole("button", { name: "Open on canvas" }).click();
     const asked = page.locator(".canvas-panel:visible .ask");
     await expect(asked.locator(".ask-answer")).toHaveText("Answered: None of these");
     await expect(asked.locator(".ask-own-answer")).toHaveCount(0);
@@ -323,7 +323,11 @@ test("an agent's answer has a faint colour of its own, and stands out for whom i
 
   await test.step("answering the owner's own task, the agent's tag of her is marked, but the answer does not stand out for her", async () => {
     await writeTagging(memberComposer(page, "Beds"), tagMenu(page), "Bu", "Builder", "SAY @Olivia the beds are dug");
-    const answer = answerSaying(page, "the beds are dug");
+    const promptEntry = answerSaying(page, "the beds are dug");
+    await promptEntry.locator(".room-thread-summary-main").click();
+    await page.getByRole("complementary", { name: "Thread of Builder" }).locator(".room-thread-share-row").getByRole("button", { name: "Share to room" }).click();
+    await page.getByRole("complementary", { name: "Thread of Builder" }).getByRole("button", { name: "Close thread" }).click();
+    const answer = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "the beds are dug" }) });
     await expect(answer.locator(".room-mention.you")).toHaveText("@Olivia");
     await expect(answer).not.toHaveClass(/\btags-you\b/);
     await expect(answer).toHaveClass(/\bagent-opencode\b/);
@@ -335,12 +339,16 @@ test("an agent's answer has a faint colour of its own, and stands out for whom i
 
   await test.step("answering the owner's task with a tag of Mia, the answer stands out for Mia", async () => {
     await writeTagging(memberComposer(page, "Beds"), tagMenu(page), "Bu", "Builder", "SAY @Mia please water them");
-    await expect(answerSaying(page, "please water them")).toHaveCount(1);
+    const promptEntry = answerSaying(page, "please water them");
+    await expect(promptEntry).toHaveCount(1);
+    await promptEntry.locator(".room-thread-summary-main").click();
+    await page.getByRole("complementary", { name: "Thread of Builder" }).locator(".room-thread-share-row").getByRole("button", { name: "Share to room" }).click();
+    await page.getByRole("complementary", { name: "Thread of Builder" }).getByRole("button", { name: "Close thread" }).click();
     await roomCard(mia, "Beds").click();
-    const answer = answerSaying(mia, "please water them");
+    const answer = roomEntries(mia).filter({ has: mia.locator(".message.agent", { hasText: "please water them" }) });
     await expect(answer.locator(".room-mention.you")).toHaveText("@Mia");
     await expect(answer).toHaveClass(/\btags-you\b/);
-    await expect(answerSaying(mia, "the beds are dug")).not.toHaveClass(/\btags-you\b/);
+    await expect(roomEntries(mia).filter({ has: mia.locator(".message.agent", { hasText: "the beds are dug" }) })).not.toHaveClass(/\btags-you\b/);
   });
 });
 

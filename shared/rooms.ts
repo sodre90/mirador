@@ -297,6 +297,8 @@ export interface RoomMessage {
   imageIds?: string[];
   /** Only on a history entry recording an approver's decision on a brought agent's access to the room's workspace. */
   workspaceEvent?: RoomWorkspaceEvent;
+  /** Only on a thread message someone explicitly shared into the main room timeline. */
+  sharedInRoom?: boolean;
   /** Emoji reactions added by people and agents in the room, omitted when empty. */
   reactions?: RoomReaction[];
 }
@@ -421,8 +423,8 @@ export const authorRoleOf = ({ author, authorRole, broughtBy }: RoomMessage, own
  */
 export const agentStandIn = (roomId: string, profileId: string) => `${roomId}/${profileId}`;
 
-/** The messages the room shows itself: those written in it and the agents' answers; follow-ups show in their threads. */
-export const shownInRoom = (message: RoomMessage) => message.threadId === null || message.answers !== undefined;
+/** The messages the room shows in its main timeline: top-level messages and thread messages explicitly shared to the room. */
+export const shownInRoom = (message: RoomMessage) => message.threadId === null || message.sharedInRoom === true;
 
 /** The message an answer quotes in the room timeline, omitted when that message already sits directly above it. */
 export function quotedInRoom(message: RoomMessage, previous: RoomMessage | undefined, messagesById: ReadonlyMap<string, RoomMessage>): RoomMessage | undefined {

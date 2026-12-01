@@ -32,6 +32,7 @@ import {
   roomThreadsSummary,
   shownCanvasItemsOfAnswer,
   shownInRoom,
+  standsForNoTurn,
   statusDetailWithoutAgent,
   taskWaits,
   threadPromptSnippet,
@@ -268,6 +269,10 @@ function RoomReactions({
   );
 }
 
+function shareInRoom(roomId: string, messageId: string, shared: boolean) {
+  connection.send({ type: "room.share-message", roomId, messageId, shared });
+}
+
 function RoomEntry({
   message,
   answered,
@@ -277,6 +282,9 @@ function RoomEntry({
   onInsertReference,
   onJumpToMessage,
   onReplyInThread,
+  onToggleShare,
+  sharedFromThreadSeq,
+  onOpenSharedThread,
   children,
 }: {
   message: RoomMessage;
@@ -288,6 +296,9 @@ function RoomEntry({
   onInsertReference?: (token: string) => void;
   onJumpToMessage?: (message: RoomMessage) => void;
   onReplyInThread?: () => void;
+  onToggleShare?: () => void;
+  sharedFromThreadSeq?: number;
+  onOpenSharedThread?: () => void;
   children?: ReactNode;
 }) {
   const ending = answerEnding(message);
@@ -345,7 +356,22 @@ function RoomEntry({
               {words.replyInThread}
             </button>
           )}
+          {onToggleShare && (
+            <button
+              type="button"
+              className={`link room-share-to-room${message.sharedInRoom ? " is-shared" : ""}`}
+              aria-pressed={Boolean(message.sharedInRoom)}
+              onClick={onToggleShare}
+            >
+              {message.sharedInRoom ? words.sharedToRoom : words.shareToRoom}
+            </button>
+          )}
         </div>
+        {sharedFromThreadSeq !== undefined && onOpenSharedThread && (
+          <button type="button" className="link room-shared-origin" onClick={onOpenSharedThread}>
+            {words.sharedFromThread(sharedFromThreadSeq)}
+          </button>
+        )}
         {reacting && (
           <div ref={reactPicker} className="room-react-picker-anchor">
             <EmojiPicker
@@ -544,6 +570,51 @@ function InlineActiveThread({ work, messageCount, isOpen, onOpen }: { work: Work
       {messageCount !== undefined && messageCount > 0 && <span className="room-inline-thread-count">{words.threadMessages(messageCount)}</span>}
       <span className="room-inline-thread-action">{isOpen ? words.threadOpen : words.openThread}</span>
     </button>
+  );
+}
+
+/** Compact summary card shown under a thread root in the main room timeline so replies stay inside their thread. */
+function RoomThreadSummaryCard({
+  thread,
+  latest,
+  agentsById,
+  messageCount,
+  isOpen,
+  onOpen,
+  onOpenWork,
+}: {
+  thread: RoomThread;
+  latest: RoomMessage | undefined;
+  agentsById: Map<string, RoomAgentShown>;
+  messageCount: number;
+  isOpen: boolean;
+  onOpen: () => void;
+  onOpenWork?: () => void;
+}) {
+  const human = isHumanThread(thread);
+  const agent = thread.profileId !== null ? agentsById.get(thread.profileId) : undefined;
+  const preview = latest
+    ? cutWithEllipsis(oneLine(roomMessageTextOrGif(latest)) || answerEnding(latest) || "", 110)
+    : "";
+  const latestAuthor = latest ? <AuthorName author={latest.author} agentsById={agentsById} /> : null;
+  const label = !human && agent ? agent.name : latestAuthor;
+  return (
+    <div className={`room-thread-summary${isOpen ? " is-open" : ""}`} data-thread-summary={thread.id}>
+      <button type="button" className="room-thread-summary-main" aria-pressed={isOpen} onClick={onOpen}>
+        <span className="room-thread-summary-mark" aria-hidden="true">
+          {human ? <LineIcon shape="thread" /> : <AuthorMark author={{ profileId: thread.profileId! }} agentsById={agentsById} />}
+        </span>
+        {label && <span className="room-thread-summary-author">{label}</span>}
+        {preview && <span className="room-thread-summary-preview">{preview}</span>}
+        <span className="room-thread-count">{words.threadMessages(messageCount)}</span>
+        <span className="room-thread-summary-action">{isOpen ? words.threadOpen : words.openThread}</span>
+      </button>
+      {onOpenWork && (
+        <button type="button" className="link room-thread-summary-work" onClick={onOpenWork}>
+          {words.showInItsWork}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -1424,6 +1495,9 @@ function ThreadColumn({
       if (workForTurn) renderedWorkKeys.add(workForTurn.key);
       if (target?.conversation) {
         const openedTarget = openedForAgent(profileId);
+        const ownAnswer = shownHere.find(
+          (entry) => entry.answers === message.id && writtenByAgent(entry.author) && entry.author.profileId === profileId && !standsForNoTurn(entry),
+        );
         return (
           <Fragment key={`${message.id}-${profileId}`}>
             {openedTarget && (
@@ -1438,6 +1512,18 @@ function ThreadColumn({
                   profileSandboxSignedIn={Boolean(target.profile?.sandboxSignedIn)}
                 />
               </TurnsReachedOfTimeline.Provider>
+            )}
+            {followsUp && ownAnswer && openedTarget && reachedAmong(openedTarget.events, message.id) && (
+              <div className="room-thread-share-row">
+                <button
+                  type="button"
+                  className={`link room-share-to-room${ownAnswer.sharedInRoom ? " is-shared" : ""}`}
+                  aria-pressed={Boolean(ownAnswer.sharedInRoom)}
+                  onClick={() => shareInRoom(thread.roomId, ownAnswer.id, !ownAnswer.sharedInRoom)}
+                >
+                  {ownAnswer.sharedInRoom ? words.sharedToRoom : words.shareToRoom}
+                </button>
+              </div>
             )}
             {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
           </Fragment>
@@ -1589,6 +1675,7 @@ function ThreadColumn({
                       highlighted={highlightedMessageId === message.id}
                       onInsertReference={insertInThreadOrRoom}
                       onJumpToMessage={onJumpToMessage}
+                      onToggleShare={followsUp && !standsForNoTurn(message) ? () => shareInRoom(thread.roomId, message.id, !message.sharedInRoom) : undefined}
                     />
                     {!authorAgent?.conversation && (
                       <BroughtThreadActivity
@@ -1626,6 +1713,7 @@ function ThreadColumn({
                 highlighted={highlightedMessageId === message.id}
                 onInsertReference={insertInThreadOrRoom}
                 onJumpToMessage={onJumpToMessage}
+                onToggleShare={followsUp && message.id !== thread.messageId && !standsForNoTurn(message) ? () => shareInRoom(thread.roomId, message.id, !message.sharedInRoom) : undefined}
               />
               {renderAskedAgents(message, index, askedAgents)}
             </div>
@@ -1811,6 +1899,9 @@ function HumanThreadColumn({
       if (agent?.conversation) {
         const opened = openedForAgent(profileId);
         const startedAt = workForTurn && opened ? (turnOnMessageBegunAt(opened.events, message.id) ?? workForTurn.startedAt) : workForTurn?.startedAt;
+        const ownAnswer = shownHere.find(
+          (entry) => entry.answers === message.id && writtenByAgent(entry.author) && entry.author.profileId === profileId && !standsForNoTurn(entry),
+        );
         return (
           <Fragment key={`${message.id}-${profileId}`}>
             {opened && (
@@ -1823,6 +1914,18 @@ function HumanThreadColumn({
                 inSandbox={inSandbox}
                 profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
               />
+            )}
+            {tagsAgents && ownAnswer && opened && reachedAmong(opened.events, message.id) && (
+              <div className="room-thread-share-row">
+                <button
+                  type="button"
+                  className={`link room-share-to-room${ownAnswer.sharedInRoom ? " is-shared" : ""}`}
+                  aria-pressed={Boolean(ownAnswer.sharedInRoom)}
+                  onClick={() => shareInRoom(roomId, ownAnswer.id, !ownAnswer.sharedInRoom)}
+                >
+                  {ownAnswer.sharedInRoom ? words.sharedToRoom : words.shareToRoom}
+                </button>
+              </div>
             )}
             {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} />}
           </Fragment>
@@ -1912,6 +2015,7 @@ function HumanThreadColumn({
                     highlighted={highlightedMessageId === message.id}
                     onInsertReference={insertInThreadOrRoom}
                     onJumpToMessage={onJumpToMessage}
+                    onToggleShare={tagsAgents && !standsForNoTurn(message) ? () => shareInRoom(roomId, message.id, !message.sharedInRoom) : undefined}
                   />
                 )}
                 {renderTaggedAgents(message, index, taggedHere)}
@@ -1928,6 +2032,7 @@ function HumanThreadColumn({
                 highlighted={highlightedMessageId === message.id}
                 onInsertReference={insertInThreadOrRoom}
                 onJumpToMessage={onJumpToMessage}
+                onToggleShare={tagsAgents && thread && message.id !== thread.messageId && !standsForNoTurn(message) ? () => shareInRoom(roomId, message.id, !message.sharedInRoom) : undefined}
               />
               {renderTaggedAgents(message, index, taggedInThread)}
             </div>
@@ -2949,10 +3054,25 @@ export function RoomView({
           const answeringAgentId = writtenByAgent(message.author) ? message.author.profileId : null;
           const callsForAnswer = timeline ? workspaceCallsOfAnswer(timeline, message) : [];
           const inlineActive = inlineActiveByMessage.get(message.id) ?? [];
+          const inlineActiveThreadIds = new Set(inlineActive.map(({ thread: activeThread }) => activeThread.id));
           const humanThread = message.threadId === null ? humanThreadByMessage.get(message.id) : undefined;
+          const threadsOnMessage = message.threadId === null && timeline ? timeline.threads.filter((each) => each.messageId === message.id) : [];
+          const unsharedThreadAnswers =
+            timeline && threadsOnMessage.length > 0
+              ? threadsOnMessage.flatMap((each) =>
+                  messagesOfThread(timeline, each).filter((entry) => entry.id !== each.messageId && entry.answers !== undefined && !entry.sharedInRoom),
+                )
+              : [];
+          const threadCanvasItems = unsharedThreadAnswers.flatMap((entry) => shownCanvasItemsOfAnswer(canvasOfAnswers.get(entry.id) ?? []));
+          const allCanvasItems = [...madeOnCanvas, ...threadCanvasItems];
+          const unsharedThreadCalls = timeline ? unsharedThreadAnswers.flatMap((entry) => workspaceCallsOfAnswer(timeline, entry)) : [];
           const openWork =
             answeringAgentId !== null && canOpenBroughtWork(answeringAgentId)
               ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: answeringAgentId, ...(answered && { messageSeq: answered.seq }) })
+              : undefined;
+          const sharedFromThreadSeq =
+            message.threadId !== null && message.sharedInRoom
+              ? (referenceIndex?.canonicalSeqByThreadId.get(message.threadId) ?? undefined)
               : undefined;
           return (
             <RoomEntry
@@ -2965,10 +3085,15 @@ export function RoomView({
               onInsertReference={insertRoomReference}
               onJumpToMessage={jumpToMessage}
               onReplyInThread={message.threadId === null && !humanThread ? () => startThreadOn(message.id) : undefined}
+              sharedFromThreadSeq={sharedFromThreadSeq}
+              onOpenSharedThread={message.threadId !== null && message.sharedInRoom ? () => openThread(message.threadId!) : undefined}
             >
               {callsForAnswer.length > 0 && message.threadId && <WorkspaceActivityLine calls={callsForAnswer} onOpenThread={() => openThread(message.threadId!)} />}
-              {madeOnCanvas.length > 0 && <CanvasLine items={madeOnCanvas} onOpen={onOpenOnCanvas} />}
-              {madeOnCanvas.filter(isAsk).map(voteOn)}
+              {unsharedThreadCalls.length > 0 && threadsOnMessage[0] && (
+                <WorkspaceActivityLine calls={unsharedThreadCalls} onOpenThread={() => openThread(threadsOnMessage[0]!.id)} />
+              )}
+              {allCanvasItems.length > 0 && <CanvasLine items={allCanvasItems} onOpen={onOpenOnCanvas} />}
+              {allCanvasItems.filter(isAsk).map(voteOn)}
               {inlineActive.map((work) => (
                 <InlineActiveThread
                   key={work.key}
@@ -2978,14 +3103,32 @@ export function RoomView({
                   onOpen={() => openThread(work.thread.id)}
                 />
               ))}
-              {humanThread && (
-                <ThreadLink
-                  messageCount={messageCountByThread.get(humanThread.id)}
-                  isOpen={threadId === humanThread.id}
-                  onOpen={() => openThread(humanThread.id)}
-                />
-              )}
-              {message.answers !== undefined && message.threadId && (
+              {timeline &&
+                threadsOnMessage
+                  .filter((each) => !inlineActiveThreadIds.has(each.id))
+                  .map((each) => {
+                    const entries = messagesOfThread(timeline, each);
+                    const replies = entries.filter((entry) => entry.id !== each.messageId);
+                    if (replies.length === 0 && !isHumanThread(each)) return null;
+                    const latest = replies.findLast((entry) => !standsForNoTurn(entry)) ?? replies.at(-1);
+                    const openThreadWork =
+                      each.profileId !== null && canOpenBroughtWork(each.profileId)
+                        ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: each.profileId!, messageSeq: message.seq })
+                        : undefined;
+                    return (
+                      <RoomThreadSummaryCard
+                        key={each.id}
+                        thread={each}
+                        latest={latest}
+                        agentsById={agentsById}
+                        messageCount={entries.length}
+                        isOpen={threadId === each.id}
+                        onOpen={() => openThread(each.id)}
+                        onOpenWork={openThreadWork}
+                      />
+                    );
+                  })}
+              {message.threadId !== null && message.sharedInRoom && (
                 <ThreadLink
                   messageCount={messageCountByThread.get(message.threadId)}
                   isOpen={threadId === message.threadId}

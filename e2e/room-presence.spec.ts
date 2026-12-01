@@ -131,18 +131,18 @@ test("the owner and a person in the room see who of them is here and who writes,
   await test.step("the person's task, allowed by the owner, and the owner's own reach the agent, which shows as working while it answers", async () => {
     await tagBuilder(visitorsComposer, frame.getByRole("listbox", { name: "Agents and people of the room" }), "TOKENS 1200 300 0.05 SAY Seeds are in");
     await page.locator(".room-timeline ~ .room-approvals").getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(roomMessages(page).last()).toHaveText("Seeds are in");
+    await expect(page.locator(".room-timeline .room-entry").last().locator(".room-thread-summary")).toContainText("Seeds are in");
 
     await tagBuilder(ownersComposer, page.getByRole("listbox", { name: "Agents and people of the room" }), `WAIT ${answerHeldUntil()} TOKENS 800 100 SAY Rows are dug`);
     await expect.poll(async () => (await peopleListed(frame)).agents).toEqual(["Builder, Working"]);
     writeFileSync(answerHeldUntil(), "");
-    await expect(roomMessages(frame).last()).toHaveText("Rows are dug");
+    await expect(frame.locator(".room-timeline .room-entry").last().locator(".room-thread-summary")).toContainText("Rows are dug");
     expect((await peopleListed(page)).agents).toEqual(["Builder"]);
   });
 
   await test.step("someone writing in a thread shows as writing in that thread alone", async () => {
-    await page.locator(".room-timeline .room-entry", { hasText: "Rows are dug" }).getByRole("button", { name: "Open thread" }).click();
-    await frame.locator(".room-timeline .room-entry", { hasText: "Rows are dug" }).getByRole("button", { name: "Open thread" }).click();
+    await page.locator(".room-timeline .room-entry", { hasText: "Rows are dug" }).locator(".room-thread-summary-main").click();
+    await frame.locator(".room-timeline .room-entry", { hasText: "Rows are dug" }).locator(".room-thread-summary-main").click();
     const ownersThread = page.getByRole("complementary", { name: "Thread of Builder" });
     const visitorsThread = frame.getByRole("complementary", { name: "Thread of Builder" });
     await ownersThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" }).fill("And the beans?");

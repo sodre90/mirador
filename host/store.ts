@@ -412,6 +412,7 @@ const addedColumns = [
   { table: "brought_agents", column: "share_steps", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "room_brought_steps", column: "status", definition: "TEXT" },
   { table: "room_messages", column: "image_ids", definition: "TEXT" },
+  { table: "room_messages", column: "shared_in_room", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "room_brought_tasks", column: "image_ids", definition: "TEXT" },
   { table: "brought_tasks", column: "image_ids", definition: "TEXT" },
 ];
@@ -789,6 +790,7 @@ interface RoomMessageRow {
   gif: string | null;
   image_ids: string | null;
   workspace_event: string | null;
+  shared_in_room: number;
 }
 
 interface RoomThreadRow {
@@ -817,6 +819,7 @@ const toRoomMessage = (row: RoomMessageRow): RoomMessage => ({
   ...(row.gif !== null && { gif: JSON.parse(row.gif) as RoomGif }),
   ...(row.image_ids !== null && { imageIds: JSON.parse(row.image_ids) as string[] }),
   ...(row.workspace_event !== null && { workspaceEvent: JSON.parse(row.workspace_event) as RoomWorkspaceEvent }),
+  ...(row.shared_in_room === 1 && { sharedInRoom: true }),
 });
 
 const mentionsColumn = ({ mentions }: Pick<RoomMessage, "mentions">) => (mentions && mentions.length > 0 ? JSON.stringify(mentions) : null);
@@ -2259,7 +2262,7 @@ export class Store {
     const author = writtenByAgent(message.author) ? { personId: null, profileId: message.author.profileId } : { personId: message.author.personId, profileId: null };
     this.db
       .query(
-        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, image_ids, workspace_event) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, image_ids, workspace_event, shared_in_room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         message.id,
@@ -2281,8 +2284,15 @@ export class Store {
         message.gif ? JSON.stringify(message.gif) : null,
         message.imageIds && message.imageIds.length > 0 ? JSON.stringify(message.imageIds) : null,
         message.workspaceEvent ? JSON.stringify(message.workspaceEvent) : null,
+        message.sharedInRoom ? 1 : 0,
       );
     return { ...message, seq };
+  }
+
+  /** Marks a thread message as explicitly shared into (or removed from) the main room timeline. */
+  setRoomMessageShared(id: string, shared: boolean): RoomMessage | undefined {
+    this.db.query("UPDATE room_messages SET shared_in_room = ? WHERE id = ?").run(shared ? 1 : 0, id);
+    return this.findRoomMessage(id);
   }
 
   /** The waiting task, now that an approver answered it, held from the agents for good or not at all: it keeps its place in the room. */

@@ -2845,6 +2845,8 @@ export function startServer(services: HostServices) {
         return rooms.discardImages(message.roomId, socket.data.personId, message.imageIds);
       case "room.react":
         return rooms.react(message.roomId, socket.data.personId, message.messageId, message.emoji);
+      case "room.share-message":
+        return rooms.shareMessage(message.roomId, socket.data.personId, message.messageId, message.shared);
       case "room.writing":
         return roomPresence.signalled(socket.data, message.roomId, message.threadId, message.writing);
       case "room.usage.get":
