@@ -36,7 +36,7 @@ export function RoomPluginsTab({
   }
   const installed = [...byName.values()].toSorted((a, b) => a.title.localeCompare(b.title));
   const looks = looksOfPlugins();
-  const { shown, change, pending, confirm, keep } = useChangeStartingAfresh(room.plugins, (plugins) =>
+  const { shown, saved, change, pending, confirm, keep } = useChangeStartingAfresh(room.plugins, (plugins) =>
     connection.send({ type: "room.set-plugins", roomId: room.id, plugins }),
   );
   const startsAfresh = room.agents
@@ -44,7 +44,7 @@ export function RoomPluginsTab({
     .map(({ profileId }) => nameOf(profiles, profileId));
   const toggle = (plugin: string, on: boolean) => {
     const next = on ? [...new Set([...shown, plugin])].sort() : shown.filter((name) => name !== plugin);
-    change(next, startsAfresh, !on);
+    change(next, startsAfresh, saved.some((name) => !next.includes(name)));
   };
   return (
     <RoomSection title={words.plugins} meaning={words.pluginsHint}>
@@ -73,7 +73,6 @@ export function RoomPluginsTab({
                       role="switch"
                       aria-label={words.usePluginInRoom(title)}
                       checked={on}
-                      disabled={pending !== null}
                       onChange={(event) => toggle(plugin, event.target.checked)}
                     />
                     <span className="plugin-switch-track" aria-hidden="true" />

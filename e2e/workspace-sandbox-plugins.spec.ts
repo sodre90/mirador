@@ -127,11 +127,27 @@ test("owner opts canvas and app plugins into a workspace sandbox, uses them on t
     await expect(counterSwitch).not.toBeChecked();
 
     await boardSwitch.click();
+    await expect(boardSwitch).toBeChecked();
+    await expect(counterSwitch).toBeEnabled();
+
+    await boardSwitch.click();
+    await expect(boardSwitch).not.toBeChecked();
+    await expect(dialog.locator(".room-starts-afresh")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Done" })).toBeEnabled();
+
+    await boardSwitch.click();
+    await counterSwitch.click();
+    await expect(boardSwitch).toBeChecked();
+    await expect(counterSwitch).toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Done" })).toBeDisabled();
+
+    await sandboxTab(dialog, "General").click();
+    await expect(dialog.locator(".workspace-sandbox-switch .room-starts-afresh")).toBeVisible();
+    await sandboxTab(dialog, "Plugins").click();
+    await expect(dialog.locator(".workspace-sandbox-page .room-starts-afresh")).toBeVisible();
+
     await dialog.getByRole("button", { name: "Change" }).click();
     await expect(boardSwitch).toBeChecked();
-
-    await counterSwitch.click();
-    await dialog.getByRole("button", { name: "Change" }).click();
     await expect(counterSwitch).toBeChecked();
 
     await dialog.getByRole("button", { name: "Done" }).click();

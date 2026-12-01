@@ -7,7 +7,7 @@ export interface SentChoice<T> {
 }
 
 /** Whether two values stand for the same host choice: JSON broadcasts hand out fresh objects even when nothing changed. */
-function sameChoice(a: unknown, b: unknown): boolean {
+export function sameChoice(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -18,6 +18,15 @@ function sameChoice(a: unknown, b: unknown): boolean {
   if (keysA.length !== keysB.length) return false;
   return keysA.every((key) => Object.hasOwn(b, key) && sameChoice((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
+
+/** A choice waiting for confirmation because it starts agents afresh. */
+export interface PendingChange<T> {
+  value: T;
+  narrows: boolean;
+}
+
+/** The pending confirmation for a draft over `saved`: none once the draft returns to `saved`. */
+export const nextPendingChange = <T>(saved: T, value: T, narrows: boolean): PendingChange<T> | null => (sameChoice(value, saved) ? null : { value, narrows });
 
 /** What a control shows: the choice sent, while the host still keeps the value it was sent over; else the host's own. */
 export const shownChoice = <T>(sent: SentChoice<T> | null, kept: T): T => (sent && sameChoice(sent.over, kept) ? sent.value : kept);

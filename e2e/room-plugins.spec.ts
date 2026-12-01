@@ -90,7 +90,12 @@ test("owner opts a canvas plugin into a room, host agent publishes shared items,
     const dialog = await openRoomSettings(page, "Launch");
     await dialog.getByRole("tab", { name: "Plugins" }).click();
     const boardSwitch = dialog.getByRole("switch", { name: "Use Board in this room" });
+    const counterSwitch = dialog.getByRole("switch", { name: "Use Counter in this room" });
     await expect(boardSwitch).not.toBeChecked();
+    await boardSwitch.click();
+    await expect(counterSwitch).toBeEnabled();
+    await boardSwitch.click();
+    await expect(dialog.locator(".room-starts-afresh")).toHaveCount(0);
     await boardSwitch.click();
     // Builder already worked in the room, so confirm starting afresh.
     await dialog.getByRole("button", { name: "Change" }).click();

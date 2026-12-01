@@ -143,14 +143,12 @@ function StartsOnRefused({ workspace, profiles, why, profilesThatRun }: { worksp
  */
 function WorkspaceSandboxPlugins({
   shown,
-  pending,
   disabled,
   installedApps,
   onToggle,
   confirmation,
 }: {
   shown: string[];
-  pending: boolean;
   disabled: boolean;
   installedApps: InstalledApp[];
   onToggle: (plugin: string, on: boolean) => void;
@@ -192,7 +190,7 @@ function WorkspaceSandboxPlugins({
                       role="switch"
                       aria-label={words.usePluginInSandbox(title)}
                       checked={on}
-                      disabled={pending || disabled}
+                      disabled={disabled}
                       onChange={(event) => onToggle(plugin, event.target.checked)}
                     />
                     <span className="plugin-switch-track" aria-hidden="true" />
@@ -336,7 +334,7 @@ export function WorkspaceSandboxDialog({
   ) : null;
   const togglePlugin = (plugin: string, on: boolean) => {
     const next = on ? [...new Set([...pluginsControl.shown, plugin])].sort() : pluginsControl.shown.filter((name) => name !== plugin);
-    pluginsControl.change(next, pluginsStartsAfresh, !on);
+    pluginsControl.change(next, pluginsStartsAfresh, pluginsControl.saved.some((name) => !next.includes(name)));
   };
   const warningInPage = (page === "general" && pendingOrigin === "work") || (page === "image" && pendingOrigin === "image");
   const pages: Record<WorkspaceSandboxPage, () => React.ReactNode> = {
@@ -359,7 +357,6 @@ export function WorkspaceSandboxDialog({
     plugins: () => (
       <WorkspaceSandboxPlugins
         shown={pluginsControl.shown}
-        pending={pluginsControl.pending !== null}
         disabled={pending !== null}
         installedApps={installedApps}
         onToggle={togglePlugin}
@@ -404,6 +401,7 @@ export function WorkspaceSandboxDialog({
             whileOn={inSandboxCount > 0 ? <TakeConversationsOut count={inSandboxCount} taking={takingOut} onChange={setTakingOut} /> : null}
           />
           {!warningInPage && warning}
+          {page !== "plugins" && pluginsWarning}
           {!saved.on && inSandboxCount > 0 && (
             <div className="workspace-sandbox-still-in">
               <p className="hint workspace-sandbox-outside">

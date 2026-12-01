@@ -2319,6 +2319,15 @@ label.plugin-switch {
   transform: translateX(16px);
 }
 
+label.plugin-switch:has(input:disabled),
+.plugin-switch input:disabled {
+  cursor: default;
+}
+
+.plugin-switch input:disabled + .plugin-switch-track {
+  opacity: 0.45;
+}
+
 @media (forced-colors: active) {
   .plugin-switch input {
     position: static;
@@ -14700,9 +14709,10 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
 }
 
 /* A change that waits for a yes is in view wherever the page is scrolled to. */
-.room-settings .room-starts-afresh {
+:is(.room-settings, .workspace-sandbox) .room-starts-afresh {
   position: sticky;
   bottom: 0;
+  z-index: 1;
 }
 
 .room-settings-row-name {

@@ -20,7 +20,7 @@ import type { Room, RoomAgent } from "../shared/rooms.ts";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
 import { ControlRow, RoomSection, SwitchRow } from "./RoomSection.tsx";
-import { useSentChoice } from "./sent-choice.ts";
+import { nextPendingChange, useSentChoice, type PendingChange } from "./sent-choice.ts";
 
 const words = t.rooms;
 
@@ -57,11 +57,17 @@ export function UnconfinedLine({ harness }: { harness: HarnessId }) {
  */
 export function useChangeStartingAfresh<T>(kept: T, send: (value: T) => void) {
   const [sent, choose] = useSentChoice(kept, send);
-  const [pending, setPending] = useState<{ value: T; narrows: boolean } | null>(null);
+  const [pending, setPending] = useState<PendingChange<T> | null>(null);
   return {
     shown: pending ? pending.value : sent,
     saved: sent,
-    change: (value: T, startsAfresh: string[], narrows: boolean) => (startsAfresh.length > 0 ? setPending({ value, narrows }) : choose(value)),
+    change: (value: T, startsAfresh: string[], narrows: boolean) => {
+      if (startsAfresh.length > 0) setPending(nextPendingChange(sent, value, narrows));
+      else {
+        setPending(null);
+        choose(value);
+      }
+    },
     pending,
     confirm: () => {
       if (pending) choose(pending.value);
@@ -174,12 +180,12 @@ export function AgentValues({ room, agent, profile, roomConversations }: { room:
 
 /** What the room's Claude Code agents load of the owner's own Claude Code setup: all of it, none of it, or the parts chosen. */
 export function ClaudeSetupSection({ room, profiles, roomConversations }: { room: Room; profiles: Profile[]; roomConversations: Conversation[] }) {
-  const { shown, change, pending, confirm, keep } = useChangeStartingAfresh(room.claudeSetup, (setup) => connection.send({ type: "room.set-claude-setup", roomId: room.id, setup }));
+  const { shown, saved, change, pending, confirm, keep } = useChangeStartingAfresh(room.claudeSetup, (setup) => connection.send({ type: "room.set-claude-setup", roomId: room.id, setup }));
   const [choosingParts, setChoosingParts] = useState(false);
   const claudeAgents = room.agents.filter(({ profileId }) => profiles.find(({ id }) => id === profileId)?.harness === "claude");
   if (claudeAgents.length === 0) return null;
   const startsAfresh = claudeAgents.filter((agent) => workingThere(agent, roomConversations)).map(({ profileId }) => nameOf(profiles, profileId));
-  const load = (setup: ClaudeSetup) => change(setup, startsAfresh, narrowsClaudeSetup(room.claudeSetup, setup));
+  const load = (setup: ClaudeSetup) => change(setup, startsAfresh, narrowsClaudeSetup(saved, setup));
   const choice = choosingParts ? "parts" : claudeSetupChoiceOf(shown);
   const choose = (chosen: ClaudeSetupChoice) => {
     setChoosingParts(chosen === "parts");
@@ -196,7 +202,7 @@ export function ClaudeSetupSection({ room, profiles, roomConversations }: { room
           title={words.claudeAgentsLoad}
           note={choice === "parts" ? undefined : words.claudeSetupNotes[choice]}
           control={(id) => (
-            <select id={id} value={choice} disabled={pending !== null} onChange={(event) => choose(event.target.value as ClaudeSetupChoice)}>
+            <select id={id} value={choice} onChange={(event) => choose(event.target.value as ClaudeSetupChoice)}>
               {CLAUDE_SETUP_CHOICES.map((each) => (
                 <option key={each} value={each}>
                   {words.claudeSetupChoices[each]}
@@ -209,7 +215,7 @@ export function ClaudeSetupSection({ room, profiles, roomConversations }: { room
           <li className="room-claude-setup-parts" role="group" aria-label={words.claudeSetup}>
             {CLAUDE_SETUP_PARTS.map((part) => (
               <label key={part} className="room-agent-choice">
-                <input type="checkbox" checked={shown[part]} disabled={pending !== null} onChange={(event) => choosePart(part, event.target.checked)} />
+                <input type="checkbox" checked={shown[part]} onChange={(event) => choosePart(part, event.target.checked)} />
                 {words.claudeSetupParts[part]}
               </label>
             ))}
