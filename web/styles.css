@@ -2758,10 +2758,10 @@ button.conversation-settings-toggle.on {
     flex-shrink: 0;
   }
 
-  /* Windows' wider glyphs and a "starting"/"running" badge leave a bar of 377px tight unless spacing gives a little. */
+  /* Windows' wider glyphs and a "starting"/"running" badge leave a bar of 377px tight unless spacing gives a little; keep left inset fixed so layout toggles stay under the pointer. */
   .title-line {
     gap: 4px;
-    margin-inline: -6px;
+    margin-right: -6px;
   }
 
   .title-line h2 {
