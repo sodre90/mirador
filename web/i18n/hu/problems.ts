@@ -512,7 +512,7 @@ export const problems: Messages["problems"] = {
     "built-in-provider": (agent: string) =>
       `${agent} olyan modellt használ, amelyet a pi magától ismer. A sandbox csak olyan modellt ér el, amelyet a pi models.json fájlja állít be: vedd fel oda a kulcsával együtt.`,
     "unsupported-provider": (agent: string) =>
-      `${agent} olyan modellt használ, amelyet a sandbox nem ér el: csak az Anthropic Messages, az OpenAI Chat Completions vagy Responses, illetve a Google Generative AI API-ján elérhetőt, a szolgáltatója címén, saját fejlécek nélkül.`,
+      `${agent} olyan modellt használ, amelyet a sandbox nem ér el: csak az Anthropic Messages, az OpenAI Chat Completions vagy Responses, illetve a Google Generative AI API-ján, HTTP- vagy HTTPS-címen elérhetőt.`,
     "signs-in": (agent: string) =>
       `${agent} bejelentkezéssel éri el a modell szolgáltatóját, amit be kellene vinni a sandboxba: adj inkább API-kulcsot a szolgáltatónak.`,
     "key-from-command": (agent: string) =>

@@ -4,7 +4,7 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startCanvasSocket } from "../host/sandbox/canvas-socket.ts";
-import { CLAUDE_FAMILIES, MODEL_REQUEST_MOST_BYTES, modelRouteOf, proxiedModelRequest, startModelProxy, type ModelRoute } from "../host/sandbox/model-proxy.ts";
+import { CLAUDE_FAMILIES, MODEL_REQUEST_MOST_BYTES, modelRouteOf, proxiedModelRequest, routeByKey, startModelProxy, type ModelRoute } from "../host/sandbox/model-proxy.ts";
 import type { SandboxNetwork } from "../shared/sandbox.ts";
 import type { RunningSocket } from "../host/sandbox/vm-connections.ts";
 import { pastTaken } from "./past-taken.ts";
@@ -62,24 +62,36 @@ beforeAll(async () => {
       return Response.json({ answered: true });
     },
   });
-  const routes: Record<string, ModelRoute> = {
-    builder: modelRouteOf(
-      {
-        ANTHROPIC_API_KEY: KEY,
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${upstream.port}/base`,
-        ANTHROPIC_CUSTOM_HEADERS: "X-Team: blue\nbroken line",
-        ANTHROPIC_DEFAULT_SONNET_MODEL: GATEWAYS_MODEL,
-        CLAUDE_CODE_SUBAGENT_MODEL: " kimi-k3 ",
-        CLAUDE_CODE_MODEL_CATALOG_URL: "https://catalog.example/models",
-      },
-      "glm-5",
-    )!,
-    oauth: modelRouteOf({ CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN, ANTHROPIC_BASE_URL: `http://127.0.0.1:${upstream.port}` })!,
-    gateway: { upstream: `http://127.0.0.1:${upstream.port}/gw/v1/`, api: "openai-responses", key: GATEWAY_KEY, keyHeader: "authorization", headers: [["X-Gateway-Team", "green"]], models: { families: [], ids: ["gpt-6.1"] } },
-    chatter: { upstream: `http://127.0.0.1:${upstream.port}/v1`, api: "openai-completions", key: GATEWAY_KEY, keyHeader: "authorization", headers: [], models: { families: [], ids: ["gpt-6.1"] } },
-    gemini: { upstream: `http://127.0.0.1:${upstream.port}/v1beta`, api: "google-generative-ai", key: GATEWAY_KEY, keyHeader: "x-goog-api-key", headers: [["X-Gateway-Team", "amber"]], models: { families: [], ids: ["gemini-4-neon", "models/gemini-prefixed"] } },
-  };
-  modelProxy = await startModelProxy(modelSocket, MODEL_PORT, (profileId) => routes[profileId] ?? null, () => network);
+  const routes = new Map<string, ModelRoute[]>([
+    [
+      "builder",
+      [
+        modelRouteOf(
+          {
+            ANTHROPIC_API_KEY: KEY,
+            ANTHROPIC_BASE_URL: `http://127.0.0.1:${upstream.port}/base`,
+            ANTHROPIC_CUSTOM_HEADERS: "X-Team: blue\nbroken line",
+            ANTHROPIC_DEFAULT_SONNET_MODEL: GATEWAYS_MODEL,
+            CLAUDE_CODE_SUBAGENT_MODEL: " kimi-k3 ",
+            CLAUDE_CODE_MODEL_CATALOG_URL: "https://catalog.example/models",
+          },
+          "glm-5",
+        )!,
+      ],
+    ],
+    ["oauth", [modelRouteOf({ CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN, ANTHROPIC_BASE_URL: `http://127.0.0.1:${upstream.port}` })!]],
+    [
+      "gateway",
+      [
+        { upstream: `http://127.0.0.1:${upstream.port}/gw/v1/`, api: "openai-responses", key: GATEWAY_KEY, keyHeader: "authorization", headers: [["X-Gateway-Team", "green"]], models: { families: [], ids: ["gpt-6.1"] } },
+        { upstream: `http://127.0.0.1:${upstream.port}/anth`, api: "anthropic-messages", key: KEY, keyHeader: "x-api-key", headers: [], models: { families: [], ids: ["claude-sonnet-5-5"] } },
+        { upstream: `http://127.0.0.1:${upstream.port}/v1beta`, api: "google-generative-ai", key: "gem-multi-key-1234", keyHeader: "x-goog-api-key", headers: [], models: { families: [], ids: ["gemini-4-neon"] } },
+      ],
+    ],
+    ["chatter", [{ upstream: `http://127.0.0.1:${upstream.port}/v1`, api: "openai-completions", key: GATEWAY_KEY, keyHeader: "authorization", headers: [], models: { families: [], ids: ["gpt-6.1"] } }]],
+    ["gemini", [{ upstream: `http://127.0.0.1:${upstream.port}/v1beta`, api: "google-generative-ai", key: GATEWAY_KEY, keyHeader: "x-goog-api-key", headers: [["X-Gateway-Team", "amber"]], models: { families: [], ids: ["gemini-4-neon", "models/gemini-prefixed"] } }]],
+  ]);
+  modelProxy = await startModelProxy(modelSocket, MODEL_PORT, (routeKey) => routeByKey(routes, routeKey), () => network);
   canvasSocket = await startCanvasSocket(canvasSocketPath, CANVAS_PORT, {
     belongs: (conversationId) => conversationId === "conversation-1" || conversationId === "conversation-2",
     tokenOf: (conversationId) => `token-of-${conversationId}`,
@@ -342,6 +354,35 @@ describe("a room's model proxy", () => {
     } finally {
       network = "internet";
     }
+  });
+
+  test("routes one profile's additional routes under /p/<profile>/r/<n>, isolating each route's API, upstream, key and allowed models", async () => {
+    heardUpstream.length = 0;
+    const geminiBody = JSON.stringify({ contents: [{ role: "user", parts: [{ text: "hi" }] }] });
+    expect(await postedStatus("/p/gateway/responses", asking("gpt-6.1"))).toBe(200);
+    expect(await postedStatus("/p/gateway/r/1/v1/messages", asking("claude-sonnet-5-5"))).toBe(200);
+    expect(await postedStatus("/p/gateway/r/2/models/gemini-4-neon:streamGenerateContent?alt=sse", geminiBody)).toBe(200);
+
+    expect(await postedStatus("/p/gateway/r/1/v1/messages", asking("gpt-6.1"))).toBe(403);
+    expect(await postedStatus("/p/gateway/r/1/responses", asking("claude-sonnet-5-5"))).toBe(404);
+    expect(await postedStatus("/p/gateway/r/2/v1/messages", asking("claude-sonnet-5-5"))).toBe(404);
+    expect(await postedStatus("/p/gateway/r/0/responses", asking("gpt-6.1"))).toBe(404);
+    expect(await postedStatus("/p/gateway/r/99/responses", asking("gpt-6.1"))).toBe(404);
+    expect(await postedStatus("/p/gateway/r/01/v1/messages", asking("claude-sonnet-5-5"))).toBe(404);
+
+    expect(
+      heardUpstream.map(({ path, search, headers }) => ({
+        path,
+        search,
+        authorization: headers.authorization ?? "",
+        apiKey: headers["x-api-key"] ?? "",
+        googKey: headers["x-goog-api-key"] ?? "",
+      })),
+    ).toEqual([
+      { path: "/gw/v1/responses", search: "", authorization: `Bearer ${GATEWAY_KEY}`, apiKey: "", googKey: "" },
+      { path: "/anth/v1/messages", search: "", authorization: "", apiKey: KEY, googKey: "" },
+      { path: "/v1beta/models/gemini-4-neon:streamGenerateContent", search: "?alt=sse", authorization: "", apiKey: "", googKey: "gem-multi-key-1234" },
+    ]);
   });
 
   test("refuses a body larger than the model API takes, without reading on", async () => {

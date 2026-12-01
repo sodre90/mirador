@@ -479,7 +479,7 @@ export const problems: Messages["problems"] = {
     "built-in-provider": (agent: string) =>
       `${agent} 使用的是 pi 自带的模型。沙箱只能访问 pi 的 models.json 中配置的模型：请在那里连同密钥一起添加它。`,
     "unsupported-provider": (agent: string) =>
-      `${agent} 使用的模型沙箱无法访问：只支持 Anthropic 的 Messages API、OpenAI 的 Chat Completions 或 Responses API，或 Google 的 Generative AI API 上的模型，且使用其提供方的地址，没有自己的请求头。`,
+      `${agent} 使用的模型沙箱无法访问：只支持 Anthropic 的 Messages API、OpenAI 的 Chat Completions 或 Responses API，或 Google 的 Generative AI API 上位于 HTTP 或 HTTPS 地址的模型。`,
     "signs-in": (agent: string) =>
       `${agent} 的 pi 通过登录访问模型提供方，这需要把登录信息放进沙箱：请改为给该提供方一个 API 密钥。`,
     "key-from-command": (agent: string) =>

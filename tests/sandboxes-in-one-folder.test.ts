@@ -80,7 +80,7 @@ function computer({ planLookedAtMs = 60_000 } = {}) {
       version: "2.1.330",
       workingDirectory: workspace,
       given: { ANTHROPIC_API_KEY: "sk-ant-the-profiles-own-key-1234" },
-      route: { upstream: ANTHROPIC_API, api: "anthropic-messages", key: "sk-ant-the-profiles-own-key-1234", keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } },
+      routes: [{ upstream: ANTHROPIC_API, api: "anthropic-messages", key: "sk-ant-the-profiles-own-key-1234", keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } }],
       agent: ["/usr/local/bin/bun", "agent.js"],
     });
   };
@@ -553,13 +553,13 @@ describe("the held files of a folder several sandboxes work in", () => {
         profileId,
         kind: {
           harness: "pi",
-          model: { providerId: "gateway", provider: { api: "openai-responses", models: [{ id: "m1" }] }, settings: { defaultProvider: "gateway", defaultModel: "m1" } },
+          model: { providers: { gateway: { routeIndex: 0, provider: { api: "openai-responses" }, models: [{ model: { id: "m1" }, routeIndex: 0 }] } }, settings: { defaultProvider: "gateway", defaultModel: "m1" } },
           keyVariables: [],
         },
         version: "1.6.0",
         workingDirectory: workspace,
         given: {},
-        route: { upstream: ANTHROPIC_API, api: "anthropic-messages", key: "k", keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } },
+        routes: [{ upstream: ANTHROPIC_API, api: "anthropic-messages", key: "k", keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } }],
         agent: ["/usr/local/bin/bun", "pi-acp.js"],
       });
     await launchPi("pi-one");

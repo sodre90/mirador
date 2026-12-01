@@ -75,7 +75,7 @@ const agentIn = (workspace: string, changes: Partial<AgentInSandbox> = {}): Agen
   version: "2.1.330",
   workingDirectory: workspace,
   given: { ANTHROPIC_API_KEY: KEY, DEPLOY_TARGET: "staging", PATH: "/opt/mac/bin", ECHOED: `prefix ${KEY}` },
-  route: { upstream: ANTHROPIC_API, api: "anthropic-messages", key: KEY, keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } },
+  routes: [{ upstream: ANTHROPIC_API, api: "anthropic-messages", key: KEY, keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } }],
   agent: ["/usr/local/bin/bun", "/checkout/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"],
   ...changes,
 });
@@ -698,7 +698,7 @@ describe("a sandbox on its owner's own base image", () => {
 
     const pi = agentIn(workspace, {
       profileId: "pi",
-      kind: { harness: "pi", model: { providerId: "gateway", provider: { api: "openai-responses", models: [{ id: "m1" }] }, settings: { defaultProvider: "gateway", defaultModel: "m1" } }, keyVariables: [] },
+      kind: { harness: "pi", model: { providers: { gateway: { routeIndex: 0, provider: { api: "openai-responses" }, models: [{ model: { id: "m1" }, routeIndex: 0 }] } }, settings: { defaultProvider: "gateway", defaultModel: "m1" } }, keyVariables: [] },
       version: "1.6.0",
     });
     (await sandboxes.launch(pi)).gone!();

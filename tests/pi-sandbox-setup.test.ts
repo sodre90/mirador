@@ -11,17 +11,25 @@ import type { Profile } from "../shared/model.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const GATEWAY_KEY = "gw-key-of-the-gateway-4321";
+const OTHER_KEY = "sk-other-provider-key-8765";
 const TEAM = "team-of-the-gateway";
-const ENVIRONMENT = { LLM_GATEWAY_KEY: GATEWAY_KEY, GATEWAY_TEAM: TEAM, EMPTY: "" };
+const MODEL_HEADER = "model-secret-header-9876";
+const ENVIRONMENT = { LLM_GATEWAY_KEY: GATEWAY_KEY, GATEWAY_TEAM: TEAM, MODEL_HEADER, EMPTY: "" };
 
 const gatewayModel = { id: "gpt-6.1", name: "GPT 6.1", reasoning: true, input: ["text", "image"], contextWindow: 400_000 };
 
 /** A models.json gateway provider of the owner's kind: OpenAI's Responses API at an https address ending in /v1, its key from a variable. */
-const gatewayFiles = (provider: Record<string, unknown> = {}, settings: Record<string, unknown> = {}, auth: unknown = null): PiAgentFiles => ({
+const gatewayFiles = (
+  provider: Record<string, unknown> = {},
+  settings: Record<string, unknown> = {},
+  auth: unknown = null,
+  extraProviders: Record<string, unknown> = {},
+): PiAgentFiles => ({
   models: {
     providers: {
       gateway: { baseUrl: "https://llm-gateway.example/v1", api: "openai-responses", apiKey: "${LLM_GATEWAY_KEY}", models: [gatewayModel], ...provider },
-      other: { baseUrl: "https://other.example/v1", api: "openai-completions", apiKey: "sk-other-provider-key", models: [{ id: "other-model" }] },
+      other: { baseUrl: "https://other.example/v1", api: "openai-completions", apiKey: OTHER_KEY, models: [{ id: "other-model" }] },
+      ...extraProviders,
     },
   },
   settings: { defaultProvider: "gateway", defaultModel: "gpt-6.1", defaultThinkingLevel: "high", packages: ["npm:pi-web-access"], extensions: ["/Users/me/ext.ts"], theme: "dark", ...settings },
@@ -57,63 +65,154 @@ describe("a value of pi's config, as pi resolves it", () => {
   });
 });
 
-describe("how pi reaches its default model from a sandbox", () => {
-  test("a models.json provider on OpenAI's Responses API goes through the proxy: the key and headers stay on this computer, the VM gets the provider's models that go its way", () => {
-    const files = gatewayFiles({
-      headers: { "X-Team": "$GATEWAY_TEAM" },
-      authHeader: true,
-      modelOverrides: { "gpt-5": { name: "Old" } },
-      models: [gatewayModel, { id: "mini", name: "Mini" }, { id: "elsewhere", baseUrl: "https://elsewhere.example/v1" }, { id: "chatty", api: "openai-completions" }, { id: "headed", headers: { "X-Model": "m" } }],
-    });
+describe("how pi reaches its models from a sandbox", () => {
+  test("proxies all reachable providers and models in models.json, giving distinct endpoints, APIs and headers their own routes while keeping keys and headers on this computer", () => {
+    const files = gatewayFiles(
+      {
+        headers: { "X-Team": "$GATEWAY_TEAM" },
+        authHeader: true,
+        modelOverrides: { "gpt-5": { name: "Old" } },
+        models: [
+          gatewayModel,
+          { id: "mini", name: "Mini" },
+          { id: "elsewhere", baseUrl: "https://elsewhere.example/v1" },
+          { id: "chatty", api: "openai-completions" },
+          { id: "headed", headers: { "X-Model": "$MODEL_HEADER" } },
+          { id: "bad-url", baseUrl: "unix:///tmp/nope.sock" },
+        ],
+      },
+      {},
+      null,
+      {
+        gemini: { baseUrl: "https://gemini.example/v1beta", api: "google-generative-ai", apiKey: "gemini-key-1234", models: [{ id: "gemini-4-neon" }] },
+        oauthProv: { baseUrl: "https://oauth.example/v1", api: "openai-responses", oauth: "radius", models: [{ id: "oauth-m" }] },
+        missingKey: { baseUrl: "https://missing.example/v1", api: "openai-responses", apiKey: "$UNSET", models: [{ id: "missing-m" }] },
+        leaky: { name: "Leaky secret-leaky-key-999", baseUrl: "https://leaky.example/v1", api: "openai-responses", apiKey: "secret-leaky-key-999", models: [{ id: "leaky-m" }] },
+      },
+    );
 
-    const { route, inVm, keyVariables } = throughProxy(files);
+    const { routes, inVm, keyVariables } = throughProxy(files);
 
-    expect(route).toEqual({
-      upstream: "https://llm-gateway.example/v1",
-      api: "openai-responses",
-      key: GATEWAY_KEY,
-      keyHeader: "authorization",
-      headers: [["X-Team", TEAM]],
-      models: { families: [], ids: ["gpt-6.1", "mini"] },
+    expect(routes).toEqual([
+      {
+        upstream: "https://llm-gateway.example/v1",
+        api: "openai-responses",
+        key: GATEWAY_KEY,
+        keyHeader: "authorization",
+        headers: [["X-Team", TEAM]],
+        models: { families: [], ids: ["gpt-6.1", "mini"] },
+      },
+      {
+        upstream: "https://elsewhere.example/v1",
+        api: "openai-responses",
+        key: GATEWAY_KEY,
+        keyHeader: "authorization",
+        headers: [["X-Team", TEAM]],
+        models: { families: [], ids: ["elsewhere"] },
+      },
+      {
+        upstream: "https://llm-gateway.example/v1",
+        api: "openai-completions",
+        key: GATEWAY_KEY,
+        keyHeader: "authorization",
+        headers: [["X-Team", TEAM]],
+        models: { families: [], ids: ["chatty"] },
+      },
+      {
+        upstream: "https://llm-gateway.example/v1",
+        api: "openai-responses",
+        key: GATEWAY_KEY,
+        keyHeader: "authorization",
+        headers: [["X-Team", TEAM], ["X-Model", MODEL_HEADER]],
+        models: { families: [], ids: ["headed"] },
+      },
+      {
+        upstream: "https://other.example/v1",
+        api: "openai-completions",
+        key: OTHER_KEY,
+        keyHeader: "authorization",
+        headers: [],
+        models: { families: [], ids: ["other-model"] },
+      },
+      {
+        upstream: "https://gemini.example/v1beta",
+        api: "google-generative-ai",
+        key: "gemini-key-1234",
+        keyHeader: "x-goog-api-key",
+        headers: [],
+        models: { families: [], ids: ["gemini-4-neon"] },
+      },
+    ]);
+    expect(keyVariables.toSorted()).toEqual(["GATEWAY_TEAM", "LLM_GATEWAY_KEY", "MODEL_HEADER"]);
+    expect(Object.keys(inVm.providers)).toEqual(["gateway", "other", "gemini"]);
+    expect(inVm.providers.gateway).toEqual({
+      routeIndex: 0,
+      provider: { api: "openai-responses" },
+      models: [
+        { model: gatewayModel, routeIndex: 0 },
+        { model: { id: "mini", name: "Mini" }, routeIndex: 0 },
+        { model: { id: "elsewhere" }, routeIndex: 1 },
+        { model: { id: "chatty", api: "openai-completions" }, routeIndex: 2 },
+        { model: { id: "headed" }, routeIndex: 3 },
+      ],
     });
-    expect(keyVariables.toSorted()).toEqual(["GATEWAY_TEAM", "LLM_GATEWAY_KEY"]);
-    expect(inVm.providerId).toBe("gateway");
-    expect(inVm.provider).toEqual({ api: "openai-responses", models: [gatewayModel, { id: "mini", name: "Mini" }] });
+    expect(inVm.providers.other).toEqual({
+      routeIndex: 4,
+      provider: { api: "openai-completions" },
+      models: [{ model: { id: "other-model" }, routeIndex: 4 }],
+    });
+    expect(inVm.providers.gemini).toEqual({
+      routeIndex: 5,
+      provider: { api: "google-generative-ai" },
+      models: [{ model: { id: "gemini-4-neon" }, routeIndex: 5 }],
+    });
     expect(inVm.settings).toEqual({ defaultProvider: "gateway", defaultModel: "gpt-6.1", defaultThinkingLevel: "high" });
   });
 
   test("Anthropic's Messages API takes the key as x-api-key, Google's Generative AI API as x-goog-api-key, or as a bearer token where the provider says so; a model may name the API its provider leaves out", () => {
     const anthropic = (provider: Record<string, unknown>) => gatewayFiles({ baseUrl: "https://anthropic-gateway.example", api: "anthropic-messages", ...provider });
-    expect(throughProxy(anthropic({})).route).toMatchObject({ api: "anthropic-messages", keyHeader: "x-api-key" });
-    expect(throughProxy(anthropic({ authHeader: true })).route).toMatchObject({ keyHeader: "authorization" });
+    expect(throughProxy(anthropic({})).routes[0]).toMatchObject({ api: "anthropic-messages", keyHeader: "x-api-key" });
+    expect(throughProxy(anthropic({ authHeader: true })).routes[0]).toMatchObject({ keyHeader: "authorization" });
     const gemini = (provider: Record<string, unknown>, auth: unknown = null) =>
       gatewayFiles({ baseUrl: "https://gemini-gateway.example/v1beta", api: "google-generative-ai", models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }], ...provider }, { defaultModel: "gemini-4-neon" }, auth);
-    expect(throughProxy(gemini({})).route).toMatchObject({
+    expect(throughProxy(gemini({})).routes[0]).toMatchObject({
       upstream: "https://gemini-gateway.example/v1beta",
       api: "google-generative-ai",
       keyHeader: "x-goog-api-key",
       models: { families: [], ids: ["gemini-4-neon"] },
     });
-    expect(throughProxy(gemini({ authHeader: true })).route).toMatchObject({ api: "google-generative-ai", keyHeader: "authorization" });
-    expect(throughProxy(gemini({ apiKey: undefined }, { gateway: { type: "api_key", key: "gemini-auth-key-1234" } })).route).toMatchObject({
+    expect(throughProxy(gemini({ authHeader: true })).routes[0]).toMatchObject({ api: "google-generative-ai", keyHeader: "authorization" });
+    expect(throughProxy(gemini({ apiKey: undefined }, { gateway: { type: "api_key", key: "gemini-auth-key-1234" } })).routes[0]).toMatchObject({
       api: "google-generative-ai",
       key: "gemini-auth-key-1234",
       keyHeader: "x-goog-api-key",
     });
     const onTheModel = throughProxy(gatewayFiles({ api: undefined, models: [{ ...gatewayModel, api: "openai-completions" }, { id: "no-api" }] }));
-    expect(onTheModel.route.api).toBe("openai-completions");
-    expect(onTheModel.inVm.provider).toEqual({ api: "openai-completions", models: [gatewayModel] });
+    expect(onTheModel.routes[0]!.api).toBe("openai-completions");
+    expect(onTheModel.inVm.providers.gateway).toEqual({
+      routeIndex: 0,
+      provider: { api: "openai-completions" },
+      models: [{ model: gatewayModel, routeIndex: 0 }],
+    });
+  });
+
+  test("profileModel picks the required provider and model even when settings.json defaults to an unreachable or built-in model", () => {
+    const files = gatewayFiles({}, { defaultProvider: "anthropic", defaultModel: "claude-opus-5" });
+    const setup = throughProxy(files, ENVIRONMENT, "other/other-model");
+    expect(setup.routes[0]).toMatchObject({ upstream: "https://other.example/v1", api: "openai-completions", models: { families: [], ids: ["other-model"] } });
+    expect(setup.routes[1]).toMatchObject({ upstream: "https://llm-gateway.example/v1", api: "openai-responses", models: { families: [], ids: ["gpt-6.1"] } });
+    expect(setup.inVm.settings).toMatchObject({ defaultProvider: "other", defaultModel: "other-model" });
   });
 
   test("auth.json's key wins over models.json's, resolved with its own values first, and a credential without a key shuts models.json's out as pi does", () => {
     const literal = throughProxy(gatewayFiles({}, {}, { gateway: { type: "api_key", key: "auth-json-key-5678" } }));
-    expect(literal.route.key).toBe("auth-json-key-5678");
+    expect(literal.routes[0]!.key).toBe("auth-json-key-5678");
     expect(literal.keyVariables).toEqual([]);
     const fromItsValues = throughProxy(gatewayFiles({ headers: { "X-Team": "$GATEWAY_TEAM" } }, {}, { gateway: { type: "api_key", key: "${AUTH_KEY}", env: { AUTH_KEY: "auth-env-key-9999", GATEWAY_TEAM: "auth-team" } } }));
-    expect(fromItsValues.route).toMatchObject({ key: "auth-env-key-9999", headers: [["X-Team", "auth-team"]] });
+    expect(fromItsValues.routes[0]).toMatchObject({ key: "auth-env-key-9999", headers: [["X-Team", "auth-team"]] });
     expect(fromItsValues.keyVariables.toSorted()).toEqual(["AUTH_KEY", "GATEWAY_TEAM"]);
     expect(elsewhereOf(gatewayFiles({}, {}, { gateway: { type: "api_key" } }))).toBe("no-key");
-    expect(throughProxy(gatewayFiles({}, {}, { other: { type: "api_key", key: "another-providers-key" } })).route.key).toBe(GATEWAY_KEY);
+    expect(throughProxy(gatewayFiles({}, {}, { other: { type: "api_key", key: "another-providers-key" } })).routes[0]!.key).toBe(GATEWAY_KEY);
   });
 
   test("has no default model to reach where settings.json names none", () => {
@@ -127,16 +226,16 @@ describe("how pi reaches its default model from a sandbox", () => {
     expect(elsewhereOf({ ...gatewayFiles(), models: null })).toBe("built-in-provider");
   });
 
-  test("can't stand in for an API it doesn't speak, an address that isn't the web's, or a default model with headers of its own", () => {
+  test("can't stand in for an API it doesn't speak or an address that isn't the web's", () => {
     expect(elsewhereOf(gatewayFiles({ api: "bedrock-converse-stream" }))).toBe("unsupported-provider");
     expect(elsewhereOf(gatewayFiles({ api: "openai-codex-responses" }))).toBe("unsupported-provider");
     expect(elsewhereOf(gatewayFiles({ baseUrl: "unix:///tmp/model.sock" }))).toBe("unsupported-provider");
-    expect(elsewhereOf(gatewayFiles({ models: [{ ...gatewayModel, headers: { "X-Model": "m" } }] }))).toBe("unsupported-provider");
   });
 
   test("can't stand in where the VM's models.json would hold the key, as a provider's name could", () => {
     expect(elsewhereOf(gatewayFiles({ name: `Gateway ${GATEWAY_KEY}` }))).toBe("unsupported-provider");
     expect(elsewhereOf(gatewayFiles({ models: [{ ...gatewayModel, name: TEAM }], headers: { "X-Team": "$GATEWAY_TEAM" } }))).toBe("unsupported-provider");
+    expect(elsewhereOf(gatewayFiles({ models: [{ ...gatewayModel, name: MODEL_HEADER, headers: { "X-Model": "$MODEL_HEADER" } }] }))).toBe("unsupported-provider");
   });
 
   test("can't hold an OAuth sign-in for pi", () => {
@@ -147,6 +246,7 @@ describe("how pi reaches its default model from a sandbox", () => {
   test("runs no command for a key or header", () => {
     expect(elsewhereOf(gatewayFiles({ apiKey: "!op read op://vault/key" }))).toBe("key-from-command");
     expect(elsewhereOf(gatewayFiles({ headers: { "X-Team": "!whoami" } }))).toBe("key-from-command");
+    expect(elsewhereOf(gatewayFiles({ models: [{ ...gatewayModel, headers: { "X-Model": "!whoami" } }] }))).toBe("key-from-command");
     expect(elsewhereOf(gatewayFiles({}, {}, { gateway: { type: "api_key", key: "!security find-generic-password -w" } }))).toBe("key-from-command");
   });
 
@@ -155,9 +255,10 @@ describe("how pi reaches its default model from a sandbox", () => {
     expect(elsewhereOf(gatewayFiles(), {})).toBe("no-key");
     expect(elsewhereOf(gatewayFiles({ apiKey: "$EMPTY" }))).toBe("no-key");
     expect(elsewhereOf(gatewayFiles({ headers: { "X-Team": "${MISSING}" } }))).toBe("no-key");
+    expect(elsewhereOf(gatewayFiles({ models: [{ ...gatewayModel, headers: { "X-Model": "${MISSING}" } }] }))).toBe("no-key");
   });
 
-  test("the profile's chosen model wins over settings.json's default, picks that provider and its auth.json key, and works without settings.json", () => {
+  test("the profile's chosen model wins over settings.json's default, picks that provider and its auth.json key, keeps other reachable providers, and works without settings.json", () => {
     const sandboxModels = [{ id: "gpt-6.1-sol" }, { id: "gpt-6.2-sol", name: "GPT 6.2 Sol" }];
     const files: PiAgentFiles = {
       models: {
@@ -170,26 +271,43 @@ describe("how pi reaches its default model from a sandbox", () => {
       auth: { sandbox: { type: "api_key", key: "sandbox-auth-key-9876" } },
     };
 
-    const { route, inVm, keyVariables } = throughProxy(files, ENVIRONMENT, "sandbox/gpt-6.2-sol");
-    expect(route).toEqual({
-      upstream: "https://sandbox-gateway.example/v1",
-      api: "openai-responses",
-      key: "sandbox-auth-key-9876",
-      keyHeader: "authorization",
-      headers: [],
-      models: { families: [], ids: ["gpt-6.1-sol", "gpt-6.2-sol"] },
+    const { routes, inVm, keyVariables } = throughProxy(files, ENVIRONMENT, "sandbox/gpt-6.2-sol");
+    expect(routes).toEqual([
+      {
+        upstream: "https://sandbox-gateway.example/v1",
+        api: "openai-responses",
+        key: "sandbox-auth-key-9876",
+        keyHeader: "authorization",
+        headers: [],
+        models: { families: [], ids: ["gpt-6.1-sol", "gpt-6.2-sol"] },
+      },
+      {
+        upstream: "https://llm-gateway.example/v1",
+        api: "openai-responses",
+        key: GATEWAY_KEY,
+        keyHeader: "authorization",
+        headers: [],
+        models: { families: [], ids: ["gpt-6.1"] },
+      },
+    ]);
+    expect(keyVariables).toEqual(["LLM_GATEWAY_KEY"]);
+    expect(Object.keys(inVm.providers)).toEqual(["sandbox", "gateway"]);
+    expect(inVm.providers.sandbox).toEqual({
+      routeIndex: 0,
+      provider: { api: "openai-responses" },
+      models: [
+        { model: { id: "gpt-6.1-sol" }, routeIndex: 0 },
+        { model: { id: "gpt-6.2-sol", name: "GPT 6.2 Sol" }, routeIndex: 0 },
+      ],
     });
-    expect(keyVariables).toEqual([]);
-    expect(inVm.providerId).toBe("sandbox");
-    expect(inVm.provider).toEqual({ api: "openai-responses", models: sandboxModels });
     expect(inVm.settings).toEqual({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol", defaultThinkingLevel: "high" });
 
     const withoutSettings = throughProxy({ ...files, settings: null }, ENVIRONMENT, "sandbox/gpt-6.2-sol");
-    expect(withoutSettings.inVm.providerId).toBe("sandbox");
+    expect(Object.keys(withoutSettings.inVm.providers)).toEqual(["sandbox", "gateway"]);
     expect(withoutSettings.inVm.settings).toEqual({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol" });
 
     const bareModel = throughProxy(files, ENVIRONMENT, "gpt-6.2-sol");
-    expect(bareModel.inVm.providerId).toBe("sandbox");
+    expect(Object.keys(bareModel.inVm.providers)).toEqual(["sandbox", "gateway"]);
     expect(bareModel.inVm.settings).toMatchObject({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol" });
 
     expect(elsewhereOf(files, ENVIRONMENT, "anthropic/claude-opus-5")).toBe("built-in-provider");
@@ -197,7 +315,7 @@ describe("how pi reaches its default model from a sandbox", () => {
     expect(elsewhereOf(files, ENVIRONMENT, "missing")).toBe("built-in-provider");
   });
 
-  test("piSandboxSetupFor reads the profile's model from its PI_CODING_AGENT_DIR over settings.json's default", () => {
+  test("piSandboxSetupFor reads the profile's model from its PI_CODING_AGENT_DIR over settings.json's default and includes other reachable providers", () => {
     const dir = mkdtempSync(join(tmpdir(), "pi-profile-model-"));
     try {
       writeFileSync(
@@ -229,9 +347,12 @@ describe("how pi reaches its default model from a sandbox", () => {
 
       const setup = piSandboxSetupFor(profile, NO_ENVIRONMENT_CHOICES);
       if ("elsewhere" in setup) throw new Error(`unexpected elsewhere: ${setup.elsewhere}`);
-      expect(setup.inVm.providerId).toBe("sandbox");
+      expect(Object.keys(setup.inVm.providers)).toEqual(["sandbox", "gateway"]);
       expect(setup.inVm.settings).toEqual({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol" });
-      expect(setup.route).toMatchObject({ upstream: "https://sandbox-gateway.example/v1", key: "sandbox-key-12345678", models: { ids: ["gpt-6.2-sol"] } });
+      expect(setup.routes).toMatchObject([
+        { upstream: "https://sandbox-gateway.example/v1", key: "sandbox-key-12345678", models: { ids: ["gpt-6.2-sol"] } },
+        { upstream: "https://llm-gateway.example/v1", key: "gw-key-12345678", models: { ids: ["gpt-6.1"] } },
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -239,7 +360,12 @@ describe("how pi reaches its default model from a sandbox", () => {
 });
 
 describe("pi's environment in the VM", () => {
-  const setup: PiThroughProxy = throughProxy(gatewayFiles({ headers: { "X-Team": "$GATEWAY_TEAM" } }));
+  const setup: PiThroughProxy = throughProxy(
+    gatewayFiles({
+      headers: { "X-Team": "$GATEWAY_TEAM" },
+      models: [gatewayModel, { id: "gemini-4-neon", api: "google-generative-ai", baseUrl: "https://gemini.example/v1beta" }],
+    }),
+  );
   const given = {
     PI_CODING_AGENT_DIR: "/Users/me/.pi/agent",
     PI_ACP_PI_COMMAND: "/Users/me/.local/bin/pi",
@@ -250,24 +376,42 @@ describe("pi's environment in the VM", () => {
     OPENAI_API_KEY: "sk-another-providers-key",
     ANTHROPIC_BASE_URL: "https://elsewhere.example",
     ECHOED: `prefix ${GATEWAY_KEY}`,
+    OTHER_ECHOED: `prefix ${OTHER_KEY}`,
     HOME: "/Users/me",
     DEPLOY: "staging",
   };
   const agent = { kind: { harness: "pi" as const, model: setup.inVm, keyVariables: setup.keyVariables }, version: "1.6.0", base: { image: "debian", path: "/usr/bin:/bin" } };
-  const inVm = environmentInVm(given, agent, { configFolder: "/data/sandbox/workspaces/w1/pi", modelBaseUrl: "http://127.0.0.1:7702/p/pier" }, secretsOf(setup.route));
+  const inVm = environmentInVm(given, agent, { configFolder: "/data/sandbox/workspaces/w1/pi", modelBaseUrl: "http://127.0.0.1:7702/p/pier" }, setup.routes.flatMap(secretsOf));
 
   test("has no key, no header value, no model provider's values and none of this computer's pi places", () => {
     expect(JSON.stringify(inVm)).not.toContain(GATEWAY_KEY);
+    expect(JSON.stringify(inVm)).not.toContain(OTHER_KEY);
     expect(JSON.stringify(inVm)).not.toContain(TEAM);
-    expect(["LLM_GATEWAY_KEY", "GATEWAY_TEAM", "OPENAI_API_KEY", "ANTHROPIC_BASE_URL", "ECHOED", "PI_CODING_AGENT_SESSION_DIR"].filter((name) => Object.hasOwn(inVm, name))).toEqual([]);
+    expect(["LLM_GATEWAY_KEY", "GATEWAY_TEAM", "OPENAI_API_KEY", "ANTHROPIC_BASE_URL", "ECHOED", "OTHER_ECHOED", "PI_CODING_AGENT_SESSION_DIR"].filter((name) => Object.hasOwn(inVm, name))).toEqual([]);
     expect(inVm).toMatchObject({ PI_CODING_AGENT_DIR: "/data/sandbox/workspaces/w1/pi", PI_ACP_PI_COMMAND: PI_IN_VM, PI_OFFLINE: "1", PI_ACP_QUIET_STARTUP: "true", HOME: "/tmp/mirador-home", DEPLOY: "staging" });
     expect(inVm.PATH).toBe(`/opt/mirador/pi-1.6.0/bin:/usr/bin:/bin:${BUN_FOLDER_IN_VM}:${NODE_FOLDER_IN_VM}`);
   });
 
-  test("gives pi its default provider alone, at the proxy's relay, with a key that is none, and only the settings that choose its model", () => {
-    expect(JSON.parse(inVm.MIRADOR_PI_MODELS!)).toEqual({ providers: { gateway: { api: "openai-responses", models: [gatewayModel], baseUrl: "http://127.0.0.1:7702/p/pier", apiKey: KEY_PLACEHOLDER } } });
+  test("gives pi every reachable provider and per-model route at the proxy's relay, with a key that is none, and only the settings that choose its model", () => {
+    expect(JSON.parse(inVm.MIRADOR_PI_MODELS!)).toEqual({
+      providers: {
+        gateway: {
+          api: "openai-responses",
+          models: [gatewayModel, { id: "gemini-4-neon", api: "google-generative-ai", baseUrl: "http://127.0.0.1:7702/p/pier/r/1" }],
+          baseUrl: "http://127.0.0.1:7702/p/pier",
+          apiKey: KEY_PLACEHOLDER,
+        },
+        other: {
+          api: "openai-completions",
+          models: [{ id: "other-model" }],
+          baseUrl: "http://127.0.0.1:7702/p/pier/r/2",
+          apiKey: KEY_PLACEHOLDER,
+        },
+      },
+    });
     expect(JSON.parse(inVm.MIRADOR_PI_SETTINGS!)).toEqual({ defaultProvider: "gateway", defaultModel: "gpt-6.1", defaultThinkingLevel: "high" });
   });
+
   test("runs pi on the tools folder's Node.js, which the image's own, first on the PATH its commands get, doesn't replace", () => {
     expect(inVm.MIRADOR_PI_NODE).toBe(NODE_IN_VM);
   });

@@ -97,7 +97,7 @@ function sandboxHere() {
       version: CLAUDE_VERSION,
       workingDirectory: workspace,
       given: {},
-      route: { upstream: ANTHROPIC_API, api: "anthropic-messages", key: "sk-ant-none-1234567890", keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } },
+      routes: [{ upstream: ANTHROPIC_API, api: "anthropic-messages", key: "sk-ant-none-1234567890", keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } }],
       agent,
     });
   const asAgent = async (command: string[], input = "") => {

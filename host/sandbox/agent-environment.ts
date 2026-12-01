@@ -137,8 +137,24 @@ const keptFromPi = (keyVariables: string[]) => (name: string) => PI_PLACES_HERE.
 
 const keptFrom = (kind: SandboxedKind) => (kind.harness === "pi" ? keptFromPi(kind.keyVariables) : () => false);
 
-/** The models.json of the VM's pi: its default provider alone, reached through the model proxy, with a key that is none. */
-const piModelsIn = ({ providerId, provider }: PiModelInVm, modelBaseUrl: string) => ({ providers: { [providerId]: { ...provider, baseUrl: modelBaseUrl, apiKey: KEY_PLACEHOLDER } } });
+const routeUrl = (modelBaseUrl: string, routeIndex: number) => (routeIndex === 0 ? modelBaseUrl : `${modelBaseUrl}/r/${routeIndex}`);
+
+/** The models.json of the VM's pi: its reachable providers, each reached through its own route on the model proxy, with a key that is none. */
+const piModelsIn = ({ providers }: PiModelInVm, modelBaseUrl: string) => ({
+  providers: Object.fromEntries(
+    Object.entries(providers).map(([providerId, { routeIndex, provider, models }]) => [
+      providerId,
+      {
+        ...provider,
+        models: models.map(({ model, routeIndex: modelRoute }) =>
+          modelRoute === routeIndex ? model : { ...model, baseUrl: routeUrl(modelBaseUrl, modelRoute) },
+        ),
+        baseUrl: routeUrl(modelBaseUrl, routeIndex),
+        apiKey: KEY_PLACEHOLDER,
+      },
+    ]),
+  ),
+});
 
 function ownValuesInVm(kind: SandboxedKind, version: string, { modelBaseUrl, configFolder }: AgentPlacesInVm): Record<string, string> {
   if (kind.harness === "claude") {

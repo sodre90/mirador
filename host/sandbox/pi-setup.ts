@@ -15,19 +15,31 @@ export interface PiAgentFiles {
   auth: unknown;
 }
 
+/** One model of a pi provider in the VM, with the index of the proxy route that serves it. */
+export interface PiProviderModelInVm {
+  model: Record<string, unknown>;
+  routeIndex: number;
+}
+
+/** One models.json provider as the VM's pi gets it: without its address, key or headers, with its primary route index and each reachable model. */
+export interface PiProviderInVm {
+  routeIndex: number;
+  provider: Record<string, unknown>;
+  models: PiProviderModelInVm[];
+}
+
 /**
- * pi's default provider of models.json as the VM's pi gets it, with only the models that go its way and without its
- * address, key or headers, which the model proxy keeps on this computer; and the settings that choose its model.
+ * pi's reachable models.json providers as the VM's pi gets them, without their addresses, keys or headers (which the
+ * model proxy keeps on this computer), and the settings that choose its model.
  */
 export interface PiModelInVm {
-  providerId: string;
-  provider: Record<string, unknown>;
+  providers: Record<string, PiProviderInVm>;
   settings: Record<string, unknown>;
 }
 
-/** How a pi profile reaches its default model through the model proxy: the route, what the VM's pi gets, and the variables its key and headers come from. */
+/** How a pi profile reaches its models through the model proxy: the routes, what the VM's pi gets, and the variables its keys and headers come from. */
 export interface PiThroughProxy {
-  route: ModelRoute;
+  routes: ModelRoute[];
   inVm: PiModelInVm;
   keyVariables: string[];
 }
@@ -49,8 +61,8 @@ const MODEL_SETTINGS = ["defaultProvider", "defaultModel", "defaultThinkingLevel
 /** What of a provider the VM's pi never gets: the model proxy stands in for its address, key and headers, and the VM knows no other model of it. */
 const KEPT_OF_THE_PROVIDER = ["baseUrl", "apiKey", "authHeader", "headers", "oauth", "models", "modelOverrides"];
 
-/** What of a model the VM's pi gets from its provider instead. */
-const KEPT_OF_A_MODEL = ["baseUrl", "api"];
+/** What of a model the VM's pi gets from its provider or proxy instead. */
+const KEPT_OF_A_MODEL = ["baseUrl", "api", "headers"];
 
 type Named = Record<string, unknown>;
 
@@ -102,9 +114,22 @@ function keyOf(provider: Named, credential: Named | null, environment: Record<st
   return typeof provider.apiKey === "string" ? resolved(provider.apiKey, environment) : { elsewhere: "no-key" };
 }
 
-/** The provider's headers with their values resolved, as pi does on each request: one it can't resolve fails the request, so the proxy can't stand in. */
-function headersOf(provider: Named, environment: Record<string, string>): { headers: [string, string][]; variables: string[] } | { elsewhere: PiModelElsewhere } {
-  const given = Object.entries(isNamed(provider.headers) ? provider.headers : {}).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+function mergedRawHeaders(providerHeaders: unknown, modelHeaders: unknown): [string, string][] | null {
+  if (modelHeaders !== undefined && !isNamed(modelHeaders)) return null;
+  const merged = new Map<string, [string, string]>();
+  for (const source of [providerHeaders, modelHeaders]) {
+    if (!isNamed(source)) continue;
+    for (const [name, value] of Object.entries(source)) {
+      if (typeof value === "string") merged.set(name.toLowerCase(), [name, value]);
+    }
+  }
+  return [...merged.values()];
+}
+
+/** Headers with their values resolved, as pi does on each request: one it can't resolve fails the request, so the proxy can't stand in. */
+function headersOf(provider: Named, model: Named, environment: Record<string, string>): { headers: [string, string][]; variables: string[] } | { elsewhere: PiModelElsewhere } {
+  const given = mergedRawHeaders(provider.headers, model.headers);
+  if (!given) return { elsewhere: "unsupported-provider" };
   const headers: [string, string][] = [];
   const variables: string[] = [];
   for (const [name, config] of given) {
@@ -120,10 +145,6 @@ const apiOf = (provider: Named, model: Named) => model.api ?? provider.api;
 
 const addressOf = (provider: Named, model: Named) => model.baseUrl ?? provider.baseUrl;
 
-/** Whether a model goes where the default model does, the way it does, so one route serves both. */
-const goesTheWayOf = (provider: Named, chosen: Named) => (model: Named) =>
-  model.headers === undefined && apiOf(provider, model) === apiOf(provider, chosen) && addressOf(provider, model) === addressOf(provider, chosen);
-
 const isWebAddress = (value: unknown): value is string => typeof value === "string" && /^https?:\/\//.test(value);
 
 const isStoodInFor = (api: unknown): api is ModelApi => STOOD_IN_FOR.includes(api as ModelApi);
@@ -135,13 +156,12 @@ function chosenPiModel(
   providers: Named | null,
   settings: Named | null,
   profileModel: string | null,
-): { providerId: string; provider: Named; providerModels: Named[]; chosen: Named; modelId: string } | { elsewhere: PiModelElsewhere } {
+): { providerId: string; provider: Named; modelId: string } | { elsewhere: PiModelElsewhere } {
   const fromProfile = profileModel?.trim() || null;
   const pick = (providerId: string, modelId: string) => {
     const provider = namedIn(providers, providerId);
-    const providerModels = providerModelsOf(provider);
-    const chosen = providerModels.find(({ id }) => id === modelId);
-    return provider && chosen ? { providerId, provider, providerModels, chosen, modelId } : { elsewhere: "built-in-provider" as const };
+    const chosen = providerModelsOf(provider).find(({ id }) => id === modelId);
+    return provider && chosen ? { providerId, provider, modelId } : { elsewhere: "built-in-provider" as const };
   };
   if (fromProfile !== null) {
     const slash = fromProfile.indexOf("/");
@@ -157,9 +177,7 @@ function chosenPiModel(
     }
     for (const [providerId, value] of Object.entries(providers ?? {})) {
       if (!isNamed(value)) continue;
-      const providerModels = providerModelsOf(value);
-      const chosen = providerModels.find(({ id }) => id === fromProfile);
-      if (chosen) return { providerId, provider: value, providerModels, chosen, modelId: fromProfile };
+      if (providerModelsOf(value).some(({ id }) => id === fromProfile)) return { providerId, provider: value, modelId: fromProfile };
     }
     return { elsewhere: "built-in-provider" };
   }
@@ -168,10 +186,151 @@ function chosenPiModel(
   return pick(defaultProvider, defaultModel);
 }
 
+interface ResolvedModelTarget {
+  id: string;
+  model: Named;
+  upstream: string;
+  api: ModelApi;
+  keyHeader: ModelRoute["keyHeader"];
+  headers: [string, string][];
+  variables: string[];
+}
+
+function resolveModelTarget(
+  provider: Named,
+  model: Named,
+  keyEnvironment: Record<string, string>,
+): ResolvedModelTarget | { elsewhere: PiModelElsewhere } {
+  const id = typeof model.id === "string" && model.id.length > 0 ? model.id : null;
+  const api = apiOf(provider, model);
+  const upstream = addressOf(provider, model);
+  if (!id || !isStoodInFor(api) || !isWebAddress(upstream)) return { elsewhere: "unsupported-provider" };
+  const headers = headersOf(provider, model, keyEnvironment);
+  if ("elsewhere" in headers) return headers;
+  return {
+    id,
+    model,
+    upstream,
+    api,
+    keyHeader: keyHeaderFor(api, provider.authHeader),
+    headers: headers.headers,
+    variables: headers.variables,
+  };
+}
+
+const targetSignature = ({ upstream, api, keyHeader, headers }: Pick<ResolvedModelTarget, "upstream" | "api" | "keyHeader" | "headers">) =>
+  JSON.stringify([upstream, api, keyHeader, headers]);
+
+interface ResolvedProvider {
+  providerId: string;
+  providerMeta: Named;
+  primaryApi: ModelApi;
+  routes: ModelRoute[];
+  models: PiProviderModelInVm[];
+  keyVariables: string[];
+  secrets: string[];
+}
+
+function buildProvider(
+  providerId: string,
+  provider: Named,
+  credential: Named | null,
+  environment: Record<string, string>,
+  requiredModelId: string | null,
+): ResolvedProvider | { elsewhere: PiModelElsewhere } {
+  const providerModels = providerModelsOf(provider);
+  const requiredModel = requiredModelId === null ? null : providerModels.find(({ id }) => id === requiredModelId) ?? null;
+  if (requiredModelId !== null && !requiredModel) return { elsewhere: "built-in-provider" };
+  if (providerModels.length === 0) return { elsewhere: "built-in-provider" };
+
+  const keyEnvironment = { ...environment, ...ownEnvironmentOf(credential) };
+  const key = keyOf(provider, credential, keyEnvironment);
+  if ("elsewhere" in key) return key;
+
+  const routes: ModelRoute[] = [];
+  const routeIndexBySignature = new Map<string, number>();
+  const models: PiProviderModelInVm[] = [];
+  const variables = new Set<string>(key.variables);
+  const secrets = new Set<string>([key.value]);
+  let primaryApi: ModelApi | null = null;
+  const providerMeta = without(provider, KEPT_OF_THE_PROVIDER);
+
+  if (requiredModel) {
+    const requiredTarget = resolveModelTarget(provider, requiredModel, keyEnvironment);
+    if ("elsewhere" in requiredTarget) return requiredTarget;
+    primaryApi = requiredTarget.api;
+    const sig = targetSignature(requiredTarget);
+    routeIndexBySignature.set(sig, 0);
+    routes.push({
+      upstream: requiredTarget.upstream,
+      api: requiredTarget.api,
+      key: key.value,
+      keyHeader: requiredTarget.keyHeader,
+      headers: requiredTarget.headers,
+      models: { families: [], ids: [] },
+    });
+    requiredTarget.variables.forEach((variable) => variables.add(variable));
+    requiredTarget.headers.forEach(([, value]) => secrets.add(value));
+  }
+
+  for (const model of providerModels) {
+    const isRequired = requiredModel !== null && model === requiredModel;
+    const target = resolveModelTarget(provider, model, keyEnvironment);
+    if ("elsewhere" in target) {
+      if (isRequired) return target;
+      continue;
+    }
+    const candidateApi = primaryApi ?? target.api;
+    const vmModel = {
+      ...without(target.model, KEPT_OF_A_MODEL),
+      ...(target.api !== candidateApi ? { api: target.api } : {}),
+    };
+    const modelSecrets = target.headers.map(([, value]) => value);
+    const candidateSecrets = [...secrets, ...modelSecrets];
+    const candidateText = JSON.stringify({ providerMeta, models: [...models.map((m) => m.model), vmModel] });
+    if (holdsASecret(candidateSecrets)(candidateText)) {
+      if (isRequired) return { elsewhere: "unsupported-provider" };
+      continue;
+    }
+    if (primaryApi === null) primaryApi = target.api;
+    const sig = targetSignature(target);
+    let routeIndex = routeIndexBySignature.get(sig);
+    if (routeIndex === undefined) {
+      routeIndex = routes.length;
+      routeIndexBySignature.set(sig, routeIndex);
+      routes.push({
+        upstream: target.upstream,
+        api: target.api,
+        key: key.value,
+        keyHeader: target.keyHeader,
+        headers: target.headers,
+        models: { families: [], ids: [] },
+      });
+    }
+    const route = routes[routeIndex]!;
+    if (!route.models.ids.includes(target.id)) route.models.ids.push(target.id);
+    models.push({ model: vmModel, routeIndex });
+    target.variables.forEach((variable) => variables.add(variable));
+    modelSecrets.forEach((secret) => secrets.add(secret));
+  }
+
+  if (primaryApi === null || routes.length === 0) return { elsewhere: "unsupported-provider" };
+  return {
+    providerId,
+    providerMeta: { ...providerMeta, api: primaryApi },
+    primaryApi,
+    routes,
+    models,
+    keyVariables: [...variables],
+    secrets: [...secrets],
+  };
+}
+
 /**
- * How pi with these files and this environment reaches its model (the profile's choice, else settings.json's default)
- * through the model proxy, or why the proxy can't stand in for it: the model has to be one of a models.json provider's,
- * on an API the proxy speaks, with a key of its own. The VM's pi gets only that provider's models that go its way.
+ * How pi with these files and this environment reaches its models through the model proxy, or why the proxy can't stand
+ * in for its model (the profile's choice, else settings.json's default): the chosen model has to be one of a
+ * models.json provider's on an API the proxy speaks with a key of its own, and every other reachable models.json
+ * provider and model is proxied alongside it on its own route.
  */
 export function piSandboxSetupOf(
   { models, settings, auth }: PiAgentFiles,
@@ -179,30 +338,57 @@ export function piSandboxSetupOf(
   profileModel: string | null = null,
 ): PiSandboxSetup {
   const settingsObject = isNamed(settings) ? settings : null;
-  const picked = chosenPiModel(namedIn(models, "providers"), settingsObject, profileModel);
+  const allProviders = namedIn(models, "providers");
+  const picked = chosenPiModel(allProviders, settingsObject, profileModel);
   if ("elsewhere" in picked) return picked;
-  const { providerId, provider, providerModels, chosen, modelId } = picked;
-  const api = apiOf(provider, chosen);
-  const upstream = addressOf(provider, chosen);
-  if (!isStoodInFor(api) || !isWebAddress(upstream) || chosen.headers !== undefined) return { elsewhere: "unsupported-provider" };
-  const credential = namedIn(auth, providerId);
-  const keyEnvironment = { ...environment, ...ownEnvironmentOf(credential) };
-  const key = keyOf(provider, credential, keyEnvironment);
-  if ("elsewhere" in key) return key;
-  const headers = headersOf(provider, keyEnvironment);
-  if ("elsewhere" in headers) return headers;
-  const modelsInVm = providerModels.filter(goesTheWayOf(provider, chosen));
-  const keptSettings = settingsObject ? Object.fromEntries(Object.entries(settingsObject).filter(([name]) => MODEL_SETTINGS.includes(name))) : {};
-  const inVm: PiModelInVm = {
-    providerId,
-    provider: { ...without(provider, KEPT_OF_THE_PROVIDER), api, models: modelsInVm.map((model) => without(model, KEPT_OF_A_MODEL)) },
-    settings: { ...keptSettings, defaultProvider: providerId, defaultModel: modelId },
+
+  const { providerId: targetProvider, provider: primaryProvider, modelId: targetModel } = picked;
+  const primary = buildProvider(targetProvider, primaryProvider, namedIn(auth, targetProvider), environment, targetModel);
+  if ("elsewhere" in primary) return primary;
+
+  const keptSettings: Named = {
+    ...(settingsObject ? Object.fromEntries(Object.entries(settingsObject).filter(([name]) => MODEL_SETTINGS.includes(name))) : {}),
+    defaultProvider: targetProvider,
+    defaultModel: targetModel,
   };
-  const keyHeader = keyHeaderFor(api, provider.authHeader);
-  const allowed = { families: [], ids: modelsInVm.flatMap(({ id }) => (typeof id === "string" ? [id] : [])) };
-  const route: ModelRoute = { upstream, api, key: key.value, keyHeader, headers: headers.headers, models: allowed };
-  if (holdsASecret(secretsOf(route))(JSON.stringify(inVm))) return { elsewhere: "unsupported-provider" };
-  return { route, inVm, keyVariables: [...new Set([...key.variables, ...headers.variables])] };
+
+  const routes: ModelRoute[] = [...primary.routes];
+  const providers: Record<string, PiProviderInVm> = {
+    [primary.providerId]: {
+      routeIndex: 0,
+      provider: primary.providerMeta,
+      models: primary.models,
+    },
+  };
+  const keyVariables = new Set<string>(primary.keyVariables);
+  const allSecrets = new Set<string>(primary.secrets);
+
+  if (holdsASecret([...allSecrets])(JSON.stringify({ providers, settings: keptSettings }))) {
+    return { elsewhere: "unsupported-provider" };
+  }
+
+  for (const [providerId, rawProvider] of Object.entries(allProviders!)) {
+    if (providerId === targetProvider || !isNamed(rawProvider)) continue;
+    const built = buildProvider(providerId, rawProvider, namedIn(auth, providerId), environment, null);
+    if ("elsewhere" in built) continue;
+    const offset = routes.length;
+    const entry: PiProviderInVm = {
+      routeIndex: offset,
+      provider: built.providerMeta,
+      models: built.models.map(({ model, routeIndex }) => ({ model, routeIndex: offset + routeIndex })),
+    };
+    const nextSecrets = [...allSecrets, ...built.secrets];
+    const nextProviders = { ...providers, [providerId]: entry };
+    if (holdsASecret(nextSecrets)(JSON.stringify({ providers: nextProviders, settings: keptSettings }))) continue;
+    routes.push(...built.routes);
+    providers[providerId] = entry;
+    built.keyVariables.forEach((variable) => keyVariables.add(variable));
+    built.secrets.forEach((secret) => allSecrets.add(secret));
+  }
+
+  const inVm: PiModelInVm = { providers, settings: keptSettings };
+  if (holdsASecret(routes.flatMap(secretsOf))(JSON.stringify(inVm))) return { elsewhere: "unsupported-provider" };
+  return { routes, inVm, keyVariables: [...keyVariables] };
 }
 
 const parsedFile = (path: string): unknown => {
@@ -239,7 +425,7 @@ function keyEnvironmentOf(profile: Profile, { variables }: EnvironmentChoices) {
   }
 }
 
-/** How a pi profile's agent reaches its model through the model proxy, as its room or workspace gives it its environment. */
+/** How a pi profile's agent reaches its models through the model proxy, as its room or workspace gives it its environment. */
 export function piSandboxSetupFor(profile: Profile, choices: EnvironmentChoices): PiSandboxSetup {
   const environment = keyEnvironmentOf(profile, choices);
   return piSandboxSetupOf(piAgentFilesIn(piAgentFolderOf(environment)), environment, profile.model);

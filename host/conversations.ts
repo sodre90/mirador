@@ -4330,7 +4330,7 @@ export class ConversationService {
       version,
       workingDirectory: await recordedDirectory(workspace),
       given: environment,
-      route: model.route,
+      routes: model.routes,
       agent: [BUN_IN_VM, ...command.slice(1)],
     };
   }

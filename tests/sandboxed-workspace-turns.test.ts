@@ -644,7 +644,7 @@ test("one workspace's VM sees neither another workspace's nor a room's: its own 
     version: "2.1.330",
     workingDirectory,
     given: { ANTHROPIC_API_KEY: "sk-ant-kept-on-this-mac", PATH: "/usr/bin" },
-    route: { upstream: "https://api.anthropic.com", api: "anthropic-messages" as const, key: "sk-ant-kept-on-this-mac", keyHeader: "x-api-key" as const, headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } },
+    routes: [{ upstream: "https://api.anthropic.com", api: "anthropic-messages" as const, key: "sk-ant-kept-on-this-mac", keyHeader: "x-api-key" as const, headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } }],
     agent: ["/usr/local/bin/bun", "agent.js"],
   });
 

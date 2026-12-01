@@ -53,7 +53,7 @@ import { agentCheck, agentVerdictIn, baseCheck, CHECK_TIMEOUT_MS, verdictIn } fr
 import { lastLineOf } from "./container-cli.ts";
 import { BaseNotPulled, defaultBaseTag, isMiradorsBase, SetupBuildFailed, SetupFailed } from "./image.ts";
 import { ownerOfSetupImage, SETUP_IMAGE_NAME, setupBuildOf, type SetupBuild } from "./image-setup.ts";
-import { secretsOf, startModelProxy, type ModelRoute } from "./model-proxy.ts";
+import { routeByKey, secretsOf, startModelProxy, type ModelRoute } from "./model-proxy.ts";
 import { startNetworkProxy, type NetworkProxy, type NetworkWatch } from "./network-proxy.ts";
 import { entryOf, isInside, realOrAsIs, wayTo, type WayTo } from "./paths-on-disk.ts";
 import { PlanWatch } from "./plan-watch.ts";
@@ -172,7 +172,7 @@ export interface AgentInSandbox {
   version: string;
   workingDirectory: string;
   given: Record<string, string>;
-  route: ModelRoute;
+  routes: ModelRoute[];
   agent: string[];
 }
 
@@ -223,8 +223,8 @@ interface SandboxVm {
   network?: NetworkProxy;
   /** The folder of the VM's own sockets, once made. */
   socketsFolder?: string;
-  /** The model API of each agent's profile, by profile id, as the agents last started. */
-  routes: Map<string, ModelRoute>;
+  /** The model API routes of each agent's profile, by profile id, as the agents last started. */
+  routes: Map<string, ModelRoute[]>;
   stopping?: Promise<void>;
 }
 
@@ -713,9 +713,9 @@ export class Sandboxes {
     if (first === "preparing-sandbox") await this.preparedTellingWhatsNext(agent.owner, tools, tell);
     const vm = await this.oneLaunchAtATime(agent.owner, () => this.startedAgentsVm(agent.owner, tools, tell));
     const places = { configFolder: sandboxConfigFolder(this.host.dataDir, agent.owner, harness, harness === "pi" ? agent.profileId : undefined), modelBaseUrl: modelAddress(agent.profileId) };
-    const environment = environmentInVm(agent.given, { kind: agent.kind, version: agent.version, base: vm.base }, places, secretsOf(agent.route));
+    const environment = environmentInVm(agent.given, { kind: agent.kind, version: agent.version, base: vm.base }, places, agent.routes.flatMap(secretsOf));
     const launched = this.launchedIn(vm, { workingDirectory: agent.workingDirectory, environment, command: agent.agent });
-    vm.routes.set(agent.profileId, agent.route);
+    vm.routes.set(agent.profileId, agent.routes);
     return launched;
   }
 
@@ -1201,7 +1201,7 @@ export class Sandboxes {
     await Promise.all(configFolders.map((folder) => mkdir(folder, { recursive: true, mode: 0o700 })));
     const [canvas, model] = [join(socketsFolder, "canvas.sock"), join(socketsFolder, "model.sock")];
     vm.sockets.push(await startCanvasSocket(canvas, CANVAS_RELAY_PORT, this.host.canvasOf(vm.owner)));
-    vm.sockets.push(await startModelProxy(model, MODEL_RELAY_PORT, (profileId) => vm.routes.get(profileId) ?? null, () => this.host.reachOf(vm.owner).network));
+    vm.sockets.push(await startModelProxy(model, MODEL_RELAY_PORT, (routeKey) => routeByKey(vm.routes, routeKey), () => this.host.reachOf(vm.owner).network));
     const writtenThroughGuard = this.launcher.filesOwner !== AGENT_USER;
     return {
       mounts: [...(writtenThroughGuard ? [] : configFolders.map((folder) => atItsOwnPath(folder, false))), atItsOwnPath(agentPackages(), true)],

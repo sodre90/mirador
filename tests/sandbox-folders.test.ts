@@ -265,7 +265,7 @@ describe("the sandbox's VM", () => {
         version: "2.1.330",
         workingDirectory: surroundings.workspace!,
         given: { ANTHROPIC_API_KEY: KEY },
-        route: { upstream: "https://api.anthropic.com", api: "anthropic-messages", key: KEY, keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } },
+        routes: [{ upstream: "https://api.anthropic.com", api: "anthropic-messages", key: KEY, keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } }],
         agent: ["/usr/local/bin/bun", "agent.js"],
       });
     const setFolders = (...given: (string | MountedFolder)[]) => (folders = given.map((folder, index) => ({ ...(typeof folder === "string" ? { path: folder, writable: false } : folder), addedAt: index })));

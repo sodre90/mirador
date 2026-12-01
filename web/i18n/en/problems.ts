@@ -509,7 +509,7 @@ export const problems = {
     "no-default-model": (agent: string) => `${agent}'s pi names no default model in its settings.json, so Mirador can't tell which model to reach for it.`,
     "built-in-provider": (agent: string) => `${agent} uses a model pi knows by itself. A sandbox reaches only a model that pi's models.json sets up: add it there with its key.`,
     "unsupported-provider": (agent: string) =>
-      `${agent} uses a model a sandbox can't reach: only one on Anthropic's Messages, OpenAI's Chat Completions or Responses, or Google's Generative AI API, at its provider's address, with no headers of its own.`,
+      `${agent} uses a model a sandbox can't reach: only one on Anthropic's Messages, OpenAI's Chat Completions or Responses, or Google's Generative AI API, at an HTTP or HTTPS address.`,
     "signs-in": (agent: string) => `${agent}'s pi signs in to its model provider, which would have to go into the sandbox: give the provider an API key instead.`,
     "key-from-command": (agent: string) => `${agent}'s pi gets its key or a header from a command, which a sandbox can't run on this computer: give it in a value of the profile instead.`,
     "no-key": (agent: string) => `${agent}'s pi has no key for its model, or a value its key or a header needs isn't set.`,

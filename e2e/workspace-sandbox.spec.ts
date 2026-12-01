@@ -1632,8 +1632,18 @@ test("a pi profile's agent runs in the sandbox on the pi of this computer, reach
     const { providers } = JSON.parse(models!) as { providers: Record<string, { baseUrl: string }> };
     const relayed = /^http:\/\/127\.0\.0\.1:7702\/p\/[A-Za-z0-9-]+$/;
 
-    await test.step("pi in the VM gets the default model's provider with the relay for its address and a key that is none, the settings that choose its model, and none of the key's values", () => {
-      expect(providers).toEqual({ gateway: { api: "openai-completions", baseUrl: expect.stringMatching(relayed), apiKey: "kept-by-mirador", models: [{ id: "e2e-model", name: "E2E model" }] } });
+    await test.step("pi in the VM gets every reachable model on its own proxy route with a key that is none, the settings that choose its model, and none of the key's values", () => {
+      expect(providers).toEqual({
+        gateway: {
+          api: "openai-completions",
+          baseUrl: expect.stringMatching(relayed),
+          apiKey: "kept-by-mirador",
+          models: [
+            { id: "e2e-model", name: "E2E model" },
+            { id: "elsewhere", baseUrl: `${providers.gateway!.baseUrl}/r/1` },
+          ],
+        },
+      });
       expect(JSON.parse(settings!)).toEqual({ defaultProvider: "gateway", defaultModel: "e2e-model", defaultThinkingLevel: "low" });
       expect(piCommand).toBe("/mirador/sandbox/pi.sh");
       expect(agentFolder!.startsWith(join(host.dataDir, "sandbox"))).toBe(true);
@@ -1843,12 +1853,14 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
   }
 });
 
-test("a pi profile on Google's Generative AI API runs in the sandbox, its key added as x-goog-api-key by the model proxy", async ({ page }) => {
+test("a pi profile exposes every reachable models.json provider in the sandbox, routing Google Generative AI, OpenAI and Anthropic separately with their own keys", async ({ page }) => {
   test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
   const GEMINI_KEY = "AIza-e2e-gemini-sandbox-key-5678";
+  const OPENAI_KEY = "sk-e2e-openai-sandbox-key-1234";
+  const ANTHROPIC_KEY = "sk-ant-e2e-sandbox-key-9012";
   const geminiWorkspace = join(host.root, "gemini-project");
   const provider = await modelProviderHere();
-  const providerV1Beta = `${new URL(provider.baseUrl).origin}/v1beta`;
+  const origin = new URL(provider.baseUrl).origin;
   try {
     const geminiAgent = piAgentFolder(
       "pi-agent-gemini",
@@ -1856,8 +1868,26 @@ test("a pi profile on Google's Generative AI API runs in the sandbox, its key ad
         providers: {
           sandbox: {
             api: "google-generative-ai",
-            baseUrl: providerV1Beta,
+            baseUrl: `${origin}/v1beta`,
             models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }],
+          },
+          gpt: {
+            api: "openai-responses",
+            baseUrl: `${origin}/v1`,
+            apiKey: "$E2E_OPENAI_KEY",
+            models: [{ id: "gpt-6.2-sol", name: "GPT 6.2 Sol" }],
+          },
+          claude: {
+            api: "anthropic-messages",
+            baseUrl: `${origin}/anth`,
+            apiKey: ANTHROPIC_KEY,
+            models: [{ id: "claude-opus-5-5", name: "Claude Opus 5.5" }],
+          },
+          skipped: {
+            api: "openai-responses",
+            baseUrl: `${origin}/v1`,
+            oauth: "radius",
+            models: [{ id: "oauth-only" }],
           },
         },
       },
@@ -1869,7 +1899,13 @@ test("a pi profile on Google's Generative AI API runs in the sandbox, its key ad
     execFileSync("git", ["init", "-q", geminiWorkspace]);
 
     await signIn(page, host);
-    const profiles = await createProfile(page, "GeminiPi", `PI_CODING_AGENT_DIR=${geminiAgent}\nPI_ACP_PI_COMMAND=${pi}\nPI_OFFLINE=1`, "", "pi");
+    const profiles = await createProfile(
+      page,
+      "GeminiPi",
+      `PI_CODING_AGENT_DIR=${geminiAgent}\nPI_ACP_PI_COMMAND=${pi}\nPI_OFFLINE=1\nE2E_OPENAI_KEY=${OPENAI_KEY}`,
+      "",
+      "pi",
+    );
     await profiles.getByRole("button", { name: "Close" }).click();
     await addWorkspaceFromSidebar(page, geminiWorkspace);
     const card = workspaceCard(page, geminiWorkspace);
@@ -1887,35 +1923,61 @@ test("a pi profile on Google's Generative AI API runs in the sandbox, its key ad
     await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveText("Sandboxed");
 
     const seen = join(host.root, "gemini-seen");
-    await sendMessage(page, `WRITE ${JSON.stringify([{ edit: seen, content: "{{env:MIRADOR_PI_MODELS}}" }])}`);
+    await sendMessage(page, `WRITE ${JSON.stringify([{ edit: seen, content: "{{env:MIRADOR_PI_MODELS}}\n{{env:E2E_OPENAI_KEY}}" }])}`);
     await waitForTurnToEnd(page);
-    const { providers } = JSON.parse(readFileSync(seen, "utf8")) as { providers: Record<string, { api: string; baseUrl: string; apiKey: string; models: unknown[] }> };
+    const [modelsText, openAiEnv] = readFileSync(seen, "utf8").split("\n");
+    const { providers } = JSON.parse(modelsText!) as { providers: Record<string, { api: string; baseUrl: string; apiKey: string; models: unknown[] }> };
+    expect(openAiEnv).toBe("");
+    const base = providers.sandbox!.baseUrl;
+    expect(base).toMatch(/^http:\/\/127\.0\.0\.1:7702\/p\/[A-Za-z0-9-]+$/);
     expect(providers).toEqual({
       sandbox: {
         api: "google-generative-ai",
-        baseUrl: expect.stringMatching(/^http:\/\/127\.0\.0\.1:7702\/p\/[A-Za-z0-9-]+$/),
+        baseUrl: base,
         apiKey: "kept-by-mirador",
         models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }],
+      },
+      gpt: {
+        api: "openai-responses",
+        baseUrl: `${base}/r/1`,
+        apiKey: "kept-by-mirador",
+        models: [{ id: "gpt-6.2-sol", name: "GPT 6.2 Sol" }],
+      },
+      claude: {
+        api: "anthropic-messages",
+        baseUrl: `${base}/r/2`,
+        apiKey: "kept-by-mirador",
+        models: [{ id: "claude-opus-5-5", name: "Claude Opus 5.5" }],
       },
     });
 
     const calls = containerCalls();
-    expect(JSON.stringify(calls)).not.toContain(GEMINI_KEY);
+    for (const secret of [GEMINI_KEY, OPENAI_KEY, ANTHROPIC_KEY]) {
+      expect(JSON.stringify(calls)).not.toContain(secret);
+    }
     const run = calls.findLast(([command, ...rest]) => command === "run" && rest.some((argument) => argument.startsWith("mirador.owner=workspace:")) && JSON.stringify(rest).includes(realpathSync(geminiWorkspace)))!;
     const socket = run.find((argument) => argument.endsWith(":/run/mirador/model.sock"))!.split(":")[0]!;
-    const routed = new URL(providers.sandbox!.baseUrl).pathname;
-    const inVm = { "x-goog-api-key": "kept-by-mirador" };
+    const routed = new URL(base).pathname;
+    const inVm = { "x-goog-api-key": "kept-by-mirador", authorization: "Bearer kept-by-mirador", "x-api-key": "kept-by-mirador" };
     const contents = { contents: [{ role: "user", parts: [{ text: "hello" }] }] };
     expect(await postedThroughModelSocket(socket, `${routed}/models/gemini-4-neon:streamGenerateContent?alt=sse`, inVm, contents)).toBe(`200 {"answered":true}`);
+    expect(await askedThroughModelSocket(socket, `${routed}/r/1/responses`, inVm, "gpt-6.2-sol")).toBe(`200 {"answered":true}`);
+    expect(await askedThroughModelSocket(socket, `${routed}/r/2/v1/messages`, inVm, "claude-opus-5-5")).toBe(`200 {"answered":true}`);
+
     expect(await postedThroughModelSocket(socket, `${routed}/models/gemini-other:streamGenerateContent?alt=sse`, inVm, contents)).toBe(
       `403 "gemini-other" is not a model this agent may use from its sandbox`,
+    );
+    expect(await askedThroughModelSocket(socket, `${routed}/r/1/responses`, inVm, "claude-opus-5-5")).toBe(
+      `403 "claude-opus-5-5" is not a model this agent may use from its sandbox`,
     );
     expect(await postedThroughModelSocket(socket, `${routed}/models/gemini-4-neon:streamGenerateContent?alt=sse`, inVm, { ...contents, tools: [{ googleSearch: {} }] })).toBe(
       "403 this sandbox's network is closed, so the model's tools that reach the internet are too",
     );
     expect(await postedThroughModelSocket(socket, `${routed}/v1/messages`, inVm, contents)).toBe("404 not a path of the model API");
-    expect(provider.requests.map(({ path, headers }) => ({ path, key: headers["x-goog-api-key"], authorization: headers.authorization }))).toEqual([
-      { path: "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse", key: GEMINI_KEY, authorization: undefined },
+    expect(provider.requests.map(({ path, headers }) => ({ path, googKey: headers["x-goog-api-key"], authorization: headers.authorization, apiKey: headers["x-api-key"] }))).toEqual([
+      { path: "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse", googKey: GEMINI_KEY, authorization: undefined, apiKey: undefined },
+      { path: "/v1/responses", googKey: undefined, authorization: `Bearer ${OPENAI_KEY}`, apiKey: undefined },
+      { path: "/anth/v1/messages", googKey: undefined, authorization: undefined, apiKey: ANTHROPIC_KEY },
     ]);
   } finally {
     provider.close();

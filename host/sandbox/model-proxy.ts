@@ -107,8 +107,17 @@ function pathModelFor(api: ModelApi, method: string, path: string): { allowed: t
   return API_PATHS[api].test(path) ? { allowed: true } : { allowed: false };
 }
 
-/** An agent's requests come under `/p/<profile id>`, which picks the route of that agent of the room. */
-const ROUTED_PATH = /^\/p\/([A-Za-z0-9-]{1,64})(\/.*)$/;
+/** An agent's requests come under `/p/<profile id>` (route 0) or `/p/<profile id>/r/<index>` (routes 1+), picking that route of the agent. */
+const ROUTED_PATH = /^\/p\/([A-Za-z0-9-]{1,64}(?:\/r\/[1-9][0-9]{0,3})?)(\/.*)$/;
+
+/** Looks up the route for a `/p/<profileId>` or `/p/<profileId>/r/<index>` key in a VM's routes table. */
+export function routeByKey(routes: Map<string, ModelRoute[]>, routeKey: string): ModelRoute | null {
+  const separator = routeKey.indexOf("/r/");
+  if (separator < 0) return routes.get(routeKey)?.[0] ?? null;
+  const profileId = routeKey.slice(0, separator);
+  const index = Number(routeKey.slice(separator + 3));
+  return Number.isInteger(index) && index >= 1 ? (routes.get(profileId)?.[index] ?? null) : null;
+}
 
 /** Headers of the agent's request that are the VM's business, or the key's place, never passed on. */
 const DROPPED_HEADERS = ["host", "authorization", "x-api-key", "x-goog-api-key", "content-length", "connection", "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "cookie"];

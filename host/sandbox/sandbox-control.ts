@@ -80,9 +80,9 @@ export function assertSandboxCanRun({ availability, blockers }: SandboxCheck, sa
   if (blockers[0]) throw new HostProblemError({ code: "sandbox-not-ready", why: { kind: "blocked", blocker: blockers[0] } });
 }
 
-/** How an agent reaches its model from its sandbox: the model proxy's route, and what its kind gets in the VM. */
+/** How an agent reaches its model(s) from its sandbox: the model proxy's routes, and what its kind gets in the VM. */
 export interface ModelInSandbox {
-  route: ModelRoute;
+  routes: ModelRoute[];
   kind: SandboxedKind;
 }
 
@@ -97,12 +97,12 @@ export function modelInSandbox(profile: Profile, choices: EnvironmentChoices, en
     const route = modelRouteOf(environment, profile.model);
     const keyVariable = modelKeyVariableOf(environment);
     if (how || !route || !keyVariable) return { blocker: { kind: "agent-signs-in-elsewhere", agent, how: how ?? "subscription" } };
-    return { route, kind: { harness, keyVariable } };
+    return { routes: [route], kind: { harness, keyVariable } };
   }
   if (harness === "pi") {
     const setup = piSandboxSetupFor(profile, choices);
     if ("elsewhere" in setup) return { blocker: { kind: "pi-model-elsewhere", agent, why: setup.elsewhere } };
-    return { route: setup.route, kind: { harness, model: setup.inVm, keyVariables: setup.keyVariables } };
+    return { routes: setup.routes, kind: { harness, model: setup.inVm, keyVariables: setup.keyVariables } };
   }
   return { blocker: { kind: "agent-kind-coming", agent, harness } };
 }
