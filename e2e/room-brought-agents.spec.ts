@@ -479,13 +479,16 @@ test("a brought agent's canvas drawings and questions appear on the room's canva
   });
 
   await test.step("Coder asks a question on the room's canvas; everyone votes, Ann confirms, and Coder receives the confirmed answer", async () => {
-    const question = "Which robot?";
+    const question =
+      "Which robot should handle the greenhouse watering schedule across both beds, considering the moisture sensors only report once every ten minutes and the north bed drains much faster than the south bed in summer?";
     const ask = { question, options: [{ label: "Beep" }, { label: "Boop" }] };
     await tagCoder(`CANVAS ask ${JSON.stringify(ask)}`);
-    const annVote = ann.getByRole("region", { name: question });
-    const miaVote = miasRoom.getByRole("region", { name: question });
+    const title = question.slice(0, 200);
+    const annVote = ann.getByRole("region", { name: title });
+    const miaVote = miasRoom.getByRole("region", { name: title });
     await expect(annVote).toBeVisible();
     await expect(annVote.locator(".room-vote-asker")).toContainText("Coder (Mia) asks");
+    await expect(annVote.locator(".room-vote-ask")).toHaveText(question);
     await expect(miaVote).toBeVisible();
     await expect(ann.locator(".canvas-panel:visible .ask h3")).toHaveText(question);
 

@@ -13,6 +13,7 @@ export const MOST_BROUGHT_CANVAS_HTML_CHARACTERS = 500_000;
 export const MOST_BROUGHT_CANVAS_TOTAL_HTML_CHARACTERS = 1_000_000;
 export const MOST_BROUGHT_CANVAS_A_MINUTE = 30;
 export const MOST_BROUGHT_ASK_QUESTIONS = 10;
+export const MOST_BROUGHT_ASK_QUESTION_CHARACTERS = 2_000;
 export const MOST_BROUGHT_ASK_OPTIONS = 8;
 export const MOST_BROUGHT_ASK_OPTION_LABEL_CHARACTERS = 200;
 export const MOST_BROUGHT_ASK_OPTION_DESCRIPTION_CHARACTERS = 1_000;
@@ -124,7 +125,7 @@ function cleanQuestion(value: unknown, htmlBudget: { remaining: number }): Broug
   if (!isRecord(value) || typeof value.question !== "string" || !Array.isArray(value.options)) return null;
   if (value.multiple === true) return null;
   const question = shownAsWritten(value.question).trim();
-  if (!question || question.length > MOST_BROUGHT_CANVAS_TITLE_CHARACTERS) return null;
+  if (!question || question.length > MOST_BROUGHT_ASK_QUESTION_CHARACTERS) return null;
   if (value.options.length < 2 || value.options.length > MOST_BROUGHT_ASK_OPTIONS) return null;
   const options: AskOption[] = [];
   for (const raw of value.options) {
@@ -183,7 +184,7 @@ export function broughtCanvasAskIn(value: unknown): BroughtCanvasAskPayload | nu
   const single = cleanQuestion(value, htmlBudget);
   if (!single) return null;
   return {
-    title: single.question,
+    title: single.question.slice(0, MOST_BROUGHT_CANVAS_TITLE_CHARACTERS),
     ...single,
     ...(shownBefore && shownBefore.length > 0 && { shownBefore }),
   };
@@ -202,7 +203,7 @@ export function broughtAskAnswerIn(value: unknown): BroughtAskAnswer | null {
       if (!isRecord(raw) || typeof raw.label !== "string") return null;
       const entryLabel = shownAsWritten(raw.label).slice(0, MOST_BROUGHT_ANSWER_CHARACTERS).trim();
       if (!entryLabel) return null;
-      const question = typeof raw.question === "string" ? shownAsWritten(raw.question).slice(0, MOST_BROUGHT_CANVAS_TITLE_CHARACTERS) : undefined;
+      const question = typeof raw.question === "string" ? shownAsWritten(raw.question).slice(0, MOST_BROUGHT_ASK_QUESTION_CHARACTERS) : undefined;
       answers.push({ ...(question !== undefined && { question }), label: entryLabel });
     }
   }

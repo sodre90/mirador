@@ -13,6 +13,7 @@ import {
 import {
   BROUGHT_ASSETS_ORIGIN_TOKEN,
   broughtAskAnswerIn,
+  MOST_BROUGHT_ASK_QUESTION_CHARACTERS,
   MOST_BROUGHT_CANVAS_HTML_CHARACTERS,
   MOST_BROUGHT_CANVAS_TITLE_CHARACTERS,
   replaceAssetsOrigins,
@@ -489,14 +490,14 @@ export class BroughtAgents {
     const payload: BroughtCanvasAskPayload = rewriteAskAssets(
       {
         title: item.title.slice(0, MOST_BROUGHT_CANVAS_TITLE_CHARACTERS),
-        question: (item.question ?? item.title).slice(0, MOST_BROUGHT_CANVAS_TITLE_CHARACTERS),
+        question: (item.question ?? item.title).slice(0, MOST_BROUGHT_ASK_QUESTION_CHARACTERS),
         ...(item.html !== undefined && { html: item.html }),
         ...(item.options !== undefined && { options: item.options }),
         allowOther: true,
         ...(item.optionWidth !== undefined && { optionWidth: item.optionWidth }),
         ...(item.questions !== undefined && {
           questions: item.questions.map((each) => ({
-            question: each.question.slice(0, MOST_BROUGHT_CANVAS_TITLE_CHARACTERS),
+            question: each.question.slice(0, MOST_BROUGHT_ASK_QUESTION_CHARACTERS),
             ...(each.html !== undefined && { html: each.html }),
             options: each.options,
             allowOther: true,

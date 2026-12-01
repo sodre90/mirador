@@ -7,7 +7,9 @@ import {
   broughtAskAnswerIn,
   broughtCanvasAskIn,
   broughtCanvasShowIn,
+  MOST_BROUGHT_ASK_QUESTION_CHARACTERS,
   MOST_BROUGHT_CANVAS_HTML_CHARACTERS,
+  MOST_BROUGHT_CANVAS_TITLE_CHARACTERS,
   replaceAssetsOrigins,
   rewriteAskAssets,
 } from "../shared/brought-canvas.ts";
@@ -113,6 +115,15 @@ describe("brought-canvas validation and asset rewriting", () => {
     expect(single?.allowOther).toBe(true);
     expect(broughtCanvasAskIn({ question: "Color?", multiple: true, options: [{ label: "Red" }, { label: "Blue" }] })).toBeNull();
     expect(broughtCanvasAskIn({ question: "Color?", options: [{ label: "Only one" }] })).toBeNull();
+
+    const longQuestion = "Context: ".concat("detail ".repeat(45)).trim();
+    expect(longQuestion.length).toBeGreaterThan(MOST_BROUGHT_CANVAS_TITLE_CHARACTERS);
+    const longSingle = broughtCanvasAskIn({ question: longQuestion, options: [{ label: "Yes" }, { label: "No" }] });
+    expect(longSingle?.question).toBe(longQuestion);
+    expect(longSingle?.title).toBe(longQuestion.slice(0, MOST_BROUGHT_CANVAS_TITLE_CHARACTERS));
+    expect(
+      broughtCanvasAskIn({ question: "x".repeat(MOST_BROUGHT_ASK_QUESTION_CHARACTERS + 1), options: [{ label: "Yes" }, { label: "No" }] }),
+    ).toBeNull();
 
     const rewritten = rewriteAskAssets(
       broughtCanvasAskIn({

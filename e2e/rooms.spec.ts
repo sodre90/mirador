@@ -115,6 +115,35 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     await thread(page, "Builder").getByRole("button", { name: "Close thread" }).click();
   });
 
+  await test.step("a long multi-line quoted message clamps to whole lines instead of slicing a line in half", async () => {
+    await roomEntries(page).filter({ hasText: "Shipped it" }).getByRole("button", { name: "Open thread" }).click();
+    const followUp = thread(page, "Builder").getByRole("textbox", { name: "Follow up with Builder…" });
+    await followUp.fill("first line of the quoted prompt\nsecond line of the quoted prompt\n\nfourth line should stay hidden\nSAY Clamped quote");
+    await followUp.press("Enter");
+    const clampedAnswer = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Clamped quote" }) });
+    const quote = clampedAnswer.locator(".room-quote");
+    await expect(quote).toContainText("second line of the quoted prompt");
+    const metrics = await quote.evaluate((el) => {
+      const author = el.querySelector<HTMLElement>(".room-quote-author")!;
+      const text = el.querySelector<HTMLElement>(".room-quote-text")!;
+      const quoteStyle = getComputedStyle(el);
+      const lineHeight = author.getBoundingClientRect().height;
+      const paddingY = parseFloat(quoteStyle.paddingTop) + parseFloat(quoteStyle.paddingBottom);
+      return {
+        lineHeight,
+        textHeight: text.getBoundingClientRect().height,
+        quoteHeight: el.getBoundingClientRect().height,
+        paddingY,
+        scrollHeight: text.scrollHeight,
+        clientHeight: text.clientHeight,
+      };
+    });
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(Math.abs(metrics.textHeight - 3 * metrics.lineHeight)).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.quoteHeight - (metrics.textHeight + metrics.paddingY))).toBeLessThanOrEqual(1);
+    await thread(page, "Builder").getByRole("button", { name: "Close thread" }).click();
+  });
+
   await test.step("a message longer than a room holds stays in the composer, which says so", async () => {
     const composer = page.locator(".room-composer").first();
     const longest = "x".repeat(20_000);
