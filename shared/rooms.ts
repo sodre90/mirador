@@ -928,6 +928,16 @@ export function threadPromptSnippet(message: Pick<RoomMessage, "text" | "gif" | 
   return cutWithEllipsis(body, maxLength);
 }
 
+/** Strips a leading "AgentName " from a status sentence shown directly after the agent's own name. */
+export function statusDetailWithoutAgent(baseText: string, agentName: string): string {
+  const prefix = `${agentName} `;
+  if (agentName && baseText.startsWith(prefix)) {
+    const rest = baseText.slice(prefix.length).trimStart();
+    if (rest) return rest;
+  }
+  return baseText;
+}
+
 /** One thread of a room as listed in its Threads panel: active ones first, then newest activity first. */
 export interface RoomThreadSummary {
   thread: RoomThread;

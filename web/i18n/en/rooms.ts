@@ -130,7 +130,8 @@ export const rooms = {
   waitingOnBackground: (agent: string, count: number) =>
     count === 1 ? `${agent} is waiting on a background job…` : `${agent} is waiting on ${count} background jobs…`,
   activeWork: "Active tasks",
-  activeWorkCount: (count: number) => counted(count, "active task", "active tasks"),
+  activeWorkCount: (count: number) => `${counted(count, "active task", "active tasks")} in this room`,
+  onMessage: (seq: number) => `on #${seq}`,
   waitsForSandbox: {
     setUp: (agent: string) => `${agent} waits for the room's sandbox to be set up…`,
     setUpStep: (agent: string, at: number, of: number, step: string) => `${agent} waits for the room's sandbox to be set up, step ${at} of ${of}: ${step}`,

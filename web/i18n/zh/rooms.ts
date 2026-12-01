@@ -118,7 +118,8 @@ export const rooms: Messages["rooms"] = {
   waitingOnBackground: (agent, count) =>
     count === 1 ? `${agent} 正在等待一项后台任务…` : `${agent} 正在等待 ${count} 项后台任务…`,
   activeWork: "进行中的任务",
-  activeWorkCount: (count) => `${count} 项进行中的任务`,
+  activeWorkCount: (count) => `此房间有 ${count} 项进行中的任务`,
+  onMessage: (seq) => `针对 #${seq}`,
   waitsForSandbox: {
     setUp: (agent) => `${agent} 正在等待房间的沙箱准备好…`,
     setUpStep: (agent, at, of, step) => `${agent} 正在等待房间的沙箱准备好，第 ${at} 步，共 ${of} 步：${step}`,

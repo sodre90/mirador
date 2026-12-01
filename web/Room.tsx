@@ -32,6 +32,7 @@ import {
   roomThreadsSummary,
   shownCanvasItemsOfAnswer,
   shownInRoom,
+  statusDetailWithoutAgent,
   taskWaits,
   threadPromptSnippet,
   turnOnMessageBegunAt,
@@ -476,6 +477,8 @@ function ThreadLink({
   waitingBackground = false,
   progress,
   startedAt = null,
+  originSeq,
+  onJumpToOrigin,
   taskSnippet,
   messageCount,
   isOpen = false,
@@ -488,6 +491,8 @@ function ThreadLink({
   waitingBackground?: boolean;
   progress?: string | null;
   startedAt?: number | null;
+  originSeq?: number;
+  onJumpToOrigin?: () => void;
   taskSnippet?: string;
   messageCount?: number;
   isOpen?: boolean;
@@ -499,6 +504,17 @@ function ThreadLink({
   return (
     <div className={`room-thread-line${highlighted ? " room-working-line" : ""}${waiting ? " is-waiting" : ""}${waitingBackground && !active ? " is-background" : ""}${isOpen ? " is-open" : ""}`}>
       {text && <span className={statusClass}>{text}</span>}
+      {originSeq !== undefined && onJumpToOrigin && (
+        <button
+          type="button"
+          className="room-working-origin"
+          aria-label={words.jumpToMessage(originSeq)}
+          data-hint={words.jumpToMessage(originSeq)}
+          onClick={onJumpToOrigin}
+        >
+          {words.onMessage(originSeq)}
+        </button>
+      )}
       {progress && <div className="room-working-progress">{progress}</div>}
       {(active || waitingBackground) && startedAt !== null && <ElapsedSince since={startedAt} />}
       {taskSnippet && <div className="room-working-task">“{taskSnippet}”</div>}
@@ -518,11 +534,12 @@ function ThreadLink({
 /** Shown directly under a message whose thread is actively running or waiting on background work once newer messages have arrived below it. */
 function InlineActiveThread({ work, messageCount, isOpen, onOpen }: { work: WorkUnderWayItem; messageCount?: number; isOpen: boolean; onOpen: () => void }) {
   const isBackground = work.background !== undefined && !work.active;
+  const detail = work.progress ?? statusDetailWithoutAgent(work.baseText, work.agentName);
   return (
     <button type="button" className={`room-inline-thread${work.waiting ? " is-waiting" : ""}${isBackground ? " is-background" : ""}${isOpen ? " is-open" : ""}`} aria-pressed={isOpen} onClick={onOpen}>
       {(work.active || isBackground) && <span className={`room-working-dot${work.waiting ? " waiting" : ""}${isBackground ? " is-background" : ""}`} aria-hidden="true" />}
       <span className="room-inline-thread-agent">{work.agentName}</span>
-      <span className="room-inline-thread-detail">{work.progress ?? work.baseText}</span>
+      <span className="room-inline-thread-detail">{detail}</span>
       {(work.active || isBackground) && work.startedAt !== null && <ElapsedSince since={work.startedAt} inline />}
       {messageCount !== undefined && messageCount > 0 && <span className="room-inline-thread-count">{words.threadMessages(messageCount)}</span>}
       <span className="room-inline-thread-action">{isOpen ? words.threadOpen : words.openThread}</span>
@@ -2886,21 +2903,19 @@ export function RoomView({
       {awayFromLatest && <JumpToLatest onJump={jumpToLatest} />}
       {underWay.length > 0 && (
         <section className="room-active-dock" aria-label={words.activeWork}>
-          {underWay.length > 1 && (
-            <div className="room-active-dock-head">
-              <span className="room-active-dock-title">{words.activeWorkCount(underWay.length)}</span>
-              {threadSummaries.length > 0 && (
-                <button
-                  type="button"
-                  className="link"
-                  aria-pressed={sidePanel?.kind === "threads"}
-                  onClick={() => setSidePanel((current) => (current?.kind === "threads" ? null : { kind: "threads" }))}
-                >
-                  {words.threads}
-                </button>
-              )}
-            </div>
-          )}
+          <div className="room-active-dock-head">
+            <span className="room-active-dock-title">{words.activeWorkCount(underWay.length)}</span>
+            {threadSummaries.length > 0 && (
+              <button
+                type="button"
+                className="link"
+                aria-pressed={sidePanel?.kind === "threads"}
+                onClick={() => setSidePanel((current) => (current?.kind === "threads" ? null : { kind: "threads" }))}
+              >
+                {words.threads}
+              </button>
+            )}
+          </div>
           <div className="room-active-dock-list">
             {underWay.map((work) => {
               const openWork = canOpenBroughtWork(work.profileId)
@@ -2917,6 +2932,8 @@ export function RoomView({
                   waitingBackground={work.background !== undefined}
                   progress={showProgress}
                   startedAt={work.startedAt}
+                  originSeq={work.message.seq}
+                  onJumpToOrigin={() => jumpToMessage(work.message)}
                   taskSnippet={showTask ? work.snippet : undefined}
                   messageCount={messageCountByThread.get(work.thread.id)}
                   isOpen={threadId === work.thread.id}

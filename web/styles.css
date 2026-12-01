@@ -11879,13 +11879,12 @@ button.link.more-rows {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 0 16px 8px;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--panel) 94%, var(--accent) 6%);
-  box-shadow: 0 2px 10px color-mix(in srgb, #000 8%, transparent);
-  max-height: 168px;
+  margin: 0 0 8px;
+  padding: 8px 16px 9px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+  max-height: 184px;
   overflow-y: auto;
 }
 
@@ -11894,12 +11893,14 @@ button.link.more-rows {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: calc(11.5px * var(--font-scale));
+  font-size: calc(11px * var(--font-scale));
   color: var(--muted);
 }
 
 .room-active-dock-title {
   font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .room-active-dock-list {
@@ -11918,17 +11919,41 @@ button.link.more-rows {
 
 .room-active-dock .room-working-line {
   border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
-  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 4%, var(--panel));
 }
 
 .room-active-dock .room-working-line.is-waiting,
 .room-active-dock .room-working-line.is-background {
   border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
-  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+  background: color-mix(in srgb, var(--warn) 6%, var(--panel));
 }
 
 .room-active-dock .room-thread-line.is-open {
   border-color: var(--accent);
+}
+
+.room-working-origin {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  font-family: var(--mono);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.room-working-origin:hover,
+.room-working-origin:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
 }
 
 .room-working-progress {

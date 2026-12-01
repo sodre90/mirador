@@ -29,6 +29,7 @@ import {
   broughtWorkspaceScope,
   roomMessageSeqInBroughtTask,
   roomThreadsSummary,
+  statusDetailWithoutAgent,
   threadPromptSnippet,
   canvasItemsOfAnswers,
   shownCanvasItemsOfAnswer,
@@ -2411,6 +2412,14 @@ describe("room timeline quotes and brought workspace scopes", () => {
     expect(threadPromptSnippet({ text: "@Builder" }, "Builder")).toBe("@Builder");
     expect(threadPromptSnippet({ text: "@Builder " + "a".repeat(80) }, "Builder", 20)).toBe("a".repeat(20) + "…");
     expect(threadPromptSnippet({ text: "", gif: { id: "g1", title: "Party parrot", width: 100, height: 100 } }, "Builder")).toBe("[GIF: Party parrot]");
+  });
+
+  test("statusDetailWithoutAgent strips a repeated leading agent name and keeps fallback intact", () => {
+    expect(statusDetailWithoutAgent("Claude CLDR (Misi) is working…", "Claude CLDR (Misi)")).toBe("is working…");
+    expect(statusDetailWithoutAgent("Builder dolgozik…", "Builder")).toBe("dolgozik…");
+    expect(statusDetailWithoutAgent("Builder 正在工作…", "Builder")).toBe("正在工作…");
+    expect(statusDetailWithoutAgent("Someone else is working…", "Builder")).toBe("Someone else is working…");
+    expect(statusDetailWithoutAgent("Builder ", "Builder")).toBe("Builder ");
   });
 
   test("roomThreadsSummary puts active threads first and orders each group by latest activity", () => {

@@ -118,7 +118,8 @@ export const rooms: Messages["rooms"] = {
   waitingOnBackground: (agent, count) =>
     count === 1 ? `${agent} háttérfeladatra vár…` : `${agent} ${count} háttérfeladatra vár…`,
   activeWork: "Aktív feladatok",
-  activeWorkCount: (count) => `${count} aktív feladat`,
+  activeWorkCount: (count) => `${count} aktív feladat ebben a szobában`,
+  onMessage: (seq) => `erre: #${seq}`,
   waitsForSandbox: {
     setUp: (agent) => `${agent} a szoba sandboxának előkészítésére vár…`,
     setUpStep: (agent, at, of, step) => `${agent} a szoba sandboxának előkészítésére vár (${at}/${of}): ${step}`,

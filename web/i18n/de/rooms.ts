@@ -119,7 +119,8 @@ export const rooms: Messages["rooms"] = {
   waitingOnBackground: (agent, count) =>
     count === 1 ? `${agent} wartet auf eine Hintergrundaufgabe…` : `${agent} wartet auf ${count} Hintergrundaufgaben…`,
   activeWork: "Aktive Aufgaben",
-  activeWorkCount: (count) => counted(count, "aktive Aufgabe", "aktive Aufgaben"),
+  activeWorkCount: (count) => `${counted(count, "aktive Aufgabe", "aktive Aufgaben")} in diesem Raum`,
+  onMessage: (seq) => `zu #${seq}`,
   waitsForSandbox: {
     setUp: (agent) => `${agent} wartet, bis die Sandbox des Raums eingerichtet ist…`,
     setUpStep: (agent, at, of, step) => `${agent} wartet, bis die Sandbox des Raums eingerichtet ist, Schritt ${at} von ${of}: ${step}`,

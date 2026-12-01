@@ -329,15 +329,18 @@ test("while an agent works in a room thread, the room shows its live progress in
     await composer.pressSequentially(`check Tomi's clusters HOLDTOOL Check_clusters ${holdFile} SAY All green`);
     await composer.press("Enter");
 
-    const workingRow = page.locator(".room-active-dock .room-thread-line");
+    const dock = page.locator(".room-active-dock");
+    await expect(dock.locator(".room-active-dock-title")).toHaveText("1 active task in this room");
+    const workingRow = dock.locator(".room-thread-line");
     await expect(workingRow.locator("> span")).toHaveText("Checker is working…");
+    await expect(workingRow.locator(".room-working-origin")).toHaveText("on #1");
     await expect(workingRow.locator(".room-working-progress")).toHaveText("Check clusters · 2 tool calls");
     await expect(workingRow.locator(".room-thread-count")).toHaveText("1 message");
     await expect(workingRow.locator(".room-working-task")).toHaveCount(0);
     await expect(page.locator(".room-header .room-threads-button")).toHaveText("Threads (1 active)");
   });
 
-  await test.step("once another message arrives, the prompt gets an inline active thread chip and the pinned dock names the task", async () => {
+  await test.step("once another message arrives, the prompt gets an inline active thread chip and the pinned dock names and links back to the task", async () => {
     await composer.fill("Meanwhile in the room");
     await composer.press("Enter");
 
@@ -350,6 +353,10 @@ test("while an agent works in a room thread, the room shows its live progress in
 
     const workingRow = page.locator(".room-active-dock .room-thread-line");
     await expect(workingRow.locator(".room-working-task")).toContainText("check Tomi's clusters");
+    const origin = workingRow.locator(".room-working-origin");
+    await expect(origin).toHaveText("on #1");
+    await origin.click();
+    await expect(promptEntry).toHaveClass(/\bhighlighted\b/);
 
     await inlineChip.click();
     await expect(thread(page, "Checker")).toBeVisible();
