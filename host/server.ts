@@ -8,6 +8,7 @@ import { join as joinPath } from "node:path";
 import index from "../web/index.html";
 import { WebBundle } from "./web-bundle.ts";
 import {
+  isBroughtConversation,
   isCanvasUse,
   isKeepDeletedCanvas,
   isOlderAfter,
@@ -1946,7 +1947,10 @@ export function startServer(services: HostServices) {
 
   /** Each answered on its own, so a folder on a slow disk holds up no other's icon. */
   const findWorkspaceIcons = (reply: (response: ServerMessage) => void) =>
-    store.listWorkspaces().forEach(({ id, path }) => void workspaceIcon(path).then((icon) => reply({ type: "workspace.icon", workspaceId: id, icon })));
+    store
+      .listWorkspaces()
+      .filter(({ forBroughtAgents }) => !forBroughtAgents)
+      .forEach(({ id, path }) => void workspaceIcon(path).then((icon) => reply({ type: "workspace.icon", workspaceId: id, icon })));
 
   const newestSessionSearch = newestOnly<BrowserSocket>();
 
@@ -2992,9 +2996,9 @@ export function startServer(services: HostServices) {
     if (!claudeProgram.found) void lookUpClaudeProgram(store.claudeProgramSetting());
     hub.send(socket, {
       type: "snapshot",
-      workspaces: store.listWorkspaces(),
+      workspaces: store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents),
       workspaceGroups: store.listWorkspaceGroups(),
-      conversations: conversations.list(),
+      conversations: pageOnHost(socket.data) ? conversations.list() : conversations.list().filter((conversation) => !isBroughtConversation(conversation)),
       rooms: rooms.list(),
       roomApprovals: rooms.allApprovals(),
       roomTasksWaiting: rooms.allTasksWaiting(),

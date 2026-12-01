@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
-import type { Conversation, Machine } from "../shared/model.ts";
+import type { Conversation, Machine, Workspace } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
+import { NO_SANDBOX } from "../shared/sandbox.ts";
 import { initialStateFor, reducer, type AppState } from "../web/state.ts";
 import { snapshotMessage } from "./snapshot-message.ts";
 
@@ -48,11 +49,20 @@ const loaded = (broughtShownInRooms: boolean, selected: string | null = null) =>
 const ids = (conversations: Conversation[]) => conversations.map(({ id }) => id);
 
 describe("the conversations of the agents you brought into rooms", () => {
-  test("show in no list where the page shows other machines' rooms, and in the list where it does not", () => {
+  test("show in no chat list, whether or not the page shows other machines' rooms", () => {
     const shownInRooms = loaded(true);
     expect([ids(shownInRooms.conversations), ids(shownInRooms.broughtConversations)]).toEqual([["own"], ["coder", "in-rooms-workspace", "fork-of-coder"]]);
-    const listed = loaded(false);
-    expect([ids(listed.conversations), ids(listed.broughtConversations)]).toEqual([["own", "coder", "in-rooms-workspace", "fork-of-coder"], []]);
+    const remote = loaded(false);
+    expect([ids(remote.conversations), ids(remote.broughtConversations)]).toEqual([["own"], ["coder", "in-rooms-workspace", "fork-of-coder"]]);
+  });
+
+  test("synthetic forBroughtAgents workspaces are ignored in snapshots and updates", () => {
+    const ownWorkspace: Workspace = { id: "w1", name: "mine", path: "/tmp/mine", defaultLaunch: { harness: "claude", profileId: "p1" }, groupId: null, position: 0, color: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], sideChatAccess: null, createdAt: 1 };
+    const synthetic: Workspace = { ...ownWorkspace, id: "w-brought", name: "Garden · Ann's machine", path: "/tmp/brought-agents/m1-garden", forBroughtAgents: true };
+    const fromSnapshot = serverSent(initialStateFor(null, null, null, false), snapshotMessage({ workspaces: [ownWorkspace, synthetic] }));
+    expect(fromSnapshot.workspaces.map(({ id }) => id)).toEqual(["w1"]);
+    const afterUpsert = serverSent(fromSnapshot, { type: "workspace.upserted", workspace: synthetic });
+    expect(afterUpsert.workspaces.map(({ id }) => id)).toEqual(["w1"]);
   });
 
   test("one made or changed later goes where it shows", () => {
@@ -65,12 +75,13 @@ describe("the conversations of the agents you brought into rooms", () => {
     const picked = reducer(state, { type: "select", conversationId: coder.id });
     expect([picked.selectedJoinedRoom, picked.broughtWorkShown, picked.selectedConversationId]).toEqual([{ machineId: "m1", roomId: "garden" }, coder.id, null]);
     expect(reducer(state, { type: "select", conversationId: forkOfCoder.id })).toMatchObject({ selectedJoinedRoom: null, broughtWorkShown: null, selectedConversationId: null });
+    expect(reducer(loaded(false), { type: "select", conversationId: coder.id })).toMatchObject({ selectedJoinedRoom: null, broughtWorkShown: null, selectedConversationId: null });
   });
 
   test("a page loaded on one opens its room once the snapshot says it is one", () => {
     expect(loaded(true, coder.id)).toMatchObject({ selectedJoinedRoom: { machineId: "m1", roomId: "garden" }, broughtWorkShown: coder.id, selectedConversationId: null });
     expect(loaded(true, forkOfCoder.id)).toMatchObject({ selectedJoinedRoom: null, selectedConversationId: null });
-    expect(loaded(false, coder.id)).toMatchObject({ selectedJoinedRoom: null, selectedConversationId: coder.id });
+    expect(loaded(false, coder.id)).toMatchObject({ selectedJoinedRoom: null, selectedConversationId: null });
   });
 
   test("its work stops showing as anything else is picked, or as it is deleted", () => {

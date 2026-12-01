@@ -1,3 +1,4 @@
+import { isBroughtConversation } from "../shared/model.ts";
 import type { RoomAlert } from "../shared/room-reading.ts";
 import type { Room } from "../shared/rooms.ts";
 import { pluginNotification, roomNotification, roomWaitingNotification, systemNotification, type NotificationReason, type SystemNotification } from "../shared/system-notifications.ts";
@@ -24,7 +25,12 @@ export class SystemNotifications {
     if (!conversation || this.hub.isWatched(conversationId)) return;
     if (conversation.roomId && (!TOLD_OF_IN_ROOMS.has(reason.kind) || this.hub.isRoomWatched(conversation.roomId) || this.store.roomMuted(conversation.roomId, this.store.ownerId()))) return;
     const workspace = this.store.findWorkspace(conversation.workspaceId)?.name ?? "";
-    this.tell({ ...systemNotification(conversation, workspace, reason), id: crypto.randomUUID() });
+    const notification = { ...systemNotification(conversation, workspace, reason), id: crypto.randomUUID() };
+    if (isBroughtConversation(conversation)) {
+      this.hub.notifyThisComputer(notification);
+      return;
+    }
+    this.tell(notification);
   }
 
   /** A task waits in a room for its owner's OK and asks none of the room's own agents, whose conversation would tell of it: the room does, as quietly. */

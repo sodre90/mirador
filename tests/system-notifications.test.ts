@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { notificationWords } from "../desktop/src/core/desktop-words.ts";
 import { Hub, socketData, type BrowserSocket, type SocketData } from "../host/hub.ts";
 import { askedPermissionOf, permissionDetailOf, permissionDetailText } from "../host/pending-requests.ts";
-import type { StoredEvent } from "../shared/model.ts";
+import { Store } from "../host/store.ts";
+import { SystemNotifications } from "../host/system-notifications.ts";
+import type { Conversation, StoredEvent, Workspace } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
+import { NO_SANDBOX } from "../shared/sandbox.ts";
 import type { RoomAlert } from "../shared/room-reading.ts";
 import { BROUGHT_AGENT_ROLE, ROOM_ROLES, type RoomAuthorRole } from "../shared/rooms.ts";
 import {
@@ -212,6 +215,39 @@ describe("delivery", () => {
     hub.notifyThisComputer(notification);
     expect(notificationsIn(phone.received)).toEqual([]);
     expect(notificationsIn(ownPage.received)).toHaveLength(1);
+  });
+
+  test("synthetic workspaces for brought agents go to no client, and brought conversations stay on host pages", () => {
+    const hub = new Hub();
+    const [phone, ownPage] = [connect(hub, "page", "phone"), connect(hub, "page")];
+    const syntheticWorkspace: Workspace = { id: "w-brought", name: "Workshop · Mac", path: "/tmp/brought", defaultLaunch: { harness: "claude", profileId: "p1" }, groupId: null, position: 0, color: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], sideChatAccess: null, createdAt: 1, forBroughtAgents: true };
+    const ownWorkspace: Workspace = { ...syntheticWorkspace, id: "w-own", name: "Mine", forBroughtAgents: undefined };
+    const ownConversation = { ...conversation, workspaceId: "w-own", harness: "claude", profileId: "p1", acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], createdAt: 1, updatedAt: 1, position: 0 } as Conversation;
+    const broughtConversation: Conversation = { ...ownConversation, id: "c-brought", broughtIntoRoom: true };
+
+    hub.broadcast({ type: "workspace.upserted", workspace: syntheticWorkspace });
+    hub.broadcast({ type: "workspace.upserted", workspace: ownWorkspace });
+    hub.broadcast({ type: "conversation.upserted", conversation: broughtConversation });
+    hub.broadcast({ type: "conversation.upserted", conversation: ownConversation });
+
+    expect(ownPage.received.map((message) => (message.type === "workspace.upserted" ? `w:${message.workspace.id}` : message.type === "conversation.upserted" ? `c:${message.conversation.id}` : message.type))).toEqual(["w:w-own", "c:c-brought", "c:c1"]);
+    expect(phone.received.map((message) => (message.type === "workspace.upserted" ? `w:${message.workspace.id}` : message.type === "conversation.upserted" ? `c:${message.conversation.id}` : message.type))).toEqual(["w:w-own", "c:c1"]);
+  });
+
+  test("notifications for brought conversations stay on this computer and are not pushed to phones", () => {
+    const store = new Store(":memory:");
+    const hub = new Hub();
+    const [phone, ownPage] = [connect(hub, "page", "phone"), connect(hub, "page")];
+    const pushed: SystemNotification[] = [];
+    const notifications = new SystemNotifications(store, hub, { notify: async (each: SystemNotification) => void pushed.push(each) } as never);
+    store.insertWorkspace({ id: "w1", name: "Mine", path: "/tmp/mine", defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1 });
+    store.insertConversation({ id: "c-brought", workspaceId: "w1", harness: "claude", profileId: "p1", title: "Workshop · Mac", titleSetByUser: true, acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], createdAt: 1, updatedAt: 1, broughtIntoRoom: true });
+
+    notifications.notify("c-brought", { kind: "permission", ask: { kind: "task", by: "Ann" } });
+
+    expect(notificationsIn(ownPage.received)).toHaveLength(1);
+    expect(notificationsIn(phone.received)).toEqual([]);
+    expect(pushed).toEqual([]);
   });
 
   test("a conversation counts as watched only while a focused page shows it", () => {

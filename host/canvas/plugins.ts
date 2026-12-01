@@ -278,7 +278,7 @@ export class CanvasPlugins {
 
   private backgroundContext(plugin: CanvasPlugin): PluginBackgroundContext {
     return {
-      workspaces: () => this.store.listWorkspaces().map(({ id, name, path }) => ({ id, name, folder: path })),
+      workspaces: () => this.store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents).map(({ id, name, path }) => ({ id, name, folder: path })),
       inWorkspace: (workspaceId) => this.workspaceTabContext(plugin, workspaceId),
       storage: this.storageOf(plugin),
       ...this.profilesSettings(plugin),

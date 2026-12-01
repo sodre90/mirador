@@ -417,9 +417,13 @@ export interface ConversationWorktree {
 /** The id of the folder a conversation works in: its own worktree's, or its workspace's. */
 export const workingCopyIdOf = ({ workspaceId, worktree }: Pick<Conversation, "workspaceId" | "worktree">) => worktree?.id ?? workspaceId;
 
+/** A conversation of an agent you brought into someone else's room, or a fork or side chat of one or of a room agent: never listed in normal chat lists. */
+export const isBroughtConversation = ({ broughtIntoRoom, worksInRoomsWorkspace }: Pick<Conversation, "broughtIntoRoom" | "worksInRoomsWorkspace">) =>
+  broughtIntoRoom === true || worksInRoomsWorkspace === true;
+
 /** A conversation a room's tasks come into, of a room here or of one elsewhere an agent of yours was brought into: room text drives it, so it gets no more of Mirador than a room's agent does. */
 export const worksForARoom = ({ roomId, broughtIntoRoom, worksInRoomsWorkspace }: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace">) =>
-  roomId !== undefined || broughtIntoRoom === true || worksInRoomsWorkspace === true;
+  roomId !== undefined || isBroughtConversation({ broughtIntoRoom, worksInRoomsWorkspace });
 
 /** A folding heading in the sidebar for some of the workspaces and other groups, e.g. a client's, with a group per project in it. */
 export interface WorkspaceGroup {

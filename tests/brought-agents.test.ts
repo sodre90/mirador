@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
@@ -225,13 +225,16 @@ describe("bringing an agent of your own into a room of someone else's machine", 
     expect(sentToAnn("room.take-agent-out")).toEqual([{ type: "room.take-agent-out", roomId: "r1", agentId: "a9" }]);
   });
 
-  test("taking it out tells the room's machine and forgets it here; its conversation stays", async () => {
+  test("taking it out tells the room's machine and forgets it here, removing its conversation while keeping your own workspace", async () => {
     const { brought, bringCoder, sentToAnn, store } = miasMirador();
     const agent = await bringCoder();
+    const sideChat = store.insertConversation({ ...conversationOf("w1", { harness: "claude", profileId: "p1" }, "Aside"), broughtIntoRoom: true, sideChatOf: agent.conversationId! });
     brought.takeOut(agent.id);
     expect(sentToAnn("room.take-agent-out")).toEqual([{ type: "room.take-agent-out", roomId: "r1", agentId: "a1" }]);
     expect(store.listBroughtAgents()).toEqual([]);
-    expect(store.hasConversation(agent.conversationId!)).toBe(true);
+    expect(store.hasConversation(agent.conversationId!)).toBe(false);
+    expect(store.hasConversation(sideChat.id)).toBe(false);
+    expect(store.findWorkspace("w1")).toBeDefined();
     expect(() => brought.takeOut(agent.id)).toThrow(HostProblemError);
   });
 
@@ -254,7 +257,7 @@ describe("bringing an agent of your own into a room of someone else's machine", 
 
     brought.takeOut(running.id);
     expect(cancelled).toEqual([running.conversationId!]);
-    expect(store.findCanvasItem(item.id)?.status).toBe("cancelled");
+    expect(store.findCanvasItem(item.id)).toBeUndefined();
     expect(await waited).toBe("The user withdrew the question.");
 
     // Also cancels when a conversation still holds a running task in hand before turnStarted fires.
@@ -648,7 +651,49 @@ describe("bringing an agent to work in the room's own workspace", () => {
     const workspace = store.findWorkspace(conversation.workspaceId)!;
     expect(workspace).toMatchObject({ name: "Launch · Ann's Mac", path: join(emptyFolders, "ann-r1"), forBroughtAgents: true });
     expect(readdirSync(workspace.path)).toEqual([]);
-    expect(pages.some((message) => message.type === "workspace.upserted" && message.workspace.id === workspace.id)).toBe(true);
+    expect(pages.some((message) => message.type === "workspace.upserted" && message.workspace.id === workspace.id)).toBe(false);
+  });
+
+  test("taking out the last agent working in a room's workspace removes its conversation, synthetic workspace, and empty folder", async () => {
+    const { store, bringCoder, brought } = miasMirador();
+    const first = await bringCoder("any-time", { workspaceId: null, agentId: "a1" });
+    const second = await bringCoder("any-time", { workspaceId: null, agentId: "a2" });
+    const workspace = store.findWorkspace(store.findConversation(first.conversationId!)!.workspaceId)!;
+
+    brought.takeOut(first.id);
+    expect(store.hasConversation(first.conversationId!)).toBe(false);
+    expect(store.findWorkspace(workspace.id)).toBeDefined();
+    expect(existsSync(workspace.path)).toBe(true);
+
+    brought.takeOut(second.id);
+    expect(store.hasConversation(second.conversationId!)).toBe(false);
+    expect(store.findWorkspace(workspace.id)).toBeUndefined();
+    expect(existsSync(workspace.path)).toBe(false);
+  });
+
+  test("starting up prunes orphaned brought conversations and empty synthetic workspaces, keeping active ones and room side chats", async () => {
+    const { store, bringCoder, emptyFolders, startHost } = miasMirador();
+    const active = await bringCoder("any-time", { workspaceId: "w1", agentId: "a1" });
+    const ownChat = store.insertConversation(conversationOf("w1", { harness: "claude", profileId: "p1" }, "Own chat"));
+    const roomChat = store.insertConversation({ ...conversationOf("w1", { harness: "claude", profileId: "p1" }, "Room agent"), roomId: "local-room" });
+    const roomSideChat = store.insertConversation({ ...conversationOf("w1", { harness: "claude", profileId: "p1" }, "Room side"), broughtIntoRoom: true, sideChatOf: roomChat.id });
+    const orphanInOwn = store.insertConversation({ ...conversationOf("w1", { harness: "claude", profileId: "p1" }, "Old · Ann's Mac"), broughtIntoRoom: true });
+    const orphanFolder = join(emptyFolders, "ann-old");
+    mkdirSync(orphanFolder, { recursive: true });
+    const orphanWorkspace = store.insertWorkspace({ id: "w-orphan", name: "Old · Ann's Mac", path: orphanFolder, defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1, forBroughtAgents: true });
+    const orphanInRoomWorkspace = store.insertConversation({ ...conversationOf(orphanWorkspace.id, { harness: "claude", profileId: "p1" }, "Old · Ann's Mac"), broughtIntoRoom: true, worksInRoomsWorkspace: true });
+
+    startHost();
+
+    expect(store.hasConversation(active.conversationId!)).toBe(true);
+    expect(store.hasConversation(ownChat.id)).toBe(true);
+    expect(store.hasConversation(roomChat.id)).toBe(true);
+    expect(store.hasConversation(roomSideChat.id)).toBe(true);
+    expect(store.hasConversation(orphanInOwn.id)).toBe(false);
+    expect(store.hasConversation(orphanInRoomWorkspace.id)).toBe(false);
+    expect(store.findWorkspace(orphanWorkspace.id)).toBeUndefined();
+    expect(existsSync(orphanFolder)).toBe(false);
+    expect(store.findWorkspace("w1")).toBeDefined();
   });
 
   test("one brought to work in a workspace of yours is said to, and not held to any other", async () => {

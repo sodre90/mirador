@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, bashPath, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, reachedAtOwnPort, roomCard, signIn, whatItMeans } from "./helpers.ts";
+import { addWorkspace, bashPath, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, openSettings, reachedAtOwnPort, roomCard, signIn, whatItMeans, workspaceCard } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -11,7 +11,7 @@ const api = new FakeClaudeApi();
 /** Ann's machine, with the room and its workspace. */
 const owners = new TestHost({ environment: (port) => ({ ...reachedAtOwnPort(port), ...fakeClaudeEnvironment(api) }) });
 /** Mia's own Mirador, which joins Ann's room and brings a Claude agent of hers to work in the room's workspace. */
-const mias = new TestHost({ environment: () => fakeClaudeEnvironment(api), fakePrograms: true });
+const mias = new TestHost({ environment: (port) => ({ ...reachedAtOwnPort(port), ...fakeClaudeEnvironment(api) }), fakePrograms: true });
 /** Where the spec leaves its screenshots of the bring dialog, the cards and the thread, when asked to. */
 const screenshotsDir = process.env.ROOMS_BROUGHT_SCREENSHOTS;
 
@@ -408,16 +408,17 @@ test("an approver allows its calls too, a guest sees none of them, and a member'
   await Promise.all([pat, gus, max].map((page) => page.context().close()));
 });
 
-test("nothing of Mia's computer went to the model, and once she takes it out it is gone from the room", async () => {
+test("nothing of Mia's computer went to the model, and once she takes it out it is gone from the room and its empty folder is cleaned up", async () => {
   expect(api.history.map((messages) => messages.join("\n")).filter((sent) => sent.includes(MIAS_SECRET))).toEqual([]);
   await takeOutOfJoinedRoom("Coder");
   await expect(agentChip(ann)).toHaveCount(0);
+  await expect.poll(() => coderFolders()).toEqual([]);
   await bringCoder();
   await expect(accessCard(ann)).toContainText("Coder (Mia) asks to work in this room's workspace");
   expect(coderFolders()).toHaveLength(1);
 });
 
-test("brought to work in a workspace of hers, she can switch its mode to bypass and toggle YOLO; in the room's workspace it stays on default without YOLO", async () => {
+test("brought to work in a workspace of hers, she can switch its mode to bypass and toggle YOLO; in the room's workspace it stays on default without YOLO", async ({ browser }) => {
   await joinedCard().click();
   await mia.locator(".invited-room-bar .conversation-settings-toggle").click();
   const inRoomsDialog = mia.getByRole("dialog", { name: "Settings of Coder" });
@@ -430,11 +431,13 @@ test("brought to work in a workspace of hers, she can switch its mode to bypass 
 
   await takeOutOfJoinedRoom("Coder");
   await expect(agentChip(ann)).toHaveCount(0);
+  await expect.poll(() => coderFolders()).toEqual([]);
   const dialog = await bringDialog("Coder");
   await dialog.getByRole("combobox", { name: /^Workspace/ }).selectOption({ label: basename(mias.projectDir) });
   await dialog.getByRole("button", { name: "Bring", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(agentChip(ann)).toBeVisible();
+  expect(coderFolders()).toEqual([]);
 
   const hers = mia.getByRole("region", { name: basename(mias.projectDir), exact: true });
   await expect(hers.locator(".conversation-title", { hasText: "Garden · Ann's machine" })).toHaveCount(0);
@@ -449,7 +452,33 @@ test("brought to work in a workspace of hers, she can switch its mode to bypass 
   await expect(mode).toHaveValue("bypassPermissions", { timeout: 60_000 });
   const yolo = ownDialog.getByLabel("YOLO", { exact: true });
   await expect(yolo).not.toBeChecked();
-  await yolo.check();
+  await yolo.click();
   await expect(yolo).toBeChecked();
   await expect(mia.locator(".invited-room-bar .yolo-on")).toHaveText("YOLO");
+  await mia.keyboard.press("Escape");
+
+  await test.step("a joined device of Mia's sees neither the brought-agent conversation nor any synthetic room workspace", async () => {
+    const settings = await openSettings(mia, "Devices");
+    await settings.getByRole("button", { name: "Invite a device" }).click();
+    const link = (await settings.locator(".invite-link").textContent())!;
+    await mia.keyboard.press("Escape");
+
+    const phoneContext = await browser.newContext({ ignoreHTTPSErrors: true });
+    const phone = await phoneContext.newPage();
+    const snapshots: { workspaces: { name: string }[]; conversations: { title: string }[] }[] = [];
+    phone.on("websocket", (socket) => {
+      socket.on("framereceived", ({ payload }) => {
+        if (typeof payload !== "string") return;
+        const message = JSON.parse(payload) as { type: string; workspaces?: { name: string }[]; conversations?: { title: string }[] };
+        if (message.type === "snapshot") snapshots.push({ workspaces: message.workspaces ?? [], conversations: message.conversations ?? [] });
+      });
+    });
+    await phone.goto(link);
+    await expect(workspaceCard(phone, mias.projectDir)).toBeVisible();
+    await expect(phone.locator(".sidebar .workspace", { hasText: "Garden · Ann's machine" })).toHaveCount(0);
+    await expect(phone.locator(".sidebar .conversation-title", { hasText: "Garden · Ann's machine" })).toHaveCount(0);
+    expect(snapshots.at(-1)?.workspaces.map(({ name }) => name)).toEqual([basename(mias.projectDir)]);
+    expect(snapshots.at(-1)?.conversations.filter(({ title }) => title.includes("Garden"))).toEqual([]);
+    await phoneContext.close();
+  });
 });

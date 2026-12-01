@@ -1,6 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { deflateRawSync } from "node:zlib";
-import type { ClientAddress, DeviceConnection, StoredEvent } from "../shared/model.ts";
+import { isBroughtConversation, type ClientAddress, type DeviceConnection, type StoredEvent } from "../shared/model.ts";
 import { DEFLATED_MESSAGE_MIN_LENGTH } from "../shared/low-data.ts";
 import type { NewerVersion } from "../shared/newer-version.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
@@ -157,9 +157,19 @@ export class Hub {
     this.shownToPerson = shownToPerson;
   }
 
-  /** The one way out to a socket: the owner's get every message as it is, anyone else's only what they may see of it. */
+  /** Synthetic workspaces for brought agents stay off every client; brought-agent conversations go only to pages on this host, where joined rooms show them. */
+  private shownToOwner(socket: BrowserSocket, message: ServerMessage): boolean {
+    if (message.type === "workspace.upserted" && message.workspace.forBroughtAgents) return false;
+    if (!pageOnHost(socket.data) && message.type === "conversation.upserted" && isBroughtConversation(message.conversation)) return false;
+    return true;
+  }
+
+  /** The one way out to a socket: the owner's get what belongs on their device, anyone else's only what they may see of it. */
   private deliver(socket: BrowserSocket, message: ServerMessage) {
-    if (socket.data.isOwner) return transmit(socket, payloadOf(message));
+    if (socket.data.isOwner) {
+      if (this.shownToOwner(socket, message)) transmit(socket, payloadOf(message));
+      return;
+    }
     this.shownToPerson(message, socket.data).forEach((shown) => transmit(socket, payloadOf(shown)));
   }
 

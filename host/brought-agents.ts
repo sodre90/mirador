@@ -1,5 +1,5 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, mkdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   BROUGHT_TASK_MOST_CHARACTERS,
   isOthersTasks,
@@ -31,7 +31,7 @@ import {
 import { HostProblemError, type HostProblem } from "../shared/host-problems.ts";
 import { replyOf } from "../shared/last-words.ts";
 import { isRoomId, MOST_ROOMS_READ } from "../shared/machines.ts";
-import type { AskItem, Conversation, ConversationEvent, Launch, ShowItem, StoredEvent } from "../shared/model.ts";
+import { isBroughtConversation, type AskItem, type Conversation, type ConversationEvent, type Launch, type ShowItem, type StoredEvent } from "../shared/model.ts";
 import { authorNameIn, personName } from "../shared/person-names.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { endsTurn } from "../shared/reverts.ts";
@@ -136,6 +136,7 @@ export interface BroughtSessions {
   createBroughtIntoRoom(workspaceId: string, launch: Launch, title: string, inRoomsWorkspace: boolean): Conversation;
   send(conversationId: string, text: string, imageIds: string[], options: { fromScript: true; fromMirador: true; afterTurn: true; broughtTaskId: string }): Promise<void>;
   cancel(conversationId: string): Promise<void>;
+  delete?(conversationId: string): void;
   heldTasksChanged(conversationId: string): void;
   dropQueuedBroughtTasks(conversationId: string, taskIds: string[]): void;
   broughtTasksInHand(conversationId: string): string[];
@@ -247,6 +248,7 @@ export class BroughtAgents {
     this.pluginCallsMade = new SenderLimit(now, MOST_BROUGHT_PLUGIN_CALLS_A_MINUTE);
     store.forgetBroughtTasksAnsweredBefore(now() - ANSWERS_KEPT_MS);
     store.forgetBroughtAgentsNotLetIn();
+    this.pruneOrphaned();
     this.holding = this.conversationsHolding();
   }
 
@@ -926,14 +928,13 @@ export class BroughtAgents {
     return id;
   }
 
-  /** The workspace that shows the conversations of the agents that work in the room's: named as they are, its folder empty. */
+  /** The internal workspace for agents working in the room's workspace: named as they are, its folder empty, never listed to clients. */
   private emptyWorkspaceFor(brought: BroughtAgentHere, defaultLaunch: Launch): string {
     const path = join(this.emptyFolders, `${brought.machineId}-${brought.roomId}`);
     mkdirSync(path, { recursive: true });
     const existing = this.store.findWorkspaceByPath(path);
     if (existing) return existing.id;
     const workspace = this.store.insertWorkspace({ id: crypto.randomUUID(), name: this.titleOf(brought), path, defaultLaunch, createdAt: this.now(), forBroughtAgents: true });
-    this.hub.broadcast({ type: "workspace.upserted", workspace });
     return workspace.id;
   }
 
@@ -976,7 +977,7 @@ export class BroughtAgents {
       .forEach(({ profileId }) => this.machines.send(machineId, { type: "room.take-agent-out", roomId, agentId: profileId as string }));
   }
 
-  /** The agent is no longer here, nor are its tasks: those queued in its conversation go from there, and any turn under way stops. */
+  /** The agent is no longer here, nor are its tasks: its conversation and any empty room workspace made for it go, and any turn under way stops. */
   private forget(brought: BroughtAgentHere) {
     const unanswered = this.store.broughtTasksQueued(brought.id).map(({ id }) => id);
     this.store.deleteBroughtAgentHere(brought.id);
@@ -987,15 +988,63 @@ export class BroughtAgents {
       if (forwarded.broughtId === brought.id) this.forwardedAsks.delete(itemId);
     }
     if (brought.conversationId) {
+      const workspaceId = this.store.findConversation(brought.conversationId)?.workspaceId;
       const hadRunningTurn = this.turnsOnTasks.delete(brought.conversationId);
       this.sessions.dropQueuedBroughtTasks(brought.conversationId, unanswered);
       this.canvas?.withdrawWaitingAsks(brought.conversationId);
       if (hadRunningTurn || this.sessions.broughtTasksInHand(brought.conversationId).length > 0) {
         void this.sessions.cancel(brought.conversationId).catch(() => {});
       }
+      this.removeConversation(brought.conversationId);
+      if (workspaceId) this.removeEmptyBroughtWorkspace(workspaceId);
     }
     this.settleLettingIn(brought.id, { code: "brought-agent-gone" });
     this.changed();
+  }
+
+  /** Removes brought conversations and synthetic room workspaces left behind by agents already taken out. */
+  private pruneOrphaned() {
+    const activeBrought = new Set(this.store.listBroughtAgents().flatMap(({ conversationId }) => (conversationId ? [conversationId] : [])));
+    const conversations = this.store.listConversations();
+    const roomConversations = new Set(conversations.flatMap(({ id, roomId }) => (roomId !== undefined ? [id] : [])));
+    const keptSideChatOf = (sideChatOf?: string) => sideChatOf !== undefined && (roomConversations.has(sideChatOf) || activeBrought.has(sideChatOf));
+    for (const conversation of conversations) {
+      if (conversation.roomId === undefined && isBroughtConversation(conversation) && !activeBrought.has(conversation.id) && !keptSideChatOf(conversation.sideChatOf)) {
+        this.deleteConversationIfPresent(conversation.id);
+      }
+    }
+    for (const workspace of this.store.listWorkspaces()) {
+      if (workspace.forBroughtAgents) this.removeEmptyBroughtWorkspace(workspace.id);
+    }
+  }
+
+  private removeConversation(conversationId: string) {
+    for (const sideChat of this.store.listConversations()) {
+      if (sideChat.sideChatOf === conversationId) this.deleteConversationIfPresent(sideChat.id);
+    }
+    this.deleteConversationIfPresent(conversationId);
+  }
+
+  private deleteConversationIfPresent(conversationId: string) {
+    if (!this.store.hasConversation(conversationId)) return;
+    if (this.sessions.delete) this.sessions.delete(conversationId);
+    else this.store.deleteConversation(conversationId);
+  }
+
+  private removeEmptyBroughtWorkspace(workspaceId: string) {
+    const workspace = this.store.findWorkspace(workspaceId);
+    if (!workspace?.forBroughtAgents) return;
+    if (this.store.listConversations().some((conversation) => conversation.workspaceId === workspaceId)) return;
+    this.store.deleteWorkspace(workspaceId);
+    const root = resolve(this.emptyFolders);
+    const folder = resolve(workspace.path);
+    if (folder !== root && isInside(folder, root)) {
+      try {
+        if (lstatSync(folder).isDirectory()) rmSync(folder, { recursive: true, force: true });
+      } catch {
+        // Folder already gone or unremovable; workspace row is already removed.
+      }
+    }
   }
 
   private tasksWaiting(): BroughtTaskWaiting[] {

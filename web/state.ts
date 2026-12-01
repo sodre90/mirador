@@ -1,5 +1,5 @@
 import type { EditorState } from "../shared/editors.ts";
-import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
+import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isBroughtConversation, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
 import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, Machine, MachineSeen, MachineStatus, Person, Profile, PromptTemplate, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES, type ReminderMode } from "../shared/reminders.ts";
 import type { ReminderUndo } from "./reminders.ts";
@@ -157,9 +157,9 @@ export interface AppState {
   /** The agents you brought into rooms of other machines, and the tasks of others that wait for your OK. */
   broughtAgents: BroughtAgentHere[];
   broughtTasks: BroughtTaskWaiting[];
-  /** Whether this page shows the rooms of other machines, and so the conversations of the agents you brought there in their rooms rather than in any list. */
+  /** Whether this page shows the rooms of other machines, where the conversations of the agents you brought there can be opened. */
   broughtShownInRooms: boolean;
-  /** The conversations of the agents you brought, and of what was forked or asked beside them, while `broughtShownInRooms`; no list of conversations shows them. */
+  /** The conversations of the agents you brought, and of what was forked or asked beside them; no list of conversations shows them. */
   broughtConversations: Conversation[];
   /** The conversations of the agents you brought into the room of another machine that is shown, subscribed as the kept conversations are. */
   broughtWork: OpenConversation[];
@@ -423,9 +423,8 @@ export function initialStateFor(conversationId: string | null, roomId: string | 
   return roomId ? selectRoom(start, roomId) : select(start, conversationId);
 }
 
-/** Whether the conversation shows in its room rather than in any list: an agent's of a room here, or, where this page shows other machines' rooms, one you brought. */
-const shownInRoom = ({ broughtShownInRooms }: Pick<AppState, "broughtShownInRooms">, conversation: Conversation) =>
-  conversation.roomId !== undefined || (broughtShownInRooms && (conversation.broughtIntoRoom === true || conversation.worksInRoomsWorkspace === true));
+/** Whether the conversation belongs to a room rather than to any list of chats: an agent's of a room here, or one you brought into another machine's room. */
+const shownInRoom = (conversation: Conversation) => conversation.roomId !== undefined || isBroughtConversation(conversation);
 
 function upsert<T extends { id: string }>(items: T[], item: T) {
   return items.some((existing) => existing.id === item.id)
@@ -494,6 +493,7 @@ function selectShowing(state: AppState, conversationId: string | null): AppState
   const roomId = state.roomConversations.find(({ id }) => id === conversationId)?.roomId;
   if (roomId) return selectRoom(state, roomId);
   if (!state.broughtConversations.some(({ id }) => id === conversationId)) return select(state, conversationId);
+  if (!state.broughtShownInRooms) return state;
   const brought = state.broughtAgents.find((agent) => agent.conversationId === conversationId);
   return brought ? { ...selectJoinedRoom(state, { machineId: brought.machineId, roomId: brought.roomId }), broughtWorkShown: conversationId } : state;
 }
@@ -596,11 +596,11 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       const exists = (conversationId: string | null) => message.conversations.some(({ id }) => id === conversationId);
       const next = {
         ...state,
-        workspaces: [...message.workspaces].sort(inSidebarOrder),
+        workspaces: message.workspaces.filter(({ forBroughtAgents }) => !forBroughtAgents).sort(inSidebarOrder),
         workspaceGroups: [...message.workspaceGroups].sort(inSidebarOrder),
-        conversations: message.conversations.filter((conversation) => !shownInRoom(state, conversation)),
+        conversations: message.conversations.filter((conversation) => !shownInRoom(conversation)),
         roomConversations: message.conversations.filter(({ roomId }) => roomId),
-        broughtConversations: message.conversations.filter((conversation) => !conversation.roomId && shownInRoom(state, conversation)),
+        broughtConversations: message.conversations.filter((conversation) => !conversation.roomId && isBroughtConversation(conversation)),
         rooms: message.rooms,
         roomApprovals: message.roomApprovals,
         roomTasksWaiting: message.roomTasksWaiting,
@@ -687,6 +687,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "app.state":
       return { ...state, appDocuments: { ...state.appDocuments, [message.state.documentId]: message.state } };
     case "workspace.upserted":
+      if (message.workspace.forBroughtAgents) return state;
       return { ...state, workspaces: upsert(state.workspaces, message.workspace).sort(inSidebarOrder) };
     case "workspace.deleted":
       return {
@@ -703,7 +704,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, workspaceGroups: state.workspaceGroups.filter(({ id }) => id !== message.groupId) };
     case "conversation.upserted": {
       if (message.conversation.roomId) return { ...state, roomConversations: upsert(state.roomConversations, message.conversation) };
-      if (shownInRoom(state, message.conversation)) return { ...state, broughtConversations: upsert(state.broughtConversations, message.conversation) };
+      if (shownInRoom(message.conversation)) return { ...state, broughtConversations: upsert(state.broughtConversations, message.conversation) };
       const isNew = !state.conversations.some(({ id }) => id === message.conversation.id);
       const next = { ...state, conversations: upsert(state.conversations, message.conversation) };
       if (isNew && state.awaitingConversationIn === message.conversation.workspaceId) {

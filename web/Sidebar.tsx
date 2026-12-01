@@ -273,12 +273,15 @@ function WaitingCount({ conversations, hint = hints.waitingCount }: { conversati
 
 const profileOf = (profiles: Profile[], { profileId }: Conversation) => profiles.find(({ id }) => id === profileId);
 
-/** The workspaces the sidebar lists: not those made for agents you brought into rooms, which show there. */
-const workspacesListed = ({ workspaces, broughtShownInRooms }: AppState) => (broughtShownInRooms ? workspaces.filter(({ forBroughtAgents }) => !forBroughtAgents) : workspaces);
+/** The workspaces the sidebar lists: never those made for agents you brought into rooms. */
+const workspacesListed = ({ workspaces }: AppState) => workspaces.filter(({ forBroughtAgents }) => !forBroughtAgents);
 
-/** Every conversation waiting for you, across the workspaces and the rooms you brought agents into; the stylesheet shows it only when chosen in Settings. */
+/** Every conversation waiting for you, across the workspaces and, where joined rooms show, the rooms you brought agents into; the stylesheet shows it only when chosen in Settings. */
 function WaitingList({ state, dispatch }: { state: AppState; dispatch: Dispatch<AppAction> }) {
-  const waiting = waitingByUrgency([...state.workspaces.flatMap((workspace) => conversationsIn(state, workspace.id)), ...broughtWaitingOnYou(state)]);
+  const waiting = waitingByUrgency([
+    ...state.workspaces.flatMap((workspace) => conversationsIn(state, workspace.id)),
+    ...(state.broughtShownInRooms ? broughtWaitingOnYou(state) : []),
+  ]);
   if (waiting.length === 0) return null;
   const workspaceName = (workspaceId: string) => state.workspaces.find(({ id }) => id === workspaceId)?.name ?? "";
   return (
