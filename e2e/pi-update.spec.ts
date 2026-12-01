@@ -48,11 +48,22 @@ test("a new pi conversation says a newer pi is out, updates it from a button, an
   const environment = `${withoutPiOffline(scriptedPiEnvironment(model, host.root))}\nPI_ACP_PI_COMMAND=${updatablePi}`;
   const dialog = await createProfile(page, "updatable pi", environment, "", "pi");
   await dialog.getByRole("button", { name: "Close" }).click();
+  const second = await createProfile(page, "other updatable pi", environment, "", "pi");
+  await second.getByRole("button", { name: "Close" }).click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: "updatable pi · pi" });
   await startConversation(page);
 
   const notice = page.locator(".timeline:visible .update-available-line");
   await expect(notice).toContainText(`pi ${LATEST_PI_VERSION} is out; you have ${OLD_PI_VERSION}`, { timeout: 30_000 });
+
+  await test.step("switching to another pi profile before the first message does not repeat the update notice", async () => {
+    const profile = (await conversationSettings(page)).getByLabel("Profile", { exact: true });
+    await profile.selectOption({ label: "other updatable pi" });
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".timeline:visible")).toContainText("Now using the profile “other updatable pi”");
+    await expect(page.locator(".chat-header:visible .conversation-settings-toggle")).not.toHaveAttribute("aria-busy", "true");
+    await expect(notice).toHaveCount(1);
+  });
 
   await test.step("the button runs the updater of the pi the conversation runs, as a ! command", async () => {
     await notice.getByRole("button", { name: "Update pi" }).click();

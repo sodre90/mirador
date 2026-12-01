@@ -110,6 +110,6 @@ test("a profile sets the model of the conversations that start with it or move t
     await expect(timeline).toContainText("Now using the profile “unlisted”");
     await expect(modelShown(page)).toHaveText("Default (recommended)");
     expect(optionChanges()).not.toContain("unlisted set model to gpt-9");
-    await expect(timeline.locator(".error-line")).not.toHaveCount(0);
+    await expect(timeline.locator(".error-line")).toHaveCount(1);
   });
 });

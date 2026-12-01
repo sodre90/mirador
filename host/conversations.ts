@@ -2237,9 +2237,7 @@ export class ConversationService {
     this.ensureSession(conversationId, async () => {
       this.setBusy(conversationId, "switching-profile");
       await released;
-      const sessionId = await this.openSession(conversationId);
-      await this.applyProfileModel(conversationId, sessionId, Date.now() + this.startChoicesTimeoutMs);
-      await this.applyProfileChoices(conversationId, sessionId);
+      const sessionId = await this.openSession(conversationId, { applyProfile: true });
       this.setStatus(conversationId, "idle");
       return sessionId;
     })
@@ -3734,7 +3732,7 @@ export class ConversationService {
     return runtime.harness;
   }
 
-  private async openSession(conversationId: string): Promise<string> {
+  private async openSession(conversationId: string, { applyProfile = false }: { applyProfile?: boolean } = {}): Promise<string> {
     const runtime = this.runtime(conversationId);
     const held = runtime.heldCodexSession;
     if (held) {
@@ -3761,7 +3759,13 @@ export class ConversationService {
         this.assertRoomsWorkspaceModel(conversation, harness, conversation.acpSessionId, resumed);
         this.bindSession(conversationId, conversation.acpSessionId, resumed.configOptions);
         replay.filter(({ update }) => SESSION_STATE_UPDATES.has(update.sessionUpdate)).forEach((notification) => this.handleSessionUpdate(notification));
-        await this.restoreConfigChoices(conversationId, conversation.acpSessionId, conversation.configOptions);
+        if (applyProfile) await this.applyProfileModel(conversationId, conversation.acpSessionId, Date.now() + this.startChoicesTimeoutMs);
+        await this.restoreConfigChoices(
+          conversationId,
+          conversation.acpSessionId,
+          applyProfile ? this.unoverriddenChoices(conversationId, conversation.configOptions) : conversation.configOptions,
+        );
+        if (applyProfile) await this.applyProfileChoices(conversationId, conversation.acpSessionId);
         if (conversation.sideChatOf) await this.followSideChatAccess(conversationId, conversation.acpSessionId);
         await this.keepToRoomPreset(conversationId, conversation.acpSessionId);
         await this.keepToRoomAgentModel(conversationId, conversation.acpSessionId);
@@ -3780,9 +3784,20 @@ export class ConversationService {
     this.muteNotifier(conversation, created.sessionId);
     this.bindSession(conversationId, created.sessionId, created.configOptions);
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId));
-    await this.restoreConfigChoices(conversationId, created.sessionId, setupKept ? conversation.configOptions : choicesBesideMode(conversation.configOptions));
-    if (conversation.sideChatOf) await this.applySideChatMode(conversationId, created.sessionId);
-    else await this.applyNewSessionChoices(conversation, created.sessionId, { isFirstSession, setupKept });
+    const applyingProfile = isFirstSession || applyProfile;
+    const toRestore = setupKept ? conversation.configOptions : choicesBesideMode(conversation.configOptions);
+    if (conversation.sideChatOf) {
+      if (applyProfile) await this.applyProfileModel(conversationId, created.sessionId, Date.now() + this.startChoicesTimeoutMs);
+      await this.restoreConfigChoices(
+        conversationId,
+        created.sessionId,
+        applyProfile ? this.unoverriddenChoices(conversationId, toRestore) : choicesBesideMode(toRestore),
+      );
+      if (applyProfile) await this.applyProfileChoices(conversationId, created.sessionId);
+      else await this.applySideChatMode(conversationId, created.sessionId);
+    } else {
+      await this.applyNewSessionChoices(conversation, created.sessionId, { applyingProfile, setupKept, toRestore });
+    }
     await this.keepToRoomPreset(conversationId, created.sessionId);
     await this.keepToRoomAgentModel(conversationId, created.sessionId);
     runtime.startChoices = undefined;
@@ -3799,9 +3814,12 @@ export class ConversationService {
     if (!this.config.piReleaseUrl || !program) return;
     const newer = await newerPiThan(program, harness.spec.environment, this.config.piReleaseUrl);
     if (!newer || !this.store.hasConversation(conversationId)) return;
-    if (this.runtime(conversationId).running || hasBegun(this.store.listEvents(conversationId))) return;
+    const events = this.store.listEvents(conversationId);
+    if (this.runtime(conversationId).running || hasBegun(events)) return;
     const shell = commandShell(loginShell, profileEnvironment(this.profileOf(this.get(conversationId))));
-    this.append(conversationId, { type: "update-available", harness: "pi", ...newer, command: shellInvocation(shell, [program, "update"]) });
+    const command = shellInvocation(shell, [program, "update"]);
+    if (events.some(({ event }) => event.type === "update-available" && event.harness === "pi" && event.command === command)) return;
+    this.append(conversationId, { type: "update-available", harness: "pi", ...newer, command });
   }
 
   /**
@@ -4059,6 +4077,16 @@ export class ConversationService {
     return this.sandboxOrRoomMode(conversation) ?? this.profileModeFor(conversation, profile) ?? sandboxDefault;
   }
 
+  /** Saved choices that the profile's own starting mode or effort is not about to replace on this session. */
+  private unoverriddenChoices(conversationId: string, chosen: acp.SessionConfigOption[]) {
+    const conversation = this.get(conversationId);
+    const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
+    const replacesMode = Boolean(conversation.sideChatOf) || Boolean(this.startingModeOf(conversation, profile) && conversation.configOptions.some(({ category }) => category === "mode"));
+    const effortOption = conversation.configOptions.find(({ category }) => category === "thought_level");
+    const replacesEffort = Boolean(profile?.effort && effortOption && offersValue(effortOption, profile.effort));
+    return chosen.filter(({ category }) => !(replacesMode && category === "mode") && !(replacesEffort && category === "thought_level"));
+  }
+
   /** A resumed or replacement session starts from the agent's defaults, so re-apply what the user had chosen. */
   private async restoreConfigChoices(conversationId: string, sessionId: string, chosen: acp.SessionConfigOption[]) {
     for (const option of chosen) {
@@ -4073,15 +4101,22 @@ export class ConversationService {
    * out on them, though for no longer than `startChoicesTimeoutMs` in all. One that replaces a session started under
    * another setup, in a sandbox or out of one, takes its starting mode rather than the mode that session had.
    */
-  private async applyNewSessionChoices(conversation: Conversation, sessionId: string, { isFirstSession, setupKept }: { isFirstSession: boolean; setupKept: boolean }) {
+  private async applyNewSessionChoices(
+    conversation: Conversation,
+    sessionId: string,
+    { applyingProfile, setupKept, toRestore }: { applyingProfile: boolean; setupKept: boolean; toRestore: acp.SessionConfigOption[] },
+  ) {
     const { id } = conversation;
     const test = this.onUsersOwnSetup(conversation) ? this.config.testModelOverride : {};
     const chosen = this.runtime(id).startChoices ?? {};
     const holdUntil = Date.now() + this.startChoicesTimeoutMs;
-    if (isFirstSession) await this.applyProfileModel(id, sessionId, holdUntil);
+    await this.restoreConfigChoices(id, sessionId, toRestore.filter(({ category }) => category === "model"));
+    if (applyingProfile) await this.applyProfileModel(id, sessionId, holdUntil);
     if (test.model) await this.trySetConfigOption(id, sessionId, "model", test.model);
     if (chosen.model) await this.applyChosenModel(id, sessionId, chosen.model, holdUntil);
-    if (isFirstSession) await this.applyProfileChoices(id, sessionId);
+    const rest = toRestore.filter(({ category }) => category !== "model");
+    await this.restoreConfigChoices(id, sessionId, applyingProfile ? this.unoverriddenChoices(id, rest) : rest);
+    if (applyingProfile) await this.applyProfileChoices(id, sessionId);
     else if (!setupKept) await this.applyStartingMode(id, sessionId);
     if (test.effort) await this.trySetConfigOption(id, sessionId, "effort", test.effort);
     if (chosen.effort) await this.applyChosenEffort(id, sessionId, chosen.effort, holdUntil);

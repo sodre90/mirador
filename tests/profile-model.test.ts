@@ -77,7 +77,16 @@ function hostOnProfile({ model = null, effort = null }: { model?: string | null;
   const asStartChoices = (choices: { model?: string }) => {
     (conversations as unknown as { runtime(id: string): { startChoices?: unknown } }).runtime(conversation.id).startChoices = choices;
   };
-  return { conversations, heard, problems, asStartChoices, conversationId: conversation.id };
+  const addProfile = (id: string, choices: { model?: string | null; effort?: string | null } = {}) => {
+    store.saveProfile({ id, name: id, harness: "opencode", environment: "", prelaunch: "", model: choices.model ?? null, mode: null, effort: choices.effort ?? null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
+    const next = agentStartingOn("default", "medium");
+    (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(id, next.agent);
+    return next.heard;
+  };
+  const settled = async () => {
+    await (conversations as unknown as { runtime(id: string): { sessionId?: Promise<unknown> } }).runtime(conversation.id).sessionId;
+  };
+  return { conversations, heard, problems, asStartChoices, addProfile, settled, conversationId: conversation.id };
 }
 
 test("a conversation that starts on a profile naming a model takes it before its first message goes out", async () => {
@@ -120,4 +129,23 @@ test("a model the profile named for its whole conversation goes under the one a 
   await conversations.send(conversationId, "go");
 
   expect(heard).toEqual(["set model to opus", "set model to sonnet", "prompt on sonnet at medium"]);
+});
+
+test("switching to a profile with an unoffered model reports the problem once and sets the new profile's effort without flashing the old one first", async () => {
+  const { conversations, problems, addProfile, settled, conversationId } = hostOnProfile({ model: "opus", effort: "high" });
+  await settled();
+  const heardOnSecond = addProfile("p2", { model: "gpt-9", effort: "low" });
+  const heardOnThird = addProfile("p3", { effort: "max" });
+
+  await conversations.setProfile(conversationId, "p2");
+  await settled();
+
+  expect(problems()).toEqual(["could-not-set-option"]);
+  expect(heardOnSecond).toEqual(["set effort to low"]);
+
+  await conversations.setProfile(conversationId, "p3");
+  await settled();
+
+  expect(heardOnThird).toEqual(["set effort to low"]);
+  expect(problems()).toEqual(["could-not-set-option"]);
 });

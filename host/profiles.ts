@@ -158,6 +158,7 @@ export class ProfileService {
     this.store.saveProfile(profile);
     const launchChanged = existing && (existing.environment !== profile.environment || existing.prelaunch !== profile.prelaunch);
     if (launchChanged) this.conversations.restartProfile(profile.id);
+    else if (existing && existing.model !== profile.model) this.conversations.restartProfile(profile.id, { sandboxOnly: true });
     if (existing) this.savedOver(existing, profile);
     this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
     if (!existing) this.broadcastWorkspaces(giveEveryWorkspaceAProfile(this.store));

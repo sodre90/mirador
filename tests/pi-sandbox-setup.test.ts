@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { environmentInVm, KEY_PLACEHOLDER, PI_IN_VM } from "../host/sandbox/agent-environment.ts";
 import { secretsOf } from "../host/sandbox/model-proxy.ts";
 import { BUN_FOLDER_IN_VM, NODE_FOLDER_IN_VM, NODE_IN_VM } from "../host/sandbox/tools-folder.ts";
-import { piConfigValue, piSandboxSetupOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
+import { piConfigValue, piSandboxSetupFor, piSandboxSetupOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
+import { NO_ENVIRONMENT_CHOICES } from "../shared/room-agent-setup.ts";
+import type { Profile } from "../shared/model.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const GATEWAY_KEY = "gw-key-of-the-gateway-4321";
@@ -26,14 +28,14 @@ const gatewayFiles = (provider: Record<string, unknown> = {}, settings: Record<s
   auth,
 });
 
-const throughProxy = (files: PiAgentFiles, environment: Record<string, string> = ENVIRONMENT) => {
-  const setup = piSandboxSetupOf(files, environment);
+const throughProxy = (files: PiAgentFiles, environment: Record<string, string> = ENVIRONMENT, profileModel: string | null = null) => {
+  const setup = piSandboxSetupOf(files, environment, profileModel);
   if ("elsewhere" in setup) throw new Error(`the proxy can't stand in: ${setup.elsewhere}`);
   return setup;
 };
 
-const elsewhereOf = (files: PiAgentFiles, environment: Record<string, string> = ENVIRONMENT) => {
-  const setup = piSandboxSetupOf(files, environment);
+const elsewhereOf = (files: PiAgentFiles, environment: Record<string, string> = ENVIRONMENT, profileModel: string | null = null) => {
+  const setup = piSandboxSetupOf(files, environment, profileModel);
   return "elsewhere" in setup ? setup.elsewhere : null;
 };
 
@@ -153,6 +155,86 @@ describe("how pi reaches its default model from a sandbox", () => {
     expect(elsewhereOf(gatewayFiles(), {})).toBe("no-key");
     expect(elsewhereOf(gatewayFiles({ apiKey: "$EMPTY" }))).toBe("no-key");
     expect(elsewhereOf(gatewayFiles({ headers: { "X-Team": "${MISSING}" } }))).toBe("no-key");
+  });
+
+  test("the profile's chosen model wins over settings.json's default, picks that provider and its auth.json key, and works without settings.json", () => {
+    const sandboxModels = [{ id: "gpt-6.1-sol" }, { id: "gpt-6.2-sol", name: "GPT 6.2 Sol" }];
+    const files: PiAgentFiles = {
+      models: {
+        providers: {
+          gateway: { baseUrl: "https://llm-gateway.example/v1", api: "openai-responses", apiKey: "${LLM_GATEWAY_KEY}", models: [gatewayModel] },
+          sandbox: { baseUrl: "https://sandbox-gateway.example/v1", api: "openai-responses", models: sandboxModels },
+        },
+      },
+      settings: { defaultProvider: "gateway", defaultModel: "gpt-6.1", defaultThinkingLevel: "high" },
+      auth: { sandbox: { type: "api_key", key: "sandbox-auth-key-9876" } },
+    };
+
+    const { route, inVm, keyVariables } = throughProxy(files, ENVIRONMENT, "sandbox/gpt-6.2-sol");
+    expect(route).toEqual({
+      upstream: "https://sandbox-gateway.example/v1",
+      api: "openai-responses",
+      key: "sandbox-auth-key-9876",
+      keyHeader: "authorization",
+      headers: [],
+      models: { families: [], ids: ["gpt-6.1-sol", "gpt-6.2-sol"] },
+    });
+    expect(keyVariables).toEqual([]);
+    expect(inVm.providerId).toBe("sandbox");
+    expect(inVm.provider).toEqual({ api: "openai-responses", models: sandboxModels });
+    expect(inVm.settings).toEqual({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol", defaultThinkingLevel: "high" });
+
+    const withoutSettings = throughProxy({ ...files, settings: null }, ENVIRONMENT, "sandbox/gpt-6.2-sol");
+    expect(withoutSettings.inVm.providerId).toBe("sandbox");
+    expect(withoutSettings.inVm.settings).toEqual({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol" });
+
+    const bareModel = throughProxy(files, ENVIRONMENT, "gpt-6.2-sol");
+    expect(bareModel.inVm.providerId).toBe("sandbox");
+    expect(bareModel.inVm.settings).toMatchObject({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol" });
+
+    expect(elsewhereOf(files, ENVIRONMENT, "anthropic/claude-opus-5")).toBe("built-in-provider");
+    expect(elsewhereOf(files, ENVIRONMENT, "sandbox/missing")).toBe("built-in-provider");
+    expect(elsewhereOf(files, ENVIRONMENT, "missing")).toBe("built-in-provider");
+  });
+
+  test("piSandboxSetupFor reads the profile's model from its PI_CODING_AGENT_DIR over settings.json's default", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-profile-model-"));
+    try {
+      writeFileSync(
+        join(dir, "models.json"),
+        JSON.stringify({
+          providers: {
+            gateway: { baseUrl: "https://llm-gateway.example/v1", api: "openai-responses", apiKey: "gw-key-12345678", models: [gatewayModel] },
+            sandbox: { baseUrl: "https://sandbox-gateway.example/v1", api: "openai-responses", models: [{ id: "gpt-6.2-sol" }] },
+          },
+        }),
+      );
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: "gateway", defaultModel: "gpt-6.1" }));
+      writeFileSync(join(dir, "auth.json"), JSON.stringify({ sandbox: { type: "api_key", key: "sandbox-key-12345678" } }));
+      const profile: Profile = {
+        id: "p1",
+        name: "Pi Sandbox GPT",
+        harness: "pi",
+        environment: `PI_CODING_AGENT_DIR=${dir}`,
+        prelaunch: "",
+        model: "sandbox/gpt-6.2-sol",
+        mode: null,
+        effort: "xhigh",
+        bypassPermissions: false,
+        askMode: "wait",
+        color: null,
+        pluginsOff: [],
+        createdAt: 1,
+      };
+
+      const setup = piSandboxSetupFor(profile, NO_ENVIRONMENT_CHOICES);
+      if ("elsewhere" in setup) throw new Error(`unexpected elsewhere: ${setup.elsewhere}`);
+      expect(setup.inVm.providerId).toBe("sandbox");
+      expect(setup.inVm.settings).toEqual({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol" });
+      expect(setup.route).toMatchObject({ upstream: "https://sandbox-gateway.example/v1", key: "sandbox-key-12345678", models: { ids: ["gpt-6.2-sol"] } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

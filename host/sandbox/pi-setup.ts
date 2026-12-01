@@ -128,32 +128,75 @@ const isWebAddress = (value: unknown): value is string => typeof value === "stri
 
 const isStoodInFor = (api: unknown): api is ModelApi => STOOD_IN_FOR.includes(api as ModelApi);
 
-/**
- * How pi with these files and this environment reaches its default model through the model proxy, or why the proxy
- * can't stand in for it: the model has to be one of a models.json provider's, on an API the proxy speaks, with a key of
- * its own. The VM's pi gets only that provider's models that go the default model's way.
- */
-export function piSandboxSetupOf({ models, settings, auth }: PiAgentFiles, environment: Record<string, string>): PiSandboxSetup {
-  const { defaultProvider, defaultModel } = isNamed(settings) ? settings : {};
+const providerModelsOf = (provider: Named | null) => (Array.isArray(provider?.models) ? provider.models.filter(isNamed) : []);
+
+/** The profile's chosen model (`provider/id` or bare `id`) over settings.json's defaultProvider and defaultModel. */
+function chosenPiModel(
+  providers: Named | null,
+  settings: Named | null,
+  profileModel: string | null,
+): { providerId: string; provider: Named; providerModels: Named[]; chosen: Named; modelId: string } | { elsewhere: PiModelElsewhere } {
+  const fromProfile = profileModel?.trim() || null;
+  const pick = (providerId: string, modelId: string) => {
+    const provider = namedIn(providers, providerId);
+    const providerModels = providerModelsOf(provider);
+    const chosen = providerModels.find(({ id }) => id === modelId);
+    return provider && chosen ? { providerId, provider, providerModels, chosen, modelId } : { elsewhere: "built-in-provider" as const };
+  };
+  if (fromProfile !== null) {
+    const slash = fromProfile.indexOf("/");
+    if (slash !== -1) {
+      const providerId = fromProfile.slice(0, slash);
+      const modelId = fromProfile.slice(slash + 1);
+      return providerId && modelId ? pick(providerId, modelId) : { elsewhere: "built-in-provider" };
+    }
+    const defaultProvider = typeof settings?.defaultProvider === "string" ? settings.defaultProvider : null;
+    if (defaultProvider) {
+      const fromDefault = pick(defaultProvider, fromProfile);
+      if (!("elsewhere" in fromDefault)) return fromDefault;
+    }
+    for (const [providerId, value] of Object.entries(providers ?? {})) {
+      if (!isNamed(value)) continue;
+      const providerModels = providerModelsOf(value);
+      const chosen = providerModels.find(({ id }) => id === fromProfile);
+      if (chosen) return { providerId, provider: value, providerModels, chosen, modelId: fromProfile };
+    }
+    return { elsewhere: "built-in-provider" };
+  }
+  const { defaultProvider, defaultModel } = settings ?? {};
   if (typeof defaultProvider !== "string" || typeof defaultModel !== "string") return { elsewhere: "no-default-model" };
-  const provider = namedIn(namedIn(models, "providers"), defaultProvider);
-  const providerModels = Array.isArray(provider?.models) ? provider.models.filter(isNamed) : [];
-  const chosen = providerModels.find(({ id }) => id === defaultModel);
-  if (!provider || !chosen) return { elsewhere: "built-in-provider" };
+  return pick(defaultProvider, defaultModel);
+}
+
+/**
+ * How pi with these files and this environment reaches its model (the profile's choice, else settings.json's default)
+ * through the model proxy, or why the proxy can't stand in for it: the model has to be one of a models.json provider's,
+ * on an API the proxy speaks, with a key of its own. The VM's pi gets only that provider's models that go its way.
+ */
+export function piSandboxSetupOf(
+  { models, settings, auth }: PiAgentFiles,
+  environment: Record<string, string>,
+  profileModel: string | null = null,
+): PiSandboxSetup {
+  const settingsObject = isNamed(settings) ? settings : null;
+  const picked = chosenPiModel(namedIn(models, "providers"), settingsObject, profileModel);
+  if ("elsewhere" in picked) return picked;
+  const { providerId, provider, providerModels, chosen, modelId } = picked;
   const api = apiOf(provider, chosen);
   const upstream = addressOf(provider, chosen);
   if (!isStoodInFor(api) || !isWebAddress(upstream) || chosen.headers !== undefined) return { elsewhere: "unsupported-provider" };
-  const credential = namedIn(auth, defaultProvider);
+  const credential = namedIn(auth, providerId);
   const keyEnvironment = { ...environment, ...ownEnvironmentOf(credential) };
   const key = keyOf(provider, credential, keyEnvironment);
   if ("elsewhere" in key) return key;
   const headers = headersOf(provider, keyEnvironment);
   if ("elsewhere" in headers) return headers;
   const modelsInVm = providerModels.filter(goesTheWayOf(provider, chosen));
+  const keptSettings = settingsObject ? Object.fromEntries(Object.entries(settingsObject).filter(([name]) => MODEL_SETTINGS.includes(name))) : {};
   const inVm: PiModelInVm = {
-    providerId: defaultProvider,
+    providerId,
     provider: { ...without(provider, KEPT_OF_THE_PROVIDER), api, models: modelsInVm.map((model) => without(model, KEPT_OF_A_MODEL)) },
-    settings: Object.fromEntries(Object.entries(settings as Named).filter(([name]) => MODEL_SETTINGS.includes(name))),
+    settings: { ...keptSettings, defaultProvider: providerId, defaultModel: modelId },
   };
   const keyHeader = keyHeaderFor(api, provider.authHeader);
   const allowed = { families: [], ids: modelsInVm.flatMap(({ id }) => (typeof id === "string" ? [id] : [])) };
@@ -196,8 +239,8 @@ function keyEnvironmentOf(profile: Profile, { variables }: EnvironmentChoices) {
   }
 }
 
-/** How a pi profile's agent reaches its default model through the model proxy, as its room or workspace gives it its environment. */
+/** How a pi profile's agent reaches its model through the model proxy, as its room or workspace gives it its environment. */
 export function piSandboxSetupFor(profile: Profile, choices: EnvironmentChoices): PiSandboxSetup {
   const environment = keyEnvironmentOf(profile, choices);
-  return piSandboxSetupOf(piAgentFilesIn(piAgentFolderOf(environment)), environment);
+  return piSandboxSetupOf(piAgentFilesIn(piAgentFolderOf(environment)), environment, profile.model);
 }
