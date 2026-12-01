@@ -94,6 +94,15 @@ test("a background task the agent started shows with its output and Stop above t
     await expect(tasks).toHaveCount(0);
   });
 
+  await test.step("Clear finished shows from one finished task", async () => {
+    await sendMessage(page, "ASYNC TASK DONE");
+    await waitForTurnToEnd(page);
+    await expect(row).toContainText("Completed:");
+    await expect(tasks.getByRole("button", { name: "Clear finished" })).toBeVisible();
+    await tasks.getByRole("button", { name: "Dismiss" }).click();
+    await expect(tasks).toHaveCount(0);
+  });
+
   await test.step("Clear finished dismisses all finished tasks at once", async () => {
     await sendMessage(page, "ASYNC TASK DONE");
     await waitForTurnToEnd(page);
@@ -121,6 +130,50 @@ test("a background task the agent started shows with its output and Stop above t
     expect(await height()).toBeGreaterThan(lineHeight * 3);
     await row.getByRole("button", { name: "Dismiss" }).click();
     await expect(tasks).toHaveCount(0);
+  });
+
+  await test.step("a very wordy summary keeps the list, Clear finished and the message box on a small screen, closed and opened", async () => {
+    await page.setViewportSize({ width: 390, height: 600 });
+    const sidebarToggle = page.locator("button.toggle-sidebar").first();
+    if (await page.locator(".sidebar").isVisible()) await sidebarToggle.click();
+    await expect(page.locator(".sidebar")).toHaveCount(0);
+    const canvasToggle = page.locator("button.toggle-canvas").first();
+    const canvasWasShown = await page.locator(".canvas-panel:visible").count();
+    if (canvasWasShown) await canvasToggle.click();
+    await expect(page.locator(".canvas-panel:visible")).toHaveCount(0);
+    await sendMessage(page, "ASYNC TASK WORDY");
+    await waitForTurnToEnd(page);
+    await expect(row).toContainText("Completed:");
+    const list = tasks.locator("ul");
+    const clearButton = tasks.getByRole("button", { name: "Clear finished" });
+    const composer = page.locator(".composer:visible textarea");
+    const boxOf = async (locator: typeof list) => (await locator.boundingBox())!;
+    const expectItAllInView = async () => {
+      await expect(list).toBeInViewport();
+      const listBox = await boxOf(list);
+      expect(listBox.y, "the list starts inside the screen").toBeGreaterThanOrEqual(0);
+      expect(listBox.y + listBox.height, "the list ends inside the screen").toBeLessThanOrEqual(600);
+      await expect(clearButton, "one finished task is enough to show Clear finished").toBeInViewport({ ratio: 1 });
+      const clearBox = await boxOf(clearButton);
+      expect(clearBox.y, "Clear finished is below the list").toBeGreaterThanOrEqual(listBox.y + listBox.height);
+      expect(clearBox.x - listBox.x, "Clear finished is at the left").toBeLessThan(listBox.width / 4);
+      await expect(composer).toBeInViewport();
+    };
+    await test.step("closed", expectItAllInView);
+    await test.step("opened", async () => {
+      await row.getByRole("button", { name: "sleep 30" }).click();
+      await expect(row.locator(".async-task-output")).toBeVisible();
+      await expectItAllInView();
+      await expect(row.getByRole("button", { name: "Dismiss" }), "Dismiss stays reachable in the open row").toBeInViewport();
+    });
+    await test.step("Clear finished removes the task", async () => {
+      await clearButton.click();
+      await expect(tasks).toHaveCount(0);
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await sidebarToggle.click();
+    await expect(page.locator(".sidebar")).toBeVisible();
+    if (canvasWasShown) await canvasToggle.click();
   });
 
   await test.step("a Stop the agent fails on says why, and the task keeps running with its Stop", async () => {

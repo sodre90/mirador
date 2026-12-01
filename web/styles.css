@@ -6862,7 +6862,6 @@ button.plugin-chip:focus-visible {
   cursor: pointer;
 }
 
-.async-tasks-header,
 .delegated-tasks-header {
   display: flex;
   justify-content: flex-end;
@@ -6870,7 +6869,23 @@ button.plugin-chip:focus-visible {
   font-size: calc(11.5px * var(--font-scale));
 }
 
+.async-tasks-footer {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 2px 6px;
+  font-size: calc(11.5px * var(--font-scale));
+}
+
+@media (hover: none) {
+  .async-tasks-footer button.link {
+    min-height: 2.75em;
+  }
+}
+
 .async-tasks ul {
+  max-height: min(18em, 35vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0 0 6px;
   padding: 0;
   list-style: none;
@@ -6922,10 +6937,29 @@ button.plugin-chip:focus-visible {
 
 .async-tasks button.async-task-description[aria-expanded="true"] {
   white-space: pre-wrap;
+  max-height: 14em;
+  overflow-y: auto;
 }
 
 .async-task-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
   color: var(--muted);
+}
+
+.async-task-text:has(.async-task-description[aria-expanded="true"]) .async-task-summary {
+  display: block;
+  max-height: 14em;
+  overflow-y: auto;
+}
+
+.async-tasks li > button.async-task-action {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
 }
 
 .async-task-output {

@@ -1651,11 +1651,17 @@ const asyncTaskStateLabels: Record<AsyncTaskState, string> = words.tasks.state;
 const isFinishedTask = (task: AsyncTask) => task.state === "completed" || task.state === "failed" || task.state === "stopped" || !task.canStop;
 
 function BackgroundTasks({ conversationId, tasks }: { conversationId: string; tasks: AsyncTask[] }) {
-  const finishedTasks = tasks.filter(isFinishedTask);
   return (
     <section className="async-tasks" aria-label={words.tasks.label}>
-      {finishedTasks.length >= 2 && (
-        <header className="async-tasks-header">
+      <ul>
+        {tasks.map((task) => (
+          <li key={task.id}>
+            <AsyncTaskRow conversationId={conversationId} task={task} />
+          </li>
+        ))}
+      </ul>
+      {tasks.some(isFinishedTask) && (
+        <footer className="async-tasks-footer">
           <button
             type="button"
             className="link"
@@ -1664,15 +1670,8 @@ function BackgroundTasks({ conversationId, tasks }: { conversationId: string; ta
           >
             {words.tasks.clearFinished}
           </button>
-        </header>
+        </footer>
       )}
-      <ul>
-        {tasks.map((task) => (
-          <li key={task.id}>
-            <AsyncTaskRow conversationId={conversationId} task={task} />
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
@@ -1717,13 +1716,17 @@ function AsyncTaskRow({ conversationId, task }: { conversationId: string; task: 
           </button>
           <span>{words.tasks.forDuration(formatDuration(now - task.since))}</span>
         </span>
-        {task.summary && task.summary !== task.description && <span className="async-task-summary">{task.summary}</span>}
-        {open && <pre className="async-task-output">{output ?? words.tasks.noOutputYet}</pre>}
+        {task.summary && task.summary !== task.description && (
+          <span className="async-task-summary" tabIndex={open ? 0 : undefined}>
+            {task.summary}
+          </span>
+        )}
+        {open && <pre className="async-task-output" tabIndex={0}>{output ?? words.tasks.noOutputYet}</pre>}
       </div>
       {task.canStop && (
         <button
           type="button"
-          className="link"
+          className="link async-task-action"
           data-hint={hints.stopAsyncTask}
           onClick={() => connection.send({ type: "conversation.async-task.stop", conversationId, asyncTaskId: task.id })}
         >
@@ -1733,7 +1736,7 @@ function AsyncTaskRow({ conversationId, task }: { conversationId: string; task: 
       {isFinishedTask(task) && (
         <button
           type="button"
-          className="link"
+          className="link async-task-action"
           data-hint={hints.dismissAsyncTask}
           onClick={() => connection.send({ type: "conversation.async-task.dismiss", conversationId, asyncTaskId: task.id })}
         >
