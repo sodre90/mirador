@@ -922,10 +922,10 @@ export class ConversationService {
     choices: ConversationChoices = {},
     worktree?: ConversationWorktree,
     writtenBy: WrittenBy = {},
-    inSandbox?: true,
+    inSandbox?: boolean,
   ): Conversation {
     const givenTitle = titleFrom(title ?? "");
-    const sandboxed = !worktree && (inSandbox === true || this.existingWorkspace(workspaceId).sandbox.on) ? ({ inSandbox: true } as const) : {};
+    const sandboxed = !worktree && (inSandbox ?? this.existingWorkspace(workspaceId).sandbox.on) ? ({ inSandbox: true } as const) : {};
     const conversation = this.insertConversation(workspaceId, launch, givenTitle || UNTITLED, givenTitle !== "", worktree, undefined, sandboxed);
     if (choices.model || choices.effort) this.runtime(conversation.id).startChoices = choices;
     const opened = this.ensureSession(conversation.id);
@@ -1001,7 +1001,7 @@ export class ConversationService {
     const caller = this.callerThatMayStart(callerId);
     const profile = profileNamed(this.store, profileName);
     const workspace = this.existingWorkspace(caller.workspaceId);
-    if (caller.inSandbox || workspace.sandbox.on) throw new Error("This workspace runs its agents in a sandbox, which sees only the workspace's folder and no worktree: start the conversation beside you instead.");
+    if (this.sandboxOf(caller) !== null) throw new Error("This conversation runs in a sandbox, which sees only the workspace's folder and no worktree: start the conversation beside you instead.");
     const worktree = await this.worktrees.plan(workspace, { from });
     const conversation = this.createFor(caller, plugin, profile, title, choices, worktree);
     this.ensureSession(conversation.id)
@@ -1020,9 +1020,9 @@ export class ConversationService {
     return caller;
   }
 
-  /** A conversation that works for the caller, which hears through the plugin how its work ended. */
+  /** A conversation that works for the caller, which hears through the plugin how its work ended, running in the sandbox when and only when the caller does. */
   private createFor(caller: Conversation, plugin: string, profile: Profile, title?: string, choices?: ConversationChoices, worktree?: ConversationWorktree) {
-    const conversation = this.create(caller.workspaceId, { harness: profile.harness, profileId: profile.id }, undefined, title, choices, worktree, {}, caller.inSandbox);
+    const conversation = this.create(caller.workspaceId, { harness: profile.harness, profileId: profile.id }, undefined, title, choices, worktree, {}, this.sandboxOf(caller) !== null);
     this.store.recordStartedBy(conversation.id, { conversationId: caller.id, plugin });
     if (caller.bypassPermissions) this.setBypassPermissions(conversation.id, true);
     return conversation;

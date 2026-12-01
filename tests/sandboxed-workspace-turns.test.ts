@@ -1091,3 +1091,83 @@ test("deleting the last sandboxed conversation while the workspace switch is off
   expect(leftBy).toEqual([ownerKey(workspaceSandbox("w1"))]);
   await conversations.shutdown();
 });
+
+test("a delegated conversation follows its caller into or out of the sandbox, rather than the workspace's default switch", async () => {
+  const { store, conversations, workspaceSandboxes } = sandboxedWorkspace(NO_SANDBOX);
+  inside(conversations).agentProcesses.set("builder", fakeAgent().agent);
+
+  const outsideCaller = conversations.create("w1", BUILDER);
+  await until(() => store.findConversation(outsideCaller.id)?.acpSessionId !== null);
+
+  await workspaceSandboxes.setSandbox("w1", SANDBOX_ON, false);
+  const fromOutside = conversations.startBeside(outsideCaller.id, "delegate", "Builder", "Check /tmp/notes");
+  expect(store.findConversation(fromOutside.id)!.inSandbox).toBeUndefined();
+
+  const insideCaller = conversations.create("w1", BUILDER);
+  expect(store.findConversation(insideCaller.id)!.inSandbox).toBe(true);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, false, false);
+  const fromInside = conversations.startBeside(insideCaller.id, "delegate", "Builder", "Check the repo");
+  expect(store.findConversation(fromInside.id)!.inSandbox).toBe(true);
+
+  await conversations.shutdown();
+});
+
+test("a room agent's delegate follows the room's sandbox: unsandboxed rooms delegate outside even when the workspace's sandbox is on, and sandboxed rooms stay sandboxed", async () => {
+  const { store, conversations } = sandboxedWorkspace(SANDBOX_ON);
+  inside(conversations).agentProcesses.set("builder", fakeAgent().agent);
+
+  store.insertRoom({
+    id: "r-open",
+    name: "Workshop",
+    workspaceId: "w1",
+    agents: [],
+    people: [],
+    permissions: DEFAULT_PERMISSION_PRESET,
+    peoplesTasksWait: true,
+    claudeSetup: ALL_OF_CLAUDE_SETUP,
+    agentsReadGuests: true,
+    membersBringAgents: true,
+    broughtAgentsFollowPermissions: false,
+    sandbox: NO_SANDBOX,
+    plugins: [],
+    createdAt: 1,
+  });
+  const openRoomCaller = store.insertConversation({
+    ...conversations.create("w2", BUILDER),
+    id: "room-open-caller",
+    workspaceId: "w1",
+    roomId: "r-open",
+    inSandbox: undefined,
+  });
+  const fromOpenRoom = conversations.startBeside(openRoomCaller.id, "delegate", "Builder", "Audit /tmp/workshop");
+  expect(store.findConversation(fromOpenRoom.id)!.inSandbox).toBeUndefined();
+
+  store.setWorkspaceSandbox("w1", NO_SANDBOX);
+  store.insertRoom({
+    id: "r-locked",
+    name: "Locked",
+    workspaceId: "w1",
+    agents: [],
+    people: [],
+    permissions: DEFAULT_PERMISSION_PRESET,
+    peoplesTasksWait: true,
+    claudeSetup: ALL_OF_CLAUDE_SETUP,
+    agentsReadGuests: true,
+    membersBringAgents: true,
+    broughtAgentsFollowPermissions: false,
+    sandbox: SANDBOX_ON,
+    plugins: [],
+    createdAt: 2,
+  });
+  const lockedRoomCaller = store.insertConversation({
+    ...openRoomCaller,
+    id: "room-locked-caller",
+    roomId: "r-locked",
+    inSandbox: undefined,
+  });
+  const fromLockedRoom = conversations.startBeside(lockedRoomCaller.id, "delegate", "Builder", "Check tests");
+  expect(store.findConversation(fromLockedRoom.id)!.inSandbox).toBe(true);
+  await expect(conversations.startInOwnWorktree(lockedRoomCaller.id, "race", "Builder", "Fix it")).rejects.toThrow("runs in a sandbox");
+
+  await conversations.shutdown();
+});
