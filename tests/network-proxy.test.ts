@@ -690,7 +690,7 @@ describe("a connection the owner could let through", () => {
     expect(stdout).not.toContain("407");
     expect(stdout).not.toContain("403");
     expect(proxy.told.letThrough.map(([{ asker, method, host }]) => [asker, method, host])).toEqual([["c-jvm", "CONNECT", "gradle.test"]]);
-  }, 15_000);
+  }, 60_000);
 });
 
 describe("what the owner is shown of a request", () => {

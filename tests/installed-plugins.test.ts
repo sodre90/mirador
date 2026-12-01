@@ -628,7 +628,7 @@ describe("adding, updating and removing plugins", () => {
     expect(offer).toMatchObject({ version: "1.0.0", release: "1.0.0", commit: firstRelease.commit, replaces: { folder: "counter", commits: [] } });
     await installed.install(offer.id);
     expect((await installed.list())[0]).toMatchObject({ version: "1.0.0", source: { release: "1.0.0" }, revokedBecause: null });
-    expect(readFileSync(join(plugins, "counter", "view.js"), "utf8")).toBe(readFileSync(join(COUNTER, "view.js"), "utf8"));
+    expect(readFileSync(join(plugins, "counter", "view.js"), "utf8")).toBe(counterViewAsCommitted());
     expect(await installed.news("counter")).toEqual(noNews);
   }, 60_000);
 

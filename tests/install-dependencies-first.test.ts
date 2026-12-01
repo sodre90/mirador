@@ -66,6 +66,19 @@ describe("installing dependencies before the host loads", () => {
     expect(readdirSync(join(tree, "node_modules"))).toEqual([]);
   });
 
+  test("a program compiled in the checkout starts there and installs nothing, though its own path is in Bun's file system", () => {
+    const tree = treeWhoseLockAsksForLocalDep();
+    writeFileSync(join(tree, "host/main.ts"), 'console.log("host started");\n');
+    writeFileSync(join(tree, "program.js"), 'console.log("program ran");\n');
+    expect(run(tree, ["build", "--compile", "program.js", "--outfile", "program"]).exitCode).toBe(0);
+
+    const program = Bun.spawnSync([join(tree, process.platform === "win32" ? "program.exe" : "program")], { cwd: tree, stdout: "pipe", stderr: "pipe" });
+
+    expect(program.stderr.toString()).toBe("");
+    expect(program.stdout.toString()).toContain("program ran");
+    expect(readdirSync(join(tree, "node_modules"))).toEqual([]);
+  }, 60_000);
+
   test("a tree that borrows another's node_modules leaves it alone", () => {
     const tree = treeWhoseLockAsksForLocalDep();
     const borrowed = mkdtempSync(join(tmpdir(), "mirador-borrowed-node-modules-"));

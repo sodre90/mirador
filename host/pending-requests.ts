@@ -5,6 +5,7 @@ import type { AskItem, PendingAsk, PendingPermissionRequest } from "../shared/mo
 import type { AskedPermission } from "../shared/room-permissions.ts";
 import { notificationBody, titleIncludesDetail } from "../shared/system-notifications.ts";
 import { cutWithEllipsis } from "../shared/text-cut.ts";
+import { toPosix } from "./paths.ts";
 
 /** As much of a command as a list of waiting conversations shows; the conversation has all of it. */
 const COMMAND_SHOWN = 500;
@@ -64,7 +65,7 @@ export function pendingAsk(item: AskItem): PendingAsk {
 function relativeToWorkspace(filePath: string, workspacePath: string | undefined) {
   if (!workspacePath) return filePath;
   const rel = relative(workspacePath, filePath);
-  return rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? rel : filePath;
+  return rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? toPosix(rel) : filePath;
 }
 
 /** Detail text for a permission notification when the tool's title doesn't already carry it. */

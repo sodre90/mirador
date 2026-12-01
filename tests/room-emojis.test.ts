@@ -26,7 +26,15 @@ const makeTempDir = () => {
   return dir;
 };
 
+const stores: Store[] = [];
+const storeIn = (dir: string) => {
+  const store = new Store(join(dir, "state.sqlite"));
+  stores.push(store);
+  return store;
+};
+
 afterEach(() => {
+  stores.splice(0).forEach((store) => store.close());
   while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
 });
 
@@ -58,7 +66,7 @@ describe("RoomEmojiStore", () => {
 describe("room reactions and custom emojis in store and RoomService", () => {
   function setupRoom() {
     const dir = makeTempDir();
-    const store = new Store(join(dir, "state.sqlite"));
+    const store = storeIn(dir);
     const hub = new Hub();
     const emojiStore = new RoomEmojiStore(join(dir, "room-emojis"));
     const ownerId = store.ownerId();

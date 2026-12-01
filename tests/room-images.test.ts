@@ -72,7 +72,15 @@ const tempDir = () => {
   return dir;
 };
 
+const stores: Store[] = [];
+const storeIn = (dir: string) => {
+  const store = new Store(join(dir, "state.sqlite"));
+  stores.push(store);
+  return store;
+};
+
 afterEach(() => {
+  stores.splice(0).forEach((store) => store.close());
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
@@ -138,7 +146,7 @@ describe("room image store and helpers", () => {
 
   test("RoomService persists images, copies unseen catch-up images to tagged agents, discards only unused images, and cleans up on delete", async () => {
     const dir = tempDir();
-    const store = new Store(join(dir, "state.sqlite"));
+    const store = storeIn(dir);
     const hub = new Hub();
     const roomImages = new RoomImageStore(join(dir, "room-images"));
     const conversationImages = new ImageStore(join(dir, "images"));
@@ -223,7 +231,7 @@ describe("room image store and helpers", () => {
 
   test("BroughtAgents downloads room images from the remote host and passes them to the brought conversation", async () => {
     const dir = tempDir();
-    const store = new Store(join(dir, "state.sqlite"));
+    const store = storeIn(dir);
     const conversationImages = new ImageStore(join(dir, "images"));
     const workspace = store.insertWorkspace({ id: crypto.randomUUID(), name: "repo", path: dir, defaultLaunch: { harness: "opencode", profileId: "p1" }, createdAt: Date.now() });
     const profile = makeProfile("p1", "Helper");
