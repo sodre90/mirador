@@ -73,7 +73,7 @@ test("an approver who joined from their own Mirador is told there once that a re
     const strip = frame.locator(".room-timeline ~ .room-approvals");
     await expect(strip.locator(".room-approval-detail")).toHaveText("ls");
     await strip.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(page.locator(".room-timeline .room-entry .message.agent")).toHaveText(["Run ls: allow"]);
+    await expect(page.locator(".room-timeline .room-entry .room-thread-summary")).toContainText("Run ls: allow");
     await roomCard(visitor, "Own room").click();
     await expect(joinedCard(visitor).locator(".waiting-pill")).toHaveCount(0);
     expect(await notificationsShown(visitor)).toHaveLength(1);

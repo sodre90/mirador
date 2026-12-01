@@ -70,7 +70,6 @@ test("each opencode conversation on one agent gets its own canvas calls, and its
 });
 
 const roomComposer = (page: Page, room: string) => page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });
-const roomAnswerSaying = (page: Page, text: string) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".message.agent", { hasText: text }) });
 
 /** The canvas tools offered with the conversation's request that holds `marker`, by their own names. */
 const canvasToolsOfferedWith = (marker: string) =>
@@ -83,15 +82,17 @@ const canvasToolsOfferedWith = (marker: string) =>
 const openNewRoom = (page: Page, room: string) => createRoom(page, room, [PROFILE]);
 
 /** Tags the agent from the @ menu and puts `line` on a line of its own, the last of the prompt the scripted model reads. */
-async function tagInRoom(page: Page, room: string, line: string, answered = line) {
+async function tagInRoom(page: Page, room: string, line: string, answered?: string) {
   await roomComposer(page, room).fill(`@${PROFILE.slice(0, 2)}`);
   await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: `@${PROFILE}` }).click();
   await roomComposer(page, room).fill(`@${PROFILE}\n${line}`);
   await roomComposer(page, room).press("Enter");
-  await expect(roomAnswerSaying(page, answered).first()).toBeVisible({ timeout: 60_000 });
+  const summary = page.locator(".room-timeline .room-entry", { hasText: line }).last().locator(".room-thread-summary");
+  if (answered) await expect(summary).toContainText(answered, { timeout: 60_000 });
+  else await expect(summary).toBeVisible({ timeout: 60_000 });
 }
 
-const ROOM_TOOLS = ["ask", "room_history", "room_tag", "show"];
+const ROOM_TOOLS = ["ask", "room_history", "room_react", "room_tag", "show"];
 
 async function expectRoomKeepsItsTools(page: Page, room: string) {
   const marker = `tools of ${room}`;

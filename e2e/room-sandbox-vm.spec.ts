@@ -260,11 +260,14 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
   );
   await roomComposer(page).press("Enter");
   const turnFailed = page.locator(".room-timeline").getByText("The turn failed.");
-  await expect(page.locator(".room-timeline .room-entry .message.agent").or(turnFailed)).toBeVisible({ timeout: 10 * 60_000 });
+  const summary = page.locator(".room-timeline .room-entry .room-thread-summary").last();
+  await expect(summary.or(turnFailed)).toBeVisible({ timeout: 10 * 60_000 });
   await expect(turnFailed).toHaveCount(0);
   timings.turnSeconds = Math.round((Date.now() - turn) / 1000);
-  const answer = page.locator(".room-timeline .room-entry .message.agent").last();
+  await summary.locator(".room-thread-summary-main").click();
+  const answer = page.locator(".room-thread .message.agent").last();
   await expect(answer, "the agent listed the workspace").toContainText("README.md");
+  await page.locator(".room-thread").getByRole("button", { name: "Close thread" }).click();
   await expect(page.locator(".room-timeline .room-canvas-line"), "the agent reached the canvas through its relay").toContainText("On the canvas: 1 page");
 
   await test.step("the agent's file is written in the workspace on this Mac, and its config change is held", async () => {
@@ -467,7 +470,7 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
     await expect(repositoryRow.locator(".sandbox-folder-state")).toHaveText("");
     await settings.getByRole("button", { name: "Close" }).click();
 
-    const answers = page.locator(".room-timeline .room-entry .message.agent");
+    const answers = page.locator(".room-timeline .room-entry .room-thread-summary");
     const answersBefore = await answers.count();
     await roomComposer(page).fill("@Bu");
     await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
@@ -489,8 +492,11 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
 
     const turnFailed = page.locator(".room-timeline").getByText("The turn failed.");
     await expect(answers).toHaveCount(answersBefore + 1, { timeout: 10 * 60_000 });
-    await expect(answers.last()).toContainText("written on this Mac", { timeout: 10 * 60_000 });
-    await expect(answers.last(), "the agent remembers its first turn").toContainText("sandbox-note.txt");
+    await answers.last().locator(".room-thread-summary-main").click();
+    const reply = page.locator(".room-thread .message.agent").last();
+    await expect(reply).toContainText("written on this Mac", { timeout: 10 * 60_000 });
+    await expect(reply, "the agent remembers its first turn").toContainText("sandbox-note.txt");
+    await page.locator(".room-thread").getByRole("button", { name: "Close thread" }).click();
     await expect(turnFailed).toHaveCount(0);
     expect(sessionTranscripts()).toEqual([transcript]);
     const linesAfter = readFileSync(transcript!, "utf8").trim().split("\n").length;

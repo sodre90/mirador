@@ -50,7 +50,7 @@ const screenshot = async (page: Page, name: string) => {
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
 const agentChip = (page: Page) => page.locator(".room-header .agent-chip", { hasText: "Coder (Mia)" });
-const answersOfCoder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".author", { hasText: "Coder (Mia)" }) });
+const answersOfCoder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary", { hasText: "Coder (Mia)" }) });
 const accessCard = (page: Page) => page.locator("[data-workspace-access-asked]");
 const callCard = (page: Page) => page.locator("[data-workspace-call-asked]");
 const thread = (page: Page) => page.locator(".room-thread");
@@ -94,9 +94,9 @@ async function giveTask(words: string, calls: string) {
 }
 
 const openThreadOf = (page: Page, task: string) =>
-  page.locator(".room-timeline .room-entry", { hasText: task }).last().locator("+ .room-entry").getByRole("button", { name: "Open thread" }).click();
+  page.locator(".room-timeline .room-entry", { hasText: task }).last().locator(".room-thread-summary-main").click();
 
-const lastAnswer = (page: Page) => answersOfCoder(page).last().locator(".message.agent");
+const lastAnswer = (page: Page) => answersOfCoder(page).last().locator(".room-thread-summary-preview");
 
 async function makeProfile(page: Page, name: string, agent?: string) {
   const profiles = await createProfile(page, name, "", "", agent);
@@ -168,7 +168,9 @@ test("Ann lets it in, and it reads the room's workspace, changes a file and runs
     await giveTask("COUNT THE BEDS", 'CALL mcp__canvas__room_read {"path":"notes.txt"}');
     await expect(lastAnswer(ann)).toContainText("has not let you work in its workspace", { timeout: 60_000 });
     await expect(agentChip(ann)).toHaveAttribute("data-workspace-scope", "pending");
-    await expect(answersOfCoder(ann).last().locator('.author .workspace-scope-pill[data-workspace-scope="pending"]')).toHaveText("Waiting for room workspace");
+    await openThreadOf(ann, "COUNT THE BEDS");
+    await expect(thread(ann).locator('.room-entry .author .workspace-scope-pill[data-workspace-scope="pending"]')).toHaveText("Waiting for room workspace");
+    await thread(ann).getByRole("button", { name: "Close thread" }).click();
     await expect(mia.locator('.invited-room-bar .workspace-scope-pill[data-workspace-scope="room"]')).toHaveText("Room workspace");
   });
 
@@ -190,7 +192,9 @@ test("Ann lets it in, and it reads the room's workspace, changes a file and runs
     await ann.keyboard.press("Escape");
     await giveTask("READ THE NOTES", 'CALL mcp__canvas__room_read {"path":"notes.txt"}');
     await expect(lastAnswer(ann)).toContainText("Sow the beets", { timeout: 60_000 });
-    await expect(answersOfCoder(ann).last().locator('.author .workspace-scope-pill[data-workspace-scope="room"]')).toHaveText("Room workspace");
+    await openThreadOf(ann, "READ THE NOTES");
+    await expect(thread(ann).locator('.room-entry .author .workspace-scope-pill[data-workspace-scope="room"]')).toHaveText("Room workspace");
+    await thread(ann).getByRole("button", { name: "Close thread" }).click();
     await expect(callCard(ann)).toHaveCount(0);
   });
 

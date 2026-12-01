@@ -64,7 +64,7 @@ async function tagClaude(page: Page, rest: string) {
   await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Claude" }).click();
   await roomComposer(page).fill(`@Claude ${rest}`);
   await roomComposer(page).press("Enter");
-  await expect(page.locator(".room-timeline .room-entry .message.agent", { hasText: rest })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".room-timeline .room-entry", { hasText: rest }).last().locator(".room-thread-summary")).toBeVisible({ timeout: 60_000 });
 }
 
 /** What Claude Code sent the model for the message: its system prompt and the user's message with the context it adds, and the tools it offered. */

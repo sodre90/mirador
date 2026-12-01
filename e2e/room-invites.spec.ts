@@ -316,8 +316,8 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     const strip = page.locator(".room-timeline ~ .room-approvals");
     await expect(strip.locator(".room-approval-asker")).toHaveText("Dora (Member) gives Builder a task");
     await strip.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(roomMessages(page).last()).toHaveText("Seeds are in");
-    await expect(roomMessages(frame).last()).toHaveText("Seeds are in");
+    await expect(page.locator(".room-timeline .room-thread-summary").last()).toContainText("Seeds are in");
+    await expect(frame.locator(".room-timeline .room-thread-summary").last()).toContainText("Seeds are in");
   });
 
   await test.step("made a guest, the person can no longer tag the agent", async () => {

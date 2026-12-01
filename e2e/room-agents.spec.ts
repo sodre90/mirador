@@ -45,8 +45,8 @@ test.afterAll(async () => {
 
 const roomComposer = (page: Page, room: string) => page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });
 const roomEntries = (page: Page) => page.locator(".room-timeline .room-entry");
-const answersOf = (page: Page, agent: string) => roomEntries(page).filter({ has: page.locator(".author", { hasText: agent }) });
-const answerSaying = (page: Page, text: string) => roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: text }) });
+const answersOf = (page: Page, agent: string) => roomEntries(page).filter({ has: page.locator(".room-thread-summary", { hasText: agent }) });
+const answerSaying = (page: Page, text: string) => roomEntries(page).filter({ has: page.locator(".room-thread-summary", { hasText: text }) });
 const thread = (page: Page, agent: string) => page.getByRole("complementary", { name: `Thread of ${agent}` });
 /** The entries of the agent's own conversation in its thread, under the room messages that asked it. */
 const workInThread = (page: Page, agent: string) => thread(page, agent).locator(".room-thread-turn > .timeline-entry:not(.room-entry)");
@@ -128,8 +128,7 @@ test("a question asked in a room is voted on and confirmed there, its canvas onl
   rmSync(answersHeld());
   await expect(working).toHaveCount(0);
   const reply = answerSaying(page, "Going with Blue");
-  await expect(reply.locator(".room-quote")).toContainText("Which colour?");
-  await reply.getByRole("button", { name: "Open thread" }).click();
+  await expect(reply).toHaveCount(1);
   await expect(thread(page, "Builder").locator(".message.agent")).toHaveText([/The question is now showing/, "Going with Blue"]);
   await expect(thread(page, "Builder")).not.toContainText("Unrelated done");
   await expect(workInThread(page, "Builder").locator(".author").first()).toHaveText(/^Builder/);
@@ -173,17 +172,15 @@ test("an agent tags another with room_tag, which answers in the same thread havi
   await firstAnswer.getByRole("button", { name: "Open thread" }).click();
   const builderThread = thread(page, "Builder");
   await expect(builderThread).toBeVisible();
-  const followUpBox = builderThread.getByRole("textbox", { name: "Follow up with Builder…" });
-  await followUpBox.fill(canvasCall("room_tag", { agents: ["@reviewer"] }));
+  await builderThread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
+  const followUpBox = builderThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
+  await followUpBox.pressSequentially(canvasCall("room_tag", { agents: ["@reviewer"] }));
   await followUpBox.press("Enter");
   await builderThread.getByRole("button", { name: "Close thread" }).click();
 
-  const handedOver = answerSaying(page, "Your final answer of this turn will tag Reviewer.");
-  await expect(handedOver.locator(".room-tags-line")).toHaveText("Tagged Reviewer");
-  const reviewerAnswer = answersOf(page, "Reviewer");
-  await expect(reviewerAnswer.locator(".message.agent")).toHaveText("Noted.");
-  await expect(reviewerAnswer.locator(".room-quote")).toHaveCount(0);
-  await reviewerAnswer.getByRole("button", { name: "Open thread" }).click();
+  const handoverEntry = answerSaying(page, "Noted.");
+  await expect(handoverEntry).toHaveCount(1);
+  await handoverEntry.getByRole("button", { name: "Open thread" }).click();
   await expect(builderThread).toBeVisible();
   await expect(builderThread.locator(".message.user")).toContainText(["SAY First step done.", "room_tag"]);
   await expect(builderThread.locator(".room-tags-line")).toHaveText(["Tagged Reviewer"]);
@@ -196,13 +193,16 @@ test("an agent tags another with room_tag, which answers in the same thread havi
 test(`two agents tagging each other are stopped after ${AGENT_TAGGED_TURNS_AFTER_A_PERSON} turns, with a line saying so`, async ({ page }) => {
   await openNewRoom(page, "Rally");
   await tag(page, "Rally", "Builder", "PINGPONG Reviewer Builder");
-  const stopped = roomEntries(page).locator(".room-tags-dropped");
+  await expect(roomEntries(page).last().locator(".room-thread-summary")).toContainText(`${AGENT_TAGGED_TURNS_AFTER_A_PERSON + 2} messages`, { timeout: 20_000 });
+  await expect(page.locator(".room-active-dock")).toHaveCount(0);
+  await roomEntries(page).last().getByRole("button", { name: "Open thread" }).click();
+  const rallyThread = thread(page, "Builder");
+  const stopped = rallyThread.locator(".room-tags-dropped");
   await expect(stopped).toHaveText(
     `Not tagged: Reviewer. The agents were stopped, as they had tagged each other ${AGENT_TAGGED_TURNS_AFTER_A_PERSON} times since a person wrote. Tag one with @ to go on.`,
   );
-  await expect(roomEntries(page).locator(".message.agent")).toHaveCount(AGENT_TAGGED_TURNS_AFTER_A_PERSON + 1);
-  await expect(page.locator(".room-active-dock")).toHaveCount(0);
-  await expect(roomEntries(page).locator(".room-tags-line")).toHaveCount(AGENT_TAGGED_TURNS_AFTER_A_PERSON);
+  await expect(rallyThread.locator(".message.agent")).toHaveCount(AGENT_TAGGED_TURNS_AFTER_A_PERSON + 1);
+  await expect(rallyThread.locator(".room-tags-line")).toHaveCount(AGENT_TAGGED_TURNS_AFTER_A_PERSON);
 });
 
 test("an agent reads back older messages of the room with room_history", async ({ page }) => {
@@ -212,10 +212,13 @@ test("an agent reads back older messages of the room with room_history", async (
   await tag(page, "Archive", "Reviewer", "SAY Seen");
   await expect(answerSaying(page, "Seen")).toHaveCount(1);
   await tag(page, "Archive", "Reviewer", canvasCall("room_history", { before: 3, limit: 1 }));
-  const readBack = answersOf(page, "Reviewer").last();
-  await expect(readBack.locator(".message.agent")).toContainText("1 earlier message matches too: ask again with before 2.");
-  await expect(readBack.locator(".message.agent")).toContainText("The release is Friday");
-  await expect(readBack.locator(".message.agent")).not.toContainText("Morning all");
+  const readBackEntry = answersOf(page, "Reviewer").last();
+  await expect(readBackEntry.locator(".room-thread-summary")).toContainText("1 earlier message matches too");
+  await readBackEntry.getByRole("button", { name: "Open thread" }).click();
+  const readBack = thread(page, "Reviewer").locator(".message.agent");
+  await expect(readBack).toContainText("1 earlier message matches too: ask again with before 2.");
+  await expect(readBack).toContainText("The release is Friday");
+  await expect(readBack).not.toContainText("Morning all");
 });
 
 test("a new room's agent is found by name and set to a model there, which it answers on, and the owner changes it later in the room's settings and its bar", async ({ page }) => {
@@ -479,7 +482,8 @@ test("a thread opens at its latest, follows the agent's work from there, leaves 
 
   await openNewRoom(page, "Planks");
   await tag(page, "Planks", "Builder", `SAY ${longText("First coat")}`);
-  const answer = answerSaying(page, "First coat");
+  const answer = roomEntries(page).filter({ hasText: "First coat" });
+  await expect(answer.locator(".room-thread-summary")).toContainText("Every plank is measured twice.");
   await answer.getByRole("button", { name: "Open thread" }).click();
   await expectAtLatest("First coat");
 
@@ -525,7 +529,7 @@ test("a room follows its latest message, leaves a reader who scrolled up in plac
 
   await openNewRoom(page, "Nails");
   await tag(page, "Nails", "Builder", `SAY ${longText("First box")}`);
-  await expect(answerSaying(page, "First box")).toBeVisible();
+  await expect(roomEntries(page).filter({ hasText: "First box" }).locator(".room-thread-summary")).toContainText("Every nail is counted once.");
   await expectAtLatest();
 
   await test.step("an answer leaves a reader who scrolled up where they are", async () => {
@@ -535,7 +539,7 @@ test("a room follows its latest message, leaves a reader who scrolled up in plac
     await expectAtLatest();
     await scrollUp();
     writeFileSync(released, "");
-    await expect(answerSaying(page, "Second box")).toHaveCount(1);
+    await expect(roomEntries(page).filter({ hasText: "Second box" }).locator(".room-thread-summary")).toContainText("Every nail is counted once.");
     expect(await scrolledTo()).toBe(100);
   });
 
@@ -543,7 +547,7 @@ test("a room follows its latest message, leaves a reader who scrolled up in plac
     await jump.click();
     await expectAtLatest();
     await tag(page, "Nails", "Builder", `SAY ${longText("Third box")}`);
-    await expect(answerSaying(page, "Third box")).toBeVisible();
+    await expect(roomEntries(page).filter({ hasText: "Third box" }).locator(".room-thread-summary")).toContainText("Every nail is counted once.");
     await expectAtLatest();
   });
 

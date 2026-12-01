@@ -215,7 +215,7 @@ test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/G
     await roomComposer(page).pressSequentially("SAY Got your GIFs");
     await roomComposer(page).press("Enter");
 
-    const answer = page.locator(".room-timeline .room-entry").filter({ has: page.locator(".message.agent", { hasText: "Got your GIFs" }) });
+    const answer = page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary", { hasText: "Got your GIFs" }) });
     await expect(answer).toBeVisible();
     const prompt = recordedPrompts();
     expect(prompt).toContain("[GIF: happy cat]");

@@ -30,6 +30,7 @@ const pageView = (page: Page) => page.frameLocator(".canvas-panel:visible .canva
 const tabView = (page: Page) => page.frameLocator(".checklist:visible .canvas-frame.plugin iframe");
 const appView = (page: Page) => page.frameLocator(".canvas-panel:visible .app-view .canvas-frame.app iframe");
 const roomMessages = (page: Page) => page.locator(".room-timeline .room-entry .message");
+const roomAnswer = (page: Page, text: string) => page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: text });
 
 async function tagBuilder(page: Page, rest: string) {
   await roomComposer(page).fill("@Bu");
@@ -80,7 +81,7 @@ test("owner opts a canvas plugin into a room, host agent publishes shared items,
 
   await test.step("before opting in, the room agent has no board tools", async () => {
     await tagBuilder(page, " SAY Ready");
-    await expect(roomMessages(page)).toContainText(["Ready"]);
+    await expect(roomAnswer(page, "Ready")).toBeVisible();
     const convId = roomConversationId("Launch");
     expect(await listTools(convId)).not.toContain("show_card");
   });
@@ -135,7 +136,7 @@ test("owner opts a canvas plugin into a room, host agent publishes shared items,
     await pageView(miaPage).getByLabel("Question").fill("SAY Prompt from board");
     await pageView(miaPage).getByRole("button", { name: "Ask the agent" }).click();
     await expect(pageView(miaPage).locator("#asked")).toHaveText("Asked");
-    await expect(roomMessages(page)).toContainText(["Prompt from board"]);
+    await expect(roomAnswer(page, "Prompt from board")).toBeVisible();
   });
 
   await test.step("guest Gus can view items but cannot act or dismiss the checklist", async () => {
@@ -164,7 +165,7 @@ test("owner opts an app plugin into a room, members edit and read workspace file
   await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
   await appRoomComposer.pressSequentially(" SAY Ready for apps");
   await appRoomComposer.press("Enter");
-  await expect(roomMessages(page)).toContainText(["Ready for apps"]);
+  await expect(roomAnswer(page, "Ready for apps")).toBeVisible();
 
   await test.step("owner adds Nora (Member), Ava (Approver), Otto (Guest) and enables Counter in Room Settings → Plugins", async () => {
     const dialog = await openRoomSettings(page, "AppRoom");
@@ -261,7 +262,7 @@ test("privileged agent app_run tasks and member plugin prompts wait in ApprovalS
   await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
   await gateComposer.pressSequentially(" SAY Gate ready");
   await gateComposer.press("Enter");
-  await expect(roomMessages(page)).toContainText(["Gate ready"]);
+  await expect(roomAnswer(page, "Gate ready")).toBeVisible();
 
   await test.step("owner adds Lena (Member) and Sam (Approver), keeps peoplesTasksWait on, and enables Board + Counter", async () => {
     const dialog = await openRoomSettings(page, "GateRoom");
@@ -320,7 +321,7 @@ test("privileged agent app_run tasks and member plugin prompts wait in ApprovalS
     const taskApproval = samSession.page.locator(".room-task-approval");
     await expect(taskApproval).toContainText("SAY Approved plugin prompt");
     await taskApproval.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(roomMessages(page)).toContainText(["Approved plugin prompt"]);
+    await expect(roomAnswer(page, "Approved plugin prompt")).toBeVisible();
   });
 
   await lenaSession.context.close();

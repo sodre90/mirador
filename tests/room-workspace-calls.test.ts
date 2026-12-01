@@ -415,11 +415,11 @@ describe("the task a call is made for", () => {
   });
 
   test("a follow-up of a member in its thread waits as well, and the owner's opens the workspace", async () => {
-    const { rooms, room, ownerId, mia, tasksTo, ownerTasks, call, answerTo } = allowed({ peoplesTasksWait: false });
+    const { rooms, room, agentId, ownerId, mia, tasksTo, ownerTasks, call, answerTo } = allowed({ peoplesTasksWait: false });
     ownerTasks();
     const thread = rooms.timeline(room.id).threads.at(-1)!;
-    expect(rooms.write(room.id, "m1", "more", [], thread.id).taskHeld).toBe("waiting");
-    rooms.write(room.id, ownerId, "go ahead", [], thread.id);
+    expect(rooms.write(room.id, "m1", "more", [agentId], thread.id).taskHeld).toBe("waiting");
+    rooms.write(room.id, ownerId, "go ahead", [agentId], thread.id);
     expect((await answerTo(call(tasksTo(mia).at(-1)!.taskId, read))).done).toBe(true);
   });
 

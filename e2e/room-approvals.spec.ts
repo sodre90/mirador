@@ -38,7 +38,7 @@ const edit = { kind: "edit", title: "Edit notes.md", path: "{{folder}}/notes.md"
 const run = (command: string) => ({ kind: "execute", title: `Run ${command}`, command });
 
 const roomComposer = (page: Page, room: string) => page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });
-const answerSaying = (page: Page, text: string | RegExp) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".message.agent", { hasText: text }) });
+const answerSaying = (page: Page, text: string | RegExp) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary-preview", { hasText: text }) });
 const thread = (page: Page, agent: string) => page.getByRole("complementary", { name: `Thread of ${agent}` });
 const roomStrip = (page: Page) => page.locator(".room-timeline ~ .room-approvals");
 const threadStrip = (page: Page, agent: string) => thread(page, agent).locator(".room-approvals");
@@ -339,7 +339,7 @@ test("a member's task waits until the owner, told who asks and as what, allows i
     await expect(strip.locator(".room-approval-task-lines")).toHaveText("1 line");
     await expect(strip.locator(".room-approval-sent-along")).toHaveCount(0);
     await answer(strip, "Deny");
-    for (const each of [page, miaPage]) await expect(each.locator(".room-timeline .notice-line", { hasText: "The task was declined." })).toHaveCount(1);
+    for (const each of [page, miaPage]) await expect(each.locator(".room-timeline .room-thread-summary", { hasText: "The task was declined." })).toHaveCount(1);
     await expect(strip).toHaveCount(0);
     expect(builderPrompts()).not.toContain("Never sent");
   });
@@ -352,7 +352,7 @@ test("a member's task waits until the owner, told who asks and as what, allows i
     await settings.getByRole("button", { name: "Confirm: Remove Mia" }).click();
     await settings.getByRole("button", { name: "Close" }).click();
     await expect(settings).toBeHidden();
-    await expect(page.locator(".room-timeline .notice-line", { hasText: "The task was declined." })).toHaveCount(2);
+    await expect(page.locator(".room-timeline .room-thread-summary", { hasText: "The task was declined." })).toHaveCount(2);
     await expect(strip).toHaveCount(0);
     expect(builderPrompts()).not.toContain("Left behind");
     await openSettings();

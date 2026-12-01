@@ -126,16 +126,17 @@ test("a person the owner lets into a room sees only that room on their own brows
 
   await test.step("Mia reads what the owner and the agent write as they write it, labelled a member, and as one tags the agent herself once the owner allows it", async () => {
     await tagBuilder(page, "SAY Shipped it");
-    await expect(roomMessages(miaPage)).toHaveText(["Morning from Mia", "@Builder SAY Shipped it", "Shipped it"]);
-    await expect(miaPage.locator(".room-timeline .room-entry .author")).toContainText(["Mia", "Owner", "Builder"]);
+    await expect(roomMessages(miaPage)).toHaveText(["Morning from Mia", "@Builder SAY Shipped it"]);
+    await expect(miaPage.locator(".room-timeline .room-thread-summary").last()).toContainText("Shipped it");
+    await expect(miaPage.locator(".room-timeline .room-entry .author")).toContainText(["Mia", "Owner"]);
     for (const each of [page, miaPage]) await expect(each.locator(".room-timeline .room-entry .room-role-label")).toHaveText(["Member"]);
     await tagBuilder(miaPage, "SAY Notes for Mia");
     const strip = page.locator(".room-timeline ~ .room-approvals");
     await expect(strip.locator(".room-approval-asker")).toHaveText("Mia (Member) gives Builder a task");
     await expect(roomMessages(miaPage).last()).toHaveText("@Builder SAY Notes for Mia");
     await strip.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(roomMessages(miaPage).last()).toHaveText("Notes for Mia");
-    await expect(roomMessages(page).last()).toHaveText("Notes for Mia");
+    await expect(miaPage.locator(".room-timeline .room-thread-summary").last()).toContainText("Notes for Mia");
+    await expect(page.locator(".room-timeline .room-thread-summary").last()).toContainText("Notes for Mia");
   });
 
   await test.step("Mia's thread of a task says the agent is working while it is, as the room does, and shows its answer once it comes", async () => {

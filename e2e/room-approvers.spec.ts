@@ -68,7 +68,7 @@ test("an approver answers the room's agents' requests and people's tasks from th
     await expect(needsYou(asMia.page)).toHaveText("Needs you");
     await expect(needsYou(asGus.page)).toHaveCount(0);
     await strip(asMia.page).getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(roomMessages(asGus.page).last()).toHaveText("Notes for Gus");
+    await expect(asGus.page.locator(".room-timeline .room-thread-summary").last()).toContainText("Notes for Gus");
     await expect(strip(page)).toHaveCount(0);
     await expect(needsYou(asMia.page)).toHaveCount(0);
   });
@@ -82,7 +82,7 @@ test("an approver answers the room's agents' requests and people's tasks from th
     await expect(strip(asGus.page)).toHaveCount(0);
     await expect(writersRoles(page)).toHaveText(["Member", "Approver"]);
     await strip(asMia.page).getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(roomMessages(asGus.page).last()).toHaveText("Run ls: allow");
+    await expect(asGus.page.locator(".room-timeline .room-thread-summary").last()).toContainText("Run ls: allow");
     await expect(strip(page)).toHaveCount(0);
     await expect(strip(asMia.page)).toHaveCount(0);
   });

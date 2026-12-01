@@ -101,7 +101,7 @@ test("people paste and drop images in rooms and threads, agents receive them, an
     await composer.pressSequentially("SAY Saw both images");
     await composer.press("Enter");
 
-    const answer = page.locator(".room-timeline .room-entry").filter({ has: page.locator(".message.agent", { hasText: "Saw both images" }) });
+    const answer = page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary", { hasText: "Saw both images" }) });
     await expect(answer).toBeVisible();
     await expect(roomMessageImages(page)).toHaveCount(2);
 
@@ -114,6 +114,7 @@ test("people paste and drop images in rooms and threads, agents receive them, an
     const threadComposer = thread.getByRole("textbox");
     await pastePng(threadComposer, { color: "#9b5bd6" });
     await expect(thread.locator(".pasted-images .thumbnail")).toHaveCount(1);
+    await thread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
     await threadComposer.pressSequentially("SAY Saw thread image");
     await threadComposer.press("Enter");
     await expect(thread.locator(".message-images img")).toHaveCount(1);

@@ -40,7 +40,7 @@ test.afterAll(async () => {
 });
 
 const roomComposer = (page: Page, room: string) => page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });
-const answerSaying = (page: Page, text: string) => page.locator(".room-timeline .room-entry .message.agent", { hasText: text });
+const answerSaying = (page: Page, text: string) => page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: text });
 const introductions = () => readFileSync(promptsFile(), "utf8").split('You are an attendee of the room "Values"').length - 1;
 
 async function tagAgent(page: Page, room: string, agent: string, rest: string) {

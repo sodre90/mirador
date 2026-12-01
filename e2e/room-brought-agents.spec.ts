@@ -42,7 +42,7 @@ const screenshot = async (page: Page, name: string) => {
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
 const agentChip = (page: Page) => page.locator(".room-header .agent-chip", { hasText: "Coder (Mia)" });
-const answersOfCoder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".author", { hasText: "Coder (Mia)" }) });
+const answersOfCoder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary-author", { hasText: "Coder (Mia)" }) });
 const joinedCard = (page: Page) => roomCard(page, "Garden").and(page.locator(".joined-room"));
 const coderConversation = (page: Page) => page.locator(".sidebar .conversation-title", { hasText: "Garden · Ann's machine" });
 const invitedBar = (page: Page) => page.locator(".invited-room-bar");
@@ -51,7 +51,7 @@ const workPanel = (page: Page, agent = "Coder") => page.getByRole("complementary
 const waitingStrip = (page: Page) => page.getByRole("region", { name: "What your agents wait for" });
 const okCard = (page: Page) => waitingStrip(page).locator(".brought-task");
 const taskCard = (page: Page) => page.locator(".room-task-approval");
-const answersOfBuilder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".author", { hasText: "Builder" }) });
+const answersOfBuilder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary-author", { hasText: "Builder" }) });
 
 /** Ann tags Mia's agent from the @ menu and gives it the rest. */
 async function tagCoder(rest: string) {
@@ -176,8 +176,7 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
   await test.step("allowed, the task goes to Mia's agent, whose answer comes into the room as its message", async () => {
     await okCard(mia).getByRole("button", { name: "Allow" }).click();
     await expect(okCard(mia)).toHaveCount(0);
-    await expect(answersOfCoder(ann).locator(".message.agent")).toHaveText("Weeded the beds");
-    await expect(answersOfCoder(ann).locator('.author .workspace-scope-pill[data-workspace-scope="own"]')).toHaveText("Mia's workspace");
+    await expect(answersOfCoder(ann).locator(".room-thread-summary-preview")).toHaveText("Weeded the beds");
     expect(readFileSync(coderPrompts(), "utf8")).toContain('A task from the room "Garden" on Ann\'s machine');
     await screenshot(ann, "room-with-brought-agent");
     await expect(joinedCard(mia)).not.toHaveClass(/\bwaiting\b/);
@@ -296,21 +295,20 @@ test("brought to take others' tasks any time, the agent answers without a card; 
     await expect(dialog).toHaveCount(0);
     await expect(agentChip(ann)).toBeVisible();
     await tagCoder("SAY Watered the beans");
-    await expect(answersOfCoder(ann).locator(".message.agent").last()).toHaveText("Watered the beans");
+    await expect(answersOfCoder(ann).locator(".room-thread-summary-preview").last()).toHaveText("Watered the beans");
     await expect(okCard(mia)).toHaveCount(0);
   });
 
   await test.step("its answer to Ann's own task marks its tag of her, in the room and in its thread, without standing out for her", async () => {
     await tagCoder("SAY @Ann the beans are up");
     const answer = answersOfCoder(ann).last();
-    await expect(answer.locator(".room-mention.you")).toHaveText("@Ann");
-    await expect(answer).not.toHaveClass(/\btags-you\b/);
-    await expect(answer).toHaveClass(/\bagent-opencode\b/);
+    await expect(answer.locator(".room-thread-summary-preview")).toHaveText("@Ann the beans are up");
     await answer.getByRole("button", { name: "Open thread" }).click();
     const inThread = ann.locator(".room-thread .room-entry").filter({ has: ann.locator(".message.agent", { hasText: "the beans are up" }) });
     await expect(inThread.locator(".room-mention.you")).toHaveText("@Ann");
     await expect(inThread).not.toHaveClass(/\btags-you\b/);
     await expect(inThread).toHaveClass(/\bagent-opencode\b/);
+    await expect(inThread.locator('.author .workspace-scope-pill[data-workspace-scope="own"]')).toHaveText("Mia's workspace");
     await ann.locator(".room-thread").getByRole("button", { name: "Close thread" }).click();
   });
 
@@ -335,7 +333,7 @@ test("brought to take others' tasks any time, the agent answers without a card; 
     await expect(joinedCard(mia)).toHaveClass(/\bwaiting\b/);
     await expect(workToggle(mia)).toHaveClass(/\bwaits\b/);
     await asked.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(answersOfCoder(ann).locator(".message.agent").last()).toHaveText("Run ls: allow");
+    await expect(answersOfCoder(ann).locator(".room-thread-summary-preview").last()).toHaveText("Run ls: allow");
     await expect(waitingStrip(mia)).toBeHidden();
     await expect(joinedCard(mia)).not.toHaveClass(/\bwaiting\b/);
     await expect(workToggle(mia)).not.toHaveClass(/\bwaits\b/);
@@ -349,7 +347,7 @@ test("brought to take others' tasks any time, the agent answers without a card; 
     await screenshot(ann, "task-of-brought-agent");
     await taskCard(ann).getByRole("button", { name: "Allow" }).click();
     await expect(taskCard(ann)).toHaveCount(0);
-    await expect(answersOfBuilder(ann).locator(".message.agent")).toHaveText("Noted.");
+    await expect(answersOfCoder(ann).locator(".room-thread-summary-preview").last()).toHaveText("Noted.");
     expect(readFileSync(builderPrompts(), "utf8")).toContain("[member's agent] Coder (Mia)");
   });
 
@@ -395,7 +393,7 @@ test("every task Mia's Mirador took is answered, though she takes it out of the 
     await mia.keyboard.press(`${await primaryModifier(mia)}+Shift+R`);
     await expect.poll(timesStarted, { timeout: 60_000 }).toBe(startedBefore + 1);
     writeFileSync(letGo("leaves"), "");
-    await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Raked the leaves", { timeout: 60_000 });
+    await expect(ann.locator(".room-timeline .room-entry", { hasText: "SAY Raked the leaves" }).locator(".room-thread-summary-preview")).toHaveText("Raked the leaves", { timeout: 60_000 });
     await expect(working).toHaveCount(0);
   });
 
@@ -420,7 +418,7 @@ test("Mia's Builder beside Ann's: the name the @ menu put in tags the one it nam
   await expect(dialog).toHaveCount(0);
   const miasBuilderChip = ann.locator(".room-header .agent-chip", { hasText: "Builder (Mia)" });
   await expect(miasBuilderChip).toBeVisible();
-  const answersOfMiasBuilder = ann.locator(".room-timeline .room-entry").filter({ has: ann.locator(".author", { hasText: "Builder (Mia)" }) });
+  const answersOfMiasBuilder = ann.locator(".room-timeline .room-entry").filter({ has: ann.locator(".room-thread-summary-author", { hasText: "Builder (Mia)" }) });
   const allowsHerBuilder = async (title: string) => {
     await joinedCard(mia).click();
     await expect(okCard(mia).locator(".permission-title")).toHaveText(title);
@@ -439,14 +437,14 @@ test("Mia's Builder beside Ann's: the name the @ menu put in tags the one it nam
     await composer(ann).fill("@Builder (Mia) SAY Pruned the roses");
     await composer(ann).press("Enter");
     await allowsHerBuilder("Ann (Owner) gives this agent a task in Garden on Ann's machine");
-    await expect(answersOfMiasBuilder.locator(".message.agent").last()).toHaveText("Pruned the roses");
+    await expect(answersOfMiasBuilder.locator(".room-thread-summary-preview").last()).toHaveText("Pruned the roses");
     expect(readFileSync(builderPrompts(), "utf8")).not.toContain("Pruned the roses");
   });
 
   await test.step("Coder's answer tagging it waits on Mia's Mirador as a task of her own Coder", async () => {
     await tagCoder("SAY @Builder (Mia) please check the roses");
     await allowsHerBuilder("Coder (Mia), a member's agent, gives this agent a task in Garden on Ann's machine");
-    await expect(answersOfMiasBuilder.locator(".message.agent").last()).toHaveText("Noted.");
+    await expect(answersOfCoder(ann).locator(".room-thread-summary-preview").last()).toHaveText("Noted.");
     expect(readFileSync(builderPrompts(), "utf8")).not.toContain("check the roses");
   });
 
@@ -527,7 +525,7 @@ test("a brought agent's canvas drawings and questions appear on the room's canva
 
     await expect(annVote.locator(".room-vote-status")).toHaveText("Ann confirmed: Boop");
     await expect(miaVote.locator(".room-vote-status")).toHaveText("Ann confirmed: Boop");
-    await expect(answersOfCoder(ann).last().locator(".message.agent")).toContainText("[owner] Ann chose: Boop");
+    await expect(answersOfCoder(ann).last().locator(".room-thread-summary-preview")).toContainText("[owner] Ann chose: Boop");
   });
 });
 
@@ -551,7 +549,7 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
     await expect(thread.locator(".brought-step-tool")).toHaveCount(0);
 
     writeFileSync(holdPrivate, "");
-    await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Private load done");
+    await expect(answersOfCoder(ann).last().locator(".room-thread-summary-preview")).toHaveText("Private load done");
     await thread.getByRole("button", { name: "Close thread" }).click();
 
     await tagCoder(`ASK ${JSON.stringify([{ kind: "execute", title: "Run secret migration", command: "./migrate.sh" }])}`);
@@ -564,7 +562,7 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
 
     await joinedCard(mia).click();
     await waitingStrip(mia).getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(answersOfCoder(ann).last().locator(".message.agent")).toContainText("Run secret migration: allow");
+    await expect(answersOfCoder(ann).last().locator(".room-thread-summary-preview")).toContainText("Run secret migration: allow");
     await thread.getByRole("button", { name: "Close thread" }).click();
   });
 
@@ -589,7 +587,7 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
     await expect(runningStep).toHaveAttribute("data-state", "running");
 
     writeFileSync(holdShared, "");
-    await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Shared load done");
+    await expect(answersOfCoder(ann).last().locator(".room-thread-summary-preview")).toHaveText("Shared load done");
     await expect(runningStep).toHaveAttribute("data-state", "done");
     await thread.getByRole("button", { name: "Close thread" }).click();
 
@@ -605,7 +603,7 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
 test("a brought agent waiting on a background job shows in the room's pinned active dock and posts its resumed reply when the job finishes", async () => {
   const miasRoom = mia.frameLocator(".invited-room .machine-frame.shown");
   await tagCoder("load clusters SAY Upload running in background.");
-  await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Upload running in background.");
+  await expect(answersOfCoder(ann).last().locator(".room-thread-summary-preview")).toHaveText("Upload running in background.");
   await expect.poll(coderSessionId).not.toBeNull();
 
   const job = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
@@ -628,8 +626,8 @@ test("a brought agent waiting on a background job shows in the room's pinned act
 
     job.kill();
 
-    await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Row counts: 100,000 rows.", { timeout: 30_000 });
-    await expect(miasRoom.locator(".room-timeline .room-entry .message.agent").last()).toHaveText("Row counts: 100,000 rows.", { timeout: 30_000 });
+    await expect(answersOfCoder(ann).last().locator(".room-thread-summary-preview")).toHaveText("Row counts: 100,000 rows.", { timeout: 30_000 });
+    await expect(miasRoom.locator(".room-timeline .room-entry .room-thread-summary-preview").last()).toHaveText("Row counts: 100,000 rows.", { timeout: 30_000 });
     await expect(ann.locator(".room-active-dock")).toHaveCount(0);
     await expect(miasRoom.locator(".room-active-dock")).toHaveCount(0);
   } finally {

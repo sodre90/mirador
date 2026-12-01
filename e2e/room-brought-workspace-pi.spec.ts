@@ -92,7 +92,7 @@ test("Mia brings her pi agent to work in the room's workspace: it reads and edit
   await expect(accessCard).toHaveCount(0);
 
   const composer = ann.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
-  const answers = ann.locator(".room-timeline .room-entry").filter({ has: ann.locator(".author", { hasText: "PiCoder (Mia)" }) });
+  const answers = ann.locator(".room-timeline .room-entry").filter({ has: ann.locator(".room-thread-summary", { hasText: "PiCoder (Mia)" }) });
   const giveTask = async (words: string, calls: string) => {
     api.callsWhenSaid.set(words, calls);
     await composer.fill("@Pi");
@@ -102,13 +102,13 @@ test("Mia brings her pi agent to work in the room's workspace: it reads and edit
   };
 
   await giveTask("CHECK NOTES", 'CALL mcp__canvas__room_read {"path":"notes.txt"}');
-  await expect(answers.last().locator(".message.agent")).toContainText("Sow the beets", { timeout: 30_000 });
+  await expect(answers.last().locator(".room-thread-summary-preview")).toContainText("Sow the beets", { timeout: 30_000 });
 
   await giveTask("UPDATE NOTES", 'CALL mcp__canvas__room_edit {"path":"notes.txt","old":"beets","new":"carrots"}\nTHEN Carrots it is.');
   const callCard = ann.locator("[data-workspace-call-asked]");
   await expect(callCard).toContainText("notes.txt", { timeout: 30_000 });
   await callCard.getByRole("button", { name: "Allow" }).click();
-  await expect(answers.last().locator(".message.agent")).toHaveText("Carrots it is.", { timeout: 30_000 });
+  await expect(answers.last().locator(".room-thread-summary-preview")).toHaveText("Carrots it is.", { timeout: 30_000 });
   expect(readFileSync(join(owners.projectDir, "notes.txt"), "utf8")).toBe("Sow the carrots\n");
 
   const [, offered] = [...api.tools].find(([typed]) => typed.includes("CHECK NOTES"))!;

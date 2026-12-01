@@ -32,7 +32,7 @@ const composer = (page: Page) => page.getByRole("textbox", { name: "Write in Stu
 const joinedCard = (page: Page) => roomCard(page, "Studio").and(page.locator(".joined-room"));
 const pageView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
 const appView = (page: Page) => page.frameLocator(".canvas-panel:visible .app-view .canvas-frame.app iframe");
-const answersOfCoder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".author", { hasText: "Coder (Mia)" }) });
+const answersOfCoder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary", { hasText: "Coder (Mia)" }) });
 
 async function tagCoder(ann: Page, rest: string) {
   await composer(ann).fill("@Co");

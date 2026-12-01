@@ -73,7 +73,7 @@ const screenshotsFolder = process.env.MIRADOR_SANDBOX_SCREENSHOTS;
 const keepScreenshot = async (shown: Locator, name: string) => screenshotsFolder && (await shown.screenshot({ path: join(screenshotsFolder, `${name}.png`) }));
 
 const roomComposer = (page: Page, room: string) => page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });
-const answerSaying = (page: Page, text: string | RegExp) => page.locator(".room-timeline .room-entry .message.agent", { hasText: text });
+const answerSaying = (page: Page, text: string | RegExp) => page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: text });
 const sandboxSwitch = (dialog: Locator) => dialog.getByRole("switch", { name: "Run the agents in a sandbox" });
 const reasons = (dialog: Locator) => dialog.locator(".room-sandbox-reasons");
 const textStart = (shown: Locator) =>
@@ -401,7 +401,7 @@ test("a room agent's connection to a place the sandbox doesn't reach waits for t
   await signIn(page, host);
   await roomCard(page, "Sandboxed").click();
   await tag(page, "Sandboxed", "Builder", "SAY Ready to reach out.");
-  await page.locator(".room-timeline .room-entry", { has: page.locator(".message.agent", { hasText: "Ready to reach out." }) }).getByRole("button", { name: "Open thread" }).click();
+  await page.locator(".room-timeline .room-entry", { has: page.locator(".room-thread-summary", { hasText: "Ready to reach out." }) }).getByRole("button", { name: "Open thread" }).click();
   const thread = page.getByRole("complementary", { name: "Thread of Builder" });
   await thread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
   const followUp = thread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });

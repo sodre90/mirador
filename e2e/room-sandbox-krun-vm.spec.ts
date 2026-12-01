@@ -238,11 +238,14 @@ test("a sandboxed room's Claude agent works in the workspace from a light VM of 
   );
   await roomComposer(page).press("Enter");
   const turnFailed = page.locator(".room-timeline").getByText("The turn failed.");
-  await expect(page.locator(".room-timeline .room-entry .message.agent").or(turnFailed)).toBeVisible({ timeout: 10 * 60_000 });
+  const summary = page.locator(".room-timeline .room-entry .room-thread-summary").last();
+  await expect(summary.or(turnFailed)).toBeVisible({ timeout: 10 * 60_000 });
   await expect(turnFailed).toHaveCount(0);
   timings.turnSeconds = Math.round((Date.now() - turn) / 1000);
-  const answer = page.locator(".room-timeline .room-entry .message.agent").last();
+  await summary.locator(".room-thread-summary-main").click();
+  const answer = page.locator(".room-thread .message.agent").last();
   await expect(answer, "the agent listed the workspace").toContainText("README.md");
+  await page.locator(".room-thread").getByRole("button", { name: "Close thread" }).click();
   await expect(page.locator(".room-timeline .room-canvas-line"), "the agent reached the canvas through its relay").toContainText("On the canvas: 1 page");
 
   await test.step("the agent's file is written in the workspace on this computer, and its config change is held", async () => {

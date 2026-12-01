@@ -58,7 +58,7 @@ test.afterAll(async () => {
 });
 
 const composer = () => ann.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
-const answersOf = (agent: string) => ann.locator(".room-timeline .room-entry").filter({ has: ann.locator(".author", { hasText: agent }) });
+const answersOf = (agent: string) => ann.locator(".room-timeline .room-entry").filter({ has: ann.locator(".room-thread-summary", { hasText: agent }) });
 const callCard = () => ann.locator("[data-workspace-call-asked]");
 const heldCard = () => ann.getByRole("region", { name: "Agent config change held for you" });
 
@@ -75,7 +75,8 @@ async function taskDone(words: string, tool: string, input: Record<string, unkno
   api.callsWhenSaid.set(words, `CALL mcp__canvas__${tool} ${JSON.stringify(input)}`);
   await give("Coder (Mia)", words);
   await expect(answersOf("Coder (Mia)")).toHaveCount(before + 1, { timeout: 120_000 });
-  return answersOf("Coder (Mia)").last().locator(".message.agent");
+  await answersOf("Coder (Mia)").last().locator(".room-thread-summary-main").click();
+  return ann.locator(".room-thread .message.agent").last();
 }
 
 /** Prints what a process in the VM sees and reaches: its user, environment and files, the other processes, and each of these addresses. */
@@ -204,7 +205,7 @@ test("it changes files and runs git there without asking, and can't touch the re
 
 test("beside the room's own agent, in two VMs at once, a config file it writes is held once and put back", async () => {
   await give("Builder", "Say hello");
-  await expect(answersOf("Builder").last().locator(".message.agent")).not.toBeEmpty({ timeout: 180_000 });
+  await expect(answersOf("Builder").last().locator(".room-thread-summary-preview")).not.toBeEmpty({ timeout: 180_000 });
   expect(ourVms().length).toBeGreaterThan(0);
   await give("Builder", "KEEP WRITING hello");
   await expect.poll(() => ourVms().length, { timeout: 60_000 }).toBe(2);

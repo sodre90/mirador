@@ -119,7 +119,7 @@ test("a workspace's sandbox and a room's in the same folder protect the same of 
   await expect(roomCard(page, "Reviews").locator(".waiting-pill")).toHaveCount(0);
   expect(existsSync(inProject(".mcp.json"))).toBe(false);
   writeFileSync(turnsMayEnd(), "");
-  await expect(page.locator(".room-timeline .room-entry .message.agent", { hasText: "Reviewed." })).toBeVisible();
+  await expect(page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: "Reviewed." })).toBeVisible();
 });
 
 test("where the owner has git run hooks from another folder meanwhile, the agents of both are stopped at once, saying why, and work on in VMs that protect it", async ({ page }) => {
@@ -146,7 +146,7 @@ test("where the owner has git run hooks from another folder meanwhile, the agent
   await thread.getByRole("button", { name: "Close thread" }).click();
 
   await tagBuilder(page, "SAY Reviewed with the hooks kept.");
-  await expect(page.locator(".room-timeline .room-entry .message.agent", { hasText: "Reviewed with the hooks kept." })).toBeVisible();
+  await expect(page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: "Reviewed with the hooks kept." })).toBeVisible();
   await openConversation(page);
   await sendMessage(page, "SAY Written with the hooks kept.");
   await waitForTurnToEnd(page);

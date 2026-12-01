@@ -9,7 +9,7 @@ import { TestHost, writeBunProgram } from "./test-host.ts";
 const ROOM_AGENT_IDLE_MS = 1_500;
 
 const roomComposer = (page: Page) => page.getByRole("textbox", { name: "Write in Launch, @ tags an agent…" });
-const answerSaying = (page: Page, text: string) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".message.agent", { hasText: text }) });
+const answerSaying = (page: Page, text: string) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary", { hasText: text }) });
 const thread = (page: Page) => page.getByRole("complementary", { name: "Thread of Builder" });
 /** A message of the owner's as an agent is sent it: a line with its number, its author's role and name and the time (and thread context when in a thread), then its text after "> ". */
 const framed = (text: string, author = "\\[owner\\] Owner") => `#\\d+ ${author}, \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC(?: \\(in thread #[^)]+\\))?:\\n> ${literally(text)}\\n`;
@@ -160,7 +160,7 @@ test.describe("a room's agent that can't resume its session", () => {
     expect(sentAgain).toContain("There you are the agent Builder: messages of [agent] Builder are your own.");
     expect(sentAgain).toMatch(
       new RegExp(
-        `${literally(ROOM_MESSAGES_HEADING)}\\n${framed("Morning all")}${framed("@Builder SAY First answer")}${framed("First answer", "\\[agent\\] Builder")}${framed("The build went green meanwhile")}${framed("@Builder SAY Second answer")}$`,
+        `${literally(ROOM_MESSAGES_HEADING)}\\n${framed("Morning all")}${framed("@Builder SAY First answer")}${framed("The build went green meanwhile")}${framed("@Builder SAY Second answer")}$`,
       ),
     );
     expect(sentAgain.split(ROOM_MESSAGES_HEADING), "the introduction stands in for the catch-up").toHaveLength(2);

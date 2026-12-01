@@ -118,7 +118,7 @@ test("a change that starts an agent afresh asks for a yes in view, wherever its 
   await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Full of values" }).click();
   await composer.fill("@Full of values SAY Here");
   await composer.press("Enter");
-  await expect(page.locator(".room-timeline .room-entry .message.agent", { hasText: "Here" })).toBeVisible();
+  await expect(page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: "Here" })).toBeVisible();
 
   const settings = await openRoomSettings(page, "Asking", "Agents");
   await openRoomAgent(settings, "Full of values");

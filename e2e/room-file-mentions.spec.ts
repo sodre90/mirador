@@ -81,7 +81,7 @@ test("a file a guest names with an @ in a room is not read for its Claude agent,
 
   await tag(page, "Garden", "@Cl", "Claude", "WATER THE BEDS");
   await expect.poll(() => sentToTheModel().some((sent) => sent.includes("WATER THE BEDS")), { timeout: 60_000 }).toBe(true);
-  await expect(page.locator(".room-timeline .room-entry .message.agent")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".room-timeline .room-entry .room-thread-summary")).toBeVisible({ timeout: 60_000 });
   expect(sentToTheModel().some((sent) => sent.includes(`@${fileOutsideWorkspace(owners)}`))).toBe(true);
   expect(sentToTheModel().filter((sent) => sent.includes(OWNERS_SECRET))).toEqual([]);
   await guestsBrowser.close();
@@ -111,7 +111,7 @@ test("a file of the bringer's computer named with an @ in a task is not read for
   await roomCard(page, "Garden").click();
   await expect(page.locator(".room-header .agent-chip", { hasText: "Coder (Mia)" })).toBeVisible();
   await tag(page, "Garden", "@Co", "Coder (Mia)", `RAKE THE LEAVES ${namingSecretsOf(mias)}`);
-  await expect(page.locator(".room-timeline .room-entry").filter({ has: page.locator(".author", { hasText: "Coder (Mia)" }) })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: "Coder (Mia)" })).toBeVisible({ timeout: 60_000 });
   const asked = sentToTheModel().filter((sent) => sent.includes("RAKE THE LEAVES"));
   expect(asked.some((sent) => sent.includes(`@${fileOutsideWorkspace(mias)}`))).toBe(true);
   expect(asked.filter((sent) => sent.includes(MIAS_SECRET))).toEqual([]);
