@@ -7012,8 +7012,9 @@ button.plugin-chip:focus-visible {
   color: var(--muted);
 }
 
-.async-task-text:has(.async-task-description[aria-expanded="true"]) .async-task-summary {
+.async-task-summary.open {
   display: block;
+  -webkit-line-clamp: none;
   max-height: min(8em, 15vh);
   overflow-y: auto;
 }

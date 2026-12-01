@@ -217,12 +217,17 @@ test("a background task the agent started shows with its output and Stop above t
             await wordy.getByRole("button", { name: "sleep 30" }).click();
             await expect(wordy.locator(".async-task-output")).toBeVisible();
             await expectItAllInView();
+            const summary = wordy.locator(".async-task-summary");
+            await summary.focus();
+            await summary.press("End");
+            await expect.poll(() => summary.evaluate((box) => box.scrollTop), "the keyboard scrolls the opened summary").toBeGreaterThan(0);
             await list.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
             const listBox = await boxOf(list);
             const dismissBox = await boxOf(wordy.getByRole("button", { name: "Dismiss" }));
             expect(dismissBox.y, "Dismiss sticks inside the list, below its top").toBeGreaterThanOrEqual(listBox.y);
             expect(dismissBox.y + dismissBox.height, "Dismiss sticks inside the list, above its bottom").toBeLessThanOrEqual(listBox.y + listBox.height);
             const outputBox = await boxOf(wordy.locator(".async-task-output"));
+            expect(outputBox.height, "the output's own scroller is shorter than the list").toBeLessThan(listBox.height);
             const shownOutput = Math.min(outputBox.y + outputBox.height, listBox.y + listBox.height) - Math.max(outputBox.y, listBox.y);
             expect(shownOutput, "scrolled to the end, the output shows usefully").toBeGreaterThanOrEqual(40);
           });
@@ -242,7 +247,8 @@ test("a background task the agent started shows with its output and Stop above t
       if (sidebarWasShown && !(await page.locator(".sidebar").isVisible())) await sidebarToggle.click();
       if (canvasWasShown && (await page.locator(".canvas-panel:visible").count()) === 0) await canvasToggle.click();
     }
-    expect(await page.locator(".sidebar").isVisible(), "the sidebar is as it was").toBe(sidebarWasShown);
+    await expect(page.locator(".sidebar"), "the sidebar is as it was").toBeVisible({ visible: sidebarWasShown });
+    await expect(page.locator(".canvas-panel:visible"), "the canvas is as it was").toHaveCount(canvasWasShown);
   });
 
   await test.step("a Stop the agent fails on says why, and the task keeps running with its Stop", async () => {

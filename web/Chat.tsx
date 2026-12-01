@@ -1756,7 +1756,7 @@ function AsyncTaskRow({ conversationId, task }: { conversationId: string; task: 
           <span>{words.tasks.forDuration(formatDuration(now - task.since))}</span>
         </span>
         {task.summary && task.summary !== task.description && (
-          <span className="async-task-summary" tabIndex={open ? 0 : undefined}>
+          <span className={`async-task-summary ${open ? "open" : ""}`} tabIndex={open ? 0 : undefined}>
             {task.summary}
           </span>
         )}

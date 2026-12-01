@@ -194,7 +194,13 @@ const WORDY_TASK_SUMMARY = Array.from({ length: 400 }, (_, line) => `Line ${line
 
 const WORDY_TASK_OUTPUT = Array.from({ length: 200 }, (_, line) => `Output line ${line + 1}\n`).join("");
 
-async function startAsyncTask(client: acp.AgentContext, sessionId: string, done: boolean, willNotStop = false, description = "sleep 30", summary = "Task completed", firstOutput = "the task started\n") {
+type FakeAsyncTask = { done?: boolean; willNotStop?: boolean; description?: string; summary?: string; firstOutput?: string };
+
+async function startAsyncTask(
+  client: acp.AgentContext,
+  sessionId: string,
+  { done = false, willNotStop = false, description = "sleep 30", summary = "Task completed", firstOutput = "the task started\n" }: FakeAsyncTask = {},
+) {
   if (!asyncTasksAdvertised) return sayText(client, sessionId, "Nothing to run in the background here.");
   const asyncTaskId = `fake-task-${process.pid}-${++nextAsyncTask}`;
   const outputFilePath = `${taskOutputDir}/async-task-${asyncTaskId}.log`;
@@ -742,11 +748,11 @@ const agentConnection = acp
     if (startsWith(prompt, "FOLDER")) return sayText(ctx.client, ctx.params.sessionId, `Working in ${sessionFolders.get(ctx.params.sessionId)}`);
     if (startsWith(prompt, "ADDED FOLDERS")) return sayText(ctx.client, ctx.params.sessionId, `Added folders: ${sessionAddedFolders.get(ctx.params.sessionId)?.join(", ") || "none"}`);
     if (startsWith(prompt, "NOTICE")) return sendNotices(ctx.client, ctx.params.sessionId);
-    if (startsWith(prompt, "ASYNC TASK DONE")) return startAsyncTask(ctx.client, ctx.params.sessionId, true);
-    if (startsWith(prompt, "ASYNC TASK LONG")) return startAsyncTask(ctx.client, ctx.params.sessionId, true, false, LONG_TASK_DESCRIPTION);
-    if (startsWith(prompt, "ASYNC TASK WORDY")) return startAsyncTask(ctx.client, ctx.params.sessionId, true, false, "sleep 30", WORDY_TASK_SUMMARY, WORDY_TASK_OUTPUT);
-    if (startsWith(prompt, "ASYNC TASK STUCK")) return startAsyncTask(ctx.client, ctx.params.sessionId, false, true);
-    if (startsWith(prompt, "ASYNC TASK")) return startAsyncTask(ctx.client, ctx.params.sessionId, false);
+    if (startsWith(prompt, "ASYNC TASK DONE")) return startAsyncTask(ctx.client, ctx.params.sessionId, { done: true });
+    if (startsWith(prompt, "ASYNC TASK LONG")) return startAsyncTask(ctx.client, ctx.params.sessionId, { done: true, description: LONG_TASK_DESCRIPTION });
+    if (startsWith(prompt, "ASYNC TASK WORDY")) return startAsyncTask(ctx.client, ctx.params.sessionId, { done: true, summary: WORDY_TASK_SUMMARY, firstOutput: WORDY_TASK_OUTPUT });
+    if (startsWith(prompt, "ASYNC TASK STUCK")) return startAsyncTask(ctx.client, ctx.params.sessionId, { willNotStop: true });
+    if (startsWith(prompt, "ASYNC TASK")) return startAsyncTask(ctx.client, ctx.params.sessionId);
     if (startsWith(prompt, "FAIL ")) throw acp.RequestError.internalError(undefined, text.slice("FAIL ".length));
     if (startsWith(prompt, "PLAN ")) return makePlan(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("PLAN ".length)));
     if (startsWith(prompt, "STREAM PARAGRAPHS ")) return streamParagraphs(ctx.client, ctx.params.sessionId, Number(text.slice("STREAM PARAGRAPHS ".length)));
