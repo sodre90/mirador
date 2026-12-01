@@ -804,6 +804,8 @@ export const rooms: Messages["rooms"] = {
     workspaceStepsAndCallsInThread: "步骤和工作区调用会显示在它的话题里",
     workspaceCallsInThread: () => "获准进入工作区后，步骤和工作区调用会显示在它的话题里",
     stepsStayOnComputer: (person) => `步骤保留在 ${person} 的电脑上`,
+    clearAgentContext: "清除上下文",
+    clearAgentContextHint: "让这个 Agent 在下一轮开启全新会话，不带入之前的消息",
   },
   gifs: {
     button: "GIF",

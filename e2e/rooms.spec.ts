@@ -206,6 +206,24 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     await roomComposer(page).fill("");
   });
 
+  await test.step("clearing a room agent's context from its chip starts a fresh session without replaying earlier messages", async () => {
+    const promptsBefore = recordedPrompts("Builder").length;
+    await page.getByRole("list", { name: "Agents" }).getByRole("button", { name: /Builder/ }).click();
+    const card = page.getByRole("dialog", { name: "Builder" });
+    await card.getByRole("button", { name: "Clear context" }).click();
+    await expect(card).toHaveCount(0);
+
+    await tag(page, "Builder", "@Bu", "SAY Fresh start");
+    const freshEntry = roomEntries(page).filter({ hasText: "@Builder SAY Fresh start" });
+    await expect(freshEntry.locator(".room-thread-summary")).toContainText("Fresh start");
+
+    const promptAfterClear = recordedPrompts("Builder").slice(promptsBefore);
+    expect(promptAfterClear).toContain('You are an attendee of the room "Launch"');
+    expect(promptAfterClear).toContain("@Builder SAY Fresh start");
+    expect(promptAfterClear).not.toContain("Morning all");
+    expect(promptAfterClear).not.toContain("The release is Friday");
+  });
+
   await test.step("a thread whose original agent was removed from the room still opens, shows in Threads, and lets you tag a remaining agent", async () => {
     const removeAgent = async (name: string) => {
       await page.locator(".room-header:visible").getByRole("button", { name: "Room settings" }).click();
@@ -219,7 +237,7 @@ test("people write in a room, a tagged agent answers in its thread, and another 
 
     await removeAgent("Builder");
 
-    await roomEntries(page).filter({ hasText: "Reviewed in thread" }).getByRole("button", { name: "Open thread" }).click();
+    await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     const goneThread = page.getByRole("complementary", { name: "Thread" });
     await expect(goneThread).toBeVisible();
     await expect(goneThread.locator(".message.agent")).toHaveText([
@@ -249,13 +267,13 @@ test("people write in a room, a tagged agent answers in its thread, and another 
 
     await page.locator(".room-header .room-threads-button").click();
     const threadsPanel = page.getByRole("complementary", { name: "Threads" });
-    await expect(threadsPanel.locator(".room-threads-card")).toHaveCount(2);
-    await threadsPanel.locator(".room-threads-card", { hasText: "An agent no longer in the room" }).click();
+    await expect(threadsPanel.locator(".room-threads-card")).toHaveCount(3);
+    await threadsPanel.locator(".room-threads-card", { hasText: "An agent no longer in the room" }).first().click();
     await expect(goneThread).toBeVisible();
     await goneThread.getByRole("button", { name: "Close thread" }).click();
 
     await removeAgent("Reviewer");
-    await roomEntries(page).filter({ hasText: "Still open after removal" }).getByRole("button", { name: "Open thread" }).click();
+    await roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" }).locator(".room-thread-summary-main").click();
     await expect(goneThread).toBeVisible();
     await expect(goneThread.locator(".message.agent")).toHaveText([
       "Shipped it",

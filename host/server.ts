@@ -2714,6 +2714,8 @@ export function startServer(services: HostServices) {
         return roomReading.peopleChanged(message.roomId);
       case "room.set-agent-model":
         return rooms.setAgentModel(message.roomId, message.profileId, { model: message.model, effort: message.effort });
+      case "room.clear-agent-session":
+        return rooms.clearAgentSession(message.roomId, message.profileId);
       case "room.set-workspace":
         return rooms.setWorkspace(message.roomId, message.workspaceId);
       case "room.set-permissions":
@@ -2935,6 +2937,8 @@ export function startServer(services: HostServices) {
         return broughtAgents.takeOut(message.broughtId);
       case "machine.set-brought-agent-sharing":
         return broughtAgents.setShareSteps(message.broughtId, message.shareSteps);
+      case "machine.clear-brought-agent-session":
+        return broughtAgents.clearSession(message.broughtId);
       case "brought-task.answer":
         return broughtAgents.answer(message.taskId, message.answer);
       default:

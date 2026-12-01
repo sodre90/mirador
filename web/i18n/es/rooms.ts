@@ -820,6 +820,8 @@ export const rooms: Messages["rooms"] = {
     workspaceStepsAndCallsInThread: "Sus pasos y llamadas al espacio de trabajo se muestran en su hilo",
     workspaceCallsInThread: () => "Sus pasos y llamadas al espacio de trabajo se muestran en su hilo cuando lo dejan entrar en el espacio de trabajo",
     stepsStayOnComputer: (person) => `Sus pasos se quedan en el equipo de ${person}`,
+    clearAgentContext: "Borrar contexto",
+    clearAgentContextHint: "Empieza una sesión nueva en el próximo turno de este agente, sin los mensajes anteriores",
   },
   gifs: {
     button: "GIF",

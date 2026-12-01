@@ -532,6 +532,7 @@ export type ClientMessage =
   | { type: "machine.take-agent-out"; broughtId: string }
   /** Toggles whether an own-workspace brought agent streams its live steps into the room's thread. */
   | { type: "machine.set-brought-agent-sharing"; broughtId: string; shareSteps: boolean }
+  | { type: "machine.clear-brought-agent-session"; broughtId: string }
   /** Your OK, or not, for a task someone else gave an agent you brought into a room. */
   | { type: "brought-task.answer"; taskId: string; answer: "allow" | "deny" }
   | { type: "search"; requestId: string; query: string }
@@ -541,6 +542,7 @@ export type ClientMessage =
   | { type: "room.set-agents"; roomId: string; profileIds: string[] }
   /** The agent's model and effort in the room, from its next session there on, and in its open one at once. */
   | { type: "room.set-agent-model"; roomId: string; profileId: string; model: string | null; effort: string | null }
+  | { type: "room.clear-agent-session"; roomId: string; profileId: string }
   /** Its agents' conversations follow the preset from their next permission request on. */
   | { type: "room.set-permissions"; roomId: string; permissions: PermissionPreset }
   | { type: "room.set-workspace"; roomId: string; workspaceId: string }

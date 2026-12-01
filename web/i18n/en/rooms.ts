@@ -833,6 +833,8 @@ export const rooms = {
     workspaceStepsAndCallsInThread: "Steps and workspace calls show in its thread",
     workspaceCallsInThread: (_person: string) => "Steps and workspace calls show in its thread once let into the workspace",
     stepsStayOnComputer: (person: string) => `Steps stay on ${person}'s computer`,
+    clearAgentContext: "Clear context",
+    clearAgentContextHint: "Start a fresh session on this agent's next turn without earlier messages",
   },
   gifs: {
     button: "GIF",

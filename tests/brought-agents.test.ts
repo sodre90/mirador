@@ -91,12 +91,14 @@ function miasMirador({ lettingInMs = 1_000 } = {}) {
   const pages: ServerMessage[] = [];
   const dropped: { conversationId: string; taskIds: string[] }[] = [];
   const cancelled: string[] = [];
+  const cleared: string[] = [];
   const inHand: string[] = [];
   const sessions: BroughtSessions = {
     createBroughtIntoRoom: (workspaceId, launch, title, inRoomsWorkspace) =>
       store.insertConversation({ ...conversationOf(workspaceId, launch, title), broughtIntoRoom: true, ...(inRoomsWorkspace && { worksInRoomsWorkspace: true }) }),
     send: async (conversationId, text, _images, { broughtTaskId }) => void prompts.push({ conversationId, text, broughtTaskId }),
     cancel: async (conversationId) => void cancelled.push(conversationId),
+    clearSession: (conversationId) => void cleared.push(conversationId),
     heldTasksChanged: (conversationId) => void held.push(conversationId),
     dropQueuedBroughtTasks: (conversationId, taskIds) => void dropped.push({ conversationId, taskIds }),
     broughtTasksInHand: () => inHand,
@@ -143,7 +145,7 @@ function miasMirador({ lettingInMs = 1_000 } = {}) {
       brought.turnEnded(conversationId, seq);
     };
   };
-  return { store, brought, toAnn, link, prompts, held, notified, pages, clock, dropped, cancelled, inHand, emptyFolders, startHost, sentToAnn, letIn, bringCoder, task, runTurn, startTurn };
+  return { store, brought, toAnn, link, prompts, held, notified, pages, clock, dropped, cancelled, cleared, inHand, emptyFolders, startHost, sentToAnn, letIn, bringCoder, task, runTurn, startTurn };
 }
 
 /** Mia's Coder works in the workspace of Ann's room, on a task of its that is under way. */
@@ -1153,5 +1155,13 @@ describe("brought agent background waits and resumed turns", () => {
     mirador.store.appendEvent(conversationId, { type: "turn-end", stopReason: "end_turn" });
     mirador.brought.turnEnded(conversationId, manualSeq);
     expect(mirador.sentToAnn("room.brought-followup-answered")).toHaveLength(1);
+  });
+
+  test("clearing a brought agent's context clears its local conversation session and throws when gone", async () => {
+    const mirador = miasMirador();
+    const agent = await mirador.bringCoder("any-time");
+    mirador.brought.clearSession(agent.id);
+    expect(mirador.cleared).toEqual([agent.conversationId!]);
+    expect(() => mirador.brought.clearSession("no-such-agent")).toThrow(HostProblemError);
   });
 });

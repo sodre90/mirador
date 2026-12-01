@@ -2687,4 +2687,32 @@ describe("room agent background jobs and tasks", () => {
     expect(rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === "p1")?.background).toBeUndefined();
     expect(workPending(rooms.timeline(room.id), rooms.list().find(({ id }) => id === room.id)!.agents)).toEqual([]);
   });
+
+  test("clearing an own room agent's context starts afresh and omits pre-clear messages on reintroduction", () => {
+    const { store, rooms, room, ownerId, sent, startedAfresh, answer, conversationOf } = machineWithRooms();
+    const first = rooms.write(room.id, ownerId, "@Builder old main task", ["p1"], null);
+    const builderId = conversationOf("p1");
+    answer(builderId, "Old main answer.");
+
+    const threadId = rooms.timeline(room.id).threads[0]!.id;
+    rooms.write(room.id, ownerId, "untagged pre-clear thread note", [], threadId);
+
+    rooms.clearAgentSession(room.id, "p1");
+    expect(startedAfresh).toEqual([{ conversationId: builderId, stopsTurn: true }]);
+
+    // Next tag in main chat starts afresh and does not replay pre-clear main messages.
+    const afterMain = rooms.write(room.id, ownerId, "@Builder fresh main task", ["p1"], null);
+    expect(sent.at(-1)!.text).toContain("fresh main task");
+    expect(sent.at(-1)!.text).not.toContain("old main task");
+    expect(sent.at(-1)!.text).not.toContain("Old main answer");
+
+    // Reintroduction after context clear also omits pre-clear messages in that thread.
+    const afterThread = rooms.write(room.id, ownerId, "@Builder fresh thread task", ["p1"], threadId);
+    const turnSeq = store.appendEvent(builderId, { type: "user-message", text: sent.at(-1)!.text, roomMessageId: afterThread.id }).seq;
+    const reintroduced = rooms.reintroduced(builderId, turnSeq, sent.at(-1)!.text);
+    expect(reintroduced).toContain("fresh thread task");
+    expect(reintroduced).not.toContain("old main task");
+    expect(reintroduced).not.toContain("untagged pre-clear thread note");
+    expect(first.id).not.toBe(afterMain.id);
+  });
 });

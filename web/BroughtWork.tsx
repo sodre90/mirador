@@ -120,17 +120,28 @@ function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: Bro
         title={words.settingsOf(name)}
         note={words.broughtSettingsNote}
         extra={
-          canToggleShareSteps ? (
-            <label className="config" data-hint={words.shareStepsHint}>
-              <input
-                type="checkbox"
-                aria-label={words.shareStepsInRoom}
-                checked={shareSteps}
-                onChange={(event) => connection.send({ type: "machine.set-brought-agent-sharing", broughtId, shareSteps: event.target.checked })}
-              />
-              {words.shareStepsInRoom}
-            </label>
-          ) : undefined
+          <>
+            {canToggleShareSteps && (
+              <label className="config" data-hint={words.shareStepsHint}>
+                <input
+                  type="checkbox"
+                  aria-label={words.shareStepsInRoom}
+                  checked={shareSteps}
+                  onChange={(event) => connection.send({ type: "machine.set-brought-agent-sharing", broughtId, shareSteps: event.target.checked })}
+                />
+                {words.shareStepsInRoom}
+              </label>
+            )}
+            <button
+              type="button"
+              className="link brought-agent-clear-context"
+              disabled={conversation.acpSessionId === null && !isBusy(conversation)}
+              data-hint={words.agentCard.clearAgentContextHint}
+              onClick={() => connection.send({ type: "machine.clear-brought-agent-session", broughtId })}
+            >
+              {words.agentCard.clearAgentContext}
+            </button>
+          </>
         }
       />
       {broughtHerePill(agent)}
@@ -292,6 +303,15 @@ export function BroughtWorkPanel({
             {t.chat.composer.stop}
           </button>
         )}
+        <button
+          type="button"
+          className="link brought-work-clear"
+          disabled={conversation.acpSessionId === null && !isBusy(conversation)}
+          data-hint={words.agentCard.clearAgentContextHint}
+          onClick={() => connection.send({ type: "machine.clear-brought-agent-session", broughtId: agent.broughtId })}
+        >
+          {words.agentCard.clearAgentContext}
+        </button>
         <button type="button" className="icon" aria-label={words.closeWork} onClick={onClose}>
           ×
         </button>

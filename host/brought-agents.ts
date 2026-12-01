@@ -160,6 +160,7 @@ export interface BroughtSessions {
   heldTasksChanged(conversationId: string): void;
   dropQueuedBroughtTasks(conversationId: string, taskIds: string[]): void;
   broughtTasksInHand(conversationId: string): string[];
+  clearSession?(conversationId: string): void;
   backgroundOf?(conversationId: string): { count: number; since: number } | null;
 }
 
@@ -390,6 +391,14 @@ export class BroughtAgents {
     if (!brought) throw new HostProblemError({ code: "brought-agent-gone" });
     if (brought.agentId) this.machines.send(brought.machineId, { type: "room.take-agent-out", roomId: brought.roomId, agentId: brought.agentId });
     this.forget(brought);
+  }
+
+  /** Clears a brought agent's local ACP context so its next room task starts in a fresh session. */
+  clearSession(broughtId: string) {
+    const brought = this.store.findBroughtAgentHere(broughtId);
+    if (!brought) throw new HostProblemError({ code: "brought-agent-gone" });
+    if (!brought.conversationId) return;
+    this.sessions.clearSession?.(brought.conversationId);
   }
 
   /** The owner's OK for a task someone else gave their agent, which then goes to it, or not, which the room is told. */

@@ -818,6 +818,8 @@ export const rooms: Messages["rooms"] = {
     workspaceStepsAndCallsInThread: "A lépései és munkaterületi hívásai a témájában látszanak",
     workspaceCallsInThread: () => "A lépései és munkaterületi hívásai a témájában látszanak, amint beengedik a munkaterületre",
     stepsStayOnComputer: (person) => `A lépései ezen a gépen maradnak: ${person}`,
+    clearAgentContext: "Kontextus törlése",
+    clearAgentContextHint: "Tiszta lappal indít új munkamenetet az ágens következő körében, a korábbi üzenetek nélkül",
   },
   gifs: {
     button: "GIF",

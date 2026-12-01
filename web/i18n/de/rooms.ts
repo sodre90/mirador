@@ -819,6 +819,8 @@ export const rooms: Messages["rooms"] = {
     workspaceStepsAndCallsInThread: "Schritte und Aufrufe im Arbeitsbereich erscheinen in seinem Thread",
     workspaceCallsInThread: () => "Schritte und Aufrufe im Arbeitsbereich erscheinen in seinem Thread, sobald er in den Arbeitsbereich gelassen wird",
     stepsStayOnComputer: (person) => `Schritte bleiben auf dem Computer von ${person}`,
+    clearAgentContext: "Kontext leeren",
+    clearAgentContextHint: "Startet bei der nächsten Runde dieses Agenten eine frische Sitzung ohne frühere Nachrichten",
   },
   gifs: {
     button: "GIF",

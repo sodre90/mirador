@@ -2356,6 +2356,18 @@ function AgentChip({
                 chosen={agent.model}
                 onChange={(chosen) => connection.send({ type: "room.set-agent-model", roomId: room.id, profileId: agent.profileId, ...chosen })}
               />
+              <button
+                type="button"
+                className="link room-agent-clear-context"
+                disabled={!agent.conversation || (agent.conversation.acpSessionId === null && agent.answering === null)}
+                data-hint={words.agentCard.clearAgentContextHint}
+                onClick={() => {
+                  connection.send({ type: "room.clear-agent-session", roomId: room.id, profileId: agent.profileId });
+                  setOpen(false);
+                }}
+              >
+                {words.agentCard.clearAgentContext}
+              </button>
             </div>
           )}
           {agent.brought?.workspace && answersWorkspace && (

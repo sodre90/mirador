@@ -278,6 +278,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.images.discard": true,
   "room.react": true,
   "room.share-message": true,
+  "room.clear-agent-session": true,
   "room.writing": true,
   "room.usage.get": true,
   "room.vote": true,
@@ -310,6 +311,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "machine.bring-agent": true,
   "machine.take-agent-out": true,
   "machine.set-brought-agent-sharing": true,
+  "machine.clear-brought-agent-session": true,
   "brought-task.answer": true,
 };
 

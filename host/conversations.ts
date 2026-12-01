@@ -1614,6 +1614,14 @@ export class ConversationService {
     if (stopsTurn) this.stopTurnUnderOldSetup(conversationId);
   }
 
+  /** Clears a room or brought agent's context so its next turn opens a fresh ACP session, stopping an active turn first. */
+  clearSession(conversationId: string) {
+    const runtime = this.runtimes.get(conversationId);
+    if (!runtime?.running) return this.startAfresh(conversationId);
+    this.stopTurnUnderOldSetup(conversationId);
+    void runtime.turnEnded?.then(() => this.startAfresh(conversationId));
+  }
+
   /**
    * A workspace's own conversations that went into its sandbox or out of it, or whose sandbox changed, leave the
    * processes they ran on, in the sandbox or on this computer, at once, or, at work, once their turn ends; one at work
