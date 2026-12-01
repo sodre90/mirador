@@ -762,7 +762,7 @@ const roomInviteColumns =
 
 const roomJoinerColumns = "room_id AS roomId, person_id AS personId, role, name AS presentedName, color, device_name AS deviceName, since";
 
-const toRoomThread = ({ id, room_id, message_id, profile_id }: RoomThreadRow): RoomThread => ({ id, roomId: room_id, messageId: message_id, profileId: profile_id });
+const toRoomThread = ({ id, room_id, message_id, profile_id }: RoomThreadRow): RoomThread => ({ id, roomId: room_id, messageId: message_id, profileId: profile_id || null });
 
 /** As many of a sandbox's latest connections as the store keeps. */
 export const MOST_SANDBOX_CONNECTIONS_KEPT = 2_000;
@@ -2247,7 +2247,7 @@ export class Store {
   }
 
   insertRoomThread(thread: RoomThread) {
-    this.db.query("INSERT INTO room_threads (id, room_id, message_id, profile_id) VALUES (?, ?, ?, ?)").run(thread.id, thread.roomId, thread.messageId, thread.profileId);
+    this.db.query("INSERT INTO room_threads (id, room_id, message_id, profile_id) VALUES (?, ?, ?, ?)").run(thread.id, thread.roomId, thread.messageId, thread.profileId ?? "");
   }
 
   listRoomThreads(roomId: string): RoomThread[] {

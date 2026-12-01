@@ -11546,6 +11546,24 @@ button.link.more-rows {
   content: "· ";
 }
 
+.room-reply-in-thread {
+  margin-left: auto;
+  font-size: calc(11.5px * var(--font-scale));
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.room-entry:hover .room-reply-in-thread,
+.room-entry:focus-within .room-reply-in-thread {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .room-reply-in-thread {
+    opacity: 0.75;
+  }
+}
+
 .room-working-dot {
   width: 7px;
   height: 7px;

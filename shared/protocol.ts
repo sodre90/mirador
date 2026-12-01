@@ -575,8 +575,8 @@ export type ClientMessage =
   /** The host answers `room.timeline`, then sends the room's new messages as `room.message` until `room.unsubscribe`. */
   | { type: "room.subscribe"; roomId: string }
   | { type: "room.unsubscribe"; roomId: string }
-  /** `tags` are profile ids of the room's agents; a follow-up in a thread (`threadId`) tags none, as it goes to the thread's agent. */
-  | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null; gif?: RoomGif }
+  /** `tags` are profile ids of the room's agents; in an agent thread (`threadId` of an agent) tags stay empty; `replyToMessageId` starts (or joins) a human thread on that message. */
+  | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null; replyToMessageId?: string; gif?: RoomGif }
   /** You type in the room's message box (`threadId` null) or a thread's, or stopped with it emptied; never what you type. */
   | { type: "room.writing"; roomId: string; threadId: string | null; writing: boolean }
   /** What the room's agents took since then; the host answers `room.usage.got`. */

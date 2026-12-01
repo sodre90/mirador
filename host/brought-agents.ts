@@ -356,7 +356,7 @@ export class BroughtAgents {
       machineId,
       roomId: write.roomId,
       text,
-      tags: write.threadId === null ? new Set(write.tags) : null,
+      tags: write.threadId === null || write.tags.length > 0 ? new Set(write.tags) : null,
       at: this.now(),
     });
     if (this.ownWrites.length > MOST_OWN_WRITES_KEPT) this.ownWrites.splice(0, this.ownWrites.length - MOST_OWN_WRITES_KEPT);

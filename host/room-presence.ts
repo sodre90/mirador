@@ -178,12 +178,13 @@ export class RoomPresenceService {
     return personId === this.store.ownerId() || room.people.some((person) => person.personId === personId);
   }
 
-  /** The owner writes anywhere in the room; anyone else in it as their role lets them: a guest only in the room itself. */
+  /** The owner writes anywhere in the room; anyone else in it as their role lets them: a guest in the room or in a human thread. */
   private mayWriteInRoom(room: Room, personId: string, threadId: string | null) {
-    if (threadId !== null && this.store.findRoomThread(threadId)?.roomId !== room.id) return false;
+    const thread = threadId === null ? null : this.store.findRoomThread(threadId);
+    if (threadId !== null && thread?.roomId !== room.id) return false;
     if (personId === this.store.ownerId()) return true;
     const role = room.people.find((person) => person.personId === personId)?.role;
-    return role !== undefined && mayWriteAs(role, [], threadId);
+    return role !== undefined && mayWriteAs(role, [], threadId, thread?.profileId === null);
   }
 }
 

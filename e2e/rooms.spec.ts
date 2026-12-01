@@ -351,5 +351,39 @@ test("while an agent works in a room thread, the room shows its live progress in
     await followUp.fill("SAY Checked again");
     await followUp.press("Enter");
     await expect(roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Checked again" }) }).locator(".room-thread-count")).toHaveText("4 messages");
+    await thread(page, "Checker").getByRole("button", { name: "Close thread" }).click();
+  });
+
+  await test.step("a human can start a thread on any room message, chat without waking agents, and tag an agent inside that thread", async () => {
+    await composer.fill("Let's discuss the rollout");
+    await composer.press("Enter");
+    const rootEntry = roomEntries(page).filter({ hasText: "Let's discuss the rollout" });
+    await rootEntry.hover();
+    await rootEntry.getByRole("button", { name: "Reply in thread" }).click();
+
+    const humanThread = page.getByRole("complementary", { name: "Thread" });
+    await expect(humanThread).toBeVisible();
+    await expect(humanThread).toContainText("Write a reply to start this thread.");
+    const replyBox = humanThread.getByRole("textbox", { name: "Reply in thread, @ tags an agent…" });
+    await replyBox.fill("Can we ship Thursday?");
+    await replyBox.press("Enter");
+
+    await expect(humanThread.locator(".message.user")).toHaveText(["Let's discuss the rollout", "Can we ship Thursday?"]);
+    await expect(rootEntry.locator(".room-thread-count")).toHaveText("2 messages");
+
+    await replyBox.fill("@Ch");
+    await humanThread.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Checker" }).click();
+    await replyBox.pressSequentially("SAY Thursday works");
+    await replyBox.press("Enter");
+
+    await expect(humanThread.locator(".message.agent")).toHaveText(["Thursday works"]);
+    await expect(rootEntry.locator(".room-thread-count")).toHaveText("4 messages");
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "# Clusters" })).toBeVisible();
+    await expect(roomEntries(page).filter({ hasText: "Let's discuss the rollout" }).locator(".room-thread-count")).toHaveText("4 messages");
+    await roomEntries(page).filter({ hasText: "Let's discuss the rollout" }).getByRole("button", { name: "Open thread" }).click();
+    await expect(page.getByRole("complementary", { name: "Thread" }).locator(".message.user")).toContainText(["Let's discuss the rollout", "Can we ship Thursday?"]);
+    await expect(page.getByRole("complementary", { name: "Thread" }).locator(".message.agent")).toHaveText(["Thursday works"]);
   });
 });

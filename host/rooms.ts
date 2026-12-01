@@ -58,6 +58,7 @@ import {
   authorRoleOf,
   broughtAgentName,
   isBroughtAnswerEnd,
+  isHumanThread,
   MOST_AGENTS_BROUGHT,
   catchUpPrompt,
   catchUpShown,
@@ -1516,9 +1517,29 @@ export class RoomService implements RoomRules, TurnListener {
    * owner or an approver wrote it in a room whose people's tasks wait, or to an agent let into the room's workspace,
    * when it waits for an approver instead.
    */
-  write(roomId: string, personId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif): RoomMessage {
+  write(roomId: string, personId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif, replyToMessageId?: string): RoomMessage {
     const room = this.existingRoom(roomId);
-    const role = this.roleWriting(room, personId, tags, threadId);
+    const role = this.memberRole(room, personId);
+    if (threadId !== null && replyToMessageId !== undefined) throw new HostProblemError({ code: "room-message-misaddressed" });
+    const tagged = distinct(tags);
+    const existingThread = threadId === null ? null : this.followedUp(room, threadId, tagged);
+    let createdHumanThread: RoomThread | null = null;
+    let targetThread: RoomThread | null = existingThread;
+    if (replyToMessageId !== undefined) {
+      const root = this.store.findRoomMessage(replyToMessageId);
+      if (!root || root.roomId !== room.id || root.threadId !== null || root.workspaceEvent !== undefined) {
+        throw new HostProblemError({ code: "room-message-misaddressed" });
+      }
+      const existingHuman = this.store.listRoomThreads(room.id).find((each) => each.messageId === root.id && isHumanThread(each));
+      if (existingHuman) {
+        targetThread = existingHuman;
+      } else {
+        createdHumanThread = { id: crypto.randomUUID(), roomId, messageId: root.id, profileId: null };
+        targetThread = createdHumanThread;
+      }
+    }
+    const writingInHumanThread = targetThread !== null && isHumanThread(targetThread);
+    if (role !== null && !mayWriteAs(role, tagged, targetThread?.id ?? null, writingInHumanThread)) throw new HostProblemError({ code: "room-guests-only-write" });
     const written = role === null ? text : shownAsWritten(text);
     if (roomMessageLength(written) > ROOM_MESSAGE_MOST_CHARACTERS) throw new HostProblemError({ code: "room-message-too-long", most: ROOM_MESSAGE_MOST_CHARACTERS });
     let attachedGif: RoomGif | undefined;
@@ -1528,11 +1549,9 @@ export class RoomService implements RoomRules, TurnListener {
       attachedGif = { id: gif.id, title, ...(gif.width !== undefined && gif.height !== undefined && { width: gif.width, height: gif.height }) };
     }
     if (!written.trim() && attachedGif === undefined) throw new HostProblemError({ code: "room-message-empty" });
-    const tagged = distinct(tags);
-    const thread = threadId === null ? null : this.followedUp(room, threadId, tagged);
     if (tagged.some((profileId) => !this.answers(room, profileId))) throw new HostProblemError({ code: "room-message-misaddressed" });
     if (role !== null && !this.writing.allows(personId)) throw new HostProblemError({ code: "room-writing-too-fast" });
-    const asked = thread ? [thread.profileId] : tagged;
+    const asked = targetThread?.profileId != null ? [targetThread.profileId] : tagged;
     const approves = role === null || approvesAs(role);
     const waits = !approves && asked.length > 0 && (room.peoplesTasksWait || asked.some((profileId) => worksInWorkspace(room, profileId)));
     const message = this.store.appendRoomMessage({
@@ -1544,11 +1563,11 @@ export class RoomService implements RoomRules, TurnListener {
       text: written.trim(),
       tags: tagged,
       ...this.mentionsOf(room, written, { personId }),
-      threadId,
+      threadId: targetThread?.id ?? null,
       ...(waits && { taskHeld: "waiting" as const }),
       ...(attachedGif && { gif: attachedGif }),
     });
-    this.post(message, tagged);
+    this.post(message, tagged, [], createdHumanThread ? [createdHumanThread] : []);
     if (waits) this.holdTask(room, message, asked);
     else asked.forEach((profileId) => this.ask(room, profileId, message, personId, approves));
     return message;
@@ -1699,15 +1718,11 @@ export class RoomService implements RoomRules, TurnListener {
     if (!this.approversOf(room).includes(personId)) throw new HostProblemError({ code: "room-approval-not-yours" });
   }
 
-  /**
-   * The owner writes anything in every room; anyone else as their role there lets them, and nothing in a room they are
-   * not in. The writer's role in the room, null for the owner.
-   */
-  private roleWriting(room: Room, personId: string, tags: string[], threadId: string | null): RoomRole | null {
+  /** The writer's role in the room, or null for the owner; refuses anyone not in the room. */
+  private memberRole(room: Room, personId: string): RoomRole | null {
     if (personId === this.store.ownerId()) return null;
     const role = room.people.find((person) => person.personId === personId)?.role;
     if (!role) throw new HostProblemError({ code: "room-gone" });
-    if (!mayWriteAs(role, tags, threadId)) throw new HostProblemError({ code: "room-guests-only-write" });
     return role;
   }
 
@@ -1765,7 +1780,8 @@ export class RoomService implements RoomRules, TurnListener {
   private agentsAsked(message: RoomMessage) {
     if (message.threadId === null || message.answers !== undefined) return message.tags;
     const thread = this.store.findRoomThread(message.threadId);
-    return thread ? [thread.profileId] : [];
+    if (!thread) return [];
+    return thread.profileId !== null ? [thread.profileId] : message.tags;
   }
 
   /** Whose task a waiting message is: its writer's, or, for a brought agent's answer, its bringer's, a member. */
@@ -2054,9 +2070,13 @@ export class RoomService implements RoomRules, TurnListener {
     this.tasksMayCarryOthers(room.id);
   }
 
-  /** The message goes to every page that shows the room, with a thread for each agent it tags; the people it tags now and didn't before are told of it. */
-  private post(message: RoomMessage, tagged: string[], taggedBefore: RoomMention[] = []) {
-    const threads = tagged.map((profileId) => ({ id: crypto.randomUUID(), roomId: message.roomId, messageId: message.id, profileId }));
+  /** The message goes to every page that shows the room, with any newly started threads; the people it tags now and didn't before are told of it. */
+  private post(message: RoomMessage, tagged: string[], taggedBefore: RoomMention[] = [], startedThreads: RoomThread[] = []) {
+    const agentThreads =
+      message.threadId === null || message.answers !== undefined
+        ? tagged.map((profileId) => ({ id: crypto.randomUUID(), roomId: message.roomId, messageId: message.id, profileId }))
+        : [];
+    const threads = [...startedThreads, ...agentThreads];
     threads.forEach((started) => this.store.insertRoomThread(started));
     this.hub.publishToRoom(message.roomId, { type: "room.message", message, threads });
     this.tasksMayCarryOthers(message.roomId);
@@ -2124,10 +2144,13 @@ export class RoomService implements RoomRules, TurnListener {
     return hasAgent(room, profileId) && (room.agents.some((agent) => agent.profileId === profileId && agent.brought) || this.store.findProfile(profileId) !== undefined);
   }
 
-  /** The thread a follow-up goes to: one of the room's, whose agent is still in it, written to without tags. */
+  /** The thread a follow-up goes to: one of the room's; an agent's thread takes no tags and its agent must still answer, while a human thread allows tags. */
   private followedUp(room: Room, threadId: string, tags: string[]) {
     const thread = this.store.findRoomThread(threadId);
-    if (thread?.roomId !== room.id || !this.answers(room, thread.profileId) || tags.length > 0) throw new HostProblemError({ code: "room-message-misaddressed" });
+    if (thread?.roomId !== room.id) throw new HostProblemError({ code: "room-message-misaddressed" });
+    if (thread.profileId !== null && (!this.answers(room, thread.profileId) || tags.length > 0)) {
+      throw new HostProblemError({ code: "room-message-misaddressed" });
+    }
     return thread;
   }
 

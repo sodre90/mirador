@@ -445,6 +445,10 @@ export function startServer(services: HostServices) {
     },
     isAppDocumentInRoom: (documentId, roomId, app) => apps.isOpenInRoom(documentId, roomId, app),
     isPluginEnabledInRoom: (roomId, plugin) => store.findRoom(roomId)?.plugins.includes(plugin) ?? false,
+    isHumanThreadInRoom: (roomId, threadId) => {
+      const thread = store.findRoomThread(threadId);
+      return thread?.roomId === roomId && thread.profileId === null;
+    },
   });
 
   const AUTH_REDIRECT_HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -2729,7 +2733,7 @@ export function startServer(services: HostServices) {
         return;
       case "room.write":
         roomPresence.wrote(socket.data.personId, message.roomId);
-        return rooms.write(message.roomId, socket.data.personId, message.text, message.tags, message.threadId, message.gif);
+        return rooms.write(message.roomId, socket.data.personId, message.text, message.tags, message.threadId, message.gif, message.replyToMessageId);
       case "room.writing":
         return roomPresence.signalled(socket.data, message.roomId, message.threadId, message.writing);
       case "room.usage.get":

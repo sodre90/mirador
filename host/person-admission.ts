@@ -24,6 +24,8 @@ export interface PersonInRooms {
   isAppDocumentInRoom?(documentId: string, roomId: string, app: string): boolean;
   /** Whether `plugin` is currently enabled in `roomId`. */
   isPluginEnabledInRoom?(roomId: string, plugin: string): boolean;
+  /** Whether `threadId` is a human-started discussion thread in `roomId`. */
+  isHumanThreadInRoom?(roomId: string, threadId: string): boolean;
 }
 
 const OWNER_ONLY = null;
@@ -392,9 +394,18 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "room.unsubscribe": ({ roomId }) => {
     if (typeof roomId !== "string") throw unreadable();
   },
-  "room.write": ({ roomId, text, tags, threadId, gif }, person) => {
-    if (typeof text !== "string" || !isStringList(tags) || !isIdOrNone(threadId) || (gif !== undefined && !isRoomGif(gif))) throw unreadable();
-    if (!mayWriteAs(roleOf(person, roomId), tags, threadId)) throw new HostProblemError({ code: "room-guests-only-write" });
+  "room.write": ({ roomId, text, tags, threadId, replyToMessageId, gif }, person) => {
+    if (
+      typeof text !== "string" ||
+      !isStringList(tags) ||
+      !isIdOrNone(threadId) ||
+      (replyToMessageId !== undefined && typeof replyToMessageId !== "string") ||
+      (gif !== undefined && !isRoomGif(gif))
+    ) {
+      throw unreadable();
+    }
+    const isHuman = replyToMessageId !== undefined || (threadId !== null && (person.isHumanThreadInRoom?.(roomId, threadId) ?? false));
+    if (!mayWriteAs(roleOf(person, roomId), tags, threadId, isHuman)) throw new HostProblemError({ code: "room-guests-only-write" });
   },
   "room.writing": ({ roomId, threadId, writing }) => {
     if (typeof roomId !== "string" || !isIdOrNone(threadId) || typeof writing !== "boolean") throw unreadable();

@@ -36,6 +36,7 @@ import {
   eventsAnswering,
   turnOnMessageBegunAt,
   firstReachingTheAgent,
+  messagesOfThread,
   framedMessage,
   quotedInRoom,
   ROOM_CATCH_UP_LIMIT,
@@ -2374,13 +2375,86 @@ describe("room timeline quotes and brought workspace scopes", () => {
     const t3 = { id: "t3", roomId: "r1", messageId: m3.id, profileId: "p2" };
     const timeline = { messages: [m1, a1, m2, m3, a3, f1], threads: [t1, t2, t3] };
     const summaries = roomThreadsSummary(timeline, [
-      { message: m2, thread: t2 },
-      { message: f1, thread: t1 },
+      { message: m2, thread: t2, profileId: t2.profileId },
+      { message: f1, thread: t1, profileId: t1.profileId },
     ]);
     expect(summaries.map(({ thread, messageCount, replyCount, pending }) => ({ id: thread.id, messageCount, replyCount, active: pending !== undefined }))).toEqual([
       { id: "t1", messageCount: 3, replyCount: 2, active: true },
       { id: "t2", messageCount: 1, replyCount: 0, active: true },
       { id: "t3", messageCount: 2, replyCount: 1, active: false },
     ]);
+  });
+});
+
+describe("human-created threads", () => {
+  const problemCode = (write: () => unknown) => {
+    try {
+      write();
+    } catch (error) {
+      return (error as HostProblemError).problem.code;
+    }
+    return null;
+  };
+
+  test("starts a human thread on a room message without waking agents, reuses it on concurrent replies, and wakes a tagged agent inside the same thread", () => {
+    const { store, rooms, room, ownerId, sent, posted, answer, conversationOf } = machineWithRooms();
+    store.insertPerson({ id: "m1", name: "Mia", color: null });
+    rooms.setPersonRole(room.id, "m1", "member");
+    rooms.setPeoplesTasksWait(room.id, false);
+
+    const root = rooms.write(room.id, ownerId, "Let's plan Friday", [], null);
+    expect(sent).toHaveLength(0);
+
+    const firstReply = rooms.write(room.id, "m1", "Sounds good", [], null, undefined, root.id);
+    const createdThreads = posted().at(-1)!.threads;
+    expect(createdThreads).toHaveLength(1);
+    const humanThread = createdThreads[0]!;
+    expect(humanThread).toMatchObject({ roomId: room.id, messageId: root.id, profileId: null });
+    expect(firstReply.threadId).toBe(humanThread.id);
+    expect(sent).toHaveLength(0);
+
+    // Another person passing replyToMessageId on the same root reuses the existing human thread.
+    const secondReply = rooms.write(room.id, ownerId, "Same here", [], null, undefined, root.id);
+    expect(secondReply.threadId).toBe(humanThread.id);
+    expect(posted().at(-1)!.threads).toEqual([]);
+    expect(rooms.timeline(room.id).threads).toHaveLength(1);
+
+    // Tagging an agent inside the human thread wakes it and keeps its answer in the same human thread.
+    const tagged = rooms.write(room.id, ownerId, "@Builder check the checklist", ["p1"], humanThread.id);
+    expect(tagged.threadId).toBe(humanThread.id);
+    expect(posted().at(-1)!.threads).toEqual([]);
+    expect(sent).toHaveLength(1);
+    expect(unanswered(rooms.timeline(room.id))).toEqual([{ message: tagged, thread: humanThread, profileId: "p1" }]);
+
+    answer(conversationOf("p1"), "Checklist looks clean.");
+    const agentReply = posted().at(-1)!.message;
+    expect(agentReply).toMatchObject({ threadId: humanThread.id, answers: tagged.id, text: "Checklist looks clean." });
+    expect(unanswered(rooms.timeline(room.id))).toEqual([]);
+    expect(rooms.timeline(room.id).threads).toHaveLength(1);
+    expect(messagesOfThread(rooms.timeline(room.id), humanThread).map(({ text }) => text)).toEqual([
+      "Let's plan Friday",
+      "Sounds good",
+      "Same here",
+      "@Builder check the checklist",
+      "Checklist looks clean.",
+    ]);
+  });
+
+  test("lets guests start and reply in human threads without tagging agents, while still blocking agent tags and agent threads", () => {
+    const { store, rooms, room, ownerId, posted } = machineWithRooms();
+    store.insertPerson({ id: "g1", name: "Gus", color: null });
+    rooms.setPersonRole(room.id, "g1", "guest");
+
+    const root = rooms.write(room.id, ownerId, "Open discussion", [], null);
+    const guestStart = rooms.write(room.id, "g1", "I have a thought", [], null, undefined, root.id);
+    const humanThread = posted().at(-1)!.threads[0]!;
+    expect(guestStart.threadId).toBe(humanThread.id);
+    const guestFollowUp = rooms.write(room.id, "g1", "And one more", [], humanThread.id);
+    expect(guestFollowUp.threadId).toBe(humanThread.id);
+    expect(problemCode(() => rooms.write(room.id, "g1", "@Builder help", ["p1"], humanThread.id))).toBe("room-guests-only-write");
+
+    // Rejects replying to a thread follow-up or combining threadId with replyToMessageId.
+    expect(problemCode(() => rooms.write(room.id, ownerId, "nested", [], null, undefined, guestStart.id))).toBe("room-message-misaddressed");
+    expect(problemCode(() => rooms.write(room.id, ownerId, "both", [], humanThread.id, undefined, root.id))).toBe("room-message-misaddressed");
   });
 });

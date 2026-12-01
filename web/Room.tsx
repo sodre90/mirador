@@ -21,6 +21,7 @@ import {
   canvasItemsOfAnswers,
   eventsAnswering,
   firstReachingTheAgent,
+  isHumanThread,
   isRoomRole,
   messagesOfThread,
   quotedInRoom,
@@ -174,6 +175,7 @@ function RoomEntry({
   answered,
   quoted,
   agentsById,
+  onReplyInThread,
   children,
 }: {
   message: RoomMessage;
@@ -181,6 +183,7 @@ function RoomEntry({
   answered: RoomMessage | undefined;
   quoted?: RoomMessage;
   agentsById: Map<string, RoomAgentShown>;
+  onReplyInThread?: () => void;
   children?: ReactNode;
 }) {
   const ending = answerEnding(message);
@@ -199,6 +202,11 @@ function RoomEntry({
           {broughtAuthor && <WorkspaceScopePill scope={broughtWorkspaceScope(broughtAuthor)} label={broughtScopeLabel(broughtAuthor)} />}
           {message.authorRole && <span className="room-role-label">{words.roles[message.authorRole]}</span>}
           <Timestamp at={message.at} />
+          {onReplyInThread && (
+            <button type="button" className="link room-reply-in-thread" onClick={onReplyInThread}>
+              {words.replyInThread}
+            </button>
+          )}
         </div>
         {quoted && (
           <blockquote className="room-quote">
@@ -328,18 +336,25 @@ function ThreadsPanel({
   const active = summaries.filter(({ pending }) => pending !== undefined);
   const recent = summaries.filter(({ pending }) => pending === undefined);
   const renderSummary = (summary: RoomThreadSummary) => {
-    const agent = agentsById.get(summary.thread.profileId);
-    const agentName = agent?.name ?? words.agentGone;
+    const human = isHumanThread(summary.thread);
+    const agent = summary.thread.profileId !== null ? agentsById.get(summary.thread.profileId) : undefined;
     const work = underWayByThread.get(summary.thread.id);
     const promptMessage = summary.pending?.message ?? summary.root;
-    const prompt = promptMessage ? threadPromptSnippet(promptMessage, agentName, 90) : "";
+    const stripTagOf = human ? work?.agentName : (agent?.name ?? words.agentGone);
+    const prompt = promptMessage ? threadPromptSnippet(promptMessage, stripTagOf, 90) : "";
     const isOpen = openThreadId === summary.thread.id;
     return (
       <li key={summary.thread.id} className="room-threads-item">
         <button type="button" className={`room-threads-card${work?.active ? " active" : ""}${isOpen ? " is-open" : ""}`} aria-current={isOpen ? "true" : undefined} onClick={() => onOpenThread(summary.thread.id)}>
           <div className="room-threads-card-head">
-            <AuthorMark author={{ profileId: summary.thread.profileId }} agentsById={agentsById} />
-            <span className="room-threads-card-agent">{agentName}</span>
+            {human ? (
+              summary.root && <AuthorMark author={summary.root.author} agentsById={agentsById} />
+            ) : (
+              <AuthorMark author={{ profileId: summary.thread.profileId! }} agentsById={agentsById} />
+            )}
+            <span className="room-threads-card-agent">
+              {human ? (summary.root ? <AuthorName author={summary.root.author} agentsById={agentsById} /> : words.humanThread) : (agent?.name ?? words.agentGone)}
+            </span>
             {work?.active && <span className="room-working-dot" aria-hidden="true" />}
             {summary.lastAt > 0 && <Timestamp at={summary.lastAt} />}
           </div>
@@ -683,8 +698,8 @@ function RoomComposer({
   );
 }
 
-const writeIn = (roomId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif) =>
-  connection.send({ type: "room.write", roomId, text, tags, threadId, ...(gif && { gif }) });
+const writeIn = (roomId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif, replyToMessageId?: string) =>
+  connection.send({ type: "room.write", roomId, text, tags, threadId, ...(gif && { gif }), ...(replyToMessageId && { replyToMessageId }) });
 
 const tellWritingIn = (roomId: string, threadId: string | null) => (writing: boolean) => connection.send({ type: "room.writing", roomId, threadId, writing });
 
@@ -907,7 +922,7 @@ function workspaceCallsOfAnswer(timeline: RoomTimelineWithCanvas, answer: RoomMe
   const index = threadMessages.findIndex(({ id }) => id === answer.id);
   if (index <= 0) return [];
   const previous = threadMessages[index - 1]!;
-  return threadItemsBetween(callsInThread, { at: previous.at, byThisAgent: isAnswerOfAgent(previous, thread.profileId) }, { at: answer.at, byThisAgent: true });
+  return threadItemsBetween(callsInThread, { at: previous.at, byThisAgent: isAnswerOfAgent(previous, answer.author.profileId) }, { at: answer.at, byThisAgent: true });
 }
 
 /** A guest writes in the room, but tags none of its agents and follows up in none of their threads; the owner is no guest anywhere. */
@@ -1091,6 +1106,185 @@ function ThreadColumn({
   );
 }
 
+/** A human-started discussion thread (or a draft before its first reply): people chat freely and can tag @Agent to bring any agent in. */
+function HumanThreadColumn({
+  roomId,
+  thread,
+  root,
+  timeline,
+  underWay,
+  threadConversations,
+  agentsById,
+  agentsToTag,
+  tagsAgents,
+  waitingForYou,
+  workspaceCalls,
+  broughtSteps,
+  workspaceWaitingForYou,
+  you,
+  owns,
+  gifSearch,
+  onOpenGifSettings,
+  onlyReads,
+  peopleToTag,
+  writing,
+  inSandbox,
+  onClose,
+}: {
+  roomId: string;
+  thread: RoomThread | null;
+  root: RoomMessage | undefined;
+  timeline: RoomTimeline;
+  underWay: WorkUnderWayItem[];
+  threadConversations: OpenConversation[];
+  agentsById: Map<string, RoomAgentShown>;
+  agentsToTag: RoomAgentToTag[];
+  tagsAgents: boolean;
+  waitingForYou: RoomApproval[];
+  workspaceCalls: RoomWorkspaceCall[];
+  broughtSteps: RoomBroughtStep[];
+  workspaceWaitingForYou: RoomWorkspaceApproval[];
+  you: string | null;
+  owns: boolean;
+  gifSearch: GifSearchSetting;
+  onOpenGifSettings?: () => void;
+  onlyReads: boolean;
+  peopleToTag: TaggablePerson[];
+  writing: RoomWriter[];
+  inSandbox: boolean;
+  onClose: () => void;
+}) {
+  const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
+  const openedByConversation = useMemo(() => new Map(threadConversations.map((open) => [open.conversationId, open])), [threadConversations]);
+  const shownHere = thread ? messagesOfThread(timeline, thread) : root ? [root] : [];
+  const callsHere = thread ? workspaceCalls.filter(({ threadId }) => threadId === thread.id) : [];
+  const stepsHere = thread ? broughtSteps.filter(({ threadId }) => threadId === thread.id) : [];
+  const workingHere = thread ? underWay.filter((work) => work.thread.id === thread.id) : [];
+  const { ref: threadTimeline, onScroll, jumpToLatest } = useScrollAnchor();
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    onClose();
+  };
+  const openedForAgent = (profileId: string) => {
+    const conversationId = agentsById.get(profileId)?.conversation?.id;
+    const opened = conversationId ? openedByConversation.get(conversationId) : undefined;
+    return opened?.loaded ? opened : undefined;
+  };
+  return (
+    <aside className="side-chat room-thread" aria-label={words.humanThread} onKeyDown={closeOnEscape}>
+      <header className="side-chat-header">
+        <div className="side-chat-heading">
+          <h2>{words.humanThread}</h2>
+        </div>
+        <button type="button" className="icon" aria-label={words.closeThread} onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <div className="timeline" ref={threadTimeline} onScroll={onScroll}>
+        {thread &&
+          shownHere.flatMap((message) => {
+            if (message.answers !== undefined) return [];
+            return message.tags.flatMap((profileId) => {
+              const opened = openedForAgent(profileId);
+              return opened ? [<HistoryReachingBack key={`hist-${message.id}-${profileId}`} opened={opened} messageId={message.id} />] : [];
+            });
+          })}
+        {shownHere.map((message, index) => {
+          if (message.answers !== undefined && writtenByAgent(message.author)) {
+            const opened = openedForAgent(message.author.profileId);
+            if (opened && reachedAmong(opened.events, message.answers)) return null;
+            return (
+              <div key={message.id} className="room-thread-turn">
+                <RoomEntry message={message} answered={messagesById.get(message.answers)} agentsById={agentsById} />
+              </div>
+            );
+          }
+          const taggedInThread = thread && message.threadId === thread.id ? message.tags : [];
+          return (
+            <div key={message.id} className="room-thread-turn">
+              <RoomEntry message={message} answered={message.answers === undefined ? undefined : messagesById.get(message.answers)} agentsById={agentsById} />
+              {taggedInThread.map((profileId) => {
+                const agent = agentsById.get(profileId);
+                if (!agent) return null;
+                if (agent.conversation) {
+                  const opened = openedForAgent(profileId);
+                  if (!opened) return null;
+                  return (
+                    <TimelineOfEvents
+                      key={`${message.id}-${profileId}`}
+                      conversation={agent.conversation}
+                      events={eventsAnswering(opened.events, message.id)}
+                      agentName={agent.name}
+                      onlyReads={onlyReads}
+                      turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
+                      inSandbox={inSandbox}
+                      profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
+                    />
+                  );
+                }
+                const next = shownHere[index + 1];
+                const from = { at: message.at, byThisAgent: false };
+                const to = next ? { at: next.at, byThisAgent: isAnswerOfAgent(next, profileId) } : undefined;
+                const callsForTurn = threadItemsBetween(
+                  callsHere.filter(({ agentId }) => agentId === profileId),
+                  from,
+                  to,
+                );
+                const stepsForTurn = threadItemsBetween(
+                  stepsHere.filter(({ agentId }) => agentId === profileId),
+                  from,
+                  to,
+                );
+                const finalAnswerText = next && isAnswerOfAgent(next, profileId) ? next.text : undefined;
+                return (
+                  <BroughtThreadActivity
+                    key={`${message.id}-${profileId}`}
+                    agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
+                    agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
+                    calls={callsForTurn}
+                    steps={stepsForTurn}
+                    finalAnswerText={finalAnswerText}
+                  />
+                );
+              })}
+            </div>
+          );
+        })}
+        {!thread && <div className="notice-line">{words.replyInThreadHint}</div>}
+        {workingHere.map((work) => (
+          <div key={work.key} className="working">
+            {work.baseText}
+          </div>
+        ))}
+        {thread && <WritingLine writing={writing} threadId={thread.id} you={you} />}
+      </div>
+      {thread && (
+        <ApprovalStrip
+          approvals={waitingForYou.filter(({ threadId }) => threadId === thread.id)}
+          workspace={callsWaiting(workspaceWaitingForYou).filter(({ threadId }) => threadId === thread.id)}
+          agentsById={agentsById}
+          you={you}
+        />
+      )}
+      <RoomComposer
+        roomId={roomId}
+        owns={owns}
+        gifSearch={gifSearch}
+        placeholder={tagsAgents ? words.replyInThreadPlaceholder : words.guestReplyInThreadPlaceholder}
+        agents={agentsToTag}
+        people={peopleToTag}
+        onSend={(text, tags, gif) => {
+          writeIn(roomId, text, tags, thread?.id ?? null, gif, thread ? undefined : root?.id);
+          jumpToLatest();
+        }}
+        onOpenGifSettings={onOpenGifSettings}
+        tellWriting={thread ? tellWritingIn(roomId, thread.id) : () => {}}
+      />
+    </aside>
+  );
+}
+
 /** Asks the host for earlier parts of the agent's conversation until they reach back to the room message, so its thread shows all the work on it. */
 function HistoryReachingBack({ opened, messageId }: { opened: OpenConversation; messageId: string }) {
   const earlier = useEarlierHistory(opened);
@@ -1107,6 +1301,7 @@ interface WorkUnderWayItem {
   key: string;
   message: RoomMessage;
   thread: RoomThread;
+  profileId: string;
   agentName: string;
   baseText: string;
   text: string;
@@ -1153,11 +1348,11 @@ function workUnderWay(
   sandboxSetup: SandboxSetup,
 ): WorkUnderWayItem[] {
   const sent = pending.filter(({ message }) => !taskWaits(message));
-  return pending.map(({ message, thread }) => {
-    const agent = agentsById.get(thread.profileId);
+  return pending.map(({ message, thread, profileId }) => {
+    const agent = agentsById.get(profileId);
     const name = agent?.name ?? words.agentGone;
-    const first = sent.find((each) => each.thread.profileId === thread.profileId)?.message === message;
-    const runningCall = first ? workspaceCalls.findLast((call) => call.threadId === thread.id && call.state === "running") : undefined;
+    const first = sent.find((each) => each.profileId === profileId)?.message === message;
+    const runningCall = first ? workspaceCalls.findLast((call) => call.threadId === thread.id && call.agentId === profileId && call.state === "running") : undefined;
     const sandboxWaiting = first ? roomLineWaitingForSandbox(name, agent?.conversation?.busyWith, sandboxSetup) : null;
     const baseText = taskWaits(message)
       ? words.taskWaits(name)
@@ -1180,9 +1375,10 @@ function workUnderWay(
           : liveProgressOf(agent, thread.id, message.at, workspaceCalls, broughtSteps);
     const text = workingNow && !runningCall && !sandboxWaiting && progress ? `${baseText} · ${progress}` : baseText;
     return {
-      key: `${message.id}-${thread.id}`,
+      key: `${message.id}-${thread.id}-${profileId}`,
       message,
       thread,
+      profileId,
       agentName: name,
       baseText,
       text,
@@ -1644,11 +1840,13 @@ export function RoomView({
   dispatch: Dispatch<AppAction>;
   onOpenOnCanvas: (itemId: string) => void;
 }) {
-  const [sidePanel, setSidePanel] = useState<{ kind: "thread"; threadId: string } | { kind: "workspace" } | { kind: "threads" } | null>(null);
+  const [sidePanel, setSidePanel] = useState<
+    { kind: "thread"; threadId: string } | { kind: "new-thread"; messageId: string } | { kind: "workspace" } | { kind: "threads" } | null
+  >(null);
   const [peopleShown, setPeopleShown] = useState(false);
   const openThread = (id: string) => setSidePanel({ kind: "thread", threadId: id });
+  const startThreadOn = (messageId: string) => setSidePanel({ kind: "new-thread", messageId });
   const closeSidePanel = () => setSidePanel(null);
-  const threadId = sidePanel?.kind === "thread" ? sidePanel.threadId : null;
   const agents = room.agents.map(({ profileId, conversationId, answering, model, effort, brought }): RoomAgentShown => {
     const conversation = roomConversations.find(({ id }) => id === conversationId);
     if (brought) {
@@ -1671,10 +1869,36 @@ export function RoomView({
   const workspaceWaitingForYou = workspaceWaiting.filter(({ approvers }) => you !== null && approvers.includes(you));
   const waitedIn = threadsWaiting(approvals, workspaceWaiting);
   const networkAsked = owns ? networkQuestions.map((question) => ({ question, agentName: networkAskerName(question, room, agentsById), setting: room.sandbox })) : [];
-  const thread = timeline?.threads.find(({ id }) => id === threadId) ?? null;
-  const threadAgent = thread ? agentsById.get(thread.profileId) : undefined;
+  const humanThreadByMessage = new Map(
+    (timeline?.threads ?? []).flatMap((each) => (isHumanThread(each) ? ([[each.messageId, each]] as const) : [])),
+  );
+  const thread =
+    sidePanel?.kind === "thread"
+      ? (timeline?.threads.find(({ id }) => id === sidePanel.threadId) ?? null)
+      : sidePanel?.kind === "new-thread"
+        ? (humanThreadByMessage.get(sidePanel.messageId) ?? null)
+        : null;
+  const threadId = thread?.id ?? null;
+  const threadAgent = thread && thread.profileId !== null ? agentsById.get(thread.profileId) : undefined;
   const threadConversationId = threadAgent?.conversation?.id ?? null;
-  useEffect(() => dispatch({ type: "keep-thread-conversations", conversationIds: threadConversationId ? [threadConversationId] : [] }), [threadConversationId]);
+  const keptThreadConversationIds = useMemo(() => {
+    if (!thread || !timeline) return [];
+    if (thread.profileId !== null) return threadConversationId ? [threadConversationId] : [];
+    const ids = new Set<string>();
+    for (const message of messagesOfThread(timeline, thread)) {
+      if (writtenByAgent(message.author)) {
+        const cid = agentsById.get(message.author.profileId)?.conversation?.id;
+        if (cid) ids.add(cid);
+      }
+      for (const profileId of message.tags) {
+        const cid = agentsById.get(profileId)?.conversation?.id;
+        if (cid) ids.add(cid);
+      }
+    }
+    return [...ids];
+  }, [thread, timeline, threadConversationId, agentsById]);
+  const keptThreadKey = keptThreadConversationIds.join(" ");
+  useEffect(() => dispatch({ type: "keep-thread-conversations", conversationIds: keptThreadConversationIds }), [keptThreadKey]);
   const messageWriters = useMemo(() => ({ people, ownerId, ownerPicture, you }), [people, ownerId, ownerPicture, you]);
   const messagesById = new Map(timeline?.messages.map((message) => [message.id, message]));
   const shown = timeline?.messages.filter(shownInRoom) ?? [];
@@ -1719,7 +1943,7 @@ export function RoomView({
   }
   const allThreadSummaries = timeline ? roomThreadsSummary(timeline, pending) : [];
   const messageCountByThread = new Map(allThreadSummaries.map(({ thread: each, messageCount }) => [each.id, messageCount]));
-  const threadSummaries = allThreadSummaries.filter(({ thread: each }) => agentsById.has(each.profileId));
+  const threadSummaries = allThreadSummaries.filter(({ thread: each }) => isHumanThread(each) || (each.profileId !== null && agentsById.has(each.profileId)));
   const activeThreadsCount = threadSummaries.filter(({ pending: each }) => each !== undefined).length;
   const writing = presence?.writing ?? [];
   const { ref: roomTimeline, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
@@ -1799,12 +2023,20 @@ export function RoomView({
           const answeringAgentId = writtenByAgent(message.author) ? message.author.profileId : null;
           const callsForAnswer = timeline ? workspaceCallsOfAnswer(timeline, message) : [];
           const inlineActive = inlineActiveByMessage.get(message.id) ?? [];
+          const humanThread = message.threadId === null ? humanThreadByMessage.get(message.id) : undefined;
           const openWork =
             answeringAgentId !== null && canOpenBroughtWork(answeringAgentId)
               ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: answeringAgentId, ...(answered && { messageSeq: answered.seq }) })
               : undefined;
           return (
-            <RoomEntry key={message.id} message={message} answered={answered} quoted={quoted} agentsById={agentsById}>
+            <RoomEntry
+              key={message.id}
+              message={message}
+              answered={answered}
+              quoted={quoted}
+              agentsById={agentsById}
+              onReplyInThread={message.threadId === null && !humanThread ? () => startThreadOn(message.id) : undefined}
+            >
               {callsForAnswer.length > 0 && message.threadId && <WorkspaceActivityLine calls={callsForAnswer} onOpenThread={() => openThread(message.threadId!)} />}
               {madeOnCanvas.length > 0 && <CanvasLine items={madeOnCanvas} onOpen={onOpenOnCanvas} />}
               {madeOnCanvas.filter(isAsk).map(voteOn)}
@@ -1817,6 +2049,13 @@ export function RoomView({
                   onOpen={() => openThread(work.thread.id)}
                 />
               ))}
+              {humanThread && (
+                <ThreadLink
+                  messageCount={messageCountByThread.get(humanThread.id)}
+                  isOpen={threadId === humanThread.id}
+                  onOpen={() => openThread(humanThread.id)}
+                />
+              )}
               {message.answers !== undefined && message.threadId && (
                 <ThreadLink
                   messageCount={messageCountByThread.get(message.threadId)}
@@ -1830,8 +2069,8 @@ export function RoomView({
         })}
         {timeline && questionsOfNoAnswer(timeline.canvas, canvasOfAnswers).map(voteOn)}
         {underWay.map((work) => {
-          const openWork = canOpenBroughtWork(work.thread.profileId)
-            ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: work.thread.profileId, messageSeq: work.message.seq })
+          const openWork = canOpenBroughtWork(work.profileId)
+            ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: work.profileId, messageSeq: work.message.seq })
             : undefined;
           const showTask = work.message.id !== lastShown?.id && work.snippet !== "";
           const showProgress = work.progress && work.text !== work.baseText ? work.progress : null;
@@ -1887,6 +2126,32 @@ export function RoomView({
         agentsById={agentsById}
         openThreadId={threadId}
         onOpenThread={openThread}
+        onClose={closeSidePanel}
+      />
+    ) : timeline && ((thread && isHumanThread(thread)) || (sidePanel?.kind === "new-thread" && messagesById.has(sidePanel.messageId))) ? (
+      <HumanThreadColumn
+        key={thread ? thread.id : `new:${sidePanel?.kind === "new-thread" ? sidePanel.messageId : ""}`}
+        roomId={room.id}
+        thread={thread}
+        root={thread ? messagesById.get(thread.messageId) : sidePanel?.kind === "new-thread" ? messagesById.get(sidePanel.messageId) : undefined}
+        timeline={timeline}
+        underWay={underWay}
+        threadConversations={threadConversations}
+        agentsById={agentsById}
+        agentsToTag={agentsToTag}
+        tagsAgents={tagsAgents}
+        waitingForYou={waitingForYou}
+        workspaceCalls={timeline.workspaceCalls}
+        broughtSteps={timeline.broughtSteps}
+        workspaceWaitingForYou={workspaceWaitingForYou}
+        you={you}
+        owns={owns}
+        gifSearch={gifSearch}
+        onOpenGifSettings={onOpenGifSettings}
+        onlyReads={!owns}
+        peopleToTag={peopleToTag}
+        writing={writing}
+        inSandbox={owns && room.sandbox.on}
         onClose={closeSidePanel}
       />
     ) : thread && threadAgent && timeline ? (
