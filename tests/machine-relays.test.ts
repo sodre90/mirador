@@ -235,7 +235,7 @@ describe("pathPastKey", () => {
 });
 
 describe("a machine this computer joined as a person", () => {
-  const pageWithItsPolicy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' blob:; script-src 'self'">`;
+  const pageWithItsPolicy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">`;
   const cleanUps: (() => void)[] = [];
   afterEach(() => cleanUps.splice(0).forEach((cleanUp) => cleanUp()));
   const relayKey = "k".repeat(43);
@@ -278,10 +278,13 @@ describe("a machine this computer joined as a person", () => {
     expect(asked).toEqual([{ path: "/?x=1", cookie: "mirador_token=person-device-token", method: "GET" }]);
   });
 
-  test("lets the machine's page fetch from the relay it came from, which WebKit does not count as 'self' in an opaque origin, and nothing more", async () => {
+  test("lets the machine's page load assets and connect from the relay it came from, which WebKitGTK does not count as 'self' in an opaque origin, and nothing more", async () => {
     const { relay } = someoneElsesMachine();
+    const wsRelay = relay.replace(/^http/, "ws");
     const page = await (await fetch(`${relay}/${relayKey}/page`, { headers: { origin: "null" } })).text();
-    expect(page).toBe(pageWithItsPolicy.replace("connect-src 'self' blob:", `connect-src 'self' ${relay} blob:`));
+    expect(page).toBe(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'self' ${relay}; img-src 'self' ${relay} data: blob:; connect-src 'self' ${relay} ${wsRelay} blob:; script-src 'self' ${relay}; style-src 'self' ${relay} 'unsafe-inline'; font-src 'self' ${relay}">`,
+    );
     expect(await (await fetch(`${relay}/page`)).text()).toBe(pageWithItsPolicy);
   });
 

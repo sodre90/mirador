@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isFromAnotherSite, siteOf } from "../web/external-images.ts";
+import { isFromAnotherSite, siteOf, strictImagePolicyFor } from "../web/external-images.ts";
 
 const page = "https://mirador.example:4600";
 
@@ -37,5 +37,13 @@ describe("siteOf", () => {
     expect(siteOf("https://img.shields.io/badge/build-passing-green", page)).toBe("img.shields.io");
     expect(siteOf("//images.invalid:8443/a.png", page)).toBe("images.invalid");
     expect(siteOf("https://img.shields.io/badge/build-passing-green", "null")).toBe("img.shields.io");
+  });
+});
+
+describe("strictImagePolicyFor", () => {
+  test("keeps 'self' alone on a normal page, and names the relay origin in an opaque-origin frame even when location.origin stays non-null as in WebKitGTK", () => {
+    expect(strictImagePolicyFor("http://127.0.0.1:4600", "http://127.0.0.1:4600", "http://127.0.0.1:4600/")).toBe("img-src 'self' data: blob:");
+    expect(strictImagePolicyFor("null", "null", "http://127.0.0.1:4620/key/#/r/room-1")).toBe("img-src 'self' http://127.0.0.1:4620 data: blob:");
+    expect(strictImagePolicyFor("null", "http://127.0.0.1:4620", "http://127.0.0.1:4620/key/#/r/room-1")).toBe("img-src 'self' http://127.0.0.1:4620 data: blob:");
   });
 });
