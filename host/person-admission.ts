@@ -278,6 +278,16 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "plugin-window.action": OWNER_ONLY,
   "plugin-tab.subscribe": OWNER_ONLY,
   "plugin-tab.action": OWNER_ONLY,
+  "room-tab.subscribe": ({ roomId }, person) => {
+    if (typeof roomId !== "string") throw unreadable();
+    if (!asksAgentsAs(roleOf(person, roomId))) throw new HostProblemError({ code: "room-guests-only-write" });
+  },
+  "room-tab.action": ({ requestId, plugin, roomId }, person) => {
+    if (!isRequestId(requestId) || typeof plugin !== "string" || typeof roomId !== "string") throw unreadable();
+    const role = roleOf(person, roomId);
+    if (!approvesAs(role)) throw new HostProblemError({ code: "room-approval-not-yours" });
+    if (person.isPluginEnabledInRoom && !person.isPluginEnabledInRoom(roomId, plugin)) throw new HostProblemError({ code: "only-the-owner" });
+  },
   "canvas.dismiss": ({ itemId }, person) => {
     if (typeof itemId !== "string") throw unreadable();
     const roomId = person.roomOfCanvasItem?.(itemId) ?? null;

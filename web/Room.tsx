@@ -326,6 +326,11 @@ function RoomEntry({
       <div className="entry-body">
         <div className="author">
           <AuthorName author={message.author} agentsById={agentsById} />
+          {message.fromPlugin && (
+            <span className="room-role-label" data-hint={hints.pluginMessage}>
+              {message.fromPlugin}
+            </span>
+          )}
           {broughtAuthor && <WorkspaceScopePill scope={broughtWorkspaceScope(broughtAuthor)} label={broughtScopeLabel(broughtAuthor)} />}
           {message.authorRole && <span className="room-role-label">{words.roles[message.authorRole]}</span>}
           <Timestamp at={message.at} />
@@ -2819,6 +2824,7 @@ export function RoomView({
   dispatch,
   onOpenOnCanvas,
   voteToShow = null,
+  messageToShow = null,
 }: {
   room: Room;
   timeline: RoomTimelineWithCanvas | null;
@@ -2861,6 +2867,8 @@ export function RoomView({
   onOpenOnCanvas: (itemId: string) => void;
   /** The waiting question the user jumped to from the canvas, scrolled into view once per click. */
   voteToShow?: { itemId: string } | null;
+  /** The room message opened from a room plugin tab, scrolled into view and highlighted once per click. */
+  messageToShow?: { messageId: string } | null;
 }) {
   const [sidePanel, setSidePanel] = useState<
     { kind: "thread"; threadId: string } | { kind: "new-thread"; messageId: string } | { kind: "workspace" } | { kind: "threads" } | null
@@ -3221,6 +3229,12 @@ export function RoomView({
       window.clearTimeout(timer);
     };
   }, [voteToShow]);
+  useEffect(() => {
+    if (!messageToShow) return;
+    const nonce = ++jumpNonce.current;
+    setJumpTarget({ messageId: messageToShow.messageId, location: "room", nonce });
+    flashHighlightedMessage(messageToShow.messageId, nonce);
+  }, [messageToShow]);
   const main = (
     <>
       <header className="chat-header room-header" data-pane-bar>
@@ -3583,12 +3597,15 @@ export function RoomCanvas({
   openApps,
   installedApps,
   appDocuments,
+  roomTabs = NO_WORKSPACE_TABS,
   itemToShow,
   shownFile,
   onCloseFile,
   readOnly,
   canActOnPlugins = true,
   canRunAppTasks = true,
+  canActOnRoomTabs = true,
+  onOpenRoomMessage,
   onShowInRoom,
   onHide,
 }: {
@@ -3603,12 +3620,15 @@ export function RoomCanvas({
   openApps: OpenApp[];
   installedApps: InstalledApp[];
   appDocuments: Record<string, AppDocumentState>;
+  roomTabs?: WorkspacePluginTab[];
   itemToShow: { itemId: string } | null;
   shownFile?: ShownFile;
   onCloseFile?: (canvasId: string) => void;
   readOnly: boolean;
   canActOnPlugins?: boolean;
   canRunAppTasks?: boolean;
+  canActOnRoomTabs?: boolean;
+  onOpenRoomMessage?: (messageId: string) => void;
   onShowInRoom?: (itemId: string) => void;
   onHide: () => void;
 }) {
@@ -3648,7 +3668,7 @@ export function RoomCanvas({
           homeDir={homeDir}
           changesRefreshPoint={0}
           apps={apps}
-          workspaceTabs={NO_WORKSPACE_TABS}
+          workspaceTabs={roomTabs}
           workspaceId={undefined}
           canvasViews={canvasViews}
           onHide={onHide}
@@ -3656,6 +3676,8 @@ export function RoomCanvas({
           readOnly={readOnly}
           canActOnPlugins={canActOnPlugins}
           canRunAppTasks={canRunAppTasks}
+          canActOnRoomTabs={canActOnRoomTabs}
+          onOpenRoomMessage={onOpenRoomMessage}
           onPluginPrompt={promptForPluginItem}
           onAppPrompt={promptForApp}
           itemToShow={itemToShow}

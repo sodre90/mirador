@@ -48,6 +48,8 @@ export interface SocketData {
   pluginWindowSubscriptions: Set<string>;
   /** The workspaces whose plugin tabs the socket's page shows. */
   pluginTabSubscriptions: Set<string>;
+  /** The rooms whose plugin tabs the socket's page shows. */
+  roomTabSubscriptions: Set<string>;
   /** The subscribed conversations the socket follows in their low-data form, as a phone does. */
   lowDataSubscriptions: Set<string>;
   /** The rooms whose messages the socket's page shows. */
@@ -107,6 +109,7 @@ export const socketData = (
   appViewsNamingNoDocument: new Map<string, string>(),
   pluginWindowSubscriptions: new Set<string>(),
   pluginTabSubscriptions: new Set<string>(),
+  roomTabSubscriptions: new Set<string>(),
   lowDataSubscriptions: new Set<string>(),
   roomSubscriptions: new Set<string>(),
   terminalConversationId: null,
@@ -318,6 +321,10 @@ export class Hub {
 
   publishToPluginTabs(workspaceId: string, message: ServerMessage) {
     this.publishWhere((socket) => socket.data.pluginTabSubscriptions.has(workspaceId), message);
+  }
+
+  publishToRoomTabs(roomId: string, message: ServerMessage) {
+    this.publishWhere((socket) => socket.data.roomTabSubscriptions.has(roomId), message);
   }
 
   /** The socket the person's own Mirador last said takes the tasks of the agents they brought, while it is open. */

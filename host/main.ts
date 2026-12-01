@@ -245,7 +245,24 @@ const roomQuestions = new RoomQuestions(
   (roomId, agentId, itemId) => rooms.withdrawBroughtAsk(roomId, agentId, itemId),
 );
 const roomReading = new RoomReadingService(store, hub, notifications);
-rooms.hearPostsWith((message, newlyTagged, by) => roomReading.posted(message, newlyTagged, by));
+rooms.hearPostsWith((message, newlyTagged, by) => {
+  roomReading.posted(message, newlyTagged, by);
+  if (message.answers !== undefined && "profileId" in message.author) {
+    canvasPlugins.roomAnswered(message.roomId, {
+      roomId: message.roomId,
+      messageId: message.answers,
+      answerId: message.id,
+      agentId: message.author.profileId,
+      ended: message.ended ?? "finished",
+      at: message.at,
+    });
+  }
+});
+rooms.hearRoomChangedWith((roomId) => canvasPlugins.roomChanged(roomId));
+canvasPlugins.postsInRoomsWith((roomId, pluginTitle, post) => {
+  const posted = rooms.postFromPlugin(roomId, pluginTitle, post);
+  return { id: posted.id, roomId: posted.roomId, at: posted.at };
+});
 rooms.hearWaitingWith((roomId, approvals, tasks, workspace) => roomReading.waitingChanged(roomId, approvals, tasks, workspace));
 roomReading.countsWaitingWith((roomId) => rooms.countWaiting(roomId));
 const roomQuestionChanged = (roomId: string, item: AskItem, startsWaiting: boolean) => {
@@ -319,6 +336,7 @@ rooms.hearPluginsChangedWith((roomId, removed) => {
     apps.forgetRoomApps(roomId, removed);
     apps.revokeRoomMedia(roomId);
   }
+  canvasPlugins.roomPluginsChanged(roomId);
   mcp.toolsChangedForRoom(roomId);
 });
 const sandboxSettingOf = (owner: SandboxOwner) => (owner.kind === "room" ? store.findRoom(owner.id) : store.findWorkspace(owner.id))?.sandbox;

@@ -7,7 +7,7 @@ import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { NO_SANDBOX, NO_SANDBOX_ENGINES } from "../shared/sandbox.ts";
 import type { RoomWorkspaceApproval } from "../shared/room-workspace.ts";
 import type { RoomApproval, RoomPresence, RoomTaskApproval } from "../shared/rooms.ts";
-import { agentStandIn, broughtAgentName, PROFILES_MODEL, seesAgentsWorkIn, shownOnRoomCanvas, type Room } from "../shared/rooms.ts";
+import { agentStandIn, asksAgentsAs, broughtAgentName, PROFILES_MODEL, seesAgentsWorkIn, shownOnRoomCanvas, type Room } from "../shared/rooms.ts";
 import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "../shared/people.ts";
 import type { ShownToPerson, SocketData } from "./hub.ts";
@@ -299,11 +299,27 @@ export function personView(
   store: PeopleSeen & Pick<Store, "findRoom" | "listProfiles" | "findConversation" | "listRoomConversations" | "findRoomThread" | "findRoomBroughtCanvasItem">,
   canvasViewsOf: () => Record<string, string> = () => ({}),
   apps: PersonViewApps = NO_APPS_VIEW,
+  roomTabsOf: () => Record<string, string> = () => ({}),
 ): ShownToPerson {
   const isIn = (socket: SocketData, roomId: string) => store.findRoom(roomId)?.people.some(({ personId }) => personId === socket.personId) === true;
+  const isNonGuestIn = (socket: SocketData, roomId: string) => {
+    const member = store.findRoom(roomId)?.people.find(({ personId }) => personId === socket.personId);
+    return member !== undefined && asksAgentsAs(member.role);
+  };
   const shownIf = (shown: boolean, message: ServerMessage) => (shown ? [message] : []);
   const canvasViewsFor = (rooms: Room[], all: Record<string, string>, extra: Iterable<string> = []): Record<string, string> => {
     const allowed = new Set([...rooms.flatMap(({ plugins }) => plugins), ...extra]);
+    return Object.fromEntries(Object.entries(all).filter(([plugin]) => allowed.has(plugin)));
+  };
+  const roomTabsFor = (rooms: Room[], socket: SocketData, all: Record<string, string>): Record<string, string> => {
+    const allowed = new Set(
+      rooms
+        .filter((room) => {
+          const member = room.people.find(({ personId }) => personId === socket.personId);
+          return member !== undefined && asksAgentsAs(member.role);
+        })
+        .flatMap(({ plugins }) => plugins),
+    );
     return Object.fromEntries(Object.entries(all).filter(([plugin]) => allowed.has(plugin)));
   };
   const openAppsFor = (rooms: Room[], all: OpenApp[]): OpenApp[] => {
@@ -392,15 +408,20 @@ export function personView(
     const conversations = watchedConversationsNews(room, socket, agentConversationsOf(room));
     if (room.people.some(({ personId }) => personId === socket.personId)) {
       socket.roomsShown.add(room.id);
+      if (!isNonGuestIn(socket, room.id)) socket.roomTabSubscriptions.delete(room.id);
       const agents = agentsOf([room]).map((profile): ServerMessage => ({ type: "profile.upserted", profile: agentSeen(profile) }));
       const rooms = store.roomsOf(socket.personId);
       const views = canvasViewsFor(rooms, canvasViewsOf());
       const installedApps = installedAppsFor(rooms, apps.installed());
+      const roomTabs = roomTabsFor(rooms, socket, roomTabsOf());
       const viewsMessage: ServerMessage[] =
-        installedApps.length > 0 || Object.keys(views).length > 0 ? [{ type: "plugins.views", installedApps, canvasViews: views }] : [];
+        installedApps.length > 0 || Object.keys(views).length > 0 || Object.keys(roomTabs).length > 0
+          ? [{ type: "plugins.views", installedApps, canvasViews: views, ...(Object.keys(roomTabs).length > 0 && { roomTabs }) }]
+          : [];
       return [...agents, ...conversations, ...viewsMessage, { type: "room.upserted", room: roomSeenBy(room) }];
     }
     socket.roomSubscriptions.delete(room.id);
+    socket.roomTabSubscriptions.delete(room.id);
     return [...conversations, ...shownIf(socket.roomsShown.delete(room.id), { type: "room.deleted", roomId: room.id })];
   };
 
@@ -435,7 +456,7 @@ export function personView(
     return { here: here.filter((personId) => seen.has(personId)), writing: writing.filter(({ personId, threadId }) => seen.has(personId) && inTheRoom(threadId)) };
   };
 
-  const snapshotFor = ({ hostRunId, rooms: snapshotRooms, roomApprovals, roomTasksWaiting, roomWorkspaceWaiting, conversations, installedApps, openApps, canvasViews, gifSearch }: Snapshot, socket: SocketData): Snapshot => {
+  const snapshotFor = ({ hostRunId, rooms: snapshotRooms, roomApprovals, roomTasksWaiting, roomWorkspaceWaiting, conversations, installedApps, openApps, canvasViews, roomTabs, gifSearch }: Snapshot, socket: SocketData): Snapshot => {
     const snapshotRoomsById = new Map(snapshotRooms.map((room) => [room.id, room]));
     const rooms = store.roomsOf(socket.personId).map((room) => snapshotRoomsById.get(room.id) ?? room);
     rooms.forEach(({ id }) => socket.roomsShown.add(id));
@@ -494,6 +515,7 @@ export function personView(
       installedApps: installedAppsFor(rooms, installedApps, visibleOpenApps),
       openApps: visibleOpenApps,
       canvasViews: canvasViewsFor(rooms, canvasViews),
+      roomTabs: roomTabsFor(rooms, socket, roomTabs ?? roomTabsOf()),
       conversationPlugins: [],
       pluginLooks: {},
       olderAfter: DEFAULT_OLDER_AFTER,
@@ -698,12 +720,13 @@ export function personView(
     "workspace.delete-asks": HIDDEN,
     "devices.listed": HIDDEN,
     "plugins.listed": HIDDEN,
-    "plugins.views": ({ installedApps, canvasViews }, socket) => {
+    "plugins.views": ({ installedApps, canvasViews, roomTabs }, socket) => {
       const rooms = store.roomsOf(socket.personId);
       const filteredViews = canvasViewsFor(rooms, canvasViews);
       const filteredApps = installedAppsFor(rooms, installedApps);
-      return filteredApps.length > 0 || Object.keys(filteredViews).length > 0
-        ? [{ type: "plugins.views", installedApps: filteredApps, canvasViews: filteredViews }]
+      const filteredRoomTabs = roomTabsFor(rooms, socket, roomTabs ?? roomTabsOf());
+      return filteredApps.length > 0 || Object.keys(filteredViews).length > 0 || Object.keys(filteredRoomTabs).length > 0
+        ? [{ type: "plugins.views", installedApps: filteredApps, canvasViews: filteredViews, ...(Object.keys(filteredRoomTabs).length > 0 && { roomTabs: filteredRoomTabs }) }]
         : [];
     },
     "plugins.settings": HIDDEN,
@@ -717,6 +740,10 @@ export function personView(
     "plugin-window.acted": HIDDEN,
     "plugin-tab.state": HIDDEN,
     "plugin-tab.acted": HIDDEN,
+    "room-tab.state": (message, socket) =>
+      shownIf(isNonGuestIn(socket, message.roomId) && store.findRoom(message.roomId)?.plugins.includes(message.plugin) === true, message),
+    /** Only ever the answer to the page that asked, which person admission let act only as owner or approver on an enabled plugin. */
+    "room-tab.acted": (message) => [message],
     "plugins.commits-found": HIDDEN,
     "devices.invited": HIDDEN,
     "address.found": HIDDEN,

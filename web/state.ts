@@ -281,6 +281,10 @@ export interface AppState {
   workspaceTabs: Record<string, string>;
   /** Each workspace's plugin tabs, by workspace id, then plugin name: only those of workspaces the page subscribed to. */
   pluginTabs: Record<string, Record<string, PluginTabState>>;
+  /** The plugins that have a room tab: their titles by name. */
+  roomTabs: Record<string, string>;
+  /** Each room's plugin tabs, by room id, then plugin name: only those of rooms the page subscribed to. */
+  roomPluginTabs: Record<string, Record<string, PluginTabState>>;
   /** The documents of the apps this page shows, by appKey: it gets them only while subscribed. */
   appDocuments: Record<string, AppDocumentState>;
 }
@@ -406,6 +410,8 @@ export const initialState: AppState = {
   pluginWindows: {},
   workspaceTabs: {},
   pluginTabs: {},
+  roomTabs: {},
+  roomPluginTabs: {},
   appDocuments: {},
   notices: [],
   noticesEverShown: 0,
@@ -660,6 +666,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         canvasViews: message.canvasViews,
         pluginWindows: message.pluginWindows ?? {},
         workspaceTabs: message.workspaceTabs ?? {},
+        roomTabs: message.roomTabs ?? {},
         kept: state.kept.filter(({ conversationId }) => exists(conversationId)),
         sideChats: state.sideChats.filter(({ conversationId }) => exists(conversationId)),
         threadConversations: state.threadConversations.filter(({ conversationId }) => exists(conversationId)),
@@ -680,10 +687,20 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       if (seq < (state.pluginTabs[workspaceId]?.[plugin]?.seq ?? -Infinity)) return state;
       return { ...state, pluginTabs: { ...state.pluginTabs, [workspaceId]: { ...state.pluginTabs[workspaceId], [plugin]: { seq, shown, state: tabState, problem } } } };
     }
+    case "room-tab.state": {
+      const { roomId, plugin, seq, shown, state: tabState, problem } = message;
+      if (seq < (state.roomPluginTabs[roomId]?.[plugin]?.seq ?? -Infinity)) return state;
+      return { ...state, roomPluginTabs: { ...state.roomPluginTabs, [roomId]: { ...state.roomPluginTabs[roomId], [plugin]: { seq, shown, state: tabState, problem } } } };
+    }
     case "apps.open":
       return { ...state, openApps: message.openApps, appDocuments: openDocumentsOnly(state.appDocuments, message.openApps) };
     case "plugins.views":
-      return { ...state, installedApps: message.installedApps, canvasViews: message.canvasViews };
+      return {
+        ...state,
+        installedApps: message.installedApps,
+        canvasViews: message.canvasViews,
+        ...(message.roomTabs !== undefined && { roomTabs: message.roomTabs }),
+      };
     case "app.state":
       return { ...state, appDocuments: { ...state.appDocuments, [message.state.documentId]: message.state } };
     case "workspace.upserted":
@@ -888,6 +905,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "plugin-window.state":
     case "plugin-window.acted":
     case "plugin-tab.acted":
+    case "room-tab.acted":
     case "conversation.revert-previewed":
     case "conversation.reverted":
     case "conversation.revert-failed":
@@ -931,9 +949,11 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "room.upserted":
       return withRoomTimeline({ ...state, rooms: upsert(state.rooms, message.room) }, message.room.id, (timeline) => ({ ...timeline, canvas: timeline.canvas.filter(madeByAgentOf(message.room)) }));
     case "room.deleted": {
+      const { [message.roomId]: _droppedTabs, ...roomPluginTabs } = state.roomPluginTabs;
       const next = {
         ...state,
         rooms: state.rooms.filter(({ id }) => id !== message.roomId),
+        roomPluginTabs,
         shownFiles: withoutShownFile(state, message.roomId),
         roomApprovals: state.roomApprovals.filter(({ roomId }) => roomId !== message.roomId),
         roomTasksWaiting: state.roomTasksWaiting.filter(({ roomId }) => roomId !== message.roomId),

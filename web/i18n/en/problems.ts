@@ -202,6 +202,8 @@ export const problems = {
     "canvas-need-activity-function": "activity only as a function",
     "canvas-need-window-shape": "window only as { state, action } with state a function and action, if any, one too",
     "canvas-need-workspace-tab-shape": "workspaceTab only as { shows, state, action } with state a function and shows and action, if any, ones too",
+    "canvas-need-room-tab-shape": "roomTab only as { shows, state, action } with state a function and shows and action, if any, ones too",
+    "canvas-need-room-answer-function": "roomAnswer only as a function",
     "canvas-need-background-function": "background only as a function",
     "canvas-need-statusline-function": "statusline only as a function",
     "canvas-need-check-profile-function": "checkProfile only as a function",
@@ -423,6 +425,7 @@ export const problems = {
   pluginWindowNeedsNewerApi: (brought: number, named: number) =>
     `the canvas host module has a window or hears activity, which plugin API ${brought} brought; plugin.json names API ${named}`,
   workspaceTabNeedsNewerApi: (brought: number, named: number) => `the canvas host module has a workspace tab, which plugin API ${brought} brought; plugin.json names API ${named}`,
+  roomTabNeedsNewerApi: (brought: number, named: number) => `the canvas host module has a room tab or hears room answers, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginBackgroundNeedsNewerApi: (brought: number, named: number) => `the canvas host module works in the background, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginTypedSettingsNeedNewerApi: (brought: number, named: number) =>
     `plugin.json has profile settings to type or toggle, which plugin API ${brought} brought; it names API ${named}`,

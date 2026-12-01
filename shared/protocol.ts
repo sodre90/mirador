@@ -412,6 +412,10 @@ export type ClientMessage =
   | { type: "plugin-tab.subscribe"; workspaceId: string }
   /** What the user did in a plugin's workspace tab, for its host code; answered with "plugin-tab.acted". */
   | { type: "plugin-tab.action"; requestId: string; plugin: string; workspaceId: string; action: unknown }
+  /** A room's tabs of the plugins came into view: each enabled plugin with a room tab gets its state now and on change. */
+  | { type: "room-tab.subscribe"; roomId: string }
+  /** What the owner or an approver did in a plugin's room tab, for its host code; answered with "room-tab.acted". */
+  | { type: "room-tab.action"; requestId: string; plugin: string; roomId: string; action: unknown }
   /** The user takes a plugin's item out of the tab; it stays gone until the plugin publishes a new one. */
   | { type: "canvas.dismiss"; itemId: string }
   /** A page the agent showed, as a file of its own, for the user to copy or download. */
@@ -750,6 +754,8 @@ export type ServerMessage =
       pluginWindows?: Record<string, string>;
       /** The plugins that have a workspace tab: their titles by name. Missing from a host older than plugin API 7. */
       workspaceTabs?: Record<string, string>;
+      /** The plugins that have a room tab: their titles by name. Missing from a host older than plugin API 28. */
+      roomTabs?: Record<string, string>;
       /** Missing from a host older than plugin settings. */
       pluginSettings?: PluginSettings[];
       /** Missing from a host older than the keep awake setting. */
@@ -1022,7 +1028,7 @@ export type ServerMessage =
   /** `official` is the catalog of official plugins; missing from a host older than it. */
   | { type: "plugins.listed"; folder: string; plugins: PluginInfo[]; official?: CatalogPlugin[]; restartNeeded: boolean }
   /** Where the views are served now, after an installed plugin's view was built again. */
-  | { type: "plugins.views"; installedApps: InstalledApp[]; canvasViews: Record<string, string> }
+  | { type: "plugins.views"; installedApps: InstalledApp[]; canvasViews: Record<string, string>; roomTabs?: Record<string, string> }
   /** Every plugin's settings, whenever the user chooses one. */
   | { type: "plugins.settings"; pluginSettings: PluginSettings[] }
   /** The answer to plugins.install, plugins.remove and plugins.undo-update. */
@@ -1042,6 +1048,9 @@ export type ServerMessage =
    */
   | { type: "plugin-tab.state"; plugin: string; workspaceId: string; seq: number; shown: boolean; state: unknown; problem: string | null }
   | { type: "plugin-tab.acted"; requestId: string; reply: unknown; problem: string | null }
+  /** A plugin's tab in a room: whether the room gets it, and its state, or why there is none. */
+  | { type: "room-tab.state"; plugin: string; roomId: string; seq: number; shown: boolean; state: unknown; problem: string | null }
+  | { type: "room-tab.acted"; requestId: string; reply: unknown; problem: string | null }
   /** What updating the plugin would bring: a newer release and its commits, or the commits on its branch it lacks, newest first. */
   | { type: "plugins.commits-found"; requestId: string; release: string | null; commits: PluginCommit[]; rollsBack: boolean; problem: string | null; problemAbout?: HostProblem }
   | { type: "devices.invited"; requestId: string; code: string; expiresAt: number; tunnel: InviteTunnel | null }

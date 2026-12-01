@@ -4,6 +4,7 @@ import {
   pluginItemReplyMessage,
   pluginThemeMessage,
   pluginWindowStateMessage,
+  roomTabPage,
   workspaceTabPage,
   type CanvasFrameMessage,
 } from "../shared/canvas-document.ts";
@@ -109,5 +110,90 @@ export function WorkspaceTabView({
   };
   return (
     <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="plugin workspace-tab" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
+  );
+}
+
+async function actInRoomTab(plugin: string, roomId: string, action: unknown): Promise<unknown> {
+  const { reply, problem } = await connection.sendAndAwait(
+    (requestId) => ({ type: "room-tab.action", requestId, plugin, roomId, action }),
+    (message, requestId) => (message.type === "room-tab.acted" && message.requestId === requestId ? message : undefined),
+  );
+  if (problem !== null) throw new Error(problem);
+  return reply;
+}
+
+/** The plugin's canvas view drawing its room tab: state reaches it, owner/approver actions reach host code, and openRoomMessage jumps to a post. */
+export function RoomTabView({
+  tab,
+  viewUrl,
+  assetsOrigin,
+  roomId,
+  canAct,
+  onOpenRoomMessage,
+}: {
+  tab: WorkspacePluginTab;
+  viewUrl: string;
+  assetsOrigin: string;
+  roomId: string;
+  canAct: boolean;
+  onOpenRoomMessage?: (messageId: string) => void;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const latest = useRef(tab.state);
+  latest.current = tab.state;
+  const shownTheme = useShownTheme();
+  const [fontScale] = useFontScale();
+  const frameId = `room-tab-${tab.plugin}`;
+  const page = useMemo(
+    () => roomTabPage(viewUrl, frameId, { readOnly: !canAct, opensRoomMessages: Boolean(onOpenRoomMessage) }),
+    [viewUrl, frameId, canAct, onOpenRoomMessage],
+  );
+  const post = (message: unknown) => frame.current?.contentWindow?.postMessage(message, "*");
+  const postState = () => post(pluginWindowStateMessage(latest.current));
+  const postTheme = () => {
+    const where = frame.current?.parentElement;
+    if (where) post(pluginThemeMessage(themeVariables(where)));
+  };
+  useEffect(postState, [tab.state]);
+  useEffect(postTheme, [shownTheme, fontScale]);
+  useEffect(() => () => showFramedHint(null), []);
+
+  const answer = async (requestId: string, reply: () => unknown) => {
+    const answerTo = frame.current?.contentWindow;
+    try {
+      answerTo?.postMessage(pluginItemReplyMessage(requestId, (await reply()) ?? null), "*");
+    } catch (error) {
+      answerTo?.postMessage(pluginItemReplyFailedMessage(requestId, error instanceof Error ? error.message : String(error)), "*");
+    }
+  };
+  const received = (message: CanvasFrameMessage) => {
+    if (message.kind === "item-ready") {
+      postTheme();
+      postState();
+    }
+    if (!("requestId" in message) || typeof message.requestId !== "string") {
+      if (message.kind === "item-hint" && typeof message.text === "string" && frame.current) {
+        const anchor = onPage(frame.current, message.anchor);
+        showFramedHint(anchor && { text: message.text, anchor });
+      }
+      if (message.kind === "item-hint-gone") showFramedHint(null);
+      return;
+    }
+    const { requestId } = message;
+    if (message.kind === "item-send") {
+      void answer(requestId, () => {
+        if (!canAct) throw new Error("Only the room's owner and approvers can change this.");
+        return actInRoomTab(tab.plugin, roomId, message.action);
+      });
+    }
+    if (message.kind === "item-open-room-message") {
+      void answer(requestId, () => {
+        if (!onOpenRoomMessage) throw new Error("Jumping to a room message isn't available here.");
+        onOpenRoomMessage(String(message.messageId));
+      });
+    }
+  };
+  return (
+    <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="plugin workspace-tab room-tab" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
   );
 }

@@ -897,3 +897,240 @@ describe("brought agent plugin proxying (slice 4)", () => {
     expect(startedConversations).toEqual(["Builder:follow up"]);
   });
 });
+
+describe("room tabs and room posting (API 28)", () => {
+  test("roomTab exposes room agents, isolates room storage, posts with fromPlugin, hears roomAnswer, and gates background rooms() to enabled rooms", async () => {
+    const store = storeWithConversation();
+    store.saveProfile(profile);
+    store.insertPerson({ id: "mia", name: "Mia", color: null });
+    const baseRoom = {
+      workspaceId: "w1",
+      agents: [{ profileId: "p1", conversationId: null, answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }],
+      people: [],
+      permissions: DEFAULT_PERMISSION_PRESET,
+      peoplesTasksWait: true,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: true,
+      broughtAgentsFollowPermissions: false,
+      sandbox: NO_SANDBOX,
+      createdAt: 1,
+    };
+    store.insertRoom({ ...baseRoom, id: "r1", name: "Enabled Room", plugins: ["sched"] });
+    store.insertRoom({ ...baseRoom, id: "r2", name: "Quiet Room", plugins: [] });
+    store.addBroughtAgent("r1", "b1", { personId: "mia", name: "Coder", harness: "opencode" }, true);
+
+    const posted: { roomId: string; pluginTitle: string; text: string; tags?: string[] }[] = [];
+    const answers: { roomId: string; messageId: string; agentId: string; ended: string }[] = [];
+    const tabPublished: ServerMessage[] = [];
+    const hub = {
+      publishToConversation: () => {},
+      publishToRoom: () => {},
+      publishToRoomTabs: (_roomId: string, msg: ServerMessage) => tabPublished.push(msg),
+    } as unknown as Hub;
+
+    let bgRooms: string[] = [];
+    const plugins = new CanvasPlugins(store, hub, [
+      {
+        folder: "/tmp/sched",
+        manifest: { name: "sched", title: "Scheduler", version: "1.0.0", api: 28, postsInRooms: true, canvas: { host: "h.ts", view: "v.js" } },
+        view: { code: new Uint8Array(), hash: "h" },
+        host: {
+          items: {},
+          tools: {},
+          background(ctx) {
+            bgRooms = ctx.rooms().map(({ id }) => id);
+          },
+          roomTab: {
+            state(ctx) {
+              return { room: ctx.room.name, count: ctx.storage.get("n") ?? 0, agents: ctx.agents() };
+            },
+            action(action, ctx) {
+              const asked = action as { kind: string; text?: string; tags?: string[] };
+              if (asked.kind === "inc") {
+                const n = Number(ctx.storage.get("n") ?? 0) + 1;
+                ctx.storage.set("n", n);
+                ctx.changed();
+                return n;
+              }
+              if (asked.kind === "post") return ctx.postMessage({ text: asked.text ?? "", tags: asked.tags });
+              return null;
+            },
+          },
+          roomAnswer(event, ctx) {
+            answers.push({ roomId: ctx.room.id, messageId: event.messageId, agentId: event.agentId, ended: event.ended });
+          },
+        },
+      },
+      {
+        folder: "/tmp/nopost",
+        manifest: { name: "nopost", title: "NoPost", version: "1.0.0", api: 28, canvas: { host: "h.ts", view: "v.js" } },
+        view: { code: new Uint8Array(), hash: "h2" },
+        host: {
+          items: {},
+          tools: {},
+          roomTab: {
+            state: () => ({}),
+            action: (_a, ctx) => ctx.postMessage({ text: "nope" }),
+          },
+        },
+      },
+    ]);
+    plugins.postsInRoomsWith((roomId, pluginTitle, post) => {
+      posted.push({ roomId, pluginTitle, text: post.text, tags: post.tags });
+      return { id: "m-1", roomId, at: 1234 };
+    });
+
+    // background.rooms() sees ONLY enabled rooms
+    plugins.startBackgroundWork();
+    expect(bgRooms).toEqual(["r1"]);
+
+    // roomTabTitles & roomTabStateMessages
+    expect(plugins.roomTabTitles()).toEqual({ sched: "Scheduler", nopost: "NoPost" });
+    const r1States = await Promise.all(plugins.roomTabStateMessages("r1"));
+    expect(r1States).toHaveLength(1);
+    expect(r1States[0]).toMatchObject({
+      type: "room-tab.state",
+      plugin: "sched",
+      roomId: "r1",
+      shown: true,
+      problem: null,
+      state: {
+        room: "Enabled Room",
+        count: 0,
+        agents: [
+          { id: "p1", name: "Builder", agent: "claude", brought: false, here: true },
+          { id: "b1", name: "Coder (Mia)", agent: "opencode", brought: true, here: true },
+        ],
+      },
+    });
+    expect(await Promise.all(plugins.roomTabStateMessages("r2"))).toEqual([]);
+
+    // Actions work on enabled room, refuse disabled room, and refuse postMessage without postsInRooms
+    expect(await plugins.actInRoomTab("sched", "r1", { kind: "inc" })).toBe(1);
+    expect(await plugins.actInRoomTab("sched", "r1", { kind: "post", text: "Morning check", tags: ["p1"] })).toEqual({ id: "m-1", roomId: "r1", at: 1234 });
+    expect(posted).toEqual([{ roomId: "r1", pluginTitle: "Scheduler", text: "Morning check", tags: ["p1"] }]);
+    await expect(plugins.actInRoomTab("sched", "r2", { kind: "inc" })).rejects.toThrow(/not enabled/);
+
+    store.setRoomPlugins("r1", ["nopost", "sched"]);
+    await expect(plugins.actInRoomTab("nopost", "r1", {})).rejects.toThrow(/postsInRooms/);
+
+    // roomAnswer reaches enabled rooms only
+    plugins.roomAnswered("r1", { roomId: "r1", messageId: "m-1", answerId: "a-1", agentId: "p1", ended: "finished", at: 2000 });
+    plugins.roomAnswered("r2", { roomId: "r2", messageId: "m-2", answerId: "a-2", agentId: "p1", ended: "finished", at: 2001 });
+    expect(answers).toEqual([{ roomId: "r1", messageId: "m-1", agentId: "p1", ended: "finished" }]);
+
+    // Debounced state push after changed()
+    await new Promise((r) => setTimeout(r, 140));
+    expect(tabPublished.some((m) => m.type === "room-tab.state" && m.plugin === "sched" && (m.state as { count: number }).count === 1)).toBe(true);
+  });
+
+  test("person admission and person view let approvers act on room tabs, let members view read-only, and hide room tabs from guests", () => {
+    const store = storeWithConversation();
+    for (const [id, name] of [["ava", "Ava"], ["mia", "Mia"], ["gus", "Gus"]] as const) {
+      store.insertPerson({ id, name, color: null });
+    }
+    store.insertRoom({
+      id: "r1",
+      name: "Studio",
+      workspaceId: "w1",
+      agents: [],
+      people: [
+        { personId: "ava", role: "approver" },
+        { personId: "mia", role: "member" },
+        { personId: "gus", role: "guest" },
+      ],
+      permissions: DEFAULT_PERMISSION_PRESET,
+      peoplesTasksWait: true,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: true,
+      broughtAgentsFollowPermissions: false,
+      sandbox: NO_SANDBOX,
+      plugins: ["routines"],
+      createdAt: 1,
+    });
+
+    const personIn = (personId: string): PersonInRooms => ({
+      roleIn: (roomId) => store.findRoom(roomId)?.people.find((p) => p.personId === personId)?.role ?? null,
+      conversationBehind: () => null,
+      isPluginEnabledInRoom: (roomId, plugin) => store.findRoom(roomId)?.plugins.includes(plugin) === true,
+    });
+
+    // Subscribe: approver & member allowed; guest refused
+    expect(admittedFromPerson({ type: "room-tab.subscribe", roomId: "r1" }, personIn("ava"))).toEqual({ type: "room-tab.subscribe", roomId: "r1" });
+    expect(admittedFromPerson({ type: "room-tab.subscribe", roomId: "r1" }, personIn("mia"))).toEqual({ type: "room-tab.subscribe", roomId: "r1" });
+    expect(() => admittedFromPerson({ type: "room-tab.subscribe", roomId: "r1" }, personIn("gus"))).toThrow();
+
+    // Action: only approver on enabled plugin allowed; member, guest, and unenabled plugin refused
+    expect(admittedFromPerson({ type: "room-tab.action", requestId: "req-1", plugin: "routines", roomId: "r1", action: {} }, personIn("ava"))).toBeDefined();
+    expect(() => admittedFromPerson({ type: "room-tab.action", requestId: "req-2", plugin: "routines", roomId: "r1", action: {} }, personIn("mia"))).toThrow();
+    expect(() => admittedFromPerson({ type: "room-tab.action", requestId: "req-3", plugin: "routines", roomId: "r1", action: {} }, personIn("gus"))).toThrow();
+    expect(() => admittedFromPerson({ type: "room-tab.action", requestId: "req-4", plugin: "other", roomId: "r1", action: {} }, personIn("ava"))).toThrow();
+
+    // Person view: room-tab.state visible to approver & member for enabled plugin; hidden from guest & unenabled plugin
+    const filter = personView(store, () => ({ routines: "/apps/routines/v.js" }), undefined, () => ({ routines: "Routines", other: "Other" }));
+    const sock = (personId: string) =>
+      ({ personId, isOwner: false, roomsShown: new Set(["r1"]), roomSubscriptions: new Set(["r1"]), roomTabSubscriptions: new Set(["r1"]), agentConversationsShown: new Map(), carriesAgents: false }) as unknown as SocketData;
+
+    const stateMsg: ServerMessage = { type: "room-tab.state", plugin: "routines", roomId: "r1", seq: 1, shown: true, state: { ok: true }, problem: null };
+    const otherMsg: ServerMessage = { type: "room-tab.state", plugin: "other", roomId: "r1", seq: 2, shown: true, state: {}, problem: null };
+    expect(filter(stateMsg, sock("ava"))).toEqual([stateMsg]);
+    expect(filter(stateMsg, sock("mia"))).toEqual([stateMsg]);
+    expect(filter(stateMsg, sock("gus"))).toEqual([]);
+    expect(filter(otherMsg, sock("ava"))).toEqual([]);
+
+    // plugins.views exposes roomTabs to non-guests, omits for guests
+    expect(filter({ type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" } }, sock("mia"))).toEqual([
+      { type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" }, roomTabs: { routines: "Routines" } },
+    ]);
+    expect(filter({ type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" } }, sock("gus"))).toEqual([
+      { type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" } },
+    ]);
+  });
+
+  test("RoomService.postFromPlugin stores fromPlugin, starts host agent thread without waiting, and emits room.message", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mirador-room-post-"));
+    try {
+      const store = storeWithConversation();
+      store.saveProfile(profile);
+      const published: ServerMessage[] = [];
+      const askedPrompts: string[] = [];
+      const hub = {
+        broadcast: (m: ServerMessage) => published.push(m),
+        publishToRoom: (_roomId: string, m: ServerMessage) => published.push(m),
+        carriesAgentsOf: () => false,
+        sendToAgentsOf: () => false,
+      } as unknown as Hub;
+      const sessions = {
+        startInRoom: (_roomId: string, workspaceId: string, launch: { harness: "claude"; profileId: string }, title: string) => {
+          const c = { ...store.findConversation("c1")!, id: "c-room-1", workspaceId, harness: launch.harness, profileId: launch.profileId, title, roomId: _roomId };
+          store.insertConversation(c);
+          return c;
+        },
+        send: (_conversationId: string, text: string) => {
+          askedPrompts.push(text);
+          return Promise.resolve();
+        },
+        isRunning: () => false,
+        cancelInRoom: () => Promise.resolve(),
+        startAfreshInRoom: () => {},
+        deleteWithAllItHolds: () => {},
+        isSessionOpen: () => false,
+        setRoomModel: () => {},
+        clearSession: () => {},
+      } as unknown as RoomSessions;
+      const rooms = new RoomService(store, hub, sessions, { notify: () => {} } as unknown as SystemNotifications, dir);
+      const room = rooms.create("Ops", "w1", ["p1"], DEFAULT_PERMISSION_PRESET);
+      const posted = rooms.postFromPlugin(room.id, "Routines", { text: "Daily check", tags: ["p1"] });
+      expect(posted.fromPlugin).toBe("Routines");
+      expect(posted.tags).toEqual(["p1"]);
+      expect(store.findRoomMessage(posted.id)?.fromPlugin).toBe("Routines");
+      expect(askedPrompts).toHaveLength(1);
+      expect(askedPrompts[0]).toContain("Daily check");
+      expect(published.some((m) => m.type === "room.message" && m.message.id === posted.id && m.message.fromPlugin === "Routines")).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

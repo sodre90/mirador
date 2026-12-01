@@ -202,6 +202,8 @@ export const problems: Messages["problems"] = {
     "canvas-need-activity-function": "activity csak függvényként",
     "canvas-need-window-shape": "window csak { state, action } alakban, ahol a state függvény, és az action is az, ha van",
     "canvas-need-workspace-tab-shape": "workspaceTab csak { shows, state, action } alakban, ahol a state függvény, és a shows meg az action is az, ha van",
+    "canvas-need-room-tab-shape": "roomTab csak { shows, state, action } alakban, ahol a state függvény, és a shows meg az action is az, ha van",
+    "canvas-need-room-answer-function": "roomAnswer csak függvényként",
     "canvas-need-background-function": "background csak függvényként",
     "canvas-need-statusline-function": "statusline csak függvényként",
     "canvas-need-check-profile-function": "checkProfile csak függvényként",
@@ -422,6 +424,7 @@ export const problems: Messages["problems"] = {
   pluginWindowNeedsNewerApi: (brought, named) =>
     `a vászon host moduljának van ablaka, vagy figyeli a tevékenységet, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   workspaceTabNeedsNewerApi: (brought, named) => `a vászon host moduljának van munkaterület-lapja, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
+  roomTabNeedsNewerApi: (brought, named) => `a vászon host moduljának van szobalapja vagy szobaválaszokat figyel, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginBackgroundNeedsNewerApi: (brought, named) => `a vászon host modulja a háttérben is dolgozik, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginTypedSettingsNeedNewerApi: (brought, named) =>
     `a plugin.json-ban vannak beírandó vagy kapcsolható profilbeállítások, amelyek a bővítmény-API ${brought}. változatával jelentek meg; a megadott API: ${named}`,

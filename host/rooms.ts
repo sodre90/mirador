@@ -383,6 +383,7 @@ export class RoomService implements RoomRules, TurnListener {
   private waitingListener: WaitingListener = () => {};
   private broughtQuestionListener: RoomQuestionListener = () => {};
   private pluginsChangedListener: (roomId: string, removedPlugins: string[]) => void = () => {};
+  private roomChangedListener: (roomId: string) => void = () => {};
   private readonly pendingBroughtAskAnswers = new Map<string, { personId: string; roomId: string; agentId: string; itemId: string; answer: BroughtAskAnswer }>();
   /**
    * The task each waiting question of an agent someone brought was asked under, by the question's id: whether the room
@@ -482,6 +483,11 @@ export class RoomService implements RoomRules, TurnListener {
   /** Told each time a room's enabled Mirador plugins change. */
   hearPluginsChangedWith(listener: (roomId: string, removedPlugins: string[]) => void) {
     this.pluginsChangedListener = listener;
+  }
+
+  /** Told each time a room's state is published (agents added/removed, brought agents online/offline, renamed). */
+  hearRoomChangedWith(listener: (roomId: string) => void) {
+    this.roomChangedListener = listener;
   }
 
   /** Connects the room service to the host's canvas & app plugins for proxying to brought agents. */
@@ -665,6 +671,34 @@ export class RoomService implements RoomRules, TurnListener {
     const thread = asked && asked.roomId === roomId ? this.threadOf(asked, profileId) : undefined;
     if (thread) return this.write(roomId, personId, text, thread.profileId === profileId ? [] : [profileId], thread.id);
     return this.write(roomId, personId, text, [profileId], null);
+  }
+
+  /**
+   * Posts a message of an enabled plugin's own into the room (e.g. a scheduled routine), shown with the plugin's title
+   * and tagging any listed room agents. Runs as pre-authorized by the room's owner.
+   */
+  postFromPlugin(roomId: string, pluginTitle: string, { text, tags = [] }: { text: string; tags?: string[] }): RoomMessage {
+    const room = this.existingRoom(roomId);
+    const trimmed = typeof text === "string" ? text.trim() : "";
+    if (!trimmed) throw new HostProblemError({ code: "room-message-empty" });
+    if (roomMessageLength(trimmed) > ROOM_MESSAGE_MOST_CHARACTERS) throw new HostProblemError({ code: "room-message-too-long", most: ROOM_MESSAGE_MOST_CHARACTERS });
+    const tagged = distinct(tags);
+    if (tagged.some((profileId) => !this.answers(room, profileId))) throw new HostProblemError({ code: "room-message-misaddressed" });
+    const ownerId = this.store.ownerId();
+    const message = this.store.appendRoomMessage({
+      id: crypto.randomUUID(),
+      roomId,
+      at: Date.now(),
+      author: { personId: ownerId },
+      fromPlugin: pluginTitle,
+      text: trimmed,
+      tags: tagged,
+      ...this.mentionsOf(room, trimmed, { personId: ownerId }),
+      threadId: null,
+    });
+    this.post(message, tagged);
+    tagged.forEach((profileId) => this.ask(room, profileId, message, ownerId, true));
+    return message;
   }
 
   /**
@@ -2862,6 +2896,7 @@ export class RoomService implements RoomRules, TurnListener {
   private publish(roomId: string) {
     const room = this.withBackground(this.existingRoom(roomId));
     this.hub.broadcast({ type: "room.upserted", room });
+    this.roomChangedListener(roomId);
     return room;
   }
 }

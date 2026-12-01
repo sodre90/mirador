@@ -443,14 +443,101 @@ export interface ProfileChoices {
   efforts: { id: string; name: string }[];
 }
 
-/** What a plugin's background work reaches: the workspaces, each as its tab would. Plugin API 11 brought it. */
+/** What a plugin's background work reaches: the workspaces and the rooms where it is enabled, each as its tab would. Plugin API 11 brought it; API 28 added rooms. */
 export interface PluginBackgroundContext extends ProfilesSettings {
   /** The workspaces open in Mirador now. */
   workspaces(): PluginWorkspace[];
   /** A workspace's context, as its tab gets it; throws for one that isn't open. */
   inWorkspace(workspaceId: string): WorkspaceTabContext;
-  /** What the plugin keeps across workspaces, as a window's storage. */
+  /** The rooms where this plugin is enabled now. Plugin API 28 brought it. */
+  rooms(): PluginRoom[];
+  /** A room's context, as its tab gets it; throws when the room isn't there or doesn't have this plugin enabled. Plugin API 28 brought it. */
+  inRoom(roomId: string): RoomTabContext;
+  /** What the plugin keeps across workspaces and rooms, as a window's storage. */
   storage: CanvasPluginStorage;
+}
+
+/** A room where a plugin is enabled, for its room tab and background work. Plugin API 28 brought it. */
+export interface PluginRoom {
+  id: string;
+  name: string;
+  /** The workspace the room's agents work in. */
+  workspace: PluginWorkspace;
+}
+
+/** An agent currently in a room (either one of this machine's profiles, or one a member brought). Plugin API 28 brought it. */
+export interface PluginRoomAgent {
+  /** Its id in the room: the profile's id for a host agent, or the brought agent's id. */
+  id: string;
+  /** How the room calls it: the profile's name, or "Name (Bringer)" for a brought agent. */
+  name: string;
+  /** The agent it runs, as Mirador names it, e.g. "claude" or "codex". */
+  agent: string;
+  /** Whether a person brought it from their own Mirador rather than running on the host. */
+  brought: boolean;
+  /** Whether it can take tasks right now (always true for host agents; whether its bringer is connected for brought agents). */
+  here: boolean;
+}
+
+/** A message a plugin posts of its own into a room, optionally tagging one or more of the room's agents. Plugin API 28 brought it. */
+export interface RoomPluginPost {
+  text: string;
+  /** Ids of room agents to tag (from `agents()`). Empty or omitted posts a message to the room without tagging an agent. */
+  tags?: string[];
+}
+
+/** The message a plugin posted into a room. Plugin API 28 brought it. */
+export interface PostedRoomMessage {
+  id: string;
+  roomId: string;
+  at: number;
+}
+
+/** How a room agent's answer to a message ended: finished, or why it did not. Plugin API 28 brought it. */
+export type PluginRoomAnswerEnd = "finished" | "stopped" | "failed" | "declined" | "away" | "refused" | "taken-out";
+
+/** An agent's answer in a room where this plugin is enabled, as it posts. Plugin API 28 brought it. */
+export interface PluginRoomAnswerEvent {
+  roomId: string;
+  /** The room message this answer responds to, e.g. one `postMessage` returned. */
+  messageId: string;
+  /** The posted answer message's id in the room. */
+  answerId: string;
+  /** The agent that answered, by its id in the room. */
+  agentId: string;
+  ended: PluginRoomAnswerEnd;
+  at: number;
+}
+
+/** What a plugin's room tab and room background work reach: its room, what it keeps for that room, its agents, and posting to the room. Plugin API 28 brought it. */
+export interface RoomTabContext extends ReadsTimes {
+  room: PluginRoom;
+  /** What the plugin keeps for this room alone, across restarts; values are JSON. */
+  storage: CanvasPluginStorage;
+  /** What the plugin keeps across workspaces and rooms, as a window's storage. */
+  sharedStorage: CanvasPluginStorage;
+  /** Mirador asks `state` again soon after, and hands it to the tab wherever the room is open. */
+  changed(): void;
+  /** The agents currently in this room (host agents and brought agents). */
+  agents(): PluginRoomAgent[];
+  /**
+   * Posts a message of the plugin's own into the room, shown with the plugin's title, tagging any listed room agents.
+   * Throws unless plugin.json sets `postsInRooms`, the plugin is enabled in this room, and every tagged agent is in the room.
+   */
+  postMessage(post: RoomPluginPost): PostedRoomMessage;
+}
+
+/**
+ * A tab of the plugin's in the canvas pane of each room where the plugin is enabled, which its canvas view draws with
+ * `mirador.place` set to "room-tab": the view gets `state` through `mirador.onState`, `mirador.readOnly` says whether
+ * the viewer may act (true for members and collaborators, false for the owner and approvers), and `mirador.send`
+ * reaches `action` (gated to the owner and approvers by Mirador). Plugin API 28 brought it.
+ */
+export interface RoomTab<State = unknown> {
+  /** Whether the room gets the tab; every room with the plugin enabled does without it. */
+  shows?(context: RoomTabContext): boolean | Promise<boolean>;
+  state(context: RoomTabContext): State | Promise<State>;
+  action?(action: unknown, context: RoomTabContext): unknown;
 }
 
 /**
@@ -496,7 +583,7 @@ export interface ContextHint {
   action?: "compact";
 }
 
-/** One billed request a plugin knows of for a conversation: when it ran (epoch ms) and what it cost. Plugin API 27 brought it. */
+/** One billed request a plugin knows of for a conversation: when it ran (epoch ms) and what it cost. Plugin API 28 brought it. */
 export interface SpendEntry {
   at: number;
   amount: number;
@@ -505,7 +592,7 @@ export interface SpendEntry {
 
 /**
  * What a plugin knows a conversation actually cost, in place of its agent's estimate: timestamped entries (for period
- * filtering and per-turn attribution) or a total when only the whole conversation's spend is known. Plugin API 27 brought it.
+ * filtering and per-turn attribution) or a total when only the whole conversation's spend is known. Plugin API 28 brought it.
  */
 export interface ConversationSpend {
   entries?: SpendEntry[];
@@ -623,7 +710,7 @@ export interface CanvasHost<Data = unknown> {
   /**
    * What the conversation actually cost (since `since`, or all of it when null), e.g. from a gateway's logs, in place of
    * the agent's own estimate. Return null when the plugin does not track this conversation's profile or has no figure yet.
-   * Plugin API 27 brought it.
+   * Plugin API 28 brought it.
    */
   conversationSpend?(context: StatuslineContext, since: number | null): ConversationSpend | null | Promise<ConversationSpend | null>;
   /**
@@ -634,9 +721,13 @@ export interface CanvasHost<Data = unknown> {
   checkProfile?(setting: (id: string) => string | null): string | Promise<string>;
   /** Every conversation's activity, as it happens. It runs after the event, never holding up the agent. */
   activity?(event: PluginActivityEvent, context: PluginActivityContext): void | Promise<void>;
+  /** An agent's answer in a room where this plugin is enabled, as it posts. Never holds up the room. Plugin API 28 brought it. */
+  roomAnswer?(event: PluginRoomAnswerEvent, context: RoomTabContext): void | Promise<void>;
   /** A window of the plugin's own, which the user opens from the palette. */
   window?: PluginWindow;
   workspaceTab?: WorkspaceTab;
+  /** A tab of the plugin's in each room where it is enabled. Plugin API 28 brought it. */
+  roomTab?: RoomTab;
   /**
    * Once, as Mirador starts, after it has picked up the conversations it was running: work the plugin does on its own,
    * such as starting a routine's conversation when it is due, with timers of its own. What it throws is logged. Plugin API

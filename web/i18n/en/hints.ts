@@ -396,6 +396,7 @@ export const hints = {
   shownFileDownload: "Downloads the file from the host's machine to this device.",
   canvasApp: "The app this conversation has open, which you and its agent change together. Another conversation of the workspace has a document of its own.",
   canvasWorkspaceTab: "A plugin's tab for this workspace, the same in each of its conversations.",
+  canvasRoomTab: "A plugin's tab for this room, shared by everyone in it.",
   canvasChecklist:
     "The steps of the agent's work, ticked as it finishes them. You can tick any of them too: the agent hears of your ticks with your next message.",
   checklistDismiss: "Take the checklist off the canvas for good. It stays gone until the agent publishes a new one.",

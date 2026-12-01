@@ -180,6 +180,8 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "plugin-window.action": true,
   "plugin-tab.subscribe": true,
   "plugin-tab.action": true,
+  "room-tab.subscribe": true,
+  "room-tab.action": true,
   "canvas.dismiss": true,
   "canvas.export": true,
   "canvas.save-to-project": true,

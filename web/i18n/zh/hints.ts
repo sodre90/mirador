@@ -393,6 +393,7 @@ export const hints: Messages["hints"] = {
   shownFileDownload: "把文件从 host 的机器下载到这台设备。",
   canvasApp: "此对话打开的应用，你和它的 Agent 一起修改。工作区的另一个对话有自己的文档。",
   canvasWorkspaceTab: "插件为这个工作区提供的标签页，在工作区的每个对话中都相同。",
+  canvasRoomTab: "插件为这个房间提供的标签页，房间里的成员共享查看。",
   canvasChecklist:
     "Agent 工作的各个步骤，完成时会被勾选。你也可以勾选其中任何一项：Agent 会随你的下一条消息得知你的勾选。",
   checklistDismiss: "把清单从画布上永久移除。在 Agent 发布新的清单之前它不会再出现。",

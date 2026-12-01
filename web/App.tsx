@@ -77,7 +77,7 @@ import { joinedRoomShown, joinedRoomsOf, KnockView, knocksOf, useOpenedWhenLetIn
 import { RoomSettingsDialog } from "./RoomSettings.tsx";
 import { imageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { startingAfreshOnDefaultBaseImage } from "./sandbox-starts-afresh.ts";
-import { useConversationsStartedFromTabs, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
+import { tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
 import { conversationSandboxOf, openWorkspaceSandbox, WorkspaceSandboxDialog } from "./WorkspaceSandbox.tsx";
@@ -493,6 +493,9 @@ export function App() {
     layoutElement.current?.style.setProperty("--sidebar-width", `${sidebarWidthWithinLimits(share * layoutArea().size)}px`);
   const workspace = currentWorkspace(state);
   useWorkspaceTabsSubscribed(status, workspace?.id, Object.keys(state.workspaceTabs).length);
+  const selectedRoom = state.rooms.find(({ id }) => id === state.selectedRoomId);
+  const enabledRoomTabs = selectedRoom ? selectedRoom.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
+  useRoomTabsSubscribed(status, seesOnlyTheirRooms(state) ? undefined : selectedRoom?.id, enabledRoomTabs);
   useConversationsStartedFromTabs(state.workspaces, dispatch);
   const apps = useMemo(
     () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs }),
@@ -535,6 +538,11 @@ export function App() {
   const showVoteInRoom = (roomId: string, itemId: string) => {
     changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
     setRoomVoteToShow({ roomId, itemId });
+  };
+  const [roomMessageToShow, setRoomMessageToShow] = useState<{ roomId: string; messageId: string } | null>(null);
+  const showMessageInRoom = (roomId: string, messageId: string) => {
+    changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
+    setRoomMessageToShow({ roomId, messageId });
   };
   /** The canvases a shown file took full screen, each with whose layout that is, to give back once the file is closed. */
   const fullscreenForFile = useRef(new Map<string, string | null>());
@@ -806,6 +814,7 @@ export function App() {
       <RoomsOnlyApp
         state={state}
         dispatch={dispatch}
+        status={status}
         outOfRooms={status === "out-of-rooms"}
         banner={<HostBanner status={status} state={state} />}
         layouts={conversationLayouts}
@@ -855,10 +864,12 @@ export function App() {
             openApps={state.openApps}
             installedApps={state.installedApps}
             appDocuments={state.appDocuments}
+            roomTabs={tabsOfRoom(state.roomTabs, shownRoom.plugins, state.roomPluginTabs[shownRoom.id])}
             itemToShow={roomItemToShow?.roomId === shownRoom.id ? roomItemToShow : null}
             shownFile={state.shownFiles[shownRoom.id]}
             onCloseFile={closeShownFile}
             readOnly={false}
+            onOpenRoomMessage={(messageId) => showMessageInRoom(shownRoom.id, messageId)}
             onShowInRoom={(itemId) => showVoteInRoom(shownRoom.id, itemId)}
             onHide={hideCanvas}
           />
@@ -1001,6 +1012,7 @@ export function App() {
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnRoomCanvas(shownRoom.id, itemId)}
             voteToShow={roomVoteToShow?.roomId === shownRoom.id ? roomVoteToShow : null}
+            messageToShow={roomMessageToShow?.roomId === shownRoom.id ? roomMessageToShow : null}
           />
         )}
         {!(conversation && open) &&
@@ -1274,6 +1286,7 @@ export function App() {
           joiners={state.roomJoiners.filter(({ roomId }) => roomId === settingsRoom.id)}
           roomConversations={state.roomConversations}
           installedApps={state.installedApps}
+          roomTabs={state.roomTabs}
           sandboxSetup={setupOf(state.sandboxSetups, roomSandbox(settingsRoom.id))}
           sandboxFolders={foldersOfSandbox(state.sandboxFolders, roomSandbox(settingsRoom.id))}
           homeDir={state.homeDir}

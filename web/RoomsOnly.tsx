@@ -3,8 +3,9 @@ import { namelessPerson } from "../shared/people.ts";
 import { isMuted } from "../shared/room-reading.ts";
 import { approvesIn } from "../shared/rooms.ts";
 import { roomSandbox, setupOf } from "../shared/sandbox.ts";
-import { connection } from "./connection.ts";
+import { connection, type ConnectionStatus } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { tabsOfRoom, useRoomTabsSubscribed } from "./workspace-tabs.ts";
 import { inView, toggledInView, type PaneLayout } from "./layout.ts";
 import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
 import { shownInAnotherMirador } from "./machine-place.ts";
@@ -44,6 +45,7 @@ function Welcome({ state }: { state: AppState }) {
 export function RoomsOnlyApp({
   state,
   dispatch,
+  status,
   outOfRooms,
   banner,
   layouts,
@@ -52,6 +54,7 @@ export function RoomsOnlyApp({
 }: {
   state: AppState;
   dispatch: Dispatch<AppAction>;
+  status: ConnectionStatus;
   outOfRooms: boolean;
   banner: ReactNode;
   layouts: ReturnType<typeof useConversationLayouts>;
@@ -64,7 +67,12 @@ export function RoomsOnlyApp({
   const [ownProfileOpen, setOwnProfileOpen] = useState(false);
   const [itemToShow, setItemToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const [voteToShow, setVoteToShow] = useState<{ roomId: string; itemId: string } | null>(null);
+  const [messageToShow, setMessageToShow] = useState<{ roomId: string; messageId: string } | null>(null);
   const room = state.rooms.find(({ id }) => id === state.selectedRoomId) ?? null;
+  const isGuest = room !== null && room.people.some(({ personId, role }) => personId === state.you && role === "guest");
+  const enabledRoomTabs = room ? room.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
+  useRoomTabsSubscribed(status, room?.id, enabledRoomTabs, !isGuest);
+  const roomTabs = room && !isGuest ? tabsOfRoom(state.roomTabs, room.plugins, state.roomPluginTabs[room.id]) : [];
   const layout = layouts.layoutOf(state.selectedRoomId);
   const changeLayout = (update: (layout: PaneLayout) => PaneLayout) => layouts.change(state.selectedRoomId, update);
   const toggleCanvas = () => changeLayout((current) => toggledInView(current, "canvas"));
@@ -77,6 +85,10 @@ export function RoomsOnlyApp({
   const showVoteInRoom = (roomId: string, itemId: string) => {
     changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
     setVoteToShow({ roomId, itemId });
+  };
+  const showMessageInRoom = (roomId: string, messageId: string) => {
+    changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
+    setMessageToShow({ roomId, messageId });
   };
   const layoutToggles = {
     sidebar: inTheirMirador ? null : { visible: !sidebarHidden, toggle: () => setSidebarHidden((wasHidden) => !wasHidden) },
@@ -97,10 +109,13 @@ export function RoomsOnlyApp({
       openApps={state.openApps}
       installedApps={state.installedApps}
       appDocuments={state.appDocuments}
+      roomTabs={roomTabs}
       itemToShow={itemToShow?.roomId === room.id ? itemToShow : null}
       readOnly
-      canActOnPlugins={!room.people.some(({ personId, role }) => personId === state.you && role === "guest")}
+      canActOnPlugins={!isGuest}
       canRunAppTasks={approvesIn(room, state.you)}
+      canActOnRoomTabs={approvesIn(room, state.you)}
+      onOpenRoomMessage={(messageId) => showMessageInRoom(room.id, messageId)}
       onShowInRoom={(itemId) => showVoteInRoom(room.id, itemId)}
       onHide={toggleCanvas}
     />
@@ -139,6 +154,7 @@ export function RoomsOnlyApp({
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnCanvas(room.id, itemId)}
             voteToShow={voteToShow?.roomId === room.id ? voteToShow : null}
+            messageToShow={messageToShow?.roomId === room.id ? messageToShow : null}
           />
         ) : (
           <>

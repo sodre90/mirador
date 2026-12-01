@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, watch } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
@@ -274,6 +274,12 @@ function canvasHostFrom(module: Record<string, unknown>, { api, settings = [] }:
   const workspaceTab = host.workspaceTab as Record<string, unknown> | undefined;
   if (workspaceTab !== undefined && !isWorkspaceTabShape(workspaceTab)) needs.push({ code: "canvas-need-workspace-tab-shape" });
   if (workspaceTab !== undefined && api < WORKSPACE_TAB_API) throw new HostProblemError({ code: "workspace-tab-needs-newer-api", brought: WORKSPACE_TAB_API, named: api });
+  const roomTab = host.roomTab as Record<string, unknown> | undefined;
+  if (roomTab !== undefined && !isWorkspaceTabShape(roomTab)) needs.push({ code: "canvas-need-room-tab-shape" });
+  if (host.roomAnswer !== undefined && !isFunction(host.roomAnswer)) needs.push({ code: "canvas-need-room-answer-function" });
+  if ((roomTab !== undefined || host.roomAnswer !== undefined) && api < ROOM_TAB_API) {
+    throw new HostProblemError({ code: "room-tab-needs-newer-api", brought: ROOM_TAB_API, named: api });
+  }
   if (host.background !== undefined && !isFunction(host.background)) needs.push({ code: "canvas-need-background-function" });
   if (host.background !== undefined && api < STARTS_CONVERSATIONS_PLUGIN_API) {
     throw new HostProblemError({ code: "plugin-background-needs-newer-api", brought: STARTS_CONVERSATIONS_PLUGIN_API, named: api });

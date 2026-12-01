@@ -345,7 +345,7 @@ export function startServer(services: HostServices) {
   } = services;
   const appStorage = new AppStorage(store, (name) => apps.installed().some((app) => app.name === name));
   conversations.deletesWithAllItHoldsBy(deleteConversation);
-  hub.showsPeople(personView(store, () => canvasPlugins.viewPaths(), apps));
+  hub.showsPeople(personView(store, () => canvasPlugins.viewPaths(), apps, () => canvasPlugins.roomTabTitles()));
   const roomInvites = new RoomInvites(store, devices, ownerKey.publicKey);
   const roomPresence = new RoomPresenceService(store, hub);
   rooms.hearPeopleOutOfEveryRoomWith(signOutPeopleInNoRoom);
@@ -2417,6 +2417,14 @@ export function startServer(services: HostServices) {
           (answer) => reply({ type: "plugin-tab.acted", requestId: message.requestId, reply: answer, problem: null }),
           (error) => reply({ type: "plugin-tab.acted", requestId: message.requestId, reply: null, problem: messageOf(error) }),
         );
+      case "room-tab.subscribe":
+        socket.data.roomTabSubscriptions.add(message.roomId);
+        return canvasPlugins.roomTabStateMessages(message.roomId).forEach((state) => void state.then(reply));
+      case "room-tab.action":
+        return void canvasPlugins.actInRoomTab(message.plugin, message.roomId, message.action).then(
+          (answer) => reply({ type: "room-tab.acted", requestId: message.requestId, reply: answer, problem: null }),
+          (error) => reply({ type: "room-tab.acted", requestId: message.requestId, reply: null, problem: messageOf(error) }),
+        );
       case "canvas.export":
         canvas
           .exportPage(message.itemId, message.libraries)
@@ -3124,6 +3132,7 @@ export function startServer(services: HostServices) {
       conversationPlugins: canvasPlugins.conversationPlugins(),
       pluginWindows: canvasPlugins.windowTitles(),
       workspaceTabs: canvasPlugins.workspaceTabTitles(),
+      roomTabs: canvasPlugins.roomTabTitles(),
       pluginSettings: pluginSettings.all(),
     });
     hub.send(socket, { type: "join-requests.listed", joinRequests: joinRequests.waiting() });

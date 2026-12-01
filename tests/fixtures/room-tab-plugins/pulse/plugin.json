@@ -1,0 +1,9 @@
+{
+  "name": "pulse",
+  "title": "Pulse",
+  "version": "1.0.0",
+  "api": 28,
+  "postsInRooms": true,
+  "tagline": "Scheduled room check-ins and status posts.",
+  "canvas": { "host": "host.ts", "view": "view.js" }
+}

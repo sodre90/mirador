@@ -313,6 +313,8 @@ export interface RoomMessage {
   agentEvent?: RoomAgentEvent;
   /** Only on a thread message someone explicitly shared into the main room timeline. */
   sharedInRoom?: boolean;
+  /** Only on a message posted by a plugin enabled in the room, carrying the plugin's title. */
+  fromPlugin?: string;
   /** Emoji reactions added by people and agents in the room, omitted when empty. */
   reactions?: RoomReaction[];
 }

@@ -430,6 +430,7 @@ export const hints: Messages["hints"] = {
   shownFileDownload: "Lädt die Datei vom Rechner des Hosts auf dieses Gerät.",
   canvasApp: "Die App, die diese Unterhaltung offen hat und die du und ihr Agent gemeinsam ändert. Eine andere Unterhaltung des Arbeitsbereichs hat ein eigenes Dokument.",
   canvasWorkspaceTab: "Der Tab eines Plugins für diesen Arbeitsbereich, in jeder seiner Unterhaltungen derselbe.",
+  canvasRoomTab: "Der Tab eines Plugins für diesen Raum, den alle im Raum teilen.",
   canvasChecklist:
     "Die Schritte der Arbeit des Agenten, abgehakt, sobald er sie erledigt. Du kannst auch jeden davon abhaken: Der Agent erfährt mit deiner nächsten Nachricht von deinen Haken.",
   checklistDismiss: "Nimm die Checkliste endgültig vom Canvas. Sie bleibt weg, bis der Agent eine neue veröffentlicht.",

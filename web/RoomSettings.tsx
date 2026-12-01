@@ -575,6 +575,7 @@ export function RoomSettingsDialog({
   joiners,
   roomConversations,
   installedApps,
+  roomTabs,
   sandboxSetup,
   sandboxFolders,
   homeDir,
@@ -594,6 +595,7 @@ export function RoomSettingsDialog({
   joiners: RoomJoiner[];
   roomConversations: Conversation[];
   installedApps: InstalledApp[];
+  roomTabs?: Record<string, string>;
   sandboxSetup: SandboxSetup;
   /** The folders of this computer the room gave its sandbox. */
   sandboxFolders: SandboxFolders;
@@ -630,7 +632,7 @@ export function RoomSettingsDialog({
     general: () => <GeneralTab room={room} workspaces={workspaces} onDeleted={onClose} />,
     people: () => <PeopleTab room={room} people={people} ownerId={ownerId} invites={invites} joiners={joiners} onInvite={onInvite} />,
     agents: () => <AgentsTab room={room} profiles={profiles} people={people} roomConversations={roomConversations} openedId={openedAgentId} onOpen={setOpenedAgentId} />,
-    plugins: () => <RoomPluginsTab room={room} profiles={profiles} roomConversations={roomConversations} installedApps={installedApps} />,
+    plugins: () => <RoomPluginsTab room={room} profiles={profiles} roomConversations={roomConversations} installedApps={installedApps} roomTabs={roomTabs} />,
     permissions: () => <PermissionsTab room={room} onOpenSandbox={() => choosePage("sandbox")} />,
     sandbox: () => <SandboxTab room={room} profiles={profiles} roomConversations={roomConversations} sandboxSetup={sandboxSetup} sandboxFolders={sandboxFolders} homeDir={homeDir} defaultBaseImage={defaultBaseImage} imageFile={imageFile} />,
     usage: () => <UsageTab room={room} profiles={profiles} people={people} ownerId={ownerId} />,

@@ -35,7 +35,7 @@ import { openWebAddress } from "./outside-links.ts";
 import { opensWithRoom, takeArrivedReview } from "./review-placement.ts";
 import { roomOf } from "./plugin-settings.ts";
 import { FullscreenToggle, PaneGrip, usePaneFullscreen } from "./Workspace.tsx";
-import { WorkspaceTabView, type WorkspacePluginTab } from "./WorkspaceTabView.tsx";
+import { RoomTabView, WorkspaceTabView, type WorkspacePluginTab } from "./WorkspaceTabView.tsx";
 import { stepPressedOn, useOwnMouseSteps } from "./mouse-steps.ts";
 import { isStep } from "./visit-trail.ts";
 
@@ -853,6 +853,36 @@ function ShownWorkspaceTab({ tab, viewPath, ...where }: { tab: WorkspacePluginTa
   return <WorkspaceTabView key={`${tab.plugin} ${viewPath}`} tab={tab} viewUrl={`${where.assetsOrigin}${viewPath}`} {...where} />;
 }
 
+function ShownRoomTab({
+  tab,
+  viewPath,
+  assetsOrigin,
+  roomId,
+  canAct,
+  onOpenRoomMessage,
+}: {
+  tab: WorkspacePluginTab;
+  viewPath: string | undefined;
+  assetsOrigin: string;
+  roomId: string;
+  canAct: boolean;
+  onOpenRoomMessage?: (messageId: string) => void;
+}) {
+  if (tab.problem) return <div className="empty-state plugin-tab-problem">{tab.problem}</div>;
+  if (!viewPath) return <div className="empty-state plugin-tab-problem">{t.canvas.workspaceTabNoView(tab.plugin)}</div>;
+  return (
+    <RoomTabView
+      key={`${tab.plugin} ${viewPath} ${canAct ? "rw" : "ro"}`}
+      tab={tab}
+      viewUrl={`${assetsOrigin}${viewPath}`}
+      assetsOrigin={assetsOrigin}
+      roomId={roomId}
+      canAct={canAct}
+      onOpenRoomMessage={onOpenRoomMessage}
+    />
+  );
+}
+
 const appTab = (app: string): AppTab => `app:${app}`;
 const pluginTab = (plugin: string): PluginTab => `tab:${plugin}`;
 
@@ -924,6 +954,8 @@ export function CanvasPanel({
   readOnly = false,
   canActOnPlugins = true,
   canRunAppTasks = true,
+  canActOnRoomTabs = true,
+  onOpenRoomMessage,
   onPluginPrompt,
   onAppPrompt,
   itemToShow = null,
@@ -956,6 +988,10 @@ export function CanvasPanel({
   canActOnPlugins?: boolean;
   /** Whether the viewer may run or stop host tasks of an open app; true for the owner and room approvers. */
   canRunAppTasks?: boolean;
+  /** Whether the viewer may act in room plugin tabs (owner and room approvers); false for members and collaborators. */
+  canActOnRoomTabs?: boolean;
+  /** In a room, jumps the room timeline to a message opened from a room plugin tab. */
+  onOpenRoomMessage?: (messageId: string) => void;
   /** In a room, routes prompts from a plugin view through the room timeline. */
   onPluginPrompt?: (item: PluginCanvasItem, text: string) => void;
   /** In a room, routes prompts from an open app view through the room timeline. */
@@ -1278,7 +1314,7 @@ export function CanvasPanel({
               type="button"
               className={`app-toggle workspace-tab-toggle ${shown ? "on" : ""}`}
               aria-pressed={shown}
-              data-hint={hints.canvasWorkspaceTab}
+              data-hint={inRoom ? hints.canvasRoomTab : hints.canvasWorkspaceTab}
               onClick={() => toggleTab(pluginTab(plugin))}
             >
               <span className={shown ? "canvas-title" : undefined}>{title}</span>
@@ -1395,7 +1431,19 @@ export function CanvasPanel({
             onPrompt={onAppPrompt ? (text, images) => onAppPrompt(shownApp, text, images) : undefined}
           />
         )}
-        {shownPluginTab && workspaceId && <ShownWorkspaceTab tab={shownPluginTab} viewPath={canvasViews[shownPluginTab.plugin]} assetsOrigin={assetsOrigin} workspaceId={workspaceId} conversationId={conversationId} />}
+        {shownPluginTab && workspaceId && !inRoom && (
+          <ShownWorkspaceTab tab={shownPluginTab} viewPath={canvasViews[shownPluginTab.plugin]} assetsOrigin={assetsOrigin} workspaceId={workspaceId} conversationId={conversationId} />
+        )}
+        {shownPluginTab && inRoom && (
+          <ShownRoomTab
+            tab={shownPluginTab}
+            viewPath={canvasViews[shownPluginTab.plugin]}
+            assetsOrigin={assetsOrigin}
+            roomId={conversationId}
+            canAct={canActOnRoomTabs}
+            onOpenRoomMessage={onOpenRoomMessage}
+          />
+        )}
         {!tab && edit.shown && (
           <EditApproval key={edit.shown.permissionId} request={edit.shown} moreWaiting={edit.waiting - 1} note={settledNote} conversationId={conversationId} />
         )}

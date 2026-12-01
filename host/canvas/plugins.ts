@@ -2,7 +2,8 @@ import { isAbsolute } from "node:path";
 import { launchEditor } from "../editor.ts";
 import { fromJsonSchema, type McpServer, type ServerContext, type ToolAnnotations } from "@modelcontextprotocol/server";
 import type { BroughtPluginCallResult, BroughtPluginTool, BroughtRoomPluginCatalog } from "../../shared/brought-plugins.ts";
-import { agentStandIn } from "../../shared/rooms.ts";
+import { agentStandIn, broughtAgentName } from "../../shared/rooms.ts";
+import { PERSON_WITHOUT_A_NAME, personGoesBy } from "../../shared/people.ts";
 import type { ApproveHostAction } from "../rooms.ts";
 import { withProgressHeartbeat } from "./progress-heartbeat.ts";
 import {
@@ -29,7 +30,13 @@ import {
   type ConversationReply,
   type PluginItemType,
   type PluginNotificationText,
+  type PluginRoom,
+  type PluginRoomAgent,
+  type PluginRoomAnswerEvent,
+  type PostedRoomMessage,
   type ReadsTimes,
+  type RoomPluginPost,
+  type RoomTabContext,
   type StartedConversation,
   type ToolCaller,
   type WorkspaceConversationStart,
@@ -40,7 +47,7 @@ import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
 import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
 import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
-import { conversationSettingValue, type ConversationPlugin, isChoiceSetting, pluginsOffFor, isTextSetting, modelSettingsOf, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, type PluginProfileSetting } from "../../shared/apps.ts";
+import { conversationSettingValue, type ConversationPlugin, isChoiceSetting, pluginsOffFor, isTextSetting, modelSettingsOf, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, type PluginProfileSetting } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
 import { usageHistoryOf, type ModelRequestsOf } from "../turn-samples.ts";
@@ -126,6 +133,9 @@ export type ReadUsage = (callerId: string, plugin: string, conversationId: strin
 /** `pluginTitle` names whose its first message shows as. */
 export type StartInWorkspace = (workspaceId: string, pluginTitle: string, start: WorkspaceConversationStart) => Promise<StartedConversation>;
 
+/** `pluginTitle` names whose the posted room message shows as. */
+export type PostInRoom = (roomId: string, pluginTitle: string, post: RoomPluginPost) => PostedRoomMessage;
+
 /** What the agent of the profile with that id offers, null when it didn't answer; rejects when no profile has the id. */
 export type AskProfileChoices = (profileId: string) => Promise<Conversation["configOptions"] | null>;
 
@@ -206,6 +216,10 @@ export class CanvasPlugins {
     throw new Error("Mirador can't start conversations yet.");
   };
 
+  private postInRoom: PostInRoom = () => {
+    throw new Error("Mirador can't post in rooms yet.");
+  };
+
   private askProfileChoices: AskProfileChoices = async () => {
     throw new Error("Mirador can't ask agents what they offer yet.");
   };
@@ -267,6 +281,10 @@ export class CanvasPlugins {
     this.startInWorkspace = start;
   }
 
+  postsInRoomsWith(post: PostInRoom) {
+    this.postInRoom = post;
+  }
+
   asksProfileChoicesWith(ask: AskProfileChoices) {
     this.askProfileChoices = ask;
   }
@@ -287,9 +305,21 @@ export class CanvasPlugins {
     return {
       workspaces: () => this.store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents).map(({ id, name, path }) => ({ id, name, folder: path })),
       inWorkspace: (workspaceId) => this.workspaceTabContext(plugin, workspaceId),
+      rooms: () => this.roomsWithPlugin(plugin),
+      inRoom: (roomId) => this.roomTabContext(plugin, roomId),
       storage: this.storageOf(plugin),
       ...this.profilesSettings(plugin),
     };
+  }
+
+  private roomsWithPlugin(plugin: CanvasPlugin): PluginRoom[] {
+    if (plugin.manifest.api < ROOM_TAB_API) return [];
+    return this.store.listRooms().flatMap((room) => {
+      if (!room.plugins.includes(plugin.manifest.name)) return [];
+      const workspace = this.store.findWorkspace(room.workspaceId);
+      if (!workspace) return [];
+      return [{ id: room.id, name: room.name, workspace: { id: workspace.id, name: workspace.name, folder: workspace.path } }];
+    });
   }
 
   private catalog: PluginCatalog | null = null;
@@ -732,9 +762,10 @@ export class CanvasPlugins {
   /** The plugins with a workspace tab that read the profiles, whose tabs' state may list them. */
   private readonly tabsListingProfiles = new Set<CanvasPlugin>();
 
-  /** A profile was saved or deleted: the tabs that read the profiles are asked for their state again, in every workspace. */
+  /** A profile was saved or deleted: the tabs that read the profiles are asked for their state again, in every workspace, and room tabs that read agents too. */
   profilesChanged() {
     for (const plugin of this.tabsListingProfiles) this.store.listWorkspaces().forEach(({ id }) => this.workspaceTabChanged(plugin, id));
+    for (const room of this.store.listRooms()) this.roomChanged(room.id);
   }
 
   private workspaceTabChanged(plugin: CanvasPlugin, workspaceId: string) {
@@ -745,6 +776,136 @@ export class CanvasPlugins {
       this.tabsSettling.delete(key);
       void this.workspaceTabStateMessage(plugin, workspaceId).then((message) => this.hub.publishToPluginTabs(workspaceId, message));
     }, WINDOW_STATE_SETTLES_MS);
+  }
+
+  /** The plugins that have a room tab, their titles by name. */
+  roomTabTitles(): Record<string, string> {
+    return Object.fromEntries(this.plugins.filter(({ host }) => host.roomTab).map(({ manifest }) => [manifest.name, manifest.title]));
+  }
+
+  /** Every enabled room tab's state in the room, one message each, as each settles. */
+  roomTabStateMessages(roomId: string): Promise<ServerMessage>[] {
+    const room = this.store.findRoom(roomId);
+    if (!room) return [];
+    return this.plugins
+      .filter(({ manifest, host }) => host.roomTab && room.plugins.includes(manifest.name))
+      .map((plugin) => this.roomTabStateMessage(plugin, roomId));
+  }
+
+  private async roomTabStateMessage(plugin: CanvasPlugin, roomId: string): Promise<ServerMessage> {
+    const about = { type: "room-tab.state" as const, plugin: plugin.manifest.name, roomId, seq: ++this.tabStatesAsked };
+    try {
+      const tab = plugin.host.roomTab!;
+      const context = this.roomTabContext(plugin, roomId);
+      const shown = tab.shows ? await tab.shows(context) : true;
+      return { ...about, shown, state: shown ? ((await tab.state(context)) ?? null) : null, problem: null };
+    } catch (error) {
+      return { ...about, shown: true, state: null, problem: messageOf(error) };
+    }
+  }
+
+  /** The owner's or an approver's action in a plugin's room tab, for its host code; resolves to its reply. */
+  async actInRoomTab(name: string, roomId: string, action: unknown): Promise<unknown> {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === name);
+    const tab = plugin?.host.roomTab;
+    if (!plugin || !tab) throw new Error(plugin ? `${plugin.manifest.title} has no room tab.` : `No plugin named ${name} is installed.`);
+    if (!tab.action) throw new Error(`${plugin.manifest.title} takes no actions from its room tab.`);
+    return (await tab.action(action, this.roomTabContext(plugin, roomId))) ?? null;
+  }
+
+  private roomTabContext(plugin: CanvasPlugin, roomId: string): RoomTabContext {
+    const room = this.store.findRoom(roomId);
+    if (!room) throw new Error(`No room ${roomId} exists in Mirador.`);
+    if (!room.plugins.includes(plugin.manifest.name)) throw new Error(`${plugin.manifest.title} is not enabled in this room.`);
+    const workspace = this.store.findWorkspace(room.workspaceId);
+    if (!workspace) throw new Error(`The workspace of room ${room.name} is gone.`);
+    const shared = this.storageOf(plugin);
+    const keyed = (key: string) => `room:${roomId}:${key}`;
+    return {
+      ...this.readsTimes(),
+      room: { id: room.id, name: room.name, workspace: { id: workspace.id, name: workspace.name, folder: workspace.path } },
+      storage: { get: (key) => shared.get(keyed(key)), set: (key, value) => shared.set(keyed(key), value) },
+      sharedStorage: shared,
+      changed: () => this.roomTabChanged(plugin, roomId),
+      agents: () => {
+        if (plugin.host.roomTab) this.roomTabsListingAgents.add(plugin);
+        return this.roomAgentsOf(roomId);
+      },
+      postMessage: (post) => {
+        if (plugin.manifest.postsInRooms !== true) {
+          throw new Error(`${plugin.manifest.title} can't post in rooms of its own: its plugin.json doesn't set postsInRooms.`);
+        }
+        const live = this.store.findRoom(roomId);
+        if (!live || !live.plugins.includes(plugin.manifest.name)) {
+          throw new Error(`${plugin.manifest.title} is not enabled in this room.`);
+        }
+        return this.postInRoom(roomId, plugin.manifest.title, post);
+      },
+    };
+  }
+
+  private roomAgentsOf(roomId: string): PluginRoomAgent[] {
+    const room = this.store.findRoom(roomId);
+    if (!room) return [];
+    const people = this.store.listPeople();
+    const profiles = this.store.listProfiles();
+    return room.agents.flatMap(({ profileId, brought }): PluginRoomAgent[] => {
+      if (brought) {
+        const bringer = personGoesBy(people.find(({ id }) => id === brought.personId), PERSON_WITHOUT_A_NAME);
+        return [{ id: profileId, name: broughtAgentName(bringer, brought.name), agent: brought.harness, brought: true, here: brought.here }];
+      }
+      const profile = profiles.find(({ id }) => id === profileId);
+      if (!profile) return [];
+      return [{ id: profile.id, name: profile.name, agent: profile.harness, brought: false, here: true }];
+    });
+  }
+
+  private readonly roomTabsSettling = new Set<string>();
+  private readonly roomTabsListingAgents = new Set<CanvasPlugin>();
+
+  /** A room's agents or name changed: enabled room tabs that listed its agents refresh. */
+  roomChanged(roomId: string) {
+    const room = this.store.findRoom(roomId);
+    if (!room) return;
+    for (const plugin of this.roomTabsListingAgents) {
+      if (room.plugins.includes(plugin.manifest.name)) this.roomTabChanged(plugin, roomId);
+    }
+  }
+
+  /** A room's enabled plugins changed: push state for every enabled room-tab plugin to subscribers of that room. */
+  roomPluginsChanged(roomId: string) {
+    const room = this.store.findRoom(roomId);
+    if (!room) return;
+    for (const plugin of this.plugins) {
+      if (plugin.host.roomTab && room.plugins.includes(plugin.manifest.name)) this.roomTabChanged(plugin, roomId);
+    }
+  }
+
+  private roomTabChanged(plugin: CanvasPlugin, roomId: string) {
+    const key = `${plugin.manifest.name}\n${roomId}`;
+    if (this.roomTabsSettling.has(key)) return;
+    this.roomTabsSettling.add(key);
+    setTimeout(() => {
+      this.roomTabsSettling.delete(key);
+      const room = this.store.findRoom(roomId);
+      if (!room || !room.plugins.includes(plugin.manifest.name)) return;
+      void this.roomTabStateMessage(plugin, roomId).then((message) => this.hub.publishToRoomTabs(roomId, message));
+    }, WINDOW_STATE_SETTLES_MS);
+  }
+
+  /** Tells plugins enabled in `roomId` that hook `roomAnswer` about a posted agent answer, never holding up the room. */
+  roomAnswered(roomId: string, event: PluginRoomAnswerEvent) {
+    const room = this.store.findRoom(roomId);
+    if (!room) return;
+    for (const plugin of this.plugins) {
+      if (!plugin.host.roomAnswer || plugin.manifest.api < ROOM_TAB_API || !room.plugins.includes(plugin.manifest.name)) continue;
+      const failed = (error: unknown) => console.error(`roomAnswer of the ${plugin.manifest.name} plugin failed:`, error);
+      try {
+        Promise.resolve(plugin.host.roomAnswer(event, this.roomTabContext(plugin, roomId))).catch(failed);
+      } catch (error) {
+        failed(error);
+      }
+    }
   }
 
   /** Each plugin's tools, by name, with the plugin's title, for the timeline to name the plugin a tool call is from. */

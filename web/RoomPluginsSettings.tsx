@@ -21,11 +21,13 @@ export function RoomPluginsTab({
   profiles,
   roomConversations,
   installedApps,
+  roomTabs = {},
 }: {
   room: Room;
   profiles: Profile[];
   roomConversations: Conversation[];
   installedApps: InstalledApp[];
+  roomTabs?: Record<string, string>;
 }) {
   const byName = new Map<string, { plugin: string; title: string; tools: string[] }>();
   for (const entry of conversationPlugins()) byName.set(entry.plugin, entry);
@@ -33,6 +35,9 @@ export function RoomPluginsTab({
     const existing = byName.get(app.name);
     if (existing) byName.set(app.name, { ...existing, tools: [...existing.tools, ...APP_TOOL_NAMES] });
     else byName.set(app.name, { plugin: app.name, title: app.title, tools: APP_TOOL_NAMES });
+  }
+  for (const [plugin, title] of Object.entries(roomTabs)) {
+    if (!byName.has(plugin)) byName.set(plugin, { plugin, title, tools: [] });
   }
   const installed = [...byName.values()].toSorted((a, b) => a.title.localeCompare(b.title));
   const looks = looksOfPlugins();

@@ -202,6 +202,8 @@ export const problems: Messages["problems"] = {
     "canvas-need-activity-function": "activity nur als Funktion",
     "canvas-need-window-shape": "window nur als { state, action }, mit state als Funktion und action, falls vorhanden, ebenfalls",
     "canvas-need-workspace-tab-shape": "workspaceTab nur als { shows, state, action }, mit state als Funktion und shows und action, falls vorhanden, ebenfalls",
+    "canvas-need-room-tab-shape": "roomTab nur als { shows, state, action }, mit state als Funktion und shows und action, falls vorhanden, ebenfalls",
+    "canvas-need-room-answer-function": "roomAnswer nur als Funktion",
     "canvas-need-background-function": "background nur als Funktion",
     "canvas-need-statusline-function": "statusline nur als Funktion",
     "canvas-need-check-profile-function": "checkProfile nur als Funktion",
@@ -427,6 +429,7 @@ export const problems: Messages["problems"] = {
   pluginWindowNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul hat ein Fenster oder hört auf Aktivität, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   workspaceTabNeedsNewerApi: (brought, named) => `das Canvas-Host-Modul hat einen Tab für Arbeitsbereiche, den Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
+  roomTabNeedsNewerApi: (brought, named) => `das Canvas-Host-Modul hat einen Tab für Räume oder hört auf Raum-Antworten, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginBackgroundNeedsNewerApi: (brought, named) => `das Canvas-Host-Modul arbeitet im Hintergrund, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginTypedSettingsNeedNewerApi: (brought, named) =>
     `plugin.json hat Profileinstellungen zum Eintippen oder Umschalten, die Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,

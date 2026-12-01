@@ -415,6 +415,7 @@ const addedColumns = [
   { table: "room_messages", column: "image_ids", definition: "TEXT" },
   { table: "room_messages", column: "shared_in_room", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "room_messages", column: "agent_event", definition: "TEXT" },
+  { table: "room_messages", column: "from_plugin", definition: "TEXT" },
   { table: "room_brought_tasks", column: "image_ids", definition: "TEXT" },
   { table: "brought_tasks", column: "image_ids", definition: "TEXT" },
 ];
@@ -796,6 +797,7 @@ interface RoomMessageRow {
   workspace_event: string | null;
   agent_event: string | null;
   shared_in_room: number;
+  from_plugin: string | null;
 }
 
 interface RoomThreadRow {
@@ -826,6 +828,7 @@ const toRoomMessage = (row: RoomMessageRow): RoomMessage => ({
   ...(row.workspace_event !== null && { workspaceEvent: JSON.parse(row.workspace_event) as RoomWorkspaceEvent }),
   ...(row.agent_event !== null && { agentEvent: JSON.parse(row.agent_event) as RoomAgentEvent }),
   ...(row.shared_in_room === 1 && { sharedInRoom: true }),
+  ...(row.from_plugin !== null && { fromPlugin: row.from_plugin }),
 });
 
 const mentionsColumn = ({ mentions }: Pick<RoomMessage, "mentions">) => (mentions && mentions.length > 0 ? JSON.stringify(mentions) : null);
@@ -2276,7 +2279,7 @@ export class Store {
     const author = writtenByAgent(message.author) ? { personId: null, profileId: message.author.profileId } : { personId: message.author.personId, profileId: null };
     this.db
       .query(
-        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, image_ids, workspace_event, agent_event, shared_in_room) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, image_ids, workspace_event, agent_event, shared_in_room, from_plugin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         message.id,
@@ -2300,6 +2303,7 @@ export class Store {
         message.workspaceEvent ? JSON.stringify(message.workspaceEvent) : null,
         message.agentEvent ? JSON.stringify(message.agentEvent) : null,
         message.sharedInRoom ? 1 : 0,
+        message.fromPlugin ?? null,
       );
     return { ...message, seq };
   }

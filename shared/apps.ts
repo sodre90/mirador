@@ -32,12 +32,17 @@ import { newestFirst } from "./newer-version.ts";
  * for a canvas plugin and a workspace tab, as /remind does, with the user's morning; API 26 tells a canvas plugin the
  * model requests of a Claude Code conversation, and its profile's, each with its cache writes by how long they last, and
  * lets its advice on the context come as a promise; API 27 lets a canvas plugin report a conversation's real spend, e.g.
- * from a gateway's logs, in place of the agent's estimate.
+ * from a gateway's logs, in place of the agent's estimate; API 28 brings a canvas plugin's room tab, lets its background
+ * work reach rooms where the plugin is enabled, lets a plugin that sets `postsInRooms` post messages into a room tagging
+ * its agents, and tells it when a room agent's answer posts.
  */
-export const APP_PLUGIN_API = 27;
+export const APP_PLUGIN_API = 28;
 
 /** The first plugin API whose canvas host may report a conversation's real spend. */
 export const CONVERSATION_SPEND_API = 27;
+
+/** The first plugin API whose canvas host may have a room tab, reach rooms in background work, post in rooms, and hear room answers. */
+export const ROOM_TAB_API = 28;
 
 /**
  * The first plugin API whose profile settings may be typed or toggled, and whose canvas host may draw statusline chips,
@@ -120,6 +125,11 @@ export interface PluginManifest {
    * routine that runs on a schedule; without it, `startConversation` there throws. Plugin API 11 brought it.
    */
   startsConversations?: boolean;
+  /**
+   * The plugin posts messages of its own in a room where it is enabled, from its background work or its room tab, such
+   * as a routine that runs on a schedule; without it, `postMessage` there throws. Plugin API 28 brought it.
+   */
+  postsInRooms?: boolean;
   /** An SVG file, relative to the plugin's folder, that stands for the plugin in Plugins…; a bad one leaves its monogram. */
   icon?: string;
   /** What the plugin does, in a sentence or a few, for its page in Plugins…; it shows instead of the catalog's once installed. */
@@ -885,7 +895,7 @@ export const isPluginVersion = (version: unknown): version is string => typeof v
 
 export function isPluginManifest(value: unknown): value is PluginManifest {
   if (typeof value !== "object" || value === null) return false;
-  const { name, title, version, api, app, canvas, build, settings, profileSettings, tellsCaller, startsConversations } = value as Partial<PluginManifest>;
+  const { name, title, version, api, app, canvas, build, settings, profileSettings, tellsCaller, startsConversations, postsInRooms } = value as Partial<PluginManifest>;
   return (
     typeof name === "string" &&
     /^[a-z0-9][a-z0-9-]*$/.test(name) &&
@@ -905,6 +915,7 @@ export function isPluginManifest(value: unknown): value is PluginManifest {
         shownWhenNamesToggles(profileSettings) &&
         profileSettings.filter((setting) => setting.kind === "toggle" && setting.switchesPlugin === true).length <= 1)) &&
     (tellsCaller === undefined || typeof tellsCaller === "boolean") &&
-    (startsConversations === undefined || typeof startsConversations === "boolean")
+    (startsConversations === undefined || typeof startsConversations === "boolean") &&
+    (postsInRooms === undefined || typeof postsInRooms === "boolean")
   );
 }

@@ -428,6 +428,7 @@ export const hints: Messages["hints"] = {
   shownFileDownload: "Descarga el archivo de la máquina del host a este dispositivo.",
   canvasApp: "La aplicación que esta conversación tiene abierta, que tú y su agente cambian juntos. Otra conversación del espacio de trabajo tiene su propio documento.",
   canvasWorkspaceTab: "La pestaña de un plugin para este espacio de trabajo, la misma en cada una de sus conversaciones.",
+  canvasRoomTab: "La pestaña de un plugin para esta sala, compartida por todos en ella.",
   canvasChecklist:
     "Los pasos del trabajo del agente, marcados a medida que los termina. Tú también puedes marcar cualquiera: el agente se entera de tus marcas con tu siguiente mensaje.",
   checklistDismiss: "Quita la checklist del lienzo para siempre. No vuelve hasta que el agente publique una nueva.",
