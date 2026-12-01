@@ -12024,6 +12024,10 @@ button.link.more-rows {
   content: "· ";
 }
 
+.room-entry .entry-body:has(> .room-reply-in-thread):has(.room-thread-summary, .room-vote, .room-working) {
+  padding-bottom: calc(28px * var(--font-scale));
+}
+
 button.link.room-reply-in-thread {
   position: absolute;
   right: 0;
@@ -12053,6 +12057,10 @@ button.link.room-reply-in-thread:hover:not(:disabled) {
 }
 
 @media (hover: none) {
+  .room-entry .entry-body:has(> .room-reply-in-thread):has(.room-thread-summary, .room-vote, .room-working) {
+    padding-bottom: 0;
+  }
+
   button.link.room-reply-in-thread {
     position: static;
     align-self: flex-end;
