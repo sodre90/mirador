@@ -61,7 +61,7 @@ export function registerRoomTools(
     ROOM_TAG_TOOL,
     {
       description:
-        "Tag other agents of your room in your final answer of this turn, by their profile names: once your turn ends, each gets a thread of its own on your answer and is sent the room's messages it has not seen, as when a person tags it. Calling it again in the turn replaces whom you tag; an empty list tags none. You can't tag yourself, nor an agent outside the room, and after a few turns of agents tagging each other since a person wrote, the room stops passing tags on.",
+        "Tag other agents of your room in your final answer of this turn, by their profile names: once your turn ends, each answers in the same thread and is sent the room's messages it has not seen, as when a person tags it. Calling it again in the turn replaces whom you tag; an empty list tags none. You can't tag yourself, nor an agent outside the room, and after a few turns of agents tagging each other since a person wrote, the room stops passing tags on.",
       inputSchema: z.object({
         agents: z.array(z.string()).describe("The profile names of the room's other agents to tag."),
       }),

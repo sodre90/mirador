@@ -12119,6 +12119,10 @@ button.link.more-rows {
   font-size: calc(12px * var(--font-scale));
 }
 
+.room-thread-turn > .room-tags-line {
+  padding-left: 38px;
+}
+
 .room-thread-turn {
   display: flex;
   flex-direction: column;

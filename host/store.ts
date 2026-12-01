@@ -904,7 +904,54 @@ export class Store {
     if (hadPromptTemplates && !keptTrackOfOfferedTemplates) this.markTemplatesOffered(TEMPLATES_OFFERED_BEFORE_TRACKING);
     this.offerNewDefaultTemplates();
     this.forgetMarksOfDismissedDelegations();
+    this.foldAgentSubThreadsIntoParent();
     this.endSandboxConnectionsLeftOpen();
+  }
+
+  /**
+   * An agent's answer inside a thread used to spawn a separate sub-thread for each agent it tagged,
+   * splitting the handover off from the rest of the thread. Fold those sub-threads back into their parent thread.
+   */
+  private foldAgentSubThreadsIntoParent() {
+    const subThreads = this.db
+      .query(
+        `SELECT t.id, t.profile_id AS profileId, m.thread_id AS parentId
+         FROM room_threads t
+         JOIN room_messages m ON m.id = t.message_id
+         WHERE t.profile_id != '' AND m.thread_id IS NOT NULL`,
+      )
+      .all() as { id: string; profileId: string; parentId: string }[];
+    if (subThreads.length === 0) return;
+    const parentOf = new Map(subThreads.map(({ id, parentId }) => [id, parentId]));
+    const outermostThreadOf = (id: string) => {
+      const passed = new Set([id]);
+      let outermost = id;
+      let parent = parentOf.get(outermost);
+      while (parent !== undefined && !passed.has(parent)) {
+        passed.add(parent);
+        outermost = parent;
+        parent = parentOf.get(outermost);
+      }
+      return outermost;
+    };
+    const agentOfThread = this.db.query("SELECT profile_id AS profileId FROM room_threads WHERE id = ?");
+    const tagUntaggedFollowUps = this.db.query("UPDATE room_messages SET tags = ? WHERE thread_id = ? AND answers IS NULL AND workspace_event IS NULL AND tags = '[]'");
+    const moveMessages = this.db.query("UPDATE room_messages SET thread_id = ? WHERE thread_id = ?");
+    const moveCalls = this.db.query("UPDATE room_workspace_calls SET thread_id = ? WHERE thread_id = ?");
+    const moveSteps = this.db.query("UPDATE room_brought_steps SET thread_id = ? WHERE thread_id = ?");
+    const deleteThread = this.db.query("DELETE FROM room_threads WHERE id = ?");
+    this.db.transaction(() => {
+      for (const subThread of subThreads) {
+        const parentId = outermostThreadOf(subThread.id);
+        const parent = parentId === subThread.id ? null : (agentOfThread.get(parentId) as { profileId: string } | null);
+        if (!parent) continue;
+        if (subThread.profileId !== parent.profileId) tagUntaggedFollowUps.run(JSON.stringify([subThread.profileId]), subThread.id);
+        moveMessages.run(parentId, subThread.id);
+        moveCalls.run(parentId, subThread.id);
+        moveSteps.run(parentId, subThread.id);
+        deleteThread.run(subThread.id);
+      }
+    })();
   }
 
   /** Conversations of sandboxed workspaces from before each conversation kept its own sandbox state stay in the sandbox unless marked outside. */

@@ -1419,8 +1419,81 @@ function ThreadColumn({
       .find(
         (other) =>
           isAnswerOfAgent(other, profileId) ||
-          (other.answers === undefined && (other.tags.length > 0 ? other.tags.includes(profileId) : profileId === thread.profileId)),
+          other.tags.includes(profileId) ||
+          (other.answers === undefined && other.tags.length === 0 && profileId === thread.profileId),
       );
+  const renderAskedAgents = (message: RoomMessage, index: number, askedAgents: string[]) =>
+    askedAgents.map((profileId) => {
+      const target = agentsById.get(profileId);
+      if (!target) return null;
+      const workForTurn = workByTurn.get(`${message.id}:${profileId}`);
+      if (workForTurn) renderedWorkKeys.add(workForTurn.key);
+      if (target.conversation) {
+        const openedTarget = openedForAgent(profileId);
+        return (
+          <Fragment key={`${message.id}-${profileId}`}>
+            {openedTarget && (
+              <TurnsReachedOfTimeline.Provider value={profileId === agent.profileId ? reached : null}>
+                <TimelineOfEvents
+                  conversation={target.conversation}
+                  events={eventsAnswering(openedTarget.events, message.id)}
+                  agentName={target.name}
+                  onlyReads={onlyReads}
+                  turnBegunBefore={turnOnMessageBegunAt(openedTarget.events, message.id)}
+                  inSandbox={inSandbox}
+                  profileSandboxSignedIn={Boolean(target.profile?.sandboxSignedIn)}
+                />
+              </TurnsReachedOfTimeline.Provider>
+            )}
+            {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
+          </Fragment>
+        );
+      }
+      const nextForTarget = nextMessageForAgent(index, profileId);
+      const from = { at: message.at, byThisAgent: false };
+      const to = nextForTarget ? { at: nextForTarget.at, byThisAgent: isAnswerOfAgent(nextForTarget, profileId) } : undefined;
+      const callsForTurn = threadItemsBetween(
+        callsHere.filter(({ agentId }) => agentId === profileId),
+        from,
+        to,
+      );
+      const stepsForTurn = threadItemsBetween(
+        stepsHere.filter(({ agentId }) => agentId === profileId),
+        from,
+        to,
+      );
+      const finalAnswerText = nextForTarget && isAnswerOfAgent(nextForTarget, profileId) ? nextForTarget.text : undefined;
+      const targetAccess = target.brought?.workspace;
+      const stepsStayOnComputer = targetAccess !== undefined ? targetAccess !== "allowed" : !target.brought?.sharesSteps;
+      const isYourTarget = target.brought !== undefined && you !== null && target.brought.personId === you;
+      const opensTargetWorkInParent = isYourTarget && shownInAnotherMirador();
+      return (
+        <Fragment key={`${message.id}-${profileId}`}>
+          <BroughtThreadActivity
+            agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
+            agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
+            calls={callsForTurn}
+            steps={stepsForTurn}
+            finalAnswerText={finalAnswerText}
+          />
+          {isYourTarget && (stepsStayOnComputer || opensTargetWorkInParent) && (
+            <div className="room-brought-steps-link">
+              {stepsStayOnComputer && <span className="hint">{words.broughtStepsOnYourComputer}</span>}
+              {opensTargetWorkInParent && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => askParentToOpenBroughtWork({ roomId: thread.roomId, agentId: profileId, messageSeq: message.seq })}
+                >
+                  {words.showInItsWork}
+                </button>
+              )}
+            </div>
+          )}
+          {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
+        </Fragment>
+      );
+    });
   return (
     <aside className="side-chat room-thread" aria-label={words.thread(agent.name)} onKeyDown={closeOnEscape}>
       <header className="side-chat-header">
@@ -1471,7 +1544,7 @@ function ThreadColumn({
       <div className="timeline" ref={threadTimeline} onScroll={onScroll}>
         {agent.conversation && opened && firstReached && <HistoryReachingBack opened={opened} messageId={firstReached.id} />}
         {shownHere.flatMap((message) => {
-          if (message.id === thread.messageId || message.answers !== undefined) return [];
+          if (message.id === thread.messageId) return [];
           return message.tags.flatMap((profileId) => {
             if (profileId === agent.profileId) return [];
             const target = agentsById.get(profileId);
@@ -1487,33 +1560,41 @@ function ThreadColumn({
           if (message.id !== thread.messageId && message.answers !== undefined && writtenByAgent(message.author)) {
             const authorId = message.author.profileId;
             const openedAuthor = openedForAgent(authorId);
-            if (openedAuthor && reachedAmong(openedAuthor.events, message.answers)) return null;
+            const alreadyShown = Boolean(openedAuthor && reachedAmong(openedAuthor.events, message.answers));
+            if (alreadyShown && message.tags.length === 0) return null;
             const authorAgent = agentsById.get(authorId);
-            const nextForAuthor = !authorAgent?.conversation ? nextMessageForAgent(index, authorId) : undefined;
+            const nextForAuthor = !alreadyShown && !authorAgent?.conversation ? nextMessageForAgent(index, authorId) : undefined;
             const from = { at: message.at, byThisAgent: true };
             const to = nextForAuthor ? { at: nextForAuthor.at, byThisAgent: isAnswerOfAgent(nextForAuthor, authorId) } : undefined;
-            const callsAfter = !authorAgent?.conversation ? threadItemsBetween(callsHere.filter(({ agentId }) => agentId === authorId), from, to) : [];
-            const stepsAfter = !authorAgent?.conversation ? threadItemsBetween(stepsHere.filter(({ agentId }) => agentId === authorId), from, to) : [];
+            const callsAfter = !alreadyShown && !authorAgent?.conversation ? threadItemsBetween(callsHere.filter(({ agentId }) => agentId === authorId), from, to) : [];
+            const stepsAfter = !alreadyShown && !authorAgent?.conversation ? threadItemsBetween(stepsHere.filter(({ agentId }) => agentId === authorId), from, to) : [];
             const finalAnswerText = nextForAuthor && isAnswerOfAgent(nextForAuthor, authorId) ? nextForAuthor.text : undefined;
             return (
-              <div key={message.id} className="room-thread-turn">
-                <RoomEntry
-                  message={message}
-                  answered={messagesById.get(message.answers)}
-                  agentsById={agentsById}
-                  highlighted={highlightedMessageId === message.id}
-                  onInsertReference={insertInThreadOrRoom}
-                  onJumpToMessage={onJumpToMessage}
-                />
-                {!authorAgent?.conversation && (
-                  <BroughtThreadActivity
-                    agentAvatar={<AuthorMark author={{ profileId: authorId }} agentsById={agentsById} />}
-                    agentAuthor={<AuthorName author={{ profileId: authorId }} agentsById={agentsById} />}
-                    calls={callsAfter}
-                    steps={stepsAfter}
-                    finalAnswerText={finalAnswerText}
-                  />
+              <div key={message.id} className="room-thread-turn" data-room-message={alreadyShown ? message.id : undefined}>
+                {alreadyShown ? (
+                  <div className="room-tags-line">{words.tagged(agentNames(message.tags, agentsById))}</div>
+                ) : (
+                  <>
+                    <RoomEntry
+                      message={message}
+                      answered={messagesById.get(message.answers)}
+                      agentsById={agentsById}
+                      highlighted={highlightedMessageId === message.id}
+                      onInsertReference={insertInThreadOrRoom}
+                      onJumpToMessage={onJumpToMessage}
+                    />
+                    {!authorAgent?.conversation && (
+                      <BroughtThreadActivity
+                        agentAvatar={<AuthorMark author={{ profileId: authorId }} agentsById={agentsById} />}
+                        agentAuthor={<AuthorName author={{ profileId: authorId }} agentsById={agentsById} />}
+                        calls={callsAfter}
+                        steps={stepsAfter}
+                        finalAnswerText={finalAnswerText}
+                      />
+                    )}
+                  </>
                 )}
+                {renderAskedAgents(message, index, message.tags)}
               </div>
             );
           }
@@ -1528,77 +1609,7 @@ function ThreadColumn({
                 onInsertReference={insertInThreadOrRoom}
                 onJumpToMessage={onJumpToMessage}
               />
-              {askedAgents.map((profileId) => {
-                const target = agentsById.get(profileId);
-                if (!target) return null;
-                const workForTurn = workByTurn.get(`${message.id}:${profileId}`);
-                if (workForTurn) renderedWorkKeys.add(workForTurn.key);
-                if (target.conversation) {
-                  const openedTarget = openedForAgent(profileId);
-                  return (
-                    <Fragment key={`${message.id}-${profileId}`}>
-                      {openedTarget && (
-                        <TurnsReachedOfTimeline.Provider value={profileId === agent.profileId ? reached : null}>
-                          <TimelineOfEvents
-                            conversation={target.conversation}
-                            events={eventsAnswering(openedTarget.events, message.id)}
-                            agentName={target.name}
-                            onlyReads={onlyReads}
-                            turnBegunBefore={turnOnMessageBegunAt(openedTarget.events, message.id)}
-                            inSandbox={inSandbox}
-                            profileSandboxSignedIn={Boolean(target.profile?.sandboxSignedIn)}
-                          />
-                        </TurnsReachedOfTimeline.Provider>
-                      )}
-                      {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
-                    </Fragment>
-                  );
-                }
-                const nextForTarget = nextMessageForAgent(index, profileId);
-                const from = { at: message.at, byThisAgent: false };
-                const to = nextForTarget ? { at: nextForTarget.at, byThisAgent: isAnswerOfAgent(nextForTarget, profileId) } : undefined;
-                const callsForTurn = threadItemsBetween(
-                  callsHere.filter(({ agentId }) => agentId === profileId),
-                  from,
-                  to,
-                );
-                const stepsForTurn = threadItemsBetween(
-                  stepsHere.filter(({ agentId }) => agentId === profileId),
-                  from,
-                  to,
-                );
-                const finalAnswerText = nextForTarget && isAnswerOfAgent(nextForTarget, profileId) ? nextForTarget.text : undefined;
-                const targetAccess = target.brought?.workspace;
-                const stepsStayOnComputer = targetAccess !== undefined ? targetAccess !== "allowed" : !target.brought?.sharesSteps;
-                const isYourTarget = target.brought !== undefined && you !== null && target.brought.personId === you;
-                const opensTargetWorkInParent = isYourTarget && shownInAnotherMirador();
-                return (
-                  <Fragment key={`${message.id}-${profileId}`}>
-                    <BroughtThreadActivity
-                      agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
-                      agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
-                      calls={callsForTurn}
-                      steps={stepsForTurn}
-                      finalAnswerText={finalAnswerText}
-                    />
-                    {isYourTarget && (stepsStayOnComputer || opensTargetWorkInParent) && (
-                      <div className="room-brought-steps-link">
-                        {stepsStayOnComputer && <span className="hint">{words.broughtStepsOnYourComputer}</span>}
-                        {opensTargetWorkInParent && (
-                          <button
-                            type="button"
-                            className="link"
-                            onClick={() => askParentToOpenBroughtWork({ roomId: thread.roomId, agentId: profileId, messageSeq: message.seq })}
-                          >
-                            {words.showInItsWork}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
-                  </Fragment>
-                );
-              })}
+              {renderAskedAgents(message, index, askedAgents)}
             </div>
           );
         })}
@@ -1739,6 +1750,61 @@ function HumanThreadColumn({
     const opened = conversationId ? openedByConversation.get(conversationId) : undefined;
     return opened?.loaded ? opened : undefined;
   };
+  const nextMessageForAgent = (afterIndex: number, profileId: string) =>
+    shownHere.slice(afterIndex + 1).find((other) => isAnswerOfAgent(other, profileId) || other.tags.includes(profileId));
+  const renderTaggedAgents = (message: RoomMessage, index: number, taggedInThread: string[]) =>
+    taggedInThread.map((profileId) => {
+      const agent = agentsById.get(profileId);
+      if (!agent) return null;
+      const workForTurn = workByTurn.get(`${message.id}:${profileId}`);
+      if (workForTurn) renderedWorkKeys.add(workForTurn.key);
+      if (agent.conversation) {
+        const opened = openedForAgent(profileId);
+        const startedAt = workForTurn && opened ? (turnOnMessageBegunAt(opened.events, message.id) ?? workForTurn.startedAt) : workForTurn?.startedAt;
+        return (
+          <Fragment key={`${message.id}-${profileId}`}>
+            {opened && (
+              <TimelineOfEvents
+                conversation={agent.conversation}
+                events={eventsAnswering(opened.events, message.id)}
+                agentName={agent.name}
+                onlyReads={onlyReads}
+                turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
+                inSandbox={inSandbox}
+                profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
+              />
+            )}
+            {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} />}
+          </Fragment>
+        );
+      }
+      const next = nextMessageForAgent(index, profileId);
+      const from = { at: message.at, byThisAgent: false };
+      const to = next ? { at: next.at, byThisAgent: isAnswerOfAgent(next, profileId) } : undefined;
+      const callsForTurn = threadItemsBetween(
+        callsHere.filter(({ agentId }) => agentId === profileId),
+        from,
+        to,
+      );
+      const stepsForTurn = threadItemsBetween(
+        stepsHere.filter(({ agentId }) => agentId === profileId),
+        from,
+        to,
+      );
+      const finalAnswerText = next && isAnswerOfAgent(next, profileId) ? next.text : undefined;
+      return (
+        <Fragment key={`${message.id}-${profileId}`}>
+          <BroughtThreadActivity
+            agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
+            agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
+            calls={callsForTurn}
+            steps={stepsForTurn}
+            finalAnswerText={finalAnswerText}
+          />
+          {workForTurn && <ThreadWorkingLine work={workForTurn} />}
+        </Fragment>
+      );
+    });
   return (
     <aside className="side-chat room-thread" aria-label={words.humanThread} onKeyDown={closeOnEscape}>
       <header className="side-chat-header">
@@ -1772,7 +1838,7 @@ function HumanThreadColumn({
       <div className="timeline" ref={threadTimeline} onScroll={onScroll}>
         {thread &&
           shownHere.flatMap((message) => {
-            if (message.answers !== undefined) return [];
+            if (message.threadId !== thread.id) return [];
             return message.tags.flatMap((profileId) => {
               const opened = openedForAgent(profileId);
               return opened ? [<HistoryReachingBack key={`hist-${message.id}-${profileId}`} opened={opened} messageId={message.id} />] : [];
@@ -1781,17 +1847,24 @@ function HumanThreadColumn({
         {shownHere.map((message, index) => {
           if (message.answers !== undefined && writtenByAgent(message.author)) {
             const opened = openedForAgent(message.author.profileId);
-            if (opened && reachedAmong(opened.events, message.answers)) return null;
+            const alreadyShown = Boolean(opened && reachedAmong(opened.events, message.answers));
+            const taggedHere = thread && message.threadId === thread.id ? message.tags : [];
+            if (alreadyShown && taggedHere.length === 0) return null;
             return (
-              <div key={message.id} className="room-thread-turn">
-                <RoomEntry
-                  message={message}
-                  answered={messagesById.get(message.answers)}
-                  agentsById={agentsById}
-                  highlighted={highlightedMessageId === message.id}
-                  onInsertReference={insertInThreadOrRoom}
-                  onJumpToMessage={onJumpToMessage}
-                />
+              <div key={message.id} className="room-thread-turn" data-room-message={alreadyShown ? message.id : undefined}>
+                {alreadyShown ? (
+                  <div className="room-tags-line">{words.tagged(agentNames(taggedHere, agentsById))}</div>
+                ) : (
+                  <RoomEntry
+                    message={message}
+                    answered={messagesById.get(message.answers)}
+                    agentsById={agentsById}
+                    highlighted={highlightedMessageId === message.id}
+                    onInsertReference={insertInThreadOrRoom}
+                    onJumpToMessage={onJumpToMessage}
+                  />
+                )}
+                {renderTaggedAgents(message, index, taggedHere)}
               </div>
             );
           }
@@ -1806,58 +1879,7 @@ function HumanThreadColumn({
                 onInsertReference={insertInThreadOrRoom}
                 onJumpToMessage={onJumpToMessage}
               />
-              {taggedInThread.map((profileId) => {
-                const agent = agentsById.get(profileId);
-                if (!agent) return null;
-                const workForTurn = workByTurn.get(`${message.id}:${profileId}`);
-                if (workForTurn) renderedWorkKeys.add(workForTurn.key);
-                if (agent.conversation) {
-                  const opened = openedForAgent(profileId);
-                  const startedAt = workForTurn && opened ? (turnOnMessageBegunAt(opened.events, message.id) ?? workForTurn.startedAt) : workForTurn?.startedAt;
-                  return (
-                    <Fragment key={`${message.id}-${profileId}`}>
-                      {opened && (
-                        <TimelineOfEvents
-                          conversation={agent.conversation}
-                          events={eventsAnswering(opened.events, message.id)}
-                          agentName={agent.name}
-                          onlyReads={onlyReads}
-                          turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
-                          inSandbox={inSandbox}
-                          profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
-                        />
-                      )}
-                      {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} />}
-                    </Fragment>
-                  );
-                }
-                const next = shownHere[index + 1];
-                const from = { at: message.at, byThisAgent: false };
-                const to = next ? { at: next.at, byThisAgent: isAnswerOfAgent(next, profileId) } : undefined;
-                const callsForTurn = threadItemsBetween(
-                  callsHere.filter(({ agentId }) => agentId === profileId),
-                  from,
-                  to,
-                );
-                const stepsForTurn = threadItemsBetween(
-                  stepsHere.filter(({ agentId }) => agentId === profileId),
-                  from,
-                  to,
-                );
-                const finalAnswerText = next && isAnswerOfAgent(next, profileId) ? next.text : undefined;
-                return (
-                  <Fragment key={`${message.id}-${profileId}`}>
-                    <BroughtThreadActivity
-                      agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
-                      agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
-                      calls={callsForTurn}
-                      steps={stepsForTurn}
-                      finalAnswerText={finalAnswerText}
-                    />
-                    {workForTurn && <ThreadWorkingLine work={workForTurn} />}
-                  </Fragment>
-                );
-              })}
+              {renderTaggedAgents(message, index, taggedInThread)}
             </div>
           );
         })}
@@ -2567,7 +2589,7 @@ export function RoomView({
         const cid = agentsById.get(message.author.profileId)?.conversation?.id;
         if (cid) ids.add(cid);
       }
-      if (message.id !== thread.messageId && message.answers === undefined) {
+      if (message.id !== thread.messageId) {
         for (const profileId of message.tags) {
           const cid = agentsById.get(profileId)?.conversation?.id;
           if (cid) ids.add(cid);

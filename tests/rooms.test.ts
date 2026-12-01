@@ -968,25 +968,49 @@ describe("agents tagging each other", () => {
     expect(await toolNames(elsewhere)).not.toContain(ROOM_HISTORY_TOOL);
   });
 
-  test("an agent's answer tags the agents it named, each of which gets a thread on it and the catch-up, as a person's tag does", async () => {
+  test("an agent's answer tags the agents it named, keeping their catch-up and answers in the same thread", async () => {
     const { rooms, room, ownerId, sent, posted, turnOnLastSent, endTurn, callTool, conversationOf } = machineWithRooms();
-    rooms.write(room.id, ownerId, "@Builder build it, then ask for a review", ["p1"], null);
+    const root = rooms.write(room.id, ownerId, "@Builder build it, then ask for a review", ["p1"], null);
+    const [thread] = posted()[0]!.threads;
     const builder = conversationOf("p1");
     const turn = turnOnLastSent(builder);
     expect(await callTool(builder, ROOM_TAG_TOOL, { agents: ["@reviewer"] })).toEqual({ text: "Your final answer of this turn will tag Reviewer.", isError: false });
     endTurn(builder, turn, "Built. Reviewer, have a look.");
     const { message: tagging, threads } = posted().at(-1)!;
-    expect(tagging).toMatchObject({ author: { profileId: "p1" }, tags: ["p2"] });
-    expect(threads).toEqual([expect.objectContaining({ messageId: tagging.id, profileId: "p2" })]);
+    expect(tagging).toMatchObject({ author: { profileId: "p1" }, tags: ["p2"], threadId: thread!.id });
+    expect(threads).toEqual([]);
     const toReviewer = sent.at(-1)!;
     expect(toReviewer.conversationId).toBe(conversationOf("p2"));
     expect(toReviewer.options).toEqual({ authorId: undefined, afterTurn: true, roomMessageId: tagging.id });
     expect(toReviewer.text).toContain("[agent] Builder tagged you there.");
     expect(toReviewer.text).toMatch(/#2 \[agent\] Builder, .*\n> Built\. Reviewer, have a look\.$/);
-    expect(unanswered(rooms.timeline(room.id)).map(({ thread }) => thread.id)).toEqual([threads[0]!.id]);
+    expect(unanswered(rooms.timeline(room.id))).toEqual([{ message: tagging, thread: thread!, profileId: "p2" }]);
     endTurn(conversationOf("p2"), turnOnLastSent(conversationOf("p2")), "Looks good.");
-    expect(posted().at(-1)!.message).toMatchObject({ author: { profileId: "p2" }, answers: tagging.id, threadId: threads[0]!.id });
+    const review = posted().at(-1)!.message;
+    expect(review).toMatchObject({ author: { profileId: "p2" }, answers: tagging.id, threadId: thread!.id });
     expect(unanswered(rooms.timeline(room.id))).toEqual([]);
+    expect(rooms.timeline(room.id).threads).toEqual([thread!]);
+    expect(messagesOfThread(rooms.timeline(room.id), thread!).map(({ id }) => id)).toEqual([root.id, tagging.id, review.id]);
+  });
+
+  test("an agent tagging another agent inside a human thread keeps every answer in that human thread", async () => {
+    const { rooms, room, ownerId, posted, turnOnLastSent, endTurn, callTool, conversationOf } = machineWithRooms();
+    const root = rooms.write(room.id, ownerId, "Let's discuss this in a thread", [], null);
+    const first = rooms.write(room.id, ownerId, "@Builder check this", ["p1"], null, undefined, root.id);
+    const [humanThread] = posted().at(-1)!.threads;
+    expect(humanThread!.profileId).toBeNull();
+    const builder = conversationOf("p1");
+    const turn = turnOnLastSent(builder);
+    await callTool(builder, ROOM_TAG_TOOL, { agents: ["Reviewer"] });
+    endTurn(builder, turn, "Checked, handing to Reviewer.");
+    const builderAnswer = posted().at(-1)!.message;
+    expect(posted().at(-1)!.threads).toEqual([]);
+    expect(builderAnswer).toMatchObject({ threadId: humanThread!.id, answers: first.id, tags: ["p2"] });
+    expect(unanswered(rooms.timeline(room.id))).toEqual([{ message: builderAnswer, thread: humanThread!, profileId: "p2" }]);
+    endTurn(conversationOf("p2"), turnOnLastSent(conversationOf("p2")), "Verified.");
+    const reviewerAnswer = posted().at(-1)!.message;
+    expect(reviewerAnswer).toMatchObject({ threadId: humanThread!.id, answers: builderAnswer.id });
+    expect(messagesOfThread(rooms.timeline(room.id), humanThread!).map(({ id }) => id)).toEqual([root.id, first.id, builderAnswer.id, reviewerAnswer.id]);
   });
 
   test("an agent can't tag itself nor an agent outside its room, and the tool says so", async () => {

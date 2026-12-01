@@ -161,20 +161,33 @@ test("a question asked in a room while you look elsewhere notifies, marks the ro
   await expect(page).toHaveTitle("Mirador");
 });
 
-test("an agent tags another with room_tag, which answers in a thread of its own having read the first one's answer", async ({ page }) => {
+test("an agent tags another with room_tag, which answers in the same thread having read the first one's answer", async ({ page }) => {
   await openNewRoom(page, "Handover");
   await tag(page, "Handover", "Builder", canvasCall("room_tag", { agents: ["Builder"] }));
   await expect(answerSaying(page, "You can't tag yourself.")).toHaveCount(1);
   await expect(answerSaying(page, "You can't tag yourself.").locator(".room-tags-line")).toHaveCount(0);
 
-  await tag(page, "Handover", "Builder", canvasCall("room_tag", { agents: ["@reviewer"] }));
+  await tag(page, "Handover", "Builder", "SAY First step done.");
+  const firstAnswer = answerSaying(page, "First step done.");
+  await expect(firstAnswer).toHaveCount(1);
+  await firstAnswer.getByRole("button", { name: "Open thread" }).click();
+  const builderThread = thread(page, "Builder");
+  await expect(builderThread).toBeVisible();
+  const followUpBox = builderThread.getByRole("textbox", { name: "Follow up with Builder…" });
+  await followUpBox.fill(canvasCall("room_tag", { agents: ["@reviewer"] }));
+  await followUpBox.press("Enter");
+  await builderThread.getByRole("button", { name: "Close thread" }).click();
+
   const handedOver = answerSaying(page, "Your final answer of this turn will tag Reviewer.");
   await expect(handedOver.locator(".room-tags-line")).toHaveText("Tagged Reviewer");
   const reviewerAnswer = answersOf(page, "Reviewer");
   await expect(reviewerAnswer.locator(".message.agent")).toHaveText("Noted.");
   await expect(reviewerAnswer.locator(".room-quote")).toHaveCount(0);
   await reviewerAnswer.getByRole("button", { name: "Open thread" }).click();
-  await expect(thread(page, "Reviewer").locator(".message.agent")).toHaveText(["Your final answer of this turn will tag Reviewer.", "Noted."]);
+  await expect(builderThread).toBeVisible();
+  await expect(builderThread.locator(".message.user")).toContainText(["SAY First step done.", "room_tag"]);
+  await expect(builderThread.locator(".room-tags-line")).toHaveText(["Tagged Reviewer"]);
+  await expect(builderThread.locator(".message.agent")).toHaveText(["First step done.", "Your final answer of this turn will tag Reviewer.", "Noted."]);
   const prompt = recordedPrompts("Reviewer");
   expect(prompt).toContain("[agent] Builder tagged you there.");
   expect(prompt).toMatch(new RegExp(`#\\d+ \\[agent\\] Builder, [^\\n]+ UTC(?: \\(in thread #[^)]+\\))?:\\n> ${literally("Your final answer of this turn will tag Reviewer.")}\\n$`));

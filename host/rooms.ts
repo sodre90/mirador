@@ -615,10 +615,9 @@ export class RoomService implements RoomRules, TurnListener {
 
   /** Posts a prompt triggered by a user's action in a room plugin view through the room timeline and its role/task rules. */
   writeFromPlugin(roomId: string, personId: string, profileId: string, answeringMessageId: string | undefined, text: string) {
-    const thread = answeringMessageId
-      ? this.store.listRoomThreads(roomId).find((each) => each.messageId === answeringMessageId && each.profileId === profileId)
-      : undefined;
-    if (thread) return this.write(roomId, personId, text, [], thread.id);
+    const asked = answeringMessageId ? this.store.findRoomMessage(answeringMessageId) : undefined;
+    const thread = asked && asked.roomId === roomId ? this.threadOf(asked, profileId) : undefined;
+    if (thread) return this.write(roomId, personId, text, thread.profileId === profileId ? [] : [profileId], thread.id);
     return this.write(roomId, personId, text, [profileId], null);
   }
 
@@ -2441,7 +2440,7 @@ export class RoomService implements RoomRules, TurnListener {
   /** The message goes to every page that shows the room, with any newly started threads; the people it tags now and didn't before are told of it. */
   private post(message: RoomMessage, tagged: string[], taggedBefore: RoomMention[] = [], startedThreads: RoomThread[] = []) {
     const agentThreads =
-      message.threadId === null || message.answers !== undefined
+      message.threadId === null
         ? tagged.map((profileId) => ({ id: crypto.randomUUID(), roomId: message.roomId, messageId: message.id, profileId }))
         : [];
     const threads = [...startedThreads, ...agentThreads];
@@ -2540,11 +2539,11 @@ export class RoomService implements RoomRules, TurnListener {
     return roomMessageId === undefined ? undefined : this.store.findRoomMessage(roomMessageId);
   }
 
-  /** The thread the agent answers the message in: the one the message started for it, or the thread a person's follow-up was written in. */
+  /** The thread the agent answers the message in: the one the message started for it, or the thread it was written in. */
   private threadOf(message: RoomMessage, profileId: string): RoomThread | undefined {
     const started = this.store.listRoomThreads(message.roomId).find((thread) => thread.messageId === message.id && thread.profileId === profileId);
     if (started) return started;
-    return message.threadId !== null && message.answers === undefined ? this.store.findRoomThread(message.threadId) : undefined;
+    return message.threadId !== null ? this.store.findRoomThread(message.threadId) : undefined;
   }
 
   /** The role the host knows a message's author by, and their name, as agents are told them. */

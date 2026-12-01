@@ -11,6 +11,7 @@ import { computerName } from "../host/machine-name.ts";
 import { LONGEST_MACHINE_NAME } from "../shared/machines.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
+import { messagesOfThread, unanswered } from "../shared/rooms.ts";
 
 function seededStore() {
   const store = new Store(":memory:");
@@ -1228,5 +1229,38 @@ describe("Store", () => {
     expect(store.findConversation("c-room")?.inSandbox).toBeUndefined();
     expect(store.findConversation("c-off")?.inSandbox).toBeUndefined();
     store.close();
+  });
+
+  test("reopening folds the threads an agent's handover inside a thread started back into that thread, with their calls and steps", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
+    const before = new Store(path);
+    const ownerId = before.ownerId();
+    const author = { personId: ownerId };
+    before.insertWorkspace({ id: "w1", name: "project", path: "/tmp/project", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    before.insertRoom({ id: "r1", name: "Launch", workspaceId: "w1", agents: [], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, broughtAgentsFollowPermissions: false, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
+    const asked = before.appendRoomMessage({ id: "m1", roomId: "r1", at: 1, author, text: "@Builder start", tags: ["builder"], threadId: null });
+    const buildersThread = { id: "t-builder", roomId: "r1", messageId: asked.id, profileId: "builder" };
+    before.insertRoomThread(buildersThread);
+    const handoverToReviewer = before.appendRoomMessage({ id: "m2", roomId: "r1", at: 2, author: { profileId: "builder" }, text: "Over to Reviewer", tags: ["reviewer"], threadId: buildersThread.id, answers: asked.id });
+    before.insertRoomThread({ id: "t-reviewer", roomId: "r1", messageId: handoverToReviewer.id, profileId: "reviewer" });
+    const untaggedFollowUp = before.appendRoomMessage({ id: "m3", roomId: "r1", at: 3, author, text: "Also check edge cases", tags: [], threadId: "t-reviewer" });
+    const handoverToTester = before.appendRoomMessage({ id: "m4", roomId: "r1", at: 4, author: { profileId: "reviewer" }, text: "Asking Tester", tags: ["tester"], threadId: "t-reviewer", answers: handoverToReviewer.id });
+    const followUpAnswer = before.appendRoomMessage({ id: "m5", roomId: "r1", at: 5, author: { profileId: "reviewer" }, text: "Edge cases hold", tags: [], threadId: "t-reviewer", answers: untaggedFollowUp.id });
+    before.insertWorkspaceCall({ id: "c1", roomId: "r1", agentId: "reviewer", threadId: "t-reviewer", at: 4, kind: "read", about: "README.md", state: "done", diff: null, result: null, answeredBy: null });
+    before.upsertBroughtStep({ id: "s1", roomId: "r1", agentId: "reviewer", threadId: "t-reviewer", at: 4, kind: "text", delta: "reading" });
+    before.insertRoomThread({ id: "t-tester", roomId: "r1", messageId: handoverToTester.id, profileId: "tester" });
+    const testersAnswer = before.appendRoomMessage({ id: "m6", roomId: "r1", at: 6, author: { profileId: "tester" }, text: "Tests green", tags: [], threadId: "t-tester", answers: handoverToTester.id });
+    before.close();
+
+    const reopened = new Store(path);
+    const messages = reopened.listRoomMessages("r1");
+    const threads = reopened.listRoomThreads("r1");
+    expect(threads).toEqual([buildersThread]);
+    expect(messagesOfThread({ messages, threads }, buildersThread).map(({ id }) => id)).toEqual([asked, handoverToReviewer, untaggedFollowUp, handoverToTester, followUpAnswer, testersAnswer].map(({ id }) => id));
+    expect(messages.find(({ id }) => id === untaggedFollowUp.id)!.tags).toEqual(["reviewer"]);
+    expect(unanswered({ messages, threads })).toEqual([]);
+    expect(reopened.listWorkspaceCalls("r1").map(({ threadId }) => threadId)).toEqual([buildersThread.id]);
+    expect(reopened.listBroughtSteps("r1").map(({ threadId }) => threadId)).toEqual([buildersThread.id]);
+    reopened.close();
   });
 });

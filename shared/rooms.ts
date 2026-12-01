@@ -448,9 +448,11 @@ const isFollowUp = (message: RoomMessage) => message.threadId !== null && messag
 export const messagesOfThread = (timeline: RoomTimeline, thread: RoomThread) =>
   timeline.messages.filter(({ id, threadId }) => id === thread.messageId || threadId === thread.id);
 
-/** What the thread's agent was asked there: the message that started the thread, an agent's answer too, then the follow-ups. */
+/** What the thread's agent was asked there: the message that started the thread, follow-ups, and any agent answer that tagged it back. */
 export const askedInThread = (timeline: RoomTimeline, thread: RoomThread) =>
-  messagesOfThread(timeline, thread).filter((message) => message.id === thread.messageId || isFollowUp(message));
+  messagesOfThread(timeline, thread).filter(
+    (message) => message.id === thread.messageId || isFollowUp(message) || (thread.profileId !== null && message.tags.includes(thread.profileId)),
+  );
 
 /** The first message the thread asked its agent that reached it: one the agent answered there, or the one its turn under way answers. */
 export function firstReachingTheAgent(timeline: RoomTimeline, thread: RoomThread, answering: string | null): RoomMessage | undefined {
@@ -477,10 +479,10 @@ export function unanswered({ messages, threads }: RoomTimeline): WorkPending[] {
   const answered = new Set(messages.flatMap(({ answers, author }) => (answers !== undefined && writtenByAgent(author) ? [answerKey(answers, author.profileId)] : [])));
   const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
   return messages.flatMap((message) => {
-    if (isFollowUp(message)) {
-      const thread = message.threadId !== null ? threadsById.get(message.threadId) : undefined;
+    if (message.threadId !== null) {
+      const thread = threadsById.get(message.threadId);
       if (!thread) return [];
-      const profileIds = message.tags.length > 0 ? message.tags : thread.profileId !== null ? [thread.profileId] : [];
+      const profileIds = isFollowUp(message) && message.tags.length === 0 && thread.profileId !== null ? [thread.profileId] : message.tags;
       return profileIds.filter((profileId) => !answered.has(answerKey(message.id, profileId))).map((profileId) => ({ message, thread, profileId }));
     }
     return threads
@@ -499,7 +501,7 @@ export function workPending(timeline: RoomTimeline, agents: RoomAgent[]): WorkPe
   const { messages, threads } = timeline;
   const answeredBy = (message: RoomMessage, profileId: string) => messages.some(({ answers, author }) => answers === message.id && writtenByAgent(author) && author.profileId === profileId);
   const threadFor = (message: RoomMessage, profileId: string) =>
-    isFollowUp(message)
+    message.threadId !== null
       ? threads.find(({ id }) => id === message.threadId)
       : threads.find((asked) => asked.messageId === message.id && asked.profileId === profileId);
   const goingOn = agents.flatMap(({ profileId, answering }) => {
@@ -591,14 +593,13 @@ export function taskOf(asked: RoomMessage, messagesById: Map<string, RoomMessage
   return { personId, role: authorRoleOf(behind, ownerId), text: cutWithEllipsis(oneLine(roomMessageTextOrGif(behind)), TASK_TEXT_SHOWN) };
 }
 
-/** The turns agents took on other agents' tags after this message of a person: one for each thread started on an agent's answer that goes back to it. */
-export function agentTaggedTurnsAfter({ messages, threads }: RoomTimeline, personMessage: RoomMessage): number {
+/** The turns agents took on other agents' tags after this message of a person: one for each agent tagged on an agent's answer that goes back to it. */
+export function agentTaggedTurnsAfter({ messages }: Pick<RoomTimeline, "messages">, personMessage: RoomMessage): number {
   const messagesById = new Map(messages.map((message) => [message.id, message]));
-  return threads.filter(({ messageId, profileId }) => {
-    if (profileId === null) return false;
-    const tagging = messagesById.get(messageId);
-    return tagging !== undefined && writtenByAgent(tagging.author) && rootMessageBehind(tagging, messagesById).id === personMessage.id;
-  }).length;
+  return messages.reduce(
+    (count, message) => (writtenByAgent(message.author) && message.tags.length > 0 && rootMessageBehind(message, messagesById).id === personMessage.id ? count + message.tags.length : count),
+    0,
+  );
 }
 
 const ENDS_OF_NO_TURN: RoomAnswerEnd[] = ["declined", "away", "refused", "taken-out"];
@@ -737,8 +738,8 @@ export function catchUpShown(unseen: RoomMessage[], authorOf: AuthorOf, reactorN
 export type AgentAttendance = "own" | "brought";
 
 const passingWorkOn: Record<AgentAttendance, string> = {
-  own: `To pass work on to another agent, name it with the ${ROOM_TAG_TOOL} tool before you end your turn: your final answer then tags it, and it answers in a thread of its own.`,
-  brought: "To pass work on to another agent, write @ and its whole name in your final answer: it then answers in a thread of its own.",
+  own: `To pass work on to another agent, name it with the ${ROOM_TAG_TOOL} tool before you end your turn: your final answer then tags it, and it answers in the thread.`,
+  brought: "To pass work on to another agent, write @ and its whole name in your final answer: it then answers in the thread.",
 };
 
 const sentEachTime: Record<AgentAttendance, string> = {
