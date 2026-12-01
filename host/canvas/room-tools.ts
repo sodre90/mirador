@@ -1,10 +1,11 @@
 import type { McpServer, ServerContext, ToolAnnotations } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { ROOM_HISTORY_COUNT, ROOM_HISTORY_MOST, ROOM_HISTORY_TOOL, ROOM_REACT_TOOL, ROOM_TAG_TOOL, roomTimeOf } from "../../shared/rooms.ts";
+import { ROOM_CANVAS_COUNT, ROOM_CANVAS_MOST } from "../../shared/room-canvas.ts";
+import { ROOM_CANVAS_TOOL, ROOM_HISTORY_COUNT, ROOM_HISTORY_MOST, ROOM_HISTORY_TOOL, ROOM_REACT_TOOL, ROOM_TAG_TOOL, roomTimeOf } from "../../shared/rooms.ts";
 import type { RoomService, TagsNamed } from "../rooms.ts";
 
 /** What the room tools need of the rooms. */
-export type RoomTools = Pick<RoomService, "nameTagsForAnswer" | "readBack" | "reactAsAgent">;
+export type RoomTools = Pick<RoomService, "nameTagsForAnswer" | "readBack" | "readCanvas" | "reactAsAgent">;
 
 const NOT_IN_A_ROOM = "Only an agent's conversation in a room of Mirador has a room to read or tag in.";
 
@@ -54,6 +55,35 @@ export function registerRoomTools(
       if (until === null) return toolError(`"${beforeTime}" is no time: give one such as 2026-11-20 09:00, in UTC.`);
       const history = rooms.readBack(await callingConversation(ctx), { before, beforeTime: until, search, limit });
       return history === null ? toolError(NOT_IN_A_ROOM) : toolText(history);
+    },
+  );
+
+  server.registerTool(
+    ROOM_CANVAS_TOOL,
+    {
+      description:
+        "List or read items on your room's shared canvas — pages, questions, code reviews, tours, checklists, and other plugin items published by any agent in the room. Omit itemId to list matching items (with their ids, kinds, titles, authors, and message numbers); pass itemId to read an item's contents.",
+      inputSchema: z.object({
+        itemId: z.string().optional().describe("The canvas item id to read; leave out to list items on the room's canvas."),
+        kind: z.enum(["show", "ask", "plugin"]).optional().describe("When listing: only items of this kind."),
+        plugin: z.string().optional().describe("When listing: only plugin items from this plugin, e.g. 'review' or 'checklist'."),
+        agent: z.string().optional().describe("When listing: only items published by an agent whose name holds this, in any case."),
+        search: z.string().optional().describe("When listing: only items whose title holds this, in any case."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe(`When listing: how many of the latest matching items, at most (${ROOM_CANVAS_COUNT} when left out, ${ROOM_CANVAS_MOST} at the most).`),
+        offset: z.number().int().min(0).optional().describe("When reading a long item: 0-based character offset to continue from."),
+        raw: z.boolean().optional().describe("When reading a plugin item such as a review: set true to get the raw JSON (including diff hunks) instead of the formatted view."),
+      }),
+      ...extras,
+    },
+    async ({ itemId, kind, plugin, agent, search, limit, offset, raw }, ctx) => {
+      const result = rooms.readCanvas(await callingConversation(ctx), { itemId, kind, plugin, agent, search, limit, offset, raw });
+      if (result === null) return toolError(NOT_IN_A_ROOM);
+      return result.ok ? toolText(result.text) : toolError(result.text);
     },
   );
 

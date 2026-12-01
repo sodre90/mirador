@@ -92,7 +92,7 @@ async function tagInRoom(page: Page, room: string, line: string, answered?: stri
   else await expect(summary).toBeVisible({ timeout: 60_000 });
 }
 
-const ROOM_TOOLS = ["ask", "room_history", "room_react", "room_tag", "show"];
+const ROOM_TOOLS = ["ask", "room_canvas", "room_history", "room_react", "room_tag", "show"];
 
 async function expectRoomKeepsItsTools(page: Page, room: string) {
   const marker = `tools of ${room}`;

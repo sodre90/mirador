@@ -50,6 +50,7 @@ import {
   type PermissionPreset,
   type RoomApprovalAnswer,
 } from "../shared/room-permissions.ts";
+import { formatRoomCanvas, type RoomCanvasQuery } from "../shared/room-canvas.ts";
 import { threadContextOfTimeline } from "../shared/room-references.ts";
 import {
   AGENT_TAGGED_TURNS_AFTER_A_PERSON,
@@ -59,7 +60,9 @@ import {
   approvesIn,
   asksAgentsAs,
   authorRoleOf,
+  BROUGHT_AGENT_ROLE,
   broughtAgentName,
+  canvasItemsOfAnswers,
   isBroughtAnswerEnd,
   isHumanThread,
   MOST_AGENTS_BROUGHT,
@@ -86,6 +89,7 @@ import {
   type AuthorOf,
   type BroughtAgent,
   type BroughtAnswerEnd,
+  type FramedAuthor,
   type Room,
   type RoomAnswerEnd,
   type RoomAgent,
@@ -2209,6 +2213,60 @@ export class RoomService implements RoomRules, TurnListener {
     const sent = this.store.listRoomMessagesBetween(room.id, 0, through);
     const threadContextOf = threadContextOfTimeline({ messages: sent, threads: this.store.listRoomThreads(room.id) });
     return roomHistory(sent.filter(readByAgentsOf(room, this.store.ownerId())), query, this.authorOf, (author) => this.nameOf(author), threadContextOf);
+  }
+
+  /** The room_canvas tool: lists or reads items on the room's shared canvas up through the agent's latest turn. Null for a conversation that is no agent's in a room. */
+  readCanvas(conversationId: string, query: RoomCanvasQuery): { ok: boolean; text: string } | null {
+    const conversation = this.store.findConversation(conversationId);
+    const room = conversation?.roomId ? this.store.findRoom(conversation.roomId) : undefined;
+    if (!conversation || !room || conversation.profileId === null) return null;
+    const through = this.agentReadableThrough(room.id, conversation.profileId, conversationId);
+    const readableMessage = readByAgentsOf(room, this.store.ownerId());
+    const sent = this.store.listRoomMessagesBetween(room.id, 0, through).filter(readableMessage);
+    const messagesById = new Map(sent.map((message) => [message.id, message]));
+    const items = this.canvas(room.id).filter((item) => {
+      if (item.conversationId === conversationId) return true;
+      if (!item.madeInRoom) return true;
+      if (item.madeInRoom.afterSeq > through) return false;
+      const asked = this.store.findRoomMessage(item.madeInRoom.answering);
+      return !asked || readableMessage(asked);
+    });
+    const roomConversations = this.store.listRoomConversations(room.id);
+    const conversationsByProfile = new Map<string, string[]>();
+    for (const each of roomConversations) {
+      if (each.profileId === null) continue;
+      conversationsByProfile.set(each.profileId, [...(conversationsByProfile.get(each.profileId) ?? []), each.id]);
+    }
+    const conversationOf = (profileId: string) => {
+      const agent = room.agents.find((each) => each.profileId === profileId);
+      const active = agent?.brought ? [agentStandIn(room.id, profileId)] : agent?.conversationId ? [agent.conversationId] : [];
+      return distinct([...active, ...(conversationsByProfile.get(profileId) ?? [])]);
+    };
+    const answerSeqByItemId = new Map<string, number>();
+    for (const [answerId, answerItems] of canvasItemsOfAnswers(sent, items, conversationOf)) {
+      const seq = messagesById.get(answerId)?.seq;
+      if (seq === undefined) continue;
+      for (const item of answerItems) answerSeqByItemId.set(item.id, seq);
+    }
+    const entries = items.map((item) => ({
+      item,
+      author: this.canvasItemAuthor(room, item),
+      messageSeq: answerSeqByItemId.get(item.id) ?? (item.madeInRoom ? messagesById.get(item.madeInRoom.answering)?.seq : undefined),
+    }));
+    return formatRoomCanvas(entries, query, (personId) => this.nameOf({ personId }));
+  }
+
+  private canvasItemAuthor(room: Room, item: CanvasItem): FramedAuthor {
+    const standInPrefix = `${room.id}/`;
+    if (item.conversationId.startsWith(standInPrefix)) {
+      const profileId = item.conversationId.slice(standInPrefix.length);
+      return { role: BROUGHT_AGENT_ROLE, name: this.nameOf({ profileId }, room.id) };
+    }
+    const conversation = this.store.findConversation(item.conversationId);
+    if (conversation?.profileId !== null && conversation?.profileId !== undefined) {
+      return { role: "agent", name: this.nameOf({ profileId: conversation.profileId }, room.id) };
+    }
+    return { role: "agent", name: AGENT_GONE };
   }
 
   private approvalOf(room: Room, profileId: string, conversationId: string, { request, asked: { toolKind, paths }, at }: WaitingPermission, messagesById: Map<string, RoomMessage>): RoomApproval {

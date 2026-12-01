@@ -43,6 +43,7 @@ import {
   messagesOfThread,
   framedMessage,
   quotedInRoom,
+  ROOM_CANVAS_TOOL,
   ROOM_CATCH_UP_LIMIT,
   ROOM_HISTORY_CHARACTERS,
   ROOM_HISTORY_TOOL,
@@ -1847,7 +1848,7 @@ describe("what a room's agents read without asking", () => {
 });
 
 describe("a room conversation's canvas tools", () => {
-  const ROOM_TOOLS = ["show", "ask", ROOM_HISTORY_TOOL, ROOM_TAG_TOOL, ROOM_REACT_TOOL];
+  const ROOM_TOOLS = ["show", "ask", ROOM_HISTORY_TOOL, ROOM_CANVAS_TOOL, ROOM_TAG_TOOL, ROOM_REACT_TOOL];
 
   test("are show, ask and the room's own tools, and the server's instructions name no other", async () => {
     const { rooms, room, ownerId, toolNames, instructionsOf, conversationOf } = machineWithRooms();
@@ -1887,6 +1888,76 @@ describe("a room conversation's canvas tools", () => {
     expect((await callTool(own.id, "usage_stats", {})).text).not.toContain("the canvas ran nothing");
     expect(store.findConversation(own.id)!.title).toBe("Mine");
   }, 15_000);
+
+  test("lists and reads another agent's canvas items and plugin reviews with room_canvas, respecting room visibility", async () => {
+    const { store, rooms, room, ownerId, callTool, conversationOf, answer } = machineWithRooms();
+    const askBuilder = rooms.write(room.id, ownerId, "@Builder review the PR", ["p1"], null);
+    const builder = conversationOf("p1");
+    store.saveCanvasItem({
+      id: "review-item-1",
+      conversationId: builder,
+      kind: "plugin",
+      plugin: "review",
+      type: "review",
+      icon: "⇄",
+      placement: "page",
+      title: "PR #42 review",
+      outcome: "Request changes",
+      status: "shown",
+      createdAt: Date.UTC(2026, 11, 1, 22, 0),
+      madeInRoom: { answering: askBuilder.id, afterSeq: askBuilder.seq },
+      data: {
+        verdict: "Request changes: token check missing.",
+        summary: "Reviewed auth middleware.",
+        flow: [],
+        findings: [
+          {
+            id: "finding-1",
+            severity: "blocker",
+            checked: "confirmed",
+            decision: "keep",
+            at: { path: "host/auth.ts", line: 12, endLine: 18 },
+            title: "Missing signature check",
+            body: "Verify the HMAC before trusting claims.",
+          },
+        ],
+        files: [{ path: "host/auth.ts", oldPath: null, change: "modified", added: 8, removed: 1, hiddenBecause: null, hunks: [] }],
+      },
+    });
+    answer(builder, "Published my review on the canvas.");
+
+    const askReviewer = rooms.write(room.id, ownerId, "@Reviewer read Builder's review", ["p2"], null);
+    const reviewer = conversationOf("p2");
+    expect(askReviewer.seq).toBeGreaterThan(askBuilder.seq);
+
+    const listed = await callTool(reviewer, ROOM_CANVAS_TOOL, {});
+    expect(listed.isError).toBe(false);
+    expect(listed.text).toContain('review-item-1 | plugin:review | "PR #42 review" | [agent] Builder');
+    expect(listed.text).toContain("outcome: Request changes");
+
+    const read = await callTool(reviewer, ROOM_CANVAS_TOOL, { itemId: "review-item-1" });
+    expect(read.isError).toBe(false);
+    expect(read.text).toContain("Title: PR #42 review");
+    expect(read.text).toContain("Author: [agent] Builder");
+    expect(read.text).toContain("Request changes: token check missing.");
+    expect(read.text).toContain("### #1 [BLOCKER] Missing signature check (finding-1, confirmed, keep)");
+    expect(read.text).toContain("At: host/auth.ts:12-18");
+
+    const laterAsk = rooms.write(room.id, ownerId, "@Builder draft a follow-up page", ["p1"], null);
+    store.saveCanvasItem({
+      id: "future-page-1",
+      conversationId: builder,
+      kind: "show",
+      title: "Secret future page",
+      html: "<p>not seen by Reviewer yet</p>",
+      status: "shown",
+      createdAt: Date.UTC(2026, 11, 1, 22, 5),
+      madeInRoom: { answering: laterAsk.id, afterSeq: laterAsk.seq },
+    });
+    expect((await callTool(reviewer, ROOM_CANVAS_TOOL, {})).text).not.toContain("future-page-1");
+    expect((await callTool(reviewer, ROOM_CANVAS_TOOL, { itemId: "future-page-1" })).isError).toBe(true);
+    expect((await callTool(builder, ROOM_CANVAS_TOOL, { itemId: "future-page-1" })).text).toContain("not seen by Reviewer yet");
+  });
 });
 
 describe("the conversation of an agent you brought into a room elsewhere", () => {

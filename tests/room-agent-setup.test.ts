@@ -69,7 +69,7 @@ describe("what a room's Claude agents load of the owner's Claude Code setup", ()
   test("keeps the room's canvas tools and Mirador's own options whatever is left out", () => {
     expect(optionsWith(CLEAN)).toMatchObject({
       env: { CLAUDE_NOTIFIER: "0" },
-      allowedTools: ["mcp__canvas__show", "mcp__canvas__ask", "mcp__canvas__room_history", "mcp__canvas__room_tag", "mcp__canvas__room_react"],
+      allowedTools: ["mcp__canvas__show", "mcp__canvas__ask", "mcp__canvas__room_history", "mcp__canvas__room_canvas", "mcp__canvas__room_tag", "mcp__canvas__room_react"],
       disallowedTools: ["AskUserQuestion"],
     });
     expect(claudeRoomSessionMeta("often", { claudeSetup: CLEAN, idleCompaction: false }).claudeCode.options.settings).toMatchObject({ idleCompaction: false, disableAllHooks: true });

@@ -221,6 +221,29 @@ test("an agent reads back older messages of the room with room_history", async (
   await expect(readBack).not.toContainText("Morning all");
 });
 
+test("an agent lists and reads another agent's canvas item with room_canvas", async ({ page }) => {
+  await openNewRoom(page, "CanvasShare");
+  await tag(page, "CanvasShare", "Builder", canvasCall("show", { title: "Audit findings", html: "<p>Token expires early</p>" }));
+  await expect(roomCanvas(page).locator(".canvas-title")).toHaveText("Audit findings");
+
+  await tag(page, "CanvasShare", "Reviewer", canvasCall("room_canvas", {}));
+  const listEntry = answersOf(page, "Reviewer").last();
+  await expect(listEntry.locator(".room-thread-summary")).toContainText("Audit findings");
+  await listEntry.getByRole("button", { name: "Open thread" }).click();
+  const listText = await thread(page, "Reviewer").locator(".message.agent").last().innerText();
+  const itemId = listText.match(/([0-9a-f-]{36})\s*\|\s*page\s*\|\s*"Audit findings"/)?.[1];
+  expect(itemId).toBeTruthy();
+
+  await tag(page, "CanvasShare", "Reviewer", canvasCall("room_canvas", { itemId }));
+  const readEntry = answersOf(page, "Reviewer").last();
+  await expect(readEntry.locator(".room-thread-summary")).toContainText("Title: Audit findings");
+  await readEntry.getByRole("button", { name: "Open thread" }).click();
+  const readText = thread(page, "Reviewer").locator(".message.agent").last();
+  await expect(readText).toContainText("Title: Audit findings");
+  await expect(readText).toContainText("Author: [agent] Builder");
+  await expect(readText).toContainText("<p>Token expires early</p>");
+});
+
 test("a new room's agent is found by name and set to a model there, which it answers on, and the owner changes it later in the room's settings and its bar", async ({ page }) => {
   await signIn(page, host);
   const dialog = await openNewRoomDialog(page);

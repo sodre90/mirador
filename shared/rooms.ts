@@ -422,6 +422,7 @@ export interface RoomMessageSentAlong {
 }
 
 export const ROOM_HISTORY_TOOL = "room_history";
+export const ROOM_CANVAS_TOOL = "room_canvas";
 export const ROOM_TAG_TOOL = "room_tag";
 export const ROOM_REACT_TOOL = "room_react";
 
@@ -702,7 +703,7 @@ export const ROOM_CATCH_UP_LIMIT = 50;
 
 export const ROOM_MESSAGES_HEADING = "New messages in the room, the last one for you:";
 
-const timeOf = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+export const roomUtcTime = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /** A message's author as an agent is told of them: the role the host knows them by, and their name. */
 export interface FramedAuthor {
@@ -727,7 +728,7 @@ export interface RoomMessageThreadContext {
 export type ThreadContextOf = (message: RoomMessage) => RoomMessageThreadContext | null;
 
 /** A name or title as an agent reads it: on one line, its square brackets made round, so that it can pass for no role Mirador writes. */
-const shownToAgents = (name: string) => oneLine(squareBracketsMadeRound(name));
+export const shownToAgents = (name: string) => oneLine(squareBracketsMadeRound(name));
 
 /** The role comes first, where the host alone writes it, so that no name can pass for another role. */
 export const authorLine = ({ role, name }: FramedAuthor) => `[${role}] ${shownToAgents(name)}`;
@@ -766,7 +767,7 @@ export function framedMessage(message: RoomMessage, authorOf: AuthorOf, reactorN
   const { seq, at } = message;
   const thread = framedThreadContext(threadContextOf?.(message));
   const reactions = framedReactions(message.reactions, reactorNameOf);
-  return [`#${seq} ${authorLine(authorOf(message))}, ${timeOf(at)}${thread}${reactions}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
+  return [`#${seq} ${authorLine(authorOf(message))}, ${roomUtcTime(at)}${thread}${reactions}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
 }
 
 /**
@@ -791,7 +792,7 @@ const passingWorkOn: Record<AgentAttendance, string> = {
 };
 
 const sentEachTime: Record<AgentAttendance, string> = {
-  own: `Each time, you are sent only the unread messages of the thread (or main chat) where you were tagged; the ${ROOM_HISTORY_TOOL} tool reads other messages in the room, and ${ROOM_REACT_TOOL} lets you react to messages with an emoji.`,
+  own: `Each time, you are sent only the unread messages of the thread (or main chat) where you were tagged; the ${ROOM_HISTORY_TOOL} tool reads other messages in the room, ${ROOM_CANVAS_TOOL} lists and reads pages, reviews, and other items on the room's canvas, and ${ROOM_REACT_TOOL} lets you react to messages with an emoji.`,
   brought: "Each time, you are sent only the unread messages of the thread (or main chat) where you were tagged.",
 };
 
