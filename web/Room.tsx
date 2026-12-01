@@ -28,8 +28,10 @@ import {
   ROOM_MESSAGE_MOST_CHARACTERS,
   roomMessageLength,
   roomOpenApps,
+  roomThreadsSummary,
   shownInRoom,
   taskWaits,
+  threadPromptSnippet,
   turnOnMessageBegunAt,
   workPending,
   writtenByAgent,
@@ -46,12 +48,14 @@ import {
   type RoomTask,
   type RoomTaskApproval,
   type RoomThread,
+  type RoomThreadSummary,
   type RoomTimeline,
   type RoomWriter,
   type WorkPending,
 } from "../shared/rooms.ts";
 import { threadItemsBetween, type RoomBroughtStep, type RoomWorkspaceApproval, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
 import { cutWithEllipsis } from "../shared/text-cut.ts";
+import { readableToolTitle } from "../shared/tool-title.ts";
 import { oneLine } from "../shared/written-text.ts";
 import { roomSandbox, type HeldChange, type SandboxSetting, type SandboxSetup } from "../shared/sandbox.ts";
 import type { NetworkQuestion } from "../shared/sandbox-network.ts";
@@ -75,6 +79,7 @@ import { LineIcon } from "./LineIcon.tsx";
 import { askParentToOpenBroughtWork, shownInAnotherMirador } from "./machine-place.ts";
 import { MarkdownText, MentionsOfMessage, SlackMessageText } from "./Markdown.tsx";
 import { useMessageBox } from "./message-box.ts";
+import { toolTitlesOfPlugins } from "./plugin-settings.ts";
 import { writersIn, writingLine, WritingSignals } from "./room-writing.ts";
 import { gifFilesIn, roomGifAddress, uploadRoomGif } from "./room-gifs.ts";
 import { RoomGifPicker } from "./RoomGifPicker.tsx";
@@ -246,11 +251,29 @@ function WorkspaceDecisionEntry({ message, agentsById }: { message: RoomMessage;
   );
 }
 
-function ThreadLink({ text, onOpen, onOpenWork }: { text?: string; onOpen: () => void; onOpenWork?: () => void }) {
+function ThreadLink({
+  text,
+  active = false,
+  progress,
+  taskSnippet,
+  isOpen = false,
+  onOpen,
+  onOpenWork,
+}: {
+  text?: string;
+  active?: boolean;
+  progress?: string | null;
+  taskSnippet?: string;
+  isOpen?: boolean;
+  onOpen: () => void;
+  onOpenWork?: () => void;
+}) {
   return (
-    <div className="room-thread-line">
-      {text && <span>{text}</span>}
-      <button type="button" className="link" onClick={onOpen}>
+    <div className={`room-thread-line${active ? " room-working-line" : ""}${isOpen ? " is-open" : ""}`}>
+      {text && <span className={active ? "room-working-status" : undefined}>{text}</span>}
+      {progress && <div className="room-working-progress">{progress}</div>}
+      {taskSnippet && <div className="room-working-task">“{taskSnippet}”</div>}
+      <button type="button" className="link" aria-pressed={isOpen || undefined} onClick={onOpen}>
         {words.openThread}
       </button>
       {onOpenWork && (
@@ -259,6 +282,103 @@ function ThreadLink({ text, onOpen, onOpenWork }: { text?: string; onOpen: () =>
         </button>
       )}
     </div>
+  );
+}
+
+/** Shown directly under a message whose thread is actively running once newer messages have arrived below it. */
+function InlineActiveThread({ work, isOpen, onOpen }: { work: WorkUnderWayItem; isOpen: boolean; onOpen: () => void }) {
+  return (
+    <button type="button" className={`room-inline-thread${isOpen ? " is-open" : ""}`} aria-pressed={isOpen} onClick={onOpen}>
+      {work.active && <span className="room-working-dot" aria-hidden="true" />}
+      <span className="room-inline-thread-agent">{work.agentName}</span>
+      <span className="room-inline-thread-detail">{work.progress ?? work.baseText}</span>
+      <span className="room-inline-thread-action">{isOpen ? words.threadOpen : words.openThread}</span>
+    </button>
+  );
+}
+
+/** Side panel listing active and recent threads in the room, so ongoing threads stay easy to spot and open. */
+function ThreadsPanel({
+  summaries,
+  underWayByThread,
+  agentsById,
+  openThreadId,
+  onOpenThread,
+  onClose,
+}: {
+  summaries: RoomThreadSummary[];
+  underWayByThread: Map<string, WorkUnderWayItem>;
+  agentsById: Map<string, RoomAgentShown>;
+  openThreadId: string | null;
+  onOpenThread: (threadId: string) => void;
+  onClose: () => void;
+}) {
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    onClose();
+  };
+  const active = summaries.filter(({ pending }) => pending !== undefined);
+  const recent = summaries.filter(({ pending }) => pending === undefined);
+  const renderSummary = (summary: RoomThreadSummary) => {
+    const agent = agentsById.get(summary.thread.profileId);
+    const agentName = agent?.name ?? words.agentGone;
+    const work = underWayByThread.get(summary.thread.id);
+    const promptMessage = summary.pending?.message ?? summary.root;
+    const prompt = promptMessage ? threadPromptSnippet(promptMessage, agentName, 90) : "";
+    const isOpen = openThreadId === summary.thread.id;
+    return (
+      <li key={summary.thread.id} className="room-threads-item">
+        <button type="button" className={`room-threads-card${work?.active ? " active" : ""}${isOpen ? " is-open" : ""}`} aria-current={isOpen ? "true" : undefined} onClick={() => onOpenThread(summary.thread.id)}>
+          <div className="room-threads-card-head">
+            <AuthorMark author={{ profileId: summary.thread.profileId }} agentsById={agentsById} />
+            <span className="room-threads-card-agent">{agentName}</span>
+            {work?.active && <span className="room-working-dot" aria-hidden="true" />}
+            {summary.lastAt > 0 && <Timestamp at={summary.lastAt} />}
+          </div>
+          {prompt && <div className="room-threads-card-prompt">{prompt}</div>}
+          <div className="room-threads-card-meta">
+            {work ? (
+              <span className="room-threads-card-status">{work.progress ?? work.baseText}</span>
+            ) : (
+              <span>{words.threadReplies(summary.replyCount)}</span>
+            )}
+          </div>
+        </button>
+      </li>
+    );
+  };
+  return (
+    <aside className="side-chat room-threads-panel" aria-label={words.threads} onKeyDown={closeOnEscape}>
+      <header className="side-chat-header">
+        <div className="side-chat-heading">
+          <h2>{words.threads}</h2>
+        </div>
+        <button type="button" className="icon" aria-label={words.closeThreads} onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <div className="timeline room-threads-timeline">
+        {summaries.length === 0 ? (
+          <div className="notice-line">{words.noThreadsYet}</div>
+        ) : (
+          <>
+            {active.length > 0 && (
+              <section className="room-threads-group" aria-label={words.activeThreads}>
+                <h3 className="room-threads-group-title">{words.activeThreads}</h3>
+                <ul className="room-threads-list">{active.map(renderSummary)}</ul>
+              </section>
+            )}
+            {recent.length > 0 && (
+              <section className="room-threads-group" aria-label={words.recentThreads}>
+                <h3 className="room-threads-group-title">{words.recentThreads}</h3>
+                <ul className="room-threads-list">{recent.map(renderSummary)}</ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </aside>
   );
 }
 
@@ -837,7 +957,7 @@ function ThreadColumn({
   const reached = useTurnsReachedOfEvents(sandbox && opened?.loaded ? opened.events : NO_EVENTS, sandbox, agent.conversation?.id ?? "");
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
   const firstReached = firstReachingTheAgent(timeline, thread, agent.answering);
-  const workingLine = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, sandboxSetup).find((work) => work.thread.id === thread.id)?.text;
+  const workingLine = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, broughtSteps, sandboxSetup).find((work) => work.thread.id === thread.id)?.baseText;
   const callsHere = workspaceCalls.filter(({ threadId }) => threadId === thread.id);
   const stepsHere = broughtSteps.filter(({ threadId }) => threadId === thread.id);
   const access = agent.brought?.workspace;
@@ -966,19 +1086,63 @@ function HistoryReachingBack({ opened, messageId }: { opened: OpenConversation; 
 
 const LIVE_CALL_ABOUT_MAX = 60;
 
+interface WorkUnderWayItem {
+  key: string;
+  message: RoomMessage;
+  thread: RoomThread;
+  agentName: string;
+  baseText: string;
+  text: string;
+  progress: string | null;
+  active: boolean;
+  snippet: string;
+}
+
+/** Live progress of a working agent for the room view: current tool and tool-call count (or brought steps/calls). */
+function liveProgressOf(
+  agent: RoomAgentShown | undefined,
+  threadId: string,
+  sinceAt: number,
+  workspaceCalls: RoomWorkspaceCall[],
+  broughtSteps: RoomBroughtStep[],
+): string | null {
+  if (!agent) return null;
+  if (!agent.brought) {
+    const activity = agent.conversation?.activity;
+    if (!activity) return null;
+    const title = activity.kind === "tool" && activity.title ? cutWithEllipsis(oneLine(readableToolTitle(activity.title, toolTitlesOfPlugins())), LIVE_CALL_ABOUT_MAX) : null;
+    const toolCalls = activity.toolCalls ?? 0;
+    const count = toolCalls > 0 ? words.toolCallsCount(toolCalls) : null;
+    if (title && count && toolCalls > 1) return `${title} · ${count}`;
+    return title ?? count;
+  }
+  const callsCount = workspaceCalls.filter((call) => call.threadId === threadId && call.at >= sinceAt).length;
+  if (callsCount > 0) return words.toolCallsCount(callsCount);
+  const stepsCount = broughtSteps.filter((step) => step.threadId === threadId && step.at >= sinceAt).length;
+  return stepsCount > 0 ? words.workingStepsCount(stepsCount) : null;
+}
+
 /**
  * What the room shows of its agents' work under way: a line for each message an agent has to answer, and whether it
- * works on it, runs a workspace call, waits for approval in it, comes to it later, waits for its task to be allowed, or
- * waits for the room's sandbox to be set up or to start.
+ * works on it (with its current tool and step count when visible), runs a workspace call, waits for approval in it,
+ * comes to it later, waits for its task to be allowed, or waits for the room's sandbox to be set up or to start.
  */
-function workUnderWay(pending: WorkPending[], agentsById: Map<string, RoomAgentShown>, waitedIn: Set<string>, workspaceCalls: RoomWorkspaceCall[], sandboxSetup: SandboxSetup) {
+function workUnderWay(
+  pending: WorkPending[],
+  agentsById: Map<string, RoomAgentShown>,
+  waitedIn: Set<string>,
+  workspaceCalls: RoomWorkspaceCall[],
+  broughtSteps: RoomBroughtStep[],
+  sandboxSetup: SandboxSetup,
+): WorkUnderWayItem[] {
   const sent = pending.filter(({ message }) => !taskWaits(message));
   return pending.map(({ message, thread }) => {
     const agent = agentsById.get(thread.profileId);
     const name = agent?.name ?? words.agentGone;
     const first = sent.find((each) => each.thread.profileId === thread.profileId)?.message === message;
     const runningCall = first ? workspaceCalls.findLast((call) => call.threadId === thread.id && call.state === "running") : undefined;
-    const text = taskWaits(message)
+    const sandboxWaiting = first ? roomLineWaitingForSandbox(name, agent?.conversation?.busyWith, sandboxSetup) : null;
+    const baseText = taskWaits(message)
       ? words.taskWaits(name)
       : waitedIn.has(thread.id)
         ? words.waitingForApproval(name)
@@ -988,8 +1152,27 @@ function workUnderWay(pending: WorkPending[], agentsById: Map<string, RoomAgentS
             ? words.notStartedYet(name)
             : runningCall
               ? words.workingOnCall[runningCall.kind](name, cutWithEllipsis(oneLine(runningCall.about), LIVE_CALL_ABOUT_MAX))
-              : (roomLineWaitingForSandbox(name, agent?.conversation?.busyWith, sandboxSetup) ?? words.working(name));
-    return { key: `${message.id}-${thread.id}`, thread, text };
+              : (sandboxWaiting ?? words.working(name));
+    const workingNow = !taskWaits(message) && !waitedIn.has(thread.id) && first && !(agent?.brought && agent.answering === null);
+    const progress = !workingNow
+      ? null
+      : runningCall
+        ? cutWithEllipsis(oneLine(runningCall.about), LIVE_CALL_ABOUT_MAX)
+        : sandboxWaiting
+          ? null
+          : liveProgressOf(agent, thread.id, message.at, workspaceCalls, broughtSteps);
+    const text = workingNow && !runningCall && !sandboxWaiting && progress ? `${baseText} · ${progress}` : baseText;
+    return {
+      key: `${message.id}-${thread.id}`,
+      message,
+      thread,
+      agentName: name,
+      baseText,
+      text,
+      progress,
+      active: workingNow,
+      snippet: threadPromptSnippet(message, name),
+    };
   });
 }
 
@@ -1444,7 +1627,7 @@ export function RoomView({
   dispatch: Dispatch<AppAction>;
   onOpenOnCanvas: (itemId: string) => void;
 }) {
-  const [sidePanel, setSidePanel] = useState<{ kind: "thread"; threadId: string } | { kind: "workspace" } | null>(null);
+  const [sidePanel, setSidePanel] = useState<{ kind: "thread"; threadId: string } | { kind: "workspace" } | { kind: "threads" } | null>(null);
   const [peopleShown, setPeopleShown] = useState(false);
   const openThread = (id: string) => setSidePanel({ kind: "thread", threadId: id });
   const closeSidePanel = () => setSidePanel(null);
@@ -1507,6 +1690,18 @@ export function RoomView({
     return shownInAnotherMirador() && agent?.brought !== undefined && you !== null && agent.brought.personId === you;
   };
   const pending = timeline ? workPending(timeline, room.agents) : [];
+  const underWay = workUnderWay(pending, agentsById, waitedIn, timeline?.workspaceCalls ?? [], timeline?.broughtSteps ?? [], sandboxSetup);
+  const underWayByThread = new Map(underWay.map((item) => [item.thread.id, item]));
+  const lastShown = shown.at(-1);
+  const inlineActiveByMessage = new Map<string, WorkUnderWayItem[]>();
+  for (const item of underWay) {
+    if (item.message.id === lastShown?.id) continue;
+    const list = inlineActiveByMessage.get(item.message.id) ?? [];
+    list.push(item);
+    inlineActiveByMessage.set(item.message.id, list);
+  }
+  const threadSummaries = timeline ? roomThreadsSummary(timeline, pending).filter(({ thread: each }) => agentsById.has(each.profileId)) : [];
+  const activeThreadsCount = threadSummaries.filter(({ pending: each }) => each !== undefined).length;
   const writing = presence?.writing ?? [];
   const { ref: roomTimeline, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
   const main = (
@@ -1538,6 +1733,17 @@ export function RoomView({
               onClick={() => setSidePanel((current) => (current?.kind === "workspace" ? null : { kind: "workspace" }))}
             >
               {words.workspaceActivityCount(timeline.workspaceCalls.length)}
+            </button>
+          )}
+          {threadSummaries.length > 0 && (
+            <button
+              type="button"
+              className={`room-threads-button${activeThreadsCount > 0 ? " has-active" : ""}`}
+              aria-pressed={sidePanel?.kind === "threads"}
+              onClick={() => setSidePanel((current) => (current?.kind === "threads" ? null : { kind: "threads" }))}
+            >
+              {activeThreadsCount > 0 && <span className="room-working-dot" aria-hidden="true" />}
+              {words.threadsCount(threadSummaries.length, activeThreadsCount)}
             </button>
           )}
           {owns && room.sandbox.on && (
@@ -1573,6 +1779,7 @@ export function RoomView({
           const quoted = quotedInRoom(message, shown[index - 1], messagesById);
           const answeringAgentId = writtenByAgent(message.author) ? message.author.profileId : null;
           const callsForAnswer = timeline ? workspaceCallsOfAnswer(timeline, message) : [];
+          const inlineActive = inlineActiveByMessage.get(message.id) ?? [];
           const openWork =
             answeringAgentId !== null && canOpenBroughtWork(answeringAgentId)
               ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: answeringAgentId, ...(answered && { messageSeq: answered.seq }) })
@@ -1582,17 +1789,34 @@ export function RoomView({
               {callsForAnswer.length > 0 && message.threadId && <WorkspaceActivityLine calls={callsForAnswer} onOpenThread={() => openThread(message.threadId!)} />}
               {madeOnCanvas.length > 0 && <CanvasLine items={madeOnCanvas} onOpen={onOpenOnCanvas} />}
               {madeOnCanvas.filter(isAsk).map(voteOn)}
-              {message.answers !== undefined && message.threadId && <ThreadLink onOpen={() => openThread(message.threadId!)} onOpenWork={openWork} />}
+              {inlineActive.map((work) => (
+                <InlineActiveThread key={work.key} work={work} isOpen={threadId === work.thread.id} onOpen={() => openThread(work.thread.id)} />
+              ))}
+              {message.answers !== undefined && message.threadId && (
+                <ThreadLink isOpen={threadId === message.threadId} onOpen={() => openThread(message.threadId!)} onOpenWork={openWork} />
+              )}
             </RoomEntry>
           );
         })}
         {timeline && questionsOfNoAnswer(timeline.canvas, canvasOfAnswers).map(voteOn)}
-        {workUnderWay(pending, agentsById, waitedIn, timeline?.workspaceCalls ?? [], sandboxSetup).map(({ key, thread: working, text }) => {
-          const pendingItem = pending.find(({ thread: each }) => each.id === working.id);
-          const openWork = canOpenBroughtWork(working.profileId)
-            ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: working.profileId, ...(pendingItem && { messageSeq: pendingItem.message.seq }) })
+        {underWay.map((work) => {
+          const openWork = canOpenBroughtWork(work.thread.profileId)
+            ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: work.thread.profileId, messageSeq: work.message.seq })
             : undefined;
-          return <ThreadLink key={key} text={text} onOpen={() => openThread(working.id)} onOpenWork={openWork} />;
+          const showTask = work.message.id !== lastShown?.id && work.snippet !== "";
+          const showProgress = work.progress && work.text !== work.baseText ? work.progress : null;
+          return (
+            <ThreadLink
+              key={work.key}
+              text={work.baseText}
+              active={work.active}
+              progress={showProgress}
+              taskSnippet={showTask ? work.snippet : undefined}
+              isOpen={threadId === work.thread.id}
+              onOpen={() => openThread(work.thread.id)}
+              onOpenWork={openWork}
+            />
+          );
         })}
         <WritingLine writing={writing} threadId={null} you={you} />
       </div>
@@ -1622,6 +1846,15 @@ export function RoomView({
       <WorkspaceActivityPanel
         calls={timeline.workspaceCalls}
         agentNameOf={(agentId) => agentsById.get(agentId)?.name ?? words.agentGone}
+        onOpenThread={openThread}
+        onClose={closeSidePanel}
+      />
+    ) : sidePanel?.kind === "threads" && timeline ? (
+      <ThreadsPanel
+        summaries={threadSummaries}
+        underWayByThread={underWayByThread}
+        agentsById={agentsById}
+        openThreadId={threadId}
         onOpenThread={openThread}
         onClose={closeSidePanel}
       />

@@ -4406,11 +4406,12 @@ export class ConversationService {
     if (this.dropsCancelledReplyChunk(conversationId, update)) return;
     if (this.handledAntigravityNoticeOutsideTurn(conversationId, update)) return;
     if (isTurnsOwnToolCall(update)) this.showHeldBackReply(conversationId);
+    const activityBefore = this.activity(conversationId);
     this.trackReplyProgress(conversationId, update);
     const annotated = this.withAntigravitySubagent(conversationId, this.withModeName(conversationId, update));
     this.append(conversationId, { type: "acp", update: annotated });
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") this.runtime(conversationId).toolCallReportsHeard.heard(update.toolCallId);
-    this.followToolCalls(conversationId, update);
+    this.followToolCalls(conversationId, update, activityBefore);
   }
 
   private followSubagentTask(conversationId: string, update: acp.SessionUpdate) {
@@ -4664,10 +4665,9 @@ export class ConversationService {
     openToolCalls.clear();
   }
 
-  private followToolCalls(conversationId: string, update: acp.SessionUpdate) {
+  private followToolCalls(conversationId: string, update: acp.SessionUpdate, activityBefore: Activity | null) {
     const runtime = this.runtime(conversationId);
     if (!runtime.running) return;
-    const activityBefore = this.activity(conversationId);
     const madeBySubagent = isSubagentReport(update);
     const finishedOne = runtime.openToolCalls.follow(update, madeBySubagent);
     if (finishedOne && !madeBySubagent && runtime.turn && !runtime.turn.ended) runtime.turn.lastRequestAt = Date.now();
@@ -5200,7 +5200,8 @@ export class ConversationService {
   private activity(conversationId: string): Activity | null {
     const runtime = this.runtimes.get(conversationId);
     if (!runtime?.running) return null;
-    return currentActivity(runtime.openToolCalls, [...runtime.pendingPermissions.values()].map(({ request }) => request.title));
+    const toolCalls = runtime.turn && !runtime.turn.ended ? runtime.turn.toolCalls.length : 0;
+    return currentActivity(runtime.openToolCalls, [...runtime.pendingPermissions.values()].map(({ request }) => request.title), toolCalls);
   }
 
   /** Every conversation `waitingFor` could find waiting, from the five things it reads, so only those that wait are read from the database. */

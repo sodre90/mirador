@@ -456,6 +456,20 @@ async function answerInRoom(client: acp.AgentContext, sessionId: string, prompt:
 
 async function answerAsked(client: acp.AgentContext, sessionId: string, asked: string) {
   await runTools(client, sessionId, [{ title: "Read the room", kind: "read", rawInput: {} }]);
+  const holdTool = /\bHOLDTOOL (\S+) (\S+) /.exec(asked);
+  if (holdTool) {
+    const [, title, waitFile] = holdTool;
+    const toolCallId = crypto.randomUUID();
+    await client.notify(acp.methods.client.session.update, {
+      sessionId,
+      update: { sessionUpdate: "tool_call", toolCallId, title: title!.replaceAll("_", " "), kind: "execute", status: "in_progress" },
+    });
+    while (!existsSync(waitFile!)) await Bun.sleep(50);
+    await client.notify(acp.methods.client.session.update, {
+      sessionId,
+      update: { sessionUpdate: "tool_call_update", toolCallId, status: "completed" },
+    });
+  }
   const waitFor = /\bWAIT (\S+) /.exec(asked)?.[1];
   while (waitFor && !existsSync(waitFor)) await Bun.sleep(50);
   const mode = /\bMODE (\S+) /.exec(asked)?.[1];

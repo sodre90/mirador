@@ -771,3 +771,60 @@ export function roomOpenApps(room: Pick<Room, "id" | "agents">, openApps: OpenAp
   }
   return [...byApp.values()];
 }
+
+const THREAD_SNIPPET_MOST = 60;
+
+/** One-line preview of the message a thread is working on, stripping a leading @AgentName tag when something follows it. */
+export function threadPromptSnippet(message: Pick<RoomMessage, "text" | "gif">, agentName?: string, maxLength = THREAD_SNIPPET_MOST): string {
+  const whole = oneLine(roomMessageTextOrGif(message)).trim();
+  if (!whole) return "";
+  let body = whole;
+  if (agentName) {
+    const tag = `@${agentName}`;
+    if (whole.toLowerCase().startsWith(tag.toLowerCase())) {
+      const rest = whole.slice(tag.length);
+      if (rest === "" || /^[\s,:;—–-]/.test(rest)) {
+        const cleaned = rest.replace(/^[\s,:;—–-]+/, "").trim();
+        if (cleaned) body = cleaned;
+      }
+    }
+  }
+  return cutWithEllipsis(body, maxLength);
+}
+
+/** One thread of a room as listed in its Threads panel: active ones first, then newest activity first. */
+export interface RoomThreadSummary {
+  thread: RoomThread;
+  root: RoomMessage | undefined;
+  latest: RoomMessage | undefined;
+  pending: WorkPending | undefined;
+  replyCount: number;
+  lastAt: number;
+}
+
+/** All threads of a room, active ones first, then ordered by their latest message. */
+export function roomThreadsSummary(timeline: RoomTimeline, pending: WorkPending[]): RoomThreadSummary[] {
+  const pendingByThread = new Map(pending.map((item) => [item.thread.id, item]));
+  return timeline.threads
+    .map((thread) => {
+      const messages = messagesOfThread(timeline, thread);
+      const root = messages.find(({ id }) => id === thread.messageId);
+      const latest = messages.at(-1);
+      return {
+        thread,
+        root,
+        latest,
+        pending: pendingByThread.get(thread.id),
+        replyCount: messages.filter(({ id }) => id !== thread.messageId).length,
+        lastAt: latest?.at ?? root?.at ?? 0,
+        lastSeq: latest?.seq ?? root?.seq ?? 0,
+      };
+    })
+    .toSorted((a, b) => {
+      const aActive = a.pending !== undefined ? 1 : 0;
+      const bActive = b.pending !== undefined ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+      return b.lastAt - a.lastAt || b.lastSeq - a.lastSeq;
+    })
+    .map(({ lastSeq: _, ...summary }) => summary);
+}

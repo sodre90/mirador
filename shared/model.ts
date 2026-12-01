@@ -681,10 +681,12 @@ export interface AsyncTask {
   since: number;
 }
 
-/** A tool the agent waits for permission to run, or the tool call it started last that has not finished, by its title. */
+/** A tool the agent waits for permission to run, the tool call it started last that has not finished, or that it is working after earlier tool calls in the turn. */
 export interface Activity {
-  kind: "permission" | "tool";
+  kind: "permission" | "tool" | "working";
   title: string;
+  /** Tool calls started in this turn so far, once at least one has begun. */
+  toolCalls?: number;
 }
 
 export type BusyWith =

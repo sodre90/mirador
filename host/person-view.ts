@@ -77,10 +77,10 @@ const approvalSeen = (approval: RoomApproval): RoomApproval => ({
 });
 
 /**
- * A room agent's conversation as a person who reads its work sees it: under its stand-in, whether it is at work, and
- * nothing of its settings, its title, what waits in it or what it took.
+ * A room agent's conversation as a person who reads its work sees it: under its stand-in, whether it is at work and
+ * what it is running now, and nothing of its settings, its title, what waits in it or what it took.
  */
-const conversationSeen = ({ harness, profileId, status, roomId, createdAt, updatedAt }: Conversation, standIn: string): Conversation => ({
+const conversationSeen = ({ harness, profileId, status, roomId, activity, createdAt, updatedAt }: Conversation, standIn: string): Conversation => ({
   id: standIn,
   workspaceId: "",
   harness,
@@ -101,7 +101,7 @@ const conversationSeen = ({ harness, profileId, status, roomId, createdAt, updat
   waitingFor: null,
   pendingRequest: null,
   lastWords: null,
-  activity: null,
+  activity,
   configOptions: [],
   position: 0,
   ...(roomId !== undefined && { roomId }),

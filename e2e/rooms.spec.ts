@@ -253,3 +253,65 @@ test("a workspace a room works in stays until the room moves to another, where i
     expect(sentAfresh).toMatch(new RegExp(`> ${literally(workingIn(elsewhere))}\\n#\\d+ \\[owner\\] Owner, [^\\n]*\\n> @Mover FOLDER\\n$`));
   });
 });
+
+test("while an agent works in a room thread, the room shows its live progress inline, at the bottom with its task, and in the Threads panel", async ({ page }) => {
+  const holdFile = join(host.root, "hold-live-tool");
+  const checkerPrompts = join(host.root, "checker-prompts");
+  writeFileSync(checkerPrompts, "");
+  await signIn(page, host);
+  const profiles = await createProfile(page, "Checker", `OPENCODE_FAKE_ACP_PROMPTS=${checkerPrompts}`, "", "opencode");
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await createRoom(page, "Clusters", ["Checker"]);
+  const composer = page.getByRole("textbox", { name: "Write in Clusters, @ tags an agent…" });
+
+  await test.step("a working agent shows its current tool and tool count in the working row and in the Threads header button", async () => {
+    await composer.fill("@Ch");
+    await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Checker" }).click();
+    await composer.pressSequentially(`check Tomi's clusters HOLDTOOL Check_clusters ${holdFile} SAY All green`);
+    await composer.press("Enter");
+
+    const workingRow = page.locator(".room-timeline > .room-thread-line");
+    await expect(workingRow.locator("> span")).toHaveText("Checker is working…");
+    await expect(workingRow.locator(".room-working-progress")).toHaveText("Check clusters · 2 tool calls");
+    await expect(workingRow.locator(".room-working-task")).toHaveCount(0);
+    await expect(page.locator(".room-header .room-threads-button")).toHaveText("Threads (1 active)");
+  });
+
+  await test.step("once another message arrives, the prompt gets an inline active thread chip and the bottom working row names the task", async () => {
+    await composer.fill("Meanwhile in the room");
+    await composer.press("Enter");
+
+    const promptEntry = roomEntries(page).filter({ hasText: "check Tomi's clusters" });
+    const inlineChip = promptEntry.locator(".room-inline-thread");
+    await expect(inlineChip).toBeVisible();
+    await expect(inlineChip).toContainText("Checker");
+    await expect(inlineChip).toContainText("Check clusters · 2 tool calls");
+
+    const workingRow = page.locator(".room-timeline > .room-thread-line");
+    await expect(workingRow.locator(".room-working-task")).toContainText("check Tomi's clusters");
+
+    await inlineChip.click();
+    await expect(thread(page, "Checker")).toBeVisible();
+    await expect(inlineChip).toContainText("Thread open");
+    await thread(page, "Checker").getByRole("button", { name: "Close thread" }).click();
+  });
+
+  await test.step("the Threads panel lists active threads first and moves them to Recent once answered", async () => {
+    await page.locator(".room-header .room-threads-button").click();
+    const panel = page.getByRole("complementary", { name: "Threads" });
+    await expect(panel.getByRole("region", { name: "Active" }).locator(".room-threads-card")).toHaveCount(1);
+    await expect(panel.getByRole("region", { name: "Active" })).toContainText("check Tomi's clusters");
+    await expect(panel.getByRole("region", { name: "Active" })).toContainText("Check clusters · 2 tool calls");
+
+    writeFileSync(holdFile, "");
+    await expect(roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "All green" }) })).toBeVisible();
+    await expect(page.locator(".room-header .room-threads-button")).toHaveText("Threads (1)");
+    await expect(panel.getByRole("region", { name: "Active" })).toHaveCount(0);
+    await expect(panel.getByRole("region", { name: "Recent" }).locator(".room-threads-card")).toHaveCount(1);
+    await expect(panel.getByRole("region", { name: "Recent" })).toContainText("1 reply");
+
+    await panel.getByRole("region", { name: "Recent" }).locator(".room-threads-card").click();
+    await expect(thread(page, "Checker")).toBeVisible();
+    await expect(thread(page, "Checker").locator(".message.agent")).toHaveText(["All green"]);
+  });
+});

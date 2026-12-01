@@ -11516,8 +11516,9 @@ button.link.more-rows {
 
 .room-thread-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 2px 0 0 38px;
   color: var(--muted);
   font-size: calc(12px * var(--font-scale));
@@ -11525,6 +11526,106 @@ button.link.more-rows {
 
 .room-entry .room-thread-line {
   padding-left: 0;
+}
+
+.room-thread-line.is-open > .link {
+  font-weight: 600;
+}
+
+.room-working-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+  animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
+}
+
+.room-working-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+}
+
+.room-working-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+  animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
+}
+
+.room-working-line {
+  padding: 6px 10px;
+  margin-left: 38px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+
+.room-working-progress {
+  color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-working-progress::before {
+  content: "· ";
+}
+
+.room-working-task {
+  color: var(--muted);
+  font-style: italic;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-inline-thread {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  color: var(--text);
+  font-size: calc(12px * var(--font-scale));
+  text-align: left;
+}
+
+.room-inline-thread:hover,
+.room-inline-thread.is-open {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+}
+
+.room-inline-thread-agent {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.room-inline-thread-detail {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.room-inline-thread-action {
+  color: var(--accent);
+  font-weight: 500;
+  white-space: nowrap;
+  margin-left: 2px;
 }
 
 .room-event-entry {
@@ -11981,7 +12082,11 @@ button.link.more-rows {
   border-color: var(--accent);
 }
 
-.room-workspace-activity-button {
+.room-workspace-activity-button,
+.room-threads-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 3px 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -11991,9 +12096,112 @@ button.link.more-rows {
   white-space: nowrap;
 }
 
+.room-threads-button.has-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+
 .room-workspace-activity-button:hover,
-.room-workspace-activity-button[aria-pressed="true"] {
+.room-workspace-activity-button[aria-pressed="true"],
+.room-threads-button:hover,
+.room-threads-button[aria-pressed="true"] {
   border-color: var(--accent);
+}
+
+.room-threads-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.room-threads-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.room-threads-group-title {
+  margin: 0;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.room-threads-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.room-threads-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.room-threads-card.active {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+
+.room-threads-card:hover,
+.room-threads-card.is-open {
+  border-color: var(--accent);
+}
+
+.room-threads-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.room-threads-card-head .avatar {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+
+.room-threads-card-head .time {
+  margin-left: auto;
+}
+
+.room-threads-card-agent {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-threads-card-prompt {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-threads-card-meta {
+  color: var(--muted);
+  font-size: calc(11.5px * var(--font-scale));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-threads-card-status {
+  color: var(--accent);
 }
 
 .workspace-activity-list {

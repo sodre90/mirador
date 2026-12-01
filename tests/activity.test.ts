@@ -183,4 +183,14 @@ describe("currentActivity", () => {
     expect(currentActivity(open, [])).toEqual({ kind: "tool", title: "sleep 120" });
     expect(currentActivity(open, ["rm -rf build", "git push"])).toEqual({ kind: "permission", title: "git push" });
   });
+
+  test("carries the turn's tool call count on open tools, permissions, and while working between tool calls", () => {
+    const open = new OpenToolCalls();
+    expect(currentActivity(open, [], 0)).toBeNull();
+    open.follow(started("run", "Shell command"));
+    expect(currentActivity(open, [], 3)).toEqual({ kind: "tool", title: "Shell command", toolCalls: 3 });
+    expect(currentActivity(open, ["git push"], 3)).toEqual({ kind: "permission", title: "git push", toolCalls: 3 });
+    open.follow(updated("run", { status: "completed" }));
+    expect(currentActivity(open, [], 3)).toEqual({ kind: "working", title: "", toolCalls: 3 });
+  });
 });

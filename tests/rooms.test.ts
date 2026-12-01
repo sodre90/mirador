@@ -28,6 +28,8 @@ import {
   broughtTaskPrompt,
   broughtWorkspaceScope,
   roomMessageSeqInBroughtTask,
+  roomThreadsSummary,
+  threadPromptSnippet,
   canvasItemsOfAnswers,
   catchUpPrompt,
   eventsAnswering,
@@ -2290,5 +2292,35 @@ describe("room timeline quotes and brought workspace scopes", () => {
     expect(broughtWorkspaceScope({ workspace: "asked" })).toBe("pending");
     expect(broughtWorkspaceScope({ workspace: "declined" })).toBe("pending");
     expect(broughtWorkspaceScope({})).toBe("own");
+  });
+
+  test("threadPromptSnippet strips a leading @Agent tag, collapses lines, and truncates long prompts", () => {
+    expect(threadPromptSnippet({ text: "@Pi LLM-GW check Tomi's clusters\nright now" }, "Pi LLM-GW")).toBe("check Tomi's clusters right now");
+    expect(threadPromptSnippet({ text: "@pi llm-gw: verify ssh" }, "Pi LLM-GW")).toBe("verify ssh");
+    expect(threadPromptSnippet({ text: "@Builder" }, "Builder")).toBe("@Builder");
+    expect(threadPromptSnippet({ text: "@Builder " + "a".repeat(80) }, "Builder", 20)).toBe("a".repeat(20) + "…");
+    expect(threadPromptSnippet({ text: "", gif: { id: "g1", title: "Party parrot", width: 100, height: 100 } }, "Builder")).toBe("[GIF: Party parrot]");
+  });
+
+  test("roomThreadsSummary puts active threads first and orders each group by latest activity", () => {
+    const m1 = msg("m1", 1, { at: 10, text: "@Builder first" });
+    const a1 = msg("a1", 2, { at: 20, threadId: "t1", author: { profileId: "p1" }, answers: m1.id, text: "Done first" });
+    const m2 = msg("m2", 3, { at: 30, text: "@Builder second" });
+    const m3 = msg("m3", 4, { at: 40, text: "@Reviewer third" });
+    const a3 = msg("a3", 5, { at: 50, threadId: "t3", author: { profileId: "p2" }, answers: m3.id, text: "Done third" });
+    const f1 = msg("f1", 6, { at: 60, threadId: "t1", text: "follow up" });
+    const t1 = { id: "t1", roomId: "r1", messageId: m1.id, profileId: "p1" };
+    const t2 = { id: "t2", roomId: "r1", messageId: m2.id, profileId: "p1" };
+    const t3 = { id: "t3", roomId: "r1", messageId: m3.id, profileId: "p2" };
+    const timeline = { messages: [m1, a1, m2, m3, a3, f1], threads: [t1, t2, t3] };
+    const summaries = roomThreadsSummary(timeline, [
+      { message: m2, thread: t2 },
+      { message: f1, thread: t1 },
+    ]);
+    expect(summaries.map(({ thread, replyCount, pending }) => ({ id: thread.id, replyCount, active: pending !== undefined }))).toEqual([
+      { id: "t1", replyCount: 2, active: true },
+      { id: "t2", replyCount: 0, active: true },
+      { id: "t3", replyCount: 1, active: false },
+    ]);
   });
 });

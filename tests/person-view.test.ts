@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { eventSeen } from "../host/person-view.ts";
+import { eventSeen, personView } from "../host/person-view.ts";
+import { socketData } from "../host/hub.ts";
+import { Store } from "../host/store.ts";
 import { englishProblem, type HostProblem } from "../shared/host-problems.ts";
-import type { ConversationEvent } from "../shared/model.ts";
+import type { Conversation, ConversationEvent } from "../shared/model.ts";
+import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
+import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
+import { NO_SANDBOX } from "../shared/sandbox.ts";
 
 type ConversationError = Extract<ConversationEvent, { type: "error" }>;
 
@@ -134,5 +139,85 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
     expect(seenByPeople({ type: "agent-reloaded" })).toEqual({ type: "agent-reloaded" });
     expect(seenByPeople({ type: "agent-process-ended" })).toEqual({ type: "agent-process-ended" });
     expect(seenByPeople({ type: "usage-limit-wait-stopped" })).toEqual({ type: "usage-limit-wait-stopped" });
+  });
+
+  test("passes live agent activity to collaborators and approvers, and hides conversations from members", () => {
+    const store = new Store(":memory:");
+    store.saveProfile({
+      id: "p1",
+      name: "Builder",
+      harness: "opencode",
+      environment: "",
+      prelaunch: "",
+      model: null,
+      mode: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      pluginsOff: [],
+      createdAt: 1,
+    });
+    store.insertWorkspace({ id: "w1", name: "project", path: "/tmp/project", defaultLaunch: { harness: "opencode", profileId: "p1" }, createdAt: 1 });
+    store.insertPerson({ id: "collab", name: "Pat", color: null });
+    store.insertPerson({ id: "member", name: "Mia", color: null });
+    const room = {
+      id: "r1",
+      name: "Workshop",
+      workspaceId: "w1",
+      agents: [{ profileId: "p1", conversationId: "c1", answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }],
+      permissions: DEFAULT_PERMISSION_PRESET,
+      people: [
+        { personId: "collab", role: "collaborator" as const },
+        { personId: "member", role: "member" as const },
+      ],
+      peoplesTasksWait: false,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: false,
+      sandbox: NO_SANDBOX,
+      plugins: [],
+      createdAt: 1,
+    };
+    store.insertRoom(room);
+    const conversation: Conversation = {
+      id: "c1",
+      workspaceId: "w1",
+      harness: "opencode",
+      profileId: "p1",
+      title: "Workshop: Builder",
+      titleSetByUser: false,
+      acpSessionId: "s1",
+      askMode: "wait",
+      bypassPermissions: false,
+      status: "running",
+      statusDetail: null,
+      openInTerminal: null,
+      contextUsage: null,
+      queuedMessages: [],
+      usageLimit: null,
+      jobWaits: [],
+      asyncTasks: [],
+      waitingFor: null,
+      pendingRequest: null,
+      lastWords: null,
+      activity: { kind: "tool", title: "Shell command", toolCalls: 3 },
+      configOptions: [],
+      position: 0,
+      roomId: "r1",
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    store.insertConversation(conversation);
+    store.setRoomAgentConversation("r1", "p1", "c1");
+    store.setRoomPersonRole("r1", "collab", "collaborator");
+    store.setRoomPersonRole("r1", "member", "member");
+
+    const view = personView(store);
+    const collabSocket = socketData("page", { deviceId: "d1", personId: "collab", isOwner: false });
+    const memberSocket = socketData("page", { deviceId: "d2", personId: "member", isOwner: false });
+    const [seenByCollab] = view({ type: "conversation.upserted", conversation }, collabSocket);
+    expect(seenByCollab).toMatchObject({ type: "conversation.upserted", conversation: { activity: { kind: "tool", title: "Shell command", toolCalls: 3 } } });
+    expect(view({ type: "conversation.upserted", conversation }, memberSocket)).toEqual([]);
   });
 });

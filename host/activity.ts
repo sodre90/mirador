@@ -108,10 +108,12 @@ export class OpenToolCalls {
   }
 }
 
-/** What a working agent does now: the tool it waits for permission to run, else the tool call it started last that has not finished. */
-export function currentActivity(openToolCalls: OpenToolCalls, toolsAwaitingPermission: string[]): Activity | null {
+/** What a working agent does now: the tool it waits for permission to run, else the tool call it started last that has not finished, else that it works on after earlier tool calls. */
+export function currentActivity(openToolCalls: OpenToolCalls, toolsAwaitingPermission: string[], toolCalls = 0): Activity | null {
+  const count = toolCalls > 0 ? { toolCalls } : {};
   const awaitingPermission = toolsAwaitingPermission.at(-1);
-  if (awaitingPermission !== undefined) return { kind: "permission", title: awaitingPermission };
+  if (awaitingPermission !== undefined) return { kind: "permission", title: awaitingPermission, ...count };
   const tool = openToolCalls.latest();
-  return tool === null ? null : { kind: "tool", title: tool };
+  if (tool !== null) return { kind: "tool", title: tool, ...count };
+  return toolCalls > 0 ? { kind: "working", title: "", toolCalls } : null;
 }
