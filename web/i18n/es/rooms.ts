@@ -768,6 +768,16 @@ export const rooms: Messages["rooms"] = {
   allItWasSent: "Todo lo que se le envió",
   broughtStepsOnYourComputer: "Sus pasos se quedan en tu equipo.",
   showInItsWork: "Mostrar en Su trabajo",
+  shareStepsInRoom: "Compartir pasos en vivo en la sala",
+  shareStepsHint: "Muestra el razonamiento, los nombres de herramientas y respuestas intermedias en su hilo a quienes leen el trabajo de los agentes de la sala. Las salidas y el contenido de archivos se quedan en tu equipo.",
+  sharingSteps: "Compartiendo pasos",
+  sharingStepsInThread: "Compartiendo pasos en vivo",
+  broughtPhase: {
+    thinking: (agent) => `${agent} está pensando…`,
+    tool: (agent) => `${agent} está ejecutando una herramienta…`,
+    waitingForBringer: (agent, person) => `${agent} espera el OK de ${person}…`,
+    writing: (agent) => `${agent} está escribiendo una respuesta…`,
+  },
   agentCard: {
     runsOn: "Se ejecuta en",
     thisComputer: "Este equipo",

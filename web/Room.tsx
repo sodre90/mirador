@@ -56,7 +56,7 @@ import {
   type RoomWriter,
   type WorkPending,
 } from "../shared/rooms.ts";
-import { threadItemsBetween, type RoomBroughtStep, type RoomWorkspaceApproval, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
+import { threadItemsBetween, type BroughtAgentActivity, type BroughtAgentPhase, type RoomBroughtStep, type RoomWorkspaceApproval, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
 import { cutWithEllipsis } from "../shared/text-cut.ts";
 import { readableToolTitle } from "../shared/tool-title.ts";
 import { oneLine } from "../shared/written-text.ts";
@@ -104,6 +104,7 @@ import { JoinerAtTheDoor, RemovePerson, RoleSelect, WaitingToJoin } from "./Room
 import { RoomVote } from "./RoomVote.tsx";
 import { broughtScopeLabel, BroughtThreadActivity, WorkspaceAccessApproval, WorkspaceAccessLine, WorkspaceActivityLine, WorkspaceActivityPanel, WorkspaceCallApproval, WorkspaceScopePill } from "./RoomWorkspace.tsx";
 import { useSpellCheck } from "./spell-check.ts";
+import { formatDuration } from "./timestamps.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import type { WorkspacePluginTab } from "./WorkspaceTabView.tsx";
 
@@ -390,10 +391,35 @@ function WorkspaceDecisionEntry({ message, agentsById }: { message: RoomMessage;
   );
 }
 
+/** Live-updating elapsed duration ("12 s", "2 min"), ticking once per second while an agent works. */
+function ElapsedSince({ since, inline = false }: { since: number; inline?: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const elapsed = Math.max(0, now - since);
+  if (elapsed < 1_000) return null;
+  return inline ? <span className="room-working-elapsed">{formatDuration(elapsed)}</span> : <div className="room-working-elapsed">{formatDuration(elapsed)}</div>;
+}
+
+function ThreadWorkingLine({ work, startedAt }: { work: WorkUnderWayItem; startedAt?: number | null }) {
+  const since = startedAt ?? work.startedAt;
+  return (
+    <div className={`room-working-row${work.waiting ? " waiting" : ""}`} data-waiting={work.waiting || undefined}>
+      <div className={`working${work.waiting ? " waiting" : ""}`}>{work.baseText}</div>
+      {work.progress && work.text !== work.baseText && <div className="room-working-progress">{work.progress}</div>}
+      {work.active && since !== null && <ElapsedSince since={since} />}
+    </div>
+  );
+}
+
 function ThreadLink({
   text,
   active = false,
+  waiting = false,
   progress,
+  startedAt = null,
   taskSnippet,
   messageCount,
   isOpen = false,
@@ -402,7 +428,9 @@ function ThreadLink({
 }: {
   text?: string;
   active?: boolean;
+  waiting?: boolean;
   progress?: string | null;
+  startedAt?: number | null;
   taskSnippet?: string;
   messageCount?: number;
   isOpen?: boolean;
@@ -410,9 +438,10 @@ function ThreadLink({
   onOpenWork?: () => void;
 }) {
   return (
-    <div className={`room-thread-line${active ? " room-working-line" : ""}${isOpen ? " is-open" : ""}`}>
+    <div className={`room-thread-line${active ? " room-working-line" : ""}${waiting ? " is-waiting" : ""}${isOpen ? " is-open" : ""}`}>
       {text && <span className={active ? "room-working-status" : undefined}>{text}</span>}
       {progress && <div className="room-working-progress">{progress}</div>}
+      {active && startedAt !== null && <ElapsedSince since={startedAt} />}
       {taskSnippet && <div className="room-working-task">“{taskSnippet}”</div>}
       <button type="button" className="link" aria-pressed={isOpen || undefined} onClick={onOpen}>
         {words.openThread}
@@ -430,10 +459,11 @@ function ThreadLink({
 /** Shown directly under a message whose thread is actively running once newer messages have arrived below it. */
 function InlineActiveThread({ work, messageCount, isOpen, onOpen }: { work: WorkUnderWayItem; messageCount?: number; isOpen: boolean; onOpen: () => void }) {
   return (
-    <button type="button" className={`room-inline-thread${isOpen ? " is-open" : ""}`} aria-pressed={isOpen} onClick={onOpen}>
-      {work.active && <span className="room-working-dot" aria-hidden="true" />}
+    <button type="button" className={`room-inline-thread${work.waiting ? " is-waiting" : ""}${isOpen ? " is-open" : ""}`} aria-pressed={isOpen} onClick={onOpen}>
+      {work.active && <span className={`room-working-dot${work.waiting ? " waiting" : ""}`} aria-hidden="true" />}
       <span className="room-inline-thread-agent">{work.agentName}</span>
       <span className="room-inline-thread-detail">{work.progress ?? work.baseText}</span>
+      {work.active && work.startedAt !== null && <ElapsedSince since={work.startedAt} inline />}
       {messageCount !== undefined && messageCount > 0 && <span className="room-inline-thread-count">{words.threadMessages(messageCount)}</span>}
       <span className="room-inline-thread-action">{isOpen ? words.threadOpen : words.openThread}</span>
     </button>
@@ -1130,6 +1160,7 @@ function ThreadColumn({
   workspaceCalls,
   sandboxSetup,
   broughtSteps,
+  broughtActivities,
   workspaceWaitingForYou,
   answersWorkspace,
   you,
@@ -1155,6 +1186,7 @@ function ThreadColumn({
   workspaceCalls: RoomWorkspaceCall[];
   sandboxSetup: SandboxSetup;
   broughtSteps: RoomBroughtStep[];
+  broughtActivities: BroughtAgentActivity[];
   workspaceWaitingForYou: RoomWorkspaceApproval[];
   /** You let agents people brought into the room's workspace, and take that away. */
   answersWorkspace: boolean;
@@ -1175,7 +1207,8 @@ function ThreadColumn({
   const reached = useTurnsReachedOfEvents(sandbox && opened?.loaded ? opened.events : NO_EVENTS, sandbox, agent.conversation?.id ?? "");
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
   const firstReached = firstReachingTheAgent(timeline, thread, agent.answering);
-  const workingLine = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, broughtSteps, sandboxSetup).find((work) => work.thread.id === thread.id)?.baseText;
+  const workingItem = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, broughtSteps, broughtActivities, sandboxSetup).find((work) => work.thread.id === thread.id);
+  const workingStartedAt = workingItem && agent.conversation && opened?.loaded ? (turnOnMessageBegunAt(opened.events, workingItem.message.id) ?? workingItem.startedAt) : workingItem?.startedAt ?? null;
   const callsHere = workspaceCalls.filter(({ threadId }) => threadId === thread.id);
   const stepsHere = broughtSteps.filter(({ threadId }) => threadId === thread.id);
   const access = agent.brought?.workspace;
@@ -1209,6 +1242,9 @@ function ThreadColumn({
           <div className="workspace-access" data-workspace-scope="own">
             <LineIcon shape="laptop" />
             <span>{words.worksInOwnWorkspaceOf(agent.brought.bringer)}</span>
+            <span className="workspace-access-note">
+              {agent.brought.sharesSteps ? words.sharingStepsInThread : words.agentCard.stepsStayOnComputer(agent.brought.bringer)}
+            </span>
           </div>
         )
       )}
@@ -1223,7 +1259,7 @@ function ThreadColumn({
           const callsForTurn = threadItemsBetween(callsHere, from, to);
           const stepsForTurn = threadItemsBetween(stepsHere, from, to);
           const finalAnswerText = next && isAnswerOfAgent(next, agent.profileId) ? next.text : undefined;
-          const stepsStayOnComputer = access !== "allowed";
+          const stepsStayOnComputer = access !== undefined ? access !== "allowed" : !agent.brought?.sharesSteps;
           return (
             <div key={message.id} className="room-thread-turn">
               <RoomEntry message={message} answered={message.answers === undefined ? undefined : messagesById.get(message.answers)} agentsById={agentsById} />
@@ -1262,7 +1298,7 @@ function ThreadColumn({
             </div>
           );
         })}
-        {workingLine && <div className="working">{workingLine}</div>}
+        {workingItem && <ThreadWorkingLine work={workingItem} startedAt={workingStartedAt} />}
         <WritingLine writing={writing} threadId={thread.id} you={you} />
       </div>
       </TurnsReachedOfTimeline.Provider>
@@ -1439,9 +1475,7 @@ function HumanThreadColumn({
         })}
         {!thread && <div className="notice-line">{words.replyInThreadHint}</div>}
         {workingHere.map((work) => (
-          <div key={work.key} className="working">
-            {work.baseText}
-          </div>
+          <ThreadWorkingLine key={work.key} work={work} />
         ))}
         {thread && <WritingLine writing={writing} threadId={thread.id} you={you} />}
       </div>
@@ -1493,16 +1527,26 @@ interface WorkUnderWayItem {
   text: string;
   progress: string | null;
   active: boolean;
+  waiting: boolean;
+  startedAt: number | null;
   snippet: string;
 }
 
-/** Live progress of a working agent for the room view: current tool and tool-call count (or brought steps/calls). */
+const broughtPhaseText = (name: string, bringer: string, phase: BroughtAgentPhase) =>
+  phase === "working"
+    ? words.working(name)
+    : phase === "waiting-for-bringer"
+      ? words.broughtPhase.waitingForBringer(name, bringer)
+      : words.broughtPhase[phase](name);
+
+/** Live progress of a working agent for the room view: current tool and tool-call count (or brought steps/calls/activity). */
 function liveProgressOf(
   agent: RoomAgentShown | undefined,
   threadId: string,
   sinceAt: number,
   workspaceCalls: RoomWorkspaceCall[],
   broughtSteps: RoomBroughtStep[],
+  broughtActivity: BroughtAgentActivity | undefined,
 ): string | null {
   if (!agent) return null;
   if (!agent.brought) {
@@ -1514,10 +1558,18 @@ function liveProgressOf(
     if (title && count && toolCalls > 1) return `${title} · ${count}`;
     return title ?? count;
   }
+  const stepsForTurn = broughtSteps.filter((step) => step.threadId === threadId && step.at >= sinceAt);
+  const runningTool = stepsForTurn.findLast((step) => step.kind === "tool" && step.status === "running");
+  const toolStepCount = stepsForTurn.filter((step) => step.kind === "tool").length;
+  const reportedTools = Math.max(broughtActivity?.toolCalls ?? 0, toolStepCount);
+  if (runningTool) {
+    const title = cutWithEllipsis(oneLine(readableToolTitle(runningTool.text, toolTitlesOfPlugins())), LIVE_CALL_ABOUT_MAX);
+    return reportedTools > 1 ? `${title} · ${words.toolCallsCount(reportedTools)}` : title;
+  }
+  if (reportedTools > 0) return words.toolCallsCount(reportedTools);
   const callsCount = workspaceCalls.filter((call) => call.threadId === threadId && call.at >= sinceAt).length;
   if (callsCount > 0) return words.toolCallsCount(callsCount);
-  const stepsCount = broughtSteps.filter((step) => step.threadId === threadId && step.at >= sinceAt).length;
-  return stepsCount > 0 ? words.workingStepsCount(stepsCount) : null;
+  return stepsForTurn.length > 0 ? words.workingStepsCount(stepsForTurn.length) : null;
 }
 
 /**
@@ -1531,6 +1583,7 @@ function workUnderWay(
   waitedIn: Set<string>,
   workspaceCalls: RoomWorkspaceCall[],
   broughtSteps: RoomBroughtStep[],
+  broughtActivities: BroughtAgentActivity[],
   sandboxSetup: SandboxSetup,
 ): WorkUnderWayItem[] {
   const sent = pending.filter(({ message }) => !taskWaits(message));
@@ -1539,6 +1592,7 @@ function workUnderWay(
     const name = agent?.name ?? words.agentGone;
     const first = sent.find((each) => each.profileId === profileId)?.message === message;
     const runningCall = first ? workspaceCalls.findLast((call) => call.threadId === thread.id && call.agentId === profileId && call.state === "running") : undefined;
+    const broughtActivity = first && agent?.brought ? broughtActivities.find((each) => each.agentId === profileId && each.threadId === thread.id) : undefined;
     const sandboxWaiting = first ? roomLineWaitingForSandbox(name, agent?.conversation?.busyWith, sandboxSetup) : null;
     const baseText = taskWaits(message)
       ? words.taskWaits(name)
@@ -1550,15 +1604,18 @@ function workUnderWay(
             ? words.notStartedYet(name)
             : runningCall
               ? words.workingOnCall[runningCall.kind](name, cutWithEllipsis(oneLine(runningCall.about), LIVE_CALL_ABOUT_MAX))
-              : (sandboxWaiting ?? words.working(name));
+              : broughtActivity && agent?.brought
+                ? broughtPhaseText(name, agent.brought.bringer, broughtActivity.phase)
+                : (sandboxWaiting ?? words.working(name));
     const workingNow = !taskWaits(message) && !waitedIn.has(thread.id) && first && !(agent?.brought && agent.answering === null);
+    const waiting = waitedIn.has(thread.id) || broughtActivity?.phase === "waiting-for-bringer";
     const progress = !workingNow
       ? null
       : runningCall
         ? cutWithEllipsis(oneLine(runningCall.about), LIVE_CALL_ABOUT_MAX)
         : sandboxWaiting
           ? null
-          : liveProgressOf(agent, thread.id, message.at, workspaceCalls, broughtSteps);
+          : liveProgressOf(agent, thread.id, message.at, workspaceCalls, broughtSteps, broughtActivity);
     const text = workingNow && !runningCall && !sandboxWaiting && progress ? `${baseText} · ${progress}` : baseText;
     return {
       key: `${message.id}-${thread.id}-${profileId}`,
@@ -1570,6 +1627,8 @@ function workUnderWay(
       text,
       progress,
       active: workingNow,
+      waiting,
+      startedAt: workingNow ? (broughtActivity?.startedAt ?? message.at) : null,
       snippet: threadPromptSnippet(message, name),
     };
   });
@@ -1645,7 +1704,9 @@ function AgentChip({
           ? words.agentCard.workspaceStepsAndCallsInThread
           : agent.brought.workspace
             ? words.agentCard.workspaceCallsInThread(agent.brought.bringer)
-            : words.agentCard.stepsStayOnComputer(agent.brought.bringer),
+            : agent.brought.sharesSteps
+              ? words.agentCard.stepsInThread
+              : words.agentCard.stepsStayOnComputer(agent.brought.bringer),
       ]
     : [words.agentCard.repliesInRoom, words.agentCard.usesRoomCanvas, words.agentCard.stepsInThread];
 
@@ -2127,7 +2188,7 @@ export function RoomView({
     return shownInAnotherMirador() && agent?.brought !== undefined && you !== null && agent.brought.personId === you;
   };
   const pending = timeline ? workPending(timeline, room.agents) : [];
-  const underWay = workUnderWay(pending, agentsById, waitedIn, timeline?.workspaceCalls ?? [], timeline?.broughtSteps ?? [], sandboxSetup);
+  const underWay = workUnderWay(pending, agentsById, waitedIn, timeline?.workspaceCalls ?? [], timeline?.broughtSteps ?? [], timeline?.broughtActivities ?? [], sandboxSetup);
   const underWayByThread = new Map(underWay.map((item) => [item.thread.id, item]));
   const lastShown = shown.at(-1);
   const inlineActiveByMessage = new Map<string, WorkUnderWayItem[]>();
@@ -2288,7 +2349,9 @@ export function RoomView({
               key={work.key}
               text={work.baseText}
               active={work.active}
+              waiting={work.waiting}
               progress={showProgress}
+              startedAt={work.startedAt}
               taskSnippet={showTask ? work.snippet : undefined}
               messageCount={messageCountByThread.get(work.thread.id)}
               isOpen={threadId === work.thread.id}
@@ -2377,6 +2440,7 @@ export function RoomView({
         workspaceCalls={timeline.workspaceCalls}
         sandboxSetup={sandboxSetup}
         broughtSteps={timeline.broughtSteps}
+        broughtActivities={timeline.broughtActivities}
         workspaceWaitingForYou={workspaceWaitingForYou}
         answersWorkspace={owns || approvesIn(room, you)}
         you={you}

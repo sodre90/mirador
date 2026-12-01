@@ -28,7 +28,7 @@ import type {
   RoomThread,
   RoomTimeline,
 } from "./rooms.ts";
-import type { BroughtStepKind, RoomBroughtStep, RoomWorkspaceAnswer, RoomWorkspaceApproval, RoomWorkspaceCall, WorkspaceCall, WorkspaceCallResult } from "./room-workspace.ts";
+import type { BroughtAgentActivity, BroughtAgentPhase, BroughtStepKind, BroughtStepStatus, RoomBroughtStep, RoomWorkspaceAnswer, RoomWorkspaceApproval, RoomWorkspaceCall, WorkspaceCall, WorkspaceCallResult } from "./room-workspace.ts";
 import type { BroughtAgentHere, BroughtTaskWaiting, OthersTasks } from "./brought-agents.ts";
 import type { BroughtAskAnswer, BroughtCanvasAskPayload } from "./brought-canvas.ts";
 import type { BroughtPluginCallResult, BroughtRoomPluginCatalog } from "./brought-plugins.ts";
@@ -527,8 +527,10 @@ export type ClientMessage =
   /** Forgets that the owner of a machine joined as a person turned this computer's owner away from one of its rooms. */
   | { type: "machine.dismiss-knock"; machineId: string; roomId: string }
   /** Brings an agent of one of your profiles into a room of a machine joined as a person, to work in one of your workspaces; the host answers `machine.agent-brought`. */
-  | { type: "machine.bring-agent"; requestId: string; machineId: string; roomId: string; profileId: string; workspaceId: string | null; othersTasks: OthersTasks }
+  | { type: "machine.bring-agent"; requestId: string; machineId: string; roomId: string; profileId: string; workspaceId: string | null; othersTasks: OthersTasks; shareSteps?: boolean }
   | { type: "machine.take-agent-out"; broughtId: string }
+  /** Toggles whether an own-workspace brought agent streams its live steps into the room's thread. */
+  | { type: "machine.set-brought-agent-sharing"; broughtId: string; shareSteps: boolean }
   /** Your OK, or not, for a task someone else gave an agent you brought into a room. */
   | { type: "brought-task.answer"; taskId: string; answer: "allow" | "deny" }
   | { type: "search"; requestId: string; query: string }
@@ -604,17 +606,21 @@ export type ClientMessage =
   /** Whether agents brought into the room's workspace follow this room's permission preset instead of asking before every change and command. */
   | { type: "room.set-brought-agents-follow-permissions"; roomId: string; follow: boolean }
   /** From a member's own Mirador: an agent of theirs joins the room under this name, of this kind; the host answers `room.agent-brought`. */
-  | { type: "room.bring-agent"; requestId: string; roomId: string; name: string; harness: HarnessId; worksInRoom: boolean }
+  | { type: "room.bring-agent"; requestId: string; roomId: string; name: string; harness: HarnessId; worksInRoom: boolean; sharesSteps?: boolean }
   /** Its bringer, or the room's owner, takes an agent someone brought out of the room. */
   | { type: "room.take-agent-out"; roomId: string; agentId: string }
+  /** From its bringer's own Mirador: whether an own-workspace brought agent shares its live steps in the room. */
+  | { type: "room.set-brought-agent-sharing"; roomId: string; agentId: string; sharesSteps: boolean }
   /** From a person's own Mirador: it takes the tasks of the agents they brought on this socket, from now on. */
   | { type: "room.brought-agents-here" }
   /** From a person's own Mirador: the agent they brought began a turn on the task. */
   | { type: "room.brought-task-started"; roomId: string; agentId: string; taskId: string }
   /** From a person's own Mirador: the final answer of the agent they brought to the task, or how it ended without one. */
   | { type: "room.brought-task-answered"; roomId: string; agentId: string; taskId: string; text: string; ended: BroughtAnswerEnd | null }
-  /** From a person's own Mirador: a streamed thinking or text chunk of an agent working in the room's workspace. */
-  | { type: "room.brought-step"; roomId: string; agentId: string; taskId: string; stepId: string; kind: BroughtStepKind; delta: string }
+  /** From a person's own Mirador: privacy-safe coarse progress of an agent they brought while it works on a task. */
+  | { type: "room.brought-activity"; roomId: string; agentId: string; taskId: string; phase: BroughtAgentPhase; toolCalls: number }
+  /** From a person's own Mirador: a streamed thinking, text, or tool step of a brought agent whose steps are shared in the room. */
+  | { type: "room.brought-step"; roomId: string; agentId: string; taskId: string; stepId: string; kind: BroughtStepKind; delta: string; status?: BroughtStepStatus }
   /** From a person's own Mirador: a canvas page drawn by an agent they brought during a room task. */
   | { type: "room.brought-canvas-show"; roomId: string; agentId: string; taskId: string; itemId: string; title: string; html: string }
   /** From a person's own Mirador: a canvas question asked by an agent they brought during a room task. */
@@ -823,11 +829,13 @@ export type ServerMessage =
   /** To a person other than the owner alone: the rooms they wait to be let into, by id alone, each time that changes. */
   | { type: "rooms.waiting-to-join"; personId: string; roomIds: string[] }
   /** With the pages and questions of the room's canvas, which come as `canvas.upserted` from then on, and the votes on its questions, which come as `room.votes`. */
-  | ({ type: "room.timeline"; roomId: string; canvas: CanvasItem[]; votes: RoomQuestionVotes[]; workspaceCalls: RoomWorkspaceCall[]; broughtSteps: RoomBroughtStep[] } & RoomTimeline)
+  | ({ type: "room.timeline"; roomId: string; canvas: CanvasItem[]; votes: RoomQuestionVotes[]; workspaceCalls: RoomWorkspaceCall[]; broughtSteps: RoomBroughtStep[]; broughtActivities?: BroughtAgentActivity[] } & RoomTimeline)
   /** A call of an agent someone brought, in the room's workspace, as it begins and each time it changes. */
   | { type: "room.workspace-call-shown"; call: RoomWorkspaceCall }
-  /** A streamed thinking or text step of an agent someone brought to work in the room's workspace, as it starts and grows. */
+  /** A streamed thinking, text, or tool step of a brought agent whose steps are shared in the room, as it starts and grows. */
   | { type: "room.brought-step-shown"; step: RoomBroughtStep }
+  /** Privacy-safe live progress of a brought agent working on a task in the room, or null once the turn ends. */
+  | { type: "room.brought-activity-shown"; roomId: string; agentId: string; activity: BroughtAgentActivity | null }
   /** To the person's own Mirador alone: what came of a call of the agent they brought. */
   | { type: "room.workspace-answered"; personId: string; roomId: string; agentId: string; callId: string; result: WorkspaceCallResult }
   /** To the person's own Mirador alone: the proxied canvas & app plugin tools enabled in a room where they have agents. */

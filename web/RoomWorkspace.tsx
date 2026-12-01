@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   interleavedThreadActivity,
   summarizeWorkspaceCalls,
+  type BroughtStepStatus,
   type RoomBroughtStep,
   type RoomWorkspaceAccess,
   type RoomWorkspaceAnswer,
@@ -11,6 +12,7 @@ import {
 } from "../shared/room-workspace.ts";
 import type { BroughtAgent, BroughtWorkspaceScope } from "../shared/rooms.ts";
 import { commandShownClosed, outputStartsOpen } from "../shared/shell-output.ts";
+import { readableToolTitle } from "../shared/tool-title.ts";
 import { oneLine } from "../shared/written-text.ts";
 import { CommandLine, statusIcons, TerminalOutput, Timestamp, usePersonName } from "./Chat.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
@@ -19,6 +21,7 @@ import { t } from "./i18n/index.ts";
 import { sandboxReachText } from "./sandbox-reach-text.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { HighlightedText, MarkdownText } from "./Markdown.tsx";
+import { toolTitlesOfPlugins } from "./plugin-settings.ts";
 import { MeaningMark } from "./RoomSection.tsx";
 import { useShellOutputStyle } from "./shell-output.ts";
 
@@ -263,7 +266,28 @@ function WorkspaceCallCard({ call }: { call: RoomWorkspaceCall }) {
   );
 }
 
-/** Streamed thinking/text steps and workspace calls of a brought agent working in the room's workspace, interleaved as chat-style timeline entries. */
+function broughtToolStatus(status: BroughtStepStatus | undefined): "in_progress" | "completed" | "failed" {
+  if (status === "done") return "completed";
+  if (status === "failed") return "failed";
+  return "in_progress";
+}
+
+function BroughtToolStepCard({ step }: { step: RoomBroughtStep }) {
+  const status = broughtToolStatus(step.status);
+  const title = readableToolTitle(step.text, toolTitlesOfPlugins());
+  return (
+    <div className={`tool tool-${status} brought-step-tool`} data-brought-step={step.id} data-state={step.status ?? "running"}>
+      <span className="tool-status" aria-hidden="true">
+        {statusIcons[status]}
+      </span>
+      <span className="tool-title" title={title}>
+        {title}
+      </span>
+    </div>
+  );
+}
+
+/** Streamed thinking/text/tool steps and workspace calls of a brought agent, interleaved as chat-style timeline entries. */
 export function BroughtThreadActivity({
   agentAvatar,
   agentAuthor,
@@ -301,6 +325,8 @@ export function BroughtThreadActivity({
                     <summary>{t.chat.entry.thinking}</summary>
                     <MarkdownText text={entry.step.text} />
                   </details>
+                ) : entry.step.kind === "tool" ? (
+                  <BroughtToolStepCard step={entry.step} />
                 ) : (
                   <div className="brought-step-text message agent" data-brought-step={entry.step.id}>
                     <MarkdownText text={entry.step.text} />

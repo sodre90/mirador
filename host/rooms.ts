@@ -113,7 +113,19 @@ import {
 import { alsoReachesIn } from "../shared/sandbox-places.ts";
 import { assertSandboxCanRun, NO_SANDBOX_CONTROL, profileSandboxBlocker, type SandboxControl } from "./sandbox/sandbox-control.ts";
 import { sandboxLeft, sandboxLeftWritableFolders } from "./sandbox/hooks-off.ts";
-import { isRoomWorkspaceAnswer, MOST_BROUGHT_STEP_UPDATES_A_MINUTE, type BroughtStepKind, type RoomBroughtStep, type RoomWorkspaceAnswer, type RoomWorkspaceApproval, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
+import {
+  isRoomWorkspaceAnswer,
+  MOST_BROUGHT_ACTIVITY_UPDATES_A_MINUTE,
+  MOST_BROUGHT_STEP_UPDATES_A_MINUTE,
+  type BroughtAgentActivity,
+  type BroughtAgentPhase,
+  type BroughtStepKind,
+  type BroughtStepStatus,
+  type RoomBroughtStep,
+  type RoomWorkspaceAnswer,
+  type RoomWorkspaceApproval,
+  type RoomWorkspaceCall,
+} from "../shared/room-workspace.ts";
 import { finishedReasonOf, roomTaskNotificationText } from "../shared/system-notifications.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
 import { firstGraphemes } from "../shared/text-cut.ts";
@@ -352,6 +364,8 @@ export class RoomService implements RoomRules, TurnListener {
   private roomGifs: Pick<RoomGifStore, "existsSync" | "deleteRoom"> = { existsSync: () => false, deleteRoom: () => {} };
   private roomEmojis: Pick<RoomEmojiStore, "deleteRoom"> = { deleteRoom: () => {} };
   private readonly workspaceCalls: RoomWorkspaceCalls;
+  /** In-memory live progress of brought agents currently working on a task, keyed by `${roomId}\n${agentId}`. */
+  private readonly broughtActivities = new Map<string, BroughtAgentActivity>();
 
   constructor(
     private readonly store: Store,
@@ -369,6 +383,7 @@ export class RoomService implements RoomRules, TurnListener {
     private readonly canvasAssetsOrigin = "",
     private readonly broughtCanvas = new SenderLimit(Date.now, MOST_BROUGHT_CANVAS_A_MINUTE),
     private readonly broughtStepUpdates = new SenderLimit(Date.now, MOST_BROUGHT_STEP_UPDATES_A_MINUTE),
+    private readonly broughtActivityUpdates = new SenderLimit(Date.now, MOST_BROUGHT_ACTIVITY_UPDATES_A_MINUTE),
   ) {
     this.orphanedAnswering = new Set(
       store.listRooms().flatMap(({ agents }) => agents.flatMap(({ conversationId, answering, brought }) => (!brought && conversationId && answering ? [conversationId] : []))),
@@ -748,6 +763,9 @@ export class RoomService implements RoomRules, TurnListener {
     this.stopBroughtPluginCalls((call) => call.roomId === roomId);
     room.agents.forEach(({ conversationId }) => conversationId && this.sessions.deleteWithAllItHolds(conversationId));
     this.workspaceCalls.endAll((sent) => sent.roomId === roomId);
+    for (const [key, activity] of this.broughtActivities) {
+      if (activity.roomId === roomId) this.broughtActivities.delete(key);
+    }
     void this.sandboxes.ownerGone(roomSandbox(roomId));
     this.sandboxLeaves(room);
     this.roomGifs.deleteRoom(roomId);
@@ -781,16 +799,21 @@ export class RoomService implements RoomRules, TurnListener {
    * person's is and numbered when the room already has one that reads the same; the id this machine knows it by. One
    * brought to work in the room's workspace, here, does so only once the owner or an approver lets it.
    */
-  bringAgent(roomId: string, personId: string, name: string, harness: HarnessId, worksInRoom = false): string {
+  bringAgent(roomId: string, personId: string, name: string, harness: HarnessId, worksInRoom = false, sharesSteps = false): string {
     const room = this.existingRoom(roomId);
     const role = room.people.find((person) => person.personId === personId)?.role;
     if (!role && personId !== this.store.ownerId()) throw new HostProblemError({ code: "room-gone" });
     if (!role || !asksAgentsAs(role) || !room.membersBringAgents) throw new HostProblemError({ code: "room-bringing-not-yours" });
-    if (typeof name !== "string" || !harnessIds.includes(harness) || typeof worksInRoom !== "boolean") throw new Error("An agent is brought by its name and kind.");
+    if (typeof name !== "string" || !harnessIds.includes(harness) || typeof worksInRoom !== "boolean" || typeof sharesSteps !== "boolean") throw new Error("An agent is brought by its name and kind.");
     if (room.agents.filter(broughtBy(personId)).length >= MOST_AGENTS_BROUGHT) throw new HostProblemError({ code: "room-agents-brought-too-many" });
     if (!this.bringing.allows(personId)) throw new HostProblemError({ code: "room-bringing-too-fast" });
     const agentId = crypto.randomUUID();
-    this.store.addBroughtAgent(roomId, agentId, { personId, name: this.freeAgentName(room, personId, name), harness, ...(worksInRoom && { workspace: "asked" as const }) }, this.hub.carriesAgentsOf(personId));
+    this.store.addBroughtAgent(
+      roomId,
+      agentId,
+      { personId, name: this.freeAgentName(room, personId, name), harness, ...(worksInRoom ? { workspace: "asked" as const } : sharesSteps ? { sharesSteps: true } : {}) },
+      this.hub.carriesAgentsOf(personId),
+    );
     this.publish(roomId);
     this.sendPluginToolsTo(personId, this.existingRoom(roomId));
     if (worksInRoom) {
@@ -798,6 +821,16 @@ export class RoomService implements RoomRules, TurnListener {
       this.workspaceWaits(this.existingRoom(roomId), agentId);
     }
     return agentId;
+  }
+
+  /** Its bringer toggles whether an own-workspace brought agent shares its live steps in the room. */
+  setBroughtAgentSharesSteps(personId: string, roomId: string, agentId: string, sharesSteps: boolean) {
+    const room = this.existingRoom(roomId);
+    const agent = this.broughtAgentOf(room, agentId, personId);
+    if (agent.brought?.workspace !== undefined) return;
+    if (Boolean(agent.brought?.sharesSteps) === sharesSteps) return;
+    this.store.setBroughtAgentSharesSteps(roomId, agentId, sharesSteps);
+    this.publish(roomId);
   }
 
   /** The owner or an approver lets the agent someone brought for it work in the room's workspace, or no longer, which ends what it has under way there. */
@@ -850,24 +883,70 @@ export class RoomService implements RoomRules, TurnListener {
     return this.store.listWorkspaceCalls(roomId);
   }
 
-  /** Streamed thinking and text steps of agents people brought to work in the room's workspace. */
+  /** Streamed thinking, text, and tool steps of brought agents sharing their steps in the room. */
   broughtStepsIn(roomId: string): RoomBroughtStep[] {
     return this.store.listBroughtSteps(roomId);
   }
 
-  /** A streamed thinking or text chunk of an agent working in the room's workspace, shown in its thread. */
-  broughtStep(personId: string, roomId: string, agentId: string, taskId: string, stepId: string, kind: BroughtStepKind, delta: string) {
+  /** Privacy-safe live progress of brought agents currently working in the room. */
+  broughtActivitiesIn(roomId: string): BroughtAgentActivity[] {
+    return [...this.broughtActivities.values()].filter((activity) => activity.roomId === roomId);
+  }
+
+  /** Privacy-safe coarse progress of a brought agent while it works on an active task. */
+  broughtActivity(personId: string, roomId: string, agentId: string, taskId: string, phase: BroughtAgentPhase, toolCalls: number) {
+    const room = this.existingRoom(roomId);
+    this.broughtAgentOf(room, agentId, personId);
+    const task = this.store.findRoomBroughtTask(taskId);
+    if (task?.roomId !== roomId || task.agentId !== agentId) return;
+    const asked = this.store.findRoomMessage(task.messageId);
+    const thread = asked && this.threadOf(asked, agentId);
+    if (!thread || !this.broughtActivityUpdates.allows(personId)) return;
+    const key = `${roomId}\n${agentId}`;
+    const now = Date.now();
+    const existing = this.broughtActivities.get(key);
+    const activity: BroughtAgentActivity = {
+      roomId,
+      agentId,
+      threadId: thread.id,
+      phase,
+      toolCalls,
+      startedAt: existing?.threadId === thread.id ? existing.startedAt : now,
+      updatedAt: now,
+    };
+    this.broughtActivities.set(key, activity);
+    this.hub.publishToRoom(roomId, { type: "room.brought-activity-shown", roomId, agentId, activity });
+  }
+
+  private clearBroughtActivity(roomId: string, agentId: string) {
+    if (this.broughtActivities.delete(`${roomId}\n${agentId}`)) {
+      this.hub.publishToRoom(roomId, { type: "room.brought-activity-shown", roomId, agentId, activity: null });
+    }
+  }
+
+  /** A streamed thinking, text, or tool step of a brought agent sharing steps in the room, shown in its thread. */
+  broughtStep(personId: string, roomId: string, agentId: string, taskId: string, stepId: string, kind: BroughtStepKind, delta: string, status?: BroughtStepStatus) {
     const room = this.existingRoom(roomId);
     const agent = this.broughtAgentOf(room, agentId, personId);
-    if (agent.brought?.workspace !== "allowed") return;
+    const mayStream = agent.brought?.workspace !== undefined ? agent.brought.workspace === "allowed" : agent.brought?.sharesSteps === true;
+    if (!mayStream) return;
     const task = this.store.findRoomBroughtTask(taskId);
     if (task?.roomId !== roomId || task.agentId !== agentId) return;
     const asked = this.store.findRoomMessage(task.messageId);
     const thread = asked && this.threadOf(asked, agentId);
     if (!thread || !this.broughtStepUpdates.allows(personId)) return;
-    const cleaned = shownAsWritten(delta);
-    if (!cleaned) return;
-    const step = this.store.upsertBroughtStep({ id: stepId, roomId, agentId, threadId: thread.id, at: Date.now(), kind, delta: cleaned });
+    const cleaned = delta ? shownAsWritten(delta) : "";
+    if (!cleaned && (kind !== "tool" || status === undefined)) return;
+    const step = this.store.upsertBroughtStep({
+      id: stepId,
+      roomId,
+      agentId,
+      threadId: thread.id,
+      at: Date.now(),
+      kind,
+      delta: cleaned,
+      ...(kind === "tool" && status !== undefined && { status }),
+    });
     if (step) this.hub.publishToRoom(roomId, { type: "room.brought-step-shown", step });
   }
 
@@ -972,6 +1051,14 @@ export class RoomService implements RoomRules, TurnListener {
   bringerLeft(personId: string) {
     if (this.hub.carriesAgentsOf(personId)) return;
     this.workspaceCalls.endAll((sent) => sent.personId === personId);
+    for (const room of this.store.roomsOf(personId)) {
+      for (const agent of room.agents.filter(broughtBy(personId))) {
+        this.clearBroughtActivity(room.id, agent.profileId);
+        for (const step of this.store.finishBroughtToolSteps(room.id, agent.profileId, "failed")) {
+          this.hub.publishToRoom(room.id, { type: "room.brought-step-shown", step });
+        }
+      }
+    }
     this.store.setBroughtAgentsHere(personId, false).forEach((roomId) => this.publish(roomId));
   }
 
@@ -984,6 +1071,14 @@ export class RoomService implements RoomRules, TurnListener {
     if (agent.answering === task.messageId || !this.broughtTaskStarts.allows(personId)) return;
     this.store.setRoomAgentAnsweringIn(roomId, agentId, task.messageId);
     this.publish(roomId);
+    const asked = this.store.findRoomMessage(task.messageId);
+    const thread = asked && this.threadOf(asked, agentId);
+    if (thread) {
+      const now = Date.now();
+      const activity: BroughtAgentActivity = { roomId, agentId, threadId: thread.id, phase: "working", toolCalls: 0, startedAt: now, updatedAt: now };
+      this.broughtActivities.set(`${roomId}\n${agentId}`, activity);
+      this.hub.publishToRoom(roomId, { type: "room.brought-activity-shown", roomId, agentId, activity });
+    }
   }
 
   /**
@@ -1005,6 +1100,10 @@ export class RoomService implements RoomRules, TurnListener {
     this.allowedHostForTurn.delete(standIn);
     this.denyPendingHostApprovals((pending) => pending.conversationId === standIn);
     if (agent.brought?.workspace !== undefined) void this.sandboxes.turnEnded(roomSandbox(roomId)).catch((error: unknown) => console.error(`looking at the held files of the room ${roomId} failed:`, error));
+    this.clearBroughtActivity(roomId, agentId);
+    for (const step of this.store.finishBroughtToolSteps(roomId, agentId, ended === null ? "done" : "failed")) {
+      this.hub.publishToRoom(roomId, { type: "room.brought-step-shown", step });
+    }
     this.store.setRoomAgentAnsweringIn(roomId, agentId, null);
     this.publish(roomId);
     const asked = this.store.findRoomMessage(task.messageId);
@@ -1990,6 +2089,10 @@ export class RoomService implements RoomRules, TurnListener {
       if (asked) this.postEnding(asked, agent.profileId, "taken-out");
     });
     this.endsInWorkspace(room.id, agent.profileId);
+    this.clearBroughtActivity(room.id, agent.profileId);
+    for (const step of this.store.finishBroughtToolSteps(room.id, agent.profileId, "failed")) {
+      this.hub.publishToRoom(room.id, { type: "room.brought-step-shown", step });
+    }
     for (const item of this.store.listRoomBroughtCanvasItemsOfAgent(room.id, agent.profileId)) {
       this.pendingBroughtAskAnswers.delete(item.id);
       if (item.kind === "ask" && item.status === "waiting") {

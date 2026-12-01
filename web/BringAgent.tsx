@@ -29,6 +29,7 @@ export function BringAgentDialog({
   const [profileId, setProfileId] = useState(() => defaultBroughtProfileId(profiles));
   const [workspaceId, setWorkspaceId] = useState(THE_ROOMS_WORKSPACE);
   const [othersTasks, setOthersTasks] = useState<OthersTasks>("after-ok");
+  const [shareSteps, setShareSteps] = useState(false);
   const [bringing, setBringing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const profile = profiles.find(({ id }) => id === profileId);
@@ -40,7 +41,16 @@ export function BringAgentDialog({
     setProblem(null);
     try {
       const answer = await connection.sendAndAwait(
-        (requestId) => ({ type: "machine.bring-agent", requestId, machineId: machine.id, roomId: room.id, profileId, workspaceId: inRoomsWorkspace ? null : workspaceId, othersTasks }),
+        (requestId) => ({
+          type: "machine.bring-agent",
+          requestId,
+          machineId: machine.id,
+          roomId: room.id,
+          profileId,
+          workspaceId: inRoomsWorkspace ? null : workspaceId,
+          othersTasks,
+          ...(!inRoomsWorkspace && shareSteps && { shareSteps: true }),
+        }),
         (message, requestId) => (message.type === "machine.agent-brought" && message.requestId === requestId ? message : undefined),
       );
       if (answer.problem) return setProblem(replyProblemText(answer));
@@ -88,6 +98,15 @@ export function BringAgentDialog({
             </label>
           ))}
         </fieldset>
+        {!inRoomsWorkspace && (
+          <div className="room-field">
+            <label className="room-agent-choice">
+              <input type="checkbox" checked={shareSteps} onChange={(event) => setShareSteps(event.target.checked)} />
+              {words.shareStepsInRoom}
+            </label>
+            <p className="hint">{words.shareStepsHint}</p>
+          </div>
+        )}
         <WhatItMeans text={inRoomsWorkspace ? words.bringIntoWorkspaceMeaning : words.bringMeaning} />
         {profiles.length === 0 && <p className="hint">{words.noProfiles}</p>}
         {problem && <p className="warning bring-agent-problem">{problem}</p>}

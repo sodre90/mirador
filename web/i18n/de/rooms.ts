@@ -767,6 +767,16 @@ export const rooms: Messages["rooms"] = {
   allItWasSent: "Alles, was er bekam",
   broughtStepsOnYourComputer: "Seine Schritte bleiben auf deinem Rechner.",
   showInItsWork: "In Seine Arbeit zeigen",
+  shareStepsInRoom: "Live-Schritte im Raum teilen",
+  shareStepsHint: "Zeigt Denkschritte, Werkzeugnamen und Zwischenantworten in seinem Thread für alle, die die Arbeit der Agenten im Raum lesen. Ausgaben und Dateiinhalte bleiben auf deinem Rechner.",
+  sharingSteps: "Teilt Schritte",
+  sharingStepsInThread: "Teilt Live-Schritte",
+  broughtPhase: {
+    thinking: (agent) => `${agent} denkt nach…`,
+    tool: (agent) => `${agent} führt ein Werkzeug aus…`,
+    waitingForBringer: (agent, person) => `${agent} wartet auf das OK von ${person}…`,
+    writing: (agent) => `${agent} schreibt eine Antwort…`,
+  },
   agentCard: {
     runsOn: "Läuft auf",
     thisComputer: "Diesem Computer",

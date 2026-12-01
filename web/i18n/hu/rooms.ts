@@ -766,6 +766,16 @@ export const rooms: Messages["rooms"] = {
   allItWasSent: "Minden, amit kapott",
   broughtStepsOnYourComputer: "A lépései a te gépeden maradnak.",
   showInItsWork: "Mutatás a Munkájában",
+  shareStepsInRoom: "Élő lépések megosztása a szobában",
+  shareStepsHint: "Megmutatja a gondolkodást, az eszközneveket és a köztes válaszokat a témájában azoknak, akik látják a szoba ágenseinek munkáját. Az eszközkimenetek és a fájltartalmak a te gépeden maradnak.",
+  sharingSteps: "Lépések megosztva",
+  sharingStepsInThread: "Élő lépések megosztva",
+  broughtPhase: {
+    thinking: (agent) => `${agent} gondolkodik…`,
+    tool: (agent) => `${agent} eszközt futtat…`,
+    waitingForBringer: (agent, person) => `${agent} jóváhagyásra vár tőle: ${person}…`,
+    writing: (agent) => `${agent} választ ír…`,
+  },
   agentCard: {
     runsOn: "Hol fut",
     thisComputer: "Ezen a számítógépen",

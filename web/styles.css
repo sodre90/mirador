@@ -4514,8 +4514,9 @@ button.jump-to-latest svg {
   color: var(--muted);
   font-size: calc(12px * var(--font-scale));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 4px 0 0 38px;
 }
 
@@ -4525,7 +4526,16 @@ button.jump-to-latest svg {
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
+  flex: none;
   animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
+}
+
+.working.waiting {
+  color: var(--warn-on-soft);
+}
+
+.working.waiting::before {
+  background: var(--warn);
 }
 
 .info-line {
@@ -11633,6 +11643,19 @@ button.link.more-rows {
   }
 }
 
+.room-working-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 0 0 38px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.room-working-row > .working {
+  padding: 0;
+}
+
 .room-working-dot {
   width: 7px;
   height: 7px;
@@ -11640,6 +11663,10 @@ button.link.more-rows {
   background: var(--accent);
   flex: none;
   animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
+}
+
+.room-working-dot.waiting {
+  background: var(--warn);
 }
 
 .room-working-status {
@@ -11667,6 +11694,15 @@ button.link.more-rows {
   background: color-mix(in srgb, var(--accent) 5%, var(--panel));
 }
 
+.room-working-line.is-waiting {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--border));
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+}
+
+.room-working-line.is-waiting .room-working-status::before {
+  background: var(--warn);
+}
+
 .room-working-progress {
   color: var(--muted);
   max-width: 100%;
@@ -11676,6 +11712,16 @@ button.link.more-rows {
 }
 
 .room-working-progress::before {
+  content: "· ";
+}
+
+.room-working-elapsed {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.room-working-elapsed::before {
   content: "· ";
 }
 
@@ -11703,10 +11749,48 @@ button.link.more-rows {
   text-align: left;
 }
 
+.room-inline-thread.is-waiting {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+}
+
 .room-inline-thread:hover,
 .room-inline-thread.is-open {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+}
+
+.brought-sharing-on {
+  font-size: calc(11px * var(--font-scale));
+  padding: 1px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-on-soft);
+  font-weight: 500;
+}
+
+.workspace-access-note {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.workspace-access-note::before {
+  content: "· ";
+}
+
+.brought-step-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.brought-step-tool .tool-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .room-inline-thread-agent {

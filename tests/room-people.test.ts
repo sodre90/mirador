@@ -287,9 +287,11 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.set-brought-agents-follow-permissions": true,
   "room.bring-agent": true,
   "room.take-agent-out": true,
+  "room.set-brought-agent-sharing": true,
   "room.brought-agents-here": true,
   "room.brought-task-started": true,
   "room.brought-task-answered": true,
+  "room.brought-activity": true,
   "room.brought-step": true,
   "room.brought-canvas-show": true,
   "room.brought-canvas-ask": true,
@@ -302,6 +304,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.answer-workspace-call": true,
   "machine.bring-agent": true,
   "machine.take-agent-out": true,
+  "machine.set-brought-agent-sharing": true,
   "brought-task.answer": true,
 };
 

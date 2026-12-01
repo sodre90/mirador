@@ -37,11 +37,14 @@ import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { endsTurn } from "../shared/reverts.ts";
 import {
   BROUGHT_STEP_DELTA_MOST_CHARACTERS,
+  BROUGHT_TOOL_TITLE_MOST_CHARACTERS,
   MOST_WORKSPACE_CALLS_A_MINUTE,
   MOST_WORKSPACE_CALLS_AT_ONCE,
   WORKSPACE_TASK_MS,
   workspaceCallResultIn,
+  type BroughtAgentPhase,
   type BroughtStepKind,
+  type BroughtStepStatus,
   type WorkspaceCall,
   type WorkspaceCallResult,
 } from "../shared/room-workspace.ts";
@@ -98,7 +101,7 @@ interface WorkspaceCallUnderWay {
   settle(result: WorkspaceCallResult): void;
 }
 
-/** Buffered streamed text or thought for one step of a room-workspace brought agent before it is flushed to the room's machine. */
+/** Buffered streamed text or thought for one step of a brought agent before it is flushed to the room's machine. */
 interface OpenBroughtStep {
   broughtId: string;
   conversationId: string;
@@ -107,10 +110,24 @@ interface OpenBroughtStep {
   agentId: string;
   taskId: string;
   stepId: string;
-  kind: BroughtStepKind;
+  kind: Exclude<BroughtStepKind, "tool">;
   pending: string;
   timer: ReturnType<typeof setTimeout> | null;
 }
+
+/** Per-turn coarse activity and shared tool-step state for a brought agent's turn under way. */
+interface BroughtTurnActivity {
+  taskId: string;
+  phase: BroughtAgentPhase;
+  toolCalls: number;
+  seenTools: Set<string>;
+  openTools: Set<string>;
+  openPermissions: Set<string>;
+  toolSteps: Map<string, { stepId: string; title: string; status: BroughtStepStatus }>;
+  lastSent: { phase: BroughtAgentPhase; toolCalls: number } | null;
+}
+
+const toolStepStatusOf = (status: unknown): BroughtStepStatus => (status === "completed" ? "done" : status === "failed" ? "failed" : "running");
 
 /** A proxied room plugin tool call of a brought agent on its way to the room's host, until it answers. */
 interface PluginCallUnderWay {
@@ -220,6 +237,8 @@ export class BroughtAgents {
   private readonly you = new Map<string, string>();
   /** The task each conversation's turn under way works on, and since when. */
   private readonly turnsOnTasks = new Map<string, { taskId: string; since: number }>();
+  private readonly turnActivities = new Map<string, BroughtTurnActivity>();
+  private readonly pendingSharingSync = new Set<string>();
   private readonly workspaceCalls = new Map<string, WorkspaceCallUnderWay>();
   private readonly openSteps = new Map<string, OpenBroughtStep>();
   private readonly pluginCalls = new Map<string, PluginCallUnderWay>();
@@ -294,7 +313,7 @@ export class BroughtAgents {
    * Asks the room's machine to let an agent of the profile in, under the profile's name, to work in the workspace, or in
    * the room's where it is null; settles once it answers, or gives up.
    */
-  bring(machineId: string, roomId: string, profileId: string, workspaceId: string | null, othersTasks: OthersTasks): Promise<void> {
+  bring(machineId: string, roomId: string, profileId: string, workspaceId: string | null, othersTasks: OthersTasks, shareSteps = false): Promise<void> {
     const machine = this.store.findMachine(machineId);
     const joined = machine?.asPerson === true && machine.joined && this.store.machineRooms(machineId).some(({ id }) => id === roomId);
     const profile = this.store.findProfile(profileId);
@@ -304,9 +323,30 @@ export class BroughtAgents {
     if (workspace === null && !worksInRoomsWorkspaces(profile.harness)) throw new HostProblemError({ code: "agent-cannot-work-in-rooms-workspace" });
     if (this.broughtInto(machineId, roomId).length >= MOST_AGENTS_BROUGHT) throw new HostProblemError({ code: "room-agents-brought-too-many" });
     const name = personName(shownAsWritten(profile.name)) || profile.harness;
-    const brought: BroughtAgentHere = { id: crypto.randomUUID(), machineId, roomId, agentId: null, profileId, workspaceId, othersTasks, conversationId: null };
+    const sharesSteps = workspaceId !== null && shareSteps === true;
+    const brought: BroughtAgentHere = {
+      id: crypto.randomUUID(),
+      machineId,
+      roomId,
+      agentId: null,
+      profileId,
+      workspaceId,
+      othersTasks,
+      ...(sharesSteps && { shareSteps: true }),
+      conversationId: null,
+    };
     this.store.insertBroughtAgentHere(brought);
-    if (!this.machines.send(machineId, { type: "room.bring-agent", requestId: brought.id, roomId, name, harness: profile.harness, worksInRoom: workspace === null })) {
+    if (
+      !this.machines.send(machineId, {
+        type: "room.bring-agent",
+        requestId: brought.id,
+        roomId,
+        name,
+        harness: profile.harness,
+        worksInRoom: workspace === null,
+        ...(sharesSteps && { sharesSteps: true }),
+      })
+    ) {
       this.store.deleteBroughtAgentHere(brought.id);
       throw new HostProblemError({ code: "room-machine-not-answering" });
     }
@@ -314,6 +354,22 @@ export class BroughtAgents {
       const timer = setTimeout(() => this.settleLettingIn(brought.id, { code: "room-machine-not-answering" }), this.lettingInMs);
       this.lettingIn.set(brought.id, { settle: (problem) => (problem ? reject(new HostProblemError(problem)) : resolve()), timer });
     });
+  }
+
+  /** Toggles whether an own-workspace brought agent streams its live steps (thinking, tool titles, intermediate text) into the room. */
+  setShareSteps(broughtId: string, shareSteps: boolean) {
+    const brought = this.store.findBroughtAgentHere(broughtId);
+    if (!brought) throw new HostProblemError({ code: "brought-agent-gone" });
+    if (brought.workspaceId === null) return;
+    if (Boolean(brought.shareSteps) === shareSteps) return;
+    this.store.setBroughtAgentShareSteps(brought.id, shareSteps);
+    if (!shareSteps) this.dropOpenSteps((step) => step.broughtId === brought.id);
+    if (brought.agentId) {
+      const sent = this.machines.send(brought.machineId, { type: "room.set-brought-agent-sharing", roomId: brought.roomId, agentId: brought.agentId, sharesSteps: shareSteps });
+      if (sent) this.pendingSharingSync.delete(brought.id);
+      else this.pendingSharingSync.add(brought.id);
+    }
+    this.publish();
   }
 
   takeOut(broughtId: string) {
@@ -340,6 +396,13 @@ export class BroughtAgents {
   /** The socket to the machine opened: it is told this host takes the tasks of the owner's agents there. */
   connected(machineId: string) {
     this.machines.send(machineId, { type: "room.brought-agents-here" });
+    for (const broughtId of [...this.pendingSharingSync]) {
+      const brought = this.store.findBroughtAgentHere(broughtId);
+      if (!brought || brought.machineId !== machineId || !brought.agentId || brought.workspaceId === null) continue;
+      if (this.machines.send(machineId, { type: "room.set-brought-agent-sharing", roomId: brought.roomId, agentId: brought.agentId, sharesSteps: brought.shareSteps === true })) {
+        this.pendingSharingSync.delete(broughtId);
+      }
+    }
   }
 
   /** The socket to the machine closed, so what it would have answered is not coming. */
@@ -567,26 +630,118 @@ export class BroughtAgents {
 
   turnStarted(conversationId: string, turnSeq: number) {
     this.dropOpenSteps((step) => step.conversationId === conversationId);
+    this.turnActivities.delete(conversationId);
     const task = this.taskStarting(conversationId, turnSeq);
     if (!task) return;
     this.turnsOnTasks.set(conversationId, { taskId: task.id, since: this.now() });
+    this.turnActivities.set(conversationId, {
+      taskId: task.taskId,
+      phase: "thinking",
+      toolCalls: 0,
+      seenTools: new Set(),
+      openTools: new Set(),
+      openPermissions: new Set(),
+      toolSteps: new Map(),
+      lastSent: null,
+    });
     this.tellStarted(task);
   }
 
-  /** Streams thinking and text chunks of an agent working in the room's workspace to the room's machine for its thread. */
+  /**
+   * Always sends privacy-safe coarse progress (phase + tool count) to the room for every brought agent's turn,
+   * and streams detailed steps when working in the room's workspace or when the bringer opted in to share steps.
+   */
   eventAppended(conversationId: string, event: ConversationEvent) {
-    if (event.type !== "acp") return;
     const active = this.activeBroughtTask(conversationId);
-    if (!active || active.brought.workspaceId !== null) return;
-    const { update } = event;
-    if (update.sessionUpdate === "tool_call") {
-      this.closeOpenStep(conversationId);
+    if (!active) return;
+    const activity = this.turnActivityOf(conversationId, active.task.taskId);
+    if (event.type === "permission") {
+      activity.openPermissions.add(event.permissionId);
+      activity.phase = "waiting-for-bringer";
+      this.sendActivity(active.brought, active.task.taskId, activity);
       return;
     }
+    if (event.type === "permission-resolved") {
+      activity.openPermissions.delete(event.permissionId);
+      if (activity.openPermissions.size === 0) {
+        activity.phase = activity.openTools.size > 0 ? "tool" : "thinking";
+      }
+      this.sendActivity(active.brought, active.task.taskId, activity);
+      return;
+    }
+    if (event.type !== "acp") return;
+    const { update } = event;
+    const sharesSteps = active.brought.workspaceId === null || active.brought.shareSteps === true;
+    const streamsOwnTools = active.brought.workspaceId !== null && active.brought.shareSteps === true;
+
+    if (update.sessionUpdate === "tool_call") {
+      if (!activity.seenTools.has(update.toolCallId)) {
+        activity.seenTools.add(update.toolCallId);
+        activity.toolCalls += 1;
+      }
+      const status = toolStepStatusOf(update.status);
+      if (status === "running") activity.openTools.add(update.toolCallId);
+      else activity.openTools.delete(update.toolCallId);
+      if (activity.openPermissions.size === 0) activity.phase = activity.openTools.size > 0 ? "tool" : "thinking";
+      this.sendActivity(active.brought, active.task.taskId, activity);
+      if (!sharesSteps) return;
+      this.closeOpenStep(conversationId);
+      if (streamsOwnTools) {
+        const title = shownAsWritten(typeof update.title === "string" ? update.title : "").slice(0, BROUGHT_TOOL_TITLE_MOST_CHARACTERS) || "Tool";
+        const existing = activity.toolSteps.get(update.toolCallId);
+        const stepId = existing?.stepId ?? crypto.randomUUID();
+        activity.toolSteps.set(update.toolCallId, { stepId, title, status });
+        this.machines.send(active.brought.machineId, {
+          type: "room.brought-step",
+          roomId: active.brought.roomId,
+          agentId: active.brought.agentId!,
+          taskId: active.task.taskId,
+          stepId,
+          kind: "tool",
+          delta: title,
+          status,
+        });
+      }
+      return;
+    }
+
+    if (update.sessionUpdate === "tool_call_update") {
+      const nextStatus = update.status !== undefined ? toolStepStatusOf(update.status) : undefined;
+      if (nextStatus === "done" || nextStatus === "failed") activity.openTools.delete(update.toolCallId);
+      if (activity.openPermissions.size === 0) activity.phase = activity.openTools.size > 0 ? "tool" : "thinking";
+      this.sendActivity(active.brought, active.task.taskId, activity);
+      if (!streamsOwnTools) return;
+      const existing = activity.toolSteps.get(update.toolCallId);
+      if (!existing) return;
+      const updatedTitle = typeof update.title === "string" ? shownAsWritten(update.title).slice(0, BROUGHT_TOOL_TITLE_MOST_CHARACTERS) : "";
+      const nextTitle = updatedTitle || existing.title;
+      const status = nextStatus ?? existing.status;
+      if (nextTitle === existing.title && status === existing.status) return;
+      const delta = nextTitle !== existing.title ? nextTitle : "";
+      existing.title = nextTitle;
+      existing.status = status;
+      this.machines.send(active.brought.machineId, {
+        type: "room.brought-step",
+        roomId: active.brought.roomId,
+        agentId: active.brought.agentId!,
+        taskId: active.task.taskId,
+        stepId: existing.stepId,
+        kind: "tool",
+        delta,
+        status,
+      });
+      return;
+    }
+
     if ((update.sessionUpdate !== "agent_thought_chunk" && update.sessionUpdate !== "agent_message_chunk") || update.content.type !== "text" || isInformational(update._meta)) return;
     const delta = update.content.text;
     if (!delta) return;
-    const kind: BroughtStepKind = update.sessionUpdate === "agent_thought_chunk" ? "thought" : "text";
+    if (activity.openPermissions.size === 0 && activity.openTools.size === 0) {
+      activity.phase = update.sessionUpdate === "agent_thought_chunk" ? "thinking" : "writing";
+      this.sendActivity(active.brought, active.task.taskId, activity);
+    }
+    if (!sharesSteps) return;
+    const kind: Exclude<BroughtStepKind, "tool"> = update.sessionUpdate === "agent_thought_chunk" ? "thought" : "text";
     this.bufferStep(conversationId, active.brought, active.task.taskId, kind, delta);
   }
 
@@ -594,6 +749,7 @@ export class BroughtAgents {
   turnEnded(conversationId: string, turnSeq: number) {
     this.closeOpenStep(conversationId);
     this.turnsOnTasks.delete(conversationId);
+    this.turnActivities.delete(conversationId);
     this.stopWorkspaceCalls((call) => call.conversationId === conversationId);
     this.stopPluginCalls((call) => call.conversationId === conversationId);
     const task = this.taskStarting(conversationId, turnSeq);
@@ -602,7 +758,38 @@ export class BroughtAgents {
     this.finish(task, text, ended);
   }
 
-  private bufferStep(conversationId: string, brought: BroughtAgentHere, taskId: string, kind: BroughtStepKind, delta: string) {
+  private turnActivityOf(conversationId: string, taskId: string): BroughtTurnActivity {
+    const existing = this.turnActivities.get(conversationId);
+    if (existing && existing.taskId === taskId) return existing;
+    const created: BroughtTurnActivity = {
+      taskId,
+      phase: "thinking",
+      toolCalls: 0,
+      seenTools: new Set(),
+      openTools: new Set(),
+      openPermissions: new Set(),
+      toolSteps: new Map(),
+      lastSent: null,
+    };
+    this.turnActivities.set(conversationId, created);
+    return created;
+  }
+
+  private sendActivity(brought: BroughtAgentHere, taskId: string, activity: BroughtTurnActivity) {
+    if (!brought.agentId) return;
+    if (activity.lastSent && activity.lastSent.phase === activity.phase && activity.lastSent.toolCalls === activity.toolCalls) return;
+    activity.lastSent = { phase: activity.phase, toolCalls: activity.toolCalls };
+    this.machines.send(brought.machineId, {
+      type: "room.brought-activity",
+      roomId: brought.roomId,
+      agentId: brought.agentId,
+      taskId,
+      phase: activity.phase,
+      toolCalls: activity.toolCalls,
+    });
+  }
+
+  private bufferStep(conversationId: string, brought: BroughtAgentHere, taskId: string, kind: Exclude<BroughtStepKind, "tool">, delta: string) {
     if (!brought.agentId) return;
     let open = this.openSteps.get(conversationId);
     if (open && (open.kind !== kind || open.taskId !== taskId)) {
@@ -981,6 +1168,7 @@ export class BroughtAgents {
   private forget(brought: BroughtAgentHere) {
     const unanswered = this.store.broughtTasksQueued(brought.id).map(({ id }) => id);
     this.store.deleteBroughtAgentHere(brought.id);
+    this.pendingSharingSync.delete(brought.id);
     this.dropOpenSteps((step) => step.broughtId === brought.id);
     this.endWorkspaceCalls((call) => call.broughtId === brought.id, OUT_OF_THE_ROOM);
     this.endPluginCalls((call) => call.broughtId === brought.id, OUT_OF_THE_ROOM);
@@ -990,6 +1178,7 @@ export class BroughtAgents {
     if (brought.conversationId) {
       const workspaceId = this.store.findConversation(brought.conversationId)?.workspaceId;
       const hadRunningTurn = this.turnsOnTasks.delete(brought.conversationId);
+      this.turnActivities.delete(brought.conversationId);
       this.sessions.dropQueuedBroughtTasks(brought.conversationId, unanswered);
       this.canvas?.withdrawWaitingAsks(brought.conversationId);
       if (hadRunningTurn || this.sessions.broughtTasksInHand(brought.conversationId).length > 0) {

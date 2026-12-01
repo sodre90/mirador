@@ -12,7 +12,9 @@ import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import {
   BROUGHT_STEP_DELTA_MOST_CHARACTERS,
   BROUGHT_STEP_MOST_CHARACTERS,
+  BROUGHT_TOOL_TITLE_MOST_CHARACTERS,
   interleavedThreadActivity,
+  MOST_BROUGHT_ACTIVITY_TOOL_CALLS,
   MOST_BROUGHT_STEPS_KEPT,
   summarizeWorkspaceCalls,
   threadItemsBetween,
@@ -134,11 +136,13 @@ function makeBringerMirador(stepFlushMs = 0) {
     dropQueuedBroughtTasks: () => {},
     broughtTasksInHand: () => [],
   };
+  let connected = true;
   const brought = new BroughtAgents(
     store,
     { broadcast: () => {} },
     {
       send: (_machineId, message) => {
+        if (!connected) return false;
         sent.push(message);
         return true;
       },
@@ -152,8 +156,8 @@ function makeBringerMirador(stepFlushMs = 0) {
     stepFlushMs,
   );
 
-  async function bringAndStartTurn(workspaceId: string | null) {
-    const bringing = brought.bring("ann", "r1", "p1", workspaceId, "any-time");
+  async function bringAndStartTurn(workspaceId: string | null, shareSteps = false) {
+    const bringing = brought.bring("ann", "r1", "p1", workspaceId, "any-time", shareSteps);
     const request = sent.findLast((m) => m.type === "room.bring-agent") as Extract<ClientMessage, { type: "room.bring-agent" }>;
     brought.heard("ann", { type: "room.agent-brought", requestId: request.requestId, personId: "mia", roomId: "r1", agentId: "a1", problem: null } as ServerMessage);
     await bringing;
@@ -171,10 +175,10 @@ function makeBringerMirador(stepFlushMs = 0) {
     const { conversationId, broughtTaskId } = prompts.at(-1)!;
     const { seq } = store.appendEvent(conversationId, { type: "user-message", text: "task", broughtTaskId });
     brought.turnStarted(conversationId, seq);
-    return { conversationId, turnSeq: seq };
+    return { conversationId, turnSeq: seq, broughtId: request.requestId };
   }
 
-  return { store, brought, sent, bringAndStartTurn };
+  return { store, brought, sent, bringAndStartTurn, setConnected: (value: boolean) => (connected = value) };
 }
 
 describe("workspace call summary and thread activity interleaving", () => {
@@ -388,5 +392,149 @@ describe("room host admission, storage, and visibility for brought steps", () =>
       expect(tl.broughtSteps).toEqual([]);
       expect(view(stepMsg, socketOf(nonReader.id))).toEqual([]);
     }
+  });
+});
+
+describe("privacy-safe live activity and opt-in step sharing for own-workspace brought agents", () => {
+  test("bringer always streams coarse live activity (phase, tool count, waiting for bringer) without leaking steps when sharing is off", async () => {
+    const { brought, sent, bringAndStartTurn } = makeBringerMirador(0);
+    const { conversationId, turnSeq } = await bringAndStartTurn("w1", false);
+
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Private thought" } } as never });
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "tc1", title: "Bash: ./secret-load.sh", status: "in_progress" } as never });
+    brought.eventAppended(conversationId, { type: "permission", permissionId: "perm1", toolCall: { toolCallId: "tc1", title: "Bash" } as never, options: [] });
+    brought.eventAppended(conversationId, { type: "permission-resolved", permissionId: "perm1", optionId: "allow" });
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId: "tc1", status: "completed" } as never });
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Loaded clusters." } } as never });
+    brought.turnEnded(conversationId, turnSeq);
+
+    expect(sent.filter((m) => m.type === "room.brought-step")).toEqual([]);
+    const activities = sent
+      .filter((m): m is Extract<ClientMessage, { type: "room.brought-activity" }> => m.type === "room.brought-activity")
+      .map(({ phase, toolCalls }) => ({ phase, toolCalls }));
+    expect(activities).toEqual([
+      { phase: "thinking", toolCalls: 0 },
+      { phase: "tool", toolCalls: 1 },
+      { phase: "waiting-for-bringer", toolCalls: 1 },
+      { phase: "tool", toolCalls: 1 },
+      { phase: "thinking", toolCalls: 1 },
+      { phase: "writing", toolCalls: 1 },
+    ]);
+  });
+
+  test("bringer streams thought, text, and tool title/status steps when sharing is opted in, and toggles sharing live and across reconnect", async () => {
+    const { brought, sent, bringAndStartTurn, setConnected } = makeBringerMirador(0);
+    const { conversationId, turnSeq, broughtId } = await bringAndStartTurn("w1", true);
+
+    const bringReq = sent.find((m): m is Extract<ClientMessage, { type: "room.bring-agent" }> => m.type === "room.bring-agent");
+    expect(bringReq?.sharesSteps).toBe(true);
+
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Checking cluster" } } as never });
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "tc1", title: "Bash", status: "in_progress" } as never });
+    brought.eventAppended(conversationId, {
+      type: "acp",
+      update: { sessionUpdate: "tool_call_update", toolCallId: "tc1", title: "Bash: kubectl apply -f job.yaml", status: "completed" } as never,
+    });
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } } as never });
+
+    const steps = sent.filter((m): m is Extract<ClientMessage, { type: "room.brought-step" }> => m.type === "room.brought-step");
+    expect(steps.map(({ kind, delta, status }) => ({ kind, delta, status }))).toEqual([
+      { kind: "thought", delta: "Checking cluster", status: undefined },
+      { kind: "tool", delta: "Bash", status: "running" },
+      { kind: "tool", delta: "Bash: kubectl apply -f job.yaml", status: "done" },
+      { kind: "text", delta: "Done.", status: undefined },
+    ]);
+    expect(steps[1]!.stepId).toBe(steps[2]!.stepId);
+
+    // Turning sharing off while offline queues sync until reconnect and stops further steps immediately
+    setConnected(false);
+    brought.setShareSteps(broughtId, false);
+    setConnected(true);
+    brought.eventAppended(conversationId, { type: "acp", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Private again" } } as never });
+    expect(sent.filter((m) => m.type === "room.brought-step")).toHaveLength(4);
+
+    brought.connected("ann");
+    expect(sent.findLast((m) => m.type === "room.set-brought-agent-sharing")).toEqual({
+      type: "room.set-brought-agent-sharing",
+      roomId: "r1",
+      agentId: "a1",
+      sharesSteps: false,
+    });
+    brought.turnEnded(conversationId, turnSeq);
+  });
+
+  test("admission checks room.brought-activity, room.set-brought-agent-sharing, and tool step updates", () => {
+    const asRole = (role: "member" | "guest"): PersonInRooms => ({ roleIn: () => role, conversationBehind: () => null });
+    const activity: ClientMessage = { type: "room.brought-activity", roomId: "r1", agentId: "a1", taskId: "t1", phase: "waiting-for-bringer", toolCalls: 3 };
+    expect(admittedFromPerson(activity, asRole("member"))).toEqual(activity);
+    expect(() => admittedFromPerson(activity, asRole("guest"))).toThrow();
+    expect(() => admittedFromPerson({ ...activity, phase: "invalid" as never }, asRole("member"))).toThrow();
+    expect(() => admittedFromPerson({ ...activity, toolCalls: -1 }, asRole("member"))).toThrow();
+    expect(() => admittedFromPerson({ ...activity, toolCalls: MOST_BROUGHT_ACTIVITY_TOOL_CALLS + 1 }, asRole("member"))).toThrow();
+
+    const toggle: ClientMessage = { type: "room.set-brought-agent-sharing", roomId: "r1", agentId: "a1", sharesSteps: true };
+    expect(admittedFromPerson(toggle, asRole("member"))).toEqual(toggle);
+    expect(() => admittedFromPerson(toggle, asRole("guest"))).toThrow();
+
+    const toolStep: ClientMessage = { type: "room.brought-step", roomId: "r1", agentId: "a1", taskId: "t1", stepId: "s1", kind: "tool", delta: "", status: "done" };
+    expect(admittedFromPerson(toolStep, asRole("member"))).toEqual(toolStep);
+    expect(() => admittedFromPerson({ ...toolStep, status: undefined }, asRole("member"))).toThrow();
+    expect(() => admittedFromPerson({ ...toolStep, delta: "x".repeat(BROUGHT_TOOL_TITLE_MOST_CHARACTERS + 1) }, asRole("member"))).toThrow();
+  });
+
+  test("room host tracks live activity for all room members, gates own-workspace steps on sharesSteps, and closes running tool steps on answer", () => {
+    const { store, rooms, ownerId, mia, pat, gus, room, sentToRoom } = makeRoomHost();
+    const ownAgentId = rooms.bringAgent(room.id, mia.id, "Local", "claude", false, false);
+    rooms.write(room.id, ownerId, "@Local (Mia) load data", [ownAgentId], null);
+    const [task] = store.roomBroughtTasksOfAgent(room.id, ownAgentId);
+
+    // Starting the task publishes initial working activity visible to everyone in the room
+    rooms.broughtTaskStarted(mia.id, room.id, ownAgentId, task!.id);
+    const startedActivity = rooms.broughtActivitiesIn(room.id);
+    expect(startedActivity).toHaveLength(1);
+    expect(startedActivity[0]).toMatchObject({ agentId: ownAgentId, phase: "working", toolCalls: 0 });
+    const startedAt = startedActivity[0]!.startedAt;
+
+    rooms.broughtActivity(mia.id, room.id, ownAgentId, task!.id, "waiting-for-bringer", 2);
+    expect(rooms.broughtActivitiesIn(room.id)[0]).toMatchObject({ phase: "waiting-for-bringer", toolCalls: 2, startedAt });
+
+    // Steps are rejected while sharesSteps is false
+    rooms.broughtStep(mia.id, room.id, ownAgentId, task!.id, "st1", "tool", "Bash: load", "running");
+    expect(rooms.broughtStepsIn(room.id)).toEqual([]);
+
+    // Once bringer turns sharing on, steps (including tool title/status updates) are stored and shown
+    rooms.setBroughtAgentSharesSteps(mia.id, room.id, ownAgentId, true);
+    rooms.broughtStep(mia.id, room.id, ownAgentId, task!.id, "st1", "tool", "Bash", "running");
+    rooms.broughtStep(mia.id, room.id, ownAgentId, task!.id, "st1", "tool", "Bash: load.sh", "running");
+    expect(rooms.broughtStepsIn(room.id)).toMatchObject([{ id: "st1", kind: "tool", text: "Bash: load.sh", status: "running" }]);
+
+    // personView exposes broughtActivities to every room member (even members/guests)
+    const view = personView(store);
+    const socketOf = (personId: string): any => ({
+      personId,
+      isOwner: false,
+      carriesAgents: false,
+      roomsShown: new Set([room.id]),
+      roomSubscriptions: new Set([room.id]),
+      subscriptions: new Set(),
+      lowDataSubscriptions: new Set(),
+      agentConversationsShown: new Map(),
+      canvasAssetsOrigin: "",
+    });
+    const activityMsg: ServerMessage = { type: "room.brought-activity-shown", roomId: room.id, agentId: ownAgentId, activity: rooms.broughtActivitiesIn(room.id)[0]! };
+    for (const person of [mia, pat, gus]) {
+      expect(view(activityMsg, socketOf(person.id))).toEqual([activityMsg]);
+    }
+
+    // Answering clears live activity and finishes any still-running tool steps
+    rooms.broughtTaskAnswered(mia.id, room.id, ownAgentId, task!.id, "Loaded!", null);
+    expect(rooms.broughtActivitiesIn(room.id)).toEqual([]);
+    expect(rooms.broughtStepsIn(room.id)).toMatchObject([{ id: "st1", kind: "tool", text: "Bash: load.sh", status: "done" }]);
+    expect(sentToRoom.findLast(({ message }) => message.type === "room.brought-activity-shown")?.message).toEqual({
+      type: "room.brought-activity-shown",
+      roomId: room.id,
+      agentId: ownAgentId,
+      activity: null,
+    });
   });
 });

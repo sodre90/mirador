@@ -32,6 +32,8 @@ export interface BroughtAgentHere {
   /** Null for one that works in the room's workspace, on the room's machine, once someone there allows it. */
   workspaceId: string | null;
   othersTasks: OthersTasks;
+  /** Only when working in one of your own workspaces and you opted in to stream its live steps into the room's thread. */
+  shareSteps?: boolean;
   /** The conversation it works on the room's tasks in, made once the room let it in. */
   conversationId: string | null;
 }

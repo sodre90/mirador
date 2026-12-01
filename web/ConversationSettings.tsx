@@ -1,5 +1,5 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
-import { useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { staysOnItsAgent } from "../shared/agent-moves.ts";
 import { conversationSettingValue, isChoiceSetting, profileSettingWhoseModelsItLists, settingValueFollowingProfile, type PluginChoiceProfileSetting, type PluginProfileSetting } from "../shared/apps.ts";
 import { chosenModel, flatSelectOptions } from "../shared/config-options.ts";
@@ -285,6 +285,7 @@ export function ConversationSettingsPopover({
   sandboxAllowed = null,
   title = words.header.settingsTitle,
   note = words.header.settingsNote,
+  extra,
 }: {
   conversation: Conversation;
   profiles: Profile[];
@@ -294,6 +295,8 @@ export function ConversationSettingsPopover({
   /** Where the conversation stands for something else, such as an agent you brought into a room, what they are the settings of. */
   title?: string;
   note?: string;
+  /** Additional controls shown below the conversation's own controls, e.g. step sharing for a brought agent. */
+  extra?: ReactNode;
 }) {
   if (!settings.placement) return null;
   return (
@@ -305,6 +308,7 @@ export function ConversationSettingsPopover({
           <>
             <ConfigControls conversation={conversation} />
             {!permissionsRuledByRoom(conversation) && <YoloSwitch conversation={conversation} />}
+            {extra}
           </>
         ) : (
           <>
@@ -313,6 +317,7 @@ export function ConversationSettingsPopover({
             <YoloSwitch conversation={conversation} />
             <PluginSettingMenus conversation={conversation} profiles={profiles} sandboxAllowed={sandboxAllowed} />
             <QuestionsMenu conversation={conversation} />
+            {extra}
           </>
         )}
       </div>

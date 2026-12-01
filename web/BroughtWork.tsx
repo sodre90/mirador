@@ -15,10 +15,13 @@ const words = t.rooms;
 
 /** An agent you brought into the room shown, with the conversation it works in on your computer. */
 export interface BroughtHere {
+  broughtId: string;
   conversation: Conversation;
   name: string;
   /** The local workspace name when it works in one of yours; null when it works in the room's workspace. */
   workspaceLabel: string | null;
+  /** Whether an own-workspace brought agent streams its live steps into the room. */
+  shareSteps: boolean;
   opened: OpenConversation | undefined;
   tasks: BroughtTaskWaiting[];
 }
@@ -45,15 +48,17 @@ export function broughtInto(
 ): BroughtHere[] {
   return broughtAgents
     .filter((brought) => brought.machineId === machineId && brought.roomId === roomId)
-    .flatMap(({ profileId, conversationId, workspaceId }) => {
-      const conversation = broughtConversations.find(({ id }) => id === conversationId);
+    .flatMap(({ id, profileId, conversationId, workspaceId, shareSteps }) => {
+      const conversation = broughtConversations.find(({ id: cid }) => cid === conversationId);
       if (!conversation) return [];
-      const workspaceLabel = conversation.worksInRoomsWorkspace ? null : (workspaces.find(({ id }) => id === (workspaceId ?? conversation.workspaceId))?.name ?? null);
+      const workspaceLabel = conversation.worksInRoomsWorkspace ? null : (workspaces.find(({ id: wid }) => wid === (workspaceId ?? conversation.workspaceId))?.name ?? null);
       return [
         {
+          broughtId: id,
           conversation,
-          name: profiles.find(({ id }) => id === profileId)?.name ?? words.agentGone,
+          name: profiles.find(({ id: pid }) => pid === profileId)?.name ?? words.agentGone,
           workspaceLabel,
+          shareSteps: shareSteps === true,
           opened: broughtWork.find((open) => open.conversationId === conversation.id),
           tasks: broughtTasks.filter((task) => task.conversationId === conversation.id),
         },
@@ -88,8 +93,9 @@ const broughtHerePill = ({ conversation, workspaceLabel }: Pick<BroughtHere, "co
 
 function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: BroughtHere; shown: boolean; profiles: Profile[]; dispatch: Dispatch<AppAction> }) {
   const settings = useConversationSettings();
-  const { conversation, name } = agent;
+  const { broughtId, conversation, name, shareSteps } = agent;
   const waits = waitsForYou(agent);
+  const canToggleShareSteps = !conversation.worksInRoomsWorkspace;
   return (
     <span className="brought-agent-controls">
       <ConversationSettingsToggle conversation={conversation} profiles={profiles} settings={settings} />
@@ -98,7 +104,32 @@ function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: Bro
           YOLO
         </span>
       )}
-      <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={true} settings={settings} title={words.settingsOf(name)} note={words.broughtSettingsNote} />
+      {canToggleShareSteps && shareSteps && (
+        <span className="brought-sharing-on" data-hint={words.shareStepsHint}>
+          {words.sharingSteps}
+        </span>
+      )}
+      <ConversationSettingsPopover
+        conversation={conversation}
+        profiles={profiles}
+        begun={true}
+        settings={settings}
+        title={words.settingsOf(name)}
+        note={words.broughtSettingsNote}
+        extra={
+          canToggleShareSteps ? (
+            <label className="config" data-hint={words.shareStepsHint}>
+              <input
+                type="checkbox"
+                aria-label={words.shareStepsInRoom}
+                checked={shareSteps}
+                onChange={(event) => connection.send({ type: "machine.set-brought-agent-sharing", broughtId, shareSteps: event.target.checked })}
+              />
+              {words.shareStepsInRoom}
+            </label>
+          ) : undefined
+        }
+      />
       {broughtHerePill(agent)}
       <button
         type="button"

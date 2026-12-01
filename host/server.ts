@@ -2800,6 +2800,7 @@ export function startServer(services: HostServices) {
           votes: roomQuestions.votesIn(message.roomId),
           workspaceCalls: rooms.workspaceCallsIn(message.roomId),
           broughtSteps: rooms.broughtStepsIn(message.roomId),
+          broughtActivities: rooms.broughtActivitiesIn(message.roomId),
         });
         return reply({ type: "room.presence", roomId: message.roomId, ...roomPresence.presenceIn(message.roomId) });
       }
@@ -2832,19 +2833,24 @@ export function startServer(services: HostServices) {
       case "room.set-brought-agents-follow-permissions":
         return rooms.setBroughtAgentsFollowPermissions(message.roomId, message.follow);
       case "room.bring-agent": {
-        const brought = letAgentIn(message.roomId, socket.data.personId, message.name, message.harness, message.worksInRoom);
+        const brought = letAgentIn(message.roomId, socket.data.personId, message.name, message.harness, message.worksInRoom, message.sharesSteps === true);
         return reply({ type: "room.agent-brought", requestId: message.requestId, personId: socket.data.personId, roomId: message.roomId, ...brought });
       }
       case "room.take-agent-out":
         return rooms.takeAgentOut(message.roomId, message.agentId, socket.data.personId);
+      case "room.set-brought-agent-sharing":
+        return rooms.setBroughtAgentSharesSteps(socket.data.personId, message.roomId, message.agentId, message.sharesSteps);
       case "room.brought-agents-here":
         return rooms.broughtAgentsHere(socket.data);
       case "room.brought-task-started":
         return rooms.broughtTaskStarted(socket.data.personId, message.roomId, message.agentId, message.taskId);
       case "room.brought-task-answered":
         return rooms.broughtTaskAnswered(socket.data.personId, message.roomId, message.agentId, message.taskId, message.text, message.ended);
+      case "room.brought-activity":
+        if (socket.data.carriesAgents) return rooms.broughtActivity(socket.data.personId, message.roomId, message.agentId, message.taskId, message.phase, message.toolCalls);
+        throw new HostProblemError({ code: "room-agent-not-yours" });
       case "room.brought-step":
-        if (socket.data.carriesAgents) return rooms.broughtStep(socket.data.personId, message.roomId, message.agentId, message.taskId, message.stepId, message.kind, message.delta);
+        if (socket.data.carriesAgents) return rooms.broughtStep(socket.data.personId, message.roomId, message.agentId, message.taskId, message.stepId, message.kind, message.delta, message.status);
         throw new HostProblemError({ code: "room-agent-not-yours" });
       case "room.brought-canvas-show":
         if (socket.data.carriesAgents) return rooms.broughtCanvasShow(socket.data.personId, message.roomId, message.agentId, message.taskId, message.itemId, message.title, message.html);
@@ -2876,13 +2882,15 @@ export function startServer(services: HostServices) {
         return notifications.roomRead(message.roomId);
       case "machine.bring-agent":
         return void Promise.resolve()
-          .then(() => broughtAgents.bring(message.machineId, message.roomId, message.profileId, message.workspaceId, message.othersTasks))
+          .then(() => broughtAgents.bring(message.machineId, message.roomId, message.profileId, message.workspaceId, message.othersTasks, message.shareSteps === true))
           .then(
             () => reply({ type: "machine.agent-brought", requestId: message.requestId, problem: null }),
             (error) => reply({ type: "machine.agent-brought", requestId: message.requestId, ...problemFieldsOf(error, errorMessage(error)) }),
           );
       case "machine.take-agent-out":
         return broughtAgents.takeOut(message.broughtId);
+      case "machine.set-brought-agent-sharing":
+        return broughtAgents.setShareSteps(message.broughtId, message.shareSteps);
       case "brought-task.answer":
         return broughtAgents.answer(message.taskId, message.answer);
       default:
@@ -2924,9 +2932,9 @@ export function startServer(services: HostServices) {
   const discardPluginForCommandLine = (request: Bun.BunRequest<"/settings-import/plugins/:offerId">) => answerCommandLine(request, async () => plugins.discard(request.params.offerId));
 
   /** The id the room gives the agent a person brings, or why it keeps it out, which goes back to their Mirador. */
-  function letAgentIn(roomId: string, personId: string, name: string, harness: HarnessId, worksInRoom: boolean): { agentId: string | null; problem: HostProblem | null } {
+  function letAgentIn(roomId: string, personId: string, name: string, harness: HarnessId, worksInRoom: boolean, sharesSteps: boolean): { agentId: string | null; problem: HostProblem | null } {
     try {
-      return { agentId: rooms.bringAgent(roomId, personId, name, harness, worksInRoom), problem: null };
+      return { agentId: rooms.bringAgent(roomId, personId, name, harness, worksInRoom, sharesSteps), problem: null };
     } catch (error) {
       return { agentId: null, problem: error instanceof HostProblemError ? error.problem : { code: "room-agent-not-let-in" } };
     }

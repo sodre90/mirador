@@ -347,7 +347,7 @@ test("brought to take others' tasks any time, the agent answers without a card; 
 
 test("every task Mia's Mirador took is answered, though she takes it out of the queue or her host restarts in the middle of it", async () => {
   const letGo = (name: string) => join(mias.root, name);
-  const working = ann.locator(".room-timeline", { hasText: "Coder (Mia) is working…" });
+  const working = ann.locator(".room-timeline .room-working-line", { hasText: "Coder (Mia)" });
   const timesStarted = () => mias.log.match(/Mirador is running/g)?.length ?? 0;
 
   await test.step("a queued task Mia removes reads as not taken in the room", async () => {
@@ -500,6 +500,77 @@ test("a brought agent's canvas drawings and questions appear on the room's canva
     await expect(annVote.locator(".room-vote-status")).toHaveText("Ann confirmed: Boop");
     await expect(miaVote.locator(".room-vote-status")).toHaveText("Ann confirmed: Boop");
     await expect(answersOfCoder(ann).last().locator(".message.agent")).toContainText("[owner] Ann chose: Boop");
+  });
+});
+
+test("an own-workspace brought agent shows privacy-safe live progress by default and streams live tool steps when its bringer opts in", async () => {
+  const holdPrivate = join(mias.root, "hold-private-tool");
+  const holdShared = join(mias.root, "hold-shared-tool");
+
+  await test.step("with step sharing off, Ann sees live phase, tool count, and waiting-for-Mia status without leaking tool names", async () => {
+    await tagCoder(`HOLDTOOL Load_cluster_data ${holdPrivate} SAY Private load done`);
+    const workingLine = ann.locator(".room-timeline .room-working-line", { hasText: "Coder (Mia)" });
+    await expect(workingLine).toContainText("Coder (Mia) is running a tool…");
+    await expect(workingLine).toContainText("2 tool calls");
+    await expect(workingLine).not.toContainText("Load cluster data");
+
+    await workingLine.getByRole("button", { name: "Open thread" }).click();
+    const thread = ann.locator(".room-thread");
+    await expect(thread.locator(".workspace-access")).toContainText("Works in Mia's workspace");
+    await expect(thread.locator(".workspace-access")).toContainText("Steps stay on Mia's computer");
+    await expect(thread.locator(".room-working-row .working")).toHaveText("Coder (Mia) is running a tool…");
+    await expect(thread.locator(".room-working-row .room-working-progress")).toHaveText("2 tool calls");
+    await expect(thread.locator(".brought-step-tool")).toHaveCount(0);
+
+    writeFileSync(holdPrivate, "");
+    await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Private load done");
+    await thread.getByRole("button", { name: "Close thread" }).click();
+
+    await tagCoder(`ASK ${JSON.stringify([{ kind: "execute", title: "Run secret migration", command: "./migrate.sh" }])}`);
+    await expect(workingLine).toContainText("Coder (Mia) is waiting for Mia's OK…");
+    await workingLine.getByRole("button", { name: "Open thread" }).click();
+    await expect(thread.locator(".room-working-row .working.waiting")).toHaveText("Coder (Mia) is waiting for Mia's OK…");
+    await expect(thread.locator(".room-working-row")).not.toContainText("Run secret migration");
+    await expect(thread.locator(".room-working-row .room-working-elapsed")).toBeVisible();
+    await expect(thread.locator(".brought-step-tool")).toHaveCount(0);
+
+    await joinedCard(mia).click();
+    await waitingStrip(mia).getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(answersOfCoder(ann).last().locator(".message.agent")).toContainText("Run secret migration: allow");
+    await thread.getByRole("button", { name: "Close thread" }).click();
+  });
+
+  await test.step("when Mia turns on live step sharing, Ann sees the live tool steps in the thread", async () => {
+    await invitedBar(mia).locator(".conversation-settings-toggle").click();
+    const settings = mia.getByRole("dialog", { name: "Settings of Coder" });
+    const shareCheckbox = settings.getByLabel("Share live steps in the room");
+    await expect(shareCheckbox).not.toBeChecked();
+    await shareCheckbox.click();
+    await expect(shareCheckbox).toBeChecked();
+    await mia.keyboard.press("Escape");
+    await expect(invitedBar(mia).locator(".brought-sharing-on")).toHaveText("Sharing steps");
+
+    await tagCoder(`HOLDTOOL Load_cluster_data ${holdShared} SAY Shared load done`);
+    const workingLine = ann.locator(".room-timeline .room-working-line", { hasText: "Coder (Mia)" });
+    await expect(workingLine).toContainText("Load cluster data");
+    await workingLine.getByRole("button", { name: "Open thread" }).click();
+
+    const thread = ann.locator(".room-thread");
+    await expect(thread.locator(".workspace-access")).toContainText("Sharing live steps");
+    const runningStep = thread.locator(".brought-step-tool", { hasText: "Load cluster data" });
+    await expect(runningStep).toHaveAttribute("data-state", "running");
+
+    writeFileSync(holdShared, "");
+    await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Shared load done");
+    await expect(runningStep).toHaveAttribute("data-state", "done");
+    await thread.getByRole("button", { name: "Close thread" }).click();
+
+    await invitedBar(mia).locator(".conversation-settings-toggle").click();
+    const shareCheckboxAgain = mia.getByRole("dialog", { name: "Settings of Coder" }).getByLabel("Share live steps in the room");
+    await shareCheckboxAgain.click();
+    await expect(shareCheckboxAgain).not.toBeChecked();
+    await mia.keyboard.press("Escape");
+    await expect(invitedBar(mia).locator(".brought-sharing-on")).toHaveCount(0);
   });
 });
 

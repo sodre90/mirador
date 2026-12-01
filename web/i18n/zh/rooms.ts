@@ -752,6 +752,16 @@ export const rooms: Messages["rooms"] = {
   allItWasSent: "发给它的全部内容",
   broughtStepsOnYourComputer: "它的步骤保留在你的电脑上。",
   showInItsWork: "在“它的工作”中显示",
+  shareStepsInRoom: "在房间里共享实时步骤",
+  shareStepsHint: "向可查看房间 Agent 工作的人员在话题中显示思考过程、工具名称和中间回复。工具输出和文件内容仍保留在你的电脑上。",
+  sharingSteps: "共享步骤中",
+  sharingStepsInThread: "正在共享实时步骤",
+  broughtPhase: {
+    thinking: (agent) => `${agent} 正在思考…`,
+    tool: (agent) => `${agent} 正在运行工具…`,
+    waitingForBringer: (agent, person) => `${agent} 正在等待 ${person} 批准…`,
+    writing: (agent) => `${agent} 正在撰写回复…`,
+  },
   agentCard: {
     runsOn: "运行位置",
     thisComputer: "这台电脑",

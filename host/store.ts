@@ -47,7 +47,7 @@ import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd
 import { isGifContentFilter, isGifProvider, type GifContentFilter, type GifProvider, type GifSearchSettingsRequest, type RecentRoomGif, type RoomGif } from "../shared/room-gifs.ts";
 import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
-import { BROUGHT_STEP_MOST_CHARACTERS, MOST_BROUGHT_STEPS_KEPT, MOST_WORKSPACE_CALLS_KEPT, type BroughtStepKind, type RoomBroughtStep, type RoomWorkspaceAccess, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
+import { BROUGHT_STEP_MOST_CHARACTERS, BROUGHT_TOOL_TITLE_MOST_CHARACTERS, MOST_BROUGHT_STEPS_KEPT, MOST_WORKSPACE_CALLS_KEPT, type BroughtStepKind, type BroughtStepStatus, type RoomBroughtStep, type RoomWorkspaceAccess, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
 import type { RoomMention } from "../shared/room-mentions.ts";
 import type { RoomBallot } from "../shared/room-votes.ts";
 import type { TerminalLayout } from "../shared/terminal-layout.ts";
@@ -407,6 +407,9 @@ const addedColumns = [
   { table: "workspaces", column: "sandbox_file_answers", definition: "TEXT NOT NULL DEFAULT '{}'" },
   { table: "workspaces", column: "sandbox_plugins", definition: "TEXT NOT NULL DEFAULT '[]'" },
   { table: "rooms", column: "brought_agents_follow_permissions", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "room_agents", column: "brought_shares_steps", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "brought_agents", column: "share_steps", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "room_brought_steps", column: "status", definition: "TEXT" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -668,11 +671,21 @@ interface RoomAgentRow {
   brought_harness: HarnessId | null;
   brought_here: number;
   brought_workspace: RoomWorkspaceAccess | null;
+  brought_shares_steps: number;
 }
 
-const broughtOf = ({ brought_by, brought_name, brought_harness, brought_here, brought_workspace }: RoomAgentRow): Pick<RoomAgent, "brought"> =>
+const broughtOf = ({ brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps }: RoomAgentRow): Pick<RoomAgent, "brought"> =>
   brought_by !== null && brought_name !== null && brought_harness !== null
-    ? { brought: { personId: brought_by, name: brought_name, harness: brought_harness, here: brought_here === 1, ...(brought_workspace !== null && { workspace: brought_workspace }) } }
+    ? {
+        brought: {
+          personId: brought_by,
+          name: brought_name,
+          harness: brought_harness,
+          here: brought_here === 1,
+          ...(brought_workspace !== null && { workspace: brought_workspace }),
+          ...(brought_workspace === null && brought_shares_steps === 1 && { sharesSteps: true }),
+        },
+      }
     : {};
 
 /** A task this machine sent an agent a person brought, which its bringer's Mirador has not answered yet. */
@@ -716,7 +729,21 @@ export interface BroughtTask {
 const broughtTaskColumns = "id, machine_id AS machineId, task_id AS taskId, brought_id AS broughtId, state, by_name AS byName, by_role AS byRole, text, at, answer, ended";
 
 const broughtAgentColumns =
-  "id, machine_id AS machineId, room_id AS roomId, agent_id AS agentId, profile_id AS profileId, NULLIF(workspace_id, '') AS workspaceId, others_tasks AS othersTasks, conversation_id AS conversationId";
+  "id, machine_id AS machineId, room_id AS roomId, agent_id AS agentId, profile_id AS profileId, NULLIF(workspace_id, '') AS workspaceId, others_tasks AS othersTasks, share_steps AS shareSteps, conversation_id AS conversationId";
+
+type BroughtAgentHereRow = Omit<BroughtAgentHere, "shareSteps"> & { shareSteps: number };
+
+const toBroughtAgentHere = ({ shareSteps, ...rest }: BroughtAgentHereRow): BroughtAgentHere => ({
+  ...rest,
+  ...(rest.workspaceId !== null && shareSteps === 1 && { shareSteps: true }),
+});
+
+type RoomBroughtStepRow = Omit<RoomBroughtStep, "status"> & { status: BroughtStepStatus | null };
+
+const toRoomBroughtStep = ({ status, ...rest }: RoomBroughtStepRow): RoomBroughtStep => ({
+  ...rest,
+  ...(status !== null && { status }),
+});
 
 interface RoomMessageRow {
   id: string;
@@ -1577,7 +1604,7 @@ export class Store {
     created_at,
   }: RoomRow): Room {
     const agents = this.db
-      .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace FROM room_agents WHERE room_id = ? ORDER BY rowid")
+      .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps FROM room_agents WHERE room_id = ? ORDER BY rowid")
       .all(id) as RoomAgentRow[];
     const people = this.db.query("SELECT person_id, role, name_clash FROM room_people WHERE room_id = ? ORDER BY rowid").all(id) as RoomPersonRow[];
     const customEmojis = this.listRoomCustomEmojis(id);
@@ -1850,10 +1877,17 @@ export class Store {
     this.db.query("UPDATE rooms SET brought_agents_follow_permissions = ? WHERE id = ?").run(follow ? 1 : 0, id);
   }
 
-  addBroughtAgent(roomId: string, agentId: string, { personId, name, harness, workspace }: Omit<BroughtAgent, "here">, here: boolean) {
+  addBroughtAgent(roomId: string, agentId: string, { personId, name, harness, workspace, sharesSteps }: Omit<BroughtAgent, "here">, here: boolean) {
     this.db
-      .query("INSERT INTO room_agents (room_id, profile_id, brought_by, brought_name, brought_harness, brought_here, brought_workspace) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(roomId, agentId, personId, name, harness, here ? 1 : 0, workspace ?? null);
+      .query("INSERT INTO room_agents (room_id, profile_id, brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(roomId, agentId, personId, name, harness, here ? 1 : 0, workspace ?? null, workspace === undefined && sharesSteps === true ? 1 : 0);
+  }
+
+  /** Whether a brought agent working in its bringer's own workspace shares its live steps in the room. */
+  setBroughtAgentSharesSteps(roomId: string, agentId: string, sharesSteps: boolean) {
+    this.db
+      .query("UPDATE room_agents SET brought_shares_steps = ? WHERE room_id = ? AND profile_id = ? AND brought_by IS NOT NULL AND brought_workspace IS NULL")
+      .run(sharesSteps ? 1 : 0, roomId, agentId);
   }
 
   /** Of a brought agent that was brought to work in the room's workspace. */
@@ -1903,37 +1937,57 @@ export class Store {
     this.db.query("UPDATE room_workspace_calls SET state = 'stopped' WHERE state IN ('waiting', 'running')").run();
   }
 
-  /** Inserts a brought agent's streamed step or appends `delta` to an existing one, up to `BROUGHT_STEP_MOST_CHARACTERS`. */
-  upsertBroughtStep(input: { id: string; roomId: string; agentId: string; threadId: string; at: number; kind: BroughtStepKind; delta: string }): RoomBroughtStep | null {
+  /** Inserts a brought agent's streamed step or updates an existing one (appending `delta` for thought/text, or replacing title/status for tool). */
+  upsertBroughtStep(input: { id: string; roomId: string; agentId: string; threadId: string; at: number; kind: BroughtStepKind; delta: string; status?: BroughtStepStatus }): RoomBroughtStep | null {
     return this.db.transaction(() => {
-      const existing = this.db
-        .query("SELECT id, room_id AS roomId, agent_id AS agentId, thread_id AS threadId, at, kind, text FROM room_brought_steps WHERE id = ?")
-        .get(input.id) as RoomBroughtStep | null;
+      const existingRow = this.db
+        .query("SELECT id, room_id AS roomId, agent_id AS agentId, thread_id AS threadId, at, kind, text, status FROM room_brought_steps WHERE id = ?")
+        .get(input.id) as RoomBroughtStepRow | null;
+      const existing = existingRow ? toRoomBroughtStep(existingRow) : null;
       if (existing) {
         if (existing.roomId !== input.roomId || existing.agentId !== input.agentId || existing.threadId !== input.threadId || existing.kind !== input.kind) return null;
+        if (input.kind === "tool") {
+          const text = input.delta ? input.delta.slice(0, BROUGHT_TOOL_TITLE_MOST_CHARACTERS) : existing.text;
+          const status = input.status ?? existing.status ?? "running";
+          if (text === existing.text && status === existing.status) return null;
+          this.db.query("UPDATE room_brought_steps SET text = ?, status = ? WHERE id = ?").run(text, status, input.id);
+          return { ...existing, text, status };
+        }
         if (existing.text.length >= BROUGHT_STEP_MOST_CHARACTERS) return null;
         const text = (existing.text + input.delta).slice(0, BROUGHT_STEP_MOST_CHARACTERS);
         this.db.query("UPDATE room_brought_steps SET text = ? WHERE id = ?").run(text, input.id);
         return { ...existing, text };
       }
-      const text = input.delta.slice(0, BROUGHT_STEP_MOST_CHARACTERS);
+      const isTool = input.kind === "tool";
+      const text = input.delta.slice(0, isTool ? BROUGHT_TOOL_TITLE_MOST_CHARACTERS : BROUGHT_STEP_MOST_CHARACTERS);
+      if (!text) return null;
+      const status: BroughtStepStatus | null = isTool ? (input.status ?? "running") : null;
       this.db
-        .query("INSERT INTO room_brought_steps (id, room_id, agent_id, thread_id, at, kind, text) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(input.id, input.roomId, input.agentId, input.threadId, input.at, input.kind, text);
+        .query("INSERT INTO room_brought_steps (id, room_id, agent_id, thread_id, at, kind, text, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(input.id, input.roomId, input.agentId, input.threadId, input.at, input.kind, text, status);
       this.db
         .query(
           `DELETE FROM room_brought_steps WHERE room_id = ?1 AND agent_id = ?2
            AND id NOT IN (SELECT id FROM room_brought_steps WHERE room_id = ?1 AND agent_id = ?2 ORDER BY at DESC, rowid DESC LIMIT ?3)`,
         )
         .run(input.roomId, input.agentId, MOST_BROUGHT_STEPS_KEPT);
-      return { id: input.id, roomId: input.roomId, agentId: input.agentId, threadId: input.threadId, at: input.at, kind: input.kind, text };
+      return { id: input.id, roomId: input.roomId, agentId: input.agentId, threadId: input.threadId, at: input.at, kind: input.kind, text, ...(status !== null && { status }) };
     })();
   }
 
   listBroughtSteps(roomId: string): RoomBroughtStep[] {
-    return this.db
-      .query("SELECT id, room_id AS roomId, agent_id AS agentId, thread_id AS threadId, at, kind, text FROM room_brought_steps WHERE room_id = ? ORDER BY at, rowid")
-      .all(roomId) as RoomBroughtStep[];
+    const rows = this.db
+      .query("SELECT id, room_id AS roomId, agent_id AS agentId, thread_id AS threadId, at, kind, text, status FROM room_brought_steps WHERE room_id = ? ORDER BY at, rowid")
+      .all(roomId) as RoomBroughtStepRow[];
+    return rows.map(toRoomBroughtStep);
+  }
+
+  /** Marks any still-running tool steps of a brought agent as finished once its turn ends or its bringer disconnects. */
+  finishBroughtToolSteps(roomId: string, agentId: string, status: Exclude<BroughtStepStatus, "running">): RoomBroughtStep[] {
+    const rows = this.db
+      .query("UPDATE room_brought_steps SET status = ? WHERE room_id = ? AND agent_id = ? AND kind = 'tool' AND status = 'running' RETURNING id, room_id AS roomId, agent_id AS agentId, thread_id AS threadId, at, kind, text, status")
+      .all(status, roomId, agentId) as RoomBroughtStepRow[];
+    return rows.map(toRoomBroughtStep);
   }
 
   /** Takes the brought agent out of the room with the tasks it was sent and has not answered. */
@@ -1946,7 +2000,7 @@ export class Store {
 
   /** The brought agent with the id, in whichever room it is. */
   findBroughtAgent(agentId: string): (BroughtAgent & { roomId: string }) | undefined {
-    const row = this.db.query("SELECT room_id, profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace FROM room_agents WHERE profile_id = ? AND brought_by IS NOT NULL").get(agentId) as
+    const row = this.db.query("SELECT room_id, profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps FROM room_agents WHERE profile_id = ? AND brought_by IS NOT NULL").get(agentId) as
       | (RoomAgentRow & { room_id: string })
       | null;
     const brought = row ? broughtOf(row).brought : undefined;
@@ -1992,17 +2046,22 @@ export class Store {
   }
 
   listBroughtAgents(): BroughtAgentHere[] {
-    return this.db.query(`SELECT ${broughtAgentColumns} FROM brought_agents ORDER BY created_at, rowid`).all() as BroughtAgentHere[];
+    return (this.db.query(`SELECT ${broughtAgentColumns} FROM brought_agents ORDER BY created_at, rowid`).all() as BroughtAgentHereRow[]).map(toBroughtAgentHere);
   }
 
   findBroughtAgentHere(id: string): BroughtAgentHere | undefined {
-    return (this.db.query(`SELECT ${broughtAgentColumns} FROM brought_agents WHERE id = ?`).get(id) as BroughtAgentHere | null) ?? undefined;
+    const row = this.db.query(`SELECT ${broughtAgentColumns} FROM brought_agents WHERE id = ?`).get(id) as BroughtAgentHereRow | null;
+    return row ? toBroughtAgentHere(row) : undefined;
   }
 
   insertBroughtAgentHere(agent: BroughtAgentHere) {
     this.db
-      .query("INSERT INTO brought_agents (id, machine_id, room_id, agent_id, profile_id, workspace_id, others_tasks, conversation_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(agent.id, agent.machineId, agent.roomId, agent.agentId, agent.profileId, agent.workspaceId ?? "", agent.othersTasks, agent.conversationId, Date.now());
+      .query("INSERT INTO brought_agents (id, machine_id, room_id, agent_id, profile_id, workspace_id, others_tasks, share_steps, conversation_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(agent.id, agent.machineId, agent.roomId, agent.agentId, agent.profileId, agent.workspaceId ?? "", agent.othersTasks, agent.workspaceId !== null && agent.shareSteps === true ? 1 : 0, agent.conversationId, Date.now());
+  }
+
+  setBroughtAgentShareSteps(id: string, shareSteps: boolean) {
+    this.db.query("UPDATE brought_agents SET share_steps = ? WHERE id = ? AND workspace_id != ''").run(shareSteps ? 1 : 0, id);
   }
 
   /** The room's machine let the agent in under this id. */

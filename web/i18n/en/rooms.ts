@@ -781,6 +781,16 @@ export const rooms = {
   allItWasSent: "All it was sent",
   broughtStepsOnYourComputer: "Its steps stay on your computer.",
   showInItsWork: "Show in Its work",
+  shareStepsInRoom: "Share live steps in the room",
+  shareStepsHint: "Shows thinking, tool names, and intermediate replies in its thread for people who read the room's agents' work. Tool outputs and file contents stay on your computer.",
+  sharingSteps: "Sharing steps",
+  sharingStepsInThread: "Sharing live steps",
+  broughtPhase: {
+    thinking: (agent: string) => `${agent} is thinking…`,
+    tool: (agent: string) => `${agent} is running a tool…`,
+    waitingForBringer: (agent: string, person: string) => `${agent} is waiting for ${person}'s OK…`,
+    writing: (agent: string) => `${agent} is writing a reply…`,
+  },
   agentCard: {
     runsOn: "Runs on",
     thisComputer: "This computer",

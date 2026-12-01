@@ -126,10 +126,17 @@ export const WORKSPACE_ABOUT_KEPT_CHARACTERS = 8_000;
 /** How many of one agent's reads the room keeps, and how many of its changes and commands. */
 export const MOST_WORKSPACE_CALLS_KEPT = 100;
 
-/** A streamed reasoning or assistant text step of an agent someone brought to work in the room's workspace. */
-export type BroughtStepKind = "thought" | "text";
+/** A streamed reasoning, assistant text, or tool call step of an agent someone brought into a room. */
+export type BroughtStepKind = "thought" | "text" | "tool";
 
-export const isBroughtStepKind = (value: unknown): value is BroughtStepKind => value === "thought" || value === "text";
+export const isBroughtStepKind = (value: unknown): value is BroughtStepKind => value === "thought" || value === "text" || value === "tool";
+
+/** Live state of a streamed tool step of a brought agent working in its bringer's own workspace. */
+export type BroughtStepStatus = "running" | "done" | "failed";
+
+export const BROUGHT_STEP_STATUSES: readonly BroughtStepStatus[] = ["running", "done", "failed"];
+
+export const isBroughtStepStatus = (value: unknown): value is BroughtStepStatus => BROUGHT_STEP_STATUSES.includes(value as BroughtStepStatus);
 
 export interface RoomBroughtStep {
   id: string;
@@ -139,13 +146,39 @@ export interface RoomBroughtStep {
   at: number;
   kind: BroughtStepKind;
   text: string;
+  /** Only for `kind === "tool"`: whether the tool call is running, completed, or failed. */
+  status?: BroughtStepStatus;
 }
 
-/** Caps on what a bringer's Mirador streams of an agent working in the room's workspace. */
+/** Coarse, privacy-safe phase of a brought agent's turn under way: leaks no paths, commands, or workspace content. */
+export type BroughtAgentPhase = "working" | "thinking" | "tool" | "waiting-for-bringer" | "writing";
+
+export const BROUGHT_AGENT_PHASES: readonly BroughtAgentPhase[] = ["working", "thinking", "tool", "waiting-for-bringer", "writing"];
+
+export const isBroughtAgentPhase = (value: unknown): value is BroughtAgentPhase => BROUGHT_AGENT_PHASES.includes(value as BroughtAgentPhase);
+
+/** Live progress reported by a brought agent's Mirador while it works on a room task, timestamped on the room host's clock. */
+export interface BroughtAgentActivity {
+  roomId: string;
+  agentId: string;
+  threadId: string;
+  phase: BroughtAgentPhase;
+  /** Tool calls started in this turn so far. */
+  toolCalls: number;
+  /** When the turn started, on the room host's clock. */
+  startedAt: number;
+  /** When the latest activity update arrived, on the room host's clock. */
+  updatedAt: number;
+}
+
+/** Caps on what a bringer's Mirador streams of an agent working in a room. */
 export const BROUGHT_STEP_DELTA_MOST_CHARACTERS = 16_000;
 export const BROUGHT_STEP_MOST_CHARACTERS = 20_000;
+export const BROUGHT_TOOL_TITLE_MOST_CHARACTERS = 500;
 export const MOST_BROUGHT_STEPS_KEPT = 200;
 export const MOST_BROUGHT_STEP_UPDATES_A_MINUTE = 600;
+export const MOST_BROUGHT_ACTIVITY_UPDATES_A_MINUTE = 120;
+export const MOST_BROUGHT_ACTIVITY_TOOL_CALLS = 10_000;
 
 /** A chronological item in a brought agent's room thread: either a streamed step or a workspace call on the room's machine. */
 export type ThreadActivityItem =

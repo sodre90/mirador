@@ -35,6 +35,8 @@ export interface BroughtAgent {
   here: boolean;
   /** Only on one brought to work in the room's workspace, here on the room's machine, with nothing of its bringer's: whether it may. */
   workspace?: RoomWorkspaceAccess;
+  /** Only on one working in its bringer's own workspace when its bringer opted in to stream its live steps into the room's thread. */
+  sharesSteps?: boolean;
 }
 
 /** How many agents one person may bring into one room. */

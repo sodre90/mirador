@@ -10,7 +10,16 @@ import { harnessIds } from "../shared/model.ts";
 import { LONGEST_PERSON_NAME } from "../shared/person-names.ts";
 import { MOST_OWN_ANSWER_CHARACTERS } from "../shared/room-votes.ts";
 import { isRoomApprovalAnswer } from "../shared/room-permissions.ts";
-import { BROUGHT_STEP_DELTA_MOST_CHARACTERS, isBroughtStepKind, isRoomWorkspaceAnswer, workspaceCallIn } from "../shared/room-workspace.ts";
+import {
+  BROUGHT_STEP_DELTA_MOST_CHARACTERS,
+  BROUGHT_TOOL_TITLE_MOST_CHARACTERS,
+  isBroughtAgentPhase,
+  isBroughtStepKind,
+  isBroughtStepStatus,
+  isRoomWorkspaceAnswer,
+  MOST_BROUGHT_ACTIVITY_TOOL_CALLS,
+  workspaceCallIn,
+} from "../shared/room-workspace.ts";
 import { approvesAs, asksAgentsAs, isBroughtAnswerEnd, mayWriteAs, ROOM_MESSAGE_MOST_CHARACTERS, type RoomRole } from "../shared/rooms.ts";
 import { isRoomGif } from "../shared/room-gifs.ts";
 import { MAX_REACTION_EMOJI_LENGTH } from "../shared/emojis.ts";
@@ -349,6 +358,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "machine.dismiss-knock": OWNER_ONLY,
   "machine.bring-agent": OWNER_ONLY,
   "machine.take-agent-out": OWNER_ONLY,
+  "machine.set-brought-agent-sharing": OWNER_ONLY,
   "brought-task.answer": OWNER_ONLY,
   "search": OWNER_ONLY,
   "room.create": OWNER_ONLY,
@@ -444,13 +454,16 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "room.set-members-bring-agents": OWNER_ONLY,
   "room.set-brought-agents-follow-permissions": OWNER_ONLY,
   /** Whether the person is in the room, that only a member brings one, never a guest, while the room lets them, and how many, the room's host checks and answers. */
-  "room.bring-agent": ({ requestId, roomId, name, harness, worksInRoom }) => {
-    if (!isRequestId(requestId) || !isRoomId(roomId) || typeof name !== "string" || name.length > MOST_AGENT_NAME_SENT || !harnessIds.includes(harness) || typeof worksInRoom !== "boolean") throw unreadable();
+  "room.bring-agent": ({ requestId, roomId, name, harness, worksInRoom, sharesSteps }) => {
+    if (!isRequestId(requestId) || !isRoomId(roomId) || typeof name !== "string" || name.length > MOST_AGENT_NAME_SENT || !harnessIds.includes(harness) || typeof worksInRoom !== "boolean" || (sharesSteps !== undefined && typeof sharesSteps !== "boolean")) throw unreadable();
   },
   /** Whose agent it is, the room's host checks: a person takes out only the agents they brought. */
   "room.take-agent-out": ({ roomId, agentId }, person) => {
     if (!isRoomId(agentId)) throw unreadable();
     void roleOf(person, roomId);
+  },
+  "room.set-brought-agent-sharing": ({ roomId, agentId, sharesSteps }, person) => {
+    if (!isRoomId(agentId) || typeof sharesSteps !== "boolean" || !asksAgentsAs(roleOf(person, roomId))) throw unreadable();
   },
   "room.brought-agents-here": (message) => {
     if (Object.keys(message).length !== 1) throw unreadable();
@@ -465,9 +478,18 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (typeof message.text !== "string" || message.text.length > MOST_ANSWER_SENT || !(message.ended === null || isBroughtAnswerEnd(message.ended))) throw unreadable();
     void roleOf(person, message.roomId);
   },
-  "room.brought-step": ({ roomId, agentId, taskId, stepId, kind, delta }, person) => {
+  "room.brought-activity": ({ roomId, agentId, taskId, phase, toolCalls }, person) => {
     assertTaskNamed({ agentId, taskId });
-    if (!isRoomId(stepId) || !isBroughtStepKind(kind) || typeof delta !== "string" || delta.length === 0 || delta.length > BROUGHT_STEP_DELTA_MOST_CHARACTERS || !asksAgentsAs(roleOf(person, roomId))) throw unreadable();
+    if (!isBroughtAgentPhase(phase) || !Number.isSafeInteger(toolCalls) || toolCalls < 0 || toolCalls > MOST_BROUGHT_ACTIVITY_TOOL_CALLS || !asksAgentsAs(roleOf(person, roomId))) throw unreadable();
+  },
+  "room.brought-step": ({ roomId, agentId, taskId, stepId, kind, delta, status }, person) => {
+    assertTaskNamed({ agentId, taskId });
+    if (!isRoomId(stepId) || !isBroughtStepKind(kind) || typeof delta !== "string" || (status !== undefined && !isBroughtStepStatus(status)) || !asksAgentsAs(roleOf(person, roomId))) throw unreadable();
+    if (kind === "tool") {
+      if (delta.length > BROUGHT_TOOL_TITLE_MOST_CHARACTERS || (delta.length === 0 && status === undefined)) throw unreadable();
+    } else if (delta.length === 0 || delta.length > BROUGHT_STEP_DELTA_MOST_CHARACTERS) {
+      throw unreadable();
+    }
   },
   "room.brought-canvas-show": ({ type, roomId, agentId, taskId, itemId, title, html }, person) => {
     assertTaskNamed({ agentId, taskId });
