@@ -66,10 +66,19 @@ const refusal = (text: string): WorkspaceCallResult => ({ done: false, text });
 const namedIn = (call: WorkspaceCall): WorkspaceCallNamed => ({ kind: call.kind, about: call.kind === "run" ? commandShown(call.command) : everyCharacterShown(call.path) });
 
 /**
- * Every edit and command asks, whatever the room's preset lets its own agents do: no model need be behind it. A read asks
- * only where everything does. In the room's sandbox nothing asks where its owner lets agents work freely there.
+ * Whether a brought agent's workspace call waits for an approver first. In the room's sandbox nothing asks where its
+ * owner lets agents work freely there. Otherwise, every edit and command asks unless the room's owner chose for brought
+ * agents to follow this room's permissions, in which case edits and writes go through under work-freely and commands too
+ * under never-asks. A read asks only where everything does.
  */
-const asksFirst = (call: WorkspaceCall, { permissions, sandbox }: Room) => !(sandbox.on && sandbox.workFreely) && (call.kind !== "read" || permissions === "ask-everything");
+function asksFirst(call: WorkspaceCall, { permissions, sandbox, broughtAgentsFollowPermissions }: Room) {
+  if (sandbox.on && sandbox.workFreely) return false;
+  if (permissions === "ask-everything") return true;
+  if (call.kind === "read") return false;
+  if (!broughtAgentsFollowPermissions) return true;
+  if (permissions === "never-asks") return false;
+  return !(permissions === "work-freely" && (call.kind === "edit" || call.kind === "write"));
+}
 
 const readsAskFirst = ({ permissions, sandbox }: Room) => !(sandbox.on && sandbox.workFreely) && permissions === "ask-everything";
 

@@ -6,7 +6,7 @@ import { chosenModel, flatSelectOptions } from "../shared/config-options.ts";
 import { nameWithPrice } from "./model-names.ts";
 import { harnessLabels, worksForARoom, type AskMode, type Conversation, type Profile } from "../shared/model.ts";
 import { agentBesideProfile } from "../shared/profile-label.ts";
-import { offeredConfigOption } from "../shared/room-permissions.ts";
+import { offeredConfigOption, permissionsRuledByRoom } from "../shared/room-permissions.ts";
 import { placedBelowOnItsSide, useClosing } from "./BarMenu.tsx";
 import { choiceGroups } from "./choices.ts";
 import { connection } from "./connection.ts";
@@ -300,7 +300,10 @@ export function ConversationSettingsPopover({
       <p className="conversation-settings-note">{note}</p>
       <div className="controls">
         {worksForARoom(conversation) ? (
-          <ConfigControls conversation={conversation} />
+          <>
+            <ConfigControls conversation={conversation} />
+            {!permissionsRuledByRoom(conversation) && <YoloSwitch conversation={conversation} />}
+          </>
         ) : (
           <>
             <ProfilePicker conversation={conversation} profiles={profiles} begun={begun} />

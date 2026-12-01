@@ -240,16 +240,18 @@ describe("the session of an agent that works in a room's workspace", () => {
   });
 });
 
-test("a fork and a side chat of the conversation of an agent brought to work in your own workspace are kept to asking as it is", async () => {
+test("a fork of an agent brought to work in your own workspace inherits its YOLO setting, while its read-only side chat stays off", async () => {
   const { conversations, withItsAgent, store, prompts } = heldToTheRoomsWorkspace();
   const brought = withItsAgent(() => conversations.createBroughtIntoRoom("own", { harness: "claude", profileId: "p1" }, "Garden", false));
+  expect(brought.bypassPermissions).toBe(true);
   await conversations.send(brought.id, "the room's words", []);
   await until(() => prompts.length === 1 && conversations.get(brought.id).status === "idle");
   store.appendEvent(brought.id, { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" }, messageId: "m1" } as never });
 
   const fork = withItsAgent(() => conversations.fork(brought.id));
   const sideChat = withItsAgent(() => conversations.startSideChat(fork.id, "Why"));
-  for (const each of [fork, sideChat]) expect(store.findConversation(each.id)).toMatchObject({ broughtIntoRoom: true, bypassPermissions: false });
+  expect(store.findConversation(fork.id)).toMatchObject({ broughtIntoRoom: true, bypassPermissions: true });
+  expect(store.findConversation(sideChat.id)).toMatchObject({ broughtIntoRoom: true, bypassPermissions: false });
   expect(fork.worksInRoomsWorkspace).toBeUndefined();
   await conversations.shutdown();
 });

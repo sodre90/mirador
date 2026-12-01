@@ -280,6 +280,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.mute": true,
   "room.leave": true,
   "room.set-members-bring-agents": true,
+  "room.set-brought-agents-follow-permissions": true,
   "room.bring-agent": true,
   "room.take-agent-out": true,
   "room.brought-agents-here": true,

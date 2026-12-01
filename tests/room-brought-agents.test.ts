@@ -528,6 +528,7 @@ describe("what a person's Mirador may send about the agents they brought", () =>
 
   test("never what only the owner of this machine does with agents", () => {
     expect(admitted({ type: "room.set-members-bring-agents", roomId: "r1", allowed: true })).not.toBeNull();
+    expect(admitted({ type: "room.set-brought-agents-follow-permissions", roomId: "r1", follow: true })).not.toBeNull();
     expect(admitted({ type: "machine.bring-agent", requestId: "q", machineId: "m", roomId: "r1", profileId: "p", workspaceId: "w", othersTasks: "any-time" })).not.toBeNull();
     expect(admitted({ type: "brought-task.answer", taskId: "t", answer: "allow" })).not.toBeNull();
   });

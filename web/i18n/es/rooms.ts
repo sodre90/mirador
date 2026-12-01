@@ -148,6 +148,9 @@ export const rooms: Messages["rooms"] = {
   presetsAsideInSandbox: "Los agentes del sandbox trabajan libremente dentro, elijas lo que elijas aquí.",
   permissionsHint:
     "Salvo que los agentes no pregunten nunca, leer fuera del espacio de trabajo, una lectura o búsqueda que no nombra ningún archivo y los datos propios de Mirador siempre preguntan. Se aplica desde la siguiente solicitud de los agentes, aunque un perfil tenga YOLO activado. Un agente que ejecuta sus herramientas sin preguntar, como pi y opencode por defecto, o Codex al leer, no queda sujeto a ello.",
+  broughtAgentsFollowPermissions: "Los agentes traídos en el espacio de trabajo siguen los permisos de esta sala",
+  broughtAgentsFollowPermissionsHint:
+    "Desactivado por defecto: las ediciones y comandos de los agentes que otros trajeron al espacio de trabajo de esta sala preguntan antes, incluso con “Trabajar libremente” o “No preguntar nunca”. Activado, siguen la opción de arriba: las ediciones pasan con “Trabajar libremente” y los comandos también con “No preguntar nunca”.",
   approvalsWaiting: "Solicitudes en espera de aprobación",
   asks: (agent) => `${agent} pide`,
   approvalTask: (person, role, text) => `Tarea de ${person} (${role}): “${text}”`,
@@ -648,10 +651,10 @@ export const rooms: Messages["rooms"] = {
   othersTasks: "Cuando otros le den una tarea",
   othersTasksChoices: { "after-ok": "Solo con mi visto bueno", "any-time": "En cualquier momento" },
   bringMeaning: [
-    "El agente trabaja aquí, en este equipo, en el espacio de trabajo que elijas, con los permisos de su perfil: sus herramientas te preguntan como siempre, aunque leer archivos de ese espacio de trabajo suele hacerse sin preguntar. Recibe los valores de su perfil y tus ajustes del agente como tus otras conversaciones, pero nunca YOLO ni un modo que no pregunte.",
+    "El agente trabaja aquí, en este equipo, en el espacio de trabajo que elijas, con los permisos de su perfil: sus herramientas te preguntan como siempre, aunque leer archivos de ese espacio de trabajo suele hacerse sin preguntar. Recibe los valores, el modo, el ajuste YOLO de su perfil y tus ajustes del agente como tus otras conversaciones, y puedes cambiarlos en cualquier momento en sus ajustes sobre la sala.",
     "Sus pasos se quedan en este equipo, en Su trabajo junto a la sala. Sus respuestas finales, páginas del lienzo y preguntas van a la sala.",
     "Con “Solo con mi visto bueno”, una tarea de cualquier otra persona espera hasta que la permitas. Tus propias tareas empiezan enseguida.",
-    "La máquina de la sala dice quién escribió cada tarea. Su dueño podría hacer pasar una tarea por tuya, y empezaría sin tu visto bueno; tus ajustes de permisos siguen preguntando antes de usar sus herramientas.",
+    "La máquina de la sala dice quién escribió cada tarea. Su dueño podría hacer pasar una tarea por tuya, y empezaría sin tu visto bueno; tus ajustes de permisos gobiernan sus herramientas.",
   ],
   roomsWorkspaceOf: (machine) => `El espacio de trabajo de la sala, en ${machine}`,
   roomsWorkspaceShort: "espacio de trabajo de la sala",

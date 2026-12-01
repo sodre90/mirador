@@ -24,8 +24,7 @@ export const isPermissionPreset = (value: unknown): value is PermissionPreset =>
  * the folder through (Claude Code's its filesystem commands there too); Codex's read-only mode sandboxes commands to
  * reading and asks before edits, and its workspace mode lets edits and sandboxed commands inside the folder through. The
  * other agents have no mode for it: what they ask, the host answers by the tool's kind. Never asking takes working
- * freely's mode, and the host answers all the agent still asks; none of the modes that skip asking, so a brought agent's
- * profile mode is judged by these alone.
+ * freely's mode, and the host answers all the agent still asks.
  */
 const presetModes: Record<HarnessId, Record<PermissionPreset, string> | null> = {
   claude: { "ask-everything": "default", "read-freely": "default", "work-freely": "acceptEdits", "never-asks": "acceptEdits" },
@@ -39,55 +38,31 @@ const presetModes: Record<HarnessId, Record<PermissionPreset, string> | null> = 
 /** The mode a room's conversation on this agent runs in; null where the agent has none for the preset, and keeps its profile's. */
 export const presetModeOf = (harness: HarnessId, preset: PermissionPreset) => presetModes[harness]?.[preset] ?? null;
 
-/**
- * The mode of an agent brought into someone else's room, whose text it works on and which it asks as usual: its profile's
- * where that is one of the modes a room's preset runs that agent in, otherwise the one that asks before edits and commands
- * alike, as the agent's own default, or what the user's own settings start it in, may not ask. An agent with no modes for
- * a room's presets keeps its profile's.
- */
-export const askingModeOf = (harness: HarnessId, mode: string | undefined | null) => {
-  const asking = presetModes[harness];
-  if (!asking) return mode ?? undefined;
-  return mode && Object.values(asking).includes(mode) ? mode : asking["ask-everything"];
-};
-
 /** The agent's own mode that asks before edits and commands alike; null for an agent with no modes for a room's presets. */
 export const askingDefaultModeOf = (harness: HarnessId) => presetModes[harness]?.["ask-everything"] ?? null;
 
-/** Whether the mode is one a room's presets run that agent in, or any where the agent has none. */
-export const isAskingMode = (harness: HarnessId, mode: string) => {
-  const asking = presetModes[harness];
-  return !asking || Object.values(asking).includes(mode);
-};
+/** Whether a conversation's permissions are ruled by a room rather than its own YOLO switch: a room's own agent, or a brought agent working in the room's workspace. */
+export const permissionsRuledByRoom = ({ roomId, worksInRoomsWorkspace }: Pick<Conversation, "roomId" | "worksInRoomsWorkspace">) =>
+  roomId !== undefined || worksInRoomsWorkspace === true;
 
 type ModeRuled = Pick<Conversation, "harness" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "sideChatOf" | "sideChatMayChangeFiles">;
 
 /**
  * Whether the conversation may be switched to this mode: a side chat held to reading only to its agent's read-only mode,
- * where the agent has one, and a brought agent's conversation only as `allowsBroughtMode` says.
+ * where the agent has one, and a brought agent working in the room's workspace only to its agent's asking default.
  */
 export function allowsMode(conversation: ModeRuled, mode: string): boolean {
   const readOnlyMode = sideChatModeOf(conversation.harness);
   if (isSideChat(conversation) && !conversation.sideChatMayChangeFiles && readOnlyMode !== null) return mode === readOnlyMode;
-  return allowsBroughtMode(conversation, mode);
+  if (!conversation.worksInRoomsWorkspace) return true;
+  const only = askingDefaultModeOf(conversation.harness);
+  return only === null || mode === only;
 }
 
 /**
- * Whether a brought agent's conversation may be switched to this mode: only the asking default for one working in the
- * room's workspace, and any mode a room's preset runs the agent in for one working in the bringer's workspace.
- */
-function allowsBroughtMode(conversation: Pick<Conversation, "harness" | "broughtIntoRoom" | "worksInRoomsWorkspace">, mode: string): boolean {
-  if (!conversation.broughtIntoRoom) return true;
-  if (conversation.worksInRoomsWorkspace) {
-    const only = askingDefaultModeOf(conversation.harness);
-    return only === null || mode === only;
-  }
-  return isAskingMode(conversation.harness, mode);
-}
-
-/**
- * A config option as the conversation's settings offer it: the Mode picker of a brought agent or of a side chat held to
- * reading lists only modes it may run in, keeping the current one if the agent reported another.
+ * A config option as the conversation's settings offer it: the Mode picker of a brought agent working in the room's
+ * workspace or of a side chat held to reading lists only modes it may run in, keeping the current one if the agent
+ * reported another.
  */
 export function offeredConfigOption(conversation: ModeRuled, option: SessionConfigOption): SessionConfigOption {
   if (option.category !== "mode" || option.type !== "select") return option;

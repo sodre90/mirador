@@ -9,7 +9,7 @@ import { Hub } from "../host/hub.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
 import { Store } from "../host/store.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
-import { allowsMode, askingModeOf, offeredConfigOption } from "../shared/room-permissions.ts";
+import { allowsMode, offeredConfigOption } from "../shared/room-permissions.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "room-preset-modes-"));
@@ -62,7 +62,7 @@ test("a room's agent runs in its preset's mode, not its profile's, ignores its p
   mkdirSync(project);
   store.saveProfile({ id: "p1", name: "p", harness: "codex", environment: "", prelaunch: "", model: null, mode: "agent-full-access", effort: null, bypassPermissions: true, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
   store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "codex", profileId: "p1" }, createdAt: 1 });
-  store.insertRoom({ id: "r1", name: "Room", workspaceId: "w1", agents: [{ profileId: "p1", conversationId: null, answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
+  store.insertRoom({ id: "r1", name: "Room", workspaceId: "w1", agents: [{ profileId: "p1", conversationId: null, answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, broughtAgentsFollowPermissions: false, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
   const conversations = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
   const { agent, promptedIn } = codexAgent();
   const inRoom = conversations.startInRoom("r1", "w1", { harness: "codex", profileId: "p1" }, "Room: p");
@@ -125,7 +125,7 @@ test("a room's agent opens its session on the model and effort chosen for it in 
   mkdirSync(project);
   store.saveProfile({ id: "p1", name: "p", harness: "codex", environment: "", prelaunch: "", model: "haiku", mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
   store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "codex", profileId: "p1" }, createdAt: 1 });
-  store.insertRoom({ id: "r1", name: "Room", workspaceId: "w1", agents: [{ profileId: "p1", conversationId: null, answering: null, model: "opus", effort: "high", variables: {}, wholeHostEnvironment: false }], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
+  store.insertRoom({ id: "r1", name: "Room", workspaceId: "w1", agents: [{ profileId: "p1", conversationId: null, answering: null, model: "opus", effort: "high", variables: {}, wholeHostEnvironment: false }], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, broughtAgentsFollowPermissions: false, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
   const conversations = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
   const { agent, promptedOn } = agentWithModels();
   const inRoom = conversations.startInRoom("r1", "w1", { harness: "codex", profileId: "p1" }, "Room: p");
@@ -143,11 +143,10 @@ test("a room's agent opens its session on the model and effort chosen for it in 
 });
 
 test.each([
-  { profile: "never asks", mode: "agent-full-access", opensIn: "agent", asksIn: "read-only" },
-  { profile: "names no mode, while its user's settings start it in one that never asks", mode: null, opensIn: "agent-full-access", asksIn: "read-only" },
-  { profile: "names no mode, while the agent's own default leaves the asking to itself", mode: null, opensIn: "agent", asksIn: "read-only" },
-  { profile: "names a mode that still asks", mode: "workspace-write", opensIn: "agent-full-access", asksIn: "workspace-write" },
-])("an agent brought into someone else's room, whose profile $profile, goes out in $asksIn and never on YOLO", async ({ mode, opensIn, asksIn }) => {
+  { profile: "never asks", mode: "agent-full-access", opensIn: "agent", expected: "agent-full-access" },
+  { profile: "names no mode, while its user's settings start it in one that never asks", mode: null, opensIn: "agent-full-access", expected: "agent-full-access" },
+  { profile: "names a mode that still asks", mode: "workspace-write", opensIn: "agent-full-access", expected: "workspace-write" },
+])("an agent brought to work in the bringer's workspace, whose profile $profile, inherits its profile's mode ($expected) and YOLO", async ({ mode, opensIn, expected }) => {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
   mkdirSync(project);
@@ -161,32 +160,24 @@ test.each([
   const brought = conversations.createBroughtIntoRoom("w1", { harness: "codex", profileId: "p1" }, "Garden · Ann's machine", false);
   withSessions.ensureSession = ensureSession;
   (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(agentProcessKey(store.findProfile("p1")!, brought, false), agent);
+  expect(conversations.get(brought.id).bypassPermissions).toBe(true);
+  conversations.setBypassPermissions(brought.id, false);
   expect(conversations.get(brought.id).bypassPermissions).toBe(false);
-  expect(() => conversations.setBypassPermissions(brought.id, true)).toThrow();
+  conversations.setBypassPermissions(brought.id, true);
+  expect(conversations.get(brought.id).bypassPermissions).toBe(true);
 
   await conversations.send(brought.id, "first", []);
   await until(() => promptedIn.length === 1);
 
-  expect(promptedIn).toEqual([asksIn]);
+  expect(promptedIn).toEqual([expected]);
 });
 
-test("a profile's mode that still asks is kept for a brought agent; one that never asks, or none, gives way to the mode that asks", () => {
-  expect(askingModeOf("claude", "acceptEdits")).toBe("acceptEdits");
-  expect(askingModeOf("claude", "default")).toBe("default");
-  expect(askingModeOf("claude", "bypassPermissions")).toBe("default");
-  expect(askingModeOf("claude", null)).toBe("default");
-  expect(askingModeOf("codex", "workspace-write")).toBe("workspace-write");
-  expect(askingModeOf("codex", "agent-full-access")).toBe("read-only");
-  expect(askingModeOf("opencode", "build")).toBe("build");
-  expect(askingModeOf("opencode", null)).toBeUndefined();
-});
-
-test("a brought agent's conversation refuses switching to a mode that never asks, and its Mode picker leaves those modes out", async () => {
+test("a brought agent in the bringer's workspace may switch to any mode including bypass; one in the room's workspace stays on the asking default and never YOLO", async () => {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
   mkdirSync(project);
   store.saveProfile({ id: "p1", name: "p", harness: "codex", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
-  store.saveProfile({ id: "p2", name: "c", harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
+  store.saveProfile({ id: "p2", name: "c", harness: "claude", environment: "", prelaunch: "", model: null, mode: "bypassPermissions", effort: null, bypassPermissions: true, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
   store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "codex", profileId: "p1" }, createdAt: 1 });
   const conversations = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
   const { agent, promptedIn } = codexAgent("agent");
@@ -201,14 +192,15 @@ test("a brought agent's conversation refuses switching to a mode that never asks
   processes.set(agentProcessKey(store.findProfile("p1")!, brought, false), agent);
   processes.set(agentProcessKey(store.findProfile("p2")!, inRooms, false), claude.agent);
 
-  await expect(conversations.setConfigOption(brought.id, "mode", "agent-full-access")).rejects.toThrow("A conversation that works for a room always asks.");
-  await expect(conversations.setConfigOption(brought.id, "mode", "agent")).rejects.toThrow("A conversation that works for a room always asks.");
-  await conversations.setConfigOption(brought.id, "mode", "workspace-write");
+  await conversations.setConfigOption(brought.id, "mode", "agent-full-access");
   await conversations.send(brought.id, "first", []);
   await until(() => promptedIn.length === 1);
-  expect(promptedIn).toEqual(["workspace-write"]);
+  expect(promptedIn).toEqual(["agent-full-access"]);
 
+  expect(conversations.get(inRooms.id).bypassPermissions).toBe(false);
+  expect(() => conversations.setBypassPermissions(inRooms.id, true)).toThrow("A conversation that works for a room always asks.");
   await expect(conversations.setConfigOption(inRooms.id, "mode", "acceptEdits")).rejects.toThrow("A conversation that works for a room always asks.");
+  await expect(conversations.setConfigOption(inRooms.id, "mode", "bypassPermissions")).rejects.toThrow("A conversation that works for a room always asks.");
   await conversations.setConfigOption(inRooms.id, "mode", "default");
 
   const claudeModes: SessionConfigOption = {
@@ -220,7 +212,7 @@ test("a brought agent's conversation refuses switching to a mode that never asks
     options: ["default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"].map((value) => ({ value, name: value })),
   };
   const valuesOf = (option: SessionConfigOption) => (option.type === "select" ? option.options.map((entry) => ("value" in entry ? entry.value : "")) : []);
-  expect(valuesOf(offeredConfigOption({ harness: "claude", broughtIntoRoom: true }, claudeModes))).toEqual(["default", "acceptEdits"]);
+  expect(valuesOf(offeredConfigOption({ harness: "claude", broughtIntoRoom: true }, claudeModes))).toEqual(["default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"]);
   expect(valuesOf(offeredConfigOption({ harness: "claude", broughtIntoRoom: true, worksInRoomsWorkspace: true }, claudeModes))).toEqual(["default"]);
   expect(valuesOf(offeredConfigOption({ harness: "claude" }, claudeModes))).toEqual(["default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"]);
   expect(allowsMode({ harness: "claude", broughtIntoRoom: true, sideChatOf: "parent" }, "plan")).toBe(true);

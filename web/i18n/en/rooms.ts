@@ -159,6 +159,9 @@ export const rooms = {
   presetsAsideInSandbox: "Agents in the sandbox work freely there, whatever is chosen here.",
   permissionsHint:
     "Reading outside the workspace, a read or search that names no file, and Mirador's own data always ask, except under “Never ask”. Applies from the agents' next request on, even where a profile is set to YOLO. An agent that runs its tools without asking, as pi and opencode do by default and Codex does when it reads, isn't held to it.",
+  broughtAgentsFollowPermissions: "Brought agents in the workspace follow this room's permissions",
+  broughtAgentsFollowPermissionsHint:
+    "Off by default: edits and commands from agents others brought into this room's workspace ask first, even under “Work freely” or “Never ask”. Turned on, they follow the choice above — edits go through under “Work freely”, and commands too under “Never ask”.",
   approvalsWaiting: "Requests waiting for approval",
   asks: (agent: string) => `${agent} asks`,
   approvalTask: (person: string, role: string, text: string) => `Task of ${person} (${role}): “${text}”`,
@@ -661,10 +664,10 @@ export const rooms = {
   othersTasks: "When others give it a task",
   othersTasksChoices: { "after-ok": "Only after my OK", "any-time": "Any time" } satisfies Record<OthersTasks, string>,
   bringMeaning: [
-    "The agent works here, on this computer, in the workspace you choose, with its profile's permissions: its tools ask you as they always do, though reading files in that workspace usually goes ahead without asking. It gets its profile's values and your agent settings as your other conversations do, but never YOLO or a mode that skips asking.",
+    "The agent works here, on this computer, in the workspace you choose, with its profile's permissions: its tools ask you as they always do, though reading files in that workspace usually goes ahead without asking. It gets its profile's values, mode, YOLO setting and your agent settings as your other conversations do, and you can change them in its settings above the room at any time.",
     "Its steps stay on this computer in Its work beside the room. Its final answers, canvas pages and questions go into the room.",
     "With “Only after my OK”, a task from anyone else waits until you allow it. Your own tasks start at once.",
-    "The room's machine says who wrote each task. Its owner could pass a task off as yours, and it would start without your OK; your permission settings still ask before its tools.",
+    "The room's machine says who wrote each task. Its owner could pass a task off as yours, and it would start without your OK; your permission settings govern its tools.",
   ],
   roomsWorkspaceOf: (machine: string) => `The room's workspace, on ${machine}`,
   roomsWorkspaceShort: "room's workspace",

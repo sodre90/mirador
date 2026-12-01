@@ -121,6 +121,7 @@ describe("canvas.item-action authorization after brought agent removal (MIR-03)"
       claudeSetup: ALL_OF_CLAUDE_SETUP,
       agentsReadGuests: true,
       membersBringAgents: true,
+      broughtAgentsFollowPermissions: false,
       sandbox: NO_SANDBOX,
       plugins: ["guard"],
       createdAt: 1,

@@ -538,6 +538,47 @@ describe("what an approver is asked", () => {
     expect(await answerTo(ran)).toEqual({ done: false, text: "Whoever approves in the room said no." });
   });
 
+  test("when brought agents follow the room's permissions, edits and writes go through under work-freely and commands too under never-asks", async () => {
+    const workFreely = allowed({ permissions: "work-freely" });
+    workFreely.rooms.setBroughtAgentsFollowPermissions(workFreely.room.id, true);
+    expect((await workFreely.answerTo(workFreely.call(workFreely.taskId, edit))).text).toBe("Changed a.txt.");
+    expect((await workFreely.answerTo(workFreely.call(workFreely.taskId, { kind: "write", path: "new.txt", content: "hi\n" }))).text).toBe("Wrote new.txt.");
+    expect(workFreely.waiting()).toEqual([]);
+    const runWaiting = workFreely.call(workFreely.taskId, run("echo hi"));
+    const askedRun = await workFreely.waits();
+    expect(askedRun.kind).toBe("run");
+    workFreely.rooms.answerWorkspaceCall(workFreely.room.id, askedRun.callId, "deny", workFreely.ownerId);
+    expect((await workFreely.answerTo(runWaiting)).done).toBe(false);
+
+    const neverAsks = allowed({ permissions: "never-asks" });
+    neverAsks.rooms.setBroughtAgentsFollowPermissions(neverAsks.room.id, true);
+    expect((await neverAsks.answerTo(neverAsks.call(neverAsks.taskId, edit))).text).toBe("Changed a.txt.");
+    expect((await neverAsks.answerTo(neverAsks.call(neverAsks.taskId, run("echo ran > ran.txt")))).text).toBe("It exited with 0.");
+    expect(readFileSync(neverAsks.inWorkspace("ran.txt"), "utf8")).toBe("ran\n");
+    expect(neverAsks.waiting()).toEqual([]);
+
+    neverAsks.rooms.setBroughtAgentsFollowPermissions(neverAsks.room.id, false);
+    const asksAgain = neverAsks.call(neverAsks.taskId, run("echo asked"));
+    const askedAgain = await neverAsks.waits();
+    neverAsks.rooms.answerWorkspaceCall(neverAsks.room.id, askedAgain.callId, "deny", neverAsks.ownerId);
+    expect((await neverAsks.answerTo(asksAgain)).done).toBe(false);
+
+    const readFreely = allowed({ permissions: "read-freely" });
+    readFreely.rooms.setBroughtAgentsFollowPermissions(readFreely.room.id, true);
+    expect((await readFreely.answerTo(readFreely.call(readFreely.taskId, read))).done).toBe(true);
+    const editWaiting = readFreely.call(readFreely.taskId, edit);
+    const askedEdit = await readFreely.waits();
+    readFreely.rooms.answerWorkspaceCall(readFreely.room.id, askedEdit.callId, "deny", readFreely.ownerId);
+    expect((await readFreely.answerTo(editWaiting)).done).toBe(false);
+
+    const askEverything = allowed({ permissions: "ask-everything" });
+    askEverything.rooms.setBroughtAgentsFollowPermissions(askEverything.room.id, true);
+    const readWaiting = askEverything.call(askEverything.taskId, read);
+    const askedRead = await askEverything.waits();
+    askEverything.rooms.answerWorkspaceCall(askEverything.room.id, askedRead.callId, "deny", askEverything.ownerId);
+    expect((await askEverything.answerTo(readWaiting)).done).toBe(false);
+  });
+
   test("a change with characters that don't show, spelled out", async () => {
     const { taskId, call, waits, shown } = allowed();
     call(taskId, { kind: "write", path: "new.txt", content: "if (isAdmin\u202e) {\u200b}\n" });

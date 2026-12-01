@@ -387,6 +387,7 @@ const addedColumns = [
   { table: "conversations", column: "outside_sandbox", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "profiles", column: "sandbox_sign_in", definition: "TEXT" },
   { table: "workspaces", column: "sandbox_file_answers", definition: "TEXT NOT NULL DEFAULT '{}'" },
+  { table: "rooms", column: "brought_agents_follow_permissions", definition: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -627,6 +628,7 @@ interface RoomRow {
   claude_setup: string;
   agents_read_guests: number;
   members_bring_agents: number;
+  brought_agents_follow_permissions: number;
   sandbox: string;
   plugins: string;
   created_at: number;
@@ -1501,8 +1503,23 @@ export class Store {
 
   insertRoom(room: Room) {
     this.db
-      .query("INSERT INTO rooms (id, name, workspace_id, permissions, peoples_tasks_wait, claude_setup, agents_read_guests, members_bring_agents, sandbox, plugins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(room.id, room.name, room.workspaceId, room.permissions, room.peoplesTasksWait ? 1 : 0, JSON.stringify(room.claudeSetup), room.agentsReadGuests ? 1 : 0, room.membersBringAgents ? 1 : 0, JSON.stringify(room.sandbox), JSON.stringify(room.plugins), room.createdAt);
+      .query(
+        "INSERT INTO rooms (id, name, workspace_id, permissions, peoples_tasks_wait, claude_setup, agents_read_guests, members_bring_agents, brought_agents_follow_permissions, sandbox, plugins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        room.id,
+        room.name,
+        room.workspaceId,
+        room.permissions,
+        room.peoplesTasksWait ? 1 : 0,
+        JSON.stringify(room.claudeSetup),
+        room.agentsReadGuests ? 1 : 0,
+        room.membersBringAgents ? 1 : 0,
+        room.broughtAgentsFollowPermissions ? 1 : 0,
+        JSON.stringify(room.sandbox),
+        JSON.stringify(room.plugins),
+        room.createdAt,
+      );
     this.setRoomAgents(room.id, room.agents.map(({ profileId }) => profileId));
     room.agents.forEach(({ profileId, model, effort }) => this.setRoomAgentModel(room.id, profileId, { model, effort }));
     room.people.forEach(({ personId, role }) => this.setRoomPersonRole(room.id, personId, role));
@@ -1518,7 +1535,20 @@ export class Store {
     return row ? this.toRoom(row) : undefined;
   }
 
-  private toRoom({ id, name, workspace_id, permissions, peoples_tasks_wait, claude_setup, agents_read_guests, members_bring_agents, sandbox, plugins, created_at }: RoomRow): Room {
+  private toRoom({
+    id,
+    name,
+    workspace_id,
+    permissions,
+    peoples_tasks_wait,
+    claude_setup,
+    agents_read_guests,
+    members_bring_agents,
+    brought_agents_follow_permissions,
+    sandbox,
+    plugins,
+    created_at,
+  }: RoomRow): Room {
     const agents = this.db
       .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace FROM room_agents WHERE room_id = ? ORDER BY rowid")
       .all(id) as RoomAgentRow[];
@@ -1543,6 +1573,7 @@ export class Store {
       claudeSetup: claudeSetupIn(JSON.parse(claude_setup)),
       agentsReadGuests: agents_read_guests === 1,
       membersBringAgents: members_bring_agents === 1,
+      broughtAgentsFollowPermissions: brought_agents_follow_permissions === 1,
       sandbox: sandboxSettingIn(JSON.parse(sandbox)),
       plugins: roomPluginsIn(JSON.parse(plugins)),
       createdAt: created_at,
@@ -1784,6 +1815,10 @@ export class Store {
 
   setRoomMembersBringAgents(id: string, allowed: boolean) {
     this.db.query("UPDATE rooms SET members_bring_agents = ? WHERE id = ?").run(allowed ? 1 : 0, id);
+  }
+
+  setRoomBroughtAgentsFollowPermissions(id: string, follow: boolean) {
+    this.db.query("UPDATE rooms SET brought_agents_follow_permissions = ? WHERE id = ?").run(follow ? 1 : 0, id);
   }
 
   addBroughtAgent(roomId: string, agentId: string, { personId, name, harness, workspace }: Omit<BroughtAgent, "here">, here: boolean) {

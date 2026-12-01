@@ -60,6 +60,7 @@ const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, m
   claudeSetup: ALL_OF_CLAUDE_SETUP,
   agentsReadGuests: true,
   membersBringAgents,
+  broughtAgentsFollowPermissions: false,
   sandbox: NO_SANDBOX,
   plugins,
   createdAt,

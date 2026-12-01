@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, bashPath, conversationSettings, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, reachedAtOwnPort, roomCard, signIn, whatItMeans } from "./helpers.ts";
+import { addWorkspace, bashPath, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, reachedAtOwnPort, roomCard, signIn, whatItMeans } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -313,6 +313,39 @@ test("a task's thread shows what it did there and who allowed it; Ann takes the 
     await giveTask("READ THEM ONCE MORE", 'CALL mcp__canvas__room_read {"path":"notes.txt"}');
     await expect(lastAnswer(ann)).toContainText("Sow the peas", { timeout: 60_000 });
   });
+
+  await test.step("brought agents follow the room's permissions when the owner enables it in room settings", async () => {
+    const settings = await openRoomSettings(ann, "Garden", "Permissions");
+    await settings.getByRole("radio", { name: "Work freely inside the workspace" }).click();
+    const followToggle = settings.getByRole("switch", { name: "Brought agents in the workspace follow this room's permissions" });
+    await expect(followToggle).not.toBeChecked();
+    await followToggle.check();
+    await settings.getByRole("button", { name: "Close" }).click();
+
+    await giveTask("EDIT WITHOUT ASKING", 'CALL mcp__canvas__room_edit {"path":"notes.txt","old":"peas","new":"leeks"}\nTHEN Leeks it is.');
+    await expect(lastAnswer(ann)).toHaveText("Leeks it is.", { timeout: 60_000 });
+    await expect(callCard(ann)).toHaveCount(0);
+    expect(readFileSync(inRoomsWorkspace("notes.txt"), "utf8")).toBe("Sow the leeks\n");
+
+    await giveTask("RUN STILL ASKS", 'CALL mcp__canvas__room_run {"command":"echo still-asks"}');
+    await expect(callCard(ann)).toContainText("echo still-asks", { timeout: 60_000 });
+    await callCard(ann).getByRole("button", { name: "Deny" }).click();
+    await expect(lastAnswer(ann)).toContainText("Whoever approves in the room said no.", { timeout: 60_000 });
+
+    const neverAsks = await openRoomSettings(ann, "Garden", "Permissions");
+    await neverAsks.getByRole("radio", { name: "Never ask, anywhere on this computer" }).click();
+    await neverAsks.getByRole("button", { name: "Close" }).click();
+
+    await giveTask("RUN WITHOUT ASKING", 'CALL mcp__canvas__room_run {"command":"printf \'Sow the peas\\n\' > notes.txt"}\nTHEN Restored.');
+    await expect(lastAnswer(ann)).toHaveText("Restored.", { timeout: 60_000 });
+    await expect(callCard(ann)).toHaveCount(0);
+    expect(readFileSync(inRoomsWorkspace("notes.txt"), "utf8")).toBe("Sow the peas\n");
+
+    const reset = await openRoomSettings(ann, "Garden", "Permissions");
+    await reset.getByRole("switch", { name: "Brought agents in the workspace follow this room's permissions" }).uncheck();
+    await reset.getByRole("radio", { name: "Reading the workspace is free, the rest asks" }).click();
+    await reset.getByRole("button", { name: "Close" }).click();
+  });
 });
 
 test("an approver allows its calls too, a guest sees none of them, and a member's task for it waits", async ({ browser }) => {
@@ -384,8 +417,17 @@ test("nothing of Mia's computer went to the model, and once she takes it out it 
   expect(coderFolders()).toHaveLength(1);
 });
 
-test("brought to work in a workspace of hers, it runs in the mode that asks, though her settings start Claude in one that never does", async () => {
-  writeFileSync(join(mias.claudeConfigDir, "settings.json"), JSON.stringify({ permissions: { defaultMode: "bypassPermissions" }, skipDangerousModePermissionPrompt: true }));
+test("brought to work in a workspace of hers, she can switch its mode to bypass and toggle YOLO; in the room's workspace it stays on default without YOLO", async () => {
+  await joinedCard().click();
+  await mia.locator(".invited-room-bar .conversation-settings-toggle").click();
+  const inRoomsDialog = mia.getByRole("dialog", { name: "Settings of Coder" });
+  const inRoomsMode = inRoomsDialog.getByLabel("Mode", { exact: true });
+  await expect(inRoomsMode).toHaveValue("default", { timeout: 60_000 });
+  const inRoomsOffered = await inRoomsMode.locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+  expect(inRoomsOffered).toEqual(["default"]);
+  await expect(inRoomsDialog.getByLabel("YOLO", { exact: true })).toHaveCount(0);
+  await mia.keyboard.press("Escape");
+
   await takeOutOfJoinedRoom("Coder");
   await expect(agentChip(ann)).toHaveCount(0);
   const dialog = await bringDialog("Coder");
@@ -395,20 +437,19 @@ test("brought to work in a workspace of hers, it runs in the mode that asks, tho
   await expect(agentChip(ann)).toBeVisible();
 
   const hers = mia.getByRole("region", { name: basename(mias.projectDir), exact: true });
-  const modeOfOpenConversation = async () => (await conversationSettings(mia)).getByLabel("Mode", { exact: true });
-  await test.step("as a conversation of her own does not", async () => {
-    await hers.getByLabel("Agent", { exact: true }).selectOption({ label: "Coder · Claude Code" });
-    await hers.getByRole("button", { name: "+ New conversation" }).click();
-    await expect(mia.locator(".chat-header:visible h2")).toHaveText("New conversation");
-    await expect(await modeOfOpenConversation()).toHaveValue("bypassPermissions", { timeout: 60_000 });
-    await mia.keyboard.press("Escape");
-  });
-
   await expect(hers.locator(".conversation-title", { hasText: "Garden · Ann's machine" })).toHaveCount(0);
   await joinedCard().click();
   await mia.locator(".invited-room-bar .conversation-settings-toggle").click();
-  const mode = mia.getByRole("dialog", { name: "Settings of Coder" }).getByLabel("Mode", { exact: true });
-  await expect(mode).toHaveValue("default", { timeout: 60_000 });
+  const ownDialog = mia.getByRole("dialog", { name: "Settings of Coder" });
+  const mode = ownDialog.getByLabel("Mode", { exact: true });
+  await expect(mode).toBeVisible({ timeout: 60_000 });
   const offered = await mode.locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
-  expect(offered).toEqual(["default", "acceptEdits"]);
+  expect(offered).toContain("bypassPermissions");
+  await mode.selectOption("bypassPermissions");
+  await expect(mode).toHaveValue("bypassPermissions", { timeout: 60_000 });
+  const yolo = ownDialog.getByLabel("YOLO", { exact: true });
+  await expect(yolo).not.toBeChecked();
+  await yolo.check();
+  await expect(yolo).toBeChecked();
+  await expect(mia.locator(".invited-room-bar .yolo-on")).toHaveText("YOLO");
 });

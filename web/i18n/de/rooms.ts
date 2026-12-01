@@ -148,6 +148,9 @@ export const rooms: Messages["rooms"] = {
   presetsAsideInSandbox: "Agenten in der Sandbox arbeiten darin frei, egal was du hier wählst.",
   permissionsHint:
     "Außer wenn die Agenten nie nachfragen, fragen Lesen außerhalb des Arbeitsbereichs, Lesen oder Suchen ohne genannte Datei und Miradors eigene Daten immer nach. Gilt ab der nächsten Anfrage der Agenten, auch wenn ein Profil auf YOLO steht. Ein Agent, der seine Tools ohne Nachfrage ausführt, wie pi und standardmäßig opencode oder Codex beim Lesen, ist nicht daran gebunden.",
+  broughtAgentsFollowPermissions: "Mitgebrachte Agenten im Arbeitsbereich folgen den Berechtigungen dieses Raums",
+  broughtAgentsFollowPermissionsHint:
+    "Standardmäßig aus: Änderungen und Befehle von Agenten, die andere in den Arbeitsbereich dieses Raums mitgebracht haben, fragen zuerst nach, selbst bei „Im Arbeitsbereich frei arbeiten“ oder „Nie nachfragen“. Eingeschaltet folgen sie der Wahl oben: Änderungen gehen bei „Im Arbeitsbereich frei arbeiten“ durch, Befehle auch bei „Nie nachfragen“.",
   approvalsWaiting: "Anfragen, die auf Genehmigung warten",
   asks: (agent) => `${agent} fragt an`,
   approvalTask: (person, role, text) => `Aufgabe von ${person} (${role}): „${text}“`,
@@ -647,10 +650,10 @@ export const rooms: Messages["rooms"] = {
   othersTasks: "Wenn andere ihm eine Aufgabe geben",
   othersTasksChoices: { "after-ok": "Nur nach meinem OK", "any-time": "Jederzeit" },
   bringMeaning: [
-    "Der Agent arbeitet hier, auf diesem Computer, in dem Arbeitsbereich, den du wählst, mit den Berechtigungen seines Profils: Seine Tools fragen dich wie immer, nur Dateien in diesem Arbeitsbereich liest er meist ohne zu fragen. Er bekommt die Werte seines Profils und deine Agent-Einstellungen wie deine anderen Unterhaltungen, aber nie YOLO oder einen Modus, der nicht fragt.",
+    "Der Agent arbeitet hier, auf diesem Computer, in dem Arbeitsbereich, den du wählst, mit den Berechtigungen seines Profils: Seine Tools fragen dich wie immer, nur Dateien in diesem Arbeitsbereich liest er meist ohne zu fragen. Er bekommt die Werte, den Modus, die YOLO-Einstellung seines Profils und deine Agent-Einstellungen wie deine anderen Unterhaltungen, und du kannst sie jederzeit in seinen Einstellungen über dem Raum ändern.",
     "Seine Schritte bleiben auf diesem Computer in Seine Arbeit neben dem Raum. Seine letzten Antworten, Canvas-Seiten und Fragen kommen in den Raum.",
     "Mit „Nur nach meinem OK“ wartet eine Aufgabe von jemand anderem, bis du sie erlaubst. Deine eigenen Aufgaben starten sofort.",
-    "Der Rechner des Raums sagt, wer jede Aufgabe geschrieben hat. Sein Besitzer könnte eine Aufgabe als deine ausgeben, und sie würde ohne dein OK starten; deine Berechtigungseinstellungen fragen trotzdem, bevor er Tools nutzt.",
+    "Der Rechner des Raums sagt, wer jede Aufgabe geschrieben hat. Sein Besitzer könnte eine Aufgabe als deine ausgeben, und sie würde ohne dein OK starten; deine Berechtigungseinstellungen regeln seine Tools.",
   ],
   roomsWorkspaceOf: (machine) => `Der Arbeitsbereich des Raums, auf ${machine}`,
   roomsWorkspaceShort: "Arbeitsbereich des Raums",

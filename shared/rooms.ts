@@ -171,6 +171,8 @@ export interface Room {
   agentsReadGuests: boolean;
   /** Whether its members may bring agents of their own Miradors; guests never do. */
   membersBringAgents: boolean;
+  /** Whether agents brought into the room's workspace follow this room's permission preset instead of asking before every change and command; for the owner's eyes. */
+  broughtAgentsFollowPermissions: boolean;
   /** Whether its agents run in a light VM of their own; for the owner's eyes. */
   sandbox: SandboxSetting;
   /** Installed Mirador plugins enabled for this room, by plugin name; empty by default. */

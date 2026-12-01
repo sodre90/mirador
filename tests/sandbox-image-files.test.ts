@@ -67,7 +67,7 @@ function workspaceWithRooms() {
   store.insertWorkspace({ id: "w1", name: "project", path: folder, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
   store.setWorkspaceSandbox("w1", SANDBOX_ON);
   const room = (id: string, sandbox: SandboxSetting) =>
-    store.insertRoom({ id, name: id, workspaceId: "w1", agents: [], people: [], permissions: DEFAULT_PERMISSION_PRESET, peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, sandbox, plugins: [], createdAt: 1 });
+    store.insertRoom({ id, name: id, workspaceId: "w1", agents: [], people: [], permissions: DEFAULT_PERMISSION_PRESET, peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, broughtAgentsFollowPermissions: false, sandbox, plugins: [], createdAt: 1 });
   room("r1", { ...SANDBOX_ON, setup: ["apt-get install -y make"] });
   room("r2", NO_SANDBOX);
   const told: Extract<ServerMessage, { type: "sandbox.image-file" }>[] = [];

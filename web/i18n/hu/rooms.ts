@@ -147,6 +147,9 @@ export const rooms: Messages["rooms"] = {
   presetsAsideInSandbox: "A sandboxban lévő ágensek szabadon dolgoznak benne, bármit választasz itt.",
   permissionsHint:
     "Hacsak nem az van kiválasztva, hogy soha ne kérjenek, a munkaterületen kívüli olvasás, a fájlt nem megnevező olvasás vagy keresés, és a Mirador saját adatai mindig engedélyt kérnek. Az ágensek következő kérésétől érvényes, akkor is, ha egy profilban YOLO van beállítva. Arra az ágensre, amely kérdezés nélkül futtatja az eszközeit, ahogy a pi és alapból az opencode, vagy olvasáskor a Codex, nem vonatkozik.",
+  broughtAgentsFollowPermissions: "A munkaterületen dolgozó behozott ágensek a szoba engedélyeit követik",
+  broughtAgentsFollowPermissionsHint:
+    "Alapból kikapcsolva: a mások által a szoba munkaterületére behozott ágensek módosításai és parancsai előbb engedélyt kérnek, még a „Szabadon dolgozhatnak a munkaterületen belül” vagy a „Soha nem kérnek engedélyt” mellett is. Bekapcsolva a fenti választást követik: a módosítások szabadon mennek, ha szabadon dolgozhatnak, a parancsok is, ha soha nem kérnek.",
   approvalsWaiting: "Jóváhagyásra váró kérések",
   asks: (agent) => `${agent} kéri`,
   approvalTask: (person, role, text) => `${person} (${role}) feladata: „${text}”`,
@@ -646,10 +649,10 @@ export const rooms: Messages["rooms"] = {
   othersTasks: "Ha mások adnak neki feladatot",
   othersTasksChoices: { "after-ok": "Csak az engedélyemmel", "any-time": "Bármikor" },
   bringMeaning: [
-    "Az ágens itt dolgozik, ezen a gépen, a választott munkaterületen, a profilja engedélyeivel: az eszközei ugyanúgy rákérdeznek, mint mindig, bár a munkaterület fájljait általában kérdezés nélkül olvassa. A profilja értékeit és az ágensbeállításaidat ugyanúgy megkapja, mint a többi beszélgetésed, de YOLO-t vagy kérdezés nélküli módot soha.",
+    "Az ágens itt dolgozik, ezen a gépen, a választott munkaterületen, a profilja engedélyeivel: az eszközei ugyanúgy rákérdeznek, mint mindig, bár a munkaterület fájljait általában kérdezés nélkül olvassa. A profilja értékeit, módját, YOLO-beállítását és az ágensbeállításaidat ugyanúgy megkapja, mint a többi beszélgetésed, és bármikor módosíthatod őket a szoba feletti beállításaiban.",
     "A lépései ezen a gépen maradnak a Munkája panelen a szoba mellett. A végső válaszai, vászonoldalai és kérdései a szobába kerülnek.",
     "„Csak az engedélyemmel” esetén bárki más feladata vár, amíg nem engeded. A saját feladataid azonnal indulnak.",
-    "A szoba gépe mondja meg, ki írta az egyes feladatokat. A tulajdonosa a tiédnek adhatna ki egy feladatot, és az az engedélyed nélkül indulna; az engedélybeállításaid így is rákérdeznek az eszközei előtt.",
+    "A szoba gépe mondja meg, ki írta az egyes feladatokat. A tulajdonosa a tiédnek adhatna ki egy feladatot, és az az engedélyed nélkül indulna; az engedélybeállításaid irányítják az eszközeit.",
   ],
   roomsWorkspaceOf: (machine) => `A szoba munkaterülete, itt: ${machine}`,
   roomsWorkspaceShort: "szoba munkaterülete",

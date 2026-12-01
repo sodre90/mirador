@@ -5,6 +5,7 @@ import { BroughtTaskCard, isBusy, JumpToLatest, PendingApprovals, QueuedMessages
 import { connection } from "./connection.ts";
 import { ConversationSettingsPopover, ConversationSettingsToggle, useConversationSettings } from "./ConversationSettings.tsx";
 import { useEarlierHistory } from "./earlier-history.ts";
+import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { asksYou } from "./brought-waiting.ts";
 import { WorkspaceScopePill } from "./RoomWorkspace.tsx";
@@ -92,6 +93,11 @@ function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: Bro
   return (
     <span className="brought-agent-controls">
       <ConversationSettingsToggle conversation={conversation} profiles={profiles} settings={settings} />
+      {conversation.bypassPermissions && (
+        <span className="yolo-on" data-hint={hints.yoloOn}>
+          YOLO
+        </span>
+      )}
       <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={true} settings={settings} title={words.settingsOf(name)} note={words.broughtSettingsNote} />
       {broughtHerePill(agent)}
       <button

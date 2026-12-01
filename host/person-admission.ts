@@ -415,6 +415,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   },
   "room.leave": ({ roomId }, person) => void roleOf(person, roomId),
   "room.set-members-bring-agents": OWNER_ONLY,
+  "room.set-brought-agents-follow-permissions": OWNER_ONLY,
   /** Whether the person is in the room, that only a member brings one, never a guest, while the room lets them, and how many, the room's host checks and answers. */
   "room.bring-agent": ({ requestId, roomId, name, harness, worksInRoom }) => {
     if (!isRequestId(requestId) || !isRoomId(roomId) || typeof name !== "string" || name.length > MOST_AGENT_NAME_SENT || !harnessIds.includes(harness) || typeof worksInRoom !== "boolean") throw unreadable();

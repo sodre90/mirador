@@ -591,6 +591,8 @@ export type ClientMessage =
   | { type: "room.leave"; roomId: string }
   /** Whether the room's members may bring agents of their own Miradors into it; turned off, those already there go. */
   | { type: "room.set-members-bring-agents"; roomId: string; allowed: boolean }
+  /** Whether agents brought into the room's workspace follow this room's permission preset instead of asking before every change and command. */
+  | { type: "room.set-brought-agents-follow-permissions"; roomId: string; follow: boolean }
   /** From a member's own Mirador: an agent of theirs joins the room under this name, of this kind; the host answers `room.agent-brought`. */
   | { type: "room.bring-agent"; requestId: string; roomId: string; name: string; harness: HarnessId; worksInRoom: boolean }
   /** Its bringer, or the room's owner, takes an agent someone brought out of the room. */

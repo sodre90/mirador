@@ -75,7 +75,7 @@ import { canTryAgain, messageLeftForSandboxSignIn } from "../shared/try-again.ts
 import { currentActivity, isAgentsNextStep, OpenToolCalls } from "./activity.ts";
 import { editDiffsOf } from "./edit-diff.ts";
 import { askedPermissionOf, pendingAsk, pendingPermission } from "./pending-requests.ts";
-import { allowsMode, askingDefaultModeOf, askingModeOf, presetModeOf, type AskedPermission } from "../shared/room-permissions.ts";
+import { allowsMode, askingDefaultModeOf, permissionsRuledByRoom, presetModeOf, type AskedPermission } from "../shared/room-permissions.ts";
 import { END_OF_OTHERS_WORDS, PROFILES_MODEL, type Room, type RoomAgentModel } from "../shared/rooms.ts";
 import { newestWaitingAsk } from "../shared/ask.ts";
 import { launchEditor } from "./editor.ts";
@@ -1350,12 +1350,13 @@ export class ConversationService {
     forkPoint: SessionForkPoint | null = null,
     worktree?: ConversationWorktree,
     heldTo: Pick<Conversation, "broughtIntoRoom" | "worksInRoomsWorkspace" | "outsideSandbox"> = {},
+    bypassPermissions?: boolean,
   ): Conversation {
     if (mode === "continue" && this.store.listConversations().some(({ acpSessionId }) => acpSessionId === session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
     const title = session.title || UNTITLED;
-    const conversation = this.insertConversation(workspaceId, launch, mode === "fork" ? forkTitle(title) : withoutForkMarks(title), session.titleSetByUser, worktree, undefined, heldTo);
+    const conversation = this.insertConversation(workspaceId, launch, mode === "fork" ? forkTitle(title) : withoutForkMarks(title), session.titleSetByUser, worktree, undefined, heldTo, bypassPermissions);
     this.ensureSession(conversation.id, () => this.loadExternalSession(conversation.id, session.sessionId, mode, forkPoint)).catch(() => {});
     return conversation;
   }
@@ -1368,14 +1369,23 @@ export class ConversationService {
    */
   fork(conversationId: string, throughTurnSeq?: number): Conversation {
     const source = this.get(conversationId);
-    const { workspaceId, harness, profileId, acpSessionId, title, titleSetByUser, worktree, roomId, broughtIntoRoom, worksInRoomsWorkspace, outsideSandbox } = source;
+    const { workspaceId, harness, profileId, acpSessionId, title, titleSetByUser, worktree, roomId, broughtIntoRoom, worksInRoomsWorkspace, outsideSandbox, bypassPermissions } = source;
     if (!acpSessionId || !this.canFork(conversationId)) throw new HostProblemError({ code: "nothing-to-fork-yet" });
     const forkPoint = throughTurnSeq === undefined ? null : this.forkPointThrough(conversationId, throughTurnSeq);
-    const forked = this.adoptSession(workspaceId, { harness, profileId }, { sessionId: acpSessionId, title, titleSetByUser }, "fork", forkPoint, worktree, {
-      broughtIntoRoom: broughtIntoRoom || roomId !== undefined ? true : undefined,
-      worksInRoomsWorkspace,
-      outsideSandbox,
-    });
+    const forked = this.adoptSession(
+      workspaceId,
+      { harness, profileId },
+      { sessionId: acpSessionId, title, titleSetByUser },
+      "fork",
+      forkPoint,
+      worktree,
+      {
+        broughtIntoRoom: broughtIntoRoom || roomId !== undefined ? true : undefined,
+        worksInRoomsWorkspace,
+        outsideSandbox,
+      },
+      bypassPermissions,
+    );
     this.store.copyLoadedPlugins(conversationId, forked.id);
     return forked;
   }
@@ -1458,13 +1468,12 @@ export class ConversationService {
   }
 
   /**
-   * An agent brought into someone else's room asks as usual, so its profile's mode holds only where that mode still asks,
-   * and the one that asks holds otherwise; one that works in the room's workspace runs in the mode that asks, whatever its
-   * profile or the user's own settings say.
+   * An agent brought to work in the room's workspace runs in the mode that asks, whatever its profile or the user's own
+   * settings say; every other conversation, including one brought to work in a workspace of your own, takes its profile's.
    */
   private profileModeFor(conversation: Conversation, profile: Profile | undefined) {
     if (conversation.worksInRoomsWorkspace) return askingDefaultModeOf(conversation.harness) ?? undefined;
-    return conversation.broughtIntoRoom ? askingModeOf(conversation.harness, profile?.mode) : profile?.mode;
+    return profile?.mode;
   }
 
   /**
@@ -1515,11 +1524,11 @@ export class ConversationService {
   }
 
   /**
-   * YOLO approves whatever the agent asks, outside rooms only; in a sandboxed workspace only for an agent whose process
-   * runs in its VM while that VM is known to run.
+   * YOLO approves whatever the agent asks, except where a room rules the conversation's permissions; in a sandboxed
+   * workspace only for an agent whose process runs in its VM while that VM is known to run.
    */
   private approvesEverything(conversation: Conversation) {
-    if (!conversation.bypassPermissions || worksForARoom(conversation) || isToReadOnly(conversation)) return false;
+    if (!conversation.bypassPermissions || permissionsRuledByRoom(conversation) || isToReadOnly(conversation)) return false;
     const sandbox = this.sandboxOf(conversation);
     return sandbox === null || (this.runsInSandbox(conversation) && this.sandboxes.confirmedRunning(sandbox.owner));
   }
@@ -1824,7 +1833,7 @@ export class ConversationService {
   private inheritParentBypassPermissions(sideChatId: string) {
     const sideChat = this.get(sideChatId);
     const parent = sideChat.sideChatOf === undefined ? undefined : this.store.findConversation(sideChat.sideChatOf);
-    if (parent?.bypassPermissions && !sideChat.bypassPermissions && !worksForARoom(sideChat)) {
+    if (parent?.bypassPermissions && !sideChat.bypassPermissions && !permissionsRuledByRoom(sideChat)) {
       this.store.updateConversation({ ...sideChat, bypassPermissions: true, updatedAt: Date.now() });
     }
   }
@@ -1902,7 +1911,7 @@ export class ConversationService {
     this.store.endSideChat(sideChatId);
     this.runtime(sideChatId).sideChatAccessToTell = undefined;
     const promoted = this.get(sideChatId);
-    const inheritBypass = !worksForARoom(promoted) && !promoted.bypassPermissions && Boolean(parent?.bypassPermissions ?? profile?.bypassPermissions);
+    const inheritBypass = !permissionsRuledByRoom(promoted) && !promoted.bypassPermissions && Boolean(parent?.bypassPermissions ?? profile?.bypassPermissions);
     this.save(inheritBypass ? { ...promoted, bypassPermissions: true } : promoted);
     if (inheritBypass) {
       this.runtime(sideChatId).pendingPermissions.forEach(({ settle, allowOptionId }) => allowOptionId && settle(allowOptionId));
@@ -1940,6 +1949,7 @@ export class ConversationService {
     worktree?: ConversationWorktree,
     sideChat?: { of: string; mayChangeFiles: boolean; bypassPermissions: boolean },
     worksFor: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "outsideSandbox"> = {},
+    bypassPermissionsOverride?: boolean,
   ): Conversation {
     const { roomId, broughtIntoRoom, worksInRoomsWorkspace, outsideSandbox } = this.existingWorkspace(workspaceId).forBroughtAgents ? { ...worksFor, ...HELD_TO_A_ROOMS_WORKSPACE } : worksFor;
     const profile = profileToLaunch(this.store, launch);
@@ -1953,7 +1963,7 @@ export class ConversationService {
       titleSetByUser,
       acpSessionId: null,
       askMode: roomId ? "next-message" : profile.askMode,
-      bypassPermissions: !worksForARoom({ roomId, broughtIntoRoom, worksInRoomsWorkspace }) && (sideChat ? sideChat.bypassPermissions : profile.bypassPermissions),
+      bypassPermissions: !permissionsRuledByRoom({ roomId, worksInRoomsWorkspace }) && (bypassPermissionsOverride ?? (sideChat ? sideChat.bypassPermissions : profile.bypassPermissions)),
       status: "idle",
       statusDetail: null,
       openInTerminal: null,
@@ -2335,7 +2345,7 @@ export class ConversationService {
 
   /** Switching YOLO on also approves the requests already waiting for the user. */
   setBypassPermissions(conversationId: string, bypassPermissions: boolean) {
-    if (bypassPermissions && worksForARoom(this.get(conversationId))) throw new Error("A conversation that works for a room always asks.");
+    if (bypassPermissions && permissionsRuledByRoom(this.get(conversationId))) throw new Error("A conversation that works for a room always asks.");
     this.save({ ...this.get(conversationId), bypassPermissions });
     if (!bypassPermissions) return;
     this.runtime(conversationId).pendingPermissions.forEach(({ settle, allowOptionId }) => allowOptionId && settle(allowOptionId));

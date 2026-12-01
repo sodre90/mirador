@@ -2746,6 +2746,8 @@ export function startServer(services: HostServices) {
         return roomPeopleChanged(message.roomId);
       case "room.set-members-bring-agents":
         return rooms.setMembersBringAgents(message.roomId, message.allowed);
+      case "room.set-brought-agents-follow-permissions":
+        return rooms.setBroughtAgentsFollowPermissions(message.roomId, message.follow);
       case "room.bring-agent": {
         const brought = letAgentIn(message.roomId, socket.data.personId, message.name, message.harness, message.worksInRoom);
         return reply({ type: "room.agent-brought", requestId: message.requestId, personId: socket.data.personId, roomId: message.roomId, ...brought });

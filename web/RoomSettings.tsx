@@ -297,26 +297,36 @@ function PeopleTab({ room, people, ownerId, invites, joiners, onInvite }: { room
 /** What the room's agents may do without asking. */
 function PermissionsTab({ room, onOpenSandbox }: { room: Room; onOpenSandbox: () => void }) {
   const [permissions, choose] = useSentChoice(room.permissions, (permissions) => connection.send({ type: "room.set-permissions", roomId: room.id, permissions }));
+  const [broughtFollow, setBroughtFollow] = useSentChoice(room.broughtAgentsFollowPermissions, (follow) =>
+    connection.send({ type: "room.set-brought-agents-follow-permissions", roomId: room.id, follow }),
+  );
   const setAsideId = useId();
   const setAside = room.sandbox.on && room.sandbox.workFreely;
   return (
-    <RoomSection title={words.permissions} meaning={[words.permissionsHint, words.peopleReach[room.permissions]]}>
-      <ul className="settings-rows" role="radiogroup" aria-label={words.permissions} aria-describedby={setAside ? setAsideId : undefined}>
-        {PERMISSION_PRESETS.map((preset) => (
-          <li key={preset} role="none">
-            <PresetChoice className="room-switch" preset={preset} sandboxed={room.sandbox.on} checked={permissions === preset} onChoose={() => choose(preset)} />
-          </li>
-        ))}
-      </ul>
-      {setAside && (
-        <p className="hint room-presets-aside">
-          <span id={setAsideId}>{words.presetsAsideInSandbox}</span>{" "}
-          <button type="button" className="link" onClick={onOpenSandbox}>
-            {words.tabs.sandbox}
-          </button>
-        </p>
-      )}
-    </RoomSection>
+    <>
+      <RoomSection title={words.permissions} meaning={[words.permissionsHint, words.peopleReach[room.permissions]]}>
+        <ul className="settings-rows" role="radiogroup" aria-label={words.permissions} aria-describedby={setAside ? setAsideId : undefined}>
+          {PERMISSION_PRESETS.map((preset) => (
+            <li key={preset} role="none">
+              <PresetChoice className="room-switch" preset={preset} sandboxed={room.sandbox.on} checked={permissions === preset} onChoose={() => choose(preset)} />
+            </li>
+          ))}
+        </ul>
+        {setAside && (
+          <p className="hint room-presets-aside">
+            <span id={setAsideId}>{words.presetsAsideInSandbox}</span>{" "}
+            <button type="button" className="link" onClick={onOpenSandbox}>
+              {words.tabs.sandbox}
+            </button>
+          </p>
+        )}
+      </RoomSection>
+      <RoomSection title={words.broughtAgents} meaning={words.broughtAgentsFollowPermissionsHint}>
+        <ul className="settings-rows">
+          <SwitchRow title={words.broughtAgentsFollowPermissions} checked={broughtFollow} onChange={setBroughtFollow} />
+        </ul>
+      </RoomSection>
+    </>
   );
 }
 

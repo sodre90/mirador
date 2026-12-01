@@ -449,6 +449,7 @@ export class RoomService implements RoomRules, TurnListener {
       claudeSetup: ALL_OF_CLAUDE_SETUP,
       agentsReadGuests: true,
       membersBringAgents: true,
+      broughtAgentsFollowPermissions: false,
       sandbox: NO_SANDBOX,
       plugins: [],
       createdAt: Date.now(),
@@ -753,6 +754,14 @@ export class RoomService implements RoomRules, TurnListener {
     this.existingRoom(roomId);
     this.store.setRoomMembersBringAgents(roomId, allowed);
     if (!allowed) this.existingRoom(roomId).agents.filter(({ brought }) => brought).forEach((agent) => this.takeOut(this.existingRoom(roomId), agent));
+    this.publish(roomId);
+  }
+
+  /** Whether agents brought into the room's workspace follow this room's permission preset instead of asking before every change and command. */
+  setBroughtAgentsFollowPermissions(roomId: string, follow: boolean) {
+    if (typeof follow !== "boolean") throw new Error("Brought agents follow the room's permissions or not.");
+    this.existingRoom(roomId);
+    this.store.setRoomBroughtAgentsFollowPermissions(roomId, follow);
     this.publish(roomId);
   }
 
@@ -1405,7 +1414,9 @@ export class RoomService implements RoomRules, TurnListener {
     this.broughtPluginCalls.set(callId, { personId, roomId, agentId, taskId, callId, stopping });
     try {
       const readOnlyAllowed = this.pluginBridge.isReadOnlyTool(tool, args) && !(tool === "app_state" && room.permissions === "ask-everything");
-      if (!readOnlyAllowed) {
+      const allowedByRoomPreset =
+        agent.brought?.workspace === "allowed" && room.broughtAgentsFollowPermissions && !room.sandbox.on && asksForNothing(room.permissions);
+      if (!readOnlyAllowed && !allowedByRoomPreset) {
         const described = this.pluginBridge.describeCall(roomId, agentId, tool, args);
         const allowed = await this.approveBroughtHostAction(room, agentId, task.messageId, { ...described, signal: stopping.signal });
         if (!allowed) return reply({ done: false, text: stopping.signal.aborted ? "It was stopped." : "Whoever approves in the room said no." });

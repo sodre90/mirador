@@ -48,6 +48,7 @@ const room = (id: string, name: string, people: Room["people"]): Room => ({
   claudeSetup: ALL_OF_CLAUDE_SETUP,
   agentsReadGuests: true,
   membersBringAgents: true,
+  broughtAgentsFollowPermissions: false,
   sandbox: NO_SANDBOX,
   plugins: [],
   createdAt: 1,
