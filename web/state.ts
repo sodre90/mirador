@@ -1060,6 +1060,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "room.agent-brought":
     case "room.brought-task":
     case "room.brought-ask-answered":
+    case "room.brought-stop":
     case "machine.agent-brought":
       return state;
     case "brought-agents.listed":

@@ -813,6 +813,10 @@ export const rooms: Messages["rooms"] = {
     stepsStayOnComputer: (person) => `步骤保留在 ${person} 的电脑上`,
     clearAgentContext: "清除上下文",
     clearAgentContextHint: "让这个 Agent 在下一轮开启全新会话，不带入之前的消息",
+    stopAgent: (name) => `停止 ${name}`,
+    forceStopAgent: (name) => `强制停止 ${name}`,
+    stopAgentHint: "停止当前轮次，同时保留该 Agent 的上下文",
+    forceStopAgentHint: "如果当前轮次无法结束，则终止该 Agent 进程",
   },
   gifs: {
     button: "GIF",

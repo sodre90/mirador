@@ -576,3 +576,54 @@ test("a room follows its latest message, leaves a reader who scrolled up in plac
     await expectAtLatest();
   });
 });
+
+test("the owner stops a running room agent without clearing its context, and force-stops a wedged one after the grace period", async ({ page }) => {
+  await openNewRoom(page, "Stopping");
+  await tag(page, "Stopping", "Builder", "SAY First reply");
+  await expect(answerSaying(page, "First reply")).toHaveCount(1);
+
+  await test.step("Stop appears in the active dock, thread header, working row, and agent popover, and stops without clearing context", async () => {
+    await tag(page, "Stopping", "Builder", "STOPPED QUIET");
+    const dock = page.locator(".room-active-dock .room-thread-line", { hasText: "Builder is working…" });
+    await expect(dock).toBeVisible();
+    await expect(dock.getByRole("button", { name: "Stop Builder" })).toBeVisible();
+
+    await dock.getByRole("button", { name: "Open thread" }).click();
+    const builderThread = thread(page, "Builder");
+    await expect(builderThread.locator(".side-chat-header").getByRole("button", { name: "Stop Builder" })).toBeVisible();
+    await expect(builderThread.locator(".room-working-row").getByRole("button", { name: "Stop Builder" })).toBeVisible();
+
+    const builderChip = page.locator(".room-agents .room-agent-chip-trigger", { hasText: "Builder" });
+    await builderChip.click();
+    const popover = page.getByRole("dialog", { name: "Builder" });
+    await expect(popover.getByRole("button", { name: "Stop Builder" })).toBeVisible();
+    await builderChip.click();
+
+    const promptsBefore = recordedPrompts("Builder").length;
+    await builderThread.locator(".side-chat-header").getByRole("button", { name: "Stop Builder" }).click();
+    await expect(page.locator(".room-active-dock")).toHaveCount(0);
+    await expect(roomEntries(page).last().locator(".room-thread-summary")).toContainText("Stopped before it finished.");
+
+    await tag(page, "Stopping", "Builder", "SAY Still remembered");
+    await expect(answerSaying(page, "Still remembered")).toHaveCount(1);
+    const addedPrompt = recordedPrompts("Builder").slice(promptsBefore);
+    expect(addedPrompt).not.toContain("You are an attendee of the room");
+  });
+
+  await test.step("a wedged turn upgrades to Force stop after 3 seconds and recovers", async () => {
+    await tag(page, "Stopping", "Builder", "WEDGE");
+    const dock = page.locator(".room-active-dock .room-thread-line", { hasText: "Builder is working…" });
+    const stopButton = dock.getByRole("button", { name: "Stop Builder" });
+    await expect(stopButton).toBeVisible();
+    await stopButton.click();
+    await expect(dock.getByRole("button", { name: "Stop Builder" })).toHaveText("Stopping…");
+    const forceButton = dock.getByRole("button", { name: "Force stop Builder" });
+    await expect(forceButton).toBeVisible({ timeout: 6_000 });
+    await forceButton.click();
+    await expect(page.locator(".room-active-dock")).toHaveCount(0);
+    await expect(roomEntries(page).last().locator(".room-thread-summary")).toContainText("Stopped before it finished.");
+
+    await tag(page, "Stopping", "Builder", "SAY Back up");
+    await expect(answerSaying(page, "Back up")).toHaveCount(1);
+  });
+});

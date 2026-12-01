@@ -1164,4 +1164,12 @@ describe("brought agent background waits and resumed turns", () => {
     expect(mirador.cleared).toEqual([agent.conversationId!]);
     expect(() => mirador.brought.clearSession("no-such-agent")).toThrow(HostProblemError);
   });
+
+  test("stopping a brought agent from the room cancels its local conversation without clearing context", async () => {
+    const mirador = miasMirador();
+    const agent = await mirador.bringCoder("any-time");
+    mirador.brought.heard("ann", { type: "room.brought-stop", personId: "mia", roomId: "r1", agentId: agent.agentId! });
+    expect(mirador.cancelled).toEqual([agent.conversationId!]);
+    expect(mirador.cleared).toEqual([]);
+  });
 });

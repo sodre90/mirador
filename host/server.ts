@@ -2724,6 +2724,8 @@ export function startServer(services: HostServices) {
         return rooms.setAgentModel(message.roomId, message.profileId, { model: message.model, effort: message.effort });
       case "room.clear-agent-session":
         return rooms.clearAgentSession(message.roomId, message.profileId);
+      case "room.stop-agent":
+        return rooms.stopAgent(message.roomId, message.profileId, socket.data.personId, { force: message.force });
       case "room.set-workspace":
         return rooms.setWorkspace(message.roomId, message.workspaceId);
       case "room.set-permissions":

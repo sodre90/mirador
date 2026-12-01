@@ -547,6 +547,8 @@ export type ClientMessage =
   /** The agent's model and effort in the room, from its next session there on, and in its open one at once. */
   | { type: "room.set-agent-model"; roomId: string; profileId: string; model: string | null; effort: string | null }
   | { type: "room.clear-agent-session"; roomId: string; profileId: string }
+  /** Stops a running agent turn in the room without clearing its context; `force` kills the local process (owner only). */
+  | { type: "room.stop-agent"; roomId: string; profileId: string; force?: boolean }
   /** Its agents' conversations follow the preset from their next permission request on. */
   | { type: "room.set-permissions"; roomId: string; permissions: PermissionPreset }
   | { type: "room.set-workspace"; roomId: string; workspaceId: string }
@@ -909,6 +911,8 @@ export type ServerMessage =
   | { type: "room.brought-task"; personId: string; roomId: string; agentId: string; taskId: string; text: string; byName: string; byRole: RoomAuthorRole; fromYou: boolean; imageIds?: string[] }
   /** To the person's own Mirador alone: the confirmed answer to a question an agent they brought asked on the room's canvas. */
   | { type: "room.brought-ask-answered"; personId: string; roomId: string; agentId: string; itemId: string; answer: BroughtAskAnswer }
+  /** To the person's own Mirador alone: stop the running turn of an agent they brought into the room. */
+  | { type: "room.brought-stop"; personId: string; roomId: string; agentId: string }
   /** The agents this computer's owner brought into rooms of other machines, and the tasks of others that wait for their OK, each time either changes. */
   | { type: "brought-agents.listed"; agents: BroughtAgentHere[]; tasks: BroughtTaskWaiting[] }
   | { type: "machine.agent-brought"; requestId: string; problem: string | null; problemAbout?: HostProblem }

@@ -829,6 +829,10 @@ export const rooms: Messages["rooms"] = {
     stepsStayOnComputer: (person) => `Sus pasos se quedan en el equipo de ${person}`,
     clearAgentContext: "Borrar contexto",
     clearAgentContextHint: "Empieza una sesión nueva en el próximo turno de este agente, sin los mensajes anteriores",
+    stopAgent: (name) => `Detener a ${name}`,
+    forceStopAgent: (name) => `Forzar detención de ${name}`,
+    stopAgentHint: "Detiene este turno sin borrar el contexto del agente",
+    forceStopAgentHint: "Termina el proceso del agente si este turno no se detiene",
   },
   gifs: {
     button: "GIF",

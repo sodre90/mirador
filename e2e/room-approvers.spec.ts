@@ -87,6 +87,21 @@ test("an approver answers the room's agents' requests and people's tasks from th
     await expect(strip(asMia.page)).toHaveCount(0);
   });
 
+  await test.step("an approver stops a running room agent from her own browser, while a member sees no Stop button", async () => {
+    await tagBuilder(asMia.page, "STOPPED QUIET");
+    const miasDock = asMia.page.locator(".room-active-dock .room-thread-line", { hasText: "Builder is working…" });
+    const gusDock = asGus.page.locator(".room-active-dock .room-thread-line", { hasText: "Builder is working…" });
+    await expect(miasDock.getByRole("button", { name: "Stop Builder" })).toBeVisible();
+    await expect(page.locator(".room-active-dock").getByRole("button", { name: "Stop Builder" })).toBeVisible();
+    await expect(gusDock).toBeVisible();
+    await expect(gusDock.getByRole("button", { name: /Stop/ })).toHaveCount(0);
+
+    await miasDock.getByRole("button", { name: "Stop Builder" }).click();
+    await expect(asMia.page.locator(".room-active-dock")).toHaveCount(0);
+    await expect(page.locator(".room-active-dock")).toHaveCount(0);
+    await expect(asGus.page.locator(".room-timeline .room-thread-summary").last()).toContainText("Stopped before it finished.");
+  });
+
   await test.step("made a member, she is shown no request any more, which waits for the owner alone", async () => {
     const settings = await openRoomSettings(page, "Launch");
     await settings.getByLabel("Role of Mia").selectOption({ label: "Member" });

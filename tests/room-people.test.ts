@@ -267,6 +267,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.withdraw-invite": true,
   "room.approve": true,
   "room.answer-task": true,
+  "room.stop-agent": true,
   "room.set-peoples-tasks-wait": true,
   "room.set-claude-setup": true,
   "room.set-plugins": true,

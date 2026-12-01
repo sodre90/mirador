@@ -682,6 +682,8 @@ export class BroughtAgents {
         return this.taskArrived(machineId, said);
       case "room.brought-ask-answered":
         return this.askAnswered(machineId, said);
+      case "room.brought-stop":
+        return this.stopRequested(machineId, said);
       case "room.workspace-answered":
         return this.workspaceAnswered(machineId, said);
       case "room.plugin-tools":
@@ -1200,6 +1202,17 @@ export class BroughtAgents {
       .filter(([, call]) => which(call))
       .forEach(([callId, { machineId, roomId, agentId }]) => this.machines.send(machineId, { type: "room.plugin-call-stopped", roomId, agentId, callId }));
     this.endPluginCalls(which, TURN_OVER);
+  }
+
+  private stopRequested(machineId: string, { roomId, agentId }: Said) {
+    if (!isRoomId(roomId) || !isRoomId(agentId)) return;
+    const brought = this.broughtInto(machineId, roomId).find((each) => each.agentId === agentId);
+    if (!brought?.conversationId) return;
+    this.stopWorkspaceCalls((call) => call.conversationId === brought.conversationId);
+    this.stopPluginCalls((call) => call.conversationId === brought.conversationId);
+    void this.sessions.cancel(brought.conversationId).catch((error: unknown) =>
+      console.error(`stopping brought agent ${agentId} in room ${roomId} failed:`, error),
+    );
   }
 
   private askAnswered(machineId: string, { roomId, agentId, itemId, answer }: Said) {

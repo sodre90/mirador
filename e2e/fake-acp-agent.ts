@@ -485,6 +485,8 @@ async function answerAsked(client: acp.AgentContext, sessionId: string, asked: s
   const mode = /\bMODE (\S+) /.exec(asked)?.[1];
   if (mode) await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: mode } });
   const after = (word: string) => (asked.includes(word) ? asked.slice(asked.lastIndexOf(word) + word.length) : null);
+  if (after("STOPPED QUIET") !== null) return stoppedQuietly(sessionId);
+  if (after("WEDGE") !== null) return new Promise<never>(() => {});
   const canvasMany = after("CANVAS_MANY ");
   if (canvasMany !== null) return sayCanvasMany(client, sessionId, JSON.parse(canvasMany));
   const canvasCall = after("CANVAS ");

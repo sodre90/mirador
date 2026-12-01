@@ -828,6 +828,10 @@ export const rooms: Messages["rooms"] = {
     stepsStayOnComputer: (person) => `Schritte bleiben auf dem Computer von ${person}`,
     clearAgentContext: "Kontext leeren",
     clearAgentContextHint: "Startet bei der nächsten Runde dieses Agenten eine frische Sitzung ohne frühere Nachrichten",
+    stopAgent: (name) => `${name} stoppen`,
+    forceStopAgent: (name) => `Stoppen erzwingen: ${name}`,
+    stopAgentHint: "Stoppt diese Runde, ohne den Kontext des Agenten zu leeren",
+    forceStopAgentHint: "Beendet den Prozess des Agenten, wenn diese Runde nicht endet",
   },
   gifs: {
     button: "GIF",

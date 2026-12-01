@@ -827,6 +827,10 @@ export const rooms: Messages["rooms"] = {
     stepsStayOnComputer: (person) => `A lépései ezen a gépen maradnak: ${person}`,
     clearAgentContext: "Kontextus törlése",
     clearAgentContextHint: "Tiszta lappal indít új munkamenetet az ágens következő körében, a korábbi üzenetek nélkül",
+    stopAgent: (name) => `Leállítás: ${name}`,
+    forceStopAgent: (name) => `Kényszerített leállítás: ${name}`,
+    stopAgentHint: "Leállítja ezt a kört az ágens kontextusának törlése nélkül",
+    forceStopAgentHint: "Leállítja az ágens folyamatát, ha ez a kör nem ér véget",
   },
   gifs: {
     button: "GIF",

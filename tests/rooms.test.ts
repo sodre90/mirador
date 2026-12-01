@@ -9,6 +9,8 @@ import { CanvasService } from "../host/canvas/service.ts";
 import { agentProcessKey, type ConversationService, type WaitingPermission } from "../host/conversations.ts";
 
 import { Hub, socketData, type BrowserSocket } from "../host/hub.ts";
+import { admittedFromPerson, type PersonInRooms } from "../host/person-admission.ts";
+import { personView } from "../host/person-view.ts";
 import { SenderLimit } from "../host/join-requests.ts";
 import { absolutePathNamed, MOST_ROOM_MESSAGES_A_MINUTE, RoomService, type HostsHome, type RoomSessions } from "../host/rooms.ts";
 import { roomPushTarget } from "../host/push-notifications.ts";
@@ -142,6 +144,7 @@ function machineWithRooms(dataDir = mkdtempSync(join(tmpdir(), "room-data-")), h
   const sent: Sent[] = [];
   const deleted: string[] = [];
   const retired: string[] = [];
+  const cancelled: { conversationId: string; force: boolean }[] = [];
   const waiting = new Map<string, WaitingPermission[]>();
   const answered: { conversationId: string; permissionId: string; allowed: boolean }[] = [];
   const presetsFollowed: string[] = [];
@@ -180,6 +183,7 @@ function machineWithRooms(dataDir = mkdtempSync(join(tmpdir(), "room-data-")), h
     followRoomPreset: async (conversationId) => void presetsFollowed.push(conversationId),
     followRoomAgentModel: async (conversationId) => void modelsFollowed.push(conversationId),
     startAfreshInRoom: (conversationId, { stopsTurn }) => void startedAfresh.push({ conversationId, stopsTurn }),
+    cancel: async (conversationId, { force = false } = {}) => void cancelled.push({ conversationId, force }),
     retireRoomConversation: (conversationId) => void retired.push(conversationId),
   };
   const clock = { now: Date.UTC(2026, 10, 20, 9) };
@@ -242,6 +246,7 @@ function machineWithRooms(dataDir = mkdtempSync(join(tmpdir(), "room-data-")), h
     sent,
     deleted,
     retired,
+    cancelled,
     received,
     posted,
     turnOn,
@@ -2775,5 +2780,82 @@ describe("room agent background jobs and tasks", () => {
     // Deleting the room cleans up the saved archived conversation too.
     rooms.delete(room.id);
     expect(deleted).toContain(builderId);
+  });
+
+  test("stopping a running room agent cancels its turn without clearing its context, honoring owner, approver, and bringer roles", () => {
+    const { store, hub, rooms, room, ownerId, cancelled, startedAfresh, conversationOf } = machineWithRooms();
+    const approverId = "approver-1";
+    const memberId = "member-1";
+    const otherMemberId = "member-2";
+    const guestId = "guest-1";
+    store.insertPerson({ id: approverId, name: "Tomi", color: null });
+    store.insertPerson({ id: memberId, name: "Misi", color: null });
+    store.insertPerson({ id: otherMemberId, name: "Gus", color: null });
+    store.insertPerson({ id: guestId, name: "Guest", color: null });
+    rooms.setPersonRole(room.id, approverId, "approver");
+    rooms.setPersonRole(room.id, memberId, "member");
+    rooms.setPersonRole(room.id, otherMemberId, "member");
+    rooms.setPersonRole(room.id, guestId, "guest");
+    rooms.setMembersBringAgents(room.id, true);
+
+    rooms.write(room.id, ownerId, "@Builder work on this", ["p1"], null);
+    const builderId = conversationOf("p1");
+
+    // Owner stops own agent (normal and force), without clearing context.
+    rooms.stopAgent(room.id, "p1", ownerId);
+    rooms.stopAgent(room.id, "p1", ownerId, { force: true });
+    expect(cancelled).toEqual([
+      { conversationId: builderId, force: false },
+      { conversationId: builderId, force: true },
+    ]);
+    expect(startedAfresh).toEqual([]);
+
+    // Approver can stop own agent, never force-stop.
+    rooms.stopAgent(room.id, "p1", approverId, { force: true });
+    expect(cancelled.at(-1)).toEqual({ conversationId: builderId, force: false });
+
+    // Regular member and guest cannot stop an own room agent.
+    expect(() => rooms.stopAgent(room.id, "p1", memberId)).toThrow(HostProblemError);
+    expect(() => rooms.stopAgent(room.id, "p1", guestId)).toThrow(HostProblemError);
+
+    // Brought agent: owner, approver, and its bringer can stop it; another member cannot.
+    hub.showsPeople(personView(store));
+    const bringerReceived: ServerMessage[] = [];
+    const bringerSocket = {
+      data: socketData("page", { deviceId: "dev-misi", personId: memberId, isOwner: false }),
+      send: (payload: string) => bringerReceived.push(JSON.parse(payload) as ServerMessage),
+    };
+    bringerSocket.data.carriesAgents = true;
+    hub.add(bringerSocket as unknown as BrowserSocket);
+    const broughtAgentId = rooms.bringAgent(room.id, memberId, "Misi's Pi", "pi", false);
+
+    rooms.stopAgent(room.id, broughtAgentId, ownerId);
+    rooms.stopAgent(room.id, broughtAgentId, approverId);
+    rooms.stopAgent(room.id, broughtAgentId, memberId);
+    expect(bringerReceived.filter((msg) => msg.type === "room.brought-stop")).toEqual([
+      { type: "room.brought-stop", personId: memberId, roomId: room.id, agentId: broughtAgentId },
+      { type: "room.brought-stop", personId: memberId, roomId: room.id, agentId: broughtAgentId },
+      { type: "room.brought-stop", personId: memberId, roomId: room.id, agentId: broughtAgentId },
+    ]);
+    expect(() => rooms.stopAgent(room.id, broughtAgentId, otherMemberId)).toThrow(HostProblemError);
+
+    // Person admission: approver & member allowed without force; guest refused; force refused for non-owners.
+    const asRole = (role: "approver" | "member" | "guest"): PersonInRooms => ({
+      roleIn: (id) => (id === room.id ? role : null),
+      conversationBehind: () => null,
+    });
+    expect(admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: "p1" }, asRole("approver"))).toEqual({
+      type: "room.stop-agent",
+      roomId: room.id,
+      profileId: "p1",
+    });
+    expect(admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: broughtAgentId }, asRole("member"))).toEqual({
+      type: "room.stop-agent",
+      roomId: room.id,
+      profileId: broughtAgentId,
+    });
+    expect(() => admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: "p1", force: true }, asRole("approver"))).toThrow(HostProblemError);
+    expect(() => admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: "p1" }, asRole("guest"))).toThrow(HostProblemError);
+    expect(() => admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: "" }, asRole("approver"))).toThrow();
   });
 });

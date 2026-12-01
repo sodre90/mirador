@@ -396,6 +396,12 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (typeof messageId !== "string" || (answer !== "allow" && answer !== "deny")) throw unreadable();
     if (!approvesAs(roleOf(person, roomId))) throw new HostProblemError({ code: "room-approval-not-yours" });
   },
+  /** Approvers may stop any running agent in the room; a member may stop only an agent they brought, which the room's host checks. Force stop is owner-only. */
+  "room.stop-agent": ({ roomId, profileId, force }, person) => {
+    if (typeof profileId !== "string" || !profileId || (force !== undefined && typeof force !== "boolean")) throw unreadable();
+    if (force) throw new HostProblemError({ code: "only-the-owner" });
+    if (!asksAgentsAs(roleOf(person, roomId))) throw new HostProblemError({ code: "room-approval-not-yours" });
+  },
   "room.set-peoples-tasks-wait": OWNER_ONLY,
   "room.set-claude-setup": OWNER_ONLY,
   "room.set-plugins": OWNER_ONLY,

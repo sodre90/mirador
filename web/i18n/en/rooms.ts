@@ -842,6 +842,10 @@ export const rooms = {
     stepsStayOnComputer: (person: string) => `Steps stay on ${person}'s computer`,
     clearAgentContext: "Clear context",
     clearAgentContextHint: "Start a fresh session on this agent's next turn without earlier messages",
+    stopAgent: (name: string) => `Stop ${name}`,
+    forceStopAgent: (name: string) => `Force stop ${name}`,
+    stopAgentHint: "Stop this turn without clearing the agent's context",
+    forceStopAgentHint: "Stop the agent process if this turn won't end",
   },
   gifs: {
     button: "GIF",

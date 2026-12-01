@@ -640,6 +640,7 @@ export function personView(
     "room.agent-brought": (message, socket) => shownIf(message.personId === socket.personId, message),
     "room.brought-task": (message, socket) => shownIf(message.personId === socket.personId && socket.carriesAgents, message),
     "room.brought-ask-answered": (message, socket) => shownIf(message.personId === socket.personId && socket.carriesAgents, message),
+    "room.brought-stop": (message, socket) => shownIf(message.personId === socket.personId && socket.carriesAgents, message),
     "brought-agents.listed": HIDDEN,
     "machine.agent-brought": HIDDEN,
     "rooms.people-here": HIDDEN,

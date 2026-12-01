@@ -509,7 +509,115 @@ function ElapsedSince({ since, inline = false }: { since: number; inline?: boole
   return inline ? <span className="room-working-elapsed">{formatDuration(elapsed)}</span> : <div className="room-working-elapsed">{formatDuration(elapsed)}</div>;
 }
 
-function ThreadWorkingLine({ work, startedAt }: { work: WorkUnderWayItem; startedAt?: number | null }) {
+const STOP_FORCE_GRACE_MS = 3_000;
+
+type RoomStopStage = "idle" | "stopping" | "force";
+
+interface RoomStopControl {
+  agentName: string;
+  stage: RoomStopStage;
+  canForce: boolean;
+  onStop: () => void;
+}
+
+/** Tracks per-agent stop/force-stop progress across every Stop button in the room so they stay in sync. */
+function useRoomAgentStops(room: Room, agents: RoomAgentShown[], agentsById: Map<string, RoomAgentShown>, owns: boolean, you: string | null) {
+  const [stages, setStages] = useState<Partial<Record<string, Exclude<RoomStopStage, "idle">>>>({});
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const clearAgent = (profileId: string) => {
+    const timer = timers.current.get(profileId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timers.current.delete(profileId);
+    }
+    setStages((current) => {
+      if (!(profileId in current)) return current;
+      const next = { ...current };
+      delete next[profileId];
+      return next;
+    });
+  };
+  useEffect(() => {
+    return () => {
+      timers.current.forEach((timer) => clearTimeout(timer));
+      timers.current.clear();
+    };
+  }, [room.id]);
+  useEffect(() => {
+    const answeringIds = new Set(agents.filter((agent) => agent.answering !== null).map((agent) => agent.profileId));
+    for (const profileId of Object.keys(stages)) {
+      if (!answeringIds.has(profileId)) clearAgent(profileId);
+    }
+  }, [agents, stages]);
+  const stopFor = (agent: RoomAgentShown | undefined): RoomStopControl | undefined => {
+    if (!agent || agent.answering === null) return undefined;
+    const allowed = owns || (you !== null && (approvesIn(room, you) || agent.brought?.personId === you));
+    if (!allowed) return undefined;
+    const canForce = owns && !agent.brought;
+    const stage: RoomStopStage = stages[agent.profileId] ?? "idle";
+    const onStop = () => {
+      if (stage === "idle") {
+        connection.send({ type: "room.stop-agent", roomId: room.id, profileId: agent.profileId });
+        setStages((current) => ({ ...current, [agent.profileId]: "stopping" }));
+        const existing = timers.current.get(agent.profileId);
+        if (existing !== undefined) clearTimeout(existing);
+        timers.current.set(
+          agent.profileId,
+          setTimeout(() => {
+            timers.current.delete(agent.profileId);
+            if (canForce) {
+              setStages((current) => (current[agent.profileId] === "stopping" ? { ...current, [agent.profileId]: "force" } : current));
+            } else {
+              clearAgent(agent.profileId);
+            }
+          }, STOP_FORCE_GRACE_MS),
+        );
+        return;
+      }
+      if (!canForce) return;
+      const existing = timers.current.get(agent.profileId);
+      if (existing !== undefined) {
+        clearTimeout(existing);
+        timers.current.delete(agent.profileId);
+      }
+      connection.send({ type: "room.stop-agent", roomId: room.id, profileId: agent.profileId, force: true });
+      setStages((current) => ({ ...current, [agent.profileId]: "force" }));
+    };
+    return { agentName: agent.name, stage, canForce, onStop };
+  };
+  const stopForWork = (work: WorkUnderWayItem | null | undefined): RoomStopControl | undefined => {
+    if (!work || work.background !== undefined) return undefined;
+    const agent = agentsById.get(work.profileId);
+    if (!agent || agent.answering !== work.message.id) return undefined;
+    return stopFor(agent);
+  };
+  return { stopFor, stopForWork };
+}
+
+function RoomStopButton({ control }: { control: RoomStopControl }) {
+  const { agentName, stage, canForce, onStop } = control;
+  const label = stage === "idle" ? t.chat.composer.stop : stage === "stopping" ? t.chat.composer.stopping : t.chat.composer.forceStop;
+  const ariaLabel = stage === "force" ? words.agentCard.forceStopAgent(agentName) : words.agentCard.stopAgent(agentName);
+  const hint = stage === "force" ? words.agentCard.forceStopAgentHint : words.agentCard.stopAgentHint;
+  const disabled = stage === "stopping" && !canForce;
+  return (
+    <button
+      type="button"
+      className={`room-stop-button stop-${stage}`}
+      aria-label={ariaLabel}
+      data-hint={hint}
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        onStop();
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+function ThreadWorkingLine({ work, startedAt, stop }: { work: WorkUnderWayItem; startedAt?: number | null; stop?: RoomStopControl }) {
   const since = startedAt ?? work.startedAt;
   const queued = !work.active && !work.waiting;
   return (
@@ -517,6 +625,7 @@ function ThreadWorkingLine({ work, startedAt }: { work: WorkUnderWayItem; starte
       <div className={`working${work.waiting ? " waiting" : ""}${queued ? " queued" : ""}`}>{work.baseText}</div>
       {work.progress && work.text !== work.baseText && <div className="room-working-progress">{work.progress}</div>}
       {work.active && since !== null && <ElapsedSince since={since} />}
+      {stop && <RoomStopButton control={stop} />}
     </div>
   );
 }
@@ -535,6 +644,7 @@ function ThreadLink({
   isOpen = false,
   onOpen,
   onOpenWork,
+  stop,
 }: {
   text?: string;
   active?: boolean;
@@ -549,6 +659,7 @@ function ThreadLink({
   isOpen?: boolean;
   onOpen: () => void;
   onOpenWork?: () => void;
+  stop?: RoomStopControl;
 }) {
   const highlighted = active || waitingBackground;
   const statusClass = active ? "room-working-status" : waitingBackground ? "room-working-status is-background" : undefined;
@@ -578,6 +689,7 @@ function ThreadLink({
           {words.showInItsWork}
         </button>
       )}
+      {stop && <RoomStopButton control={stop} />}
     </div>
   );
 }
@@ -1509,6 +1621,7 @@ function ThreadColumn({
   highlightedMessageId,
   onInsertRoomReference,
   onJumpToMessage,
+  stopForWork,
   onClose,
 }: {
   thread: RoomThread;
@@ -1547,6 +1660,7 @@ function ThreadColumn({
   highlightedMessageId: string | null;
   onInsertRoomReference: (token: string) => void;
   onJumpToMessage: (message: RoomMessage) => void;
+  stopForWork: (work: WorkUnderWayItem | null | undefined) => RoomStopControl | undefined;
   onClose: () => void;
 }) {
   const shownHere = messagesOfThread(timeline, thread);
@@ -1575,6 +1689,7 @@ function ThreadColumn({
   const workByTurn = new Map(workHere.map((work) => [`${work.message.id}:${work.profileId}`, work]));
   const renderedWorkKeys = new Set<string>();
   const activeWork = workHere.find((work) => work.active || work.waiting) ?? null;
+  const activeStop = stopForWork(activeWork) ?? workHere.map(stopForWork).find((control): control is RoomStopControl => control !== undefined);
   const startedAtFor = (work: WorkUnderWayItem) => {
     const openedWork = openedForAgent(work.profileId, work.message.id)?.opened;
     return openedWork ? (turnOnMessageBegunAt(openedWork.events, work.message.id) ?? work.startedAt) : work.startedAt;
@@ -1655,7 +1770,7 @@ function ThreadColumn({
                 </button>
               </div>
             )}
-            {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
+            {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} stop={stopForWork(workForTurn)} />}
           </Fragment>
         );
       }
@@ -1700,7 +1815,7 @@ function ThreadColumn({
               )}
             </div>
           )}
-          {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
+          {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} stop={stopForWork(workForTurn)} />}
         </Fragment>
       );
     });
@@ -1747,6 +1862,7 @@ function ThreadColumn({
             </span>
           )}
         </div>
+        {activeStop && <RoomStopButton control={activeStop} />}
         <button type="button" className="icon" aria-label={words.closeThread} onClick={onClose}>
           ×
         </button>
@@ -1858,7 +1974,7 @@ function ThreadColumn({
         {workHere
           .filter((work) => !renderedWorkKeys.has(work.key))
           .map((work) => (
-            <ThreadWorkingLine key={work.key} work={work} startedAt={startedAtFor(work)} />
+            <ThreadWorkingLine key={work.key} work={work} startedAt={startedAtFor(work)} stop={stopForWork(work)} />
           ))}
         <WritingLine writing={writing} threadId={thread.id} you={you} />
       </div>
@@ -1942,6 +2058,7 @@ function HumanThreadColumn({
   highlightedMessageId,
   onInsertRoomReference,
   onJumpToMessage,
+  stopForWork,
   onClose,
 }: {
   roomId: string;
@@ -1972,6 +2089,7 @@ function HumanThreadColumn({
   highlightedMessageId: string | null;
   onInsertRoomReference: (token: string) => void;
   onJumpToMessage: (message: RoomMessage) => void;
+  stopForWork: (work: WorkUnderWayItem | null | undefined) => RoomStopControl | undefined;
   onClose: () => void;
 }) {
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
@@ -1983,6 +2101,7 @@ function HumanThreadColumn({
   const workByTurn = new Map(workingHere.map((work) => [`${work.message.id}:${work.profileId}`, work]));
   const renderedWorkKeys = new Set<string>();
   const activeHumanWork = workingHere.find((work) => work.active || work.waiting) ?? null;
+  const activeHumanStop = stopForWork(activeHumanWork) ?? workingHere.map(stopForWork).find((control): control is RoomStopControl => control !== undefined);
   const quickTagAgents = useMemo(() => {
     if (!tagsAgents) return [];
     const ids = new Set<string>();
@@ -2077,7 +2196,7 @@ function HumanThreadColumn({
                 </button>
               </div>
             )}
-            {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} />}
+            {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} stop={stopForWork(workForTurn)} />}
           </Fragment>
         );
       }
@@ -2104,7 +2223,7 @@ function HumanThreadColumn({
             steps={stepsForTurn}
             finalAnswerText={finalAnswerText}
           />
-          {workForTurn && <ThreadWorkingLine work={workForTurn} />}
+          {workForTurn && <ThreadWorkingLine work={workForTurn} stop={stopForWork(workForTurn)} />}
         </Fragment>
       );
     });
@@ -2134,6 +2253,7 @@ function HumanThreadColumn({
             </span>
           )}
         </div>
+        {activeHumanStop && <RoomStopButton control={activeHumanStop} />}
         <button type="button" className="icon" aria-label={words.closeThread} onClick={onClose}>
           ×
         </button>
@@ -2197,7 +2317,7 @@ function HumanThreadColumn({
         })}
         {!thread && <div className="notice-line">{words.replyInThreadHint}</div>}
         {workingHere.filter((work) => !renderedWorkKeys.has(work.key)).map((work) => (
-          <ThreadWorkingLine key={work.key} work={work} />
+          <ThreadWorkingLine key={work.key} work={work} stop={stopForWork(work)} />
         ))}
         {thread && <WritingLine writing={writing} threadId={thread.id} you={you} />}
       </div>
@@ -2411,6 +2531,7 @@ function AgentChip({
   showsModel,
   owns,
   answersWorkspace,
+  stop,
   onOpenWork,
 }: {
   room: Room;
@@ -2418,6 +2539,7 @@ function AgentChip({
   showsModel: boolean;
   owns: boolean;
   answersWorkspace: boolean;
+  stop?: RoomStopControl;
   onOpenWork?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -2508,7 +2630,7 @@ function AgentChip({
               ))}
             </ul>
           </div>
-          {owns && !agent.brought && (
+          {owns && !agent.brought ? (
             <div className="room-agent-card-actions">
               <ModelChoice
                 agentName={agent.name}
@@ -2517,6 +2639,7 @@ function AgentChip({
                 chosen={agent.model}
                 onChange={(chosen) => connection.send({ type: "room.set-agent-model", roomId: room.id, profileId: agent.profileId, ...chosen })}
               />
+              {stop && <RoomStopButton control={stop} />}
               <button
                 type="button"
                 className="link room-agent-clear-context"
@@ -2530,7 +2653,11 @@ function AgentChip({
                 {words.agentCard.clearAgentContext}
               </button>
             </div>
-          )}
+          ) : stop ? (
+            <div className="room-agent-card-actions">
+              <RoomStopButton control={stop} />
+            </div>
+          ) : null}
           {agent.brought?.workspace && answersWorkspace && (
             <WorkspaceAccessLine roomId={room.id} agentId={agent.profileId} agentName={agent.name} access={agent.brought.workspace} answers={answersWorkspace} />
           )}
@@ -3235,6 +3362,7 @@ export function RoomView({
     setJumpTarget({ messageId: messageToShow.messageId, location: "room", nonce });
     flashHighlightedMessage(messageToShow.messageId, nonce);
   }, [messageToShow]);
+  const { stopFor, stopForWork } = useRoomAgentStops(room, agents, agentsById, owns, you);
   const main = (
     <>
       <header className="chat-header room-header" data-pane-bar>
@@ -3250,6 +3378,7 @@ export function RoomView({
                 showsModel={owns && !agent.brought}
                 owns={owns}
                 answersWorkspace={owns || approvesIn(room, you)}
+                stop={stopFor(agent)}
                 onOpenWork={canOpenBroughtWork(agent.profileId) ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: agent.profileId }) : undefined}
               />
             ))}
@@ -3439,6 +3568,7 @@ export function RoomView({
                   isOpen={threadId === work.thread.id}
                   onOpen={() => openThread(work.thread.id)}
                   onOpenWork={openWork}
+                  stop={stopForWork(work)}
                 />
               );
             })}
@@ -3520,6 +3650,7 @@ export function RoomView({
         highlightedMessageId={highlightedMessageId}
         onInsertRoomReference={insertRoomReference}
         onJumpToMessage={jumpToMessage}
+        stopForWork={stopForWork}
         onClose={closeSidePanel}
       />
     ) : thread && timeline ? (
@@ -3561,6 +3692,7 @@ export function RoomView({
         highlightedMessageId={highlightedMessageId}
         onInsertRoomReference={insertRoomReference}
         onJumpToMessage={jumpToMessage}
+        stopForWork={stopForWork}
         onClose={closeSidePanel}
       />
     ) : null;

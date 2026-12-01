@@ -12055,6 +12055,41 @@ button.link.more-rows {
   padding: 0;
 }
 
+.room-stop-button {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.room-stop-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  border-color: var(--danger);
+}
+
+.room-stop-button.stop-stopping {
+  opacity: 0.85;
+}
+
+.room-stop-button.stop-force {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.room-stop-button.stop-force:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, black);
+  border-color: color-mix(in srgb, var(--danger) 88%, black);
+}
+
 .room-thread .side-chat-heading {
   display: flex;
   align-items: center;

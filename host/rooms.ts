@@ -173,6 +173,8 @@ export interface RoomSessions {
   startAfreshInRoom(conversationId: string, change: { stopsTurn: boolean }): void;
   /** Clears a room agent's ACP context so its next turn starts a fresh session. */
   clearSession?(conversationId: string): void;
+  /** Stops a running turn of a room agent without clearing its context. */
+  cancel?(conversationId: string, options?: { force?: boolean }): Promise<void>;
   /** Stops a removed room agent's conversation and releases its session/queue while keeping its saved history. */
   retireRoomConversation?(conversationId: string): void;
 }
@@ -852,6 +854,35 @@ export class RoomService implements RoomRules, TurnListener {
     this.coalescedMessages.delete(key);
     if (this.sessions.clearSession) this.sessions.clearSession(agent.conversationId);
     else this.sessions.startAfreshInRoom(agent.conversationId, { stopsTurn: true });
+  }
+
+  /**
+   * Stops a running agent turn in the room without clearing its context.
+   * The room owner and approvers may stop any agent in the room; a member may stop only an agent they brought.
+   * `force` kills the local agent process and is only honored for the owner stopping an own room agent.
+   */
+  stopAgent(roomId: string, profileId: string, personId: string, { force = false }: { force?: boolean } = {}) {
+    const room = this.existingRoom(roomId);
+    const isOwner = personId === this.store.ownerId();
+    if (!isOwner) this.memberRole(room, personId);
+    const agent = room.agents.find((each) => each.profileId === profileId);
+    if (!agent) return;
+    const isBringer = agent.brought !== undefined && agent.brought.personId === personId;
+    if (!isBringer && !this.approversOf(room).includes(personId)) {
+      throw new HostProblemError({ code: "room-approval-not-yours" });
+    }
+    if (agent.brought) {
+      this.stopBroughtPluginCalls((call) => call.roomId === roomId && call.agentId === agent.profileId);
+      this.denyPendingHostApprovals((pending) => pending.conversationId === agentStandIn(roomId, agent.profileId));
+      this.workspaceCalls.endAll((sent) => sent.roomId === roomId && sent.agentId === agent.profileId);
+      this.hub.sendToAgentsOf(agent.brought.personId, { type: "room.brought-stop", personId: agent.brought.personId, roomId, agentId: agent.profileId });
+      return;
+    }
+    if (agent.conversationId === null) return;
+    this.denyPendingHostApprovals((pending) => pending.conversationId === agent.conversationId);
+    void this.sessions.cancel?.(agent.conversationId, { force: isOwner && force }).catch((error: unknown) =>
+      console.error(`stopping agent ${profileId} in room ${roomId} failed:`, error),
+    );
   }
 
   /**
