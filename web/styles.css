@@ -12024,21 +12024,45 @@ button.link.more-rows {
   content: "· ";
 }
 
-.room-reply-in-thread {
-  margin-left: auto;
+button.link.room-reply-in-thread {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--text) 12%, transparent);
   font-size: calc(11.5px * var(--font-scale));
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.12s ease;
+}
+
+button.link.room-reply-in-thread:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  text-decoration: none;
 }
 
 .room-entry:hover .room-reply-in-thread,
 .room-entry:focus-within .room-reply-in-thread {
   opacity: 1;
+  pointer-events: auto;
 }
 
 @media (hover: none) {
-  .room-reply-in-thread {
+  button.link.room-reply-in-thread {
+    position: static;
+    align-self: flex-end;
+    margin-top: 4px;
+    padding: 2px 0;
+    border: none;
+    background: none;
+    box-shadow: none;
     opacity: 0.75;
+    pointer-events: auto;
   }
 }
 

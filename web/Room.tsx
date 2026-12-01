@@ -360,11 +360,6 @@ function RoomEntry({
           >
             <LineIcon shape="smilePlus" />
           </button>
-          {onReplyInThread && (
-            <button type="button" className="link room-reply-in-thread" onClick={onReplyInThread}>
-              {words.replyInThread}
-            </button>
-          )}
           {onToggleShare && (
             <button
               type="button"
@@ -456,6 +451,11 @@ function RoomEntry({
           />
         )}
         {children}
+        {onReplyInThread && (
+          <button type="button" className="link room-reply-in-thread" onClick={onReplyInThread}>
+            {words.replyInThread}
+          </button>
+        )}
       </div>
     </div>
   );

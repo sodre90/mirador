@@ -543,6 +543,15 @@ test("while an agent works in a room thread, the room shows its live progress in
   });
 
   await test.step("a human can start a thread on any room message, chat without waking agents, and tag an agent inside that thread", async () => {
+    const promptEntry = roomEntries(page).filter({ hasText: "check Tomi's clusters" });
+    await promptEntry.hover();
+    const promptBodyBox = (await promptEntry.locator(".entry-body").boundingBox())!;
+    const promptAuthorBox = (await promptEntry.locator(".author").boundingBox())!;
+    const promptReplyBox = (await promptEntry.getByRole("button", { name: "Reply in thread" }).boundingBox())!;
+    expect(promptReplyBox.y).toBeGreaterThanOrEqual(promptAuthorBox.y + promptAuthorBox.height - 1);
+    expect(Math.abs(promptReplyBox.y + promptReplyBox.height - (promptBodyBox.y + promptBodyBox.height))).toBeLessThanOrEqual(2);
+    expect(Math.abs(promptReplyBox.x + promptReplyBox.width - (promptBodyBox.x + promptBodyBox.width))).toBeLessThanOrEqual(2);
+
     await composer.fill("Let's discuss the rollout");
     await composer.press("Enter");
     const rootEntry = roomEntries(page).filter({ hasText: "Let's discuss the rollout" });
