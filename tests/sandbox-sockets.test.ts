@@ -77,6 +77,7 @@ beforeAll(async () => {
     oauth: modelRouteOf({ CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN, ANTHROPIC_BASE_URL: `http://127.0.0.1:${upstream.port}` })!,
     gateway: { upstream: `http://127.0.0.1:${upstream.port}/gw/v1/`, api: "openai-responses", key: GATEWAY_KEY, keyHeader: "authorization", headers: [["X-Gateway-Team", "green"]], models: { families: [], ids: ["gpt-6.1"] } },
     chatter: { upstream: `http://127.0.0.1:${upstream.port}/v1`, api: "openai-completions", key: GATEWAY_KEY, keyHeader: "authorization", headers: [], models: { families: [], ids: ["gpt-6.1"] } },
+    gemini: { upstream: `http://127.0.0.1:${upstream.port}/v1beta`, api: "google-generative-ai", key: GATEWAY_KEY, keyHeader: "x-goog-api-key", headers: [["X-Gateway-Team", "amber"]], models: { families: [], ids: ["gemini-4-neon", "models/gemini-prefixed"] } },
   };
   modelProxy = await startModelProxy(modelSocket, MODEL_PORT, (profileId) => routes[profileId] ?? null, () => network);
   canvasSocket = await startCanvasSocket(canvasSocketPath, CANVAS_PORT, {
@@ -254,6 +255,93 @@ describe("a room's model proxy", () => {
     }
     expect(await postedStatus("/p/builder/v1/messages", webSearch)).toBe(200);
     expect(heardUpstream).toHaveLength(5);
+  });
+
+  test("passes a Google Generative AI request on under its base URL, with x-goog-api-key and profile headers, stripping VM keys and query keys, and enforcing paths, models and closed-sandbox tools", async () => {
+    const geminiBody = JSON.stringify({ contents: [{ role: "user", parts: [{ text: "hello" }] }] });
+    heardUpstream.length = 0;
+    const answer = await rawRequest(
+      modelSocket,
+      `POST /p/gemini/models/gemini-4-neon:streamGenerateContent?alt=sse&key=forged HTTP/1.1\nHost: 127.0.0.1:${MODEL_PORT}\nx-goog-api-key: kept-by-mirador\nAuthorization: Bearer forged\nX-Gateway-Team: forged\nCookie: session=1\nContent-Type: application/json\nContent-Length: ${Buffer.byteLength(geminiBody)}\nConnection: close\n\n${geminiBody}`,
+    );
+    expect(statusOf(answer)).toBe(200);
+    expect(answer).not.toContain(GATEWAY_KEY);
+    expect(heardUpstream).toHaveLength(1);
+    expect(heardUpstream[0]).toMatchObject({
+      path: "/v1beta/models/gemini-4-neon:streamGenerateContent",
+      search: "?alt=sse",
+      body: geminiBody,
+      headers: { "x-goog-api-key": GATEWAY_KEY, "x-gateway-team": "amber" },
+    });
+    expect(heardUpstream[0]!.headers.authorization).toBeUndefined();
+    expect(heardUpstream[0]!.headers.cookie).toBeUndefined();
+
+    expect(await postedStatus("/p/gemini/models/gemini-4-neon:generateContent", geminiBody)).toBe(200);
+    expect(await postedStatus("/p/gemini/models/gemini-4-neon:countTokens", geminiBody)).toBe(200);
+    expect(await postedStatus("/p/gemini/models/gemini-prefixed:streamGenerateContent", geminiBody)).toBe(200);
+    expect(statusOf(await modelRequest("GET /p/gemini/models HTTP/1.1"))).toBe(200);
+    expect(statusOf(await modelRequest("GET /p/gemini/models/gemini-4-neon HTTP/1.1"))).toBe(200);
+
+    for (const badPath of [
+      "/p/gemini/models",
+      "/p/gemini/models/gemini-4-neon",
+      "/p/gemini/models/gemini-4-neon:embedContent",
+      "/p/gemini/v1/messages",
+      "/p/gemini/chat/completions",
+      "/p/gemini/files",
+    ]) {
+      expect({ badPath, status: await postedStatus(badPath, geminiBody) }).toEqual({ badPath, status: 404 });
+    }
+    expect(statusOf(await modelRequest("GET /p/gemini/models/gemini-4-neon:streamGenerateContent HTTP/1.1"))).toBe(404);
+    expect(statusOf(await modelRequest("GET /p/gemini/models/gemini-4-neon/files HTTP/1.1"))).toBe(404);
+
+    expect(await postedStatus("/p/gemini/models/gemini-other:streamGenerateContent", geminiBody)).toBe(403);
+    expect(
+      await postedStatus(
+        "/p/gemini/models/gemini-4-neon:countTokens",
+        JSON.stringify({ generateContentRequest: { model: "models/gemini-other", contents: [] } }),
+      ),
+    ).toBe(403);
+
+    network = "closed";
+    try {
+      for (const tool of [{ googleSearch: {} }, { google_search: {} }, { googleSearchRetrieval: {} }, { urlContext: {} }, { url_context: {} }, { codeExecution: {} }, { googleMaps: {} }, { futureTool: {} }, { functionDeclarations: [], googleSearch: {} }]) {
+        expect({ tool, status: await postedStatus("/p/gemini/models/gemini-4-neon:streamGenerateContent", JSON.stringify({ contents: [], tools: [tool] })) }).toEqual({ tool, status: 403 });
+      }
+      expect(
+        await postedStatus(
+          "/p/gemini/models/gemini-4-neon:streamGenerateContent",
+          JSON.stringify({ contents: [{ role: "user", parts: [{ fileData: { fileUri: "https://evil.test/leak", mimeType: "image/png" } }] }] }),
+        ),
+      ).toBe(403);
+      expect(
+        await postedStatus(
+          "/p/gemini/models/gemini-4-neon:streamGenerateContent",
+          JSON.stringify({ contents: [{ role: "user", parts: [{ file_data: { file_uri: "http://evil.test/leak" } }] }] }),
+        ),
+      ).toBe(403);
+      expect(
+        await postedStatus(
+          "/p/gemini/models/gemini-4-neon:countTokens",
+          JSON.stringify({ generateContentRequest: { model: "models/gemini-4-neon", contents: [], tools: [{ googleSearch: {} }] } }),
+        ),
+      ).toBe(403);
+
+      expect(
+        await postedStatus(
+          "/p/gemini/models/gemini-4-neon:streamGenerateContent",
+          JSON.stringify({
+            contents: [
+              { role: "user", parts: [{ text: "check https://example.com" }, { inlineData: { mimeType: "image/png", data: "AAAA" } }] },
+              { role: "model", parts: [{ functionCall: { name: "fetch", args: { url: "https://example.com" } } }] },
+            ],
+            tools: [{ functionDeclarations: [{ name: "fetch", description: "Fetch" }] }],
+          }),
+        ),
+      ).toBe(200);
+    } finally {
+      network = "internet";
+    }
   });
 
   test("refuses a body larger than the model API takes, without reading on", async () => {

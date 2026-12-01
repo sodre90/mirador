@@ -80,10 +80,24 @@ describe("how pi reaches its default model from a sandbox", () => {
     expect(inVm.settings).toEqual({ defaultProvider: "gateway", defaultModel: "gpt-6.1", defaultThinkingLevel: "high" });
   });
 
-  test("Anthropic's Messages API takes the key as x-api-key, or as a bearer token where the provider says so; a model may name the API its provider leaves out", () => {
+  test("Anthropic's Messages API takes the key as x-api-key, Google's Generative AI API as x-goog-api-key, or as a bearer token where the provider says so; a model may name the API its provider leaves out", () => {
     const anthropic = (provider: Record<string, unknown>) => gatewayFiles({ baseUrl: "https://anthropic-gateway.example", api: "anthropic-messages", ...provider });
     expect(throughProxy(anthropic({})).route).toMatchObject({ api: "anthropic-messages", keyHeader: "x-api-key" });
     expect(throughProxy(anthropic({ authHeader: true })).route).toMatchObject({ keyHeader: "authorization" });
+    const gemini = (provider: Record<string, unknown>, auth: unknown = null) =>
+      gatewayFiles({ baseUrl: "https://gemini-gateway.example/v1beta", api: "google-generative-ai", models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }], ...provider }, { defaultModel: "gemini-4-neon" }, auth);
+    expect(throughProxy(gemini({})).route).toMatchObject({
+      upstream: "https://gemini-gateway.example/v1beta",
+      api: "google-generative-ai",
+      keyHeader: "x-goog-api-key",
+      models: { families: [], ids: ["gemini-4-neon"] },
+    });
+    expect(throughProxy(gemini({ authHeader: true })).route).toMatchObject({ api: "google-generative-ai", keyHeader: "authorization" });
+    expect(throughProxy(gemini({ apiKey: undefined }, { gateway: { type: "api_key", key: "gemini-auth-key-1234" } })).route).toMatchObject({
+      api: "google-generative-ai",
+      key: "gemini-auth-key-1234",
+      keyHeader: "x-goog-api-key",
+    });
     const onTheModel = throughProxy(gatewayFiles({ api: undefined, models: [{ ...gatewayModel, api: "openai-completions" }, { id: "no-api" }] }));
     expect(onTheModel.route.api).toBe("openai-completions");
     expect(onTheModel.inVm.provider).toEqual({ api: "openai-completions", models: [gatewayModel] });
@@ -112,7 +126,7 @@ describe("how pi reaches its default model from a sandbox", () => {
   });
 
   test("can't stand in for an API it doesn't speak, an address that isn't the web's, or a default model with headers of its own", () => {
-    expect(elsewhereOf(gatewayFiles({ api: "google-generative-ai" }))).toBe("unsupported-provider");
+    expect(elsewhereOf(gatewayFiles({ api: "bedrock-converse-stream" }))).toBe("unsupported-provider");
     expect(elsewhereOf(gatewayFiles({ api: "openai-codex-responses" }))).toBe("unsupported-provider");
     expect(elsewhereOf(gatewayFiles({ baseUrl: "unix:///tmp/model.sock" }))).toBe("unsupported-provider");
     expect(elsewhereOf(gatewayFiles({ models: [{ ...gatewayModel, headers: { "X-Model": "m" } }] }))).toBe("unsupported-provider");

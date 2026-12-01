@@ -5,8 +5,8 @@ import { modelKeyVariableOf, type SandboxNetwork } from "../../shared/sandbox.ts
 import { cameThroughRelay } from "./relayed-request.ts";
 import { listenOnSocket, passBothWays, refuse, type RunningSocket } from "./vm-connections.ts";
 
-/** The model APIs the proxy speaks: Anthropic's Messages, and OpenAI's Chat Completions and Responses, as their clients call them. */
-export type ModelApi = "anthropic-messages" | "openai-completions" | "openai-responses";
+/** The model APIs the proxy speaks: Anthropic's Messages, OpenAI's Chat Completions and Responses, and Google's Generative AI, as their clients call them. */
+export type ModelApi = "anthropic-messages" | "openai-completions" | "openai-responses" | "google-generative-ai";
 
 /** The models an agent may ask for: Claude's by a family named in the id, and the ids set on this computer exactly. */
 export interface AllowedModels {
@@ -22,7 +22,7 @@ export interface ModelRoute {
   upstream: string;
   api: ModelApi;
   key: string;
-  keyHeader: "x-api-key" | "authorization";
+  keyHeader: "x-api-key" | "x-goog-api-key" | "authorization";
   headers: [string, string][];
   models: AllowedModels;
 }
@@ -85,19 +85,33 @@ export function modelRouteOf(environment: Record<string, string>, profileModel: 
 
 /**
  * The paths each API's clients use under its base URL, as Claude Code and pi call them; the proxy goes nowhere else. An
- * OpenAI base URL holds its `/v1` itself.
+ * OpenAI or Google Generative AI base URL holds its version path (`/v1`, `/v1beta`) itself.
  */
-const API_PATHS: Record<ModelApi, RegExp> = {
+const API_PATHS: Record<Exclude<ModelApi, "google-generative-ai">, RegExp> = {
   "anthropic-messages": /^\/v1\/(?:messages(?:\/count_tokens)?|models(?:\/[A-Za-z0-9._:@-]+)?)$/,
   "openai-completions": /^\/(?:chat\/completions|models)$/,
   "openai-responses": /^\/(?:responses|models)$/,
 };
 
+const GEMINI_ACTION_PATH = /^\/models\/([A-Za-z0-9._@-]+):(?:streamGenerateContent|generateContent|countTokens)$/;
+const GEMINI_MODELS_PATH = /^\/models(?:\/[A-Za-z0-9._@-]+)?$/;
+
+function pathModelFor(api: ModelApi, method: string, path: string): { allowed: true; model?: string } | { allowed: false } {
+  if (api === "google-generative-ai") {
+    if (method === "POST") {
+      const match = GEMINI_ACTION_PATH.exec(path);
+      return match ? { allowed: true, model: match[1] } : { allowed: false };
+    }
+    return GEMINI_MODELS_PATH.test(path) ? { allowed: true } : { allowed: false };
+  }
+  return API_PATHS[api].test(path) ? { allowed: true } : { allowed: false };
+}
+
 /** An agent's requests come under `/p/<profile id>`, which picks the route of that agent of the room. */
 const ROUTED_PATH = /^\/p\/([A-Za-z0-9-]{1,64})(\/.*)$/;
 
 /** Headers of the agent's request that are the VM's business, or the key's place, never passed on. */
-const DROPPED_HEADERS = ["host", "authorization", "x-api-key", "content-length", "connection", "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "cookie"];
+const DROPPED_HEADERS = ["host", "authorization", "x-api-key", "x-goog-api-key", "content-length", "connection", "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "cookie"];
 
 const refused = (status: number, why: string) => new Response(`${why}\n`, { status });
 
@@ -142,15 +156,20 @@ const REACHING_OUT_FIELDS = ["mcp_servers", "web_search_options"];
 
 const EXTERNAL_HTTP_URL = /^https?:\/\//i;
 const URL_SOURCE_KEYS = new Set(["url", "image_url", "file_url"]);
+const GOOGLE_URL_SOURCE_KEYS = new Set(["fileUri", "file_uri"]);
+const GOOGLE_TOOL_KEYS = new Set(["functionDeclarations", "function_declarations"]);
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** True when a message/input payload asks the upstream model provider to fetch an external http(s) URL (e.g. image/document URL blocks). */
-function hasExternalUrlSource(value: unknown, depth = 0): boolean {
+function hasExternalUrlSource(value: unknown, urlKeys = URL_SOURCE_KEYS, depth = 0): boolean {
   if (depth > 20 || value === null || typeof value !== "object") return false;
-  if (Array.isArray(value)) return value.some((item) => hasExternalUrlSource(item, depth + 1));
+  if (Array.isArray(value)) return value.some((item) => hasExternalUrlSource(item, urlKeys, depth + 1));
   const record = value as Record<string, unknown>;
   for (const [key, field] of Object.entries(record)) {
-    if (URL_SOURCE_KEYS.has(key) && typeof field === "string" && EXTERNAL_HTTP_URL.test(field.trim())) return true;
-    if (hasExternalUrlSource(field, depth + 1)) return true;
+    if (urlKeys.has(key) && typeof field === "string" && EXTERNAL_HTTP_URL.test(field.trim())) return true;
+    if (hasExternalUrlSource(field, urlKeys, depth + 1)) return true;
   }
   return false;
 }
@@ -160,6 +179,40 @@ const reachesOut = (body: Record<string, unknown>) =>
   (Array.isArray(body.tools) && body.tools.some((tool) => typeof tool?.type === "string" && !STAYS_IN_WITH_THE_PROVIDER.test(tool.type))) ||
   hasExternalUrlSource(body.messages) ||
   hasExternalUrlSource(body.input);
+
+/**
+ * Whether a Gemini request asks Google to reach outside the sandbox: any tool other than client-side function
+ * declarations (such as googleSearch, urlContext or codeExecution), or a fileData/file_data HTTP(S) URI.
+ */
+function googleReachesOut(body: Record<string, unknown>, depth = 0): boolean {
+  if (depth > 4) return true;
+  if (REACHING_OUT_FIELDS.some((field) => field in body)) return true;
+  if (body.tools !== undefined) {
+    if (!Array.isArray(body.tools)) return true;
+    if (body.tools.some((tool) => !isPlainObject(tool) || Object.keys(tool).some((key) => !GOOGLE_TOOL_KEYS.has(key)))) return true;
+  }
+  if (
+    hasExternalUrlSource(body.contents, GOOGLE_URL_SOURCE_KEYS) ||
+    hasExternalUrlSource(body.systemInstruction, GOOGLE_URL_SOURCE_KEYS) ||
+    hasExternalUrlSource(body.system_instruction, GOOGLE_URL_SOURCE_KEYS)
+  ) {
+    return true;
+  }
+  const nested = body.generateContentRequest ?? body.generate_content_request;
+  if (nested !== undefined) {
+    if (!isPlainObject(nested)) return true;
+    if (googleReachesOut(nested, depth + 1)) return true;
+  }
+  return false;
+}
+
+const stripModelsPrefix = (model: string) => (model.startsWith("models/") ? model.slice("models/".length) : model);
+
+const allowsGoogleModel = (models: AllowedModels, model: unknown) => {
+  if (typeof model !== "string") return false;
+  const bare = stripModelsPrefix(model);
+  return allowsModel(models, bare) || allowsModel(models, `models/${bare}`);
+};
 
 /** The request's body, read to its end; null past `mostBytes`. */
 async function bodyWithin(request: Request, mostBytes: number): Promise<string | null> {
@@ -187,13 +240,27 @@ const parsedObject = (text: string): Record<string, unknown> | null => {
  * What of a model request goes on, or why it doesn't: it names a model the route allows, and in a closed sandbox no tool
  * the provider would reach the internet with. The body goes on as read here, so a key named twice reaches the provider once.
  */
-async function bodyToPassOn(request: Request, route: ModelRoute, network: SandboxNetwork): Promise<{ body: string } | { refusal: Response }> {
+async function bodyToPassOn(
+  request: Request,
+  route: ModelRoute,
+  network: SandboxNetwork,
+  pathModel?: string,
+): Promise<{ body: string } | { refusal: Response }> {
   const text = await bodyWithin(request, MODEL_REQUEST_MOST_BYTES);
   if (text === null) return { refusal: refused(413, "the request is larger than the model API takes") };
   const body = parsedObject(text);
   if (!body) return { refusal: refused(400, "the request is not a JSON object") };
-  if (!allowsModel(route.models, body.model)) return { refusal: refused(403, `${JSON.stringify(body.model ?? null)} is not a model this agent may use from its sandbox`) };
-  if (network === "closed" && reachesOut(body)) return { refusal: refused(403, "this sandbox's network is closed, so the model's tools that reach the internet are too") };
+  if (route.api === "google-generative-ai") {
+    if (!allowsGoogleModel(route.models, pathModel)) return { refusal: refused(403, `${JSON.stringify(pathModel ?? null)} is not a model this agent may use from its sandbox`) };
+    const nested = body.generateContentRequest ?? body.generate_content_request;
+    if (isPlainObject(nested) && "model" in nested && !allowsGoogleModel(route.models, nested.model)) {
+      return { refusal: refused(403, `${JSON.stringify(nested.model ?? null)} is not a model this agent may use from its sandbox`) };
+    }
+    if (network === "closed" && googleReachesOut(body)) return { refusal: refused(403, "this sandbox's network is closed, so the model's tools that reach the internet are too") };
+  } else {
+    if (!allowsModel(route.models, body.model)) return { refusal: refused(403, `${JSON.stringify(body.model ?? null)} is not a model this agent may use from its sandbox`) };
+    if (network === "closed" && reachesOut(body)) return { refusal: refused(403, "this sandbox's network is closed, so the model's tools that reach the internet are too") };
+  }
   return { body: JSON.stringify(body) };
 }
 
@@ -210,12 +277,15 @@ export async function proxiedModelRequest(
   const { pathname, search } = new URL(request.url);
   const [, profileId, path] = ROUTED_PATH.exec(pathname) ?? [];
   const route = profileId ? routeOf(profileId) : null;
-  if (!route || !path || !API_PATHS[route.api].test(path)) return refused(404, "not a path of the model API");
-  const passedOn = request.method === "POST" ? await bodyToPassOn(request, route, networkOf()) : { body: undefined };
+  const checkedPath = route && path ? pathModelFor(route.api, request.method, path) : { allowed: false as const };
+  if (!route || !path || !checkedPath.allowed) return refused(404, "not a path of the model API");
+  const passedOn = request.method === "POST" ? await bodyToPassOn(request, route, networkOf(), checkedPath.model) : { body: undefined };
   if ("refusal" in passedOn) return passedOn.refusal;
   try {
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(mostMs)]);
-    const answer = await fetch(upstreamUrl(route.upstream, path, search), { method: request.method, headers: headersFor(request, route), body: passedOn.body, redirect: "manual", signal });
+    const target = upstreamUrl(route.upstream, path, search);
+    if (route.api === "google-generative-ai" && target.searchParams.has("key")) target.searchParams.delete("key");
+    const answer = await fetch(target, { method: request.method, headers: headersFor(request, route), body: passedOn.body, redirect: "manual", signal });
     return relayedAnswer(answer);
   } catch {
     return refused(502, "the model API could not be reached");

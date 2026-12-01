@@ -510,7 +510,7 @@ export const problems: Messages["problems"] = {
     "built-in-provider": (agent: string) =>
       `${agent} nutzt ein Modell, das pi von sich aus kennt. Eine Sandbox erreicht nur ein Modell, das die models.json von pi einrichtet: Trag es dort mit seinem Schlüssel ein.`,
     "unsupported-provider": (agent: string) =>
-      `${agent} nutzt ein Modell, das eine Sandbox nicht erreicht: nur eines über die Messages-API von Anthropic oder die Chat-Completions- oder Responses-API von OpenAI, unter der Adresse seines Anbieters, ohne eigene Header.`,
+      `${agent} nutzt ein Modell, das eine Sandbox nicht erreicht: nur eines über die Messages-API von Anthropic, die Chat-Completions- oder Responses-API von OpenAI oder die Generative-AI-API von Google, unter der Adresse seines Anbieters, ohne eigene Header.`,
     "signs-in": (agent: string) =>
       `Das pi von ${agent} meldet sich bei seinem Modellanbieter an, und das müsste in die Sandbox: Gib dem Anbieter stattdessen einen API-Schlüssel.`,
     "key-from-command": (agent: string) =>

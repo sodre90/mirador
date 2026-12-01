@@ -34,7 +34,14 @@ export interface PiThroughProxy {
 
 export type PiSandboxSetup = PiThroughProxy | { elsewhere: PiModelElsewhere };
 
-const STOOD_IN_FOR: ModelApi[] = ["anthropic-messages", "openai-completions", "openai-responses"];
+const STOOD_IN_FOR: ModelApi[] = ["anthropic-messages", "openai-completions", "openai-responses", "google-generative-ai"];
+
+const keyHeaderFor = (api: ModelApi, authHeader: unknown): ModelRoute["keyHeader"] => {
+  if (authHeader === true) return "authorization";
+  if (api === "anthropic-messages") return "x-api-key";
+  if (api === "google-generative-ai") return "x-goog-api-key";
+  return "authorization";
+};
 
 /** The settings that choose pi's model and how it asks for it; the rest name folders, packages and programs of this computer. */
 const MODEL_SETTINGS = ["defaultProvider", "defaultModel", "defaultThinkingLevel", "enabledModels", "compaction", "httpIdleTimeoutMs", "retry"];
@@ -148,7 +155,7 @@ export function piSandboxSetupOf({ models, settings, auth }: PiAgentFiles, envir
     provider: { ...without(provider, KEPT_OF_THE_PROVIDER), api, models: modelsInVm.map((model) => without(model, KEPT_OF_A_MODEL)) },
     settings: Object.fromEntries(Object.entries(settings as Named).filter(([name]) => MODEL_SETTINGS.includes(name))),
   };
-  const keyHeader = api === "anthropic-messages" && provider.authHeader !== true ? "x-api-key" : "authorization";
+  const keyHeader = keyHeaderFor(api, provider.authHeader);
   const allowed = { families: [], ids: modelsInVm.flatMap(({ id }) => (typeof id === "string" ? [id] : [])) };
   const route: ModelRoute = { upstream, api, key: key.value, keyHeader, headers: headers.headers, models: allowed };
   if (holdsASecret(secretsOf(route))(JSON.stringify(inVm))) return { elsewhere: "unsupported-provider" };

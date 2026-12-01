@@ -1551,8 +1551,8 @@ const takenConnection = (socketPath: string) =>
     });
   });
 
-/** What the model proxy answers a request the VM's model relay passes on, by the socket the VM was given. */
-async function askedThroughModelSocket(socketPath: string, path: string, headers: Record<string, string>, model: string, rest: object = {}) {
+/** What the model proxy answers a JSON POST the VM's model relay passes on, by the socket the VM was given. */
+async function postedThroughModelSocket(socketPath: string, path: string, headers: Record<string, string>, payload: object) {
   const socket = await takenConnection(socketPath);
   return new Promise<string>((answered, failed) => {
     const asking = httpRequest({ createConnection: () => socket, path, method: "POST", headers: { host: "127.0.0.1:7702", "content-type": "application/json", connection: "close", ...headers } }, (response) => {
@@ -1562,9 +1562,13 @@ async function askedThroughModelSocket(socketPath: string, path: string, headers
       response.on("end", () => answered(`${response.statusCode} ${body.trim()}`));
     });
     asking.on("error", failed);
-    asking.end(JSON.stringify({ model, ...rest }));
+    asking.end(JSON.stringify(payload));
   });
 }
+
+/** What the model proxy answers a request the VM's model relay passes on, by the socket the VM was given. */
+const askedThroughModelSocket = (socketPath: string, path: string, headers: Record<string, string>, model: string, rest: object = {}) =>
+  postedThroughModelSocket(socketPath, path, headers, { model, ...rest });
 
 test("a pi profile's agent runs in the sandbox on the pi of this computer, reaching its model through Mirador, which adds its key and headers; one on a model pi knows by itself is refused saying why", async ({ page }) => {
   test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
@@ -1834,6 +1838,85 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
       await profilesDialog.getByRole("button", { name: "Close" }).click();
       await expect(signInButton).toBeVisible();
     });
+  } finally {
+    provider.close();
+  }
+});
+
+test("a pi profile on Google's Generative AI API runs in the sandbox, its key added as x-goog-api-key by the model proxy", async ({ page }) => {
+  test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
+  const GEMINI_KEY = "AIza-e2e-gemini-sandbox-key-5678";
+  const geminiWorkspace = join(host.root, "gemini-project");
+  const provider = await modelProviderHere();
+  const providerV1Beta = `${new URL(provider.baseUrl).origin}/v1beta`;
+  try {
+    const geminiAgent = piAgentFolder(
+      "pi-agent-gemini",
+      {
+        providers: {
+          sandbox: {
+            api: "google-generative-ai",
+            baseUrl: providerV1Beta,
+            models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }],
+          },
+        },
+      },
+      { defaultProvider: "sandbox", defaultModel: "gemini-4-neon" },
+    );
+    writeFileSync(join(geminiAgent, "auth.json"), JSON.stringify({ sandbox: { type: "api_key", key: GEMINI_KEY } }));
+    const pi = piSayingItsVersion();
+    mkdirSync(geminiWorkspace, { recursive: true });
+    execFileSync("git", ["init", "-q", geminiWorkspace]);
+
+    await signIn(page, host);
+    const profiles = await createProfile(page, "GeminiPi", `PI_CODING_AGENT_DIR=${geminiAgent}\nPI_ACP_PI_COMMAND=${pi}\nPI_OFFLINE=1`, "", "pi");
+    await profiles.getByRole("button", { name: "Close" }).click();
+    await addWorkspaceFromSidebar(page, geminiWorkspace);
+    const card = workspaceCard(page, geminiWorkspace);
+    await card.getByLabel("Agent", { exact: true }).selectOption({ label: "GeminiPi · pi" });
+
+    const dialog = await openSandboxOf(page, card, "gemini-project");
+    await expect(dialog.locator(".workspace-sandbox-starts-on")).toHaveCount(0);
+    await sandboxSwitch(dialog).check();
+    await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.");
+    await dialog.getByRole("button", { name: "Done" }).click();
+
+    const previousUrl = page.url();
+    await card.getByRole("button", { name: "+ New conversation" }).click();
+    await expect(page).not.toHaveURL(previousUrl);
+    await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveText("Sandboxed");
+
+    const seen = join(host.root, "gemini-seen");
+    await sendMessage(page, `WRITE ${JSON.stringify([{ edit: seen, content: "{{env:MIRADOR_PI_MODELS}}" }])}`);
+    await waitForTurnToEnd(page);
+    const { providers } = JSON.parse(readFileSync(seen, "utf8")) as { providers: Record<string, { api: string; baseUrl: string; apiKey: string; models: unknown[] }> };
+    expect(providers).toEqual({
+      sandbox: {
+        api: "google-generative-ai",
+        baseUrl: expect.stringMatching(/^http:\/\/127\.0\.0\.1:7702\/p\/[A-Za-z0-9-]+$/),
+        apiKey: "kept-by-mirador",
+        models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }],
+      },
+    });
+
+    const calls = containerCalls();
+    expect(JSON.stringify(calls)).not.toContain(GEMINI_KEY);
+    const run = calls.findLast(([command, ...rest]) => command === "run" && rest.some((argument) => argument.startsWith("mirador.owner=workspace:")) && JSON.stringify(rest).includes(realpathSync(geminiWorkspace)))!;
+    const socket = run.find((argument) => argument.endsWith(":/run/mirador/model.sock"))!.split(":")[0]!;
+    const routed = new URL(providers.sandbox!.baseUrl).pathname;
+    const inVm = { "x-goog-api-key": "kept-by-mirador" };
+    const contents = { contents: [{ role: "user", parts: [{ text: "hello" }] }] };
+    expect(await postedThroughModelSocket(socket, `${routed}/models/gemini-4-neon:streamGenerateContent?alt=sse`, inVm, contents)).toBe(`200 {"answered":true}`);
+    expect(await postedThroughModelSocket(socket, `${routed}/models/gemini-other:streamGenerateContent?alt=sse`, inVm, contents)).toBe(
+      `403 "gemini-other" is not a model this agent may use from its sandbox`,
+    );
+    expect(await postedThroughModelSocket(socket, `${routed}/models/gemini-4-neon:streamGenerateContent?alt=sse`, inVm, { ...contents, tools: [{ googleSearch: {} }] })).toBe(
+      "403 this sandbox's network is closed, so the model's tools that reach the internet are too",
+    );
+    expect(await postedThroughModelSocket(socket, `${routed}/v1/messages`, inVm, contents)).toBe("404 not a path of the model API");
+    expect(provider.requests.map(({ path, headers }) => ({ path, key: headers["x-goog-api-key"], authorization: headers.authorization }))).toEqual([
+      { path: "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse", key: GEMINI_KEY, authorization: undefined },
+    ]);
   } finally {
     provider.close();
   }
