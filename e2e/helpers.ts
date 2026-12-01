@@ -343,7 +343,18 @@ export function agentSessionIdOn(page: Page) {
 
 /** `timeout` is set for a turn on a real model, which on a shared runner can take minutes. */
 export async function waitForTurnToEnd(page: Page, timeout = 180_000) {
-  await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle", { timeout });
+  try {
+    await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle", { timeout });
+  } catch (error) {
+    const timeline = await page
+      .locator(".timeline:visible")
+      .innerText()
+      .then((text) => text.trim().replace(/\s+/g, " ").slice(-600))
+      .catch(() => "");
+    if (!timeline || !(error instanceof Error)) throw error;
+    error.message = `${error.message}\n\nVisible timeline tail: ${timeline}`;
+    throw error;
+  }
 }
 
 export function lastAgentMessage(page: Page) {
