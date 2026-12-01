@@ -165,6 +165,8 @@ export interface RoomSessions {
   followRoomAgentModel(conversationId: string): Promise<void>;
   /** The room's catch-ups waiting in the conversation's queue, taken out of it. */
   takeQueuedRoomPrompts(conversationId: string): QueuedRoomPrompt[];
+  /** Removes queued room prompts matching `shouldDrop`, returning the removed ones in queue order. */
+  dropQueuedRoomPrompts?(conversationId: string, shouldDrop: (roomMessageId: string) => boolean): QueuedRoomPrompt[];
   /** The agent takes up its changed setup on a fresh session of a fresh process, and is introduced to the room again; a change that leaves it with less stops its turn. */
   startAfreshInRoom(conversationId: string, change: { stopsTurn: boolean }): void;
 }
@@ -360,6 +362,7 @@ export class RoomService implements RoomRules, TurnListener {
   /** Resumed brought-agent turns (e.g. after `when_done`) currently under way, keyed by `turnId`. */
   private readonly introducedOwnConversations = new Set<string>();
   private readonly lastAskedSeq = new Map<string, number>();
+  private readonly coalescedMessages = new Map<string, Set<string>>();
   private readonly activeBroughtFollowups = new Map<string, { roomId: string; agentId: string; messageId: string; personId: string; sentAt: number }>();
   /** Already-posted resumed brought-agent turn ids, to keep reconnect replays idempotent. */
   private readonly answeredBroughtFollowups = new Set<string>();
@@ -1207,6 +1210,19 @@ export class RoomService implements RoomRules, TurnListener {
       this.hub.publishToRoom(roomId, { type: "room.brought-step-shown", step });
     }
     this.store.setRoomAgentAnsweringIn(roomId, agentId, null);
+    if (ended === null) {
+      const asked = this.store.findRoomMessage(task.messageId);
+      const thread = asked && this.threadOf(asked, agentId);
+      if (asked && thread) {
+        for (const pending of this.store.roomBroughtTasksOf(personId)) {
+          if (pending.roomId !== roomId || pending.agentId !== agentId) continue;
+          const pendingMessage = this.store.findRoomMessage(pending.messageId);
+          if (pendingMessage && pendingMessage.threadId === thread.id && pendingMessage.seq < asked.seq) {
+            this.store.takeRoomBroughtTask(pending.id, roomId, agentId);
+          }
+        }
+      }
+    }
     this.publish(roomId);
     this.postBroughtAnswer(room, agentId, personId, task.messageId, text, ended);
   }
@@ -2398,9 +2414,11 @@ export class RoomService implements RoomRules, TurnListener {
       return scoped.filter((each) => each.seq > seenThrough && !(writtenByAgent(each.author) && each.author.profileId === profileId));
     }
     const thread = this.store.findRoomThread(asked.threadId);
+    const coalesced = this.coalescedMessages.get(agentKey(room.id, profileId));
     let lastInThread = 0;
     for (const each of scoped) {
       if (each.seq >= asked.seq) break;
+      if (coalesced?.has(each.id)) continue;
       const wroteIt = writtenByAgent(each.author) && each.author.profileId === profileId;
       const askedBefore = each.tags.includes(profileId) || (thread !== undefined && each.id === thread.messageId && thread.profileId === profileId);
       if (wroteIt || askedBefore) lastInThread = each.seq;
@@ -2478,9 +2496,17 @@ export class RoomService implements RoomRules, TurnListener {
     const introduced = this.ownNeedsIntroduction(room, agent);
     const conversationId = agent.conversationId ?? this.startSession(room, profileId);
     this.introducedOwnConversations.add(conversationId);
+    const key = agentKey(room.id, profileId);
+    if (message.threadId !== null && agent.conversationId !== null && this.sessions.dropQueuedRoomPrompts) {
+      const dropped = this.sessions.dropQueuedRoomPrompts(conversationId, (roomMessageId) => this.store.findRoomMessage(roomMessageId)?.threadId === message.threadId);
+      if (dropped.length > 0) {
+        const set = this.coalescedMessages.get(key) ?? new Set<string>();
+        dropped.forEach(({ roomMessageId }) => set.add(roomMessageId));
+        this.coalescedMessages.set(key, set);
+      }
+    }
     const { prompt, imageIds } = this.catchUpWithImages(room, profileId, introduced ? this.roomThrough(room, message) : this.unseenBy(room, profileId, message), message, introduced);
     const attached = this.copyRoomImagesToConversation(room.id, conversationId, imageIds);
-    const key = agentKey(room.id, profileId);
     this.lastAskedSeq.set(key, Math.max(this.lastAskedSeq.get(key) ?? 0, message.seq));
     if (message.threadId === null) this.store.markRoomSeen(room.id, profileId, message.seq);
     this.sessions.send(conversationId, prompt, attached, { authorId: personId, afterTurn: true, roomMessageId: message.id }).catch(() => {});

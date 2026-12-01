@@ -433,6 +433,32 @@ describe("a task a room's machine sends an agent you brought", () => {
 });
 
 describe("what a host keeps of the tasks of agents you brought", () => {
+  test("coalesces multiple queued tasks in the same thread while a brought agent is busy into one prompt", async () => {
+    const { bringCoder, task, startTurn, prompts, dropped, inHand, store } = miasMirador();
+    const agent = await bringCoder("any-time");
+    const framed = (seq: number, body: string) =>
+      `New messages in the room, the last one for you:\n#${seq} [owner] Ann, 2026-12-01 16:40 UTC (in thread #10):\n> ${body}`;
+
+    // Task 1 starts running immediately.
+    task("t1", { text: framed(11, "@Coder first") });
+    const first = prompts[0]!;
+    startTurn(agent.conversationId!, first.broughtTaskId);
+
+    // Task 2 and Task 3 arrive in the same thread #10 while Task 1 is still running.
+    task("t2", { text: framed(12, "@Coder check ssh") });
+    const second = prompts[1]!;
+    inHand.push(second.broughtTaskId);
+    task("t3", { text: framed(13, "@Coder check 443 too") });
+    const third = prompts[2]!;
+
+    expect(dropped).toEqual([{ conversationId: agent.conversationId!, taskIds: [second.broughtTaskId] }]);
+    expect(store.findBroughtTaskById(second.broughtTaskId)!.state).toBe("forgotten");
+    expect(third.text).toContain("#12 [owner] Ann");
+    expect(third.text).toContain("@Coder check ssh");
+    expect(third.text).toContain("#13 [owner] Ann");
+    expect(third.text).toContain("@Coder check 443 too");
+  });
+
   test("taken out, the tasks queued in its conversation go from there, and none of them runs once its turn comes", async () => {
     const { brought, bringCoder, task, prompts, dropped } = miasMirador();
     const agent = await bringCoder("any-time");

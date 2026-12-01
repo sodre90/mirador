@@ -156,6 +156,16 @@ function machineWithRooms(dataDir = mkdtempSync(join(tmpdir(), "room-data-")), h
       queued.splice(0, queued.length, ...queued.filter((each) => each.conversationId !== conversationId));
       return taken.map(({ options: { roomMessageId, authorId } }) => ({ roomMessageId, ...(authorId && { authorId }) }));
     },
+    dropQueuedRoomPrompts: (conversationId, shouldDrop) => {
+      const taken: { roomMessageId: string; authorId?: string }[] = [];
+      const kept = queued.filter((each) => {
+        if (each.conversationId !== conversationId || !shouldDrop(each.options.roomMessageId)) return true;
+        taken.push({ roomMessageId: each.options.roomMessageId, ...(each.options.authorId && { authorId: each.options.authorId }) });
+        return false;
+      });
+      queued.splice(0, queued.length, ...kept);
+      return taken;
+    },
     deleteWithAllItHolds: (conversationId) => {
       deleted.push(conversationId);
       store.deleteConversation(conversationId);
@@ -2554,6 +2564,40 @@ describe("human-created threads", () => {
       "@Builder check the checklist",
       "Checklist looks clean.",
     ]);
+  });
+
+  test("coalesces multiple queued follow-ups in the same thread while an agent is busy into a single turn", () => {
+    const { rooms, room, ownerId, sent, queued, atWork, posted, answer, conversationOf } = machineWithRooms();
+    rooms.write(room.id, ownerId, "@Builder check SSH", ["p1"], null);
+    const [thread] = posted().at(-1)!.threads;
+    const builder = conversationOf("p1");
+    atWork.add(builder);
+
+    // Three follow-ups pile up in the same thread while Builder is still working on #1.
+    const second = rooms.write(room.id, ownerId, "@Builder does SSH work?", ["p1"], thread!.id);
+    rooms.write(room.id, ownerId, "also checking ports", [], thread!.id);
+    const third = rooms.write(room.id, ownerId, "@Builder what about port 443?", ["p1"], thread!.id);
+    const fourth = rooms.write(room.id, ownerId, "@Builder and add office CIDR too", ["p1"], thread!.id);
+
+    // Only one coalesced prompt sits in the queue, carrying all three follow-ups and the human note between them.
+    expect(queued).toHaveLength(1);
+    expect(queued[0]!.options.roomMessageId).toBe(fourth.id);
+    expect(quotedTexts(queued[0]!.text)).toEqual([
+      "@Builder does SSH work?",
+      "also checking ports",
+      "@Builder what about port 443?",
+      "@Builder and add office CIDR too",
+    ]);
+
+    // Answering the first turn and then the coalesced turn clears all earlier coalesced follow-ups from unanswered().
+    atWork.delete(builder);
+    answer(builder, "Initial SSH done.");
+    sent.push(queued.shift()!);
+    answer(builder, "All follow-ups handled together.");
+    expect(posted().at(-1)!.message).toMatchObject({ answers: fourth.id, threadId: thread!.id });
+    expect(second.id).toBeTruthy();
+    expect(third.id).toBeTruthy();
+    expect(unanswered(rooms.timeline(room.id))).toEqual([]);
   });
 
   test("keeps thread replies inside their thread unless explicitly shared to the room, and blocks guests from sharing", () => {

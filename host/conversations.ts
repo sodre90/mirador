@@ -3304,10 +3304,20 @@ export class ConversationService {
   }
 
   takeQueuedRoomPrompts(conversationId: string): { roomMessageId: string; authorId?: string }[] {
+    return this.dropQueuedRoomPrompts(conversationId, () => true);
+  }
+
+  /** Removes queued room prompts matching `shouldDrop`, returning the removed ones in queue order. */
+  dropQueuedRoomPrompts(conversationId: string, shouldDrop: (roomMessageId: string) => boolean): { roomMessageId: string; authorId?: string }[] {
     const runtime = this.runtime(conversationId);
-    const taken = runtime.queuedMessages.flatMap(({ roomMessageId, authorId }) => (roomMessageId ? [{ roomMessageId, ...(authorId && { authorId }) }] : []));
+    const taken: { roomMessageId: string; authorId?: string }[] = [];
+    const kept = runtime.queuedMessages.filter((message) => {
+      if (!message.roomMessageId || !shouldDrop(message.roomMessageId)) return true;
+      taken.push({ roomMessageId: message.roomMessageId, ...(message.authorId && { authorId: message.authorId }) });
+      return false;
+    });
     if (taken.length === 0) return [];
-    this.setQueue(conversationId, runtime, runtime.queuedMessages.filter(({ roomMessageId }) => !roomMessageId));
+    this.setQueue(conversationId, runtime, kept);
     this.publish(this.get(conversationId));
     return taken;
   }

@@ -50,7 +50,7 @@ import {
   type WorkspaceCall,
   type WorkspaceCallResult,
 } from "../shared/room-workspace.ts";
-import { broughtTaskPrompt, isRoomAuthorRole, isRoomRole, MOST_AGENTS_BROUGHT, MOST_ROOM_BACKGROUND_JOBS, ROOM_MESSAGE_MOST_CHARACTERS, type BroughtAnswerEnd, type FramedAuthor } from "../shared/rooms.ts";
+import { broughtTaskPrompt, isRoomAuthorRole, isRoomRole, mergeRoomCatchUps, MOST_AGENTS_BROUGHT, MOST_ROOM_BACKGROUND_JOBS, parseRoomCatchUp, ROOM_MESSAGE_MOST_CHARACTERS, type BroughtAnswerEnd, type FramedAuthor } from "../shared/rooms.ts";
 import { roomTaskNotificationText } from "../shared/system-notifications.ts";
 import { isInformational } from "../shared/timeline.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
@@ -1094,15 +1094,37 @@ export class BroughtAgents {
     const brought = this.store.findBroughtAgentHere(task.broughtId);
     const conversationId = brought && this.conversationOf(brought);
     if (!brought || !conversationId) return this.finish(task, "", "failed");
+    const threadSeq = parseRoomCatchUp(task.text).threadSeq;
+    let promptText = task.text;
+    let imageIdsToFetch = task.imageIds ?? [];
+    if (threadSeq !== null) {
+      const runningTaskId = this.turnsOnTasks.get(conversationId)?.taskId;
+      const queuedIds = this.sessions.broughtTasksInHand(conversationId).filter((id) => id !== runningTaskId && id !== task.id);
+      const sameThread = queuedIds
+        .map((id) => this.store.findBroughtTaskById(id))
+        .filter((queued): queued is BroughtTask => queued !== undefined && queued.broughtId === task.broughtId && parseRoomCatchUp(queued.text).threadSeq === threadSeq);
+      if (sameThread.length > 0) {
+        this.sessions.dropQueuedBroughtTasks(
+          conversationId,
+          sameThread.map(({ id }) => id),
+        );
+        sameThread.forEach((superseded) => this.store.setBroughtTaskState(superseded.id, "forgotten"));
+        promptText = mergeRoomCatchUps(
+          sameThread.map(({ text }) => text),
+          task.text,
+        );
+        imageIdsToFetch = [...new Set([...sameThread.flatMap(({ imageIds }) => imageIds ?? []), ...imageIdsToFetch])].slice(-MAX_CATCH_UP_IMAGES);
+      }
+    }
     this.store.setBroughtTaskState(task.id, "sent");
-    const prompt = broughtTaskPrompt({ ...this.placeOf(brought), by: { role: task.byRole, name: task.byName }, text: task.text, inRoomsWorkspace: brought.workspaceId === null });
+    const prompt = broughtTaskPrompt({ ...this.placeOf(brought), by: { role: task.byRole, name: task.byName }, text: promptText, inRoomsWorkspace: brought.workspaceId === null });
     const send = (imageIds: string[]) =>
       this.sessions.send(conversationId, prompt, imageIds, { fromScript: true, fromMirador: true, afterTurn: true, broughtTaskId: task.id }).catch(() => this.finish(task, "", "failed"));
-    if (!task.imageIds?.length || !this.roomImageSource) {
+    if (!imageIdsToFetch.length || !this.roomImageSource) {
       void send([]);
       return;
     }
-    void this.fetchTaskImages(brought.machineId, brought.roomId, conversationId, task.imageIds)
+    void this.fetchTaskImages(brought.machineId, brought.roomId, conversationId, imageIdsToFetch)
       .then((imageIds) => {
         if (!this.stillToRun(task.id)) return;
         return send(imageIds);

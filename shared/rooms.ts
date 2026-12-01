@@ -478,13 +478,32 @@ const answerKey = (messageId: string, profileId: string) => `${messageId} ${prof
 
 /** The messages in the room or in its threads that an agent still has to answer, oldest first, each with its thread and agent. */
 export function unanswered({ messages, threads }: RoomTimeline): WorkPending[] {
-  const answered = new Set(messages.flatMap(({ answers, author }) => (answers !== undefined && writtenByAgent(author) ? [answerKey(answers, author.profileId)] : [])));
+  const messagesById = new Map(messages.map((message) => [message.id, message]));
+  const answered = new Set<string>();
+  const latestAnsweredInThread = new Map<string, number>();
+  for (const message of messages) {
+    if (message.answers === undefined || !writtenByAgent(message.author)) continue;
+    answered.add(answerKey(message.answers, message.author.profileId));
+    if (message.threadId !== null && !standsForNoTurn(message)) {
+      const answeredSeq = messagesById.get(message.answers)?.seq;
+      if (answeredSeq !== undefined) {
+        const key = `${message.threadId} ${message.author.profileId}`;
+        latestAnsweredInThread.set(key, Math.max(latestAnsweredInThread.get(key) ?? 0, answeredSeq));
+      }
+    }
+  }
   const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
   return messages.flatMap((message) => {
     if (message.threadId !== null) {
       const thread = threadsById.get(message.threadId);
       if (!thread) return [];
-      return message.tags.filter((profileId) => !answered.has(answerKey(message.id, profileId))).map((profileId) => ({ message, thread, profileId }));
+      return message.tags
+        .filter((profileId) => {
+          if (answered.has(answerKey(message.id, profileId))) return false;
+          const latest = latestAnsweredInThread.get(`${thread.id} ${profileId}`);
+          return latest === undefined || message.seq > latest;
+        })
+        .map((profileId) => ({ message, thread, profileId }));
     }
     return threads
       .filter((thread): thread is RoomThread & { profileId: string } => thread.messageId === message.id && thread.profileId !== null)
@@ -876,6 +895,44 @@ export function parseRoomCatchUp(text: string): ParsedRoomCatchUp {
     earlierCount: headerIndices.length - 1,
     hasWholeText: true,
   };
+}
+
+/** Merges earlier queued catch-up prompts in the same thread into the latest catch-up prompt without duplicating framed messages. */
+export function mergeRoomCatchUps(earlierTexts: readonly string[], latestText: string): string {
+  const splitEntries = (text: string) => {
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    const firstHeader = lines.findIndex((line) => FRAMED_MESSAGE_HEADER.test(line));
+    if (firstHeader === -1) return { prefix: text, entries: [] as { seq: number; block: string }[] };
+    const prefix = lines.slice(0, firstHeader).join("\n");
+    const entries: { seq: number; block: string }[] = [];
+    let currentSeq: number | null = null;
+    let currentLines: string[] = [];
+    const flush = () => {
+      if (currentSeq !== null) entries.push({ seq: currentSeq, block: currentLines.join("\n") });
+    };
+    for (let i = firstHeader; i < lines.length; i += 1) {
+      const line = lines[i]!;
+      const match = line.match(FRAMED_MESSAGE_HEADER);
+      if (match) {
+        flush();
+        currentSeq = Number(match[1]);
+        currentLines = [line];
+      } else if (currentSeq !== null) {
+        currentLines.push(line);
+      }
+    }
+    flush();
+    return { prefix, entries };
+  };
+  const latest = splitEntries(latestText);
+  if (latest.entries.length === 0) return latestText;
+  const bySeq = new Map<number, string>();
+  for (const earlier of earlierTexts) {
+    for (const entry of splitEntries(earlier).entries) bySeq.set(entry.seq, entry.block);
+  }
+  for (const entry of latest.entries) bySeq.set(entry.seq, entry.block);
+  const merged = [...bySeq.entries()].toSorted(([a], [b]) => a - b).map(([, block]) => block);
+  return latest.prefix ? `${latest.prefix}\n${merged.join("\n")}` : merged.join("\n");
 }
 
 /** Parses a prompt wrapped by `broughtTaskPrompt` into its triggering message and thread context. */
