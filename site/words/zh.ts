@@ -34,7 +34,7 @@ export const zh: SiteWords = {
     download: "下载",
     star: "GitHub 点个 Star",
   },
-  trailerCaption: "观看预告片（2:33）",
+  trailerCaption: "观看预告片（1:46）",
   why: {
     title: "写代码不再是瓶颈，读代码才是。",
     body: "几分钟里，Agent 读完一个代码库、改了十个文件，然后用一大段文字解释它干了什么：清一色的字体，按它打字的速度往外刷。人看图比看字快得多：一张时序图能让请求链路一目了然，写成文字却要一整页。Mirador 不是又一个 Agent：它跑的就是你现在在用的那些，设置照旧，只是多给了它们一个画给你看的地方。",

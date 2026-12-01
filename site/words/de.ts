@@ -34,7 +34,7 @@ export const de: SiteWords = {
     download: "Download",
     star: "Star auf GitHub",
   },
-  trailerCaption: "Trailer ansehen (2:33)",
+  trailerCaption: "Trailer ansehen (1:46)",
   why: {
     title: "Code schreiben ist nicht mehr der Flaschenhals. Code lesen schon.",
     body: "In ein paar Minuten liest ein Agent eine Codebase, ändert zehn Dateien und erklärt dir das Ganze in einem endlosen Textblock, alles in derselben Schrift, so schnell er tippen kann. Bilder begreifen wir viel schneller als Text: Ein Sequenzdiagramm zeigt den Weg eines Requests auf einen Blick, in Prosa braucht dasselbe eine ganze Seite. Mirador ist kein weiterer Agent: Es startet die, die du schon benutzt, mit deinen eigenen Einstellungen, und gibt ihnen einen Ort, an dem sie dir etwas zeigen können.",

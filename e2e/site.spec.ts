@@ -13,7 +13,7 @@ import { hu } from "../site/words/hu.ts";
 import { zh } from "../site/words/zh.ts";
 
 const PAGES_PATH = "/mirador/";
-const TRAILER = "ZMpbOZdF4bU";
+const TRAILER = "WXC6VZq3JaQ";
 const INSTALL = "curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh";
 const WINDOWS_INSTALL = "irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex";
 const wordsIn: Record<Language, SiteWords> = { en, hu, es, zh, de };

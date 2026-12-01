@@ -34,7 +34,7 @@ export const es: SiteWords = {
     download: "Descargar",
     star: "Dale una estrella en GitHub",
   },
-  trailerCaption: "Ver el tráiler (2:33)",
+  trailerCaption: "Ver el tráiler (1:46)",
   why: {
     title: "Escribir código ya no es lo lento. Leerlo, sí.",
     body: "En unos minutos un agente se lee un repo, toca diez archivos y te cuenta qué hizo en un chorro de texto interminable, todo en la misma fuente y al ritmo al que teclea. Una imagen se entiende mucho más rápido que un texto: un diagrama de secuencia explica el camino de un request de un vistazo; en prosa, eso es una página entera. Mirador no es otro agente más: ejecuta los que ya usas, con tu propia configuración, y les da un sitio donde enseñarte las cosas.",

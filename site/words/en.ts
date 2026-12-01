@@ -36,7 +36,7 @@ export const en = {
     download: "Download",
     star: "Star on GitHub",
   },
-  trailerCaption: "Watch the trailer (2:33)",
+  trailerCaption: "Watch the trailer (1:46)",
   why: {
     title: "Writing code is no longer the slow part. Reading it is.",
     body: "In a few minutes an agent reads a codebase, changes ten files and explains what it did in a long stream of text, all in one font, at the speed it types. People understand pictures far faster than text: a sequence diagram explains a request path at a glance, where the same in prose takes a page. Mirador isn't another agent: it runs the ones you already use, with your own settings, and gives them a place to show you.",

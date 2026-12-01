@@ -34,7 +34,7 @@ export const hu: SiteWords = {
     download: "Letöltés",
     star: "Csillagozd meg a GitHubon",
   },
-  trailerCaption: "Nézd meg az előzetest (2:33)",
+  trailerCaption: "Nézd meg az előzetest (1:46)",
   why: {
     title: "Ma már nem a kódírás a lassú, hanem a kódolvasás.",
     body: "Egy agent pár perc alatt átnéz egy kódbázist, átír tíz fájlt, aztán egy hosszú szövegfolyamban elmagyarázza, mit csinált: egyetlen betűtípussal, abban a tempóban, ahogy gépel. A képet sokkal gyorsabban értjük meg, mint a szöveget: egy szekvenciadiagramról első ránézésre látszik egy kérés útja, ami szövegben egy teljes oldal. A Mirador nem egy újabb agent: azokat futtatja, amelyeket most is használsz, a saját beállításaiddal, és ad nekik egy helyet, ahol meg is mutathatják neked.",
