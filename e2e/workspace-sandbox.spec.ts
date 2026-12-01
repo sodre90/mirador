@@ -840,7 +840,9 @@ test("a base image named in Settings runs every sandbox that names none of its o
     const file = { schemaVersion: 1, preferences: { sandboxBaseImage: "team/dev:1" } };
     await settings.getByLabel("Settings file").setInputFiles({ name: "settings.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
     const choice = settings.getByRole("checkbox", { name: "Default base image" });
-    await expect(choice).toBeChecked();
+    await expect(choice).not.toBeChecked();
+    await expect(settings.locator(".transfer-starts-afresh")).toHaveCount(0);
+    await choice.check();
     await expect(settings.locator(".transfer-starts-afresh")).toHaveText(ONE_STARTS_AFRESH_ON_THE_DEFAULT);
     await choice.uncheck();
     await expect(settings.locator(".transfer-starts-afresh")).toHaveCount(0);
@@ -1240,20 +1242,41 @@ test("while the workspace is sandboxed, a Codex profile is refused with what to 
   });
 });
 
-test("turned off, the workspace's conversations start afresh on this computer once confirmed, and its marks go", async ({ page }) => {
+test("turned off, sandboxed conversations stay in the sandbox unless moved out, and taking them out clears their marks once confirmed", async ({ page }) => {
   test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
   await signIn(page, host);
   const card = projectCard(page);
   await openConversation(page, builderConversation);
   await expect(chatHeader(page).locator(".conversation-sandboxed")).toBeVisible();
-  const dialog = await openSandboxOf(page, card, "project");
-  await sandboxSwitch(dialog).uncheck();
-  await expect(dialog.getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
-  await dialog.getByRole("button", { name: "Change" }).click();
-  await expect(sandboxSwitch(dialog)).not.toBeChecked();
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(card.locator(".workspace-sandboxed")).toHaveCount(0);
-  await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveCount(0);
+
+  await test.step("turning the switch off by default keeps existing sandboxed conversations in the sandbox without confirmation", async () => {
+    const dialog = await openSandboxOf(page, card, "project");
+    const takeOut = dialog.getByRole("checkbox", { name: /^Move the (\d+ )?sandboxed conversations? out when turning this off$/ });
+    await expect(takeOut).not.toBeChecked();
+    await sandboxSwitch(dialog).uncheck();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await expect(sandboxSwitch(dialog)).not.toBeChecked();
+    await expect(dialog.locator(".workspace-sandbox-still-in")).toContainText(/^\d+ conversations? here still runs? in the sandbox\./);
+    await expect(sandboxTab(dialog, "Network")).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(card.locator(".workspace-sandboxed")).toHaveCount(0);
+    await expect(chatHeader(page).locator(".conversation-sandboxed")).toBeVisible();
+  });
+
+  await test.step("turning off with move-out checked asks to confirm without showing the bring-in option, and clears marks once confirmed", async () => {
+    const dialog = await openSandboxOf(page, card, "project");
+    await sandboxSwitch(dialog).check();
+    await expect(sandboxSwitch(dialog)).toBeChecked();
+    await dialog.getByRole("checkbox", { name: /^Move the (\d+ )?sandboxed conversations? out when turning this off$/ }).check();
+    await sandboxSwitch(dialog).uncheck();
+    await expect(dialog.getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+    await expect(dialog.locator(".workspace-sandbox-bring-in")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Change" }).click();
+    await expect(sandboxSwitch(dialog)).not.toBeChecked();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(card.locator(".workspace-sandboxed")).toHaveCount(0);
+    await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveCount(0);
+  });
 
   await clickWorkspaceButton(card, "Where conversations work…");
   const where = page.getByRole("dialog", { name: "Where conversations work in project" });
@@ -1370,15 +1393,41 @@ test("turned on, the workspace's sandbox leaves its conversations on this comput
     await expect(rowMark(moving)).toHaveCount(0);
   });
 
-  await test.step("the mark's menu opens the sandbox's settings, where it is turned off again", async () => {
+  await test.step("the mark's menu opens the sandbox's settings, where it is turned off taking the sandboxed conversation out too", async () => {
     await headerMark().click();
     await placeMenu().getByRole("menuitem", { name: "Sandbox settings…" }).click();
     const dialog = sandboxDialog(page, "project");
+    await dialog.getByRole("checkbox", { name: /^Move the (\d+ )?sandboxed conversations? out when turning this off$/ }).check();
     await sandboxSwitch(dialog).uncheck();
     await dialog.getByRole("button", { name: "Change" }).click();
     await expect(sandboxSwitch(dialog)).not.toBeChecked();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(headerMark()).toHaveCount(0);
+  });
+
+  await test.step("while the workspace switch is off, an individual conversation can still opt into the sandbox from its settings", async () => {
+    await chatHeader(page).locator(".conversation-settings-toggle").click();
+    const settingsPopover = page.getByRole("dialog", { name: "This conversation's settings" });
+    const runInSandbox = settingsPopover.getByRole("checkbox", { name: "Run in the sandbox" });
+    await expect(runInSandbox).toBeEnabled();
+    await expect(runInSandbox).not.toBeChecked();
+    await runInSandbox.click();
+    await expect(settingsPopover.getByRole("alertdialog")).toContainText("Its agent moves into the sandbox and starts afresh: it won't remember what was said before.");
+    await settingsPopover.getByRole("button", { name: "Move it in" }).click();
+    await expect(runInSandbox).toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(headerMark()).toHaveText("Sandboxed");
+    await expect(rowMark(moving)).toHaveCount(1);
+    const runsBefore = sandboxRuns();
+    await sendMessage(page, "SAY Opted in alone.");
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toHaveText("Opted in alone.");
+    expect(sandboxRuns()).toBeGreaterThan(runsBefore);
+    await headerMark().click();
+    await placeMenu().getByRole("menuitemcheckbox", { name: "Run in the sandbox" }).click();
+    await askToMove().getByRole("button", { name: "Move it out" }).click();
+    await expect(headerMark()).toHaveCount(0);
+    await expect(rowMark(moving)).toHaveCount(0);
   });
 });
 

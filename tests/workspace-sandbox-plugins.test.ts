@@ -71,6 +71,7 @@ async function workspaceSandboxHarness() {
     id: "c1",
     title: "Sandboxed",
     acpSessionId: "s1",
+    inSandbox: true,
     createdAt: 1,
     updatedAt: 1,
   });
@@ -79,7 +80,6 @@ async function workspaceSandboxHarness() {
     id: "c-out",
     title: "Outside",
     acpSessionId: "s2",
-    outsideSandbox: true,
     createdAt: 2,
     updatedAt: 2,
   });
@@ -221,11 +221,15 @@ describe("workspace sandbox plugin opt-in", () => {
       h.workspaceSandboxes.setPlugins("w1", ["board"]);
       expect(await h.toolNames("sandbox", "c1")).toContain("show_card");
 
-      // A conversation marked outsideSandbox gets show/ask alone over the sandbox socket.
+      // A conversation outside the sandbox gets show/ask alone over the sandbox socket.
       expect(await h.toolNames("sandbox", "c-out")).toEqual(["ask", "show"]);
 
-      // Turning the sandbox off leaves late VM calls with show/ask alone even though sandboxPlugins is remembered.
+      // Turning the workspace switch off while c1 stays in the sandbox keeps opted-in plugins for c1.
       h.store.setWorkspaceSandbox("w1", NO_SANDBOX);
+      expect(await h.toolNames("sandbox", "c1")).toContain("show_card");
+
+      // Once c1 leaves the sandbox, late VM calls get show/ask alone even though sandboxPlugins is remembered.
+      h.store.setInSandbox(["c1"], false);
       expect(await h.toolNames("sandbox", "c1")).toEqual(["ask", "show"]);
       expect(h.store.findWorkspace("w1")?.sandboxPlugins).toEqual(["board"]);
     } finally {

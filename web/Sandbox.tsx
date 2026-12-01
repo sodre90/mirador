@@ -111,17 +111,17 @@ function useRoomSandboxCheck(room: Room, profiles: Profile[]) {
 }
 
 /** What stands in the sandbox's way, in plain words: this computer's reason alone, or else the room's or workspace's. */
-const reasonsOf = ({ availability, blockers }: SandboxCheck) =>
+export const reasonsOf = ({ availability, blockers }: SandboxCheck) =>
   availability.available
     ? blockers.map((blocker) => sandboxBlockerText(blocker, t.problems))
     : [sandboxUnavailableText(availability.why, t.problems)];
 
 /** The kind of sandbox this computer gives, where it gives any. */
-const kindOf = (check: SandboxCheck | null): SandboxKind | null =>
+export const kindOf = (check: SandboxCheck | null): SandboxKind | null =>
   check?.availability.available ? check.availability.kind : null;
 
 /** Whether this computer's sandbox runs outside the SELinux confinement Linux enforces here. */
-const outsideSelinux = (check: SandboxCheck | null) => check?.availability.available === true && check.availability.kind !== "apple-container" && check.availability.selinuxEnforcing;
+export const outsideSelinux = (check: SandboxCheck | null) => check?.availability.available === true && check.availability.kind !== "apple-container" && check.availability.selinuxEnforcing;
 
 /**
  * The image a sandbox's VM runs on: the owner's own, by its name, or, where none is named, the one the placeholder says.
@@ -394,11 +394,13 @@ export function NetworkChoice({
   id,
   owner,
   setting,
+  active = setting.on,
   othersReachToo,
 }: {
   id: string;
   owner: SandboxOwner;
   setting: SandboxSetting;
+  active?: boolean;
   othersReachToo?: string;
 }) {
   const labelId = `${id}-sandbox-network`;
@@ -419,7 +421,7 @@ export function NetworkChoice({
                 type="radio"
                 name={labelId}
                 checked={network === each}
-                disabled={!setting.on}
+                disabled={!active}
                 onChange={() => choose(each)}
               />
               {words.network.choices[each]}
@@ -427,7 +429,7 @@ export function NetworkChoice({
           ))}
         </div>
       </RoomSection>
-      <AlsoReachesField id={id} owner={owner} setting={setting} />
+      <AlsoReachesField id={id} owner={owner} setting={setting} active={active} />
     </>
   );
 }
@@ -450,7 +452,7 @@ const ALSO_REACHES_ROWS_MOST = 15;
  * The places the sandbox also reaches, one a line: saved once the owner says so and only where each line names one it
  * may, and then at once, in turns under way too.
  */
-function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOwner; setting: SandboxSetting }) {
+function AlsoReachesField({ id, owner, setting, active }: { id: string; owner: SandboxOwner; setting: SandboxSetting; active: boolean }) {
   const saved = alsoReachesText(setting.alsoReaches);
   const [text, setText] = useState(saved);
   const typingAidAttributes = useTypingAidAttributes();
@@ -476,7 +478,7 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
         placeholder={words.network.alsoReaches.placeholder}
         spellCheck={false}
         aria-invalid={problems.length > 0}
-        disabled={!setting.on}
+        disabled={!active}
         onChange={(event) => setText(event.target.value)}
       />
       {problems.length > 0 && (
@@ -487,7 +489,7 @@ function AlsoReachesField({ id, owner, setting }: { id: string; owner: SandboxOw
         </ul>
       )}
       <div className="room-sandbox-also-reaches-actions">
-        <button type="button" disabled={!setting.on || problems.length > 0 || !changed} onClick={apply}>
+        <button type="button" disabled={!active || problems.length > 0 || !changed} onClick={apply}>
           {words.network.alsoReaches.apply}
         </button>
       </div>
@@ -509,20 +511,25 @@ export function useSandboxSwitch({
   check,
   send,
   startsAfresh,
+  keepSharedKernelOnOff = false,
 }: {
   id: string;
   setting: SandboxSetting;
   check: SandboxCheck | null;
   send: (sandbox: SandboxSetting) => void;
   /** What starts afresh on a change: the agents or conversations at work. */
-  startsAfresh: string[];
+  startsAfresh: string[] | ((next: SandboxSetting) => string[]);
+  /** True while turning the workspace switch off still leaves sandboxed conversations running in it. */
+  keepSharedKernelOnOff?: boolean;
 }) {
   const { shown, saved, change, pending, confirm: confirmChange, keep: keepChange } = useChangeStartingAfresh(setting, send);
   const [askingToShareKernel, setAskingToShareKernel] = useState(false);
   const [pendingOrigin, setPendingOrigin] = useState<SandboxChangeOrigin | null>(null);
+  const affectedBy = (next: SandboxSetting) => (typeof startsAfresh === "function" ? startsAfresh(next) : startsAfresh);
   const choose = (sandbox: SandboxSetting, origin: SandboxChangeOrigin = "header") => {
-    setPendingOrigin(startsAfresh.length > 0 ? origin : null);
-    change(sandbox, startsAfresh, narrowsSandbox(setting, sandbox));
+    const affected = affectedBy(sandbox);
+    setPendingOrigin(affected.length > 0 ? origin : null);
+    change(sandbox, affected, narrowsSandbox(setting, sandbox));
   };
   const confirm = () => {
     setPendingOrigin(null);
@@ -539,8 +546,11 @@ export function useSandboxSwitch({
   const kernelShared = kind !== null && sharesKernel(kind);
   const withoutSelinux = outsideSelinux(check);
   const turn = (on: boolean) => {
-    setAskingToShareKernel(on && kernelShared);
-    if (!on || !kernelShared) choose({ ...shown, on, allowsSharedKernel: false }, "header");
+    const needsApproval = on && kernelShared && !shown.allowsSharedKernel;
+    setAskingToShareKernel(needsApproval);
+    if (!needsApproval) {
+      choose({ ...shown, on, allowsSharedKernel: on ? shown.allowsSharedKernel : keepSharedKernelOnOff ? shown.allowsSharedKernel : false }, "header");
+    }
   };
   const turnOnSharingKernel = () => {
     setAskingToShareKernel(false);
@@ -550,7 +560,7 @@ export function useSandboxSwitch({
     shown, saved, pending, pendingOrigin: pending ? pendingOrigin : null, confirm, keep, choose, turn,
     reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux,
     askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel,
-    startsAfresh, check,
+    startsAfresh: pending ? affectedBy(pending.value) : affectedBy(shown), check,
   };
 }
 
@@ -565,16 +575,22 @@ export function SandboxSwitchHeader({
   control,
   switchWords,
   setup,
+  active = control.shown.on,
   whileOff = null,
+  whileOn = null,
 }: {
   id: string;
   control: SandboxSwitchControl;
   switchWords: SandboxSwitchWords;
   setup: SandboxSetup;
-  /** What to choose before turning it on, shown under the switch while it is off. */
+  /** Whether the sandbox is active (switched on, or holding conversations even while switched off for new ones). */
+  active?: boolean;
+  /** What to choose before turning it on, shown under the switch while it is saved off and not confirming a change. */
   whileOff?: ReactNode;
+  /** What to choose before turning it off, shown under the switch while it is saved on and not confirming a change. */
+  whileOn?: ReactNode;
 }) {
-  const { shown, pending, choose, turn, reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux, askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel } = control;
+  const { shown, saved, pending, choose, turn, reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux, askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel } = control;
   return (
     <>
       <label className="room-agent-choice">
@@ -588,14 +604,15 @@ export function SandboxSwitchHeader({
         />
         {switchWords.turnOn}
       </label>
-      {!shown.on && whileOff}
+      {!saved.on && !shown.on && whileOff}
+      {saved.on && shown.on && whileOn}
       {control.check === null && <p className="hint">{switchWords.checking}</p>}
       {kind !== null && (
         <p className={`hint room-sandbox-kind${kernelShared ? " shares-kernel" : ""}`}>
           {words.kinds[kind]}
         </p>
       )}
-      {shown.on && kind !== null && <SetupSteps setup={setup} kind={kind} />}
+      {active && kind !== null && <SetupSteps setup={setup} kind={kind} />}
       {askingToShareKernel && kind !== null && (
         <SharedKernelWarning
           kind={kind}
@@ -605,7 +622,7 @@ export function SandboxSwitchHeader({
           onKeepOff={() => setAskingToShareKernel(false)}
         />
       )}
-      {shown.on && kernelShared && kind !== null && !shown.allowsSharedKernel && pending === null && (
+      {active && kernelShared && kind !== null && !shown.allowsSharedKernel && pending === null && (
         <SharedKernelWarning
           kind={kind}
           withoutSelinux={withoutSelinux}
@@ -615,7 +632,7 @@ export function SandboxSwitchHeader({
       )}
       {reasons.length > 0 && (
         <div className="room-sandbox-reasons" id={reasonsId}>
-          {shown.on && <p>{words.turnsFailUntil}</p>}
+          {active && <p>{words.turnsFailUntil}</p>}
           <ul>
             {reasons.map((reason) => (
               <li key={reason}>{reason}</li>

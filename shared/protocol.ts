@@ -157,11 +157,12 @@ export type ClientMessage =
   /** What the workspace's new side chats may do; null for what Settings say. */
   | { type: "workspace.set-side-chat-access"; workspaceId: string; sideChatAccess: SideChatAccess | null }
   /**
-   * Whether the workspace's own conversations run their agents in a sandbox, and work freely there; those in it start
-   * afresh. Turned on, the conversations it has come in only when `bringConversationsIn` says so; new ones always do.
+   * Whether the workspace's new conversations run their agents in a sandbox, and how the sandbox works; those in it
+   * start afresh when its settings change. Turned on, existing conversations come in only when `bringConversationsIn`
+   * says so. Turned off, sandboxed conversations stay in the sandbox unless `takeConversationsOut` says to move them out.
    * Turning it on where something stands in its way fails with why.
    */
-  | { type: "workspace.set-sandbox"; workspaceId: string; sandbox: SandboxSetting; bringConversationsIn: boolean }
+  | { type: "workspace.set-sandbox"; workspaceId: string; sandbox: SandboxSetting; bringConversationsIn: boolean; takeConversationsOut?: boolean }
   /** Installed Mirador plugins opted in for this workspace's sandbox, by plugin name; sandboxed conversations start afresh. */
   | { type: "workspace.set-sandbox-plugins"; workspaceId: string; plugins: string[] }
   /** Whether this computer and the workspace can have a sandbox; the host answers `workspace.sandbox-checked`. */
@@ -373,8 +374,8 @@ export type ClientMessage =
   /** Null follows the profile again. */
   | { type: "conversation.set-plugin-setting"; conversationId: string; plugin: string; setting: string; value: string | null }
   | { type: "conversation.set-bypass-permissions"; conversationId: string; bypassPermissions: boolean }
-  /** Whether a conversation of a sandboxed workspace runs its agent, and its side chats', in the sandbox or on this computer; it starts afresh. */
-  | { type: "conversation.set-sandboxed"; conversationId: string; sandboxed: boolean }
+  /** Whether a workspace's conversation runs its agent, and its side chats', in the workspace's sandbox or on this computer; it starts afresh. */
+  | { type: "conversation.set-sandboxed"; conversationId: string; sandboxed: boolean; allowsSharedKernel?: boolean }
   | { type: "conversation.set-config"; conversationId: string; configId: string; value: string | boolean }
   | { type: "permission.respond"; conversationId: string; permissionId: string; optionId: string | null }
   | { type: "ask.answer"; itemId: string; label: string; picked?: PickedSeveral; note?: string; answers?: AskAnswerEntry[] }

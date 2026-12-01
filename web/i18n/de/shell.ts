@@ -180,6 +180,16 @@ export const shell: Messages["shell"] = {
     leaveOutNote:
       "Bleiben sie draußen, laufen sie auf diesem Rechner weiter wie bisher, und nur neue Unterhaltungen beginnen in der Sandbox. Ein Agent auf diesem Rechner kann trotzdem ausführen, was ein Agent in der Sandbox in den Projektordner schreibt.",
     bringInNote: "Jede hereingeholte Unterhaltung fängt in der Sandbox neu an. Eine in einem Worktree bleibt auf diesem Rechner.",
+    takeOut: (count) => plural(count, "Beim Ausschalten auch die Unterhaltung aus der Sandbox nehmen", `Beim Ausschalten auch die ${count} Unterhaltungen aus der Sandbox nehmen`),
+    leaveInNote: "Bleiben sie drin, laufen sie in der Sandbox weiter wie bisher, und nur neue Unterhaltungen beginnen auf diesem Rechner.",
+    takeOutNote: "Jede herausgenommene Unterhaltung fängt auf diesem Rechner neu an, und die Sandbox stoppt, sobald keine mehr übrig ist.",
+    stillInSandbox: (count) =>
+      plural(
+        count,
+        "1 Unterhaltung hier läuft noch in der Sandbox. Nimm sie über die Markierung oben in der Unterhaltung heraus.",
+        `${count} Unterhaltungen hier laufen noch in der Sandbox. Nimm eine über die Markierung oben in der Unterhaltung heraus.`,
+      ),
+    moveAllOut: "Alle herausnehmen",
     outsideCount: (count) =>
       plural(
         count,

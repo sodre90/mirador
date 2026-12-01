@@ -2,9 +2,10 @@ import { join } from "node:path";
 import { roomSandbox, SANDBOX_FILE, workspaceSandbox, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import { imageInEffect, sameImage, type SandboxFileAnswer, type SandboxFileRead, type SandboxImage, type SandboxImageFile } from "../shared/sandbox-file.ts";
 import type { Hub } from "./hub.ts";
+import { workspaceSandboxActive } from "./sandbox/sandboxes.ts";
 import type { Store } from "./store.ts";
 
-type ImageFileStore = Pick<Store, "findWorkspace" | "findRoom" | "listWorkspaces" | "listRooms" | "sandboxFileAnswersOf" | "setSandboxFileAnswers">;
+type ImageFileStore = Pick<Store, "findWorkspace" | "findRoom" | "listWorkspaces" | "listRooms" | "listConversations" | "sandboxFileAnswersOf" | "setSandboxFileAnswers">;
 
 /**
  * The mirador-sandbox.json of each workspace with a sandbox, its own or a room's, which describes the image they run on
@@ -37,10 +38,10 @@ export class SandboxImageFiles {
     return [...this.files.values()];
   }
 
-  /** As the host starts: the file of every workspace with a sandbox on, its own or a room's. */
+  /** As the host starts: the file of every workspace with an active sandbox, its own or a room's. */
   lookAtEvery() {
     const withSandbox = [
-      ...this.store.listWorkspaces().flatMap(({ id, sandbox }) => (sandbox.on ? [id] : [])),
+      ...this.store.listWorkspaces().flatMap(({ id }) => (workspaceSandboxActive(this.store, id) ? [id] : [])),
       ...this.store.listRooms().flatMap(({ workspaceId, sandbox }) => (sandbox.on ? [workspaceId] : [])),
     ];
     new Set(withSandbox).forEach((workspaceId) => this.lookAt(workspaceId));
@@ -95,14 +96,14 @@ export class SandboxImageFiles {
     changed.forEach(({ owner }) => this.imageChanged(owner));
   }
 
-  /** The workspace's sandbox and its rooms', those that are on. */
+  /** The workspace's sandbox and its rooms', those that are active. */
   private sandboxesOn(workspaceId: string): { owner: SandboxOwner; setting: SandboxSetting }[] {
     const workspace = this.store.findWorkspace(workspaceId);
     const rooms = this.store.listRooms().filter((room) => room.workspaceId === workspaceId);
     return [
-      ...(workspace ? [{ owner: workspaceSandbox(workspaceId), setting: workspace.sandbox }] : []),
-      ...rooms.map(({ id, sandbox }) => ({ owner: roomSandbox(id), setting: sandbox })),
-    ].filter(({ setting }) => setting.on);
+      ...(workspace && workspaceSandboxActive(this.store, workspaceId) ? [{ owner: workspaceSandbox(workspaceId), setting: workspace.sandbox }] : []),
+      ...rooms.filter(({ sandbox }) => sandbox.on).map(({ id, sandbox }) => ({ owner: roomSandbox(id), setting: sandbox })),
+    ];
   }
 
   private workspaceIdOf(owner: SandboxOwner) {

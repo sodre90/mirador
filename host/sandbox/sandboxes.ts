@@ -96,10 +96,22 @@ export const sandboxCanvasAddress = (conversationId: string) => `http://127.0.0.
 
 /**
  * Whether the conversation's agent works in this sandbox: a room's work in their room's, a workspace's own, outside its
- * rooms, in its workspace's, unless the conversation runs outside it.
+ * rooms, in its workspace's whenever it is marked in the sandbox.
  */
-export const belongsToSandbox = ({ roomId, workspaceId, outsideSandbox }: Pick<Conversation, "roomId" | "workspaceId" | "outsideSandbox">, owner: SandboxOwner) =>
-  owner.kind === "room" ? roomId === owner.id : workspaceId === owner.id && roomId === undefined && !outsideSandbox;
+export const belongsToSandbox = ({ roomId, workspaceId, inSandbox }: Pick<Conversation, "roomId" | "workspaceId" | "inSandbox">, owner: SandboxOwner) =>
+  owner.kind === "room" ? roomId === owner.id : workspaceId === owner.id && roomId === undefined && inSandbox === true;
+
+/** Whether a workspace's sandbox is in use: turned on for new conversations, or still holding at least one conversation. */
+export function workspaceSandboxActive(store: Pick<Store, "findWorkspace" | "listConversations">, workspaceId: string) {
+  const workspace = store.findWorkspace(workspaceId);
+  if (!workspace) return false;
+  return workspace.sandbox.on || store.listConversations().some((conversation) => belongsToSandbox(conversation, workspaceSandbox(workspaceId)));
+}
+
+/** Whether a room's or workspace's sandbox is in use now. */
+export function sandboxActive(store: Pick<Store, "findRoom" | "findWorkspace" | "listConversations">, owner: SandboxOwner) {
+  return owner.kind === "room" ? store.findRoom(owner.id)?.sandbox.on === true : workspaceSandboxActive(store, owner.id);
+}
 
 /** The sandbox a conversation's agent runs in: its room's or workspace's, and how that has it set. */
 export interface ConversationSandbox {
@@ -108,20 +120,21 @@ export interface ConversationSandbox {
 }
 
 /**
- * The sandbox a conversation's agent runs in while its room, or else its workspace, has one on, unless it runs outside
- * its workspace's: nothing of the conversation runs on this computer then. Null where it runs on this computer.
+ * The sandbox a conversation's agent runs in: its room's while that room has one on, or its workspace's while the
+ * conversation is in the sandbox (whether or not new conversations in the workspace start there). Null where it runs on
+ * this computer.
  */
 export function sandboxOfConversation(
   store: Pick<Store, "findRoom" | "findWorkspace">,
-  { roomId, workspaceId, outsideSandbox }: { roomId?: string; workspaceId?: string; outsideSandbox?: true },
+  { roomId, workspaceId, inSandbox }: { roomId?: string; workspaceId?: string; inSandbox?: true },
 ): ConversationSandbox | null {
   if (roomId) {
     const room = store.findRoom(roomId);
     return room?.sandbox.on ? { owner: roomSandbox(roomId), setting: room.sandbox } : null;
   }
-  if (outsideSandbox) return null;
+  if (!inSandbox) return null;
   const workspace = workspaceId === undefined ? undefined : store.findWorkspace(workspaceId);
-  return workspace?.sandbox.on ? { owner: workspaceSandbox(workspace.id), setting: workspace.sandbox } : null;
+  return workspace ? { owner: workspaceSandbox(workspace.id), setting: workspace.sandbox } : null;
 }
 
 const modelAddress = (profileId: string) => `http://127.0.0.1:${MODEL_RELAY_PORT}/p/${profileId}`;

@@ -126,7 +126,7 @@ import type { HostRestart } from "./restart.ts";
 import { signInLink, type SignInCodes } from "./sign-in-codes.ts";
 import { showWithNotifySend } from "./notify-send.ts";
 import type { StatuslineService } from "./statusline.ts";
-import { sandboxOfConversation, type Sandboxes } from "./sandbox/sandboxes.ts";
+import { sandboxOfConversation, workspaceSandboxActive, type Sandboxes } from "./sandbox/sandboxes.ts";
 import type { WorkspaceSandboxes } from "./workspace-sandbox.ts";
 import { sandboxesOnOf, type SandboxFolderService } from "./sandbox-folders.ts";
 import type { Store } from "./store.ts";
@@ -1587,7 +1587,8 @@ export function startServer(services: HostServices) {
 
   /** Deleting a conversation closes the tasks its plugin tools started and its side chats with it, which share its worktree. */
   function deleteConversation(conversationId: string, worktree: DeleteOptions = {}) {
-    if (!store.hasConversation(conversationId)) return;
+    const deleting = store.findConversation(conversationId);
+    if (!deleting) return;
     canvas.withdrawWaitingAsks(conversationId);
     terminals.closeConversation(conversationId);
     apps.forgetConversation(conversationId);
@@ -1595,6 +1596,7 @@ export function startServer(services: HostServices) {
     conversations.delete(conversationId, worktree);
     mcp.forget(conversationId);
     [...store.conversationsStartedBy(conversationId), ...store.sideChatsOf(conversationId)].forEach((closing) => deleteConversation(closing, worktree));
+    workspaceSandboxes.conversationGone(deleting);
   }
 
   /** Deleting a conversation deletes its worktree and its delegated tasks', so any that hold uncommitted files asks first. */
@@ -1752,7 +1754,7 @@ export function startServer(services: HostServices) {
     const runsOnTheDefault = (owner: SandboxOwner) => sandboxImageFiles.imageOf(owner)?.baseImage === null;
     store
       .listWorkspaces()
-      .filter(({ id, sandbox }) => sandbox.on && runsOnTheDefault(workspaceSandbox(id)))
+      .filter(({ id }) => workspaceSandboxActive(store, id) && runsOnTheDefault(workspaceSandbox(id)))
       .forEach(({ id }) => workspaceSandboxes.sandboxImageChanged(id));
     store
       .listRooms()
@@ -2003,7 +2005,7 @@ export function startServer(services: HostServices) {
       case "workspace.set-side-chat-access":
         return conversations.setSideChatAccess(message.workspaceId, message.sideChatAccess);
       case "workspace.set-sandbox":
-        return workspaceSandboxes.setSandbox(message.workspaceId, message.sandbox, message.bringConversationsIn === true);
+        return workspaceSandboxes.setSandbox(message.workspaceId, message.sandbox, message.bringConversationsIn === true, message.takeConversationsOut === true);
       case "workspace.set-sandbox-plugins":
         return workspaceSandboxes.setPlugins(message.workspaceId, message.plugins);
       case "workspace.check-sandbox":
@@ -2314,7 +2316,7 @@ export function startServer(services: HostServices) {
       case "conversation.set-bypass-permissions":
         return conversations.setBypassPermissions(message.conversationId, message.bypassPermissions);
       case "conversation.set-sandboxed":
-        return workspaceSandboxes.setConversationSandboxed(message.conversationId, message.sandboxed === true);
+        return workspaceSandboxes.setConversationSandboxed(message.conversationId, message.sandboxed === true, message.allowsSharedKernel === true ? true : undefined);
       case "conversation.set-config":
         return conversations.setConfigOption(message.conversationId, message.configId, message.value);
       case "permission.respond":

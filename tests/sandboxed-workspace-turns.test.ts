@@ -240,6 +240,7 @@ test("a sandbox turned on while a command gives a profile its key still keeps th
   const signIn = conversations.loginProgram(conversation.id, false).catch((error) => error);
   const command = conversations.runCommand(conversation.id, "true").catch((error) => error);
   store.setWorkspaceSandbox("w2", SANDBOX_ON);
+  store.setInSandbox([conversation.id], true);
 
   expect(await signIn).toMatchObject({ problem: { code: "sandboxed-agent-here" } });
   expect(await command).toMatchObject({ problem: { code: "sandboxed-workspace-command" } });
@@ -449,7 +450,7 @@ test("what a workspace's sandbox reaches changes by itself, its conversations go
   workspaceSandboxes.setAlsoReaches("w1", ["GitHub.com", "nope nope", "github.com"]);
   workspaceSandboxes.setAlsoReaches("w1", ["github.com"]);
   expect(store.findWorkspace("w1")!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false, network: "internet", alsoReaches: ["github.com"] });
-  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true, true);
   workspaceSandboxes.setNetwork("w1", "everything");
   workspaceSandboxes.setAlsoReaches("w1", []);
   expect(store.findWorkspace("w1")!.sandbox).toMatchObject({ on: false, network: "internet", alsoReaches: ["github.com"] });
@@ -560,7 +561,7 @@ test("turning a workspace's sandbox off stops its agents in the VM, starts its c
   store.addSandboxFolder(workspaceSandbox("w1"), { path: library, writable: true, addedAt: 1 });
   const before = Date.now();
 
-  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true, true);
   expect(repositoryHooksOff(store, [library], before + HOOKS_OFF_AFTER_SANDBOX_MS - 1)).toBe(true);
   expect(repositoryHooksOff(store, [library], Date.now() + HOOKS_OFF_AFTER_SANDBOX_MS)).toBe(false);
 
@@ -664,10 +665,10 @@ test("one workspace's VM sees neither another workspace's nor a room's: its own 
   const sockets = vms.flatMap(([vm]) => vm!.relays.map(({ socket }) => socket));
   expect(new Set(sockets).size).toBe(9);
 
-  const ownConversation = { workspaceId: "w1", roomId: undefined };
-  const ownOutside = { workspaceId: "w1", roomId: undefined, outsideSandbox: true as const };
+  const ownConversation = { workspaceId: "w1", roomId: undefined, inSandbox: true as const };
+  const ownOutside = { workspaceId: "w1", roomId: undefined };
   const roomsConversation = { workspaceId: "w1", roomId: "r1" };
-  const otherWorkspaces = { workspaceId: "w2", roomId: undefined };
+  const otherWorkspaces = { workspaceId: "w2", roomId: undefined, inSandbox: true as const };
   expect(owners.map((owner) => belongsToSandbox(ownConversation, owner))).toEqual([true, false, false]);
   expect(owners.map((owner) => belongsToSandbox(ownOutside, owner))).toEqual([false, false, false]);
   expect(owners.map((owner) => belongsToSandbox(roomsConversation, owner))).toEqual([false, false, true]);
@@ -692,7 +693,7 @@ test("the mode a sandbox's work-freely set never follows its conversation to thi
   await conversations.send(conversation.id, "go");
   expect(log).toEqual(["vm:mode=bypassPermissions"]);
 
-  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true, true);
   inside(conversations).agentProcesses.set("builder", agentWithModes("computer", log));
   await conversations.send(conversation.id, "go on");
 
@@ -762,7 +763,7 @@ test("a file-changing side chat never carries a stale sandbox work-freely mode o
   expect(modeOf(store, inProfileSandbox.id)).toBe("default");
   expect(log).toEqual(["profile-vm:mode=default"]);
 
-  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true, true);
   log.length = 0;
   inside(conversations).agentProcesses.set("builder", agentWithModes("computer", log, "default"));
   const onComputer = conversations.startSideChat(conversation.id, "fix it here", store.ownerId());
@@ -824,7 +825,7 @@ test("a turn that goes on in the VM after the workspace's sandbox was turned off
   const turn = conversations.send(conversation.id, "go");
   await until(() => conversations.isAtWork(conversation.id) && conversations.get(conversation.id).status === "running");
 
-  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true, true);
   expect(fake.stops()).toBe(0);
   finishTurn();
   await turn;
@@ -859,7 +860,7 @@ test("turning a workspace's sandbox on stops a turn on the process its profile s
   expect(inside(conversations).runtime(elsewhere.id).harness).toBe(sharedAgent);
   expect(agentTabsClosed).toEqual([sandboxed.id]);
 
-  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true, true);
   expect(agentTabsClosed).toEqual([sandboxed.id]);
   await conversations.shutdown();
 });
@@ -895,7 +896,7 @@ test("turned on, a workspace's sandbox leaves the conversations it has on this c
   expect(shared.turns()).toBe(3);
   expect([working.id, idle.id].map((id) => store.findConversation(id)!.acpSessionId)).toEqual(sessions);
   expect([working.id, idle.id].flatMap((id) => store.listEventsOfTypes(id, ["context-cleared"]))).toEqual([]);
-  expect([working.id, idle.id].map((id) => store.findConversation(id)!.outsideSandbox)).toEqual([true, true]);
+  expect([working.id, idle.id].map((id) => store.findConversation(id)!.inSandbox)).toEqual([undefined, undefined]);
   expect(shared.closed).toEqual([]);
   expect(shared.stops()).toBe(0);
   expect(agentTabsClosed).toEqual([]);
@@ -903,7 +904,7 @@ test("turned on, a workspace's sandbox leaves the conversations it has on this c
 
   const started = conversations.create("w1", BUILDER);
   await conversations.send(started.id, "go");
-  expect(store.findConversation(started.id)!.outsideSandbox).toBeUndefined();
+  expect(store.findConversation(started.id)!.inSandbox).toBe(true);
   expect(launcher.agents.length).toBeGreaterThan(0);
   await conversations.shutdown();
 });
@@ -924,8 +925,8 @@ test("turned on bringing its conversations in, a workspace's sandbox takes each 
 
   await workspaceSandboxes.setSandbox("w1", SANDBOX_ON, true);
 
-  expect(store.findConversation(inFolder.id)!.outsideSandbox).toBeUndefined();
-  expect(store.findConversation(inWorktree.id)!.outsideSandbox).toBe(true);
+  expect(store.findConversation(inFolder.id)!.inSandbox).toBe(true);
+  expect(store.findConversation(inWorktree.id)!.inSandbox).toBeUndefined();
   expect(agentTabsClosed).toEqual([inFolder.id]);
   const turnsBefore = shared.prompts();
   await conversations.send(inWorktree.id, "go on");
@@ -944,7 +945,7 @@ test("one conversation moves into its workspace's sandbox and out again, startin
   const [movingSession, stayingSession] = [moving.id, staying.id].map((id) => store.findConversation(id)!.acpSessionId!);
   await workspaceSandboxes.setSandbox("w1", SANDBOX_ON, false);
 
-  workspaceSandboxes.setConversationSandboxed(moving.id, true);
+  await workspaceSandboxes.setConversationSandboxed(moving.id, true);
 
   expect(shared.closed).toEqual([movingSession]);
   expect(agentTabsClosed).toEqual([moving.id]);
@@ -953,7 +954,7 @@ test("one conversation moves into its workspace's sandbox and out again, startin
   expect(launcher.agents.length).toBeGreaterThan(0);
   expect(leftSandbox).toEqual([]);
 
-  workspaceSandboxes.setConversationSandboxed(moving.id, false);
+  await workspaceSandboxes.setConversationSandboxed(moving.id, false);
   expect(leftSandbox).toEqual([[moving.id]]);
   const turnsBefore = shared.prompts();
   await conversations.send(moving.id, "back here");
@@ -977,36 +978,40 @@ test("a conversation moved out of its workspace's sandbox while its turn runs th
   const turn = conversations.send(conversation.id, "go");
   await until(() => conversations.get(conversation.id).status === "running");
 
-  workspaceSandboxes.setConversationSandboxed(conversation.id, false);
+  await workspaceSandboxes.setConversationSandboxed(conversation.id, false);
 
   await turn;
   expect(fake.stops()).toBeGreaterThan(0);
   expect(conversations.get(conversation.id).status).not.toBe("running");
-  expect(store.findConversation(conversation.id)!.outsideSandbox).toBe(true);
+  expect(store.findConversation(conversation.id)!.inSandbox).toBeUndefined();
   await conversations.shutdown();
 });
 
-test("a side chat goes into the sandbox and out with its conversation, and only a workspace's own conversation in its folder moves, while the sandbox is on", async () => {
-  const { store, conversations, workspaceSandboxes } = sandboxedWorkspace(NO_SANDBOX);
+test("a side chat goes into the sandbox and out with its conversation, and a conversation can move into the sandbox even when the workspace switch is off", async () => {
+  const { store, conversations, workspaceSandboxes, leftBy } = sandboxedWorkspace(NO_SANDBOX);
   inside(conversations).agentProcesses.set("builder", fakeAgent().agent);
   const conversation = conversations.create("w1", BUILDER);
   await until(() => store.findConversation(conversation.id)?.acpSessionId !== null);
-  await expect(Promise.resolve().then(() => workspaceSandboxes.setConversationSandboxed(conversation.id, true))).rejects.toMatchObject({ problem: { code: "workspace-sandbox-off" } });
-  await workspaceSandboxes.setSandbox("w1", SANDBOX_ON, false);
   const sideChat = conversations.startSideChat(conversation.id, "why?", store.ownerId());
-  expect(store.findConversation(sideChat.id)!.outsideSandbox).toBe(true);
+  expect(store.findConversation(sideChat.id)!.inSandbox).toBeUndefined();
 
-  workspaceSandboxes.setConversationSandboxed(conversation.id, true);
-  expect(store.findConversation(sideChat.id)!.outsideSandbox).toBeUndefined();
-  expect(englishProblemOf(() => workspaceSandboxes.setConversationSandboxed(sideChat.id, false))).toEqual({ code: "sandbox-follows-elsewhere" });
+  await workspaceSandboxes.setConversationSandboxed(conversation.id, true);
+  expect(store.findConversation(conversation.id)!.inSandbox).toBe(true);
+  expect(store.findConversation(sideChat.id)!.inSandbox).toBe(true);
+  expect(await asyncProblemOf(() => workspaceSandboxes.setConversationSandboxed(sideChat.id, false))).toEqual({ code: "sandbox-follows-elsewhere" });
+
+  await workspaceSandboxes.setConversationSandboxed(conversation.id, false);
+  expect(store.findConversation(conversation.id)!.inSandbox).toBeUndefined();
+  expect(store.findConversation(sideChat.id)!.inSandbox).toBeUndefined();
+  expect(leftBy).toEqual([ownerKey(workspaceSandbox("w1"))]);
 
   const inWorktree = store.insertConversation({
     ...store.findConversation(conversation.id)!,
     id: "in-worktree",
-    outsideSandbox: true,
+    inSandbox: undefined,
     worktree: { id: "elsewhere", root: join(scratch, "elsewhere"), folder: join(scratch, "elsewhere"), branch: "mirador/elsewhere" },
   });
-  expect(englishProblemOf(() => workspaceSandboxes.setConversationSandboxed(inWorktree.id, true))).toEqual({ code: "worktree-outside-sandbox" });
+  expect(await asyncProblemOf(() => workspaceSandboxes.setConversationSandboxed(inWorktree.id, true))).toEqual({ code: "worktree-outside-sandbox" });
   await conversations.shutdown();
 });
 
@@ -1020,35 +1025,69 @@ test("a fork of a conversation outside its workspace's sandbox stays outside wit
 
   const forked = conversations.fork(conversation.id);
 
-  expect(store.findConversation(forked.id)!.outsideSandbox).toBe(true);
+  expect(store.findConversation(forked.id)!.inSandbox).toBeUndefined();
   await conversations.shutdown();
 });
 
-/** The problem a call throws, as the host tells it. */
-function englishProblemOf(call: () => void): HostProblem | undefined {
+/** The problem an async call throws, as the host tells it. */
+async function asyncProblemOf(call: () => Promise<void>): Promise<HostProblem | undefined> {
   try {
-    call();
+    await call();
   } catch (error) {
     return (error as { problem?: HostProblem }).problem;
   }
   return undefined;
 }
 
-test("turned on, a workspace's sandbox tells the pages of each conversation it left out, which they mark as on this computer", async () => {
-  const { store, hub, conversations, workspaceSandboxes } = sandboxedWorkspace(NO_SANDBOX);
+test("turned on, a workspace's sandbox leaves existing conversations outside unless brought in, while new ones start in the sandbox", async () => {
+  const { store, conversations, workspaceSandboxes } = sandboxedWorkspace(NO_SANDBOX);
   inside(conversations).agentProcesses.set("builder", fakeAgent().agent);
   const conversation = conversations.create("w1", BUILDER);
   await until(() => store.findConversation(conversation.id)?.acpSessionId !== null);
-  const told: ServerMessage[] = [];
-  const broadcast = hub.broadcast.bind(hub);
-  hub.broadcast = (message) => {
-    told.push(message);
-    broadcast(message);
-  };
 
   await workspaceSandboxes.setSandbox("w1", SANDBOX_ON, false);
 
-  const published = told.flatMap((message) => (message.type === "conversation.upserted" && message.conversation.id === conversation.id ? [message.conversation] : []));
-  expect(published.at(-1)?.outsideSandbox).toBe(true);
+  expect(store.findConversation(conversation.id)?.inSandbox).toBeUndefined();
+  const created = conversations.create("w1", BUILDER);
+  expect(store.findConversation(created.id)?.inSandbox).toBe(true);
+  await conversations.shutdown();
+});
+
+test("turned off without taking conversations out, a workspace's sandbox keeps its sandboxed conversations running until they leave, while new conversations start on this computer", async () => {
+  const { store, conversations, workspaceSandboxes, leftBy, project } = sandboxedWorkspace();
+  const inVm = conversations.create("w1", BUILDER);
+  const { stops } = await onFakeAgentForItsVm(conversations, store, inVm.id);
+
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, false, false);
+
+  expect(store.findWorkspace("w1")!.sandbox.on).toBe(false);
+  expect(store.findConversation(inVm.id)!.inSandbox).toBe(true);
+  expect(stops()).toBe(0);
+  expect(leftBy).toEqual([]);
+  expect(repositoryHooksOff(store, [project])).toBe(true);
+
+  workspaceSandboxes.setNetwork("w1", "internet");
+  expect(store.findWorkspace("w1")!.sandbox.network).toBe("internet");
+
+  const next = conversations.create("w1", BUILDER);
+  expect(store.findConversation(next.id)!.inSandbox).toBeUndefined();
+
+  await workspaceSandboxes.setConversationSandboxed(inVm.id, false);
+  expect(store.findConversation(inVm.id)!.inSandbox).toBeUndefined();
+  expect(leftBy).toEqual([ownerKey(workspaceSandbox("w1"))]);
+  await conversations.shutdown();
+});
+
+test("deleting the last sandboxed conversation while the workspace switch is off lets the sandbox VM leave", async () => {
+  const { store, conversations, workspaceSandboxes, leftBy } = sandboxedWorkspace();
+  const inVm = conversations.create("w1", BUILDER);
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, false, false);
+  expect(leftBy).toEqual([]);
+
+  const snapshot = store.findConversation(inVm.id)!;
+  store.deleteConversation(inVm.id);
+  workspaceSandboxes.conversationGone(snapshot);
+
+  expect(leftBy).toEqual([ownerKey(workspaceSandbox("w1"))]);
   await conversations.shutdown();
 });

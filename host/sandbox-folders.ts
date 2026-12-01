@@ -3,7 +3,7 @@ import { roomSandbox, sameOwner, workspaceSandbox, type SandboxFolderRefusal, ty
 import type { Hub } from "./hub.ts";
 import { folderToAdd, type OtherSandboxes } from "./sandbox/added-folders.ts";
 import { sandboxLeft } from "./sandbox/hooks-off.ts";
-import type { Sandboxes } from "./sandbox/sandboxes.ts";
+import { sandboxActive, type Sandboxes } from "./sandbox/sandboxes.ts";
 import type { Store } from "./store.ts";
 
 /** What a change of a sandbox's folders needs of the conversations, which alone know when no turn runs in it. */
@@ -15,20 +15,25 @@ export interface FolderConversations {
 }
 
 /** What the rooms' and workspaces' sandboxes other than this one work in, as a folder read and write of this one keeps clear of. */
-/** Every room and workspace whose sandbox is on. */
-export function sandboxesOnOf(store: Pick<Store, "listRooms" | "listWorkspaces">): SandboxOwner[] {
+/** Every room and workspace whose sandbox is active: turned on, or holding at least one conversation. */
+export function sandboxesOnOf(store: Pick<Store, "listRooms" | "listWorkspaces" | "listConversations">): SandboxOwner[] {
+  const withSandboxedConversation = new Set(
+    store.listConversations().flatMap(({ workspaceId, roomId, inSandbox }) => (roomId === undefined && inSandbox ? [workspaceId] : [])),
+  );
   const rooms = store.listRooms().filter(({ sandbox }) => sandbox.on).map(({ id }) => roomSandbox(id));
-  return [...rooms, ...store.listWorkspaces().filter(({ sandbox }) => sandbox.on).map(({ id }) => workspaceSandbox(id))];
+  return [...rooms, ...store.listWorkspaces().filter(({ id, sandbox }) => sandbox.on || withSandboxedConversation.has(id)).map(({ id }) => workspaceSandbox(id))];
 }
 
-export function otherSandboxesOf(store: Pick<Store, "listRooms" | "listWorkspaces" | "writableSandboxFolders" | "foldersSandboxesLeft">, owner: SandboxOwner): OtherSandboxes {
+export function otherSandboxesOf(store: Pick<Store, "listRooms" | "listWorkspaces" | "listConversations" | "writableSandboxFolders" | "foldersSandboxesLeft">, owner: SandboxOwner): OtherSandboxes {
   const isOther = (other: SandboxOwner) => !sameOwner(other, owner);
   const workspaces = store.listWorkspaces();
   const pathOf = new Map(workspaces.map(({ id, path }) => [id, path]));
-  const ofWorkspaces = workspaces.filter(({ id, sandbox }) => sandbox.on && isOther(workspaceSandbox(id))).map(({ path }) => path);
+  const sandboxesOn = sandboxesOnOf(store);
+  const ofWorkspaces = workspaces
+    .filter(({ id }) => isOther(workspaceSandbox(id)) && sandboxesOn.some((on) => sameOwner(on, workspaceSandbox(id))))
+    .map(({ path }) => path);
   const rooms = store.listRooms();
   const ofRooms = rooms.flatMap(({ id, workspaceId, sandbox }) => (sandbox.on && isOther(roomSandbox(id)) ? (pathOf.get(workspaceId) ?? []) : []));
-  const sandboxesOn = sandboxesOnOf(store);
   const othersWritable = store.writableSandboxFolders().filter((folder) => isOther(folder.owner));
   return {
     workspaces: [...ofWorkspaces, ...ofRooms],
@@ -106,10 +111,9 @@ export class SandboxFolderService {
     return this.store.ownersWithSandboxFolders().map((owner) => this.shown(owner));
   }
 
-  /** A folder the sandbox no longer writes in, while it is on, keeps its repositories' hooks off a while yet. */
+  /** A folder the sandbox no longer writes in, while it is active, keeps its repositories' hooks off a while yet. */
   private writableFolderLeft(owner: SandboxOwner, path: string) {
-    const sandboxOn = owner.kind === "room" ? this.store.findRoom(owner.id)?.sandbox.on : this.store.findWorkspace(owner.id)?.sandbox.on;
-    if (sandboxOn) sandboxLeft(this.store, path);
+    if (sandboxActive(this.store, owner)) sandboxLeft(this.store, path);
   }
 
   private changed(owner: SandboxOwner) {

@@ -161,6 +161,14 @@ export const shell: Messages["shell"] = {
     leaveOutNote:
       "Ha kimaradnak, ezen a gépen folytatódnak úgy, ahogy vannak, és csak az új beszélgetések indulnak a sandboxban. Egy ezen a gépen futó ágens attól még futtathatja, amit egy sandboxolt ágens a projektmappába ír.",
     bringInNote: "Minden bekerülő beszélgetés elölről kezdi a sandboxban. A worktree-ben dolgozók ezen a gépen maradnak.",
+    takeOut: (count) => (count === 1 ? "A sandboxolt beszélgetés is kerüljön ki kikapcsoláskor" : `A ${count} sandboxolt beszélgetés is kerüljön ki kikapcsoláskor`),
+    leaveInNote: "Ha benne maradnak, a sandboxban folytatódnak úgy, ahogy vannak, és csak az új beszélgetések indulnak ezen a gépen.",
+    takeOutNote: "Minden kikerülő beszélgetés elölről kezdi ezen a gépen, a sandbox pedig leáll, ha egy sem marad benne.",
+    stillInSandbox: (count) =>
+      count === 1
+        ? "1 itteni beszélgetés továbbra is a sandboxban fut. A tetején lévő jelzéssel veheted ki belőle."
+        : `${count} itteni beszélgetés továbbra is a sandboxban fut. A tetején lévő jelzéssel vehetsz ki belőle egyet.`,
+    moveAllOut: "Mind kivétele",
     outsideCount: (count) => `${count} itteni beszélgetés ezen a gépen fut, a sandboxon kívül. A tetején lévő jelzéssel teheted át a sandboxba.`,
     heldWaits: "Rád vár: a sandbox visszatart egy ágensbeállítás-változást a jóváhagyásodig. Kattints, hogy lásd.",
     anAgentHere: "A munkaterület egyik ágense",

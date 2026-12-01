@@ -6,7 +6,7 @@ import type { Store } from "../store.ts";
 /** How long the repositories' hooks stay off in a folder after the last sandbox that worked in it went. */
 export const HOOKS_OFF_AFTER_SANDBOX_MS = 7 * 24 * 60 * 60 * 1000;
 
-type SandboxedFolders = Pick<Store, "listWorkspaces" | "listRooms" | "foldersSandboxesLeft" | "writableSandboxFolders">;
+type SandboxedFolders = Pick<Store, "listWorkspaces" | "listRooms" | "listConversations" | "foldersSandboxesLeft" | "writableSandboxFolders">;
 
 const realOrAsIs = (path: string) => {
   try {
@@ -28,10 +28,18 @@ const isInside = (folder: string, outer: string) => {
 function foldersSandboxesWorkIn(store: SandboxedFolders) {
   const rooms = store.listRooms();
   const workspaces = store.listWorkspaces();
+  const withSandboxedConversation = new Set(
+    store.listConversations().flatMap(({ workspaceId, roomId, inSandbox }) => (roomId === undefined && inSandbox ? [workspaceId] : [])),
+  );
   const ofSandboxedRooms = new Set(rooms.flatMap(({ workspaceId, sandbox }) => (sandbox.on ? [workspaceId] : [])));
-  const sandboxesOn = new Set([...rooms.filter(({ sandbox }) => sandbox.on).map(({ id }) => roomSandbox(id)), ...workspaces.filter(({ sandbox }) => sandbox.on).map(({ id }) => workspaceSandbox(id))].map(ownerKey));
+  const sandboxesOn = new Set(
+    [
+      ...rooms.filter(({ sandbox }) => sandbox.on).map(({ id }) => roomSandbox(id)),
+      ...workspaces.filter(({ id, sandbox }) => sandbox.on || withSandboxedConversation.has(id)).map(({ id }) => workspaceSandbox(id)),
+    ].map(ownerKey),
+  );
   const writableFolders = store.writableSandboxFolders().flatMap(({ owner, path }) => (sandboxesOn.has(ownerKey(owner)) ? [path] : []));
-  return [...workspaces.flatMap(({ id, path, sandbox }) => (sandbox.on || ofSandboxedRooms.has(id) ? [path] : [])), ...writableFolders];
+  return [...workspaces.flatMap(({ id, path, sandbox }) => (sandbox.on || withSandboxedConversation.has(id) || ofSandboxedRooms.has(id) ? [path] : [])), ...writableFolders];
 }
 
 /**

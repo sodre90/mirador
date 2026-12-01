@@ -183,6 +183,16 @@ export const shell = {
     leaveOutNote:
       "Left out, they go on on this computer as they are, and only new conversations start in the sandbox. An agent on this computer can still run what a sandboxed agent writes in the project folder.",
     bringInNote: "Each one brought in starts afresh in the sandbox. One in a worktree stays on this computer.",
+    takeOut: (count: number) => plural(count, "Move the sandboxed conversation out when turning this off", `Move the ${count} sandboxed conversations out when turning this off`),
+    leaveInNote: "Left in, they keep running in the sandbox as they are, and only new conversations start on this computer.",
+    takeOutNote: "Each one moved out starts afresh on this computer, and the sandbox stops once none remain.",
+    stillInSandbox: (count: number) =>
+      plural(
+        count,
+        "1 conversation here still runs in the sandbox. Move it out from the mark at its top.",
+        `${count} conversations here still run in the sandbox. Move one out from the mark at its top.`,
+      ),
+    moveAllOut: "Move all out",
     outsideCount: (count: number) =>
       plural(
         count,

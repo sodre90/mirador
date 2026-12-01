@@ -55,7 +55,7 @@ describe("MCP opencode session metadata scoping (MIR-02)", () => {
     store.insertConversation({ ...base, id: "c-claude", harness: "claude", profileId: "p1" });
     store.insertConversation({ ...base, id: "c-op-1", harness: "opencode", profileId: "p1" });
     store.insertConversation({ ...base, id: "c-op-2", harness: "opencode", profileId: "p2" });
-    store.insertConversation({ ...base, id: "c-op-sbx", workspaceId: "w-sandbox", harness: "opencode", profileId: "p1" });
+    store.insertConversation({ ...base, id: "c-op-sbx", workspaceId: "w-sandbox", harness: "opencode", profileId: "p1", inSandbox: true });
 
     const sessionMap: Record<string, string> = {
       "s-op-1": "c-op-1",

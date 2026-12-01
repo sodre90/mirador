@@ -13,13 +13,12 @@ type RunsOnAnother = (own: SandboxSetting, workspaceId: string) => boolean;
  * workspace's own, and a room's agents at work, which start afresh as they go on. Brought agents' VMs are their bringers'.
  */
 export function conversationsStartingAfresh(state: SandboxesState, runsOnAnother: RunsOnAnother) {
-  const changed = (own: SandboxSetting, workspaceId: string) => own.on && runsOnAnother(own, workspaceId);
-  const workspaces = new Set(state.workspaces.filter(({ id, sandbox }) => changed(sandbox, id)).map(({ id }) => id));
+  const workspaceRunsOnAnother = new Set(state.workspaces.filter(({ id, sandbox }) => runsOnAnother(sandbox, id)).map(({ id }) => id));
   const inWorkspaces = state.conversations.filter(
-    ({ workspaceId, roomId, outsideSandbox, acpSessionId }) => workspaces.has(workspaceId) && roomId === undefined && !outsideSandbox && acpSessionId !== null,
+    ({ workspaceId, roomId, inSandbox, acpSessionId }) => workspaceRunsOnAnother.has(workspaceId) && roomId === undefined && inSandbox === true && acpSessionId !== null,
   );
   const inRooms = state.rooms
-    .filter(({ workspaceId, sandbox }) => changed(sandbox, workspaceId))
+    .filter(({ workspaceId, sandbox }) => sandbox.on && runsOnAnother(sandbox, workspaceId))
     .flatMap(({ agents }) => agents.filter((agent) => !agent.brought && workingThere(agent, state.roomConversations)));
   return inWorkspaces.length + inRooms.length;
 }

@@ -585,7 +585,7 @@ function WorkspaceSection({
       {statusDot(conversation, delegatedTo(conversation))}
       <ConversationTitle conversation={conversation} startEditingOn="double-click" className="conversation-title" />
       {conversation.worktree && <WorktreeMark branch={conversation.worktree.branch} />}
-      {workspace.sandbox.on && !conversation.outsideSandbox && <SandboxedRowMark />}
+      {conversation.inSandbox && <SandboxedRowMark />}
       <DelegatedToggle callerId={conversation.id} under={listedUnder(conversation)} open={openedDelegations.has(conversation.id)} />
       {conversation.waitingFor && <WaitingPill waitingFor={conversation.waitingFor} />}
       <ReminderChip conversation={conversation} dispatch={dispatch} />

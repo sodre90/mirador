@@ -11,6 +11,7 @@ import { antigravityAppDataDir } from "./antigravity-subagents.ts";
 import { claudeTranscriptEnd, promptCacheOf } from "./claude-transcript.ts";
 import { profileEnvironment } from "./acp/harnesses.ts";
 import type { ConversationService } from "./conversations.ts";
+import { workspaceSandboxActive } from "./sandbox/sandboxes.ts";
 import type { Store } from "./store.ts";
 import { claudeConfigDir } from "./terminal-sessions.ts";
 import { commandLine, commandShell } from "./command-shell.ts";
@@ -236,7 +237,7 @@ export class StatuslineService {
   /** The owner's statusline command would run on this computer in a workspace that a sandboxed room's or workspace's agents write. */
   private inSandbox({ roomId, workspaceId }: Conversation) {
     if (roomId !== undefined) return this.store.findRoom(roomId)?.sandbox.on === true;
-    return this.store.findWorkspace(workspaceId)?.sandbox.on === true;
+    return workspaceSandboxActive(this.store, workspaceId);
   }
 
   /** A profile whose environment does not parse cannot run anything; its conversation says why elsewhere. */

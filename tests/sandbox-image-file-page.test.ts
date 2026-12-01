@@ -22,7 +22,7 @@ const state = {
     room("own-image", { ...SANDBOX_ON, setup: ["apt-get install -y make"] }, [agent("r-working"), agent("r-answering", { answering: "m1" }), agent("r-idle")]),
     room("off", NO_SANDBOX, [agent("r-off")]),
   ],
-  conversations: [conversation("in-sandbox", {}), conversation("outside", { outsideSandbox: true }), conversation("not-started", { acpSessionId: null })],
+  conversations: [conversation("in-sandbox", { inSandbox: true }), conversation("outside", {}), conversation("not-started", { inSandbox: true, acpSessionId: null })],
   roomConversations: [
     conversation("r-same", { roomId: "same-image" }),
     conversation("r-working", { roomId: "own-image" }),
@@ -43,10 +43,11 @@ test("building a file's image starts afresh the conversations at work in the san
   });
 });
 
-test("a sandbox that already runs on the file's image has nothing waiting, and one that is off has no file", () => {
+test("a sandbox that already runs on the file's image has nothing waiting, and one that is off has no file unless conversations still run in it", () => {
   expect(imageFileOfSandbox({ ...state, sandboxImageFiles: [{ ...file, approved: jdk }] }, roomSandbox("own-image"))).toMatchObject({ running: jdk, waiting: null, buildStartsAfresh: 0 });
   expect(imageFileOfSandbox(state, roomSandbox("off"))).toBeNull();
-  expect(imageFileOfSandbox({ ...state, workspaces: [workspace(NO_SANDBOX)] }, workspaceSandbox("w1"))).toBeNull();
+  expect(imageFileOfSandbox({ ...state, workspaces: [workspace(NO_SANDBOX)], conversations: [] }, workspaceSandbox("w1"))).toBeNull();
+  expect(imageFileOfSandbox({ ...state, workspaces: [workspace(NO_SANDBOX)] }, workspaceSandbox("w1"))).toMatchObject({ running: { setup: [] }, waiting: jdk, buildStartsAfresh: 3 });
 });
 
 test("a new default base image starts afresh the conversations at work in the sandboxes that name no base image of their own", () => {

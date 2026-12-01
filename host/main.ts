@@ -59,7 +59,7 @@ import { DesktopAppCheck } from "./desktop-app-check.ts";
 import { switchOf, type PluginUpdate } from "../shared/apps.ts";
 import { englishProblem } from "../shared/host-problems.ts";
 import type { ConfigFileStatus } from "../shared/settings-file.ts";
-import { imageSandboxRunsOn, imageSetupOf, reachWhileOn, type SandboxEngines, type SandboxOwner } from "../shared/sandbox.ts";
+import { imageSandboxRunsOn, imageSetupOf, reachWhenActive, type SandboxEngines, type SandboxOwner } from "../shared/sandbox.ts";
 import { Lookout } from "./lookout.ts";
 import { NewerVersionWatcher, newerVersionLookup, pullCheckout } from "./newer-version.ts";
 import { desktopAppCode } from "../shared/desktop-app-code.ts";
@@ -86,7 +86,7 @@ import { homedir } from "node:os";
 import { agentToolsOf } from "./sandbox/agent-version.ts";
 import { computersOwnOnLinux } from "./sandbox/podman.ts";
 import { appleEnginesHere, linuxEnginesHere } from "./sandbox/engines.ts";
-import { belongsToSandbox, Sandboxes } from "./sandbox/sandboxes.ts";
+import { belongsToSandbox, sandboxActive, Sandboxes } from "./sandbox/sandboxes.ts";
 import { SandboxNetworkLog } from "./sandbox/network-log.ts";
 import { heldForSandbox, NetworkQuestions, type SandboxMembers } from "./sandbox/network-questions.ts";
 import { ALSO_REACHES_MOST } from "../shared/sandbox-places.ts";
@@ -321,6 +321,10 @@ rooms.hearPluginsChangedWith((roomId, removed) => {
   mcp.toolsChangedForRoom(roomId);
 });
 const sandboxSettingOf = (owner: SandboxOwner) => (owner.kind === "room" ? store.findRoom(owner.id) : store.findWorkspace(owner.id))?.sandbox;
+const activeSandboxSettingOf = (owner: SandboxOwner) => {
+  const setting = sandboxSettingOf(owner);
+  return setting && sandboxActive(store, owner) ? { ...setting, on: true } : undefined;
+};
 const sandboxImageFiles = new SandboxImageFiles(store, hub, readSandboxFile, (owner) =>
   owner.kind === "room" ? rooms.sandboxImageChanged(owner.id) : workspaceSandboxes.sandboxImageChanged(owner.id),
 );
@@ -339,8 +343,8 @@ const sandboxMembers: SandboxMembers = { belongs: belongsToSandboxOf, broughtInt
 const sandboxNetworkLog = new SandboxNetworkLog(store, sandboxMembers, (owner, conversationIds) => hub.broadcast({ type: "sandbox.network-written", owner, conversationIds }));
 const networkQuestions = new NetworkQuestions({
   allow: (owner, place) => {
-    const setting = sandboxSettingOf(owner);
-    if (!setting?.on || setting.alsoReaches.length >= ALSO_REACHES_MOST) return false;
+    const setting = activeSandboxSettingOf(owner);
+    if (!setting || setting.alsoReaches.length >= ALSO_REACHES_MOST) return false;
     const alsoReaches = [...setting.alsoReaches, place];
     if (owner.kind === "room") rooms.setSandboxAlsoReaches(owner.id, alsoReaches);
     else workspaceSandboxes.setAlsoReaches(owner.id, alsoReaches);
@@ -392,7 +396,7 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
   lookAtImageFile: (owner) => sandboxImageFiles.lookAtFileOf(owner),
   heldChanged: (owner, changes, full) => hub.broadcast({ type: "sandbox.held-changes", owner, changes, full }),
   foldersOf: (owner) => store.sandboxFoldersOf(owner),
-  reachOf: (owner) => reachWhileOn(sandboxSettingOf(owner)),
+  reachOf: (owner) => reachWhenActive(sandboxSettingOf(owner), sandboxActive(store, owner)),
   networkWatchOf: (owner, broughtAgent) => ({
     ...sandboxNetworkLog.watchOf(owner, broughtAgent),
     held: (asked, refusal, place) => heldForSandbox(networkQuestions, owner, broughtAgent, asked, refusal, place, sandboxMembers),
@@ -415,7 +419,7 @@ const sandboxControl: SandboxControl = {
   turnEnded: (owner) => sandboxes.turnEnded(owner),
   networkChanged: (owner) => {
     sandboxes.networkChanged(owner);
-    networkQuestions.reachChanged(owner, sandboxSettingOf(owner));
+    networkQuestions.reachChanged(owner, activeSandboxSettingOf(owner));
   },
   ownerLeft: (owner) => {
     networkQuestions.reachChanged(owner, undefined);

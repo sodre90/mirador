@@ -85,6 +85,22 @@ function BringConversationsIn({ count, bringing, onChange }: { count: number; br
   );
 }
 
+/**
+ * Whether sandboxed conversations move back to this computer when turning the workspace sandbox off; left in by default
+ * so disabling the workspace switch only affects new conversations.
+ */
+function TakeConversationsOut({ count, taking, onChange }: { count: number; taking: boolean; onChange: (taking: boolean) => void }) {
+  return (
+    <div className="workspace-sandbox-bring-in workspace-sandbox-take-out">
+      <label className="room-agent-choice">
+        <input type="checkbox" checked={taking} onChange={(event) => onChange(event.target.checked)} />
+        {words.takeOut(count)}
+      </label>
+      <p className="hint">{taking ? words.takeOutNote : words.leaveInNote}</p>
+    </div>
+  );
+}
+
 const profileName = (profiles: Profile[]) => (profileId: string) => profiles.find(({ id }) => id === profileId)?.name ?? t.rooms.agentGone;
 
 /**
@@ -227,21 +243,36 @@ export function WorkspaceSandboxDialog({
 }) {
   const check = useWorkspaceSandboxCheck(workspace, profiles);
   const [bringingIn, setBringingIn] = useState(false);
+  const [takingOut, setTakingOut] = useState(false);
+  const [confirmingMoveAllOut, setConfirmingMoveAllOut] = useState(false);
   const [switchedTo, setSwitchedTo] = useState<string | null>(null);
   const [page, setPage] = useState<WorkspaceSandboxPage>("general");
   const own = ownConversations(workspace, conversations);
-  const inSandbox = own.filter(({ outsideSandbox }) => !outsideSandbox);
-  const canComeIn = own.filter(({ worktree }) => worktree === undefined);
-  const startsAfresh = withAgentSessions(workspace.sandbox.on ? inSandbox : bringingIn ? canComeIn : []);
+  const inSandbox = own.filter(({ inSandbox }) => inSandbox);
+  const inSandboxCount = conversationsOfTheirOwn(inSandbox).length;
+  const canComeIn = own.filter(({ inSandbox, worktree }) => !inSandbox && worktree === undefined);
+  const startsAfreshFor = (next: SandboxSetting) => {
+    if (!workspace.sandbox.on && next.on) return bringingIn ? withAgentSessions(canComeIn) : [];
+    if (workspace.sandbox.on && !next.on) return takingOut ? withAgentSessions(inSandbox) : [];
+    return withAgentSessions(inSandbox);
+  };
   const inWorktrees = own.filter(({ worktree }) => worktree !== undefined).length;
-  const outside = workspace.sandbox.on ? conversationsOfTheirOwn(own.filter(({ outsideSandbox }) => outsideSandbox)).length : 0;
+  const outside = workspace.sandbox.on ? conversationsOfTheirOwn(own.filter(({ inSandbox }) => !inSandbox)).length : 0;
   const toBringIn = conversationsOfTheirOwn(canComeIn).length;
+  const sandboxActive = workspace.sandbox.on || inSandbox.length > 0;
   const control = useSandboxSwitch({
     id: `workspace-${workspace.id}`,
     setting: workspace.sandbox,
     check,
     send: (sandbox) => {
-      connection.send({ type: "workspace.set-sandbox", workspaceId: workspace.id, sandbox, bringConversationsIn: bringingIn });
+      connection.send({
+        type: "workspace.set-sandbox",
+        workspaceId: workspace.id,
+        sandbox,
+        bringConversationsIn: bringingIn,
+        takeConversationsOut: !sandbox.on && takingOut,
+      });
+      if (!sandbox.on) setTakingOut(false);
       if (sandbox.on && !workspace.sandbox.on && check?.startsOn && check.profilesThatRun.length === 1) {
         const only = profiles.find(({ id }) => id === check.profilesThatRun[0]);
         if (only) {
@@ -252,14 +283,16 @@ export function WorkspaceSandboxDialog({
         setSwitchedTo(null);
       }
     },
-    startsAfresh,
+    startsAfresh: startsAfreshFor,
+    keepSharedKernelOnOff: !takingOut && inSandbox.length > 0,
   });
   const pluginsControl = useChangeStartingAfresh(workspace.sandboxPlugins, (plugins) =>
     connection.send({ type: "workspace.set-sandbox-plugins", workspaceId: workspace.id, plugins }),
   );
   const switchedProfile = switchedTo && !check?.startsOn && workspace.defaultLaunch.profileId === switchedTo ? profiles.find(({ id }) => id === switchedTo) : undefined;
   const { shown, saved, pending, pendingOrigin } = control;
-  const hasPending = pending !== null || pluginsControl.pending !== null;
+  const shownActive = shown.on || (inSandbox.length > 0 && !(pending !== null && !shown.on && takingOut));
+  const hasPending = pending !== null || pluginsControl.pending !== null || confirmingMoveAllOut;
   const id = `workspace-${workspace.id}`;
 
   useEffect(() => {
@@ -267,21 +300,33 @@ export function WorkspaceSandboxDialog({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (pending !== null) control.keep();
       else if (pluginsControl.pending !== null) pluginsControl.keep();
+      else if (confirmingMoveAllOut) setConfirmingMoveAllOut(false);
       else onClose();
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [pending, control.keep, pluginsControl.pending, pluginsControl.keep, onClose]);
+  }, [pending, control.keep, pluginsControl.pending, pluginsControl.keep, confirmingMoveAllOut, onClose]);
 
   const startsAfreshText = (conversationIds: string[], stopsTurn: boolean) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length));
   const warning = pending ? (
     <StartsAfreshWarning
-      text={startsAfreshText(startsAfresh, pending.narrows)}
+      text={startsAfreshText(control.startsAfresh, pending.narrows)}
       onConfirm={control.confirm}
       onKeep={control.keep}
     />
   ) : null;
   const pluginsStartsAfresh = withAgentSessions(inSandbox);
+  const moveAllOut = () => {
+    setConfirmingMoveAllOut(false);
+    connection.send({
+      type: "workspace.set-sandbox",
+      workspaceId: workspace.id,
+      sandbox: { ...workspace.sandbox, on: false, allowsSharedKernel: false },
+      bringConversationsIn: false,
+      takeConversationsOut: true,
+    });
+  };
+  const askMoveAllOut = () => (pluginsStartsAfresh.length > 0 ? setConfirmingMoveAllOut(true) : moveAllOut());
   const pluginsWarning = pluginsControl.pending ? (
     <StartsAfreshWarning
       text={startsAfreshText(pluginsStartsAfresh, pluginsControl.pending.narrows)}
@@ -296,8 +341,8 @@ export function WorkspaceSandboxDialog({
   const warningInPage = (page === "general" && pendingOrigin === "work") || (page === "image" && pendingOrigin === "image");
   const pages: Record<WorkspaceSandboxPage, () => React.ReactNode> = {
     general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} meaning={switchWords.workFreelyMeaning} confirmation={pendingOrigin === "work" ? warning : null} />,
-    network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} othersReachToo={switchWords.othersReachToo} />,
-    activity: () => <SandboxNetworkActivityPage owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />,
+    network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} active={sandboxActive} othersReachToo={switchWords.othersReachToo} />,
+    activity: () => <SandboxNetworkActivityPage owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} active={sandboxActive} askerOf={workspaceAskerOf(own)} />,
     image: () => (imageFile ? <ImageFileField of={imageFile} homeDir={homeDir} defaultBaseImage={defaultBaseImage} /> : (
       <SandboxImageField
         id={id}
@@ -329,14 +374,14 @@ export function WorkspaceSandboxDialog({
       heldChanges,
       hasProfileWarning: Boolean(check?.startsOn),
       hasBlockers: control.reasons.length > 0,
-      needsSharedKernelApproval: shown.on && control.kernelShared && !shown.allowsSharedKernel,
+      needsSharedKernelApproval: shownActive && control.kernelShared && !shown.allowsSharedKernel,
       inWorktrees,
       imageFile,
       sandboxFolders,
     },
     t.rooms.sandbox.badges,
   );
-  const pendingBanners = shown.on ? sandboxPendingBanners(badges, page) : [];
+  const pendingBanners = shownActive ? sandboxPendingBanners(badges, page) : [];
 
   return (
     <Modal label={words.title(workspace.name)} className="workspace-sandbox" onClose={() => { if (!hasPending) onClose(); }}>
@@ -354,16 +399,37 @@ export function WorkspaceSandboxDialog({
             control={control}
             switchWords={switchWords}
             setup={setup}
+            active={shownActive}
             whileOff={toBringIn > 0 ? <BringConversationsIn count={toBringIn} bringing={bringingIn} onChange={setBringingIn} /> : null}
+            whileOn={inSandboxCount > 0 ? <TakeConversationsOut count={inSandboxCount} taking={takingOut} onChange={setTakingOut} /> : null}
           />
           {!warningInPage && warning}
+          {!saved.on && inSandboxCount > 0 && (
+            <div className="workspace-sandbox-still-in">
+              <p className="hint workspace-sandbox-outside">
+                {words.stillInSandbox(inSandboxCount)}{" "}
+                {!confirmingMoveAllOut && (
+                  <button type="button" className="link" disabled={hasPending} onClick={askMoveAllOut}>
+                    {inSandboxCount === 1 ? words.moveOut : words.moveAllOut}
+                  </button>
+                )}
+              </p>
+              {confirmingMoveAllOut && (
+                <StartsAfreshWarning
+                  text={startsAfreshText(pluginsStartsAfresh, false)}
+                  onConfirm={moveAllOut}
+                  onKeep={() => setConfirmingMoveAllOut(false)}
+                />
+              )}
+            </div>
+          )}
           {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
           {switchedProfile && (
             <p className="hint workspace-sandbox-switched-profile" role="status">
               {words.switchedDefaultProfile(launchLabel({ harness: switchedProfile.harness, profileId: switchedProfile.id }, profiles))}
             </p>
           )}
-          {outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
+          {saved.on && shown.on && outside > 0 && <p className="hint workspace-sandbox-outside">{words.outsideCount(outside)}</p>}
           {inWorktrees > 0 && <p className="workspace-sandbox-warning workspace-sandbox-in-worktrees">{words.inWorktrees(inWorktrees)}</p>}
           <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={profileName(profiles)} countOf={t.rooms.approvalPosition} homeDir={homeDir} unknownAgent={words.anAgentHere} />
           {pendingBanners.map((banner) => (
@@ -375,7 +441,7 @@ export function WorkspaceSandboxDialog({
             </div>
           ))}
         </div>
-        {shown.on && (
+        {shownActive && (
           <>
             <SettingsPageList
               orientation="horizontal"
@@ -395,7 +461,7 @@ export function WorkspaceSandboxDialog({
         )}
       </div>
       <div className="form-actions">
-        {!shown.on && <WhatItMeans text={words.meaning} />}
+        {!shownActive && <WhatItMeans text={words.meaning} />}
         <button type="button" className="primary" disabled={hasPending} onClick={onClose}>
           {words.done}
         </button>
@@ -439,16 +505,16 @@ export interface ConversationSandbox {
 
 export function conversationSandboxOf(
   state: Pick<AppState, "workspaces" | "rooms" | "conversations" | "roomConversations" | "heldChanges" | "sandboxesHoldingTooMany" | "sandboxSetups" | "sandboxImageFiles" | "networkQuestions">,
-  { id, workspaceId, roomId, outsideSandbox }: Conversation,
+  { id, workspaceId, roomId, inSandbox }: Conversation,
 ): ConversationSandbox {
   const owner = workspaceSandbox(workspaceId);
   const workspace = state.workspaces.find((each) => each.id === workspaceId);
   const setting = workspace?.sandbox ?? NO_SANDBOX;
   const workspaceSandboxed = roomId === undefined && setting.on;
-  const sandboxed = workspaceSandboxed && !outsideSandbox;
+  const sandboxed = roomId === undefined && inSandbox === true;
   return {
     sandboxed,
-    outside: workspaceSandboxed && outsideSandbox === true,
+    outside: workspaceSandboxed && !sandboxed,
     heldChanges: roomId === undefined ? state.heldChanges.filter((change) => ofSandbox(owner)(change) && change.conversationIds.includes(id)) : [],
     holdsTooMany: holdsTooMany(state.sandboxesHoldingTooMany, owner),
     setup: setupOf(state.sandboxSetups, roomId === undefined ? owner : roomSandbox(roomId)),
@@ -460,7 +526,7 @@ export function conversationSandboxOf(
 }
 
 /** Why a conversation can't go into its workspace's sandbox or out of it by itself; null where it can. */
-function sandboxFixedBy({ sideChatOf, worktree }: Conversation, sandboxed: boolean) {
+export function sandboxFixedBy({ sideChatOf, worktree }: Conversation, sandboxed: boolean) {
   if (sideChatOf !== undefined) return words.sideChatFollows;
   return !sandboxed && worktree !== undefined ? words.worktreeStaysHere : null;
 }

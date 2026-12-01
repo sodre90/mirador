@@ -1204,4 +1204,29 @@ describe("Store", () => {
     expect(store.deleteRoomInvite("i1")).toBe("room code");
     expect(store.waitingInviteJoinKeys(150)).toEqual([]);
   });
+
+  test("migrating from outside_sandbox marks only conversations of sandboxed workspaces without outside_sandbox as inSandbox", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
+    const db = new Database(path, { create: true });
+    db.run(`
+      CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, default_harness TEXT NOT NULL DEFAULT 'claude', default_profile_id TEXT, sandbox TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
+      CREATE TABLE conversations (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, harness TEXT NOT NULL, title TEXT NOT NULL, acp_session_id TEXT, ask_mode TEXT NOT NULL, config_options TEXT NOT NULL DEFAULT '[]', room_id TEXT, outside_sandbox INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      INSERT INTO workspaces (id, name, path, sandbox, created_at) VALUES
+        ('w-on', 'on', '/tmp/on', '{"on":true,"workFreely":true,"allowsSharedKernel":false,"network":"closed","alsoReaches":[]}', 1),
+        ('w-off', 'off', '/tmp/off', '{}', 1);
+      INSERT INTO conversations (id, workspace_id, harness, title, ask_mode, room_id, outside_sandbox, created_at, updated_at) VALUES
+        ('c-in', 'w-on', 'claude', 'In', 'always', NULL, 0, 1, 1),
+        ('c-out', 'w-on', 'claude', 'Out', 'always', NULL, 1, 2, 2),
+        ('c-room', 'w-on', 'claude', 'Room', 'always', 'r1', 0, 3, 3),
+        ('c-off', 'w-off', 'claude', 'Off', 'always', NULL, 0, 4, 4);
+    `);
+    db.close();
+
+    const store = new Store(path);
+    expect(store.findConversation("c-in")?.inSandbox).toBe(true);
+    expect(store.findConversation("c-out")?.inSandbox).toBeUndefined();
+    expect(store.findConversation("c-room")?.inSandbox).toBeUndefined();
+    expect(store.findConversation("c-off")?.inSandbox).toBeUndefined();
+    store.close();
+  });
 });

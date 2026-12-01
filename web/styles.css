@@ -11409,6 +11409,37 @@ button.link.more-rows {
   margin: 2px 0 0 24px;
 }
 
+.config.conversation-sandbox-switch {
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.config.conversation-sandbox-switch.on {
+  color: var(--accent-on-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.conversation-settings-sandbox-note {
+  flex: 1 0 100%;
+  margin: 2px 0 0;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.conversation-settings-sandbox-ask {
+  flex: 1 0 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.conversation-settings-sandbox-ask p {
+  margin: 0 0 8px;
+}
+
 .room-sandboxed .line-icon,
 .sandboxed-mark .line-icon,
 .room-settings-button .line-icon {

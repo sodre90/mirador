@@ -69,13 +69,13 @@ function outcomeText({ refused, placeToList, endedAt, sent, received }: SandboxC
 }
 
 /** Lists the place that would have let a refused connection through, where there is one, for the sandbox to reach it from then on. */
-export function AllowPlace({ owner, setting, place, host }: { owner: SandboxOwner; setting: SandboxSetting; place: string | null; host: string }) {
+export function AllowPlace({ owner, setting, active = setting.on, place, host }: { owner: SandboxOwner; setting: SandboxSetting; active?: boolean; place: string | null; host: string }) {
   if (place === null) return null;
   if (setting.alsoReaches.includes(place)) return <span className="hint sandbox-connection-listed">{words.listed}</span>;
   const full = setting.alsoReaches.length >= ALSO_REACHES_MOST;
   const allow = () => connection.send({ type: "sandbox.set-also-reaches", owner, alsoReaches: [...setting.alsoReaches, place] });
   return (
-    <button type="button" disabled={!setting.on || full} data-hint={full ? words.listFull(ALSO_REACHES_MOST) : words.allowHint(place)} onClick={allow}>
+    <button type="button" disabled={!active || full} data-hint={full ? words.listFull(ALSO_REACHES_MOST) : words.allowHint(place)} onClick={allow}>
       {place === host ? words.allow : words.allowPlace(place)}
     </button>
   );
@@ -93,7 +93,7 @@ function AskerCell({ asked, askerOf }: { asked: SandboxConnection; askerOf: Aske
   return <td className="sandbox-connection-asker">{askerOf(asked) ?? words.goneAsker}</td>;
 }
 
-function ConnectionRow({ owner, setting, asked, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; asked: SandboxConnection; askerOf: AskerOf | null }) {
+function ConnectionRow({ owner, setting, active, asked, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; active: boolean; asked: SandboxConnection; askerOf: AskerOf | null }) {
   const standing = asked.refused !== null ? "refused" : asked.endedAt === null ? "open" : "ended";
   return (
     <tr className={`sandbox-connection ${standing}`}>
@@ -113,7 +113,7 @@ function ConnectionRow({ owner, setting, asked, askerOf }: { owner: SandboxOwner
       {askerOf && <AskerCell asked={asked} askerOf={askerOf} />}
       <td className="sandbox-connection-outcome">{outcomeText(asked)}</td>
       <td className="sandbox-connection-allow">
-        <AllowPlace owner={owner} setting={setting} place={asked.placeToList} host={asked.host} />
+        <AllowPlace owner={owner} setting={setting} active={active} place={asked.placeToList} host={asked.host} />
       </td>
     </tr>
   );
@@ -123,7 +123,7 @@ function ConnectionRow({ owner, setting, asked, askerOf }: { owner: SandboxOwner
  * What the sandbox's commands reached out to through its web proxy, newest first, those refused alone where the owner
  * chooses, each refusal with the place to list for it to go through; whose request each was, where it lists them all.
  */
-function NetworkActivityList({ owner, setting, conversationId, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; conversationId: string | null; askerOf: AskerOf | null }) {
+function NetworkActivityList({ owner, setting, active, conversationId, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; active: boolean; conversationId: string | null; askerOf: AskerOf | null }) {
   const connections = useConnections(owner, conversationId);
   const [refusedOnly, setRefusedOnly] = useState(false);
   const shown = (connections ?? []).filter(({ refused }) => !refusedOnly || refused !== null);
@@ -155,7 +155,7 @@ function NetworkActivityList({ owner, setting, conversationId, askerOf }: { owne
             </thead>
             <tbody>
               {shown.map((asked) => (
-                <ConnectionRow key={asked.id} owner={owner} setting={setting} asked={asked} askerOf={askerOf} />
+                <ConnectionRow key={asked.id} owner={owner} setting={setting} active={active} asked={asked} askerOf={askerOf} />
               ))}
             </tbody>
           </table>
@@ -167,10 +167,10 @@ function NetworkActivityList({ owner, setting, conversationId, askerOf }: { owne
 }
 
 /** The sandbox's network activity as a page of its settings, of all its conversations and agents: listed, and kept up to date, only while the page is shown. */
-export function SandboxNetworkActivityPage({ owner, setting, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; askerOf: AskerOf }) {
+export function SandboxNetworkActivityPage({ owner, setting, active = setting.on, askerOf }: { owner: SandboxOwner; setting: SandboxSetting; active?: boolean; askerOf: AskerOf }) {
   return (
     <section className="sandbox-network-activity-page" aria-label={words.title}>
-      <NetworkActivityList owner={owner} setting={setting} conversationId={null} askerOf={askerOf} />
+      <NetworkActivityList owner={owner} setting={setting} active={active} conversationId={null} askerOf={askerOf} />
     </section>
   );
 }
@@ -185,7 +185,7 @@ export function ConversationNetworkActivityDialog({ conversation, setting, onClo
     <Modal label={words.title} className="sandbox-network-activity-dialog" onClose={onClose} closesOnEscape>
       <h2>{words.title}</h2>
       <p className="hint">{words.ofConversation(conversation.title)}</p>
-      <NetworkActivityList owner={workspaceSandbox(conversation.workspaceId)} setting={setting} conversationId={conversation.id} askerOf={null} />
+      <NetworkActivityList owner={workspaceSandbox(conversation.workspaceId)} setting={setting} active={Boolean(conversation.inSandbox)} conversationId={conversation.id} askerOf={null} />
       <div className="form-actions">
         <button type="button" className="primary" onClick={onClose}>
           {words.close}

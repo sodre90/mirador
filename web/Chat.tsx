@@ -277,7 +277,7 @@ function ChatHeader({
         </div>
       </div>
       {statusDetail && <div className={conversation.busyWith ? "status-detail busy" : "status-detail"}>{statusDetail}</div>}
-      <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={begun} settings={settings} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} />
+      <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={begun} settings={settings} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} sandbox={sandbox} />
     </header>
   );
 }

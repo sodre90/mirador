@@ -180,6 +180,16 @@ export const shell: Messages["shell"] = {
     leaveOutNote:
       "Si las dejas fuera, siguen en este equipo tal como están, y solo las conversaciones nuevas empiezan en el sandbox. Un agente de este equipo aún puede ejecutar lo que un agente en el sandbox escriba en la carpeta del proyecto.",
     bringInNote: "Cada una que pasa al sandbox empieza de nuevo allí. Las que trabajan en un worktree se quedan en este equipo.",
+    takeOut: (count) => plural(count, "Sacar también la conversación en sandbox al desactivarlo", `Sacar también las ${count} conversaciones en sandbox al desactivarlo`),
+    leaveInNote: "Si las dejas dentro, siguen ejecutándose en el sandbox tal como están, y solo las conversaciones nuevas empiezan en este equipo.",
+    takeOutNote: "Cada una que sale empieza de nuevo en este equipo, y el sandbox se detiene en cuanto no queda ninguna.",
+    stillInSandbox: (count) =>
+      plural(
+        count,
+        "1 conversación de aquí sigue ejecutándose en el sandbox. Sácala desde la marca de su parte superior.",
+        `${count} conversaciones de aquí siguen ejecutándose en el sandbox. Saca una desde la marca de su parte superior.`,
+      ),
+    moveAllOut: "Sacar todas",
     outsideCount: (count) =>
       plural(
         count,

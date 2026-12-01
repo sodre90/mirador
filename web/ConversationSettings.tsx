@@ -1,5 +1,5 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
-import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { staysOnItsAgent } from "../shared/agent-moves.ts";
 import { conversationSettingValue, isChoiceSetting, profileSettingWhoseModelsItLists, settingValueFollowingProfile, type PluginChoiceProfileSetting, type PluginProfileSetting } from "../shared/apps.ts";
 import { chosenModel, flatSelectOptions } from "../shared/config-options.ts";
@@ -7,6 +7,7 @@ import { nameWithPrice } from "./model-names.ts";
 import { harnessLabels, worksForARoom, type AskMode, type Conversation, type Profile } from "../shared/model.ts";
 import { agentBesideProfile } from "../shared/profile-label.ts";
 import { offeredConfigOption, permissionsRuledByRoom } from "../shared/room-permissions.ts";
+import { sharesKernel, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
 import { placedBelowOnItsSide, useClosing } from "./BarMenu.tsx";
 import { choiceGroups } from "./choices.ts";
 import { connection } from "./connection.ts";
@@ -14,7 +15,9 @@ import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { useChoicesOf, usePluginSettings, usePluginsOff } from "./plugin-settings.ts";
 import { ProfileDot } from "./ProfileDot.tsx";
+import { kindOf, outsideSelinux, reasonsOf } from "./Sandbox.tsx";
 import { SearchableSelect } from "./SearchableSelect.tsx";
+import { sandboxFixedBy, type ConversationSandbox } from "./WorkspaceSandbox.tsx";
 
 const words = t.chat;
 
@@ -125,6 +128,91 @@ function YoloSwitch({ conversation }: { conversation: Conversation }) {
       />
       YOLO
     </label>
+  );
+}
+
+/** Moves this conversation into or out of its workspace's sandbox, whether or not the workspace starts new conversations there. */
+function ConversationSandboxSwitch({ conversation, sandbox }: { conversation: Conversation; sandbox: ConversationSandbox }) {
+  const sandboxWords = t.shell.workspaceSandbox;
+  const fixedBy = sandboxFixedBy(conversation, sandbox.sandboxed);
+  const [check, setCheck] = useState<WorkspaceSandboxCheck | null>(null);
+  const [asking, setAsking] = useState<"in" | "out" | null>(null);
+  useEffect(() => {
+    if (sandbox.sandboxed || fixedBy !== null) return;
+    let wanted = true;
+    connection
+      .sendAndAwait(
+        (requestId) => ({ type: "workspace.check-sandbox", requestId, workspaceId: conversation.workspaceId }),
+        (message, requestId) =>
+          message.type === "workspace.sandbox-checked" && message.requestId === requestId
+            ? { availability: message.availability, blockers: message.blockers, startsOn: message.startsOn, profilesThatRun: message.profilesThatRun }
+            : undefined,
+      )
+      .then(
+        (got) => wanted && setCheck(got),
+        () => {},
+      );
+    return () => {
+      wanted = false;
+    };
+  }, [conversation.workspaceId, sandbox.sandboxed, fixedBy]);
+
+  const reasons = check ? reasonsOf(check) : [];
+  const kind = kindOf(check);
+  const needsSharedKernel = !sandbox.sandboxed && kind !== null && sharesKernel(kind) && !sandbox.setting.allowsSharedKernel;
+  const withoutSelinux = outsideSelinux(check);
+  const disabled = fixedBy !== null || (!sandbox.sandboxed && (check === null || reasons.length > 0));
+  const move = (into: boolean, allowSharedKernel = false) => {
+    setAsking(null);
+    connection.send({
+      type: "conversation.set-sandboxed",
+      conversationId: conversation.id,
+      sandboxed: into,
+      ...(allowSharedKernel && { allowsSharedKernel: true }),
+    });
+  };
+  const onToggle = (checked: boolean) => {
+    if (!checked) {
+      if (conversation.acpSessionId === null) move(false);
+      else setAsking("out");
+      return;
+    }
+    if (!needsSharedKernel && conversation.acpSessionId === null) move(true);
+    else setAsking("in");
+  };
+  const note = fixedBy ?? (!sandbox.sandboxed && reasons.length > 0 ? reasons[0] : null);
+  return (
+    <>
+      <label className={`config conversation-sandbox-switch ${sandbox.sandboxed ? "on" : ""}`}>
+        <input
+          type="checkbox"
+          checked={sandbox.sandboxed}
+          disabled={disabled || asking !== null}
+          onChange={(event) => onToggle(event.target.checked)}
+        />
+        {sandboxWords.runInSandbox}
+      </label>
+      {note && <p className="hint conversation-settings-sandbox-note">{note}</p>}
+      {asking !== null && (
+        <div className="conversation-settings-sandbox-ask" role="alertdialog" aria-label={sandboxWords.conversationMenu}>
+          {asking === "in" && needsSharedKernel && kind !== null && (
+            <>
+              <p>{t.rooms.sandbox.sharedKernel.warning(t.rooms.sandbox.engines[kind])}</p>
+              {withoutSelinux && <p>{t.rooms.sandbox.sharedKernel.withoutSelinux}</p>}
+            </>
+          )}
+          {conversation.acpSessionId !== null && <p>{asking === "in" ? sandboxWords.movesInAfresh : sandboxWords.movesOutAfresh}</p>}
+          <div className="form-actions">
+            <button type="button" className="link" onClick={() => setAsking(null)}>
+              {sandboxWords.keepAsIs}
+            </button>
+            <button type="button" className="primary" onClick={() => move(asking === "in", asking === "in" && needsSharedKernel)}>
+              {asking === "in" ? sandboxWords.moveIn : sandboxWords.moveOut}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -283,6 +371,7 @@ export function ConversationSettingsPopover({
   begun,
   settings,
   sandboxAllowed = null,
+  sandbox,
   title = words.header.settingsTitle,
   note = words.header.settingsNote,
   extra,
@@ -292,6 +381,7 @@ export function ConversationSettingsPopover({
   begun: boolean;
   settings: SettingsState;
   sandboxAllowed?: readonly string[] | null;
+  sandbox?: ConversationSandbox;
   /** Where the conversation stands for something else, such as an agent you brought into a room, what they are the settings of. */
   title?: string;
   note?: string;
@@ -317,6 +407,7 @@ export function ConversationSettingsPopover({
             <YoloSwitch conversation={conversation} />
             <PluginSettingMenus conversation={conversation} profiles={profiles} sandboxAllowed={sandboxAllowed} />
             <QuestionsMenu conversation={conversation} />
+            {sandbox && <ConversationSandboxSwitch conversation={conversation} sandbox={sandbox} />}
             {extra}
           </>
         )}

@@ -403,6 +403,7 @@ const addedColumns = [
   { table: "conversations", column: "side_chat_may_change_files", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "conversations", column: "side_chat_access", definition: "TEXT" },
   { table: "conversations", column: "outside_sandbox", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "conversations", column: "in_sandbox", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "profiles", column: "sandbox_sign_in", definition: "TEXT" },
   { table: "workspaces", column: "sandbox_file_answers", definition: "TEXT NOT NULL DEFAULT '{}'" },
   { table: "workspaces", column: "sandbox_plugins", definition: "TEXT NOT NULL DEFAULT '[]'" },
@@ -496,6 +497,7 @@ type ConversationRow = {
   brought_into_room: number;
   works_in_rooms_workspace: number;
   outside_sandbox: number;
+  in_sandbox: number;
   plugin_settings: string | null;
   reminder: string | null;
   favourite: number;
@@ -518,7 +520,7 @@ const toWorkspace = (row: WorkspaceRow): Workspace => ({
   groupId: row.group_id,
   newConversationsIn: isConversationPlace(row.new_conversations_in) ? row.new_conversations_in : "folder",
   worktreeSetup: row.worktree_setup,
-  sandbox: sandboxSettingIn(JSON.parse(row.sandbox)),
+  sandbox: sandboxSettingIn(JSON.parse(row.sandbox), { keepsSharedKernelWhenOff: true }),
   sandboxPlugins: sandboxPluginsIn(JSON.parse(row.sandbox_plugins)),
   sideChatAccess: isSideChatAccess(row.side_chat_access) ? row.side_chat_access : null,
   ...(row.for_brought_agents === 1 && { forBroughtAgents: true as const }),
@@ -636,7 +638,7 @@ const toConversation = (row: ConversationRow): Conversation => ({
   ...(row.room_id && { roomId: row.room_id }),
   ...(row.brought_into_room === 1 && { broughtIntoRoom: true as const }),
   ...(row.works_in_rooms_workspace === 1 && { worksInRoomsWorkspace: true as const }),
-  ...(row.outside_sandbox === 1 && { outsideSandbox: true as const }),
+  ...(row.in_sandbox === 1 && { inSandbox: true as const }),
   ...(row.plugin_settings && { pluginSettings: JSON.parse(row.plugin_settings) as Record<string, Record<string, string>> }),
   ...(row.reminder && { reminder: JSON.parse(row.reminder) as Reminder }),
   ...(row.favourite === 1 && { favourite: true }),
@@ -885,7 +887,9 @@ export class Store {
     const hasTurnTimes = this.hasColumn("conversations", "last_message_at");
     const devicesHadPeople = this.hasColumn("devices", "person_id");
     const peopleHadAvatar = this.hasColumn("people", "avatar");
+    const hadInSandbox = this.hasColumn("conversations", "in_sandbox");
     this.addMissingColumns();
+    if (!hadInSandbox) this.fillInSandboxFromWorkspaces();
     if (!this.hasPeople()) this.addOwner();
     this.numberPeople();
     if (!peopleHadAvatar) this.giveAvatarToTheOwner();
@@ -901,6 +905,15 @@ export class Store {
     this.offerNewDefaultTemplates();
     this.forgetMarksOfDismissedDelegations();
     this.endSandboxConnectionsLeftOpen();
+  }
+
+  /** Conversations of sandboxed workspaces from before each conversation kept its own sandbox state stay in the sandbox unless marked outside. */
+  private fillInSandboxFromWorkspaces() {
+    const mark = this.db.query("UPDATE conversations SET in_sandbox = 1 WHERE workspace_id = ? AND room_id IS NULL AND outside_sandbox = 0");
+    const rows = this.db.query("SELECT id, sandbox FROM workspaces").all() as { id: string; sandbox: string }[];
+    for (const { id, sandbox } of rows) {
+      if (sandboxSettingIn(JSON.parse(sandbox)).on) mark.run(id);
+    }
   }
 
   /** A connection the host was passing on as it stopped ended with it. */
@@ -1394,7 +1407,7 @@ export class Store {
       .get(conversation.workspaceId) as { first: number };
     this.db
       .query(
-        `INSERT INTO conversations (id, workspace_id, harness, profile_id, title, title_set_by_user, acp_session_id, ask_mode, bypass_permissions, config_options, position, worktree, side_chat_of, side_chat_may_change_files, room_id, brought_into_room, works_in_rooms_workspace, outside_sandbox, created_at, updated_at)
+        `INSERT INTO conversations (id, workspace_id, harness, profile_id, title, title_set_by_user, acp_session_id, ask_mode, bypass_permissions, config_options, position, worktree, side_chat_of, side_chat_may_change_files, room_id, brought_into_room, works_in_rooms_workspace, in_sandbox, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
@@ -1415,7 +1428,7 @@ export class Store {
         conversation.roomId ?? null,
         conversation.broughtIntoRoom ? 1 : 0,
         conversation.worksInRoomsWorkspace ? 1 : 0,
-        conversation.outsideSandbox ? 1 : 0,
+        conversation.inSandbox ? 1 : 0,
         conversation.createdAt,
         conversation.updatedAt,
       );
@@ -1449,10 +1462,10 @@ export class Store {
     this.db.query("UPDATE conversations SET side_chat_access = ? WHERE id = ?").run(sideChatAccess, conversationId);
   }
 
-  /** Whether the conversations' agents run on this computer rather than in their workspace's sandbox, each with its side chats. */
-  setOutsideSandbox(conversationIds: string[], outside: boolean) {
-    const setOne = this.db.query("UPDATE conversations SET outside_sandbox = ?1 WHERE id = ?2 OR side_chat_of = ?2");
-    this.db.transaction(() => conversationIds.forEach((id) => setOne.run(outside ? 1 : 0, id)))();
+  /** Whether the conversations' agents run in their workspace's sandbox rather than on this computer, each with its side chats. */
+  setInSandbox(conversationIds: string[], inSandbox: boolean) {
+    const setOne = this.db.query("UPDATE conversations SET in_sandbox = ?1 WHERE id = ?2 OR side_chat_of = ?2");
+    this.db.transaction(() => conversationIds.forEach((id) => setOne.run(inSandbox ? 1 : 0, id)))();
   }
 
   /** The side chat becomes a conversation of its own. */

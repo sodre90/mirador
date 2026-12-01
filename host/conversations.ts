@@ -118,7 +118,7 @@ import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from
 import { HarnessProcess, type AgentLaunch, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
 import { repositoryHooksOff } from "./sandbox/hooks-off.ts";
-import { belongsToSandbox, NO_SANDBOXES, sandboxCanvasAddress, sandboxConfigFolder, sandboxOfConversation, type AgentInSandbox, type ConversationSandbox, type SandboxedAgents, type SandboxStartStep } from "./sandbox/sandboxes.ts";
+import { belongsToSandbox, NO_SANDBOXES, sandboxCanvasAddress, sandboxConfigFolder, sandboxOfConversation, workspaceSandboxActive, type AgentInSandbox, type ConversationSandbox, type SandboxedAgents, type SandboxStartStep } from "./sandbox/sandboxes.ts";
 import { SandboxNotReady } from "./sandbox/vm-launcher.ts";
 import { agentVersionIn } from "./sandbox/agent-version.ts";
 import { BUN_IN_VM } from "./sandbox/tools-folder.ts";
@@ -532,7 +532,7 @@ const SANDBOXED_KEY_SUFFIX = "sandboxed";
  * What picks the agent process a conversation runs on: its launch, and, for a conversation that exists, its id, its
  * workspace and the room it works for.
  */
-export type ProcessLaunch = Launch & { id?: string; workspaceId?: string } & Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "outsideSandbox">;
+export type ProcessLaunch = Launch & { id?: string; workspaceId?: string } & Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "inSandbox">;
 
 /** An agent you brought that works in the workspace of its room: of this computer it has nothing. */
 const HELD_TO_A_ROOMS_WORKSPACE = { broughtIntoRoom: true, worksInRoomsWorkspace: true } as const;
@@ -886,9 +886,11 @@ export class ConversationService {
     choices: ConversationChoices = {},
     worktree?: ConversationWorktree,
     writtenBy: WrittenBy = {},
+    inSandbox?: true,
   ): Conversation {
     const givenTitle = titleFrom(title ?? "");
-    const conversation = this.insertConversation(workspaceId, launch, givenTitle || UNTITLED, givenTitle !== "", worktree);
+    const sandboxed = !worktree && (inSandbox === true || this.existingWorkspace(workspaceId).sandbox.on) ? ({ inSandbox: true } as const) : {};
+    const conversation = this.insertConversation(workspaceId, launch, givenTitle || UNTITLED, givenTitle !== "", worktree, undefined, sandboxed);
     if (choices.model || choices.effort) this.runtime(conversation.id).startChoices = choices;
     const opened = this.ensureSession(conversation.id);
     if (prompt?.trim()) {
@@ -963,7 +965,7 @@ export class ConversationService {
     const caller = this.callerThatMayStart(callerId);
     const profile = profileNamed(this.store, profileName);
     const workspace = this.existingWorkspace(caller.workspaceId);
-    if (workspace.sandbox.on) throw new Error("This workspace runs its agents in a sandbox, which sees only the workspace's folder and no worktree: start the conversation beside you instead.");
+    if (caller.inSandbox || workspace.sandbox.on) throw new Error("This workspace runs its agents in a sandbox, which sees only the workspace's folder and no worktree: start the conversation beside you instead.");
     const worktree = await this.worktrees.plan(workspace, { from });
     const conversation = this.createFor(caller, plugin, profile, title, choices, worktree);
     this.ensureSession(conversation.id)
@@ -984,7 +986,7 @@ export class ConversationService {
 
   /** A conversation that works for the caller, which hears through the plugin how its work ended. */
   private createFor(caller: Conversation, plugin: string, profile: Profile, title?: string, choices?: ConversationChoices, worktree?: ConversationWorktree) {
-    const conversation = this.create(caller.workspaceId, { harness: profile.harness, profileId: profile.id }, undefined, title, choices, worktree);
+    const conversation = this.create(caller.workspaceId, { harness: profile.harness, profileId: profile.id }, undefined, title, choices, worktree, {}, caller.inSandbox);
     this.store.recordStartedBy(conversation.id, { conversationId: caller.id, plugin });
     if (caller.bypassPermissions) this.setBypassPermissions(conversation.id, true);
     return conversation;
@@ -1349,7 +1351,7 @@ export class ConversationService {
     mode: AdoptMode,
     forkPoint: SessionForkPoint | null = null,
     worktree?: ConversationWorktree,
-    heldTo: Pick<Conversation, "broughtIntoRoom" | "worksInRoomsWorkspace" | "outsideSandbox"> = {},
+    heldTo: Pick<Conversation, "broughtIntoRoom" | "worksInRoomsWorkspace" | "inSandbox"> = {},
     bypassPermissions?: boolean,
   ): Conversation {
     if (mode === "continue" && this.store.listConversations().some(({ acpSessionId }) => acpSessionId === session.sessionId)) {
@@ -1369,7 +1371,7 @@ export class ConversationService {
    */
   fork(conversationId: string, throughTurnSeq?: number): Conversation {
     const source = this.get(conversationId);
-    const { workspaceId, harness, profileId, acpSessionId, title, titleSetByUser, worktree, roomId, broughtIntoRoom, worksInRoomsWorkspace, outsideSandbox, bypassPermissions } = source;
+    const { workspaceId, harness, profileId, acpSessionId, title, titleSetByUser, worktree, roomId, broughtIntoRoom, worksInRoomsWorkspace, inSandbox, bypassPermissions } = source;
     if (!acpSessionId || !this.canFork(conversationId)) throw new HostProblemError({ code: "nothing-to-fork-yet" });
     const forkPoint = throughTurnSeq === undefined ? null : this.forkPointThrough(conversationId, throughTurnSeq);
     const forked = this.adoptSession(
@@ -1382,7 +1384,7 @@ export class ConversationService {
       {
         broughtIntoRoom: broughtIntoRoom || roomId !== undefined ? true : undefined,
         worksInRoomsWorkspace,
-        outsideSandbox,
+        inSandbox,
       },
       bypassPermissions,
     );
@@ -1428,7 +1430,7 @@ export class ConversationService {
     const sideChat = this.insertConversation(workspaceId, { harness, profileId }, title, true, worktree, { of: parent.id, mayChangeFiles, bypassPermissions: mayChangeFiles && parent.bypassPermissions }, {
       broughtIntoRoom: broughtIntoRoom || roomId !== undefined ? true : undefined,
       worksInRoomsWorkspace,
-      outsideSandbox: parent.outsideSandbox,
+      inSandbox: parent.inSandbox,
     });
     this.store.copyLoadedPlugins(parent.id, sideChat.id);
     this.ensureSession(sideChat.id, () => this.openSideChatSession(sideChat.id, parent.id)).catch(() => {});
@@ -1498,7 +1500,7 @@ export class ConversationService {
   }
 
   /** The sandbox the conversation's agent runs in, as the store has the conversation now where it has one. */
-  private sandboxOf(conversation: { id?: string; roomId?: string; workspaceId?: string; outsideSandbox?: true }) {
+  private sandboxOf(conversation: { id?: string; roomId?: string; workspaceId?: string; inSandbox?: true }) {
     const stored = conversation.id === undefined ? undefined : this.store.findConversation(conversation.id);
     return sandboxOfConversation(this.store, stored ?? conversation);
   }
@@ -1948,10 +1950,10 @@ export class ConversationService {
     titleSetByUser = false,
     worktree?: ConversationWorktree,
     sideChat?: { of: string; mayChangeFiles: boolean; bypassPermissions: boolean },
-    worksFor: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "outsideSandbox"> = {},
+    worksFor: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "inSandbox"> = {},
     bypassPermissionsOverride?: boolean,
   ): Conversation {
-    const { roomId, broughtIntoRoom, worksInRoomsWorkspace, outsideSandbox } = this.existingWorkspace(workspaceId).forBroughtAgents ? { ...worksFor, ...HELD_TO_A_ROOMS_WORKSPACE } : worksFor;
+    const { roomId, broughtIntoRoom, worksInRoomsWorkspace, inSandbox } = this.existingWorkspace(workspaceId).forBroughtAgents ? { ...worksFor, ...HELD_TO_A_ROOMS_WORKSPACE } : worksFor;
     const profile = profileToLaunch(this.store, launch);
     const now = Date.now();
     const conversation = this.store.insertConversation({
@@ -1983,7 +1985,7 @@ export class ConversationService {
       ...(roomId && { roomId }),
       ...(broughtIntoRoom && { broughtIntoRoom }),
       ...(worksInRoomsWorkspace && { worksInRoomsWorkspace }),
-      ...(outsideSandbox && roomId === undefined && { outsideSandbox }),
+      ...(inSandbox && roomId === undefined && !worktree && { inSandbox }),
       createdAt: now,
       updatedAt: now,
     });
@@ -4228,7 +4230,10 @@ export class ConversationService {
     const onThisComputer = withEnvironment(spec, (environment) =>
       lockForRoomsWorkspace({ ...environment, ...this.scriptEnvironmentFor(launch, environment.PATH), ...this.testModelEnvironment(launch) }),
     );
-    const mayBeSandboxed = launch.roomId !== undefined || this.inSandboxedWorkspace(launch);
+    const mayBeSandboxed =
+      launch.roomId !== undefined ||
+      this.inSandboxedWorkspace(launch) ||
+      Boolean((launch.broughtIntoRoom || launch.worksInRoomsWorkspace) && launch.workspaceId && workspaceSandboxActive(this.store, launch.workspaceId));
     const harness: HarnessProcess = new HarnessProcess(
       mayBeSandboxed
         ? { ...onThisComputer, launching: (environment) => this.sandboxedAgentLaunch(harness, launch, profile, { command: onThisComputer.command, environment }) }
@@ -4260,9 +4265,11 @@ export class ConversationService {
     this.sandboxStarts.delete(harness);
     this.startedOnThisComputer.delete(harness);
     if (launch.roomId && !this.store.findRoom(launch.roomId)) throw new HostProblemError({ code: "room-gone" });
+    if ((launch.broughtIntoRoom || launch.worksInRoomsWorkspace) && launch.workspaceId && workspaceSandboxActive(this.store, launch.workspaceId)) {
+      throw new HostProblemError({ code: "brought-agent-in-sandboxed-workspace" });
+    }
     const sandbox = this.sandboxOf(launch);
     if (!sandbox && !launch.roomId) throw new HostProblemError({ code: "workspace-sandbox-turned-off" });
-    if (sandbox && (launch.broughtIntoRoom || launch.worksInRoomsWorkspace)) throw new HostProblemError({ code: "brought-agent-in-sandboxed-workspace" });
     if (!sandbox) {
       this.startedOnThisComputer.add(harness);
       return onThisComputer;

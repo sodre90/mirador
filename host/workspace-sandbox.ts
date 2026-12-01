@@ -19,7 +19,7 @@ import { alsoReachesIn } from "../shared/sandbox-places.ts";
 import type { Hub } from "./hub.ts";
 import { assertSandboxCanRun, NO_SANDBOX_CONTROL, profileSandboxBlocker, type SandboxControl } from "./sandbox/sandbox-control.ts";
 import { sandboxLeft, sandboxLeftWritableFolders } from "./sandbox/hooks-off.ts";
-import { belongsToSandbox } from "./sandbox/sandboxes.ts";
+import { belongsToSandbox, workspaceSandboxActive } from "./sandbox/sandboxes.ts";
 import type { Store } from "./store.ts";
 
 /** Why an agent of this profile can't run in a workspace's sandbox, where it gets none of a room's choices of its environment; null where it can. */
@@ -63,74 +63,122 @@ export class WorkspaceSandboxes {
   }
 
   /**
-   * The workspace's conversations in its sandbox run their agents there from their next start on, or on this computer
-   * again: each starts afresh, at once where the change leaves it with less. Turned on, the conversations it has stay on
-   * this computer, untouched, unless the owner brings them in; one in a worktree, which the sandbox can't see, always
-   * stays. Those brought in go on with nothing of their agents on this computer: neither their sessions there nor their
-   * sign-in and panel tabs. New conversations start in the sandbox. A sandbox is turned on only where nothing stands in
-   * its way, and one that shares this computer's kernel only where the owner allowed that.
+   * Whether the workspace's new conversations start in its sandbox, and how the sandbox works. Turned on, existing
+   * conversations stay on this computer unless `bringConversationsIn` brings them in (worktrees always stay out); those
+   * brought in start afresh and close their host sign-in and panel tabs. Turned off, sandboxed conversations stay in the
+   * sandbox unless `takeConversationsOut` moves them out; the sandbox VM leaves only once the workspace switch is off
+   * and no conversation remains in it. A sandbox is turned on only where nothing stands in its way, and one that shares
+   * this computer's kernel only where the owner allowed that.
    */
-  async setSandbox(workspaceId: string, given: unknown, bringConversationsIn: boolean) {
+  async setSandbox(workspaceId: string, given: unknown, bringConversationsIn: boolean, takeConversationsOut = false) {
     const workspace = this.existingWorkspace(workspaceId);
-    const sandbox = keepingNetworkOf(workspace.sandbox, sandboxSettingIn(given));
-    if (sameSandbox(sandbox, workspace.sandbox)) return;
-    const turnsOn = sandbox.on && !workspace.sandbox.on;
+    const beforeInSandbox = this.conversationsInSandboxOf(workspaceId);
+    const raw = keepingNetworkOf(workspace.sandbox, sandboxSettingIn(given, { keepsSharedKernelWhenOff: true }));
+    const turnsOn = raw.on && !workspace.sandbox.on;
+    const turnsOff = workspace.sandbox.on && !raw.on;
+    const takingOut = !raw.on && takeConversationsOut && beforeInSandbox.length > 0;
+    const staysActive = raw.on || (!takingOut && beforeInSandbox.length > 0);
+    const sandbox: SandboxSetting = {
+      ...raw,
+      allowsSharedKernel: !staysActive ? false : turnsOff ? workspace.sandbox.allowsSharedKernel : raw.allowsSharedKernel,
+    };
+    if (sameSandbox(sandbox, workspace.sandbox) && !takingOut) return;
     if (turnsOn) assertSandboxCanRun(await this.sandboxCheck(workspaceId), sandbox);
-    if (workspace.sandbox.on && !sandbox.on) this.sandboxLeaves(workspace.id, workspace.path);
-    const placed = turnsOn ? this.placeConversationsAsSandboxTurnsOn(workspaceId, bringConversationsIn) : [];
-    const changing = this.conversationsInSandboxOf(workspaceId);
+    const settingsChanged = !sameSandbox({ ...sandbox, on: workspace.sandbox.on }, workspace.sandbox);
+
+    if (turnsOn) {
+      const newlyBroughtIn = bringConversationsIn ? this.bringConversationsIn(workspaceId) : [];
+      const changing = settingsChanged ? this.conversationsInSandboxOf(workspaceId) : newlyBroughtIn;
+      this.storeSandbox(workspaceId, sandbox);
+      if (changing.length > 0) this.conversations.startAfreshUnderNewSetup(changing, { stopsTurn: narrowsSandbox(workspace.sandbox, sandbox) });
+      newlyBroughtIn.forEach((id) => this.terminals.closeAgentPrograms(id));
+      this.prepareSandbox(workspaceId);
+      return;
+    }
+
+    if (takingOut) {
+      this.store.setInSandbox(beforeInSandbox, false);
+      this.sandboxLeaves(workspace.id, workspace.path);
+      this.storeSandbox(workspaceId, sandbox);
+      this.conversations.startAfreshUnderNewSetup(beforeInSandbox, { stopsTurn: false });
+      return;
+    }
+
+    if (!staysActive) {
+      if (workspace.sandbox.on) this.sandboxLeaves(workspace.id, workspace.path);
+      this.storeSandbox(workspaceId, sandbox);
+      return;
+    }
+
     this.storeSandbox(workspaceId, sandbox);
-    this.conversations.startAfreshUnderNewSetup(changing, { stopsTurn: narrowsSandbox(workspace.sandbox, sandbox) });
-    this.conversations.republishAll(placed.filter((id) => !changing.includes(id)));
-    if (turnsOn) changing.forEach((id) => this.terminals.closeAgentPrograms(id));
-    const startsOn = this.startsOnProfile(workspaceId);
-    if (sandbox.on) this.sandboxes.prepare(workspaceSandbox(workspaceId), startsOn && workspaceProfileBlocker(startsOn, this.store) === null ? [startsOn] : []);
+    if (settingsChanged) {
+      this.conversations.startAfreshUnderNewSetup(beforeInSandbox, { stopsTurn: narrowsSandbox({ ...workspace.sandbox, on: sandbox.on }, sandbox) });
+      this.prepareSandbox(workspaceId);
+    }
   }
 
-  /** The image the workspace's sandbox runs on changed, where it is on: its agents start afresh on the new one. */
+  /** The image the workspace's sandbox runs on changed, where it is active: its agents start afresh on the new one. */
   sandboxImageChanged(workspaceId: string) {
-    if (!this.store.findWorkspace(workspaceId)?.sandbox.on) return;
+    if (!this.isActive(workspaceId)) return;
     this.conversations.startAfreshUnderNewSetup(this.conversationsInSandboxOf(workspaceId), { stopsTurn: false });
-    const startsOn = this.startsOnProfile(workspaceId);
-    this.sandboxes.prepare(workspaceSandbox(workspaceId), startsOn && workspaceProfileBlocker(startsOn, this.store) === null ? [startsOn] : []);
+    this.prepareSandbox(workspaceId);
   }
 
-  /** Each of the workspace's own conversations comes in or stays out as the sandbox turns on; they all are, by their ids. */
-  private placeConversationsAsSandboxTurnsOn(workspaceId: string, bringConversationsIn: boolean) {
-    const own = this.ownConversationsOf(workspaceId);
-    const comesIn = ({ worktree }: Conversation) => bringConversationsIn && worktree === undefined;
-    this.store.setOutsideSandbox(own.filter((conversation) => !comesIn(conversation)).map(({ id }) => id), true);
-    this.store.setOutsideSandbox(own.filter(comesIn).map(({ id }) => id), false);
-    return own.map(({ id }) => id);
+  /** Brings the workspace's own conversations outside worktrees into the sandbox; returns the ids that moved in. */
+  private bringConversationsIn(workspaceId: string) {
+    const moving = this.ownConversationsOf(workspaceId)
+      .filter(({ worktree, inSandbox }) => worktree === undefined && !inSandbox)
+      .map(({ id }) => id);
+    if (moving.length > 0) this.store.setInSandbox(moving, true);
+    return moving;
   }
 
   /**
    * One of the workspace's own conversations, with its side chats, runs its agent in the workspace's sandbox from its next
-   * start on, or on this computer: it starts afresh then, and a turn under way stops at once. Going in, nothing of its
-   * agent goes on on this computer; going out, the sandbox no longer takes its turn's canvas calls. A side chat goes
-   * where its conversation does, a room's agent where its room has it, and a conversation in a worktree, which the
-   * sandbox can't see, stays on this computer.
+   * start on, or on this computer: it starts afresh then, and a turn under way stops at once. Works whether or not new
+   * conversations in the workspace start in the sandbox. Going in, nothing stands in the sandbox's way and nothing of its
+   * agent goes on on this computer; going out, the sandbox no longer takes its turn's canvas calls, and leaves if the
+   * workspace switch is off and no conversation remains in it. A side chat goes where its conversation does, a room's
+   * agent where its room has it, and a conversation in a worktree, which the sandbox can't see, stays on this computer.
    */
-  setConversationSandboxed(conversationId: string, sandboxed: boolean) {
+  async setConversationSandboxed(conversationId: string, sandboxed: boolean, allowsSharedKernel?: boolean) {
     const conversation = this.store.findConversation(conversationId);
     if (!conversation) throw new HostProblemError({ code: "no-such-conversation", id: conversationId });
     if (conversation.sideChatOf !== undefined || worksForARoom(conversation)) throw new HostProblemError({ code: "sandbox-follows-elsewhere" });
-    if (!this.existingWorkspace(conversation.workspaceId).sandbox.on) throw new HostProblemError({ code: "workspace-sandbox-off" });
+    const workspace = this.existingWorkspace(conversation.workspaceId);
     if (sandboxed && conversation.worktree) throw new HostProblemError({ code: "worktree-outside-sandbox" });
-    if (sandboxed === !conversation.outsideSandbox) return;
-    this.store.setOutsideSandbox([conversationId], !sandboxed);
+    if (sandboxed === Boolean(conversation.inSandbox)) return;
+    if (sandboxed) {
+      const effective: SandboxSetting =
+        allowsSharedKernel === true && !workspace.sandbox.allowsSharedKernel ? { ...workspace.sandbox, allowsSharedKernel: true } : workspace.sandbox;
+      assertSandboxCanRun(await this.sandboxCheck(workspace.id), { ...effective, on: true });
+      if (effective.allowsSharedKernel !== workspace.sandbox.allowsSharedKernel) this.storeSandbox(workspace.id, effective);
+      this.store.setInSandbox([conversationId], true);
+      const moving = [conversationId, ...this.store.sideChatsOf(conversationId)];
+      this.conversations.startAfreshUnderNewSetup(moving, { stopsTurn: true });
+      moving.forEach((id) => this.terminals.closeAgentPrograms(id));
+      const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
+      this.sandboxes.prepare(workspaceSandbox(workspace.id), profile && workspaceProfileBlocker(profile, this.store) === null ? [profile] : []);
+      return;
+    }
+    this.store.setInSandbox([conversationId], false);
     const moving = [conversationId, ...this.store.sideChatsOf(conversationId)];
     this.conversations.startAfreshUnderNewSetup(moving, { stopsTurn: true });
-    if (sandboxed) moving.forEach((id) => this.terminals.closeAgentPrograms(id));
-    else this.sandboxes.conversationsLeft(moving);
+    this.sandboxes.conversationsLeft(moving);
+    this.leaveIfUnused(workspace.id);
   }
 
-  /** What the workspace's sandbox reaches besides the model and Mirador, while it is on: from now on, in sessions under way too. */
+  /** A deleted conversation that was the last one in an otherwise-off workspace sandbox lets its VM leave. */
+  conversationGone(conversation: Pick<Conversation, "workspaceId" | "roomId" | "inSandbox">) {
+    if (conversation.roomId === undefined && conversation.inSandbox) this.leaveIfUnused(conversation.workspaceId);
+  }
+
+  /** What the workspace's sandbox reaches besides the model and Mirador, while it is active: from now on, in sessions under way too. */
   setNetwork(workspaceId: string, network: SandboxNetwork) {
     this.changeReach(workspaceId, { network });
   }
 
-  /** The places the workspace's sandbox also reaches, while it is on: from now on, in sessions under way too. */
+  /** The places the workspace's sandbox also reaches, while it is active: from now on, in sessions under way too. */
   setAlsoReaches(workspaceId: string, given: string[]) {
     this.changeReach(workspaceId, { alsoReaches: alsoReachesIn(given) });
   }
@@ -148,7 +196,7 @@ export class WorkspaceSandboxes {
     this.store.setWorkspaceSandboxPlugins(workspaceId, chosen);
     this.hub.broadcast({ type: "workspace.upserted", workspace: this.existingWorkspace(workspaceId) });
     this.pluginsChangedListener(workspaceId, removed);
-    if (workspace.sandbox.on) {
+    if (this.isActive(workspaceId)) {
       this.conversations.startAfreshUnderNewSetup(this.conversationsInSandboxOf(workspaceId), { stopsTurn });
     }
   }
@@ -156,7 +204,23 @@ export class WorkspaceSandboxes {
   private changeReach(workspaceId: string, change: Partial<SandboxReach>) {
     const { sandbox } = this.existingWorkspace(workspaceId);
     const changed = { ...sandbox, ...change };
-    if (sandbox.on && !sameSandbox(changed, sandbox)) this.storeSandbox(workspaceId, changed);
+    if (this.isActive(workspaceId) && !sameSandbox(changed, sandbox)) this.storeSandbox(workspaceId, changed);
+  }
+
+  private prepareSandbox(workspaceId: string) {
+    const startsOn = this.startsOnProfile(workspaceId);
+    this.sandboxes.prepare(workspaceSandbox(workspaceId), startsOn && workspaceProfileBlocker(startsOn, this.store) === null ? [startsOn] : []);
+  }
+
+  private leaveIfUnused(workspaceId: string) {
+    const workspace = this.store.findWorkspace(workspaceId);
+    if (!workspace || this.isActive(workspaceId)) return;
+    if (workspace.sandbox.allowsSharedKernel) this.storeSandbox(workspaceId, { ...workspace.sandbox, allowsSharedKernel: false });
+    this.sandboxLeaves(workspaceId, workspace.path);
+  }
+
+  private isActive(workspaceId: string) {
+    return workspaceSandboxActive(this.store, workspaceId);
   }
 
   private storeSandbox(workspaceId: string, sandbox: SandboxSetting) {
@@ -183,7 +247,7 @@ export class WorkspaceSandboxes {
    */
   async sandboxCheck(workspaceId: string): Promise<WorkspaceSandboxCheck> {
     const workspace = this.existingWorkspace(workspaceId);
-    const refused = await this.sandboxes.workspaceRefusal(workspace.path, workspace.sandbox.on ? undefined : workspaceSandbox(workspaceId));
+    const refused = await this.sandboxes.workspaceRefusal(workspace.path, this.isActive(workspaceId) ? undefined : workspaceSandbox(workspaceId));
     const startsOnProfile = this.startsOnProfile(workspaceId);
     return {
       availability: await this.sandboxes.availabilityNow(),
@@ -211,7 +275,7 @@ export class WorkspaceSandboxes {
   /** The deleted workspace's VM stops, and what it held goes unanswered; its folder and its folders read and write keep their repositories' hooks off a while yet. */
   workspaceGone(workspaceId: string) {
     const workspace = this.store.findWorkspace(workspaceId);
-    if (workspace?.sandbox.on) this.sandboxLeaves(workspaceId, workspace.path);
+    if (workspace && this.isActive(workspaceId)) this.sandboxLeaves(workspaceId, workspace.path);
     void this.sandboxes.ownerGone(workspaceSandbox(workspaceId));
   }
 

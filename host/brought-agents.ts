@@ -1,4 +1,5 @@
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
+import { workspaceSandboxActive } from "./sandbox/sandboxes.ts";
 import { join, resolve } from "node:path";
 import {
   BROUGHT_TASK_MOST_CHARACTERS,
@@ -326,7 +327,7 @@ export class BroughtAgents {
     const profile = this.store.findProfile(profileId);
     const workspace = workspaceId === null ? null : this.store.findWorkspace(workspaceId);
     if (!joined || !profile || workspace === undefined || workspace?.forBroughtAgents || !isOthersTasks(othersTasks)) throw new Error("An agent is brought into a room you joined, from one of your profiles, to work in one of your workspaces or the room's.");
-    if (workspace?.sandbox.on) throw new HostProblemError({ code: "brought-agent-in-sandboxed-workspace" });
+    if (workspace && workspaceSandboxActive(this.store, workspace.id)) throw new HostProblemError({ code: "brought-agent-in-sandboxed-workspace" });
     if (workspace === null && !worksInRoomsWorkspaces(profile.harness)) throw new HostProblemError({ code: "agent-cannot-work-in-rooms-workspace" });
     if (this.broughtInto(machineId, roomId).length >= MOST_AGENTS_BROUGHT) throw new HostProblemError({ code: "room-agents-brought-too-many" });
     const name = personName(shownAsWritten(profile.name)) || profile.harness;

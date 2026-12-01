@@ -38,7 +38,12 @@ export function imageFileOfSandbox(state: SandboxesState, owner: SandboxOwner): 
   const own = owner.kind === "room" ? room?.sandbox : state.workspaces.find(({ id }) => id === owner.id)?.sandbox;
   const workspaceId = owner.kind === "room" ? room?.workspaceId : owner.id;
   const file = state.sandboxImageFiles.find((each) => each.workspaceId === workspaceId);
-  if (!file || !own?.on) return null;
+  const active =
+    own?.on === true ||
+    (owner.kind === "workspace" &&
+      own !== undefined &&
+      state.conversations.some(({ workspaceId: w, roomId, inSandbox }) => w === owner.id && roomId === undefined && inSandbox === true));
+  if (!file || !own || !active) return null;
   const running = imageInEffect(own, file);
   const waiting = imageWaiting(own, file);
   const kept = keptImageIn(file, running);

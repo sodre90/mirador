@@ -47,14 +47,18 @@ test("an agent in a sandbox's VM gets the canvas's show and ask alone, whatever 
   expect(await toolNames("sandbox", "c1")).toEqual(SHOW_AND_ASK);
 });
 
-test("a conversation of a workspace whose sandbox is on gets show and ask alone, from the call after the switch on, and the whole toolset again once it is off", async () => {
+test("a sandboxed conversation gets show and ask alone once moved in, and the whole toolset again once moved out", async () => {
   const { store, toolNames } = canvasOfASandboxedWorkspace();
   expect(await toolNames("this-computer", "c1")).toContain("when_done");
 
   store.setWorkspaceSandbox("w1", SANDBOX_ON);
+  store.setInSandbox(["c1"], true);
   expect(await toolNames("this-computer", "c1")).toEqual(SHOW_AND_ASK);
 
   store.setWorkspaceSandbox("w1", NO_SANDBOX);
+  expect(await toolNames("this-computer", "c1")).toEqual(SHOW_AND_ASK);
+
+  store.setInSandbox(["c1"], false);
   expect(await toolNames("this-computer", "c1")).toContain("when_done");
 });
 
