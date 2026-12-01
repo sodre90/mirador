@@ -498,6 +498,55 @@ describe("a room", () => {
     expect(posted().at(-1)!.message).toMatchObject({ threadId: thread!.id, answers: followUp.id, text: "Notes written." });
   });
 
+  test("lets a follow-up in an agent's thread tag another agent or the thread's own agent, keeping every answer in that thread", () => {
+    const { store, rooms, room, ownerId, sent, posted, answer, conversationOf } = machineWithRooms();
+    store.insertPerson({ id: "m1", name: "Mia", color: null });
+    rooms.setPersonRole(room.id, "m1", "member");
+
+    rooms.write(room.id, ownerId, "@Builder ship it", ["p1"], null);
+    const [thread] = posted()[0]!.threads;
+    answer(conversationOf("p1"), "Shipped.");
+
+    // Tagging another agent inside Builder's thread wakes only that agent and keeps its answer in Builder's thread.
+    const askReviewer = rooms.write(room.id, ownerId, "@Reviewer double check", ["p2"], thread!.id);
+    expect(askReviewer.threadId).toBe(thread!.id);
+    expect(askReviewer.tags).toEqual(["p2"]);
+    expect(posted().at(-1)!.threads).toEqual([]);
+    expect(sent.map(({ conversationId }) => conversationId)).toEqual([conversationOf("p1"), conversationOf("p2")]);
+    expect(unanswered(rooms.timeline(room.id))).toEqual([{ message: askReviewer, thread: thread!, profileId: "p2" }]);
+    answer(conversationOf("p2"), "Checked.");
+    expect(posted().at(-1)!.message).toMatchObject({ threadId: thread!.id, answers: askReviewer.id, author: { profileId: "p2" }, text: "Checked." });
+    expect(unanswered(rooms.timeline(room.id))).toEqual([]);
+
+    // Explicitly tagging both the thread's own agent and another agent wakes both in the same thread.
+    const askBoth = rooms.write(room.id, ownerId, "@Builder @Reviewer confirm", ["p1", "p2"], thread!.id);
+    expect(posted().at(-1)!.threads).toEqual([]);
+    expect(unanswered(rooms.timeline(room.id)).map(({ profileId }) => profileId)).toEqual(["p1", "p2"]);
+    answer(conversationOf("p1"), "Builder confirms.");
+    expect(unanswered(rooms.timeline(room.id)).map(({ profileId }) => profileId)).toEqual(["p2"]);
+    answer(conversationOf("p2"), "Reviewer confirms.");
+    expect(unanswered(rooms.timeline(room.id))).toEqual([]);
+    expect(rooms.timeline(room.id).threads).toHaveLength(1);
+
+    // Held member follow-ups that tag another agent in Builder's thread hold and deliver for the tagged agent.
+    const heldForReviewer = rooms.write(room.id, "m1", "@Reviewer one more look", ["p2"], thread!.id);
+    expect(heldForReviewer.taskHeld).toBe("waiting");
+    expect(rooms.tasksWaiting(room.id)).toMatchObject([{ messageId: heldForReviewer.id, profileIds: ["p2"] }]);
+    rooms.answerTask(room.id, heldForReviewer.id, "allow", ownerId);
+    expect(sent.at(-1)!.conversationId).toBe(conversationOf("p2"));
+    answer(conversationOf("p2"), "All clear.");
+    expect(posted().at(-1)!.message).toMatchObject({ threadId: thread!.id, answers: heldForReviewer.id, author: { profileId: "p2" } });
+
+    // Once the thread's original agent is gone, untagged follow-ups fail while tagging a remaining agent still works.
+    store.deleteProfile("p1");
+    expect(() => rooms.write(room.id, ownerId, "untagged", [], thread!.id)).toThrow(HostProblemError);
+    expect(() => rooms.write(room.id, ownerId, "@Builder gone", ["p1"], thread!.id)).toThrow(HostProblemError);
+    const afterGone = rooms.write(room.id, ownerId, "@Reviewer still here", ["p2"], thread!.id);
+    expect(afterGone.threadId).toBe(thread!.id);
+    expect(sent.at(-1)!.conversationId).toBe(conversationOf("p2"));
+    expect(askBoth.threadId).toBe(thread!.id);
+  });
+
   test("catches another agent up on everything it missed, the first agent's answer too", () => {
     const { rooms, room, ownerId, sent, answer, conversationOf } = machineWithRooms();
     rooms.write(room.id, ownerId, "morning", [], null);

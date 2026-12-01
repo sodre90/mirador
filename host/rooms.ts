@@ -1781,7 +1781,7 @@ export class RoomService implements RoomRules, TurnListener {
     if (!written.trim() && attachedGif === undefined && attachedImages.length === 0) throw new HostProblemError({ code: "room-message-empty" });
     if (tagged.some((profileId) => !this.answers(room, profileId))) throw new HostProblemError({ code: "room-message-misaddressed" });
     if (role !== null && !this.writing.allows(personId)) throw new HostProblemError({ code: "room-writing-too-fast" });
-    const asked = targetThread?.profileId != null ? [targetThread.profileId] : tagged;
+    const asked = tagged.length > 0 ? tagged : targetThread?.profileId != null ? [targetThread.profileId] : [];
     const approves = role === null || approvesAs(role);
     const waits = !approves && asked.length > 0 && (room.peoplesTasksWait || asked.some((profileId) => worksInWorkspace(room, profileId)));
     const message = this.store.appendRoomMessage({
@@ -2097,12 +2097,13 @@ export class RoomService implements RoomRules, TurnListener {
     return place === null || overlap(data, place);
   }
 
-  /** The agents a message asks: those it tags, or the agent of the thread it follows up in. */
+  /** The agents a message asks: those it tags, or the agent of the thread it follows up in when none is tagged. */
   private agentsAsked(message: RoomMessage) {
     if (message.threadId === null || message.answers !== undefined) return message.tags;
+    if (message.tags.length > 0) return message.tags;
     const thread = this.store.findRoomThread(message.threadId);
     if (!thread) return [];
-    return thread.profileId !== null ? [thread.profileId] : message.tags;
+    return thread.profileId !== null ? [thread.profileId] : [];
   }
 
   /** Whose task a waiting message is: its writer's, or, for a brought agent's answer, its bringer's, a member. */
@@ -2504,11 +2505,11 @@ export class RoomService implements RoomRules, TurnListener {
     return hasAgent(room, profileId) && (room.agents.some((agent) => agent.profileId === profileId && agent.brought) || this.store.findProfile(profileId) !== undefined);
   }
 
-  /** The thread a follow-up goes to: one of the room's; an agent's thread takes no tags and its agent must still answer, while a human thread allows tags. */
+  /** The thread a follow-up goes to: one of the room's; an agent's thread with no explicit tags requires its agent to still answer. */
   private followedUp(room: Room, threadId: string, tags: string[]) {
     const thread = this.store.findRoomThread(threadId);
     if (thread?.roomId !== room.id) throw new HostProblemError({ code: "room-message-misaddressed" });
-    if (thread.profileId !== null && (!this.answers(room, thread.profileId) || tags.length > 0)) {
+    if (thread.profileId !== null && tags.length === 0 && !this.answers(room, thread.profileId)) {
       throw new HostProblemError({ code: "room-message-misaddressed" });
     }
     return thread;

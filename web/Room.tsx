@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { appPromptText, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import type { AskItem, CanvasItem, Conversation, HarnessId, Person, PluginCanvasItem, Profile, StoredEvent } from "../shared/model.ts";
@@ -15,7 +15,6 @@ import {
   AGENT_TAGGED_TURNS_AFTER_A_PERSON,
   agentStandIn,
   approvesIn,
-  askedInThread,
   broughtAgentName,
   broughtWorkspaceScope,
   canvasItemsOfAnswers,
@@ -113,7 +112,6 @@ import { useTypingAidAttributes } from "./typing-aids.ts";
 import type { WorkspacePluginTab } from "./WorkspaceTabView.tsx";
 
 const words = t.rooms;
-const TAG_MENU_ID = "room-tags";
 
 interface RoomAgentShown {
   profileId: string;
@@ -513,7 +511,7 @@ function ThreadsPanel({
     const agent = summary.thread.profileId !== null ? agentsById.get(summary.thread.profileId) : undefined;
     const work = underWayByThread.get(summary.thread.id);
     const promptMessage = summary.pending?.message ?? summary.root;
-    const stripTagOf = human ? work?.agentName : (agent?.name ?? words.agentGone);
+    const stripTagOf = work?.agentName ?? (human ? undefined : (agent?.name ?? words.agentGone));
     const prompt = promptMessage ? threadPromptSnippet(promptMessage, stripTagOf, 90) : "";
     const isOpen = openThreadId === summary.thread.id;
     const isBackground = work?.background !== undefined && !work.active;
@@ -610,6 +608,7 @@ const keyOfTaggable = (taggable: Taggable) => ("agent" in taggable ? `agent:${ta
 
 /** The agents and people to tag for the @ being written where the caret is: those whose name starts with what follows the @. */
 function useTagMenu({ taggable, text, caret, take }: { taggable: Taggable[]; text: string; caret: number; take: (taggable: Taggable) => void }) {
+  const menuId = useId();
   const query = taggable.length > 0 ? (mentionAt(text, caret)?.query ?? null) : null;
   const offered = query === null ? [] : taggable.filter((each) => nameToTag(each).toLowerCase().startsWith(query.toLowerCase()));
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
@@ -626,7 +625,7 @@ function useTagMenu({ taggable, text, caret, take }: { taggable: Taggable[]; tex
     return true;
   };
   const menu = open ? (
-    <SuggestionList id={TAG_MENU_ID} label={words.tagMenu} className="mention-paths room-tags" items={offered} keyOf={keyOfTaggable} pickedIndex={pickedIndex} onPick={take}>
+    <SuggestionList id={menuId} label={words.tagMenu} className="mention-paths room-tags" items={offered} keyOf={keyOfTaggable} pickedIndex={pickedIndex} onPick={take}>
       {(each) => (
         <span className={`room-tag-option${"person" in each ? " person" : ""}`}>
           <span>@{nameToTag(each)}</span>
@@ -637,7 +636,7 @@ function useTagMenu({ taggable, text, caret, take }: { taggable: Taggable[]; tex
       )}
     </SuggestionList>
   ) : null;
-  return { onKeyDown, textareaAttributes: suggestionAttributes(TAG_MENU_ID, open, pickedIndex), menu };
+  return { onKeyDown, textareaAttributes: suggestionAttributes(menuId, open, pickedIndex), menu };
 }
 
 interface RoomComposerHandle {
@@ -646,7 +645,7 @@ interface RoomComposerHandle {
 }
 
 /**
- * A message box for the room, whose @ tags its agents and people, or, without agents to tag, for a thread's follow-ups;
+ * A message box for the room or a thread, whose @ tags its agents and people;
  * the room's people see that you write in it while you do.
  */
 function RoomComposer({
@@ -1173,8 +1172,14 @@ const NO_EVENTS: StoredEvent[] = [];
 
 const callsWaiting = (workspace: RoomWorkspaceApproval[]) => workspace.flatMap((asked) => (asked.asks === "call" ? [asked] : []));
 
-/** The threads in which an agent waits for an approver, for a request or to do something in the room's workspace. */
-const threadsWaiting = (approvals: RoomApproval[], workspace: RoomWorkspaceApproval[]) => new Set([...approvals, ...callsWaiting(workspace)].flatMap(({ threadId }) => threadId ?? []));
+const threadAgentKey = (threadId: string, profileId: string) => `${threadId}\n${profileId}`;
+
+/** The (thread, agent) pairs waiting for an approver, for a request or to do something in the room's workspace. */
+const threadsWaiting = (approvals: RoomApproval[], workspace: RoomWorkspaceApproval[]) =>
+  new Set([
+    ...approvals.flatMap(({ threadId, profileId }) => (threadId ? [threadAgentKey(threadId, profileId)] : [])),
+    ...callsWaiting(workspace).map(({ threadId, agentId }) => threadAgentKey(threadId, agentId)),
+  ]);
 
 const isAnswerOfAgent = (message: RoomMessage, profileId: string) => writtenByAgent(message.author) && message.author.profileId === profileId;
 
@@ -1183,29 +1188,27 @@ function workspaceCallsOfAnswer(timeline: RoomTimelineWithCanvas, answer: RoomMe
   if (answer.answers === undefined || !answer.threadId || !writtenByAgent(answer.author)) return [];
   const thread = timeline.threads.find(({ id }) => id === answer.threadId);
   if (!thread) return [];
-  const callsInThread = timeline.workspaceCalls.filter(({ threadId }) => threadId === thread.id);
+  const authorId = answer.author.profileId;
+  const callsInThread = timeline.workspaceCalls.filter(({ threadId, agentId }) => threadId === thread.id && agentId === authorId);
   if (callsInThread.length === 0) return [];
   const threadMessages = messagesOfThread(timeline, thread);
   const index = threadMessages.findIndex(({ id }) => id === answer.id);
   if (index <= 0) return [];
-  const previous = threadMessages[index - 1]!;
-  return threadItemsBetween(callsInThread, { at: previous.at, byThisAgent: isAnswerOfAgent(previous, answer.author.profileId) }, { at: answer.at, byThisAgent: true });
+  const previous = threadMessages.slice(0, index).findLast((message) => message.id === answer.answers || isAnswerOfAgent(message, authorId)) ?? threadMessages[index - 1]!;
+  return threadItemsBetween(callsInThread, { at: previous.at, byThisAgent: isAnswerOfAgent(previous, authorId) }, { at: answer.at, byThisAgent: true });
 }
 
 /** A guest writes in the room, but tags none of its agents and follows up in none of their threads; the owner is no guest anywhere. */
 const isGuestIn = (room: Room, you: string | null) => room.people.some(({ personId, role }) => personId === you && role === "guest");
-
-/** With the agent's conversation here, its events tell its answers; without one, as on a person's page or for an agent someone brought, the room's answer messages do. */
-const threadMessagesShown = (timeline: RoomTimeline, thread: RoomThread, agent: RoomAgentShown) =>
-  agent.conversation ? askedInThread(timeline, thread) : messagesOfThread(timeline, thread);
 
 function ThreadColumn({
   thread,
   timeline,
   pending,
   agent,
-  opened,
+  threadConversations,
   agentsById,
+  agentsToTag,
   waitedIn,
   waitingForYou,
   workspaceCalls,
@@ -1222,6 +1225,7 @@ function ThreadColumn({
   onlyReads,
   peopleToTag,
   writing,
+  inSandbox,
   sandbox,
   onClose,
 }: {
@@ -1229,8 +1233,9 @@ function ThreadColumn({
   timeline: RoomTimeline;
   pending: WorkPending[];
   agent: RoomAgentShown;
-  opened: OpenConversation | undefined;
+  threadConversations: OpenConversation[];
   agentsById: Map<string, RoomAgentShown>;
+  agentsToTag: RoomAgentToTag[];
   /** The threads in which an agent waits for an approver. */
   waitedIn: Set<string>;
   waitingForYou: RoomApproval[];
@@ -1250,21 +1255,30 @@ function ThreadColumn({
   onlyReads: boolean;
   peopleToTag: TaggablePerson[];
   writing: RoomWriter[];
+  inSandbox: boolean;
   /** The room's sandbox, where the agent's turns in it are shown with what they reached, to its owner. */
   sandbox: SandboxOfConversation | null;
   onClose: () => void;
 }) {
-  const shownHere = threadMessagesShown(timeline, thread, agent);
-  const reached = useTurnsReachedOfEvents(sandbox && opened?.loaded ? opened.events : NO_EVENTS, sandbox, agent.conversation?.id ?? "");
+  const shownHere = messagesOfThread(timeline, thread);
+  const openedByConversation = useMemo(() => new Map(threadConversations.map((open) => [open.conversationId, open])), [threadConversations]);
+  const openedForAgent = (profileId: string) => {
+    const conversationId = agentsById.get(profileId)?.conversation?.id;
+    const openedConversation = conversationId ? openedByConversation.get(conversationId) : undefined;
+    return openedConversation?.loaded ? openedConversation : undefined;
+  };
+  const opened = openedForAgent(agent.profileId);
+  const reached = useTurnsReachedOfEvents(sandbox && opened ? opened.events : NO_EVENTS, sandbox, agent.conversation?.id ?? "");
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
   const firstReached = firstReachingTheAgent(timeline, thread, agent.answering);
   const workHere = workUnderWay(pending, agentsById, waitedIn, workspaceCalls, broughtSteps, broughtActivities, sandboxSetup).filter((work) => work.thread.id === thread.id);
-  const workByMessage = new Map(workHere.map((work) => [work.message.id, work]));
+  const workByTurn = new Map(workHere.map((work) => [`${work.message.id}:${work.profileId}`, work]));
+  const renderedWorkKeys = new Set<string>();
   const activeWork = workHere.find((work) => work.active || work.waiting) ?? null;
-  const startedAtFor = (work: WorkUnderWayItem) =>
-    agent.conversation && opened?.loaded ? (turnOnMessageBegunAt(opened.events, work.message.id) ?? work.startedAt) : work.startedAt;
-  const shownIds = new Set(shownHere.map(({ id }) => id));
-  const unmatchedWork = workHere.filter((work) => !shownIds.has(work.message.id));
+  const startedAtFor = (work: WorkUnderWayItem) => {
+    const openedWork = openedForAgent(work.profileId);
+    return openedWork ? (turnOnMessageBegunAt(openedWork.events, work.message.id) ?? work.startedAt) : work.startedAt;
+  };
   const callsHere = workspaceCalls.filter(({ threadId }) => threadId === thread.id);
   const stepsHere = broughtSteps.filter(({ threadId }) => threadId === thread.id);
   const access = agent.brought?.workspace;
@@ -1275,9 +1289,15 @@ function ThreadColumn({
     onClose();
   };
   const [threadPrefix = "", threadSuffix = ""] = words.thread("\0").split("\0");
-  const isYourBroughtAgent = agent.brought !== undefined && you !== null && agent.brought.personId === you;
-  const opensWorkInParent = isYourBroughtAgent && shownInAnotherMirador();
   const activeWorkStartedAt = activeWork ? startedAtFor(activeWork) : null;
+  const nextMessageForAgent = (afterIndex: number, profileId: string) =>
+    shownHere
+      .slice(afterIndex + 1)
+      .find(
+        (other) =>
+          isAnswerOfAgent(other, profileId) ||
+          (other.answers === undefined && (other.tags.length > 0 ? other.tags.includes(profileId) : profileId === thread.profileId)),
+      );
   return (
     <aside className="side-chat room-thread" aria-label={words.thread(agent.name)} onKeyDown={closeOnEscape}>
       <header className="side-chat-header">
@@ -1290,7 +1310,7 @@ function ThreadColumn({
           {activeWork && (
             <span className={`room-thread-working-pill${activeWork.waiting ? " waiting" : ""}`}>
               <span className={`room-working-dot${activeWork.waiting ? " waiting" : ""}`} aria-hidden="true" />
-              <span>{activeWork.progress ?? words.agentWorking}</span>
+              <span>{activeWork.progress ?? (activeWork.profileId === agent.profileId ? words.agentWorking : activeWork.baseText)}</span>
               {activeWork.active && activeWorkStartedAt !== null && <ElapsedSince since={activeWorkStartedAt} inline />}
             </span>
           )}
@@ -1312,64 +1332,133 @@ function ThreadColumn({
           </div>
         )
       )}
-      <TurnsReachedOfTimeline.Provider value={reached}>
       <div className="timeline" ref={threadTimeline} onScroll={onScroll}>
-        {agent.conversation && opened?.loaded && firstReached && <HistoryReachingBack opened={opened} messageId={firstReached.id} />}
+        {agent.conversation && opened && firstReached && <HistoryReachingBack opened={opened} messageId={firstReached.id} />}
+        {shownHere.flatMap((message) => {
+          if (message.id === thread.messageId || message.answers !== undefined) return [];
+          return message.tags.flatMap((profileId) => {
+            if (profileId === agent.profileId) return [];
+            const target = agentsById.get(profileId);
+            const reachedTarget =
+              target?.answering === message.id ||
+              shownHere.some(({ answers, author }) => answers === message.id && writtenByAgent(author) && author.profileId === profileId);
+            if (!reachedTarget) return [];
+            const openedOther = openedForAgent(profileId);
+            return openedOther ? [<HistoryReachingBack key={`hist-${message.id}-${profileId}`} opened={openedOther} messageId={message.id} />] : [];
+          });
+        })}
         {shownHere.map((message, index) => {
-          const askedThisAgent = !isAnswerOfAgent(message, agent.profileId);
-          const next = shownHere[index + 1];
-          const from = { at: message.at, byThisAgent: !askedThisAgent };
-          const to = next ? { at: next.at, byThisAgent: isAnswerOfAgent(next, agent.profileId) } : undefined;
-          const callsForTurn = threadItemsBetween(callsHere, from, to);
-          const stepsForTurn = threadItemsBetween(stepsHere, from, to);
-          const finalAnswerText = next && isAnswerOfAgent(next, agent.profileId) ? next.text : undefined;
-          const stepsStayOnComputer = access !== undefined ? access !== "allowed" : !agent.brought?.sharesSteps;
-          const workForMessage = workByMessage.get(message.id);
+          if (message.id !== thread.messageId && message.answers !== undefined && writtenByAgent(message.author)) {
+            const authorId = message.author.profileId;
+            const openedAuthor = openedForAgent(authorId);
+            if (openedAuthor && reachedAmong(openedAuthor.events, message.answers)) return null;
+            const authorAgent = agentsById.get(authorId);
+            const nextForAuthor = !authorAgent?.conversation ? nextMessageForAgent(index, authorId) : undefined;
+            const from = { at: message.at, byThisAgent: true };
+            const to = nextForAuthor ? { at: nextForAuthor.at, byThisAgent: isAnswerOfAgent(nextForAuthor, authorId) } : undefined;
+            const callsAfter = !authorAgent?.conversation ? threadItemsBetween(callsHere.filter(({ agentId }) => agentId === authorId), from, to) : [];
+            const stepsAfter = !authorAgent?.conversation ? threadItemsBetween(stepsHere.filter(({ agentId }) => agentId === authorId), from, to) : [];
+            const finalAnswerText = nextForAuthor && isAnswerOfAgent(nextForAuthor, authorId) ? nextForAuthor.text : undefined;
+            return (
+              <div key={message.id} className="room-thread-turn">
+                <RoomEntry message={message} answered={messagesById.get(message.answers)} agentsById={agentsById} />
+                {!authorAgent?.conversation && (
+                  <BroughtThreadActivity
+                    agentAvatar={<AuthorMark author={{ profileId: authorId }} agentsById={agentsById} />}
+                    agentAuthor={<AuthorName author={{ profileId: authorId }} agentsById={agentsById} />}
+                    calls={callsAfter}
+                    steps={stepsAfter}
+                    finalAnswerText={finalAnswerText}
+                  />
+                )}
+              </div>
+            );
+          }
+          const askedAgents = message.id === thread.messageId ? [agent.profileId] : message.tags.length > 0 ? message.tags : [agent.profileId];
           return (
             <div key={message.id} className="room-thread-turn">
               <RoomEntry message={message} answered={message.answers === undefined ? undefined : messagesById.get(message.answers)} agentsById={agentsById} />
-              <BroughtThreadActivity
-                agentAvatar={<AuthorMark author={{ profileId: agent.profileId }} agentsById={agentsById} />}
-                agentAuthor={<AuthorName author={{ profileId: agent.profileId }} agentsById={agentsById} />}
-                calls={callsForTurn}
-                steps={stepsForTurn}
-                finalAnswerText={finalAnswerText}
-              />
-              {!agent.conversation && isYourBroughtAgent && askedThisAgent && (stepsStayOnComputer || opensWorkInParent) && (
-                <div className="room-brought-steps-link">
-                  {stepsStayOnComputer && <span className="hint">{words.broughtStepsOnYourComputer}</span>}
-                  {opensWorkInParent && (
-                    <button
-                      type="button"
-                      className="link"
-                      onClick={() => askParentToOpenBroughtWork({ roomId: thread.roomId, agentId: agent.profileId, messageSeq: message.seq })}
-                    >
-                      {words.showInItsWork}
-                    </button>
-                  )}
-                </div>
-              )}
-              {agent.conversation && opened?.loaded && (
-                <TimelineOfEvents
-                  conversation={agent.conversation}
-                  events={eventsAnswering(opened.events, message.id)}
-                  agentName={agent.name}
-                  onlyReads={onlyReads}
-                  turnBegunBefore={turnOnMessageBegunAt(opened.events, message.id)}
-                  inSandbox={sandbox !== null}
-                  profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
-                />
-              )}
-              {workForMessage && <ThreadWorkingLine work={workForMessage} startedAt={startedAtFor(workForMessage)} />}
+              {askedAgents.map((profileId) => {
+                const target = agentsById.get(profileId);
+                if (!target) return null;
+                const workForTurn = workByTurn.get(`${message.id}:${profileId}`);
+                if (workForTurn) renderedWorkKeys.add(workForTurn.key);
+                if (target.conversation) {
+                  const openedTarget = openedForAgent(profileId);
+                  return (
+                    <Fragment key={`${message.id}-${profileId}`}>
+                      {openedTarget && (
+                        <TurnsReachedOfTimeline.Provider value={profileId === agent.profileId ? reached : null}>
+                          <TimelineOfEvents
+                            conversation={target.conversation}
+                            events={eventsAnswering(openedTarget.events, message.id)}
+                            agentName={target.name}
+                            onlyReads={onlyReads}
+                            turnBegunBefore={turnOnMessageBegunAt(openedTarget.events, message.id)}
+                            inSandbox={inSandbox}
+                            profileSandboxSignedIn={Boolean(target.profile?.sandboxSignedIn)}
+                          />
+                        </TurnsReachedOfTimeline.Provider>
+                      )}
+                      {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
+                    </Fragment>
+                  );
+                }
+                const nextForTarget = nextMessageForAgent(index, profileId);
+                const from = { at: message.at, byThisAgent: false };
+                const to = nextForTarget ? { at: nextForTarget.at, byThisAgent: isAnswerOfAgent(nextForTarget, profileId) } : undefined;
+                const callsForTurn = threadItemsBetween(
+                  callsHere.filter(({ agentId }) => agentId === profileId),
+                  from,
+                  to,
+                );
+                const stepsForTurn = threadItemsBetween(
+                  stepsHere.filter(({ agentId }) => agentId === profileId),
+                  from,
+                  to,
+                );
+                const finalAnswerText = nextForTarget && isAnswerOfAgent(nextForTarget, profileId) ? nextForTarget.text : undefined;
+                const targetAccess = target.brought?.workspace;
+                const stepsStayOnComputer = targetAccess !== undefined ? targetAccess !== "allowed" : !target.brought?.sharesSteps;
+                const isYourTarget = target.brought !== undefined && you !== null && target.brought.personId === you;
+                const opensTargetWorkInParent = isYourTarget && shownInAnotherMirador();
+                return (
+                  <Fragment key={`${message.id}-${profileId}`}>
+                    <BroughtThreadActivity
+                      agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
+                      agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
+                      calls={callsForTurn}
+                      steps={stepsForTurn}
+                      finalAnswerText={finalAnswerText}
+                    />
+                    {isYourTarget && (stepsStayOnComputer || opensTargetWorkInParent) && (
+                      <div className="room-brought-steps-link">
+                        {stepsStayOnComputer && <span className="hint">{words.broughtStepsOnYourComputer}</span>}
+                        {opensTargetWorkInParent && (
+                          <button
+                            type="button"
+                            className="link"
+                            onClick={() => askParentToOpenBroughtWork({ roomId: thread.roomId, agentId: profileId, messageSeq: message.seq })}
+                          >
+                            {words.showInItsWork}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} />}
+                  </Fragment>
+                );
+              })}
             </div>
           );
         })}
-        {unmatchedWork.map((work) => (
-          <ThreadWorkingLine key={work.key} work={work} startedAt={startedAtFor(work)} />
-        ))}
+        {workHere
+          .filter((work) => !renderedWorkKeys.has(work.key))
+          .map((work) => (
+            <ThreadWorkingLine key={work.key} work={work} startedAt={startedAtFor(work)} />
+          ))}
         <WritingLine writing={writing} threadId={thread.id} you={you} />
       </div>
-      </TurnsReachedOfTimeline.Provider>
       <ApprovalStrip
         approvals={waitingForYou.filter(({ threadId }) => threadId === thread.id)}
         workspace={callsWaiting(workspaceWaitingForYou).filter(({ threadId }) => threadId === thread.id)}
@@ -1382,10 +1471,10 @@ function ThreadColumn({
           owns={owns}
           gifSearch={gifSearch}
           placeholder={words.followUpPlaceholder(agent.name)}
-          agents={[]}
+          agents={agentsToTag}
           people={peopleToTag}
-          onSend={(text, _tags, gif, imageIds) => {
-            writeIn(thread.roomId, text, [], thread.id, gif, undefined, imageIds);
+          onSend={(text, tags, gif, imageIds) => {
+            writeIn(thread.roomId, text, tags, thread.id, gif, undefined, imageIds);
             jumpToLatest();
           }}
           onOpenGifSettings={onOpenGifSettings}
@@ -1513,7 +1602,7 @@ function HumanThreadColumn({
                   const opened = openedForAgent(profileId);
                   const startedAt = workForTurn && opened ? (turnOnMessageBegunAt(opened.events, message.id) ?? workForTurn.startedAt) : workForTurn?.startedAt;
                   return (
-                    <div key={`${message.id}-${profileId}`}>
+                    <Fragment key={`${message.id}-${profileId}`}>
                       {opened && (
                         <TimelineOfEvents
                           conversation={agent.conversation}
@@ -1526,7 +1615,7 @@ function HumanThreadColumn({
                         />
                       )}
                       {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} />}
-                    </div>
+                    </Fragment>
                   );
                 }
                 const next = shownHere[index + 1];
@@ -1544,7 +1633,7 @@ function HumanThreadColumn({
                 );
                 const finalAnswerText = next && isAnswerOfAgent(next, profileId) ? next.text : undefined;
                 return (
-                  <div key={`${message.id}-${profileId}`}>
+                  <Fragment key={`${message.id}-${profileId}`}>
                     <BroughtThreadActivity
                       agentAvatar={<AuthorMark author={{ profileId }} agentsById={agentsById} />}
                       agentAuthor={<AuthorName author={{ profileId }} agentsById={agentsById} />}
@@ -1553,7 +1642,7 @@ function HumanThreadColumn({
                       finalAnswerText={finalAnswerText}
                     />
                     {workForTurn && <ThreadWorkingLine work={workForTurn} />}
-                  </div>
+                  </Fragment>
                 );
               })}
             </div>
@@ -1645,7 +1734,7 @@ function liveProgressOf(
     if (title && count && toolCalls > 1) return `${title} · ${count}`;
     return title ?? count;
   }
-  const stepsForTurn = broughtSteps.filter((step) => step.threadId === threadId && step.at >= sinceAt);
+  const stepsForTurn = broughtSteps.filter((step) => step.threadId === threadId && step.agentId === agent.profileId && step.at >= sinceAt);
   const runningTool = stepsForTurn.findLast((step) => step.kind === "tool" && step.status === "running");
   const toolStepCount = stepsForTurn.filter((step) => step.kind === "tool").length;
   const reportedTools = Math.max(broughtActivity?.toolCalls ?? 0, toolStepCount);
@@ -1654,7 +1743,7 @@ function liveProgressOf(
     return reportedTools > 1 ? `${title} · ${words.toolCallsCount(reportedTools)}` : title;
   }
   if (reportedTools > 0) return words.toolCallsCount(reportedTools);
-  const callsCount = workspaceCalls.filter((call) => call.threadId === threadId && call.at >= sinceAt).length;
+  const callsCount = workspaceCalls.filter((call) => call.threadId === threadId && call.agentId === agent.profileId && call.at >= sinceAt).length;
   if (callsCount > 0) return words.toolCallsCount(callsCount);
   return stepsForTurn.length > 0 ? words.workingStepsCount(stepsForTurn.length) : null;
 }
@@ -1699,9 +1788,10 @@ function workUnderWay(
     const runningCall = first ? workspaceCalls.findLast((call) => call.threadId === thread.id && call.agentId === profileId && call.state === "running") : undefined;
     const broughtActivity = first && agent?.brought ? broughtActivities.find((each) => each.agentId === profileId && each.threadId === thread.id) : undefined;
     const sandboxWaiting = first ? roomLineWaitingForSandbox(name, agent?.conversation?.busyWith, sandboxSetup) : null;
+    const waitsForApproval = waitedIn.has(threadAgentKey(thread.id, profileId));
     const baseText = taskWaits(message)
       ? words.taskWaits(name)
-      : waitedIn.has(thread.id)
+      : waitsForApproval
         ? words.waitingForApproval(name)
         : !first
           ? words.waiting(name)
@@ -1712,8 +1802,8 @@ function workUnderWay(
               : broughtActivity && agent?.brought
                 ? broughtPhaseText(name, agent.brought.bringer, broughtActivity.phase)
                 : (sandboxWaiting ?? words.working(name));
-    const workingNow = !taskWaits(message) && !waitedIn.has(thread.id) && first && !(agent?.brought && agent.answering === null);
-    const waiting = waitedIn.has(thread.id) || broughtActivity?.phase === "waiting-for-bringer";
+    const workingNow = !taskWaits(message) && !waitsForApproval && first && !(agent?.brought && agent.answering === null);
+    const waiting = waitsForApproval || broughtActivity?.phase === "waiting-for-bringer";
     const progress = !workingNow
       ? null
       : runningCall
@@ -2254,16 +2344,19 @@ export function RoomView({
   const threadConversationId = threadAgent?.conversation?.id ?? null;
   const keptThreadConversationIds = useMemo(() => {
     if (!thread || !timeline) return [];
-    if (thread.profileId !== null) return threadConversationId ? [threadConversationId] : [];
     const ids = new Set<string>();
+    if (threadConversationId) ids.add(threadConversationId);
     for (const message of messagesOfThread(timeline, thread)) {
+      if (message.id === thread.messageId && thread.profileId !== null) continue;
       if (writtenByAgent(message.author)) {
         const cid = agentsById.get(message.author.profileId)?.conversation?.id;
         if (cid) ids.add(cid);
       }
-      for (const profileId of message.tags) {
-        const cid = agentsById.get(profileId)?.conversation?.id;
-        if (cid) ids.add(cid);
+      if (message.id !== thread.messageId && message.answers === undefined) {
+        for (const profileId of message.tags) {
+          const cid = agentsById.get(profileId)?.conversation?.id;
+          if (cid) ids.add(cid);
+        }
       }
     }
     return [...ids];
@@ -2582,8 +2675,9 @@ export function RoomView({
         timeline={timeline}
         pending={pending}
         agent={threadAgent}
-        opened={threadConversations.find(({ conversationId }) => conversationId === threadConversationId)}
+        threadConversations={threadConversations}
         agentsById={agentsById}
+        agentsToTag={agentsToTag}
         waitedIn={waitedIn}
         waitingForYou={waitingForYou}
         workspaceCalls={timeline.workspaceCalls}
@@ -2600,6 +2694,7 @@ export function RoomView({
         onlyReads={!owns}
         peopleToTag={peopleToTag}
         writing={writing}
+        inSandbox={owns && room.sandbox.on}
         sandbox={
           owns && room.sandbox.on && !threadAgent.brought
             ? { owner: roomSandbox(room.id), setting: room.sandbox, questions: networkQuestions.filter(({ conversationId }) => conversationId === threadConversationId) }

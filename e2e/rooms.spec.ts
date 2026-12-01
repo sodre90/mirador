@@ -144,6 +144,36 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     await thread(page, "Builder").getByRole("button", { name: "Close thread" }).click();
   });
 
+  await test.step("a follow-up in an agent's thread can tag another agent or the thread's own agent, keeping both answers in that thread", async () => {
+    await roomEntries(page).filter({ hasText: "Shipped it" }).getByRole("button", { name: "Open thread" }).click();
+    const builderThread = thread(page, "Builder");
+    const followUp = builderThread.getByRole("textbox", { name: "Follow up with Builder…" });
+    const builderPromptsBefore = recordedPrompts("Builder");
+
+    await followUp.fill("@");
+    const tagMenu = builderThread.getByRole("listbox", { name: "Agents and people of the room" });
+    await expect(tagMenu.getByRole("option")).toHaveText(["@Builder", "@Reviewer"]);
+    await tagMenu.getByRole("option", { name: "@Reviewer" }).click();
+    await followUp.pressSequentially("SAY Reviewed in thread");
+    await followUp.press("Enter");
+
+    await expect(builderThread.locator(".message.agent")).toHaveText(["Shipped it", "Notes written", "Clamped quote", "Reviewed in thread"]);
+    expect(recordedPrompts("Builder")).toBe(builderPromptsBefore);
+
+    await followUp.fill("@Bu");
+    await tagMenu.getByRole("option", { name: "@Builder" }).click();
+    await followUp.pressSequentially("SAY Tagged myself");
+    await followUp.press("Enter");
+
+    await expect(builderThread.locator(".message.agent")).toHaveText(["Shipped it", "Notes written", "Clamped quote", "Reviewed in thread", "Tagged myself"]);
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "# Launch" })).toBeVisible();
+    await roomEntries(page).filter({ hasText: "Reviewed in thread" }).getByRole("button", { name: "Open thread" }).click();
+    await expect(thread(page, "Builder").locator(".message.agent")).toHaveText(["Shipped it", "Notes written", "Clamped quote", "Reviewed in thread", "Tagged myself"]);
+    await thread(page, "Builder").getByRole("button", { name: "Close thread" }).click();
+  });
+
   await test.step("a message longer than a room holds stays in the composer, which says so", async () => {
     const composer = page.locator(".room-composer").first();
     const longest = "x".repeat(20_000);

@@ -584,7 +584,7 @@ export type ClientMessage =
   /** The host answers `room.timeline`, then sends the room's new messages as `room.message` until `room.unsubscribe`. */
   | { type: "room.subscribe"; roomId: string }
   | { type: "room.unsubscribe"; roomId: string }
-  /** `tags` are profile ids of the room's agents; in an agent thread (`threadId` of an agent) tags stay empty; `replyToMessageId` starts (or joins) a human thread on that message. */
+  /** `tags` are profile ids of the room's agents; in an agent thread (`threadId` of an agent), empty tags address the thread's agent while explicit tags address those agents instead; `replyToMessageId` starts (or joins) a human thread on that message. */
   | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null; replyToMessageId?: string; gif?: RoomGif; imageIds?: string[] }
   /** Deletes pasted room images that no room message carries, e.g. removed from the composer before sending. */
   | { type: "room.images.discard"; roomId: string; imageIds: string[] }

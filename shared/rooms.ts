@@ -464,7 +464,7 @@ export function firstReachingTheAgent(timeline: RoomTimeline, thread: RoomThread
 export interface WorkPending {
   message: RoomMessage;
   thread: RoomThread;
-  /** The agent that has to answer `message`: the thread's agent, or one tagged inside a human thread. */
+  /** The agent that has to answer `message`: one tagged on it, or the thread's agent when none is tagged. */
   profileId: string;
   /** Present when the turn finished and the agent is waiting on background jobs/tasks in this thread. */
   background?: RoomAgentBackground;
@@ -480,7 +480,7 @@ export function unanswered({ messages, threads }: RoomTimeline): WorkPending[] {
     if (isFollowUp(message)) {
       const thread = message.threadId !== null ? threadsById.get(message.threadId) : undefined;
       if (!thread) return [];
-      const profileIds = thread.profileId !== null ? [thread.profileId] : message.tags;
+      const profileIds = message.tags.length > 0 ? message.tags : thread.profileId !== null ? [thread.profileId] : [];
       return profileIds.filter((profileId) => !answered.has(answerKey(message.id, profileId))).map((profileId) => ({ message, thread, profileId }));
     }
     return threads
