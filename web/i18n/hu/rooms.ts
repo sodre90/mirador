@@ -109,6 +109,12 @@ export const rooms: Messages["rooms"] = {
   send: "Küldés",
   messageTooLong: (count, most) => `${count} karakter: egy szobaüzenet legfeljebb ${most} karakter lehet.`,
   tagMenu: "A szoba ágensei és emberei",
+  tagGroups: {
+    yourAgents: "Az ágenseid",
+    roomAgents: "A szoba ágensei",
+    agentsOf: (person) => `${person} ágensei`,
+  },
+  agentAway: "Távol",
   referenceMenu: "Üzenetek és témák ebben a szobában",
   insertMessageReference: (seq) => `Beillesztés: #${seq}`,
   insertMessageReferenceHint: (seq) => `Kattints, hogy beilleszd az üzenetmezőbe: #${seq}`,

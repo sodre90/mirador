@@ -109,6 +109,12 @@ export const rooms: Messages["rooms"] = {
   send: "发送",
   messageTooLong: (count, most) => `${count} 个字符：房间消息最多 ${most} 个字符。`,
   tagMenu: "房间的 Agent 和成员",
+  tagGroups: {
+    yourAgents: "你的 Agent",
+    roomAgents: "房间的 Agent",
+    agentsOf: (person) => `${person} 的 Agent`,
+  },
+  agentAway: "不在",
   referenceMenu: "这个房间里的消息和话题",
   insertMessageReference: (seq) => `插入 #${seq}`,
   insertMessageReferenceHint: (seq) => `点击将 #${seq} 插入消息框`,

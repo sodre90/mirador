@@ -8,6 +8,7 @@ import { categoryChoices, chosenModel } from "../shared/config-options.ts";
 import { mentionAt, withMention } from "../shared/mentions.ts";
 import type { RoomApprovalAnswer } from "../shared/room-permissions.ts";
 import { stillTagged, withTagAtCaret, type TaggablePerson } from "../shared/room-mentions.ts";
+import { roomTagMenuGroups, type TagMenuAgent, type TagMenuGroupKind } from "../shared/room-tag-menu.ts";
 import type { RoomQuestionVotes } from "../shared/room-votes.ts";
 import { roomCanvasAuthorOf } from "../shared/room-canvas.ts";
 import { DEFAULT_GIF_SEARCH_SETTING, roomGifCommand, type GifSearchSetting, type RoomGif } from "../shared/room-gifs.ts";
@@ -108,7 +109,7 @@ import { gifFilesIn, roomGifAddress, uploadRoomGif } from "./room-gifs.ts";
 import { RoomGifPicker } from "./RoomGifPicker.tsx";
 import { ConversationWithSide } from "./SideChat.tsx";
 import type { AppAction, OpenConversation, RoomTimelineWithCanvas } from "./state.ts";
-import { SuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
+import { GroupedSuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
 import { ModelChoice, offeredAlready } from "./RoomAgents.tsx";
 import { nameOf } from "./RoomAgentSetup.tsx";
 import { HeldChangeCard } from "./Sandbox.tsx";
@@ -765,11 +766,68 @@ const nameToTag = (taggable: Taggable) => ("agent" in taggable ? taggable.agent.
 
 const keyOfTaggable = (taggable: Taggable) => ("agent" in taggable ? `agent:${taggable.agent.profileId}` : `person:${taggable.person.personId}`);
 
-/** The agents and people to tag for the @ being written where the caret is: those whose name starts with what follows the @. */
-function useTagMenu({ taggable, text, caret, take }: { taggable: Taggable[]; text: string; caret: number; take: (taggable: Taggable) => void }) {
+function tagGroupLabel(group: TagMenuGroupKind) {
+  switch (group.kind) {
+    case "your-agents":
+      return words.tagGroups.yourAgents;
+    case "room-agents":
+      return group.ownerName ? words.tagGroups.agentsOf(group.ownerName) : words.tagGroups.roomAgents;
+    case "person-agents":
+      return words.tagGroups.agentsOf(group.ownerName);
+    case "people":
+      return words.people;
+  }
+}
+
+/**
+ * The agents and people to tag for the @ being written where the caret is, grouped by owner and matching name
+ * prefixes, name substrings, and owner names.
+ */
+function useTagMenu({
+  agents,
+  people,
+  text,
+  caret,
+  take,
+}: {
+  agents: RoomAgentShown[];
+  people: TaggablePerson[];
+  text: string;
+  caret: number;
+  take: (taggable: Taggable) => void;
+}) {
   const menuId = useId();
-  const query = taggable.length > 0 ? (mentionAt(text, caret)?.query ?? null) : null;
-  const offered = query === null ? [] : taggable.filter((each) => nameToTag(each).toLowerCase().startsWith(query.toLowerCase()));
+  const { people: roomPeople, ownerId, you } = useContext(MessageWriters);
+  const query = agents.length > 0 || people.length > 0 ? (mentionAt(text, caret)?.query ?? null) : null;
+  const ownerName = ownerId ? (roomPeople.find(({ id }) => id === ownerId)?.name.trim() || null) : null;
+  const agentCandidates: TagMenuAgent<RoomAgentShown>[] = agents.map((agent) =>
+    agent.brought
+      ? {
+          agent,
+          name: agent.name,
+          baseName: agent.brought.name,
+          ownerId: agent.brought.personId,
+          ownerName: agent.brought.bringer,
+          isBrought: true,
+          isYours: you !== null && agent.brought.personId === you,
+        }
+      : {
+          agent,
+          name: agent.name,
+          baseName: agent.name,
+          ownerId,
+          ownerName,
+          isBrought: false,
+          isYours: you !== null && ownerId !== null && ownerId === you,
+        },
+  );
+  const groups = query === null ? [] : roomTagMenuGroups(agentCandidates, people, query);
+  const suggestionGroups = groups.map(({ key, group, items }) => ({
+    key,
+    label: tagGroupLabel(group),
+    items: items.map((entry): Taggable => ("agent" in entry ? { agent: entry.agent.agent } : entry)),
+  }));
+  const offered = suggestionGroups.flatMap(({ items }) => items);
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
   const { pickedIndex, move } = usePickedSuggestion(offered.length, query);
   const open = offered.length > 0 && dismissedAt !== text;
@@ -784,16 +842,40 @@ function useTagMenu({ taggable, text, caret, take }: { taggable: Taggable[]; tex
     return true;
   };
   const menu = open ? (
-    <SuggestionList id={menuId} label={words.tagMenu} className="mention-paths room-tags" items={offered} keyOf={keyOfTaggable} pickedIndex={pickedIndex} onPick={take}>
-      {(each) => (
-        <span className={`room-tag-option${"person" in each ? " person" : ""}`}>
-          <span>@{nameToTag(each)}</span>
-          {"agent" in each && each.agent.brought && (
-            <WorkspaceScopePill scope={broughtWorkspaceScope(each.agent.brought)} label={broughtScopeLabel(each.agent.brought)} />
-          )}
-        </span>
-      )}
-    </SuggestionList>
+    <GroupedSuggestionList id={menuId} label={words.tagMenu} className="mention-paths room-tags" groups={suggestionGroups} keyOf={keyOfTaggable} pickedIndex={pickedIndex} onPick={take}>
+      {(each) => {
+        if ("person" in each) {
+          return (
+            <span className="room-tag-option person">
+              <span className="room-tag-main">
+                <PersonAvatar personId={each.person.personId} />
+                <span className="room-tag-name">@{each.person.name}</span>
+              </span>
+            </span>
+          );
+        }
+        const { agent } = each;
+        const away = agent.brought !== undefined && !agent.brought.here;
+        return (
+          <span className={`room-tag-option${away ? " away" : ""}`}>
+            <span className="room-tag-main">
+              <RoomAgentAvatar ownerPersonId={agent.brought?.personId ?? null} harness={agent.harness} />
+              <span className="room-tag-name">
+                {agent.brought ? <BroughtAgentName prefix="@" name={agent.brought.name} bringer={agent.brought.bringer} /> : `@${agent.name}`}
+              </span>
+            </span>
+            <span className="room-tag-meta">
+              {away && <span className="room-tag-away">{words.agentAway}</span>}
+              {agent.brought ? (
+                <WorkspaceScopePill scope={broughtWorkspaceScope(agent.brought)} label={broughtScopeLabel(agent.brought)} />
+              ) : (
+                <WorkspaceScopePill scope="room" label={words.workspaceScope.room} />
+              )}
+            </span>
+          </span>
+        );
+      }}
+    </GroupedSuggestionList>
   ) : null;
   return { onKeyDown, textareaAttributes: suggestionAttributes(menuId, open, pickedIndex), menu };
 }
@@ -875,7 +957,7 @@ function RoomComposer({
       write(withReferenceAtCaret(text, at, token), null);
     },
   }));
-  const tagMenu = useTagMenu({ taggable: [...agents.map((agent) => ({ agent })), ...people.map((person) => ({ person }))], text, caret, take });
+  const tagMenu = useTagMenu({ agents, people, text, caret, take });
   const referenceMenu = useRoomReferenceMenu({
     text,
     caret,

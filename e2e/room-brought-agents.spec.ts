@@ -426,10 +426,41 @@ test("Mia's Builder beside Ann's: the name the @ menu put in tags the one it nam
     await expect(okCard(mia)).toHaveCount(0);
   };
 
+  await test.step("the @ menu groups agents by owner with avatars and workspace pills, and filters by owner name and substring", async () => {
+    await composer(ann).fill("@");
+    const menu = ann.getByRole("listbox", { name: "Agents and people of the room" });
+    await expect(menu.getByRole("group").locator(".composer-suggestion-group-label")).toHaveText(["Your agents", "Mia's agents", "People"]);
+    const yourGroup = menu.getByRole("group", { name: "Your agents" });
+    await expect(yourGroup.getByRole("option").locator(".room-tag-name")).toHaveText(["@Builder"]);
+    await expect(yourGroup.getByRole("option").locator('.workspace-scope-pill[data-workspace-scope="room"]')).toHaveText("Room workspace");
+    await expect(yourGroup.getByRole("option").locator(".room-agent-avatar")).toHaveCount(1);
+    const miasGroup = menu.getByRole("group", { name: "Mia's agents" });
+    await expect(miasGroup.getByRole("option").locator(".room-tag-name")).toHaveText(["@Coder (Mia)", "@Builder (Mia)"]);
+    await expect(miasGroup.getByRole("option").locator('.workspace-scope-pill[data-workspace-scope="own"]')).toHaveText(["Mia's workspace", "Mia's workspace"]);
+    await expect(menu.getByRole("group", { name: "People" }).getByRole("option").locator(".room-tag-name")).toHaveText(["@Mia"]);
+
+    await composer(ann).fill("@Mia");
+    await expect(menu.getByRole("group").locator(".composer-suggestion-group-label")).toHaveText(["People", "Mia's agents"]);
+    await expect(menu.getByRole("option").locator(".room-tag-name")).toHaveText(["@Mia", "@Coder (Mia)", "@Builder (Mia)"]);
+
+    await composer(ann).fill("@der");
+    await expect(menu.getByRole("option").locator(".room-tag-name")).toHaveText(["@Builder", "@Coder (Mia)", "@Builder (Mia)"]);
+
+    await joinedCard(mia).click();
+    const miasRoom = mia.frameLocator(".invited-room .machine-frame.shown");
+    const miasComposer = miasRoom.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
+    await miasComposer.fill("@");
+    const miasMenu = miasRoom.getByRole("listbox", { name: "Agents and people of the room" });
+    await expect(miasMenu.getByRole("group").locator(".composer-suggestion-group-label")).toHaveText(["Your agents", "Ann's agents", "People"]);
+    await expect(miasMenu.getByRole("group", { name: "Your agents" }).getByRole("option").locator(".room-tag-name")).toHaveText(["@Coder (Mia)", "@Builder (Mia)"]);
+    await expect(miasMenu.getByRole("group", { name: "Ann's agents" }).getByRole("option").locator(".room-tag-name")).toHaveText(["@Builder"]);
+    await miasComposer.fill("");
+  });
+
   await test.step("a message whose tag of Ann's Builder gave way to one of Mia's reaches Mia's alone", async () => {
     await composer(ann).fill("@Bu");
     const menu = ann.getByRole("listbox", { name: "Agents and people of the room" });
-    await menu.getByRole("option", { name: "@Builder", exact: true }).click();
+    await menu.getByRole("group", { name: "Your agents" }).getByRole("option", { name: "@Builder" }).click();
     await composer(ann).fill("@Bu");
     const miasOption = menu.getByRole("option", { name: "@Builder (Mia)" });
     await expect(miasOption.locator('.workspace-scope-pill[data-workspace-scope="own"]')).toHaveText("Mia's workspace");
@@ -639,6 +670,9 @@ test("while Mia's Mirador is away, the room says so at once, and Ann takes the a
   await mias.stop();
   await expect(agentChip(ann)).toHaveClass(/\baway\b/);
   await expect(agentChip(ann)).toHaveAttribute("data-hint", "Away: Mia's Mirador is not connected · Works in Mia's workspace");
+  await composer(ann).fill("@Co");
+  await expect(ann.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Coder (Mia)" }).locator(".room-tag-away")).toHaveText("Away");
+  await composer(ann).fill("");
   await tagCoder("SAY Picked the apples");
   await expect(answersOfCoder(ann).last()).toContainText("Its bringer's Mirador was not connected, so it did not get the task.");
   const settings = await openRoomSettings(ann, "Garden", "Agents");

@@ -40,6 +40,12 @@ export const noSuggestions = {
   menu: null,
 };
 
+export interface SuggestionGroup<Item> {
+  key: string;
+  label: string;
+  items: Item[];
+}
+
 export function SuggestionList<Item>({
   id,
   label,
@@ -61,8 +67,8 @@ export function SuggestionList<Item>({
 }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
-    list.current?.querySelector(`#${optionId(id, pickedIndex)}`)?.scrollIntoView({ block: "nearest" });
-  }, [pickedIndex]);
+    document.getElementById(optionId(id, pickedIndex))?.scrollIntoView({ block: "nearest" });
+  }, [id, pickedIndex]);
   return (
     <ul ref={list} id={id} className={`composer-suggestions ${className}`} role="listbox" aria-label={label}>
       {items.map((item, index) => (
@@ -78,5 +84,58 @@ export function SuggestionList<Item>({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A suggestion listbox split into labelled ARIA groups, keeping flat keyboard navigation across every option. */
+export function GroupedSuggestionList<Item>({
+  id,
+  label,
+  className,
+  groups,
+  keyOf,
+  pickedIndex,
+  onPick,
+  children,
+}: {
+  id: string;
+  label: string;
+  className: string;
+  groups: SuggestionGroup<Item>[];
+  keyOf: (item: Item) => string;
+  pickedIndex: number;
+  onPick: (item: Item) => void;
+  children: (item: Item) => ReactNode;
+}) {
+  useEffect(() => {
+    document.getElementById(optionId(id, pickedIndex))?.scrollIntoView({ block: "nearest" });
+  }, [id, pickedIndex]);
+  let flatIndex = 0;
+  return (
+    <div id={id} className={`composer-suggestions ${className}`} role="listbox" aria-label={label}>
+      {groups.map((group) => (
+        <div key={group.key} className="composer-suggestion-group" role="group" aria-label={group.label}>
+          <div className="composer-suggestion-group-label" aria-hidden="true">
+            {group.label}
+          </div>
+          {group.items.map((item) => {
+            const index = flatIndex++;
+            return (
+              <div
+                key={keyOf(item)}
+                id={optionId(id, index)}
+                className="composer-suggestion-option"
+                role="option"
+                aria-selected={index === pickedIndex}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => onPick(item)}
+              >
+                {children(item)}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
   );
 }

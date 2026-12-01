@@ -3248,7 +3248,7 @@ input.picker-search {
   box-shadow: 0 0 0 1.5px var(--bg);
 }
 
-:is(.room-agent-card-head, .room-people, .room-empty-agent, .room-threads-card-head, .room-vote-asker) .room-agent-avatar-badge {
+:is(.room-agent-card-head, .room-people, .room-empty-agent, .room-threads-card-head, .room-vote-asker, .room-tag-option) .room-agent-avatar-badge {
   right: -2px;
   bottom: -2px;
   width: 12px;
@@ -4928,15 +4928,31 @@ button.jump-to-latest svg {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
 }
 
-.composer-suggestions li {
+.composer-suggestions li,
+.composer-suggestions .composer-suggestion-option {
   padding: 4px 8px;
   border-radius: 5px;
   cursor: pointer;
   font-size: calc(13px * var(--font-scale));
 }
 
-.composer-suggestions li[aria-selected="true"] {
+.composer-suggestions li[aria-selected="true"],
+.composer-suggestions .composer-suggestion-option[aria-selected="true"] {
   background: var(--accent-soft);
+}
+
+.composer-suggestion-group + .composer-suggestion-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.composer-suggestion-group-label {
+  padding: 2px 8px 3px;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
 }
 
 .slash-commands {
@@ -13232,6 +13248,59 @@ button.link.more-rows {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
+  min-width: 0;
+}
+
+.room-tag-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.room-tag-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-tag-name:has(.brought-agent-name) {
+  display: flex;
+  align-items: baseline;
+}
+
+.room-tag-option .room-agent-bringer {
+  color: var(--muted);
+}
+
+.room-tag-option .avatar {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: calc(10.5px * var(--font-scale));
+}
+
+.room-tag-option .room-agent-avatar-badge {
+  box-shadow: 0 0 0 1.5px var(--panel);
+}
+
+.room-tag-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.room-tag-away {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--muted);
+}
+
+.room-tag-option.away .room-tag-main {
+  opacity: 0.6;
 }
 
 .room-tag-option.person {

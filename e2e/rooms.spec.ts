@@ -170,7 +170,7 @@ test("people write in a room, a tagged agent answers in its thread, and another 
 
     await followUp.fill("@");
     const tagMenu = builderThread.getByRole("listbox", { name: "Agents and people of the room" });
-    await expect(tagMenu.getByRole("option")).toHaveText(["@Builder", "@Reviewer"]);
+    await expect(tagMenu.getByRole("option").locator(".room-tag-name")).toHaveText(["@Builder", "@Reviewer"]);
     await tagMenu.getByRole("option", { name: "@Reviewer" }).click();
     await followUp.pressSequentially("SAY Reviewed in thread");
     await followUp.press("Enter");
@@ -252,7 +252,7 @@ test("people write in a room, a tagged agent answers in its thread, and another 
     const followUp = goneThread.getByRole("textbox", { name: "Tag an agent with @ to follow up…" });
     await followUp.fill("@");
     const tagMenu = goneThread.getByRole("listbox", { name: "Agents and people of the room" });
-    await expect(tagMenu.getByRole("option")).toHaveText(["@Reviewer"]);
+    await expect(tagMenu.getByRole("option").locator(".room-tag-name")).toHaveText(["@Reviewer"]);
     await tagMenu.getByRole("option", { name: "@Reviewer" }).click();
     await followUp.pressSequentially("SAY Still open after removal");
     await followUp.press("Enter");

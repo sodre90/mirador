@@ -69,7 +69,10 @@ async function openAs(browser: import("@playwright/test").Browser, person: (type
 /** Writes in the room, tagging from the @ menu first the one whose name starts with `typed`. */
 async function writeTagging(composer: Locator, menu: Locator, typed: string, tagged: string, rest: string) {
   await composer.fill(`@${typed}`);
-  await menu.getByRole("option", { name: `@${tagged}`, exact: true }).click();
+  await menu
+    .getByRole("option")
+    .filter({ has: menu.page().locator(".room-tag-name", { hasText: new RegExp(`^@${tagged.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }) })
+    .click();
   await composer.pressSequentially(rest);
   await composer.press("Enter");
 }
@@ -255,7 +258,7 @@ test("tagging a person in a room highlights it for everyone and most for them, c
 
   await test.step("the owner tags Mia from the @ menu, which offers the room's people besides its agents", async () => {
     await memberComposer(page, "Plots").fill("@");
-    await expect(tagMenu(page).getByRole("option")).toHaveText(["@Builder", "@Mia"]);
+    await expect(tagMenu(page).getByRole("option").locator(".room-tag-name")).toHaveText(["@Builder", "@Mia"]);
     await writeTagging(memberComposer(page, "Plots"), tagMenu(page), "Mi", "Mia", "can you water the plots?");
     const tagged = roomEntries(page).last();
     await expect(tagged.locator(".room-mention")).toHaveText("@Mia");

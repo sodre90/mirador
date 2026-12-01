@@ -110,6 +110,12 @@ export const rooms: Messages["rooms"] = {
   send: "Senden",
   messageTooLong: (count, most) => `${count} Zeichen: Eine Nachricht im Raum fasst höchstens ${most}.`,
   tagMenu: "Agenten und Personen des Raums",
+  tagGroups: {
+    yourAgents: "Deine Agenten",
+    roomAgents: "Agenten des Raums",
+    agentsOf: (person) => `Agenten von ${person}`,
+  },
+  agentAway: "Abwesend",
   referenceMenu: "Nachrichten und Threads in diesem Raum",
   insertMessageReference: (seq) => `#${seq} einfügen`,
   insertMessageReferenceHint: (seq) => `Klicke, um #${seq} ins Nachrichtenfeld einzufügen`,

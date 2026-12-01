@@ -121,6 +121,12 @@ export const rooms = {
   send: "Send",
   messageTooLong: (count: string, most: string) => `${count} characters: a room message holds at most ${most}.`,
   tagMenu: "Agents and people of the room",
+  tagGroups: {
+    yourAgents: "Your agents",
+    roomAgents: "Room agents",
+    agentsOf: (person: string) => `${person}'s agents`,
+  },
+  agentAway: "Away",
   referenceMenu: "Messages and threads in this room",
   insertMessageReference: (seq: number) => `Insert #${seq}`,
   insertMessageReferenceHint: (seq: number) => `Click to insert #${seq} into the message box`,
