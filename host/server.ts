@@ -104,6 +104,7 @@ import { sameSecret, signedInWith } from "./sign-in.ts";
 import { AGENT_TOKENS_ONLY_HERE, BROWSER_TOKEN_ONLY_HERE, fromThisComputer } from "./from-this-computer.ts";
 import { MAX_DROPPED_FILE_BYTES, type DroppedFiles } from "./dropped-files.ts";
 import { MAX_IMAGE_BYTES, type ImageStore } from "./images.ts";
+import type { RoomImageStore } from "./room-images.ts";
 import { MAX_ROOM_GIF_BYTES, type RoomGifService } from "./room-gifs.ts";
 import { isRoomGifId, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import type { RoomEmojiStore } from "./room-emojis.ts";
@@ -197,6 +198,7 @@ export interface HostServices {
   notifications: SystemNotifications;
   rooms: RoomService;
   roomGifs: RoomGifService;
+  roomImages: RoomImageStore;
   roomEmojis: RoomEmojiStore;
   workspaceSandboxes: WorkspaceSandboxes;
   sandboxImageFiles: SandboxImageFiles;
@@ -328,6 +330,7 @@ export function startServer(services: HostServices) {
     notifications,
     rooms,
     roomGifs,
+    roomImages,
     roomEmojis,
     workspaceSandboxes,
     sandboxImageFiles,
@@ -1158,6 +1161,7 @@ export function startServer(services: HostServices) {
 
   const gifSearchLimiter = new SenderLimit(Date.now, 60);
   const gifUploadLimiter = new SenderLimit(Date.now, 20);
+  const roomImageUploadLimiter = new SenderLimit(Date.now, 30);
 
   function roomCallerIn(request: Request, roomId: string) {
     const caller = pageRequestCaller(request, { openToPeople: true });
@@ -1257,6 +1261,31 @@ export function startServer(services: HostServices) {
     if (access instanceof Response) return access;
     const { roomId, gifId } = request.params;
     const file = isRoomGifId(gifId) ? roomGifs.gifs.file(roomId, gifId) : null;
+    if (!file || !(await file.exists())) return new Response("not found", { status: 404 });
+    return new Response(file, { headers: { "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
+  }
+
+  async function addRoomImage(request: Bun.BunRequest<"/rooms/:roomId/images">, server: Bun.Server<SocketData>) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner && !roomImageUploadLimiter.allows(access.caller.personId)) return problemResponse({ code: "room-writing-too-fast" }, 429);
+    letUploadTakeItsTime(request, server);
+    if (Number(request.headers.get("content-length") ?? 0) > MAX_IMAGE_BYTES) {
+      return problemResponse({ code: "image-at-most", megabytes: MAX_IMAGE_BYTES / 1024 / 1024 }, 413);
+    }
+    try {
+      const imageId = await roomImages.save(request.params.roomId, request.headers.get("content-type") ?? "", new Uint8Array(await request.arrayBuffer()));
+      return Response.json({ imageId });
+    } catch (error) {
+      return errorResponse(error, 400);
+    }
+  }
+
+  async function serveRoomImage(request: Bun.BunRequest<"/rooms/:roomId/images/:imageId">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    const { roomId, imageId } = request.params;
+    const file = isImageId(imageId) ? roomImages.file(roomId, imageId) : null;
     if (!file || !(await file.exists())) return new Response("not found", { status: 404 });
     return new Response(file, { headers: { "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
   }
@@ -2809,7 +2838,9 @@ export function startServer(services: HostServices) {
         return;
       case "room.write":
         roomPresence.wrote(socket.data.personId, message.roomId);
-        return rooms.write(message.roomId, socket.data.personId, message.text, message.tags, message.threadId, message.gif, message.replyToMessageId);
+        return rooms.write(message.roomId, socket.data.personId, message.text, message.tags, message.threadId, message.gif, message.replyToMessageId, message.imageIds);
+      case "room.images.discard":
+        return rooms.discardImages(message.roomId, socket.data.personId, message.imageIds);
       case "room.react":
         return rooms.react(message.roomId, socket.data.personId, message.messageId, message.emoji);
       case "room.writing":
@@ -2981,6 +3012,8 @@ export function startServer(services: HostServices) {
     "/rooms/:roomId/gifs/:gifId": { GET: serveRoomGif },
     "/rooms/:roomId/gif-search": { GET: searchRoomGifs },
     "/rooms/:roomId/gif-preview/:token": { GET: serveRoomGifPreview },
+    "/rooms/:roomId/images": { POST: addRoomImage },
+    "/rooms/:roomId/images/:imageId": { GET: serveRoomImage },
     "/rooms/:roomId/emojis": { POST: addRoomEmoji },
     "/rooms/:roomId/emojis/:emojiId": { GET: serveRoomEmoji, DELETE: deleteRoomEmoji },
     "/mirador-ca.pem": serveAuthority,

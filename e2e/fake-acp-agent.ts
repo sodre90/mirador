@@ -715,7 +715,9 @@ const agentConnection = acp
     const prompt = ctx.params.prompt.filter((block) => !(block.type === "text" && (isSideChatBrief(block.text) || block.text === END_OF_OTHERS_WORDS)));
     const text = textOf(prompt);
     trace(`prompt in ${ctx.params.sessionId}: ${text.split("\n")[0]!.slice(0, 80)}`);
-    appendFileSync(promptsFile!, `${textOf(ctx.params.prompt)}\n`);
+    const loggedOf = (blocks: acp.ContentBlock[]) =>
+      blocks.map((block) => (block.type === "text" ? block.text : block.type === "image" ? `\n[image:${block.mimeType}:${block.data.length}]` : "")).join("");
+    appendFileSync(promptsFile!, `${loggedOf(ctx.params.prompt)}\n`);
     if (startsWith(prompt, "EDIT ")) return askToEdit(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("EDIT ".length)));
     if (startsWith(prompt, "RUN TOOLS ")) return runTools(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("RUN TOOLS ".length)));
     if (startsWith(prompt, "TOOLS ")) return askToUseTools(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("TOOLS ".length)));

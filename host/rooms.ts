@@ -18,6 +18,7 @@ import {
   type BroughtRoomPluginCatalog,
 } from "../shared/brought-plugins.ts";
 import { WORKSPACE_TASK_MS } from "../shared/room-workspace.ts";
+import { isImageId, MOST_ROOM_MESSAGE_IMAGES } from "../shared/images.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { replyOf } from "../shared/last-words.ts";
 import { harnessIds, type AskAnswerEntry, type AskItem, type CanvasItem, type Conversation, type HarnessId, type Launch, type Profile, type ShowItem } from "../shared/model.ts";
@@ -60,6 +61,7 @@ import {
   isBroughtAnswerEnd,
   isHumanThread,
   MOST_AGENTS_BROUGHT,
+  catchUpImageIds,
   catchUpPrompt,
   catchUpShown,
   isRoomRole,
@@ -141,7 +143,9 @@ import { onThisComputer, type WorkspacePlace } from "./room-workspace/workspace-
 import { isRoomGif, type RoomGif } from "../shared/room-gifs.ts";
 import { cleanGifTitle, type RoomGifStore } from "./room-gifs.ts";
 import { MAX_REACTIONS_PER_MESSAGE_EMOJIS, normalizeReactionEmoji } from "../shared/emojis.ts";
+import type { ImageStore } from "./images.ts";
 import type { RoomEmojiStore } from "./room-emojis.ts";
+import type { RoomImageStore } from "./room-images.ts";
 import type { RoomBroughtTask, Store } from "./store.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 
@@ -362,6 +366,8 @@ export class RoomService implements RoomRules, TurnListener {
   private readonly broughtAsksUnder = new Map<string, Pick<RoomBroughtTask, "roomId" | "agentId" | "letThrough" | "sentAt">>();
   private sandboxes = NO_SANDBOX_CONTROL;
   private roomGifs: Pick<RoomGifStore, "existsSync" | "deleteRoom"> = { existsSync: () => false, deleteRoom: () => {} };
+  private roomImages: Pick<RoomImageStore, "existsSync" | "path" | "delete" | "deleteRoom"> = { existsSync: () => false, path: () => null, delete: () => {}, deleteRoom: () => {} };
+  private conversationImages: Pick<ImageStore, "copyFrom"> = { copyFrom: (_conversationId, imageId) => imageId };
   private roomEmojis: Pick<RoomEmojiStore, "deleteRoom"> = { deleteRoom: () => {} };
   private readonly workspaceCalls: RoomWorkspaceCalls;
   /** In-memory live progress of brought agents currently working on a task, keyed by `${roomId}\n${agentId}`. */
@@ -412,6 +418,11 @@ export class RoomService implements RoomRules, TurnListener {
 
   withGifs(gifs: Pick<RoomGifStore, "existsSync" | "deleteRoom">) {
     this.roomGifs = gifs;
+  }
+
+  withImages(images: Pick<RoomImageStore, "existsSync" | "path" | "delete" | "deleteRoom">, conversationImages: Pick<ImageStore, "copyFrom">) {
+    this.roomImages = images;
+    this.conversationImages = conversationImages;
   }
 
   withEmojis(emojis: Pick<RoomEmojiStore, "deleteRoom">) {
@@ -769,6 +780,7 @@ export class RoomService implements RoomRules, TurnListener {
     void this.sandboxes.ownerGone(roomSandbox(roomId));
     this.sandboxLeaves(room);
     this.roomGifs.deleteRoom(roomId);
+    this.roomImages.deleteRoom(roomId);
     this.roomEmojis.deleteRoom(roomId);
     this.store.deleteRoom(roomId);
     this.hub.broadcast({ type: "room.deleted", roomId });
@@ -1633,7 +1645,7 @@ export class RoomService implements RoomRules, TurnListener {
    * owner or an approver wrote it in a room whose people's tasks wait, or to an agent let into the room's workspace,
    * when it waits for an approver instead.
    */
-  write(roomId: string, personId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif, replyToMessageId?: string): RoomMessage {
+  write(roomId: string, personId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif, replyToMessageId?: string, imageIds?: string[]): RoomMessage {
     const room = this.existingRoom(roomId);
     const role = this.memberRole(room, personId);
     if (threadId !== null && replyToMessageId !== undefined) throw new HostProblemError({ code: "room-message-misaddressed" });
@@ -1664,7 +1676,11 @@ export class RoomService implements RoomRules, TurnListener {
       const title = cleanGifTitle(role === null ? gif.title : shownAsWritten(gif.title));
       attachedGif = { id: gif.id, title, ...(gif.width !== undefined && gif.height !== undefined && { width: gif.width, height: gif.height }) };
     }
-    if (!written.trim() && attachedGif === undefined) throw new HostProblemError({ code: "room-message-empty" });
+    const attachedImages = imageIds ? distinct(imageIds) : [];
+    if (attachedImages.length > MOST_ROOM_MESSAGE_IMAGES || attachedImages.some((id) => !isImageId(id) || !this.roomImages.existsSync(roomId, id))) {
+      throw new HostProblemError({ code: "image-missing" });
+    }
+    if (!written.trim() && attachedGif === undefined && attachedImages.length === 0) throw new HostProblemError({ code: "room-message-empty" });
     if (tagged.some((profileId) => !this.answers(room, profileId))) throw new HostProblemError({ code: "room-message-misaddressed" });
     if (role !== null && !this.writing.allows(personId)) throw new HostProblemError({ code: "room-writing-too-fast" });
     const asked = targetThread?.profileId != null ? [targetThread.profileId] : tagged;
@@ -1682,11 +1698,22 @@ export class RoomService implements RoomRules, TurnListener {
       threadId: targetThread?.id ?? null,
       ...(waits && { taskHeld: "waiting" as const }),
       ...(attachedGif && { gif: attachedGif }),
+      ...(attachedImages.length > 0 && { imageIds: attachedImages }),
     });
     this.post(message, tagged, [], createdHumanThread ? [createdHumanThread] : []);
     if (waits) this.holdTask(room, message, asked);
     else asked.forEach((profileId) => this.ask(room, profileId, message, personId, approves));
     return message;
+  }
+
+  /** Deletes uploaded images of a room that no room message carries, e.g. removed from the composer before sending. */
+  discardImages(roomId: string, personId: string, imageIds: string[]) {
+    const room = this.existingRoom(roomId);
+    this.memberRole(room, personId);
+    const used = this.store.usedRoomImageIds(roomId);
+    for (const imageId of distinct(imageIds).slice(0, MOST_ROOM_MESSAGE_IMAGES)) {
+      if (isImageId(imageId) && !used.has(imageId)) this.roomImages.delete(roomId, imageId);
+    }
   }
 
   /**
@@ -2162,6 +2189,7 @@ export class RoomService implements RoomRules, TurnListener {
       agentId: task.agentId,
       taskId: task.id,
       text: task.prompt,
+      ...(task.imageIds && task.imageIds.length > 0 && { imageIds: task.imageIds }),
       byName: task.byName,
       byRole: task.byRole,
       fromYou: task.fromBringer,
@@ -2175,7 +2203,7 @@ export class RoomService implements RoomRules, TurnListener {
   private askBrought(room: Room, agent: RoomAgent, brought: BroughtAgent, message: RoomMessage, letThrough: boolean) {
     if (!this.hub.carriesAgentsOf(brought.personId)) return this.postEnding(message, agent.profileId, "away");
     const introduced = this.store.roomSeenThrough(room.id, agent.profileId) === 0;
-    const prompt = this.catchUp(room, agent.profileId, introduced ? this.roomThrough(room, message) : this.unseenBy(room, agent.profileId, message), message, introduced);
+    const { prompt, imageIds } = this.catchUpWithImages(room, agent.profileId, introduced ? this.roomThrough(room, message) : this.unseenBy(room, agent.profileId, message), message, introduced);
     this.store.markRoomSeen(room.id, agent.profileId, message.seq);
     const { name, role } = this.authorOf(message);
     const task: RoomBroughtTask = {
@@ -2184,6 +2212,7 @@ export class RoomService implements RoomRules, TurnListener {
       agentId: agent.profileId,
       messageId: message.id,
       prompt,
+      ...(imageIds.length > 0 && { imageIds }),
       byName: name,
       byRole: role,
       fromBringer: !writtenByAgent(message.author) && message.author.personId === brought.personId,
@@ -2209,15 +2238,37 @@ export class RoomService implements RoomRules, TurnListener {
   }
 
   private catchUp(room: Room, profileId: string, unseen: RoomMessage[], asked: RoomMessage, introduced: boolean) {
-    return catchUpPrompt({
+    return this.catchUpWithImages(room, profileId, unseen, asked, introduced).prompt;
+  }
+
+  private catchUpWithImages(room: Room, profileId: string, unseen: RoomMessage[], asked: RoomMessage, introduced: boolean) {
+    const messages = unseen.length > 0 ? unseen : [asked];
+    const reactorNameOf = (author: RoomAuthor) => this.nameOf(author);
+    const shown = catchUpShown(messages, this.authorOf, reactorNameOf);
+    const prompt = catchUpPrompt({
       roomName: room.name,
-      unseen: unseen.length > 0 ? unseen : [asked],
+      unseen: messages,
       authorOf: this.authorOf,
-      reactorNameOf: (author) => this.nameOf(author),
+      reactorNameOf,
       ...(introduced && { introducedAs: this.nameOf({ profileId }) }),
       otherAgents: this.otherAgentNames(room, profileId),
       attendance: room.agents.some((agent) => agent.profileId === profileId && agent.brought) ? "brought" : "own",
     });
+    return { prompt, imageIds: catchUpImageIds(shown) };
+  }
+
+  private copyRoomImagesToConversation(roomId: string, conversationId: string, imageIds: string[]): string[] {
+    const copied: string[] = [];
+    for (const imageId of imageIds) {
+      const sourcePath = this.roomImages.path(roomId, imageId);
+      if (!sourcePath) continue;
+      try {
+        copied.push(this.conversationImages.copyFrom(conversationId, imageId, sourcePath));
+      } catch {
+        // Leave out a missing or unreadable file rather than failing the whole prompt.
+      }
+    }
+    return copied;
   }
 
   /** What the catch-ups of the agents a waiting task asks would show them besides the task, were it allowed now. */
@@ -2245,9 +2296,10 @@ export class RoomService implements RoomRules, TurnListener {
     if (agent.brought) return this.askBrought(room, agent, agent.brought, message, letThrough);
     const conversationId = agent.conversationId ?? this.startSession(room, profileId);
     const introduced = agent.conversationId === null || this.store.roomSeenThrough(room.id, profileId) === 0;
-    const prompt = this.catchUp(room, profileId, introduced ? this.roomThrough(room, message) : this.unseenBy(room, profileId, message), message, introduced);
+    const { prompt, imageIds } = this.catchUpWithImages(room, profileId, introduced ? this.roomThrough(room, message) : this.unseenBy(room, profileId, message), message, introduced);
+    const attached = this.copyRoomImagesToConversation(room.id, conversationId, imageIds);
     this.store.markRoomSeen(room.id, profileId, message.seq);
-    this.sessions.send(conversationId, prompt, [], { authorId: personId, afterTurn: true, roomMessageId: message.id }).catch(() => {});
+    this.sessions.send(conversationId, prompt, attached, { authorId: personId, afterTurn: true, roomMessageId: message.id }).catch(() => {});
     this.tasksMayCarryOthers(room.id);
   }
 

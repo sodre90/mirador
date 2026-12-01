@@ -1,4 +1,5 @@
-import { connection } from "./connection.ts";
+import { roomImageUrl } from "../shared/images.ts";
+import { besideThePage, connection } from "./connection.ts";
 import { refusalText } from "./host-error.ts";
 
 /** An image pasted into the message box, which the text mentions as `[Image #number]`, as Claude Code does. */
@@ -41,7 +42,15 @@ export function restoredDraft(text: string, imageIds: string[], inTheBox: Attach
   };
 }
 
-export const imageFilesIn = (transfer: DataTransfer | null) => [...(transfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+export function imageFilesIn(transfer: DataTransfer | null): File[] {
+  const fromFiles = [...(transfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+  if (fromFiles.length > 0) return fromFiles;
+  return [...(transfer?.items ?? [])].flatMap((item) => {
+    if (item.kind !== "file" || !item.type.startsWith("image/")) return [];
+    const file = item.getAsFile();
+    return file ? [file] : [];
+  });
+}
 
 /**
  * Spreadsheet cells and rich text come with a picture of themselves, so text on the clipboard makes it a text paste,
@@ -79,6 +88,21 @@ export function discardImages(conversationId: string, attachments: Attachment[])
 export async function uploadImage(conversationId: string, image: Blob): Promise<string> {
   const body = await sendable(image);
   const response = await fetch(`/conversations/${conversationId}/images`, { method: "POST", headers: { "Content-Type": body.type }, body });
+  if (!response.ok) throw new Error(await refusalText(response, String(response.status)));
+  return ((await response.json()) as { imageId: string }).imageId;
+}
+
+export const roomImageAddress = (roomId: string, imageId: string) => besideThePage(roomImageUrl(roomId, imageId)).toString();
+
+/** Pasted room images that no message took: the host deletes those that no message in the room carries. */
+export function discardRoomImages(roomId: string, attachments: Attachment[]) {
+  if (attachments.length > 0) connection.send({ type: "room.images.discard", roomId, imageIds: attachments.map(({ imageId }) => imageId) });
+}
+
+/** Stores the image with the room on its host, which serves it to everyone in the room and hands it to tagged agents. */
+export async function uploadRoomImage(roomId: string, image: Blob): Promise<string> {
+  const body = await sendable(image);
+  const response = await fetch(besideThePage(`rooms/${roomId}/images`), { method: "POST", headers: { "Content-Type": body.type }, body });
   if (!response.ok) throw new Error(await refusalText(response, String(response.status)));
   return ((await response.json()) as { imageId: string }).imageId;
 }

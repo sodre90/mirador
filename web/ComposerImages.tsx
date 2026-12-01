@@ -1,4 +1,4 @@
-import { useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
 import type { ImageContent } from "@agentclientprotocol/sdk/unstable";
 import { carriedImageSource, imageUrl } from "../shared/images.ts";
 import { useDraftAttachments } from "./drafts.ts";
@@ -6,6 +6,7 @@ import { useImagePreview } from "./ImagePreview.tsx";
 import { insertAtCaret } from "./insert-at-caret.ts";
 import {
   discardImages,
+  discardRoomImages,
   imageFilesIn,
   imagesToPaste,
   nextNumber,
@@ -13,6 +14,7 @@ import {
   referencedAttachments,
   restoredDraft,
   uploadImage,
+  uploadRoomImage,
   withoutPlaceholder,
   type Attachment,
 } from "./pasted-images.ts";
@@ -109,26 +111,122 @@ export function useComposerImages(
   };
 }
 
+/** Images pasted or dropped into a room's message box: each goes in as `[Image #n]` at the caret, as in a chat. */
+export function useRoomComposerImages(
+  roomId: string,
+  text: string,
+  setText: Dispatch<SetStateAction<string>>,
+  textarea: RefObject<HTMLTextAreaElement | null>,
+  onTextChanged?: (nextText: string, nextCaret: number) => void,
+) {
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const latest = useRef(attachments);
+  latest.current = attachments;
+  const currentRoomId = useRef(roomId);
+  currentRoomId.current = roomId;
+  const uploading = useRef(new Set<number>());
+  const [uploadingNumbers, setUploadingNumbers] = useState<number[]>([]);
+  const showUploads = () => setUploadingNumbers([...uploading.current].sort((a, b) => a - b));
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    latest.current = [];
+    setAttachments([]);
+    uploading.current.clear();
+    setUploadingNumbers([]);
+    setProblem(null);
+  }, [roomId]);
+
+  const reserveNumber = () => {
+    const number = nextNumber([...latest.current.map(({ number }) => number), ...uploading.current]);
+    uploading.current.add(number);
+    return number;
+  };
+
+  const upload = async (file: File, number: number, targetRoomId: string) => {
+    try {
+      const imageId = await uploadRoomImage(targetRoomId, file);
+      if (currentRoomId.current !== targetRoomId) {
+        discardRoomImages(targetRoomId, [{ number, imageId }]);
+        return;
+      }
+      latest.current = [...latest.current, { number, imageId }];
+      setAttachments(latest.current);
+    } catch (error) {
+      if (currentRoomId.current !== targetRoomId) return;
+      setText((current) => withoutPlaceholder(current, number));
+      setProblem(t.chat.images.couldNotAttach(file.name || t.chat.images.theImage, error instanceof Error ? error.message : String(error)));
+    } finally {
+      if (currentRoomId.current === targetRoomId) {
+        uploading.current.delete(number);
+        showUploads();
+      }
+    }
+  };
+
+  const attach = (files: File[]) => {
+    setProblem(null);
+    const targetRoomId = roomId;
+    const pasted = files.map((file) => ({ file, number: reserveNumber() }));
+    showUploads();
+    const insertion = pasted.map(({ number }) => `${placeholder(number)} `).join("");
+    const box = textarea.current;
+    const [start, end] = box ? [box.selectionStart, box.selectionEnd] : [text.length, text.length];
+    const nextText = text.slice(0, start) + insertion + text.slice(end);
+    const nextCaret = start + insertion.length;
+    insertAtCaret(box, setText, insertion);
+    onTextChanged?.(nextText, nextCaret);
+    pasted.forEach(({ file, number }) => void upload(file, number, targetRoomId));
+  };
+
+  return {
+    attachments,
+    referenced: referencedAttachments(text, attachments),
+    uploadingNumbers,
+    uploading: uploadingNumbers.length > 0,
+    problem,
+    attach,
+    detach(attachment: Attachment) {
+      const nextText = withoutPlaceholder(text, attachment.number);
+      setText(nextText);
+      onTextChanged?.(nextText, Math.min(textarea.current?.selectionStart ?? nextText.length, nextText.length));
+      latest.current = latest.current.filter(({ imageId }) => imageId !== attachment.imageId);
+      setAttachments(latest.current);
+      discardRoomImages(roomId, [attachment]);
+    },
+    clearAfterSending() {
+      const sent = referencedAttachments(text, latest.current);
+      discardRoomImages(roomId, latest.current.filter((attachment) => !sent.includes(attachment)));
+      setProblem(null);
+      latest.current = [];
+      setAttachments([]);
+    },
+  };
+}
+
 export function PastedImages({
   conversationId,
+  srcOf,
   attachments,
   uploadingNumbers,
   onRemove,
 }: {
-  conversationId: string;
+  conversationId?: string;
+  srcOf?: (imageId: string) => string;
   attachments: Attachment[];
   uploadingNumbers: number[];
   onRemove: (attachment: Attachment) => void;
 }) {
   const [preview, open] = useImagePreview();
   if (attachments.length === 0 && uploadingNumbers.length === 0) return null;
+  const resolveSrc = srcOf ?? ((imageId: string) => imageUrl(conversationId!, imageId));
   return (
     <>
       <ul className="pasted-images" aria-label={t.chat.images.pasted}>
       {attachments.map((attachment) => (
         <li key={attachment.imageId}>
-          <button type="button" className="thumbnail" aria-label={t.chat.images.show(attachment.number)} onClick={() => open(imageUrl(conversationId, attachment.imageId))}>
-            <img src={imageUrl(conversationId, attachment.imageId)} alt="" />
+          <button type="button" className="thumbnail" aria-label={t.chat.images.show(attachment.number)} onClick={() => open(resolveSrc(attachment.imageId))}>
+            <img src={resolveSrc(attachment.imageId)} alt="" />
           </button>
           <span className="pasted-image-label">{placeholder(attachment.number)}</span>
           <button type="button" className="icon" aria-label={t.chat.images.remove(attachment.number)} onClick={() => onRemove(attachment)}>
@@ -150,9 +248,20 @@ export function PastedImages({
 }
 
 /** Pasted images, by their id, and images the agent's updates carried. */
-export function MessageImages({ conversationId, imageIds = [], carried = [] }: { conversationId: string; imageIds?: string[]; carried?: ImageContent[] }) {
+export function MessageImages({
+  conversationId,
+  srcOf,
+  imageIds = [],
+  carried = [],
+}: {
+  conversationId?: string;
+  srcOf?: (imageId: string) => string;
+  imageIds?: string[];
+  carried?: ImageContent[];
+}) {
   const [preview, open] = useImagePreview();
-  const sources = [...imageIds.map((imageId) => imageUrl(conversationId, imageId)), ...carried.flatMap((image) => carriedImageSource(image) ?? [])];
+  const resolveSrc = srcOf ?? ((imageId: string) => imageUrl(conversationId!, imageId));
+  const sources = [...imageIds.map((imageId) => resolveSrc(imageId)), ...carried.flatMap((image) => carriedImageSource(image) ?? [])];
   if (sources.length === 0) return null;
   return (
     <div className="message-images">

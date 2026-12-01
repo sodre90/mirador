@@ -44,6 +44,8 @@ export const DEVICE_ROUTES = {
   "/rooms/:roomId/gifs/:gifId": ["GET"],
   "/rooms/:roomId/gif-search": ["GET"],
   "/rooms/:roomId/gif-preview/:token": ["GET"],
+  "/rooms/:roomId/images": ["POST"],
+  "/rooms/:roomId/images/:imageId": ["GET"],
   "/rooms/:roomId/emojis": ["POST"],
   "/rooms/:roomId/emojis/:emojiId": ["GET", "DELETE"],
   "/mirador-ca.pem": "any",
@@ -92,6 +94,8 @@ export const OPEN_TO_PEOPLE: ReadonlySet<string> = new Set<Route>([
   "/rooms/:roomId/gifs/:gifId",
   "/rooms/:roomId/gif-search",
   "/rooms/:roomId/gif-preview/:token",
+  "/rooms/:roomId/images",
+  "/rooms/:roomId/images/:imageId",
   "/rooms/:roomId/emojis/:emojiId",
 ]);
 

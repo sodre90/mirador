@@ -21,6 +21,7 @@ import {
   workspaceCallIn,
 } from "../shared/room-workspace.ts";
 import { approvesAs, asksAgentsAs, isBroughtAnswerEnd, mayWriteAs, ROOM_MESSAGE_MOST_CHARACTERS, type RoomRole } from "../shared/rooms.ts";
+import { isImageId, MOST_ROOM_MESSAGE_IMAGES } from "../shared/images.ts";
 import { isRoomGif } from "../shared/room-gifs.ts";
 import { MAX_REACTION_EMOJI_LENGTH } from "../shared/emojis.ts";
 
@@ -410,18 +411,23 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "room.unsubscribe": ({ roomId }) => {
     if (typeof roomId !== "string") throw unreadable();
   },
-  "room.write": ({ roomId, text, tags, threadId, replyToMessageId, gif }, person) => {
+  "room.write": ({ roomId, text, tags, threadId, replyToMessageId, gif, imageIds }, person) => {
     if (
       typeof text !== "string" ||
       !isStringList(tags) ||
       !isIdOrNone(threadId) ||
       (replyToMessageId !== undefined && typeof replyToMessageId !== "string") ||
-      (gif !== undefined && !isRoomGif(gif))
+      (gif !== undefined && !isRoomGif(gif)) ||
+      (imageIds !== undefined && (!isStringList(imageIds) || imageIds.length > MOST_ROOM_MESSAGE_IMAGES || imageIds.some((id) => !isImageId(id))))
     ) {
       throw unreadable();
     }
     const isHuman = replyToMessageId !== undefined || (threadId !== null && (person.isHumanThreadInRoom?.(roomId, threadId) ?? false));
     if (!mayWriteAs(roleOf(person, roomId), tags, threadId, isHuman)) throw new HostProblemError({ code: "room-guests-only-write" });
+  },
+  "room.images.discard": ({ roomId, imageIds }, person) => {
+    if (!isStringList(imageIds) || imageIds.length > MOST_ROOM_MESSAGE_IMAGES || imageIds.some((id) => !isImageId(id))) throw unreadable();
+    void roleOf(person, roomId);
   },
   "room.react": ({ roomId, messageId, emoji }, person) => {
     if (typeof messageId !== "string" || typeof emoji !== "string" || emoji.length === 0 || emoji.length > MAX_REACTION_EMOJI_LENGTH) {

@@ -584,7 +584,9 @@ export type ClientMessage =
   | { type: "room.subscribe"; roomId: string }
   | { type: "room.unsubscribe"; roomId: string }
   /** `tags` are profile ids of the room's agents; in an agent thread (`threadId` of an agent) tags stay empty; `replyToMessageId` starts (or joins) a human thread on that message. */
-  | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null; replyToMessageId?: string; gif?: RoomGif }
+  | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null; replyToMessageId?: string; gif?: RoomGif; imageIds?: string[] }
+  /** Deletes pasted room images that no room message carries, e.g. removed from the composer before sending. */
+  | { type: "room.images.discard"; roomId: string; imageIds: string[] }
   /** Toggles your emoji reaction on a message in the room. */
   | { type: "room.react"; roomId: string; messageId: string; emoji: string }
   /** You type in the room's message box (`threadId` null) or a thread's, or stopped with it emptied; never what you type. */
@@ -888,7 +890,7 @@ export type ServerMessage =
   /** To the person's own Mirador: whether the room let the agent in, and under which id. */
   | { type: "room.agent-brought"; requestId: string; personId: string; roomId: string; agentId: string | null; problem: HostProblem | null }
   /** To the person's own Mirador alone: a task for the agent they brought, as one of the room's own agents would be sent it, and who wrote it in what role. */
-  | { type: "room.brought-task"; personId: string; roomId: string; agentId: string; taskId: string; text: string; byName: string; byRole: RoomAuthorRole; fromYou: boolean }
+  | { type: "room.brought-task"; personId: string; roomId: string; agentId: string; taskId: string; text: string; byName: string; byRole: RoomAuthorRole; fromYou: boolean; imageIds?: string[] }
   /** To the person's own Mirador alone: the confirmed answer to a question an agent they brought asked on the room's canvas. */
   | { type: "room.brought-ask-answered"; personId: string; roomId: string; agentId: string; itemId: string; answer: BroughtAskAnswer }
   /** The agents this computer's owner brought into rooms of other machines, and the tasks of others that wait for their OK, each time either changes. */

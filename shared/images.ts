@@ -19,6 +19,14 @@ export const mimeTypeOf = (imageId: string) => imageTypes[imageId.split(".").at(
 
 export const imageUrl = (conversationId: string, imageId: string) => `/conversations/${conversationId}/images/${imageId}`;
 
+export const roomImageUrl = (roomId: string, imageId: string) => `/rooms/${roomId}/images/${imageId}`;
+
+/** How many pasted or dropped images one room message may carry at most. */
+export const MOST_ROOM_MESSAGE_IMAGES = 10;
+
+/** How many images one catch-up prompt sends an agent at most, keeping the newest messages' images. */
+export const MAX_CATCH_UP_IMAGES = 20;
+
 /** An image the agent's update carried, shown from its own data: never fetched from an address the agent named. */
 export const carriedImageSource = ({ mimeType, data }: { mimeType: string; data: string }) =>
   extensionFor(mimeType) && data ? `data:${mimeType};base64,${data}` : null;

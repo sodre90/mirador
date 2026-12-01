@@ -529,6 +529,20 @@ export class MachineRelays {
     [...new Set([...this.servers.keys(), ...this.canvasServers.keys()])].forEach((machineId) => this.stop(machineId));
   }
 
+  /** Fetches a GET path on a machine this computer joined as a person, signed in as them (e.g. a room image for a brought agent). */
+  async fetchAsPerson(machineId: string, path: string): Promise<Response | null> {
+    const known = this.store.findMachine(machineId);
+    if (!known?.asPerson) return null;
+    const token = this.store.machineDeviceToken(machineId);
+    if (!token) return null;
+    const machine = await this.tunnels.reached(known);
+    if (!machine) return null;
+    const way = this.tunnels.wayTo(machine);
+    if (!way) return null;
+    const headers = new Headers({ cookie: `${TOKEN_COOKIE}=${token}` });
+    return fetchAnswered(way, path, { method: "GET", headers, redirect: "manual", ...trusting(this.store.machineAuthority(machine.id)) }, answerTimeoutFor(machine, "GET"));
+  }
+
   /**
    * Joins the machine as this host's device with a code from one of its invites, and from then on trusts the
    * certificate authority it joined it by. The code is sent only once the machine's certificate checks out. For the

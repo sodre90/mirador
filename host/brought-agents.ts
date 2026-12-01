@@ -29,6 +29,7 @@ import {
   type BroughtRoomPluginCatalog,
 } from "../shared/brought-plugins.ts";
 import { HostProblemError, type HostProblem } from "../shared/host-problems.ts";
+import { imageTypes, isImageId, MAX_CATCH_UP_IMAGES, roomImageUrl } from "../shared/images.ts";
 import { replyOf } from "../shared/last-words.ts";
 import { isRoomId, MOST_ROOMS_READ } from "../shared/machines.ts";
 import { isBroughtConversation, type AskItem, type Conversation, type ConversationEvent, type Launch, type ShowItem, type StoredEvent } from "../shared/model.ts";
@@ -54,6 +55,7 @@ import { isInformational } from "../shared/timeline.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
 import type { CanvasService, RoomAnswerer } from "./canvas/service.ts";
 import type { Hub } from "./hub.ts";
+import { detectImageExtension, MAX_IMAGE_BYTES, type ImageStore } from "./images.ts";
 import { SenderLimit } from "./join-requests.ts";
 import type { PersonRoomWrite } from "./machine-relays.ts";
 import { isInside, realOrAsIs } from "./sandbox/paths-on-disk.ts";
@@ -248,6 +250,7 @@ export class BroughtAgents {
   private readonly forwardedAsks = new Map<string, { broughtId: string; machineId: string; roomId: string; agentId: string }>();
   private readonly ownWrites: PendingOwnWrite[] = [];
   private canvas: Pick<CanvasService, "answer" | "hasWaiter" | "recordAnswer" | "withdrawWaitingAsks"> | null = null;
+  private roomImageSource: { fetchAsPerson: (machineId: string, path: string) => Promise<Response | null>; images: Pick<ImageStore, "save"> } | null = null;
   private holding: ReadonlySet<string>;
 
   constructor(
@@ -273,6 +276,10 @@ export class BroughtAgents {
 
   list(): { agents: BroughtAgentHere[]; tasks: BroughtTaskWaiting[] } {
     return { agents: this.store.listBroughtAgents().filter(({ agentId }) => agentId !== null), tasks: this.tasksWaiting() };
+  }
+
+  readsRoomImagesWith(fetchAsPerson: (machineId: string, path: string) => Promise<Response | null>, images: Pick<ImageStore, "save">) {
+    this.roomImageSource = { fetchAsPerson, images };
   }
 
   /** After this computer names a machine again: the tasks waiting say which machine they came from by its new name. */
@@ -920,7 +927,7 @@ export class BroughtAgents {
   }
 
   private taskArrived(machineId: string, said: Said) {
-    const { roomId, agentId, taskId, text, byName, byRole } = said;
+    const { roomId, agentId, taskId, text, imageIds: rawImageIds, byName, byRole } = said;
     if (!isRoomId(roomId) || !isRoomId(agentId) || !isRoomId(taskId)) return;
     const known = this.store.findBroughtTask(machineId, taskId);
     if (known) return this.sentAgain(known);
@@ -931,6 +938,9 @@ export class BroughtAgents {
       this.machines.send(machineId, { type: "room.brought-task-answered", roomId, agentId, taskId, text: "", ended: "refused" });
       return;
     }
+    const imageIds = Array.isArray(rawImageIds)
+      ? [...new Set(rawImageIds.filter((id): id is string => typeof id === "string" && isImageId(id)))].slice(-MAX_CATCH_UP_IMAGES)
+      : [];
     const taskText = shownAsWritten(text.slice(0, BROUGHT_TASK_MOST_CHARACTERS));
     const task: BroughtTask = {
       id: crypto.randomUUID(),
@@ -941,6 +951,7 @@ export class BroughtAgents {
       byName: by.name,
       byRole: by.role,
       text: taskText,
+      ...(imageIds.length > 0 && { imageIds }),
       at: this.now(),
       answer: null,
       ended: null,
@@ -973,7 +984,40 @@ export class BroughtAgents {
     if (!brought || !conversationId) return this.finish(task, "", "failed");
     this.store.setBroughtTaskState(task.id, "sent");
     const prompt = broughtTaskPrompt({ ...this.placeOf(brought), by: { role: task.byRole, name: task.byName }, text: task.text, inRoomsWorkspace: brought.workspaceId === null });
-    this.sessions.send(conversationId, prompt, [], { fromScript: true, fromMirador: true, afterTurn: true, broughtTaskId: task.id }).catch(() => this.finish(task, "", "failed"));
+    const send = (imageIds: string[]) =>
+      this.sessions.send(conversationId, prompt, imageIds, { fromScript: true, fromMirador: true, afterTurn: true, broughtTaskId: task.id }).catch(() => this.finish(task, "", "failed"));
+    if (!task.imageIds?.length || !this.roomImageSource) {
+      void send([]);
+      return;
+    }
+    void this.fetchTaskImages(brought.machineId, brought.roomId, conversationId, task.imageIds)
+      .then((imageIds) => {
+        if (!this.stillToRun(task.id)) return;
+        return send(imageIds);
+      })
+      .catch(() => this.finish(task, "", "failed"));
+  }
+
+  private async fetchTaskImages(machineId: string, roomId: string, conversationId: string, remoteImageIds: string[]): Promise<string[]> {
+    const source = this.roomImageSource;
+    if (!source || !isRoomId(roomId)) return [];
+    const saved: string[] = [];
+    for (const remoteId of remoteImageIds.slice(-MAX_CATCH_UP_IMAGES)) {
+      if (!isImageId(remoteId)) continue;
+      try {
+        const response = await source.fetchAsPerson(machineId, roomImageUrl(roomId, remoteId));
+        if (!response?.ok) continue;
+        if (Number(response.headers.get("content-length") ?? 0) > MAX_IMAGE_BYTES) continue;
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength > MAX_IMAGE_BYTES) continue;
+        const extension = detectImageExtension(new Uint8Array(buffer));
+        if (!extension) continue;
+        saved.push(await source.images.save(conversationId, imageTypes[extension], buffer));
+      } catch {
+        // Leave out an unreachable image rather than failing the task.
+      }
+    }
+    return saved;
   }
 
   private workspaceAnswered(machineId: string, { roomId, agentId, callId, result }: Said) {

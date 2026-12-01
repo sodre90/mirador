@@ -5,6 +5,7 @@ import type { PermissionPreset } from "./room-permissions.ts";
 import type { ClaudeSetup, VariablesChosen } from "./room-agent-setup.ts";
 import type { SandboxSetting } from "./sandbox.ts";
 import type { RoomMention } from "./room-mentions.ts";
+import { MAX_CATCH_UP_IMAGES } from "./images.ts";
 import { roomGifCaption, type RoomGif } from "./room-gifs.ts";
 import type { RoomCustomEmoji } from "./room-emojis.ts";
 import { cutWithEllipsis } from "./text-cut.ts";
@@ -277,17 +278,26 @@ export interface RoomMessage {
   broughtBy?: string;
   /** Only on a message that carries an animated GIF stored on the room's host. */
   gif?: RoomGif;
+  /** Only on a message that carries pasted or dropped images stored on the room's host. */
+  imageIds?: string[];
   /** Only on a history entry recording an approver's decision on a brought agent's access to the room's workspace. */
   workspaceEvent?: RoomWorkspaceEvent;
   /** Emoji reactions added by people and agents in the room, omitted when empty. */
   reactions?: RoomReaction[];
 }
 
-/** A message's text with its GIF caption appended when it carries one, or the caption alone for a GIF-only message. */
-export function roomMessageTextOrGif({ text, gif }: Pick<RoomMessage, "text" | "gif">, forAgents = false): string {
-  if (!gif) return text;
+/** A message's text with its GIF caption appended when it carries one, or placeholders for an image-only or GIF-only message. */
+export function roomMessageTextOrGif({ text, gif, imageIds }: Pick<RoomMessage, "text" | "gif" | "imageIds">, forAgents = false): string {
+  const body = text || (imageIds && imageIds.length > 0 ? imageIds.map((_, index) => `[Image #${index + 1}]`).join(" ") : "");
+  if (!gif) return body;
   const caption = roomGifCaption(gif, forAgents);
-  return text ? `${text}\n${caption}` : caption;
+  return body ? `${body}\n${caption}` : caption;
+}
+
+/** Distinct image ids carried by the shown catch-up messages in order, keeping the newest if over the limit. */
+export function catchUpImageIds(shown: readonly Pick<RoomMessage, "imageIds">[]): string[] {
+  const ids = [...new Set(shown.flatMap((message) => message.imageIds ?? []))];
+  return ids.length > MAX_CATCH_UP_IMAGES ? ids.slice(-MAX_CATCH_UP_IMAGES) : ids;
 }
 
 /** Someone writing in a room: who, and where, in the room itself (null) or in one of its threads. */
@@ -833,7 +843,7 @@ export function roomOpenApps(room: Pick<Room, "id" | "agents">, openApps: OpenAp
 const THREAD_SNIPPET_MOST = 60;
 
 /** One-line preview of the message a thread is working on, stripping a leading @AgentName tag when something follows it. */
-export function threadPromptSnippet(message: Pick<RoomMessage, "text" | "gif">, agentName?: string, maxLength = THREAD_SNIPPET_MOST): string {
+export function threadPromptSnippet(message: Pick<RoomMessage, "text" | "gif" | "imageIds">, agentName?: string, maxLength = THREAD_SNIPPET_MOST): string {
   const whole = oneLine(roomMessageTextOrGif(message)).trim();
   if (!whole) return "";
   let body = whole;

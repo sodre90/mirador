@@ -410,6 +410,9 @@ const addedColumns = [
   { table: "room_agents", column: "brought_shares_steps", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "brought_agents", column: "share_steps", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "room_brought_steps", column: "status", definition: "TEXT" },
+  { table: "room_messages", column: "image_ids", definition: "TEXT" },
+  { table: "room_brought_tasks", column: "image_ids", definition: "TEXT" },
+  { table: "brought_tasks", column: "image_ids", definition: "TEXT" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -695,6 +698,7 @@ export interface RoomBroughtTask {
   agentId: string;
   messageId: string;
   prompt: string;
+  imageIds?: string[];
   byName: string;
   byRole: RoomAuthorRole;
   fromBringer: boolean;
@@ -703,9 +707,19 @@ export interface RoomBroughtTask {
   sentAt: number;
 }
 
-const roomBroughtTaskColumns = "id, room_id AS roomId, agent_id AS agentId, message_id AS messageId, prompt, by_name AS byName, by_role AS byRole, from_bringer AS fromBringer, let_through AS letThrough, sent_at AS sentAt";
+const roomBroughtTaskColumns = "id, room_id AS roomId, agent_id AS agentId, message_id AS messageId, prompt, image_ids AS imageIds, by_name AS byName, by_role AS byRole, from_bringer AS fromBringer, let_through AS letThrough, sent_at AS sentAt";
 
-const toRoomBroughtTask = (row: Omit<RoomBroughtTask, "fromBringer" | "letThrough"> & { fromBringer: number; letThrough: number }): RoomBroughtTask => ({ ...row, fromBringer: row.fromBringer === 1, letThrough: row.letThrough === 1 });
+const toRoomBroughtTask = ({
+  fromBringer,
+  letThrough,
+  imageIds,
+  ...rest
+}: Omit<RoomBroughtTask, "fromBringer" | "letThrough" | "imageIds"> & { fromBringer: number; letThrough: number; imageIds: string | null }): RoomBroughtTask => ({
+  ...rest,
+  ...(imageIds !== null && { imageIds: JSON.parse(imageIds) as string[] }),
+  fromBringer: fromBringer === 1,
+  letThrough: letThrough === 1,
+});
 
 /** Where a task stands on the Mirador of the person who brought the agent it is for; `forgotten` keeps the id after its answer is pruned so it never runs again. */
 export type BroughtTaskState = "waiting" | "sent" | "answered" | "forgotten";
@@ -720,13 +734,21 @@ export interface BroughtTask {
   byName: string;
   byRole: RoomAuthorRole;
   text: string;
+  imageIds?: string[];
   at: number;
   /** Once answered: what went back to the room's machine. */
   answer: string | null;
   ended: BroughtAnswerEnd | null;
 }
 
-const broughtTaskColumns = "id, machine_id AS machineId, task_id AS taskId, brought_id AS broughtId, state, by_name AS byName, by_role AS byRole, text, at, answer, ended";
+const broughtTaskColumns = "id, machine_id AS machineId, task_id AS taskId, brought_id AS broughtId, state, by_name AS byName, by_role AS byRole, text, image_ids AS imageIds, at, answer, ended";
+
+type BroughtTaskRow = Omit<BroughtTask, "imageIds"> & { imageIds: string | null };
+
+const toBroughtTask = ({ imageIds, ...rest }: BroughtTaskRow): BroughtTask => ({
+  ...rest,
+  ...(imageIds !== null && { imageIds: JSON.parse(imageIds) as string[] }),
+});
 
 const broughtAgentColumns =
   "id, machine_id AS machineId, room_id AS roomId, agent_id AS agentId, profile_id AS profileId, NULLIF(workspace_id, '') AS workspaceId, others_tasks AS othersTasks, share_steps AS shareSteps, conversation_id AS conversationId";
@@ -763,6 +785,7 @@ interface RoomMessageRow {
   mentions: string | null;
   brought_by: string | null;
   gif: string | null;
+  image_ids: string | null;
   workspace_event: string | null;
 }
 
@@ -790,6 +813,7 @@ const toRoomMessage = (row: RoomMessageRow): RoomMessage => ({
   ...(row.mentions !== null && { mentions: JSON.parse(row.mentions) as RoomMention[] }),
   ...(row.brought_by !== null && { broughtBy: row.brought_by }),
   ...(row.gif !== null && { gif: JSON.parse(row.gif) as RoomGif }),
+  ...(row.image_ids !== null && { imageIds: JSON.parse(row.image_ids) as string[] }),
   ...(row.workspace_event !== null && { workspaceEvent: JSON.parse(row.workspace_event) as RoomWorkspaceEvent }),
 });
 
@@ -2017,8 +2041,20 @@ export class Store {
 
   insertRoomBroughtTask(task: RoomBroughtTask) {
     this.db
-      .query("INSERT INTO room_brought_tasks (id, room_id, agent_id, message_id, prompt, by_name, by_role, from_bringer, let_through, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(task.id, task.roomId, task.agentId, task.messageId, task.prompt, task.byName, task.byRole, task.fromBringer ? 1 : 0, task.letThrough ? 1 : 0, task.sentAt);
+      .query("INSERT INTO room_brought_tasks (id, room_id, agent_id, message_id, prompt, image_ids, by_name, by_role, from_bringer, let_through, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(
+        task.id,
+        task.roomId,
+        task.agentId,
+        task.messageId,
+        task.prompt,
+        task.imageIds && task.imageIds.length > 0 ? JSON.stringify(task.imageIds) : null,
+        task.byName,
+        task.byRole,
+        task.fromBringer ? 1 : 0,
+        task.letThrough ? 1 : 0,
+        task.sentAt,
+      );
   }
 
   /** The task sent to the agent in the room, now answered, which can be answered only once; undefined for any other. */
@@ -2079,17 +2115,32 @@ export class Store {
   }
 
   findBroughtTask(machineId: string, taskId: string): BroughtTask | undefined {
-    return (this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE machine_id = ? AND task_id = ?`).get(machineId, taskId) as BroughtTask | null) ?? undefined;
+    const row = this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE machine_id = ? AND task_id = ?`).get(machineId, taskId) as BroughtTaskRow | null;
+    return row ? toBroughtTask(row) : undefined;
   }
 
   findBroughtTaskById(id: string): BroughtTask | undefined {
-    return (this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE id = ?`).get(id) as BroughtTask | null) ?? undefined;
+    const row = this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE id = ?`).get(id) as BroughtTaskRow | null;
+    return row ? toBroughtTask(row) : undefined;
   }
 
   insertBroughtTask(task: BroughtTask) {
     this.db
-      .query("INSERT INTO brought_tasks (id, machine_id, task_id, brought_id, state, by_name, by_role, text, at, answer, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(task.id, task.machineId, task.taskId, task.broughtId, task.state, task.byName, task.byRole, task.text, task.at, task.answer, task.ended);
+      .query("INSERT INTO brought_tasks (id, machine_id, task_id, brought_id, state, by_name, by_role, text, image_ids, at, answer, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(
+        task.id,
+        task.machineId,
+        task.taskId,
+        task.broughtId,
+        task.state,
+        task.byName,
+        task.byRole,
+        task.text,
+        task.imageIds && task.imageIds.length > 0 ? JSON.stringify(task.imageIds) : null,
+        task.at,
+        task.answer,
+        task.ended,
+      );
   }
 
   setBroughtTaskState(id: string, state: BroughtTaskState) {
@@ -2102,11 +2153,11 @@ export class Store {
 
   /** The tasks of the agent not answered yet: waiting for an OK, or sent to its conversation. */
   broughtTasksQueued(broughtId: string): BroughtTask[] {
-    return this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE brought_id = ? AND state IN ('waiting', 'sent') ORDER BY at, rowid`).all(broughtId) as BroughtTask[];
+    return (this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE brought_id = ? AND state IN ('waiting', 'sent') ORDER BY at, rowid`).all(broughtId) as BroughtTaskRow[]).map(toBroughtTask);
   }
 
   broughtTasksWaiting(): BroughtTask[] {
-    return this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE state = 'waiting' ORDER BY at, rowid`).all() as BroughtTask[];
+    return (this.db.query(`SELECT ${broughtTaskColumns} FROM brought_tasks WHERE state = 'waiting' ORDER BY at, rowid`).all() as BroughtTaskRow[]).map(toBroughtTask);
   }
 
   /**
@@ -2114,7 +2165,7 @@ export class Store {
    * (`forgotten`) so a room's machine resending an old task id later can never make it run a second time.
    */
   forgetBroughtTasksAnsweredBefore(at: number) {
-    this.db.query("UPDATE brought_tasks SET state = 'forgotten', text = '', answer = NULL WHERE state = 'answered' AND answered_at < ?").run(at);
+    this.db.query("UPDATE brought_tasks SET state = 'forgotten', text = '', image_ids = NULL, answer = NULL WHERE state = 'answered' AND answered_at < ?").run(at);
   }
 
   /** An agent a room's machine had not let in when the host stopped is not waited for any more. */
@@ -2148,7 +2199,7 @@ export class Store {
     const author = writtenByAgent(message.author) ? { personId: null, profileId: message.author.profileId } : { personId: message.author.personId, profileId: null };
     this.db
       .query(
-        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, workspace_event) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO room_messages (id, room_id, seq, at, person_id, profile_id, author_role, text, tags, thread_id, answers, ended, tags_dropped, task_held, mentions, brought_by, gif, image_ids, workspace_event) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         message.id,
@@ -2168,6 +2219,7 @@ export class Store {
         mentionsColumn(message),
         message.broughtBy ?? null,
         message.gif ? JSON.stringify(message.gif) : null,
+        message.imageIds && message.imageIds.length > 0 ? JSON.stringify(message.imageIds) : null,
         message.workspaceEvent ? JSON.stringify(message.workspaceEvent) : null,
       );
     return { ...message, seq };
@@ -2440,6 +2492,17 @@ export class Store {
     for (const row of rows) {
       const parsed = JSON.parse(row.gif) as Partial<RoomGif>;
       if (typeof parsed.id === "string") ids.add(parsed.id);
+    }
+    return ids;
+  }
+
+  usedRoomImageIds(roomId: string): Set<string> {
+    const rows = this.db.query<{ image_ids: string }, [string]>("SELECT image_ids FROM room_messages WHERE room_id = ? AND image_ids IS NOT NULL").all(roomId);
+    const ids = new Set<string>();
+    for (const row of rows) {
+      for (const id of JSON.parse(row.image_ids) as unknown[]) {
+        if (typeof id === "string") ids.add(id);
+      }
     }
     return ids;
   }
