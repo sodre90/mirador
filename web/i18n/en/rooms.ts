@@ -1,7 +1,7 @@
 import type { PermissionPreset } from "../../../shared/room-permissions.ts";
 import type { RoomUsagePeriod } from "../../../shared/room-usage.ts";
 import type { RoomInviteConnect } from "../../../shared/machines.ts";
-import type { RoomAuthorRole, RoomInviteLetsIn, RoomInviteLifetime, RoomRole } from "../../../shared/rooms.ts";
+import type { RoomAuthorRole, RoomInviteLetsIn, RoomInviteLifetime, RoomRole, RoomWorkspaceDecision } from "../../../shared/rooms.ts";
 import type { ClaudeSetupChoice, ClaudeSetupPart } from "../../../shared/room-agent-setup.ts";
 import type { SandboxFolderRefusal, SandboxFolderState, SandboxKind, SandboxNetwork, SandboxSetupStage, SetupStepState } from "../../../shared/sandbox.ts";
 import type { OthersTasks } from "../../../shared/brought-agents.ts";
@@ -691,6 +691,11 @@ export const rooms = {
     allowed: "Works in this room's workspace",
     declined: "Not let into this room's workspace",
   } satisfies Record<RoomWorkspaceAccess, string>,
+  workspaceDecision: {
+    allowed: (person: string, agent: string) => `${person} let ${agent} work in this room's workspace`,
+    declined: (person: string, agent: string) => `${person} declined ${agent} from working in this room's workspace`,
+    revoked: (person: string, agent: string) => `${person} took this room's workspace away from ${agent}`,
+  } satisfies Record<RoomWorkspaceDecision, (person: string, agent: string) => string>,
   worksInOwnWorkspaceOf: (person: string) => `Works in ${person}'s workspace`,
   workspaceScope: {
     room: "Room workspace",

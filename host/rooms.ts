@@ -92,6 +92,7 @@ import {
   type RoomTaskApproval,
   type RoomThread,
   type RoomTimeline,
+  type RoomWorkspaceDecision,
 } from "../shared/rooms.ts";
 import {
   keepingNetworkOf,
@@ -784,9 +785,27 @@ export class RoomService implements RoomRules, TurnListener {
     const room = this.existingRoom(roomId);
     this.assertMayApprove(room, personId);
     if (!isRoomWorkspaceAnswer(answer)) throw new Error("An agent is let into the workspace or not.");
-    if (!room.agents.some(({ profileId, brought }) => profileId === agentId && brought?.workspace !== undefined)) throw new HostProblemError({ code: "brought-agent-gone" });
-    this.store.setBroughtAgentWorkspace(roomId, agentId, answer === "allow" ? "allowed" : "declined");
+    const agent = room.agents.find(({ profileId, brought }) => profileId === agentId && brought?.workspace !== undefined);
+    if (!agent?.brought) throw new HostProblemError({ code: "brought-agent-gone" });
+    const next = answer === "allow" ? "allowed" : "declined";
+    const before = agent.brought.workspace;
+    if (before === next) return;
+    this.store.setBroughtAgentWorkspace(roomId, agentId, next);
     if (answer === "decline") this.endsInWorkspace(roomId, agentId);
+    const decision: RoomWorkspaceDecision = answer === "allow" ? "allowed" : before === "allowed" ? "revoked" : "declined";
+    const authorRole = room.people.find((person) => person.personId === personId)?.role;
+    const message = this.store.appendRoomMessage({
+      id: crypto.randomUUID(),
+      roomId,
+      at: Date.now(),
+      author: { personId },
+      ...(authorRole && { authorRole }),
+      text: "",
+      tags: [],
+      threadId: null,
+      workspaceEvent: { agentId, agentName: this.nameOf({ profileId: agentId }), decision },
+    });
+    this.hub.publishToRoom(roomId, { type: "room.message", message, threads: [] });
     this.publish(roomId);
     this.waitingChanged(roomId);
   }

@@ -129,6 +129,30 @@ describe("letting a brought agent into the room's workspace", () => {
     expect(rooms.countWaiting(room.id)).toBe(0);
   });
 
+  test("allowing, declining and revoking workspace access are recorded in the room's history without notifying agents or bumping unread", () => {
+    const { rooms, room, agentId, ownerId, store, hub } = roomOfAnn();
+    const published: ServerMessage[] = [];
+    const listener = { data: socketData("page", { deviceId: "d-ann", personId: ownerId, isOwner: true }), send: (payload: string) => published.push(JSON.parse(payload)) };
+    listener.data.roomSubscriptions.add(room.id);
+    hub.add(listener as unknown as BrowserSocket);
+
+    rooms.answerWorkspace(room.id, agentId, "decline", "a1");
+    rooms.answerWorkspace(room.id, agentId, "decline", "a1");
+    rooms.answerWorkspace(room.id, agentId, "allow", "a1");
+    rooms.answerWorkspace(room.id, agentId, "allow", ownerId);
+    rooms.answerWorkspace(room.id, agentId, "decline", ownerId);
+
+    const events = store.listRoomMessages(room.id);
+    expect(events.map(({ author, authorRole, workspaceEvent }) => ({ author, authorRole, workspaceEvent }))).toEqual([
+      { author: { personId: "a1" }, authorRole: "approver", workspaceEvent: { agentId, agentName: "Coder (Mia)", decision: "declined" } },
+      { author: { personId: "a1" }, authorRole: "approver", workspaceEvent: { agentId, agentName: "Coder (Mia)", decision: "allowed" } },
+      { author: { personId: ownerId }, authorRole: undefined, workspaceEvent: { agentId, agentName: "Coder (Mia)", decision: "revoked" } },
+    ]);
+    expect(published.filter((message) => message.type === "room.message" && message.message.workspaceEvent)).toHaveLength(3);
+    expect(store.countRoomUnread(room.id, ownerId, 0)).toEqual({ unread: 0, mentions: 0 });
+    expect(store.countRoomUnread(room.id, "m1", 0)).toEqual({ unread: 0, mentions: 0 });
+  });
+
   test("one brought to work on its bringer's machine is never let in", async () => {
     const { rooms, room, ownerId, mia, tasksTo, call, answerTo } = roomOfAnn();
     const elsewhere = rooms.bringAgent(room.id, "m1", "Other", "claude");

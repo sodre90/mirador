@@ -11527,6 +11527,30 @@ button.link.more-rows {
   padding-left: 0;
 }
 
+.room-event-entry {
+  align-items: center;
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.room-event-entry .gutter {
+  padding-top: 0;
+}
+
+.room-event-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+}
+
+.room-event-body {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .room-brought-steps-link {
   display: flex;
   flex-wrap: wrap;

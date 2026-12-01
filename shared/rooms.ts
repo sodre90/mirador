@@ -224,6 +224,16 @@ export const isBroughtAnswerEnd = (value: unknown): value is BroughtAnswerEnd =>
 /** Where a task of a person other than the owner stands while no agent may be sent it: waiting for an approver, or declined by one. */
 export type TaskHeld = "waiting" | "declined";
 
+/** A decision an approver made on whether an agent someone brought may work in the room's workspace, recorded in the room's history. */
+export type RoomWorkspaceDecision = "allowed" | "declined" | "revoked";
+
+export interface RoomWorkspaceEvent {
+  agentId: string;
+  /** How the room called the agent when the decision was made, kept for history if it is taken out later. */
+  agentName: string;
+  decision: RoomWorkspaceDecision;
+}
+
 export interface RoomMessage {
   id: string;
   roomId: string;
@@ -252,6 +262,8 @@ export interface RoomMessage {
   broughtBy?: string;
   /** Only on a message that carries an animated GIF stored on the room's host. */
   gif?: RoomGif;
+  /** Only on a history entry recording an approver's decision on a brought agent's access to the room's workspace. */
+  workspaceEvent?: RoomWorkspaceEvent;
 }
 
 /** A message's text with its GIF caption appended when it carries one, or the caption alone for a GIF-only message. */
@@ -523,8 +535,8 @@ export const standsForNoTurn = ({ ended }: RoomMessage) => ended !== undefined &
 
 export const taskWaits = ({ taskHeld }: RoomMessage) => taskHeld === "waiting";
 
-/** No agent reads a task an approver has not allowed, nor the line that says one was declined. */
-export const keptFromAgents = (message: RoomMessage) => message.taskHeld !== undefined || standsForNoTurn(message);
+/** No agent reads a task an approver has not allowed, the line that says one was declined, or room workspace approval notices. */
+export const keptFromAgents = (message: RoomMessage) => message.taskHeld !== undefined || standsForNoTurn(message) || message.workspaceEvent !== undefined;
 
 /** A person's message counts as a guest's unless the owner, or someone whose role asks the agents, wrote it. */
 const writtenByGuest = ({ author, authorRole }: RoomMessage, ownerId: string | null) => !writtenByAgent(author) && author.personId !== ownerId && !(authorRole !== undefined && asksAgentsAs(authorRole));

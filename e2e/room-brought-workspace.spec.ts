@@ -180,6 +180,8 @@ test("Ann lets it in, and it reads the room's workspace, changes a file and runs
   await test.step("let in, it reads a file", async () => {
     await accessCard(ann).getByRole("button", { name: "Let it work here" }).click();
     await expect(accessCard(ann)).toHaveCount(0);
+    await expect(ann.locator('.room-event-entry[data-workspace-decision="allowed"]')).toContainText("Ann let Coder (Mia) work in this room's workspace");
+    await expect(mia.frameLocator('iframe[title="Ann\'s machine"]').locator('.room-event-entry[data-workspace-decision="allowed"]')).toContainText("Ann let Coder (Mia) work in this room's workspace");
     await expect(agentChip(ann)).toHaveAttribute("data-workspace-scope", "room");
     await expect(agentChip(ann)).toHaveAttribute("data-hint", "On Mia's computer · Works in this room's workspace");
     await ann.locator(".room-here-count").click();
@@ -292,6 +294,7 @@ test("a task's thread shows what it did there and who allowed it; Ann takes the 
     await takeAway.click();
     await takeAway.click();
     await expect(callCard(ann)).toHaveCount(0);
+    await expect(ann.locator('.room-event-entry[data-workspace-decision="revoked"]')).toContainText("Ann took this room's workspace away from Coder (Mia)");
     await expect(thread(ann).locator(".workspace-access")).toContainText("Not let into this room's workspace");
     await expect(lastAnswer(ann)).toContainText("It was stopped.", { timeout: 60_000 });
     await giveTask("READ THEM AGAIN", 'CALL mcp__canvas__room_read {"path":"notes.txt"}');
@@ -306,6 +309,7 @@ test("a task's thread shows what it did there and who allowed it; Ann takes the 
     await expect(brought).toContainText("Works in this room's workspace");
     await screenshot(ann, "workspace-in-settings");
     await settings.getByRole("button", { name: "Close" }).click();
+    await expect(ann.locator('.room-event-entry[data-workspace-decision="allowed"]')).toHaveCount(2);
     await giveTask("READ THEM ONCE MORE", 'CALL mcp__canvas__room_read {"path":"notes.txt"}');
     await expect(lastAnswer(ann)).toContainText("Sow the peas", { timeout: 60_000 });
   });

@@ -663,6 +663,11 @@ export const rooms: Messages["rooms"] = {
     allowed: "在这个房间的工作区里工作",
     declined: "未获准进入这个房间的工作区",
   },
+  workspaceDecision: {
+    allowed: (person, agent) => `${person} 允许 ${agent} 在这个房间的工作区里工作`,
+    declined: (person, agent) => `${person} 拒绝了 ${agent} 在这个房间的工作区里工作`,
+    revoked: (person, agent) => `${person} 收回了 ${agent} 对这个房间工作区的使用`,
+  },
   worksInOwnWorkspaceOf: (person) => `在 ${person} 的工作区里工作`,
   workspaceScope: {
     room: "房间工作区",

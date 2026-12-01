@@ -227,6 +227,25 @@ function RoomEntry({
   );
 }
 
+function WorkspaceDecisionEntry({ message, agentsById }: { message: RoomMessage; agentsById: Map<string, RoomAgentShown> }) {
+  const event = message.workspaceEvent!;
+  const personName = usePersonName(writtenByAgent(message.author) ? null : message.author.personId);
+  const agentName = agentsById.get(event.agentId)?.name ?? event.agentName;
+  return (
+    <div className="timeline-entry group-start room-event-entry" data-room-message={message.id} data-workspace-decision={event.decision}>
+      <div className="gutter">
+        <span className="room-event-mark" aria-hidden="true">
+          <LineIcon shape="home" />
+        </span>
+      </div>
+      <div className="entry-body room-event-body">
+        <span className="room-event-text">{words.workspaceDecision[event.decision](personName, agentName)}</span>
+        <Timestamp at={message.at} />
+      </div>
+    </div>
+  );
+}
+
 function ThreadLink({ text, onOpen, onOpenWork }: { text?: string; onOpen: () => void; onOpenWork?: () => void }) {
   return (
     <div className="room-thread-line">
@@ -1548,6 +1567,7 @@ export function RoomView({
         {!timeline && <div className="notice-line">{words.loading}</div>}
         {timeline && shown.length === 0 && <EmptyRoom tagsAgents={tagsAgents} agentsToTag={agentsToTag} onTag={(agent) => composer.current?.tag(agent)} onInvite={owns ? invite : null} />}
         {shown.map((message, index) => {
+          if (message.workspaceEvent) return <WorkspaceDecisionEntry key={message.id} message={message} agentsById={agentsById} />;
           const madeOnCanvas = canvasOfAnswers.get(message.id) ?? [];
           const answered = message.answers === undefined ? undefined : messagesById.get(message.answers);
           const quoted = quotedInRoom(message, shown[index - 1], messagesById);

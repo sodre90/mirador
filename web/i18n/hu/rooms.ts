@@ -676,6 +676,11 @@ export const rooms: Messages["rooms"] = {
     allowed: "A szoba munkaterületén dolgozik",
     declined: "Nincs beengedve a szoba munkaterületére",
   },
+  workspaceDecision: {
+    allowed: (person, agent) => `${person} beengedte a szoba munkaterületére: ${agent}`,
+    declined: (person, agent) => `${person} nem engedte be a szoba munkaterületére: ${agent}`,
+    revoked: (person, agent) => `${person} elvette a szoba munkaterületét tőle: ${agent}`,
+  },
   worksInOwnWorkspaceOf: (person) => `${person} munkaterületén dolgozik`,
   workspaceScope: {
     room: "Szoba munkaterülete",

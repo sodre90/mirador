@@ -678,6 +678,11 @@ export const rooms: Messages["rooms"] = {
     allowed: "Trabaja en el espacio de trabajo de esta sala",
     declined: "Sin acceso al espacio de trabajo de esta sala",
   },
+  workspaceDecision: {
+    allowed: (person, agent) => `${person} dejó que ${agent} trabajara en el espacio de trabajo de esta sala`,
+    declined: (person, agent) => `${person} no dejó que ${agent} trabajara en el espacio de trabajo de esta sala`,
+    revoked: (person, agent) => `${person} le retiró el espacio de trabajo de esta sala a ${agent}`,
+  },
   worksInOwnWorkspaceOf: (person) => `Trabaja en el espacio de trabajo de ${person}`,
   workspaceScope: {
     room: "Espacio de la sala",
