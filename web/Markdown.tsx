@@ -6,7 +6,7 @@ import { isLocalImagePath, localImageUrl } from "../shared/images.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { openFile } from "./open-file.ts";
-import { looksLikeFilePath } from "../shared/file-paths.ts";
+import { fileLinkPath, looksLikeFilePath } from "../shared/file-paths.ts";
 import { highlightCode } from "./highlight.ts";
 import { blocksOfMessage, linesOfInlines, type Block, type Inline, type LineInline, type Mark } from "../shared/slack-markdown.ts";
 import { textAroundMentions, type RoomMention } from "../shared/room-mentions.ts";
@@ -101,6 +101,16 @@ export const ExternalImagesBlocked = createContext<boolean | null>(null);
 const InsideLink = createContext(false);
 
 function MarkdownLink({ node: _node, children, ...props }: ComponentProps<"a"> & ExtraProps) {
+  const conversationId = useContext(FilesOfConversation);
+  const filePath = typeof props.href === "string" ? fileLinkPath(props.href) : null;
+  if (filePath !== null) {
+    if (!conversationId) return <InsideLink.Provider value={true}>{children}</InsideLink.Provider>;
+    return (
+      <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => openFile(conversationId, filePath)}>
+        <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
+      </button>
+    );
+  }
   return (
     <a {...props} target="_blank" rel="noreferrer">
       <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
@@ -108,8 +118,12 @@ function MarkdownLink({ node: _node, children, ...props }: ComponentProps<"a"> &
   );
 }
 
-/** The default takes a Windows path's drive, as in C:\shots\a.png, for an unsafe protocol and drops the address. */
-const keepingLocalImagePaths: UrlTransform = (url, key) => (key === "src" && isLocalImagePath(url) ? url : defaultUrlTransform(url));
+/** The default drops `file://` links and takes a Windows path's drive, as in C:\shots\a.png, for an unsafe protocol. */
+const keepingLocalPaths: UrlTransform = (url, key) => {
+  if (key === "src" && isLocalImagePath(url)) return url;
+  if (key === "href" && fileLinkPath(url) !== null) return url;
+  return defaultUrlTransform(url);
+};
 
 function MarkdownImage({ node: _node, ...props }: ComponentProps<"img"> & ExtraProps) {
   const blockedByThisPage = useExternalImagesBlocked();
@@ -157,10 +171,11 @@ function HighlightedCode({ code, fenceName, className }: { code: string; fenceNa
 function MarkdownCode({ node: _node, children, ...props }: ComponentProps<"code"> & ExtraProps) {
   const conversationId = useContext(FilesOfConversation);
   const insideCodeBlock = useContext(InsideCodeBlock);
+  const insideLink = useContext(InsideLink);
   const text = typeof children === "string" ? children : "";
   const fenceName = fenceNameOf(props.className);
   if (insideCodeBlock && fenceName && typeof children === "string") return <HighlightedCode code={text} fenceName={fenceName} className={props.className} />;
-  if (!conversationId || insideCodeBlock || !looksLikeFilePath(text)) return <code {...props}>{children}</code>;
+  if (!conversationId || insideCodeBlock || insideLink || !looksLikeFilePath(text)) return <code {...props}>{children}</code>;
   return (
     <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => openFile(conversationId, text)}>
       <code>{text}</code>
@@ -195,7 +210,7 @@ const RenderedMarkdown = memo(function RenderedMarkdown({ text }: { text: string
   const read = useContext(MentionsOfMessage);
   const remarkPlugins = useMemo(() => (read && read.mentions.length > 0 ? [remarkGfm, remarkMentions(read)] : [remarkGfm]), [read]);
   return (
-    <Markdown remarkPlugins={remarkPlugins} components={markdownComponents} urlTransform={keepingLocalImagePaths}>
+    <Markdown remarkPlugins={remarkPlugins} components={markdownComponents} urlTransform={keepingLocalPaths}>
       {text}
     </Markdown>
   );

@@ -4114,8 +4114,22 @@ button.subagent-close {
 .file-link {
   background: none;
   border: 0;
+  color: var(--accent);
   cursor: pointer;
+  display: inline;
+  font: inherit;
   padding: 0;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.file-link:hover {
+  text-decoration-style: solid;
+}
+
+.file-link:has(> code:only-child) {
+  text-decoration: none;
 }
 
 .file-link code {

@@ -1,5 +1,6 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test, type Locator } from "@playwright/test";
 import { addWorkspace, callCanvasTool, createProfile, openSettings, sendMessage, signIn, untilFramePainted, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram, writeCompiledBunProgram } from "./test-host.ts";
@@ -101,6 +102,48 @@ test("a file path the agent writes in backticks in its reply is a link that open
     expect(link.underline).toBe("dotted");
     await linkCode.hover();
     await expect.poll(async () => (await looksOf(linkCode)).underline).toBe("solid");
+  });
+});
+
+test("a markdown link to a local file opens it, including file:// links with line anchors and files the agent wrote outside the workspace", async ({ page }) => {
+  const spacedGuide = join(host.root, "elsewhere", "upgrade guide.md");
+  await signIn(page, host);
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "open-files · opencode" });
+  await page.getByRole("button", { name: "+ New conversation" }).click();
+
+  await sendMessage(page, `WRITE ${JSON.stringify([{ edit: spacedGuide, content: "# Guide\n" }])}`);
+  await waitForTurnToEnd(page);
+
+  const guideUrl = `${pathToFileURL(spacedGuide).href}#L1-L2`;
+  const appUrl = pathToFileURL(appFile).href;
+  await sendMessage(
+    page,
+    `SAY See [upgrade_guide.md](${guideUrl}), [\`src/app.ts\`](${appUrl}), [app relative](src/app.ts#L1), and [remote](file://evil.com/share/run.exe).`,
+  );
+  await waitForTurnToEnd(page);
+
+  const markdown = page.locator(".message.agent .markdown").last();
+
+  for (const [label, expected] of [
+    ["upgrade_guide.md", spacedGuide],
+    ["src/app.ts", appFile],
+    ["app relative", appFile],
+  ] as const) {
+    await test.step(`clicking [${label}] opens ${expected}`, async () => {
+      const before = openedSoFar();
+      const button = markdown.locator("button.file-link", { hasText: label });
+      await expect(button).toHaveCount(1);
+      await button.click();
+      await expect.poll(() => openedSoFar().slice(before.length)).toContain(realpathSync.native(expected));
+    });
+  }
+
+  await test.step("code inside a file link does not nest a second file-link button", async () => {
+    await expect(markdown.locator("button.file-link button.file-link")).toHaveCount(0);
+  });
+
+  await test.step("a remote-host file:// link is not turned into a file link", async () => {
+    await expect(markdown.locator("button.file-link", { hasText: "remote" })).toHaveCount(0);
   });
 });
 
