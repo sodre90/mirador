@@ -20,7 +20,7 @@ import {
   MOST_BROUGHT_ACTIVITY_TOOL_CALLS,
   workspaceCallIn,
 } from "../shared/room-workspace.ts";
-import { approvesAs, asksAgentsAs, isBroughtAnswerEnd, mayWriteAs, ROOM_MESSAGE_MOST_CHARACTERS, type RoomRole } from "../shared/rooms.ts";
+import { approvesAs, asksAgentsAs, isBroughtAnswerEnd, mayWriteAs, MOST_ROOM_BACKGROUND_JOBS, ROOM_MESSAGE_MOST_CHARACTERS, type RoomRole } from "../shared/rooms.ts";
 import { isImageId, MOST_ROOM_MESSAGE_IMAGES } from "../shared/images.ts";
 import { isRoomGif } from "../shared/room-gifs.ts";
 import { MAX_REACTION_EMOJI_LENGTH } from "../shared/emojis.ts";
@@ -483,6 +483,35 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     assertTaskNamed(message);
     if (typeof message.text !== "string" || message.text.length > MOST_ANSWER_SENT || !(message.ended === null || isBroughtAnswerEnd(message.ended))) throw unreadable();
     void roleOf(person, message.roomId);
+  },
+  "room.brought-background": ({ roomId, agentId, count, since, afterTaskId }, person) => {
+    if (
+      !isRoomId(agentId) ||
+      !Number.isSafeInteger(count) ||
+      count < 0 ||
+      count > MOST_ROOM_BACKGROUND_JOBS ||
+      (count === 0 ? since !== null : !Number.isSafeInteger(since) || (since as number) <= 0) ||
+      (afterTaskId !== undefined && !isRoomId(afterTaskId))
+    ) {
+      throw unreadable();
+    }
+    void roleOf(person, roomId);
+  },
+  "room.brought-followup-started": ({ roomId, agentId, afterTaskId, turnId }, person) => {
+    if (!isRoomId(agentId) || !isRoomId(afterTaskId) || !isRoomId(turnId) || !asksAgentsAs(roleOf(person, roomId))) throw unreadable();
+  },
+  "room.brought-followup-answered": ({ roomId, agentId, afterTaskId, turnId, text, ended }, person) => {
+    if (
+      !isRoomId(agentId) ||
+      !isRoomId(afterTaskId) ||
+      !isRoomId(turnId) ||
+      typeof text !== "string" ||
+      text.length > MOST_ANSWER_SENT ||
+      !(ended === null || isBroughtAnswerEnd(ended)) ||
+      !asksAgentsAs(roleOf(person, roomId))
+    ) {
+      throw unreadable();
+    }
   },
   "room.brought-activity": ({ roomId, agentId, taskId, phase, toolCalls }, person) => {
     assertTaskNamed({ agentId, taskId });

@@ -117,6 +117,10 @@ export const rooms = {
   tagMenu: "Agents and people of the room",
   working: (agent: string) => `${agent} is working…`,
   waiting: (agent: string) => `${agent} answers after its current task.`,
+  waitingOnBackground: (agent: string, count: number) =>
+    count === 1 ? `${agent} is waiting on a background job…` : `${agent} is waiting on ${count} background jobs…`,
+  activeWork: "Active tasks",
+  activeWorkCount: (count: number) => counted(count, "active task", "active tasks"),
   waitsForSandbox: {
     setUp: (agent: string) => `${agent} waits for the room's sandbox to be set up…`,
     setUpStep: (agent: string, at: number, of: number, step: string) => `${agent} waits for the room's sandbox to be set up, step ${at} of ${of}: ${step}`,
@@ -603,6 +607,7 @@ export const rooms = {
   peopleOfRoom: "People in the room",
   isHere: "Here now",
   agentWorking: "Working",
+  agentWaiting: "Waiting",
   vote: {
     chosenBy: (people: string) => `Chosen by ${people}`,
     otherAnswer: "Or write another answer…",

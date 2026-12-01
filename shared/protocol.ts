@@ -622,6 +622,12 @@ export type ClientMessage =
   | { type: "room.brought-task-answered"; roomId: string; agentId: string; taskId: string; text: string; ended: BroughtAnswerEnd | null }
   /** From a person's own Mirador: privacy-safe coarse progress of an agent they brought while it works on a task. */
   | { type: "room.brought-activity"; roomId: string; agentId: string; taskId: string; phase: BroughtAgentPhase; toolCalls: number }
+  /** From a person's own Mirador: whether the agent they brought has background jobs/tasks running (`count === 0` clears it). */
+  | { type: "room.brought-background"; roomId: string; agentId: string; count: number; since: number | null; afterTaskId?: string }
+  /** From a person's own Mirador: the agent they brought resumed a turn on its own (e.g. after a `when_done` job ended). */
+  | { type: "room.brought-followup-started"; roomId: string; agentId: string; afterTaskId: string; turnId: string }
+  /** From a person's own Mirador: the final answer of a resumed turn of an agent they brought, or how it ended without one. */
+  | { type: "room.brought-followup-answered"; roomId: string; agentId: string; afterTaskId: string; turnId: string; text: string; ended: BroughtAnswerEnd | null }
   /** From a person's own Mirador: a streamed thinking, text, or tool step of a brought agent whose steps are shared in the room. */
   | { type: "room.brought-step"; roomId: string; agentId: string; taskId: string; stepId: string; kind: BroughtStepKind; delta: string; status?: BroughtStepStatus }
   /** From a person's own Mirador: a canvas page drawn by an agent they brought during a room task. */

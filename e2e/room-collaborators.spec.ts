@@ -84,7 +84,7 @@ test("a collaborator reads the agent's work in its thread as the owner does, wit
 
   await test.step("while the agent waits for the owner's OK to run a command, Mia's thread shows its request with no way to answer it, and Gus's shows the task alone", async () => {
     await tagAgent(page, "Builder", `ASK ${JSON.stringify([{ kind: "execute", title: "Run pwd", command: "pwd" }])}`);
-    for (const { page: person } of [asMia, asGus]) await person.locator(".room-timeline > .room-thread-line").getByRole("button", { name: "Open thread" }).click();
+    for (const { page: person } of [asMia, asGus]) await person.locator(".room-active-dock .room-thread-line").getByRole("button", { name: "Open thread" }).click();
     await expect(thread(asMia.page).locator(".permission.pending")).toContainText("pwd");
     await expect(thread(asMia.page).locator(".permission.pending button")).toHaveCount(0);
     await expect(thread(asGus.page).locator(".room-entry .message")).toHaveText([/Run pwd/]);

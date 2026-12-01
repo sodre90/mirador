@@ -117,11 +117,11 @@ test("a question asked in a room is voted on and confirmed there, its canvas onl
   await expect(answerSaying(page, "Unrelated done")).toHaveCount(1);
 
   await asking.getByRole("button", { name: "Open on canvas" }).click();
-  await expect(roomCanvas(page).locator(".ask-answer")).toHaveText("Vote on it in the room.");
+  await expect(roomCanvas(page).locator(".ask-answer")).toContainText("Vote on it in the room.");
   await expect(roomCanvas(page).getByRole("button", { name: "Submit" })).toHaveCount(0);
   writeFileSync(answersHeld(), "");
   await confirmInRoom(asking, "Blue");
-  const working = page.locator(".room-timeline > .room-thread-line", { hasText: "Builder is working…" });
+  const working = page.locator(".room-active-dock .room-thread-line", { hasText: "Builder is working…" });
   await expect(working).toBeVisible();
   await working.getByRole("button", { name: "Open thread" }).click();
   await expect(thread(page, "Builder").locator(".working")).toHaveText("Builder is working…");
@@ -188,7 +188,7 @@ test(`two agents tagging each other are stopped after ${AGENT_TAGGED_TURNS_AFTER
     `Not tagged: Reviewer. The agents were stopped, as they had tagged each other ${AGENT_TAGGED_TURNS_AFTER_A_PERSON} times since a person wrote. Tag one with @ to go on.`,
   );
   await expect(roomEntries(page).locator(".message.agent")).toHaveCount(AGENT_TAGGED_TURNS_AFTER_A_PERSON + 1);
-  await expect(page.locator(".room-timeline")).not.toContainText("is working");
+  await expect(page.locator(".room-active-dock")).toHaveCount(0);
   await expect(roomEntries(page).locator(".room-tags-line")).toHaveCount(AGENT_TAGGED_TURNS_AFTER_A_PERSON);
 });
 

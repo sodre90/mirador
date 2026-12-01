@@ -62,6 +62,7 @@ import {
   isHumanThread,
   MOST_AGENTS_BROUGHT,
   catchUpImageIds,
+  MOST_ROOM_BACKGROUND_JOBS,
   catchUpPrompt,
   catchUpShown,
   isRoomRole,
@@ -76,6 +77,7 @@ import {
   roomMessageTextOrGif,
   roomPluginsIn,
   shownOnRoomCanvas,
+  standsForNoTurn,
   taskOf,
   taskWaits,
   writtenByAgent,
@@ -85,6 +87,7 @@ import {
   type Room,
   type RoomAnswerEnd,
   type RoomAgent,
+  type RoomAgentBackground,
   type RoomApproval,
   type RoomAgentModel,
   type RoomAuthor,
@@ -348,6 +351,15 @@ export class RoomService implements RoomRules, TurnListener {
   /** Host-side plugin allowance keys approved for the rest of each conversation's turn. */
   private readonly allowedHostForTurn = new Map<string, Set<string>>();
   private readonly broughtPluginLimiter = new SenderLimit(Date.now, MOST_BROUGHT_PLUGIN_CALLS_A_MINUTE);
+  private readonly broughtBackgroundUpdates = new SenderLimit(Date.now, MOST_BROUGHT_BACKGROUND_UPDATES_A_MINUTE);
+  /** Runtime background job/task counts per room agent, keyed by `${roomId}\n${profileId}`. */
+  private readonly agentBackground = new Map<string, RoomAgentBackground>();
+  /** Recent room-side brought task ids mapped to their asked room message, so resumed turns and background waits find their thread. */
+  private readonly recentBroughtTasks = new Map<string, { roomId: string; agentId: string; messageId: string }>();
+  /** Resumed brought-agent turns (e.g. after `when_done`) currently under way, keyed by `turnId`. */
+  private readonly activeBroughtFollowups = new Map<string, { roomId: string; agentId: string; messageId: string; personId: string; sentAt: number }>();
+  /** Already-posted resumed brought-agent turn ids, to keep reconnect replays idempotent. */
+  private readonly answeredBroughtFollowups = new Set<string>();
   private readonly broughtPluginCalls = new Map<string, BroughtPluginCallUnderWay>();
   private pluginBridge: BroughtPluginBridge = NO_PLUGIN_BRIDGE;
   /** Own-agent conversations that were still answering when the previous host stopped or died. */
@@ -409,7 +421,12 @@ export class RoomService implements RoomRules, TurnListener {
   }
 
   list(): Room[] {
-    return this.store.listRooms();
+    return this.store.listRooms().map((room) => this.withBackground(room));
+  }
+
+  /** Re-publishes a room with its runtime background state attached. */
+  publishRoom(roomId: string) {
+    return this.publish(roomId);
   }
 
   keepsSandboxesWith(sandboxes: SandboxControl) {
@@ -504,8 +521,11 @@ export class RoomService implements RoomRules, TurnListener {
   setAgents(roomId: string, profileIds: string[]) {
     const staying = new Set(this.existingProfiles(profileIds));
     this.existingRoom(roomId)
-      .agents.filter(({ profileId, conversationId }) => !staying.has(profileId) && conversationId !== null)
-      .forEach(({ conversationId }) => this.sessions.deleteWithAllItHolds(conversationId!));
+      .agents.filter(({ profileId, brought }) => !brought && !staying.has(profileId))
+      .forEach(({ profileId, conversationId }) => {
+        this.agentBackground.delete(agentKey(roomId, profileId));
+        if (conversationId !== null) this.sessions.deleteWithAllItHolds(conversationId);
+      });
     this.store.setRoomAgents(roomId, [...staying]);
     this.publish(roomId);
     this.waitingChanged(roomId);
@@ -782,6 +802,7 @@ export class RoomService implements RoomRules, TurnListener {
     this.roomGifs.deleteRoom(roomId);
     this.roomImages.deleteRoom(roomId);
     this.roomEmojis.deleteRoom(roomId);
+    this.forgetRoomRuntimeState(roomId);
     this.store.deleteRoom(roomId);
     this.hub.broadcast({ type: "room.deleted", roomId });
     if (room.people.length === 0) return;
@@ -1063,8 +1084,12 @@ export class RoomService implements RoomRules, TurnListener {
   bringerLeft(personId: string) {
     if (this.hub.carriesAgentsOf(personId)) return;
     this.workspaceCalls.endAll((sent) => sent.personId === personId);
+    for (const [turnId, active] of this.activeBroughtFollowups) {
+      if (active.personId === personId) this.activeBroughtFollowups.delete(turnId);
+    }
     for (const room of this.store.roomsOf(personId)) {
       for (const agent of room.agents.filter(broughtBy(personId))) {
+        this.agentBackground.delete(agentKey(room.id, agent.profileId));
         this.clearBroughtActivity(room.id, agent.profileId);
         for (const step of this.store.finishBroughtToolSteps(room.id, agent.profileId, "failed")) {
           this.hub.publishToRoom(room.id, { type: "room.brought-step-shown", step });
@@ -1080,6 +1105,7 @@ export class RoomService implements RoomRules, TurnListener {
     const agent = this.broughtAgentOf(room, agentId, personId);
     const task = this.store.findRoomBroughtTask(taskId);
     if (task?.roomId !== roomId || task.agentId !== agentId) throw new HostProblemError({ code: "room-brought-task-unknown" });
+    this.rememberBroughtTask(task.id, roomId, agentId, task.messageId);
     if (agent.answering === task.messageId || !this.broughtTaskStarts.allows(personId)) return;
     this.store.setRoomAgentAnsweringIn(roomId, agentId, task.messageId);
     this.publish(roomId);
@@ -1091,6 +1117,65 @@ export class RoomService implements RoomRules, TurnListener {
       this.broughtActivities.set(`${roomId}\n${agentId}`, activity);
       this.hub.publishToRoom(roomId, { type: "room.brought-activity-shown", roomId, agentId, activity });
     }
+  }
+
+  /** Updates whether a brought agent has background jobs/tasks running on its bringer's Mirador. */
+  broughtBackground(personId: string, roomId: string, agentId: string, count: number, since: number | null, afterTaskId?: string) {
+    const room = this.existingRoom(roomId);
+    this.broughtAgentOf(room, agentId, personId);
+    const key = agentKey(roomId, agentId);
+    if (count <= 0 || since === null) {
+      if (this.agentBackground.delete(key)) this.publish(roomId);
+      return;
+    }
+    if (!this.broughtBackgroundUpdates.allows(personId)) return;
+    const next: RoomAgentBackground = {
+      messageId: this.messageIdForBroughtAfter(roomId, agentId, afterTaskId),
+      count: Math.min(count, MOST_ROOM_BACKGROUND_JOBS),
+      since,
+    };
+    const previous = this.agentBackground.get(key);
+    if (sameBackground(previous, next)) return;
+    this.agentBackground.set(key, next);
+    this.publish(roomId);
+  }
+
+  /** A brought agent resumed a turn on its own (e.g. after a `when_done` job finished). */
+  broughtFollowupStarted(personId: string, roomId: string, agentId: string, afterTaskId: string, turnId: string) {
+    const room = this.existingRoom(roomId);
+    const agent = this.broughtAgentOf(room, agentId, personId);
+    if (this.answeredBroughtFollowups.has(turnId)) return;
+    const messageId = this.messageIdForBroughtAfter(roomId, agentId, afterTaskId);
+    if (!messageId) return;
+    this.activeBroughtFollowups.set(turnId, { roomId, agentId, messageId, personId, sentAt: Date.now() });
+    if (agent.answering === messageId || !this.broughtTaskStarts.allows(personId)) return;
+    this.store.setRoomAgentAnsweringIn(roomId, agentId, messageId);
+    this.publish(roomId);
+  }
+
+  /** The final answer of a resumed turn of a brought agent (e.g. after `when_done`) posts to the original thread. */
+  broughtFollowupAnswered(personId: string, roomId: string, agentId: string, afterTaskId: string, turnId: string, text: string, ended: BroughtAnswerEnd | null) {
+    const room = this.existingRoom(roomId);
+    const agent = this.broughtAgentOf(room, agentId, personId);
+    if (typeof text !== "string" || !(ended === null || isBroughtAnswerEnd(ended))) throw new Error("An answer is its text, and how it ended unless it finished.");
+    if (this.answeredBroughtFollowups.has(turnId)) return;
+    const active = this.activeBroughtFollowups.get(turnId);
+    this.activeBroughtFollowups.delete(turnId);
+    const messageId = active?.roomId === roomId && active.agentId === agentId ? active.messageId : this.messageIdForBroughtAfter(roomId, agentId, afterTaskId);
+    if (!messageId) return;
+    if (!active && !this.broughtTaskStarts.allows(personId)) return;
+    this.rememberAnsweredFollowup(turnId);
+    const standIn = agentStandIn(roomId, agentId);
+    this.allowedHostForTurn.delete(standIn);
+    this.denyPendingHostApprovals((pending) => pending.conversationId === standIn);
+    if (agent.brought?.workspace !== undefined) void this.sandboxes.turnEnded(roomSandbox(roomId)).catch((error: unknown) => console.error(`looking at the held files of the room ${roomId} failed:`, error));
+    this.clearBroughtActivity(roomId, agentId);
+    for (const step of this.store.finishBroughtToolSteps(roomId, agentId, ended === null ? "done" : "failed")) {
+      this.hub.publishToRoom(roomId, { type: "room.brought-step-shown", step });
+    }
+    this.store.setRoomAgentAnsweringIn(roomId, agentId, null);
+    this.publish(roomId);
+    this.postBroughtAnswer(room, agentId, personId, messageId, text, ended);
   }
 
   /**
@@ -1106,6 +1191,7 @@ export class RoomService implements RoomRules, TurnListener {
     if (typeof text !== "string" || !(ended === null || isBroughtAnswerEnd(ended))) throw new Error("An answer is its text, and how it ended unless it finished.");
     const task = this.store.takeRoomBroughtTask(taskId, roomId, agentId);
     if (!task) throw new HostProblemError({ code: "room-brought-task-unknown" });
+    this.rememberBroughtTask(task.id, roomId, agentId, task.messageId);
     this.workspaceCalls.endAll((sent) => sent.roomId === roomId && sent.taskId === taskId);
     this.stopBroughtPluginCalls((call) => call.roomId === roomId && call.taskId === taskId);
     const standIn = agentStandIn(roomId, agentId);
@@ -1118,7 +1204,11 @@ export class RoomService implements RoomRules, TurnListener {
     }
     this.store.setRoomAgentAnsweringIn(roomId, agentId, null);
     this.publish(roomId);
-    const asked = this.store.findRoomMessage(task.messageId);
+    this.postBroughtAnswer(room, agentId, personId, task.messageId, text, ended);
+  }
+
+  private postBroughtAnswer(room: Room, agentId: string, personId: string, messageId: string, text: string, ended: BroughtAnswerEnd | null) {
+    const asked = this.store.findRoomMessage(messageId);
     const thread = asked && this.threadOf(asked, agentId);
     if (!asked || !thread) return;
     const written = cutToRoomMessage(shownAsWritten(text));
@@ -1128,7 +1218,7 @@ export class RoomService implements RoomRules, TurnListener {
     const waits = this.waitsAsBringersTask(room, personId, passedOn);
     const answer = this.store.appendRoomMessage({
       id: crypto.randomUUID(),
-      roomId,
+      roomId: room.id,
       at: Date.now(),
       author,
       text: written,
@@ -1146,12 +1236,20 @@ export class RoomService implements RoomRules, TurnListener {
     else passedOn.forEach((profileId) => this.ask(room, profileId, answer, undefined));
   }
 
+  private findActiveBroughtTask(taskId: string, roomId: string, agentId: string): { messageId: string; letThrough: boolean; sentAt: number } | null {
+    const task = this.store.findRoomBroughtTask(taskId);
+    if (task && task.roomId === roomId && task.agentId === agentId) return task;
+    const followup = this.activeBroughtFollowups.get(taskId);
+    if (followup && followup.roomId === roomId && followup.agentId === agentId) return { messageId: followup.messageId, letThrough: false, sentAt: followup.sentAt };
+    return null;
+  }
+
   /** A page an agent someone brought drew during an active task of the room goes onto the room's shared canvas. */
   broughtCanvasShow(personId: string, roomId: string, agentId: string, taskId: string, itemId: string, title: string, html: string) {
     const room = this.existingRoom(roomId);
     this.broughtAgentOf(room, agentId, personId);
-    const task = this.store.findRoomBroughtTask(taskId);
-    if (task?.roomId !== roomId || task.agentId !== agentId) return;
+    const task = this.findActiveBroughtTask(taskId, roomId, agentId);
+    if (!task) return;
     if (this.store.findRoomBroughtCanvasItem(itemId) || this.store.findCanvasItem(itemId)) return;
     const cleaned = broughtCanvasShowIn({ title, html });
     if (!cleaned || !this.broughtCanvas.allows(personId)) return;
@@ -1175,8 +1273,8 @@ export class RoomService implements RoomRules, TurnListener {
   broughtCanvasAsk(personId: string, roomId: string, agentId: string, taskId: string, itemId: string, ask: BroughtCanvasAskPayload) {
     const room = this.existingRoom(roomId);
     this.broughtAgentOf(room, agentId, personId);
-    const task = this.store.findRoomBroughtTask(taskId);
-    if (task?.roomId !== roomId || task.agentId !== agentId) return;
+    const task = this.findActiveBroughtTask(taskId, roomId, agentId);
+    if (!task) return;
     if (this.store.findRoomBroughtCanvasItem(itemId) || this.store.findCanvasItem(itemId)) return;
     const cleaned = broughtCanvasAskIn(ask);
     if (!cleaned || !this.broughtCanvas.allows(personId)) return;
@@ -1797,6 +1895,27 @@ export class RoomService implements RoomRules, TurnListener {
     return this.store.listEventsOfTypes(conversationId, ["user-message"]).find(({ event }) => event.type === "user-message" && event.roomMessageId === asked.id)?.seq === turnSeq;
   }
 
+  /** Updates whether a room-owned agent has background jobs (`when_done`) or running Claude Code background tasks (`asyncTasks`). */
+  backgroundChanged(conversationId: string, background: { count: number; since: number } | null) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation?.roomId || conversation.profileId === null) return;
+    if (!this.store.findRoom(conversation.roomId)) return;
+    const key = agentKey(conversation.roomId, conversation.profileId);
+    if (!background || background.count <= 0) {
+      if (this.agentBackground.delete(key)) this.publish(conversation.roomId);
+      return;
+    }
+    const next: RoomAgentBackground = {
+      messageId: this.askedIn(conversationId, Number.MAX_SAFE_INTEGER)?.id ?? null,
+      count: Math.min(background.count, MOST_ROOM_BACKGROUND_JOBS),
+      since: background.since,
+    };
+    const previous = this.agentBackground.get(key);
+    if (sameBackground(previous, next)) return;
+    this.agentBackground.set(key, next);
+    this.publish(conversation.roomId);
+  }
+
   /** The room shows the agent at work on the message its turn answers, a turn that goes on from an answer it gave too. */
   turnStarted(conversationId: string, turnSeq: number) {
     const roomId = this.store.findConversation(conversationId)?.roomId;
@@ -2098,6 +2217,13 @@ export class RoomService implements RoomRules, TurnListener {
   }
 
   private takeOut(room: Room, agent: RoomAgent) {
+    this.agentBackground.delete(agentKey(room.id, agent.profileId));
+    for (const [turnId, active] of this.activeBroughtFollowups) {
+      if (active.roomId === room.id && active.agentId === agent.profileId) this.activeBroughtFollowups.delete(turnId);
+    }
+    for (const [taskId, recent] of this.recentBroughtTasks) {
+      if (recent.roomId === room.id && recent.agentId === agent.profileId) this.recentBroughtTasks.delete(taskId);
+    }
     this.stopBroughtPluginCalls((call) => call.roomId === room.id && call.agentId === agent.profileId);
     const standIn = agentStandIn(room.id, agent.profileId);
     this.allowedHostForTurn.delete(standIn);
@@ -2182,6 +2308,7 @@ export class RoomService implements RoomRules, TurnListener {
   }
 
   private sendBroughtTask(personId: string, task: RoomBroughtTask) {
+    this.rememberBroughtTask(task.id, task.roomId, task.agentId, task.messageId);
     this.hub.sendToAgentsOf(personId, {
       type: "room.brought-task",
       personId,
@@ -2457,12 +2584,74 @@ export class RoomService implements RoomRules, TurnListener {
     this.hub.broadcast({ type: "people.listed", people: this.store.listPeople() });
   }
 
+  private rememberBroughtTask(taskId: string, roomId: string, agentId: string, messageId: string) {
+    this.recentBroughtTasks.delete(taskId);
+    this.recentBroughtTasks.set(taskId, { roomId, agentId, messageId });
+    if (this.recentBroughtTasks.size > MAX_RECENT_BROUGHT_TASKS) {
+      const oldest = this.recentBroughtTasks.keys().next().value;
+      if (oldest !== undefined) this.recentBroughtTasks.delete(oldest);
+    }
+  }
+
+  private rememberAnsweredFollowup(turnId: string) {
+    this.answeredBroughtFollowups.add(turnId);
+    if (this.answeredBroughtFollowups.size > MAX_ANSWERED_BROUGHT_FOLLOWUPS) {
+      const oldest = this.answeredBroughtFollowups.values().next().value;
+      if (oldest !== undefined) this.answeredBroughtFollowups.delete(oldest);
+    }
+  }
+
+  private messageIdForBroughtAfter(roomId: string, agentId: string, afterTaskId?: string): string | null {
+    if (afterTaskId) {
+      const live = this.store.findRoomBroughtTask(afterTaskId);
+      if (live && live.roomId === roomId && live.agentId === agentId) return live.messageId;
+      const recent = this.recentBroughtTasks.get(afterTaskId);
+      if (recent && recent.roomId === roomId && recent.agentId === agentId) return recent.messageId;
+    }
+    const latestAnswer = this.store
+      .listRoomMessages(roomId)
+      .findLast((message) => message.answers !== undefined && writtenByAgent(message.author) && message.author.profileId === agentId && !standsForNoTurn(message));
+    return latestAnswer?.answers ?? null;
+  }
+
+  private forgetRoomRuntimeState(roomId: string) {
+    const prefix = `${roomId}\n`;
+    for (const key of [...this.agentBackground.keys()]) {
+      if (key.startsWith(prefix)) this.agentBackground.delete(key);
+    }
+    for (const [turnId, active] of this.activeBroughtFollowups) {
+      if (active.roomId === roomId) this.activeBroughtFollowups.delete(turnId);
+    }
+    for (const [taskId, recent] of this.recentBroughtTasks) {
+      if (recent.roomId === roomId) this.recentBroughtTasks.delete(taskId);
+    }
+  }
+
+  private withBackground(room: Room): Room {
+    if (this.agentBackground.size === 0) return room;
+    let changed = false;
+    const agents = room.agents.map((agent) => {
+      const background = this.agentBackground.get(agentKey(room.id, agent.profileId));
+      if (!background) return agent;
+      changed = true;
+      return { ...agent, background };
+    });
+    return changed ? { ...room, agents } : room;
+  }
+
   private publish(roomId: string) {
-    const room = this.existingRoom(roomId);
+    const room = this.withBackground(this.existingRoom(roomId));
     this.hub.broadcast({ type: "room.upserted", room });
     return room;
   }
 }
+
+const MOST_BROUGHT_BACKGROUND_UPDATES_A_MINUTE = 60;
+const MAX_RECENT_BROUGHT_TASKS = 500;
+const MAX_ANSWERED_BROUGHT_FOLLOWUPS = 500;
+const agentKey = (roomId: string, profileId: string) => `${roomId}\n${profileId}`;
+const sameBackground = (a: RoomAgentBackground | undefined, b: RoomAgentBackground) =>
+  a !== undefined && a.messageId === b.messageId && a.count === b.count && a.since === b.since;
 
 /** Far longer than any model or effort an agent names, so that nothing longer is kept. */
 const LONGEST_MODEL_CHOICE = 200;

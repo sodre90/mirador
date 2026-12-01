@@ -1804,7 +1804,7 @@ export function startServer(services: HostServices) {
     const named = personName(shownAsWritten(name));
     if (readsAsMiradorsWords(named) || nameTaken(named, namesOthersGoBy(store, personId)) || !rooms.broughtAgentsFreeUnder(personId, named)) throw new HostProblemError({ code: "person-name-taken" });
     keepOwnProfile(personId, named, color);
-    if (store.forgetNameClashesOf(personId)) store.roomsOf(personId).forEach((room) => hub.broadcast({ type: "room.upserted", room }));
+    if (store.forgetNameClashesOf(personId)) store.roomsOf(personId).forEach((room) => rooms.publishRoom(room.id));
   }
 
   function keepOwnProfile(personId: string, name: string, color: Pastel | null) {
@@ -2881,6 +2881,15 @@ export function startServer(services: HostServices) {
         return rooms.broughtTaskAnswered(socket.data.personId, message.roomId, message.agentId, message.taskId, message.text, message.ended);
       case "room.brought-activity":
         if (socket.data.carriesAgents) return rooms.broughtActivity(socket.data.personId, message.roomId, message.agentId, message.taskId, message.phase, message.toolCalls);
+        throw new HostProblemError({ code: "room-agent-not-yours" });
+      case "room.brought-background":
+        if (socket.data.carriesAgents) return rooms.broughtBackground(socket.data.personId, message.roomId, message.agentId, message.count, message.since, message.afterTaskId);
+        throw new HostProblemError({ code: "room-agent-not-yours" });
+      case "room.brought-followup-started":
+        if (socket.data.carriesAgents) return rooms.broughtFollowupStarted(socket.data.personId, message.roomId, message.agentId, message.afterTaskId, message.turnId);
+        throw new HostProblemError({ code: "room-agent-not-yours" });
+      case "room.brought-followup-answered":
+        if (socket.data.carriesAgents) return rooms.broughtFollowupAnswered(socket.data.personId, message.roomId, message.agentId, message.afterTaskId, message.turnId, message.text, message.ended);
         throw new HostProblemError({ code: "room-agent-not-yours" });
       case "room.brought-step":
         if (socket.data.carriesAgents) return rooms.broughtStep(socket.data.personId, message.roomId, message.agentId, message.taskId, message.stepId, message.kind, message.delta, message.status);

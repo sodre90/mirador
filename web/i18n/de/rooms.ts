@@ -106,6 +106,10 @@ export const rooms: Messages["rooms"] = {
   tagMenu: "Agenten und Personen des Raums",
   working: (agent) => `${agent} arbeitet…`,
   waiting: (agent) => `${agent} antwortet nach seiner aktuellen Aufgabe.`,
+  waitingOnBackground: (agent, count) =>
+    count === 1 ? `${agent} wartet auf eine Hintergrundaufgabe…` : `${agent} wartet auf ${count} Hintergrundaufgaben…`,
+  activeWork: "Aktive Aufgaben",
+  activeWorkCount: (count) => counted(count, "aktive Aufgabe", "aktive Aufgaben"),
   waitsForSandbox: {
     setUp: (agent) => `${agent} wartet, bis die Sandbox des Raums eingerichtet ist…`,
     setUpStep: (agent, at, of, step) => `${agent} wartet, bis die Sandbox des Raums eingerichtet ist, Schritt ${at} von ${of}: ${step}`,
@@ -589,6 +593,7 @@ export const rooms: Messages["rooms"] = {
   peopleOfRoom: "Personen im Raum",
   isHere: "Gerade hier",
   agentWorking: "Arbeitet",
+  agentWaiting: "Wartet",
   vote: {
     chosenBy: (people) => `Gewählt von: ${people}`,
     otherAnswer: "Oder schreib eine andere Antwort…",

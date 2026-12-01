@@ -276,6 +276,8 @@ export interface TurnListener {
   turnLost?(conversationId: string, cutShortByCrash: boolean): void;
   /** Called when an event is appended to a conversation, e.g. to stream room-workspace brought agent steps. */
   eventAppended?(conversationId: string, event: ConversationEvent): void;
+  /** Called when a conversation's background jobs (`when_done`) or running background tasks (`asyncTasks`) change. */
+  backgroundChanged?(conversationId: string, background: { count: number; since: number } | null): void;
 }
 
 /** What the rooms decide for their agents' conversations: which permission requests go through, and what an agent that lost its session hears. */
@@ -651,7 +653,10 @@ export class ConversationService {
     const waitingAsksNewestLast = store.listCanvasItemsWithStatus("waiting").filter((item) => item.kind === "ask").sort((a, b) => a.createdAt - b.createdAt);
     this.asksWaitedOn = new Map(waitingAsksNewestLast.map((item) => [item.conversationId, pendingAsk(item)]));
     this.jobWaits = new JobWaits(store, {
-      changed: (conversationId) => this.republish(conversationId),
+      changed: (conversationId) => {
+        this.republish(conversationId);
+        this.notifyBackground(conversationId);
+      },
       ended: (conversationId, wait, end) => this.jobWaitEnded(conversationId, wait, end),
     });
     this.promptCacheKeepAlive = new PromptCacheKeepAlive(this.keepAliveHost(), config.keepWarmEveryMs, config.keepWarmForMs);
@@ -685,6 +690,20 @@ export class ConversationService {
   /** Whether the conversation's agent is in a turn now. */
   isAtWork(conversationId: string) {
     return this.runtimes.get(conversationId)?.running === true;
+  }
+
+  /** Active background jobs (`when_done`) and running Claude Code background tasks for this conversation, or null when none. */
+  backgroundOf(conversationId: string): { count: number; since: number } | null {
+    const waits = this.jobWaits.in(conversationId);
+    const tasks = this.asyncTasks.in(conversationId).filter(({ state }) => state === "running" || state === "paused");
+    const count = waits.length + tasks.length;
+    if (count === 0) return null;
+    const since = Math.min(...waits.map((wait) => wait.since), ...tasks.map((task) => task.since));
+    return { count, since };
+  }
+
+  private notifyBackground(conversationId: string) {
+    this.turnsHeard.backgroundChanged?.(conversationId, this.backgroundOf(conversationId));
   }
 
   get(conversationId: string): Conversation {
@@ -2113,6 +2132,7 @@ export class ConversationService {
     }
     this.stopDedicatedHarness(conversation.profileId, conversationId);
     this.jobWaits.forget(conversationId);
+    this.notifyBackground(conversationId);
     this.runtimes.delete(conversationId);
     this.statusOverrides.delete(conversationId);
     this.terminalActivity.delete(conversationId);
@@ -2965,15 +2985,24 @@ export class ConversationService {
     const sessionId = this.get(conversationId).acpSessionId;
     const stopped = harness && sessionId ? await harness.stopAsyncTask(sessionId, asyncTaskId) : false;
     // A stopped state is coming with the agent's own update, unless it has no task to stop and none is coming.
-    if (!stopped && this.asyncTasks.markUnstoppable(conversationId, asyncTaskId)) this.publish(this.get(conversationId));
+    if (!stopped && this.asyncTasks.markUnstoppable(conversationId, asyncTaskId)) {
+      this.publish(this.get(conversationId));
+      this.notifyBackground(conversationId);
+    }
   }
 
   dismissAsyncTask(conversationId: string, asyncTaskId: string) {
-    if (this.asyncTasks.dismiss(conversationId, asyncTaskId)) this.republish(conversationId);
+    if (this.asyncTasks.dismiss(conversationId, asyncTaskId)) {
+      this.republish(conversationId);
+      this.notifyBackground(conversationId);
+    }
   }
 
   clearFinishedAsyncTasks(conversationId: string) {
-    if (this.asyncTasks.clearFinished(conversationId)) this.republish(conversationId);
+    if (this.asyncTasks.clearFinished(conversationId)) {
+      this.republish(conversationId);
+      this.notifyBackground(conversationId);
+    }
   }
 
   /** The last part of the file a background task writes its output to; null when there is none to read. */
@@ -3486,6 +3515,7 @@ export class ConversationService {
     this.withdrawAsksOrphanedByRestart(stoppedTurns);
     this.jobWaits.startAll();
     this.store.listConversations().forEach(({ id, acpSessionId }) => {
+      if (this.backgroundOf(id)) this.notifyBackground(id);
       if (stoppedTurns.includes(id)) return void this.resumeStoppedTurn(id, acpSessionId).catch(() => {});
       this.broughtTasks.settleLost(id);
       const cutShort = this.turnsCutShortByCrash.has(id);
@@ -4407,7 +4437,10 @@ export class ConversationService {
     const asyncTaskUpdate = asyncTaskUpdateOf(update);
     if (asyncTaskUpdate) {
       // The panel state these carry goes with the conversation; they are no transcript line of their own, so they skip the events.
-      if (this.asyncTasks.apply(conversationId, asyncTaskUpdate)) this.publish(this.get(conversationId));
+      if (this.asyncTasks.apply(conversationId, asyncTaskUpdate)) {
+        this.publish(this.get(conversationId));
+        this.notifyBackground(conversationId);
+      }
       return;
     }
     if (update.sessionUpdate === "usage_update") {
@@ -5334,6 +5367,7 @@ export class ConversationService {
   private forgetAsyncTasks(conversationId: string) {
     if (this.asyncTasks.in(conversationId).length === 0) return;
     this.asyncTasks.forget(conversationId);
+    this.notifyBackground(conversationId);
     this.republish(conversationId);
   }
 

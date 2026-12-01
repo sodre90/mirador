@@ -186,7 +186,7 @@ async function giveHostsEnvironmentTo(page: Page, room: string, agent: string, g
   await settings.getByRole("button", { name: "Close" }).click();
 }
 
-const workingLine = (page: Page, agent: string) => page.locator(".room-timeline > .room-thread-line", { hasText: `${agent} is working…` });
+const workingLine = (page: Page, agent: string) => page.locator(".room-active-dock .room-thread-line", { hasText: `${agent} is working…` });
 
 test("a change made while an agent's session opens stops the turn when it gives the agent less, saying so in the room, and the next turn runs under it", async ({ page }) => {
   await signIn(page, host);

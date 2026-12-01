@@ -46,6 +46,19 @@ export const MOST_AGENTS_BROUGHT = 3;
 /** What the room calls a brought agent, in every language, as agents and tags read it: "Builder (Mia)". */
 export const broughtAgentName = (bringerName: string, agentName: string) => `${agentName} (${bringerName})`;
 
+/** How many background jobs or tasks an agent may report running in a room at once. */
+export const MOST_ROOM_BACKGROUND_JOBS = 50;
+
+/** Background jobs or tasks an agent is waiting on after its turn ended (e.g. `when_done` or Claude Code background tasks). */
+export interface RoomAgentBackground {
+  /** The room message whose thread this background work belongs to, when known. */
+  messageId: string | null;
+  /** How many background jobs/tasks are still running (at least 1). */
+  count: number;
+  /** Earliest start timestamp (ms since epoch) among those background jobs/tasks. */
+  since: number;
+}
+
 /**
  * An agent of a room, by its profile, and the conversation it works on the room's tasks in, made the first time it is
  * tagged; or one a person brought, by an id this machine gave it, which works on another machine and has no conversation here.
@@ -55,6 +68,8 @@ export interface RoomAgent extends RoomAgentModel {
   conversationId: string | null;
   /** The room message the agent's turn under way answers; null while it takes no turn. */
   answering: string | null;
+  /** Background jobs/tasks this agent is waiting on (runtime state, omitted when none). */
+  background?: RoomAgentBackground;
   /** Which of its profile's environment values it gets, where the owner chose otherwise than the default; for the owner's eyes. */
   variables: VariablesChosen;
   /** Whether it gets all of the host's environment rather than the basics and what its kind reads to run; for the owner's eyes. */
@@ -445,12 +460,14 @@ export function firstReachingTheAgent(timeline: RoomTimeline, thread: RoomThread
   return askedInThread(timeline, thread).find((message) => message.id === answering || answered(message));
 }
 
-/** A message an agent has to answer, in the thread it belongs to. */
+/** A message an agent has to answer, or is waiting on background work for, in the thread it belongs to. */
 export interface WorkPending {
   message: RoomMessage;
   thread: RoomThread;
   /** The agent that has to answer `message`: the thread's agent, or one tagged inside a human thread. */
   profileId: string;
+  /** Present when the turn finished and the agent is waiting on background jobs/tasks in this thread. */
+  background?: RoomAgentBackground;
 }
 
 const answerKey = (messageId: string, profileId: string) => `${messageId} ${profileId}`;
@@ -474,21 +491,36 @@ export function unanswered({ messages, threads }: RoomTimeline): WorkPending[] {
 }
 
 /**
- * What agents have to answer: first the messages a turn under way answers again, going on from an answer its agent gave
- * there, as after a question, then those still unanswered.
+ * What agents have to answer or are waiting on in the background: first the messages a turn under way answers again,
+ * going on from an answer its agent gave there, as after a question, then those still unanswered, and finally threads
+ * where an agent's turn ended while background jobs or tasks are still running.
  */
 export function workPending(timeline: RoomTimeline, agents: RoomAgent[]): WorkPending[] {
   const { messages, threads } = timeline;
   const answeredBy = (message: RoomMessage, profileId: string) => messages.some(({ answers, author }) => answers === message.id && writtenByAgent(author) && author.profileId === profileId);
+  const threadFor = (message: RoomMessage, profileId: string) =>
+    isFollowUp(message)
+      ? threads.find(({ id }) => id === message.threadId)
+      : threads.find((asked) => asked.messageId === message.id && asked.profileId === profileId);
   const goingOn = agents.flatMap(({ profileId, answering }) => {
     const message = messages.find(({ id }) => id === answering);
     if (!message || !answeredBy(message, profileId)) return [];
-    const thread = isFollowUp(message)
-      ? threads.find(({ id }) => id === message.threadId)
-      : threads.find((asked) => asked.messageId === message.id && asked.profileId === profileId);
+    const thread = threadFor(message, profileId);
     return thread ? [{ message, thread, profileId }] : [];
   });
-  return [...goingOn, ...unanswered(timeline)];
+  const waiting = unanswered(timeline);
+  const activeKeys = new Set([...goingOn, ...waiting].map(({ thread, profileId }) => `${thread.id} ${profileId}`));
+  const inBackground = agents.flatMap(({ profileId, background }) => {
+    if (!background || background.count <= 0) return [];
+    const latestAnswer = messages.findLast((message) => message.answers !== undefined && writtenByAgent(message.author) && message.author.profileId === profileId && !standsForNoTurn(message));
+    const message =
+      (background.messageId !== null ? messages.find(({ id }) => id === background.messageId) : undefined) ??
+      (latestAnswer?.answers !== undefined ? messages.find(({ id }) => id === latestAnswer.answers) : undefined);
+    const thread = message ? threadFor(message, profileId) : undefined;
+    if (!message || !thread || activeKeys.has(`${thread.id} ${profileId}`)) return [];
+    return [{ message, thread, profileId, background }];
+  });
+  return [...goingOn, ...waiting, ...inBackground];
 }
 
 const roomMessageReaching = ({ event }: StoredEvent) => (event.type === "user-message" ? event.roomMessageId : undefined);

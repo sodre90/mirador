@@ -50,7 +50,7 @@ import {
   type WorkspaceCall,
   type WorkspaceCallResult,
 } from "../shared/room-workspace.ts";
-import { broughtTaskPrompt, isRoomAuthorRole, isRoomRole, MOST_AGENTS_BROUGHT, ROOM_MESSAGE_MOST_CHARACTERS, type BroughtAnswerEnd, type FramedAuthor } from "../shared/rooms.ts";
+import { broughtTaskPrompt, isRoomAuthorRole, isRoomRole, MOST_AGENTS_BROUGHT, MOST_ROOM_BACKGROUND_JOBS, ROOM_MESSAGE_MOST_CHARACTERS, type BroughtAnswerEnd, type FramedAuthor } from "../shared/rooms.ts";
 import { roomTaskNotificationText } from "../shared/system-notifications.ts";
 import { isInformational } from "../shared/timeline.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
@@ -160,6 +160,7 @@ export interface BroughtSessions {
   heldTasksChanged(conversationId: string): void;
   dropQueuedBroughtTasks(conversationId: string, taskIds: string[]): void;
   broughtTasksInHand(conversationId: string): string[];
+  backgroundOf?(conversationId: string): { count: number; since: number } | null;
 }
 
 type Said = Record<string, unknown>;
@@ -242,6 +243,10 @@ export class BroughtAgents {
   private readonly turnsOnTasks = new Map<string, { taskId: string; since: number }>();
   private readonly turnActivities = new Map<string, BroughtTurnActivity>();
   private readonly pendingSharingSync = new Set<string>();
+  /** A resumed follow-up turn (e.g. after `when_done`) currently running on a brought-agent conversation. */
+  private readonly followupTurns = new Map<string, { turnId: string; turnSeq: number; afterTaskId: string; broughtId: string; since: number }>();
+  /** Resumed follow-up answers waiting for the room machine's socket to reopen. */
+  private readonly pendingFollowupAnswers = new Map<string, { machineId: string; roomId: string; agentId: string; afterTaskId: string; turnId: string; text: string; ended: BroughtAnswerEnd | null }>();
   private readonly workspaceCalls = new Map<string, WorkspaceCallUnderWay>();
   private readonly openSteps = new Map<string, OpenBroughtStep>();
   private readonly pluginCalls = new Map<string, PluginCallUnderWay>();
@@ -401,7 +406,7 @@ export class BroughtAgents {
     this.broughtInto(machineId, roomId).forEach(({ id }) => this.takeOut(id));
   }
 
-  /** The socket to the machine opened: it is told this host takes the tasks of the owner's agents there. */
+  /** The socket to the machine opened: it is told this host takes the tasks of the owner's agents there, plus any background waits or resumed turns. */
   connected(machineId: string) {
     this.machines.send(machineId, { type: "room.brought-agents-here" });
     for (const broughtId of [...this.pendingSharingSync]) {
@@ -411,6 +416,41 @@ export class BroughtAgents {
         this.pendingSharingSync.delete(broughtId);
       }
     }
+    for (const [turnId, pending] of this.pendingFollowupAnswers) {
+      if (pending.machineId !== machineId) continue;
+      if (this.machines.send(machineId, { type: "room.brought-followup-answered", roomId: pending.roomId, agentId: pending.agentId, afterTaskId: pending.afterTaskId, turnId: pending.turnId, text: pending.text, ended: pending.ended })) {
+        this.pendingFollowupAnswers.delete(turnId);
+      }
+    }
+    for (const brought of this.store.listBroughtAgents()) {
+      if (brought.machineId !== machineId || !brought.agentId || !brought.conversationId) continue;
+      const followup = this.followupTurns.get(brought.conversationId);
+      if (followup) {
+        this.machines.send(machineId, { type: "room.brought-followup-started", roomId: brought.roomId, agentId: brought.agentId, afterTaskId: followup.afterTaskId, turnId: followup.turnId });
+      }
+      const background = this.sessions.backgroundOf?.(brought.conversationId);
+      if (background) this.sendBackground(brought, background);
+    }
+  }
+
+  /** Reports changes in a brought agent's background jobs (`when_done`) or Claude Code background tasks (`asyncTasks`) to its room host. */
+  backgroundChanged(conversationId: string, background: { count: number; since: number } | null) {
+    const brought = this.store.listBroughtAgents().find((each) => each.conversationId === conversationId && each.agentId !== null);
+    if (!brought?.agentId) return;
+    this.sendBackground(brought, background);
+  }
+
+  private sendBackground(brought: BroughtAgentHere, background: { count: number; since: number } | null) {
+    if (!brought.agentId || !brought.conversationId) return;
+    const afterTaskId = background ? this.latestRoomTaskId(brought.conversationId) : undefined;
+    this.machines.send(brought.machineId, {
+      type: "room.brought-background",
+      roomId: brought.roomId,
+      agentId: brought.agentId,
+      count: background ? Math.min(background.count, MOST_ROOM_BACKGROUND_JOBS) : 0,
+      since: background ? background.since : null,
+      ...(afterTaskId && { afterTaskId }),
+    });
   }
 
   /** The socket to the machine closed, so what it would have answered is not coming. */
@@ -448,6 +488,9 @@ export class BroughtAgents {
     }
     this.endWorkspaceCalls((call) => call.machineId === machineId, OUT_OF_THE_ROOM);
     this.endPluginCalls((call) => call.machineId === machineId, OUT_OF_THE_ROOM);
+    for (const [turnId, pending] of this.pendingFollowupAnswers) {
+      if (pending.machineId === machineId) this.pendingFollowupAnswers.delete(turnId);
+    }
     const here = this.store.listBroughtAgents().filter((brought) => brought.machineId === machineId);
     here.forEach((brought) => this.forget(brought));
     if (here.length === 0) this.changed();
@@ -607,7 +650,10 @@ export class BroughtAgents {
     const turn = this.turnsOnTasks.get(conversationId);
     const task = turn && this.store.findBroughtTaskById(turn.taskId);
     const brought = task?.state === "sent" ? this.store.findBroughtAgentHere(task.broughtId) : undefined;
-    return brought?.agentId && task ? { brought, task } : null;
+    if (brought?.agentId && task) return { brought, task };
+    const followup = this.followupTurns.get(conversationId);
+    const followupBrought = followup ? this.store.findBroughtAgentHere(followup.broughtId) : undefined;
+    return followupBrought?.agentId && followup ? { brought: followupBrought, task: { taskId: followup.turnId } } : null;
   }
 
   /** What a machine joined as a person said: whether it let an agent in, a task for one, how a call in its workspace came out, and its rooms with the agents still in them. */
@@ -640,10 +686,28 @@ export class BroughtAgents {
     this.dropOpenSteps((step) => step.conversationId === conversationId);
     this.turnActivities.delete(conversationId);
     const task = this.taskStarting(conversationId, turnSeq);
-    if (!task) return;
-    this.turnsOnTasks.set(conversationId, { taskId: task.id, since: this.now() });
+    if (task) {
+      this.followupTurns.delete(conversationId);
+      this.turnsOnTasks.set(conversationId, { taskId: task.id, since: this.now() });
+      this.turnActivities.set(conversationId, {
+        taskId: task.taskId,
+        phase: "thinking",
+        toolCalls: 0,
+        seenTools: new Set(),
+        openTools: new Set(),
+        openPermissions: new Set(),
+        toolSteps: new Map(),
+        lastSent: null,
+      });
+      this.tellStarted(task);
+      return;
+    }
+    const followup = this.followupStarting(conversationId, turnSeq);
+    if (!followup) return;
+    const turnId = crypto.randomUUID();
+    this.followupTurns.set(conversationId, { turnId, turnSeq, afterTaskId: followup.afterTaskId, broughtId: followup.brought.id, since: this.now() });
     this.turnActivities.set(conversationId, {
-      taskId: task.taskId,
+      taskId: turnId,
       phase: "thinking",
       toolCalls: 0,
       seenTools: new Set(),
@@ -652,7 +716,15 @@ export class BroughtAgents {
       toolSteps: new Map(),
       lastSent: null,
     });
-    this.tellStarted(task);
+    if (followup.brought.agentId) {
+      this.machines.send(followup.brought.machineId, {
+        type: "room.brought-followup-started",
+        roomId: followup.brought.roomId,
+        agentId: followup.brought.agentId,
+        afterTaskId: followup.afterTaskId,
+        turnId,
+      });
+    }
   }
 
   /**
@@ -758,12 +830,32 @@ export class BroughtAgents {
     this.closeOpenStep(conversationId);
     this.turnsOnTasks.delete(conversationId);
     this.turnActivities.delete(conversationId);
+    const followup = this.followupTurns.get(conversationId);
+    if (followup?.turnSeq === turnSeq) this.followupTurns.delete(conversationId);
     this.stopWorkspaceCalls((call) => call.conversationId === conversationId);
     this.stopPluginCalls((call) => call.conversationId === conversationId);
     const task = this.taskStarting(conversationId, turnSeq);
-    if (!task) return;
+    if (task) {
+      const { text, ended } = answerOf(this.store.listEventsFrom(conversationId, turnSeq));
+      this.finish(task, text, ended);
+      return;
+    }
+    if (followup?.turnSeq !== turnSeq) return;
+    const brought = this.store.findBroughtAgentHere(followup.broughtId);
+    if (!brought?.agentId) return;
     const { text, ended } = answerOf(this.store.listEventsFrom(conversationId, turnSeq));
-    this.finish(task, text, ended);
+    const message = {
+      type: "room.brought-followup-answered" as const,
+      roomId: brought.roomId,
+      agentId: brought.agentId,
+      afterTaskId: followup.afterTaskId,
+      turnId: followup.turnId,
+      text,
+      ended,
+    };
+    if (!this.machines.send(brought.machineId, message)) {
+      this.pendingFollowupAnswers.set(followup.turnId, { machineId: brought.machineId, roomId: brought.roomId, agentId: brought.agentId, afterTaskId: followup.afterTaskId, turnId: followup.turnId, text, ended });
+    }
   }
 
   private turnActivityOf(conversationId: string, taskId: string): BroughtTurnActivity {
@@ -877,6 +969,25 @@ export class BroughtAgents {
     const [first] = this.store.listEventsFrom(conversationId, turnSeq);
     const taskId = first?.seq === turnSeq && first.event.type === "user-message" ? first.event.broughtTaskId : undefined;
     return taskId === undefined ? undefined : this.store.findBroughtTaskById(taskId);
+  }
+
+  /** A script-resumed turn (e.g. from `when_done`) on a brought agent's conversation, tied back to its latest room task. */
+  private followupStarting(conversationId: string, turnSeq: number) {
+    const brought = this.store.listBroughtAgents().find((each) => each.conversationId === conversationId && each.agentId !== null);
+    if (!brought) return undefined;
+    const [first] = this.store.listEventsFrom(conversationId, turnSeq);
+    if (first?.seq !== turnSeq || first.event.type !== "user-message" || !first.event.fromScript || first.event.broughtTaskId !== undefined) return undefined;
+    const afterTaskId = this.latestRoomTaskId(conversationId, turnSeq);
+    return afterTaskId ? { brought, afterTaskId } : undefined;
+  }
+
+  /** The room-side `taskId` of the most recent brought task sent to this conversation (at or before `beforeSeq` when given). */
+  private latestRoomTaskId(conversationId: string, beforeSeq?: number): string | undefined {
+    const last = this.store
+      .listEventsOfTypes(conversationId, ["user-message"])
+      .findLast(({ seq, event }) => (beforeSeq === undefined || seq < beforeSeq) && event.type === "user-message" && event.broughtTaskId !== undefined);
+    const localTaskId = last?.event.type === "user-message" ? last.event.broughtTaskId : undefined;
+    return localTaskId === undefined ? undefined : this.store.findBroughtTaskById(localTaskId)?.taskId;
   }
 
   private agentLetIn(machineId: string, said: Said) {
@@ -1222,8 +1333,13 @@ export class BroughtAgents {
     }
     if (brought.conversationId) {
       const workspaceId = this.store.findConversation(brought.conversationId)?.workspaceId;
-      const hadRunningTurn = this.turnsOnTasks.delete(brought.conversationId);
+      const hadRunningTurn = this.turnsOnTasks.delete(brought.conversationId) || this.followupTurns.delete(brought.conversationId);
       this.turnActivities.delete(brought.conversationId);
+      for (const [turnId, pending] of this.pendingFollowupAnswers) {
+        if (pending.machineId === brought.machineId && pending.roomId === brought.roomId && pending.agentId === brought.agentId) {
+          this.pendingFollowupAnswers.delete(turnId);
+        }
+      }
       this.sessions.dropQueuedBroughtTasks(brought.conversationId, unanswered);
       this.canvas?.withdrawWaitingAsks(brought.conversationId);
       if (hadRunningTurn || this.sessions.broughtTasksInHand(brought.conversationId).length > 0) {

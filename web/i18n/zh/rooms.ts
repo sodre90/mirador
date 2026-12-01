@@ -105,6 +105,10 @@ export const rooms: Messages["rooms"] = {
   tagMenu: "房间的 Agent 和成员",
   working: (agent) => `${agent} 正在工作…`,
   waiting: (agent) => `${agent} 会在当前任务之后回答。`,
+  waitingOnBackground: (agent, count) =>
+    count === 1 ? `${agent} 正在等待一项后台任务…` : `${agent} 正在等待 ${count} 项后台任务…`,
+  activeWork: "进行中的任务",
+  activeWorkCount: (count) => `${count} 项进行中的任务`,
   waitsForSandbox: {
     setUp: (agent) => `${agent} 正在等待房间的沙箱准备好…`,
     setUpStep: (agent, at, of, step) => `${agent} 正在等待房间的沙箱准备好，第 ${at} 步，共 ${of} 步：${step}`,
@@ -577,6 +581,7 @@ export const rooms: Messages["rooms"] = {
   peopleOfRoom: "房间里的人",
   isHere: "当前在场",
   agentWorking: "工作中",
+  agentWaiting: "等待中",
   vote: {
     chosenBy: (people) => `选择者：${people}`,
     otherAnswer: "或者写下其他答案…",

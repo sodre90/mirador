@@ -520,6 +520,10 @@ conversations.hearTurnsWith({
   },
   turnLost: (conversationId, cutShortByCrash) => rooms.settleLost(conversationId, cutShortByCrash),
   eventAppended: (conversationId, event) => broughtAgents.eventAppended(conversationId, event),
+  backgroundChanged: (conversationId, background) => {
+    rooms.backgroundChanged(conversationId, background);
+    broughtAgents.backgroundChanged(conversationId, background);
+  },
 });
 const relays = new MachineRelays(
   store,

@@ -1057,3 +1057,75 @@ describe("defaultBroughtProfileId", () => {
     expect(defaultBroughtProfileId([])).toBe("");
   });
 });
+
+describe("brought agent background waits and resumed turns", () => {
+  const says = (text: string): ConversationEvent => ({ type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } satisfies SessionUpdate });
+
+  test("forwards background job counts and script-resumed follow-up turns, and flushes answers once reconnected", async () => {
+    const mirador = miasMirador();
+    const agent = await mirador.bringCoder("any-time");
+    mirador.task("t1");
+    const conversationId = agent.conversationId!;
+    const localTaskId = mirador.prompts[0]!.broughtTaskId;
+    const firstTurnSeq = mirador.store.appendEvent(conversationId, { type: "user-message", text: "load data", broughtTaskId: localTaskId }).seq;
+    mirador.brought.turnStarted(conversationId, firstTurnSeq);
+    mirador.store.appendEvent(conversationId, says("Upload running."));
+    mirador.store.appendEvent(conversationId, { type: "turn-end", stopReason: "end_turn" });
+    mirador.brought.turnEnded(conversationId, firstTurnSeq);
+
+    // Background job wait is reported with the room task id.
+    mirador.brought.backgroundChanged(conversationId, { count: 1, since: 1_700_000_000_000 });
+    expect(mirador.sentToAnn("room.brought-background").at(-1)).toEqual({
+      type: "room.brought-background",
+      roomId: "r1",
+      agentId: "a1",
+      count: 1,
+      since: 1_700_000_000_000,
+      afterTaskId: "t1",
+    });
+
+    // When the background wait ends, a fromScript turn resumes and notifies the room.
+    mirador.brought.backgroundChanged(conversationId, null);
+    expect(mirador.sentToAnn("room.brought-background").at(-1)).toEqual({
+      type: "room.brought-background",
+      roomId: "r1",
+      agentId: "a1",
+      count: 0,
+      since: null,
+    });
+
+    const resumedSeq = mirador.store.appendEvent(conversationId, { type: "user-message", text: "Upload finished; count rows.", fromScript: true }).seq;
+    mirador.brought.turnStarted(conversationId, resumedSeq);
+    const started = mirador.sentToAnn("room.brought-followup-started").at(-1);
+    expect(started).toMatchObject({ type: "room.brought-followup-started", roomId: "r1", agentId: "a1", afterTaskId: "t1" });
+
+    // Even if disconnected when the resumed turn finishes, reconnecting flushes the answer.
+    mirador.link.open = false;
+    mirador.store.appendEvent(conversationId, says("Counted 100,000 rows."));
+    mirador.store.appendEvent(conversationId, { type: "turn-end", stopReason: "end_turn" });
+    mirador.brought.turnEnded(conversationId, resumedSeq);
+    expect(mirador.sentToAnn("room.brought-followup-answered")).toHaveLength(0);
+
+    mirador.link.open = true;
+    mirador.brought.connected("ann");
+    expect(mirador.sentToAnn("room.brought-followup-answered")).toEqual([
+      {
+        type: "room.brought-followup-answered",
+        roomId: "r1",
+        agentId: "a1",
+        afterTaskId: "t1",
+        turnId: started!.turnId,
+        text: "Counted 100,000 rows.",
+        ended: null,
+      },
+    ]);
+
+    // A manual turn (without fromScript) does not post back to the room.
+    const manualSeq = mirador.store.appendEvent(conversationId, { type: "user-message", text: "private note" }).seq;
+    mirador.brought.turnStarted(conversationId, manualSeq);
+    mirador.store.appendEvent(conversationId, says("private reply"));
+    mirador.store.appendEvent(conversationId, { type: "turn-end", stopReason: "end_turn" });
+    mirador.brought.turnEnded(conversationId, manualSeq);
+    expect(mirador.sentToAnn("room.brought-followup-answered")).toHaveLength(1);
+  });
+});

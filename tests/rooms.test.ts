@@ -2459,3 +2459,43 @@ describe("human-created threads", () => {
     expect(problemCode(() => rooms.write(room.id, ownerId, "both", [], humanThread.id, undefined, root.id))).toBe("room-message-misaddressed");
   });
 });
+
+describe("room agent background jobs and tasks", () => {
+  test("surfaces own-agent background waits in rooms.list(), room.upserted, and workPending without duplicating an active turn on the same thread", () => {
+    const { rooms, room, ownerId, answer, conversationOf } = machineWithRooms();
+    const first = rooms.write(room.id, ownerId, "@Builder load datasets", ["p1"], null);
+    const builderId = conversationOf("p1");
+    answer(builderId, "Upload started; I'll report row counts when it finishes.");
+
+    expect(workPending(rooms.timeline(room.id), rooms.list()[0]!.agents)).toEqual([]);
+
+    rooms.backgroundChanged(builderId, { count: 2, since: 1_700_000_000_000 });
+    const listed = rooms.list().find(({ id }) => id === room.id)!;
+    expect(listed.agents.find(({ profileId }) => profileId === "p1")?.background).toEqual({
+      messageId: first.id,
+      count: 2,
+      since: 1_700_000_000_000,
+    });
+    const pendingWithBg = workPending(rooms.timeline(room.id), listed.agents);
+    expect(pendingWithBg).toHaveLength(1);
+    expect(pendingWithBg[0]).toMatchObject({
+      message: first,
+      profileId: "p1",
+      background: { messageId: first.id, count: 2, since: 1_700_000_000_000 },
+    });
+
+    // While a new turn is active in a different thread, both the active turn and the background wait appear.
+    const second = rooms.write(room.id, ownerId, "@Builder quick check", ["p1"], null);
+    const bothPending = workPending(rooms.timeline(room.id), rooms.list().find(({ id }) => id === room.id)!.agents);
+    expect(bothPending.map(({ message, background }) => [message.id, background?.count ?? null])).toEqual([
+      [second.id, null],
+      [first.id, 2],
+    ]);
+
+    // Clearing the background wait removes it from rooms.list() and workPending().
+    answer(builderId, "All good.");
+    rooms.backgroundChanged(builderId, null);
+    expect(rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === "p1")?.background).toBeUndefined();
+    expect(workPending(rooms.timeline(room.id), rooms.list().find(({ id }) => id === room.id)!.agents)).toEqual([]);
+  });
+});

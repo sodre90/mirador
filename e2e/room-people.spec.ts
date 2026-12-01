@@ -140,7 +140,7 @@ test("a person the owner lets into a room sees only that room on their own brows
 
   await test.step("Mia's thread of a task says the agent is working while it is, as the room does, and shows its answer once it comes", async () => {
     await tagBuilder(page, `WAIT ${builderMayAnswer()} SAY Checked for Mia`);
-    const working = miaPage.locator(".room-timeline > .room-thread-line", { hasText: "Builder is working…" });
+    const working = miaPage.locator(".room-active-dock .room-thread-line", { hasText: "Builder is working…" });
     await working.getByRole("button", { name: "Open thread" }).click();
     const thread = miaPage.getByRole("complementary", { name: "Thread of Builder" });
     await expect(thread.locator(".working")).toHaveText("Builder is working…");

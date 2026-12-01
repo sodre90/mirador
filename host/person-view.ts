@@ -45,10 +45,11 @@ const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, m
   id,
   name,
   workspaceId: "",
-  agents: agents.map(({ profileId, conversationId, answering, brought }) => ({
+  agents: agents.map(({ profileId, conversationId, answering, background, brought }) => ({
     profileId,
     conversationId: conversationId === null ? null : conversationStandIn(id, profileId, conversationId),
     answering,
+    ...(background && { background }),
     ...PROFILES_MODEL,
     variables: {},
     wholeHostEnvironment: false,
@@ -424,8 +425,9 @@ export function personView(
     return { here: here.filter((personId) => seen.has(personId)), writing: writing.filter(({ personId, threadId }) => seen.has(personId) && inTheRoom(threadId)) };
   };
 
-  const snapshotFor = ({ hostRunId, roomApprovals, roomTasksWaiting, roomWorkspaceWaiting, conversations, installedApps, openApps, canvasViews, gifSearch }: Snapshot, socket: SocketData): Snapshot => {
-    const rooms = store.roomsOf(socket.personId);
+  const snapshotFor = ({ hostRunId, rooms: snapshotRooms, roomApprovals, roomTasksWaiting, roomWorkspaceWaiting, conversations, installedApps, openApps, canvasViews, gifSearch }: Snapshot, socket: SocketData): Snapshot => {
+    const snapshotRoomsById = new Map(snapshotRooms.map((room) => [room.id, room]));
+    const rooms = store.roomsOf(socket.personId).map((room) => snapshotRoomsById.get(room.id) ?? room);
     rooms.forEach(({ id }) => socket.roomsShown.add(id));
     socket.agentConversationsShown.clear();
     const conversationsNews = rooms.flatMap((room) => watchedConversationsNews(room, socket, conversations));

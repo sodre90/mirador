@@ -173,7 +173,7 @@ test("turned on, the sandbox is set up on this Mac with its progress shown, in t
   await test.step("while the image builds, the room's line says its agent waits for the sandbox's setup and how far it got, until it works", async () => {
     const turnMayEnd = join(host.root, "set-up-turn-may-end");
     await tag(page, "Sandboxed", "Builder", `WAIT ${turnMayEnd} SAY Set up.`);
-    const workLine = page.locator(".room-timeline > .room-thread-line > span");
+    const workLine = page.locator(".room-active-dock .room-thread-line > span");
     await expect(workLine).toHaveText("Builder waits for the room's sandbox to be set up, step 2 of 6: Build Mirador's base image");
     writeFileSync(buildHeldBy(), "");
     await expect(workLine).toHaveText("Builder is working…");

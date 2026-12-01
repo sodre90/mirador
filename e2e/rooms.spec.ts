@@ -299,7 +299,7 @@ test("while an agent works in a room thread, the room shows its live progress in
     await composer.pressSequentially(`check Tomi's clusters HOLDTOOL Check_clusters ${holdFile} SAY All green`);
     await composer.press("Enter");
 
-    const workingRow = page.locator(".room-timeline > .room-thread-line");
+    const workingRow = page.locator(".room-active-dock .room-thread-line");
     await expect(workingRow.locator("> span")).toHaveText("Checker is working…");
     await expect(workingRow.locator(".room-working-progress")).toHaveText("Check clusters · 2 tool calls");
     await expect(workingRow.locator(".room-thread-count")).toHaveText("1 message");
@@ -307,7 +307,7 @@ test("while an agent works in a room thread, the room shows its live progress in
     await expect(page.locator(".room-header .room-threads-button")).toHaveText("Threads (1 active)");
   });
 
-  await test.step("once another message arrives, the prompt gets an inline active thread chip and the bottom working row names the task", async () => {
+  await test.step("once another message arrives, the prompt gets an inline active thread chip and the pinned dock names the task", async () => {
     await composer.fill("Meanwhile in the room");
     await composer.press("Enter");
 
@@ -318,7 +318,7 @@ test("while an agent works in a room thread, the room shows its live progress in
     await expect(inlineChip).toContainText("Check clusters · 2 tool calls");
     await expect(inlineChip).toContainText("1 message");
 
-    const workingRow = page.locator(".room-timeline > .room-thread-line");
+    const workingRow = page.locator(".room-active-dock .room-thread-line");
     await expect(workingRow.locator(".room-working-task")).toContainText("check Tomi's clusters");
 
     await inlineChip.click();

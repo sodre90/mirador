@@ -44,7 +44,7 @@ const roomStrip = (page: Page) => page.locator(".room-timeline ~ .room-approvals
 const threadStrip = (page: Page, agent: string) => thread(page, agent).locator(".room-approvals");
 const subjectOf = (strip: Locator) => strip.locator(".room-approval-subject");
 const detailOf = (strip: Locator) => strip.locator(".room-approval-detail");
-const workingLine = (page: Page, text: string) => page.locator(".room-timeline > .room-thread-line", { hasText: text });
+const workingLine = (page: Page, text: string) => page.locator(".room-active-dock .room-thread-line", { hasText: text });
 const answer = (strip: Locator, button: "Allow" | "Allow for this task" | "Deny") => strip.getByRole("button", { name: button, exact: true }).click();
 
 const openNewRoom = (page: Page, room: string, agents: string[], preset?: string) => createRoom(page, room, agents, { preset });

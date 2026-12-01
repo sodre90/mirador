@@ -218,7 +218,18 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
     const collabSocket = socketData("page", { deviceId: "d1", personId: "collab", isOwner: false });
     const memberSocket = socketData("page", { deviceId: "d2", personId: "member", isOwner: false });
     const [seenByCollab] = view({ type: "conversation.upserted", conversation }, collabSocket);
-    expect(seenByCollab).toMatchObject({ type: "conversation.upserted", conversation: { activity: { kind: "tool", title: "Shell command", toolCalls: 3 } } });
+    expect(seenByCollab).toMatchObject({ type: "conversation.upserted", conversation: { activity: { kind: "tool", title: "Shell command", toolCalls: 3 }, jobWaits: [], asyncTasks: [] } });
     expect(view({ type: "conversation.upserted", conversation }, memberSocket)).toEqual([]);
+
+    // Runtime background job summary on RoomAgent reaches members too without leaking host jobWaits or asyncTasks.
+    const roomWithBackground = {
+      ...room,
+      agents: [{ ...room.agents[0]!, background: { messageId: "m1", count: 2, since: 1234 } }],
+    };
+    const seenRoomUpdate = view({ type: "room.upserted", room: roomWithBackground }, memberSocket).find((message) => message.type === "room.upserted");
+    expect(seenRoomUpdate).toMatchObject({
+      type: "room.upserted",
+      room: { agents: [{ profileId: "p1", background: { messageId: "m1", count: 2, since: 1234 } }] },
+    });
   });
 });

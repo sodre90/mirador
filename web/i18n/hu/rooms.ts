@@ -105,6 +105,10 @@ export const rooms: Messages["rooms"] = {
   tagMenu: "A szoba ágensei és emberei",
   working: (agent) => `${agent} dolgozik…`,
   waiting: (agent) => `${agent} a mostani feladata után válaszol.`,
+  waitingOnBackground: (agent, count) =>
+    count === 1 ? `${agent} háttérfeladatra vár…` : `${agent} ${count} háttérfeladatra vár…`,
+  activeWork: "Aktív feladatok",
+  activeWorkCount: (count) => `${count} aktív feladat`,
   waitsForSandbox: {
     setUp: (agent) => `${agent} a szoba sandboxának előkészítésére vár…`,
     setUpStep: (agent, at, of, step) => `${agent} a szoba sandboxának előkészítésére vár (${at}/${of}): ${step}`,
@@ -588,6 +592,7 @@ export const rooms: Messages["rooms"] = {
   peopleOfRoom: "A szoba emberei",
   isHere: "Most itt van",
   agentWorking: "Dolgozik",
+  agentWaiting: "Várakozik",
   vote: {
     chosenBy: (people) => `Választók: ${people}`,
     otherAnswer: "Vagy írj másik választ…",

@@ -40,6 +40,7 @@ import {
   writtenByAgent,
   type BroughtAgent,
   type Room,
+  type RoomAgentBackground,
   type RoomAgentModel,
   type RoomApproval,
   type RoomAuthor,
@@ -124,6 +125,8 @@ interface RoomAgentShown {
   conversation: Conversation | undefined;
   /** The room message the agent's turn under way answers. */
   answering: string | null;
+  /** Background jobs/tasks this agent is waiting on. */
+  background?: RoomAgentBackground;
   /** Chosen for the agent in this room; only the owner is told. */
   model: RoomAgentModel;
 }
@@ -425,6 +428,7 @@ function ThreadLink({
   text,
   active = false,
   waiting = false,
+  waitingBackground = false,
   progress,
   startedAt = null,
   taskSnippet,
@@ -436,6 +440,7 @@ function ThreadLink({
   text?: string;
   active?: boolean;
   waiting?: boolean;
+  waitingBackground?: boolean;
   progress?: string | null;
   startedAt?: number | null;
   taskSnippet?: string;
@@ -444,11 +449,13 @@ function ThreadLink({
   onOpen: () => void;
   onOpenWork?: () => void;
 }) {
+  const highlighted = active || waitingBackground;
+  const statusClass = active ? "room-working-status" : waitingBackground ? "room-working-status is-background" : undefined;
   return (
-    <div className={`room-thread-line${active ? " room-working-line" : ""}${waiting ? " is-waiting" : ""}${isOpen ? " is-open" : ""}`}>
-      {text && <span className={active ? "room-working-status" : undefined}>{text}</span>}
+    <div className={`room-thread-line${highlighted ? " room-working-line" : ""}${waiting ? " is-waiting" : ""}${waitingBackground && !active ? " is-background" : ""}${isOpen ? " is-open" : ""}`}>
+      {text && <span className={statusClass}>{text}</span>}
       {progress && <div className="room-working-progress">{progress}</div>}
-      {active && startedAt !== null && <ElapsedSince since={startedAt} />}
+      {(active || waitingBackground) && startedAt !== null && <ElapsedSince since={startedAt} />}
       {taskSnippet && <div className="room-working-task">“{taskSnippet}”</div>}
       <button type="button" className="link" aria-pressed={isOpen || undefined} onClick={onOpen}>
         {words.openThread}
@@ -463,14 +470,15 @@ function ThreadLink({
   );
 }
 
-/** Shown directly under a message whose thread is actively running once newer messages have arrived below it. */
+/** Shown directly under a message whose thread is actively running or waiting on background work once newer messages have arrived below it. */
 function InlineActiveThread({ work, messageCount, isOpen, onOpen }: { work: WorkUnderWayItem; messageCount?: number; isOpen: boolean; onOpen: () => void }) {
+  const isBackground = work.background !== undefined && !work.active;
   return (
-    <button type="button" className={`room-inline-thread${work.waiting ? " is-waiting" : ""}${isOpen ? " is-open" : ""}`} aria-pressed={isOpen} onClick={onOpen}>
-      {work.active && <span className={`room-working-dot${work.waiting ? " waiting" : ""}`} aria-hidden="true" />}
+    <button type="button" className={`room-inline-thread${work.waiting ? " is-waiting" : ""}${isBackground ? " is-background" : ""}${isOpen ? " is-open" : ""}`} aria-pressed={isOpen} onClick={onOpen}>
+      {(work.active || isBackground) && <span className={`room-working-dot${work.waiting ? " waiting" : ""}${isBackground ? " is-background" : ""}`} aria-hidden="true" />}
       <span className="room-inline-thread-agent">{work.agentName}</span>
       <span className="room-inline-thread-detail">{work.progress ?? work.baseText}</span>
-      {work.active && work.startedAt !== null && <ElapsedSince since={work.startedAt} inline />}
+      {(work.active || isBackground) && work.startedAt !== null && <ElapsedSince since={work.startedAt} inline />}
       {messageCount !== undefined && messageCount > 0 && <span className="room-inline-thread-count">{words.threadMessages(messageCount)}</span>}
       <span className="room-inline-thread-action">{isOpen ? words.threadOpen : words.openThread}</span>
     </button>
@@ -508,9 +516,10 @@ function ThreadsPanel({
     const stripTagOf = human ? work?.agentName : (agent?.name ?? words.agentGone);
     const prompt = promptMessage ? threadPromptSnippet(promptMessage, stripTagOf, 90) : "";
     const isOpen = openThreadId === summary.thread.id;
+    const isBackground = work?.background !== undefined && !work.active;
     return (
       <li key={summary.thread.id} className="room-threads-item">
-        <button type="button" className={`room-threads-card${work?.active ? " active" : ""}${isOpen ? " is-open" : ""}`} aria-current={isOpen ? "true" : undefined} onClick={() => onOpenThread(summary.thread.id)}>
+        <button type="button" className={`room-threads-card${work?.active || isBackground ? " active" : ""}${isBackground ? " is-background" : ""}${isOpen ? " is-open" : ""}`} aria-current={isOpen ? "true" : undefined} onClick={() => onOpenThread(summary.thread.id)}>
           <div className="room-threads-card-head">
             {human ? (
               summary.root && <AuthorMark author={summary.root.author} agentsById={agentsById} />
@@ -520,7 +529,7 @@ function ThreadsPanel({
             <span className="room-threads-card-agent">
               {human ? (summary.root ? <AuthorName author={summary.root.author} agentsById={agentsById} /> : words.humanThread) : (agent?.name ?? words.agentGone)}
             </span>
-            {work?.active && <span className="room-working-dot" aria-hidden="true" />}
+            {(work?.active || isBackground) && <span className={`room-working-dot${isBackground ? " is-background" : ""}`} aria-hidden="true" />}
             {summary.lastAt > 0 && <Timestamp at={summary.lastAt} />}
           </div>
           {prompt && <div className="room-threads-card-prompt">{prompt}</div>}
@@ -1606,6 +1615,7 @@ interface WorkUnderWayItem {
   active: boolean;
   waiting: boolean;
   startedAt: number | null;
+  background?: RoomAgentBackground;
   snippet: string;
 }
 
@@ -1663,10 +1673,28 @@ function workUnderWay(
   broughtActivities: BroughtAgentActivity[],
   sandboxSetup: SandboxSetup,
 ): WorkUnderWayItem[] {
-  const sent = pending.filter(({ message }) => !taskWaits(message));
-  return pending.map(({ message, thread, profileId }) => {
+  const sent = pending.filter(({ message, background }) => !background && !taskWaits(message));
+  return pending.map(({ message, thread, profileId, background }) => {
     const agent = agentsById.get(profileId);
     const name = agent?.name ?? words.agentGone;
+    if (background) {
+      const baseText = words.waitingOnBackground(name, background.count);
+      return {
+        key: `${message.id}-${thread.id}-${profileId}-bg`,
+        message,
+        thread,
+        profileId,
+        agentName: name,
+        baseText,
+        text: baseText,
+        progress: null,
+        active: false,
+        waiting: false,
+        startedAt: background.since,
+        background,
+        snippet: threadPromptSnippet(message, name),
+      };
+    }
     const first = sent.find((each) => each.profileId === profileId)?.message === message;
     const runningCall = first ? workspaceCalls.findLast((call) => call.threadId === thread.id && call.agentId === profileId && call.state === "running") : undefined;
     const broughtActivity = first && agent?.brought ? broughtActivities.find((each) => each.agentId === profileId && each.threadId === thread.id) : undefined;
@@ -1798,7 +1826,9 @@ function AgentChip({
         aria-expanded={placement !== null}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
       >
-        {agent.answering !== null && <span className="room-working-dot" aria-hidden="true" />}
+        {(agent.answering !== null || agent.background !== undefined) && (
+          <span className={`room-working-dot${agent.answering === null ? " is-background" : ""}`} aria-hidden="true" />
+        )}
         {scope && <LineIcon shape={scope === "own" ? "laptop" : "home"} />}
         <HintedWhenCutShort className="room-agent-label" whole={[agent.name, model, whereItRuns].filter(Boolean).join(" · ")}>
           {agent.brought ? <BroughtAgentName prefix={markPrefix} name={agent.brought.name} bringer={agent.brought.bringer} /> : `${markPrefix}${agent.name}`}
@@ -1810,7 +1840,11 @@ function AgentChip({
           <div className="room-agent-card-head">
             <RoomAgentAvatar ownerPersonId={agent.brought?.personId ?? null} harness={agent.harness} />
             <span className="room-agent-card-name">{agent.name}</span>
-            {agent.answering !== null && <span className="room-agent-working">{words.agentWorking}</span>}
+            {agent.answering !== null ? (
+              <span className="room-agent-working">{words.agentWorking}</span>
+            ) : agent.background !== undefined ? (
+              <span className="room-agent-working is-background">{words.agentWaiting}</span>
+            ) : null}
           </div>
           <dl className="room-agent-card-facts">
             <div>
@@ -2065,13 +2099,17 @@ function RoomPeople({
             <>
               <h3>{words.agents}</h3>
               <ul aria-label={words.agents}>
-                {agents.map(({ profileId, name, harness, brought, profile, conversation, answering, model }) => (
+                {agents.map(({ profileId, name, harness, brought, profile, conversation, answering, background, model }) => (
                   <li key={profileId} className="room-people-agent">
                     <div className="room-people-agent-line">
                       <RoomAgentAvatar ownerPersonId={brought?.personId ?? null} harness={harness} />
                       <span className="room-people-agent-name">{name}</span>
                       {brought && <BroughtMark brought={brought} />}
-                      {answering !== null && <span className="room-agent-working">{words.agentWorking}</span>}
+                      {answering !== null ? (
+                        <span className="room-agent-working">{words.agentWorking}</span>
+                      ) : background !== undefined ? (
+                        <span className="room-agent-working is-background">{words.agentWaiting}</span>
+                      ) : null}
                     </div>
                     {brought && (
                       <div className="room-people-agent-workspace" data-workspace-scope={broughtWorkspaceScope(brought)}>
@@ -2180,14 +2218,14 @@ export function RoomView({
   const openThread = (id: string) => setSidePanel({ kind: "thread", threadId: id });
   const startThreadOn = (messageId: string) => setSidePanel({ kind: "new-thread", messageId });
   const closeSidePanel = () => setSidePanel(null);
-  const agents = room.agents.map(({ profileId, conversationId, answering, model, effort, brought }): RoomAgentShown => {
+  const agents = room.agents.map(({ profileId, conversationId, answering, background, model, effort, brought }): RoomAgentShown => {
     const conversation = roomConversations.find(({ id }) => id === conversationId);
     if (brought) {
       const bringer = personGoesBy(people.find(({ id }) => id === brought.personId), words.nameless);
-      return { profileId, name: broughtAgentName(bringer, brought.name), harness: brought.harness, brought: { ...brought, bringer }, profile: undefined, conversation, answering, model: { model, effort } };
+      return { profileId, name: broughtAgentName(bringer, brought.name), harness: brought.harness, brought: { ...brought, bringer }, profile: undefined, conversation, answering, ...(background && { background }), model: { model, effort } };
     }
     const profile = profiles.find(({ id }) => id === profileId);
-    return { profileId, name: profile?.name ?? words.agentGone, harness: profile?.harness, brought: undefined, profile, conversation, answering, model: { model, effort } };
+    return { profileId, name: profile?.name ?? words.agentGone, harness: profile?.harness, brought: undefined, profile, conversation, answering, ...(background && { background }), model: { model, effort } };
   });
   const owns = you !== null && you === ownerId;
   const openSettings = (tab?: RoomSettingsTab) => dispatch({ type: "open-overlay", overlay: { kind: "room", roomId: room.id, tab } });
@@ -2427,31 +2465,53 @@ export function RoomView({
           );
         })}
         {timeline && questionsOfNoAnswer(timeline.canvas, canvasOfAnswers).map(voteOn)}
-        {underWay.map((work) => {
-          const openWork = canOpenBroughtWork(work.profileId)
-            ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: work.profileId, messageSeq: work.message.seq })
-            : undefined;
-          const showTask = work.message.id !== lastShown?.id && work.snippet !== "";
-          const showProgress = work.progress && work.text !== work.baseText ? work.progress : null;
-          return (
-            <ThreadLink
-              key={work.key}
-              text={work.baseText}
-              active={work.active}
-              waiting={work.waiting}
-              progress={showProgress}
-              startedAt={work.startedAt}
-              taskSnippet={showTask ? work.snippet : undefined}
-              messageCount={messageCountByThread.get(work.thread.id)}
-              isOpen={threadId === work.thread.id}
-              onOpen={() => openThread(work.thread.id)}
-              onOpenWork={openWork}
-            />
-          );
-        })}
         <WritingLine writing={writing} threadId={null} you={you} />
       </div>
       {awayFromLatest && <JumpToLatest onJump={jumpToLatest} />}
+      {underWay.length > 0 && (
+        <section className="room-active-dock" aria-label={words.activeWork}>
+          {underWay.length > 1 && (
+            <div className="room-active-dock-head">
+              <span className="room-active-dock-title">{words.activeWorkCount(underWay.length)}</span>
+              {threadSummaries.length > 0 && (
+                <button
+                  type="button"
+                  className="link"
+                  aria-pressed={sidePanel?.kind === "threads"}
+                  onClick={() => setSidePanel((current) => (current?.kind === "threads" ? null : { kind: "threads" }))}
+                >
+                  {words.threads}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="room-active-dock-list">
+            {underWay.map((work) => {
+              const openWork = canOpenBroughtWork(work.profileId)
+                ? () => askParentToOpenBroughtWork({ roomId: room.id, agentId: work.profileId, messageSeq: work.message.seq })
+                : undefined;
+              const showTask = (work.background !== undefined || work.message.id !== lastShown?.id) && work.snippet !== "";
+              const showProgress = work.progress && work.text !== work.baseText ? work.progress : null;
+              return (
+                <ThreadLink
+                  key={work.key}
+                  text={work.baseText}
+                  active={work.active}
+                  waiting={work.waiting}
+                  waitingBackground={work.background !== undefined}
+                  progress={showProgress}
+                  startedAt={work.startedAt}
+                  taskSnippet={showTask ? work.snippet : undefined}
+                  messageCount={messageCountByThread.get(work.thread.id)}
+                  isOpen={threadId === work.thread.id}
+                  onOpen={() => openThread(work.thread.id)}
+                  onOpenWork={openWork}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
       {owns && <ImageFileChangedCard of={imageFile} />}
       {owns && <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={(profileId) => agentsById.get(profileId)?.name ?? nameOf(profiles, profileId)} countOf={words.approvalPosition} homeDir={homeDir} />}
       <ApprovalStrip approvals={waitingForYou} tasks={tasksWaitingForYou} workspace={workspaceWaitingForYou} network={networkAsked} agentsById={agentsById} you={you} />

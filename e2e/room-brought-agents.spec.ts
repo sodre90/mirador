@@ -1,7 +1,8 @@
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn, untilFramePainted, whatItMeans } from "./helpers.ts";
+import { addWorkspace, agentSessionIdOn, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn, untilFramePainted, whatItMeans } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -17,6 +18,7 @@ const screenshotsDir = process.env.ROOMS_BROUGHT_SCREENSHOTS;
 
 let ann: Page;
 let mia: Page;
+let coderSessionId: () => string | null;
 
 test.beforeAll(async ({ browser }) => {
   writeBunProgram(mias.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
@@ -27,6 +29,7 @@ test.beforeAll(async ({ browser }) => {
   if (screenshotsDir) mkdirSync(screenshotsDir, { recursive: true });
   ann = await browser.newPage();
   mia = await browser.newPage();
+  coderSessionId = agentSessionIdOn(mia);
 });
 test.afterAll(async () => {
   await Promise.all([owners.stop(), mias.stop()]);
@@ -154,7 +157,7 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
     await expect(okCard(mia).locator(".brought-task-text")).toContainText("@Coder (Mia) SAY Weeded the beds");
     await screenshot(mia, "ok-card");
     expect(readFileSync(coderPrompts(), "utf8")).not.toContain("Weeded");
-    await expect(ann.locator(".room-timeline")).toContainText("Coder (Mia) has not started on it yet.");
+    await expect(ann.locator(".room-active-dock")).toContainText("Coder (Mia) has not started on it yet.");
   });
 
   await test.step("allowed, the task goes to Mia's agent, whose answer comes into the room as its message", async () => {
@@ -347,7 +350,7 @@ test("brought to take others' tasks any time, the agent answers without a card; 
 
 test("every task Mia's Mirador took is answered, though she takes it out of the queue or her host restarts in the middle of it", async () => {
   const letGo = (name: string) => join(mias.root, name);
-  const working = ann.locator(".room-timeline .room-working-line", { hasText: "Coder (Mia)" });
+  const working = ann.locator(".room-active-dock .room-working-line", { hasText: "Coder (Mia)" });
   const timesStarted = () => mias.log.match(/Mirador is running/g)?.length ?? 0;
 
   await test.step("a queued task Mia removes reads as not taken in the room", async () => {
@@ -509,7 +512,7 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
 
   await test.step("with step sharing off, Ann sees live phase, tool count, and waiting-for-Mia status without leaking tool names", async () => {
     await tagCoder(`HOLDTOOL Load_cluster_data ${holdPrivate} SAY Private load done`);
-    const workingLine = ann.locator(".room-timeline .room-working-line", { hasText: "Coder (Mia)" });
+    const workingLine = ann.locator(".room-active-dock .room-working-line", { hasText: "Coder (Mia)" });
     await expect(workingLine).toContainText("Coder (Mia) is running a tool…");
     await expect(workingLine).toContainText("2 tool calls");
     await expect(workingLine).not.toContainText("Load cluster data");
@@ -551,7 +554,7 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
     await expect(invitedBar(mia).locator(".brought-sharing-on")).toHaveText("Sharing steps");
 
     await tagCoder(`HOLDTOOL Load_cluster_data ${holdShared} SAY Shared load done`);
-    const workingLine = ann.locator(".room-timeline .room-working-line", { hasText: "Coder (Mia)" });
+    const workingLine = ann.locator(".room-active-dock .room-working-line", { hasText: "Coder (Mia)" });
     await expect(workingLine).toContainText("Load cluster data");
     await workingLine.getByRole("button", { name: "Open thread" }).click();
 
@@ -572,6 +575,41 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
     await mia.keyboard.press("Escape");
     await expect(invitedBar(mia).locator(".brought-sharing-on")).toHaveCount(0);
   });
+});
+
+test("a brought agent waiting on a background job shows in the room's pinned active dock and posts its resumed reply when the job finishes", async () => {
+  const miasRoom = mia.frameLocator(".invited-room .machine-frame.shown");
+  await tagCoder("load clusters SAY Upload running in background.");
+  await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Upload running in background.");
+  await expect.poll(coderSessionId).not.toBeNull();
+
+  const job = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
+  try {
+    const response = await fetch(`${mias.origin}/sessions/${coderSessionId()!}/job-waits`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${mias.scriptToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ job: { kind: "process", pid: job.pid }, message: "SAY Row counts: 100,000 rows.", resume: true }),
+    });
+    expect(response.status).toBe(201);
+
+    for (const view of [ann, miasRoom]) {
+      const dock = view.locator(".room-active-dock");
+      await expect(dock).toBeVisible();
+      await expect(dock).toContainText("Coder (Mia) is waiting on a background job…");
+      await expect(dock.locator(".room-working-task")).toContainText("load clusters");
+      await expect(view.locator(".room-header .room-threads-button")).toContainText("1 active");
+    }
+    await expect(agentChip(ann).locator(".room-working-dot.is-background")).toBeVisible();
+
+    job.kill();
+
+    await expect(answersOfCoder(ann).last().locator(".message.agent")).toHaveText("Row counts: 100,000 rows.", { timeout: 30_000 });
+    await expect(miasRoom.locator(".room-timeline .room-entry .message.agent").last()).toHaveText("Row counts: 100,000 rows.", { timeout: 30_000 });
+    await expect(ann.locator(".room-active-dock")).toHaveCount(0);
+    await expect(miasRoom.locator(".room-active-dock")).toHaveCount(0);
+  } finally {
+    job.kill();
+  }
 });
 
 test("while Mia's Mirador is away, the room says so at once, and Ann takes the agent out", async () => {

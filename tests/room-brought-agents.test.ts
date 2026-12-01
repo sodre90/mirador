@@ -505,6 +505,42 @@ describe("taking a brought agent out", () => {
     rooms.setAgentWholeHostEnvironment(room.id, agentId, true);
     expect(agentOf(agentId)).toMatchObject({ model: null, wholeHostEnvironment: false });
   });
+
+  test("tracks a brought agent's background waits and posts resumed follow-up answers back into the original thread", () => {
+    const { rooms, room, ownerId, mias, hub, miaArrives, tasksToMia, posted } = roomWithMia();
+    miaArrives();
+    const agentId = rooms.bringAgent(room.id, "m1", "Coder", "claude");
+    const asked = rooms.write(room.id, ownerId, "@Coder (Mia) upload data", [agentId], null);
+    const taskId = tasksToMia().at(-1)!.taskId;
+    rooms.broughtTaskStarted("m1", room.id, agentId, taskId);
+    rooms.broughtTaskAnswered("m1", room.id, agentId, taskId, "Upload started.", null);
+
+    // Background job wait is reported against the answered task and attached to the room agent.
+    rooms.broughtBackground("m1", room.id, agentId, 1, 1_700_000_000_000, taskId);
+    const listedWithBg = rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === agentId);
+    expect(listedWithBg?.background).toEqual({ messageId: asked.id, count: 1, since: 1_700_000_000_000 });
+
+    // Resumed follow-up turn shows the agent answering again, then posts its follow-up reply once even if replayed.
+    rooms.broughtBackground("m1", room.id, agentId, 0, null);
+    expect(rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === agentId)?.background).toBeUndefined();
+
+    rooms.broughtFollowupStarted("m1", room.id, agentId, taskId, "turn-1");
+    expect(rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === agentId)?.answering).toBe(asked.id);
+
+    rooms.broughtFollowupAnswered("m1", room.id, agentId, taskId, "turn-1", "Row counts: 100,000 rows.", null);
+    rooms.broughtFollowupAnswered("m1", room.id, agentId, taskId, "turn-1", "Row counts: 100,000 rows.", null);
+    const replies = posted().filter(({ answers, author }) => answers === asked.id && "profileId" in author && author.profileId === agentId);
+    expect(replies.map(({ text }) => text)).toEqual(["Upload started.", "Row counts: 100,000 rows."]);
+    expect(replies[1]!.threadId).toBe(replies[0]!.threadId);
+    expect(rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === agentId)?.answering).toBeNull();
+
+    // Disconnecting clears background status.
+    rooms.broughtBackground("m1", room.id, agentId, 2, 1_700_000_000_500, taskId);
+    expect(rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === agentId)?.background?.count).toBe(2);
+    hub.remove(mias as unknown as BrowserSocket);
+    rooms.bringerLeft("m1");
+    expect(rooms.list().find(({ id }) => id === room.id)!.agents.find(({ profileId }) => profileId === agentId)?.background).toBeUndefined();
+  });
 });
 
 describe("what a person's Mirador may send about the agents they brought", () => {
@@ -524,6 +560,14 @@ describe("what a person's Mirador may send about the agents they brought", () =>
     expect(admitted({ type: "room.brought-task-answered", roomId: "r1", agentId: "a1", taskId: "t1", text: "done", ended: null })).toBeNull();
     expect(admitted({ type: "room.brought-task-answered", roomId: "r1", agentId: "a1", taskId: "t1", text: "x".repeat(100_000), ended: null })).not.toBeNull();
     expect(admitted({ type: "room.brought-task-answered", roomId: "r1", agentId: "a1", taskId: "t1", text: "", ended: "away" })).not.toBeNull();
+    expect(admitted({ type: "room.brought-background", roomId: "r1", agentId: "a1", count: 1, since: 1000, afterTaskId: "t1" })).toBeNull();
+    expect(admitted({ type: "room.brought-background", roomId: "r1", agentId: "a1", count: 0, since: null })).toBeNull();
+    expect(admitted({ type: "room.brought-background", roomId: "r1", agentId: "a1", count: 1, since: null })).not.toBeNull();
+    expect(admitted({ type: "room.brought-background", roomId: "r1", agentId: "a1", count: 51, since: 1000 })).not.toBeNull();
+    expect(admitted({ type: "room.brought-followup-started", roomId: "r1", agentId: "a1", afterTaskId: "t1", turnId: "u1" })).toBeNull();
+    expect(admitted({ type: "room.brought-followup-started", roomId: "r1", agentId: "a1", afterTaskId: "../t1", turnId: "u1" })).not.toBeNull();
+    expect(admitted({ type: "room.brought-followup-answered", roomId: "r1", agentId: "a1", afterTaskId: "t1", turnId: "u1", text: "rows: 5", ended: null })).toBeNull();
+    expect(admitted({ type: "room.brought-followup-answered", roomId: "r1", agentId: "a1", afterTaskId: "t1", turnId: "u1", text: "x".repeat(100_000), ended: null })).not.toBeNull();
   });
 
   test("never what only the owner of this machine does with agents", () => {

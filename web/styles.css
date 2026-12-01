@@ -11738,6 +11738,11 @@ button.link.more-rows {
   background: var(--warn);
 }
 
+.room-working-dot.is-background {
+  background: var(--warn);
+  animation-duration: 2.4s;
+}
+
 .room-working-status {
   display: inline-flex;
   align-items: center;
@@ -11755,6 +11760,11 @@ button.link.more-rows {
   animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
 }
 
+.room-working-status.is-background::before {
+  background: var(--warn);
+  animation-duration: 2.4s;
+}
+
 .room-working-line {
   padding: 6px 10px;
   margin-left: 38px;
@@ -11770,6 +11780,68 @@ button.link.more-rows {
 
 .room-working-line.is-waiting .room-working-status::before {
   background: var(--warn);
+}
+
+.room-working-line.is-background {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  background: color-mix(in srgb, var(--warn) 7%, var(--panel));
+}
+
+.room-active-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 16px 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 94%, var(--accent) 6%);
+  box-shadow: 0 2px 10px color-mix(in srgb, #000 8%, transparent);
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.room-active-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--muted);
+}
+
+.room-active-dock-title {
+  font-weight: 600;
+}
+
+.room-active-dock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.room-active-dock .room-thread-line {
+  margin-left: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.room-active-dock .room-working-line {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+
+.room-active-dock .room-working-line.is-waiting,
+.room-active-dock .room-working-line.is-background {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+}
+
+.room-active-dock .room-thread-line.is-open {
+  border-color: var(--accent);
 }
 
 .room-working-progress {
@@ -11818,7 +11890,8 @@ button.link.more-rows {
   text-align: left;
 }
 
-.room-inline-thread.is-waiting {
+.room-inline-thread.is-waiting,
+.room-inline-thread.is-background {
   border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
   background: color-mix(in srgb, var(--warn) 8%, var(--panel));
 }
@@ -12418,6 +12491,11 @@ button.link.more-rows {
 .room-threads-card.active {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
   background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+
+.room-threads-card.is-background {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  background: color-mix(in srgb, var(--warn) 6%, var(--panel));
 }
 
 .room-threads-card:hover,

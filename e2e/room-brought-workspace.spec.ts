@@ -204,7 +204,7 @@ test("Ann lets it in, and it reads the room's workspace, changes a file and runs
     await expect(callCard(ann).locator(".diff-removed")).toHaveText("-Sow the beets");
     await expect(callCard(ann).locator(".diff-added")).toHaveText("+Sow the peas");
     await expect(callCard(ann)).toContainText("Your task: “@Coder (Mia) CHANGE THE NOTES”");
-    await expect(ann.locator(".room-timeline")).toContainText("Coder (Mia) is waiting for approval");
+    await expect(ann.locator(".room-active-dock")).toContainText("Coder (Mia) is waiting for approval");
     await screenshot(ann, "workspace-change-card");
     expect(readFileSync(inRoomsWorkspace("notes.txt"), "utf8")).toBe("Sow the beets\n");
     await callCard(ann).getByRole("button", { name: "Allow" }).click();
