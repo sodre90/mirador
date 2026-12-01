@@ -46,6 +46,7 @@ export const problems: Messages["problems"] = {
     "no-mark-to-go-back-to": "Die Antworten des Agenten vor dieser Runde tragen keine Markierung, wohin seine Sitzung zurückgehen soll, daher lässt sie sich nicht dorthin zurückspulen.",
     "codex-rewinds-whole-turns": "Codex geht nur an den Anfang einer Runde zurück, und diese Nachricht kam zu einer Runde hinzu, die schon lief. Spule stattdessen zu der Nachricht zurück, mit der diese Runde begann.",
     "agent-moved-since": "Diese Unterhaltung ist nach dieser Runde zu einem anderen Agenten gewechselt, dessen Sitzung diese Runde nie enthielt, daher lässt sie sich nicht dorthin zurückspulen.",
+    "context-cleared-since": "Der Kontext des Agenten wurde nach dieser Runde geleert, daher enthält seine Sitzung sie nicht mehr und lässt sich nicht dorthin zurückspulen.",
     "job-wait-gone": "Mirador wartet nicht mehr auf diesen Job.",
     "conversation-workspace-gone": "Der Arbeitsbereich dieser Unterhaltung existiert nicht mehr.",
     "permission-no-longer-pending": "Diese Genehmigungsanfrage steht nicht mehr aus.",

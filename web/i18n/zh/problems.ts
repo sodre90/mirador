@@ -46,6 +46,7 @@ export const problems: Messages["problems"] = {
     "no-mark-to-go-back-to": "Agent 在这一轮之前的回复没有标记其会话应回到哪里，因此无法回到那里。",
     "codex-rewinds-whole-turns": "Codex 只能回到某一轮的开头，而这条消息是并入一个正在进行的轮次的。请改为回退到开始那一轮的消息。",
     "agent-moved-since": "这一轮之后，对话已转到另一个 Agent，而当前 Agent 的会话里从未有过这一轮，因此无法回到那里。",
+    "context-cleared-since": "这一轮之后 Agent 的上下文已被清除，它的会话里不再有这一轮，因此无法回到那里。",
     "job-wait-gone": "Mirador 已不再等待该作业。",
     "conversation-workspace-gone": "此对话的工作区已不存在。",
     "permission-no-longer-pending": "此权限请求已不再等待处理。",

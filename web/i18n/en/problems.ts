@@ -46,6 +46,7 @@ export const problems = {
     "no-mark-to-go-back-to": "The agent's replies before this turn carry no mark of where its session should go back to, so it can't be taken back there.",
     "codex-rewinds-whole-turns": "Codex goes back only to where a turn began, and this message joined a turn that was already running. Rewind to the message that began that turn instead.",
     "agent-moved-since": "This conversation moved to another agent after that turn, which the agent it runs on now never had in its session, so it can't be taken back there.",
+    "context-cleared-since": "The agent's context was cleared after that turn, so its session no longer holds it and can't be taken back there.",
     "job-wait-gone": "Mirador no longer waits for that job.",
     "conversation-workspace-gone": "This conversation's workspace no longer exists.",
     "permission-no-longer-pending": "This permission request is no longer pending.",

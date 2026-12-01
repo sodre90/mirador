@@ -99,18 +99,25 @@ test("side chats and conversations that work for a room stay on their agent", ()
 });
 
 describe("going back in a conversation that moved to another agent", () => {
-  const events = stored(...onAntigravity, movedToClaude, userMessage("first on claude"), said("claude one"), turnEnd, userMessage("second on claude"), said("claude two"), turnEnd);
-  const [firstOnAntigravity, , , , firstOnClaude, , , secondOnClaude] = events;
+  const twoTurnsOnAntigravity = [...onAntigravity, userMessage("write it"), said("Written."), turnEnd];
+  const events = stored(...twoTurnsOnAntigravity, movedToClaude, userMessage("first on claude"), said("claude one"), turnEnd, userMessage("second on claude"), said("claude two"), turnEnd);
+  const [firstOnAntigravity, , , secondOnAntigravity, , , , firstOnClaude, , , secondOnClaude] = events;
 
-  test("a turn from before the move can't be gone back to, nor forked through", () => {
-    expect(whyNoRewindTo("claude", events, firstOnAntigravity!.seq)).toEqual({ code: "agent-moved-since" });
+  test("a later turn from before the move can't be gone back to, and none can be forked through", () => {
+    expect(whyNoRewindTo("claude", events, secondOnAntigravity!.seq)).toEqual({ code: "agent-moved-since" });
+    expect(forkPointThrough("claude", events, secondOnAntigravity!.seq)).toEqual({ code: "agent-moved-since" });
     expect(forkPointThrough("claude", events, firstOnAntigravity!.seq)).toEqual({ code: "agent-moved-since" });
+  });
+
+  test("the turn the conversation began with goes back to a fresh session of the agent it runs on now", () => {
+    expect(whyNoRewindTo("claude", events, firstOnAntigravity!.seq)).toBeUndefined();
+    expect(rewindPointBefore(events, firstOnAntigravity!.seq)).toBeNull();
   });
 
   test("the first turn after it goes back to a fresh session, which hears the conversation before the move again", () => {
     expect(rewindPointBefore(events, firstOnClaude!.seq)).toBeNull();
     expect(whyNoRewindTo("claude", events, firstOnClaude!.seq)).toBeUndefined();
-    expect(eventsToHandOver(events.filter(({ seq }) => seq < firstOnClaude!.seq))).toHaveLength(onAntigravity.length);
+    expect(eventsToHandOver(events.filter(({ seq }) => seq < firstOnClaude!.seq))).toHaveLength(twoTurnsOnAntigravity.length);
   });
 
   test("later turns go back to the new agent's own marks", () => {

@@ -1,5 +1,5 @@
-import { hasBegun, updatesTheAgentRecords } from "./conversation-begun.ts";
-import { worksForARoom, type Conversation, type ConversationEvent, type StoredEvent } from "./model.ts";
+import { hasBegun, isAgentMove, updatesTheAgentRecords } from "./conversation-begun.ts";
+import { worksForARoom, type Conversation, type StoredEvent } from "./model.ts";
 
 /**
  * A side chat, and a conversation that works for a room, stay on the agent they began on: what such a conversation
@@ -7,14 +7,6 @@ import { worksForARoom, type Conversation, type ConversationEvent, type StoredEv
  */
 export const staysOnItsAgent = (conversation: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "sideChatOf">) =>
   worksForARoom(conversation) || conversation.sideChatOf !== undefined;
-
-export const isAgentMove = (event: ConversationEvent) => event.type === "profile-changed" && event.agent !== undefined;
-
-/** What the agent the conversation runs on now has seen in its own sessions: the events since it last moved to another agent. */
-export const sinceAgentMoved = (events: StoredEvent[]) => events.slice(events.findLastIndex(({ event }) => isAgentMove(event)) + 1);
-
-/** Whether the conversation moved to another agent after the event at `seq`, so the agent it runs on now never had that point in a session. */
-export const agentMovedAfter = (events: StoredEvent[], seq: number) => events.some(({ seq: at, event }) => at > seq && isAgentMove(event));
 
 /** A message the agent took in: it answered, worked, or failed only after the message had reached it. */
 const agentTookInAMessage = ({ event }: StoredEvent) =>

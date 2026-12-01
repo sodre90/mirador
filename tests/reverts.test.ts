@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { forkPointThrough } from "../shared/forks.ts";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
 import {
   anythingToUndo,
@@ -157,6 +158,37 @@ test("with no reply marked, only a first turn can be taken back, by starting the
   expect(whyNoRewindTo("opencode", stored(said(), userMessage("first"), said()), 2)).toBeUndefined();
   const unmarkedTurns = stored(userMessage("first"), said(), userMessage("second"), said());
   for (const harness of ["claude", "opencode", "pi"] as const) expect(whyNoRewindTo(harness, unmarkedTurns, 3)).toEqual({ code: "no-mark-to-go-back-to" });
+});
+
+describe("going back in a conversation whose context was cleared", () => {
+  const turnEnd: ConversationEvent = { type: "turn-end", stopReason: "end_turn" };
+  const events = stored(
+    userMessage("first"), said("msg_1"), turnEnd,
+    userMessage("second"), said("msg_2"), turnEnd,
+    { type: "context-cleared" },
+    userMessage("third"), said("msg_3"), turnEnd,
+    userMessage("fourth"), said("msg_4"), turnEnd,
+  );
+  const [first, , , second, , , , third, , , fourth] = events;
+
+  test("a turn from before the /clear can't be gone back to nor forked through, as the session since holds none of it", () => {
+    expect(whyNoRewindTo("claude", events, second!.seq)).toEqual({ code: "context-cleared-since" });
+    expect(forkPointThrough("claude", events, second!.seq)).toEqual({ code: "context-cleared-since" });
+    expect(forkPointThrough("claude", events, first!.seq)).toEqual({ code: "context-cleared-since" });
+  });
+
+  test("the turn the conversation began with goes back to a fresh session, whatever came after it", () => {
+    expect(whyNoRewindTo("claude", events, first!.seq)).toBeUndefined();
+    expect(rewindPointBefore(events, first!.seq)).toBeNull();
+  });
+
+  test("the first turn after the /clear goes back to a fresh session, and later ones to the marks made since", () => {
+    expect(whyNoRewindTo("claude", events, third!.seq)).toBeUndefined();
+    expect(rewindPointBefore(events, third!.seq)).toBeNull();
+    expect(rewindPointBefore(events, fourth!.seq)).toBe("msg_3");
+    expect(lastAgentMessageId(events)).toBe("msg_4");
+    expect(lastAgentMessageId(events.slice(0, 7))).toBeNull();
+  });
 });
 
 test("a message sent while a turn ran joined it, and the next one after the turn ended or failed starts its own", () => {

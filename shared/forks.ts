@@ -1,7 +1,6 @@
-import { agentMovedAfter } from "./agent-moves.ts";
 import type { HostProblem } from "./host-problems.ts";
 import type { HarnessId, StoredEvent } from "./model.ts";
-import { endsTurn, rewindPointBefore, whyNoRewindTo } from "./reverts.ts";
+import { endsTurn, rewindPointBefore, whyNoRewindTo, whySessionLacks } from "./reverts.ts";
 
 /**
  * Where a fork that keeps the turn begun at `seq`, its reply included, cuts the conversation: just before the next
@@ -17,7 +16,8 @@ export function forkCutThrough(events: StoredEvent[], seq: number): { wholeSessi
 
 /** The agent's mark a fork through the turn begun at `seq` sends its session copy to, or null for the whole session. */
 export function forkPointThrough(harness: HarnessId, events: StoredEvent[], seq: number): { messageId: string; canvasBefore: number } | null | HostProblem {
-  if (agentMovedAfter(events, seq)) return { code: "agent-moved-since" };
+  const lacking = whySessionLacks(events, seq);
+  if (lacking) return lacking;
   const cut = forkCutThrough(events, seq);
   if (!cut || cut.wholeSession) return null;
   const problem = whyNoRewindTo(harness, events, cut.beforeSeq);

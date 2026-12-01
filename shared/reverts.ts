@@ -1,4 +1,4 @@
-import { agentMovedAfter, sinceAgentMoved } from "./agent-moves.ts";
+import { hasBegun, sinceSessionStartedAfresh, startsSessionAfresh } from "./conversation-begun.ts";
 import type { HostProblem } from "./host-problems.ts";
 import { harnessLabels, harnessRewinds, type CommittedFiles, type ConversationEvent, type HarnessId, type RestoreFiles, type RestorePlan, type StoredEvent } from "./model.ts";
 import { returnedSteerSeqs } from "./steered-messages.ts";
@@ -63,11 +63,11 @@ export function turnsFrom(events: StoredEvent[], seq: number): Turn[] {
 /**
  * The agent's own mark of the last thing it said before the turn at `seq`, which is where a rewind sends its session
  * back to: a fork point names an assistant message, and the agent hands out one mark per reply that both its live
- * session and its transcript on disk agree on. Marks from before the conversation moved to the agent it runs on now
- * belong to another agent's session.
+ * session and its transcript on disk agree on. Marks from before a /clear or a move to another agent belong to a
+ * session the agent no longer works in.
  */
 export function rewindPointBefore(events: StoredEvent[], seq: number): string | null {
-  const said = sinceAgentMoved(events).flatMap(({ seq: at, event }) =>
+  const said = sinceSessionStartedAfresh(events).flatMap(({ seq: at, event }) =>
     at < seq && event.type === "acp" && event.update.sessionUpdate === "agent_message_chunk" && event.update.messageId
       ? [event.update.messageId]
       : [],
@@ -89,16 +89,25 @@ export function joinedRunningTurn(events: StoredEvent[], seq: number): boolean {
 }
 
 
+/** Why the agent's session lacks the turn at `seq`: it started afresh after it, at a /clear or a move to another agent. */
+export function whySessionLacks(events: StoredEvent[], seq: number): HostProblem | undefined {
+  const freshStart = events.find(({ seq: at, event }) => at > seq && startsSessionAfresh(event));
+  if (!freshStart) return undefined;
+  return freshStart.event.type === "context-cleared" ? { code: "context-cleared-since" } : { code: "agent-moved-since" };
+}
+
 /**
  * Why the agent's session can't go back to before the turn at `seq`, if it can't. With nothing marked to go back to, a
- * fresh session stands in only for the first turn the agent had: after earlier turns it would silently forget them,
- * while the first after a move hears the conversation before it again. Codex forks whole turns, so it can't go back to
- * a message that joined a turn already running. No agent has a turn from before the conversation moved to it.
+ * fresh session stands in only for the first turn of the session: after earlier turns it would silently forget them,
+ * while the first after a move hears the conversation before it again. So does it for the turn the conversation began
+ * with, whatever came after. Otherwise no session goes back to before it started afresh. Codex forks whole turns, so it
+ * can't go back to a message that joined a turn already running.
  */
 export function whyNoRewindTo(harness: HarnessId, events: StoredEvent[], seq: number): HostProblem | undefined {
-  if (agentMovedAfter(events, seq)) return { code: "agent-moved-since" };
+  const lacking = hasBegun(events.filter(({ seq: at }) => at < seq)) ? whySessionLacks(events, seq) : undefined;
+  if (lacking) return lacking;
   if (rewindPointBefore(events, seq) === null)
-    return sinceAgentMoved(events).some(({ seq: at, event }) => at < seq && event.type === "user-message") ? { code: "no-mark-to-go-back-to" } : undefined;
+    return sinceSessionStartedAfresh(events).some(({ seq: at, event }) => at < seq && event.type === "user-message") ? { code: "no-mark-to-go-back-to" } : undefined;
   if (!harnessRewinds[harness]) return { code: "agent-cannot-leave-session-behind", agent: harnessLabels[harness] };
   if (harness === "codex" && joinedRunningTurn(events, seq)) return { code: "codex-rewinds-whole-turns" };
   return undefined;

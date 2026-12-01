@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { describeGoingBack, traceEachTest } from "./app-trace.ts";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, lastAgentMessage, primaryModifier, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, lastAgentMessage, primaryModifier, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -132,4 +132,48 @@ test("taking a conversation back leaves the turns after it, and the files as the
   });
 
   await otherPage.close();
+});
+
+test("after a /clear, a turn from before it can't be gone back to, while the first since goes back to a fresh session", async ({ page }) => {
+  test.setTimeout(300_000);
+  await signInWithWorkspace(page, host);
+  const profiles = await createProfile(page, "cleared", subscriptionEnvironment(api));
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "cleared · Claude Code" });
+  await startConversation(page);
+
+  await test.step("two turns, a /clear, and two turns more", async () => {
+    await answer(page, "Before clear one");
+    await answer(page, "Before clear two");
+    const composer = page.locator(".composer:visible textarea");
+    await composer.fill("/clear");
+    await composer.press("Enter");
+    await expect(page.locator(".timeline:visible .notice-line", { hasText: "Context cleared: the agent starts afresh" })).toHaveCount(1);
+    await expect(composer).toHaveValue("");
+    await waitForTurnToEnd(page);
+    await answer(page, "After clear one");
+    await answer(page, "After clear two");
+  });
+
+  await test.step("going back to a turn from before the /clear says why it can't", async () => {
+    await turn(page, "Before clear two").hover();
+    await rewindButton(page, "Before clear two").click();
+    const dialog = page.getByRole("dialog", { name: "Rewind to here" });
+    await expect(dialog).toContainText("The agent's context was cleared after that turn, so its session no longer holds it and can't be taken back there.");
+    await expect(dialog.getByRole("button", { name: "Rewind", exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+  });
+
+  await test.step("the first turn since the /clear goes back to a fresh session, with nothing from before it", async () => {
+    await turn(page, "After clear one").hover();
+    await rewindButton(page, "After clear one").click();
+    const dialog = page.getByRole("dialog", { name: "Rewind to here" });
+    await dialog.getByRole("button", { name: "Rewind", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".timeline:visible")).not.toContainText("After clear one");
+    await answer(page, "After going back");
+    expect(historyOf("After going back")).not.toContain("Before clear");
+    expect(historyOf("After going back")).not.toContain("After clear");
+  });
 });

@@ -46,6 +46,7 @@ export const problems: Messages["problems"] = {
     "no-mark-to-go-back-to": "Az ágens e kör előtti válaszai nem jelölik, hová kellene visszalépnie a munkamenetének, ezért oda nem lehet visszavinni.",
     "codex-rewinds-whole-turns": "A Codex csak egy kör elejére tud visszamenni, ez az üzenet pedig egy már futó körhöz csatlakozott. Inkább ahhoz az üzenethez térj vissza, amely azt a kört elindította.",
     "agent-moved-since": "A beszélgetés e kör után másik ágensre került, és a mostani ágens munkamenetében ez a kör sosem volt benne, ezért oda nem lehet visszavinni.",
+    "context-cleared-since": "Az ágens kontextusa e kör után törlődött, így a munkamenete már nem tartalmazza, és oda nem lehet visszavinni.",
     "job-wait-gone": "A Mirador már nem vár erre a feladatra.",
     "conversation-workspace-gone": "Ennek a beszélgetésnek a munkaterülete már nem létezik.",
     "permission-no-longer-pending": "Ez az engedélykérés már nem vár válaszra.",

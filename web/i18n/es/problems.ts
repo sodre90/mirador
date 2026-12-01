@@ -46,6 +46,7 @@ export const problems: Messages["problems"] = {
     "no-mark-to-go-back-to": "Las respuestas del agente anteriores a este turno no marcan adónde debería volver su sesión, así que no se puede volver ahí.",
     "codex-rewinds-whole-turns": "Codex solo vuelve al comienzo de un turno, y este mensaje se unió a un turno que ya estaba en curso. Retrocede mejor hasta el mensaje que empezó ese turno.",
     "agent-moved-since": "Esta conversación pasó a otro agente después de ese turno, que el agente actual nunca tuvo en su sesión, así que no se puede volver ahí.",
+    "context-cleared-since": "El contexto del agente se borró después de ese turno, así que su sesión ya no lo tiene y no se puede volver ahí.",
     "job-wait-gone": "Mirador ya no espera ese trabajo.",
     "conversation-workspace-gone": "El espacio de trabajo de esta conversación ya no existe.",
     "permission-no-longer-pending": "Esta solicitud de permiso ya no está pendiente.",
