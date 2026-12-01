@@ -121,6 +121,7 @@ export const rooms: Messages["rooms"] = {
   activeThreads: "Aktív",
   recentThreads: "Korábbiak",
   noThreadsYet: "Még nincs téma ebben a szobában.",
+  threadMessages: (count) => `${count} üzenet`,
   threadReplies: (count) => `${count} válasz`,
   toolCallsCount: (count) => `${count} eszközhívás`,
   workingStepsCount: (count) => `${count} lépés`,

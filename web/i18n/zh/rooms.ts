@@ -121,6 +121,7 @@ export const rooms: Messages["rooms"] = {
   activeThreads: "进行中",
   recentThreads: "最近",
   noThreadsYet: "这个房间里还没有话题。",
+  threadMessages: (count) => `${count} 条消息`,
   threadReplies: (count) => `${count} 条回复`,
   toolCallsCount: (count) => `${count} 次工具调用`,
   workingStepsCount: (count) => `${count} 步`,

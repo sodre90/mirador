@@ -273,6 +273,7 @@ test("while an agent works in a room thread, the room shows its live progress in
     const workingRow = page.locator(".room-timeline > .room-thread-line");
     await expect(workingRow.locator("> span")).toHaveText("Checker is working…");
     await expect(workingRow.locator(".room-working-progress")).toHaveText("Check clusters · 2 tool calls");
+    await expect(workingRow.locator(".room-thread-count")).toHaveText("1 message");
     await expect(workingRow.locator(".room-working-task")).toHaveCount(0);
     await expect(page.locator(".room-header .room-threads-button")).toHaveText("Threads (1 active)");
   });
@@ -286,6 +287,7 @@ test("while an agent works in a room thread, the room shows its live progress in
     await expect(inlineChip).toBeVisible();
     await expect(inlineChip).toContainText("Checker");
     await expect(inlineChip).toContainText("Check clusters · 2 tool calls");
+    await expect(inlineChip).toContainText("1 message");
 
     const workingRow = page.locator(".room-timeline > .room-thread-line");
     await expect(workingRow.locator(".room-working-task")).toContainText("check Tomi's clusters");
@@ -296,22 +298,29 @@ test("while an agent works in a room thread, the room shows its live progress in
     await thread(page, "Checker").getByRole("button", { name: "Close thread" }).click();
   });
 
-  await test.step("the Threads panel lists active threads first and moves them to Recent once answered", async () => {
+  await test.step("the Threads panel lists active threads first, shows message counts on answers and cards, and moves threads to Recent once answered", async () => {
     await page.locator(".room-header .room-threads-button").click();
     const panel = page.getByRole("complementary", { name: "Threads" });
     await expect(panel.getByRole("region", { name: "Active" }).locator(".room-threads-card")).toHaveCount(1);
     await expect(panel.getByRole("region", { name: "Active" })).toContainText("check Tomi's clusters");
     await expect(panel.getByRole("region", { name: "Active" })).toContainText("Check clusters · 2 tool calls");
+    await expect(panel.getByRole("region", { name: "Active" })).toContainText("1 message");
 
     writeFileSync(holdFile, "");
-    await expect(roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "All green" }) })).toBeVisible();
+    const answerEntry = roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "All green" }) });
+    await expect(answerEntry).toBeVisible();
+    await expect(answerEntry.locator(".room-thread-count")).toHaveText("2 messages");
     await expect(page.locator(".room-header .room-threads-button")).toHaveText("Threads (1)");
     await expect(panel.getByRole("region", { name: "Active" })).toHaveCount(0);
     await expect(panel.getByRole("region", { name: "Recent" }).locator(".room-threads-card")).toHaveCount(1);
-    await expect(panel.getByRole("region", { name: "Recent" })).toContainText("1 reply");
+    await expect(panel.getByRole("region", { name: "Recent" })).toContainText("2 messages");
 
     await panel.getByRole("region", { name: "Recent" }).locator(".room-threads-card").click();
     await expect(thread(page, "Checker")).toBeVisible();
     await expect(thread(page, "Checker").locator(".message.agent")).toHaveText(["All green"]);
+    const followUp = thread(page, "Checker").getByRole("textbox", { name: "Follow up with Checker…" });
+    await followUp.fill("SAY Checked again");
+    await followUp.press("Enter");
+    await expect(roomEntries(page).filter({ has: page.locator(".message.agent", { hasText: "Checked again" }) }).locator(".room-thread-count")).toHaveText("4 messages");
   });
 });

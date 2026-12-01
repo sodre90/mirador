@@ -2317,10 +2317,10 @@ describe("room timeline quotes and brought workspace scopes", () => {
       { message: m2, thread: t2 },
       { message: f1, thread: t1 },
     ]);
-    expect(summaries.map(({ thread, replyCount, pending }) => ({ id: thread.id, replyCount, active: pending !== undefined }))).toEqual([
-      { id: "t1", replyCount: 2, active: true },
-      { id: "t2", replyCount: 0, active: true },
-      { id: "t3", replyCount: 1, active: false },
+    expect(summaries.map(({ thread, messageCount, replyCount, pending }) => ({ id: thread.id, messageCount, replyCount, active: pending !== undefined }))).toEqual([
+      { id: "t1", messageCount: 3, replyCount: 2, active: true },
+      { id: "t2", messageCount: 1, replyCount: 0, active: true },
+      { id: "t3", messageCount: 2, replyCount: 1, active: false },
     ]);
   });
 });

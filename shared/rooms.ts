@@ -798,6 +798,8 @@ export interface RoomThreadSummary {
   root: RoomMessage | undefined;
   latest: RoomMessage | undefined;
   pending: WorkPending | undefined;
+  /** Total messages in the thread: the root message plus all follow-ups and answers. */
+  messageCount: number;
   replyCount: number;
   lastAt: number;
 }
@@ -815,6 +817,7 @@ export function roomThreadsSummary(timeline: RoomTimeline, pending: WorkPending[
         root,
         latest,
         pending: pendingByThread.get(thread.id),
+        messageCount: messages.length,
         replyCount: messages.filter(({ id }) => id !== thread.messageId).length,
         lastAt: latest?.at ?? root?.at ?? 0,
         lastSeq: latest?.seq ?? root?.seq ?? 0,

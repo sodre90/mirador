@@ -256,6 +256,7 @@ function ThreadLink({
   active = false,
   progress,
   taskSnippet,
+  messageCount,
   isOpen = false,
   onOpen,
   onOpenWork,
@@ -264,6 +265,7 @@ function ThreadLink({
   active?: boolean;
   progress?: string | null;
   taskSnippet?: string;
+  messageCount?: number;
   isOpen?: boolean;
   onOpen: () => void;
   onOpenWork?: () => void;
@@ -276,6 +278,7 @@ function ThreadLink({
       <button type="button" className="link" aria-pressed={isOpen || undefined} onClick={onOpen}>
         {words.openThread}
       </button>
+      {messageCount !== undefined && messageCount > 0 && <div className="room-thread-count">{words.threadMessages(messageCount)}</div>}
       {onOpenWork && (
         <button type="button" className="link" onClick={onOpenWork}>
           {words.showInItsWork}
@@ -286,12 +289,13 @@ function ThreadLink({
 }
 
 /** Shown directly under a message whose thread is actively running once newer messages have arrived below it. */
-function InlineActiveThread({ work, isOpen, onOpen }: { work: WorkUnderWayItem; isOpen: boolean; onOpen: () => void }) {
+function InlineActiveThread({ work, messageCount, isOpen, onOpen }: { work: WorkUnderWayItem; messageCount?: number; isOpen: boolean; onOpen: () => void }) {
   return (
     <button type="button" className={`room-inline-thread${isOpen ? " is-open" : ""}`} aria-pressed={isOpen} onClick={onOpen}>
       {work.active && <span className="room-working-dot" aria-hidden="true" />}
       <span className="room-inline-thread-agent">{work.agentName}</span>
       <span className="room-inline-thread-detail">{work.progress ?? work.baseText}</span>
+      {messageCount !== undefined && messageCount > 0 && <span className="room-inline-thread-count">{words.threadMessages(messageCount)}</span>}
       <span className="room-inline-thread-action">{isOpen ? words.threadOpen : words.openThread}</span>
     </button>
   );
@@ -338,11 +342,9 @@ function ThreadsPanel({
           </div>
           {prompt && <div className="room-threads-card-prompt">{prompt}</div>}
           <div className="room-threads-card-meta">
-            {work ? (
-              <span className="room-threads-card-status">{work.progress ?? work.baseText}</span>
-            ) : (
-              <span>{words.threadReplies(summary.replyCount)}</span>
-            )}
+            {work && <span className="room-threads-card-status">{work.progress ?? work.baseText}</span>}
+            {work && summary.messageCount > 0 && <span aria-hidden="true">·</span>}
+            {summary.messageCount > 0 && <span>{words.threadMessages(summary.messageCount)}</span>}
           </div>
         </button>
       </li>
@@ -1700,7 +1702,9 @@ export function RoomView({
     list.push(item);
     inlineActiveByMessage.set(item.message.id, list);
   }
-  const threadSummaries = timeline ? roomThreadsSummary(timeline, pending).filter(({ thread: each }) => agentsById.has(each.profileId)) : [];
+  const allThreadSummaries = timeline ? roomThreadsSummary(timeline, pending) : [];
+  const messageCountByThread = new Map(allThreadSummaries.map(({ thread: each, messageCount }) => [each.id, messageCount]));
+  const threadSummaries = allThreadSummaries.filter(({ thread: each }) => agentsById.has(each.profileId));
   const activeThreadsCount = threadSummaries.filter(({ pending: each }) => each !== undefined).length;
   const writing = presence?.writing ?? [];
   const { ref: roomTimeline, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
@@ -1790,10 +1794,21 @@ export function RoomView({
               {madeOnCanvas.length > 0 && <CanvasLine items={madeOnCanvas} onOpen={onOpenOnCanvas} />}
               {madeOnCanvas.filter(isAsk).map(voteOn)}
               {inlineActive.map((work) => (
-                <InlineActiveThread key={work.key} work={work} isOpen={threadId === work.thread.id} onOpen={() => openThread(work.thread.id)} />
+                <InlineActiveThread
+                  key={work.key}
+                  work={work}
+                  messageCount={messageCountByThread.get(work.thread.id)}
+                  isOpen={threadId === work.thread.id}
+                  onOpen={() => openThread(work.thread.id)}
+                />
               ))}
               {message.answers !== undefined && message.threadId && (
-                <ThreadLink isOpen={threadId === message.threadId} onOpen={() => openThread(message.threadId!)} onOpenWork={openWork} />
+                <ThreadLink
+                  messageCount={messageCountByThread.get(message.threadId)}
+                  isOpen={threadId === message.threadId}
+                  onOpen={() => openThread(message.threadId!)}
+                  onOpenWork={openWork}
+                />
               )}
             </RoomEntry>
           );
@@ -1812,6 +1827,7 @@ export function RoomView({
               active={work.active}
               progress={showProgress}
               taskSnippet={showTask ? work.snippet : undefined}
+              messageCount={messageCountByThread.get(work.thread.id)}
               isOpen={threadId === work.thread.id}
               onOpen={() => openThread(work.thread.id)}
               onOpenWork={openWork}

@@ -11532,6 +11532,15 @@ button.link.more-rows {
   font-weight: 600;
 }
 
+.room-thread-count {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.room-thread-count::before {
+  content: "· ";
+}
+
 .room-working-dot {
   width: 7px;
   height: 7px;
@@ -11619,6 +11628,15 @@ button.link.more-rows {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.room-inline-thread-count {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.room-inline-thread-count::before {
+  content: "· ";
 }
 
 .room-inline-thread-action {
@@ -12193,6 +12211,9 @@ button.link.more-rows {
 }
 
 .room-threads-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   color: var(--muted);
   font-size: calc(11.5px * var(--font-scale));
   overflow: hidden;

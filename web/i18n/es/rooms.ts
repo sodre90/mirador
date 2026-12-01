@@ -122,6 +122,7 @@ export const rooms: Messages["rooms"] = {
   activeThreads: "Activos",
   recentThreads: "Recientes",
   noThreadsYet: "Todavía no hay hilos en esta sala.",
+  threadMessages: (count) => counted(count, "mensaje", "mensajes"),
   threadReplies: (count) => counted(count, "respuesta", "respuestas"),
   toolCallsCount: (count) => counted(count, "llamada a herramienta", "llamadas a herramientas"),
   workingStepsCount: (count) => counted(count, "paso", "pasos"),
