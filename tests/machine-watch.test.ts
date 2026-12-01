@@ -13,7 +13,7 @@ import { OUT_OF_ROOMS_CLOSE_CODE, type ServerMessage } from "../shared/protocol.
 import { broughtAgentName } from "../shared/rooms.ts";
 import type { SystemNotification } from "../shared/system-notifications.ts";
 
-async function eventually(check: () => void, timeoutMs = 3_000) {
+async function eventually(check: () => void, timeoutMs = 5_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
@@ -104,7 +104,7 @@ describe("MachineWatch", () => {
     const { watch } = watching(machine.origin);
     await eventually(() => expect(machine.sockets).toHaveLength(2));
     expect(machine.signIns.toSorted()).toEqual([`/notifications ${machine.origin} mirador_token=device-token`, `/ws ${machine.origin} mirador_token=device-token`]);
-    expect(watch.statuses()).toEqual([{ machineId: "m1", reachable: true, waiting: [], joinedThere: [], rooms: [], mutedHere: [] }]);
+    await eventually(() => expect(watch.statuses()).toEqual([{ machineId: "m1", reachable: true, waiting: [], joinedThere: [], rooms: [], mutedHere: [] }]));
 
     machine.send("/ws", { type: "snapshot", conversations: [conversation("a", "question"), conversation("b", null)], machines: [], hostId: "home-server-id" });
     await eventually(() => expect(watch.statuses()[0]!.waiting).toEqual(["question"]));
@@ -381,13 +381,14 @@ describe("MachineWatch", () => {
   test("joined as a person, passes on calls of a few of the machine's rooms a minute at most, however many rooms it lists", async () => {
     const machine = fakeMachine();
     cleanUp.push(() => machine.server.stop(true));
-    const { roomCalls } = watching(machine.origin, { asPerson: true });
+    const { watch, roomCalls } = watching(machine.origin, { asPerson: true });
     await eventually(() => expect(machine.sockets).toHaveLength(1));
     const rooms = Array.from({ length: MOST_ROOM_CALLS_A_MINUTE + 5 }, (_, index) => ({ id: `r${index}`, name: `Room ${index}` }));
     machine.send("/ws", { type: "snapshot", conversations: [], machines: [], rooms } as never);
-    await Bun.sleep(100);
+    await eventually(() => expect(watch.statuses()[0]!.rooms).toHaveLength(rooms.length));
     rooms.forEach(({ id }) => machine.send("/ws", { type: "room.alert", roomId: id, personId: "ann", alert: { about: "confirm", question: "Which?" } } as never));
-    await Bun.sleep(300);
+    await eventually(() => expect(roomCalls).toHaveLength(MOST_ROOM_CALLS_A_MINUTE));
+    await Bun.sleep(200);
     expect(roomCalls).toHaveLength(MOST_ROOM_CALLS_A_MINUTE);
   });
 

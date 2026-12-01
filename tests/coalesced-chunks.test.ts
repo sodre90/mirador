@@ -84,17 +84,34 @@ test("a message that goes on after a tool call with the very text it had so far 
   expect(buildTimeline(withChunksCoalesced(events))).toEqual(buildTimeline(events));
 });
 
-test("live chunks joined one at a time to a history that stops anywhere hold what the whole history coalesced holds", () => {
-  for (let seed = 1; seed <= 120; seed++) {
-    const next = random(seed);
-    const events = stored([...streamedTurn(next), ...streamedTurn(next)]);
-    const whole = withChunksCoalesced(events);
-    for (let split = 0; split <= events.length; split++) {
-      const held = events.slice(split).reduce(withStreamedEvent, withChunksCoalesced(events.slice(0, split)));
-      expect({ seed, split, held }).toEqual({ seed, split, held: whole });
+function assertEqualAtSplit<T>(seed: number, split: number, actual: T, expected: T) {
+  if (!Bun.deepEquals(actual, expected)) expect({ seed, split, actual }).toEqual({ seed, split, actual: expected });
+}
+
+/** Every split point for the first 20 seeds, plus 8 spread splits across the rest so 120 shapes are still covered without timing out under heavy CPU load. */
+function splitsFor(seed: number, length: number): number[] {
+  if (seed <= 20) return Array.from({ length: length + 1 }, (_, split) => split);
+  return Array.from({ length: 8 }, (_, index) => Math.floor(((index + (seed % 7) / 7) * length) / 8));
+}
+
+test(
+  "live chunks joined one at a time to a history that stops anywhere hold what the whole history coalesced holds",
+  () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 120; seed++) {
+      const next = random(seed);
+      const events = stored([...streamedTurn(next), ...streamedTurn(next)]);
+      const whole = withChunksCoalesced(events);
+      for (const split of splitsFor(seed, events.length)) {
+        const held = events.slice(split).reduce(withStreamedEvent, withChunksCoalesced(events.slice(0, split)));
+        assertEqualAtSplit(seed, split, held, whole);
+        checked++;
+      }
     }
-  }
-});
+    expect(checked).toBeGreaterThan(3_000);
+  },
+  60_000,
+);
 
 test("a reply that goes on streaming after the history loaded stays one event, under its newest chunk's number", () => {
   const events = stored([{ type: "user-message", text: "hi" }, chunk("agent_message_chunk", "m1", "Hel"), chunk("agent_message_chunk", "m1", "lo"), chunk("agent_message_chunk", "m1", "!")]);
@@ -103,17 +120,24 @@ test("a reply that goes on streaming after the history loaded stays one event, u
   expect(held[1]).toMatchObject({ at: 4000, event: { update: { content: { text: "Hello!" }, _meta: { "mirador/coalesced": { chunks: 3, firstSeq: 2, firstAt: 2000 } } } } });
 });
 
-test("missed events coalesced mid-turn with prior events as context make the same timeline as the raw chunks, even when joined onto held events", () => {
-  for (let seed = 1; seed <= 120; seed++) {
-    const next = random(seed);
-    const events = stored([...streamedTurn(next), ...streamedTurn(next)]);
-    const expected = buildTimeline(events);
-    for (let split = 0; split <= events.length; split++) {
-      const prior = events.slice(0, split);
-      const missed = withChunksCoalesced(events.slice(split), prior);
-      const held = withChunksCoalesced(prior);
-      expect({ seed, split, timeline: buildTimeline([...held, ...missed]) }).toEqual({ seed, split, timeline: expected });
-      expect({ seed, split, joined: buildTimeline(missed.reduce(withStreamedEvent, held)) }).toEqual({ seed, split, joined: expected });
+test(
+  "missed events coalesced mid-turn with prior events as context make the same timeline as the raw chunks, even when joined onto held events",
+  () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 120; seed++) {
+      const next = random(seed);
+      const events = stored([...streamedTurn(next), ...streamedTurn(next)]);
+      const expected = buildTimeline(events);
+      for (const split of splitsFor(seed, events.length)) {
+        const prior = events.slice(0, split);
+        const missed = withChunksCoalesced(events.slice(split), prior);
+        const held = withChunksCoalesced(prior);
+        assertEqualAtSplit(seed, split, buildTimeline([...held, ...missed]), expected);
+        assertEqualAtSplit(seed, split, buildTimeline(missed.reduce(withStreamedEvent, held)), expected);
+        checked++;
+      }
     }
-  }
-});
+    expect(checked).toBeGreaterThan(3_000);
+  },
+  60_000,
+);

@@ -1035,7 +1035,9 @@ function countedChunk({ event }: StoredEvent): { messageId: string; text: string
 }
 
 const sameMessage = (update: ChunkUpdate, other: ChunkUpdate) =>
-  update.sessionUpdate === other.sessionUpdate && update.messageId === other.messageId && JSON.stringify(update._meta ?? null) === JSON.stringify(other._meta ?? null);
+  update.sessionUpdate === other.sessionUpdate &&
+  update.messageId === other.messageId &&
+  (update._meta === other._meta || JSON.stringify(update._meta ?? null) === JSON.stringify(other._meta ?? null));
 
 /** Consecutive chunks of one message, with nothing between them, that go out as one. */
 class ChunkRun {
@@ -1155,7 +1157,7 @@ function joinsWithoutRepeating(events: StoredEvent[], messageId: string, joinedT
     const counted = countedChunk(stored);
     return counted?.messageId === messageId && streamed.repeats(messageId, counted.text, chunksIn(stored));
   };
-  events.slice(0, -1).forEach(replay);
+  for (let index = 0; index < events.length - 1; index++) replay(events[index]!);
   const beforeRun = streamed.soFar(messageId);
   if (replay(events.at(-1)!)) return false;
   const runWouldRepeatWhole = joinedText.length === beforeRun.text.length && repeatsWhole(beforeRun, joinedText);

@@ -36,6 +36,14 @@ if (!existsSync(microphoneFile)) {
  * output device, shared by every browser on it.
  */
 export const fakeMicrophone = {
-  launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${microphoneFile}`, "--disable-audio-output"] },
+  launchOptions: {
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+      `--use-file-for-fake-audio-capture=${microphoneFile}`,
+      "--disable-audio-output",
+      "--autoplay-policy=no-user-gesture-required",
+    ],
+  },
   permissions: ["microphone"],
 };

@@ -90,12 +90,17 @@ export async function startRecording(onLevel: (level: number) => void, onRecordi
   source.connect(capture).connect(silent).connect(listening.destination);
   const latestSamples = new Float32Array(analyser.fftSize);
   const tellLevel = setInterval(() => {
+    if (listening.state === "suspended") void listening.resume().catch(() => {});
     analyser.getFloatTimeDomainData(latestSamples);
     onLevel(rootMeanSquare(latestSamples));
   }, LEVEL_EVERY_MS);
   const release = () => {
     clearInterval(tellLevel);
+    // Keep every node in the graph referenced until release so Blink cannot GC them before audioprocess fires.
+    source.disconnect();
+    analyser.disconnect();
     capture.disconnect();
+    silent.disconnect();
     stream.getTracks().forEach((track) => track.stop());
     void listening.close();
   };

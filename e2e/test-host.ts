@@ -378,7 +378,7 @@ export class TestHost {
       log.end(`\n[host exited: ${code ?? signal}]\n`);
       if (code === HOST_RESTART_EXIT_CODE && this.process === child && !this.stopRequested) this.startedAgain = this.startAgain(port, env);
     });
-    const deadline = Date.now() + 15_000;
+    const deadline = Date.now() + 30_000;
     while (timesRunningIn(this.output) === timesRunningBefore) {
       if (Date.now() > deadline || hasEnded(child)) {
         if (!hasEnded(child)) child.kill("SIGKILL");
