@@ -134,4 +134,72 @@ test("humans and agents link messages and threads with #seq, # picker, click-to-
     expect(recordedPrompts()).toContain("#5 [owner] Ann,");
     expect(recordedPrompts()).toContain("(in thread #2):");
   });
+
+  await test.step("scrolling away after jumping into a thread does not jump back on room updates or reopen", async () => {
+    const threadAside = page.locator("aside.room-thread");
+    const threadTimeline = threadAside.locator(".timeline");
+    const threadComposer = threadAside.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
+    const distanceFromBottom = () => threadTimeline.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+
+    const filler = Array.from({ length: 14 }, (_, index) => `Thread filler line ${index + 1} to ensure vertical overflow`).join("\n");
+    for (let i = 1; i <= 3; i++) {
+      await threadComposer.fill(`Block ${i}\n${filler}`);
+      await threadComposer.press("Enter");
+      await expect(threadTimeline).toContainText(`Block ${i}`);
+    }
+    await expect.poll(() => threadTimeline.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(300);
+
+    // Jump to #2 (the top of thread #2) from the main room and wait for the smooth scroll to finish.
+    const threadLink = page.locator('.room-timeline .room-entry[data-room-seq="4"] button.room-ref-link.room-ref-thread[data-room-ref-seq="2"]');
+    await threadLink.click();
+    await expect.poll(async () => {
+      return threadTimeline.evaluate((element) => {
+        const target = element.querySelector('[data-room-seq="2"]');
+        if (!target) return false;
+        const containerRect = element.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        return targetRect.top >= containerRect.top - 2 && targetRect.bottom <= containerRect.bottom + 2;
+      });
+    }).toBe(true);
+    await threadTimeline.evaluate(
+      (element) =>
+        new Promise<void>((resolve) => {
+          let last = element.scrollTop;
+          let quiet = 0;
+          const check = () => {
+            if (Math.abs(element.scrollTop - last) < 1) {
+              if (++quiet >= 3) return resolve();
+            } else {
+              last = element.scrollTop;
+              quiet = 0;
+            }
+            requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        }),
+    );
+    expect(await distanceFromBottom()).toBeGreaterThan(150);
+
+    // Scroll back to the bottom, then trigger Room re-renders via new room messages.
+    await threadTimeline.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect.poll(distanceFromBottom).toBeLessThan(2);
+
+    await composer.fill("Room activity while reading the bottom of the thread");
+    await composer.press("Enter");
+    await expect(page.locator(".room-timeline")).toContainText("Room activity while reading the bottom of the thread");
+
+    // Wait a moment for any stray requestAnimationFrame / smooth scroll to fire; scroll must stay at the bottom.
+    await page.waitForTimeout(300);
+    expect(await distanceFromBottom()).toBeLessThan(2);
+
+    // Closing and reopening the thread normally should open at the bottom, not replay the previous jump.
+    await threadAside.getByRole("button", { name: "Close thread" }).click();
+    await expect(threadAside).toBeHidden();
+    await page.locator('.room-timeline .room-entry[data-room-seq="2"] .room-thread-summary-main').click();
+    await expect(threadAside).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await distanceFromBottom()).toBeLessThan(2);
+  });
 });

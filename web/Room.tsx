@@ -1463,6 +1463,15 @@ function workspaceCallsOfAnswer(timeline: RoomTimelineWithCanvas, answer: RoomMe
 /** A guest writes in the room, but tags none of its agents and follows up in none of their threads; the owner is no guest anywhere. */
 const isGuestIn = (room: Room, you: string | null) => room.people.some(({ personId, role }) => personId === you && role === "guest");
 
+function scrollToRoomNode(container: HTMLElement, node: HTMLElement, unpin: () => void) {
+  const containerRect = container.getBoundingClientRect();
+  const nodeRect = node.getBoundingClientRect();
+  const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+  const targetTop = Math.max(0, Math.min(maxScroll, nodeRect.top - containerRect.top + container.scrollTop - (container.clientHeight - nodeRect.height) / 2));
+  if (container.scrollHeight - targetTop - container.clientHeight >= 40) unpin();
+  node.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 function ThreadColumn({
   thread,
   threadSeq,
@@ -1492,6 +1501,7 @@ function ThreadColumn({
   inSandbox,
   sandbox,
   jumpMessageTarget,
+  onJumpHandled,
   highlightedMessageId,
   onInsertRoomReference,
   onJumpToMessage,
@@ -1529,6 +1539,7 @@ function ThreadColumn({
   /** The room's sandbox, where the agent's turns in it are shown with what they reached, to its owner. */
   sandbox: SandboxOfConversation | null;
   jumpMessageTarget: { messageId: string; nonce: number } | null;
+  onJumpHandled: (nonce: number) => void;
   highlightedMessageId: string | null;
   onInsertRoomReference: (token: string) => void;
   onJumpToMessage: (message: RoomMessage) => void;
@@ -1567,7 +1578,7 @@ function ThreadColumn({
   const callsHere = workspaceCalls.filter(({ threadId }) => threadId === thread.id);
   const stepsHere = broughtSteps.filter(({ threadId }) => threadId === thread.id);
   const access = agent?.brought?.workspace;
-  const { ref: threadTimeline, onScroll, jumpToLatest } = useScrollAnchor();
+  const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
   const insertInThreadOrRoom = (token: string) => {
     if (followsUp && threadComposer.current) threadComposer.current.insertReference(token);
@@ -1575,21 +1586,23 @@ function ThreadColumn({
   };
   useEffect(() => {
     if (!jumpMessageTarget) return;
+    const { messageId, nonce } = jumpMessageTarget;
     const frame = requestAnimationFrame(() => {
       const container = threadTimeline.current;
       if (!container) return;
-      const target = messagesById.get(jumpMessageTarget.messageId);
-      const candidates = [jumpMessageTarget.messageId, target?.answers, thread.messageId].filter((id): id is string => Boolean(id));
+      const target = messagesById.get(messageId);
+      const candidates = [messageId, target?.answers, thread.messageId].filter((id): id is string => Boolean(id));
       for (const id of candidates) {
         const node = container.querySelector(`[data-room-message="${CSS.escape(id)}"]`);
         if (node instanceof HTMLElement) {
-          node.scrollIntoView({ behavior: "smooth", block: "center" });
+          scrollToRoomNode(container, node, unpin);
           break;
         }
       }
+      onJumpHandled(nonce);
     });
     return () => cancelAnimationFrame(frame);
-  }, [jumpMessageTarget]);
+  }, [jumpMessageTarget?.nonce, jumpMessageTarget?.messageId]);
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
@@ -1921,6 +1934,7 @@ function HumanThreadColumn({
   writing,
   inSandbox,
   jumpMessageTarget,
+  onJumpHandled,
   highlightedMessageId,
   onInsertRoomReference,
   onJumpToMessage,
@@ -1950,6 +1964,7 @@ function HumanThreadColumn({
   writing: RoomWriter[];
   inSandbox: boolean;
   jumpMessageTarget: { messageId: string; nonce: number } | null;
+  onJumpHandled: (nonce: number) => void;
   highlightedMessageId: string | null;
   onInsertRoomReference: (token: string) => void;
   onJumpToMessage: (message: RoomMessage) => void;
@@ -1975,7 +1990,7 @@ function HumanThreadColumn({
       .map((profileId) => agentsToTag.find((candidate) => candidate.profileId === profileId))
       .filter((candidate): candidate is RoomAgentToTag => candidate !== undefined);
   }, [tagsAgents, shownHere, agentsToTag]);
-  const { ref: threadTimeline, onScroll, jumpToLatest } = useScrollAnchor();
+  const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
   const insertInThreadOrRoom = (token: string) => {
     if (threadComposer.current) threadComposer.current.insertReference(token);
@@ -1983,21 +1998,23 @@ function HumanThreadColumn({
   };
   useEffect(() => {
     if (!jumpMessageTarget) return;
+    const { messageId, nonce } = jumpMessageTarget;
     const frame = requestAnimationFrame(() => {
       const container = threadTimeline.current;
       if (!container) return;
-      const target = messagesById.get(jumpMessageTarget.messageId);
-      const candidates = [jumpMessageTarget.messageId, target?.answers, thread?.messageId ?? root?.id].filter((id): id is string => Boolean(id));
+      const target = messagesById.get(messageId);
+      const candidates = [messageId, target?.answers, thread?.messageId ?? root?.id].filter((id): id is string => Boolean(id));
       for (const id of candidates) {
         const node = container.querySelector(`[data-room-message="${CSS.escape(id)}"]`);
         if (node instanceof HTMLElement) {
-          node.scrollIntoView({ behavior: "smooth", block: "center" });
+          scrollToRoomNode(container, node, unpin);
           break;
         }
       }
+      onJumpHandled(nonce);
     });
     return () => cancelAnimationFrame(frame);
-  }, [jumpMessageTarget]);
+  }, [jumpMessageTarget?.nonce, jumpMessageTarget?.messageId]);
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
@@ -2850,9 +2867,19 @@ export function RoomView({
     { kind: "thread"; threadId: string } | { kind: "new-thread"; messageId: string } | { kind: "workspace" } | { kind: "threads" } | null
   >(null);
   const [peopleShown, setPeopleShown] = useState(false);
-  const openThread = (id: string) => setSidePanel({ kind: "thread", threadId: id });
-  const startThreadOn = (messageId: string) => setSidePanel({ kind: "new-thread", messageId });
-  const closeSidePanel = () => setSidePanel(null);
+  const [jumpTarget, setJumpTarget] = useState<{ messageId: string; location: "room" | "thread"; threadId?: string; nonce: number } | null>(null);
+  const openThread = (id: string) => {
+    setJumpTarget(null);
+    setSidePanel({ kind: "thread", threadId: id });
+  };
+  const startThreadOn = (messageId: string) => {
+    setJumpTarget(null);
+    setSidePanel({ kind: "new-thread", messageId });
+  };
+  const closeSidePanel = () => {
+    setJumpTarget(null);
+    setSidePanel(null);
+  };
   const agents = room.agents.map(({ profileId, conversationId, answering, background, model, effort, brought }): RoomAgentShown => {
     const conversation = roomConversations.find(({ id }) => id === conversationId);
     if (brought) {
@@ -3071,17 +3098,20 @@ export function RoomView({
     }
     return [...threadItems, ...messageItems];
   }, [timeline, referenceIndex, peopleById, agentNameById]);
-  const [jumpTarget, setJumpTarget] = useState<{ messageId: string; location: "room" | "thread"; threadId?: string; nonce: number } | null>(null);
-  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<{ messageId: string; nonce: number } | null>(null);
+  const highlightedMessageId = highlighted?.messageId ?? null;
   const jumpNonce = useRef(0);
-  const flashHighlightedMessage = (messageId: string) => {
-    setHighlightedMessageId(messageId);
+  const flashHighlightedMessage = (messageId: string, nonce: number) => {
+    setHighlighted({ messageId, nonce });
+  };
+  const clearJumpTarget = (nonce: number) => {
+    setJumpTarget((current) => (current?.nonce === nonce ? null : current));
   };
   useEffect(() => {
-    if (!highlightedMessageId) return;
-    const timer = window.setTimeout(() => setHighlightedMessageId(null), 1800);
+    if (!highlighted) return;
+    const timer = window.setTimeout(() => setHighlighted((current) => (current?.nonce === highlighted.nonce ? null : current)), 1800);
     return () => window.clearTimeout(timer);
-  }, [highlightedMessageId, jumpTarget?.nonce]);
+  }, [highlighted]);
   const jumpToReference = (ref: RoomReference) => {
     if (!referenceIndex) return;
     const resolved = resolveRoomReference(ref, referenceIndex);
@@ -3090,18 +3120,18 @@ export function RoomView({
     if (resolved.kind === "thread" && resolved.thread) {
       openThread(resolved.thread.id);
       setJumpTarget({ messageId: resolved.message.id, location: "thread", threadId: resolved.thread.id, nonce });
-      flashHighlightedMessage(resolved.message.id);
+      flashHighlightedMessage(resolved.message.id, nonce);
       return;
     }
     if (shownInRoom(resolved.message)) {
       setJumpTarget({ messageId: resolved.message.id, location: "room", nonce });
-      flashHighlightedMessage(resolved.message.id);
+      flashHighlightedMessage(resolved.message.id, nonce);
       return;
     }
     if (resolved.thread) {
       openThread(resolved.thread.id);
       setJumpTarget({ messageId: resolved.message.id, location: "thread", threadId: resolved.thread.id, nonce });
-      flashHighlightedMessage(resolved.message.id);
+      flashHighlightedMessage(resolved.message.id, nonce);
     }
   };
   const jumpToMessage = (message: RoomMessage) => jumpToReference({ kind: "message", seq: message.seq, text: `#${message.seq}` });
@@ -3124,7 +3154,7 @@ export function RoomView({
             const nonce = ++jumpNonce.current;
             openThreadRef.current(resolvedThread.thread.id);
             setJumpTarget({ messageId, location: "thread", threadId: resolvedThread.thread.id, nonce });
-            flashHighlightedMessage(messageId);
+            flashHighlightedMessage(messageId, nonce);
             return;
           }
         }
@@ -3166,20 +3196,24 @@ export function RoomView({
     };
   }, [referenceIndex, peopleById, agentNameById]);
   const writing = presence?.writing ?? [];
-  const { ref: roomTimeline, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const { ref: roomTimeline, onScroll, unpin: unpinRoom, awayFromLatest, jumpToLatest } = useScrollAnchor();
   useEffect(() => {
     if (!jumpTarget || jumpTarget.location !== "room") return;
+    const { messageId, nonce } = jumpTarget;
     const frame = requestAnimationFrame(() => {
-      const entry = roomTimeline.current?.querySelector(`[data-room-message="${CSS.escape(jumpTarget.messageId)}"]`);
-      if (entry instanceof HTMLElement) entry.scrollIntoView({ behavior: "smooth", block: "center" });
+      const container = roomTimeline.current;
+      const entry = container?.querySelector(`[data-room-message="${CSS.escape(messageId)}"]`);
+      if (container && entry instanceof HTMLElement) scrollToRoomNode(container, entry, unpinRoom);
+      clearJumpTarget(nonce);
     });
     return () => cancelAnimationFrame(frame);
-  }, [jumpTarget]);
+  }, [jumpTarget?.nonce, jumpTarget?.location, jumpTarget?.messageId]);
   useEffect(() => {
     if (!voteToShow) return;
     const frame = requestAnimationFrame(() => {
-      const card = roomTimeline.current?.querySelector(`[data-item-id="${CSS.escape(voteToShow.itemId)}"]`);
-      if (card instanceof HTMLElement) card.scrollIntoView({ behavior: "smooth", block: "center" });
+      const container = roomTimeline.current;
+      const card = container?.querySelector(`[data-item-id="${CSS.escape(voteToShow.itemId)}"]`);
+      if (container && card instanceof HTMLElement) scrollToRoomNode(container, card, unpinRoom);
     });
     setHighlightedVoteId(voteToShow.itemId);
     const timer = window.setTimeout(() => setHighlightedVoteId((current) => (current === voteToShow.itemId ? null : current)), 1600);
@@ -3422,7 +3456,7 @@ export function RoomView({
   const openThreadSeq = thread ? (referenceIndex?.canonicalSeqByThreadId.get(thread.id) ?? messagesById.get(thread.messageId)?.seq ?? null) : null;
   const threadJumpTarget =
     jumpTarget && jumpTarget.location === "thread" && thread && jumpTarget.threadId === thread.id
-      ? { messageId: jumpTarget.messageId, nonce: jumpTarget.nonce }
+      ? jumpTarget
       : null;
   const side =
     sidePanel?.kind === "workspace" && timeline ? (
@@ -3469,6 +3503,7 @@ export function RoomView({
         writing={writing}
         inSandbox={owns && room.sandbox.on}
         jumpMessageTarget={threadJumpTarget}
+        onJumpHandled={clearJumpTarget}
         highlightedMessageId={highlightedMessageId}
         onInsertRoomReference={insertRoomReference}
         onJumpToMessage={jumpToMessage}
@@ -3509,6 +3544,7 @@ export function RoomView({
             : null
         }
         jumpMessageTarget={threadJumpTarget}
+        onJumpHandled={clearJumpTarget}
         highlightedMessageId={highlightedMessageId}
         onInsertRoomReference={insertRoomReference}
         onJumpToMessage={jumpToMessage}

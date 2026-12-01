@@ -1418,6 +1418,7 @@ export function useScrollAnchor() {
       heightSeen = timeline.scrollHeight;
     };
     followGrowth();
+    size.current = { width: timeline.clientWidth, height: timeline.clientHeight };
     const resizes = new ResizeObserver(() => {
       if (pinned.current) timeline.scrollTop = timeline.scrollHeight;
       else if (anchor.current) scrollBackTo(timeline, anchor.current);
@@ -1486,8 +1487,12 @@ export function useScrollAnchor() {
   const holdPlace = () => {
     if (ref.current) held.current = pinned.current ? "bottom" : entryAtTop(ref.current);
   };
+  const unpin = () => {
+    pinned.current = false;
+    anchor.current = null;
+  };
   const isPinned = () => pinned.current;
-  return { ref, onScroll, holdPlace, isPinned, rememberPlace, awayFromLatest, jumpToLatest };
+  return { ref, onScroll, holdPlace, isPinned, rememberPlace, unpin, awayFromLatest, jumpToLatest };
 }
 
 export function JumpToLatest({ onJump }: { onJump: () => void }) {
