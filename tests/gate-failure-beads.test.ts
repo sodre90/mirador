@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { beadTitleOf, errorCountIn, errorsBetweenTestsIn, errorsOutsideTests, failedTests, failedUnitTests, keepBeadsFor, stopsTheGate, testFilesOf, unitFilesIn, withoutSecrets, withRunAlone, type Beads, type E2eReport, type FoundBead } from "../scripts/gate-failure-beads.ts";
+import { beadTitleOf, errorCountIn, errorsBetweenTestsIn, errorsOutsideTests, externalRefOf, failedTests, failedUnitTests, keepBeadsFor, stopsTheGate, testFilesOf, unitFilesIn, withoutSecrets, withRunAlone, type Beads, type E2eReport, type FoundBead } from "../scripts/gate-failure-beads.ts";
 
 const signInTimedOut =
   "Error: \u001b[2mpage.goto: \u001b[22mTimeout 30000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:26461/auth?token=0123456789abcdef\", waiting until \"load\"\n";
@@ -258,5 +258,16 @@ describe("the release gate's beads for failed tests", () => {
       expect(errorCountIn(unheaded)).toBe(1);
       expect(errorCountIn(" 3 pass\n 1 fail\n")).toBe(0);
     });
+  });
+
+  test("caps long external refs with a stable hash so Dolt accepts long test titles and keeps distinct ones apart", () => {
+    const prefix = "a person joins a room from their own Mirador with an invite, works in it with their name and role, is let go of at once when taken out or revoked, and told so also when their Mirador was off, and comes back ";
+    const first = externalRefOf({ suite: "e2e", file: "room-invites.spec.ts", title: `${prefix}by a room invite alone` });
+    const second = externalRefOf({ suite: "e2e", file: "room-invites.spec.ts", title: `${prefix}by another room invite` });
+    expect(first.length).toBeLessThanOrEqual(240);
+    expect(second.length).toBeLessThanOrEqual(240);
+    expect(first).not.toBe(second);
+    expect(externalRefOf({ suite: "e2e", file: "room-invites.spec.ts", title: `${prefix}by a room invite alone` })).toBe(first);
+    expect(externalRefOf({ suite: "e2e", file: "short.spec.ts", title: "short title" })).toBe("e2e:short.spec.ts › short title");
   });
 });

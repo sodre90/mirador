@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * The tests a release gate run failed, e2e tests from Playwright's JSON report and unit tests from bun's JUnit report,
  * and the bead the gate keeps for each: one per test, found again by its external ref, so a test that fails again adds
@@ -49,6 +51,9 @@ export interface E2eReport {
 const TITLE_LENGTH = 90;
 const ERROR_LENGTH = 600;
 const ERROR_LINES = 6;
+/** Dolt's issues.external_ref column is VARCHAR(255); longer test titles get a deterministic digest suffix so beads still file and match. */
+const EXTERNAL_REF_LENGTH = 240;
+const EXTERNAL_REF_HASH_LENGTH = 16;
 
 const withoutTerminalColours = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, "");
 
@@ -155,7 +160,12 @@ export function errorsBetweenTestsIn(output: string): FailedTest[] {
 /** The errors outside any test that bun counted in its closing summary. */
 export const errorCountIn = (output: string) => Number([...withoutTerminalColours(output).matchAll(/^\s*(\d+) errors?$/gm)].at(-1)?.[1] ?? 0);
 
-export const externalRefOf = ({ suite, file, title }: Pick<FailedTest, "suite" | "file" | "title">) => `${suite}:${file} › ${title}`;
+export function externalRefOf({ suite, file, title }: Pick<FailedTest, "suite" | "file" | "title">) {
+  const full = `${suite}:${file} › ${title}`;
+  if (full.length <= EXTERNAL_REF_LENGTH) return full;
+  const digest = createHash("sha256").update(full).digest("hex").slice(0, EXTERNAL_REF_HASH_LENGTH);
+  return `${full.slice(0, EXTERNAL_REF_LENGTH - EXTERNAL_REF_HASH_LENGTH - 1)}#${digest}`;
+}
 
 /** The test file that ran each failed test, once: serial specs only run whole. */
 export const testFilesOf = (tests: FailedTest[]) => [...new Set(tests.map(({ testFile }) => testFile))];
