@@ -63,7 +63,7 @@ import { roomSandbox, type HeldChange, type SandboxSetting, type SandboxSetup } 
 import type { NetworkQuestion } from "../shared/sandbox-network.ts";
 import { placedBelowOnItsSide, useClosing, useKeptInWindow } from "./BarMenu.tsx";
 import { CanvasPanel, CanvasShown, type WorkspaceApps } from "./Canvas.tsx";
-import { agentMarks, JumpToLatest, MessageWriters, pendingPermissionNeeded, PersonAvatar, PersonName, TimelineOfEvents, Timestamp, usePersonName, usePersonNames, useScrollAnchor, useTurnsReachedOfEvents } from "./Chat.tsx";
+import { agentMarks, JumpToLatest, MessageWriters, pendingPermissionNeeded, PersonAvatar, PersonName, RoomAgentAvatar, TimelineOfEvents, Timestamp, usePersonName, usePersonNames, useScrollAnchor, useTurnsReachedOfEvents } from "./Chat.tsx";
 import { NetworkQuestionAnswers, NetworkQuestionWait, TurnsReachedOfTimeline, type SandboxOfConversation } from "./TurnNetworkLine.tsx";
 import { placeText } from "./sandbox-connection-text.ts";
 import { ComposerGrip } from "./ComposerGrip.tsx";
@@ -127,12 +127,8 @@ const agentNames = (profileIds: string[], agentsById: Map<string, RoomAgentShown
 
 function AuthorMark({ author, agentsById }: { author: RoomAuthor; agentsById: Map<string, RoomAgentShown> }) {
   if (!writtenByAgent(author)) return <PersonAvatar personId={author.personId} />;
-  const harness = agentsById.get(author.profileId)?.harness;
-  return (
-    <span className={`avatar agent-${harness ?? "gone"}`} aria-hidden="true">
-      {harness ? agentMarks[harness] : "?"}
-    </span>
-  );
+  const agent = agentsById.get(author.profileId);
+  return <RoomAgentAvatar ownerPersonId={agent?.brought?.personId ?? null} harness={agent?.harness} />;
 }
 
 function AuthorName({ author, agentsById }: { author: RoomAuthor; agentsById: Map<string, RoomAgentShown> }) {
@@ -1483,9 +1479,7 @@ function AgentChip({
       {placement && (
         <div ref={popover} className="room-agent-card" role="dialog" aria-label={agent.name} style={placement}>
           <div className="room-agent-card-head">
-            <span className={`avatar agent-${agent.harness ?? "gone"}`} aria-hidden="true">
-              {agent.harness ? agentMarks[agent.harness] : "?"}
-            </span>
+            <RoomAgentAvatar ownerPersonId={agent.brought?.personId ?? null} harness={agent.harness} />
             <span className="room-agent-card-name">{agent.name}</span>
             {agent.answering !== null && <span className="room-agent-working">{words.agentWorking}</span>}
           </div>
@@ -1624,9 +1618,7 @@ function EmptyRoom({ tagsAgents, agentsToTag, onTag, onInvite }: { tagsAgents: b
             {agentsToTag.map((agent) => (
               <li key={agent.profileId}>
                 <button type="button" className="room-empty-agent" onClick={() => onTag(agent)}>
-                  <span className={`avatar agent-${agent.harness}`} aria-hidden="true">
-                    {agentMarks[agent.harness]}
-                  </span>
+                  <RoomAgentAvatar ownerPersonId={agent.brought?.personId ?? null} harness={agent.harness} />
                   @{agent.name}
                 </button>
               </li>
@@ -1736,9 +1728,7 @@ function RoomPeople({
                 {agents.map(({ profileId, name, harness, brought, profile, conversation, answering, model }) => (
                   <li key={profileId} className="room-people-agent">
                     <div className="room-people-agent-line">
-                      <span className={`avatar agent-${harness ?? "gone"}`} aria-hidden="true">
-                        {harness ? agentMarks[harness] : "?"}
-                      </span>
+                      <RoomAgentAvatar ownerPersonId={brought?.personId ?? null} harness={harness} />
                       <span className="room-people-agent-name">{name}</span>
                       {brought && <BroughtMark brought={brought} />}
                       {answering !== null && <span className="room-agent-working">{words.agentWorking}</span>}

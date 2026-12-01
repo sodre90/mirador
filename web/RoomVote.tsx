@@ -3,7 +3,7 @@ import { answerTo, questionsOf } from "../shared/ask.ts";
 import type { AskItem, AskQuestion } from "../shared/model.ts";
 import type { CanvasItemAuthor } from "../shared/room-canvas.ts";
 import { MOST_OWN_ANSWER_CHARACTERS, pickOf, picksOf, type RoomConfirmedAnswer, type RoomQuestionVotes } from "../shared/room-votes.ts";
-import { agentMarks, PersonAvatar, usePersonName, usePersonNames } from "./Chat.tsx";
+import { PersonAvatar, RoomAgentAvatar, usePersonName, usePersonNames } from "./Chat.tsx";
 import { connection } from "./connection.ts";
 import { formatNumber, t } from "./i18n/index.ts";
 import { answerShown } from "./shown-answer.ts";
@@ -194,11 +194,7 @@ export function RoomVote({
         <div className="room-vote-head">
           {asker && (
             <span className="room-vote-asker">
-              {asker.harness && (
-                <span className={`avatar agent-${asker.harness}`} aria-hidden="true">
-                  {agentMarks[asker.harness]}
-                </span>
-              )}
+              {asker.harness && <RoomAgentAvatar ownerPersonId={asker.ownerPersonId ?? null} harness={asker.harness} />}
               <span>{t.rooms.asks(asker.name)}</span>
             </span>
           )}

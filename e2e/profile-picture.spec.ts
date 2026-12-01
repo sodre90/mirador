@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createRoom, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -119,4 +119,34 @@ test("everyone in a room sees the owner's and each member's profile picture on t
   await expect(miaMessageFor(miaPage).locator(".avatar.user")).toHaveText("MI");
   await expect(miaMessageFor(page).locator(".avatar.user")).toHaveText("MI");
   await miaContext.close();
+});
+
+test("agents in a room wear their owner's picture or initials with the harness mark in the corner", async ({ page }) => {
+  await signIn(page, host);
+  const profiles = await createProfile(page, "Helper", "", "", "pi");
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await createRoom(page, "AgentAvatars", ["Helper"]);
+
+  // Owner still has their picture set from the previous test: the room agent wears it with the pi badge in the corner.
+  const emptyAgent = page.locator(".room-empty-agent").filter({ hasText: "@Helper" });
+  await expect(emptyAgent.locator(".room-agent-avatar .room-agent-avatar-base img")).toBeVisible();
+  await expect(emptyAgent.locator(".room-agent-avatar .room-agent-avatar-badge.agent-pi")).toHaveText("π");
+
+  // Also shown in the agent card popover.
+  await page.locator(".room-agents .room-agent-chip-trigger", { hasText: "Helper" }).click();
+  const card = page.getByRole("dialog", { name: "Helper" });
+  await expect(card.locator(".room-agent-avatar .room-agent-avatar-base img")).toBeVisible();
+  await expect(card.locator(".room-agent-avatar .room-agent-avatar-badge.agent-pi")).toHaveText("π");
+  await page.keyboard.press("Escape");
+
+  // Removing the owner's picture and setting a name falls back to the owner's initials + pi corner badge.
+  const settings = await openSettings(page);
+  await settings.getByLabel("Name", { exact: true }).fill("Olivia");
+  await settings.getByLabel("Name", { exact: true }).press("Enter");
+  await settings.getByRole("button", { name: "Remove" }).click();
+  await settings.getByRole("button", { name: "Close" }).click();
+
+  await expect(emptyAgent.locator(".room-agent-avatar .room-agent-avatar-base img")).toHaveCount(0);
+  await expect(emptyAgent.locator(".room-agent-avatar .room-agent-avatar-base")).toHaveText("OL");
+  await expect(emptyAgent.locator(".room-agent-avatar .room-agent-avatar-badge.agent-pi")).toHaveText("π");
 });

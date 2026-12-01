@@ -3134,6 +3134,48 @@ input.picker-search {
   border-radius: inherit;
 }
 
+.avatar.room-agent-avatar {
+  position: relative;
+  overflow: visible;
+}
+
+.room-agent-avatar-base {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+}
+
+.room-agent-avatar-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+  background: var(--agent-colour);
+  color: #fff;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+
+:is(.room-agent-card-head, .room-people, .room-empty-agent, .room-threads-card-head, .room-vote-asker) .room-agent-avatar-badge {
+  right: -2px;
+  bottom: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  font-size: 7.5px;
+}
+
 .own-profile-colour {
   display: flex;
   align-items: center;

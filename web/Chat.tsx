@@ -932,6 +932,33 @@ export function PersonAvatar({ personId }: { personId: string | null }) {
   );
 }
 
+/**
+ * An agent's avatar in a room: its owner's (or bringer's) picture, initials or person icon, with the harness mark
+ * in the bottom-right corner so everyone sees both whose agent it is and which harness it runs on.
+ */
+export function RoomAgentAvatar({ ownerPersonId, harness }: { ownerPersonId: string | null; harness: HarnessId | undefined }) {
+  const { ownerId, ownerPicture } = useContext(MessageWriters);
+  const personId = ownerPersonId ?? ownerId;
+  const person = usePerson(personId);
+  const picture = person?.avatar ?? (personId === null || personId === ownerId ? ownerPicture : null);
+  const color = person?.color ?? null;
+  return (
+    <span
+      className={`avatar user room-agent-avatar ${color ? "colored" : ""}`}
+      style={color ? pastelVariables(color) : undefined}
+      data-color={color ?? undefined}
+      aria-hidden="true"
+    >
+      <em className="room-agent-avatar-base">
+        {picture ? <img src={picture} alt="" /> : person?.name ? markInitials(person.name) : <PersonIcon />}
+      </em>
+      <em className={`room-agent-avatar-badge agent-${harness ?? "gone"}`}>
+        {harness ? agentMarks[harness] : "?"}
+      </em>
+    </span>
+  );
+}
+
 /** A person who gave no name is You to themselves, and the owner or someone without a name to the others. */
 function nameOf({ people, ownerId, you }: { people: Person[]; ownerId: string | null; you: string | null }, personId: string | null) {
   const person = people.find(({ id }) => id === personId);

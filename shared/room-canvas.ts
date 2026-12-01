@@ -6,6 +6,8 @@ import { agentStandIn, broughtAgentName, type Room } from "./rooms.ts";
 export interface CanvasItemAuthor {
   name: string;
   harness?: HarnessId;
+  /** Who owns this agent: the bringer for a brought agent; omitted for a room owner's own agent. */
+  ownerPersonId?: string;
 }
 
 const isWaitingAsk = (item: CanvasItem): item is AskItem => item.kind === "ask" && item.status === "waiting";
@@ -41,6 +43,7 @@ export function roomCanvasAuthorOf(room: Room, profiles: Profile[], people: Pers
       ? {
           name: broughtAgentName(personGoesBy(people.find(({ id }) => id === agent.brought!.personId), nameless), agent.brought.name),
           harness: agent.brought.harness,
+          ownerPersonId: agent.brought.personId,
         }
       : (() => {
           const profile = profiles.find(({ id }) => id === agent.profileId);

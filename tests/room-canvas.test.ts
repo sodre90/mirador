@@ -113,7 +113,7 @@ describe("room canvas concurrent questions", () => {
     const authorOf = roomCanvasAuthorOf(room, profiles, people, "Nameless");
 
     expect(authorOf(showItem("s1", "c1", 1))).toEqual({ name: "Builder", harness: "claude" });
-    expect(authorOf(showItem("s2", agentStandIn("r1", "b1"), 2))).toEqual({ name: "Coder (Mia)", harness: "pi" });
+    expect(authorOf(showItem("s2", agentStandIn("r1", "b1"), 2))).toEqual({ name: "Coder (Mia)", harness: "pi", ownerPersonId: "mia" });
     expect(authorOf(showItem("s3", "other", 3))).toBeNull();
   });
 });
