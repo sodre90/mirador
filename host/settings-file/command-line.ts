@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { offerRuns, offerSource, type PluginOffer } from "../../shared/apps.ts";
 import { englishProblem, type HostProblem } from "../../shared/host-problems.ts";
-import type { PluginToInstall, SettingsFile, SettingsImportReport, SettingsItem, SettingsItemKind, SettingsPlan } from "../../shared/settings-file.ts";
+import { hasCautions, type PluginToInstall, type SettingsCaution, type SettingsFile, type SettingsImportReport, type SettingsItem, type SettingsItemKind, type SettingsPlan } from "../../shared/settings-file.ts";
 import type { HostConfig } from "../config.ts";
 import { Store } from "../store.ts";
 import { exportedSettings, pluginsOnDisk, settingsFileText } from "./export-settings.ts";
@@ -56,20 +56,37 @@ export class SettingsImportCommand {
     const newItems = plan.items.filter(({ state }) => state === "new");
     const differing = plan.items.filter(({ state }) => state === "different");
     if (options.dryRun) return printPlan(newItems, differing, plan);
-    const overwritten = options.overwrite ? differing : this.chosenToOverwrite(differing);
-    const chosen = [...newItems, ...overwritten];
+    const plainNew = newItems.filter((item) => !hasCautions(item));
+    const cautiousNew = this.chosenToAdd(newItems.filter(hasCautions));
+    const overwritten = this.chosenToOverwrite(differing, options.overwrite);
+    const chosen = [...plainNew, ...cautiousNew, ...overwritten];
     if (chosen.length > 0) {
       const items = chosen.map(({ id }) => id);
       const report = await this.post<SettingsImportReport>("/settings-import", JSON.stringify({ text, items }));
       printReport(report, plan);
-    } else console.log(plan.items.length === 0 ? "The file has nothing to bring in." : "Nothing to bring in.");
+    } else {
+      const leftOut = newItems.filter(hasCautions);
+      if (leftOut.length > 0) printItems("Left out", leftOut.map(describedWithCautions));
+      else console.log(plan.items.length === 0 ? "The file has nothing to bring in." : "Nothing to bring in.");
+    }
     for (const plugin of plan.plugins) await this.offer(plugin);
   }
 
-  private chosenToOverwrite(differing: SettingsItem[]): SettingsItem[] {
+  private chosenToAdd(cautious: SettingsItem[]): SettingsItem[] {
+    return cautious.filter((item) => {
+      console.log([described(item), ...cautionLines(item)].join("\n  "));
+      return this.agrees(`Add ${described(item)}? [y/N]:`);
+    });
+  }
+
+  private chosenToOverwrite(differing: SettingsItem[], overwrite: boolean): SettingsItem[] {
     let answerToAll = false;
     return differing.filter((item) => {
-      if (answerToAll) return true;
+      if (hasCautions(item)) {
+        console.log([describedWithChanges(item), ...cautionLines(item)].join("\n  "));
+        return this.agrees(`Overwrite ${describedWithChanges(item)} here with the file's? [y/N]:`);
+      }
+      if (overwrite || answerToAll) return true;
       const answer = (this.ask(`Overwrite ${describedWithChanges(item)} here with the file's? [y]es, [N]o, [a]ll:`) ?? "").trim().toLowerCase();
       answerToAll = answer === "a" || answer === "all";
       return answerToAll || answer === "y" || answer === "yes";
@@ -127,6 +144,36 @@ const kindNames: Record<SettingsItemKind, string> = {
 const described = ({ kind, name }: SettingsItem) => [kindNames[kind], ...(name ? [name] : [])].join(" ");
 const describedWithChanges = (item: SettingsItem) => (item.differs.length > 0 ? `${described(item)} (${item.differs.join(", ")})` : described(item));
 
+function cautionText(caution: SettingsCaution): string {
+  switch (caution.kind) {
+    case "prelaunch":
+      return `Runs pre-launch command: ${caution.command}`;
+    case "env-command":
+      return `Runs for ${caution.variable}: ${caution.command}`;
+    case "worktree-setup":
+      return `Runs worktree setup: ${caution.command}`;
+    case "sandbox-setup":
+      return `Runs during sandbox build: ${caution.commands.join(" && ")}`;
+    case "bypass-permissions":
+      return "Skips permission prompts";
+    case "sandbox-off":
+      return "Turns the sandbox off";
+    case "sandbox-work-freely":
+      return "Lets sandboxed agents work freely without asking";
+    case "sandbox-base-image":
+      return `Uses sandbox base image: ${caution.image}`;
+    case "plugin-auto-update":
+      return `Updates plugins without asking (${caution.mode})`;
+    case "plugin-updates-by-itself":
+      return "Updates this plugin without asking";
+  }
+}
+
+const cautionLines = (item: SettingsItem) => (item.cautions ?? []).map(cautionText);
+const withCautions = (heading: string, item: SettingsItem) => [heading, ...cautionLines(item).map((line) => `  - ${line}`)].join("\n  ");
+const describedWithCautions = (item: SettingsItem) => withCautions(described(item), item);
+const describedChangesWithCautions = (item: SettingsItem) => withCautions(describedWithChanges(item), item);
+
 function printItems(heading: string, items: string[]) {
   if (items.length > 0) console.log([`${heading}:`, ...items].join("\n  "));
 }
@@ -140,8 +187,8 @@ const printNeeds = (items: SettingsItem[]) =>
   );
 
 function printPlan(newItems: SettingsItem[], differing: SettingsItem[], { items, plugins }: SettingsPlan) {
-  printItems("New here", newItems.map(described));
-  printItems("Different here", differing.map(describedWithChanges));
+  printItems("New here", newItems.map(describedWithCautions));
+  printItems("Different here", differing.map(describedChangesWithCautions));
   printItems("Plugins to install", plugins.map(({ name, repository }) => `${name} from ${repository}`));
   printNeeds([...newItems, ...differing]);
   const same = items.length - newItems.length - differing.length;
@@ -152,6 +199,7 @@ function printReport({ added, overwritten, problems }: SettingsImportReport, pla
   printItems("Added", added.map(described));
   printItems("Overwritten", overwritten.map(describedWithChanges));
   const broughtIn = new Set([...added, ...overwritten].map(({ id }) => id));
+  printItems("Left out", plan.items.filter(({ id, state }) => state === "new" && !broughtIn.has(id)).map(describedWithCautions));
   printItems("Kept as here", plan.items.filter(({ id, state }) => state === "different" && !broughtIn.has(id)).map(describedWithChanges));
   printNeeds([...added, ...overwritten]);
   const seen = new Set(plan.problems.map(englishProblem));

@@ -5,7 +5,7 @@ import { speaksReplies, type Dictation as Dictated, type VoiceSettings } from ".
 import type { VoiceEngineStatus } from "../shared/voice-engine.ts";
 import { dictationStatus, pressed, released, spacedAtCaret, type DictationPhase, type ListeningFor, type Press } from "./dictation.ts";
 import { joinDrafts } from "./drafts.ts";
-import { focusedFrameSending } from "./focused-frame.ts";
+import { focusedFrameSending, isTrustedPluginFrame } from "./focused-frame.ts";
 import { hints } from "./hints.ts";
 import { refusalText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
@@ -268,9 +268,10 @@ export function useDictation({
     };
     const onBlur = () => latest.current.onRelease();
     const onHidden = () => document.hidden && latest.current.onRelease();
-    /** The canvas page forwards presses but not letting go, which may come before the message box takes the focus. */
+    /** Trusted plugin/app frames forward presses without letting go; untrusted canvas pages must not trigger the microphone via postMessage. */
     const onFrameMessage = (event: MessageEvent) => {
-      if (!focusedFrameSending(event)) return;
+      const frame = focusedFrameSending(event);
+      if (!frame || !isTrustedPluginFrame(frame)) return;
       if (isCanvasFrameMessage(event.data) && event.data.kind === "key" && dictates(event.data) && !aDialogIsOpen()) tapFromKeys();
     };
     window.addEventListener("keydown", onKeyDown, true);

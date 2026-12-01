@@ -3,7 +3,7 @@ import { CUSTOM_ORDER } from "../../shared/conversation-order.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS } from "../../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES } from "../../shared/reminders.ts";
-import type { FilePreferences, FileProfileReference, FileVoiceSettings, SettingsItem } from "../../shared/settings-file.ts";
+import type { FilePreferences, FileProfileReference, FileVoiceSettings, SettingsCaution, SettingsItem } from "../../shared/settings-file.ts";
 import { defaultVoiceSettings, type CustomEndpoint, type VoiceSettings } from "../../shared/voice.ts";
 import type { Store } from "../store.ts";
 import { profileReferredTo, referredName, type ImportContext, type ImportStep } from "./import-step.ts";
@@ -51,7 +51,19 @@ export function preferenceSteps(preferences: FilePreferences, context: ImportCon
 /** One that still has its default is overwritten without asking, as nobody chose it. */
 function itemOf(key: keyof FilePreferences, inFile: unknown, here: unknown, fallback: unknown, needs: string[]): SettingsItem {
   const state = isDeepStrictEqual(inFile, here) ? "same" : isDeepStrictEqual(here, fallback) ? "new" : "different";
-  return { id: `preference ${key}`, kind: "preference", name: key, state, differs: [], needs };
+  const cautions = preferenceCautions(key, inFile, here);
+  return { id: `preference ${key}`, kind: "preference", name: key, state, differs: [], needs, ...(cautions.length > 0 && { cautions }) };
+}
+
+function preferenceCautions(key: keyof FilePreferences, inFile: unknown, here: unknown): SettingsCaution[] {
+  if (isDeepStrictEqual(inFile, here)) return [];
+  if (key === "pluginUpdateMode" && typeof inFile === "string" && inFile !== "ask") {
+    return [{ kind: "plugin-auto-update", mode: inFile as PlainPreferences["pluginUpdateMode"] }];
+  }
+  if (key === "sandboxBaseImage" && typeof inFile === "string" && inFile.trim() !== "") {
+    return [{ kind: "sandbox-base-image", image: inFile }];
+  }
+  return [];
 }
 
 function voiceStep(inFile: FileVoiceSettings, store: Store, writers: PreferenceWriters): ImportStep {

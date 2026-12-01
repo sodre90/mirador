@@ -72,6 +72,21 @@ export function registerAppTools(
     },
     ({ app, file }, ctx) =>
       answered(ctx, async (conversationId) => {
+        if (approveHostAction) {
+          const target = apps.describeOpenForApproval(conversationId, app, file);
+          if (!target.alreadyOpen) {
+            const allowed = await withProgressHeartbeat(ctx, "Waiting for room approval", () =>
+              approveHostAction(conversationId, {
+                title: `Open ${target.appTitle} on ${target.file}`,
+                detail: `${target.app} on ${target.file}`,
+                allowanceKey: `app_open:${target.app}:${target.file}`,
+                signal: ctx.mcpReq.signal,
+                onlyInStrictRoom: true,
+              }),
+            );
+            if (!allowed) throw new AppProblem("Whoever approves in the room said no.");
+          }
+        }
         const opened = await apps.open(conversationId, app, file);
         const asked = toPosix(normalize(file));
         const forFile = opened.file === asked ? "" : `, the document for ${asked}`;

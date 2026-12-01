@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { harnessLabels, type Profile } from "../../shared/model.ts";
 import { assignmentLine, commandLineOf, parseEnvironment, type ProfileEnvironment } from "../../shared/profile-environment.ts";
 import type { ProfileDraft } from "../../shared/protocol.ts";
-import type { FileEnvironmentValue, FilePluginSettingValue, FileProfile, FileProfileReference } from "../../shared/settings-file.ts";
+import type { FileEnvironmentValue, FilePluginSettingValue, FileProfile, FileProfileReference, SettingsCaution } from "../../shared/settings-file.ts";
 import { profileReferredTo, referredName, type ImportContext, type ImportStep } from "./import-step.ts";
 import { isNeedsValue } from "./read-settings-file.ts";
 
@@ -30,6 +30,7 @@ function profileStep(entry: FileProfile, existing: Profile | undefined, { store,
   const differs: ComparedField[] = existing
     ? comparedFields.filter((field) => !isDeepStrictEqual(comparable(planned.draft, field), comparable(existing, field)) || (field === "pluginSettings" && planned.missingProfiles.length > 0))
     : [];
+  const cautions = profileCautions(entry, planned.draft, existing);
   let savedId = existing?.id;
   const saveAsNow = () => {
     const now = savedId === undefined ? undefined : store.findProfile(savedId);
@@ -45,12 +46,33 @@ function profileStep(entry: FileProfile, existing: Profile | undefined, { store,
       state: !existing ? "new" : differs.length > 0 ? "different" : "same",
       differs,
       needs: planned.needs,
+      ...(cautions.length > 0 && { cautions }),
     },
     bringIn: () => void saveAsNow(),
     ...(planned.missingProfiles.length > 0 && {
       finish: () => saveAsNow().forEach((reference) => problems.push({ code: "settings-profile-missing", neededBy: entry.name, profile: referredName(reference) })),
     }),
   };
+}
+
+function profileCautions(entry: FileProfile, planned: ProfileDraft, existing: Profile | undefined): SettingsCaution[] {
+  const cautions: SettingsCaution[] = [];
+  const prelaunch = planned.prelaunch.trim();
+  if (prelaunch && (!existing || (entry.prelaunch !== undefined && prelaunch !== existing.prelaunch.trim()))) {
+    cautions.push({ kind: "prelaunch", command: prelaunch });
+  }
+  if (entry.environment) {
+    const hereCommands = existing ? parseEnvironment(existing.environment).commands : {};
+    for (const [variable, value] of Object.entries(entry.environment)) {
+      if (typeof value === "object" && value !== null && "command" in value && hereCommands[variable] !== value.command) {
+        cautions.push({ kind: "env-command", variable, command: value.command });
+      }
+    }
+  }
+  if (planned.bypassPermissions && !existing?.bypassPermissions) {
+    cautions.push({ kind: "bypass-permissions" });
+  }
+  return cautions;
 }
 
 function comparable(profile: Profile | ProfileDraft, field: ComparedField) {

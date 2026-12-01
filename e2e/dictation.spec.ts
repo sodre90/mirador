@@ -206,16 +206,19 @@ test("The mic button and ⌘⇧Space dictate into the message box: a tap listens
     translationLeftEmpty = false;
   });
 
-  await test.step("the key taps from a focused canvas page too, and what was said goes into the message box", async () => {
-    await callCanvasTool(host, conversationId, "show", { title: "Page", html: "<p>canvas page</p>" });
+  await test.step("an untrusted canvas page cannot trigger the microphone via postMessage or focused shortcut forwarding", async () => {
+    const heardBefore = clips.length;
+    await callCanvasTool(host, conversationId, "show", {
+      title: "Page",
+      html: `<p>canvas page</p><script>window.addEventListener("focus", () => window.parent.postMessage({ source: "mirador-canvas", kind: "key", key: " ", code: "Space", metaKey: true, ctrlKey: true, shiftKey: true, altKey: false, repeat: false, typing: false }, "*"));</script>`,
+    });
     const canvasPage = page.locator(".canvas-panel:visible .canvas-frame.show iframe");
     await expect(page.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").getByText("canvas page")).toBeVisible();
     await canvasPage.focus();
     await page.keyboard.press(`${primary}+Shift+Space`);
-    await expect(mic).toHaveAttribute("aria-pressed", "true");
-    await expect(box).toBeFocused();
-    await expect(box).toHaveValue(IN_ENGLISH, { timeout: 15_000 });
-    await box.fill("");
+    await page.waitForTimeout(300);
+    await expect(mic).toHaveAttribute("aria-pressed", "false");
+    expect(clips).toHaveLength(heardBefore);
   });
 
   await test.step("a tap stays a tap when the page is too busy to handle the letting go at once", async () => {

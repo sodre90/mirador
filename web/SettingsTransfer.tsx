@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { PluginOffer } from "../shared/apps.ts";
 import type { HostProblem } from "../shared/host-problems.ts";
-import { settingsItemKinds, type ConfigFileStatus, type PluginToInstall, type SettingsImportReport, type SettingsItem, type SettingsPlan } from "../shared/settings-file.ts";
+import { itemNeedsOptIn, settingsItemKinds, type ConfigFileStatus, type PluginToInstall, type SettingsCaution, type SettingsImportReport, type SettingsItem, type SettingsPlan } from "../shared/settings-file.ts";
 import { AlreadyThere } from "./canvas-export.ts";
 import { connection } from "./connection.ts";
 import { inDesktopApp } from "./desktop-bridge.ts";
@@ -294,7 +294,7 @@ function PlannedImport({ file: { text, plan }, defaultBaseImageStartsAfresh, onC
   );
 }
 
-/** What is new is ticked from the start; what would overwrite something here is for the user to tick. */
+/** What is new and carries no commands or safety changes is ticked from the start; everything else is for the user to opt into. */
 function ImportChoices({
   text,
   plan,
@@ -310,7 +310,7 @@ function ImportChoices({
 }) {
   const choices = plan.items.filter(({ state }) => state !== "same");
   const sameCount = plan.items.length - choices.length;
-  const [chosen, setChosen] = useState(() => choices.filter(({ state }) => state === "new").map(({ id }) => id));
+  const [chosen, setChosen] = useState(() => choices.filter((item) => !itemNeedsOptIn(item)).map(({ id }) => id));
   const [importing, setImporting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const toggle = (id: string) => setChosen((current) => (current.includes(id) ? current.filter((other) => other !== id) : [...current, id]));
@@ -361,12 +361,60 @@ function ItemChoices({ title, items, chosen, disabled, onToggle }: { title: stri
           <span>
             <span className="transfer-item">{nameOf(item)}</span>
             {item.state === "different" && <span className="transfer-overwrites">{item.differs.length > 0 ? words.overwritesFields(fieldList(item.differs)) : words.overwrites}</span>}
+            {item.cautions?.map((caution, index) => (
+              <CautionLine key={index} caution={caution} />
+            ))}
             {item.needs.length > 0 && <span className="transfer-needs">{words.needsValue(item.needs.join(", "))}</span>}
           </span>
         </label>
       ))}
     </fieldset>
   );
+}
+
+function CautionLine({ caution }: { caution: SettingsCaution }) {
+  switch (caution.kind) {
+    case "prelaunch":
+      return (
+        <span className="transfer-caution">
+          {words.cautions.prelaunch} <code>{caution.command}</code>
+        </span>
+      );
+    case "env-command":
+      return (
+        <span className="transfer-caution">
+          {words.cautions.envCommand(caution.variable)} <code>{caution.command}</code>
+        </span>
+      );
+    case "worktree-setup":
+      return (
+        <span className="transfer-caution">
+          {words.cautions.worktreeSetup} <code>{caution.command}</code>
+        </span>
+      );
+    case "sandbox-setup":
+      return (
+        <span className="transfer-caution">
+          {words.cautions.sandboxSetup} <code>{caution.commands.join("\n")}</code>
+        </span>
+      );
+    case "bypass-permissions":
+      return <span className="transfer-caution">{words.cautions.bypassPermissions}</span>;
+    case "sandbox-off":
+      return <span className="transfer-caution">{words.cautions.sandboxOff}</span>;
+    case "sandbox-work-freely":
+      return <span className="transfer-caution">{words.cautions.sandboxWorkFreely}</span>;
+    case "sandbox-base-image":
+      return (
+        <span className="transfer-caution">
+          {words.cautions.sandboxBaseImage} <code>{caution.image}</code>
+        </span>
+      );
+    case "plugin-auto-update":
+      return <span className="transfer-caution">{words.cautions.pluginAutoUpdate}</span>;
+    case "plugin-updates-by-itself":
+      return <span className="transfer-caution">{words.cautions.pluginUpdatesByItself}</span>;
+  }
 }
 
 function ImportReport({ report: { added, overwritten, problems } }: { report: SettingsImportReport }) {

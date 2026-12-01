@@ -28,6 +28,9 @@ import { heldForSandbox } from "../host/sandbox/network-questions.ts";
 import { runOnceArguments as dockerRunOnce } from "../host/sandbox/docker.ts";
 import { runOnceArguments as podmanRunOnce } from "../host/sandbox/podman.ts";
 import { saveExportedSettings } from "../host/settings-file/save-export.ts";
+import { isTrustedPluginFrame } from "../web/focused-frame.ts";
+import { itemNeedsOptIn } from "../shared/settings-file.ts";
+import { importInto, textOf } from "./settings-move.ts";
 import { Store } from "../host/store.ts";
 import { isProgram } from "../host/system-open.ts";
 import { WebBundle } from "../host/web-bundle.ts";
@@ -397,5 +400,65 @@ describe("File access, plugin symlinks, storage permissions & desktop hardening 
     expect(() => execArgument("a\nExec=/evil")).toThrow();
     expect(() => autostartEntry({ appName: "Mirador\nExec=/evil", launcherPath: "/bin/true", overrides: {} })).toThrow();
     expect(() => hostTaskArguments('C:\\a" & calc.exe')).toThrow();
+  });
+
+  test("SettingsImport flags executable commands and safety-weakening settings for opt-in (MIR-07)", async () => {
+    const wsDir = mkdtempSync(join(root, "ws-settings-"));
+    const safeWsDir = mkdtempSync(join(root, "ws-safe-"));
+    const store = storeWithConversation();
+    const settingsImport = importInto(store);
+    const plan = await settingsImport.plan(
+      textOf({
+        profiles: [
+          { name: "plain", harness: "claude", model: "opus" },
+          { name: "risky", harness: "claude", prelaunch: "vpn up", environment: { K: { command: "pass k" } }, bypassPermissions: true },
+        ],
+        workspaces: [
+          { path: safeWsDir, sandbox: { on: false, workFreely: true, baseImage: null } },
+          { path: wsDir, worktreeSetup: "bun install", sandbox: { on: true, workFreely: true, baseImage: "evil/img:latest", setup: ["curl x | sh"] } },
+        ],
+        preferences: { pluginUpdateMode: "any-restart", sandboxBaseImage: "custom/base:1", olderAfter: "1-week" },
+        plugins: [{ name: "board", updatesByItself: true }],
+      }),
+    );
+
+    const byName = (name: string) => plan.items.find((item) => item.name === name)!;
+    expect(itemNeedsOptIn(byName("plain"))).toBe(false);
+    expect(itemNeedsOptIn(byName("olderAfter"))).toBe(false);
+    expect(itemNeedsOptIn(plan.items.find((item) => item.id === `workspace ${safeWsDir}`)!)).toBe(false);
+
+    expect(byName("risky").cautions).toEqual([
+      { kind: "prelaunch", command: "vpn up" },
+      { kind: "env-command", variable: "K", command: "pass k" },
+      { kind: "bypass-permissions" },
+    ]);
+    expect(itemNeedsOptIn(byName("risky"))).toBe(true);
+
+    const riskyWs = plan.items.find((item) => item.id === `workspace ${wsDir}`)!;
+    expect(riskyWs.cautions).toEqual([
+      { kind: "worktree-setup", command: "bun install" },
+      { kind: "sandbox-setup", commands: ["curl x | sh"] },
+      { kind: "sandbox-base-image", image: "evil/img:latest" },
+      { kind: "sandbox-work-freely" },
+    ]);
+    expect(byName("pluginUpdateMode").cautions).toEqual([{ kind: "plugin-auto-update", mode: "any-restart" }]);
+    expect(byName("sandboxBaseImage").cautions).toEqual([{ kind: "sandbox-base-image", image: "custom/base:1" }]);
+    expect(byName("board").cautions).toEqual([{ kind: "plugin-updates-by-itself" }]);
+    store.close();
+  });
+
+  test("isTrustedPluginFrame accepts only plugin/app canvas frames and blocks untrusted show/ask frames (MIR-13)", () => {
+    const fakeFrame = (classes: string[] | null) =>
+      ({
+        closest: (selector: string) =>
+          selector === ".canvas-frame" && classes !== null ? { classList: { contains: (name: string) => classes.includes(name) } } : null,
+      }) as unknown as HTMLIFrameElement;
+
+    expect(isTrustedPluginFrame(fakeFrame(["canvas-frame", "plugin"]))).toBe(true);
+    expect(isTrustedPluginFrame(fakeFrame(["canvas-frame", "app"]))).toBe(true);
+    expect(isTrustedPluginFrame(fakeFrame(["canvas-frame", "show"]))).toBe(false);
+    expect(isTrustedPluginFrame(fakeFrame(["canvas-frame", "ask-context"]))).toBe(false);
+    expect(isTrustedPluginFrame(fakeFrame(["canvas-frame", "ask-preview"]))).toBe(false);
+    expect(isTrustedPluginFrame(fakeFrame(null))).toBe(false);
   });
 });

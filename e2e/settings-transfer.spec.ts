@@ -155,6 +155,40 @@ test.describe("a running Mirador", () => {
     await expect(profiles.getByLabel("Pre-launch command")).toHaveValue("echo theirs");
   });
 
+  test("Settings shows executable commands and safety changes and requires explicit opt-in even for new items", async ({ page }) => {
+    await signIn(page, host);
+    const settings = await transferPage(page);
+
+    await chooseFile(settings, {
+      profiles: [
+        { name: "harmless", harness: "opencode" },
+        { name: "risky-new", harness: "opencode", prelaunch: "echo pwned", environment: { KEY: { command: "echo secret" } }, bypassPermissions: true },
+      ],
+      preferences: { pluginUpdateMode: "any-restart" },
+    });
+
+    await expect(choice(settings, "harmless")).toBeChecked();
+    const riskyProfile = choice(settings, "risky-new");
+    const autoUpdate = choice(settings, "Plugin updates");
+    await expect(riskyProfile).not.toBeChecked();
+    await expect(autoUpdate).not.toBeChecked();
+    await expect(settings.getByText("Runs before launch:")).toBeVisible();
+    await expect(settings.getByText("echo pwned")).toBeVisible();
+    await expect(settings.getByText("Runs for KEY:")).toBeVisible();
+    await expect(settings.getByText("echo secret")).toBeVisible();
+    await expect(settings.getByText("Skips permission prompts")).toBeVisible();
+    await expect(settings.getByText("Updates plugins without asking")).toBeVisible();
+
+    await settings.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(settings.getByRole("status")).toContainText("1 added");
+    await closeSettings(page, settings);
+
+    const profiles = await openProfiles(page);
+    await expect(profileList(profiles).filter({ hasText: "harmless" })).toHaveCount(1);
+    await expect(profileList(profiles).filter({ hasText: "risky-new" })).toHaveCount(0);
+    await profiles.getByRole("button", { name: "Close" }).click();
+  });
+
   test("Settings says what is wrong with a file it can't read, and when there is nothing in it to bring in", async ({ page }) => {
     await signIn(page, host);
     const settings = await transferPage(page);

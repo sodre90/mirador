@@ -7,3 +7,12 @@ export function focusedFrameSending(event: MessageEvent) {
   if (!(focused instanceof HTMLIFrameElement) || event.source !== focused.contentWindow) return null;
   return focused.classList.contains("machine-frame") ? null : focused;
 }
+
+/**
+ * Whether a focused iframe belongs to a trusted installed plugin or app rather than an untrusted canvas page
+ * (show, ask, or rendered workspace HTML), which must not activate the microphone via forged postMessage key events.
+ */
+export function isTrustedPluginFrame(frame: HTMLIFrameElement): boolean {
+  const wrapper = frame.closest(".canvas-frame");
+  return wrapper !== null && (wrapper.classList.contains("plugin") || wrapper.classList.contains("app"));
+}

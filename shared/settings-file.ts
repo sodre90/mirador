@@ -129,6 +129,19 @@ export type SettingsItemKind = "profile" | "prompt-template" | "group" | "worksp
 
 export const settingsItemKinds: SettingsItemKind[] = ["profile", "prompt-template", "group", "workspace", "sidebar-order", "preference", "plugin-settings"];
 
+/** A command an imported item would run, or a safety setting it would relax. */
+export type SettingsCaution =
+  | { kind: "prelaunch"; command: string }
+  | { kind: "env-command"; variable: string; command: string }
+  | { kind: "worktree-setup"; command: string }
+  | { kind: "sandbox-setup"; commands: string[] }
+  | { kind: "bypass-permissions" }
+  | { kind: "sandbox-off" }
+  | { kind: "sandbox-work-freely" }
+  | { kind: "sandbox-base-image"; image: string }
+  | { kind: "plugin-auto-update"; mode: PluginUpdateMode }
+  | { kind: "plugin-updates-by-itself" };
+
 export interface SettingsItem {
   id: string;
   kind: SettingsItemKind;
@@ -140,7 +153,12 @@ export interface SettingsItem {
   differs: string[];
   /** The values the file leaves out that are not here either, by the variable's or setting's name. */
   needs: string[];
+  /** Commands this item would run or safety settings it would relax; non-empty items require explicit opt-in. */
+  cautions?: SettingsCaution[];
 }
+
+export const hasCautions = (item: Pick<SettingsItem, "cautions">) => (item.cautions?.length ?? 0) > 0;
+export const itemNeedsOptIn = (item: Pick<SettingsItem, "state" | "cautions">) => item.state === "different" || hasCautions(item);
 
 /** A plugin of the file that isn't installed here, for the user to agree to like any other. */
 export interface PluginToInstall {

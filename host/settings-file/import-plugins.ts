@@ -1,5 +1,5 @@
 import type { PluginInfo } from "../../shared/apps.ts";
-import type { FilePlugin, PluginToInstall } from "../../shared/settings-file.ts";
+import type { FilePlugin, PluginToInstall, SettingsCaution } from "../../shared/settings-file.ts";
 import type { PluginSettingsStore } from "../plugin-settings.ts";
 import type { ImportContext, ImportStep } from "./import-step.ts";
 
@@ -36,8 +36,17 @@ export function pluginSettingsSteps(entries: FilePlugin[], installed: PluginInfo
       const differingUpdates = updatesByItself !== undefined && updatesByItself !== updatesHere[folder];
       const differs = [...Object.keys(settings).filter((id) => settings[id] !== here[id]), ...(differingUpdates ? ["updatesByItself"] : [])];
       const overwrites = differs.some((field) => (field === "updatesByItself" ? updatesHere[folder] !== undefined : here[field] !== undefined));
+      const cautions: SettingsCaution[] = differingUpdates && updatesByItself === true ? [{ kind: "plugin-updates-by-itself" }] : [];
       return {
-        item: { id: `plugin-settings ${name}`, kind: "plugin-settings", name, state: differs.length === 0 ? "same" : overwrites ? "different" : "new", differs, needs: [] },
+        item: {
+          id: `plugin-settings ${name}`,
+          kind: "plugin-settings",
+          name,
+          state: differs.length === 0 ? "same" : overwrites ? "different" : "new",
+          differs,
+          needs: [],
+          ...(cautions.length > 0 && { cautions }),
+        },
         bringIn: async () => {
           const isLoaded = writers.settings.all().some((each) => each.plugin === name);
           Object.entries(settings).forEach(([id, value]) => (isLoaded ? writers.settings.choose(name, id, value) : store.savePluginSetting(name, id, value)));

@@ -8074,6 +8074,7 @@ input.script-program {
 
 .transfer-overwrites,
 .transfer-needs,
+.transfer-caution,
 .transfer-repository {
   display: block;
   overflow-wrap: anywhere;
@@ -8082,8 +8083,14 @@ input.script-program {
 }
 
 .transfer-overwrites,
+.transfer-caution,
 .hint.transfer-warning {
   color: var(--warn-on-soft);
+}
+
+.transfer-caution code {
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .transfer-problem {

@@ -481,6 +481,31 @@ export class AppDocuments {
   }
 
   /**
+   * Validates the app and file path an agent is about to open without reading or creating anything on disk,
+   * and reports whether the document is already open in this room so strict rooms only gate new files.
+   */
+  describeOpenForApproval(conversationId: string, appName: string, file: string): { app: string; appTitle: string; file: string; alreadyOpen: boolean } {
+    const plugin = this.plugin(appName);
+    const brought = this.broughtAgentRoom(conversationId);
+    const conversation = brought ? null : this.conversationOf(conversationId);
+    const room = brought ? brought.room : typeof conversation?.roomId === "string" ? this.store.findRoom(conversation.roomId) : undefined;
+    if ((brought || typeof conversation?.roomId === "string") && !room?.plugins.includes(appName)) {
+      throw new AppProblem(`${plugin.manifest.title} isn't enabled in this room.`);
+    }
+    const { workspace } = brought ? this.folderOfRoom(brought.room) : this.folderOf(conversation!);
+    const documentFile = this.guarded(() => plugin.host.documentFor?.(file)) ?? file;
+    const target = fileInWorkspace(workspace.path, documentFile);
+    if (documentFile !== file) fileInWorkspace(workspace.path, file);
+    const filed = filedAs(workspace, plugin, target.path);
+    const existing = this.documents.get(documentIdOf(filed.key)) ?? this.openUnderAnotherSpelling(workspace, plugin, filed);
+    const alreadyOpen =
+      existing !== undefined &&
+      room !== undefined &&
+      [...this.openedIn.values()].some((pointer) => pointer.documentId === existing.id && this.roomIdOfPointer(pointer.conversationId) === room.id);
+    return { app: plugin.manifest.name, appTitle: plugin.manifest.title, file: target.file, alreadyOpen };
+  }
+
+  /**
    * Validates and names the task an agent is about to run without starting it, so a room can ask an approver first.
    */
   describeTaskForApproval(conversationId: string, appName: string | undefined, name: string): { app: string; appTitle: string; taskTitle: string; file: string } {

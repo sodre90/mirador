@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ConversationPlace, Launch, SideChatAccess, Workspace } from "../../shared/model.ts";
 import { sameImageSetup, sandboxSettingIn, type SandboxSetting } from "../../shared/sandbox.ts";
-import { isFileGroup, type FileProfileReference, type FileSandbox, type FileSidebarEntry, type FileWorkspace, type FileWorkspaceGroup } from "../../shared/settings-file.ts";
+import { isFileGroup, type FileProfileReference, type FileSandbox, type FileSidebarEntry, type FileWorkspace, type FileWorkspaceGroup, type SettingsCaution } from "../../shared/settings-file.ts";
 import { groupsWithPaths, itemsIn, shownGroupOf, sidebarIds, sidebarItems } from "../../shared/sidebar-order.ts";
 import { insertWorkspaceOf } from "../new-workspace.ts";
 import { existingDirectory, onSameFolder } from "../paths.ts";
@@ -114,6 +115,7 @@ class FileSidebar {
     const existing = this.store.findWorkspaceByPath(folder) ?? (await onSameFolder(this.store.listWorkspaces(), folder));
     if (existing) this.ids.set(entry, existing.id);
     const differs = existing ? this.differences(entry, above, existing) : [];
+    const cautions = this.cautions(entry, existing);
     return {
       item: {
         id: `workspace ${folder}`,
@@ -122,9 +124,34 @@ class FileSidebar {
         state: !existing ? "new" : differs.length > 0 ? "different" : "same",
         differs,
         needs: [],
+        ...(cautions.length > 0 && { cautions }),
       },
       bringIn: () => this.bringIn(entry, above, folder),
     };
+  }
+
+  private cautions(entry: FileWorkspace, existing: Workspace | undefined): SettingsCaution[] {
+    const cautions: SettingsCaution[] = [];
+    const worktreeSetup = entry.worktreeSetup?.trim() ?? "";
+    if (worktreeSetup && (!existing || worktreeSetup !== existing.worktreeSetup.trim())) {
+      cautions.push({ kind: "worktree-setup", command: worktreeSetup });
+    }
+    if (entry.sandbox !== undefined) {
+      const read = sandboxSettingIn(entry.sandbox);
+      if (read.setup.length > 0 && (!existing || !isDeepStrictEqual(read.setup, existing.sandbox.setup))) {
+        cautions.push({ kind: "sandbox-setup", commands: read.setup });
+      }
+      if (read.baseImage !== null && (!existing || read.baseImage !== existing.sandbox.baseImage)) {
+        cautions.push({ kind: "sandbox-base-image", image: read.baseImage });
+      }
+      if (existing?.sandbox.on && !entry.sandbox.on) {
+        cautions.push({ kind: "sandbox-off" });
+      }
+      if (entry.sandbox.on && entry.sandbox.workFreely && (!existing || !existing.sandbox.on || !existing.sandbox.workFreely)) {
+        cautions.push({ kind: "sandbox-work-freely" });
+      }
+    }
+    return cautions;
   }
 
   private differences(entry: FileWorkspace, above: FileWorkspaceGroup[], here: Workspace): string[] {

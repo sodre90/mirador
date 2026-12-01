@@ -187,6 +187,8 @@ export interface HostApprovalRequest {
   detail: string | null;
   allowanceKey: string;
   signal?: AbortSignal;
+  /** When true, only asks in sandboxed rooms or ask-everything rooms (not non-sandboxed read-freely / change-freely rooms). */
+  onlyInStrictRoom?: boolean;
 }
 
 export type ApproveHostAction = (conversationId: string, request: HostApprovalRequest) => Promise<boolean>;
@@ -1244,7 +1246,11 @@ export class RoomService implements RoomRules, TurnListener {
     const conversation = this.store.findConversation(conversationId);
     const room = conversation?.roomId ? this.store.findRoom(conversation.roomId) : undefined;
     if (!conversation || !room || conversation.profileId === null) return Promise.resolve(true);
-    if (!room.sandbox.on && asksForNothing(room.permissions)) return Promise.resolve(true);
+    if (request.onlyInStrictRoom) {
+      if (!room.sandbox.on && room.permissions !== "ask-everything") return Promise.resolve(true);
+    } else if (!room.sandbox.on && asksForNothing(room.permissions)) {
+      return Promise.resolve(true);
+    }
     if (this.allowedHostForTurn.get(conversationId)?.has(request.allowanceKey)) return Promise.resolve(true);
     if (request.signal?.aborted) return Promise.resolve(false);
     const profileId = conversation.profileId;

@@ -536,7 +536,7 @@ describe("room plugin approver gates (slice 3)", () => {
       expect((await callTool("app_run", { app: "counter", task: "count-up" })).isError).toBe(false);
       rooms.turnEnded("c-sec", 1);
 
-      // 3. Sandboxed room STILL gates app_run even with never-asks + workFreely!
+      // 3. Sandboxed room STILL gates app_run and app_open (for new files) even with never-asks + workFreely!
       store.setRoomPermissions(room.id, "never-asks");
       store.setRoomSandbox(room.id, SANDBOX_ON);
       const sandboxRun = callTool("app_run", { app: "counter", task: "count-up" }, "sandbox");
@@ -545,6 +545,41 @@ describe("room plugin approver gates (slice 3)", () => {
       expect(waitingSandbox).toHaveLength(1);
       rooms.approve(room.id, "p1", waitingSandbox[0]!.request.permissionId, "allow", "ava");
       expect((await sandboxRun).isError).toBe(false);
+
+      // Opening an already-open document in this room succeeds without re-prompting.
+      expect((await callTool("app_open", { app: "counter", file: "count.counter.json" }, "sandbox")).isError).toBe(false);
+
+      // Opening a new file in a sandboxed room waits for approver; deny blocks without creating it; allow opens it.
+      const deniedOpen = callTool("app_open", { app: "counter", file: "new-sandbox.counter.json" }, "sandbox");
+      await new Promise((r) => setTimeout(r, 20));
+      const waitingOpen1 = rooms.approvals(room.id);
+      expect(waitingOpen1).toHaveLength(1);
+      expect(waitingOpen1[0]!.request.title).toContain("Open Counter on new-sandbox.counter.json");
+      rooms.approve(room.id, "p1", waitingOpen1[0]!.request.permissionId, "deny", "ava");
+      expect(await deniedOpen).toEqual({ isError: true, text: "Whoever approves in the room said no." });
+
+      const allowedOpen = callTool("app_open", { app: "counter", file: "new-sandbox.counter.json" }, "sandbox");
+      await new Promise((r) => setTimeout(r, 20));
+      const waitingOpen2 = rooms.approvals(room.id);
+      expect(waitingOpen2).toHaveLength(1);
+      rooms.approve(room.id, "p1", waitingOpen2[0]!.request.permissionId, "allow", "ava");
+      expect((await allowedOpen).isError).toBe(false);
+
+      // Non-sandboxed ask-everything room also gates app_open on new files, while read-freely opens directly.
+      store.setRoomSandbox(room.id, NO_SANDBOX);
+      store.setRoomPermissions(room.id, "ask-everything");
+      const askOpen = callTool("app_open", { app: "counter", file: "ask-all.counter.json" });
+      await new Promise((r) => setTimeout(r, 20));
+      const waitingAskOpen = rooms.approvals(room.id);
+      expect(waitingAskOpen).toHaveLength(1);
+      rooms.approve(room.id, "p1", waitingAskOpen[0]!.request.permissionId, "deny", "ava");
+      expect(await askOpen).toEqual({ isError: true, text: "Whoever approves in the room said no." });
+
+      store.setRoomPermissions(room.id, "read-freely");
+      expect((await callTool("app_open", { app: "counter", file: "read-freely.counter.json" })).isError).toBe(false);
+      // Restore sandboxed state for subsequent checks below.
+      store.setRoomPermissions(room.id, "never-asks");
+      store.setRoomSandbox(room.id, SANDBOX_ON);
 
       // 4. Canvas plugin tool calling startConversation (hand_over) waits for approver too.
       const handOver = callTool("hand_over", { profile: "Builder", task: "Inspect build" });
