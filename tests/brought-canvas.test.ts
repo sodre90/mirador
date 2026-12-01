@@ -81,9 +81,10 @@ function makeRoomHost() {
   const questions = new RoomQuestions(
     store,
     hub,
-    { answer: () => {} },
+    { answer: () => {}, cancelAsk: () => {} },
     undefined,
     (roomId, agentId, itemId, chosen, answers, authorId, answerer) => rooms.deliverBroughtAskAnswer(roomId, agentId, itemId, chosen, answers, authorId, answerer),
+    (roomId, agentId, itemId) => rooms.withdrawBroughtAsk(roomId, agentId, itemId),
   );
   rooms.hearBroughtQuestionsWith((roomId, item) => {
     const found = store.findRoom(roomId);

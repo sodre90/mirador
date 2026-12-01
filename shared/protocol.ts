@@ -585,6 +585,8 @@ export type ClientMessage =
   | { type: "room.vote"; roomId: string; itemId: string; question: number; option: number | null }
   /** The answer its agent gets, one for each of its questions, from the person whose task it works on or the owner. */
   | { type: "room.confirm"; roomId: string; itemId: string; answers: RoomConfirmedAnswer[] }
+  /** Closes a waiting question in a room without sending an answer to its agent, from the person whose task it works on or the owner. */
+  | { type: "room.withdraw-question"; roomId: string; itemId: string }
   /** Whether the room notifies you; muted, it still counts what you have not read. */
   | { type: "room.mute"; roomId: string; muted: boolean }
   /** From a person other than the machine's owner: they leave the room; out of their last room, they are signed out of the machine. */

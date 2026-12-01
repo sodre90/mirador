@@ -420,6 +420,10 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (typeof itemId !== "string" || !Array.isArray(answers) || answers.length > MOST_PLACES || !answers.every(isConfirmedAnswer)) throw unreadable();
     if (!asksAgentsAs(roleOf(person, roomId))) throw new HostProblemError({ code: "room-confirm-not-yours" });
   },
+  "room.withdraw-question": ({ roomId, itemId }, person) => {
+    if (typeof itemId !== "string") throw unreadable();
+    if (!asksAgentsAs(roleOf(person, roomId))) throw new HostProblemError({ code: "room-confirm-not-yours" });
+  },
   "room.mute": ({ roomId, muted }, person) => {
     if (typeof muted !== "boolean") throw unreadable();
     void roleOf(person, roomId);

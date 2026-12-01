@@ -62,6 +62,7 @@ export function RoomsOnlyApp({
   const sidebarHidden = inTheirMirador || sidebarHiddenHere;
   const [ownProfileOpen, setOwnProfileOpen] = useState(false);
   const [itemToShow, setItemToShow] = useState<{ roomId: string; itemId: string } | null>(null);
+  const [voteToShow, setVoteToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const room = state.rooms.find(({ id }) => id === state.selectedRoomId) ?? null;
   const layout = layouts.layoutOf(state.selectedRoomId);
   const changeLayout = (update: (layout: PaneLayout) => PaneLayout) => layouts.change(state.selectedRoomId, update);
@@ -71,6 +72,10 @@ export function RoomsOnlyApp({
   const openOnCanvas = (roomId: string, itemId: string) => {
     changeLayout((current) => ({ ...current, hidden: { ...current.hidden, canvas: false } }));
     setItemToShow({ roomId, itemId });
+  };
+  const showVoteInRoom = (roomId: string, itemId: string) => {
+    changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
+    setVoteToShow({ roomId, itemId });
   };
   const layoutToggles = {
     sidebar: inTheirMirador ? null : { visible: !sidebarHidden, toggle: () => setSidebarHidden((wasHidden) => !wasHidden) },
@@ -95,6 +100,7 @@ export function RoomsOnlyApp({
       readOnly
       canActOnPlugins={!room.people.some(({ personId, role }) => personId === state.you && role === "guest")}
       canRunAppTasks={approvesIn(room, state.you)}
+      onShowInRoom={(itemId) => showVoteInRoom(room.id, itemId)}
       onHide={toggleCanvas}
     />
   );
@@ -131,6 +137,7 @@ export function RoomsOnlyApp({
             onOwnProfile={inTheirMirador ? () => setOwnProfileOpen(true) : undefined}
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnCanvas(room.id, itemId)}
+            voteToShow={voteToShow?.roomId === room.id ? voteToShow : null}
           />
         ) : (
           <>

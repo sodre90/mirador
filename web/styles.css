@@ -5970,6 +5970,13 @@ button.jump-to-latest svg {
   padding: 8px 10px;
 }
 
+.ask-answer-in-room {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .ask-answer strong,
 .ask-review strong {
   white-space: pre-wrap;
@@ -12799,6 +12806,16 @@ button.link.more-rows {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.room-vote-withdraw {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.room-vote.highlighted {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .room-agent-chips {

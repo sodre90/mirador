@@ -1090,6 +1090,11 @@ export class RoomService implements RoomRules, TurnListener {
   broughtCanvasCancel(personId: string, roomId: string, agentId: string, itemId: string) {
     const room = this.existingRoom(roomId);
     this.broughtAgentOf(room, agentId, personId);
+    this.withdrawBroughtAsk(roomId, agentId, itemId);
+  }
+
+  /** Marks a brought agent's waiting question withdrawn on this room's host without messaging its agent. */
+  withdrawBroughtAsk(roomId: string, agentId: string, itemId: string) {
     const found = this.store.findRoomBroughtCanvasItem(itemId);
     if (!found || found.roomId !== roomId || found.agentId !== agentId || found.item.kind !== "ask" || found.item.status !== "waiting") return;
     const cancelled: AskItem = { ...found.item, status: "cancelled", updatedAt: Date.now() };

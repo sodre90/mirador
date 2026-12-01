@@ -502,6 +502,7 @@ function AskView({
   formRef,
   answerable,
   inRoom,
+  onShowInRoom,
 }: {
   item: AskItem;
   pagesBefore: ShowItem[];
@@ -510,6 +511,8 @@ function AskView({
   answerable: boolean;
   /** Its room votes on it and confirms the answer there, so here it is only read. */
   inRoom: boolean;
+  /** Scrolls the room timeline to this question's vote card. */
+  onShowInRoom?: (itemId: string) => void;
 }) {
   const questions = questionsOf(item);
   const several = item.questions !== undefined;
@@ -562,7 +565,16 @@ function AskView({
       {item.status === "answered" && item.answer && several && !inRoom && <AnsweredSeveral answer={item.answer} count={questions.length} />}
       {item.status === "answered" && item.answer && inRoom && <div className="ask-answer">{t.rooms.vote.answered(answerShown(item.answer))}</div>}
       {item.status === "cancelled" && <div className="ask-answer">{words.ask.withdrawn}</div>}
-      {item.status === "waiting" && inRoom && <div className="ask-answer">{t.rooms.vote.voteInRoom}</div>}
+      {item.status === "waiting" && inRoom && (
+        <div className="ask-answer ask-answer-in-room">
+          <span>{t.rooms.vote.voteInRoom}</span>
+          {onShowInRoom && (
+            <button type="button" className="link" onClick={() => onShowInRoom(item.id)}>
+              {t.rooms.vote.showInRoom}
+            </button>
+          )}
+        </div>
+      )}
       {pagesBeforeShown.map((before) => (
         <section key={before.id} className="ask-page-before" aria-label={words.ask.shownBeforeLabel(before.title)}>
           <div className="ask-page-before-title" data-hint={hints.askPageBefore}>
@@ -918,6 +930,7 @@ export function CanvasPanel({
   shownFile,
   onCloseFile,
   authorOf,
+  onShowInRoom,
 }: {
   conversationId: string;
   items: CanvasItem[];
@@ -954,6 +967,8 @@ export function CanvasPanel({
   onCloseFile?: (canvasId: string) => void;
   /** Who made each item on a room's canvas, for attribution in the bar, history and waiting-question switcher. */
   authorOf?: (item: CanvasItem) => CanvasItemAuthor | null;
+  /** In a room, scrolls the timeline to a waiting question's vote card. */
+  onShowInRoom?: (itemId: string) => void;
 }) {
   const pages = useMemo<CanvasItem[]>(() => items.filter((item) => !isTabItem(item)), [items]);
   const tabItem = currentTabItem(items);
@@ -1420,6 +1435,7 @@ export function CanvasPanel({
             formRef={shownQuestionForm}
             answerable={!inRoom}
             inRoom={inRoom}
+            onShowInRoom={onShowInRoom}
           />
         )}
       </div>

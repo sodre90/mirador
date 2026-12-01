@@ -150,6 +150,7 @@ export function RoomVote({
   takesOwnWords,
   asker,
   onShowOnCanvas,
+  highlighted = false,
 }: {
   roomId: string;
   item: AskItem;
@@ -160,6 +161,8 @@ export function RoomVote({
   asker?: CanvasItemAuthor;
   /** Brings this question onto the room's canvas, shown on standalone waiting cards. */
   onShowOnCanvas?: () => void;
+  /** Briefly highlights the card after the user jumped to it from the canvas. */
+  highlighted?: boolean;
 }) {
   const questions = questionsOf(item);
   const { ballots, confirmers } = votes ?? NOBODY_VOTED;
@@ -177,13 +180,16 @@ export function RoomVote({
   const confirm = () => {
     if (confirms && ready) connection.send({ type: "room.confirm", roomId, itemId: item.id, answers: given });
   };
+  const withdraw = () => {
+    if (confirms) connection.send({ type: "room.withdraw-question", roomId, itemId: item.id });
+  };
   const vote = (question: number, option: number) => {
     const picked = pickOf(ballots, question, you) === option && noneFits[question] !== true;
     setNoneFits((current) => replacedAt(current, question, false));
     connection.send({ type: "room.vote", roomId, itemId: item.id, question, option: picked ? null : option });
   };
   return (
-    <section className={`room-vote${open ? " open" : ""}`} aria-label={item.title} data-item-id={item.id}>
+    <section className={`room-vote${open ? " open" : ""}${highlighted ? " highlighted" : ""}`} aria-label={item.title} data-item-id={item.id}>
       {(asker || onShowOnCanvas) && (
         <div className="room-vote-head">
           {asker && (
@@ -226,6 +232,9 @@ export function RoomVote({
             {ready ? words.confirmAnswer(given.map((answer, index) => labelOf(questions[index]!, answer)).join(" · ")) : words.confirm}
           </button>
           {!ready && <span className="room-vote-hint">{words.pickToConfirm}</span>}
+          <button type="button" className="link room-vote-withdraw" onClick={withdraw}>
+            {words.withdraw}
+          </button>
         </div>
       )}
       {open && !confirms && confirmers.length > 0 && <WaitingLine confirmers={confirmers} />}

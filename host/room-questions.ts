@@ -62,9 +62,10 @@ export class RoomQuestions {
   constructor(
     private readonly store: QuestionsStore,
     private readonly hub: Pick<Hub, "publishToRoom">,
-    private readonly canvas: Pick<CanvasService, "answer">,
+    private readonly canvas: Pick<CanvasService, "answer" | "cancelAsk">,
     private readonly picking = new SenderLimit(Date.now, MOST_VOTES_A_MINUTE),
     private readonly broughtAskAnswered: BroughtAskConfirmer = () => {},
+    private readonly broughtAskWithdrawn: (roomId: string, agentId: string, itemId: string) => void = () => {},
   ) {}
 
   vote(roomId: string, itemId: string, question: number, option: number | null, personId: string) {
@@ -93,6 +94,15 @@ export class RoomQuestions {
     const multi = item.questions ? entries : undefined;
     if (broughtAgentId !== null) this.broughtAskAnswered(room.id, broughtAgentId, itemId, chosen, multi, personId, answerer);
     else this.canvas.answer(itemId, chosen, multi, personId, answerer);
+  }
+
+  /** Closes a waiting question without sending an answer to its agent; only its confirmers may withdraw it. */
+  withdraw(roomId: string, itemId: string, personId: string) {
+    const { room, item, broughtAgentId } = this.waitingQuestion(roomId, itemId, personId);
+    if (!confirmersOf(this.store, room, item).includes(personId)) throw new HostProblemError({ code: "room-confirm-not-yours" });
+    if (!this.picking.allows(personId)) throw new HostProblemError({ code: "room-voting-too-fast" });
+    if (broughtAgentId !== null) this.broughtAskWithdrawn(room.id, broughtAgentId, itemId);
+    else this.canvas.cancelAsk(itemId);
   }
 
   /** Where each question of the room's agents stands, for a page that opens the room. */

@@ -1799,6 +1799,7 @@ export function RoomView({
   onOpenGifSettings,
   dispatch,
   onOpenOnCanvas,
+  voteToShow = null,
 }: {
   room: Room;
   timeline: RoomTimelineWithCanvas | null;
@@ -1839,6 +1840,8 @@ export function RoomView({
   onOpenGifSettings?: () => void;
   dispatch: Dispatch<AppAction>;
   onOpenOnCanvas: (itemId: string) => void;
+  /** The waiting question the user jumped to from the canvas, scrolled into view once per click. */
+  voteToShow?: { itemId: string } | null;
 }) {
   const [sidePanel, setSidePanel] = useState<
     { kind: "thread"; threadId: string } | { kind: "new-thread"; messageId: string } | { kind: "workspace" } | { kind: "threads" } | null
@@ -1914,6 +1917,7 @@ export function RoomView({
   );
   const authorOf = useMemo(() => roomCanvasAuthorOf(room, profiles, people, words.nameless), [room, profiles, people]);
   const votesOf = new Map(timeline?.votes.map((votes): [string, RoomQuestionVotes] => [votes.itemId, votes]));
+  const [highlightedVoteId, setHighlightedVoteId] = useState<string | null>(null);
   const voteOn = (item: AskItem) => (
     <RoomVote
       key={item.id}
@@ -1924,6 +1928,7 @@ export function RoomView({
       takesOwnWords={owns || approvesIn(room, you) || !room.peoplesTasksWait}
       asker={authorOf(item) ?? undefined}
       onShowOnCanvas={item.status === "waiting" ? () => onOpenOnCanvas(item.id) : undefined}
+      highlighted={highlightedVoteId === item.id}
     />
   );
   const canOpenBroughtWork = (profileId: string) => {
@@ -1947,6 +1952,19 @@ export function RoomView({
   const activeThreadsCount = threadSummaries.filter(({ pending: each }) => each !== undefined).length;
   const writing = presence?.writing ?? [];
   const { ref: roomTimeline, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  useEffect(() => {
+    if (!voteToShow) return;
+    const frame = requestAnimationFrame(() => {
+      const card = roomTimeline.current?.querySelector(`[data-item-id="${CSS.escape(voteToShow.itemId)}"]`);
+      if (card instanceof HTMLElement) card.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    setHighlightedVoteId(voteToShow.itemId);
+    const timer = window.setTimeout(() => setHighlightedVoteId((current) => (current === voteToShow.itemId ? null : current)), 1600);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [voteToShow]);
   const main = (
     <>
       <header className="chat-header room-header" data-pane-bar>
@@ -2212,6 +2230,7 @@ export function RoomCanvas({
   readOnly,
   canActOnPlugins = true,
   canRunAppTasks = true,
+  onShowInRoom,
   onHide,
 }: {
   room: Room;
@@ -2231,6 +2250,7 @@ export function RoomCanvas({
   readOnly: boolean;
   canActOnPlugins?: boolean;
   canRunAppTasks?: boolean;
+  onShowInRoom?: (itemId: string) => void;
   onHide: () => void;
 }) {
   const authorOf = useMemo(() => roomCanvasAuthorOf(room, profiles, people, words.nameless), [room, profiles, people]);
@@ -2283,6 +2303,7 @@ export function RoomCanvas({
           shownFile={shownFile}
           onCloseFile={onCloseFile}
           authorOf={authorOf}
+          onShowInRoom={onShowInRoom}
         />
       </CanvasShown.Provider>
     </div>

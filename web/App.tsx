@@ -531,6 +531,11 @@ export function App() {
     setHidden("canvas", () => false);
     setRoomItemToShow({ roomId, itemId });
   };
+  const [roomVoteToShow, setRoomVoteToShow] = useState<{ roomId: string; itemId: string } | null>(null);
+  const showVoteInRoom = (roomId: string, itemId: string) => {
+    changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
+    setRoomVoteToShow({ roomId, itemId });
+  };
   /** The canvases a shown file took full screen, each with whose layout that is, to give back once the file is closed. */
   const fullscreenForFile = useRef(new Map<string, string | null>());
   /** A file the user opened comes in front, whatever hides or covers its canvas; where panes side by side would be too narrow to read it, it fills them. */
@@ -854,6 +859,7 @@ export function App() {
             shownFile={state.shownFiles[shownRoom.id]}
             onCloseFile={closeShownFile}
             readOnly={false}
+            onShowInRoom={(itemId) => showVoteInRoom(shownRoom.id, itemId)}
             onHide={hideCanvas}
           />
         )}
@@ -994,6 +1000,7 @@ export function App() {
             onOpenGifSettings={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnRoomCanvas(shownRoom.id, itemId)}
+            voteToShow={roomVoteToShow?.roomId === shownRoom.id ? roomVoteToShow : null}
           />
         )}
         {!(conversation && open) &&

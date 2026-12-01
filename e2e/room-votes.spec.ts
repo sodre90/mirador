@@ -421,4 +421,21 @@ test("an agent that repeats its ask in one turn or duplicates a single question 
   await option(page, question, "Use existing access").getByRole("button").click();
   await card.getByRole("button", { name: "Confirm: Use existing access" }).click();
   await expect(card.locator(".room-vote-status")).toHaveText("Olivia confirmed: Use existing access");
+
+  await test.step("Show in room highlights the vote card from the canvas, and Withdraw closes it without answering the agent", async () => {
+    const stale = "Need another pass?";
+    await writeTagging(memberComposer(page, "Shed"), tagMenu(page), "Bu", "Builder", `CANVAS ask ${JSON.stringify({ question: stale, options: [{ label: "Yes" }, { label: "No" }] })}`);
+    const staleCard = vote(page, stale);
+    await expect(staleCard).toBeVisible();
+    await expect(page.locator(".canvas-panel:visible .ask h3")).toHaveText(stale);
+
+    const promptsBefore = readFileSync(builderPrompts(), "utf8");
+    await page.locator(".canvas-panel:visible .ask-answer-in-room").getByRole("button", { name: "Show in room" }).click();
+    await expect(staleCard).toHaveClass(/\bhighlighted\b/);
+
+    await staleCard.getByRole("button", { name: "Withdraw", exact: true }).click();
+    await expect(staleCard.locator(".room-vote-status")).toHaveText("This question was withdrawn.");
+    await expect(option(page, stale, "Yes").getByRole("button")).toBeDisabled();
+    expect(readFileSync(builderPrompts(), "utf8")).toBe(promptsBefore);
+  });
 });

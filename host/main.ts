@@ -229,8 +229,13 @@ rooms.withGifs(roomGifStore);
 canvasPlugins.sendsRoomPromptsWith((roomId, personId, profileId, answeringMessageId, text) => void rooms.writeFromPlugin(roomId, personId, profileId, answeringMessageId, text));
 canvasPlugins.approvesHostActionsWith((conversationId, request) => rooms.approveHostAction(conversationId, request));
 conversations.followsRoomRulesOf(rooms);
-const roomQuestions = new RoomQuestions(store, hub, canvas, undefined, (roomId, agentId, itemId, chosen, answers, authorId, answerer) =>
-  rooms.deliverBroughtAskAnswer(roomId, agentId, itemId, chosen, answers, authorId, answerer),
+const roomQuestions = new RoomQuestions(
+  store,
+  hub,
+  canvas,
+  undefined,
+  (roomId, agentId, itemId, chosen, answers, authorId, answerer) => rooms.deliverBroughtAskAnswer(roomId, agentId, itemId, chosen, answers, authorId, answerer),
+  (roomId, agentId, itemId) => rooms.withdrawBroughtAsk(roomId, agentId, itemId),
 );
 const roomReading = new RoomReadingService(store, hub, notifications);
 rooms.hearPostsWith((message, newlyTagged, by) => roomReading.posted(message, newlyTagged, by));

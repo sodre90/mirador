@@ -2742,6 +2742,8 @@ export function startServer(services: HostServices) {
         return roomQuestions.vote(message.roomId, message.itemId, message.question, message.option, socket.data.personId);
       case "room.confirm":
         return roomQuestions.confirm(message.roomId, message.itemId, message.answers, socket.data.personId);
+      case "room.withdraw-question":
+        return roomQuestions.withdraw(message.roomId, message.itemId, socket.data.personId);
       case "room.mute":
         return roomReading.mute(message.roomId, socket.data.personId, message.muted);
       case "room.leave":

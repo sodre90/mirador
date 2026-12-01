@@ -277,6 +277,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.usage.get": true,
   "room.vote": true,
   "room.confirm": true,
+  "room.withdraw-question": true,
   "room.mute": true,
   "room.leave": true,
   "room.set-members-bring-agents": true,

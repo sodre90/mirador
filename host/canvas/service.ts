@@ -418,9 +418,11 @@ export class CanvasService {
   cancelAsk(itemId: string) {
     const item = this.store.findCanvasItem(itemId);
     if (item?.status !== "waiting") return;
+    const waiter = this.answerWaiters.get(itemId);
     this.answerWaiters.delete(itemId);
     this.save({ ...item, status: "cancelled" });
     this.askCancelled(item.conversationId, itemId);
+    waiter?.withdrawn();
   }
 
   withdrawWaitingAsks(conversationId: string) {

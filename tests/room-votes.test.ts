@@ -420,6 +420,27 @@ describe("an agent's question in a room, as a vote", () => {
     questions.vote(room.id, item.id, 0, 2, "stan");
     expect(new RoomQuestions(store, hub, canvas).votesIn(room.id)).toEqual(questions.votesIn(room.id));
   });
+
+  test("may be withdrawn by its confirmers without messaging the agent, clearing confirmers and toConfirm, and refuses non-confirmers or settled questions", () => {
+    const { store, questions, reading, room, ownerId, sent, pages, askedOnTaskOf } = roomWithPeople();
+    const { item } = askedOnTaskOf("mia");
+    const sentBefore = sent.length;
+    expect(reading.readingsOf("mia")[0]?.toConfirm).toBe(1);
+    expect(refusal(() => questions.withdraw(room.id, item.id, "gus"))).toBe("room-confirm-not-yours");
+    expect(refusal(() => questions.withdraw(room.id, item.id, "stan"))).toBe("room-confirm-not-yours");
+    expect(refusal(() => questions.withdraw(room.id, item.id, "olga"))).toBe("room-gone");
+
+    questions.withdraw(room.id, item.id, "mia");
+    expect(store.findCanvasItem(item.id)?.status).toBe("cancelled");
+    expect(sent.length).toBe(sentBefore);
+    expect(pages.gus.lastOf("room.votes")?.votes.confirmers).toEqual([]);
+    expect(reading.readingsOf("mia")[0]?.toConfirm).toBe(0);
+    expect(refusal(() => questions.withdraw(room.id, item.id, ownerId))).toBe("room-question-not-waiting");
+
+    const ownersItem = askedOnTaskOf(ownerId).item;
+    questions.withdraw(room.id, ownersItem.id, ownerId);
+    expect(store.findCanvasItem(ownersItem.id)?.status).toBe("cancelled");
+  });
 });
 
 describe("what a person other than the owner may send of votes, confirmations and mutes", () => {
@@ -428,15 +449,19 @@ describe("what a person other than the owner may send of votes, confirmations an
     refusal(() => admittedFromPerson(sent, inRooms)) === "refused" ? "unreadable" : refusal(() => admittedFromPerson(sent, inRooms));
   const vote = { type: "room.vote", roomId: "launch", itemId: "q1", question: 0, option: 1 };
   const confirm = { type: "room.confirm", roomId: "launch", itemId: "q1", answers: [{ option: 0 }, { own: "Teal" }, { none: true }] };
+  const withdraw = { type: "room.withdraw-question", roomId: "launch", itemId: "q1" };
   const mute = { type: "room.mute", roomId: "garden", muted: true };
 
   test("lets through each of their shape, for a room they are in", () => {
-    expect([vote, { ...vote, option: null }, { ...vote, roomId: "garden" }, confirm, mute, { ...mute, muted: false }].map(admitted)).toEqual(Array(6).fill(null));
+    expect([vote, { ...vote, option: null }, { ...vote, roomId: "garden" }, confirm, withdraw, mute, { ...mute, muted: false }].map(admitted)).toEqual(Array(7).fill(null));
   });
 
-  test("refuses each for a room they are not in, and a confirmation from a guest of the room", () => {
-    expect([{ ...vote, roomId: "payroll" }, { ...confirm, roomId: "payroll" }, { ...mute, roomId: "payroll" }, { ...mute, roomId: 7 }].map(admitted)).toEqual(Array(4).fill("room-gone"));
+  test("refuses each for a room they are not in, and a confirmation or withdrawal from a guest of the room", () => {
+    expect([{ ...vote, roomId: "payroll" }, { ...confirm, roomId: "payroll" }, { ...withdraw, roomId: "payroll" }, { ...mute, roomId: "payroll" }, { ...mute, roomId: 7 }].map(admitted)).toEqual(
+      Array(5).fill("room-gone"),
+    );
     expect(admitted({ ...confirm, roomId: "garden" })).toBe("room-confirm-not-yours");
+    expect(admitted({ ...withdraw, roomId: "garden" })).toBe("room-confirm-not-yours");
   });
 
   test("refuses what is not of their shape: places that are no whole numbers in range, answers that are neither an option, words nor none of the options, too many or too long", () => {
@@ -460,9 +485,10 @@ describe("what a person other than the owner may send of votes, confirmations an
         { ...confirm, answers: [{ own: "x".repeat(8_001) }] },
         { ...confirm, answers: Array(101).fill({ option: 0 }) },
         { ...confirm, answers: [null] },
+        { ...withdraw, itemId: 5 },
         { ...mute, muted: "yes" },
       ].map(admitted),
-    ).toEqual(Array(19).fill("unreadable"));
+    ).toEqual(Array(20).fill("unreadable"));
   });
 });
 
