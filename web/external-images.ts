@@ -11,6 +11,15 @@ const policyListeners = new Set<() => void>();
 let strictImagePolicyInForce = false;
 
 /**
+ * Policy blocking images from other sites while still allowing this page's own relay origin in opaque-origin frames
+ * (where `'self'` matches nothing in WebKitGTK, and `window.origin` is `"null"` while `location.origin` still names the relay).
+ */
+export function strictImagePolicyFor(windowOrigin: string, locationOrigin: string, href: string) {
+  const relayOrigin = windowOrigin === "null" || locationOrigin === "null" ? URL.parse(href)?.origin : null;
+  return relayOrigin && relayOrigin !== "null" ? `img-src 'self' ${relayOrigin} data: blob:` : "img-src 'self' data: blob:";
+}
+
+/**
  * The page's own policy lets images come from any site, so they can be shown when asked for. Blocking them adds a
  * stricter policy, which the browser keeps until the page reloads: no policy can be taken back.
  */
@@ -18,7 +27,7 @@ export function blockExternalImages() {
   if (strictImagePolicyInForce) return;
   const policy = document.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content = "img-src 'self' data: blob:";
+  policy.content = strictImagePolicyFor(window.origin, location.origin, location.href);
   document.head.append(policy);
   strictImagePolicyInForce = true;
   policyListeners.forEach((listener) => listener());

@@ -165,8 +165,19 @@ async function collectWithinLimit(stream: ReadableStream<Uint8Array>, maxBytes: 
   }
 }
 
-/** WebKit matches no address to 'self' in an opaque origin, so the page's own policy names the relay it came from as well, for its fetches. */
-export const connectingToRelay = (page: string, relayOrigin: string) => page.replaceAll("connect-src 'self'", `connect-src 'self' ${relayOrigin}`);
+const RELAY_CSP_SELF_DIRECTIVE = /\b(default-src|img-src|script-src|style-src|font-src|media-src|worker-src|manifest-src) 'self'/g;
+
+/**
+ * WebKit matches no address to 'self' in an opaque origin — and WebKitGTK enforces that across every CSP directive,
+ * including script-src, style-src, font-src and ws: in connect-src — so the relayed page's own policy names the relay
+ * it came from alongside 'self'.
+ */
+export function connectingToRelay(page: string, relayOrigin: string) {
+  const wsOrigin = relayOrigin.replace(/^http/, "ws");
+  return page
+    .replaceAll("connect-src 'self'", `connect-src 'self' ${relayOrigin} ${wsOrigin}`)
+    .replace(RELAY_CSP_SELF_DIRECTIVE, `$1 'self' ${relayOrigin}`);
+}
 
 export const thisHostAsDevice = (store: Store) => `Mirador on ${store.machineName()}`;
 
