@@ -145,7 +145,6 @@ describe("room reactions and custom emojis in store and RoomService", () => {
       lastWords: null,
       activity: null,
       configOptions: [],
-      position: 0,
       roomId,
       createdAt: 1,
       updatedAt: 1,

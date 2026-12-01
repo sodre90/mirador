@@ -175,6 +175,7 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
       claudeSetup: ALL_OF_CLAUDE_SETUP,
       agentsReadGuests: true,
       membersBringAgents: false,
+      broughtAgentsFollowPermissions: false,
       sandbox: NO_SANDBOX,
       plugins: [],
       createdAt: 1,
