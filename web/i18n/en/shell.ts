@@ -7,6 +7,7 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 /** The pages of a workspace's sandbox settings, each on a tab of its own. */
 export type SandboxPage = "general" | "network" | "activity" | "image" | "folders";
+export type WorkspaceSandboxPage = SandboxPage | "plugins";
 
 const workFreelyInTheWorkspacesSandbox = "Working freely, the agents ask for nothing, as the sandbox keeps them in, and YOLO works only while the sandbox runs. Otherwise each conversation asks as its profile's permission mode says.";
 
@@ -130,7 +131,12 @@ export const shell = {
   workspaceSandbox: {
     open: "Sandbox",
     title: (workspace: string) => `Sandbox for ${workspace}`,
-    tabs: { general: "General", network: "Network", activity: "Activity", image: "Image", folders: "Folders" } satisfies Record<SandboxPage, string>,
+    tabs: { general: "General", network: "Network", activity: "Activity", image: "Image", folders: "Folders", plugins: "Plugins" } satisfies Record<WorkspaceSandboxPage, string>,
+    plugins: "Plugins",
+    pluginsHint:
+      "Plugins are off by default in a sandbox because their host code runs on this computer, outside the sandbox, with access to its files, tools and network. Turn on only the plugins you want agents in this sandbox to use.",
+    noPluginsInstalled: "No plugins are installed on this computer.",
+    usePluginInSandbox: (plugin: string) => `Use ${plugin} in this sandbox`,
     lead: "Keeps the agents of this workspace's conversations apart from the rest of this computer. Its rooms have sandboxes of their own.",
     turnOn: "Run this workspace's agents in a sandbox",
     checking: "Checking whether this workspace can have a sandbox…",
@@ -188,7 +194,7 @@ export const shell = {
     meaning: [
       "The Claude Code and pi agents of this workspace's conversations run in a sandbox of their own on this computer: on a Mac a light VM, made with Apple's container tool; on Linux a Podman or Docker container, which shares the computer's kernel and so keeps the agents in less well than a VM, used only once you allow it. The sandbox sees the project folder, a folder of the workspace's for the agents' settings and sessions, and the folders from this computer you add, read only or read and write; nothing else of this computer: not your own Claude Code or pi settings, nor other workspaces. The agents reach their model through Mirador, which adds the profile's key so the key never enters the sandbox, and Mirador's canvas.",
       "Besides those, the sandbox reaches what you choose under Network, through a web proxy of Mirador's, as it has no network of its own: SSH, ping and programs that use no proxy get nowhere. A change holds at once, in turns under way too, and ends the connections it no longer allows. Turned off and on again, the sandbox reaches only the model and Mirador.",
-      "On the canvas the agents can show you pages and ask you questions, but they get none of Mirador's other tools, as those act on this computer.",
+      "On the canvas the agents can show you pages and ask you questions, plus the tools of any plugins you turn on under Plugins (those plugins run on this computer, outside the sandbox); they get none of Mirador's other host tools.",
       "Only Claude Code agents whose profile signs in with an API key or a CLAUDE_CODE_OAUTH_TOKEN, and pi agents whose model pi's models.json sets up with a key, run in it for now. Mirador installs each kind's program the first time one starts there. A conversation on another profile doesn't start: pick a profile that can for it, or turn the sandbox off.",
       workFreelyInTheWorkspacesSandbox,
       "The files agents load their settings, instructions and MCP servers from are held, and so are the files that run by themselves: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml and .envrc. Those there as the sandbox starts are read-only in it; a new one is put back at once, and you allow or discard it in the conversation where it happened, or here.",

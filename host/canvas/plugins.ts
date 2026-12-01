@@ -53,6 +53,7 @@ import { NO_CANVAS_PLUGINS, offeredPluginsGuidance, PLUGIN_INSTALL_TOOL, type Ca
 import { PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
 import type { CanvasNote } from "./notes.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
+import { sandboxOfConversation } from "../sandbox/sandboxes.ts";
 
 const commandName = (plugin: CanvasPlugin, tool: string) => `${plugin.manifest.name}:${tool}`;
 
@@ -341,7 +342,14 @@ export class CanvasPlugins {
     );
   }
 
-  /** The plugins a conversation gets: all but those its profile goes without; in a room, only those the room opted in to (and not turned off on the profile). */
+  /** Opted-in plugins for a conversation running in its workspace's sandbox; null when it runs on this computer or in a room. */
+  private workspaceSandboxPluginsOf(conversation: Conversation | undefined): string[] | null {
+    if (!conversation || worksForARoom(conversation)) return null;
+    if (sandboxOfConversation(this.store, conversation) === null) return null;
+    return this.store.findWorkspace(conversation.workspaceId)?.sandboxPlugins ?? [];
+  }
+
+  /** The plugins a conversation gets: all but those its profile goes without; in a room or workspace sandbox, only those opted in to it (and not turned off on the profile). */
   private pluginsOf(conversationId: string): CanvasPlugin[] {
     const conversation = this.store.findConversation(conversationId);
     const turnedOff = this.pluginsOffFor(conversation?.profileId ? this.store.findProfile(conversation.profileId) : undefined);
@@ -350,6 +358,11 @@ export class CanvasPlugins {
       const room = this.store.findRoom(conversation.roomId);
       if (!room || room.plugins.length === 0) return [];
       return this.plugins.filter(({ manifest }) => room.plugins.includes(manifest.name) && !turnedOff.includes(manifest.name));
+    }
+    const sandboxPlugins = this.workspaceSandboxPluginsOf(conversation);
+    if (sandboxPlugins !== null) {
+      if (sandboxPlugins.length === 0) return [];
+      return this.plugins.filter(({ manifest }) => sandboxPlugins.includes(manifest.name) && !turnedOff.includes(manifest.name));
     }
     return this.plugins.filter(({ manifest }) => !turnedOff.includes(manifest.name));
   }
@@ -361,7 +374,7 @@ export class CanvasPlugins {
       .map(({ manifest, host }) => ({ plugin: manifest.name, title: manifest.title, tools: Object.keys(host.tools) }));
   }
 
-  /** The guidance of the plugins the conversation's profile has on, with what each adds for that profile, which a conversation a plugin's tool started doesn't get. Rooms never offer plugin_install. */
+  /** The guidance of the plugins the conversation's profile has on, with what each adds for that profile, which a conversation a plugin's tool started doesn't get. Rooms and workspace sandboxes never offer plugin_install. */
   guidanceFor(conversationId: string): CanvasPluginGuidance {
     const conversation = this.store.findConversation(conversationId);
     if (conversation && worksForARoom(conversation)) {
@@ -370,11 +383,14 @@ export class CanvasPlugins {
       if (plugins.length === 0) return NO_CANVAS_PLUGINS;
       return this.guidanceOf(plugins, (plugin) => this.waitsToBeLoaded(plugin, conversation), { offerInstall: false });
     }
+    const inWorkspaceSandbox = this.workspaceSandboxPluginsOf(conversation) !== null;
     const plugins = this.pluginsOf(conversationId);
-    const guidance = this.guidanceOf(plugins, (plugin) => this.waitsToBeLoaded(plugin, conversation));
-    if (conversation?.startedBy) return this.withOfferedPlugins(guidance);
+    if (inWorkspaceSandbox && plugins.length === 0) return NO_CANVAS_PLUGINS;
+    const guidance = this.guidanceOf(plugins, (plugin) => this.waitsToBeLoaded(plugin, conversation), { offerInstall: !inWorkspaceSandbox });
+    const finalize = (combined: CanvasPluginGuidance) => (inWorkspaceSandbox ? combined : this.withOfferedPlugins(combined));
+    if (conversation?.startedBy) return finalize(guidance);
     const added = plugins.flatMap((plugin) => this.addedGuidanceOf(plugin, conversationId) ?? []);
-    return this.withOfferedPlugins({
+    return finalize({
       ...guidance,
       instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions],
       often: [...guidance.often, ...added.flatMap(({ often }) => often ?? [])],
@@ -718,6 +734,10 @@ export class CanvasPlugins {
     if (!conversation) throw new HostProblemError({ code: "no-such-conversation", id: conversationId });
     const { plugin, tool } = this.commandTool(name);
     if (!this.pluginsOf(conversationId).includes(plugin)) {
+      const sandboxPlugins = this.workspaceSandboxPluginsOf(conversation);
+      if (sandboxPlugins !== null && !sandboxPlugins.includes(plugin.manifest.name)) {
+        throw new HostProblemError({ code: "plugin-off-for-sandbox", plugin: plugin.manifest.title });
+      }
       const profile = conversation.profileId ? this.store.findProfile(conversation.profileId) : undefined;
       throw new HostProblemError({ code: "plugin-off-for-profile", plugin: plugin.manifest.title, profile: profile?.name ?? "" });
     }

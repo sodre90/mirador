@@ -427,6 +427,10 @@ rooms.keepsSandboxesWith(sandboxControl);
 const terminals = new TerminalService(hub, store);
 const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversations, terminals);
 workspaceSandboxes.keepsSandboxesWith(sandboxControl);
+workspaceSandboxes.hearPluginsChangedWith((workspaceId, removed) => {
+  if (removed.length > 0) apps.forgetWorkspaceSandboxApps(workspaceId, removed);
+  mcp.toolsChangedForWorkspaceSandbox(workspaceId);
+});
 sandboxImageFiles.lookAtEvery();
 void sandboxes
   .reapLeftovers()

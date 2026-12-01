@@ -440,6 +440,7 @@ export const problems: Messages["problems"] = {
   pluginCommandNeedsNewerApi: (brought, named) =>
     `una herramienta del lienzo es un comando slash, que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginOffForProfile: (plugin, profile) => `${plugin} está desactivado en el perfil ${profile}. Actívalo en Perfiles › Plugins.`,
+  pluginOffForSandbox: (plugin) => `${plugin} no está activado en el sandbox de este espacio de trabajo. Actívalo en Sandbox › Plugins.`,
   pluginCommandUnknown: (command) => `Ningún plugin tiene el comando /${command}. Reinicia Mirador si acabas de instalar o actualizar un plugin.`,
   agentGone: (agent, gone) => `El proceso del agente ${agent} ${gone}.`,
   gone: {

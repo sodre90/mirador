@@ -528,6 +528,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.pluginCommandUnknown(problem.command);
     case "plugin-off-for-profile":
       return words.pluginOffForProfile(problem.plugin, problem.profile);
+    case "plugin-off-for-sandbox":
+      return words.pluginOffForSandbox(problem.plugin);
     case "command-arguments-syntax":
       return words.commandArgumentsSyntax(problem.near);
     case "command-argument-unknown":

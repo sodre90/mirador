@@ -6,6 +6,7 @@ import {
   keepingNetworkOf,
   narrowsSandbox,
   sameSandbox,
+  sandboxPluginsIn,
   sandboxSettingIn,
   workspaceSandbox,
   type HeldChangeAnswer,
@@ -44,6 +45,7 @@ export interface AgentTerminals {
  */
 export class WorkspaceSandboxes {
   private sandboxes: SandboxControl = NO_SANDBOX_CONTROL;
+  private pluginsChangedListener: (workspaceId: string, removed: string[]) => void = () => {};
 
   constructor(
     private readonly store: Store,
@@ -54,6 +56,10 @@ export class WorkspaceSandboxes {
 
   keepsSandboxesWith(sandboxes: SandboxControl) {
     this.sandboxes = sandboxes;
+  }
+
+  hearPluginsChangedWith(listener: (workspaceId: string, removed: string[]) => void) {
+    this.pluginsChangedListener = listener;
   }
 
   /**
@@ -127,6 +133,24 @@ export class WorkspaceSandboxes {
   /** The places the workspace's sandbox also reaches, while it is on: from now on, in sessions under way too. */
   setAlsoReaches(workspaceId: string, given: string[]) {
     this.changeReach(workspaceId, { alsoReaches: alsoReachesIn(given) });
+  }
+
+  /**
+   * The Mirador plugins opted in for this workspace's sandbox; conversations running in it start afresh so their tools
+   * and instructions stay in sync, stopping turns under way when a plugin turns off.
+   */
+  setPlugins(workspaceId: string, plugins: string[]) {
+    const workspace = this.existingWorkspace(workspaceId);
+    const chosen = sandboxPluginsIn(plugins);
+    if (chosen.length === workspace.sandboxPlugins.length && chosen.every((name, index) => name === workspace.sandboxPlugins[index])) return;
+    const removed = workspace.sandboxPlugins.filter((name) => !chosen.includes(name));
+    const stopsTurn = removed.length > 0;
+    this.store.setWorkspaceSandboxPlugins(workspaceId, chosen);
+    this.hub.broadcast({ type: "workspace.upserted", workspace: this.existingWorkspace(workspaceId) });
+    this.pluginsChangedListener(workspaceId, removed);
+    if (workspace.sandbox.on) {
+      this.conversations.startAfreshUnderNewSetup(this.conversationsInSandboxOf(workspaceId), { stopsTurn });
+    }
   }
 
   private changeReach(workspaceId: string, change: Partial<SandboxReach>) {

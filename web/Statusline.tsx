@@ -382,13 +382,13 @@ function BuiltInStatusline({
   );
 }
 
-export function Statusline({ conversation, profiles }: { conversation: Conversation; profiles: Profile[] }) {
+export function Statusline({ conversation, profiles, sandboxAllowed = null }: { conversation: Conversation; profiles: Profile[]; sandboxAllowed?: readonly string[] | null }) {
   const [prefersCommand, setPrefersCommand] = usePrefersCommand();
   const { fontFamily } = useTerminalSettings();
   const terminalFont = terminalFontList(fontFamily);
   const content = useRef<HTMLDivElement>(null);
   const columns = useColumns(content, terminalFont);
-  const pluginsOff = usePluginsOff(profiles, conversation.profileId);
+  const pluginsOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed);
   const render = useStatuslineRender(conversation, pluginsOff, columns, prefersCommand);
   const commandOutput = prefersCommand ? (render?.output ?? null) : null;
   const pluginChips = render?.pluginChips ?? [];

@@ -15,9 +15,10 @@ import {
 import { type Conversation, type Workspace, workingCopyIdOf } from "../../shared/model.ts";
 import type { PermissionPreset } from "../../shared/room-permissions.ts";
 import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
-import { isHeldConfigPath } from "../../shared/sandbox.ts";
+import { isHeldConfigPath, workspaceSandbox } from "../../shared/sandbox.ts";
 import { toPosix } from "../paths.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
+import { belongsToSandbox, sandboxOfConversation } from "../sandbox/sandboxes.ts";
 import type { Store } from "../store.ts";
 import { isProjectFile, isScannedPath, projectFiles } from "../working-tree.ts";
 import { workingCopyOf } from "../worktrees.ts";
@@ -354,6 +355,25 @@ export class AppDocuments {
       if (this.roomIdOfPointer(pointer.conversationId) !== roomId) continue;
       this.openedIn.delete(key);
       if (!this.broughtAgentRoom(pointer.conversationId)) this.store.forgetOpenApp(pointer.conversationId, pointer.app);
+      changed = true;
+    }
+    if (!changed) return;
+    for (const opened of [...this.documents.values()]) if (!this.isHeld(opened)) this.close(opened.id);
+    this.publishOpenApps();
+  }
+
+  /** Drops open pointers for apps turned off in a workspace's sandbox, closing documents nobody else holds. */
+  forgetWorkspaceSandboxApps(workspaceId: string, removedApps: readonly string[]) {
+    if (removedApps.length === 0) return;
+    const removed = new Set(removedApps);
+    const owner = workspaceSandbox(workspaceId);
+    let changed = false;
+    for (const [key, pointer] of [...this.openedIn]) {
+      if (!removed.has(pointer.app)) continue;
+      const conversation = this.store.findConversation(pointer.conversationId);
+      if (!conversation || !belongsToSandbox(conversation, owner)) continue;
+      this.openedIn.delete(key);
+      this.store.forgetOpenApp(pointer.conversationId, pointer.app);
       changed = true;
     }
     if (!changed) return;
@@ -734,6 +754,13 @@ export class AppDocuments {
     this.openedIn.clear();
   }
 
+  /** Opted-in plugins for a conversation running in its workspace's sandbox; null when it runs on this computer or in a room. */
+  private workspaceSandboxPluginsOf(conversation: Conversation | null): string[] | null {
+    if (!conversation || conversation.roomId !== undefined) return null;
+    if (sandboxOfConversation(this.store, conversation) === null) return null;
+    return this.store.findWorkspace(conversation.workspaceId)?.sandboxPlugins ?? [];
+  }
+
   /**
    * What the agent's tools work on: the document this conversation has open in the app, or the one its workspace (or room) has,
    * which this conversation takes up quietly and is told it did. Where the workspace holds several, they are named.
@@ -746,13 +773,17 @@ export class AppDocuments {
     if (roomId && appName !== undefined && !room?.plugins.includes(appName)) {
       throw new AppProblem(`${appName} isn't enabled in this room.`);
     }
-    const allowedInRoom = room ? new Set(room.plugins) : null;
-    const here = this.pointersOf(conversationId, appName).filter((pointer) => allowedInRoom === null || allowedInRoom.has(pointer.app));
+    const sandboxPlugins = this.workspaceSandboxPluginsOf(conversation);
+    if (sandboxPlugins !== null && appName !== undefined && !sandboxPlugins.includes(appName)) {
+      throw new AppProblem(`${appName} isn't enabled in this sandbox.`);
+    }
+    const allowed = room ? new Set(room.plugins) : sandboxPlugins !== null ? new Set(sandboxPlugins) : null;
+    const here = this.pointersOf(conversationId, appName).filter((pointer) => allowed === null || allowed.has(pointer.app));
     if (here.length > 1) throw new AppProblem(`Several apps are open in this conversation (${this.wordsOf(here.map((pointer) => this.documentOf(pointer.documentId)))}); say which with app.`);
     if (here.length === 1) return { opened: this.documentOf(here[0]!.documentId), takenUp: null };
     const elsewhere = roomId
-      ? this.documentsOpenInRoom(roomId, appName, allowedInRoom)
-      : this.documentsOpenIn(workingCopyIdOf(conversation!), appName);
+      ? this.documentsOpenInRoom(roomId, appName, allowed)
+      : this.documentsOpenIn(workingCopyIdOf(conversation!), appName, allowed);
     if (elsewhere.length === 1) {
       const opened = elsewhere[0]!;
       this.noteOpenedIn(conversationId, opened, { kind: "quiet" });
@@ -760,10 +791,10 @@ export class AppDocuments {
     }
     if (elsewhere.length > 1) throw new AppProblem(`${this.wordsOf(elsewhere)} are open in other conversations of this ${roomId ? "room" : "workspace"}; open the one you want with app_open.`);
     const others = this.pointersOf(conversationId)
-      .filter((pointer) => allowedInRoom === null || allowedInRoom.has(pointer.app))
+      .filter((pointer) => allowed === null || allowed.has(pointer.app))
       .map((pointer) => this.documentOf(pointer.documentId));
     if (others.length > 0) throw new AppProblem(`${appName} isn't open in this conversation; open here: ${this.wordsOf(others)}.`);
-    const available = allowedInRoom ? this.plugins.filter(({ manifest }) => allowedInRoom.has(manifest.name)) : this.plugins;
+    const available = allowed ? this.plugins.filter(({ manifest }) => allowed.has(manifest.name)) : this.plugins;
     throw new AppProblem(`No app is open in this conversation${appName === undefined ? "" : ` called ${appName}`}. Open one with app_open; installed: ${available.map(({ manifest }) => manifest.name).join(", ") || "none"}.`);
   }
 
@@ -785,6 +816,10 @@ export class AppDocuments {
     const room = brought ? brought.room : typeof conversation?.roomId === "string" ? this.store.findRoom(conversation.roomId) : undefined;
     if ((brought || typeof conversation?.roomId === "string") && !room?.plugins.includes(appName)) {
       throw new AppProblem(`${plugin.manifest.title} isn't enabled in this room.`);
+    }
+    const sandboxPlugins = this.workspaceSandboxPluginsOf(conversation);
+    if (sandboxPlugins !== null && !sandboxPlugins.includes(appName)) {
+      throw new AppProblem(`${plugin.manifest.title} isn't enabled in this sandbox.`);
     }
     const { workspace, ownerId } = brought ? this.folderOfRoom(brought.room) : this.folderOf(conversation!);
     const documentFile = this.guarded(() => plugin.host.documentFor?.(file)) ?? file;
@@ -976,8 +1011,8 @@ export class AppDocuments {
   }
 
   /** The open documents of one app, or of every app, that any conversation of a folder holds. */
-  private documentsOpenIn(folderId: string, appName: string | undefined): AppDocument[] {
-    const held = this.openedInForFolder(folderId);
+  private documentsOpenIn(folderId: string, appName: string | undefined, allowed: ReadonlySet<string> | null = null): AppDocument[] {
+    const held = this.openedInForFolder(folderId).filter((pointer) => allowed === null || allowed.has(pointer.app));
     const ofApp = appName === undefined ? held : held.filter((pointer) => pointer.app === appName);
     const distinct = [...new Set(ofApp.map((pointer) => pointer.documentId))];
     return distinct.map((documentId) => this.documentOf(documentId));

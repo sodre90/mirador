@@ -267,7 +267,7 @@ describe("terminalKeyAction", () => {
   });
 });
 
-const workspace = (id: string): Workspace => ({ id, name: id, path: `/p/${id}`, defaultLaunch: { harness: "claude", profileId: null }, color: null, position: 0, groupId: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sideChatAccess: null, createdAt: 0 });
+const workspace = (id: string): Workspace => ({ id, name: id, path: `/p/${id}`, defaultLaunch: { harness: "claude", profileId: null }, color: null, position: 0, groupId: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], sideChatAccess: null, createdAt: 0 });
 
 const backgroundTask = (state: AsyncTaskState): AsyncTask => ({ id: `task-${state}`, taskType: "shell", description: "sleep 30", state, canStop: state === "running", summary: null, outputFilePath: null, since: 0 });
 

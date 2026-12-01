@@ -203,7 +203,7 @@ test("the workspace's sandbox switch stays off, with the reason under it, where 
     const marker = dialog.getByRole("button", { name: "What does this mean?" });
     const hint = page.locator(".hint-bubble.long");
     await marker.hover();
-    await expect(hint).toContainText("On the canvas the agents can show you pages and ask you questions, but they get none of Mirador's other tools, as those act on this computer.");
+    await expect(hint).toContainText("On the canvas the agents can show you pages and ask you questions, plus the tools of any plugins you turn on under Plugins");
     await expect(dialog.getByText("On the canvas the agents can show you pages")).toHaveCount(0);
     const from = (await marker.boundingBox())!;
     const to = (await hint.boundingBox())!;

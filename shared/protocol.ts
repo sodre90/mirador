@@ -160,6 +160,8 @@ export type ClientMessage =
    * Turning it on where something stands in its way fails with why.
    */
   | { type: "workspace.set-sandbox"; workspaceId: string; sandbox: SandboxSetting; bringConversationsIn: boolean }
+  /** Installed Mirador plugins opted in for this workspace's sandbox, by plugin name; sandboxed conversations start afresh. */
+  | { type: "workspace.set-sandbox-plugins"; workspaceId: string; plugins: string[] }
   /** Whether this computer and the workspace can have a sandbox; the host answers `workspace.sandbox-checked`. */
   | { type: "workspace.check-sandbox"; requestId: string; workspaceId: string }
   /** Writes an agent config file as a sandboxed agent of a room or workspace proposed it, or drops what it proposed. */

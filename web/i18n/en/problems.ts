@@ -439,6 +439,7 @@ export const problems = {
   commandArgumentsMissing: (missing: string[]) => `The command needs ${missing.join(" ")}.`,
   pluginCommandNeedsNewerApi: (brought: number, named: number) => `a canvas tool is a slash command, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginOffForProfile: (plugin: string, profile: string) => `${plugin} is off for the profile ${profile}. Turn it on in Profiles › Plugins.`,
+  pluginOffForSandbox: (plugin: string) => `${plugin} isn't enabled in this workspace's sandbox. Turn it on in Sandbox › Plugins.`,
   pluginCommandUnknown: (command: string) => `No plugin has a command /${command}. Restart Mirador if a plugin was just installed or updated.`,
   agentGone: (agent: string, gone: string) => `The ${agent} agent process ${gone}.`,
   gone: {

@@ -118,7 +118,12 @@ export const shell: Messages["shell"] = {
   workspaceSandbox: {
     open: "Sandbox",
     title: (workspace) => `${workspace} sandboxa`,
-    tabs: { general: "Általános", network: "Hálózat", activity: "Tevékenység", image: "Kép", folders: "Mappák" },
+    tabs: { general: "Általános", network: "Hálózat", activity: "Tevékenység", image: "Kép", folders: "Mappák", plugins: "Bővítmények" },
+    plugins: "Bővítmények",
+    pluginsHint:
+      "A bővítmények alapértelmezésben ki vannak kapcsolva a sandboxban, mert a hostkódjuk ezen a gépen, a sandboxon kívül fut, a gép fájljaihoz, eszközeihez és hálózatához való hozzáféréssel. Csak azokat a bővítményeket kapcsold be, amelyeket ebben a sandboxban engedsz használni az ágenseknek.",
+    noPluginsInstalled: "Nincs bővítmény telepítve ezen a gépen.",
+    usePluginInSandbox: (plugin) => `Használat ebben a sandboxban: ${plugin}`,
     lead: "A munkaterület beszélgetéseinek ágenseit elkülöníti a gép többi részétől. A szobáinak saját sandboxuk van.",
     turnOn: "A munkaterület ágensei sandboxban futnak",
     checking: "Annak ellenőrzése, hogy lehet-e a munkaterületnek sandboxa…",
@@ -162,7 +167,7 @@ export const shell: Messages["shell"] = {
     meaning: [
       "A munkaterület beszélgetéseinek Claude Code- és pi-ágensei egy saját sandboxban futnak ezen a gépen: Macen egy könnyű virtuális gépen, az Apple container eszközével; Linuxon egy Podman- vagy Docker-konténerben, amely osztozik a gép kernelén, így kevésbé tartja bent az ágenseket, mint egy virtuális gép, és csak akkor használja, ha engedélyezed. A sandbox a projektmappát, a munkaterület egy mappáját az ágensek beállításainak és munkameneteinek, valamint az erről a gépről hozzáadott mappákat látja, csak olvashatóan vagy olvashatóan és írhatóan; a gépből semmi mást: sem a saját Claude Code- és pi-beállításaidat, sem más munkaterületeket. Az ágensek a Miradoron keresztül érik el a modelljüket, amely hozzáadja a profil kulcsát, így a kulcs sosem kerül a sandboxba, és elérik a Mirador vásznát.",
       "Ezeken túl a sandbox azt éri el, amit a Hálózat alatt kiválasztasz, a Mirador webproxyján át, mert saját hálózata nincs: az SSH, a ping és a proxyt nem használó programok nem jutnak ki. Egy változtatás azonnal érvényes, a folyamatban lévő körökben is, és megszakítja a már nem engedett kapcsolatokat. Kikapcsolás és újbóli bekapcsolás után a sandbox csak a modellt és a Miradort éri el.",
-      "A vásznon az ágensek oldalakat mutathatnak neked és kérdezhetnek tőled, de a Mirador többi eszközét nem kapják meg, mert azok ezen a gépen dolgoznak.",
+      "A vásznon az ágensek oldalakat mutathatnak neked és kérdezhetnek tőled, valamint használhatják a Bővítmények alatt bekapcsolt bővítmények eszközeit (ezek a bővítmények ezen a gépen, a sandboxon kívül futnak); a Mirador többi hosteszközét nem kapják meg.",
       "Egyelőre csak azok a Claude Code-ágensek futnak benne, amelyeknek a profilja API-kulccsal vagy CLAUDE_CODE_OAUTH_TOKEN értékkel jelentkezik be, és azok a pi-ágensek, amelyeknek a modelljét a pi models.json fájlja kulccsal állítja be. Egy fajta programját a Mirador akkor telepíti, amikor egy ilyen ágens először indul benne. Egy más profilon futó beszélgetés nem indul el: válassz neki olyan profilt, amely futhat benne, vagy kapcsold ki a sandboxot.",
       workFreelyInTheWorkspacesSandbox,
       "Az ágensek beállításait, utasításait és MCP-szervereit adó fájlok visszatartva vannak, és azok is, amelyek maguktól futnak: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml és .envrc. Amelyek a sandbox indulásakor megvannak, azok benne csak olvashatók; egy újat azonnal visszaállít, te pedig abban a beszélgetésben engedélyezed vagy elveted, ahol történt, vagy itt.",

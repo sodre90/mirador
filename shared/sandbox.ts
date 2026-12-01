@@ -47,6 +47,10 @@ export interface SandboxSetting {
 
 export const NO_SANDBOX: SandboxSetting = { on: false, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
 
+/** Cleans a workspace sandbox's list of opted-in plugin names: distinct, non-empty, sorted. */
+export const sandboxPluginsIn = (value: unknown): string[] =>
+  Array.isArray(value) ? [...new Set(value.filter((each): each is string => typeof each === "string" && each.trim() !== ""))].sort() : [];
+
 /**
  * A sandbox setting as stored or sent; a shared kernel is allowed only while the sandbox is on, so turning it on again
  * starts without, while what it reaches stays as the owner chose it. A base image is kept only where it is an image's name.

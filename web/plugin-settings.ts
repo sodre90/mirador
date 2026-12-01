@@ -51,12 +51,18 @@ const subscribe = (listener: () => void) => {
 
 export const usePluginSettings = () => useSyncExternalStore(subscribe, () => current);
 
-/** The plugins the profile's conversations go without, the same list until that changes: those it turned off, and those whose switch reads off for it. */
-export function usePluginsOff(profiles: Profile[], profileId: string | null) {
-  const turnedOff = pluginsOffFor(
+/** The plugins a conversation goes without: those its profile turned off, plus any not opted in when the conversation runs in a workspace sandbox. */
+export function usePluginsOff(profiles: Profile[], profileId: string | null, sandboxAllowed: readonly string[] | null = null) {
+  const settings = usePluginSettings();
+  const profileOff = pluginsOffFor(
     profiles.find(({ id }) => id === profileId),
-    usePluginSettings(),
-  ).join("\n");
+    settings,
+  );
+  const sandboxOff =
+    sandboxAllowed === null
+      ? []
+      : [...new Set([...pluginsOfConversations.map(({ plugin }) => plugin), ...settings.map(({ plugin }) => plugin)])].filter((plugin) => !sandboxAllowed.includes(plugin));
+  const turnedOff = [...new Set([...profileOff, ...sandboxOff])].sort().join("\n");
   return useMemo(() => (turnedOff === "" ? [] : turnedOff.split("\n")), [turnedOff]);
 }
 

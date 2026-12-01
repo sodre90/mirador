@@ -130,9 +130,9 @@ function YoloSwitch({ conversation }: { conversation: Conversation }) {
 
 const FOLLOWS_PROFILE = "\u0000profile";
 
-/** Each plugin's profile settings with choices, chosen for this conversation over what its profile sets; a conversation a plugin's tool started has none, nor one whose profile goes without the plugin. */
-function PluginSettingMenus({ conversation, profiles }: { conversation: Conversation; profiles: Profile[] }) {
-  const turnedOff = usePluginsOff(profiles, conversation.profileId);
+/** Each plugin's profile settings with choices, chosen for this conversation over what its profile sets; a conversation a plugin's tool started has none, nor one whose profile or sandbox goes without the plugin. */
+function PluginSettingMenus({ conversation, profiles, sandboxAllowed = null }: { conversation: Conversation; profiles: Profile[]; sandboxAllowed?: readonly string[] | null }) {
+  const turnedOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed);
   const withProfileSettings = usePluginSettings()
     .filter(({ plugin }) => !turnedOff.includes(plugin))
     .flatMap(({ plugin, profileSettings = [] }) => profileSettings.filter(isChoiceSetting).map((setting) => ({ plugin, setting, settingsOfPlugin: profileSettings })));
@@ -282,6 +282,7 @@ export function ConversationSettingsPopover({
   profiles,
   begun,
   settings,
+  sandboxAllowed = null,
   title = words.header.settingsTitle,
   note = words.header.settingsNote,
 }: {
@@ -289,6 +290,7 @@ export function ConversationSettingsPopover({
   profiles: Profile[];
   begun: boolean;
   settings: SettingsState;
+  sandboxAllowed?: readonly string[] | null;
   /** Where the conversation stands for something else, such as an agent you brought into a room, what they are the settings of. */
   title?: string;
   note?: string;
@@ -309,7 +311,7 @@ export function ConversationSettingsPopover({
             <ProfilePicker conversation={conversation} profiles={profiles} begun={begun} />
             <ConfigControls conversation={conversation} />
             <YoloSwitch conversation={conversation} />
-            <PluginSettingMenus conversation={conversation} profiles={profiles} />
+            <PluginSettingMenus conversation={conversation} profiles={profiles} sandboxAllowed={sandboxAllowed} />
             <QuestionsMenu conversation={conversation} />
           </>
         )}

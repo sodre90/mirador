@@ -409,6 +409,7 @@ export const problems: Messages["problems"] = {
   commandArgumentsMissing: (missing) => `该命令需要 ${missing.join(" ")}。`,
   pluginCommandNeedsNewerApi: (brought, named) => `有画布工具是斜杠命令，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
   pluginOffForProfile: (plugin, profile) => `${plugin} 在配置 ${profile} 中已关闭。请在 配置 › 插件 中打开它。`,
+  pluginOffForSandbox: (plugin) => `${plugin} 未在此工作区的沙箱中启用。请在 沙箱 › 插件 中打开它。`,
   pluginCommandUnknown: (command) => `没有插件提供 /${command} 命令。如果刚安装或更新了插件，请重启 Mirador。`,
   agentGone: (agent, gone) => `${agent} Agent 进程${gone}。`,
   gone: {

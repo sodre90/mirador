@@ -33,7 +33,8 @@ import { registerRoomTools, type RoomTools } from "./room-tools.ts";
 import { registerRoomWorkspaceTools, type RoomsWorkspaces } from "./room-workspace-tools.ts";
 import { registerBroughtPluginTools, type BroughtRoomPlugins } from "./brought-plugin-tools.ts";
 import { withProgressHeartbeat } from "./progress-heartbeat.ts";
-import { sandboxOfConversation } from "../sandbox/sandboxes.ts";
+import { belongsToSandbox, sandboxOfConversation } from "../sandbox/sandboxes.ts";
+import { workspaceSandbox } from "../../shared/sandbox.ts";
 import type { ApproveHostAction } from "../rooms.ts";
 
 const optionShape = {
@@ -230,6 +231,9 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
   const inHostRoom = typeof roomId === "string";
   const roomPlugins = inHostRoom ? (store?.findRoom(roomId)?.plugins ?? []) : [];
   const roomHasApps = inHostRoom && hasApps(apps) && apps.installedFor(roomPlugins).length > 0;
+  const inWorkspaceSandbox = !inHostRoom && !worksForARoomHere(store, conversationId) && runsInASandboxHere(store, conversationId);
+  const workspaceSandboxPlugins = inWorkspaceSandbox && conversation ? (store?.findWorkspace(conversation.workspaceId)?.sandboxPlugins ?? []) : [];
+  const workspaceSandboxHasApps = inWorkspaceSandbox && hasApps(apps) && apps.installedFor(workspaceSandboxPlugins).length > 0;
   const broughtCatalog = broughtIntoRoom === true && from === "this-computer" ? (broughtPlugins?.pluginCatalogFor(conversationId) ?? null) : null;
   const showAndAskAlone = worksForARoomHere(store, conversationId) || from === "sandbox" || runsInASandboxHere(store, conversationId);
   const plugins = canvasPlugins?.guidanceFor(conversationId) ?? NO_CANVAS_PLUGINS;
@@ -239,11 +243,13 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
     : NO_CANVAS_PLUGINS;
   const instructions = inHostRoom
     ? canvasInstructions(assetsOrigin, roomHasApps ? withAppTools(pluginsHere, apps, catalog, roomPlugins) : pluginsHere)
-    : broughtCatalog
-      ? canvasInstructions(assetsOrigin, broughtGuidance)
-      : showAndAskAlone
-        ? canvasInstructions(assetsOrigin)
-        : canvasServerInstructions(harness, store?.canvasUse() ?? "often", assetsOrigin, withAppTools(pluginsHere, apps, catalog));
+    : inWorkspaceSandbox
+      ? canvasInstructions(assetsOrigin, workspaceSandboxHasApps ? withAppTools(pluginsHere, apps, catalog, workspaceSandboxPlugins) : pluginsHere)
+      : broughtCatalog
+        ? canvasInstructions(assetsOrigin, broughtGuidance)
+        : showAndAskAlone
+          ? canvasInstructions(assetsOrigin)
+          : canvasServerInstructions(harness, store?.canvasUse() ?? "often", assetsOrigin, withAppTools(pluginsHere, apps, catalog));
   cutInstructionsWarning.check(harness, instructions);
   const server = new McpServer({ name: CANVAS_SERVER_NAME, version: MIRADOR_VERSION }, { instructions });
 
@@ -339,6 +345,8 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
     if (inHostRoom && rooms) registerRoomTools(server, rooms, callingConversation, { _meta: loadedUpFront, ...reviewFree });
     if (inHostRoom && roomHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, roomPlugins, approveHostAction ?? undefined);
     if (inHostRoom) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
+    if (inWorkspaceSandbox && workspaceSandboxHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, workspaceSandboxPlugins);
+    if (inWorkspaceSandbox && workspaceSandboxPlugins.length > 0) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
     if (worksInRoomsWorkspace && roomsWorkspaces && from === "this-computer") registerRoomWorkspaceTools(server, roomsWorkspaces, callingConversation, { _meta: loadedUpFront });
     if (broughtIntoRoom === true && broughtPlugins && from === "this-computer") registerBroughtPluginTools(server, broughtPlugins, conversationId, callingConversation, { _meta: loadedUpFront });
     return server;
@@ -428,8 +436,10 @@ export class CanvasMcpEndpoints {
 
   /** The profile's conversations list their tools again, once a save turned one of its plugins on or off; Claude Code does at once. */
   toolsChangedForProfile(profileId: string) {
-    for (const [conversationId, handler] of this.handlers["this-computer"]) {
-      if (this.parts.store?.findConversation(conversationId)?.profileId === profileId) handler.notify.toolsChanged();
+    for (const handlers of Object.values(this.handlers)) {
+      for (const [conversationId, handler] of handlers) {
+        if (this.parts.store?.findConversation(conversationId)?.profileId === profileId) handler.notify.toolsChanged();
+      }
     }
   }
 
@@ -438,6 +448,17 @@ export class CanvasMcpEndpoints {
     for (const handlers of Object.values(this.handlers)) {
       for (const [conversationId, handler] of handlers) {
         if (this.parts.store?.findConversation(conversationId)?.roomId === roomId) handler.notify.toolsChanged();
+      }
+    }
+  }
+
+  /** The workspace sandbox's conversations list their tools again once its opted-in plugins change. */
+  toolsChangedForWorkspaceSandbox(workspaceId: string) {
+    const owner = workspaceSandbox(workspaceId);
+    for (const handlers of Object.values(this.handlers)) {
+      for (const [conversationId, handler] of handlers) {
+        const conversation = this.parts.store?.findConversation(conversationId);
+        if (conversation && belongsToSandbox(conversation, owner)) handler.notify.toolsChanged();
       }
     }
   }

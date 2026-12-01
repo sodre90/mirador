@@ -1241,6 +1241,7 @@ export function App() {
           workspace={sandboxWorkspace}
           profiles={state.profiles}
           conversations={state.conversations}
+          installedApps={state.installedApps}
           setup={setupOf(state.sandboxSetups, workspaceSandbox(sandboxWorkspace.id))}
           heldChanges={state.heldChanges.filter(ofSandbox(workspaceSandbox(sandboxWorkspace.id)))}
           holdsTooMany={holdsTooMany(state.sandboxesHoldingTooMany, workspaceSandbox(sandboxWorkspace.id))}

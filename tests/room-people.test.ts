@@ -64,6 +64,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "workspace.set-worktree-settings": true,
   "workspace.set-side-chat-access": true,
   "workspace.set-sandbox": true,
+  "workspace.set-sandbox-plugins": true,
   "workspace.check-sandbox": true,
   "workspace-group.create": true,
   "workspace-group.rename": true,

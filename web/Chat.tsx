@@ -272,7 +272,7 @@ function ChatHeader({
         </div>
       </div>
       {statusDetail && <div className={conversation.busyWith ? "status-detail busy" : "status-detail"}>{statusDetail}</div>}
-      <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={begun} settings={settings} />
+      <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={begun} settings={settings} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} />
     </header>
   );
 }
@@ -2041,6 +2041,7 @@ function Composer({
   promptTemplates,
   voiceSettings,
   voiceEngine,
+  sandboxAllowed = null,
   onManageTemplates,
   onMessageSent,
 }: {
@@ -2055,6 +2056,7 @@ function Composer({
   promptTemplates: PromptTemplate[];
   voiceSettings: VoiceSettings;
   voiceEngine: VoiceEngineStatus;
+  sandboxAllowed?: readonly string[] | null;
   onManageTemplates: () => void;
   onMessageSent: () => void;
 }) {
@@ -2226,7 +2228,7 @@ function Composer({
     conversationId: conversation.id,
     harness: conversation.harness,
     profileId: conversation.profileId,
-    pluginsOff: usePluginsOff(profiles, conversation.profileId),
+    pluginsOff: usePluginsOff(profiles, conversation.profileId, sandboxAllowed),
     events,
     text,
     setText,
@@ -2655,10 +2657,11 @@ export function ChatPanel({
                       promptTemplates={promptTemplates}
                       voiceSettings={voiceSettings}
                       voiceEngine={voiceEngine}
+                      sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null}
                       onManageTemplates={onManageTemplates}
                       onMessageSent={jumpToLatest}
                     />
-                    {!side && <Statusline conversation={conversation} profiles={profiles} />}
+                    {!side && <Statusline conversation={conversation} profiles={profiles} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} />}
                   </TimelineNow.Provider>
                 </ReadsRepliesAloud.Provider>
               </MessageWriters.Provider>

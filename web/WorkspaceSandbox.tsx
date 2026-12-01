@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch } from "react";
+import type { InstalledApp } from "../shared/apps.ts";
 import type { Conversation, Profile, Workspace } from "../shared/model.ts";
 import { holdsTooMany, NO_SANDBOX, ofSandbox, roomSandbox, setupOf, workspaceSandbox, type HeldChange, type SandboxBlocker, type SandboxFolders, type SandboxSetting, type SandboxSetup, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
 import type { NetworkQuestion } from "../shared/sandbox-network.ts";
 import { placedBelow, useClosing } from "./BarMenu.tsx";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
-import type { SandboxPage } from "./i18n/en/shell.ts";
+import type { WorkspaceSandboxPage } from "./i18n/en/shell.ts";
 import { launchLabel } from "./launch-label.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { Modal } from "./Palette.tsx";
+import { PluginIcon } from "./PluginIcon.tsx";
+import { conversationPlugins, looksOfPlugins } from "./plugin-settings.ts";
 import { sandboxBlockerText } from "./problem-text.ts";
-import { WhatItMeans } from "./RoomSection.tsx";
+import { RoomSection, WhatItMeans } from "./RoomSection.tsx";
 import { HeldChangeCard, NetworkChoice, SandboxImageField, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
 import { sandboxPageBadges, sandboxPendingBanners } from "./sandbox-badges.ts";
@@ -18,14 +21,15 @@ import { workspaceAskerOf } from "./sandbox-connection-text.ts";
 import { ConversationNetworkActivityDialog, SandboxNetworkActivityPage } from "./SandboxNetworkActivity.tsx";
 import { ImageFileField, imageFileOfSandbox, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { settingsPanel, SettingsPageList } from "./SettingsPages.tsx";
-import { StartsAfreshWarning } from "./RoomAgentSetup.tsx";
+import { StartsAfreshWarning, useChangeStartingAfresh } from "./RoomAgentSetup.tsx";
 import type { AppAction, AppState } from "./state.ts";
 
 const words = t.shell.workspaceSandbox;
 
 const switchWords: SandboxSwitchWords = { turnOn: words.turnOn, checking: words.checking, stillAsks: words.profileModeApplies, workFreelyMeaning: words.workFreelyMeaning };
 
-const SANDBOX_PAGES: SandboxPage[] = ["general", "network", "activity", "image", "folders"];
+const SANDBOX_PAGES: WorkspaceSandboxPage[] = ["general", "network", "activity", "image", "folders", "plugins"];
+const APP_TOOL_NAMES = ["app_open", "apply", "app_state", "app_run"];
 
 /** What the host's check of the workspace hangs on: its folder, the profile its new conversations start on, and every profile, any of which may start them. */
 function checkedAgainst(workspace: Workspace, profiles: Profile[]) {
@@ -118,6 +122,77 @@ function StartsOnRefused({ workspace, profiles, why, profilesThatRun }: { worksp
 }
 
 /**
+ * Installed canvas and app plugins opted in for this workspace's sandbox. Changing them restarts conversations already
+ * working in the sandbox so their tools and instructions stay in sync, stopping turns under way when a plugin turns off.
+ */
+function WorkspaceSandboxPlugins({
+  shown,
+  pending,
+  disabled,
+  installedApps,
+  onToggle,
+  confirmation,
+}: {
+  shown: string[];
+  pending: boolean;
+  disabled: boolean;
+  installedApps: InstalledApp[];
+  onToggle: (plugin: string, on: boolean) => void;
+  confirmation: React.ReactNode;
+}) {
+  const byName = new Map<string, { plugin: string; title: string; tools: string[] }>();
+  for (const entry of conversationPlugins()) byName.set(entry.plugin, entry);
+  for (const app of installedApps) {
+    const existing = byName.get(app.name);
+    if (existing) byName.set(app.name, { ...existing, tools: [...existing.tools, ...APP_TOOL_NAMES] });
+    else byName.set(app.name, { plugin: app.name, title: app.title, tools: APP_TOOL_NAMES });
+  }
+  const installed = [...byName.values()].toSorted((a, b) => a.title.localeCompare(b.title));
+  const looks = looksOfPlugins();
+  return (
+    <RoomSection title={words.plugins} meaning={words.pluginsHint}>
+      {installed.length === 0 ? (
+        <p className="hint">{words.noPluginsInstalled}</p>
+      ) : (
+        <div className="plugin-rows">
+          {installed.map(({ plugin, title, tools }) => {
+            const on = shown.includes(plugin);
+            const look = looks[plugin];
+            return (
+              <section key={plugin} className={`plugin-row${on ? " on" : ""}`} data-sandbox-plugin={plugin}>
+                <div className="plugin-row-head">
+                  <div className="plugin-row-label">
+                    <PluginIcon name={plugin} title={title} icon={look?.icon ?? null} />
+                    <span className="plugin-text">
+                      <span className="plugin-row-name">
+                        <span className="plugin-row-title">{title}</span>
+                      </span>
+                      <span className="plugin-summary">{look?.tagline ?? tools.join(", ")}</span>
+                    </span>
+                  </div>
+                  <label className="plugin-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={words.usePluginInSandbox(title)}
+                      checked={on}
+                      disabled={pending || disabled}
+                      onChange={(event) => onToggle(plugin, event.target.checked)}
+                    />
+                    <span className="plugin-switch-track" aria-hidden="true" />
+                  </label>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {confirmation}
+    </RoomSection>
+  );
+}
+
+/**
  * The workspace's sandbox, on its own: the switch with what keeps it off, the profile its new conversations start on
  * where that can't run in it, with those that can to pick, its conversations in worktrees, which can't go on there, the
  * folders of this computer it sees, the changes it holds for the owner's OK, and the long story folded away.
@@ -126,6 +201,7 @@ export function WorkspaceSandboxDialog({
   workspace,
   profiles,
   conversations,
+  installedApps,
   setup,
   heldChanges,
   holdsTooMany,
@@ -138,6 +214,7 @@ export function WorkspaceSandboxDialog({
   workspace: Workspace;
   profiles: Profile[];
   conversations: Conversation[];
+  installedApps: InstalledApp[];
   setup: SandboxSetup;
   heldChanges: HeldChange[];
   holdsTooMany: boolean;
@@ -151,7 +228,7 @@ export function WorkspaceSandboxDialog({
   const check = useWorkspaceSandboxCheck(workspace, profiles);
   const [bringingIn, setBringingIn] = useState(false);
   const [switchedTo, setSwitchedTo] = useState<string | null>(null);
-  const [page, setPage] = useState<SandboxPage>("general");
+  const [page, setPage] = useState<WorkspaceSandboxPage>("general");
   const own = ownConversations(workspace, conversations);
   const inSandbox = own.filter(({ outsideSandbox }) => !outsideSandbox);
   const canComeIn = own.filter(({ worktree }) => worktree === undefined);
@@ -177,19 +254,24 @@ export function WorkspaceSandboxDialog({
     },
     startsAfresh,
   });
+  const pluginsControl = useChangeStartingAfresh(workspace.sandboxPlugins, (plugins) =>
+    connection.send({ type: "workspace.set-sandbox-plugins", workspaceId: workspace.id, plugins }),
+  );
   const switchedProfile = switchedTo && !check?.startsOn && workspace.defaultLaunch.profileId === switchedTo ? profiles.find(({ id }) => id === switchedTo) : undefined;
   const { shown, saved, pending, pendingOrigin } = control;
+  const hasPending = pending !== null || pluginsControl.pending !== null;
   const id = `workspace-${workspace.id}`;
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (pending !== null) control.keep();
+      else if (pluginsControl.pending !== null) pluginsControl.keep();
       else onClose();
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [pending, control.keep, onClose]);
+  }, [pending, control.keep, pluginsControl.pending, pluginsControl.keep, onClose]);
 
   const startsAfreshText = (conversationIds: string[], stopsTurn: boolean) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length));
   const warning = pending ? (
@@ -199,8 +281,20 @@ export function WorkspaceSandboxDialog({
       onKeep={control.keep}
     />
   ) : null;
+  const pluginsStartsAfresh = withAgentSessions(inSandbox);
+  const pluginsWarning = pluginsControl.pending ? (
+    <StartsAfreshWarning
+      text={startsAfreshText(pluginsStartsAfresh, pluginsControl.pending.narrows)}
+      onConfirm={pluginsControl.confirm}
+      onKeep={pluginsControl.keep}
+    />
+  ) : null;
+  const togglePlugin = (plugin: string, on: boolean) => {
+    const next = on ? [...new Set([...pluginsControl.shown, plugin])].sort() : pluginsControl.shown.filter((name) => name !== plugin);
+    pluginsControl.change(next, pluginsStartsAfresh, !on);
+  };
   const warningInPage = (page === "general" && pendingOrigin === "work") || (page === "image" && pendingOrigin === "image");
-  const pages: Record<SandboxPage, () => React.ReactNode> = {
+  const pages: Record<WorkspaceSandboxPage, () => React.ReactNode> = {
     general: () => <WorkFreelyField id={id} shown={shown} pending={pending} choose={control.choose} stillAsks={switchWords.stillAsks} meaning={switchWords.workFreelyMeaning} confirmation={pendingOrigin === "work" ? warning : null} />,
     network: () => <NetworkChoice id={id} owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} othersReachToo={switchWords.othersReachToo} />,
     activity: () => <SandboxNetworkActivityPage owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} askerOf={workspaceAskerOf(own)} />,
@@ -217,6 +311,16 @@ export function WorkspaceSandboxDialog({
       />
     )),
     folders: () => <SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />,
+    plugins: () => (
+      <WorkspaceSandboxPlugins
+        shown={pluginsControl.shown}
+        pending={pluginsControl.pending !== null}
+        disabled={pending !== null}
+        installedApps={installedApps}
+        onToggle={togglePlugin}
+        confirmation={pluginsWarning}
+      />
+    ),
   };
 
   const badges = sandboxPageBadges(
@@ -235,10 +339,10 @@ export function WorkspaceSandboxDialog({
   const pendingBanners = shown.on ? sandboxPendingBanners(badges, page) : [];
 
   return (
-    <Modal label={words.title(workspace.name)} className="workspace-sandbox" onClose={() => { if (pending === null) onClose(); }}>
+    <Modal label={words.title(workspace.name)} className="workspace-sandbox" onClose={() => { if (!hasPending) onClose(); }}>
       <header>
         <h2>{words.title(workspace.name)}</h2>
-        <button type="button" className="icon" title={t.settings.close} aria-label={t.settings.close} disabled={pending !== null} onClick={onClose}>
+        <button type="button" className="icon" title={t.settings.close} aria-label={t.settings.close} disabled={hasPending} onClick={onClose}>
           ×
         </button>
       </header>
@@ -292,7 +396,7 @@ export function WorkspaceSandboxDialog({
       </div>
       <div className="form-actions">
         {!shown.on && <WhatItMeans text={words.meaning} />}
-        <button type="button" className="primary" disabled={pending !== null} onClick={onClose}>
+        <button type="button" className="primary" disabled={hasPending} onClick={onClose}>
           {words.done}
         </button>
       </div>
@@ -327,6 +431,8 @@ export interface ConversationSandbox {
   imageFile: ImageFileOfSandbox | null;
   /** The workspace's sandbox, as its owner set it. */
   setting: SandboxSetting;
+  /** Installed Mirador plugins opted in for the workspace's sandbox. */
+  sandboxPlugins: string[];
   /** The owner's questions about places the conversation's connections wait on in the sandbox, or were refused at for now. */
   networkQuestions: NetworkQuestion[];
 }
@@ -336,7 +442,8 @@ export function conversationSandboxOf(
   { id, workspaceId, roomId, outsideSandbox }: Conversation,
 ): ConversationSandbox {
   const owner = workspaceSandbox(workspaceId);
-  const setting = state.workspaces.find((workspace) => workspace.id === workspaceId)?.sandbox ?? NO_SANDBOX;
+  const workspace = state.workspaces.find((each) => each.id === workspaceId);
+  const setting = workspace?.sandbox ?? NO_SANDBOX;
   const workspaceSandboxed = roomId === undefined && setting.on;
   const sandboxed = workspaceSandboxed && !outsideSandbox;
   return {
@@ -347,6 +454,7 @@ export function conversationSandboxOf(
     setup: setupOf(state.sandboxSetups, roomId === undefined ? owner : roomSandbox(roomId)),
     imageFile: sandboxed ? imageFileOfSandbox(state, owner) : null,
     setting,
+    sandboxPlugins: workspace?.sandboxPlugins ?? [],
     networkQuestions: sandboxed ? state.networkQuestions.filter((question) => ofSandbox(owner)(question) && question.conversationId === id) : [],
   };
 }

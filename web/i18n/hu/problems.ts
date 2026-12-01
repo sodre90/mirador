@@ -440,6 +440,7 @@ export const problems: Messages["problems"] = {
   pluginCommandNeedsNewerApi: (brought, named) =>
     `egy vászoneszköz perjeles parancs, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginOffForProfile: (plugin, profile) => `A(z) ${plugin} ki van kapcsolva a(z) ${profile} profilban. A Profilok › Bővítmények alatt kapcsolhatod be.`,
+  pluginOffForSandbox: (plugin) => `Nincs bekapcsolva ennek a munkaterületnek a sandboxában: ${plugin}. A Sandbox › Bővítmények alatt kapcsolhatod be.`,
   pluginCommandUnknown: (command) => `Egyik bővítménynek sincs /${command} parancsa. Ha most telepítettél vagy frissítettél bővítményt, indítsd újra a Miradort.`,
   agentGone: (agent, gone) => `Az ágens folyamata (${agent}) ${gone}.`,
   gone: {

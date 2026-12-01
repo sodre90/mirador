@@ -28,6 +28,7 @@ const workspaceAt = (path: string): Workspace => ({
   newConversationsIn: "worktree",
   worktreeSetup: "",
   sandbox: NO_SANDBOX,
+  sandboxPlugins: [],
   sideChatAccess: null,
   createdAt: 0,
 });

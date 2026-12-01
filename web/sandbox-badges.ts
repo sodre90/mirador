@@ -1,5 +1,5 @@
 import type { HeldChange, SandboxFolders, SandboxSetup } from "../shared/sandbox.ts";
-import type { SandboxPage } from "./i18n/en/shell.ts";
+import type { SandboxPage, WorkspaceSandboxPage } from "./i18n/en/shell.ts";
 import type { ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 
 export interface SandboxPageBadge {
@@ -89,7 +89,7 @@ export function sandboxPageBadges(
 const BANNER_PAGES: readonly SandboxPage[] = ["image", "folders"];
 
 /** Actionable items sitting on another page, pinned above the tabs with a link to jump straight there. */
-export function sandboxPendingBanners(badges: Partial<Record<SandboxPage, SandboxPageBadge>>, currentPage: SandboxPage): SandboxPendingBanner[] {
+export function sandboxPendingBanners(badges: Partial<Record<SandboxPage, SandboxPageBadge>>, currentPage: WorkspaceSandboxPage): SandboxPendingBanner[] {
   const banners: SandboxPendingBanner[] = [];
   for (const page of BANNER_PAGES) {
     if (page === currentPage) continue;

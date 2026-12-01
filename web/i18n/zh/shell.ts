@@ -117,7 +117,12 @@ export const shell: Messages["shell"] = {
   workspaceSandbox: {
     open: "沙箱",
     title: (workspace) => `${workspace} 的沙箱`,
-    tabs: { general: "常规", network: "网络", activity: "活动", image: "镜像", folders: "文件夹" },
+    tabs: { general: "常规", network: "网络", activity: "活动", image: "镜像", folders: "文件夹", plugins: "插件" },
+    plugins: "插件",
+    pluginsHint:
+      "沙箱中默认关闭所有插件，因为插件的 host 代码会在这台电脑上、沙箱之外运行，可以访问本地文件、工具和网络。请只开启你希望此沙箱中的 Agent 使用的插件。",
+    noPluginsInstalled: "这台电脑上还没有安装插件。",
+    usePluginInSandbox: (plugin) => `在此沙箱中启用 ${plugin}`,
     lead: "让这个工作区中对话的 Agent 与这台电脑的其他部分隔开。它的房间各有自己的沙箱。",
     turnOn: "在沙箱中运行这个工作区的 Agent",
     checking: "正在检查这个工作区能否使用沙箱…",
@@ -158,7 +163,7 @@ export const shell: Messages["shell"] = {
     meaning: [
       "这个工作区中对话的 Claude Code 和 pi Agent 在这台电脑上自己的沙箱里运行：在 Mac 上是一个轻量虚拟机，由 Apple 的 container 工具创建；在 Linux 上是一个 Podman 或 Docker 容器，它与这台电脑共用内核，因此对 Agent 的约束比虚拟机更弱，只有在你允许后才会使用。沙箱能看到项目文件夹、工作区的一个文件夹（存放 Agent 的设置和会话），以及你从这台电脑添加的文件夹（只读或读写），看不到这台电脑的其他内容：既看不到你自己的 Claude Code 或 pi 设置，也看不到其他工作区。Agent 通过 Mirador 访问模型，Mirador 会加上配置的密钥，所以密钥从不进入沙箱；它们还能访问 Mirador 的画布。",
       "除此之外，沙箱能访问你在“网络”下选择的范围，经由 Mirador 的 Web 代理，因为它没有自己的网络：SSH、ping 和不使用代理的程序都访问不到外部。更改立即生效，进行中的轮次也不例外，并会断开不再允许的连接。关闭后再开启，沙箱只能访问模型和 Mirador。",
-      "在画布上，Agent 可以向你展示页面、向你提问，但用不了 Mirador 的其他工具，因为那些工具会在这台电脑上执行操作。",
+      "在画布上，Agent 可以向你展示页面、向你提问，并使用你在“插件”下开启的插件工具（这些插件运行在这台电脑上、沙箱之外）；它们用不了 Mirador 的其他 host 工具。",
       "目前只有配置用 API 密钥或 CLAUDE_CODE_OAUTH_TOKEN 登录的 Claude Code Agent，以及模型由 pi 的 models.json 用密钥配置的 pi Agent 能在其中运行。每种 Agent 第一次在其中启动时，Mirador 会安装它的程序。使用其他配置的对话不会启动：请为它选择一个可以运行的配置，或者关闭沙箱。",
       workFreelyInTheWorkspacesSandbox,
       "Agent 用来加载设置、指令和 MCP 服务器的文件会被暂扣，会自行运行的文件也是如此：.claude、.mcp.json、CLAUDE.md、AGENTS.md、.codex、opencode.json、.opencode、.pi、.husky、.githooks、.vscode、.pre-commit-config.yaml、lefthook.yml 和 .envrc。沙箱启动时已有的这些文件在其中是只读的；新出现的会立即被还原，由你在发生更改的对话中或在这里允许或丢弃。",

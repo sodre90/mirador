@@ -124,7 +124,12 @@ export const shell: Messages["shell"] = {
   workspaceSandbox: {
     open: "Sandbox",
     title: (workspace) => `Sandbox de ${workspace}`,
-    tabs: { general: "General", network: "Red", activity: "Actividad", image: "Imagen", folders: "Carpetas" },
+    tabs: { general: "General", network: "Red", activity: "Actividad", image: "Imagen", folders: "Carpetas", plugins: "Plugins" },
+    plugins: "Plugins",
+    pluginsHint:
+      "Los plugins están desactivados por defecto en un sandbox porque su código de host se ejecuta en este equipo, fuera del sandbox, con acceso a sus archivos, herramientas y red. Activa solo los plugins que quieras que usen los agentes de este sandbox.",
+    noPluginsInstalled: "No hay plugins instalados en este equipo.",
+    usePluginInSandbox: (plugin) => `Usar en este sandbox: ${plugin}`,
     lead: "Mantiene a los agentes de las conversaciones de este espacio de trabajo aparte del resto de este equipo. Sus salas tienen sandboxes propios.",
     turnOn: "Ejecutar los agentes de este espacio de trabajo en un sandbox",
     checking: "Comprobando si este espacio de trabajo puede tener un sandbox…",
@@ -186,7 +191,7 @@ export const shell: Messages["shell"] = {
     meaning: [
       "Los agentes de Claude Code y de pi de las conversaciones de este espacio de trabajo se ejecutan en un sandbox propio en este equipo: en un Mac, una máquina virtual ligera, creada con la herramienta container de Apple; en Linux, un contenedor de Podman o de Docker, que comparte el kernel del equipo y por eso retiene peor a los agentes que una máquina virtual, y que solo se usa cuando lo permites. El sandbox ve la carpeta del proyecto, una carpeta del espacio de trabajo para la configuración y las sesiones de los agentes y las carpetas de este equipo que añadas, en solo lectura o en lectura y escritura; nada más de este equipo: ni tu propia configuración de Claude Code o de pi ni otros espacios de trabajo. Los agentes llegan a su modelo a través de Mirador, que añade la clave del perfil para que la clave nunca entre en el sandbox, y al lienzo de Mirador.",
       "Además de eso, el sandbox llega a lo que elijas en Red, a través de un proxy web de Mirador, porque no tiene red propia: SSH, ping y los programas que no usan un proxy no salen. Un cambio vale al instante, también en los turnos en curso, y corta las conexiones que ya no permite. Si lo desactivas y lo vuelves a activar, el sandbox solo llega al modelo y a Mirador.",
-      "En el lienzo, los agentes pueden mostrarte páginas y hacerte preguntas, pero no tienen ninguna otra herramienta de Mirador, ya que esas actúan en este equipo.",
+      "En el lienzo, los agentes pueden mostrarte páginas y hacerte preguntas, además de usar las herramientas de los plugins que actives en Plugins (esos plugins se ejecutan en este equipo, fuera del sandbox); no tienen ninguna otra herramienta de host de Mirador.",
       "Por ahora solo se ejecutan en él los agentes de Claude Code cuyo perfil inicia sesión con una clave de API o un CLAUDE_CODE_OAUTH_TOKEN y los agentes de pi cuyo modelo configura con una clave el models.json de pi. Mirador instala el programa de cada tipo la primera vez que uno arranca allí. Una conversación con otro perfil no arranca: elige para ella un perfil que pueda, o desactiva el sandbox.",
       workFreelyInTheWorkspacesSandbox,
       "Los archivos de los que los agentes cargan su configuración, instrucciones y servidores MCP quedan retenidos, y también los que se ejecutan por sí solos: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml y .envrc. Los que ya están cuando arranca el sandbox son de solo lectura en él; uno nuevo se devuelve a su estado al instante, y lo permites o descartas en la conversación donde ocurrió, o aquí.",

@@ -40,7 +40,7 @@ import { pluginItemOfSavedWalkthrough, type SavedReview, type SavedTour } from "
 import { sidebarIds, sidebarItems } from "../shared/sidebar-order.ts";
 import { DEFAULT_PERMISSION_PRESET, type PermissionPreset } from "../shared/room-permissions.ts";
 import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen } from "../shared/room-agent-setup.ts";
-import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxSettingIn, workspaceSandbox, type SandboxFolder, type SandboxKind, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
+import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxPluginsIn, sandboxSettingIn, workspaceSandbox, type SandboxFolder, type SandboxKind, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import type { SandboxConnection } from "../shared/sandbox-network.ts";
 import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
 import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomRole, type RoomThread, type RoomWorkspaceEvent, type TaskHeld } from "../shared/rooms.ts";
@@ -388,6 +388,7 @@ const addedColumns = [
   { table: "conversations", column: "outside_sandbox", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "profiles", column: "sandbox_sign_in", definition: "TEXT" },
   { table: "workspaces", column: "sandbox_file_answers", definition: "TEXT NOT NULL DEFAULT '{}'" },
+  { table: "workspaces", column: "sandbox_plugins", definition: "TEXT NOT NULL DEFAULT '[]'" },
   { table: "rooms", column: "brought_agents_follow_permissions", definition: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
@@ -421,6 +422,7 @@ type WorkspaceRow = {
   new_conversations_in: string;
   worktree_setup: string;
   sandbox: string;
+  sandbox_plugins: string;
   side_chat_access: string | null;
   for_brought_agents: number;
   created_at: number;
@@ -494,6 +496,7 @@ const toWorkspace = (row: WorkspaceRow): Workspace => ({
   newConversationsIn: isConversationPlace(row.new_conversations_in) ? row.new_conversations_in : "folder",
   worktreeSetup: row.worktree_setup,
   sandbox: sandboxSettingIn(JSON.parse(row.sandbox)),
+  sandboxPlugins: sandboxPluginsIn(JSON.parse(row.sandbox_plugins)),
   sideChatAccess: isSideChatAccess(row.side_chat_access) ? row.side_chat_access : null,
   ...(row.for_brought_agents === 1 && { forBroughtAgents: true as const }),
   createdAt: row.created_at,
@@ -1011,12 +1014,12 @@ export class Store {
   }
 
   /** Adds the workspace first in the sidebar, in no group. */
-  insertWorkspace(workspace: Omit<Workspace, "position" | "color" | "groupId" | "newConversationsIn" | "worktreeSetup" | "sandbox" | "sideChatAccess">): Workspace {
+  insertWorkspace(workspace: Omit<Workspace, "position" | "color" | "groupId" | "newConversationsIn" | "worktreeSetup" | "sandbox" | "sandboxPlugins" | "sideChatAccess">): Workspace {
     const position = this.firstSidebarPosition();
     this.db
       .query("INSERT INTO workspaces (id, name, path, default_harness, default_profile_id, position, for_brought_agents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .run(workspace.id, workspace.name, workspace.path, workspace.defaultLaunch.harness, workspace.defaultLaunch.profileId, position, workspace.forBroughtAgents ? 1 : 0, workspace.createdAt);
-    return { ...workspace, color: null, position, groupId: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sideChatAccess: null };
+    return { ...workspace, color: null, position, groupId: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], sideChatAccess: null };
   }
 
   /** Numbers the positions of the workspaces and the groups, which share one order, in the given order. */
@@ -1095,6 +1098,10 @@ export class Store {
 
   setWorkspaceSandbox(workspaceId: string, sandbox: SandboxSetting) {
     this.db.query("UPDATE workspaces SET sandbox = ? WHERE id = ?").run(JSON.stringify(sandbox), workspaceId);
+  }
+
+  setWorkspaceSandboxPlugins(workspaceId: string, plugins: string[]) {
+    this.db.query("UPDATE workspaces SET sandbox_plugins = ? WHERE id = ?").run(JSON.stringify(sandboxPluginsIn(plugins)), workspaceId);
   }
 
   /** What the owner said of the images the workspace's mirador-sandbox.json described. */

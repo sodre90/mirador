@@ -374,6 +374,8 @@ export interface Workspace {
   worktreeSetup: string;
   /** Whether its own conversations' agents, outside any room, run in a sandbox of the workspace's, and how. */
   sandbox: SandboxSetting;
+  /** Installed Mirador plugins opted in for this workspace's sandbox, by plugin name; empty by default. */
+  sandboxPlugins: string[];
   /** What its new side chats may do; null for what Settings says. */
   sideChatAccess: SideChatAccess | null;
   /** Its folder is an empty one that agents you brought start in to work in a room's workspace: whatever runs there is held to what they are. */

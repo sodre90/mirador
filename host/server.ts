@@ -1918,6 +1918,8 @@ export function startServer(services: HostServices) {
         return conversations.setSideChatAccess(message.workspaceId, message.sideChatAccess);
       case "workspace.set-sandbox":
         return workspaceSandboxes.setSandbox(message.workspaceId, message.sandbox, message.bringConversationsIn === true);
+      case "workspace.set-sandbox-plugins":
+        return workspaceSandboxes.setPlugins(message.workspaceId, message.plugins);
       case "workspace.check-sandbox":
         sandboxImageFiles.lookAt(message.workspaceId);
         return reply({ type: "workspace.sandbox-checked", requestId: message.requestId, workspaceId: message.workspaceId, ...(await workspaceSandboxes.sandboxCheck(message.workspaceId)) });

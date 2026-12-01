@@ -445,6 +445,7 @@ export const problems: Messages["problems"] = {
   pluginCommandNeedsNewerApi: (brought, named) =>
     `ein Canvas-Tool ist ein Slash-Befehl, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginOffForProfile: (plugin, profile) => `${plugin} ist im Profil ${profile} ausgeschaltet. Schalte es unter Profile › Plugins ein.`,
+  pluginOffForSandbox: (plugin) => `${plugin} ist in der Sandbox dieses Arbeitsbereichs nicht eingeschaltet. Schalte es unter Sandbox › Plugins ein.`,
   pluginCommandUnknown: (command) => `Kein Plugin hat den Befehl /${command}. Starte Mirador neu, falls gerade ein Plugin installiert oder aktualisiert wurde.`,
   agentGone: (agent, gone) => `Der Prozess des Agenten ${agent} ${gone}.`,
   gone: {

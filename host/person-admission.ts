@@ -94,6 +94,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "workspace.set-worktree-settings": OWNER_ONLY,
   "workspace.set-side-chat-access": OWNER_ONLY,
   "workspace.set-sandbox": OWNER_ONLY,
+  "workspace.set-sandbox-plugins": OWNER_ONLY,
   "workspace.check-sandbox": OWNER_ONLY,
   "workspace-group.create": OWNER_ONLY,
   "workspace-group.rename": OWNER_ONLY,
