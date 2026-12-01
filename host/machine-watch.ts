@@ -156,6 +156,12 @@ interface WatchedMachine {
   roomsToSave?: ReturnType<typeof setTimeout>;
   /** Who owns the machine, as its snapshot said, so a later list of people names them again. */
   ownerId: string | null;
+  /** Who this computer signed in as on the machine, as its snapshot said. */
+  you: string | null;
+  /** The picture this person already has on the machine, or null when they have none. */
+  remoteAvatar: string | null;
+  /** Whether this connection has already brought this computer's profile picture in step with the machine. */
+  avatarSyncedThisConnection: boolean;
 }
 
 const waitingOf = (conversations: Conversation[]) =>
@@ -196,6 +202,14 @@ function ownerNameIn(people: unknown, ownerId: string | null): string | null {
   if (!Array.isArray(people) || ownerId === null) return null;
   const owner: unknown = people.find((person: unknown) => typeof person === "object" && person !== null && (person as { id?: unknown }).id === ownerId);
   return cleanedPersonName((owner as { name?: unknown } | undefined)?.name);
+}
+
+/** The picture this person already has on the machine, or null when they have none. */
+function personAvatarIn(people: unknown, personId: string | null): string | null {
+  if (!Array.isArray(people) || personId === null) return null;
+  const person: unknown = people.find((each: unknown) => typeof each === "object" && each !== null && (each as { id?: unknown }).id === personId);
+  const avatar = (person as { avatar?: unknown } | undefined)?.avatar;
+  return typeof avatar === "string" && avatar.length > 0 ? avatar : null;
 }
 
 /**
@@ -282,7 +296,7 @@ export class MachineWatch {
     if (!machine?.joined) return;
     const rooms = this.store.machineRooms(machineId);
     const status: MachineStatus = { machineId, reachable: false, waiting: [], joinedThere: [], rooms, mutedHere: this.store.joinedRoomsMutedHere(machineId) };
-    const watched: WatchedMachine = { asPerson: Boolean(machine.asPerson), sockets: [], status, waitingIn: new Map(), rooms, left: new Set(this.store.joinedRoomsLeft(machineId)), roomsSavedAt: 0, ownerId: null };
+    const watched: WatchedMachine = { asPerson: Boolean(machine.asPerson), sockets: [], status, waitingIn: new Map(), rooms, left: new Set(this.store.joinedRoomsLeft(machineId)), roomsSavedAt: 0, ownerId: null, you: null, remoteAvatar: null, avatarSyncedThisConnection: false };
     const signIn = (origin: string) => {
       const token = this.store.machineDeviceToken(machineId);
       return token ? { headers: { Origin: origin, Cookie: `${TOKEN_COOKIE}=${token}` }, ...trusting(this.store.machineAuthority(machineId)) } : null;
@@ -382,6 +396,18 @@ export class MachineWatch {
     this.machinesChanged();
   }
 
+  /** Sends this computer's profile picture to every machine it joined as a person where it is in a room. */
+  syncOwnAvatar() {
+    const image = this.store.avatarSetting();
+    for (const watched of this.watched.values()) {
+      if (!watched.asPerson || watched.rooms.length === 0) continue;
+      if (this.send(watched.status.machineId, { type: "person.set-own-avatar", image })) {
+        watched.remoteAvatar = image;
+        watched.avatarSyncedThisConnection = true;
+      }
+    }
+  }
+
   private followRooms(machine: Machine, watched: WatchedMachine, message: ServerMessage) {
     switch (message.type) {
       case "room.alert":
@@ -390,15 +416,33 @@ export class MachineWatch {
         return this.followKnocks(watched, message.roomIds);
       case "snapshot":
         watched.ownerId = typeof message.ownerId === "string" ? message.ownerId : null;
+        watched.you = typeof message.you === "string" ? message.you : null;
+        watched.remoteAvatar = personAvatarIn(message.people, watched.you);
+        watched.avatarSyncedThisConnection = false;
         this.learnOwnerName(watched, message.people);
         break;
       case "people.listed":
+        watched.remoteAvatar = personAvatarIn(message.people, watched.you);
         this.learnOwnerName(watched, message.people);
         break;
     }
     watched.rooms = roomsAfter(watched.rooms, message).filter(({ id }) => !watched.left.has(id));
+    if (message.type === "snapshot" || message.type === "room.upserted") this.syncAvatarIfNeeded(watched);
     this.followRoomsLeft(watched, message);
     this.saveRoomsSoon(watched);
+  }
+
+  private syncAvatarIfNeeded(watched: WatchedMachine) {
+    if (!watched.asPerson || watched.rooms.length === 0 || watched.avatarSyncedThisConnection) return;
+    const image = this.store.avatarSetting();
+    if (watched.remoteAvatar === image) {
+      watched.avatarSyncedThisConnection = true;
+      return;
+    }
+    if (this.send(watched.status.machineId, { type: "person.set-own-avatar", image })) {
+      watched.remoteAvatar = image;
+      watched.avatarSyncedThisConnection = true;
+    }
   }
 
   /** A room this computer's owner left that the machine still lists is one it did not hear they left, so it is told again. */

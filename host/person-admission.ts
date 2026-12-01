@@ -1,5 +1,6 @@
 import { broughtCanvasAskIn, broughtCanvasShowIn } from "../shared/brought-canvas.ts";
 import { broughtPluginCallIn } from "../shared/brought-plugins.ts";
+import { MAX_AVATAR_DATA_URL_LENGTH } from "../shared/avatar.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { isPastel } from "../shared/model.ts";
 import type { PersonMessageType } from "../shared/person-messages.ts";
@@ -135,6 +136,9 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "push.unregister": OWNER_ONLY,
   "notification.shown": OWNER_ONLY,
   "settings.set-avatar": OWNER_ONLY,
+  "person.set-own-avatar": ({ image }) => {
+    if (image !== null && (typeof image !== "string" || image.length > MAX_AVATAR_DATA_URL_LENGTH)) throw unreadable();
+  },
   "person.set-own-profile": ({ requestId, name, color }) => {
     if (typeof requestId !== "string" || typeof name !== "string" || !(color === null || isPastel(color))) throw unreadable();
   },

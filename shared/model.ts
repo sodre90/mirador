@@ -132,6 +132,8 @@ export interface Person {
   id: string;
   name: string;
   color: Pastel | null;
+  /** Their profile picture as a PNG data URL, when they set one. */
+  avatar?: string;
   /** Tells a person without a name from others without one; random, so it says nothing of how many people the machine has. */
   number: number;
 }

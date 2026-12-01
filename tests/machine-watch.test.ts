@@ -606,6 +606,40 @@ describe("MachineWatch", () => {
     await eventually(() => expect(store.findMachine("m1")?.ownerName).toBeNull());
   });
 
+  test("joined as a person, syncs this computer's profile picture once in a room and whenever it changes", async () => {
+    const machine = fakeMachine();
+    cleanUp.push(() => machine.server.stop(true));
+    const avatarA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const avatarB = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const { watch, store } = watching(machine.origin, { asPerson: true });
+    store.setAvatarSetting(avatarA);
+    await eventually(() => expect(machine.sockets).toHaveLength(1));
+    const room = (id: string, name: string) => ({ id, name, workspaceId: "w1", people: [], agents: [] });
+
+    const avatarsSent = () =>
+      machine.heard.filter((message): message is { type: "person.set-own-avatar"; image: string | null } => typeof message === "object" && message !== null && (message as { type?: unknown }).type === "person.set-own-avatar");
+
+    // Waiting at the door (no rooms yet): nothing synced yet.
+    machine.send("/ws", { type: "snapshot", conversations: [], machines: [], rooms: [], people: [{ id: "me", name: "Gus", color: null, number: 2 }], ownerId: "ann", you: "me" } as never);
+    await Bun.sleep(100);
+    expect(avatarsSent()).toEqual([]);
+
+    // Let into a room: picture syncs once.
+    machine.send("/ws", { type: "room.upserted", room: room("r1", "Launch") } as never);
+    await eventually(() => expect(avatarsSent()).toEqual([{ type: "person.set-own-avatar", image: avatarA }]));
+
+    // Changing or removing the picture locally pushes the update to joined room machines.
+    store.setAvatarSetting(avatarB);
+    watch.syncOwnAvatar();
+    await eventually(() => expect(avatarsSent()).toHaveLength(2));
+    expect(avatarsSent().at(-1)).toEqual({ type: "person.set-own-avatar", image: avatarB });
+
+    store.setAvatarSetting(null);
+    watch.syncOwnAvatar();
+    await eventually(() => expect(avatarsSent()).toHaveLength(3));
+    expect(avatarsSent().at(-1)).toEqual({ type: "person.set-own-avatar", image: null });
+  });
+
   test("forgets only a room that turned this computer's owner away, never one they still wait at", () => {
     const { watch, store, machineChanges } = watching("https://127.0.0.1:1", { asPerson: true });
     store.setMachineKnocks("m1", [{ roomId: "r1", turnedAway: false }]);

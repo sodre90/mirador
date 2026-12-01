@@ -285,6 +285,7 @@ const PERSON_NUMBERS = Array.from({ length: 9000 }, (_, index) => 1000 + index);
 
 const addedColumns = [
   { table: "people", column: "number", definition: "INTEGER" },
+  { table: "people", column: "avatar", definition: "TEXT" },
   { table: "workspaces", column: "default_profile_id", definition: "TEXT" },
   { table: "machines", column: "relay_port", definition: "INTEGER" },
   { table: "machines", column: "device_token", definition: "TEXT" },
@@ -812,9 +813,11 @@ export class Store {
     this.db.run(schema);
     const hasTurnTimes = this.hasColumn("conversations", "last_message_at");
     const devicesHadPeople = this.hasColumn("devices", "person_id");
+    const peopleHadAvatar = this.hasColumn("people", "avatar");
     this.addMissingColumns();
     if (!this.hasPeople()) this.addOwner();
     this.numberPeople();
+    if (!peopleHadAvatar) this.giveAvatarToTheOwner();
     if (!devicesHadPeople) this.giveDevicesToTheOwner();
     this.keyAppsByFolder();
     this.keyOpenAppsByConversation();
@@ -2576,6 +2579,7 @@ export class Store {
 
   setAvatarSetting(image: string | null) {
     this.setSetting("avatar", image);
+    this.db.query("UPDATE people SET avatar = ? WHERE id = ?").run(image, this.ownerId());
   }
 
   voiceSettings(): VoiceSettings {
@@ -2926,8 +2930,8 @@ export class Store {
 
   /** The owner first. */
   listPeople(): Person[] {
-    const rows = this.db.query("SELECT id, name, color, number FROM people ORDER BY rowid").all() as { id: string; name: string; color: string | null; number: number }[];
-    return rows.map(({ id, name, color, number }) => ({ id, name, color: isPastel(color) ? color : null, number }));
+    const rows = this.db.query("SELECT id, name, color, avatar, number FROM people ORDER BY rowid").all() as { id: string; name: string; color: string | null; avatar: string | null; number: number }[];
+    return rows.map(({ id, name, color, avatar, number }) => ({ id, name, color: isPastel(color) ? color : null, ...(avatar ? { avatar } : {}), number }));
   }
 
   /** With a number of its own, which no other person has. */
@@ -2958,6 +2962,11 @@ export class Store {
     this.db.query("UPDATE people SET name = ?, color = ? WHERE id = ?").run(name, color, id);
   }
 
+  setPersonAvatar(id: string, image: string | null) {
+    this.db.query("UPDATE people SET avatar = ? WHERE id = ?").run(image, id);
+    if (id === this.ownerId()) this.setSetting("avatar", image);
+  }
+
   /** The person who proved they hold the key when they joined; never the owner, who has no key here. */
   personWithKey(publicKey: string): string | undefined {
     return (this.db.query("SELECT person_id FROM person_keys WHERE public_key = ?").get(publicKey) as { person_id: string } | null)?.person_id;
@@ -2978,6 +2987,12 @@ export class Store {
 
   private addOwner() {
     this.insertPerson({ id: crypto.randomUUID(), name: "", color: null });
+  }
+
+  /** The owner's picture from before each person had their own goes on their person record too. */
+  private giveAvatarToTheOwner() {
+    const avatar = this.avatarSetting();
+    if (avatar) this.db.query("UPDATE people SET avatar = ? WHERE id = ?").run(avatar, this.ownerId());
   }
 
   /** Every device that joined before devices belonged to people is the owner's. */

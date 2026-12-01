@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, openSettings, reloadFromRestartedHost, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, createRoom, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
+
+test.describe.configure({ mode: "serial" });
 
 test.beforeAll(() => host.start());
 test.afterAll(async () => {
@@ -61,4 +63,60 @@ test("a picture set in Settings shows next to your messages on every page and re
 
   await expect(userPicture(page).locator("svg")).toBeVisible();
   await expect(userPicture(page).locator("img")).toHaveCount(0);
+});
+
+test("everyone in a room sees the owner's and each member's profile picture on their messages", async ({ page, browser }) => {
+  const mia = host.admitPerson("Mia");
+  await signIn(page, host);
+  await createRoom(page, "Pictures", []);
+  const roomDialog = await openRoomSettings(page, "Pictures");
+  await roomDialog.getByRole("combobox", { name: "Add someone you let in before" }).selectOption({ label: "Mia" });
+  await roomDialog.getByRole("button", { name: "Close" }).click();
+
+  const settings = await openSettings(page);
+  await settings.getByLabel("Profile picture").setInputFiles({ name: "owner.png", mimeType: "image/png", buffer: PICTURE });
+  await expect(settings.locator(".profile-picture-preview")).toBeVisible();
+  await settings.getByRole("button", { name: "Close" }).click();
+
+  const ownerComposer = page.getByRole("textbox", { name: "Write in Pictures, @ tags an agent…" });
+  await ownerComposer.fill("hello from owner");
+  await ownerComposer.press("Enter");
+
+  const miaContext = await browser.newContext();
+  await miaContext.addCookies([mia.cookie]);
+  const miaPage = await miaContext.newPage();
+  await miaPage.goto(host.origin);
+  await roomCard(miaPage, "Pictures").click();
+
+  const ownerMessageFor = (p: Page) => p.locator(".room-timeline .room-entry").filter({ hasText: "hello from owner" });
+  const miaMessageFor = (p: Page) => p.locator(".room-timeline .room-entry").filter({ hasText: "hello from mia" });
+
+  await expect(ownerMessageFor(page).locator(".avatar.user img")).toBeVisible();
+  await expect(ownerMessageFor(miaPage).locator(".avatar.user img")).toBeVisible();
+
+  const miaComposer = miaPage.getByRole("textbox", { name: "Write in Pictures, @ tags an agent…" });
+  await miaComposer.fill("hello from mia");
+  await miaComposer.press("Enter");
+  await expect(miaMessageFor(page).locator(".avatar.user")).toHaveText("MI");
+  await expect(miaMessageFor(miaPage).locator(".avatar.user")).toHaveText("MI");
+
+  await miaPage.getByRole("button", { name: "Your profile" }).click();
+  const profileModal = miaPage.getByRole("dialog", { name: "Your profile" });
+  await profileModal.getByLabel("Profile picture").setInputFiles({ name: "mia.png", mimeType: "image/png", buffer: PICTURE });
+  await expect(profileModal.locator(".profile-picture-preview")).toBeVisible();
+  await miaPage.keyboard.press("Escape");
+  await expect(profileModal).toBeHidden();
+
+  await expect(miaMessageFor(miaPage).locator(".avatar.user img")).toBeVisible();
+  await expect(miaMessageFor(page).locator(".avatar.user img")).toBeVisible();
+
+  await miaPage.getByRole("button", { name: "Your profile" }).click();
+  await profileModal.getByRole("button", { name: "Remove" }).click();
+  await expect(profileModal.locator(".profile-picture-preview")).toHaveCount(0);
+  await miaPage.keyboard.press("Escape");
+  await expect(profileModal).toBeHidden();
+
+  await expect(miaMessageFor(miaPage).locator(".avatar.user")).toHaveText("MI");
+  await expect(miaMessageFor(page).locator(".avatar.user")).toHaveText("MI");
+  await miaContext.close();
 });

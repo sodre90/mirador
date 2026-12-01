@@ -6,6 +6,8 @@ export const MAX_AVATAR_BYTES = 64 * 1024;
 export const MAX_AVATAR_EDGE = 256;
 
 const DATA_URL_PREFIX = "data:image/png;base64,";
+/** Longest valid PNG data URL for an avatar of at most MAX_AVATAR_BYTES. */
+export const MAX_AVATAR_DATA_URL_LENGTH = DATA_URL_PREFIX.length + Math.ceil(MAX_AVATAR_BYTES / 3) * 4;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const IHDR_AT = 12;
 const SIZE_AT = 16;

@@ -681,6 +681,7 @@ export function startServer(services: HostServices) {
   const askingToJoin = new SenderLimit();
   const pollingJoinRequests = new SenderLimit(Date.now, MOST_JOIN_POLLS_PER_SENDER_A_MINUTE);
   const changingOwnProfile = new SenderLimit(Date.now, MOST_PROFILE_CHANGES_A_MINUTE);
+  const changingOwnAvatar = new SenderLimit(Date.now, MOST_PROFILE_CHANGES_A_MINUTE);
   const sendJoinRequestsToEveryPage = () => hub.broadcast({ type: "join-requests.listed", joinRequests: joinRequests.waiting() });
 
   async function answerAboutJoining(
@@ -1734,6 +1735,19 @@ export function startServer(services: HostServices) {
     if (problem) throw new Error(problem);
     store.setAvatarSetting(image);
     hub.broadcast({ type: "settings.avatar", image });
+    hub.broadcast({ type: "people.listed", people: store.listPeople() });
+    watch.syncOwnAvatar();
+  }
+
+  /** A person's own profile picture, shown in the rooms they share; null takes it off. */
+  function setOwnAvatar(personId: string, image: string | null) {
+    if (personId === store.ownerId()) return setAvatar(image);
+    if (store.roomsOf(personId).length === 0) return;
+    if (!changingOwnAvatar.allows(personId)) throw new HostProblemError({ code: "profile-changing-too-fast" });
+    const problem = image === null ? null : avatarProblem(image);
+    if (problem) throw new Error(problem);
+    store.setPersonAvatar(personId, image);
+    hub.broadcast({ type: "people.listed", people: store.listPeople() });
   }
 
   /** Conversations pick it up when their session next starts or resumes. */
@@ -2028,6 +2042,8 @@ export function startServer(services: HostServices) {
         return;
       case "settings.set-avatar":
         return setAvatar(message.image);
+      case "person.set-own-avatar":
+        return setOwnAvatar(socket.data.personId, message.image);
       case "person.set-own-profile":
         return reply({ type: "settings.saved", requestId: message.requestId, ...problemChanging(() => setOwnProfile(socket.data.personId, message.name, message.color)) });
       case "conversation.create":

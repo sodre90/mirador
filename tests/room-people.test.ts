@@ -106,6 +106,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "push.unregister": true,
   "notification.shown": true,
   "settings.set-avatar": true,
+  "person.set-own-avatar": true,
   "person.set-own-profile": true,
   "conversation.create": true,
   "conversation.move": true,
@@ -925,6 +926,37 @@ describe("a person other than the owner", () => {
     expect(people.map(({ id }) => id)).not.toContain(stan.id);
     miaPage.send({ type: "ping" });
     await miaPage.waitFor(isType("pong"), mark);
+  });
+
+  test("sets and removes their own profile picture in rooms they share, and sees the owner's picture", async () => {
+    const ownerId = owner.received.find(isType("snapshot"))!.ownerId;
+    const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const ownerMark = owner.mark;
+    const miaMark = miaPage.mark;
+    const gusMark = gusPage.mark;
+
+    owner.send({ type: "settings.set-avatar", image: pixel });
+    const ownerSeen = await miaPage.waitFor(isType("people.listed", ({ people }) => people.some(({ id, avatar }) => id === ownerId && avatar === pixel)), miaMark);
+    expect(ownerSeen.people.find(({ id }) => id === ownerId)?.avatar).toBe(pixel);
+
+    const badMark = miaPage.mark;
+    miaPage.send({ type: "person.set-own-avatar", image: "not-a-png" });
+    await miaPage.waitFor(isType("error"), badMark);
+
+    miaPage.send({ type: "person.set-own-avatar", image: pixel });
+    const seenByOwner = await owner.waitFor(isType("people.listed", ({ people }) => people.some(({ id, avatar }) => id === mia.id && avatar === pixel)), ownerMark);
+    const seenByGus = await gusPage.waitFor(isType("people.listed", ({ people }) => people.some(({ id, avatar }) => id === mia.id && avatar === pixel)), gusMark);
+    expect(seenByOwner.people.find(({ id }) => id === mia.id)?.avatar).toBe(pixel);
+    expect(seenByGus.people.find(({ id }) => id === mia.id)?.avatar).toBe(pixel);
+
+    const removeMark = gusPage.mark;
+    miaPage.send({ type: "person.set-own-avatar", image: null });
+    const removed = await gusPage.waitFor(isType("people.listed", ({ people }) => people.some(({ id, avatar }) => id === mia.id && avatar === undefined)), removeMark);
+    expect(removed.people.find(({ id }) => id === mia.id)?.avatar).toBeUndefined();
+
+    const ownerClearMark = miaPage.mark;
+    owner.send({ type: "settings.set-avatar", image: null });
+    await miaPage.waitFor(isType("people.listed", ({ people }) => people.some(({ id, avatar }) => id === ownerId && avatar === undefined)), ownerClearMark);
   });
 
   test("takes no name the owner, an agent or another person of their rooms, or Mirador itself goes by, however it is written", async () => {

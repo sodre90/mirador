@@ -919,15 +919,15 @@ function PluginIcon() {
   );
 }
 
-/** The owner's picture where they set one; else the initials of the person's name on their colour, or the person icon while they have no name. */
+/** The person's picture where they set one; else the initials of their name on their colour, or the person icon while they have no name. */
 export function PersonAvatar({ personId }: { personId: string | null }) {
   const { ownerId, ownerPicture } = useContext(MessageWriters);
   const person = usePerson(personId);
-  const showsPicture = ownerPicture !== null && (personId === null || personId === ownerId);
+  const picture = person?.avatar ?? (personId === null || personId === ownerId ? ownerPicture : null);
   const color = person?.color ?? null;
   return (
     <span className={`avatar user ${color ? "colored" : ""}`} style={color ? pastelVariables(color) : undefined} data-color={color ?? undefined} aria-hidden="true">
-      {showsPicture ? <img src={ownerPicture} alt="" /> : person?.name ? markInitials(person.name) : <PersonIcon />}
+      {picture ? <img src={picture} alt="" /> : person?.name ? markInitials(person.name) : <PersonIcon />}
     </span>
   );
 }

@@ -723,16 +723,26 @@ describe("Store", () => {
     reopened.close();
   });
 
-  test("keeps the profile picture until Settings remove it, also after reopening", () => {
+  test("keeps the profile picture until Settings remove it, also after reopening, and mirrors it on the owner's person record", () => {
     const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
     const store = new Store(path);
+    const ownerId = store.ownerId();
     expect(store.avatarSetting()).toBeNull();
+    expect(store.listPeople().find(({ id }) => id === ownerId)?.avatar).toBeUndefined();
     store.setAvatarSetting("data:image/png;base64,cG5n");
+    expect(store.listPeople().find(({ id }) => id === ownerId)?.avatar).toBe("data:image/png;base64,cG5n");
+    store.insertPerson({ id: "mia", name: "Mia", color: null });
+    store.setPersonAvatar("mia", "data:image/png;base64,bWlh");
     store.close();
     const reopened = new Store(path);
     expect(reopened.avatarSetting()).toBe("data:image/png;base64,cG5n");
+    expect(reopened.listPeople().find(({ id }) => id === ownerId)?.avatar).toBe("data:image/png;base64,cG5n");
+    expect(reopened.listPeople().find(({ id }) => id === "mia")?.avatar).toBe("data:image/png;base64,bWlh");
     reopened.setAvatarSetting(null);
+    reopened.setPersonAvatar("mia", null);
     expect(reopened.avatarSetting()).toBeNull();
+    expect(reopened.listPeople().find(({ id }) => id === ownerId)?.avatar).toBeUndefined();
+    expect(reopened.listPeople().find(({ id }) => id === "mia")?.avatar).toBeUndefined();
     reopened.close();
   });
 

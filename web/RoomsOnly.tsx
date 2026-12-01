@@ -3,6 +3,7 @@ import { namelessPerson } from "../shared/people.ts";
 import { isMuted } from "../shared/room-reading.ts";
 import { approvesIn } from "../shared/rooms.ts";
 import { roomSandbox, setupOf } from "../shared/sandbox.ts";
+import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
 import { inView, toggledInView, type PaneLayout } from "./layout.ts";
 import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
@@ -11,7 +12,7 @@ import { Modal } from "./Palette.tsx";
 import { useConversationLayouts, useSidebarWidth } from "./paneLayouts.ts";
 import { RoomCanvas, RoomView } from "./Room.tsx";
 import { RoomsSection } from "./RoomsSidebar.tsx";
-import { OwnProfileSettings } from "./Settings.tsx";
+import { OwnProfileSettings, ProfilePictureSettings } from "./Settings.tsx";
 import type { AppAction, AppState } from "./state.ts";
 import type { RoomWait } from "./waiting.ts";
 import { WorkspaceArea } from "./Workspace.tsx";
@@ -180,6 +181,7 @@ export function RoomsOnlyApp({
       {ownProfileOpen && you && (
         <Modal label={t.settings.ownProfile.title} className="own-profile-dialog" onClose={() => setOwnProfileOpen(false)} closesOnEscape>
           <OwnProfileSettings person={you} nameless={namelessPerson(t.rooms.nameless, you)} />
+          {!inTheirMirador && <ProfilePictureSettings picture={you.avatar ?? null} onSave={(image) => connection.send({ type: "person.set-own-avatar", image })} />}
         </Modal>
       )}
     </div>

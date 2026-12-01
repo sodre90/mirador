@@ -443,12 +443,18 @@ export function OwnProfileSettings({ person, nameless }: { person: Person; namel
   );
 }
 
-function ProfilePictureSettings({ picture }: { picture: string | null }) {
+export function ProfilePictureSettings({
+  picture,
+  onSave = (image) => connection.send({ type: "settings.set-avatar", image }),
+}: {
+  picture: string | null;
+  onSave?: (image: string | null) => void;
+}) {
   const [refusal, setRefusal] = useState("");
   const chooseFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      connection.send({ type: "settings.set-avatar", image: await profilePictureDataUrl(file) });
+      onSave(await profilePictureDataUrl(file));
       setRefusal("");
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : String(error));
@@ -467,7 +473,7 @@ function ProfilePictureSettings({ picture }: { picture: string | null }) {
             event.target.value = "";
           }}
         />
-        {picture && <button type="button" onClick={() => connection.send({ type: "settings.set-avatar", image: null })}>{text.profilePicture.remove}</button>}
+        {picture && <button type="button" onClick={() => onSave(null)}>{text.profilePicture.remove}</button>}
         {refusal && (
           <p className="hint profile-picture-refused" role="alert">
             {refusal}

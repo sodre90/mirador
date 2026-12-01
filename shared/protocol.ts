@@ -261,6 +261,8 @@ export type ClientMessage =
   | { type: "notification.shown"; notificationId: string }
   /** The user's picture as a small square PNG data URL the page drew; null takes it away, leaving the person icon. */
   | { type: "settings.set-avatar"; image: string | null }
+  /** The picture of the person the socket signed in as, as a small square PNG data URL; null takes it away. */
+  | { type: "person.set-own-avatar"; image: string | null }
   /** The name and colour of the person the socket signed in as, shown with every message they write. Answered with settings.saved. */
   | { type: "person.set-own-profile"; requestId: string; name: string; color: Pastel | null }
   /** Without a launch, the conversation starts on the workspace's default as the host has it when the message arrives. */
