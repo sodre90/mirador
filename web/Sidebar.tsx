@@ -428,7 +428,7 @@ const countsUnder = (under: Conversation[]) => {
 };
 
 /** In a caller's row: how many conversations its plugin tools started and side chats it has, how many still work, and whether they show below it. */
-function DelegatedToggle({ callerId, under, open }: { callerId: string; under: Conversation[]; open: boolean }) {
+function DelegatedToggle({ callerId, under, open, hint = hints.delegatedFold }: { callerId: string; under: Conversation[]; open: boolean; hint?: string }) {
   if (under.length === 0) return null;
   const working = under.filter(isWorking).length;
   return (
@@ -437,7 +437,7 @@ function DelegatedToggle({ callerId, under, open }: { callerId: string; under: C
       className="link delegated-toggle"
       aria-expanded={open}
       aria-label={countsUnder(under)}
-      data-hint={hints.delegatedFold}
+      data-hint={hint}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
@@ -1161,7 +1161,7 @@ export function Sidebar({
             forRoom: (roomId) => delegatedInRoom(state, roomId),
             forJoinedRoom: (machineId, roomId) => delegatedInJoinedRoom(state, machineId, roomId),
             opened: openedDelegations,
-            renderToggle: (callerKey, under) => <DelegatedToggle callerId={callerKey} under={under} open={openedDelegations.has(callerKey)} />,
+            renderToggle: (callerKey, under) => <DelegatedToggle callerId={callerKey} under={under} open={openedDelegations.has(callerKey)} hint={hints.roomDelegatedFold} />,
             renderRow: (conversation) => (
               <ConversationRow
                 key={conversation.id}

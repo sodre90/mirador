@@ -309,6 +309,7 @@ export const hints: Messages["hints"] = {
     "Verwirf diese Aufgabe: Sie verschwindet über dem Nachrichtenfeld und ihre Unterhaltung aus der Seitenleiste. Die Suche findet die Unterhaltung weiterhin.",
   clearFinishedDelegatedTasks: "Entferne alle fertigen delegierten Aufgaben über dem Nachrichtenfeld.",
   delegatedFold: "Unterhaltungen, denen diese hier Aufgaben übergeben hat, etwa mit delegate. Klicke, um sie darunter ein- oder auszublenden.",
+  roomDelegatedFold: "Unterhaltungen, denen die Agenten dieses Raums Aufgaben übergeben haben, etwa mit delegate. Klicke, um sie darunter ein- oder auszublenden.",
   sideChatToggle: "Frag zu dieser Unterhaltung daneben, ohne sie zu unterbrechen. Sofern die Unterhaltung, ihr Arbeitsbereich oder die Einstellungen Nebenchats nicht erlauben, Dateien zu ändern, kann der Agent des Nebenchats lesen und suchen, aber nichts ändern, wo der Agent das zulässt.",
   sideChatReadOnly: "Sein Agent kann lesen und suchen, aber keine Dateien ändern und keine Befehle ausführen.",
   sideChatCanChange: "Dieser Agent lässt sich nicht aufs Lesen beschränken: Er wird gebeten, keine Dateien zu ändern und keine Befehle auszuführen, aber nichts hält ihn davon ab.",

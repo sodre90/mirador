@@ -307,6 +307,7 @@ export const hints: Messages["hints"] = {
   dismissDelegatedTask: "Descarta esta tarea: la quita de encima del cuadro de mensaje, y su conversación de la barra lateral. La búsqueda sigue encontrando la conversación.",
   clearFinishedDelegatedTasks: "Quita todas las tareas delegadas terminadas de encima del cuadro de mensaje.",
   delegatedFold: "Conversaciones a las que esta delegó tareas, por ejemplo con delegate. Haz clic para mostrarlas u ocultarlas debajo de ella.",
+  roomDelegatedFold: "Conversaciones a las que los agentes de esta sala delegaron tareas, por ejemplo con delegate. Haz clic para mostrarlas u ocultarlas debajo de ella.",
   sideChatToggle: "Pregunta sobre esta conversación a su lado, sin interrumpirla. Salvo que la conversación, su espacio de trabajo o la configuración dejen que los chats laterales cambien archivos, el agente del chat lateral puede leer y buscar, pero no cambiar nada, donde el agente lo permite.",
   sideChatReadOnly: "Su agente puede leer y buscar, pero no cambiar archivos ni ejecutar comandos.",
   sideChatCanChange: "A este agente no se le puede limitar a leer: se le pide que no cambie archivos ni ejecute comandos, pero nada se lo impide.",

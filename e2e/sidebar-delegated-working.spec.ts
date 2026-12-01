@@ -149,6 +149,7 @@ test("a task delegated by a room's agent folds under the room instead of showing
 
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAttribute("data-hint", "Conversations this room's agents handed tasks to, such as with delegate. Click to show or hide them under it.");
   await expect(page.locator(`.workspace li[data-reorder-id="${taskId}"]`), "does not appear in the workspace list").toHaveCount(0);
   await expect(roomTaskRow, "stays folded under the room until unfolded").toHaveCount(0);
 

@@ -299,6 +299,7 @@ export const hints: Messages["hints"] = {
     "A feladat elvetése: eltávolítja az üzenetmező fölül, a beszélgetését pedig az oldalsávból. A keresés továbbra is megtalálja a beszélgetést.",
   clearFinishedDelegatedTasks: "Az összes befejezett átadott feladat eltávolítása az üzenetmező fölül.",
   delegatedFold: "Beszélgetések, amelyeknek ez feladatot adott át, például a delegate-tel. Kattints, hogy megjelenítsd vagy elrejtsd őket alatta.",
+  roomDelegatedFold: "Beszélgetések, amelyeknek a szoba ágensei feladatot adtak át, például a delegate-tel. Kattints, hogy megjelenítsd vagy elrejtsd őket alatta.",
   sideChatToggle: "Kérdezz erről a beszélgetésről mellette, anélkül hogy megszakítanád. Hacsak a beszélgetés, a munkaterülete vagy a Beállítások nem engedik a mellékszálaknak a fájlok módosítását, a mellékszál ágense olvashat és kereshet, de semmit nem módosíthat, ahol az ágens ezt lehetővé teszi.",
   sideChatReadOnly: "Az ágense olvashat és kereshet, de nem módosíthat fájlokat, és nem futtathat parancsokat.",
   sideChatCanChange: "Ezt az ágenst nem lehet olvasásra korlátozni: arra kérjük, hogy ne módosítson fájlokat és ne futtasson parancsokat, de semmi sem akadályozza meg.",

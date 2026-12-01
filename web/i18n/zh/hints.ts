@@ -280,6 +280,7 @@ export const hints: Messages["hints"] = {
   dismissDelegatedTask: "忽略这个任务：把它从消息框上方移除，并把它的对话从侧边栏移除。搜索仍能找到该对话。",
   clearFinishedDelegatedTasks: "从消息框上方清除所有已完成的委托任务。",
   delegatedFold: "这个对话交办任务的对话，例如通过 delegate。点击可在其下显示或隐藏它们。",
+  roomDelegatedFold: "这个房间的 Agent 交办任务的对话，例如通过 delegate。点击可在其下显示或隐藏它们。",
   sideChatToggle: "在这个对话旁边提问，不打断它。除非对话、它的工作区或设置允许旁聊更改文件，只要 Agent 支持，旁聊的 Agent 只能读取和搜索，不能更改任何内容。",
   sideChatReadOnly: "它的 Agent 可以读取和搜索，但不能更改文件或运行命令。",
   sideChatCanChange: "这个 Agent 无法限制为只读：会要求它不要更改文件或运行命令，但没有什么能阻止它。",

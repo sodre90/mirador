@@ -282,6 +282,7 @@ export const hints = {
   dismissDelegatedTask: "Dismiss this task: remove it from above the message box, and its conversation from the sidebar. Search still finds the conversation.",
   clearFinishedDelegatedTasks: "Clear all finished delegated tasks from above the message box.",
   delegatedFold: "Conversations this one handed tasks to, such as with delegate. Click to show or hide them under it.",
+  roomDelegatedFold: "Conversations this room's agents handed tasks to, such as with delegate. Click to show or hide them under it.",
   sideChatToggle: "Ask about this conversation beside it, without interrupting it. Unless the conversation, its workspace or Settings let side chats change files, the side chat's agent can read and search but not change anything, where the agent allows that.",
   sideChatReadOnly: "Its agent can read and search, but not change files or run commands.",
   sideChatCanChange: "This agent can't be held to reading: it is asked not to change files or run commands, but nothing stops it.",
