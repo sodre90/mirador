@@ -131,6 +131,33 @@ export function readsEmpty(setting: PluginTextProfileSetting, value: string, env
 
 export const needsSetup = (row: PluginRow, profile: ProfilePlugins & { environment: string }) => missingSettings(row, profile).length > 0;
 
+export const profilePluginsOf = (profile: Pick<Profile, "pluginSettings" | "pluginsOff" | "environment">) => ({
+  pluginSettings: profile.pluginSettings ?? {},
+  pluginsOff: profile.pluginsOff,
+  environment: profile.environment,
+});
+
+/** How many profiles have a plugin on, and how many of those still need a required setting filled in. */
+export function pluginProfilesSummary(row: PluginRow, profiles: Pick<Profile, "id" | "pluginSettings" | "pluginsOff" | "environment">[], turned: Record<string, boolean> = {}) {
+  let on = 0;
+  let needingSetup = 0;
+  for (const profile of profiles) {
+    const plugins = profilePluginsOf(profile);
+    const turnedOn = profile.id in turned ? turned[profile.id]! : isOn(row, plugins);
+    if (turnedOn) on++;
+    if (turnedOn && needsSetup(row, plugins)) needingSetup++;
+  }
+  return { total: profiles.length, on, needingSetup };
+}
+
+/** One line for the plugin page's collapsed Profiles row: how many profiles have the plugin on, or how many hold settings for it. */
+export function pluginProfilesSummaryText(row: PluginRow, on: number, total: number) {
+  if (!row.switchable) return t.plugins.profilesCount(total);
+  if (on === total) return t.plugins.profilesOnAll(total);
+  if (on === 0) return t.plugins.profilesOffAll(total);
+  return t.plugins.profilesOnSome(on, total);
+}
+
 /** A choice as its menu names it, without asking an agent for its models: a model the profile chose shows by its id. */
 export function choiceLabelOf(setting: PluginChoiceProfileSetting, value: string, profiles: Profile[]) {
   if (setting.choices === "profiles") return profiles.find(({ id }) => id === value)?.name ?? t.plugins.none;

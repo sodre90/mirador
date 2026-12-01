@@ -243,13 +243,23 @@ test("a plugin turned off for a profile gives its conversations none of its tool
   });
 });
 
-test("a plugin's page in Plugins… lists every profile with its switch and what it holds, turns the plugin for one profile at once, and opens that profile at the plugin's row", async ({ page }) => {
+test("a plugin's page in Plugins… summarizes its profiles in a collapsed row, flips one or all at once when opened, and opens a profile at the plugin's row", async ({ page }) => {
   await signIn(page, host);
   const plugins = await openPlugins(page);
   const profileOf = (section: Locator, name: string) => section.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  const openProfilesSection = async (section: Locator) => {
+    const toggle = section.getByRole("button", { name: "Profiles", exact: true });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  };
 
-  await test.step("Meter's page shows which profile has it on and which needs setup", async () => {
+  await test.step("Meter's page starts collapsed with its count and setup badge, and expands to each profile", async () => {
     const meter = (await openPluginDetail(plugins, "Meter")).getByRole("region", { name: "Profiles" });
+    await expect(meter.getByRole("button", { name: "Profiles", exact: true })).toHaveAccessibleDescription("On for 1 of 2 profiles");
+    await expect(meter.getByText("1 needs setup", { exact: true })).toBeVisible();
+    await expect(meter.getByRole("switch", { name: `Use Meter in ${PROFILE}` })).toBeHidden();
+    await openProfilesSection(meter);
     await expect(profileOf(meter, PROFILE).locator(".plugin-summary")).toHaveText("Fill in Meter key");
     await expect(profileOf(meter, PROFILE).getByText("Needs setup", { exact: true })).toBeVisible();
     await expect(meter.getByRole("switch", { name: `Use Meter in ${PROFILE}` })).toBeChecked();
@@ -258,18 +268,33 @@ test("a plugin's page in Plugins… lists every profile with its switch and what
     await plugins.getByRole("button", { name: "← All plugins" }).click();
   });
 
-  await test.step("a plugin with nothing to set has a switch for each profile and no settings to open", async () => {
+  await test.step("a plugin with nothing to set has no Settings buttons and bulk buttons flip every profile together", async () => {
     const pin = (await openPluginDetail(plugins, "Pin")).getByRole("region", { name: "Profiles" });
+    const toggle = pin.getByRole("button", { name: "Profiles", exact: true });
+    await expect(toggle).toHaveAccessibleDescription("On for all 2 profiles");
+    await openProfilesSection(pin);
     await expect(pin.getByRole("switch", { name: `Use Pin in ${PROFILE}` })).toHaveAccessibleDescription("Pins a note above the chat.");
-    await expect(pin.getByRole("button")).toHaveCount(0);
+    await expect(pin.getByRole("button", { name: /Plugin settings in/ })).toHaveCount(0);
     await expect(pin.getByText("Each switch turns the plugin on or off for its profile and saves it at once.", { exact: true })).toBeVisible();
+    await pin.getByRole("button", { name: "Turn off for all" }).click();
+    await expect(toggle).toHaveAccessibleDescription("Off for all 2 profiles");
+    await expect(pin.getByRole("switch", { name: `Use Pin in ${PROFILE}` })).not.toBeChecked();
+    await expect(pin.getByRole("switch", { name: "Use Pin in Claude Code" })).not.toBeChecked();
+    await pin.getByRole("button", { name: "Turn on for all" }).click();
+    await expect(toggle).toHaveAccessibleDescription("On for all 2 profiles");
+    await expect(pin.getByRole("switch", { name: `Use Pin in ${PROFILE}` })).toBeChecked();
+    await expect(pin.getByRole("switch", { name: "Use Pin in Claude Code" })).toBeChecked();
     await plugins.getByRole("button", { name: "← All plugins" }).click();
   });
 
   const board = (await openPluginDetail(plugins, "Board")).getByRole("region", { name: "Profiles" });
-  await test.step("turning Board off for one profile saves that profile at once and leaves the others on", async () => {
+  await test.step("turning Board off for one profile saves that profile at once, updates the summary, and leaves the others on", async () => {
+    const toggle = board.getByRole("button", { name: "Profiles", exact: true });
+    await expect(toggle).toHaveAccessibleDescription("On for all 2 profiles");
+    await openProfilesSection(board);
     await expect(profileOf(board, PROFILE).locator(".plugin-summary")).toHaveText("Hand over to: None · Hand over model: Agent's default");
     await board.getByRole("switch", { name: `Use Board in ${PROFILE}` }).uncheck();
+    await expect(toggle).toHaveAccessibleDescription("On for 1 of 2 profiles");
     await expect(board.getByRole("switch", { name: `Use Board in ${PROFILE}` })).not.toBeChecked();
     await expect(profileOf(board, PROFILE).locator(".plugin-summary")).toHaveText("Off for this profile");
     await expect(board.getByRole("switch", { name: "Use Board in Claude Code" })).toBeChecked();

@@ -10,6 +10,8 @@ import {
   missingSettings,
   needsSetup,
   opens,
+  pluginProfilesSummary,
+  pluginProfilesSummaryText,
   pluginRows,
   pluginSettingsDiffer,
   rowDiffers,
@@ -242,5 +244,33 @@ describe("unsaved plugin settings", () => {
     expect(pluginSettingsDiffer({ meter: { spend: "off" } }, {}, loaded)).toBe(false);
     expect(pluginSettingsDiffer({ meter: { spend: "on" } }, {}, loaded)).toBe(true);
     expect(pluginSettingsDiffer({ gone: { anything: "x" } }, {}, loaded)).toBe(false);
+  });
+});
+
+describe("the plugin page's collapsed Profiles summary", () => {
+  const needed = { ...gatewayUrl, required: true as const };
+  const gauge: PluginRow = { ...meter, plugin: "gauge", title: "Gauge", settings: [needed] };
+  const nonSwitchable: PluginRow = { ...meter, switchable: false };
+  const named = (id: string, changes: Parameters<typeof profile>[0] = {}) => ({ id, ...profile(changes) });
+
+  test("counts profiles that have the plugin on and those still needing setup, honouring pending switches", () => {
+    const profiles = [
+      named("p1", { environment: "GATEWAY_URL=https://gateway.test" }),
+      named("p2"),
+      named("p3", { pluginsOff: ["gauge"] }),
+    ];
+    expect(pluginProfilesSummary(gauge, profiles)).toEqual({ total: 3, on: 2, needingSetup: 1 });
+    expect(pluginProfilesSummary(gauge, profiles, { p2: false })).toEqual({ total: 3, on: 1, needingSetup: 0 });
+    expect(pluginProfilesSummary(gauge, profiles, { p3: true })).toEqual({ total: 3, on: 3, needingSetup: 1 });
+  });
+
+  test("summarizes all on, all off, mixed, single profile, and non-switchable plugins", () => {
+    expect(pluginProfilesSummaryText(meter, 1, 1)).toBe("On for 1 profile");
+    expect(pluginProfilesSummaryText(meter, 4, 4)).toBe("On for all 4 profiles");
+    expect(pluginProfilesSummaryText(meter, 0, 1)).toBe("Off for 1 profile");
+    expect(pluginProfilesSummaryText(meter, 0, 4)).toBe("Off for all 4 profiles");
+    expect(pluginProfilesSummaryText(meter, 2, 4)).toBe("On for 2 of 4 profiles");
+    expect(pluginProfilesSummaryText(nonSwitchable, 1, 1)).toBe("1 profile");
+    expect(pluginProfilesSummaryText(nonSwitchable, 4, 4)).toBe("4 profiles");
   });
 });
