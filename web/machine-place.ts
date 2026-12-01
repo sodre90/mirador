@@ -1,6 +1,45 @@
 const PLACE_MESSAGE = "mirador:machine-place";
 const SHOWN_MESSAGE = "mirador:machine-shown";
 const BROUGHT_WORK_MESSAGE = "mirador:open-brought-work";
+const JUMP_TO_ROOM_MESSAGE = "mirador:jump-to-room-message";
+
+/** Request from the outer Mirador to jump an invited room's frame to a specific message or thread. */
+export interface JumpToRoomMessageRequest {
+  roomId: string;
+  messageSeq?: number | null;
+  threadSeq?: number | null;
+}
+
+/** Tells an invited room's frame to open a thread or scroll to a message inside the room. */
+export function tellTheMachineToJumpToRoomMessage(frame: HTMLIFrameElement | null, request: JumpToRoomMessageRequest) {
+  frame?.contentWindow?.postMessage({ type: JUMP_TO_ROOM_MESSAGE, ...request }, "*");
+}
+
+/** A valid jump-to-room-message request from the outer Mirador; anything else is ignored. */
+export function jumpToRoomMessageIn(data: unknown): JumpToRoomMessageRequest | null {
+  const { type, roomId, messageSeq, threadSeq } = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  if (type !== JUMP_TO_ROOM_MESSAGE || typeof roomId !== "string" || !roomId) return null;
+  const validSeq = (value: unknown) => value === undefined || value === null || (typeof value === "number" && Number.isSafeInteger(value) && value > 0);
+  if (!validSeq(messageSeq) || !validSeq(threadSeq)) return null;
+  if ((messageSeq === undefined || messageSeq === null) && (threadSeq === undefined || threadSeq === null)) return null;
+  return {
+    roomId,
+    ...(typeof messageSeq === "number" && { messageSeq }),
+    ...(typeof threadSeq === "number" && { threadSeq }),
+  };
+}
+
+/** Subscribes an invited room's frame to jump requests sent by the bringer's outer Mirador. */
+export function onParentRoomJump(listener: (request: JumpToRoomMessageRequest) => void) {
+  if (typeof window === "undefined" || window.parent === window) return () => {};
+  const hear = (event: MessageEvent) => {
+    if (event.source !== window.parent) return;
+    const request = jumpToRoomMessageIn(event.data);
+    if (request) listener(request);
+  };
+  window.addEventListener("message", hear);
+  return () => window.removeEventListener("message", hear);
+}
 
 /** Request from an invited room's frame to open Its work for an agent the viewer brought, optionally jumped to one room message. */
 export interface OpenBroughtWorkRequest {

@@ -3,6 +3,8 @@ import type { BroughtAgentHere } from "../shared/brought-agents.ts";
 import type { Conversation, Machine, Workspace } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
+import { broughtTaskPrompt, parseBroughtTaskPrompt, parseRoomCatchUp } from "../shared/rooms.ts";
+import { jumpToRoomMessageIn } from "../web/machine-place.ts";
 import { initialStateFor, reducer, type AppState } from "../web/state.ts";
 import { snapshotMessage } from "./snapshot-message.ts";
 
@@ -101,5 +103,81 @@ describe("the conversations of the agents you brought into rooms", () => {
       [inRoomsWorkspace.id, false],
     ]);
     expect(reducer(both, { type: "keep-brought-work", conversationIds: [coder.id, inRoomsWorkspace.id] })).toBe(both);
+  });
+});
+
+describe("parsing brought-agent task cards and room jump messages", () => {
+  test("extracts the triggering message, seq, thread seq, and earlier count from a framed room catch-up", () => {
+    const catchUp = [
+      'You are an attendee of the room "workshop" in Mirador.',
+      "New messages in the room, the last one for you:",
+      "#218 [owner] sodre90, 2026-12-01 16:38 UTC:",
+      "> aws security group needs updating",
+      "#226 [approver] Tomi, 2026-12-01 16:43 UTC (in thread #178):",
+      "> pls update the README",
+      "#243 [member's agent] aillm-gateway-claude (Tomi), 2026-12-01 16:54 UTC (in thread #217, replying to #217):",
+      "> @Claude CLDR (Misi), yes: both clouds need it.",
+      "> Second line of the ask.",
+    ].join("\n");
+
+    expect(parseRoomCatchUp(catchUp)).toEqual({
+      asked: "@Claude CLDR (Misi), yes: both clouds need it.\nSecond line of the ask.",
+      messageSeq: 243,
+      threadSeq: 217,
+      earlierCount: 2,
+      hasWholeText: true,
+    });
+
+    const wrapped = broughtTaskPrompt({
+      roomName: "workshop",
+      machineName: "Ann's machine",
+      by: { role: "member's agent", name: "aillm-gateway-claude (Tomi)" },
+      text: catchUp,
+      inRoomsWorkspace: false,
+    });
+    expect(parseBroughtTaskPrompt(wrapped)).toEqual({
+      asked: "@Claude CLDR (Misi), yes: both clouds need it.\nSecond line of the ask.",
+      messageSeq: 243,
+      threadSeq: 217,
+      earlierCount: 2,
+      hasWholeText: true,
+    });
+  });
+
+  test("handles top-level framed messages without a thread and plain unframed task text", () => {
+    const topLevel = [
+      "New messages in the room, the last one for you:",
+      "#12 [owner] Ann, 2026-12-01 10:00 UTC:",
+      "> @Coder (Mia) check status",
+    ].join("\n");
+    expect(parseRoomCatchUp(topLevel)).toEqual({
+      asked: "@Coder (Mia) check status",
+      messageSeq: 12,
+      threadSeq: null,
+      earlierCount: 0,
+      hasWholeText: true,
+    });
+    expect(parseRoomCatchUp("Plain task without headers")).toEqual({
+      asked: "Plain task without headers",
+      messageSeq: null,
+      threadSeq: null,
+      earlierCount: 0,
+      hasWholeText: false,
+    });
+  });
+
+  test("validates parent-to-frame room jump messages", () => {
+    expect(jumpToRoomMessageIn({ type: "mirador:jump-to-room-message", roomId: "r1", messageSeq: 243, threadSeq: 217 })).toEqual({
+      roomId: "r1",
+      messageSeq: 243,
+      threadSeq: 217,
+    });
+    expect(jumpToRoomMessageIn({ type: "mirador:jump-to-room-message", roomId: "r1", messageSeq: 12 })).toEqual({
+      roomId: "r1",
+      messageSeq: 12,
+    });
+    expect(jumpToRoomMessageIn({ type: "mirador:jump-to-room-message", roomId: "r1" })).toBeNull();
+    expect(jumpToRoomMessageIn({ type: "mirador:jump-to-room-message", roomId: "", messageSeq: 1 })).toBeNull();
+    expect(jumpToRoomMessageIn({ type: "mirador:jump-to-room-message", roomId: "r1", messageSeq: 0 })).toBeNull();
   });
 });

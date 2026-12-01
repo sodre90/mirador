@@ -84,7 +84,7 @@ import { formatNumber, t } from "./i18n/index.ts";
 import { LayoutToggles } from "./LayoutToggles.tsx";
 import { movedCaretToLineEdge } from "./line-edge-keys.ts";
 import { LineIcon } from "./LineIcon.tsx";
-import { askParentToOpenBroughtWork, shownInAnotherMirador } from "./machine-place.ts";
+import { askParentToOpenBroughtWork, onParentRoomJump, shownInAnotherMirador } from "./machine-place.ts";
 import { MarkdownText, MentionsOfMessage, RoomCustomEmojisContext, RoomReferencesContext, SlackMessageText, type RoomCustomEmojisProvided, type RoomReferencesProvided } from "./Markdown.tsx";
 import { customEmojiNameInToken } from "../shared/emojis.ts";
 import {
@@ -2741,6 +2741,33 @@ export function RoomView({
   const jumpToMessage = (message: RoomMessage) => jumpToReference({ kind: "message", seq: message.seq, text: `#${message.seq}` });
   const jumpToReferenceRef = useRef(jumpToReference);
   jumpToReferenceRef.current = jumpToReference;
+  const referenceIndexRef = useRef(referenceIndex);
+  referenceIndexRef.current = referenceIndex;
+  const openThreadRef = useRef(openThread);
+  openThreadRef.current = openThread;
+  useEffect(
+    () =>
+      onParentRoomJump((request) => {
+        if (request.roomId !== room.id) return;
+        const index = referenceIndexRef.current;
+        if (request.threadSeq !== undefined && request.threadSeq !== null && index) {
+          const resolvedThread = resolveRoomReference({ kind: "thread", seq: request.threadSeq }, index);
+          if (resolvedThread?.thread) {
+            const targetMessage = request.messageSeq != null ? index.messagesBySeq.get(request.messageSeq) : undefined;
+            const messageId = targetMessage && (targetMessage.id === resolvedThread.thread.messageId || targetMessage.threadId === resolvedThread.thread.id) ? targetMessage.id : resolvedThread.message.id;
+            const nonce = ++jumpNonce.current;
+            openThreadRef.current(resolvedThread.thread.id);
+            setJumpTarget({ messageId, location: "thread", threadId: resolvedThread.thread.id, nonce });
+            flashHighlightedMessage(messageId);
+            return;
+          }
+        }
+        if (request.messageSeq !== undefined && request.messageSeq !== null) {
+          jumpToReferenceRef.current({ kind: "message", seq: request.messageSeq, text: `#${request.messageSeq}` });
+        }
+      }),
+    [room.id],
+  );
   const insertRoomReference = (token: string) => composer.current?.insertReference(token);
   const roomReferences = useMemo<RoomReferencesProvided | null>(() => {
     if (!referenceIndex) return null;

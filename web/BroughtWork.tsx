@@ -1,6 +1,9 @@
 import { useEffect, useRef, type Dispatch, type ReactNode, type RefObject } from "react";
 import type { BroughtAgentHere, BroughtTaskWaiting } from "../shared/brought-agents.ts";
-import type { Conversation, Profile, Workspace } from "../shared/model.ts";
+import type { Conversation, Profile, StoredEvent, Workspace } from "../shared/model.ts";
+import { parseBroughtTaskPrompt } from "../shared/rooms.ts";
+import { cutWithEllipsis } from "../shared/text-cut.ts";
+import { oneLine } from "../shared/written-text.ts";
 import { BroughtTaskCard, isBusy, JumpToLatest, PendingApprovals, QueuedMessages, TimelineOfEvents, useScrollAnchor } from "./Chat.tsx";
 import { connection } from "./connection.ts";
 import { ConversationSettingsPopover, ConversationSettingsToggle, useConversationSettings } from "./ConversationSettings.tsx";
@@ -145,14 +148,36 @@ function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: Bro
   );
 }
 
+function latestBroughtTaskContext(events: StoredEvent[] | undefined): { messageSeq: number | null; threadSeq: number | null; snippet: string } | null {
+  if (!events) return null;
+  const lastUser = events.findLast(({ event }) => event.type === "user-message");
+  if (!lastUser || lastUser.event.type !== "user-message") return null;
+  const parsed = parseBroughtTaskPrompt(lastUser.event.text);
+  const snippet = cutWithEllipsis(oneLine(parsed.asked), 120);
+  return parsed.threadSeq !== null || parsed.messageSeq !== null || snippet
+    ? { messageSeq: parsed.messageSeq, threadSeq: parsed.threadSeq, snippet }
+    : null;
+}
+
 /** At the bottom of the room: the tasks of others and the requests of its tools your agents wait on you for, to answer without leaving the room. */
-export function BroughtAgentsWaiting({ here, workShown, dispatch }: { here: BroughtHere[]; workShown: string | null; dispatch: Dispatch<AppAction> }) {
+export function BroughtAgentsWaiting({
+  here,
+  workShown,
+  onJumpToRoom,
+  dispatch,
+}: {
+  here: BroughtHere[];
+  workShown: string | null;
+  onJumpToRoom?: (target: { messageSeq?: number | null; threadSeq?: number | null }) => void;
+  dispatch: Dispatch<AppAction>;
+}) {
   const waiting = here.filter((agent) => agent.tasks.length > 0 || agent.opened?.loaded);
   if (waiting.length === 0) return null;
   return (
     <section className="brought-agents-waiting" aria-label={words.waitingForYouHere}>
       {waiting.map(({ conversation, name, opened, tasks }) => {
         const shown = workShown === conversation.id;
+        const activeContext = opened?.loaded ? latestBroughtTaskContext(opened.events) : null;
         return (
           <div key={conversation.id} className="brought-agent-waiting" data-brought-conversation={conversation.id}>
             <div className="brought-agent-waiting-head">
@@ -169,9 +194,17 @@ export function BroughtAgentsWaiting({ here, workShown, dispatch }: { here: Brou
               </button>
             </div>
             {tasks.map((task) => (
-              <BroughtTaskCard key={task.id} task={task} />
+              <BroughtTaskCard key={task.id} task={task} onJumpToRoom={onJumpToRoom} />
             ))}
-            {opened?.loaded && <PendingApprovalsOf name={name} conversationId={conversation.id} opened={opened} />}
+            {opened?.loaded && (
+              <PendingApprovalsOf
+                name={name}
+                conversationId={conversation.id}
+                opened={opened}
+                activeContext={activeContext}
+                onJumpToRoom={onJumpToRoom}
+              />
+            )}
           </div>
         );
       })}
@@ -179,9 +212,32 @@ export function BroughtAgentsWaiting({ here, workShown, dispatch }: { here: Brou
   );
 }
 
-function PendingApprovalsOf({ name, conversationId, opened }: { name: string; conversationId: string; opened: OpenConversation }) {
+function PendingApprovalsOf({
+  name,
+  conversationId,
+  opened,
+  activeContext,
+  onJumpToRoom,
+}: {
+  name: string;
+  conversationId: string;
+  opened: OpenConversation;
+  activeContext: { messageSeq: number | null; threadSeq: number | null; snippet: string } | null;
+  onJumpToRoom?: (target: { messageSeq?: number | null; threadSeq?: number | null }) => void;
+}) {
+  const canJump = activeContext !== null && onJumpToRoom !== undefined && (activeContext.threadSeq !== null || activeContext.messageSeq !== null);
   return (
     <div className="brought-agent-approvals" aria-label={words.waitsForYou(name)}>
+      {activeContext && (activeContext.snippet || canJump) && (
+        <div className="brought-agent-waiting-task-row">
+          {activeContext.snippet && <span className="brought-agent-waiting-task">{words.broughtWorkingOn(activeContext.snippet)}</span>}
+          {canJump && (
+            <button type="button" className="link brought-agent-waiting-context" onClick={() => onJumpToRoom(activeContext)}>
+              {activeContext.threadSeq !== null ? words.openInRoomThread(activeContext.threadSeq) : words.showInRoomMessage(activeContext.messageSeq!)}
+            </button>
+          )}
+        </div>
+      )}
       <PendingApprovals conversationId={conversationId} events={opened.events} />
     </div>
   );

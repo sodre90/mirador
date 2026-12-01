@@ -74,7 +74,7 @@ import { CopyReply, TimelineNow } from "./CopyReply.tsx";
 import { replyEnds, type ReplyEnd } from "../shared/replies.ts";
 import { workspaceSandbox } from "../shared/sandbox.ts";
 import { turnEnds, turnStarts } from "../shared/timeline-turns.ts";
-import { askedInBroughtTask, BROUGHT_AGENT_ROLE, roomMessageSeqInBroughtTask } from "../shared/rooms.ts";
+import { askedInBroughtTask, BROUGHT_AGENT_ROLE, parseRoomCatchUp, roomMessageSeqInBroughtTask } from "../shared/rooms.ts";
 import { awaitSpokenReply, forgetSpokenReply, readWhenSpokenTurnEnds, stopReading, stopReadingIn } from "./reply-player.ts";
 import { canFork } from "./actions.ts";
 import { hints, statusHints } from "./hints.ts";
@@ -827,17 +827,48 @@ function PermissionCard({ block, conversationId }: { block: PermissionBlock; con
 
 /**
  * A task someone gave an agent you brought into a room of someone else's machine, waiting for your OK: who gave it, in
- * what role, in which room, and all the agent would be sent.
+ * what role, where in the room it came from, the exact triggering message, and the rest of the catch-up on demand.
  */
-export function BroughtTaskCard({ task }: { task: BroughtTaskWaiting }) {
+export function BroughtTaskCard({
+  task,
+  onJumpToRoom,
+}: {
+  task: BroughtTaskWaiting;
+  onJumpToRoom?: (target: { messageSeq?: number | null; threadSeq?: number | null }) => void;
+}) {
   const roomWords = t.rooms;
   const { byName, byRole, roomName, machineName } = task;
   const title = byRole === BROUGHT_AGENT_ROLE ? roomWords.broughtTaskOfMembersAgent(byName, roomName, machineName) : roomWords.broughtTask(byName, roomWords.authorRoles[byRole], roomName, machineName);
+  const parsed = parseRoomCatchUp(task.text);
+  const canJump = onJumpToRoom !== undefined && (parsed.threadSeq !== null || parsed.messageSeq !== null);
+  const locationLabel = parsed.threadSeq !== null ? roomWords.broughtTaskInThread(parsed.threadSeq) : parsed.messageSeq !== null ? `#${parsed.messageSeq}` : null;
   return (
     <div className="permission pending brought-task" data-brought-task={task.id} role="group" aria-label={title}>
-      <div className="permission-title">{title}</div>
-      <pre className="brought-task-text">{task.text}</pre>
-      <div className="hint">{roomWords.broughtTaskHint}</div>
+      <div className="brought-task-head">
+        <div className="permission-title">{title}</div>
+        {locationLabel && (
+          canJump ? (
+            <button
+              type="button"
+              className="link brought-task-jump"
+              onClick={() => onJumpToRoom({ messageSeq: parsed.messageSeq, threadSeq: parsed.threadSeq })}
+            >
+              {parsed.threadSeq !== null ? roomWords.openInRoomThread(parsed.threadSeq) : roomWords.showInRoomMessage(parsed.messageSeq!)}
+            </button>
+          ) : (
+            <span className="brought-task-where">{locationLabel}</span>
+          )
+        )}
+      </div>
+      <div className="brought-task-text">{parsed.asked}</div>
+      {parsed.hasWholeText && (
+        <details className="brought-task-whole">
+          <summary>{parsed.earlierCount > 0 ? roomWords.broughtTaskEarlierMessages(parsed.earlierCount) : roomWords.broughtTaskShowFull}</summary>
+          <pre className="brought-task-raw">{task.text}</pre>
+          <div className="hint">{roomWords.broughtTaskHint}</div>
+        </details>
+      )}
+      {!parsed.hasWholeText && <div className="hint">{roomWords.broughtTaskHint}</div>}
       <div className="permission-options">
         <button type="button" className="option-allow_once" onClick={() => connection.send({ type: "brought-task.answer", taskId: task.id, answer: "allow" })}>
           {roomWords.allow}

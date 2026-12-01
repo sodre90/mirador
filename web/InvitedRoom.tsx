@@ -5,7 +5,7 @@ import { BroughtAgentsBar, BroughtAgentsWaiting, broughtInto, BroughtWorkPanel, 
 import { t } from "./i18n/index.ts";
 import { broughtWorkWidthIn, MIN_BROUGHT_WORK_MARGIN, MIN_BROUGHT_WORK_WIDTH } from "./layout.ts";
 import { SidebarToggle, type PaneToggle } from "./LayoutToggles.tsx";
-import { MachineFrames, useKeptLoaded, type PlaceToOpen } from "./MachineRail.tsx";
+import { MachineFrames, useKeptLoaded, type PlaceToOpen, type RoomJumpToOpen } from "./MachineRail.tsx";
 import type { OpenBroughtWorkRequest } from "./machine-place.ts";
 import type { JoiningPerson } from "./name-to-join.tsx";
 import { setBroughtWorkWidth, useBroughtWorkWidth } from "./paneLayouts.ts";
@@ -116,6 +116,12 @@ export function InvitedRoomPane({
   const bodyStyle =
     bodyWidth > 0 ? ({ "--brought-work-width": `${broughtWorkWidthIn(bodyWidth, draggedWorkWidth)}px` } as CSSProperties) : undefined;
   const [jumpTo, setJumpTo] = useState<(BroughtWorkJump & { conversationId: string }) | null>(null);
+  const [roomJump, setRoomJump] = useState<RoomJumpToOpen | null>(null);
+  const jumpInRoom =
+    machine && roomId
+      ? (target: { messageSeq?: number | null; threadSeq?: number | null }) =>
+          setRoomJump({ machineId: machine.id, roomId, messageSeq: target.messageSeq ?? null, threadSeq: target.threadSeq ?? null, at: Date.now() })
+      : undefined;
   const openBroughtWork = (fromMachineId: string, request: OpenBroughtWorkRequest) => {
     if (!machine || fromMachineId !== machine.id || (roomId !== undefined && request.roomId !== roomId)) return;
     const brought = broughtAgents.find(
@@ -150,6 +156,7 @@ export function InvitedRoomPane({
           shownId={covered ? null : (machine?.id ?? null)}
           visited={visited}
           opening={opening}
+          roomJump={roomJump}
           placeOf={NO_PLACE}
           onPlace={KEEPS_NO_PLACE}
           onJoinedRoom={onJoinedRoom}
@@ -167,7 +174,7 @@ export function InvitedRoomPane({
           </>
         )}
       </div>
-      {machine && <BroughtAgentsWaiting here={here} workShown={workBeside?.conversation.id ?? null} dispatch={dispatch} />}
+      {machine && <BroughtAgentsWaiting here={here} workShown={workBeside?.conversation.id ?? null} onJumpToRoom={jumpInRoom} dispatch={dispatch} />}
     </section>
   );
 }

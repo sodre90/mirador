@@ -491,6 +491,31 @@ button.icon.layout-toggle svg {
   color: var(--warn-on-soft);
 }
 
+.brought-agent-waiting-context {
+  padding: 0;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.brought-agent-approvals:not(:has(.permission.pending)) {
+  display: none;
+}
+
+.brought-agent-waiting-task-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.brought-agent-waiting-task {
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .brought-agent-waiting-work {
   margin-left: auto;
   padding: 0;
@@ -4319,13 +4344,60 @@ button.subagent-close {
   margin: 0 16px 8px;
 }
 
+.brought-task-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.brought-task-jump {
+  padding: 0;
+  font-size: calc(12px * var(--font-scale));
+  white-space: nowrap;
+}
+
+.brought-task-where {
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+  white-space: nowrap;
+}
+
 .brought-task-text {
-  max-height: 16em;
+  max-height: 10em;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 8px 0 4px;
+  margin: 8px 0 6px;
+  padding: 7px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg);
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1.45;
+}
+
+.brought-task-whole {
+  margin: 4px 0 6px;
+}
+
+.brought-task-whole > summary {
+  cursor: pointer;
+  color: var(--muted);
   font-size: calc(12px * var(--font-scale));
+}
+
+.brought-task-raw {
+  max-height: 14em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: calc(11.5px * var(--font-scale));
 }
 
 .room-agent-brought {

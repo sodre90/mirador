@@ -11,7 +11,7 @@ import { hints } from "./hints.ts";
 import { replyProblemText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
 import { useMachineColorStyle } from "./machine-colors.ts";
-import { openBroughtWorkIn, placeIn, shownInAnotherMirador, tellTheMachineItIsShown, type OpenBroughtWorkRequest } from "./machine-place.ts";
+import { openBroughtWorkIn, placeIn, shownInAnotherMirador, tellTheMachineItIsShown, tellTheMachineToJumpToRoomMessage, type JumpToRoomMessageRequest, type OpenBroughtWorkRequest } from "./machine-place.ts";
 import { machineRemovalAsked, removeMachine } from "./machine-removal.ts";
 import { giveComposerHeightToMachine, useComposerHeight } from "./composer-height.ts";
 import { giveMessageBoxToMachine, useFormatBar, useMessageBox } from "./message-box.ts";
@@ -252,10 +252,17 @@ export function MachineRail({
 }
 
 
+/** A request to jump an invited room frame to a specific message or thread; `at` distinguishes repeated clicks. */
+export interface RoomJumpToOpen extends JumpToRoomMessageRequest {
+  machineId: string;
+  at: number;
+}
+
 function MachineFrame({
   machine,
   shown,
   opening,
+  roomJump,
   striped,
   place,
   onPlace,
@@ -264,6 +271,7 @@ function MachineFrame({
   machine: Machine;
   shown: boolean;
   opening: PlaceToOpen | null;
+  roomJump: RoomJumpToOpen | null;
   striped: boolean;
   place: string;
   onPlace: (machineId: string, place: string) => void;
@@ -296,6 +304,10 @@ function MachineFrame({
     return () => clearTimeout(timer);
   }, [shown, loaded, reloadAttempt]);
   useEffect(() => tellTheMachineItIsShown(frame.current, shown), [shown]);
+  useEffect(() => {
+    if (!roomJump || !loaded) return;
+    tellTheMachineToJumpToRoomMessage(frame.current, { roomId: roomJump.roomId, messageSeq: roomJump.messageSeq, threadSeq: roomJump.threadSeq });
+  }, [roomJump, loaded]);
   useEffect(() => {
     const chosen = new MutationObserver(() => giveThemeToMachine(frame.current));
     chosen.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -515,6 +527,7 @@ export function MachineFrames({
   shownId,
   visited,
   opening,
+  roomJump = null,
   placeOf,
   onPlace,
   onJoinedRoom,
@@ -525,6 +538,7 @@ export function MachineFrames({
   shownId: string | null;
   visited: Set<string>;
   opening: PlaceToOpen | null;
+  roomJump?: RoomJumpToOpen | null;
   placeOf: (machineId: string) => string;
   onPlace: (machineId: string, place: string) => void;
   /** An invite pasted in a machine's place took this computer's owner into this room of it, or to its door. */
@@ -541,6 +555,7 @@ export function MachineFrames({
           machine={machine}
           shown={machine.id === shownId}
           opening={opening?.machineId === machine.id ? opening : null}
+          roomJump={roomJump?.machineId === machine.id ? roomJump : null}
           striped={striped && !machine.asPerson}
           place={placeOf(machine.id)}
           onPlace={onPlace}

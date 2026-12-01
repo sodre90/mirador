@@ -830,15 +830,65 @@ const isQuoted = (line: string) => line === ">" || line.startsWith("> ");
 const unquoted = (line: string) => (line === ">" ? "" : line.slice(2));
 const lastQuotedOf = (lines: string[]) => lines.slice(lines.findLastIndex((line) => !isQuoted(line)) + 1).map(unquoted);
 
+/** Structured view of a framed room catch-up prompt: the triggering message, where it came from, and how many earlier messages rode along. */
+export interface ParsedRoomCatchUp {
+  /** The triggering message's body (unquoted), or the whole trimmed text when the prompt is unframed. */
+  asked: string;
+  /** The room message number (`#243` -> `243`) of the triggering message, or null when unframed. */
+  messageSeq: number | null;
+  /** The canonical thread number (`(in thread #217…)` -> `217`) when the triggering message is in a thread, or null. */
+  threadSeq: number | null;
+  /** How many earlier framed messages precede the triggering message in this catch-up. */
+  earlierCount: number;
+  /** Whether the raw text contains framing or earlier messages beyond the triggering body alone. */
+  hasWholeText: boolean;
+}
+
+const FRAMED_MESSAGE_HEADER = /^#(\d+)\s+\[/;
+const FRAMED_THREAD_CONTEXT = /\(in thread #(\d+)\b/;
+
+/** Splits a framed room catch-up prompt into the triggering message and its surrounding context. */
+export function parseRoomCatchUp(text: string): ParsedRoomCatchUp {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const headerIndices: number[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (FRAMED_MESSAGE_HEADER.test(lines[index]!)) headerIndices.push(index);
+  }
+  const lastHeaderIndex = headerIndices.at(-1);
+  if (lastHeaderIndex === undefined) {
+    return { asked: text.trim(), messageSeq: null, threadSeq: null, earlierCount: 0, hasWholeText: false };
+  }
+  const header = lines[lastHeaderIndex]!;
+  const seqMatch = header.match(FRAMED_MESSAGE_HEADER);
+  const threadMatch = header.match(FRAMED_THREAD_CONTEXT);
+  const bodyLines: string[] = [];
+  for (let index = lastHeaderIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    if (!isQuoted(line)) break;
+    bodyLines.push(unquoted(line));
+  }
+  const asked = bodyLines.join("\n").trim();
+  return {
+    asked: asked || text.trim(),
+    messageSeq: seqMatch ? Number(seqMatch[1]) : null,
+    threadSeq: threadMatch ? Number(threadMatch[1]) : null,
+    earlierCount: headerIndices.length - 1,
+    hasWholeText: true,
+  };
+}
+
+/** Parses a prompt wrapped by `broughtTaskPrompt` into its triggering message and thread context. */
+export function parseBroughtTaskPrompt(prompt: string): ParsedRoomCatchUp {
+  const inner = lastQuotedOf(prompt.replace(/\r\n?/g, "\n").split("\n")).join("\n");
+  return parseRoomCatchUp(inner);
+}
+
 /** Of a task's prompt as `broughtTaskPrompt` writes it, the words of the room's last message, the one it asks the agent to answer. */
 export const askedInBroughtTask = (prompt: string) => lastQuotedOf(lastQuotedOf(prompt.split("\n"))).join("\n").trim();
 
 /** The room message number (#12 -> 12) that a brought task's prompt asks the agent to answer, or null if it has none. */
 export function roomMessageSeqInBroughtTask(prompt: string): number | null {
-  const inner = lastQuotedOf(prompt.split("\n"));
-  const headerIndex = inner.findLastIndex((line) => !isQuoted(line));
-  const match = headerIndex >= 0 ? inner[headerIndex]!.match(/^#(\d+)\s+\[/) : null;
-  return match ? Number(match[1]) : null;
+  return parseBroughtTaskPrompt(prompt).messageSeq;
 }
 
 /** What Mirador ends a prompt of others' words with, in a block of its own, for an agent that would otherwise act on the last of theirs. */

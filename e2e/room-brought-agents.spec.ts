@@ -155,7 +155,12 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
     await expect(workToggle(mia)).toHaveClass(/\bwaits\b/);
     await expect(waitingStrip(mia).locator(".brought-agent-waiting-title")).toHaveText("Coder waits for you");
     await expect(okCard(mia)).toContainText("Ann (Owner) gives this agent a task in Garden on Ann's machine");
-    await expect(okCard(mia).locator(".brought-task-text")).toContainText("@Coder (Mia) SAY Weeded the beds");
+    await expect(okCard(mia).locator(".brought-task-text")).toHaveText("@Coder (Mia) SAY Weeded the beds");
+    await expect(okCard(mia).locator(".brought-task-raw")).toBeHidden();
+    await okCard(mia).locator(".brought-task-whole > summary").click();
+    await expect(okCard(mia).locator(".brought-task-raw")).toContainText("You are an attendee of the room");
+    await okCard(mia).locator(".brought-task-jump").click();
+    await expect(mia.frameLocator(".invited-room .machine-frame.shown").locator(".room-entry.highlighted")).toContainText("SAY Weeded the beds");
     const [frameBox, stripBox] = await Promise.all([
       mia.locator(".invited-room .machine-frame.shown").boundingBox(),
       waitingStrip(mia).boundingBox(),
