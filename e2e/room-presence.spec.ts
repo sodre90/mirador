@@ -31,11 +31,13 @@ async function peopleListed(page: Page | FrameLocator) {
   const listed = page.getByRole("dialog", { name: "People in the room" });
   const rowsOf = (list: Locator) =>
     list.getByRole("listitem").evaluateAll((rows) =>
-      rows.map((row) =>
-        [row.querySelector(".person-name, span:not(.avatar)")?.textContent, row.querySelector(".room-role-label")?.textContent, row.querySelector(".room-here-mark")?.getAttribute("aria-label"), row.querySelector(".room-agent-working")?.textContent]
+      rows.map((row) => {
+        const roleSelect = row.querySelector<HTMLSelectElement>(".room-role-select");
+        const role = roleSelect ? roleSelect.selectedOptions[0]?.textContent : row.querySelector(".room-role-label")?.textContent;
+        return [row.querySelector(".person-name, span:not(.avatar)")?.textContent, role, row.querySelector(".room-here-mark")?.getAttribute("aria-label"), row.querySelector(".room-agent-working")?.textContent]
           .filter(Boolean)
-          .join(", "),
-      ),
+          .join(", ");
+      }),
     );
   const shown = { people: await rowsOf(listed.getByRole("list", { name: "People" })), agents: await rowsOf(listed.getByRole("list", { name: "Agents" })) };
   await hereCount(page).click();

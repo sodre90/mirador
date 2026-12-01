@@ -186,10 +186,10 @@ function GeneralTab({ room, workspaces, onDeleted }: { room: Room; workspaces: W
   );
 }
 
-function RoleSelect({ label, role, onChange }: { label: string; role: RoomRole; onChange: (role: RoomRole) => void }) {
+export function RoleSelect({ label, role, onChange, className }: { label: string; role: RoomRole; onChange: (role: RoomRole) => void; className?: string }) {
   const [shown, choose] = useSentChoice(role, onChange);
   return (
-    <select aria-label={label} value={shown} onChange={(event) => choose(event.target.value as RoomRole)}>
+    <select className={className} aria-label={label} value={shown} onChange={(event) => choose(event.target.value as RoomRole)}>
       {ROOM_ROLES.map((each) => (
         <option key={each} value={each}>
           {words.roles[each]}

@@ -11469,8 +11469,25 @@ button.link.more-rows {
   text-overflow: ellipsis;
 }
 
-.room-people :is(.avatar, .room-role-label, .room-here-mark, .room-agent-working, .room-remove-person) {
+.room-people :is(.avatar, .room-role-label, .room-role-select, .room-here-mark, .room-agent-working, .room-remove-person) {
   flex: none;
+}
+
+.room-people select.room-role-select {
+  padding: 1px 20px 1px 8px;
+  border-radius: 999px;
+  background-position: right 7px center;
+  background-size: 8px 5px;
+  color: var(--muted);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.room-people select.room-role-select:hover,
+.room-people select.room-role-select:focus-visible {
+  background-color: var(--panel-2);
+  color: var(--text);
 }
 
 .room-people .room-remove-person {

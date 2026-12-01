@@ -224,6 +224,28 @@ test("a person the owner lets into a room sees only that room on their own brows
     await expect(page.locator(".room-timeline .room-entry .author").first()).toContainText("Mia Rossi");
   });
 
+  await test.step("the owner changes a person's role from the room's list of people, and their open page takes it up at once", async () => {
+    await page.locator(".room-here-count").click();
+    const people = page.getByRole("dialog", { name: "People in the room" });
+    const peopleList = people.getByRole("list", { name: "People" });
+    await expect(peopleList.getByRole("combobox")).toHaveCount(1);
+    const miaRole = peopleList.getByRole("combobox", { name: "Role of Mia Rossi" });
+    await expect(miaRole).toHaveValue("guest");
+    await expectPopoverFits(people);
+    await miaRole.selectOption({ label: "Approver" });
+    await expect(miaRole).toHaveValue("approver");
+    await expect(roomComposer(miaPage)).toBeVisible();
+    await miaPage.locator(".room-here-count").click();
+    const miaPeople = miaPage.getByRole("dialog", { name: "People in the room" });
+    await expect(miaPeople.getByRole("list", { name: "People" }).locator(".room-role-label")).toHaveText(["Owner", "Approver"]);
+    await expect(miaPeople.getByRole("combobox")).toHaveCount(0);
+    await miaPage.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    const settings = await openRoomSettings(page, "Launch");
+    await expect(settings.getByLabel("Role of Mia Rossi")).toHaveValue("approver");
+    await settings.getByRole("button", { name: "Close" }).click();
+  });
+
   await test.step("the owner's list of who is in the room removes anyone but the owner, and asks again first", async () => {
     await page.locator(".room-here-count").click();
     const people = page.getByRole("dialog", { name: "People in the room" });

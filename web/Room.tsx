@@ -95,7 +95,7 @@ import { nameOf } from "./RoomAgentSetup.tsx";
 import { HeldChangeCard } from "./Sandbox.tsx";
 import { ImageFileChangedCard, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { roomLineWaitingForSandbox } from "./sandbox-setup-steps.ts";
-import { JoinerAtTheDoor, RemovePerson, WaitingToJoin } from "./RoomSettings.tsx";
+import { JoinerAtTheDoor, RemovePerson, RoleSelect, WaitingToJoin } from "./RoomSettings.tsx";
 import { RoomVote } from "./RoomVote.tsx";
 import { broughtScopeLabel, BroughtThreadActivity, WorkspaceAccessApproval, WorkspaceAccessLine, WorkspaceActivityLine, WorkspaceActivityPanel, WorkspaceCallApproval, WorkspaceScopePill } from "./RoomWorkspace.tsx";
 import { useSpellCheck } from "./spell-check.ts";
@@ -1636,22 +1636,33 @@ function EmptyRoom({ tagsAgents, agentsToTag, onTag, onInvite }: { tagsAgents: b
   );
 }
 
-function PersonListed({ roomId, personId, role, isHere, removable }: { roomId: string; personId: string; role: RoleShown; isHere: boolean; removable: boolean }) {
+function PersonListed({ roomId, personId, role, isHere, owns }: { roomId: string; personId: string; role: RoleShown; isHere: boolean; owns: boolean }) {
   const name = usePersonName(personId);
+  const editableRole = owns && isRoomRole(role) ? role : null;
   return (
     <li>
       <PersonAvatar personId={personId} />
       <PersonName personId={personId} />
-      {role && <span className="room-role-label">{words.authorRoles[role]}</span>}
+      {editableRole ? (
+        <RoleSelect
+          className="room-role-select"
+          label={words.roleOf(name)}
+          role={editableRole}
+          onChange={(next) => connection.send({ type: "room.set-person-role", roomId, personId, role: next })}
+        />
+      ) : (
+        role && <span className="room-role-label">{words.authorRoles[role]}</span>
+      )}
       {isHere && <span className="room-here-mark" role="img" aria-label={words.isHere} data-hint={words.isHere} />}
-      {removable && <RemovePerson roomId={roomId} personId={personId} name={name} />}
+      {editableRole && <RemovePerson roomId={roomId} personId={personId} name={name} />}
     </li>
   );
 }
 
 /**
- * "3 here" in the room's bar, which opens who is in the room, whom the owner removes there, who of them is here now, and
- * which agents work, on which model for the owner, who changes it there; the room's door banner opens it too.
+ * "3 here" in the room's bar, which opens who is in the room, whose roles the owner changes and whom they remove there,
+ * who of them is here now, and which agents work, on which model for the owner, who changes it there; the room's door
+ * banner opens it too.
  */
 function RoomPeople({
   room,
@@ -1705,7 +1716,7 @@ function RoomPeople({
           <h3>{words.people}</h3>
           <ul aria-label={words.people}>
             {peopleOfRoom(room, ownerId, here).map(({ personId, role }) => (
-              <PersonListed key={personId} roomId={room.id} personId={personId} role={role} isHere={hereNow.has(personId)} removable={owns && isRoomRole(role)} />
+              <PersonListed key={personId} roomId={room.id} personId={personId} role={role} isHere={hereNow.has(personId)} owns={owns} />
             ))}
           </ul>
           {onOwnProfile && (
