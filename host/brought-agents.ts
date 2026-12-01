@@ -1,4 +1,5 @@
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { workspaceSandboxActive } from "./sandbox/sandboxes.ts";
 import { join, resolve } from "node:path";
 import {
@@ -1423,7 +1424,8 @@ export class BroughtAgents {
       try {
         if (lstatSync(folder).isDirectory()) rmSync(folder, { recursive: true, force: true });
       } catch {
-        // Folder already gone or unremovable; workspace row is already removed.
+        // On Windows a stopping agent process can still hold its cwd handle for a few ms; retry asynchronously until it releases.
+        void rm(folder, { recursive: true, force: true, maxRetries: 25, retryDelay: 100 }).catch(() => {});
       }
     }
   }

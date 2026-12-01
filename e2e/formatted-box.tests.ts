@@ -544,7 +544,7 @@ export function formattedBoxTests() {
       await expect.poll(() => boxValue(roomBox)).toBe("**now** @formatted ");
       await page.keyboard.type("SAY Done");
       await page.keyboard.press("Enter");
-      await expect(entries.last().locator(".message.agent")).toHaveText("Done");
+      await expect(entries.last().locator(".room-thread-summary")).toContainText("Done");
       expect(promptsSoFar().slice(before)).toContain("> **now** @formatted SAY Done");
       await expect(roomBox).toHaveText("");
     });
@@ -552,7 +552,7 @@ export function formattedBoxTests() {
     await test.step("the room's latest message stays in sight as the box grows with its lines", async () => {
       const size = page.viewportSize()!;
       await page.setViewportSize({ ...size, height: 520 });
-      const latest = entries.last().locator(".message.agent");
+      const latest = entries.last();
       await latest.scrollIntoViewIfNeeded();
       await roomBox.click();
       const emptyBox = (await roomBox.boundingBox())!.height;
@@ -570,15 +570,15 @@ export function formattedBoxTests() {
     await test.step("a thread's box formats too, with room for its buttons", async () => {
       await entries.last().getByRole("button", { name: "Open thread" }).click();
       const thread = page.getByRole("complementary", { name: "Thread of formatted" });
-      const followUp = thread.getByRole("textbox", { name: "Follow up with formatted…" });
+      const followUp = thread.getByRole("textbox", { name: "Reply in thread — tag @formatted to ask it…" });
       expect(await thread.getByRole("toolbar", { name: "Formatting" }).evaluate((buttons) => buttons.scrollWidth <= buttons.clientWidth)).toBe(true);
       const before = promptsSoFar().length;
-      await followUp.click();
+      await thread.locator(".room-thread-tag-chip", { hasText: "@formatted" }).click();
       await page.keyboard.type("`this` SAY Noted too");
       await expect(followUp.locator(".box-code")).toHaveText("this");
       await page.keyboard.press("Enter");
       await expect(thread.locator(".message.agent")).toHaveText(["Done", "Noted too"]);
-      expect(promptsSoFar().slice(before)).toContain("> `this` SAY Noted too");
+      expect(promptsSoFar().slice(before)).toContain("> @formatted `this` SAY Noted too");
       await thread.getByRole("button", { name: "Close thread" }).click();
     });
   });

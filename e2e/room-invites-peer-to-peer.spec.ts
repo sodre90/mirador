@@ -102,7 +102,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await expect(dialog.getByRole("button", { name: "Copy invite" })).toBeEnabled();
     await expect(dialog.getByRole("combobox", { name: "Connect" })).toHaveCount(0);
     const shown = await copiedInvite(dialog);
-    expect(shown).toMatch(/^mirador:\/\/room-invite\/ROOM-[\w-]+\?tunnel=[\w-]+$/);
+    expect(shown).toMatch(/^https:\/\/mirador\.sodre90\.com\/open\/#room-invite\/ROOM-[\w-]+\?tunnel=[\w-]+$/);
     const parsed = machineAddress(shown)!;
     expect(parsed.forRoom).toBe(true);
     expect(parsed.tunnel).toMatchObject({ name: "Ann's Mac", port: 4600, broker: { address: `localhost:${brokerPort}`, key: brokerKey } });

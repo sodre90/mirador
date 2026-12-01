@@ -1654,7 +1654,8 @@ function ThreadColumn({
             const authorId = message.author.profileId;
             const openedAuthor = openedForAgent(authorId);
             const alreadyShown = Boolean(openedAuthor && reachedAmong(openedAuthor.events, message.answers));
-            if (alreadyShown && message.tags.length === 0) return null;
+            const hasDroppedTags = Boolean(message.tagsDropped && message.tagsDropped.length > 0);
+            if (alreadyShown && message.tags.length === 0 && !hasDroppedTags) return null;
             const authorAgent = agentsById.get(authorId);
             const nextForAuthor = !alreadyShown && !authorAgent?.conversation ? nextMessageForAgent(index, authorId) : undefined;
             const from = { at: message.at, byThisAgent: true };
@@ -1665,7 +1666,12 @@ function ThreadColumn({
             return (
               <div key={message.id} className="room-thread-turn" data-room-message={alreadyShown ? message.id : undefined}>
                 {alreadyShown ? (
-                  <div className="room-tags-line">{words.tagged(agentNames(message.tags, agentsById))}</div>
+                  <>
+                    {message.tags.length > 0 && <div className="room-tags-line">{words.tagged(agentNames(message.tags, agentsById))}</div>}
+                    {hasDroppedTags && (
+                      <div className="notice-line room-tags-dropped">{words.tagsDropped(agentNames(message.tagsDropped!, agentsById), AGENT_TAGGED_TURNS_AFTER_A_PERSON)}</div>
+                    )}
+                  </>
                 ) : (
                   <>
                     <RoomEntry
@@ -2002,11 +2008,18 @@ function HumanThreadColumn({
             const opened = openedForAgent(message.author.profileId);
             const alreadyShown = Boolean(opened && reachedAmong(opened.events, message.answers));
             const taggedHere = thread && message.threadId === thread.id ? message.tags : [];
-            if (alreadyShown && taggedHere.length === 0) return null;
+            const droppedHere = thread && message.threadId === thread.id ? message.tagsDropped : undefined;
+            const hasDroppedTags = Boolean(droppedHere && droppedHere.length > 0);
+            if (alreadyShown && taggedHere.length === 0 && !hasDroppedTags) return null;
             return (
               <div key={message.id} className="room-thread-turn" data-room-message={alreadyShown ? message.id : undefined}>
                 {alreadyShown ? (
-                  <div className="room-tags-line">{words.tagged(agentNames(taggedHere, agentsById))}</div>
+                  <>
+                    {taggedHere.length > 0 && <div className="room-tags-line">{words.tagged(agentNames(taggedHere, agentsById))}</div>}
+                    {hasDroppedTags && (
+                      <div className="notice-line room-tags-dropped">{words.tagsDropped(agentNames(droppedHere!, agentsById), AGENT_TAGGED_TURNS_AFTER_A_PERSON)}</div>
+                    )}
+                  </>
                 ) : (
                   <RoomEntry
                     message={message}

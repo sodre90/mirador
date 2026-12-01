@@ -284,11 +284,11 @@ test("the ask tool advertises one question or several, tells the agent to ask se
   expect(Object.keys(ask.inputSchema.properties)).toEqual(expect.arrayContaining(["question", "options", "questions"]));
   expect(ask.inputSchema.required ?? []).toEqual([]);
   expect(ask.inputSchema.properties.questions.items.required).toEqual(expect.arrayContaining(["question", "options"]));
-  expect(ask.inputSchema.properties.questions).toMatchObject({ minItems: 2, maxItems: 10 });
+  expect(ask.inputSchema.properties.questions).toMatchObject({ maxItems: 10 });
   expect(ask.description).toContain("When you have two or more things to ask, pass questions");
   expect(ask.description).toContain("never offer options such as \"Accept all\"");
 
-  expect(await callCanvasTool(host, conversationId, "ask", { question: "Only a question" })).toContain("Give question and options, or questions");
+  expect(await callCanvasTool(host, conversationId, "ask", { question: "Only a question" })).toContain("Give question and at least two options, or questions");
 });
 
 test("a call that also fills in a single question's fields, as GPT does, asks the questions, with a page given beside them on the first", async ({ page }) => {

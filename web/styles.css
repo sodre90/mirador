@@ -2759,12 +2759,9 @@ button.conversation-settings-toggle.on {
   }
 
   /* Windows' wider glyphs and a "starting"/"running" badge leave a bar of 377px tight unless spacing gives a little. */
-  .chat-header {
-    padding-inline: 10px;
-  }
-
   .title-line {
     gap: 4px;
+    margin-inline: -6px;
   }
 
   .title-line h2 {
@@ -12314,7 +12311,8 @@ button.link.more-rows {
   font-size: calc(12px * var(--font-scale));
 }
 
-.room-thread-turn > .room-tags-line {
+.room-thread-turn > .room-tags-line,
+.room-thread-turn > .room-tags-dropped {
   padding-left: 38px;
 }
 

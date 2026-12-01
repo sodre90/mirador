@@ -2,13 +2,16 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, createProfile, createRoom, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn, startConversation } from "./helpers.ts";
-import { TestHost } from "./test-host.ts";
+import { TestHost, writeBunProgram } from "./test-host.ts";
 
-const host = new TestHost();
+const host = new TestHost({ fakePrograms: true });
 
 test.describe.configure({ mode: "serial" });
 
-test.beforeAll(() => host.start());
+test.beforeAll(() => {
+  writeBunProgram(host.fakeProgramsDir, "pi", join(import.meta.dirname, "fake-acp-agent.ts"));
+  return host.start();
+});
 test.afterAll(async () => {
   await host.stop();
   await host.cleanUp();

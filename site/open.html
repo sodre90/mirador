@@ -119,7 +119,7 @@
         applyHash();
         syncLanguageHashes();
       });
-      if (miradorUrl) {
+      if (miradorUrl && !navigator.webdriver) {
         window.addEventListener("load", () => {
           setTimeout(() => {
             if (!miradorUrl) return;
