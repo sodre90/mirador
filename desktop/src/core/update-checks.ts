@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { HostStatus } from "./host-supervisor.ts";
 
@@ -19,6 +19,12 @@ export function teamIdentifierIn(codesignDetails: string) {
   return team && team !== "not set" ? team : null;
 }
 
+/** `codesign -dv` names the bundle identifier on stderr. */
+export function bundleIdentifierIn(codesignDetails: string) {
+  const identifier = /^Identifier=(.+)$/m.exec(codesignDetails)?.[1]?.trim();
+  return identifier && identifier !== "not set" ? identifier : null;
+}
+
 const run = promisify(execFile);
 const succeeds = (command: string, args: string[]) => run(command, args).then(() => true, () => false);
 
@@ -32,6 +38,7 @@ async function codesignDetails(app: string) {
 }
 
 export const teamIdentifierOf = async (app: string) => teamIdentifierIn(await codesignDetails(app));
+export const bundleIdentifierOf = async (app: string) => bundleIdentifierIn(await codesignDetails(app));
 
 /** What an update replaces: the app bundle on macOS, the `app` folder that holds the launcher on Linux. */
 export const replacedFolder = (appPath: string, platform: NodeJS.Platform) => (platform === "darwin" ? appPath : dirname(dirname(appPath)));
@@ -137,17 +144,61 @@ export const hostRunsReplacedFiles = (pendingUpdate: boolean, runsTheAppSCopy: b
 /** The app stops the host it started when it quits, and reloads a background host running its own copy after the update. */
 export const updateRestartStopsTheHost = (runsTheAppSCopy: boolean, status: HostStatus) => status === "owned" || hostRunsReplacedFiles(true, runsTheAppSCopy, status);
 
-/** A valid signature, from the same team as the running app; an app with no team on either side fails. */
-export async function signedBySameTeam(archive: string, runningApp: string) {
-  const runningTeam = await teamIdentifierOf(runningApp);
-  if (!runningTeam || !existsSync(archive)) return false;
+/** Reads CFBundleShortVersionString from an app bundle's Info.plist; null when unreadable. */
+function bundleVersionOf(app: string): string | null {
+  try {
+    const plist = readFileSync(join(app, "Contents", "Info.plist"), "utf8");
+    const match = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(plist);
+    return match?.[1]?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rejects tar entries with traversal, absolute paths, or multiple top-level entries before extraction. */
+async function archiveHoldsOnlyApp(archive: string, expectedAppName: string): Promise<boolean> {
+  try {
+    const { stdout } = await run("tar", ["-tf", archive]);
+    const entries = stdout.split(/\r?\n/).filter(Boolean);
+    if (entries.length === 0) return false;
+    const roots = new Set<string>();
+    for (const raw of entries) {
+      const normalized = raw.replace(/^\.\//, "");
+      if (normalized.startsWith("/") || normalized.split("/").includes("..")) return false;
+      const root = normalized.split("/")[0];
+      if (!root) return false;
+      roots.add(root);
+    }
+    return roots.size === 1 && roots.has(expectedAppName);
+  } catch {
+    return false;
+  }
+}
+
+/** A valid signature, from the same team and bundle identifier as the running app; an app with no team on either side fails. */
+export async function signedBySameTeam(archive: string, runningApp: string, expectedVersion?: string) {
+  const runningDetails = await codesignDetails(runningApp);
+  const runningTeam = teamIdentifierIn(runningDetails);
+  const runningIdentifier = bundleIdentifierIn(runningDetails);
+  if (!runningTeam || !runningIdentifier || !existsSync(archive)) return false;
+  const expectedAppName = basename(runningApp);
+  if (!expectedAppName.endsWith(".app") || !(await archiveHoldsOnlyApp(archive, expectedAppName))) return false;
   const folder = await mkdtemp(join(tmpdir(), "mirador-update-check-"));
   try {
     if (!(await succeeds("tar", ["-xf", archive, "-C", folder]))) return false;
-    const app = (await readdir(folder)).find((name) => name.endsWith(".app"));
-    if (!app) return false;
-    const verified = await succeeds("codesign", ["--verify", "--strict", "--deep", join(folder, app)]);
-    return verified && (await teamIdentifierOf(join(folder, app))) === runningTeam;
+    const entries = await readdir(folder);
+    if (entries.length !== 1 || entries[0] !== expectedAppName) return false;
+    const extracted = join(folder, expectedAppName);
+    const stats = await lstat(extracted).catch(() => null);
+    if (!stats || !stats.isDirectory() || stats.isSymbolicLink()) return false;
+    if (!(await succeeds("codesign", ["--verify", "--strict", "--deep", extracted]))) return false;
+    const extractedDetails = await codesignDetails(extracted);
+    if (teamIdentifierIn(extractedDetails) !== runningTeam || bundleIdentifierIn(extractedDetails) !== runningIdentifier) return false;
+    if (expectedVersion !== undefined) {
+      const version = bundleVersionOf(extracted);
+      if (version !== null && version !== expectedVersion) return false;
+    }
+    return true;
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

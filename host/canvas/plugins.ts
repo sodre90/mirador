@@ -1152,9 +1152,8 @@ export class CanvasPlugins {
   ): CanvasActionContext {
     const brought = this.broughtTarget(conversationId);
     const conversation = brought ? undefined : this.store.findConversation(conversationId);
-    const inRoom = brought !== null || conversation?.roomId !== undefined;
     const assertApproverInRoom = () => {
-      if (inRoom && !actor.isOwner && !actor.mayApprove) {
+      if (!actor.isOwner && !actor.mayApprove) {
         throw new Error("Only the room's owner or an approver can manage conversations started by a plugin.");
       }
     };
@@ -1170,10 +1169,11 @@ export class CanvasPlugins {
           await this.sendRoomPrompt(conversation.roomId, actor.personId, conversation.profileId, item?.madeInRoom?.answering, text);
           return;
         }
+        if (!actor.isOwner) throw new Error("This agent is no longer in the room.");
         return this.sendPrompt(conversationId, text, { afterTurn });
       },
       openInEditor: (file, line) => {
-        if (inRoom && !actor.isOwner) throw new Error("Only the room's owner can open files in their editor.");
+        if (!actor.isOwner) throw new Error("Only the room's owner can open files in their editor.");
         if (!isAbsolute(file) || !Number.isInteger(line) || line < 1) throw new Error(`${file}:${line} is not an absolute path and a line in it.`);
         launchEditor(this.store.editorSetting(), file, line);
       },

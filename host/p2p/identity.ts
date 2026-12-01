@@ -97,6 +97,7 @@ export function tunnelIdentity(folder: string): TunnelIdentity {
     writeFileSync(keyFile, privateKey, { mode: 0o600 });
     storeIdentity(folder, { publicKey, prefix: randomPrefix(), udpPort: randomUdpPort() });
   }
+  chmodSync(keyFile, 0o600);
   const { publicKey, prefix, udpPort } = storedIdentityIn(folder);
   return { keyFile, publicKey, prefix, udpPort };
 }

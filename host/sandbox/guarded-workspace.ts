@@ -1,7 +1,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SandboxBlocker } from "../../shared/sandbox.ts";
-import { configFilesRead, GitConfigFiles, hooksFolderNamed, ownersConfigFiles } from "./git-config-files.ts";
+import { configFilesRead, filterScriptNamed, GitConfigFiles, hooksFolderNamed, ownersConfigFiles } from "./git-config-files.ts";
 import { LookedAt } from "./looked-at.ts";
 import { isInside, isRegularFile, kindOf, realOrAsIs, walkTo } from "./paths-on-disk.ts";
 import { configFilesIn, configFilesOf, isBare, isGuardedInPlace, repositoriesIn, submoduleGitFolders, worktreeFolders } from "./repositories-in.ts";
@@ -197,7 +197,9 @@ async function gitsPartsOf(workspace: string, lookedAt: LookedAt): Promise<GitsP
   ]);
 
   const guardedByName = new Set([...gitFolders, ...worktrees.flat()].flatMap(configFilesIn));
-  const readElsewhere = new Set(all.flatMap(({ configFiles }) => configFiles).filter((file) => !guardedByName.has(file)));
+  const filtersNamedBy = async ({ top, configFiles }: Configured) => (await config.filterCommandsNamedIn(configFiles)).flatMap((value) => filterScriptNamed(top, value) ?? []);
+  const filterScripts = (await Promise.all(all.map(filtersNamedBy))).flat();
+  const readElsewhere = new Set([...all.flatMap(({ configFiles }) => configFiles).filter((file) => !guardedByName.has(file)), ...filterScripts]);
   const included = together(await Promise.all([...readElsewhere].map((file) => partsOnTheWayTo(workspace, file))));
   if ("refused" in included) return included;
 

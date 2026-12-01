@@ -1368,6 +1368,7 @@ export class RoomService implements RoomRules, TurnListener {
     if (room.plugins.length === 0) return reply({ done: false, text: "No plugins are enabled in this room." });
     const task = this.store.findRoomBroughtTask(taskId);
     if (!task || task.roomId !== roomId || task.agentId !== agentId) return reply({ done: false, text: "The room knows no such task of yours, or you have answered it." });
+    if (!task.letThrough) return reply({ done: false, text: "This task wasn't approved to run plugins on the room's machine." });
     if (Date.now() - task.sentAt >= WORKSPACE_TASK_MS) return reply({ done: false, text: "The time for this task in the room is over." });
     if (this.broughtPluginCalls.has(callId)) return;
     if (!this.broughtPluginLimiter.allows(personId)) return reply({ done: false, text: "Your agents make too many plugin calls; wait a minute." });
@@ -1378,7 +1379,8 @@ export class RoomService implements RoomRules, TurnListener {
     const stopping = new AbortController();
     this.broughtPluginCalls.set(callId, { personId, roomId, agentId, taskId, callId, stopping });
     try {
-      if (!this.pluginBridge.isReadOnlyTool(tool, args)) {
+      const readOnlyAllowed = this.pluginBridge.isReadOnlyTool(tool, args) && !(tool === "app_state" && room.permissions === "ask-everything");
+      if (!readOnlyAllowed) {
         const described = this.pluginBridge.describeCall(roomId, agentId, tool, args);
         const allowed = await this.approveBroughtHostAction(room, agentId, task.messageId, { ...described, signal: stopping.signal });
         if (!allowed) return reply({ done: false, text: stopping.signal.aborted ? "It was stopped." : "Whoever approves in the room said no." });
@@ -1417,7 +1419,6 @@ export class RoomService implements RoomRules, TurnListener {
 
   private approveBroughtHostAction(room: Room, agentId: string, answeringMessageId: string, request: HostApprovalRequest): Promise<boolean> {
     const standIn = agentStandIn(room.id, agentId);
-    if (!room.sandbox.on && asksForNothing(room.permissions)) return Promise.resolve(true);
     if (this.allowedHostForTurn.get(standIn)?.has(request.allowanceKey)) return Promise.resolve(true);
     if (request.signal?.aborted) return Promise.resolve(false);
     const permissionId = `host-${crypto.randomUUID()}`;

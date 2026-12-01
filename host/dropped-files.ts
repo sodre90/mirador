@@ -4,12 +4,16 @@ import { HostProblemError } from "../shared/host-problems.ts";
 
 export const MAX_DROPPED_FILE_BYTES = 100 * 1024 * 1024;
 
-/** The name a dropped file is copied under: its own, without any folder or control character. */
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+/** The name a dropped file is copied under: its own, without any folder, control character, or Windows-unsafe name. */
 export function copyNameOf(name: string): string | null {
   const copyName = basename(name.replaceAll("\\", "/"))
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim();
-  return copyName && copyName !== "." && copyName !== ".." ? copyName : null;
+  if (!copyName || copyName === "." || copyName === "..") return null;
+  if (copyName.includes(":") || copyName.endsWith(".") || WINDOWS_RESERVED_NAME.test(copyName)) return null;
+  return copyName;
 }
 
 /**

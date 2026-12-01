@@ -52,6 +52,7 @@ export const DEVICE_ROUTES = {
 /** Only this machine's own browser, agents and scripts sign in with these tokens, so they are served on 127.0.0.1 alone. */
 export const THIS_MACHINE_ROUTES = {
   "/auth": "any",
+  "/sign-in-codes": ["POST"],
   "/mcp/:conversationId": "any",
   "/sessions/:sessionId/messages": ["POST"],
   "/sessions/:sessionId/job-waits": ["POST"],

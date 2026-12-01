@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { askToJoin as askToJoinThere } from "../shared/join-requests.ts";
 import { isRoomId, SOMEONE_ELSES_MACHINE_SANDBOX } from "../shared/machines.ts";
+import { canvasShellPolicy } from "../shared/canvas-document.ts";
 import type { Machine } from "../shared/model.ts";
 import { CANVAS_ASSETS_ORIGIN_HEADER, TOKEN_COOKIE, TOKEN_HEADER } from "../shared/protocol.ts";
 import { namesThisComputer } from "../shared/this-computer.ts";
@@ -220,12 +221,36 @@ function askedFromAnotherPage(request: Request) {
 const framedOnlyBy = (thisHostsPages: string[]) => `frame-ancestors 'self' ${thisHostsPages.join(" ")}`;
 
 /**
- * Someone else's machine's pages run sandboxed in an opaque origin wherever they open, as in their frame: opened in a
- * window of their own at this computer's address, they could otherwise set cookies that this computer's other ports,
- * this host's among them, are sent, and frame this host's page with its Strict cookie.
+ * Someone else's machine's pages run sandboxed in an opaque origin wherever they open, as in their frame, and may
+ * connect only to their own relay (and canvas relay) rather than arbitrary local ports or external origins.
  */
-const sandboxedAsInTheirFrame = (headers: Headers) => {
-  headers.append("content-security-policy", `sandbox ${SOMEONE_ELSES_MACHINE_SANDBOX}`);
+const personPagePolicy = (relayOrigin: string, canvasRelayOrigin: string | null, thisHostsPages: string[]) => {
+  const wsOrigin = relayOrigin.replace(/^http/, "ws");
+  const canvas = canvasRelayOrigin ? ` ${canvasRelayOrigin}` : "";
+  return [
+    `default-src ${relayOrigin}`,
+    `img-src ${relayOrigin}${canvas} data: blob:`,
+    `connect-src ${relayOrigin} ${wsOrigin}${canvas} blob:`,
+    `script-src ${relayOrigin}${canvas}`,
+    `style-src ${relayOrigin} 'unsafe-inline'`,
+    `font-src ${relayOrigin} data:`,
+    `media-src ${relayOrigin}${canvas} data: blob:`,
+    `frame-src ${canvasRelayOrigin ?? "'none'"}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    framedOnlyBy(thisHostsPages),
+    `sandbox ${SOMEONE_ELSES_MACHINE_SANDBOX}`,
+  ].join("; ");
+};
+
+const sandboxedAsInTheirFrame = (headers: Headers, relayOrigin: string, canvasRelayOrigin: string | null, thisHostsPages: string[]) => {
+  headers.append("content-security-policy", personPagePolicy(relayOrigin, canvasRelayOrigin, thisHostsPages));
+  return headers;
+};
+
+const sandboxedCanvasAsInTheirFrame = (headers: Headers, canvasRelayOrigin: string) => {
+  headers.append("content-security-policy", canvasShellPolicy([canvasRelayOrigin]));
   return headers;
 };
 
@@ -358,9 +383,27 @@ async function canvasOriginOf(machine: Machine, authority: string | null) {
   return allowedCanvasOrigin(machine, canvasOrigin);
 }
 
+/** Strips upstream `frame-ancestors` directives so this host's own `framedOnlyBy` governs framing of relayed pages. */
+function withoutFrameAncestors(policy: string) {
+  return policy
+    .split(";")
+    .map((directive) => directive.trim())
+    .filter((directive) => directive.length > 0 && !/^frame-ancestors(?:\s|$)/i.test(directive))
+    .join("; ");
+}
+
 /** Redirects stay on the relay, under its key for a machine joined as a person: `keyPath` is "/" and the key, or empty. */
 export function relayedHeaders(upstream: Headers, machineOrigin: string, relayOrigin: string, keyPath = "") {
-  const headers = new Headers([...upstream].filter(([name]) => !UNRELAYED_RESPONSE_HEADERS.has(name)));
+  const headers = new Headers();
+  for (const [name, value] of upstream) {
+    if (UNRELAYED_RESPONSE_HEADERS.has(name)) continue;
+    if (name === "content-security-policy") {
+      const kept = withoutFrameAncestors(value);
+      if (kept) headers.append(name, kept);
+      continue;
+    }
+    headers.append(name, value);
+  }
   const location = headers.get("location");
   if (location?.startsWith(machineOrigin)) headers.set("location", relayOrigin + keyPath + location.slice(machineOrigin.length));
   else if (keyPath && location?.startsWith("/") && !location.startsWith("//")) headers.set("location", keyPath + location);
@@ -618,10 +661,13 @@ export class MachineRelays {
    * that `trustsOnFirstUse`.
    */
   private async authorityToTrust(machine: Machine, linkFingerprint: string | null, trustsOnFirstUse: boolean) {
-    const offered = await offeredAuthority(machine);
-    if (!offered) return null;
     const trustedBefore = this.store.machineAuthority(machine.id);
     const expected = linkFingerprint ?? (trustedBefore && authorityFingerprint(trustedBefore));
+    const offered = await offeredAuthority(machine, { evenIfTrusted: expected !== null });
+    if (!offered) {
+      if (expected) throw new HostProblemError({ code: linkFingerprint ? "machine-authority-not-in-link" : "machine-authority-changed", machine: machine.name });
+      return null;
+    }
     if (!expected && !trustsOnFirstUse) throw new HostProblemError({ code: "machine-authority-not-in-tunnel-link", machine: machine.name });
     if (expected && offered.fingerprint !== expected) {
       throw new HostProblemError({ code: linkFingerprint ? "machine-authority-not-in-link" : "machine-authority-changed", machine: machine.name });
@@ -698,7 +744,7 @@ export class MachineRelays {
       return new Response(`${machine.name} did not answer.`, { status: 502 });
     }
     const relayed = relayedHeaders(response.headers, canvas.origin, relayOrigin);
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: known.asPerson ? sandboxedAsInTheirFrame(relayed) : relayed });
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: known.asPerson ? sandboxedCanvasAsInTheirFrame(relayed, relayOrigin) : relayed });
   }
 
   private listen(machineId: string, port: number) {
@@ -818,29 +864,35 @@ export class MachineRelays {
     if (!machine) return didNotAnswer(known);
     if (path === "/join" || path.startsWith("/join-requests")) return refusedJoinFromPage();
     if (opensSocket) await this.machineCanvasWay(machine, true);
-    const headers = forwardedHeaders(request.headers, machine.origin, this.store.machineDeviceToken(machine.id), await this.canvasAssetsOriginFor(machine));
+    const canvasRelayOrigin = await this.canvasAssetsOriginFor(machine);
+    const headers = forwardedHeaders(request.headers, machine.origin, this.store.machineDeviceToken(machine.id), canvasRelayOrigin);
     if (opensSocket) return this.relaySocket(machine, `${path}${url.search}`, headers, request, server);
     const response = await this.fetchFromMachine(machine, `${path}${url.search}`, request, headers);
     if (!response) return didNotAnswer(machine);
     if (response.status === 401) this.forgetRevokedSignIn(machine);
     const keyPath = `/${machine.relayKey}`;
     const body = request.method === "GET" && isPage(response) ? connectingToRelay(await response.text(), relayOrigin) : response.body;
-    return new Response(body, { status: response.status, statusText: response.statusText, headers: sandboxedAsInTheirFrame(withOpenCors(relayedHeaders(response.headers, machine.origin, relayOrigin, keyPath))) });
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: sandboxedAsInTheirFrame(withOpenCors(relayedHeaders(response.headers, machine.origin, relayOrigin, keyPath)), relayOrigin, canvasRelayOrigin, this.thisHostsPages),
+    });
   }
 
   private async relayPublicPart(known: Machine, relayOrigin: string, url: URL, request: Request, opensSocket: boolean) {
     if (opensSocket || (request.method !== "GET" && request.method !== "HEAD")) return new Response("unauthorized", { status: 401 });
-    const wrapPersonHeaders = (headers: Headers) => sandboxedAsInTheirFrame(withOpenCors(headers));
-    const cached = this.cachedImmutableResponse(known.id, url, request, wrapPersonHeaders);
+    const wrapPersonHeaders = (headers: Headers, canvasRelayOrigin: string | null) => sandboxedAsInTheirFrame(withOpenCors(headers), relayOrigin, canvasRelayOrigin, this.thisHostsPages);
+    const cached = this.cachedImmutableResponse(known.id, url, request, (headers) => wrapPersonHeaders(headers, null));
     if (cached) return cached;
     const machine = await this.tunnels.reached(known);
     if (!machine) return didNotAnswer(known);
-    const headers = forwardedHeaders(request.headers, machine.origin, null, await this.canvasAssetsOriginFor(machine));
+    const canvasRelayOrigin = await this.canvasAssetsOriginFor(machine);
+    const headers = forwardedHeaders(request.headers, machine.origin, null, canvasRelayOrigin);
     const response = await this.fetchFromMachine(machine, `${url.pathname}${url.search}`, request, headers);
     if (!response) return didNotAnswer(machine);
     const relayed = relayedHeaders(response.headers, machine.origin, relayOrigin);
     const body = this.bodyWithImmutableCaching(machine.id, url, request, response, relayed);
-    return new Response(body, { status: response.status, statusText: response.statusText, headers: wrapPersonHeaders(relayed) });
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: wrapPersonHeaders(relayed, canvasRelayOrigin) });
   }
 
   /** `machine` as this host reaches it, through a forward only while that forward is still its dial's own. */

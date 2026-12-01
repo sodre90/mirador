@@ -8,7 +8,14 @@ import type { DesktopSettings } from "./settings.ts";
 export const hostServiceName = (port: number) => `mirador-host-${port}.service`;
 export const userUnitPath = (configHome: string, name: string) => join(configHome, "systemd", "user", name);
 
-const escapeSpecifiers = (text: string) => text.replaceAll("%", "%%");
+const UNIT_LINE_BREAK = /[\0\r\n]/;
+
+function assertSingleUnitLine(text: string) {
+  if (UNIT_LINE_BREAK.test(text)) throw new Error("Systemd unit values cannot contain line breaks or null bytes.");
+  return text;
+}
+
+const escapeSpecifiers = (text: string) => assertSingleUnitLine(text).replaceAll("%", "%%");
 
 /** One ExecStart argument, quoted so systemd neither splits it nor expands `$NAME` or `%x` in it. */
 export const execStartArgument = (argument: string) =>

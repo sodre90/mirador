@@ -69,7 +69,15 @@ export class SelfUpdate {
   }
 
   async install() {
-    if (this.offer?.stage === "ready") await this.ports.install();
+    if (this.offer?.stage !== "ready") return;
+    const offer = this.offer;
+    if (!(await this.ports.trusted(offer).catch(() => false))) {
+      this.ports.discard(offer.hash);
+      this.ports.skipped.add(offer.hash);
+      this.show(refused(offer));
+      return;
+    }
+    await this.ports.install();
   }
 
   private async lookOnce() {

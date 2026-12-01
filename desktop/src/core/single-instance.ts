@@ -22,7 +22,7 @@ async function reachesRunningInstance(socketPath: string) {
  * Binding is the claim, so of two launches at the same moment only one gets the socket.
  */
 export async function claimSingleInstance(socketPath: string, onLaunchedAgain: () => void): Promise<InstanceLock | null> {
-  mkdirSync(dirname(socketPath), { recursive: true });
+  mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   const listener = listenAt(socketPath, onLaunchedAgain) ?? (await listenInPlaceOfCrashedApp(socketPath, onLaunchedAgain));
   if (!listener) return null;
   return {

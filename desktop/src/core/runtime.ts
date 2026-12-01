@@ -73,3 +73,21 @@ export const dataPaths = (dataDir: string): DataPaths => ({
 });
 
 export const authUrl = (runtime: Runtime, token: string) => `${runtime.origin}/auth?token=${token}`;
+
+/** Mints a single-use sign-in link from the running host so WebView URLs avoid carrying the reusable browser token. */
+export async function singleUseAuthUrl(runtime: Runtime, token: string, route = ""): Promise<string> {
+  try {
+    const response = await fetch(`${runtime.origin}/sign-in-codes`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (response.ok) {
+      const { code } = (await response.json()) as { code?: unknown };
+      if (typeof code === "string" && code.length > 0) return `${runtime.origin}/auth?code=${encodeURIComponent(code)}${route}`;
+    }
+  } catch {
+    // Fall back when speaking to an older host that predates /sign-in-codes.
+  }
+  return `${authUrl(runtime, token)}${route}`;
+}

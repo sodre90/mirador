@@ -12,7 +12,7 @@ import type { LoginItem } from "../core/open-at-login.ts";
 import type { SelfUpdate, UpdateOffer } from "../core/self-update.ts";
 import { platformServices } from "../core/platform-services.ts";
 import { PidFileOnDisk, systemProcesses } from "../core/processes.ts";
-import { authUrl, hostEnvironmentOverrides, type DataPaths, type Runtime } from "../core/runtime.ts";
+import { hostEnvironmentOverrides, singleUseAuthUrl, type DataPaths, type Runtime } from "../core/runtime.ts";
 import { desktopWords, notificationWords } from "../core/desktop-words.ts";
 import type { SettingsStore } from "../core/settings.ts";
 import { giveSpellCheckLanguagesScript, sameSpellCheck } from "../core/spell-check.ts";
@@ -110,7 +110,7 @@ export class DesktopApp {
       runtime.origin,
       framedOrigins,
       this.pageNonce,
-      (route) => `${authUrl(runtime, this.browserToken())}${route}`,
+      (route) => singleUseAuthUrl(runtime, this.browserToken(), route),
       () => setDockIconVisible(this.window.isOpen),
       () => this.environment.settings.current().spellCheck.enabled,
     );
@@ -192,7 +192,7 @@ export class DesktopApp {
       const statusBeforeStart = await this.supervisor.status();
       await this.supervisor.start();
       await this.reloadHostAfterUpdate(statusBeforeStart);
-      this.window.open(`${authUrl(this.environment.runtime, this.browserToken())}${route}`);
+      this.window.open(await singleUseAuthUrl(this.environment.runtime, this.browserToken(), route));
     });
     if (!this.window.isOpen) setDockIconVisible(false);
   }

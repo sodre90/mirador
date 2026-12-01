@@ -23,8 +23,12 @@ function fingerprintOf(certificate: string) {
  * for that certificate; null when they do, or when the machine is reached without TLS. Read without checking the
  * certificate, so it is only to be trusted once its fingerprint matches one learnt some other way.
  */
-export async function offeredAuthority(machine: Machine): Promise<{ authority: string; fingerprint: string } | null> {
-  if (new URL(machine.origin).protocol !== "https:" || (await answersTrusted(machine.origin))) return null;
+export async function offeredAuthority(
+  machine: Machine,
+  { evenIfTrusted = false } = {},
+): Promise<{ authority: string; fingerprint: string } | null> {
+  if (new URL(machine.origin).protocol !== "https:") return null;
+  if (!evenIfTrusted && (await answersTrusted(machine.origin))) return null;
   const response = await fetch(`${machine.origin}/mirador-ca.pem`, { tls: { rejectUnauthorized: false } }).catch(() => null);
   if (!response) throw new HostProblemError({ code: "machine-did-not-answer", machine: machine.name });
   const authority = response.ok ? await response.text() : "";

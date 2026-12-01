@@ -289,7 +289,13 @@ describe("a machine this computer joined as a person", () => {
     const { relay } = someoneElsesMachine();
     for (const path of [`/${relayKey}/page`, "/page", "/chunk-abc.js"]) {
       const response = await fetch(`${relay}${path}`, { headers: { origin: "null" } });
-      expect({ path, policy: response.headers.get("content-security-policy") }).toEqual({ path, policy: "sandbox allow-scripts allow-forms" });
+      const policy = response.headers.get("content-security-policy") ?? "";
+      expect({ path, sandbox: policy.includes("sandbox allow-scripts allow-forms"), defaultSrc: policy.includes(`default-src ${relay}`), formActionNone: policy.includes("form-action 'none'") }).toEqual({
+        path,
+        sandbox: true,
+        defaultSrc: true,
+        formActionNone: true,
+      });
     }
   });
 
@@ -446,7 +452,11 @@ describe("a machine reached through a dial's forward", () => {
     const { forward } = forwardToMachine("Theirs");
     const { canvasRelay } = machineThrough(forward);
     const response = await fetch(`${canvasRelay}/canvas/shell`);
-    expect([await response.text(), response.headers.get("content-security-policy")]).toEqual(["Theirs's canvas", "sandbox allow-scripts allow-forms"]);
+    const policy = response.headers.get("content-security-policy") ?? "";
+    expect(await response.text()).toBe("Theirs's canvas");
+    expect(policy).toContain("sandbox allow-scripts");
+    expect(policy).toContain("connect-src 'none'");
+    expect(policy).toContain(`script-src 'unsafe-inline' 'unsafe-eval' blob: 'self' ${canvasRelay}`);
   });
 
   test("sends nothing through a forward its dial's process no longer holds: no request, no token", async () => {

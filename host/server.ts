@@ -3,7 +3,7 @@ import type { DevicesAndPeople } from "../shared/devices.ts";
 import { isMorningMinutes } from "../shared/reminders.ts";
 import { editorState } from "./editor.ts";
 import { isEditorSetting, type EditorSetting } from "../shared/editors.ts";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import index from "../web/index.html";
 import { WebBundle } from "./web-bundle.ts";
@@ -122,7 +122,7 @@ import type { HostRestart } from "./restart.ts";
 import { signInLink, type SignInCodes } from "./sign-in-codes.ts";
 import { showWithNotifySend } from "./notify-send.ts";
 import type { StatuslineService } from "./statusline.ts";
-import type { Sandboxes } from "./sandbox/sandboxes.ts";
+import { sandboxOfConversation, type Sandboxes } from "./sandbox/sandboxes.ts";
 import type { WorkspaceSandboxes } from "./workspace-sandbox.ts";
 import { sandboxesOnOf, type SandboxFolderService } from "./sandbox-folders.ts";
 import type { Store } from "./store.ts";
@@ -208,10 +208,12 @@ export interface HostServices {
 }
 
 const MAX_SCRIPT_MESSAGE_BYTES = 64 * 1024;
+const MAX_JOIN_BODY_BYTES = 16 * 1024;
 const MOST_PROFILE_CHANGES_A_MINUTE = 10;
 /** Far above what joining machines and devices one after another takes, and far below what trying invite codes would. */
 const MOST_JOINS_PER_SENDER_A_MINUTE = 60;
 const MOST_JOINS_A_MINUTE = 120;
+const MOST_JOIN_POLLS_PER_SENDER_A_MINUTE = 180;
 const problemReply = (problem: HostProblem): ServerMessage => ({ type: "error", message: englishProblem(problem), problem });
 type FileLink = Extract<ClientMessage, { type: "files.open" }>;
 
@@ -433,30 +435,46 @@ export function startServer(services: HostServices) {
       if (item) {
         if (item.kind !== "plugin") return null;
         const roomId = store.findConversation(item.conversationId)?.roomId;
-        return typeof roomId === "string" ? roomId : null;
+        const room = typeof roomId === "string" ? store.findRoom(roomId) : undefined;
+        return room && room.plugins.includes(item.plugin) ? room.id : null;
       }
       const brought = store.findRoomBroughtCanvasItem(itemId);
-      return brought?.item.kind === "plugin" ? brought.roomId : null;
+      if (brought?.item.kind !== "plugin") return null;
+      const room = store.findRoom(brought.roomId);
+      return room && room.plugins.includes(brought.item.plugin) ? room.id : null;
     },
     isAppDocumentInRoom: (documentId, roomId, app) => apps.isOpenInRoom(documentId, roomId, app),
+    isPluginEnabledInRoom: (roomId, plugin) => store.findRoom(roomId)?.plugins.includes(plugin) ?? false,
   });
+
+  const AUTH_REDIRECT_HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 
   function authenticate(request: Request) {
     if (!hasAllowedHost(request)) return new Response("forbidden host", { status: 403 });
     const refused = refusedFromAfar(request);
     if (refused) return refused;
     const url = new URL(request.url);
-    if (url.hostname !== "127.0.0.1") return Response.redirect(`${config.appOrigin}${url.pathname}${url.search}`, 302);
+    if (url.hostname !== "127.0.0.1") {
+      return new Response(null, { status: 302, headers: { ...AUTH_REDIRECT_HEADERS, Location: `${config.appOrigin}${url.pathname}${url.search}` } });
+    }
     const code = url.searchParams.get("code");
     const signsIn = code === null ? sameSecret(url.searchParams.get("token"), config.browserToken) : signInCodes.redeem(code);
     if (!signsIn) return new Response("This sign-in link is not valid, or was used or expired. Run mirador sign-in on this machine for a new one.", { status: 403 });
     return new Response(null, {
       status: 302,
       headers: {
+        ...AUTH_REDIRECT_HEADERS,
         Location: "/",
         "Set-Cookie": tokenCookie(config.browserToken, false),
       },
     });
+  }
+
+  /** Mints a single-use sign-in code for this computer's own desktop app so WebViews avoid static tokens in URLs. */
+  function mintSignInCode(request: Request) {
+    const refused = refusedAgentRequest(request, config.browserToken);
+    if (refused) return refused;
+    return Response.json({ code: signInCodes.mint() }, { headers: { "Cache-Control": "no-store" } });
   }
 
   /** From a page of this host, or from no page at all, as when another Mirador joins. */
@@ -466,8 +484,13 @@ export function startServer(services: HostServices) {
     return null;
   }
 
+  const isSecureRequest = (request: Request) =>
+    new URL(request.url).protocol === "https:" ||
+    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase() === "https" ||
+    (request.headers.get("origin")?.startsWith("https://") ?? false);
+
   /** A browser joins with the cookie it gets here; an app without cookies keeps the token from the reply. */
-  const admittedWith = (request: Request, token: string) => ({ "Set-Cookie": tokenCookie(token, request.headers.get("origin")?.startsWith("https://") ?? false) });
+  const admittedWith = (request: Request, token: string) => ({ "Set-Cookie": tokenCookie(token, isSecureRequest(request)) });
 
   /**
    * Which of this host's invites the code is decides what joining makes, never what the joiner sends: a room invite a
@@ -481,7 +504,9 @@ export function startServer(services: HostServices) {
   async function join(request: Request, server: Bun.Server<SocketData>) {
     const refused = refusedSender(request) ?? refusedTooOften(joining, request, server);
     if (refused) return refused;
-    const { code, name, tunnelKey, person } = (await request.json().catch(() => ({}))) as { code?: unknown; name?: unknown; tunnelKey?: unknown; person?: unknown };
+    const rawBody = await textWithin(request, MAX_JOIN_BODY_BYTES);
+    if (rawBody === null) return new Response("request too large", { status: 413 });
+    const { code, name, tunnelKey, person } = (parsedJson(rawBody) ?? {}) as { code?: unknown; name?: unknown; tunnelKey?: unknown; person?: unknown };
     if (typeof code !== "string") return problemResponse({ code: "invite-code-missing" }, 400);
     if (!joinsWithItsOwnInvite(request, code)) return problemResponse({ code: "invite-code-wrong" }, 403);
     if (roomInvites.waitsFor(code)) return joinRoom(request, server, code, name, person, tunnelKey);
@@ -610,7 +635,9 @@ export function startServer(services: HostServices) {
   async function challengeRoomJoin(request: Request, server: Bun.Server<SocketData>) {
     const refused = refusedSender(request) ?? refusedTooOften(challengingJoins, request, server);
     if (refused) return refused;
-    const { code } = (await request.json().catch(() => ({}))) as { code?: unknown };
+    const rawBody = await textWithin(request, MAX_JOIN_BODY_BYTES);
+    if (rawBody === null) return new Response("request too large", { status: 413 });
+    const { code } = (parsedJson(rawBody) ?? {}) as { code?: unknown };
     if (typeof code !== "string") return problemResponse({ code: "invite-code-missing" }, 400);
     if (!joinsWithItsOwnInvite(request, code)) return problemResponse({ code: "invite-code-wrong" }, 404);
     const reached = roomJoinReach(request, server, code);
@@ -648,14 +675,25 @@ export function startServer(services: HostServices) {
 
   const fileGrants = new FileGrants();
   const askingToJoin = new SenderLimit();
+  const pollingJoinRequests = new SenderLimit(Date.now, MOST_JOIN_POLLS_PER_SENDER_A_MINUTE);
   const changingOwnProfile = new SenderLimit(Date.now, MOST_PROFILE_CHANGES_A_MINUTE);
   const sendJoinRequestsToEveryPage = () => hub.broadcast({ type: "join-requests.listed", joinRequests: joinRequests.waiting() });
 
-  async function answerAboutJoining(request: Request, answer: (body: Record<string, unknown>) => Response | Promise<Response>) {
+  async function answerAboutJoining(
+    request: Request,
+    server: Bun.Server<SocketData>,
+    limit: SenderLimit,
+    tooOftenMessage: string,
+    answer: (body: Record<string, unknown>) => Response | Promise<Response>,
+  ) {
     if (tunnelEnds.has(request)) return new Response("Join requests are not served through a device's tunnel.", { status: 403 });
     const refused = refusedSender(request);
     if (refused) return refused;
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!limit.allows(senderOfRequest(request, server))) return new Response(tooOftenMessage, { status: 429 });
+    const rawBody = await textWithin(request, MAX_JOIN_BODY_BYTES);
+    if (rawBody === null) return new Response("request too large", { status: 413 });
+    const parsed = parsedJson(rawBody);
+    const body = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
     try {
       return await answer(body);
     } catch (error) {
@@ -664,26 +702,38 @@ export function startServer(services: HostServices) {
     }
   }
 
+  /** Tailscale CGNAT (100.64.0.0/10) or ULA (fd7a:115c:a1e0::/48), or a `.ts.net` Host header forwarded by `tailscale serve`. */
+  function isTailscaleSource(fromAddress: string, host: string) {
+    if (/\.ts\.net(?::\d+)?$/i.test(host)) return true;
+    const ip = fromAddress.replace(/^\[|\]$/g, "");
+    const ipv4 = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(ip);
+    if (ipv4) {
+      const second = Number(ipv4[1]);
+      return second >= 64 && second <= 127;
+    }
+    return ip.toLowerCase().startsWith("fd7a:115c:a1e0:");
+  }
+
   /** Behind a proxy on this machine, such as `tailscale serve`, the device's own address is the one the proxy forwards. */
   function clientAddressOf(request: Request, server: Bun.Server<SocketData>): ClientAddress {
     if (tunnelEnds.has(request)) return { fromAddress: "the peer-to-peer tunnel", tailscaleUser: null };
     const peer = server.requestIP(request)?.address ?? "an unknown address";
     const viaProxyHere = isLoopback(peer);
     const fromAddress = (viaProxyHere && request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()) || peer;
-    return { fromAddress, tailscaleUser: viaProxyHere ? request.headers.get("tailscale-user-login") : null };
+    const trustsTailscaleHeader = viaProxyHere && isTailscaleSource(fromAddress, request.headers.get("host") ?? "");
+    return { fromAddress, tailscaleUser: trustsTailscaleHeader ? request.headers.get("tailscale-user-login") : null };
   }
 
   const openJoinRequest = (request: Request, server: Bun.Server<SocketData>) =>
-    answerAboutJoining(request, ({ name, commitment, authorityFingerprint }) => {
-      if (!askingToJoin.allows(senderOfRequest(request, server))) throw new JoinRequestRefused(429, "This device asked to join too often. Try again in a minute.");
+    answerAboutJoining(request, server, askingToJoin, "This device asked to join too often. Try again in a minute.", ({ name, commitment, authorityFingerprint: sentAuthority }) => {
       const { fromAddress, tailscaleUser } = clientAddressOf(request, server);
-      const opened = joinRequests.open({ name, commitment, authorityFingerprint, fromAddress, tailscaleUser });
+      const opened = joinRequests.open({ name, commitment, authorityFingerprint: sentAuthority, fromAddress, tailscaleUser });
       sendJoinRequestsToEveryPage();
       return Response.json(opened, { status: 201 });
     });
 
-  const revealJoinRequestNonce = (request: Bun.BunRequest<"/join-requests/:id/reveal">) =>
-    answerAboutJoining(request, async ({ secret, nonce }) => {
+  const revealJoinRequestNonce = (request: Bun.BunRequest<"/join-requests/:id/reveal">, server: Bun.Server<SocketData>) =>
+    answerAboutJoining(request, server, pollingJoinRequests, "Too many join request checks. Try again in a minute.", async ({ secret, nonce }) => {
       const waiting = await joinRequests.reveal(request.params.id, secret, nonce);
       sendJoinRequestsToEveryPage();
       const notification = joinRequestNotification(waiting);
@@ -691,8 +741,8 @@ export function startServer(services: HostServices) {
       return new Response(null, { status: 204 });
     });
 
-  const pollJoinRequest = (request: Bun.BunRequest<"/join-requests/:id/poll">) =>
-    answerAboutJoining(request, ({ secret }) => {
+  const pollJoinRequest = (request: Bun.BunRequest<"/join-requests/:id/poll">, server: Bun.Server<SocketData>) =>
+    answerAboutJoining(request, server, pollingJoinRequests, "Too many join request checks. Try again in a minute.", ({ secret }) => {
       const answer = joinRequests.poll(request.params.id, secret);
       if (answer.answer === "waiting") return Response.json(answer);
       sendJoinRequestsToEveryPage();
@@ -805,6 +855,7 @@ export function startServer(services: HostServices) {
       devices.revoke(deviceId);
     });
     hub.disconnectWhere((socket) => socket.data.deviceId !== null && revoked.has(socket.data.deviceId), closing.reason, closing.code);
+    theirPeople.forEach((personId) => apps.revokePersonMedia(personId));
     takeOutAgentsOfPeopleWithoutDevices(theirPeople);
     sendDevicesToEveryPage();
   }
@@ -1278,7 +1329,8 @@ export function startServer(services: HostServices) {
     if (caller instanceof Response) return caller;
     try {
       const path = new URL(request.url).searchParams.get("path");
-      return Response.json(apps.mediaGrant(await documentAskedFor(request, caller, { stream: path }), path));
+      const roomScope = caller.isOwner ? undefined : { roomId: request.params.workspaceId, personId: caller.personId };
+      return Response.json(apps.mediaGrant(await documentAskedFor(request, caller, { stream: path }), path, roomScope));
     } catch (error) {
       return appRefusal(error);
     }
@@ -1312,7 +1364,7 @@ export function startServer(services: HostServices) {
     if (caller instanceof Response) return caller;
     try {
       const search = new URL(request.url).searchParams;
-      const bytes = await apps.gitFileAt(await documentAskedFor(request, caller, "history"), search.get("ref"), search.get("path"));
+      const bytes = await apps.gitFileAt(await documentAskedFor(request, caller, "history"), search.get("ref"), search.get("path"), !caller.isOwner);
       if (bytes === null) return new Response(`${search.get("path")} isn't there at ${search.get("ref")}.`, { status: 404, headers: { "X-Mirador-Absent": "1" } });
       return new Response(bytes, { headers: { "Cache-Control": "no-store", "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff" } });
     } catch (error) {
@@ -1367,9 +1419,13 @@ export function startServer(services: HostServices) {
   async function serveLocalImage(request: Bun.BunRequest<"/conversations/:conversationId/local-image">) {
     const refused = refusedAttachmentRequest(request, request.params.conversationId);
     if (refused) return refused;
-    const image = await localImage(new URL(request.url).searchParams.get("path") ?? "");
+    const conversation = store.findConversation(request.params.conversationId);
+    const sandboxed = conversation !== undefined && sandboxOfConversation(store, conversation) !== null;
+    const workspacePath = conversation ? store.findWorkspace(conversation.workspaceId)?.path : undefined;
+    const allowedRoots = sandboxed ? [...(workspacePath ? [workspacePath] : []), tmpdir()] : undefined;
+    const image = await localImage(new URL(request.url).searchParams.get("path") ?? "", { allowedRoots });
     if (!image) return new Response("not found", { status: 404 });
-    return new Response(image.file, { headers: { "Content-Type": image.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
+    return new Response(image.bytes, { headers: { "Content-Type": image.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
   }
 
   /** A file a link led to, for the page on another computer that shows it. */
@@ -1395,7 +1451,7 @@ export function startServer(services: HostServices) {
     const asked = new URL(request.url).searchParams;
     const picture = await plugins.picture(asked.get("folder") ?? "", asked.get("path") ?? "");
     if (!picture) return new Response("not found", { status: 404 });
-    return new Response(picture.file, { headers: { "Content-Type": picture.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
+    return new Response(picture.bytes, { headers: { "Content-Type": picture.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
   }
 
   async function followFileLink({ conversationId, path, ownerAgreed }: FileLink, showsItself: boolean, reply: (message: ServerMessage) => void) {
@@ -2550,13 +2606,16 @@ export function startServer(services: HostServices) {
       case "room.set-workspace":
         return rooms.setWorkspace(message.roomId, message.workspaceId);
       case "room.set-permissions":
+        apps.revokeRoomMedia(message.roomId);
         return rooms.setPermissions(message.roomId, message.permissions);
       case "room.set-person-role":
         rooms.setPersonRole(message.roomId, message.personId, message.role);
+        apps.revokeRoomMedia(message.roomId, message.personId);
         roomPeopleChanged(message.roomId);
         return roomJoinersChanged(message.personId);
       case "room.remove-person":
         rooms.removePerson(message.roomId, message.personId);
+        apps.revokeRoomMedia(message.roomId, message.personId);
         return roomPeopleChanged(message.roomId);
       case "room.invite":
         return void inviteIntoRoom(message).then(
@@ -2644,6 +2703,7 @@ export function startServer(services: HostServices) {
         const waitedAtItsDoor = roomInvites.joiners().flatMap(({ roomId, personId }) => (roomId === message.roomId ? [personId] : []));
         roomInvites.withdrawAllInto(message.roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
         rooms.delete(message.roomId);
+        apps.revokeRoomMedia(message.roomId);
         roomPresence.roomGone(message.roomId);
         sendRoomInvitesToEveryPage();
         roomJoinersChanged(...waitedAtItsDoor);
@@ -2681,6 +2741,7 @@ export function startServer(services: HostServices) {
         return roomReading.mute(message.roomId, socket.data.personId, message.muted);
       case "room.leave":
         rooms.removePerson(message.roomId, socket.data.personId);
+        apps.revokeRoomMedia(message.roomId, socket.data.personId);
         return roomPeopleChanged(message.roomId);
       case "room.set-members-bring-agents":
         return rooms.setMembersBringAgents(message.roomId, message.allowed);
@@ -2832,6 +2893,7 @@ export function startServer(services: HostServices) {
   } satisfies RouteHandlers<typeof DEVICE_ROUTES>);
   const routesForThisMachine = refusingPeople({
     "/auth": authenticate,
+    "/sign-in-codes": { POST: mintSignInCode },
     "/mcp/:conversationId": (request: Bun.BunRequest<"/mcp/:conversationId">) => serveMcp(request, request.params.conversationId),
     "/sessions/:sessionId/messages": { POST: receiveScriptMessage },
     "/sessions/:sessionId/job-waits": { POST: receiveJobWait },

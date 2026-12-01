@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { RELEASES_REPOSITORY } from "../../shared/newer-version.ts";
@@ -57,7 +57,7 @@ export async function installSidecar(path: string, { url, sha256 }: SidecarDownl
   if (got !== sha256) throw new Error(`The peer-to-peer sidecar from ${url} is not the expected one: its SHA-256 is ${got}, not ${sha256}.`);
   const folder = dirname(path);
   mkdirSync(folder, { recursive: true });
-  const partial = `${path}.partial`;
+  const partial = `${path}.${randomBytes(6).toString("hex")}.partial`;
   writeFileSync(partial, bytes);
   chmodSync(partial, 0o755);
   renameSync(partial, path);

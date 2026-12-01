@@ -83,7 +83,7 @@ function commandFor(setting: EditorSetting, file: string, line: number, find: Fi
 const BATCH_FILE_EXTENSIONS = [".cmd", ".bat"];
 
 /** cmd.exe reads these in a batch file's arguments however they are quoted, so a file's name could run a command. */
-const CMD_SPECIAL_CHARACTERS = /[&|<>^%!"]/;
+const CMD_SPECIAL_CHARACTERS = /[&|<>^%!"\r\n]/;
 
 /** What runs to open the file at the line: the program itself, with no shell to read the file's name, and no cmd.exe to read one that could run a command. */
 export function editorCommand(setting: EditorSetting, file: string, line: number, find: FindProgram = onPathOrInstalled, platform: NodeJS.Platform = process.platform): string[] {

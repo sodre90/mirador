@@ -276,7 +276,7 @@ rooms.proxiesPluginsWith({
     if (tool === "app_open") {
       const app = typeof args.app === "string" ? args.app : "app";
       const file = typeof args.file === "string" ? args.file : "";
-      return { title: `Open ${app} on ${file || "a file"}`, detail: file || null, allowanceKey: `brought:app_open:${app}` };
+      return { title: `Open ${app} on ${file || "a file"}`, detail: file || null, allowanceKey: `brought:app_open:${app}:${file}` };
     }
     if (tool === "apply") {
       const app = typeof args.app === "string" ? args.app : "app";
@@ -303,7 +303,10 @@ rooms.proxiesPluginsWith({
   forgetAgent: (roomId, agentId) => apps.forgetBroughtAgent(roomId, agentId),
 });
 rooms.hearPluginsChangedWith((roomId, removed) => {
-  if (removed.length > 0) apps.forgetRoomApps(roomId, removed);
+  if (removed.length > 0) {
+    apps.forgetRoomApps(roomId, removed);
+    apps.revokeRoomMedia(roomId);
+  }
   mcp.toolsChangedForRoom(roomId);
 });
 const sandboxSettingOf = (owner: SandboxOwner) => (owner.kind === "room" ? store.findRoom(owner.id) : store.findWorkspace(owner.id))?.sandbox;

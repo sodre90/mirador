@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
+import { closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   type AppAuthor,
@@ -15,10 +15,11 @@ import {
 import { type Conversation, type Workspace, workingCopyIdOf } from "../../shared/model.ts";
 import type { PermissionPreset } from "../../shared/room-permissions.ts";
 import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
+import { isHeldConfigPath } from "../../shared/sandbox.ts";
 import { toPosix } from "../paths.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import type { Store } from "../store.ts";
-import { isProjectFile, isRepository, projectFiles } from "../working-tree.ts";
+import { isProjectFile, isScannedPath, projectFiles } from "../working-tree.ts";
 import { workingCopyOf } from "../worktrees.ts";
 import { AppMediaGrants } from "./media.ts";
 import { AppProblem, appViewPath, installedApp, messageOf, type AppPlugin } from "./plugins.ts";
@@ -195,7 +196,7 @@ function filedAs(workspace: Workspace, plugin: AppPlugin, path: string): Filed {
   return { path: filedPath, key: `${workspace.id}/${plugin.manifest.name}/${filedPath}` };
 }
 
-/** A file in the workspace, named from it: neither its name nor a link on the way may lead out of the workspace. */
+/** A file in the workspace, named from it: neither its name nor a link on the way may lead out of the workspace, into `.git`, or to a held config file. */
 function fileInWorkspace(workspacePath: string, file: string) {
   const root = resolve(workspacePath);
   const path = resolve(root, file);
@@ -204,7 +205,10 @@ function fileInWorkspace(workspacePath: string, file: string) {
   if (!isInside(root, path) || (leadsTo !== realRoot && !isInside(realRoot, leadsTo))) {
     throw new AppProblem(`${file} is outside the workspace; give a path inside ${root}.`);
   }
-  return { path, file: toPosix(relative(root, path)) };
+  const relativeFile = toPosix(relative(root, path));
+  if (isInGitFolder(relativeFile)) throw new AppFileRefused(403, `${file} is in the repository's .git folder.`);
+  if (isHeldConfigPath(relativeFile)) throw new AppFileRefused(403, `${file} is a protected configuration file and cannot be opened by an app.`);
+  return { path, file: relativeFile };
 }
 
 /** The real folder of a document, and a path in it or below it: links that lead out of the folder are refused, and so is a file that doesn't exist unless `mayBeNew`. */
@@ -562,8 +566,8 @@ export class AppDocuments {
     if (role === "guest" && !("stream" in asked && isMedia(file))) throw new AppFileRefused(403, `A guest sees the document and its media alone, not ${path}.`);
     const fromWorkspace = toPosix(relative(realPathOrNull(opened.workspacePath)!, file));
     if (!(await isProjectFile(opened.workspacePath, fromWorkspace))) throw new AppFileRefused(403, `${path} isn't one of the files the room sees: what git ignores stays the owner's.`);
-    if (isDotenvFile(fromWorkspace) && !(await isRepository(opened.workspacePath))) {
-      throw new AppFileRefused(403, `${path} isn't one of the files the room sees: environment files stay the owner's outside a git repository.`);
+    if (isDotenvFile(fromWorkspace)) {
+      throw new AppFileRefused(403, `${path} isn't one of the files the room sees: environment files stay the owner's.`);
     }
   }
 
@@ -577,15 +581,27 @@ export class AppDocuments {
   }
 
   /** An address on the canvas assets that streams a file for an open document's view, of any size, while the document stays open. */
-  mediaGrant(documentId: string, path: unknown): AppMediaGrant {
-    return this.media.grant(documentId, this.fileForView(documentId, path, Infinity));
+  mediaGrant(documentId: string, path: unknown, roomScope?: { roomId: string; personId: string }): AppMediaGrant {
+    const scope = roomScope ? `room:${roomScope.roomId}:person:${roomScope.personId}` : undefined;
+    return this.media.grant(documentId, this.fileForView(documentId, path, Infinity), scope);
   }
 
-  /** The files of the workspace an open document is in, for its view to show; omits dotenv files for room people outside a git repository. */
+  /** Ends media grants issued to non-owner room callers in `roomId` (optionally for one person alone). */
+  revokeRoomMedia(roomId: string, personId?: string) {
+    if (personId !== undefined) this.media.revokeWhere((scope) => scope === `room:${roomId}:person:${personId}`);
+    else this.media.revokeWhere((scope) => scope.startsWith(`room:${roomId}:person:`));
+  }
+
+  /** Ends every room media grant issued to `personId` across all rooms (e.g. when their devices are revoked). */
+  revokePersonMedia(personId: string) {
+    this.media.revokeWhere((scope) => scope.endsWith(`:person:${personId}`));
+  }
+
+  /** The files of the workspace an open document is in, for its view to show; omits dotenv files for room people. */
   async workspaceFiles(documentId: string, forRoomPerson = false): Promise<AppWorkspaceFiles> {
     const { workspacePath } = this.documentOf(documentId);
     const listed = await projectFiles(workspacePath);
-    if (!forRoomPerson || (await isRepository(workspacePath))) return listed;
+    if (!forRoomPerson) return listed;
     return { ...listed, files: listed.files.filter((file) => !isDotenvFile(file)) };
   }
 
@@ -601,7 +617,13 @@ export class AppDocuments {
   }
 
   /** A file of an open document's workspace, named from it, as it is at a git ref; null when it isn't there at that ref. */
-  gitFileAt(documentId: string, ref: unknown, path: unknown): Promise<ArrayBuffer | null> {
+  gitFileAt(documentId: string, ref: unknown, path: unknown, forRoomPerson = false): Promise<ArrayBuffer | null> {
+    if (forRoomPerson && typeof path === "string") {
+      const normalized = toPosix(path).replace(/^\/+/, "");
+      if (isDotenvFile(normalized) || !isScannedPath(normalized)) {
+        throw new AppFileRefused(403, `${path} isn't one of the files the room sees.`);
+      }
+    }
     return workspaceFileAt(this.documentOf(documentId).workspacePath, ref, path, this.maxFileBytes);
   }
 
@@ -1185,21 +1207,48 @@ export class AppDocuments {
     return change;
   }
 
+  /** Ensures neither the document path nor any existing parent folder became a symlink escaping the workspace. */
+  private assertTargetInsideWorkspace(opened: AppDocument) {
+    const realRoot = realPathOrNull(opened.workspacePath) ?? resolve(opened.workspacePath);
+    const leadsTo = realPathOfExistingPart(opened.path);
+    if (leadsTo !== realRoot && !isInside(realRoot, leadsTo)) {
+      throw new AppProblem(`${opened.file} is outside the workspace.`);
+    }
+    const existing = lstatSync(opened.path, { throwIfNoEntry: false });
+    if (existing?.isSymbolicLink()) throw new AppProblem(`${opened.file} is a symbolic link and cannot be written.`);
+  }
+
+  private async writeTemporaryWithoutFollowing(temporary: string, text: string) {
+    closeSync(openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600));
+    await Bun.write(temporary, text);
+  }
+
   /** Written whole and renamed into place, so neither a reader nor the watcher ever sees half a file. */
   private async write(opened: AppDocument, text: string) {
+    this.assertTargetInsideWorkspace(opened);
     mkdirSync(dirname(opened.path), { recursive: true });
+    this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
-    await Bun.write(temporary, text);
-    await renameWhenFree(temporary, opened.path);
+    await this.writeTemporaryWithoutFollowing(temporary, text);
+    try {
+      this.assertTargetInsideWorkspace(opened);
+      await renameWhenFree(temporary, opened.path);
+    } catch (error) {
+      rmSync(temporary, { force: true });
+      throw error;
+    }
     opened.knownHash = hashOf(text);
   }
 
   /** Makes the document's new file unless one is there by then, made by another conversation or program meanwhile: false then, and nothing is written. */
   private async madeFirst(opened: AppDocument, text: string): Promise<boolean> {
+    this.assertTargetInsideWorkspace(opened);
     mkdirSync(dirname(opened.path), { recursive: true });
+    this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
-    await Bun.write(temporary, text);
+    await this.writeTemporaryWithoutFollowing(temporary, text);
     try {
+      this.assertTargetInsideWorkspace(opened);
       copyFileSync(temporary, opened.path, constants.COPYFILE_EXCL);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;

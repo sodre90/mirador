@@ -354,7 +354,7 @@ unixOnlyTest("a waiting invite's one-time key is let in again after a restart on
   const pins = (await commandsRead(2)).map(({ pin }) => pin);
   const joinSocket = [...listening].find(([, end]) => "inviteKey" in end && end.inviteKey === inviteKey(waitingCode))?.[0];
   expect([...listening.values()].filter((end) => "inviteKey" in end)).toEqual([{ inviteKey: inviteKey(waitingCode) }]);
-  expect(pins).toContainEqual({ key: keyAt.get(waiting.joinAddress)!, address: waiting.joinAddress, socket: joinSocket });
+  expect(pins).toContainEqual({ key: keyAt.get(waiting.joinAddress)!, address: waiting.joinAddress, socket: joinSocket, socket_only: true });
   const over = pins.find((pin) => pin?.address === expiring.joinAddress);
   expect(over?.key).toBe(keyAt.get(expiring.joinAddress)!);
   expect(over?.socket).not.toBe(joinSocket);

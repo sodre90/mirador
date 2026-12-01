@@ -235,6 +235,7 @@ export class SenderAndOverallLimit {
   allowsRequest(end: TunnelEnd | undefined, address: ClientAddress, seatsLeftOf: (inviteKey: string) => number) {
     const sender = senderForLimits(end, address);
     if (end && "inviteKey" in end) return this.perSender.allows(sender, this.mostPerSender * seatsLeftOf(end.inviteKey));
+    if (!end && address.tailscaleUser !== null && !this.perSender.allows(`ip:${address.fromAddress}`)) return false;
     return this.allows(sender);
   }
 }

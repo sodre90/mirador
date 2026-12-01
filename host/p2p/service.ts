@@ -441,7 +441,7 @@ export class PeerToPeer {
     const listener = this.listen(socket, { inviteKey: forInvite });
     const expires = setTimeout(() => this.letJoinKeyGo(forInvite), Math.max(0, expiresAt - this.now()));
     this.joinKeys.set(forInvite, { pinned, socket, admits, listener, expires, admitted: new Map() });
-    this.sidecar.pin({ ...pinned, socket, ...(admits && { admits: true }) });
+    this.sidecar.pin({ ...pinned, socket, socket_only: true, ...(admits && { admits: true }) });
   }
 
   /** Its joining socket closes, any joiner keys admitted through it are unpinned, and the invite's key is over. */

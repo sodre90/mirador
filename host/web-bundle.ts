@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { brotliCompressSync, constants } from "node:zlib";
+import { CANVAS_ASSETS_ORIGIN_HEADER } from "../shared/protocol.ts";
 
 const MIN_COMPRESS_BYTES = 1024;
 const BROTLI_QUALITY = 6;
@@ -153,6 +154,10 @@ export class WebBundle {
       "cache-control": cacheControl,
       etag: asset.etag,
     });
+    // Relayed requests from Mirador (including 0.16.x, which forwards upstream CSP without stripping frame-ancestors) carry CANVAS_ASSETS_ORIGIN_HEADER and attach their own framedOnlyBy policy.
+    if (pathname === "/" && !request.headers.has(CANVAS_ASSETS_ORIGIN_HEADER)) {
+      headers.set("content-security-policy", "frame-ancestors 'none'");
+    }
     if (asset.compressible) headers.set("vary", "accept-encoding");
     if (matchesIfNoneMatch(request.headers.get("if-none-match"), asset.etag)) {
       return new Response(null, { status: 304, headers });

@@ -115,7 +115,14 @@ export interface HostConfig {
 
 function loadOrCreateToken(dataDir: string, fileName: string) {
   const tokenFile = join(dataDir, fileName);
-  if (existsSync(tokenFile)) return readFileSync(tokenFile, "utf8").trim();
+  if (existsSync(tokenFile)) {
+    try {
+      chmodSync(tokenFile, 0o600);
+    } catch {
+      // Best-effort on non-POSIX filesystems.
+    }
+    return readFileSync(tokenFile, "utf8").trim();
+  }
   const token = crypto.randomUUID().replaceAll("-", "");
   writeFileSync(tokenFile, token, { mode: 0o600 });
   return token;

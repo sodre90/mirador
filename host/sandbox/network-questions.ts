@@ -39,7 +39,7 @@ export function heldForSandbox(
   place: string,
   members: SandboxMembers,
 ): Promise<HeldEnd> {
-  if (broughtAgent === null && asked.asker === null) return Promise.resolve("ask-who");
+  if (broughtAgent === null && asked.asker === null) return Promise.resolve(refusal === "closed" ? "ask-who" : "not-asked");
   const asker = askerOf(owner, broughtAgent, asked.asker, members);
   return asker ? questions.held(owner, asker, asked, refusal, place) : Promise.resolve("not-asked");
 }

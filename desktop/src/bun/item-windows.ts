@@ -40,7 +40,7 @@ export class ItemWindows {
     private readonly appOrigin: string,
     private readonly framedOrigins: string[],
     private readonly pageNonce: string,
-    private readonly urlOf: (route: string) => string,
+    private readonly urlOf: (route: string) => Promise<string> | string,
     private readonly onAllClosed: () => void,
     private readonly spellCheckEnabled: () => boolean,
   ) {}
@@ -50,22 +50,24 @@ export class ItemWindows {
   }
 
   openItem(route: ItemWindowRoute, itemTitle: string) {
-    this.open({ name: itemWindowName(route.itemId), route: itemWindowRoute(route), title: itemWindowTitle(itemTitle) });
+    void this.open({ name: itemWindowName(route.itemId), route: itemWindowRoute(route), title: itemWindowTitle(itemTitle) });
   }
 
   openPlugin(plugin: string) {
-    this.open({ name: pluginWindowName(plugin), route: pluginWindowRoute(plugin), title: pluginWindowTitle(plugin) });
+    void this.open({ name: pluginWindowName(plugin), route: pluginWindowRoute(plugin), title: pluginWindowTitle(plugin) });
   }
 
-  private open({ name, route, title }: OwnWindow) {
+  private async open({ name, route, title }: OwnWindow) {
     const opened = this.windows.get(name);
     if (opened) {
       opened.show();
       opened.activate();
       return;
     }
+    const url = await this.urlOf(route);
+    if (this.windows.has(name)) return;
     // sandbox keeps Electrobun's bridge secret out of every frame, including the plugin's canvas frame.
-    const window = new BrowserWindow({ title, url: this.urlOf(route), frame: OWN_WINDOW_FRAME, sandbox: true, spellCheck: this.spellCheckEnabled() });
+    const window = new BrowserWindow({ title, url, frame: OWN_WINDOW_FRAME, sandbox: true, spellCheck: this.spellCheckEnabled() });
     if (process.platform === "win32" && window.ptr !== null) giveWindowIcon(BigInt(window.ptr), join(PATHS.RESOURCES_FOLDER, "app.ico"));
     // The navigationRules constructor option is ignored by Electrobun 2.0.2; only this call takes effect.
     window.webview.setNavigationRules(navigationRules([this.appOrigin, ...this.framedOrigins]));

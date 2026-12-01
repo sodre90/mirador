@@ -53,7 +53,10 @@ export function hostTaskScript({ bun, environment, logPath }: HostScriptSpec) {
  * to the Terminal, as would every program the host runs. conhost splits its arguments and joins them again, dropping
  * the quotes cmd needs around a value with spaces, so the commands are in a script rather than on the command line.
  */
-export const hostTaskArguments = (script: string) => `--headless ${systemProgram("cmd.exe")} /d /c "${script}"`;
+export function hostTaskArguments(script: string) {
+  if (/["\0\r\n]/.test(script)) throw new Error(`The host task script path cannot contain quotes or control characters: ${script}`);
+  return `--headless ${systemProgram("cmd.exe")} /d /c "${script}"`;
+}
 
 const xmlText = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 

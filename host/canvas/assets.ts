@@ -45,9 +45,24 @@ export function resolveAsset(pathname: string): string | null {
   const mount = Object.keys(mounts).find((prefix) => pathname.startsWith(prefix));
   if (!mount) return null;
   const root = mounts[mount]!;
-  const file = resolve(root, decodeURIComponent(pathname.slice(mount.length)));
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname.slice(mount.length));
+  } catch {
+    return null;
+  }
+  const file = resolve(root, decoded);
   return file.startsWith(root + sep) ? file : null;
 }
+
+const isLoopbackOrigin = (origin: string) => {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+};
 
 interface AssetsServing {
   certificate?: { chain: string; key: string } | null;
@@ -77,7 +92,8 @@ export function serveCanvasAssets(port: number, { certificate = null, knownOrigi
       if (pathname === HERE_PATH) return Response.json({ mirador: true }, { headers: corsHeaders });
       if (pathname === CANVAS_SHELL_PATH) {
         const viewingComputersRelay = canvasAssetsOriginOnLoopback(request.headers);
-        const policy = canvasShellPolicy([...new Set([url.origin, ...knownOrigins, ...(viewingComputersRelay ? [viewingComputersRelay] : [])])], shellPolicyAskedFor(url));
+        const trustedRequestOrigin = knownOrigins.length === 0 || knownOrigins.includes(url.origin) || isLoopbackOrigin(url.origin) ? [url.origin] : [];
+        const policy = canvasShellPolicy([...new Set([...trustedRequestOrigin, ...knownOrigins, ...(viewingComputersRelay ? [viewingComputersRelay] : [])])], shellPolicyAskedFor(url));
         return new Response(CANVAS_SHELL_PAGE, { headers: { ...shellHeaders, "Content-Security-Policy": policy } });
       }
       const viewCode = pathname.startsWith("/apps/") ? appViewCode(pathname) : null;

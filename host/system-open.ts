@@ -5,8 +5,8 @@ import { HostProblemError } from "../shared/host-problems.ts";
 
 /** What each system's default action runs rather than shows, beyond what Windows lists in PATHEXT and what is executable elsewhere. */
 const programExtensions = {
-  darwin: [".app", ".command", ".tool", ".terminal", ".workflow", ".action", ".pkg", ".mpkg", ".jar", ".webloc", ".inetloc", ".fileloc", ".pyc"],
-  win32: [".lnk", ".url", ".scr", ".pif", ".msi", ".msp", ".hta", ".cpl", ".reg", ".inf", ".jar", ".appref-ms", ".application", ".scf", ".appx", ".msix", ".appinstaller", ".chm", ".pyc", ".pyz", ".pyzw"],
+  darwin: [".app", ".command", ".tool", ".terminal", ".workflow", ".action", ".pkg", ".mpkg", ".jar", ".webloc", ".inetloc", ".fileloc", ".pyc", ".scpt", ".scptd", ".applescript", ".dmg", ".iso", ".sparseimage", ".sparsebundle", ".mobileconfig", ".prefpane"],
+  win32: [".lnk", ".url", ".scr", ".pif", ".msi", ".msp", ".hta", ".cpl", ".reg", ".inf", ".jar", ".appref-ms", ".application", ".scf", ".appx", ".msix", ".appinstaller", ".chm", ".pyc", ".pyz", ".pyzw", ".vhd", ".vhdx", ".iso", ".diagcab", ".xbap", ".sct", ".wsc"],
   other: [".desktop", ".jar", ".appimage", ".exe", ".scr", ".pif", ".msi", ".msp", ".bat", ".cmd", ".lnk"],
 };
 

@@ -6,11 +6,19 @@ export const autostartEntryPath = (configHome: string, port: number) => join(con
 
 const needsQuoting = /[\s"'\\><~|&;$*?#()`]/;
 
+const ENTRY_LINE_BREAK = /[\0\r\n]/;
+
+function assertSingleEntryLine(text: string) {
+  if (ENTRY_LINE_BREAK.test(text)) throw new Error("Desktop autostart values cannot contain line breaks or null bytes.");
+  return text;
+}
+
 /**
  * One argument of a desktop entry's Exec key: quoted where the spec reserves a character, with `%` doubled so it is
  * no field code, and backslashes doubled once more because the key is a string value whose escapes come first.
  */
 export function execArgument(argument: string) {
+  assertSingleEntryLine(argument);
   const quoted = needsQuoting.test(argument) || argument === "" ? `"${argument.replace(/["`$\\]/g, (character) => `\\${character}`)}"` : argument;
   return quoted.replaceAll("\\", "\\\\").replaceAll("%", "%%");
 }
@@ -22,7 +30,8 @@ export interface AutostartSpec {
 }
 
 export function autostartEntry({ appName, launcherPath, overrides }: AutostartSpec) {
-  const assignments = Object.entries(overrides).map(([name, value]) => `${name}=${value}`);
+  assertSingleEntryLine(appName);
+  const assignments = Object.entries(overrides).map(([name, value]) => `${assertSingleEntryLine(name)}=${assertSingleEntryLine(value)}`);
   const argv = assignments.length > 0 ? ["/usr/bin/env", ...assignments, launcherPath] : [launcherPath];
   return ["[Desktop Entry]", "Type=Application", `Name=${appName}`, `Exec=${argv.map(execArgument).join(" ")}`, "X-GNOME-Autostart-enabled=true", ""].join("\n");
 }

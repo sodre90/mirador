@@ -111,7 +111,7 @@ const TOOL_STATE_FOLDERS = [".beads", ".dolt", ".idea"];
 const SCAN_SKIPS = new Set([".git", "node_modules", ".DS_Store", ...TOOL_STATE_FOLDERS]);
 const isOfficeLockFile = (name: string) => name.startsWith("~$");
 const isScannedName = (name: string) => !SCAN_SKIPS.has(name) && !isOfficeLockFile(name);
-const isScannedPath = (path: string) => path.split("/").every(isScannedName);
+export const isScannedPath = (path: string) => path.split("/").every(isScannedName);
 export const MAX_SCANNED_FILES = 50_000;
 
 /**

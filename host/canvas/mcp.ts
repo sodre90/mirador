@@ -254,11 +254,22 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
    * that works for a room, or runs in a sandbox, runs on an agent process of its own, so its address serves it alone,
    * and no other conversation's address serves one that works for a room.
    */
+  const sharesOpencodeProcess = (callerId: string) => {
+    if (harness !== "opencode") return false;
+    const caller = store?.findConversation(callerId);
+    return (
+      caller !== undefined &&
+      caller.harness === "opencode" &&
+      caller.profileId === conversation?.profileId &&
+      !worksForARoom(caller) &&
+      !runsInASandboxHere(store, callerId)
+    );
+  };
   const callingConversation = async ({ mcpReq }: ServerContext) => {
     const sessionId = mcpReq._meta?.[OPENCODE_SESSION_META];
     const caller = sessionId === undefined ? conversationId : typeof sessionId === "string" ? await conversations.conversationOfSession(sessionId) : undefined;
     if (caller === undefined) throw new Error(CALLER_UNKNOWN);
-    if (caller !== conversationId && (showAndAskAlone || worksForARoomHere(store, caller))) throw new Error(CALLER_ELSEWHERE);
+    if (caller !== conversationId && (showAndAskAlone || !sharesOpencodeProcess(caller))) throw new Error(CALLER_ELSEWHERE);
     return caller;
   };
   everyToolFindingItsCallerFirst(server, callingConversation);

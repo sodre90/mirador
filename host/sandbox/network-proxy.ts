@@ -143,6 +143,7 @@ function placeNamed(authority: string, defaultPort: number | null) {
 
 /** What the request asks for; null where it is no proxy request that can be read. */
 export function askedIn(head: string): Asked | null {
+  if (head.replaceAll("\r\n", "").search(/[\r\n]/) !== -1) return null;
   const [requestLine = "", ...headers] = head.split("\r\n");
   const [, method, target] = REQUEST_LINE.exec(requestLine) ?? [];
   if (!method || !target) return null;
@@ -154,7 +155,17 @@ export function askedIn(head: string): Asked | null {
   const place = authority ? placeNamed(authority, HTTP_PORT) : null;
   if (!place) return null;
   const line = `${method} ${path?.startsWith("/") ? path : `/${path ?? ""}`} HTTP/1.1`;
-  const passedOn = headers.filter((header) => !BETWEEN_HOPS.test(header));
+  const connectionOptions = new Set(
+    headers
+      .flatMap((header) => (/^connection\s*:/i.test(header) ? header.slice(header.indexOf(":") + 1).split(",") : []))
+      .map((name) => name.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const passedOn = headers.filter((header) => {
+    if (BETWEEN_HOPS.test(header)) return false;
+    const colon = header.indexOf(":");
+    return colon === -1 || !connectionOptions.has(header.slice(0, colon).trim().toLowerCase());
+  });
   return { ...place, first: [line, ...passedOn, "Connection: close"].join("\r\n") + HEAD_ENDS, isTunnel: false };
 }
 
@@ -290,9 +301,10 @@ export async function startNetworkProxy(socketPath: string, reachNow: () => Sand
     return dialled.length > 0 ? { dialled } : { refusal: "not-for-it", place: placeToList(addresses) };
   };
 
-  const refusedAs = (client: Socket, refusal: AskableRefusal, place: string | null, end: HeldEnd, network: SandboxNetwork) => {
-    if (place !== null && end === "unanswered") return refused(client, `403 Forbidden: waiting for the owner to allow ${inReasonPhrase(place)}`, waitingText(place));
-    if (place !== null && end === "refused-by-owner") return refused(client, `403 Forbidden: the owner refused ${inReasonPhrase(place)}`, refusedByOwnerText(place));
+  const refusedAs = (client: Socket, refusal: AskableRefusal, place: string | null, askedHost: string, end: HeldEnd, network: SandboxNetwork) => {
+    const shownToVm = refusal === "not-for-it" && !isIP(askedHost) ? askedHost : place;
+    if (shownToVm !== null && end === "unanswered") return refused(client, `403 Forbidden: waiting for the owner to allow ${inReasonPhrase(shownToVm)}`, waitingText(shownToVm));
+    if (shownToVm !== null && end === "refused-by-owner") return refused(client, `403 Forbidden: the owner refused ${inReasonPhrase(shownToVm)}`, refusedByOwnerText(shownToVm));
     refused(client, "403 Forbidden", refusal === "closed" ? CLOSED : NOT_FOR_IT[network]);
   };
 
@@ -314,7 +326,7 @@ export async function startNetworkProxy(socketPath: string, reachNow: () => Sand
       }
       watch.refused(seen, refusal, place);
       if (client.destroyed) return null;
-      refusedAs(client, refusal, place, end, reach.network);
+      refusedAs(client, refusal, place, asked.host, end, reach.network);
       return null;
     }
   };

@@ -140,9 +140,26 @@ const STAYS_IN_WITH_THE_PROVIDER = /^(?:custom|function|advisor_\d+|tool_search_
 /** Fields that have the provider reach other places by themselves: the MCP connector's servers, and Chat Completions' web search. */
 const REACHING_OUT_FIELDS = ["mcp_servers", "web_search_options"];
 
+const EXTERNAL_HTTP_URL = /^https?:\/\//i;
+const URL_SOURCE_KEYS = new Set(["url", "image_url", "file_url"]);
+
+/** True when a message/input payload asks the upstream model provider to fetch an external http(s) URL (e.g. image/document URL blocks). */
+function hasExternalUrlSource(value: unknown, depth = 0): boolean {
+  if (depth > 20 || value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => hasExternalUrlSource(item, depth + 1));
+  const record = value as Record<string, unknown>;
+  for (const [key, field] of Object.entries(record)) {
+    if (URL_SOURCE_KEYS.has(key) && typeof field === "string" && EXTERNAL_HTTP_URL.test(field.trim())) return true;
+    if (hasExternalUrlSource(field, depth + 1)) return true;
+  }
+  return false;
+}
+
 const reachesOut = (body: Record<string, unknown>) =>
   REACHING_OUT_FIELDS.some((field) => field in body) ||
-  (Array.isArray(body.tools) && body.tools.some((tool) => typeof tool?.type === "string" && !STAYS_IN_WITH_THE_PROVIDER.test(tool.type)));
+  (Array.isArray(body.tools) && body.tools.some((tool) => typeof tool?.type === "string" && !STAYS_IN_WITH_THE_PROVIDER.test(tool.type))) ||
+  hasExternalUrlSource(body.messages) ||
+  hasExternalUrlSource(body.input);
 
 /** The request's body, read to its end; null past `mostBytes`. */
 async function bodyWithin(request: Request, mostBytes: number): Promise<string | null> {

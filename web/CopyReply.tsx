@@ -5,6 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { lastMessageEndingAt, replyEndingAt, type ReplyEnd } from "../shared/replies.ts";
 import type { TimelineBlock } from "../shared/timeline.ts";
+import { externalImages, isFromAnotherSite } from "./external-images.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { COPY_OUTCOME_SHOWN_MS } from "./Markdown.tsx";
@@ -16,7 +17,15 @@ export const TimelineNow = createContext<RefObject<TimelineBlock[]>>({ current: 
 function replyHtml(markdown: string) {
   const container = document.createElement("div");
   const root = createRoot(container);
-  flushSync(() => root.render(<Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>));
+  const blockExternal = externalImages.get() === "blocked";
+  const pageOrigin = typeof window === "undefined" ? "" : window.location.origin;
+  const components = blockExternal
+    ? {
+        img: ({ src, alt }: { src?: string; alt?: string }) =>
+          src && isFromAnotherSite(src, pageOrigin) ? <span>{alt || src}</span> : <img src={src} alt={alt} />,
+      }
+    : undefined;
+  flushSync(() => root.render(<Markdown remarkPlugins={[remarkGfm]} components={components}>{markdown}</Markdown>));
   const html = container.innerHTML;
   root.unmount();
   return html;

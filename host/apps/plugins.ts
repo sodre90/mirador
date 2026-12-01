@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, watch } from "node:fs";
+import { existsSync, readdirSync, realpathSync, watch } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
@@ -209,7 +209,10 @@ function insideFolder(folder: string, relativePath: string) {
   const file = resolve(folder, relativePath);
   if (!file.startsWith(resolve(folder) + sep)) throw new HostProblemError({ code: "plugin-file-outside-folder", path: relativePath });
   if (!existsSync(file)) throw new HostProblemError({ code: "plugin-file-missing", path: relativePath });
-  return file;
+  const realFolder = realpathSync(folder);
+  const realFile = realpathSync(file);
+  if (!realFile.startsWith(realFolder + sep)) throw new HostProblemError({ code: "plugin-file-outside-folder", path: relativePath });
+  return realFile;
 }
 
 const exportsOf = (module: Record<string, unknown>) => (typeof module.default === "object" && module.default !== null ? module.default : module) as Record<string, unknown>;

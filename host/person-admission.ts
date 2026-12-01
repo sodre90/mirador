@@ -22,6 +22,8 @@ export interface PersonInRooms {
   roomOfCanvasItem?(itemId: string): string | null;
   /** Whether an app document is currently open under `app` in `roomId`. */
   isAppDocumentInRoom?(documentId: string, roomId: string, app: string): boolean;
+  /** Whether `plugin` is currently enabled in `roomId`. */
+  isPluginEnabledInRoom?(roomId: string, plugin: string): boolean;
 }
 
 const OWNER_ONLY = null;
@@ -232,6 +234,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (typeof workspaceId !== "string" || typeof app !== "string" || typeof key !== "string" || !(typeof value === "string" || value === null)) throw unreadable();
     const role = roleOf(person, workspaceId);
     if (!asksAgentsAs(role)) return IGNORED;
+    if (person.isPluginEnabledInRoom && !person.isPluginEnabledInRoom(workspaceId, app)) return IGNORED;
   },
   "app.run": ({ workspaceId, app, documentId, task }, person) => {
     if (typeof workspaceId !== "string" || typeof app !== "string" || typeof documentId !== "string" || typeof task !== "string") throw unreadable();

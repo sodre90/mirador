@@ -1,6 +1,7 @@
 import { DEFAULT_MORNING_MINUTES, isMorningMinutes, type Reminder } from "../shared/reminders.ts";
 import { CUSTOM_ORDER, isConversationOrder, type ConversationOrder } from "../shared/conversation-order.ts";
 import { isEditorSetting, type EditorSetting } from "../shared/editors.ts";
+import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { isPluginUpdateMode, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
 import type { AvailableCommand, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
@@ -788,6 +789,15 @@ export class Store {
     // mirador invite writes here while the host runs.
     this.db.run("PRAGMA busy_timeout = 5000");
     this.db.transaction(() => this.bringUpToDate()).immediate();
+    if (path !== ":memory:") {
+      for (const file of [path, `${path}-wal`, `${path}-shm`]) {
+        try {
+          if (existsSync(file)) chmodSync(file, 0o600);
+        } catch {
+          // Best-effort POSIX permission hardening; no-op on platforms without chmod semantics.
+        }
+      }
+    }
   }
 
   /** In one transaction, as each commit waits for the disk: a new database's tables, one by one, took seconds on a busy Windows. */
