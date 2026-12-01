@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "mirador-composer-height";
+const RAIL_COMPOSER_HEIGHT_MESSAGE = "mirador:rail-composer-height";
 const listeners = new Set<() => void>();
 
 function readStoredHeight() {
@@ -14,6 +15,8 @@ function readStoredHeight() {
 
 let current = readStoredHeight();
 
+const notify = () => listeners.forEach((listener) => listener());
+
 /** The height the message box was dragged to, in pixels, for every conversation in this browser; null: it fits the text. */
 export function setComposerHeight(height: number | null) {
   current = height === null ? null : Math.round(height);
@@ -21,7 +24,7 @@ export function setComposerHeight(height: number | null) {
     if (current === null) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, String(current));
   } catch {}
-  listeners.forEach((listener) => listener());
+  notify();
 }
 
 const subscribe = (listener: () => void) => {
@@ -30,3 +33,21 @@ const subscribe = (listener: () => void) => {
 };
 
 export const useComposerHeight = () => useSyncExternalStore(subscribe, () => current);
+
+/** Someone else's machine is given the message box height chosen on this computer, which its opaque origin can't store. */
+export function giveComposerHeightToMachine(frame: HTMLIFrameElement | null) {
+  frame?.contentWindow?.postMessage({ type: RAIL_COMPOSER_HEIGHT_MESSAGE, height: current }, "*");
+}
+
+/** A person's page of someone else's machine, shown in their own Mirador, uses the message box height of that one. */
+export function takeComposerHeightFromTheRail() {
+  if (window.parent === window) return;
+  window.addEventListener("message", ({ source, data }: MessageEvent) => {
+    const given = (typeof data === "object" && data !== null ? data : {}) as { type?: unknown; height?: unknown };
+    if (source !== window.parent || given.type !== RAIL_COMPOSER_HEIGHT_MESSAGE) return;
+    if (given.height === null) current = null;
+    else if (typeof given.height === "number" && Number.isFinite(given.height) && given.height > 0) current = Math.round(given.height);
+    else return;
+    notify();
+  });
+}

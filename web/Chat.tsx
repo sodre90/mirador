@@ -1,5 +1,5 @@
 import type { ToolCallContent } from "@agentclientprotocol/sdk/unstable";
-import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent, type RefObject, type SetStateAction, type ToggleEvent } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type RefObject, type SetStateAction, type ToggleEvent } from "react";
 import { modelLabel } from "../shared/claude-models.ts";
 import { hasBegun } from "../shared/conversation-begun.ts";
 import { textsOf } from "../shared/find.ts";
@@ -41,7 +41,8 @@ import type { BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import { MessageImages, PastedImages, useComposerImages } from "./ComposerImages.tsx";
 import { useDroppedFiles } from "./dropped-files.ts";
 import { DictateButton, DictationLines, useDictation } from "./Dictation.tsx";
-import { setComposerHeight, useComposerHeight } from "./composer-height.ts";
+import { ComposerGrip } from "./ComposerGrip.tsx";
+import { useComposerHeight } from "./composer-height.ts";
 import { ConversationTitle } from "./ConversationTitle.tsx";
 import { linesCutShort, useCutShort } from "./cut-short.tsx";
 import { FavouriteStar } from "./FavouriteStar.tsx";
@@ -1924,68 +1925,6 @@ function UsageLimitNotice({ conversationId, wait }: { conversationId: string; wa
         {words.usageLimit.stopWaiting}
       </button>
     </section>
-  );
-}
-
-const MIN_COMPOSER_HEIGHT = 40;
-const MAX_COMPOSER_SHARE_OF_PANE = 0.7;
-const COMPOSER_KEYBOARD_STEP = 24;
-
-/** The message box's top edge: dragging it sets how tall the box is at least; it still grows with longer text. */
-function ComposerGrip({ textarea }: { textarea: RefObject<HTMLTextAreaElement | null> }) {
-  const drag = useRef<{ pointerY: number; height: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    document.body.classList.toggle("resizing", dragging);
-    document.body.classList.toggle("resizing-rows", dragging);
-  }, [dragging]);
-
-  const resizeTo = (height: number) => {
-    const pane = textarea.current?.closest(".composer-area")?.parentElement?.clientHeight ?? window.innerHeight;
-    setComposerHeight(Math.min(Math.max(height, MIN_COMPOSER_HEIGHT), pane * MAX_COMPOSER_SHARE_OF_PANE));
-  };
-
-  const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (!textarea.current) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointerY: event.clientY, height: textarea.current.offsetHeight };
-    setDragging(true);
-  };
-
-  const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (drag.current) resizeTo(drag.current.height + drag.current.pointerY - event.clientY);
-  };
-
-  const stopDrag = (event: PointerEvent<HTMLDivElement>) => {
-    event.currentTarget.releasePointerCapture(event.pointerId);
-    drag.current = null;
-    setDragging(false);
-  };
-
-  const nudge = (event: KeyboardEvent<HTMLDivElement>) => {
-    const direction = ({ ArrowUp: 1, ArrowDown: -1 } as Record<string, number>)[event.key];
-    if (!direction || !textarea.current) return;
-    event.preventDefault();
-    resizeTo(textarea.current.offsetHeight + direction * COMPOSER_KEYBOARD_STEP);
-  };
-
-  return (
-    <div
-      className={`composer-grip ${dragging ? "dragging" : ""}`}
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label={words.composer.heightLabel}
-      tabIndex={0}
-      data-hint={hints.composerGrip}
-      onPointerDown={startDrag}
-      onPointerMove={moveDrag}
-      onPointerUp={stopDrag}
-      onPointerCancel={stopDrag}
-      onDoubleClick={() => setComposerHeight(null)}
-      onKeyDown={nudge}
-    />
   );
 }
 

@@ -13,6 +13,7 @@ import { t } from "./i18n/index.ts";
 import { useMachineColorStyle } from "./machine-colors.ts";
 import { openBroughtWorkIn, placeIn, shownInAnotherMirador, tellTheMachineItIsShown, type OpenBroughtWorkRequest } from "./machine-place.ts";
 import { machineRemovalAsked, removeMachine } from "./machine-removal.ts";
+import { giveComposerHeightToMachine, useComposerHeight } from "./composer-height.ts";
 import { giveMessageBoxToMachine, useFormatBar, useMessageBox } from "./message-box.ts";
 import { NameToJoinWith, useNameToJoinWith, type JoiningPerson } from "./name-to-join.tsx";
 import { pastelVariables } from "./pastels.ts";
@@ -302,10 +303,15 @@ function MachineFrame({
   }, []);
   const messageBox = useMessageBox();
   const formatBar = useFormatBar();
+  const composerHeight = useComposerHeight();
   const giveMessageBox = () => {
     if (machine.asPerson) giveMessageBoxToMachine(frame.current);
   };
+  const giveComposerHeight = () => {
+    if (machine.asPerson) giveComposerHeightToMachine(frame.current);
+  };
   useEffect(giveMessageBox, [messageBox, formatBar]);
+  useEffect(giveComposerHeight, [composerHeight]);
   useEffect(() => {
     if (machine.asPerson) {
       const hearBroughtWork = (event: MessageEvent) => {
@@ -351,6 +357,7 @@ function MachineFrame({
           tellTheMachineItIsShown(frame.current, shown);
           giveThemeToMachine(frame.current);
           giveMessageBox();
+          giveComposerHeight();
         }}
       />
       {shown && !loaded && (

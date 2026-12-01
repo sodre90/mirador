@@ -10991,10 +10991,6 @@ button.link.more-rows {
   min-width: 0;
 }
 
-.side-chat-new-composer {
-  margin: 0 12px 12px;
-}
-
 .side-chat-new-actions {
   display: flex;
   justify-content: flex-end;

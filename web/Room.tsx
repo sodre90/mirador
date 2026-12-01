@@ -65,6 +65,8 @@ import { CanvasPanel, CanvasShown, type WorkspaceApps } from "./Canvas.tsx";
 import { agentMarks, JumpToLatest, MessageWriters, pendingPermissionNeeded, PersonAvatar, PersonName, TimelineOfEvents, Timestamp, usePersonName, usePersonNames, useScrollAnchor, useTurnsReachedOfEvents } from "./Chat.tsx";
 import { NetworkQuestionAnswers, NetworkQuestionWait, TurnsReachedOfTimeline, type SandboxOfConversation } from "./TurnNetworkLine.tsx";
 import { placeText } from "./sandbox-connection-text.ts";
+import { ComposerGrip } from "./ComposerGrip.tsx";
+import { useComposerHeight } from "./composer-height.ts";
 import { connection } from "./connection.ts";
 import { BroughtAgentName, HintedWhenCutShort } from "./cut-short.tsx";
 import { useEarlierHistory } from "./earlier-history.ts";
@@ -490,6 +492,7 @@ function RoomComposer({
   const [gifProblem, setGifProblem] = useState<string | null>(null);
   const [draggingGif, setDraggingGif] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const composerHeight = useComposerHeight();
   const gifButton = useRef<HTMLButtonElement>(null);
   const pickerContainer = useRef<HTMLDivElement>(null);
   const messageBox = useMessageBox();
@@ -588,6 +591,7 @@ function RoomComposer({
   const canSend = (Boolean(text.trim()) || pendingGif !== null) && !tooLong && !uploadingGif;
   return (
     <div className="composer-area room-composer">
+      <ComposerGrip textarea={textarea} />
       {pickerState && (
         <div ref={pickerContainer} className="room-gif-picker-anchor">
           <RoomGifPicker
@@ -622,11 +626,21 @@ function RoomComposer({
       >
         {tagMenu.menu}
         {messageBox === "formatted" ? (
-          <FormattedBox text={text} facade={textarea} placeholder={placeholder} attributes={boxAttributes} onText={typed} onCaret={setCaret} onKeyDown={onKeyDown} />
+          <FormattedBox
+            text={text}
+            facade={textarea}
+            placeholder={placeholder}
+            attributes={boxAttributes}
+            style={composerHeight === null ? undefined : { minHeight: composerHeight }}
+            onText={typed}
+            onCaret={setCaret}
+            onKeyDown={onKeyDown}
+          />
         ) : (
           <textarea
             ref={textarea}
-            rows={2}
+            rows={Math.min(10, Math.max(2, text.split("\n").length))}
+            style={composerHeight === null ? undefined : { minHeight: composerHeight }}
             {...boxAttributes}
             value={text}
             placeholder={placeholder}

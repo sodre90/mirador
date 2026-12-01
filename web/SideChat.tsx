@@ -4,6 +4,8 @@ import { latestReply } from "../shared/replies.ts";
 import { answerForMainChat, keepsModeThroughTurn, quoted, sideChatAccessIsAChoice, sideChatAccessOf, sideChatIsReadOnly } from "../shared/side-chats.ts";
 import type { TimelineBlock } from "../shared/timeline.ts";
 import { focusPane } from "./actions.ts";
+import { ComposerGrip } from "./ComposerGrip.tsx";
+import { useComposerHeight } from "./composer-height.ts";
 import { connection } from "./connection.ts";
 import { useDraft } from "./drafts.ts";
 import { hints } from "./hints.ts";
@@ -204,6 +206,7 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
   const [question, setQuestion] = useDraft(`side-chat-${parent.id}`);
   const [starting, setStarting] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const composerHeight = useComposerHeight();
   const typingAidAttributes = useTypingAidAttributes();
   const { enabled: spellCheck } = useSpellCheck();
   useEffect(() => box.current?.focus(), [quotes.length]);
@@ -241,23 +244,27 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
         ))}
         {quotes.length === 0 && <p className="side-chat-tip">{words.selectToQuote}</p>}
       </div>
-      <div className="composer side-chat-new-composer">
-        <textarea
-          {...typingAidAttributes}
-          spellCheck={spellCheck}
-          ref={box}
-          rows={3}
-          value={question}
-          placeholder={words.askPlaceholder}
-          aria-label={words.askPlaceholder}
-          disabled={starting}
-          onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        <div className="side-chat-new-actions">
-          <button type="button" className="primary" disabled={!canAsk} onClick={ask}>
-            {starting ? words.starting : words.ask}
-          </button>
+      <div className="composer-area">
+        <ComposerGrip textarea={box} />
+        <div className="composer side-chat-new-composer">
+          <textarea
+            {...typingAidAttributes}
+            spellCheck={spellCheck}
+            ref={box}
+            rows={Math.min(10, Math.max(3, question.split("\n").length))}
+            style={composerHeight === null ? undefined : { minHeight: composerHeight }}
+            value={question}
+            placeholder={words.askPlaceholder}
+            aria-label={words.askPlaceholder}
+            disabled={starting}
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          <div className="side-chat-new-actions">
+            <button type="button" className="primary" disabled={!canAsk} onClick={ask}>
+              {starting ? words.starting : words.ask}
+            </button>
+          </div>
         </div>
       </div>
     </>
