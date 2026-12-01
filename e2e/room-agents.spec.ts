@@ -470,8 +470,10 @@ test("a thread opens at its latest, follows the agent's work from there, leaves 
       element.dispatchEvent(new Event("scroll"));
     });
   const followUp = async (text: string) => {
-    const box = thread(page, "Builder").getByRole("textbox", { name: "Follow up with Builder…" });
-    await box.fill(text);
+    const builderThread = thread(page, "Builder");
+    await builderThread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
+    const box = builderThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
+    await box.pressSequentially(text);
     await box.press("Enter");
   };
 

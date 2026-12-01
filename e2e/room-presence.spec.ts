@@ -145,7 +145,7 @@ test("the owner and a person in the room see who of them is here and who writes,
     await frame.locator(".room-timeline .room-entry", { hasText: "Rows are dug" }).getByRole("button", { name: "Open thread" }).click();
     const ownersThread = page.getByRole("complementary", { name: "Thread of Builder" });
     const visitorsThread = frame.getByRole("complementary", { name: "Thread of Builder" });
-    await ownersThread.getByRole("textbox", { name: "Follow up with Builder…" }).fill("And the beans?");
+    await ownersThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" }).fill("And the beans?");
     await expect(visitorsThread.locator(".room-writing")).toHaveText("Ann is writing…");
     await expect(writingLine(frame)).toHaveText("");
     await ownersThread.getByRole("button", { name: "Close thread" }).click();

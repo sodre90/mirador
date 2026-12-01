@@ -448,10 +448,10 @@ const isFollowUp = (message: RoomMessage) => message.threadId !== null && messag
 export const messagesOfThread = (timeline: RoomTimeline, thread: RoomThread) =>
   timeline.messages.filter(({ id, threadId }) => id === thread.messageId || threadId === thread.id);
 
-/** What the thread's agent was asked there: the message that started the thread, follow-ups, and any agent answer that tagged it back. */
+/** What the thread's agent was asked there: the message that started the thread, tagged follow-ups, and any agent answer that tagged it back. */
 export const askedInThread = (timeline: RoomTimeline, thread: RoomThread) =>
   messagesOfThread(timeline, thread).filter(
-    (message) => message.id === thread.messageId || isFollowUp(message) || (thread.profileId !== null && message.tags.includes(thread.profileId)),
+    (message) => message.id === thread.messageId || (thread.profileId !== null && message.tags.includes(thread.profileId)),
   );
 
 /** The first message the thread asked its agent that reached it: one the agent answered there, or the one its turn under way answers. */
@@ -482,8 +482,7 @@ export function unanswered({ messages, threads }: RoomTimeline): WorkPending[] {
     if (message.threadId !== null) {
       const thread = threadsById.get(message.threadId);
       if (!thread) return [];
-      const profileIds = isFollowUp(message) && message.tags.length === 0 && thread.profileId !== null ? [thread.profileId] : message.tags;
-      return profileIds.filter((profileId) => !answered.has(answerKey(message.id, profileId))).map((profileId) => ({ message, thread, profileId }));
+      return message.tags.filter((profileId) => !answered.has(answerKey(message.id, profileId))).map((profileId) => ({ message, thread, profileId }));
     }
     return threads
       .filter((thread): thread is RoomThread & { profileId: string } => thread.messageId === message.id && thread.profileId !== null)

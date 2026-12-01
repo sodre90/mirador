@@ -4340,6 +4340,36 @@ button.subagent-close {
   background: var(--warn-soft);
 }
 
+.room-thread-quick-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.room-thread-quick-tags-label {
+  color: var(--muted);
+  font-size: calc(11.5px * var(--font-scale));
+}
+
+.room-thread-tag-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--accent);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.room-thread-tag-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .brought-task {
   margin: 0 16px 8px;
 }

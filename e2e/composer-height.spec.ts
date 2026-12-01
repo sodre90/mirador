@@ -95,7 +95,7 @@ test("a room's message box and its thread's can be dragged taller or smaller in 
   await entry.getByRole("button", { name: "Open thread" }).click();
 
   const thread = page.getByRole("complementary", { name: `Thread of ${ROOM_AGENT}` });
-  const threadBox = thread.getByRole("textbox", { name: `Follow up with ${ROOM_AGENT}…` });
+  const threadBox = thread.getByRole("textbox", { name: `Reply in thread — tag @${ROOM_AGENT} to ask it…` });
   const threadGrip = thread.getByRole("separator", { name: "Message box height" });
 
   await test.step("plain text boxes in the room and its thread resize together and grow with longer text", async () => {

@@ -722,7 +722,10 @@ describe("a person other than the owner", () => {
     gusPage.send({ type: "room.write", roomId: roomA.id, text: "Gus follows up", tags: [], threadId: miasThread.id });
     await gusPage.waitForError("room-guests-only-write", gusMark);
     miaMark = miaPage.mark;
-    miaPage.send({ type: "room.write", roomId: roomA.id, text: "SAY Mia's follow-up answered", tags: [], threadId: miasThread.id });
+    miaPage.send({ type: "room.write", roomId: roomA.id, text: "plain human reply in thread", tags: [], threadId: miasThread.id });
+    await miaPage.waitFor(roomMessageSaying("plain human reply in thread"), miaMark);
+    miaMark = miaPage.mark;
+    miaPage.send({ type: "room.write", roomId: roomA.id, text: "@Builder SAY Mia's follow-up answered", tags: [profile.id], threadId: miasThread.id });
     await miaPage.waitFor(roomMessageSaying("Mia's follow-up answered"), miaMark);
     await gusPage.waitFor(roomMessageSaying("Mia's follow-up answered"), gusMark);
     expect(JSON.stringify(stanPage.received)).not.toContain(roomA.id);

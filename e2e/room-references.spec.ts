@@ -90,8 +90,9 @@ test("humans and agents link messages and threads with #seq, # picker, click-to-
 
   await test.step("follow-up in thread gets thread framing for the agent, and clicking its #seq from the room re-opens the thread", async () => {
     const threadAside = page.locator("aside.room-thread");
-    const threadComposer = threadAside.getByRole("textbox", { name: "Follow up with Builder…" });
-    await threadComposer.fill("SAY Replied inside thread #2 after #1");
+    await threadAside.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
+    const threadComposer = threadAside.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
+    await threadComposer.pressSequentially("SAY Replied inside thread #2 after #1");
     await threadComposer.press("Enter");
 
     const followUpAnswer = page.locator('.room-timeline .room-entry[data-room-seq="6"]');

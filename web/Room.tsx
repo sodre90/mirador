@@ -1416,12 +1416,7 @@ function ThreadColumn({
   const nextMessageForAgent = (afterIndex: number, profileId: string) =>
     shownHere
       .slice(afterIndex + 1)
-      .find(
-        (other) =>
-          isAnswerOfAgent(other, profileId) ||
-          other.tags.includes(profileId) ||
-          (other.answers === undefined && other.tags.length === 0 && profileId === thread.profileId),
-      );
+      .find((other) => isAnswerOfAgent(other, profileId) || other.tags.includes(profileId));
   const renderAskedAgents = (message: RoomMessage, index: number, askedAgents: string[]) =>
     askedAgents.map((profileId) => {
       const target = agentsById.get(profileId);
@@ -1495,6 +1490,17 @@ function ThreadColumn({
     });
   const heading = agent ? words.thread(agent.name) : words.humanThread;
   const defaultAsked = thread.profileId ? [thread.profileId] : [];
+  const quickTagAgents = useMemo(() => {
+    const ids = new Set<string>();
+    if (thread.profileId) ids.add(thread.profileId);
+    for (const message of shownHere) {
+      if (writtenByAgent(message.author)) ids.add(message.author.profileId);
+      for (const taggedId of message.tags) ids.add(taggedId);
+    }
+    return [...ids]
+      .map((profileId) => agentsToTag.find((candidate) => candidate.profileId === profileId))
+      .filter((candidate): candidate is RoomAgentToTag => candidate !== undefined);
+  }, [thread.profileId, shownHere, agentsToTag]);
   return (
     <aside className="side-chat room-thread" aria-label={heading} onKeyDown={closeOnEscape}>
       <header className="side-chat-header">
@@ -1599,7 +1605,18 @@ function ThreadColumn({
               </div>
             );
           }
-          const askedAgents = message.id === thread.messageId ? defaultAsked : message.tags.length > 0 ? message.tags : defaultAsked;
+          const legacyAnsweredByThreadAgent =
+            agent !== null &&
+            message.tags.length === 0 &&
+            (agent.answering === message.id || shownHere.some(({ answers, author }) => answers === message.id && writtenByAgent(author) && author.profileId === agent.profileId));
+          const askedAgents =
+            message.id === thread.messageId
+              ? defaultAsked
+              : message.tags.length > 0
+                ? message.tags
+                : legacyAnsweredByThreadAgent
+                  ? defaultAsked
+                  : [];
           return (
             <div key={message.id} className="room-thread-turn">
               <RoomEntry
@@ -1628,24 +1645,46 @@ function ThreadColumn({
         you={you}
       />
       {followsUp && (agent !== null || agentsToTag.length > 0) && (
-        <RoomComposer
-          ref={threadComposer}
-          roomId={thread.roomId}
-          owns={owns}
-          gifSearch={gifSearch}
-          placeholder={agent ? words.followUpPlaceholder(agent.name) : words.tagToFollowUpPlaceholder}
-          agents={agentsToTag}
-          people={peopleToTag}
-          referenceCandidates={referenceCandidates}
-          onSend={(text, tags, gif, imageIds) => {
-            writeIn(thread.roomId, text, tags, thread.id, gif, undefined, imageIds);
-            jumpToLatest();
-          }}
-          onOpenGifSettings={onOpenGifSettings}
-          tellWriting={tellWritingIn(thread.roomId, thread.id)}
-        />
+        <>
+          <ThreadQuickTags agents={quickTagAgents} onTag={(target) => threadComposer.current?.tag(target)} />
+          <RoomComposer
+            ref={threadComposer}
+            roomId={thread.roomId}
+            owns={owns}
+            gifSearch={gifSearch}
+            placeholder={agent ? words.followUpPlaceholder(agent.name) : words.tagToFollowUpPlaceholder}
+            agents={agentsToTag}
+            people={peopleToTag}
+            referenceCandidates={referenceCandidates}
+            onSend={(text, tags, gif, imageIds) => {
+              writeIn(thread.roomId, text, tags, thread.id, gif, undefined, imageIds);
+              jumpToLatest();
+            }}
+            onOpenGifSettings={onOpenGifSettings}
+            tellWriting={tellWritingIn(thread.roomId, thread.id)}
+          />
+        </>
       )}
     </aside>
+  );
+}
+
+function ThreadQuickTags({ agents, onTag }: { agents: readonly RoomAgentToTag[]; onTag: (agent: RoomAgentToTag) => void }) {
+  if (agents.length === 0) return null;
+  return (
+    <div className="room-thread-quick-tags" role="group" aria-label={words.quickTagAgents}>
+      <span className="room-thread-quick-tags-label">{words.askAgentLabel}</span>
+      {agents.map((target) => (
+        <button
+          key={target.profileId}
+          type="button"
+          className="room-thread-tag-chip"
+          onClick={() => onTag(target)}
+        >
+          @{target.name}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -1718,6 +1757,17 @@ function HumanThreadColumn({
   const workByTurn = new Map(workingHere.map((work) => [`${work.message.id}:${work.profileId}`, work]));
   const renderedWorkKeys = new Set<string>();
   const activeHumanWork = workingHere.find((work) => work.active || work.waiting) ?? null;
+  const quickTagAgents = useMemo(() => {
+    if (!tagsAgents) return [];
+    const ids = new Set<string>();
+    for (const message of shownHere) {
+      if (writtenByAgent(message.author)) ids.add(message.author.profileId);
+      for (const taggedId of message.tags) ids.add(taggedId);
+    }
+    return [...ids]
+      .map((profileId) => agentsToTag.find((candidate) => candidate.profileId === profileId))
+      .filter((candidate): candidate is RoomAgentToTag => candidate !== undefined);
+  }, [tagsAgents, shownHere, agentsToTag]);
   const { ref: threadTimeline, onScroll, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
   const insertInThreadOrRoom = (token: string) => {
@@ -1897,6 +1947,7 @@ function HumanThreadColumn({
           you={you}
         />
       )}
+      <ThreadQuickTags agents={quickTagAgents} onTag={(target) => threadComposer.current?.tag(target)} />
       <RoomComposer
         ref={threadComposer}
         roomId={roomId}

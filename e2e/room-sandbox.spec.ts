@@ -403,8 +403,9 @@ test("a room agent's connection to a place the sandbox doesn't reach waits for t
   await tag(page, "Sandboxed", "Builder", "SAY Ready to reach out.");
   await page.locator(".room-timeline .room-entry", { has: page.locator(".message.agent", { hasText: "Ready to reach out." }) }).getByRole("button", { name: "Open thread" }).click();
   const thread = page.getByRole("complementary", { name: "Thread of Builder" });
-  const followUp = thread.getByRole("textbox", { name: "Follow up with Builder…" });
-  await followUp.fill("SAY Reaching out now.");
+  await thread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
+  const followUp = thread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
+  await followUp.pressSequentially("SAY Reaching out now.");
   await followUp.press("Enter");
   const turns = thread.locator(".room-thread-turn");
   await expect(turns).toHaveCount(2);

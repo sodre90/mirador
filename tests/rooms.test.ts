@@ -486,14 +486,22 @@ describe("a room", () => {
     expect(posted().at(-1)!.message).toEqual(answers[0]!);
   });
 
-  test("sends a follow-up to its thread's agent, whose answer goes into that thread", () => {
+  test("keeps untagged thread replies as human chat and wakes an agent only when tagged in the thread", () => {
     const { rooms, room, ownerId, sent, posted, answer, conversationOf } = machineWithRooms();
     rooms.write(room.id, ownerId, "@Builder ship it", ["p1"], null);
     const [thread] = posted()[0]!.threads;
     answer(conversationOf("p1"), "Shipped.");
-    const followUp = rooms.write(room.id, ownerId, "and the notes?", [], thread!.id);
+
+    // An untagged reply inside Builder's thread stays plain human chat and never wakes Builder.
+    const humanChat = rooms.write(room.id, ownerId, "looks good to me", [], thread!.id);
+    expect(humanChat.threadId).toBe(thread!.id);
+    expect(sent).toHaveLength(1);
+    expect(unanswered(rooms.timeline(room.id))).toEqual([]);
+
+    // Tagging @Builder in the thread wakes Builder and delivers the follow-up into that thread.
+    const followUp = rooms.write(room.id, ownerId, "@Builder and the notes?", ["p1"], thread!.id);
     expect(sent.map(({ conversationId }) => conversationId)).toEqual([conversationOf("p1"), conversationOf("p1")]);
-    expect(sent[1]!.text).toMatch(/> and the notes\?$/);
+    expect(sent[1]!.text).toMatch(/> @Builder and the notes\?$/);
     expect(sent[1]!.text).not.toContain("Shipped.");
     answer(conversationOf("p1"), "Notes written.");
     expect(posted().at(-1)!.message).toMatchObject({ threadId: thread!.id, answers: followUp.id, text: "Notes written." });
@@ -538,9 +546,10 @@ describe("a room", () => {
     answer(conversationOf("p2"), "All clear.");
     expect(posted().at(-1)!.message).toMatchObject({ threadId: thread!.id, answers: heldForReviewer.id, author: { profileId: "p2" } });
 
-    // Once the thread's original agent is gone, untagged follow-ups fail while tagging a remaining agent still works.
+    // Once the thread's original agent is gone, untagged human chat still works while tagging the removed agent fails.
     store.deleteProfile("p1");
-    expect(() => rooms.write(room.id, ownerId, "untagged", [], thread!.id)).toThrow(HostProblemError);
+    const chatAfterGone = rooms.write(room.id, ownerId, "untagged human note", [], thread!.id);
+    expect(chatAfterGone.threadId).toBe(thread!.id);
     expect(() => rooms.write(room.id, ownerId, "@Builder gone", ["p1"], thread!.id)).toThrow(HostProblemError);
     const afterGone = rooms.write(room.id, ownerId, "@Reviewer still here", ["p2"], thread!.id);
     expect(afterGone.threadId).toBe(thread!.id);
@@ -2082,13 +2091,16 @@ describe("a task a person other than the owner asks of a room's agents", () => {
     expect((await callTool(builder, ROOM_HISTORY_TOOL, {})).text).toContain("rewrite the login");
   });
 
-  test("follows up in a thread as a task too, and starts at once when the room's people's tasks start without asking", () => {
+  test("follows up in a thread as a task when tagged, keeps untagged replies as chat, and starts at once when the room's people's tasks start without asking", () => {
     const { rooms, room, ownerId, sent, posted, conversationOf, answer } = roomWithMia();
     rooms.write(room.id, ownerId, "@Builder build it", ["p1"], null);
     const builder = conversationOf("p1");
     answer(builder, "Built.");
     const [thread] = posted()[0]!.threads;
-    const followUp = rooms.write(room.id, "m1", "and the docs", [], thread!.id);
+    const chat = rooms.write(room.id, "m1", "looks great", [], thread!.id);
+    expect(chat.taskHeld).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    const followUp = rooms.write(room.id, "m1", "@Builder and the docs", ["p1"], thread!.id);
     expect(followUp.taskHeld).toBe("waiting");
     expect(sent).toHaveLength(1);
     rooms.answerTask(room.id, followUp.id, "allow", ownerId);
