@@ -13552,6 +13552,9 @@ button.link.room-reply-in-thread:hover:not(:disabled) {
 
 .room-vote-option button {
   flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 4px 10px;
   border-radius: 6px;
   text-align: left;

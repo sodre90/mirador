@@ -31,12 +31,29 @@ const replacedAt = <T,>(values: T[], index: number, value: T) => values.map((eac
 
 const isGiven = (answer: RoomConfirmedAnswer | null): answer is RoomConfirmedAnswer => answer !== null;
 
-function VoteOption({ label, voters, picked, isAnswer, open, onPick }: { label: string; voters: string[]; picked: boolean; isAnswer: boolean; open: boolean; onPick: () => void }) {
+function VoteOption({
+  label,
+  recommended,
+  voters,
+  picked,
+  isAnswer,
+  open,
+  onPick,
+}: {
+  label: string;
+  recommended?: boolean;
+  voters: string[];
+  picked: boolean;
+  isAnswer: boolean;
+  open: boolean;
+  onPick: () => void;
+}) {
   const names = usePersonNames(voters).join(", ");
   return (
     <li className={["room-vote-option", picked && "picked", isAnswer && "answer"].filter(Boolean).join(" ")}>
       <button type="button" aria-pressed={picked} disabled={!open} onClick={onPick}>
-        {label}
+        <span className="room-vote-option-label">{label}</span>
+        {recommended && <span className="ask-option-recommended">{t.canvas.ask.recommended}</span>}
       </button>
       {voters.length > 0 && (
         <span className="room-vote-voters" role="img" aria-label={words.chosenBy(names)} data-hint={names}>
@@ -93,6 +110,7 @@ function VoteQuestion({
           <VoteOption
             key={optionIndex}
             label={option.label}
+            recommended={option.recommended}
             voters={picksOf(ballots, index, optionIndex).map(({ personId }) => personId)}
             picked={yourPick === optionIndex && noneFits !== true}
             isAnswer={answered === option.label}

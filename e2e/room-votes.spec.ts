@@ -460,4 +460,28 @@ test("an agent that repeats its ask in one turn or duplicates a single question 
     await expect(option(page, stale, "Yes").getByRole("button")).toBeDisabled();
     expect(readFileSync(builderPrompts(), "utf8")).toBe(promptsBefore);
   });
+
+  await test.step("shows the Recommended badge on recommended vote options", async () => {
+    const recQuestion = "Which strategy should we pick?";
+    await writeTagging(
+      memberComposer(page, "Shed"),
+      tagMenu(page),
+      "Bu",
+      "Builder",
+      `CANVAS ask ${JSON.stringify({
+        question: recQuestion,
+        options: [
+          { label: "Pre-load tables", recommended: true },
+          { label: "Load on the day" },
+        ],
+      })}`,
+    );
+    const recCard = vote(page, recQuestion);
+    const items = recCard.locator(".room-vote-option");
+    await expect(items.nth(0).locator(".ask-option-recommended")).toHaveText("Recommended");
+    await expect(items.nth(1).locator(".ask-option-recommended")).toHaveCount(0);
+    await items.nth(0).getByRole("button").click();
+    await recCard.getByRole("button", { name: "Confirm: Pre-load tables" }).click();
+    await expect(recCard.locator(".room-vote-status")).toHaveText("Olivia confirmed: Pre-load tables");
+  });
 });
