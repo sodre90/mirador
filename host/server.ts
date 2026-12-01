@@ -105,6 +105,8 @@ import { MAX_DROPPED_FILE_BYTES, type DroppedFiles } from "./dropped-files.ts";
 import { MAX_IMAGE_BYTES, type ImageStore } from "./images.ts";
 import { MAX_ROOM_GIF_BYTES, type RoomGifService } from "./room-gifs.ts";
 import { isRoomGifId, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
+import type { RoomEmojiStore } from "./room-emojis.ts";
+import { isRoomEmojiId, isRoomEmojiName, MAX_ROOM_CUSTOM_EMOJIS, MAX_ROOM_EMOJI_BYTES, type RoomCustomEmoji } from "../shared/room-emojis.ts";
 import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageEvent, wholeToolOutput } from "./low-data.ts";
 import { localImage } from "./local-images.ts";
 import { FileGrants, grantedFileResponse } from "./shown-files.ts";
@@ -194,6 +196,7 @@ export interface HostServices {
   notifications: SystemNotifications;
   rooms: RoomService;
   roomGifs: RoomGifService;
+  roomEmojis: RoomEmojiStore;
   workspaceSandboxes: WorkspaceSandboxes;
   sandboxImageFiles: SandboxImageFiles;
   sandboxFolders: SandboxFolderService;
@@ -324,6 +327,7 @@ export function startServer(services: HostServices) {
     notifications,
     rooms,
     roomGifs,
+    roomEmojis,
     workspaceSandboxes,
     sandboxImageFiles,
     sandboxFolders,
@@ -1280,6 +1284,55 @@ export function startServer(services: HostServices) {
     } catch {
       return new Response("bad gateway", { status: 502 });
     }
+  }
+
+  async function addRoomEmoji(request: Bun.BunRequest<"/rooms/:roomId/emojis">, server: Bun.Server<SocketData>) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner) return problemResponse({ code: "only-the-owner" }, 403);
+    letUploadTakeItsTime(request, server);
+    if (Number(request.headers.get("content-length") ?? 0) > MAX_ROOM_EMOJI_BYTES) {
+      return problemResponse({ code: "room-emoji-at-most", kilobytes: MAX_ROOM_EMOJI_BYTES / 1024 }, 413);
+    }
+    const { roomId } = request.params;
+    const rawName = (decodedHeader(request.headers.get("x-emoji-name")) ?? "").trim().toLowerCase().replace(/^:+|:+$/g, "");
+    if (!isRoomEmojiName(rawName)) return problemResponse({ code: "room-emoji-invalid-name" }, 400);
+    if (store.listRoomCustomEmojis(roomId).length >= MAX_ROOM_CUSTOM_EMOJIS) {
+      return problemResponse({ code: "room-emoji-limit", most: MAX_ROOM_CUSTOM_EMOJIS }, 400);
+    }
+    if (store.findRoomCustomEmojiByName(roomId, rawName)) {
+      return problemResponse({ code: "room-emoji-name-taken" }, 409);
+    }
+    try {
+      const id = await roomEmojis.save(roomId, new Uint8Array(await request.arrayBuffer()));
+      const emoji: RoomCustomEmoji = { id, name: rawName, createdBy: access.caller.personId, createdAt: Date.now() };
+      store.addRoomCustomEmoji(roomId, emoji);
+      rooms.publishCustomEmojis(roomId);
+      return Response.json({ emoji });
+    } catch (error) {
+      return errorResponse(error, 400);
+    }
+  }
+
+  async function serveRoomEmoji(request: Bun.BunRequest<"/rooms/:roomId/emojis/:emojiId">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    const { roomId, emojiId } = request.params;
+    const file = isRoomEmojiId(emojiId) ? roomEmojis.file(roomId, emojiId) : null;
+    if (!file || !(await file.exists())) return new Response("not found", { status: 404 });
+    return new Response(file, { headers: { "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
+  }
+
+  async function deleteRoomEmoji(request: Bun.BunRequest<"/rooms/:roomId/emojis/:emojiId">) {
+    const access = roomCallerIn(request, request.params.roomId);
+    if (access instanceof Response) return access;
+    if (!access.caller.isOwner) return problemResponse({ code: "only-the-owner" }, 403);
+    const { roomId, emojiId } = request.params;
+    const removed = store.deleteRoomCustomEmoji(roomId, emojiId);
+    if (!removed) return problemResponse({ code: "room-emoji-missing" }, 404);
+    roomEmojis.deleteFile(roomId, emojiId);
+    rooms.publishCustomEmojis(roomId);
+    return Response.json({ ok: true });
   }
 
   /** Why an app's view can't have what it asked for, with the status that says so: a plugin's or Mirador's reason is the view's to show. */
@@ -2752,6 +2805,8 @@ export function startServer(services: HostServices) {
       case "room.write":
         roomPresence.wrote(socket.data.personId, message.roomId);
         return rooms.write(message.roomId, socket.data.personId, message.text, message.tags, message.threadId, message.gif, message.replyToMessageId);
+      case "room.react":
+        return rooms.react(message.roomId, socket.data.personId, message.messageId, message.emoji);
       case "room.writing":
         return roomPresence.signalled(socket.data, message.roomId, message.threadId, message.writing);
       case "room.usage.get":
@@ -2914,6 +2969,8 @@ export function startServer(services: HostServices) {
     "/rooms/:roomId/gifs/:gifId": { GET: serveRoomGif },
     "/rooms/:roomId/gif-search": { GET: searchRoomGifs },
     "/rooms/:roomId/gif-preview/:token": { GET: serveRoomGifPreview },
+    "/rooms/:roomId/emojis": { POST: addRoomEmoji },
+    "/rooms/:roomId/emojis/:emojiId": { GET: serveRoomEmoji, DELETE: deleteRoomEmoji },
     "/mirador-ca.pem": serveAuthority,
     "/mirador-here": here,
     "/tunnel": { POST: registerTunnel },

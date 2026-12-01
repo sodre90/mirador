@@ -44,6 +44,8 @@ export const DEVICE_ROUTES = {
   "/rooms/:roomId/gifs/:gifId": ["GET"],
   "/rooms/:roomId/gif-search": ["GET"],
   "/rooms/:roomId/gif-preview/:token": ["GET"],
+  "/rooms/:roomId/emojis": ["POST"],
+  "/rooms/:roomId/emojis/:emojiId": ["GET", "DELETE"],
   "/mirador-ca.pem": "any",
   "/mirador-here": "any",
   "/tunnel": ["POST"],
@@ -90,6 +92,7 @@ export const OPEN_TO_PEOPLE: ReadonlySet<string> = new Set<Route>([
   "/rooms/:roomId/gifs/:gifId",
   "/rooms/:roomId/gif-search",
   "/rooms/:roomId/gif-preview/:token",
+  "/rooms/:roomId/emojis/:emojiId",
 ]);
 
 /** A person other than the owner opens the page's own socket; every other socket is the owner's. */

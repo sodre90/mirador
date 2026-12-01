@@ -126,6 +126,8 @@ import { inRoomsSandbox } from "./room-workspace/sandbox-place.ts";
 import { onThisComputer, type WorkspacePlace } from "./room-workspace/workspace-place.ts";
 import { isRoomGif, type RoomGif } from "../shared/room-gifs.ts";
 import { cleanGifTitle, type RoomGifStore } from "./room-gifs.ts";
+import { MAX_REACTIONS_PER_MESSAGE_EMOJIS, normalizeReactionEmoji } from "../shared/emojis.ts";
+import type { RoomEmojiStore } from "./room-emojis.ts";
 import type { RoomBroughtTask, Store } from "./store.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 
@@ -346,6 +348,7 @@ export class RoomService implements RoomRules, TurnListener {
   private readonly broughtAsksUnder = new Map<string, Pick<RoomBroughtTask, "roomId" | "agentId" | "letThrough" | "sentAt">>();
   private sandboxes = NO_SANDBOX_CONTROL;
   private roomGifs: Pick<RoomGifStore, "existsSync" | "deleteRoom"> = { existsSync: () => false, deleteRoom: () => {} };
+  private roomEmojis: Pick<RoomEmojiStore, "deleteRoom"> = { deleteRoom: () => {} };
   private readonly workspaceCalls: RoomWorkspaceCalls;
 
   constructor(
@@ -392,6 +395,10 @@ export class RoomService implements RoomRules, TurnListener {
 
   withGifs(gifs: Pick<RoomGifStore, "existsSync" | "deleteRoom">) {
     this.roomGifs = gifs;
+  }
+
+  withEmojis(emojis: Pick<RoomEmojiStore, "deleteRoom">) {
+    this.roomEmojis = emojis;
   }
 
   /** Told of the people a change took out of the last room they were in. */
@@ -742,6 +749,7 @@ export class RoomService implements RoomRules, TurnListener {
     void this.sandboxes.ownerGone(roomSandbox(roomId));
     this.sandboxLeaves(room);
     this.roomGifs.deleteRoom(roomId);
+    this.roomEmojis.deleteRoom(roomId);
     this.store.deleteRoom(roomId);
     this.hub.broadcast({ type: "room.deleted", roomId });
     if (room.people.length === 0) return;
@@ -1689,13 +1697,71 @@ export class RoomService implements RoomRules, TurnListener {
     return { tagged: tagged.map(({ name }) => name), itself, unknown, others: others.map(({ name }) => name) };
   }
 
+  /** Toggles a person's emoji reaction on a message in the room. */
+  react(roomId: string, personId: string, messageId: string, rawEmoji: string) {
+    const room = this.existingRoom(roomId);
+    this.memberRole(room, personId);
+    const message = this.store.findRoomMessage(messageId);
+    if (!message || message.roomId !== roomId) return;
+    const customNames = new Set((room.customEmojis ?? []).map(({ name }) => name));
+    const emoji = normalizeReactionEmoji(rawEmoji, customNames);
+    if (!emoji) throw new HostProblemError({ code: "room-reaction-invalid" });
+    const existing = message.reactions ?? [];
+    const alreadyHasEmoji = existing.some((r) => r.emoji === emoji);
+    if (!alreadyHasEmoji) {
+      const distinctEmojis = new Set(existing.map((r) => r.emoji));
+      if (distinctEmojis.size >= MAX_REACTIONS_PER_MESSAGE_EMOJIS) {
+        throw new HostProblemError({ code: "room-reaction-limit" });
+      }
+    }
+    const { reactions } = this.store.toggleRoomReaction(roomId, messageId, emoji, { personId });
+    this.hub.publishToRoom(roomId, { type: "room.reaction.changed", roomId, messageId, reactions });
+  }
+
+  /** The room_react tool: lets an agent add or remove an emoji reaction on a message it was sent in the room. */
+  reactAsAgent(conversationId: string, seq: number, rawEmoji: string, remove: boolean): { ok: boolean; text: string } | null {
+    const conversation = this.store.findConversation(conversationId);
+    const room = conversation?.roomId ? this.store.findRoom(conversation.roomId) : undefined;
+    if (!conversation || !room || conversation.profileId === null) return null;
+    const seenThrough = this.store.roomSeenThrough(room.id, conversation.profileId);
+    const message = this.store.findRoomMessageBySeq(room.id, seq);
+    if (!message || message.seq > seenThrough || !readByAgentsOf(room, this.store.ownerId())(message)) {
+      return { ok: false, text: `No message #${seq} you were sent exists in the room.` };
+    }
+    const customNames = new Set((room.customEmojis ?? []).map(({ name }) => name));
+    const emoji = normalizeReactionEmoji(rawEmoji, customNames);
+    if (!emoji) {
+      return { ok: false, text: `"${rawEmoji}" is not a valid Unicode emoji or custom emoji of this room.` };
+    }
+    if (!remove) {
+      const existing = message.reactions ?? [];
+      if (!existing.some((r) => r.emoji === emoji)) {
+        const distinctEmojis = new Set(existing.map((r) => r.emoji));
+        if (distinctEmojis.size >= MAX_REACTIONS_PER_MESSAGE_EMOJIS) {
+          return { ok: false, text: `Message #${seq} already has the maximum number of distinct emoji reactions.` };
+        }
+      }
+    }
+    const { changed, reactions } = this.store.setRoomReaction(room.id, message.id, emoji, { profileId: conversation.profileId }, !remove);
+    if (changed) this.hub.publishToRoom(room.id, { type: "room.reaction.changed", roomId: room.id, messageId: message.id, reactions });
+    if (remove) {
+      return { ok: true, text: changed ? `Removed ${emoji} from #${seq}.` : `You had no ${emoji} reaction on #${seq}.` };
+    }
+    return { ok: true, text: changed ? `Reacted to #${seq} with ${emoji}.` : `You already reacted to #${seq} with ${emoji}.` };
+  }
+
+  /** Broadcasts the room's updated custom emojis list to everyone in the room. */
+  publishCustomEmojis(roomId: string) {
+    this.hub.broadcast({ type: "room.emojis.updated", roomId, customEmojis: this.store.listRoomCustomEmojis(roomId) });
+  }
+
   /** The room_history tool: older messages of the room the caller was sent, framed as its catch-ups. Null for a conversation that is no agent's in a room. */
   readBack(conversationId: string, query: RoomHistoryQuery): string | null {
     const conversation = this.store.findConversation(conversationId);
     const room = conversation?.roomId ? this.store.findRoom(conversation.roomId) : undefined;
     if (!conversation || !room || conversation.profileId === null) return null;
     const sent = this.store.listRoomMessagesBetween(room.id, 0, this.store.roomSeenThrough(room.id, conversation.profileId));
-    return roomHistory(sent.filter(readByAgentsOf(room, this.store.ownerId())), query, this.authorOf);
+    return roomHistory(sent.filter(readByAgentsOf(room, this.store.ownerId())), query, this.authorOf, (author) => this.nameOf(author));
   }
 
   private approvalOf(room: Room, profileId: string, conversationId: string, { request, asked: { toolKind, paths }, at }: WaitingPermission, messagesById: Map<string, RoomMessage>): RoomApproval {
@@ -2038,6 +2104,7 @@ export class RoomService implements RoomRules, TurnListener {
       roomName: room.name,
       unseen: unseen.length > 0 ? unseen : [asked],
       authorOf: this.authorOf,
+      reactorNameOf: (author) => this.nameOf(author),
       ...(introduced && { introducedAs: this.nameOf({ profileId }) }),
       otherAgents: this.otherAgentNames(room, profileId),
       attendance: room.agents.some((agent) => agent.profileId === profileId && agent.brought) ? "brought" : "own",

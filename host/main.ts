@@ -48,6 +48,7 @@ import { basicEnvironment } from "../shared/room-agent-setup.ts";
 import { giveEveryWorkspaceAProfile, moveProfilelessOntoProfiles, ProfileService } from "./profiles.ts";
 import { RoomService } from "./rooms.ts";
 import { RoomGifService, RoomGifStore } from "./room-gifs.ts";
+import { RoomEmojiStore } from "./room-emojis.ts";
 import { RoomQuestions } from "./room-questions.ts";
 import { RoomReadingService } from "./room-reading.ts";
 import { applyConfigFile } from "./settings-file/config-file.ts";
@@ -109,6 +110,7 @@ const forgettingDeletedCanvases = setInterval(() => store.forgetExpiredDeletedCa
 const hub = new Hub();
 const images = new ImageStore(join(config.dataDir, "images"));
 const roomGifStore = new RoomGifStore(join(config.dataDir, "room-gifs"));
+const roomEmojiStore = new RoomEmojiStore(join(config.dataDir, "room-emojis"));
 const roomGifs = new RoomGifService(roomGifStore, store, {
   klipyApiUrl: config.klipyApiUrl,
   giphyApiUrl: config.giphyApiUrl,
@@ -226,6 +228,7 @@ const rooms = new RoomService(
   config.canvasAssetsOrigin,
 );
 rooms.withGifs(roomGifStore);
+rooms.withEmojis(roomEmojiStore);
 canvasPlugins.sendsRoomPromptsWith((roomId, personId, profileId, answeringMessageId, text) => void rooms.writeFromPlugin(roomId, personId, profileId, answeringMessageId, text));
 canvasPlugins.approvesHostActionsWith((conversationId, request) => rooms.approveHostAction(conversationId, request));
 conversations.followsRoomRulesOf(rooms);
@@ -556,7 +559,7 @@ hub.whenRunningTurnsCounted((count) => keepAwake.setRunningTurns(count));
 const settingsImport = new SettingsImport({ dataDir: config.dataDir, store, hub, profiles, conversations, workspaceSandboxes, plugins, pluginSettings });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
     console.log(`${edited} changed, so the page is built again`);

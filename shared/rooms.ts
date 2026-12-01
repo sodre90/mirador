@@ -6,6 +6,7 @@ import type { ClaudeSetup, VariablesChosen } from "./room-agent-setup.ts";
 import type { SandboxSetting } from "./sandbox.ts";
 import type { RoomMention } from "./room-mentions.ts";
 import { roomGifCaption, type RoomGif } from "./room-gifs.ts";
+import type { RoomCustomEmoji } from "./room-emojis.ts";
 import { cutWithEllipsis } from "./text-cut.ts";
 import { LINE_BREAKS, oneLine, squareBracketsMadeRound } from "./written-text.ts";
 
@@ -177,6 +178,8 @@ export interface Room {
   sandbox: SandboxSetting;
   /** Installed Mirador plugins enabled for this room, by plugin name; empty by default. */
   plugins: string[];
+  /** Custom image emojis uploaded by the room's owner for everyone in the room to use. */
+  customEmojis?: RoomCustomEmoji[];
   createdAt: number;
 }
 
@@ -237,6 +240,13 @@ export interface RoomWorkspaceEvent {
   decision: RoomWorkspaceDecision;
 }
 
+export interface RoomReaction {
+  /** Unicode emoji (e.g. "👍") or custom room emoji shortcode (e.g. ":partyparrot:"). */
+  emoji: string;
+  author: RoomAuthor;
+  at: number;
+}
+
 export interface RoomMessage {
   id: string;
   roomId: string;
@@ -267,6 +277,8 @@ export interface RoomMessage {
   gif?: RoomGif;
   /** Only on a history entry recording an approver's decision on a brought agent's access to the room's workspace. */
   workspaceEvent?: RoomWorkspaceEvent;
+  /** Emoji reactions added by people and agents in the room, omitted when empty. */
+  reactions?: RoomReaction[];
 }
 
 /** A message's text with its GIF caption appended when it carries one, or the caption alone for a GIF-only message. */
@@ -366,6 +378,7 @@ export interface RoomMessageSentAlong {
 
 export const ROOM_HISTORY_TOOL = "room_history";
 export const ROOM_TAG_TOOL = "room_tag";
+export const ROOM_REACT_TOOL = "room_react";
 
 export const writtenByAgent = (author: RoomAuthor): author is { profileId: string } => "profileId" in author;
 
@@ -606,6 +619,8 @@ export interface FramedAuthor {
 
 export type AuthorOf = (message: RoomMessage) => FramedAuthor;
 
+export type ReactorNameOf = (author: RoomAuthor) => string;
+
 /** A name or title as an agent reads it: on one line, its square brackets made round, so that it can pass for no role Mirador writes. */
 const shownToAgents = (name: string) => oneLine(squareBracketsMadeRound(name));
 
@@ -615,20 +630,33 @@ export const authorLine = ({ role, name }: FramedAuthor) => `[${role}] ${shownTo
 /** Every line of a person's text after `> `, so that none of it can pass for the start of another message or another author. */
 export const quotedLines = (text: string) => text.split(LINE_BREAKS).map((line) => (line ? `> ${line}` : ">"));
 
+function framedReactions(reactions: readonly RoomReaction[] | undefined, reactorNameOf?: ReactorNameOf): string {
+  if (!reactions || reactions.length === 0) return "";
+  const grouped = new Map<string, string[]>();
+  for (const reaction of reactions) {
+    const names = grouped.get(reaction.emoji) ?? [];
+    names.push(shownToAgents(reactorNameOf ? reactorNameOf(reaction.author) : writtenByAgent(reaction.author) ? reaction.author.profileId : reaction.author.personId));
+    grouped.set(reaction.emoji, names);
+  }
+  const summary = [...grouped.entries()].map(([emoji, names]) => `${shownToAgents(emoji)} ${names.join(", ")}`).join("; ");
+  return ` [reactions: ${summary}]`;
+}
+
 /** A message as an agent reads it: a line with its number, its author's role and name, and its time, then its text quoted. */
-export function framedMessage(message: RoomMessage, authorOf: AuthorOf) {
+export function framedMessage(message: RoomMessage, authorOf: AuthorOf, reactorNameOf?: ReactorNameOf) {
   const { seq, at } = message;
-  return [`#${seq} ${authorLine(authorOf(message))}, ${timeOf(at)}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
+  const reactions = framedReactions(message.reactions, reactorNameOf);
+  return [`#${seq} ${authorLine(authorOf(message))}, ${timeOf(at)}${reactions}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
 }
 
 /**
  * Of the messages an agent has not seen, those its catch-up shows it: the latest `ROOM_CATCH_UP_LIMIT` that fit in
  * `ROOM_HISTORY_CHARACTERS` once framed, the last one, which it is asked, whatever its length.
  */
-export function catchUpShown(unseen: RoomMessage[], authorOf: AuthorOf) {
+export function catchUpShown(unseen: RoomMessage[], authorOf: AuthorOf, reactorNameOf?: ReactorNameOf) {
   const latestFirst = unseen.slice(-ROOM_CATCH_UP_LIMIT).toReversed();
   const fitting = takeWhileFitting(
-    latestFirst.map((message) => framedMessage(message, authorOf)),
+    latestFirst.map((message) => framedMessage(message, authorOf, reactorNameOf)),
     ROOM_HISTORY_CHARACTERS,
   );
   return latestFirst.slice(0, fitting.length).toReversed();
@@ -643,7 +671,7 @@ const passingWorkOn: Record<AgentAttendance, string> = {
 };
 
 const sentEachTime: Record<AgentAttendance, string> = {
-  own: `Each time, you are sent only the messages you have not seen yet; the ${ROOM_HISTORY_TOOL} tool reads older ones.`,
+  own: `Each time, you are sent only the messages you have not seen yet; the ${ROOM_HISTORY_TOOL} tool reads older ones, and ${ROOM_REACT_TOOL} lets you react to messages with an emoji.`,
   brought: "Each time, you are sent only the messages you have not seen yet.",
 };
 
@@ -682,6 +710,7 @@ export function catchUpPrompt({
   roomName,
   unseen,
   authorOf,
+  reactorNameOf,
   introducedAs,
   otherAgents,
   attendance = "own",
@@ -689,19 +718,20 @@ export function catchUpPrompt({
   roomName: string;
   unseen: RoomMessage[];
   authorOf: AuthorOf;
+  reactorNameOf?: ReactorNameOf;
   /** The agent's own name, when the prompt introduces it to the room. */
   introducedAs?: string;
   otherAgents: string[];
   attendance?: AgentAttendance;
 }) {
-  const shown = catchUpShown(unseen, authorOf);
+  const shown = catchUpShown(unseen, authorOf, reactorNameOf);
   const leftOut = unseen.length - shown.length;
   const asked = unseen.at(-1)!;
   return [
     ...(introducedAs === undefined ? [] : introduction(roomName, introducedAs, authorOf(asked), otherAgents, attendance)),
     ROOM_MESSAGES_HEADING,
     ...(leftOut > 0 ? [leftOutLine(leftOut, attendance)] : []),
-    ...shown.map((message) => framedMessage(message, authorOf)),
+    ...shown.map((message) => framedMessage(message, authorOf, reactorNameOf)),
   ].join("\n");
 }
 
@@ -759,7 +789,7 @@ const takeWhileFitting = (framed: string[], characters: number) =>
   framed.filter((_, index) => index === 0 || framed.slice(0, index + 1).reduce((total, each) => total + each.length, 0) <= characters);
 
 /** Older messages of the room for an agent that asks: the latest of those it was sent that match, oldest first, framed as its catch-ups are. */
-export function roomHistory(sent: RoomMessage[], { before, beforeTime, search, limit = ROOM_HISTORY_COUNT }: RoomHistoryQuery, authorOf: AuthorOf) {
+export function roomHistory(sent: RoomMessage[], { before, beforeTime, search, limit = ROOM_HISTORY_COUNT }: RoomHistoryQuery, authorOf: AuthorOf, reactorNameOf?: ReactorNameOf) {
   const searched = search?.trim().toLowerCase();
   const matching = sent.filter(
     (message) => (before === undefined || message.seq < before) && (beforeTime === undefined || message.at < beforeTime) && (!searched || roomMessageTextOrGif(message).toLowerCase().includes(searched)),
@@ -767,7 +797,7 @@ export function roomHistory(sent: RoomMessage[], { before, beforeTime, search, l
   if (matching.length === 0) return "No message you were sent in the room matches.";
   const latest = matching.slice(-Math.min(Math.max(limit, 1), ROOM_HISTORY_MOST)).toReversed();
   const shown = takeWhileFitting(
-    latest.map((message) => framedMessage(message, authorOf)),
+    latest.map((message) => framedMessage(message, authorOf, reactorNameOf)),
     ROOM_HISTORY_CHARACTERS,
   );
   const earlier = matching.length - shown.length;

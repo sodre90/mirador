@@ -70,6 +70,8 @@ export type HostProblem =
   | { code: "room-gif-at-most"; megabytes: number }
   | { code: "room-gif-search-failed"; detail: string }
   | { code: "room-gif-fetch-failed"; detail: string }
+  | { code: "room-emoji-at-most"; kilobytes: number }
+  | { code: "room-emoji-limit"; most: number }
   | { code: "workspace-has-rooms"; rooms: string[] }
   | { code: "unknown-workspace"; id: string }
   | { code: "plugin-has-no-setting"; plugin: string; setting: string }

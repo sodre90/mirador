@@ -1,7 +1,8 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { InstalledApp } from "../shared/apps.ts";
 import type { Conversation, Person, Profile, Workspace } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
+import { cleanRoomEmojiName, isRoomEmojiName } from "../shared/room-emojis.ts";
 import { PERMISSION_PRESETS } from "../shared/room-permissions.ts";
 import { ROOM_USAGE_PERIODS, sinceOf, type RoomUsage, type RoomUsagePeriod, type Spend } from "../shared/room-usage.ts";
 import { relativeTimeOf } from "../shared/relative-time.ts";
@@ -16,6 +17,7 @@ import { AgentsTab } from "./RoomAgentsSettings.tsx";
 import { RoomPluginsTab } from "./RoomPluginsSettings.tsx";
 import { PresetChoice } from "./RoomPresetChoice.tsx";
 import { ControlRow, RoomSection, SwitchRow } from "./RoomSection.tsx";
+import { deleteRoomCustomEmoji, roomEmojiAddress, uploadRoomCustomEmoji } from "./room-emojis.ts";
 import { SandboxField } from "./Sandbox.tsx";
 import type { ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { sandboxPageBadges } from "./sandbox-badges.ts";
@@ -138,6 +140,107 @@ function DeleteRoom({ room, onDeleted }: { room: Room; onDeleted: () => void }) 
   );
 }
 
+function CustomEmojisSection({ room }: { room: Room }) {
+  const emojiWords = t.emojis;
+  const [name, setName] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const customEmojis = room.customEmojis ?? [];
+
+  const onFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    setFile(picked);
+    setProblem(null);
+    if (picked && !name.trim()) setName(cleanRoomEmojiName(picked.name));
+  };
+
+  const upload = async () => {
+    if (!file || uploading) return;
+    const normalized = name.trim().toLowerCase().replace(/^:+|:+$/g, "");
+    if (!isRoomEmojiName(normalized)) {
+      setProblem(t.problems.fixed["room-emoji-invalid-name"]);
+      return;
+    }
+    setUploading(true);
+    setProblem(null);
+    try {
+      await uploadRoomCustomEmoji(room.id, normalized, file);
+      setName("");
+      setFile(null);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const remove = async (emojiId: string) => {
+    setProblem(null);
+    try {
+      await deleteRoomCustomEmoji(room.id, emojiId);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return (
+    <RoomSection title={emojiWords.custom}>
+      <p className="room-note">{emojiWords.customHint}</p>
+      <div className="room-custom-emojis-upload">
+        <input
+          type="text"
+          className="emoji-custom-name-input"
+          value={name}
+          placeholder={emojiWords.customNamePlaceholder}
+          aria-label={emojiWords.customNameLabel}
+          onChange={(event) => setName(event.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
+        />
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp,.png,.jpg,.jpeg,.gif,.webp"
+          hidden
+          onChange={onFileSelected}
+        />
+        <button type="button" onClick={() => fileInput.current?.click()}>
+          {file ? file.name : emojiWords.chooseImage}
+        </button>
+        <button type="button" className="primary" disabled={!file || !isRoomEmojiName(name) || uploading} onClick={() => void upload()}>
+          {uploading ? emojiWords.uploading : emojiWords.upload}
+        </button>
+      </div>
+      {problem && (
+        <div className="notice-line" role="alert">
+          {problem}
+        </div>
+      )}
+      {customEmojis.length === 0 ? (
+        <p className="room-note">{emojiWords.noCustomYet}</p>
+      ) : (
+        <ul className="room-custom-emojis-list">
+          {customEmojis.map((emoji) => (
+            <li key={emoji.id} className="room-custom-emoji-row">
+              <img className="inline-custom-emoji" src={roomEmojiAddress(room.id, emoji.id)} alt={`:${emoji.name}:`} />
+              <span className="room-custom-emoji-name">:{emoji.name}:</span>
+              <button
+                type="button"
+                className="link danger"
+                aria-label={emojiWords.deleteCustom(emoji.name)}
+                onClick={() => void remove(emoji.id)}
+              >
+                {words.remove}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </RoomSection>
+  );
+}
+
 /** The room's name, taken on Enter or as the field loses focus, its workspace, and deleting it. */
 function GeneralTab({ room, workspaces, onDeleted }: { room: Room; workspaces: Workspace[]; onDeleted: () => void }) {
   const [name, setName] = useState(room.name);
@@ -176,6 +279,7 @@ function GeneralTab({ room, workspaces, onDeleted }: { room: Room; workspaces: W
           )}
         />
       </ul>
+      <CustomEmojisSection room={room} />
       <ul className="settings-rows">
         <li className="room-control-row">
           <span className="room-row-words">{words.deleteHint}</span>

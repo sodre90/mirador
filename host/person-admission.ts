@@ -13,6 +13,7 @@ import { isRoomApprovalAnswer } from "../shared/room-permissions.ts";
 import { BROUGHT_STEP_DELTA_MOST_CHARACTERS, isBroughtStepKind, isRoomWorkspaceAnswer, workspaceCallIn } from "../shared/room-workspace.ts";
 import { approvesAs, asksAgentsAs, isBroughtAnswerEnd, mayWriteAs, ROOM_MESSAGE_MOST_CHARACTERS, type RoomRole } from "../shared/rooms.ts";
 import { isRoomGif } from "../shared/room-gifs.ts";
+import { MAX_REACTION_EMOJI_LENGTH } from "../shared/emojis.ts";
 
 /** A signed-in person other than the machine's owner, as far as what they send goes: the role they have in each room they are in. */
 export interface PersonInRooms {
@@ -411,6 +412,12 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     }
     const isHuman = replyToMessageId !== undefined || (threadId !== null && (person.isHumanThreadInRoom?.(roomId, threadId) ?? false));
     if (!mayWriteAs(roleOf(person, roomId), tags, threadId, isHuman)) throw new HostProblemError({ code: "room-guests-only-write" });
+  },
+  "room.react": ({ roomId, messageId, emoji }, person) => {
+    if (typeof messageId !== "string" || typeof emoji !== "string" || emoji.length === 0 || emoji.length > MAX_REACTION_EMOJI_LENGTH) {
+      throw unreadable();
+    }
+    void roleOf(person, roomId);
   },
   "room.writing": ({ roomId, threadId, writing }) => {
     if (typeof roomId !== "string" || !isIdOrNone(threadId) || typeof writing !== "boolean") throw unreadable();

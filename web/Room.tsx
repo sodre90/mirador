@@ -46,6 +46,7 @@ import {
   type RoomMessage,
   type RoomMessageSentAlong,
   type RoomPresence,
+  type RoomReaction,
   type RoomRole,
   type RoomTask,
   type RoomTaskApproval,
@@ -81,7 +82,11 @@ import { LayoutToggles } from "./LayoutToggles.tsx";
 import { movedCaretToLineEdge } from "./line-edge-keys.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { askParentToOpenBroughtWork, shownInAnotherMirador } from "./machine-place.ts";
-import { MarkdownText, MentionsOfMessage, SlackMessageText } from "./Markdown.tsx";
+import { MarkdownText, MentionsOfMessage, RoomCustomEmojisContext, SlackMessageText, type RoomCustomEmojisProvided } from "./Markdown.tsx";
+import { customEmojiNameInToken } from "../shared/emojis.ts";
+import { EmojiPicker } from "./EmojiPicker.tsx";
+import { useEmojiShortcodeMenu } from "./EmojiShortcodeMenu.tsx";
+import { roomEmojiAddress } from "./room-emojis.ts";
 import { useMessageBox } from "./message-box.ts";
 import { toolTitlesOfPlugins } from "./plugin-settings.ts";
 import { writersIn, writingLine, WritingSignals } from "./room-writing.ts";
@@ -166,6 +171,88 @@ const entryClasses = (message: RoomMessage, answered: RoomMessage | undefined, a
   return ["timeline-entry", "group-start", "room-entry", ...(harness ? ["written-by-agent", `agent-${harness}`] : []), ...(callsOnYou(message, answered, you) ? ["tags-you"] : [])].join(" ");
 };
 
+function RoomReactions({
+  roomId,
+  reactions,
+  agentsById,
+  you,
+  onToggle,
+  onOpenPicker,
+}: {
+  roomId: string;
+  reactions: RoomReaction[];
+  agentsById: Map<string, RoomAgentShown>;
+  you: string | null;
+  onToggle: (emoji: string) => void;
+  onOpenPicker: () => void;
+}) {
+  const roomEmojis = useContext(RoomCustomEmojisContext);
+  const personIds = useMemo(
+    () => [...new Set(reactions.flatMap(({ author }) => (writtenByAgent(author) ? [] : [author.personId])))],
+    [reactions],
+  );
+  const personNamesList = usePersonNames(personIds);
+  const nameByPersonId = useMemo(() => new Map(personIds.map((id, index) => [id, personNamesList[index] ?? ""])), [personIds, personNamesList]);
+
+  const groups = useMemo(() => {
+    const grouped = new Map<string, { emoji: string; count: number; reactedByYou: boolean; names: string[] }>();
+    for (const reaction of reactions) {
+      const existing = grouped.get(reaction.emoji) ?? { emoji: reaction.emoji, count: 0, reactedByYou: false, names: [] };
+      existing.count += 1;
+      if (writtenByAgent(reaction.author)) {
+        existing.names.push(agentsById.get(reaction.author.profileId)?.name ?? words.agentGone);
+      } else {
+        if (reaction.author.personId === you) {
+          existing.reactedByYou = true;
+          existing.names.push(t.emojis.you);
+        } else {
+          existing.names.push(nameByPersonId.get(reaction.author.personId) || words.nameless);
+        }
+      }
+      grouped.set(reaction.emoji, existing);
+    }
+    return [...grouped.values()];
+  }, [reactions, agentsById, you, nameByPersonId]);
+
+  return (
+    <div className="room-reactions">
+      {groups.map((group) => {
+        const customName = customEmojiNameInToken(group.emoji);
+        const custom = customName !== null ? roomEmojis?.byName.get(customName) : undefined;
+        const tooltip = t.emojis.reactedBy(group.emoji, group.names.join(", "));
+        return (
+          <button
+            key={group.emoji}
+            type="button"
+            className={`room-reaction${group.reactedByYou ? " reacted" : ""}`}
+            aria-pressed={group.reactedByYou}
+            aria-label={tooltip}
+            data-hint={tooltip}
+            data-reaction-emoji={group.emoji}
+            onClick={() => onToggle(group.emoji)}
+          >
+            {custom ? (
+              <img className="room-reaction-custom" src={roomEmojiAddress(roomId, custom.id)} alt={group.emoji} />
+            ) : (
+              <span className="room-reaction-glyph">{group.emoji}</span>
+            )}
+            <span className="room-reaction-count">{group.count}</span>
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        className="room-reaction room-reaction-add"
+        aria-label={t.emojis.reactButtonLabel}
+        data-hint={hints.roomReact}
+        onClick={onOpenPicker}
+      >
+        <LineIcon shape="smilePlus" />
+      </button>
+    </div>
+  );
+}
+
 function RoomEntry({
   message,
   answered,
@@ -186,6 +273,14 @@ function RoomEntry({
   const byAgent = writtenByAgent(message.author);
   const broughtAuthor = writtenByAgent(message.author) ? agentsById.get(message.author.profileId)?.brought : undefined;
   const { you } = useContext(MessageWriters);
+  const roomEmojis = useContext(RoomCustomEmojisContext);
+  const [reacting, setReacting] = useState(false);
+  const reactButton = useRef<HTMLButtonElement>(null);
+  const reactPicker = useRef<HTMLDivElement>(null);
+  useClosing(reacting, [reactButton, reactPicker], () => setReacting(false));
+  const toggleReaction = (emoji: string) => {
+    connection.send({ type: "room.react", roomId: message.roomId, messageId: message.id, emoji });
+  };
   const mentionsRead = useMemo(() => (message.mentions ? { mentions: message.mentions, you } : null), [message.mentions, you]);
   return (
     <div className={entryClasses(message, answered, agentsById, you)} data-room-message={message.id}>
@@ -198,12 +293,39 @@ function RoomEntry({
           {broughtAuthor && <WorkspaceScopePill scope={broughtWorkspaceScope(broughtAuthor)} label={broughtScopeLabel(broughtAuthor)} />}
           {message.authorRole && <span className="room-role-label">{words.roles[message.authorRole]}</span>}
           <Timestamp at={message.at} />
+          <button
+            ref={reactButton}
+            type="button"
+            className={`icon room-react-button${reacting ? " active" : ""}`}
+            aria-label={t.emojis.reactButtonLabel}
+            aria-haspopup="dialog"
+            aria-expanded={reacting}
+            data-hint={hints.roomReact}
+            onClick={() => setReacting((open) => !open)}
+          >
+            <LineIcon shape="smilePlus" />
+          </button>
           {onReplyInThread && (
             <button type="button" className="link room-reply-in-thread" onClick={onReplyInThread}>
               {words.replyInThread}
             </button>
           )}
         </div>
+        {reacting && (
+          <div ref={reactPicker} className="room-react-picker-anchor">
+            <EmojiPicker
+              roomId={message.roomId}
+              customEmojis={roomEmojis?.list}
+              canManageCustom={roomEmojis?.owns ?? false}
+              showQuickBar
+              onPick={(emoji) => {
+                toggleReaction(emoji);
+                setReacting(false);
+              }}
+              onClose={() => setReacting(false)}
+            />
+          </div>
+        )}
         {quoted && (
           <blockquote className="room-quote">
             <span className="room-quote-author">
@@ -233,6 +355,16 @@ function RoomEntry({
         {ending && <div className="notice-line">{ending}</div>}
         {byAgent && message.tags.length > 0 && <div className="room-tags-line">{words.tagged(agentNames(message.tags, agentsById))}</div>}
         {message.tagsDropped && <div className="notice-line room-tags-dropped">{words.tagsDropped(agentNames(message.tagsDropped, agentsById), AGENT_TAGGED_TURNS_AFTER_A_PERSON)}</div>}
+        {message.reactions && message.reactions.length > 0 && (
+          <RoomReactions
+            roomId={message.roomId}
+            reactions={message.reactions}
+            agentsById={agentsById}
+            you={you}
+            onToggle={toggleReaction}
+            onOpenPicker={() => setReacting(true)}
+          />
+        )}
         {children}
       </div>
     </div>
@@ -498,20 +630,25 @@ function RoomComposer({
   const [caret, setCaret] = useState(0);
   const [tagged, setTagged] = useState<RoomAgentShown[]>([]);
   const [pickerState, setPickerState] = useState<{ open: true; initialQuery: string } | null>(null);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [pendingGif, setPendingGif] = useState<RoomGif | null>(null);
   const [uploadingGif, setUploadingGif] = useState(false);
   const [gifProblem, setGifProblem] = useState<string | null>(null);
   const [draggingGif, setDraggingGif] = useState(false);
+  const roomEmojis = useContext(RoomCustomEmojisContext);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const composerHeight = useComposerHeight();
   const gifButton = useRef<HTMLButtonElement>(null);
   const pickerContainer = useRef<HTMLDivElement>(null);
+  const emojiButton = useRef<HTMLButtonElement>(null);
+  const emojiPickerContainer = useRef<HTMLDivElement>(null);
   const messageBox = useMessageBox();
   const typingAidAttributes = useTypingAidAttributes();
   const { enabled: spellCheck } = useSpellCheck();
   const [writingSignals] = useState(() => new WritingSignals(tellWriting));
   useEffect(() => () => writingSignals.stopped(), []);
   useClosing(pickerState !== null, [gifButton, pickerContainer], () => setPickerState(null));
+  useClosing(emojiPickerOpen, [emojiButton, emojiPickerContainer], () => setEmojiPickerOpen(false));
   const write = (next: { text: string; caret: number }, taggedAgent: RoomAgentShown | null) => {
     writingSignals.typed(next.text);
     flushSync(() => {
@@ -525,7 +662,28 @@ function RoomComposer({
   const take = (taken: Taggable) => write(withMention(text, caret, { path: nameToTag(taken), directory: false }), "agent" in taken ? taken.agent : null);
   useImperativeHandle(ref, () => ({ tag: (agent) => write(withTagAtCaret(text, caret, agent.name), agent) }));
   const tagMenu = useTagMenu({ taggable: [...agents.map((agent) => ({ agent })), ...people.map((person) => ({ person }))], text, caret, take });
-  const boxAttributes = { ...typingAidAttributes, spellCheck, ...tagMenu.textareaAttributes };
+  const emojiMenu = useEmojiShortcodeMenu({
+    text,
+    caret,
+    setText: (nextText) => {
+      setText(nextText);
+      writingSignals.typed(nextText);
+    },
+    setCaret,
+    textarea,
+    roomId,
+    customEmojis: roomEmojis?.list,
+  });
+  const insertEmoji = (emoji: string) => {
+    const start = textarea.current?.selectionStart ?? caret;
+    const end = textarea.current?.selectionEnd ?? start;
+    const nextText = text.slice(0, start) + emoji + text.slice(end);
+    const nextCaret = start + emoji.length;
+    setEmojiPickerOpen(false);
+    write({ text: nextText, caret: nextCaret }, null);
+  };
+  const activeMenu = tagMenu.menu ? tagMenu : emojiMenu;
+  const boxAttributes = { ...typingAidAttributes, spellCheck, ...activeMenu.textareaAttributes };
   const length = roomMessageLength(text);
   const tooLong = length > ROOM_MESSAGE_MOST_CHARACTERS;
   const typed = (value: string, caretAfter: number) => {
@@ -594,7 +752,7 @@ function RoomComposer({
     void stageGifFile(gifs[0]!);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (tagMenu.onKeyDown(event) || movedCaretToLineEdge(event.nativeEvent)) return;
+    if (tagMenu.onKeyDown(event) || emojiMenu.onKeyDown(event) || movedCaretToLineEdge(event.nativeEvent)) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !enterSends(event)) return;
     event.preventDefault();
     send();
@@ -603,6 +761,20 @@ function RoomComposer({
   return (
     <div className="composer-area room-composer">
       <ComposerGrip textarea={textarea} />
+      {emojiPickerOpen && (
+        <div ref={emojiPickerContainer} className="emoji-picker-anchor">
+          <EmojiPicker
+            roomId={roomId}
+            customEmojis={roomEmojis?.list}
+            canManageCustom={owns}
+            onPick={insertEmoji}
+            onClose={() => {
+              setEmojiPickerOpen(false);
+              textarea.current?.focus();
+            }}
+          />
+        </div>
+      )}
       {pickerState && (
         <div ref={pickerContainer} className="room-gif-picker-anchor">
           <RoomGifPicker
@@ -635,7 +807,7 @@ function RoomComposer({
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-        {tagMenu.menu}
+        {activeMenu.menu}
         {messageBox === "formatted" ? (
           <FormattedBox
             text={text}
@@ -664,6 +836,21 @@ function RoomComposer({
         <div className="composer-actions">
           {messageBox === "formatted" && <FormatBarToggle />}
           <button
+            ref={emojiButton}
+            type="button"
+            className="icon emoji-button room-emoji-button"
+            aria-label={t.emojis.buttonLabel}
+            aria-haspopup="dialog"
+            aria-expanded={emojiPickerOpen}
+            data-hint={hints.emojiPicker}
+            onClick={() => {
+              setPickerState(null);
+              setEmojiPickerOpen((open) => !open);
+            }}
+          >
+            <LineIcon shape="smile" />
+          </button>
+          <button
             ref={gifButton}
             type="button"
             className="room-gif-button"
@@ -671,7 +858,10 @@ function RoomComposer({
             aria-haspopup="dialog"
             aria-expanded={pickerState !== null}
             data-hint={hints.roomGifPicker}
-            onClick={() => setPickerState((current) => (current ? null : { open: true, initialQuery: "" }))}
+            onClick={() => {
+              setEmojiPickerOpen(false);
+              setPickerState((current) => (current ? null : { open: true, initialQuery: "" }));
+            }}
           >
             {words.gifs.button}
           </button>
@@ -2205,9 +2395,20 @@ export function RoomView({
         onClose={closeSidePanel}
       />
     ) : null;
+  const roomCustomEmojis = useMemo<RoomCustomEmojisProvided>(() => {
+    const list = room.customEmojis ?? [];
+    return {
+      roomId: room.id,
+      list,
+      byName: new Map(list.map((emoji) => [emoji.name, emoji])),
+      owns,
+    };
+  }, [room.id, room.customEmojis, owns]);
   return (
     <MessageWriters.Provider value={messageWriters}>
-      <ConversationWithSide main={main} side={side} />
+      <RoomCustomEmojisContext.Provider value={roomCustomEmojis}>
+        <ConversationWithSide main={main} side={side} />
+      </RoomCustomEmojisContext.Provider>
     </MessageWriters.Provider>
   );
 }

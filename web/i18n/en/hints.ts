@@ -425,6 +425,8 @@ export const hints = {
   gifProvider: "Which GIF library rooms search when you open the GIF picker or run /gif.",
   gifFilter: "Content rating cap for GIF search. Unfiltered includes all ratings rather than Slack's G-only filter.",
   gifApiKey: "Your API key for the chosen GIF provider. Kept on this machine and never shown again; you can also set KLIPY_API_KEY or GIPHY_API_KEY in the host's environment.",
+  emojiPicker: "Insert an emoji (or type :shortcode:)",
+  roomReact: "Add a reaction",
 };
 
 export const waitingHints: Record<WaitingFor, string> = {

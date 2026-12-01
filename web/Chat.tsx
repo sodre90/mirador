@@ -1,4 +1,5 @@
 import type { ToolCallContent } from "@agentclientprotocol/sdk/unstable";
+import { flushSync } from "react-dom";
 import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type RefObject, type SetStateAction, type ToggleEvent } from "react";
 import { modelLabel } from "../shared/claude-models.ts";
 import { hasBegun } from "../shared/conversation-begun.ts";
@@ -79,6 +80,10 @@ import { canFork } from "./actions.ts";
 import { hints, statusHints } from "./hints.ts";
 import { formatNumber, locale, t } from "./i18n/index.ts";
 import { useMentionMenu } from "./MentionMenu.tsx";
+import { useClosing } from "./BarMenu.tsx";
+import { EmojiPicker } from "./EmojiPicker.tsx";
+import { useEmojiShortcodeMenu } from "./EmojiShortcodeMenu.tsx";
+import { LineIcon } from "./LineIcon.tsx";
 import { usePromptHistory } from "./PromptHistory.ts";
 import { revealPlainBoxText } from "./plain-box-reveal.ts";
 import { TemplateFinder, TemplatePicker } from "./PromptTemplates.tsx";
@@ -2062,12 +2067,16 @@ function Composer({
 }) {
   const [text, setText] = useDraft(conversation.id);
   const [pickingTemplate, setPickingTemplate] = useState(false);
+  const [pickingEmoji, setPickingEmoji] = useState(false);
   const [findingTemplate, setFindingTemplate] = useState(false);
   const [fillingTemplate, setFillingTemplate] = useState(false);
   useEffect(() => {
     if (!text) setFillingTemplate(false);
   }, [text]);
   const templatesButton = useRef<HTMLButtonElement>(null);
+  const emojiButton = useRef<HTMLButtonElement>(null);
+  const emojiPickerRef = useRef<HTMLDivElement>(null);
+  useClosing(pickingEmoji, [emojiButton, emojiPickerRef], () => setPickingEmoji(false));
   const busy = isBusy(conversation);
   const [stopStage, setStopStage] = useState<"idle" | "stopping" | "force">("idle");
   const stopTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -2249,7 +2258,21 @@ function Composer({
       stoppedEdit.recalled(recalled);
     },
   });
-  const suggestions = history.showing ? noSuggestions : slashCommands.menu ? slashCommands : mentions;
+  const emojiMenu = useEmojiShortcodeMenu({ text, caret, setText, setCaret, textarea });
+  const insertEmoji = (emoji: string) => {
+    const start = textarea.current?.selectionStart ?? caret;
+    const end = textarea.current?.selectionEnd ?? start;
+    const nextText = text.slice(0, start) + emoji + text.slice(end);
+    const nextCaret = start + emoji.length;
+    flushSync(() => {
+      setText(nextText);
+      setCaret(nextCaret);
+    });
+    setPickingEmoji(false);
+    textarea.current?.focus();
+    textarea.current?.setSelectionRange(nextCaret, nextCaret);
+  };
+  const suggestions = history.showing ? noSuggestions : slashCommands.menu ? slashCommands : mentions.menu ? mentions : emojiMenu;
   const placeholder = busy
     ? stopStage === "force"
       ? words.composer.notResponding
@@ -2372,9 +2395,37 @@ function Composer({
             onClose={closeTemplates}
           />
         )}
+        {pickingEmoji && (
+          <div ref={emojiPickerRef} className="emoji-picker-anchor">
+            <EmojiPicker
+              onPick={insertEmoji}
+              onClose={() => {
+                setPickingEmoji(false);
+                textarea.current?.focus();
+              }}
+            />
+          </div>
+        )}
         <div className="composer-actions">
           {messageBox === "formatted" && <FormatBarToggle />}
           <DictateButton dictation={dictation} />
+          {command === null && (
+            <button
+              ref={emojiButton}
+              type="button"
+              className="icon emoji-button"
+              aria-label={t.emojis.buttonLabel}
+              aria-haspopup="dialog"
+              aria-expanded={pickingEmoji}
+              data-hint={hints.emojiPicker}
+              onClick={() => {
+                setPickingTemplate(false);
+                setPickingEmoji((open) => !open);
+              }}
+            >
+              <LineIcon shape="smile" />
+            </button>
+          )}
           {command === null && (
             <button
               ref={templatesButton}
@@ -2384,7 +2435,10 @@ function Composer({
               aria-expanded={pickingTemplate}
               data-hint={hints.promptTemplates}
               data-shortcut={shortcutKeys().templates}
-              onClick={() => setPickingTemplate((open) => !open)}
+              onClick={() => {
+                setPickingEmoji(false);
+                setPickingTemplate((open) => !open);
+              }}
             >
               {words.composer.templates}
             </button>

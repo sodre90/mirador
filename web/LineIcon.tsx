@@ -121,6 +121,23 @@ const lineIconShapes = {
       <path d="M4 6.5v6.25a.75.75 0 0 0 .75.75h6.5a.75.75 0 0 0 .75-.75V6.5" />
     </>
   ),
+  smile: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <circle cx="5.85" cy="6.6" r=".6" fill="currentColor" stroke="none" />
+      <circle cx="10.15" cy="6.6" r=".6" fill="currentColor" stroke="none" />
+      <path d="M5.5 9.6a3 3 0 0 0 5 0" />
+    </>
+  ),
+  smilePlus: (
+    <>
+      <path d="M13.5 9.5A5.75 5.75 0 1 1 8 2.25" />
+      <circle cx="6" cy="6.8" r=".6" fill="currentColor" stroke="none" />
+      <circle cx="9.8" cy="6.8" r=".6" fill="currentColor" stroke="none" />
+      <path d="M5.6 9.7a2.8 2.8 0 0 0 4.6 0" />
+      <path d="M12.25 1.75v4M10.25 3.75h4" />
+    </>
+  ),
 };
 
 export type LineIconShape = keyof typeof lineIconShapes;

@@ -10,6 +10,9 @@ import { fileLinkPath, looksLikeFilePath } from "../shared/file-paths.ts";
 import { highlightCode } from "./highlight.ts";
 import { blocksOfMessage, linesOfInlines, type Block, type Inline, type LineInline, type Mark } from "../shared/slack-markdown.ts";
 import { textAroundMentions, type RoomMention } from "../shared/room-mentions.ts";
+import { splitCustomEmojiTokens } from "../shared/emojis.ts";
+import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
+import { roomEmojiAddress } from "./room-emojis.ts";
 
 /** How long a Copy button says it copied, or couldn't. */
 export const COPY_OUTCOME_SHOWN_MS = 1_500;
@@ -30,13 +33,45 @@ export interface MentionsRead {
 
 export const MentionsOfMessage = createContext<MentionsRead | null>(null);
 
+/** Custom uploaded emojis of the room being rendered, available to messages, reactions, and composers inside it. */
+export interface RoomCustomEmojisProvided {
+  roomId: string;
+  byName: ReadonlyMap<string, RoomCustomEmoji>;
+  list: readonly RoomCustomEmoji[];
+  owns: boolean;
+}
+
+export const RoomCustomEmojisContext = createContext<RoomCustomEmojisProvided | null>(null);
+
 const mentionClasses = (mention: RoomMention, you: string | null) => ["room-mention", ...(mention.personId === you ? ["you"] : [])];
+
+function TextWithCustomEmojis({ text }: { text: string }) {
+  const roomEmojis = useContext(RoomCustomEmojisContext);
+  if (!roomEmojis || roomEmojis.byName.size === 0) return text;
+  const pieces = splitCustomEmojiTokens(text, roomEmojis.byName);
+  if (pieces.length === 1 && pieces[0]!.kind === "text") return text;
+  return pieces.map((piece, index) =>
+    piece.kind === "emoji" ? (
+      <img
+        key={index}
+        className="inline-custom-emoji"
+        src={roomEmojiAddress(roomEmojis.roomId, piece.emoji.id)}
+        alt={`:${piece.emoji.name}:`}
+        title={`:${piece.emoji.name}:`}
+      />
+    ) : (
+      <Fragment key={index}>{piece.text}</Fragment>
+    ),
+  );
+}
 
 function TextWithMentions({ text }: { text: string }) {
   const read = useContext(MentionsOfMessage);
   const pieces = useMemo(() => textAroundMentions(text, read?.mentions ?? []), [text, read?.mentions]);
   return pieces.map(({ text: piece, mention }, index) => (
-    <Fragment key={index}>{mention ? <span className={mentionClasses(mention, read?.you ?? null).join(" ")}>{piece}</span> : piece}</Fragment>
+    <Fragment key={index}>
+      {mention ? <span className={mentionClasses(mention, read?.you ?? null).join(" ")}>{piece}</span> : <TextWithCustomEmojis text={piece} />}
+    </Fragment>
   ));
 }
 
@@ -59,6 +94,38 @@ const remarkMentions =
         return textAroundMentions(node.value, mentions).map(({ text, mention }) =>
           mention ? { type: "roomMention", data: { hName: "span", hProperties: { className: mentionClasses(mention, you) } }, children: [{ type: "text", value: text }] } : { type: "text", value: text },
         );
+      if (node.children && !KEPT_WHOLE.has(node.type)) node.children = node.children.flatMap(split);
+      return [node];
+    };
+    split(tree);
+  };
+
+/** Turns `:custom_name:` tokens in an agent's markdown answer into inline custom emoji images, leaving links and code alone. */
+const remarkCustomEmojis =
+  (roomEmojis: RoomCustomEmojisProvided) =>
+  () =>
+  (tree: MarkdownNode) => {
+    const split = (node: MarkdownNode): MarkdownNode[] => {
+      if (node.type === "text" && node.value) {
+        const pieces = splitCustomEmojiTokens(node.value, roomEmojis.byName);
+        if (pieces.length === 1 && pieces[0]!.kind === "text") return [node];
+        return pieces.map((piece) =>
+          piece.kind === "emoji"
+            ? {
+                type: "customEmoji",
+                data: {
+                  hName: "img",
+                  hProperties: {
+                    className: ["inline-custom-emoji"],
+                    src: roomEmojiAddress(roomEmojis.roomId, piece.emoji.id),
+                    alt: `:${piece.emoji.name}:`,
+                    title: `:${piece.emoji.name}:`,
+                  },
+                },
+              }
+            : { type: "text", value: piece.text },
+        );
+      }
       if (node.children && !KEPT_WHOLE.has(node.type)) node.children = node.children.flatMap(split);
       return [node];
     };
@@ -208,7 +275,15 @@ function useThrottledText(text: string) {
 /** Parsing is the costly part, so a re-render with the same text reuses the last result. */
 const RenderedMarkdown = memo(function RenderedMarkdown({ text }: { text: string }) {
   const read = useContext(MentionsOfMessage);
-  const remarkPlugins = useMemo(() => (read && read.mentions.length > 0 ? [remarkGfm, remarkMentions(read)] : [remarkGfm]), [read]);
+  const roomEmojis = useContext(RoomCustomEmojisContext);
+  const remarkPlugins = useMemo(
+    () => [
+      remarkGfm,
+      ...(read && read.mentions.length > 0 ? [remarkMentions(read)] : []),
+      ...(roomEmojis && roomEmojis.byName.size > 0 ? [remarkCustomEmojis(roomEmojis)] : []),
+    ],
+    [read, roomEmojis],
+  );
   return (
     <Markdown remarkPlugins={remarkPlugins} components={markdownComponents} urlTransform={keepingLocalPaths}>
       {text}

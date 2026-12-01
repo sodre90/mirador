@@ -44,6 +44,7 @@ import {
   ROOM_HISTORY_TOOL,
   ROOM_MESSAGE_MOST_CHARACTERS,
   ROOM_MESSAGES_HEADING,
+  ROOM_REACT_TOOL,
   ROOM_TAG_TOOL,
   reachedAmong,
   roomMessageAnswered,
@@ -1723,9 +1724,9 @@ describe("what a room's agents read without asking", () => {
 });
 
 describe("a room conversation's canvas tools", () => {
-  const ROOM_TOOLS = ["show", "ask", ROOM_HISTORY_TOOL, ROOM_TAG_TOOL];
+  const ROOM_TOOLS = ["show", "ask", ROOM_HISTORY_TOOL, ROOM_TAG_TOOL, ROOM_REACT_TOOL];
 
-  test("are show, ask and the room's own two, and the server's instructions name no other", async () => {
+  test("are show, ask and the room's own tools, and the server's instructions name no other", async () => {
     const { rooms, room, ownerId, toolNames, instructionsOf, conversationOf } = machineWithRooms();
     rooms.write(room.id, ownerId, "@Builder go", ["p1"], null);
     expect(await toolNames(conversationOf("p1"))).toEqual(ROOM_TOOLS);

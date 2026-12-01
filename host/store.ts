@@ -43,8 +43,9 @@ import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen }
 import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxPluginsIn, sandboxSettingIn, workspaceSandbox, type SandboxFolder, type SandboxKind, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import type { SandboxConnection } from "../shared/sandbox-network.ts";
 import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
-import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomRole, type RoomThread, type RoomWorkspaceEvent, type TaskHeld } from "../shared/rooms.ts";
+import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthor, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomReaction, type RoomRole, type RoomThread, type RoomWorkspaceEvent, type TaskHeld } from "../shared/rooms.ts";
 import { isGifContentFilter, isGifProvider, type GifContentFilter, type GifProvider, type GifSearchSettingsRequest, type RecentRoomGif, type RoomGif } from "../shared/room-gifs.ts";
+import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
 import { BROUGHT_STEP_MOST_CHARACTERS, MOST_BROUGHT_STEPS_KEPT, MOST_WORKSPACE_CALLS_KEPT, type BroughtStepKind, type RoomBroughtStep, type RoomWorkspaceAccess, type RoomWorkspaceCall } from "../shared/room-workspace.ts";
 import type { RoomMention } from "../shared/room-mentions.ts";
@@ -153,6 +154,22 @@ const schema = `
   CREATE TABLE IF NOT EXISTS room_messages (
     id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, seq INTEGER NOT NULL, at INTEGER NOT NULL,
     person_id TEXT, profile_id TEXT, text TEXT NOT NULL, tags TEXT NOT NULL, thread_id TEXT, answers TEXT, ended TEXT, UNIQUE (room_id, seq));
+  CREATE TABLE IF NOT EXISTS room_message_reactions (
+    room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL REFERENCES room_messages(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL,
+    person_id TEXT NOT NULL DEFAULT '',
+    profile_id TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, emoji, person_id, profile_id));
+  CREATE INDEX IF NOT EXISTS room_message_reactions_by_room ON room_message_reactions (room_id, message_id);
+  CREATE TABLE IF NOT EXISTS room_custom_emojis (
+    id TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE (room_id, name));
   CREATE TABLE IF NOT EXISTS room_threads (
     id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, message_id TEXT NOT NULL, profile_id TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS room_answer_tags (
@@ -1563,6 +1580,7 @@ export class Store {
       .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace FROM room_agents WHERE room_id = ? ORDER BY rowid")
       .all(id) as RoomAgentRow[];
     const people = this.db.query("SELECT person_id, role, name_clash FROM room_people WHERE room_id = ? ORDER BY rowid").all(id) as RoomPersonRow[];
+    const customEmojis = this.listRoomCustomEmojis(id);
     return {
       id,
       name,
@@ -1586,6 +1604,7 @@ export class Store {
       broughtAgentsFollowPermissions: brought_agents_follow_permissions === 1,
       sandbox: sandboxSettingIn(JSON.parse(sandbox)),
       plugins: roomPluginsIn(JSON.parse(plugins)),
+      ...(customEmojis.length > 0 && { customEmojis }),
       createdAt: created_at,
     };
   }
@@ -2208,18 +2227,152 @@ export class Store {
   }
 
   listRoomMessages(roomId: string): RoomMessage[] {
-    return (this.db.query("SELECT * FROM room_messages WHERE room_id = ? ORDER BY seq").all(roomId) as RoomMessageRow[]).map(toRoomMessage);
+    const messages = (this.db.query("SELECT * FROM room_messages WHERE room_id = ? ORDER BY seq").all(roomId) as RoomMessageRow[]).map(toRoomMessage);
+    return this.withRoomMessageReactions(roomId, messages);
   }
 
   /** The room's messages after the one at `afterSeq`, through the one at `throughSeq`. */
   listRoomMessagesBetween(roomId: string, afterSeq: number, throughSeq: number): RoomMessage[] {
     const rows = this.db.query("SELECT * FROM room_messages WHERE room_id = ? AND seq > ? AND seq <= ? ORDER BY seq").all(roomId, afterSeq, throughSeq) as RoomMessageRow[];
-    return rows.map(toRoomMessage);
+    return this.withRoomMessageReactions(roomId, rows.map(toRoomMessage));
   }
 
   findRoomMessage(id: string): RoomMessage | undefined {
     const row = this.db.query("SELECT * FROM room_messages WHERE id = ?").get(id) as RoomMessageRow | null;
-    return row ? toRoomMessage(row) : undefined;
+    if (!row) return undefined;
+    const message = toRoomMessage(row);
+    const reactions = this.listRoomMessageReactions(id);
+    return reactions.length > 0 ? { ...message, reactions } : message;
+  }
+
+  findRoomMessageBySeq(roomId: string, seq: number): RoomMessage | undefined {
+    const row = this.db.query("SELECT * FROM room_messages WHERE room_id = ? AND seq = ?").get(roomId, seq) as RoomMessageRow | null;
+    if (!row) return undefined;
+    const message = toRoomMessage(row);
+    const reactions = this.listRoomMessageReactions(message.id);
+    return reactions.length > 0 ? { ...message, reactions } : message;
+  }
+
+  private withRoomMessageReactions(roomId: string, messages: RoomMessage[]): RoomMessage[] {
+    if (messages.length === 0) return messages;
+    const rows = this.db
+      .query<{ message_id: string; emoji: string; person_id: string; profile_id: string; at: number }, [string]>(
+        "SELECT message_id, emoji, person_id, profile_id, at FROM room_message_reactions WHERE room_id = ? ORDER BY at, rowid",
+      )
+      .all(roomId);
+    if (rows.length === 0) return messages;
+    const byMessage = new Map<string, RoomReaction[]>();
+    for (const row of rows) {
+      const list = byMessage.get(row.message_id) ?? [];
+      list.push({
+        emoji: row.emoji,
+        author: row.profile_id ? { profileId: row.profile_id } : { personId: row.person_id },
+        at: row.at,
+      });
+      byMessage.set(row.message_id, list);
+    }
+    return messages.map((message) => {
+      const reactions = byMessage.get(message.id);
+      return reactions && reactions.length > 0 ? { ...message, reactions } : message;
+    });
+  }
+
+  listRoomMessageReactions(messageId: string): RoomReaction[] {
+    const rows = this.db
+      .query<{ emoji: string; person_id: string; profile_id: string; at: number }, [string]>(
+        "SELECT emoji, person_id, profile_id, at FROM room_message_reactions WHERE message_id = ? ORDER BY at, rowid",
+      )
+      .all(messageId);
+    return rows.map((row) => ({
+      emoji: row.emoji,
+      author: row.profile_id ? { profileId: row.profile_id } : { personId: row.person_id },
+      at: row.at,
+    }));
+  }
+
+  toggleRoomReaction(roomId: string, messageId: string, emoji: string, author: RoomAuthor, at = Date.now()): { added: boolean; reactions: RoomReaction[] } {
+    const personId = writtenByAgent(author) ? "" : author.personId;
+    const profileId = writtenByAgent(author) ? author.profileId : "";
+    let added = false;
+    this.inOneTransaction(() => {
+      const deleted = this.db
+        .query("DELETE FROM room_message_reactions WHERE message_id = ? AND emoji = ? AND person_id = ? AND profile_id = ?")
+        .run(messageId, emoji, personId, profileId);
+      if (deleted.changes === 0) {
+        this.db
+          .query("INSERT INTO room_message_reactions (room_id, message_id, emoji, person_id, profile_id, at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(roomId, messageId, emoji, personId, profileId, at);
+        added = true;
+      }
+    });
+    return { added, reactions: this.listRoomMessageReactions(messageId) };
+  }
+
+  setRoomReaction(roomId: string, messageId: string, emoji: string, author: RoomAuthor, present: boolean, at = Date.now()): { changed: boolean; reactions: RoomReaction[] } {
+    const personId = writtenByAgent(author) ? "" : author.personId;
+    const profileId = writtenByAgent(author) ? author.profileId : "";
+    let changed = false;
+    this.inOneTransaction(() => {
+      if (present) {
+        const result = this.db
+          .query("INSERT OR IGNORE INTO room_message_reactions (room_id, message_id, emoji, person_id, profile_id, at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(roomId, messageId, emoji, personId, profileId, at);
+        changed = result.changes > 0;
+      } else {
+        const result = this.db
+          .query("DELETE FROM room_message_reactions WHERE message_id = ? AND emoji = ? AND person_id = ? AND profile_id = ?")
+          .run(messageId, emoji, personId, profileId);
+        changed = result.changes > 0;
+      }
+    });
+    return { changed, reactions: this.listRoomMessageReactions(messageId) };
+  }
+
+  listRoomCustomEmojis(roomId: string): RoomCustomEmoji[] {
+    const rows = this.db
+      .query<{ id: string; name: string; created_by: string | null; created_at: number }, [string]>(
+        "SELECT id, name, created_by, created_at FROM room_custom_emojis WHERE room_id = ? ORDER BY name COLLATE NOCASE",
+      )
+      .all(roomId);
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      ...(row.created_by ? { createdBy: row.created_by } : {}),
+      createdAt: row.created_at,
+    }));
+  }
+
+  findRoomCustomEmoji(roomId: string, emojiId: string): RoomCustomEmoji | undefined {
+    const row = this.db
+      .query<{ id: string; name: string; created_by: string | null; created_at: number }, [string, string]>(
+        "SELECT id, name, created_by, created_at FROM room_custom_emojis WHERE room_id = ? AND id = ?",
+      )
+      .get(roomId, emojiId);
+    if (!row) return undefined;
+    return { id: row.id, name: row.name, ...(row.created_by ? { createdBy: row.created_by } : {}), createdAt: row.created_at };
+  }
+
+  findRoomCustomEmojiByName(roomId: string, name: string): RoomCustomEmoji | undefined {
+    const row = this.db
+      .query<{ id: string; name: string; created_by: string | null; created_at: number }, [string, string]>(
+        "SELECT id, name, created_by, created_at FROM room_custom_emojis WHERE room_id = ? AND name = ?",
+      )
+      .get(roomId, name);
+    if (!row) return undefined;
+    return { id: row.id, name: row.name, ...(row.created_by ? { createdBy: row.created_by } : {}), createdAt: row.created_at };
+  }
+
+  addRoomCustomEmoji(roomId: string, emoji: RoomCustomEmoji) {
+    this.db
+      .query("INSERT INTO room_custom_emojis (id, room_id, name, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(emoji.id, roomId, emoji.name, emoji.createdBy ?? null, emoji.createdAt);
+  }
+
+  deleteRoomCustomEmoji(roomId: string, emojiId: string): RoomCustomEmoji | undefined {
+    const existing = this.findRoomCustomEmoji(roomId, emojiId);
+    if (!existing) return undefined;
+    this.db.query("DELETE FROM room_custom_emojis WHERE room_id = ? AND id = ?").run(roomId, emojiId);
+    return existing;
   }
 
   usedRoomGifIds(roomId: string): Set<string> {

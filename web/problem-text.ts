@@ -578,6 +578,10 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.roomGifSearchFailed(problem.detail);
     case "room-gif-fetch-failed":
       return words.roomGifFetchFailed(problem.detail);
+    case "room-emoji-at-most":
+      return words.roomEmojiAtMost(problem.kilobytes);
+    case "room-emoji-limit":
+      return words.roomEmojiLimit(problem.most);
     default:
       return words.fixed[problem.code];
   }

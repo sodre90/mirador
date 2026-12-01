@@ -41,7 +41,7 @@ export function conversationBehindStandIn(store: Pick<Store, "roomsOf">, personI
  * agent's conversation there a stand-in that names none; of an agent someone brought, who did, its name and kind,
  * whether it is here, and whether it works in the room's workspace.
  */
-const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, membersBringAgents, plugins, createdAt }: Room): Room => ({
+const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, membersBringAgents, plugins, customEmojis, createdAt }: Room): Room => ({
   id,
   name,
   workspaceId: "",
@@ -63,6 +63,7 @@ const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, m
   broughtAgentsFollowPermissions: false,
   sandbox: NO_SANDBOX,
   plugins,
+  ...(customEmojis && customEmojis.length > 0 && { customEmojis }),
   createdAt,
 });
 
@@ -562,6 +563,8 @@ export function personView(
       return [...viewsMessage, { ...message, canvas, workspaceCalls: readsWork ? message.workspaceCalls : [], broughtSteps: readsWork ? message.broughtSteps : [] }];
     },
     "room.message": (message, socket) => shownIf(isIn(socket, message.message.roomId), message),
+    "room.reaction.changed": (message, socket) => shownIf(isIn(socket, message.roomId), message),
+    "room.emojis.updated": (message, socket) => shownIf(isIn(socket, message.roomId), message),
     "room.votes": (message, socket) => shownIf(isIn(socket, message.roomId), message),
     "rooms.reading": ({ personId, readings }, socket) =>
       shownIf(personId === socket.personId, { type: "rooms.reading", personId, readings: readings.filter(({ roomId }) => isIn(socket, roomId)) }),

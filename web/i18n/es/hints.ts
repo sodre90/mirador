@@ -460,6 +460,8 @@ export const hints: Messages["hints"] = {
   gifProvider: "Qué biblioteca de GIFs buscan las salas cuando abres el selector de GIFs o escribes /gif.",
   gifFilter: "Clasificación máxima para la búsqueda de GIFs. Sin filtro incluye todas las clasificaciones en lugar del filtro solo G de Slack.",
   gifApiKey: "Tu clave API del proveedor de GIFs elegido. Se guarda en esta máquina y no se vuelve a mostrar; también puedes definir KLIPY_API_KEY o GIPHY_API_KEY en el entorno del host.",
+  emojiPicker: "Insertar un emoji (o escribir :código:)",
+  roomReact: "Añadir una reacción",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

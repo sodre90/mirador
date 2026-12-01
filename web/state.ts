@@ -964,6 +964,28 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
           threads: [...timeline.threads, ...message.threads.filter(({ id }) => !knownThreads.has(id))],
         };
       });
+    case "room.reaction.changed":
+      return withRoomTimeline(state, message.roomId, (timeline) => ({
+        ...timeline,
+        messages: timeline.messages.map((entry) =>
+          entry.id === message.messageId
+            ? message.reactions.length > 0
+              ? { ...entry, reactions: message.reactions }
+              : (({ reactions: _removed, ...rest }) => rest)(entry)
+            : entry,
+        ),
+      }));
+    case "room.emojis.updated":
+      return {
+        ...state,
+        rooms: state.rooms.map((room) =>
+          room.id === message.roomId
+            ? message.customEmojis.length > 0
+              ? { ...room, customEmojis: message.customEmojis }
+              : (({ customEmojis: _removed, ...rest }) => rest)(room)
+            : room,
+        ),
+      };
     case "room.approvals":
       return {
         ...state,

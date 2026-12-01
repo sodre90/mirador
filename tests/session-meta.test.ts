@@ -15,6 +15,7 @@ test("Claude Code runs every tool of the canvas's own without a permission promp
     "mcp__canvas__use_tool",
     "mcp__canvas__room_history",
     "mcp__canvas__room_tag",
+    "mcp__canvas__room_react",
   ]);
 });
 
@@ -27,6 +28,7 @@ test("a room's agent runs only the room's canvas tools without asking, and hears
     "mcp__canvas__ask",
     "mcp__canvas__room_history",
     "mcp__canvas__room_tag",
+    "mcp__canvas__room_react",
   ]);
   for (const harness of ["claude", "pi", "antigravity", "opencode", "codex"] as const) {
     for (const canvasUse of ["often", "as-needed"] as const) {

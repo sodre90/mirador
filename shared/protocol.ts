@@ -8,6 +8,7 @@ import type { SandboxDisk, SandboxKept } from "./sandbox-disk.ts";
 import type { PermissionPreset, RoomApprovalAnswer } from "./room-permissions.ts";
 import type { RoomUsage } from "./room-usage.ts";
 import type { GifSearchSetting, GifSearchSettingsRequest, RoomGif } from "./room-gifs.ts";
+import type { RoomCustomEmoji } from "./room-emojis.ts";
 import type {
   BroughtAnswerEnd,
   Room,
@@ -21,6 +22,7 @@ import type {
   RoomJoiner,
   RoomMessage,
   RoomPresence,
+  RoomReaction,
   RoomRole,
   RoomTaskApproval,
   RoomThread,
@@ -581,6 +583,8 @@ export type ClientMessage =
   | { type: "room.unsubscribe"; roomId: string }
   /** `tags` are profile ids of the room's agents; in an agent thread (`threadId` of an agent) tags stay empty; `replyToMessageId` starts (or joins) a human thread on that message. */
   | { type: "room.write"; roomId: string; text: string; tags: string[]; threadId: string | null; replyToMessageId?: string; gif?: RoomGif }
+  /** Toggles your emoji reaction on a message in the room. */
+  | { type: "room.react"; roomId: string; messageId: string; emoji: string }
   /** You type in the room's message box (`threadId` null) or a thread's, or stopped with it emptied; never what you type. */
   | { type: "room.writing"; roomId: string; threadId: string | null; writing: boolean }
   /** What the room's agents took since then; the host answers `room.usage.got`. */
@@ -838,6 +842,10 @@ export type ServerMessage =
   | { type: "room.alert"; roomId: string; personId: string; alert: RoomAlert }
   /** A new message of a subscribed room, with the threads it starts, one for each agent it tags; one the room holds already is written anew, in its place by its seq. */
   | { type: "room.message"; message: RoomMessage; threads: RoomThread[] }
+  /** Updated emoji reactions on one message of a subscribed room, whenever a person or agent reacts or removes a reaction. */
+  | { type: "room.reaction.changed"; roomId: string; messageId: string; reactions: RoomReaction[] }
+  /** Updated list of custom uploaded emojis for a room, whenever the owner adds or removes one. */
+  | { type: "room.emojis.updated"; roomId: string; customEmojis: RoomCustomEmoji[] }
   /** All the room's agents wait on, and the people's tasks that wait for an approver, oldest first, each time one starts or stops waiting. */
   | { type: "room.approvals"; roomId: string; approvals: RoomApproval[]; tasks: RoomTaskApproval[]; workspace: RoomWorkspaceApproval[] }
   /** What stands in the way of the room's sandbox, if anything, to the page that asked. */

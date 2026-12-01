@@ -17,5 +17,6 @@ import { problems } from "./problems.ts";
 import { reminders } from "./reminders.ts";
 import { sideChat } from "./side-chat.ts";
 import { rooms } from "./rooms.ts";
+import { emojis } from "./emojis.ts";
 
-export const de: Messages = { hints, waitingHints, statusHints, labels, settings, chat, revert, dictation, shell, canvas, terminals, devices, voice, profiles, plugins, desktop, problems, reminders, sideChat, rooms };
+export const de: Messages = { hints, waitingHints, statusHints, labels, settings, chat, revert, dictation, shell, canvas, terminals, devices, voice, profiles, plugins, desktop, problems, reminders, sideChat, rooms, emojis };

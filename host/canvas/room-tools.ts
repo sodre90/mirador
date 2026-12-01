@@ -1,10 +1,10 @@
 import type { McpServer, ServerContext, ToolAnnotations } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { ROOM_HISTORY_COUNT, ROOM_HISTORY_MOST, ROOM_HISTORY_TOOL, ROOM_TAG_TOOL, roomTimeOf } from "../../shared/rooms.ts";
+import { ROOM_HISTORY_COUNT, ROOM_HISTORY_MOST, ROOM_HISTORY_TOOL, ROOM_REACT_TOOL, ROOM_TAG_TOOL, roomTimeOf } from "../../shared/rooms.ts";
 import type { RoomService, TagsNamed } from "../rooms.ts";
 
 /** What the room tools need of the rooms. */
-export type RoomTools = Pick<RoomService, "nameTagsForAnswer" | "readBack">;
+export type RoomTools = Pick<RoomService, "nameTagsForAnswer" | "readBack" | "reactAsAgent">;
 
 const NOT_IN_A_ROOM = "Only an agent's conversation in a room of Mirador has a room to read or tag in.";
 
@@ -72,6 +72,25 @@ export function registerRoomTools(
       if (named === null) return toolError(NOT_IN_A_ROOM);
       const text = tagsNamedText(named);
       return named.tagged.length === 0 && agents.length > 0 ? toolError(text) : toolText(text);
+    },
+  );
+
+  server.registerTool(
+    ROOM_REACT_TOOL,
+    {
+      description:
+        "Add or remove an emoji reaction on a message in your room, by its message number (such as 12 for #12). Pass a single Unicode emoji (such as 👍, 🎉, 👀, ❤️, 😂, 🚀) or a custom :emoji: shortcode defined in the room.",
+      inputSchema: z.object({
+        message: z.number().int().min(1).describe("The message's number in the room, e.g. 12 for #12."),
+        emoji: z.string().describe("A single Unicode emoji (e.g. '👍') or a shortcode (e.g. ':rocket:' or ':custom_name:')."),
+        remove: z.boolean().optional().describe("Set true to remove your reaction instead of adding it."),
+      }),
+      ...extras,
+    },
+    async ({ message, emoji, remove }, ctx) => {
+      const result = rooms.reactAsAgent(await callingConversation(ctx), message, emoji, remove ?? false);
+      if (result === null) return toolError(NOT_IN_A_ROOM);
+      return result.ok ? toolText(result.text) : toolError(result.text);
     },
   );
 }
