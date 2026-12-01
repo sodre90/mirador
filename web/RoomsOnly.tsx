@@ -71,7 +71,7 @@ export function RoomsOnlyApp({
   const canvasShown = room !== null && !layout.hidden.canvas;
   const you = state.people.find(({ id }) => id === state.you);
   const openOnCanvas = (roomId: string, itemId: string) => {
-    changeLayout((current) => ({ ...current, hidden: { ...current.hidden, canvas: false } }));
+    changeLayout((current) => (inView(current, "canvas") ? current : toggledInView(current, "canvas")));
     setItemToShow({ roomId, itemId });
   };
   const showVoteInRoom = (roomId: string, itemId: string) => {

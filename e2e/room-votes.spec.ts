@@ -397,6 +397,17 @@ test("two agents asking at the same time stay attributed, never steal canvas foc
     await vote(page, q1).getByRole("button", { name: "Show on canvas" }).click();
     await expect(page.locator(".canvas-panel:visible .ask h3")).toHaveText(q1);
 
+    await page.locator(".room-header:visible .room-title").dblclick();
+    await expect(page.locator('[data-pane="conversation"]')).toHaveClass(/fullscreen/);
+    await vote(page, q2).getByRole("button", { name: "Show on canvas" }).click();
+    await expect(page.locator('[data-pane="conversation"]')).not.toHaveClass(/fullscreen/);
+    await expect(page.locator(".canvas-panel:visible .ask h3")).toHaveText(q2);
+
+    await page.locator(".canvas-panel:visible .canvas-hide").click();
+    await expect(page.locator(".canvas-panel:visible")).toHaveCount(0);
+    await vote(page, q1).getByRole("button", { name: "Show on canvas" }).click();
+    await expect(page.locator(".canvas-panel:visible .ask h3")).toHaveText(q1);
+
     await option(page, q1, "Tin").getByRole("button").click();
     await vote(page, q1).getByRole("button", { name: "Confirm: Tin" }).click();
     await expect(page.locator(".canvas-panel:visible .ask h3")).toHaveText(q2);

@@ -528,7 +528,7 @@ export function App() {
         : undefined;
   const [roomItemToShow, setRoomItemToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const openOnRoomCanvas = (roomId: string, itemId: string) => {
-    setHidden("canvas", () => false);
+    changeLayout((current) => (inView(current, "canvas") ? current : toggledInView(current, "canvas")));
     setRoomItemToShow({ roomId, itemId });
   };
   const [roomVoteToShow, setRoomVoteToShow] = useState<{ roomId: string; itemId: string } | null>(null);
