@@ -1,5 +1,6 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { useRef, useState, type CSSProperties, type RefObject } from "react";
+import { staysOnItsAgent } from "../shared/agent-moves.ts";
 import { conversationSettingValue, isChoiceSetting, profileSettingWhoseModelsItLists, settingValueFollowingProfile, type PluginChoiceProfileSetting, type PluginProfileSetting } from "../shared/apps.ts";
 import { chosenModel, flatSelectOptions } from "../shared/config-options.ts";
 import { nameWithPrice } from "./model-names.ts";
@@ -62,13 +63,18 @@ function ConfigControl({ conversationId, option }: { conversationId: string; opt
 const ConfigControls = ({ conversation }: { conversation: Conversation }) =>
   conversation.configOptions.map((option) => <ConfigControl key={option.id} conversationId={conversation.id} option={offeredConfigOption(conversation, option)} />);
 
-/**
- * Profiles of the conversation's own agent, then the other agents', which can be picked only until the conversation has
- * begun: another agent cannot continue its session. One that has no profile to run on asks for one.
- */
+/** The group of the other agents' profiles, which a begun conversation moves to with its history as text, unless it stays on its agent. */
+function otherAgentsGroup(conversation: Conversation, begun: boolean) {
+  if (!begun) return { label: words.header.otherAgents, disabled: false };
+  if (staysOnItsAgent(conversation)) return { label: words.header.otherAgentsBegun, disabled: true };
+  return { label: words.header.otherAgentsHandedOver, disabled: false };
+}
+
+/** Profiles of the conversation's own agent, then the other agents'. One that has no profile to run on asks for one. */
 function ProfilePicker({ conversation, profiles, begun }: { conversation: Conversation; profiles: Profile[]; begun: boolean }) {
   const choices = profiles.filter(({ harness }) => harness === conversation.harness);
   const otherAgents = profiles.filter(({ harness }) => harness !== conversation.harness);
+  const otherAgentsOffered = otherAgentsGroup(conversation, begun);
   const hasItsProfile = choices.some(({ id }) => id === conversation.profileId);
   return (
     <label className="config" data-hint={hints.profile}>
@@ -90,9 +96,9 @@ function ProfilePicker({ conversation, profiles, begun }: { conversation: Conver
           </option>
         ))}
         {otherAgents.length > 0 && (
-          <optgroup label={begun ? words.header.otherAgentsBegun : words.header.otherAgents}>
+          <optgroup label={otherAgentsOffered.label}>
             {otherAgents.map(({ id, name, harness }) => (
-              <option key={id} value={id} disabled={begun}>
+              <option key={id} value={id} disabled={otherAgentsOffered.disabled}>
                 {name} · {harnessLabels[harness]}
               </option>
             ))}

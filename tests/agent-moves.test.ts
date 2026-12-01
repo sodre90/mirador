@@ -1,0 +1,125 @@
+import { describe, expect, test } from "bun:test";
+import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, staysOnItsAgent, withoutHandoverBrief } from "../shared/agent-moves.ts";
+import { sessionHasRecord } from "../shared/conversation-begun.ts";
+import { forkPointThrough } from "../shared/forks.ts";
+import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
+import { englishNoticeText } from "../shared/notices.ts";
+import { rewindPointBefore, whyNoRewindTo } from "../shared/reverts.ts";
+import { conversationAsText } from "../shared/side-chats.ts";
+import { buildTimeline } from "../shared/timeline.ts";
+
+const userMessage = (text: string): ConversationEvent => ({ type: "user-message", text });
+const said = (text: string, messageId = text): ConversationEvent => ({ type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text }, messageId } });
+const turnEnd: ConversationEvent = { type: "turn-end", stopReason: "end_turn" };
+const movedToClaude: ConversationEvent = { type: "profile-changed", profileName: "Work", agent: "claude", handsOver: true, from: { profileId: "p1", profileName: "Gemini", harness: "antigravity" } };
+const stored = (...events: ConversationEvent[]): StoredEvent[] => events.map((event, index) => ({ seq: index + 1, at: (index + 1) * 10, event }));
+
+const onAntigravity = [userMessage("plan the parser"), said("Here is the plan."), turnEnd];
+
+describe("what the agent a conversation moved to still has to hear", () => {
+  test("the conversation before the move, until that agent takes in a message", () => {
+    const events = stored(...onAntigravity, movedToClaude, userMessage("go on"));
+    expect(conversationAsText(eventsToHandOver(events)!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.");
+  });
+
+  test("nothing once that agent answered, worked, or failed after the message reached it", () => {
+    const tookIn: ConversationEvent[] = [
+      said("On it."),
+      turnEnd,
+      { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read parser.ts" } },
+      { type: "error", message: "Overloaded", continuable: true, endsTurn: true },
+    ];
+    tookIn.forEach((event) => expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, userMessage("go on"), event))).toBeNull());
+  });
+
+  test("still owed when the first message after the move never reached the agent", () => {
+    const failedToStart: ConversationEvent = { type: "error", message: "Not signed in", endsTurn: true };
+    expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, userMessage("go on"), failedToStart))).toHaveLength(onAntigravity.length);
+  });
+
+  test("nothing for a move before the conversation began, nor for a profile change on the same agent", () => {
+    expect(eventsToHandOver(stored({ type: "profile-changed", profileName: "Work", agent: "claude" }, userMessage("hello")))).toBeNull();
+    expect(eventsToHandOver(stored(...onAntigravity, { type: "profile-changed", profileName: "Other" }))).toBeNull();
+  });
+
+  test("only what came after the last /clear, and nothing at all once the context was cleared after the move", () => {
+    const sinceCleared = stored(userMessage("old task"), said("old answer"), turnEnd, { type: "context-cleared" }, ...onAntigravity, movedToClaude);
+    expect(conversationAsText(eventsToHandOver(sinceCleared)!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.");
+    expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, { type: "context-cleared" }))).toBeNull();
+  });
+
+  test("a second move before the agent heard anything hands over everything before it", () => {
+    const movedOnToCodex: ConversationEvent = { type: "profile-changed", profileName: "Codex", agent: "codex", handsOver: true };
+    expect(conversationAsText(eventsToHandOver(stored(...onAntigravity, movedToClaude, movedOnToCodex))!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.");
+  });
+});
+
+test("only a conversation with something since its last /clear has anything to hand over", () => {
+  expect(hasBegunSinceCleared(stored(...onAntigravity))).toBe(true);
+  expect(hasBegunSinceCleared(stored(...onAntigravity, { type: "context-cleared" }))).toBe(false);
+  expect(hasBegunSinceCleared(stored(...onAntigravity, { type: "context-cleared" }, userMessage("start over")))).toBe(true);
+});
+
+describe("the brief", () => {
+  const brief = handoverBrief("User: plan the parser");
+  const usersWordsIn = (...chunks: string[]) =>
+    buildTimeline(stored(...chunks.map((text): ConversationEvent => ({ type: "acp", update: { sessionUpdate: "user_message_chunk", content: { type: "text", text } } })))).flatMap(
+      (block) => (block.kind === "user" ? [block.text] : []),
+    );
+
+  test("holds the conversation", () => {
+    expect(brief).toContain("<conversation>\nUser: plan the parser\n</conversation>");
+  });
+
+  test("comes off the user's words of a message, and leaves any other message as it is", () => {
+    expect(withoutHandoverBrief(`${brief}\n\ngo on`)).toBe("go on");
+    expect(withoutHandoverBrief(brief)).toBe("");
+    expect(withoutHandoverBrief("plan the parser")).toBe("plan the parser");
+  });
+
+  test("a replay of it, in a chunk of its own or with the user's words, is not shown as the user's", () => {
+    expect(usersWordsIn(brief, "go on")).toEqual(["go on"]);
+    expect(usersWordsIn(`${brief}\ngo on`)).toEqual(["go on"]);
+  });
+});
+
+test("the notice of a move that hands over says so", () => {
+  expect(englishNoticeText({ kind: "profile-changed", profileName: "Work", agent: "claude", handsOver: true })).toBe(
+    "Now using Claude Code, with the profile “Work”. It gets the conversation so far as text.",
+  );
+  expect(englishNoticeText({ kind: "profile-changed", profileName: "Work", agent: "claude" })).toBe("Now using Claude Code, with the profile “Work”");
+});
+
+test("side chats and conversations that work for a room stay on their agent", () => {
+  expect(staysOnItsAgent({})).toBe(false);
+  expect(staysOnItsAgent({ sideChatOf: "c1" })).toBe(true);
+  expect(staysOnItsAgent({ roomId: "r1" })).toBe(true);
+  expect(staysOnItsAgent({ broughtIntoRoom: true })).toBe(true);
+  expect(staysOnItsAgent({ worksInRoomsWorkspace: true })).toBe(true);
+});
+
+describe("going back in a conversation that moved to another agent", () => {
+  const events = stored(...onAntigravity, movedToClaude, userMessage("first on claude"), said("claude one"), turnEnd, userMessage("second on claude"), said("claude two"), turnEnd);
+  const [firstOnAntigravity, , , , firstOnClaude, , , secondOnClaude] = events;
+
+  test("a turn from before the move can't be gone back to, nor forked through", () => {
+    expect(whyNoRewindTo("claude", events, firstOnAntigravity!.seq)).toEqual({ code: "agent-moved-since" });
+    expect(forkPointThrough("claude", events, firstOnAntigravity!.seq)).toEqual({ code: "agent-moved-since" });
+  });
+
+  test("the first turn after it goes back to a fresh session, which hears the conversation before the move again", () => {
+    expect(rewindPointBefore(events, firstOnClaude!.seq)).toBeNull();
+    expect(whyNoRewindTo("claude", events, firstOnClaude!.seq)).toBeUndefined();
+    expect(eventsToHandOver(events.filter(({ seq }) => seq < firstOnClaude!.seq))).toHaveLength(onAntigravity.length);
+  });
+
+  test("later turns go back to the new agent's own marks", () => {
+    expect(rewindPointBefore(events, secondOnClaude!.seq)).toBe("claude one");
+    expect(forkPointThrough("claude", events, firstOnClaude!.seq)).toEqual({ messageId: "claude one", canvasBefore: secondOnClaude!.at });
+  });
+
+  test("the fresh session has nothing to resume or copy until the new agent worked in it", () => {
+    expect(sessionHasRecord(stored(...onAntigravity, movedToClaude))).toBe(false);
+    expect(sessionHasRecord(events)).toBe(true);
+  });
+});

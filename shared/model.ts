@@ -859,10 +859,17 @@ export type ConversationEvent =
   /** `cutShortByRestart`: the host came back up with nobody answering the turn, so it ended without a reply. */
   | ({ type: "turn-end"; stopReason: StopReason; cutShortByRestart?: true } & TurnSpend)
   /**
-   * `agent`: the conversation moved to another agent, which it may do before it has begun.
+   * `agent`: the conversation moved to another agent. `handsOver`: it had begun, so that agent hears the conversation
+   * so far as text with its first message.
    * `from`: the profile it left; a profile id without a name is one deleted by then.
    */
-  | { type: "profile-changed"; profileName: string | null; agent?: HarnessId; from?: { profileId: string | null; profileName: string | null; harness: HarnessId } }
+  | {
+      type: "profile-changed";
+      profileName: string | null;
+      agent?: HarnessId;
+      handsOver?: true;
+      from?: { profileId: string | null; profileName: string | null; harness: HarnessId };
+    }
   /** From here on the agent works in a fresh session, with nothing of the conversation before in its context. */
   | { type: "context-cleared" }
   /** From here on the agent goes on in the same session, started again with its settings read anew. */

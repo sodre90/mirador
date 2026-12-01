@@ -47,7 +47,8 @@ export function noticeText(about: NoticeAbout) {
       return words.updateAvailable(harnessLabels[about.harness], about.latest, about.installed);
     case "profile-changed":
       if (!about.profileName) return words.agentsOwnSetup;
-      return about.agent ? words.agentWithProfile(harnessLabels[about.agent], about.profileName) : words.profile(about.profileName);
+      if (!about.agent) return words.profile(about.profileName);
+      return about.handsOver ? words.agentWithProfileHandedOver(harnessLabels[about.agent], about.profileName) : words.agentWithProfile(harnessLabels[about.agent], about.profileName);
     case "mode":
       return words.mode(about.modeName ?? about.modeId);
   }

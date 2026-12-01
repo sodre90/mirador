@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, startConversation, turnOnYolo } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseInSettings, conversationSettings, createProfile, signIn, startConversation, turnOnYolo } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -50,18 +50,24 @@ test("the bar names the profile and model, and opens the rest as this conversati
   await expect(settings, "a press outside closes them").toBeHidden();
 });
 
-test("a begun conversation's pills all highlight on hover, though its Profile list holds greyed entries", async ({ page }) => {
+test("a conversation's pills all highlight on hover, though its Profile list holds a greyed entry", async ({ page }) => {
   await signInWithWorkspace(page);
-  const dialog = await createProfile(page, "spare agent", "", "", "opencode");
-  await dialog.getByRole("button", { name: "Close" }).click();
+  const profiles = await createProfile(page, "doomed", "");
+  await profiles.getByRole("button", { name: "Close" }).click();
   await startConversation(page);
-  await sendMessage(page, "hello");
+  await (await conversationSettings(page)).getByLabel("Profile", { exact: true }).selectOption({ label: "doomed" });
+  await page.keyboard.press("Escape");
+  const dialog = await createProfile(page, "spare", "");
+  await dialog.locator(".profile-list li", { hasText: "doomed" }).click();
+  await dialog.getByRole("button", { name: "Delete profile" }).click();
+  await dialog.getByRole("button", { name: "Confirm: Delete profile" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
   const settings = await conversationSettings(page);
   const profileSelect = settings.getByLabel("Profile", { exact: true });
   // Not toBeDisabled: Playwright reads an element inside a label as the label's control, here the usable select
   await expect(
-    profileSelect.locator("option", { hasText: "spare agent · opencode" }),
-    "the begun conversation greys the other agent's entry out"
+    profileSelect.locator("option", { hasText: "Deleted profile" }),
+    "the list greys out the deleted profile it stands on"
   ).toHaveAttribute("disabled");
   const profilePill = profileSelect.locator("xpath=ancestor::label[1]");
   const questionsPill = settings.getByLabel("Questions", { exact: true }).locator("xpath=ancestor::label[1]");

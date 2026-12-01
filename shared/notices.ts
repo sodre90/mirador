@@ -15,16 +15,18 @@ export type NoticeAbout =
   | { kind: "job-wait-ended"; wait: JobWait; end: JobWaitEnd }
   | { kind: "context-cleared" }
   | { kind: "agent-reloaded" }
-  | { kind: "profile-changed"; profileName: string | null; agent?: HarnessId }
+  | { kind: "profile-changed"; profileName: string | null; agent?: HarnessId; handsOver?: true }
   | { kind: "update-available"; harness: HarnessId; installed: string; latest: string; command: string }
   | { kind: "mode"; modeId: string; modeName?: string };
 
 /** Where the host leaves a mode's display name on the agent's mode update, since the timeline only sees stored events. */
 export const MODE_NAME_META_KEY = "mirador/modeName";
 
-function profileChangedNotice(profileName: string | null, agent: HarnessId | undefined) {
+function profileChangedNotice(profileName: string | null, agent: HarnessId | undefined, handsOver: boolean) {
   if (!profileName) return "Now using the agent's own setup, without a profile";
-  return agent ? `Now using ${harnessLabels[agent]}, with the profile “${profileName}”` : `Now using the profile “${profileName}”`;
+  if (!agent) return `Now using the profile “${profileName}”`;
+  const moved = `Now using ${harnessLabels[agent]}, with the profile “${profileName}”`;
+  return handsOver ? `${moved}. It gets the conversation so far as text.` : moved;
 }
 
 /** A turn that ended by itself after taking this long leaves a line saying so, for a user who wasn't watching it. */
@@ -68,7 +70,7 @@ export function englishNoticeText(about: NoticeAbout) {
     case "update-available":
       return `${harnessLabels[about.harness]} ${about.latest} is out; you have ${about.installed}`;
     case "profile-changed":
-      return profileChangedNotice(about.profileName, about.agent);
+      return profileChangedNotice(about.profileName, about.agent, about.handsOver === true);
     case "mode":
       return `Mode: ${about.modeName ?? about.modeId}`;
   }

@@ -12,6 +12,7 @@ import type {
   ToolCallUpdate,
   ToolKind,
 } from "@agentclientprotocol/sdk/unstable";
+import { withoutHandoverBrief } from "./agent-moves.ts";
 import { hookNoticeIn } from "./hook-message.ts";
 import type { HostProblem } from "./host-problems.ts";
 import { wantsSandboxSignIn } from "./sandbox.ts";
@@ -622,7 +623,7 @@ class TimelineBuilder {
         return this.push(noticeBlock(origin, { kind: "update-available", harness, installed, latest, command }));
       }
       case "profile-changed":
-        return this.push(noticeBlock(origin, { kind: "profile-changed", profileName: event.profileName, agent: event.agent }));
+        return this.push(noticeBlock(origin, { kind: "profile-changed", profileName: event.profileName, agent: event.agent, ...(event.handsOver && { handsOver: true }) }));
       case "permission": {
         const block: PermissionBlock = {
           kind: "permission",
@@ -659,7 +660,9 @@ class TimelineBuilder {
     switch (update.sessionUpdate) {
       case "user_message_chunk":
         if (update.content.type === "image") return this.appendImage("user", origin, update.content, into);
-        return this.appendText("user", origin, contentText(update.content), into);
+        const ownWords = withoutHandoverBrief(contentText(update.content));
+        if (!ownWords) return;
+        return this.appendText("user", origin, ownWords, into);
       case "agent_message_chunk":
         if (update.content.type === "image") return this.appendImage("agent", origin, update.content, into);
         if (isInformational(update._meta)) return this.push({ kind: "info", ...origin, text: contentText(update.content) }, into);

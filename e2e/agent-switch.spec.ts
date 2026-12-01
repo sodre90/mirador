@@ -1,7 +1,7 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, createProfile, sendMessage, signIn, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
-import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
+import { addWorkspace, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
+import { forgetPiAcpSessionsUnder, piProgram, ScriptedModel, scriptedOpencodeEnvironment, scriptedPiEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -14,11 +14,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
   await host.stop();
+  forgetPiAcpSessionsUnder(realpathSync(host.root));
+  forgetPiAcpSessionsUnder(host.root);
   await host.cleanUp();
   model.stop();
 });
 
-test("an empty conversation moves to another agent's profile, and once it has begun offers those only greyed out", async ({ page }) => {
+test("an empty conversation moves to another agent's profile, and once it has begun offers those with the conversation as text", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
   const profiles = await createProfile(page, "Radiance", scriptedOpencodeEnvironment(model, host.root), "", "opencode");
@@ -43,11 +45,50 @@ test("an empty conversation moves to another agent's profile, and once it has be
     await waitForTurnToEnd(page);
   });
 
-  await test.step("after a reload it still runs on opencode, and the Claude Code profile shows greyed out, for a new conversation", async () => {
+  await test.step("after a reload it still runs on opencode, and the Claude Code profile is offered with the conversation as text", async () => {
     await page.reload();
     await expect(agent).toHaveAttribute("data-agent", "opencode");
     await expect((await profile()).locator("option:checked")).toHaveText("Radiance");
-    await expect((await profile()).locator("optgroup")).toHaveAttribute("label", "Other agents: start a new conversation");
-    await expect((await profile()).locator("option", { hasText: "Claude Code · Claude Code" })).toHaveJSProperty("disabled", true);
+    await expect((await profile()).locator("optgroup")).toHaveAttribute("label", "Other agents, given the conversation so far as text");
+    await expect((await profile()).locator("option", { hasText: "Claude Code · Claude Code" })).toHaveJSProperty("disabled", false);
+  });
+});
+
+test("a begun conversation moves to another agent, whose first message carries the conversation so far as text", async ({ page }) => {
+  test.skip(piProgram() === null, "pi is not installed");
+  await signInWithWorkspace(page, host);
+  const opencodeProfiles = await createProfile(page, "Moss", scriptedOpencodeEnvironment(model, host.root), "", "opencode");
+  await opencodeProfiles.getByRole("button", { name: "Close" }).click();
+  const piProfiles = await createProfile(page, "Pebble", scriptedPiEnvironment(model, host.root), "", "pi");
+  await piProfiles.getByRole("button", { name: "Close" }).click();
+  await startConversation(page);
+  const agent = page.locator(".chat-header:visible .conversation-settings-toggle");
+  const profile = async () => (await conversationSettings(page)).getByLabel("Profile", { exact: true });
+  await (await profile()).selectOption({ label: "Moss · opencode" });
+  await expect(agent).toHaveAttribute("data-agent", "opencode");
+  await sendMessage(page, "remember the word heliotrope");
+  await expect(page.locator(".message.agent:visible").last()).toContainText("Echo: remember the word heliotrope");
+  await waitForTurnToEnd(page);
+  const handovers = () => model.userMessagesInContext().filter((text) => text.includes("<mirador-handover>"));
+
+  await test.step("pi's profile moves it to pi, which the timeline says gets the conversation as text", async () => {
+    await (await profile()).selectOption({ label: "Pebble · pi" });
+    await expect(agent).toHaveAttribute("data-agent", "pi");
+    await expect(page.locator(".timeline:visible")).toContainText("Now using pi, with the profile “Pebble”. It gets the conversation so far as text.");
+  });
+
+  await test.step("pi's first message holds the conversation on opencode, while the timeline shows only what the user wrote", async () => {
+    await sendMessage(page, "which word was it");
+    await waitForTurnToEnd(page);
+    expect(handovers()).toHaveLength(1);
+    expect(handovers()[0]).toContain("User: remember the word heliotrope\n\nAssistant: Echo: remember the word heliotrope");
+    await expect(page.locator(".timeline:visible .message.user").last()).toHaveText("which word was it");
+  });
+
+  await test.step("the next message goes without it", async () => {
+    await sendMessage(page, "thanks");
+    await waitForTurnToEnd(page);
+    expect(model.userMessagesInContext().at(-1)).toContain("thanks");
+    expect(handovers()).toHaveLength(1);
   });
 });

@@ -1,3 +1,4 @@
+import { agentMovedAfter, sinceAgentMoved } from "./agent-moves.ts";
 import type { HostProblem } from "./host-problems.ts";
 import { harnessLabels, harnessRewinds, type CommittedFiles, type ConversationEvent, type HarnessId, type RestoreFiles, type RestorePlan, type StoredEvent } from "./model.ts";
 import { returnedSteerSeqs } from "./steered-messages.ts";
@@ -62,10 +63,11 @@ export function turnsFrom(events: StoredEvent[], seq: number): Turn[] {
 /**
  * The agent's own mark of the last thing it said before the turn at `seq`, which is where a rewind sends its session
  * back to: a fork point names an assistant message, and the agent hands out one mark per reply that both its live
- * session and its transcript on disk agree on.
+ * session and its transcript on disk agree on. Marks from before the conversation moved to the agent it runs on now
+ * belong to another agent's session.
  */
 export function rewindPointBefore(events: StoredEvent[], seq: number): string | null {
-  const said = events.flatMap(({ seq: at, event }) =>
+  const said = sinceAgentMoved(events).flatMap(({ seq: at, event }) =>
     at < seq && event.type === "acp" && event.update.sessionUpdate === "agent_message_chunk" && event.update.messageId
       ? [event.update.messageId]
       : [],
@@ -89,11 +91,14 @@ export function joinedRunningTurn(events: StoredEvent[], seq: number): boolean {
 
 /**
  * Why the agent's session can't go back to before the turn at `seq`, if it can't. With nothing marked to go back to, a
- * fresh session stands in only for a first turn: after earlier turns it would silently forget them. Codex forks whole
- * turns, so it can't go back to a message that joined a turn already running.
+ * fresh session stands in only for the first turn the agent had: after earlier turns it would silently forget them,
+ * while the first after a move hears the conversation before it again. Codex forks whole turns, so it can't go back to
+ * a message that joined a turn already running. No agent has a turn from before the conversation moved to it.
  */
 export function whyNoRewindTo(harness: HarnessId, events: StoredEvent[], seq: number): HostProblem | undefined {
-  if (rewindPointBefore(events, seq) === null) return events.some(({ seq: at, event }) => at < seq && event.type === "user-message") ? { code: "no-mark-to-go-back-to" } : undefined;
+  if (agentMovedAfter(events, seq)) return { code: "agent-moved-since" };
+  if (rewindPointBefore(events, seq) === null)
+    return sinceAgentMoved(events).some(({ seq: at, event }) => at < seq && event.type === "user-message") ? { code: "no-mark-to-go-back-to" } : undefined;
   if (!harnessRewinds[harness]) return { code: "agent-cannot-leave-session-behind", agent: harnessLabels[harness] };
   if (harness === "codex" && joinedRunningTurn(events, seq)) return { code: "codex-rewinds-whole-turns" };
   return undefined;

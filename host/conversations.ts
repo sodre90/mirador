@@ -84,6 +84,7 @@ import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { turnEndReason, type TurnOutcome } from "../shared/system-notifications.ts";
+import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, staysOnItsAgent } from "../shared/agent-moves.ts";
 import { hasBegun, sessionHasRecord, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
 import { antigravityQuotaNoticeIn, isUsageLimitError, usageLimitMessage, usageLimitReplyIn, usageLimitResetIn, type UsageLimitWords } from "../shared/usage-limit.ts";
@@ -2139,7 +2140,8 @@ export class ConversationService {
   /**
    * Moves the conversation's session to the agent process of another profile of its agent. A turn in progress
    * is stopped first and, once the session is back, continued under the new profile; queued messages follow.
-   * A conversation that has not begun may move to another agent's profile, in a fresh session of that agent.
+   * On another agent's profile the conversation goes on in a fresh session of that agent, which hears the
+   * conversation so far as text with its first message.
    */
   setProfile(conversationId: string, profileId: string) {
     const runtime = this.runtime(conversationId);
@@ -2154,6 +2156,7 @@ export class ConversationService {
     if (this.get(conversationId).profileId === profileId) return;
     const harness = this.agentToSwitchTo(conversationId, profileId);
     const changesAgent = harness !== this.get(conversationId).harness;
+    const handsOver = changesAgent && hasBegunSinceCleared(this.store.listEvents(conversationId));
     const profile = profileToLaunch(this.store, { harness, profileId });
     const interrupted = runtime.running;
     runtime.holdingQueue = interrupted;
@@ -2166,7 +2169,10 @@ export class ConversationService {
     const conversation = this.get(conversationId);
     const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
     this.stopDedicatedHarness(conversation.profileId, conversationId);
-    if (changesAgent) this.forgetContextUsage(conversationId);
+    if (changesAgent) {
+      this.forgetContextUsage(conversationId);
+      this.promptCacheKeepAlive.disarm(conversationId);
+    }
     runtime.reportedModel = undefined;
     this.save({
       ...conversation,
@@ -2183,6 +2189,7 @@ export class ConversationService {
       type: "profile-changed",
       profileName: profile.name,
       ...(changesAgent && { agent: harness }),
+      ...(handsOver && { handsOver: true as const }),
       from: { profileId: conversation.profileId, profileName: left?.name ?? null, harness: conversation.harness },
     });
     this.ensureSession(conversationId, async () => {
@@ -2203,12 +2210,13 @@ export class ConversationService {
       .catch(() => this.sendNextQueuedMessage(conversationId));
   }
 
-  /** The profile's own agent, which only a conversation that has not begun may move to. */
+  /** The profile's own agent, which a conversation that stays on its agent may move to only before it has begun. */
   private agentToSwitchTo(conversationId: string, profileId: string): HarnessId {
-    const { harness, worksInRoomsWorkspace } = this.get(conversationId);
+    const conversation = this.get(conversationId);
+    const { harness, worksInRoomsWorkspace } = conversation;
     const target = this.store.findProfile(profileId);
     if (target && worksInRoomsWorkspace) assertWorksInRoomsWorkspaces(target.harness);
-    if (!target || target.harness === harness || !hasBegun(this.store.listEvents(conversationId))) return target?.harness ?? harness;
+    if (!target || target.harness === harness || !staysOnItsAgent(conversation) || !hasBegun(this.store.listEvents(conversationId))) return target?.harness ?? harness;
     throw new HostProblemError({ code: "conversation-runs-on-other-agent", agent: harnessLabels[harness], profile: target.name, profileAgent: harnessLabels[target.harness] });
   }
 
@@ -2478,7 +2486,7 @@ export class ConversationService {
         sessionOpened = true;
         this.setStatus(conversationId, "running");
         const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
-        const prompt = [...this.takeSideChatWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
+        const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
         const harness = this.harnessFor(this.get(conversationId));
         turn.promptSent = { text, sentAt: Date.now() };
         turn.lastRequestAt = turn.promptSent.sentAt;
@@ -4781,6 +4789,14 @@ export class ConversationService {
     runtime.sideChatHandover = undefined;
     runtime.sideChatAccessToTell = undefined;
     return words;
+  }
+
+  /** The conversation so far, for the agent it moved to, until that agent has taken in a message. */
+  private handoverWords(conversationId: string): acp.ContentBlock[] {
+    const mightOweOne = eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end"])) !== null;
+    if (!mightOweOne) return [];
+    const handedOver = eventsToHandOver(this.store.listEvents(conversationId));
+    return handedOver ? [textBlock(handoverBrief(conversationAsText(handedOver)))] : [];
   }
 
   private async promptContent(conversationId: string, text: string, imageIds: string[]): Promise<acp.ContentBlock[]> {
