@@ -490,11 +490,20 @@ test("a thread opens at its latest, follows the agent's work from there, leaves 
     await expect.poll(leftBelow).toBeLessThan(2);
     expect(await scrolledTo()).toBeGreaterThan(0);
   };
-  const scrollUp = () =>
-    timeline.evaluate((element) => {
-      element.scrollTop = 200;
-      element.dispatchEvent(new Event("scroll"));
-    });
+  const scrollUp = async () => {
+    await timeline.evaluate(
+      (element) =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              element.scrollTop = 200;
+              element.dispatchEvent(new Event("scroll"));
+              resolve();
+            }),
+          ),
+        ),
+    );
+  };
   const followUp = async (text: string) => {
     const builderThread = thread(page, "Builder");
     await builderThread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
@@ -543,10 +552,18 @@ test("a room follows its latest message, leaves a reader who scrolled up in plac
     await expect(jump).toHaveCount(0);
   };
   const scrollUp = async () => {
-    await timeline.evaluate((element) => {
-      element.scrollTop = 100;
-      element.dispatchEvent(new Event("scroll"));
-    });
+    await timeline.evaluate(
+      (element) =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              element.scrollTop = 100;
+              element.dispatchEvent(new Event("scroll"));
+              resolve();
+            }),
+          ),
+        ),
+    );
     await expect(jump).toBeVisible();
   };
 
@@ -559,6 +576,7 @@ test("a room follows its latest message, leaves a reader who scrolled up in plac
     const released = join(host.root, "second-box-released");
     rmSync(released, { force: true });
     await tag(page, "Nails", "Builder", `WAIT ${released} SAY ${longText("Second box")}`);
+    await expect(page.locator(".room-active-dock")).toBeVisible();
     await expectAtLatest();
     await scrollUp();
     writeFileSync(released, "");
