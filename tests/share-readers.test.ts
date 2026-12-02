@@ -48,6 +48,16 @@ describe("a person who reads a shared conversation", () => {
     expect(aimed.map((sent) => refusal(() => admittedFromPerson(sent, reader)))).toEqual(aimed.map(() => "only-the-owner"));
   });
 
+  test("is refused acting on, dismissing or answering a page of the share even where its room is not known", () => {
+    const pagesOfNoRoom: PersonInRooms = { ...reader, roomOfCanvasItem: () => null };
+    const sent = [
+      { type: "canvas.item-action", requestId: "r1", itemId: "page-1", action: {} },
+      { type: "canvas.dismiss", itemId: "page-1" },
+      { type: "ask.answer", itemId: "page-1", answers: [] },
+    ];
+    expect(sent.map((message) => refusal(() => admittedFromPerson(message, pagesOfNoRoom)))).toEqual(sent.map(() => "only-the-owner"));
+  });
+
   test("follows the shared conversation by its stand-in, and pages back through it", () => {
     expect(admittedFromPerson({ type: "conversation.subscribe", conversationId: SHARED }, reader)).toEqual({ type: "conversation.subscribe", conversationId: "owners-conversation" });
     expect(admittedFromPerson({ type: "conversation.load-earlier", requestId: "r1", conversationId: SHARED, beforeSeq: 40 }, reader)).toEqual({

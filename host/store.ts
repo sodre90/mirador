@@ -46,6 +46,7 @@ import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxP
 import type { SandboxConnection } from "../shared/sandbox-network.ts";
 import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
 import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentEvent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthor, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomReaction, type RoomRole, type RoomThread, type RoomWorkspaceEvent, type TaskHeld } from "../shared/rooms.ts";
+import { DEFAULT_SHARE_LASTING, DEFAULT_SHARE_VISIBILITY, isShareLasting, isShareVisibility, type ConversationShare, type ShareLasting } from "../shared/shares.ts";
 import { isGifContentFilter, isGifProvider, type GifContentFilter, type GifProvider, type GifSearchSettingsRequest, type RecentRoomGif, type RoomGif } from "../shared/room-gifs.ts";
 import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
@@ -436,6 +437,9 @@ const addedColumns = [
   { table: "room_messages", column: "from_plugin", definition: "TEXT" },
   { table: "room_brought_tasks", column: "image_ids", definition: "TEXT" },
   { table: "brought_tasks", column: "image_ids", definition: "TEXT" },
+  { table: "rooms", column: "shares_conversation_id", definition: "TEXT" },
+  { table: "rooms", column: "share_visibility", definition: "TEXT" },
+  { table: "rooms", column: "share_expires_at", definition: "INTEGER" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -685,6 +689,9 @@ interface RoomRow {
   sandbox: string;
   plugins: string;
   created_at: number;
+  shares_conversation_id: string | null;
+  share_visibility: string | null;
+  share_expires_at: number | null;
 }
 
 interface RoomAgentRow {
@@ -1675,7 +1682,7 @@ export class Store {
   insertRoom(room: Room) {
     this.db
       .query(
-        "INSERT INTO rooms (id, name, workspace_id, permissions, peoples_tasks_wait, claude_setup, agents_read_guests, members_bring_agents, brought_agents_follow_permissions, sandbox, plugins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO rooms (id, name, workspace_id, permissions, peoples_tasks_wait, claude_setup, agents_read_guests, members_bring_agents, brought_agents_follow_permissions, sandbox, plugins, created_at, shares_conversation_id, share_visibility, share_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         room.id,
@@ -1690,6 +1697,9 @@ export class Store {
         JSON.stringify(room.sandbox),
         JSON.stringify(room.plugins),
         room.createdAt,
+        room.shares?.conversationId ?? null,
+        room.shares?.visibility ?? null,
+        room.shares?.expiresAt ?? null,
       );
     this.setRoomAgents(room.id, room.agents.map(({ profileId }) => profileId));
     room.agents.forEach(({ profileId, model, effort }) => this.setRoomAgentModel(room.id, profileId, { model, effort }));
@@ -1719,6 +1729,9 @@ export class Store {
     sandbox,
     plugins,
     created_at,
+    shares_conversation_id,
+    share_visibility,
+    share_expires_at,
   }: RoomRow): Room {
     const agents = this.db
       .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps FROM room_agents WHERE room_id = ? ORDER BY rowid")
@@ -1750,7 +1763,29 @@ export class Store {
       plugins: roomPluginsIn(JSON.parse(plugins)),
       ...(customEmojis.length > 0 && { customEmojis }),
       createdAt: created_at,
+      ...(shares_conversation_id !== null && {
+        shares: {
+          conversationId: shares_conversation_id,
+          visibility: isShareVisibility(share_visibility) ? share_visibility : DEFAULT_SHARE_VISIBILITY,
+          expiresAt: share_expires_at,
+        },
+      }),
     };
+  }
+
+  /** The room that shares the conversation, when the owner shares it. */
+  shareOf(conversationId: string): Room | undefined {
+    const row = this.db.query("SELECT * FROM rooms WHERE shares_conversation_id = ?").get(conversationId) as RoomRow | null;
+    return row ? this.toRoom(row) : undefined;
+  }
+
+  setShare(roomId: string, { visibility, expiresAt }: Pick<ConversationShare, "visibility" | "expiresAt">) {
+    this.db.query("UPDATE rooms SET share_visibility = ?, share_expires_at = ? WHERE id = ? AND shares_conversation_id IS NOT NULL").run(visibility, expiresAt, roomId);
+  }
+
+  /** The shares whose time ran out by `now`. */
+  sharesExpiredBy(now: number): string[] {
+    return (this.db.query("SELECT id FROM rooms WHERE shares_conversation_id IS NOT NULL AND share_expires_at IS NOT NULL AND share_expires_at <= ?").all(now) as { id: string }[]).map(({ id }) => id);
   }
 
   /** The rooms the person is in, besides the owner, who owns them all. */
@@ -2774,6 +2809,16 @@ export class Store {
 
   setOlderAfter(olderAfter: OlderAfter) {
     this.setSetting("older_after", olderAfter);
+  }
+
+  /** How long a new share lasts unless the owner picks otherwise as they share. */
+  shareLasting(): ShareLasting {
+    const saved = this.setting("share_lasting");
+    return isShareLasting(saved) ? saved : DEFAULT_SHARE_LASTING;
+  }
+
+  setShareLasting(lasting: ShareLasting) {
+    this.setSetting("share_lasting", lasting);
   }
 
   /** What new side chats may do, unless their workspace says otherwise. */

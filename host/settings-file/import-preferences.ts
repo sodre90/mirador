@@ -3,6 +3,7 @@ import { CUSTOM_ORDER } from "../../shared/conversation-order.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS } from "../../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES } from "../../shared/reminders.ts";
+import { DEFAULT_SHARE_LASTING } from "../../shared/shares.ts";
 import type { FilePreferences, FileProfileReference, FileVoiceSettings, SettingsCaution, SettingsItem } from "../../shared/settings-file.ts";
 import { defaultVoiceSettings, type CustomEndpoint, type VoiceSettings } from "../../shared/voice.ts";
 import type { Store } from "../store.ts";
@@ -27,6 +28,7 @@ const plainPreferences: { [Key in keyof PlainPreferences]: Preference<PlainPrefe
   keepAwake: { here: (store) => store.keepAwake(), fallback: "never" },
   reminderMorning: { here: (store) => store.reminderMorning(), fallback: DEFAULT_MORNING_MINUTES },
   olderAfter: { here: (store) => store.olderAfter(), fallback: DEFAULT_OLDER_AFTER },
+  shareLasting: { here: (store) => store.shareLasting(), fallback: DEFAULT_SHARE_LASTING },
   conversationsShown: { here: (store) => store.conversationsShown(), fallback: DEFAULT_CONVERSATIONS_SHOWN },
   sideChatAccess: { here: (store) => store.sideChatAccess(), fallback: DEFAULT_SIDE_CHAT_ACCESS },
   roomInvitesConnect: { here: (store) => store.roomInvitesConnect(), fallback: "peer-to-peer" },

@@ -1,4 +1,5 @@
 import type { EditorState } from "../shared/editors.ts";
+import { DEFAULT_SHARE_LASTING, type ShareLasting } from "../shared/shares.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isBroughtConversation, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
 import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, Machine, MachineSeen, MachineStatus, Person, Profile, PromptTemplate, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES, type ReminderMode } from "../shared/reminders.ts";
@@ -194,6 +195,8 @@ export interface AppState {
   /** The settings file the host read as it started; null when there is to be none, unknown to an older host. */
   configFile: ConfigFileStatus | null | undefined;
   olderAfter: OlderAfter;
+  /** How long a new share lasts unless the owner picks otherwise as they share. */
+  shareLasting: ShareLasting;
   conversationsShown: ConversationsShown;
   sideChatAccess: SideChatAccess;
   heldTurnTimes: HeldTurnTimes | null;
@@ -360,6 +363,7 @@ export const initialState: AppState = {
   conversationOrder: CUSTOM_ORDER,
   configFile: undefined,
   olderAfter: DEFAULT_OLDER_AFTER,
+  shareLasting: DEFAULT_SHARE_LASTING,
   conversationsShown: DEFAULT_CONVERSATIONS_SHOWN,
   sideChatAccess: DEFAULT_SIDE_CHAT_ACCESS,
   heldTurnTimes: null,
@@ -629,6 +633,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         reminderMorning: message.reminderMorning ?? DEFAULT_MORNING_MINUTES,
         conversationOrder: message.conversationOrder ?? CUSTOM_ORDER,
         olderAfter: message.olderAfter,
+        shareLasting: message.shareLasting,
         conversationsShown: message.conversationsShown,
         sideChatAccess: message.sideChatAccess,
         configFile: message.configFile,
@@ -792,6 +797,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, conversationOrder: message.order };
     case "settings.older-after":
       return { ...state, olderAfter: message.olderAfter };
+    case "settings.share-lasting":
+      return { ...state, shareLasting: message.lasting };
     case "settings.conversations-shown":
       return { ...state, conversationsShown: message.shown };
     case "settings.side-chat-access":
@@ -936,6 +943,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "plugin-updates.found":
       return { ...state, pluginUpdates: message.pluginUpdates };
     case "room.created":
+    case "conversation.shared":
     case "room.invited":
       return state;
     case "room-invites.listed":

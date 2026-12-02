@@ -85,6 +85,9 @@ import { DEVICE_ROUTES, OPEN_TO_PEOPLE, SOCKETS_OPEN_TO_PEOPLE, THIS_MACHINE_ROU
 import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
 import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, namesOthersGoBy, personView } from "./person-view.ts";
+import { scrubbingOf } from "./share-scrubbing.ts";
+import { scrubbed } from "./shared-view.ts";
+import { isShareLasting, isShareVisibility, shareExpiresAt, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 import { fittedMachineName, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
 import { nameRefused, nameTaken, readsAsMiradorsWords } from "../shared/people.ts";
@@ -215,6 +218,8 @@ export interface HostServices {
 
 const MAX_SCRIPT_MESSAGE_BYTES = 64 * 1024;
 const MAX_JOIN_BODY_BYTES = 16 * 1024;
+/** How often shares whose time ran out are ended; until then their readers already read nothing more. */
+const SHARES_LOOKED_AT_EVERY_MS = 60_000;
 const MOST_PROFILE_CHANGES_A_MINUTE = 10;
 /** Far above what joining machines and devices one after another takes, and far below what trying invite codes would. */
 const MOST_JOINS_PER_SENDER_A_MINUTE = 60;
@@ -345,7 +350,7 @@ export function startServer(services: HostServices) {
   } = services;
   const appStorage = new AppStorage(store, (name) => apps.installed().some((app) => app.name === name));
   conversations.deletesWithAllItHoldsBy(deleteConversation);
-  hub.showsPeople(personView(store, () => canvasPlugins.viewPaths(), apps, () => canvasPlugins.roomTabTitles()));
+  hub.showsPeople(personView(store, () => canvasPlugins.viewPaths(), apps, () => canvasPlugins.roomTabTitles(), (conversation) => scrubbingOf(store, conversation, config.browserToken)));
   const roomInvites = new RoomInvites(store, devices, ownerKey.publicKey);
   const roomPresence = new RoomPresenceService(store, hub);
   rooms.hearPeopleOutOfEveryRoomWith(signOutPeopleInNoRoom);
@@ -441,6 +446,8 @@ export function startServer(services: HostServices) {
     roomOfCanvasItem: (itemId) => {
       const item = store.findCanvasItem(itemId);
       if (item) {
+        const share = store.shareOf(item.conversationId);
+        if (share) return share.id;
         if (item.kind !== "plugin") return null;
         const roomId = store.findConversation(item.conversationId)?.roomId;
         const room = typeof roomId === "string" ? store.findRoom(roomId) : undefined;
@@ -457,6 +464,7 @@ export function startServer(services: HostServices) {
       const thread = store.findRoomThread(threadId);
       return thread?.roomId === roomId && thread.profileId === null;
     },
+    readsOnlyIn: (roomId) => store.findRoom(roomId)?.shares !== undefined,
   });
 
   const AUTH_REDIRECT_HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -1586,10 +1594,26 @@ export function startServer(services: HostServices) {
     return upgraded ? undefined : new Response("upgrade failed", { status: 400 });
   }
 
-  /** Deleting a conversation closes the tasks its plugin tools started and its side chats with it, which share its worktree. */
+  /** Its invites are withdrawn, and the people it leaves in no room are signed out. */
+  function deleteRoom(roomId: string) {
+    const waitedAtItsDoor = roomInvites.joiners().flatMap((joiner) => (joiner.roomId === roomId ? [joiner.personId] : []));
+    roomInvites.withdrawAllInto(roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
+    rooms.delete(roomId);
+    apps.revokeRoomMedia(roomId);
+    roomPresence.roomGone(roomId);
+    sendRoomInvitesToEveryPage();
+    roomJoinersChanged(...waitedAtItsDoor);
+    signOutPeopleInNoRoom(store.peopleInNoRoom(waitedAtItsDoor));
+  }
+
+  const endExpiredShares = () => store.sharesExpiredBy(Date.now()).forEach(deleteRoom);
+
+  /** Deleting a conversation closes the tasks its plugin tools started and its side chats with it, which share its worktree, and stops sharing it. */
   function deleteConversation(conversationId: string, worktree: DeleteOptions = {}) {
     const deleting = store.findConversation(conversationId);
     if (!deleting) return;
+    const share = store.shareOf(conversationId);
+    if (share) deleteRoom(share.id);
     canvas.withdrawWaitingAsks(conversationId);
     terminals.closeConversation(conversationId);
     apps.forgetConversation(conversationId);
@@ -1887,6 +1911,20 @@ export function startServer(services: HostServices) {
     hub.broadcast({ type: "settings.older-after", olderAfter });
   }
 
+  function setShareLasting(lasting: ShareLasting) {
+    if (!isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
+    store.setShareLasting(lasting);
+    hub.broadcast({ type: "settings.share-lasting", lasting });
+  }
+
+  function shareConversation({ conversationId, name, visibility, lasting }: { conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting }) {
+    if (!isShareVisibility(visibility)) throw new HostProblemError({ code: "unknown-share-visibility", value: String(visibility) });
+    if (!isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
+    const conversation = store.findConversation(conversationId);
+    if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
+    return rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt: shareExpiresAt(lasting, Date.now()) });
+  }
+
   function setConversationsShown(shown: ConversationsShown) {
     if (!isConversationsShown(shown)) throw new HostProblemError({ code: "unknown-conversations-shown", value: String(shown) });
     store.setConversationsShown(shown);
@@ -1936,6 +1974,7 @@ export function startServer(services: HostServices) {
     keepAwake: setKeepAwake,
     reminderMorning: setReminderMorning,
     olderAfter: setOlderAfter,
+    shareLasting: setShareLasting,
     conversationsShown: setConversationsShown,
     sideChatAccess: setSideChatAccess,
     roomInvitesConnect: setRoomInvitesConnect,
@@ -2056,6 +2095,8 @@ export function startServer(services: HostServices) {
         return setConversationOrder(message.order);
       case "settings.set-older-after":
         return setOlderAfter(message.olderAfter);
+      case "settings.set-share-lasting":
+        return setShareLasting(message.lasting);
       case "settings.set-conversations-shown":
         return setConversationsShown(message.shown);
       case "settings.set-side-chat-access":
@@ -2714,6 +2755,8 @@ export function startServer(services: HostServices) {
       }
       case "search":
         return reply({ type: "search.results", requestId: message.requestId, conversations: search.find(message.query) });
+      case "conversation.share":
+        return reply({ type: "conversation.shared", requestId: message.requestId, roomId: shareConversation(message).id });
       case "room.create":
         return reply({ type: "room.created", requestId: message.requestId, roomId: rooms.create(message.name, message.workspaceId, message.profileIds, message.permissions, message.models).id });
       case "room.rename":
@@ -2823,16 +2866,8 @@ export function startServer(services: HostServices) {
         return rooms.setAgentWholeHostEnvironment(message.roomId, message.profileId, message.given);
       case "room.set-agents-read-guests":
         return rooms.setAgentsReadGuests(message.roomId, message.read);
-      case "room.delete": {
-        const waitedAtItsDoor = roomInvites.joiners().flatMap(({ roomId, personId }) => (roomId === message.roomId ? [personId] : []));
-        roomInvites.withdrawAllInto(message.roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
-        rooms.delete(message.roomId);
-        apps.revokeRoomMedia(message.roomId);
-        roomPresence.roomGone(message.roomId);
-        sendRoomInvitesToEveryPage();
-        roomJoinersChanged(...waitedAtItsDoor);
-        return signOutPeopleInNoRoom(store.peopleInNoRoom(waitedAtItsDoor));
-      }
+      case "room.delete":
+        return deleteRoom(message.roomId);
       case "room.subscribe": {
         const timeline = rooms.timeline(message.roomId);
         socket.data.roomSubscriptions.add(message.roomId);
@@ -3091,6 +3126,7 @@ export function startServer(services: HostServices) {
       conversationOrder: store.chosenConversationOrder(),
       ...(socket.data.readsProfileLaunch && { configFile }),
       olderAfter: store.olderAfter(),
+      shareLasting: store.shareLasting(),
       conversationsShown: store.conversationsShown(),
       sideChatAccess: store.sideChatAccess(),
       pushKinds: [...NOTIFICATION_KINDS],
@@ -3312,6 +3348,8 @@ export function startServer(services: HostServices) {
   }
 
   p2p?.start(serveTunnel, sendDevicesToEveryPage);
+  endExpiredShares();
+  const endingExpiredShares = setInterval(endExpiredShares, SHARES_LOOKED_AT_EVERY_MS);
   /** The page bundle is built once per set of routes, so setting the same routes again rebuilds it from the current source. */
   const rebuildUi = () => {
     if (webBundle) return webBundle.rebuild();
@@ -3320,6 +3358,7 @@ export function startServer(services: HostServices) {
     tunnelServers.forEach((reload) => reload());
   };
   const stop = () => {
+    clearInterval(endingExpiredShares);
     p2p?.stop();
     server.stop(true);
     networkServer?.stop(true);

@@ -190,6 +190,10 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.unknownCanvasUse(problem.value);
     case "unknown-older-after":
       return words.unknownOlderAfter(problem.value);
+    case "unknown-share-lasting":
+      return words.unknownShareLasting(problem.value);
+    case "unknown-share-visibility":
+      return words.unknownShareVisibility(problem.value);
     case "unknown-conversations-shown":
       return words.unknownConversationsShown(problem.value);
     case "unknown-side-chat-access":

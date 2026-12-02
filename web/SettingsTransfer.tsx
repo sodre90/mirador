@@ -21,6 +21,7 @@ const preferenceNames: Record<string, string> = {
   keepAwake: t.settings.sleep.keepAwake,
   reminderMorning: t.reminders.morning,
   olderAfter: t.settings.olderConversations.after,
+  shareLasting: t.settings.shares.lasting,
   conversationsShown: t.settings.conversationsShown.atMost,
   sideChatAccess: t.settings.sideChats.access,
   roomInvitesConnect: t.devices.roomInvites.title,

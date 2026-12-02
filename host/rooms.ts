@@ -20,8 +20,9 @@ import {
 import { WORKSPACE_TASK_MS } from "../shared/room-workspace.ts";
 import { isImageId, MOST_ROOM_MESSAGE_IMAGES } from "../shared/images.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
+import type { ConversationShare } from "../shared/shares.ts";
 import { replyOf } from "../shared/last-words.ts";
-import { harnessIds, type AskAnswerEntry, type AskItem, type CanvasItem, type Conversation, type HarnessId, type Launch, type Profile, type ShowItem } from "../shared/model.ts";
+import { harnessIds, worksForARoom, type AskAnswerEntry, type AskItem, type CanvasItem, type Conversation, type HarnessId, type Launch, type Profile, type ShowItem } from "../shared/model.ts";
 import type { ConversationSpend } from "../shared/canvas-plugins.ts";
 import type { RoomUsage } from "../shared/room-usage.ts";
 import { agentsTaggedIn, mentionsIn, type RoomMention, type TaggableAgent } from "../shared/room-mentions.ts";
@@ -522,11 +523,40 @@ export class RoomService implements RoomRules, TurnListener {
   create(name: string, workspaceId: string, profileIds: string[], permissions: PermissionPreset, models: Record<string, RoomAgentModel> = {}): Room {
     if (!this.store.findWorkspace(workspaceId)) throw new HostProblemError({ code: "workspace-gone" });
     const room = {
+      ...this.newRoom(name, workspaceId),
+      agents: this.existingProfiles(profileIds).map((profileId) => ({ profileId, conversationId: null, answering: null, ...checkedModel(models[profileId] ?? PROFILES_MODEL), variables: {}, wholeHostEnvironment: false })),
+      permissions: knownPreset(permissions),
+    };
+    this.store.insertRoom(room);
+    return this.publish(room.id);
+  }
+
+  /**
+   * Shares the owner's conversation through a room made for it, with no agents, whose people only read it, under `name`;
+   * sharing it again changes how much it shows and until when.
+   */
+  share(conversationId: string, name: string, { visibility, expiresAt }: Pick<ConversationShare, "visibility" | "expiresAt">): Room {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
+    if (worksForARoom(conversation)) throw new HostProblemError({ code: "room-conversation-not-shared" });
+    const shared = this.store.shareOf(conversationId);
+    if (shared) {
+      this.store.renameRoom(shared.id, this.roomName(name));
+      this.store.setShare(shared.id, { visibility, expiresAt });
+      return this.publish(shared.id);
+    }
+    const room: Room = { ...this.newRoom(name, conversation.workspaceId), membersBringAgents: false, shares: { conversationId, visibility, expiresAt } };
+    this.store.insertRoom(room);
+    return this.publish(room.id);
+  }
+
+  private newRoom(name: string, workspaceId: string): Room {
+    return {
       id: crypto.randomUUID(),
       name: this.roomName(name),
       workspaceId,
-      agents: this.existingProfiles(profileIds).map((profileId) => ({ profileId, conversationId: null, answering: null, ...checkedModel(models[profileId] ?? PROFILES_MODEL), variables: {}, wholeHostEnvironment: false })),
-      permissions: knownPreset(permissions),
+      agents: [],
+      permissions: "ask-everything",
       people: [],
       peoplesTasksWait: true,
       claudeSetup: ALL_OF_CLAUDE_SETUP,
@@ -537,8 +567,6 @@ export class RoomService implements RoomRules, TurnListener {
       plugins: [],
       createdAt: Date.now(),
     };
-    this.store.insertRoom(room);
-    return this.publish(room.id);
   }
 
   rename(roomId: string, name: string) {
@@ -615,9 +643,9 @@ export class RoomService implements RoomRules, TurnListener {
     this.waitingChanged(roomId);
   }
 
-  /** The rooms whose agents work in the workspace, which can't be removed while they do. */
+  /** The rooms whose agents work in the workspace, which can't be removed while they do; a share ends with its conversation. */
   assertNoneWorkIn(workspaceId: string) {
-    const working = this.list().filter((room) => room.workspaceId === workspaceId);
+    const working = this.list().filter((room) => room.workspaceId === workspaceId && !room.shares);
     if (working.length > 0) throw new HostProblemError({ code: "workspace-has-rooms", rooms: working.map(({ name }) => name) });
   }
 

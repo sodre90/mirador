@@ -1,3 +1,4 @@
+import type { ShareLasting } from "./shares.ts";
 import type { AskMode, CanvasUse, ConversationPlace, ConversationsShown, HarnessId, KeepAwake, KeepDeletedCanvas, OlderAfter, Pastel, SideChatAccess } from "./model.ts";
 import type { PluginUpdateMode } from "./apps.ts";
 import type { ConversationOrder } from "./conversation-order.ts";
@@ -102,6 +103,7 @@ export interface FilePreferences {
   /** Minutes after midnight. */
   reminderMorning?: number;
   olderAfter?: OlderAfter;
+  shareLasting?: ShareLasting;
   conversationsShown?: ConversationsShown;
   sideChatAccess?: SideChatAccess;
   roomInvitesConnect?: RoomInviteConnect;

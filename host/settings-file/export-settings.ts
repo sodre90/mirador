@@ -162,6 +162,7 @@ class SettingsExport {
       keepAwake: this.store.keepAwake(),
       reminderMorning: this.store.reminderMorning(),
       olderAfter: this.store.olderAfter(),
+      shareLasting: this.store.shareLasting(),
       conversationsShown: this.store.conversationsShown(),
       sideChatAccess: this.store.sideChatAccess(),
       roomInvitesConnect: this.store.roomInvitesConnect(),

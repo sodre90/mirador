@@ -8,6 +8,7 @@ import { appKey, type AppDocumentState, type AppStorageItems, type PluginUpdate 
 import type { SystemNotification } from "../shared/system-notifications.ts";
 import type { WaitingSummary } from "../shared/waiting.ts";
 import { lowDataEvent, pageEvent } from "./low-data.ts";
+import type { SharedStream } from "./shared-view.ts";
 
 export interface Presence {
   conversationId: string | null;
@@ -35,6 +36,8 @@ export interface SocketData {
   sawOpenApps: boolean;
   /** For a person other than the owner: the conversations of room agents whose work their page was told of, each by its real id, with the stand-in it went by and its room. */
   agentConversationsShown: Map<string, { standIn: string; roomId: string }>;
+  /** For a person other than the owner: their live view of each shared conversation they read, by its real id. */
+  sharedStreams: Map<string, SharedStream>;
   /** For a person other than the owner: their own Mirador said it takes the tasks of the agents they brought on this socket. */
   carriesAgents: boolean;
   subscriptions: Set<string>;
@@ -97,6 +100,7 @@ export const socketData = (
   roomsShown: new Set<string>(),
   sawOpenApps: false,
   agentConversationsShown: new Map(),
+  sharedStreams: new Map(),
   carriesAgents: false,
   canvasAssetsOrigin,
   from,

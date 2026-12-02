@@ -57,6 +57,7 @@ export const snapshotMessage = (fields: Partial<Snapshot> = {}): Snapshot => ({
   conversationPlugins: [],
   pluginLooks: {},
   olderAfter: "1-week",
+  shareLasting: "30-days",
   conversationsShown: "8",
   sideChatAccess: "read-only",
   ...fields,

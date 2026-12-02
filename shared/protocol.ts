@@ -83,6 +83,7 @@ import type { ChangeList, ChangeScope, Committable, FileChanges, Landable, Lande
 import type { ConversationOrder } from "./conversation-order.ts";
 import type { ConfigFileStatus, SettingsImportReport, SettingsPlan } from "./settings-file.ts";
 import type { HostProblem } from "./host-problems.ts";
+import type { ShareLasting, ShareVisibility } from "./shares.ts";
 import type { PageLibraries } from "./canvas-export.ts";
 import type { InviteTunnel } from "./tunnel.ts";
 import type { AppDocumentState, AppliedPluginUpdate, AppStorageItems, CatalogPlugin, ConversationPlugin, InstalledApp, OpenApp, PluginCommit, PluginInfo, PluginLook, PluginOffer, PluginSettings, PluginUpdate, PluginUpdateMode, RevokedPlugin } from "./apps.ts";
@@ -226,6 +227,8 @@ export type ClientMessage =
   /** The way room invites connect unless the owner picks the other as they make one. */
   | { type: "settings.set-room-invites-connect"; connect: RoomInviteConnect }
   | { type: "settings.set-older-after"; olderAfter: OlderAfter }
+  /** How long a new share lasts unless the owner picks otherwise as they share. */
+  | { type: "settings.set-share-lasting"; lasting: ShareLasting }
   | { type: "settings.set-conversations-shown"; shown: ConversationsShown }
   /** What new side chats may do, in every workspace that doesn't say otherwise. */
   | { type: "settings.set-side-chat-access"; sideChatAccess: SideChatAccess }
@@ -540,6 +543,11 @@ export type ClientMessage =
   /** Your OK, or not, for a task someone else gave an agent you brought into a room. */
   | { type: "brought-task.answer"; taskId: string; answer: "allow" | "deny" }
   | { type: "search"; requestId: string; query: string }
+  /**
+   * Shares the owner's conversation through a room made for it, named `name` for its people, who only read it, or
+   * changes how when it is shared already; answered with "conversation.shared". The owner stops it by deleting that room.
+   */
+  | { type: "conversation.share"; requestId: string; conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting }
   /** `models` holds the model and effort chosen for each agent, by its profile id; an agent not in it takes its profile's. */
   | { type: "room.create"; requestId: string; name: string; workspaceId: string; profileIds: string[]; permissions: PermissionPreset; models: Record<string, RoomAgentModel> }
   | { type: "room.rename"; roomId: string; name: string }
@@ -777,6 +785,7 @@ export type ServerMessage =
       /** Only for Mirador's own pages; null when there is to be none. Missing from a host older than exporting and importing settings. */
       configFile?: ConfigFileStatus | null;
       olderAfter: OlderAfter;
+      shareLasting: ShareLasting;
       conversationsShown: ConversationsShown;
       sideChatAccess: SideChatAccess;
       /** The kinds of notification a phone may register for pushes of. Missing from a host older than reminders, which refuses a registration with a kind it doesn't know. */
@@ -808,6 +817,7 @@ export type ServerMessage =
   | { type: "settings.conversation-order"; order: ConversationOrder }
   | { type: "settings.keep-deleted-canvas"; keep: KeepDeletedCanvas }
   | { type: "settings.older-after"; olderAfter: OlderAfter }
+  | { type: "settings.share-lasting"; lasting: ShareLasting }
   | { type: "settings.conversations-shown"; shown: ConversationsShown }
   | { type: "settings.side-chat-access"; sideChatAccess: SideChatAccess }
   | { type: "settings.claude-program"; claudeProgram: ClaudeProgram }
@@ -834,6 +844,8 @@ export type ServerMessage =
   | { type: "conversation.upserted"; conversation: Conversation }
   | { type: "conversation.deleted"; conversationId: string }
   | { type: "room.created"; requestId: string; roomId: string }
+  /** The room that shares the conversation. */
+  | { type: "conversation.shared"; requestId: string; roomId: string }
   | { type: "room.upserted"; room: Room }
   | { type: "room.deleted"; roomId: string }
   /** `code` is shown once, here: the host keeps only its hash. */

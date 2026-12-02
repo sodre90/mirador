@@ -220,7 +220,7 @@ export class SharedStream {
   private held: Held | null = null;
 
   constructor(
-    private readonly visibility: ShareVisibility,
+    readonly visibility: ShareVisibility,
     private readonly scrubbing: () => Scrubbing,
   ) {}
 

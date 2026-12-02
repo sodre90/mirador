@@ -54,6 +54,8 @@ export type HostProblem =
   | { code: "unknown-keep-deleted-canvas"; value: string }
   | { code: "unknown-keep-awake"; value: string }
   | { code: "unknown-older-after"; value: string }
+  | { code: "unknown-share-lasting"; value: string }
+  | { code: "unknown-share-visibility"; value: string }
   | { code: "unknown-conversations-shown"; value: string }
   | { code: "unknown-side-chat-access"; value: string }
   | { code: "unknown-conversation-order"; value: string }

@@ -79,6 +79,7 @@ export function importInto(store: Store, manifests: PluginManifest[] = [], { wit
     keepAwake: (value) => store.setKeepAwake(value),
     reminderMorning: (value) => store.setReminderMorning(value),
     olderAfter: (value) => store.setOlderAfter(value),
+    shareLasting: (value) => store.setShareLasting(value),
     conversationsShown: (value) => store.setConversationsShown(value),
     sideChatAccess: (value) => store.setSideChatAccess(value),
     roomInvitesConnect: (value) => store.setRoomInvitesConnect(value),

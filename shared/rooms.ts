@@ -10,6 +10,7 @@ import { roomGifCaption, type RoomGif } from "./room-gifs.ts";
 import type { RoomCustomEmoji } from "./room-emojis.ts";
 import { cutWithEllipsis } from "./text-cut.ts";
 import { LINE_BREAKS, oneLine, squareBracketsMadeRound } from "./written-text.ts";
+import type { ConversationShare } from "./shares.ts";
 
 /**
  * The model and effort the owner chose for a room's agent, as its agent names them; null leaves what its profile has.
@@ -198,6 +199,8 @@ export interface Room {
   plugins: string[];
   /** Custom image emojis uploaded by the room's owner for everyone in the room to use. */
   customEmojis?: RoomCustomEmoji[];
+  /** Only in a room that shares one of the owner's conversations, whose people only read it: what it shares, and how. */
+  shares?: ConversationShare;
   createdAt: number;
 }
 

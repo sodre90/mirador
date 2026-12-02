@@ -17,6 +17,7 @@ import {
 import { isPluginUpdateMode } from "../../shared/apps.ts";
 import { isMorningMinutes } from "../../shared/reminders.ts";
 import { isImageName } from "../../shared/sandbox.ts";
+import { isShareLasting } from "../../shared/shares.ts";
 import {
   SETTINGS_SCHEMA_VERSION,
   isFileGroup,
@@ -110,6 +111,7 @@ const preferenceFields: Fields<FilePreferences> = {
   keepAwake: isKeepAwake,
   reminderMorning: isMorningMinutes,
   olderAfter: isOlderAfter,
+  shareLasting: isShareLasting,
   conversationsShown: isConversationsShown,
   sideChatAccess: isSideChatAccess,
   roomInvitesConnect: isRoomInviteConnect,
