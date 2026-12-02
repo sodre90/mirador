@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { askToJoin as askToJoinThere } from "../shared/join-requests.ts";
-import { isRoomId, SOMEONE_ELSES_MACHINE_SANDBOX } from "../shared/machines.ts";
+import { isRoomId, joinedMachinePath, SOMEONE_ELSES_MACHINE_SANDBOX } from "../shared/machines.ts";
 import { canvasShellPolicy } from "../shared/canvas-document.ts";
 import type { Machine } from "../shared/model.ts";
 import { CANVAS_ASSETS_ORIGIN_HEADER, TOKEN_COOKIE, TOKEN_HEADER } from "../shared/protocol.ts";
@@ -19,6 +19,7 @@ import { errorResponse, problemResponse } from "./problem-response.ts";
 import { sameSecret } from "./sign-in.ts";
 import type { Store } from "./store.ts";
 import { fromThisComputer } from "./from-this-computer.ts";
+import { reachesOnJoinedMachine } from "./routes.ts";
 import { matchesIfNoneMatch } from "./web-bundle.ts";
 import { HostProblemError, PROBLEM_HEADER, problemInHeader, type HostProblem } from "../shared/host-problems.ts";
 import { checkedDeviceTunnel, placesIn, type InviteTunnel } from "../shared/tunnel.ts";
@@ -32,6 +33,12 @@ const CANVAS_ORIGIN_ASK_TIMEOUT_MS = 4000;
  */
 const FORWARD_ANSWER_TIMEOUT_MS = 15_000;
 const FORWARD_UPLOAD_ANSWER_TIMEOUT_MS = 120_000;
+/**
+ * How long a device's request through this host's own listeners may go quiet, past Bun's default 10 s there: long
+ * enough to reach the machine and open its socket, and for an upload to be answered once the forward has taken it.
+ */
+const DEVICE_REQUEST_IDLE_SECONDS = 30;
+const DEVICE_UPLOAD_IDLE_SECONDS = FORWARD_UPLOAD_ANSWER_TIMEOUT_MS / 1000 + DEVICE_REQUEST_IDLE_SECONDS;
 /** About the hop to the relay, or this host's own sign-in, rather than what the page asks the machine for. Stripping accept-encoding lets Bun ask upstream for br/gzip/zstd over slow tunnels even when the local browser only offers gzip over loopback HTTP. */
 const UNFORWARDED_REQUEST_HEADERS = new Set([
   "host",
@@ -231,6 +238,12 @@ export interface RelayedSocket {
   onPageMessage?: (message: string | Buffer) => void;
 }
 
+/** One of the owner's own devices that opened a socket of a machine through this host's own listeners. */
+interface DeviceReaching {
+  deviceId: string;
+  machineId: string;
+}
+
 /**
  * Another site's page, or someone else's machine's page in its opaque origin, with which WebKit sends this host's
  * Strict cookie on the scripts and images it loads; and, from this computer's other ports, anything but a navigation.
@@ -362,6 +375,27 @@ export function pageSocketOpened(socket: Bun.ServerWebSocket<RelayedSocket>) {
   if (socket.data.closedBeforeOpen) socket.close(socket.data.closedBeforeOpen.code, socket.data.closedBeforeOpen.reason);
 }
 
+/** The page's end of a relayed socket: what it sends goes on to the machine, and its close closes the machine's end. */
+export const relayedSocketHandler = {
+  open: pageSocketOpened,
+  message(socket: Bun.ServerWebSocket<RelayedSocket>, message: string | Buffer<ArrayBuffer>) {
+    socket.data.onPageMessage?.(message);
+    socket.data.upstream.send(message);
+  },
+  close(socket: Bun.ServerWebSocket<RelayedSocket>, code: number, reason: string) {
+    socket.data.upstream.close(sendableCloseCode(code), reason);
+  },
+} satisfies Bun.WebSocketHandler<RelayedSocket>;
+
+export const isRelayedSocket = (data: object): data is RelayedSocket => "upstream" in data;
+
+/** A device shows no page of someone else's machine: whatever it is sent from there, a browser that opened it would run none of it. */
+const inertOnDevices = (headers: Headers) => {
+  headers.set("content-security-policy", "sandbox; default-src 'none'");
+  headers.set("x-content-type-options", "nosniff");
+  return headers;
+};
+
 interface OriginFillIn {
   method?: string;
   /** WebView2 on Windows can send a page's same-origin upload without an Origin, which a machine on an older Mirador refuses. */
@@ -468,6 +502,8 @@ export class MachineRelays {
   private readonly canvasServers = new Map<string, Bun.Server<undefined>>();
   private readonly machineCanvasOrigins = new Map<string, Promise<string | null>>();
   private readonly assetCache = new ImmutableAssetCache();
+  /** Sockets the owner's devices opened through this host's own listeners, so revoking the device or forgetting the machine closes them. */
+  private readonly devicesSockets = new Map<RelayedSocket, DeviceReaching>();
   private personWriteListener: (machineId: string, write: PersonRoomWrite) => void = () => {};
 
   constructor(
@@ -517,6 +553,7 @@ export class MachineRelays {
   }
 
   stop(machineId: string) {
+    this.closeDevicesSockets((reaching) => reaching.machineId === machineId, 1000, "machine removed");
     this.servers.get(machineId)?.stop(true);
     this.servers.delete(machineId);
     this.canvasServers.get(machineId)?.stop(true);
@@ -541,6 +578,33 @@ export class MachineRelays {
     if (!way) return null;
     const headers = new Headers({ cookie: `${TOKEN_COOKIE}=${token}` });
     return fetchAnswered(way, path, { method: "GET", headers, redirect: "manual", ...trusting(this.store.machineAuthority(machine.id)) }, answerTimeoutFor(machine, "GET"));
+  }
+
+  /**
+   * A machine this computer joined as a person, for one of its owner's own devices, such as a phone, that reaches this
+   * host and not the machine: its socket and its room routes alone, signed in there as this computer's person, as the
+   * machine's page in this computer's frame is. What it answers goes to the device as data, never as a page.
+   */
+  async relayForOwnersDevice(deviceId: string, machineId: string, path: string, request: Request, server: Bun.Server<RelayedSocket>, canvasAssetsOrigin: string) {
+    const known = this.store.findMachine(machineId);
+    if (!known?.asPerson) return new Response("unknown machine", { status: 404 });
+    const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
+    if (!reachesOnJoinedMachine(path, request.method, opensSocket)) return new Response("not found", { status: 404 });
+    server.timeout(request, sendsBody(request.method) ? DEVICE_UPLOAD_IDLE_SECONDS : DEVICE_REQUEST_IDLE_SECONDS);
+    const machine = await this.tunnels.reached(known);
+    if (!machine) return didNotAnswer(known);
+    const asked = `${path}${new URL(request.url).search}`;
+    const headers = forwardedHeaders(request.headers, machine.origin, this.store.machineDeviceToken(machine.id), canvasAssetsOrigin);
+    if (opensSocket) return this.relaySocket(machine, asked, headers, request, server, { deviceId, machineId });
+    const response = await this.fetchFromMachine(machine, asked, request, headers);
+    if (!response) return didNotAnswer(machine);
+    if (response.status === 401) this.forgetRevokedSignIn(machine);
+    if (isPage(response)) {
+      await response.body?.cancel();
+      return new Response(`${machine.name} answered with a page, which no device is shown from here.`, { status: 502 });
+    }
+    const relayed = relayedHeaders(response.headers, machine.origin, "", joinedMachinePath(machine.id));
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: inertOnDevices(relayed) });
   }
 
   /**
@@ -795,16 +859,7 @@ export class MachineRelays {
         port,
         idleTimeout: 0,
         fetch: (request, server) => this.relay(machineId, port, request, server),
-        websocket: {
-          open: pageSocketOpened,
-          message(socket, message) {
-            socket.data.onPageMessage?.(message);
-            socket.data.upstream.send(message);
-          },
-          close(socket, code, reason) {
-            socket.data.upstream.close(sendableCloseCode(code), reason);
-          },
-        },
+        websocket: relayedSocketHandler,
       });
     } catch {
       return null;
@@ -956,7 +1011,21 @@ export class MachineRelays {
   }
 
   /** The machine's end opens first, so a page the machine turns away sees its socket fail, as it would there. */
-  private async relaySocket(machine: Machine, path: string, headers: Headers, request: Request, server: Bun.Server<RelayedSocket>) {
+  /** Closes, at both ends, the sockets these devices of the owner's opened through this host, as their own sockets are closed. */
+  disconnectDevices(deviceIds: ReadonlySet<string>, code: number, reason: string) {
+    this.closeDevicesSockets((reaching) => deviceIds.has(reaching.deviceId), code, reason);
+  }
+
+  private closeDevicesSockets(isTarget: (reaching: DeviceReaching) => boolean, code: number, reason: string) {
+    [...this.devicesSockets].forEach(([data, reaching]) => {
+      if (!isTarget(reaching)) return;
+      this.devicesSockets.delete(data);
+      machineClosedSocket(data, code, reason);
+      data.upstream.close();
+    });
+  }
+
+  private async relaySocket(machine: Machine, path: string, headers: Headers, request: Request, server: Bun.Server<RelayedSocket>, reachedBy: DeviceReaching | null = null) {
     const way = this.tunnels.wayTo(machine);
     if (!way) return new Response(`${machine.name} did not open the socket.`, { status: 502 });
     const upstream = await openUpstream(way, path, headers, this.store.machineAuthority(machine.id));
@@ -969,8 +1038,13 @@ export class MachineRelays {
       : undefined;
     const data: RelayedSocket = { upstream, page: null, waiting: [], closedBeforeOpen: null, onPageMessage };
     upstream.onmessage = (event) => (data.page ? data.page.send(event.data) : data.waiting.push(event.data));
-    upstream.onclose = (event) => machineClosedSocket(data, event.code, event.reason);
+    upstream.onclose = (event) => {
+      this.devicesSockets.delete(data);
+      machineClosedSocket(data, event.code, event.reason);
+    };
+    if (reachedBy) this.devicesSockets.set(data, reachedBy);
     if (server.upgrade(request, { data })) return undefined;
+    this.devicesSockets.delete(data);
     upstream.close();
     return new Response("upgrade failed", { status: 400 });
   }

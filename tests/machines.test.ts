@@ -10,6 +10,8 @@ import {
   inviteIn,
   inviteInRoute,
   inviteLink,
+  joinedMachinePath,
+  joinedMachineRequest,
   isHidden,
   isInviteCodeAlone,
   isRoomInviteCodeAlone,
@@ -440,4 +442,12 @@ test("an address on the local network given without a port points at Mirador's n
   expect(networkAddressFor("http://[fd12:3456:789a:1::1]:4600")).toBeNull();
   expect(networkAddressFor("https://home-server.tailnet.ts.net")).toBeNull();
   expect(networkAddressFor("https://main")).toBeNull();
+});
+
+test("a path under a joined machine names the machine and what is asked of it, and nothing else does", () => {
+  expect(joinedMachineRequest(`${joinedMachinePath("theirs-1")}/rooms/r1/images/i1`)).toEqual({ machineId: "theirs-1", path: "/rooms/r1/images/i1" });
+  expect(joinedMachineRequest(`${joinedMachinePath("theirs")}/ws`)).toEqual({ machineId: "theirs", path: "/ws" });
+  for (const pathname of ["/joined/theirs", "/joined//ws", "/joined/the.irs/ws", `/joined/${"x".repeat(65)}/ws`, "/ws", "/rooms/joined/theirs/ws"]) {
+    expect({ pathname, asked: joinedMachineRequest(pathname) }).toEqual({ pathname, asked: null });
+  }
 });

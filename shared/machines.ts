@@ -242,6 +242,18 @@ export const LONGEST_JOINED_ROOM_NAME = 80;
 /** The form a room's id has, which nothing else in a list or a link to a room may take. */
 export const isRoomId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,64}$/.test(id);
 
+const JOINED_MACHINE_PREFIX = "/joined/";
+const JOINED_MACHINE_REQUEST = /^\/joined\/([\w-]{1,64})(\/.*)$/;
+
+/** Where one of the owner's own devices, such as a phone, reaches through this host a machine it joined as a person. */
+export const joinedMachinePath = (machineId: string) => `${JOINED_MACHINE_PREFIX}${machineId}`;
+
+/** The machine and the path on it that a request under `joinedMachinePath` asks for; null for any other path. */
+export function joinedMachineRequest(pathname: string): { machineId: string; path: string } | null {
+  const asked = JOINED_MACHINE_REQUEST.exec(pathname);
+  return asked ? { machineId: asked[1]!, path: asked[2]! } : null;
+}
+
 /**
  * A room as someone else's machine lists it, made safe to show: an id of a room's form, its name on one line, as
  * everyone reads it, cut to length, and its counts made counts; null when the id or the name is not there.

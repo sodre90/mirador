@@ -41,7 +41,7 @@ import { avatarProblem } from "../shared/avatar.ts";
 import { joinRequestNotification } from "../shared/system-notifications.ts";
 import { NOTIFICATION_KINDS, type PushNotifications } from "./push-notifications.ts";
 import type { PushRelayRequest } from "../shared/push.ts";
-import { canvasAssetsOriginOnLoopback, DESKTOP_APP_CODE_PARAMETER, OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, TOKEN_COOKIE, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
+import { canvasAssetsOriginOnLoopback, DESKTOP_APP_CODE_PARAMETER, OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, TOKEN_COOKIE, TOKEN_HEADER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
 import { claudeProgramLookUps, claudeProgramReport } from "./acp/claude-program.ts";
 import { installedHarnesses } from "./acp/harnesses.ts";
 import type { CanvasMcpEndpoints } from "./canvas/mcp.ts";
@@ -86,16 +86,16 @@ import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
 import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, namesOthersGoBy, personView } from "./person-view.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
-import { fittedMachineName, inviteIn, isRoomId, isRoomInviteConnect, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
+import { fittedMachineName, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
 import { nameRefused, nameTaken, readsAsMiradorsWords } from "../shared/people.ts";
 import { personName } from "../shared/person-names.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
 import { placesIn, type InviteTunnel } from "../shared/tunnel.ts";
-import { isLoopback, pageOnHost, showsFilesItself, socketData, webSocketCompression, type BrowserSocket, type Hub, type SignedIn, type SocketData } from "./hub.ts";
+import { isLoopback, pageOnHost, showsFilesItself, SIGNED_OUT_CLOSE_CODE, socketData, webSocketCompression, type BrowserSocket, type Hub, type SignedIn, type SocketData } from "./hub.ts";
 import { insertWorkspaceOf } from "./new-workspace.ts";
 import { newestOnly } from "./newest-only.ts";
-import type { MachineRelays } from "./machine-relays.ts";
+import { isRelayedSocket, relayedSocketHandler, type MachineRelays, type RelayedSocket } from "./machine-relays.ts";
 import { forgetMachine } from "./machine-sign-in.ts";
 import type { MachineWatch } from "./machine-watch.ts";
 import type { MachineTunnels } from "./machine-tunnels.ts";
@@ -868,6 +868,7 @@ export function startServer(services: HostServices) {
       devices.revoke(deviceId);
     });
     hub.disconnectWhere((socket) => socket.data.deviceId !== null && revoked.has(socket.data.deviceId), closing.reason, closing.code);
+    relays.disconnectDevices(revoked, closing.code ?? SIGNED_OUT_CLOSE_CODE, closing.reason);
     theirPeople.forEach((personId) => apps.revokePersonMedia(personId));
     takeOutAgentsOfPeopleWithoutDevices(theirPeople);
     sendDevicesToEveryPage();
@@ -3168,9 +3169,33 @@ export function startServer(services: HostServices) {
     const { pathname } = new URL(request.url);
     if (pathname === "/ws") return upgradeBrowser(request, server, "page");
     if (pathname === "/notifications") return upgradeBrowser(request, server, "notifier");
+    const onJoinedMachine = joinedMachineRequest(pathname);
+    if (onJoinedMachine) return relayToJoinedMachine(request, server, onJoinedMachine);
     if (webBundle) return webBundle.serveAsset(request).then((asset) => asset ?? new Response("not found", { status: 404 }));
     return new Response("not found", { status: 404 });
   }
+
+  /**
+   * One of the owner's own devices, signed in by its token header alone: a browser sends that header from no page or
+   * link, so no page it shows reaches a machine through here with this host's cookie.
+   */
+  function ownersDeviceByHeader(request: Request) {
+    if (!request.headers.has(TOKEN_HEADER)) return null;
+    const signedIn = signedInAs(request);
+    return signedIn?.isOwner && signedIn.deviceId !== null ? signedIn : null;
+  }
+
+  function relayToJoinedMachine(request: Request, server: Bun.Server<SocketData>, { machineId, path }: { machineId: string; path: string }) {
+    if (!hasAllowedHost(request)) return new Response("forbidden host", { status: 403 });
+    const device = ownersDeviceByHeader(request);
+    if (!device?.deviceId) return new Response("unauthorized", { status: 401 });
+    if (!isPageOrigin(request)) return new Response("forbidden origin", { status: 403 });
+    // Every listener of the host takes the relayed sockets beside its own; the websocket handler tells them apart by their data.
+    const carriesRelayedSockets = server as unknown as Bun.Server<RelayedSocket>;
+    return relays.relayForOwnersDevice(device.deviceId, machineId, path, request, carriesRelayedSockets, canvasAssetsOriginFor(request));
+  }
+
+  const relayedSocketOf = (socket: BrowserSocket) => (isRelayedSocket(socket.data) ? (socket as unknown as Bun.ServerWebSocket<RelayedSocket>) : null);
 
   const websocket: Bun.WebSocketHandler<SocketData> = {
     /** Bun drops what is sent while more than the limit waits to go out (16 MB by default, less than one long history), so the limit is far above that, and a client that falls further behind is disconnected to reconnect and fetch again instead of silently missing messages. */
@@ -3178,6 +3203,8 @@ export function startServer(services: HostServices) {
     closeOnBackpressureLimit: true,
     perMessageDeflate: webSocketCompression,
     open(socket) {
+      const relayed = relayedSocketOf(socket);
+      if (relayed) return relayedSocketHandler.open(relayed);
       hub.add(socket);
       if (socket.data.role === "page") sendSnapshot(socket);
       else {
@@ -3190,6 +3217,8 @@ export function startServer(services: HostServices) {
       else if (socket.data.role === "page") hub.send(socket, devicesListed(socket));
     },
     close(socket, code, reason) {
+      const relayed = relayedSocketOf(socket);
+      if (relayed) return relayedSocketHandler.close(relayed, code, reason);
       hub.remove(socket);
       if (socket.data.carriesAgents) rooms.bringerLeft(socket.data.personId);
       roomPresence.closed(socket.data);
@@ -3198,6 +3227,8 @@ export function startServer(services: HostServices) {
       if (code !== 1000 && code !== 1001) console.log(`browser socket closed: ${code} ${reason}`);
     },
     async message(socket, raw) {
+      const relayed = relayedSocketOf(socket);
+      if (relayed) return relayedSocketHandler.message(relayed, raw);
       if (socket.data.role === "notifier") return;
       try {
         const sent: unknown = JSON.parse(String(raw));

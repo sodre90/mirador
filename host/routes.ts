@@ -101,3 +101,20 @@ export const OPEN_TO_PEOPLE: ReadonlySet<string> = new Set<Route>([
 
 /** A person other than the owner opens the page's own socket; every other socket is the owner's. */
 export const SOCKETS_OPEN_TO_PEOPLE = new Set<SocketData["role"]>(["page"]);
+
+const routeShape = (route: string) => new RegExp(`^${route.replace(/:\w+/g, "[^/]+")}$`);
+
+/** The room routes a person reaches on any Mirador, with the methods each answers. */
+const ROOM_ROUTES_OPEN_TO_PEOPLE = Object.entries(DEVICE_ROUTES)
+  .filter(([route]) => route.startsWith("/rooms/") && OPEN_TO_PEOPLE.has(route))
+  .map(([route, methods]) => ({ shape: routeShape(route), methods: methods as RouteMethods }));
+
+/**
+ * What one of the owner's own devices may ask, through this host, of a machine this computer joined as a person: the
+ * page's socket, and the room routes open to people there. Nothing else of that machine's, which may be newer than this
+ * host and serve more, reaches the device.
+ */
+export function reachesOnJoinedMachine(path: string, method: string, opensSocket: boolean) {
+  if (opensSocket) return path === "/ws" && method === "GET";
+  return ROOM_ROUTES_OPEN_TO_PEOPLE.some(({ shape, methods }) => shape.test(path) && (methods === "any" || (methods as readonly string[]).includes(method)));
+}

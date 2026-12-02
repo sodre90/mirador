@@ -118,6 +118,9 @@ export const socketData = (
 
 export type BrowserSocket = ServerWebSocket<SocketData>;
 
+/** What a socket is closed with once its device no longer signs in, which the phone reads as signed out rather than retrying. */
+export const SIGNED_OUT_CLOSE_CODE = 4401;
+
 /** Bun's shared compressor ends each message with a final deflate block, which Android's OkHttp then inflates forever without delivering anything; a compressor per socket does not. */
 export const webSocketCompression = { compress: "dedicated", decompress: true } as const;
 
@@ -295,7 +298,7 @@ export class Hub {
     );
   }
 
-  disconnectWhere(isTarget: (socket: BrowserSocket) => boolean, reason: string, code = 4401) {
+  disconnectWhere(isTarget: (socket: BrowserSocket) => boolean, reason: string, code = SIGNED_OUT_CLOSE_CODE) {
     [...this.sockets, ...this.notifiers].filter(isTarget).forEach((socket) => socket.close(code, reason));
   }
 
