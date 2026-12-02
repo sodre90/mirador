@@ -297,7 +297,7 @@ export function isInformational(meta: { [key: string]: unknown } | null | undefi
   return claudeCode?.kind === "informational";
 }
 
-const COALESCED_KEY = "mirador/coalesced";
+export const COALESCED_KEY = "mirador/coalesced";
 
 /** Streamed chunks the host sends as one chunk: how many, and where and when the first one came. */
 interface Coalesced {

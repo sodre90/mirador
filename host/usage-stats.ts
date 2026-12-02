@@ -3,6 +3,7 @@ import { askModeLabels, endsTurnWithSpend, harnessLabels, type ConversationEvent
 import { antigravitySessionOfCall } from "../shared/timeline.ts";
 import { toolNameOf, useToolPayloadOf } from "../shared/tool-title.ts";
 import { PLUGIN_INSTALL_TOOL } from "./canvas/guidance.ts";
+import { masked } from "./secret-masking.ts";
 import { BUILT_IN_CANVAS_TOOLS, canvasToolName, USE_TOOL_TOOL } from "./canvas/tool-names.ts";
 import type { UsageConversation, UsageData, UsageWorkspace } from "./usage-data.ts";
 
@@ -490,14 +491,6 @@ function withoutMachines(text: string): string {
 }
 
 const unfenced = (text: string) => text.replace(/^```[^\n]*\n?/, "").replace(/\n?```\s*$/, "").trim();
-
-/** Hides what looks like a secret: values of variables named like keys or tokens, bearer tokens, and long random strings. */
-export function masked(text: string): string {
-  return text
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/g, "$1 •••")
-    .replace(/\b([A-Za-z0-9_]*(?:token|key|secret|password|passwd|auth)[A-Za-z0-9_]*)(\s*[=:]\s*)(?!(?:Bearer|Basic) )("[^"]*"|'[^']*'|[^\s&"']+)/gi, "$1$2•••")
-    .replace(/[A-Za-z0-9_+=-]{24,}/g, (run) => (/[0-9]/.test(run) && /[A-Za-z]/.test(run) ? "•••" : run));
-}
 
 const cut = (text: string, length: number) => (text.length <= length ? text : `${text.slice(0, length - 1)}…`);
 

@@ -8,7 +8,8 @@ import type { Conversation, ConversationEvent, HarnessId, Profile } from "../sha
 import { Store } from "../host/store.ts";
 import { UsageData } from "../host/usage-data.ts";
 import { toolReportApart, usageReportApart } from "../host/usage-reports.ts";
-import { failureReason, masked, sourceOf, toolReport, usagePeriod, usageReport, UsageQueryError, type ReportOptions, type UsageQuery } from "../host/usage-stats.ts";
+import { failureReason, sourceOf, toolReport, usagePeriod, usageReport, UsageQueryError, type ReportOptions, type UsageQuery } from "../host/usage-stats.ts";
+import { masked } from "../host/secret-masking.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
 
