@@ -363,6 +363,41 @@ describe("Store", () => {
     expect(store.toolCallReports("c1", "t3")).toEqual([]);
   });
 
+  test("a conversation's messages, turn ends and tool calls are found among the agent's updates, without another conversation's", () => {
+    const { store, conversation } = seededStore();
+    store.insertConversation({ ...conversation, id: "c2" });
+    const chunk = { type: "acp", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hmm" } } } as ConversationEvent;
+    const toolCall = (sessionUpdate: string, toolCallId: string) => ({ type: "acp", update: { sessionUpdate, toolCallId } }) as ConversationEvent;
+    store.appendEvent("c2", { type: "user-message", text: "elsewhere", imageIds: ["other"] });
+    store.appendEvent("c2", { type: "turn-end", stopReason: "end_turn" });
+    store.appendEvent("c2", toolCall("tool_call", "t0"));
+    expect([store.firstMessageAt("c1"), store.lastUserMessageAt("c1"), store.latestTurnEvent("c1")]).toEqual([null, null, null]);
+
+    store.appendEvent("c1", chunk);
+    const first = store.appendEvent("c1", { type: "user-message", text: "first", imageIds: ["a", "b"] });
+    store.appendEvent("c1", chunk);
+    store.appendEvent("c1", toolCall("tool_call", "t1"));
+    store.appendEvent("c1", chunk);
+    store.appendEvent("c1", toolCall("tool_call_update", "t1"));
+    store.appendEvent("c1", { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } } });
+    const ended = store.appendEvent("c1", { type: "turn-end", stopReason: "end_turn" });
+    const second = store.appendEvent("c1", { type: "user-message", text: "second" });
+    store.appendEvent("c1", toolCall("tool_call", "t2"));
+    const failed = store.appendEvent("c1", { type: "error", message: "boom", endsTurn: true });
+    store.appendEvent("c1", chunk);
+
+    expect(store.firstMessageAt("c1")).toBe(first.at);
+    expect(store.lastUserMessageAt("c1")).toBe(second.at);
+    expect(store.turnEndTimes("c1")).toEqual([ended.at, failed.at]);
+    expect(store.turnEndTimes("c1", second.seq)).toEqual([failed.at]);
+    expect(store.sentImageIds("c1")).toEqual(["a", "b"]);
+    expect(store.latestTurnEvent("c1")).toEqual({ type: "error", message: "boom", endsTurn: true });
+    store.appendEvent("c1", { type: "usage-limit-wait-stopped" });
+    expect(store.latestTurnEvent("c1")).toEqual({ type: "usage-limit-wait-stopped" });
+    expect(store.toolCallEventsFrom("c1", 0).map(({ event }) => event.type === "acp" && event.update.sessionUpdate === "tool_call" && event.update.toolCallId)).toEqual(["t1", false, "t2"]);
+    expect(store.toolCallEventsFrom("c1", second.seq).map(({ seq }) => seq)).toEqual([second.seq + 1]);
+  });
+
   test("updates a conversation's persisted fields but always loads it idle", () => {
     const { store, conversation } = seededStore();
     store.saveProfile({ id: "p1", name: "work", harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });

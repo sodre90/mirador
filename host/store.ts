@@ -37,6 +37,7 @@ import { computerName } from "./machine-name.ts";
 import type { PushRegistration, PushRelaySetting } from "../shared/push.ts";
 import { pluginItemOfSavedChecklist, type SavedChecklist } from "./saved-checklists.ts";
 import { pluginItemOfSavedWalkthrough, type SavedReview, type SavedTour } from "./saved-walkthroughs.ts";
+import { logSlowQueries } from "./slow-queries.ts";
 import { sidebarIds, sidebarItems } from "../shared/sidebar-order.ts";
 import { DEFAULT_PERMISSION_PRESET, type PermissionPreset } from "../shared/room-permissions.ts";
 import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen } from "../shared/room-agent-setup.ts";
@@ -82,6 +83,17 @@ export interface StoredJoinRequest extends JoinRequest {
 const REPLY_EVENTS = `((json_extract(event, '$.type') = 'turn-end' AND json_extract(event, '$.cutShortByRestart') IS NULL)
   OR (json_extract(event, '$.type') = 'error' AND json_extract(event, '$.endsTurn') = 1))`;
 
+/**
+ * The events Mirador writes itself, every kind but the agent's streamed updates: a few thousand beside millions of
+ * those, so `host_events_by_conversation` indexes only them. A query reaches that index only when it carries this very
+ * condition; without it SQLite walks the conversation's events by key and parses each, which stalls the host for
+ * seconds in a long conversation, and for tens of seconds while the Mac swaps.
+ */
+const hostEvent = (event: string) => `json_extract(${event}, '$.type') <> 'acp'`;
+const HOST_EVENT = hostEvent("event");
+/** The agent's reports of its tool calls, a few in a hundred of its updates, which `tool_call_events` indexes apart from the rest. */
+const TOOL_CALL_EVENT = `json_extract(event, '$.type') = 'acp' AND json_extract(event, '$.update.sessionUpdate') IN ('tool_call', 'tool_call_update')`;
+
 const schema = `
   CREATE TABLE IF NOT EXISTS workspaces (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
@@ -95,6 +107,8 @@ const schema = `
   CREATE INDEX IF NOT EXISTS events_by_type ON events (json_extract(event, '$.type'));
   CREATE INDEX IF NOT EXISTS events_by_tool_call ON events (conversation_id, json_extract(event, '$.update.toolCallId'))
     WHERE json_extract(event, '$.update.toolCallId') IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS host_events_by_conversation ON events (conversation_id, json_extract(event, '$.type'), seq) WHERE ${HOST_EVENT};
+  CREATE INDEX IF NOT EXISTS tool_call_events ON events (conversation_id, seq) WHERE ${TOOL_CALL_EVENT};
   CREATE TABLE IF NOT EXISTS canvas_items (
     id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     created_at INTEGER NOT NULL, item TEXT NOT NULL);
@@ -875,6 +889,7 @@ export class Store {
 
   constructor(readonly path: string) {
     this.db = new Database(path, { create: true, strict: true });
+    logSlowQueries(this.db, { log: console.log });
     this.db.run("PRAGMA journal_mode = WAL");
     this.db.run("PRAGMA foreign_keys = ON");
     // mirador invite writes here while the host runs.
@@ -3506,8 +3521,9 @@ export class Store {
     this.db
       .query(
         `UPDATE conversations SET
-           last_message_at = (SELECT MAX(at) FROM events WHERE conversation_id = ? AND json_extract(event, '$.type') = 'user-message' AND json_extract(event, '$.fromScript') IS NULL AND json_extract(event, '$.fromMirador') IS NULL AND json_extract(event, '$.fromPlugin') IS NULL),
-           last_reply_at = (SELECT MAX(at) FROM events WHERE conversation_id = ? AND ${REPLY_EVENTS})
+           last_message_at = (SELECT MAX(at) FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
+             AND json_extract(event, '$.type') = 'user-message' AND json_extract(event, '$.fromScript') IS NULL AND json_extract(event, '$.fromMirador') IS NULL AND json_extract(event, '$.fromPlugin') IS NULL),
+           last_reply_at = (SELECT MAX(at) FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT} AND ${REPLY_EVENTS})
          WHERE id = ?`,
       )
       .run(conversationId, conversationId, conversationId);
@@ -3534,15 +3550,12 @@ export class Store {
       .map((row: any) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
   }
 
-  /**
-   * The events of these types, in order. SQLite would rather walk the conversation's events by seq and read the type of
-   * each, which takes most of a second in a conversation of hundreds of thousands of events; the index by type is instant.
-   */
-  listEventsOfTypes(conversationId: string, types: readonly ConversationEvent["type"][]): StoredEvent[] {
+  /** The events of these types, in order: Mirador's own, as the agent's updates are too many to pick out by type. */
+  listEventsOfTypes(conversationId: string, types: readonly Exclude<ConversationEvent["type"], "acp">[]): StoredEvent[] {
     return this.db
       .query(
-        `SELECT seq, at, event FROM events INDEXED BY events_by_type
-         WHERE conversation_id = ? AND json_extract(event, '$.type') IN (${types.map(() => "?").join(", ")}) ORDER BY seq`,
+        `SELECT seq, at, event FROM events INDEXED BY host_events_by_conversation
+         WHERE conversation_id = ? AND ${HOST_EVENT} AND json_extract(event, '$.type') IN (${types.map(() => "?").join(", ")}) ORDER BY seq`,
       )
       .all(conversationId, ...types)
       .map((row: any) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
@@ -3570,8 +3583,8 @@ export class Store {
   filesKeptFor(conversationId: string, turnSeq: number): string | null {
     const row = this.db
       .query(
-        `SELECT json_extract(event, '$.checkpoint') AS checkpoint FROM events INDEXED BY events_by_type
-         WHERE conversation_id = ? AND json_extract(event, '$.type') = 'files-kept' AND json_extract(event, '$.turnSeq') = ?`,
+        `SELECT json_extract(event, '$.checkpoint') AS checkpoint FROM events INDEXED BY host_events_by_conversation
+         WHERE conversation_id = ? AND ${HOST_EVENT} AND json_extract(event, '$.type') = 'files-kept' AND json_extract(event, '$.turnSeq') = ?`,
       )
       .get(conversationId, turnSeq) as { checkpoint: string } | null;
     return row?.checkpoint ?? null;
@@ -3581,8 +3594,7 @@ export class Store {
   toolCallEventsFrom(conversationId: string, fromSeq: number): StoredEvent[] {
     return this.db
       .query(
-        `SELECT seq, at, event FROM events WHERE conversation_id = ? AND seq >= ? AND json_extract(event, '$.type') = 'acp'
-         AND json_extract(event, '$.update.sessionUpdate') IN ('tool_call', 'tool_call_update') ORDER BY seq`,
+        `SELECT seq, at, event FROM events INDEXED BY tool_call_events WHERE conversation_id = ? AND seq >= ? AND ${TOOL_CALL_EVENT} ORDER BY seq`,
       )
       .all(conversationId, fromSeq)
       .map((row: any) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
@@ -3607,17 +3619,17 @@ export class Store {
     const latestMessage = (condition: string) =>
       this.db
         .query(
-          `SELECT seq, at, json_extract(event, '$.checkpoint') AS checkpoint FROM events INDEXED BY events_by_type WHERE conversation_id = ?
-           AND json_extract(event, '$.type') = 'user-message' ${condition} ORDER BY seq DESC LIMIT 1`,
+          `SELECT seq, at, json_extract(event, '$.checkpoint') AS checkpoint FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ?
+           AND ${HOST_EVENT} AND json_extract(event, '$.type') = 'user-message' ${condition} ORDER BY seq DESC LIMIT 1`,
         )
         .get(conversationId) as { seq: number; at: number; checkpoint: string | null } | null;
     const keptInMessage = latestMessage("AND json_extract(event, '$.checkpoint') IS NOT NULL");
     const keptAfterMessage = this.db
       .query(
         `SELECT message.seq, message.at, json_extract(kept.event, '$.checkpoint') AS checkpoint
-         FROM events AS kept INDEXED BY events_by_type JOIN events AS message
+         FROM events AS kept INDEXED BY host_events_by_conversation JOIN events AS message
            ON message.conversation_id = kept.conversation_id AND message.seq = json_extract(kept.event, '$.turnSeq')
-         WHERE kept.conversation_id = ? AND json_extract(kept.event, '$.type') = 'files-kept' ORDER BY message.seq DESC LIMIT 1`,
+         WHERE kept.conversation_id = ? AND ${hostEvent("kept.event")} AND json_extract(kept.event, '$.type') = 'files-kept' ORDER BY message.seq DESC LIMIT 1`,
       )
       .get(conversationId) as { seq: number; at: number; checkpoint: string } | null;
     const kept = [keptInMessage, keptAfterMessage].filter((turn) => turn !== null).sort((a, b) => b.seq - a.seq)[0];
@@ -3627,7 +3639,10 @@ export class Store {
   /** When each of the conversation's turns ended, oldest first, from `fromSeq` on. */
   turnEndTimes(conversationId: string, fromSeq = 0): number[] {
     return this.db
-      .query("SELECT at FROM events WHERE conversation_id = ? AND seq >= ? AND json_extract(event, '$.type') IN ('turn-end', 'error') ORDER BY seq")
+      .query(
+        `SELECT at FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND seq >= ? AND ${HOST_EVENT}
+         AND json_extract(event, '$.type') IN ('turn-end', 'error') ORDER BY seq`,
+      )
       .all(conversationId, fromSeq)
       .map((row: any) => row.at);
   }
@@ -3653,7 +3668,10 @@ export class Store {
       const firstMessageAt = this.firstMessageAt(id);
       if (firstMessageAt === null) return [];
       const messageBefore = this.db
-        .query("SELECT seq FROM events WHERE conversation_id = ? AND at < ? AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1")
+        .query(
+          `SELECT seq FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND at < ? AND ${HOST_EVENT}
+           AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1`,
+        )
         .get(id, since) as { seq: number } | null;
       const fromSeq = messageBefore?.seq ?? 0;
       return [{ events: this.toolCallEventsFrom(id, fromSeq), turnEnds: this.turnEndTimes(id, fromSeq), firstMessageAt, lastEventAt: last.at, running }];
@@ -3663,7 +3681,10 @@ export class Store {
   /** When the conversation's first message was sent; null before there is one. */
   firstMessageAt(conversationId: string): number | null {
     const row = this.db
-      .query("SELECT at FROM events WHERE conversation_id = ? AND json_extract(event, '$.type') = 'user-message' ORDER BY seq LIMIT 1")
+      .query(
+        `SELECT at FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
+         AND json_extract(event, '$.type') = 'user-message' ORDER BY seq LIMIT 1`,
+      )
       .get(conversationId) as { at: number } | null;
     return row?.at ?? null;
   }
@@ -3694,7 +3715,8 @@ export class Store {
    */
   newestTurnsWithin(conversationId: string, beforeSeq: number, budget: number): number {
     const turnStartBefore = this.db.query(
-      "SELECT seq FROM events WHERE conversation_id = ? AND seq < ? AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1",
+      `SELECT seq FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND seq < ? AND ${HOST_EVENT}
+       AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1`,
     );
     const sizeBetween = this.db.query("SELECT COALESCE(SUM(LENGTH(event)), 0) AS size FROM events WHERE conversation_id = ? AND seq >= ? AND seq < ?");
     let size = 0;
@@ -3710,7 +3732,10 @@ export class Store {
   /** Where the turn that holds the event starts. */
   turnStartOf(conversationId: string, seq: number): number {
     const start = this.db
-      .query("SELECT seq FROM events WHERE conversation_id = ? AND seq <= ? AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1")
+      .query(
+        `SELECT seq FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND seq <= ? AND ${HOST_EVENT}
+         AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1`,
+      )
       .get(conversationId, seq) as { seq: number } | null;
     return start?.seq ?? 0;
   }
@@ -3734,8 +3759,8 @@ export class Store {
   turnsBefore(conversationId: string, beforeSeq: number, turns: number): { fromSeq: number; hasEarlier: boolean } {
     const [firstTurn, earlierTurn] = this.db
       .query(
-        `SELECT seq FROM events INDEXED BY events_by_type WHERE conversation_id = ? AND seq < ? AND json_extract(event, '$.type') = 'user-message'
-         ORDER BY seq DESC LIMIT 2 OFFSET ?`,
+        `SELECT seq FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND seq < ? AND ${HOST_EVENT}
+         AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 2 OFFSET ?`,
       )
       .all(conversationId, beforeSeq, turns - 1) as { seq: number }[];
     return earlierTurn ? { fromSeq: firstTurn!.seq, hasEarlier: true } : { fromSeq: 0, hasEarlier: false };
@@ -3773,7 +3798,10 @@ export class Store {
   /** The pasted images that the conversation's messages carried. */
   sentImageIds(conversationId: string): string[] {
     const rows = this.db
-      .query(`SELECT json_extract(event, '$.imageIds') AS imageIds FROM events WHERE conversation_id = ? AND json_extract(event, '$.type') = 'user-message'`)
+      .query(
+        `SELECT json_extract(event, '$.imageIds') AS imageIds FROM events INDEXED BY host_events_by_conversation
+         WHERE conversation_id = ? AND ${HOST_EVENT} AND json_extract(event, '$.type') = 'user-message'`,
+      )
       .all(conversationId) as { imageIds: string | null }[];
     return rows.flatMap(({ imageIds }) => (imageIds ? (JSON.parse(imageIds) as string[]) : []));
   }
@@ -3782,8 +3810,8 @@ export class Store {
   typedBefore(conversationId: string, beforeSeq: number, limit = TYPED_IN_WORKSPACE_LIMIT): ConversationEvent[] {
     const rows = this.db
       .query(
-        `SELECT event FROM events INDEXED BY events_by_type WHERE conversation_id = ? AND seq < ? AND json_extract(event, '$.type') IN ('user-message', 'user-command')
-         ORDER BY seq DESC LIMIT ?`,
+        `SELECT event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND seq < ? AND ${HOST_EVENT}
+         AND json_extract(event, '$.type') IN ('user-message', 'user-command') ORDER BY seq DESC LIMIT ?`,
       )
       .all(conversationId, beforeSeq, limit) as { event: string }[];
     return rows.map(({ event }) => JSON.parse(event));
@@ -3793,7 +3821,7 @@ export class Store {
   latestTurnEvent(conversationId: string): ConversationEvent | null {
     const row = this.db
       .query(
-        `SELECT event FROM events WHERE conversation_id = ?
+        `SELECT event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
          AND json_extract(event, '$.type') IN ('user-message', 'turn-end', 'error', 'usage-limit-wait-stopped') ORDER BY seq DESC LIMIT 1`,
       )
       .get(conversationId) as { event: string } | null;
@@ -3802,7 +3830,10 @@ export class Store {
 
   lastUserMessageAt(conversationId: string): number | null {
     const row = this.db
-      .query("SELECT at FROM events INDEXED BY events_by_type WHERE conversation_id = ? AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1")
+      .query(
+        `SELECT at FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
+         AND json_extract(event, '$.type') = 'user-message' ORDER BY seq DESC LIMIT 1`,
+      )
       .get(conversationId) as { at: number } | null;
     return row?.at ?? null;
   }
