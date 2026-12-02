@@ -42,6 +42,57 @@ export function placedAbove(element: HTMLElement): CSSProperties {
   return left < window.innerWidth / 2 ? { bottom, left } : { bottom, right: window.innerWidth - right };
 }
 
+export interface BoxRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/** Fixed top/left for a popover of `size` beside `anchor`: opens below unless there is more room above and not enough below, staying clear of the window edges. */
+export function placeBoxNearAnchor(
+  anchor: BoxRect,
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { top: number; left: number } {
+  const spaceBelow = viewport.height - anchor.bottom - POPOVER_GAP - WINDOW_EDGE;
+  const spaceAbove = anchor.top - POPOVER_GAP - WINDOW_EDGE;
+  const openAbove = size.height > spaceBelow && spaceAbove > spaceBelow;
+  const rawTop = openAbove ? anchor.top - POPOVER_GAP - size.height : anchor.bottom + POPOVER_GAP;
+  const maxTop = Math.max(WINDOW_EDGE, viewport.height - WINDOW_EDGE - size.height);
+  const top = Math.max(WINDOW_EDGE, Math.min(rawTop, maxTop));
+  const rawLeft = anchor.left < viewport.width / 2 ? anchor.left : anchor.right - size.width;
+  const maxLeft = Math.max(WINDOW_EDGE, viewport.width - WINDOW_EDGE - size.width);
+  const left = Math.max(WINDOW_EDGE, Math.min(rawLeft, maxLeft));
+  return { top, left };
+}
+
+/** Keeps a fixed popover placed beside `anchor` inside the window as it mounts, resizes, or scrolls with a parent pane. */
+export function usePlacedNearAnchor(popover: RefObject<HTMLElement | null>, anchor: HTMLElement | null) {
+  useLayoutEffect(() => {
+    const element = popover.current;
+    if (!element || !anchor) return;
+    const place = () => {
+      if (!anchor.isConnected) return;
+      const { width, height } = element.getBoundingClientRect();
+      const { top, left } = placeBoxNearAnchor(anchor.getBoundingClientRect(), { width, height }, { width: window.innerWidth, height: window.innerHeight });
+      element.style.top = `${top}px`;
+      element.style.left = `${left}px`;
+    };
+    const onScroll = (event: Event) => {
+      if (!element.contains(event.target as Node)) place();
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [popover, anchor]);
+}
+
 /** Closes what is open on Escape, or on a press anywhere outside the elements. */
 export function useClosing(open: boolean, inside: RefObject<HTMLElement | null> | RefObject<HTMLElement | null>[], close: () => void) {
   useEffect(() => {

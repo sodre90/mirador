@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, reachedAtOwnPort, signIn, startConversation } from "./helpers.ts";
@@ -19,9 +20,11 @@ const host = new TestHost({
   environment: (port) => reachedAtOwnPort(port),
 });
 const visitors = new TestHost();
+const promptsFile = () => join(host.root, "builder-prompts");
 
 test.beforeAll(async () => {
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
+  writeFileSync(promptsFile(), "");
   await Promise.all([host.start(), visitors.start()]);
 });
 
@@ -37,7 +40,7 @@ test("emojis work in regular chat and rooms via picker, :shortcode: autocomplete
   await nameOwnProfile(page, "Ann");
   await nameMachine(page, "Ann's machine");
   await addWorkspace(page, host.projectDir);
-  const profiles = await createProfile(page, "Builder", "", "", "opencode");
+  const profiles = await createProfile(page, "Builder", `OPENCODE_FAKE_ACP_PROMPTS=${promptsFile()}`, "", "opencode");
   await profiles.getByRole("button", { name: "Close" }).click();
 
   await test.step("regular chat supports the emoji picker and :shortcode: autocomplete", async () => {
@@ -172,6 +175,92 @@ test("emojis work in regular chat and rooms via picker, :shortcode: autocomplete
       await expect(ownerCustomPill).toBeVisible();
       await expect(ownerCustomPill.locator("img.room-reaction-custom")).toBeVisible();
       await expect(ownerCustomPill.locator(".room-reaction-count")).toHaveText("1");
+
+      // Agent thread: react on both the agent's reply and a human follow-up inside the thread, syncing live with Dora
+      const assertPickerInViewport = async (dialog: ReturnType<Page["getByRole"]>) => {
+        const box = await dialog.boundingBox();
+        const viewport = page.viewportSize()!;
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+      };
+
+      await composer.focus();
+      await composer.fill("@Bu");
+      await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
+      await composer.pressSequentially("SAY Thread answer to react to");
+      await composer.press("Enter");
+      const taggedEntry = page.locator(".room-timeline .room-entry", { hasText: "Thread answer to react to" });
+      await expect(taggedEntry.locator(".room-thread-summary-main")).toContainText("Thread answer to react to");
+      await taggedEntry.locator(".room-thread-summary-main").click();
+
+      const ownerThread = page.getByRole("complementary", { name: "Thread of Builder" });
+      await expect(ownerThread).toBeVisible();
+      await expect(ownerThread.locator(".message.agent")).toContainText("Thread answer to react to");
+
+      // Open the same thread on Dora's page
+      const visitorTagged = frame.locator(".room-timeline .room-entry", { hasText: "Thread answer to react to" });
+      await visitorTagged.locator(".room-thread-summary-main").click();
+      const visitorThread = frame.getByRole("complementary", { name: "Thread of Builder" });
+      await expect(visitorThread).toBeVisible();
+
+      // Ann reacts to Builder's reply inside the thread
+      const answerRow = ownerThread.locator(".room-thread-share-row").first();
+      await answerRow.getByRole("button", { name: "Add reaction" }).click();
+      const answerPicker = answerRow.getByRole("dialog", { name: "Emoji picker" });
+      await expect(answerPicker).toBeVisible();
+      await assertPickerInViewport(answerPicker);
+      await answerPicker.locator(".emoji-quick-bar").getByRole("button", { name: "🚀" }).click();
+      await expect(answerPicker).toBeHidden();
+
+      const ownerAnswerRocket = answerRow.locator('.room-reaction[data-reaction-emoji="🚀"]');
+      await expect(ownerAnswerRocket.locator(".room-reaction-count")).toHaveText("1");
+      const visitorAnswerRocket = visitorThread.locator('.room-reaction[data-reaction-emoji="🚀"]');
+      await expect(visitorAnswerRocket.locator(".room-reaction-count")).toHaveText("1");
+
+      // Dora toggles her 🚀 on the agent's thread reply too
+      await visitorAnswerRocket.click();
+      await expect(ownerAnswerRocket.locator(".room-reaction-count")).toHaveText("2");
+      await expect(visitorAnswerRocket.locator(".room-reaction-count")).toHaveText("2");
+
+      // Send a human follow-up inside the thread and react to it
+      const threadComposer = ownerThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
+      await threadComposer.fill("Follow-up note in thread");
+      await threadComposer.press("Enter");
+      const followUpEntry = ownerThread.locator(".room-entry", { hasText: "Follow-up note in thread" });
+      await expect(followUpEntry).toBeVisible();
+      await followUpEntry.hover();
+      await followUpEntry.getByRole("button", { name: "Add reaction" }).click();
+      const followUpPicker = followUpEntry.getByRole("dialog", { name: "Emoji picker" });
+      await expect(followUpPicker).toBeVisible();
+      await assertPickerInViewport(followUpPicker);
+      await followUpPicker.locator(".emoji-quick-bar").getByRole("button", { name: "👍" }).click();
+      await expect(followUpEntry.locator('.room-reaction[data-reaction-emoji="👍"] .room-reaction-count')).toHaveText("1");
+      await expect(
+        visitorThread.locator(".room-entry", { hasText: "Follow-up note in thread" }).locator('.room-reaction[data-reaction-emoji="👍"] .room-reaction-count'),
+      ).toHaveText("1");
+
+      // Human discussion thread: react on both a human reply and a tagged agent's reply
+      await ownerEntry.hover();
+      await ownerEntry.getByRole("button", { name: "Reply in thread" }).click();
+      const humanThread = page.getByRole("complementary", { name: "Thread" });
+      await expect(humanThread).toBeVisible();
+      const humanComposer = humanThread.getByRole("textbox", { name: "Reply in thread, @ tags an agent…" });
+      await humanComposer.fill("@Bu");
+      await humanThread.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
+      await humanComposer.pressSequentially("SAY Human thread reply");
+      await humanComposer.press("Enter");
+      await expect(humanThread.locator(".message.agent")).toContainText("Human thread reply");
+
+      const humanAnswerRow = humanThread.locator(".room-thread-share-row").first();
+      await humanAnswerRow.getByRole("button", { name: "Add reaction" }).click();
+      const humanAnswerPicker = humanAnswerRow.getByRole("dialog", { name: "Emoji picker" });
+      await expect(humanAnswerPicker).toBeVisible();
+      await assertPickerInViewport(humanAnswerPicker);
+      await humanAnswerPicker.locator(".emoji-quick-bar").getByRole("button", { name: "❤️" }).click();
+      await expect(humanAnswerRow.locator('.room-reaction[data-reaction-emoji="❤️"] .room-reaction-count')).toHaveText("1");
     } finally {
       await visitor.close();
     }

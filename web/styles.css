@@ -4457,8 +4457,29 @@ button.subagent-close {
 
 .room-thread-share-row {
   display: flex;
-  justify-content: flex-end;
-  padding: 2px 14px 4px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 2px 0 4px 38px;
+}
+
+.room-thread-answer-reactions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.room-thread-share-row .room-reactions {
+  margin-top: 0;
+}
+
+.room-thread-share-row .room-react-button {
+  opacity: 1;
+}
+
+.room-thread-share-row .room-share-to-room {
+  margin-left: auto;
 }
 
 .room-shared-origin {
@@ -15640,11 +15661,11 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
 }
 
 .room-react-picker-anchor {
-  position: absolute;
-  top: 24px;
+  position: fixed;
+  top: 0;
   left: 0;
   z-index: 45;
-  width: min(352px, calc(100vw - 48px));
+  width: min(352px, calc(100vw - 16px));
 }
 
 .emoji-picker {
@@ -15959,6 +15980,12 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
 .room-entry:focus-within .room-react-button,
 .room-react-button.active {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .room-react-button {
+    opacity: 1;
+  }
 }
 
 .room-react-button:hover,

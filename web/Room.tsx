@@ -67,7 +67,7 @@ import { readableToolTitle } from "../shared/tool-title.ts";
 import { oneLine } from "../shared/written-text.ts";
 import { roomSandbox, type HeldChange, type SandboxSetting, type SandboxSetup } from "../shared/sandbox.ts";
 import type { NetworkQuestion } from "../shared/sandbox-network.ts";
-import { placedBelowOnItsSide, useClosing, useKeptInWindow } from "./BarMenu.tsx";
+import { placedBelowOnItsSide, useClosing, useKeptInWindow, usePlacedNearAnchor } from "./BarMenu.tsx";
 import { CanvasPanel, CanvasShown, type WorkspaceApps } from "./Canvas.tsx";
 import { agentMarks, JumpToLatest, MessageWriters, pendingPermissionNeeded, PersonAvatar, PersonName, RoomAgentAvatar, TimelineOfEvents, Timestamp, usePersonName, usePersonNames, useScrollAnchor, useTurnsReachedOfEvents } from "./Chat.tsx";
 import { NetworkQuestionAnswers, NetworkQuestionWait, TurnsReachedOfTimeline, type SandboxOfConversation } from "./TurnNetworkLine.tsx";
@@ -204,7 +204,7 @@ function RoomReactions({
   agentsById: Map<string, RoomAgentShown>;
   you: string | null;
   onToggle: (emoji: string) => void;
-  onOpenPicker: () => void;
+  onOpenPicker: (button: HTMLElement) => void;
 }) {
   const roomEmojis = useContext(RoomCustomEmojisContext);
   const personIds = useMemo(
@@ -264,11 +264,97 @@ function RoomReactions({
         type="button"
         className="room-reaction room-reaction-add"
         aria-label={t.emojis.reactButtonLabel}
+        aria-haspopup="dialog"
         data-hint={hints.roomReact}
-        onClick={onOpenPicker}
+        onClick={(event) => onOpenPicker(event.currentTarget)}
       >
         <LineIcon shape="smilePlus" />
       </button>
+    </div>
+  );
+}
+
+function useRoomReactionPicker(roomId: string, messageId: string) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const anchorRef = useRef<HTMLElement | null>(null);
+  anchorRef.current = anchor;
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const close = () => setAnchor(null);
+  useClosing(anchor !== null, [anchorRef, pickerRef], close);
+  usePlacedNearAnchor(pickerRef, anchor);
+  const toggleFrom = (button: HTMLElement) => setAnchor((current) => (current === button ? null : button));
+  const toggleReaction = (emoji: string) => {
+    connection.send({ type: "room.react", roomId, messageId, emoji });
+  };
+  return { open: anchor !== null, pickerRef, close, toggleFrom, toggleReaction };
+}
+
+/** Reactions and share action under a thread agent reply drawn through TimelineOfEvents instead of RoomEntry. */
+function RoomThreadAnswerActions({
+  message,
+  agentsById,
+  you,
+  onToggleShare,
+}: {
+  message: RoomMessage;
+  agentsById: Map<string, RoomAgentShown>;
+  you: string | null;
+  onToggleShare?: () => void;
+}) {
+  const roomEmojis = useContext(RoomCustomEmojisContext);
+  const { open, pickerRef, close, toggleFrom, toggleReaction } = useRoomReactionPicker(message.roomId, message.id);
+  const hasReactions = Boolean(message.reactions && message.reactions.length > 0);
+  return (
+    <div className="room-thread-share-row" data-room-message={message.id} data-room-seq={message.seq}>
+      <div className="room-thread-answer-reactions">
+        {hasReactions ? (
+          <RoomReactions
+            roomId={message.roomId}
+            reactions={message.reactions!}
+            agentsById={agentsById}
+            you={you}
+            onToggle={toggleReaction}
+            onOpenPicker={toggleFrom}
+          />
+        ) : (
+          <button
+            type="button"
+            className={`icon room-react-button${open ? " active" : ""}`}
+            aria-label={t.emojis.reactButtonLabel}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            data-hint={hints.roomReact}
+            onClick={(event) => toggleFrom(event.currentTarget)}
+          >
+            <LineIcon shape="smilePlus" />
+          </button>
+        )}
+        {open && (
+          <div ref={pickerRef} className="room-react-picker-anchor">
+            <EmojiPicker
+              roomId={message.roomId}
+              customEmojis={roomEmojis?.list}
+              canManageCustom={roomEmojis?.owns ?? false}
+              showQuickBar
+              onPick={(emoji) => {
+                toggleReaction(emoji);
+                close();
+              }}
+              onClose={close}
+            />
+          </div>
+        )}
+      </div>
+      {onToggleShare && (
+        <button
+          type="button"
+          className={`link room-share-to-room${message.sharedInRoom ? " is-shared" : ""}`}
+          aria-pressed={Boolean(message.sharedInRoom)}
+          onClick={onToggleShare}
+        >
+          {message.sharedInRoom ? words.sharedToRoom : words.shareToRoom}
+        </button>
+      )}
     </div>
   );
 }
@@ -310,13 +396,7 @@ function RoomEntry({
   const broughtAuthor = writtenByAgent(message.author) ? agentsById.get(message.author.profileId)?.brought : undefined;
   const { you } = useContext(MessageWriters);
   const roomEmojis = useContext(RoomCustomEmojisContext);
-  const [reacting, setReacting] = useState(false);
-  const reactButton = useRef<HTMLButtonElement>(null);
-  const reactPicker = useRef<HTMLDivElement>(null);
-  useClosing(reacting, [reactButton, reactPicker], () => setReacting(false));
-  const toggleReaction = (emoji: string) => {
-    connection.send({ type: "room.react", roomId: message.roomId, messageId: message.id, emoji });
-  };
+  const { open: reacting, pickerRef: reactPicker, close: closeReacting, toggleFrom: toggleReactingFrom, toggleReaction } = useRoomReactionPicker(message.roomId, message.id);
   const mentionsRead = useMemo(() => (message.mentions ? { mentions: message.mentions, you } : null), [message.mentions, you]);
   return (
     <div className={entryClasses(message, answered, agentsById, you, highlighted)} data-room-message={message.id} data-room-seq={message.seq}>
@@ -349,14 +429,13 @@ function RoomEntry({
             <span className="room-message-seq">#{message.seq}</span>
           )}
           <button
-            ref={reactButton}
             type="button"
             className={`icon room-react-button${reacting ? " active" : ""}`}
             aria-label={t.emojis.reactButtonLabel}
             aria-haspopup="dialog"
             aria-expanded={reacting}
             data-hint={hints.roomReact}
-            onClick={() => setReacting((open) => !open)}
+            onClick={(event) => toggleReactingFrom(event.currentTarget)}
           >
             <LineIcon shape="smilePlus" />
           </button>
@@ -385,9 +464,9 @@ function RoomEntry({
               showQuickBar
               onPick={(emoji) => {
                 toggleReaction(emoji);
-                setReacting(false);
+                closeReacting();
               }}
-              onClose={() => setReacting(false)}
+              onClose={closeReacting}
             />
           </div>
         )}
@@ -447,7 +526,7 @@ function RoomEntry({
             agentsById={agentsById}
             you={you}
             onToggle={toggleReaction}
-            onOpenPicker={() => setReacting(true)}
+            onOpenPicker={toggleReactingFrom}
           />
         )}
         {children}
@@ -1758,17 +1837,13 @@ function ThreadColumn({
                 />
               </TurnsReachedOfTimeline.Provider>
             )}
-            {followsUp && ownAnswer && matched && reachedAmong(matched.opened.events, message.id) && (
-              <div className="room-thread-share-row">
-                <button
-                  type="button"
-                  className={`link room-share-to-room${ownAnswer.sharedInRoom ? " is-shared" : ""}`}
-                  aria-pressed={Boolean(ownAnswer.sharedInRoom)}
-                  onClick={() => shareInRoom(thread.roomId, ownAnswer.id, !ownAnswer.sharedInRoom)}
-                >
-                  {ownAnswer.sharedInRoom ? words.sharedToRoom : words.shareToRoom}
-                </button>
-              </div>
+            {ownAnswer && matched && reachedAmong(matched.opened.events, message.id) && (
+              <RoomThreadAnswerActions
+                message={ownAnswer}
+                agentsById={agentsById}
+                you={you}
+                onToggleShare={followsUp ? () => shareInRoom(thread.roomId, ownAnswer.id, !ownAnswer.sharedInRoom) : undefined}
+              />
             )}
             {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} stop={stopForWork(workForTurn)} />}
           </Fragment>
@@ -2184,17 +2259,13 @@ function HumanThreadColumn({
                 profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
               />
             )}
-            {tagsAgents && ownAnswer && matched && reachedAmong(matched.opened.events, message.id) && (
-              <div className="room-thread-share-row">
-                <button
-                  type="button"
-                  className={`link room-share-to-room${ownAnswer.sharedInRoom ? " is-shared" : ""}`}
-                  aria-pressed={Boolean(ownAnswer.sharedInRoom)}
-                  onClick={() => shareInRoom(roomId, ownAnswer.id, !ownAnswer.sharedInRoom)}
-                >
-                  {ownAnswer.sharedInRoom ? words.sharedToRoom : words.shareToRoom}
-                </button>
-              </div>
+            {ownAnswer && matched && reachedAmong(matched.opened.events, message.id) && (
+              <RoomThreadAnswerActions
+                message={ownAnswer}
+                agentsById={agentsById}
+                you={you}
+                onToggleShare={tagsAgents ? () => shareInRoom(roomId, ownAnswer.id, !ownAnswer.sharedInRoom) : undefined}
+              />
             )}
             {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} stop={stopForWork(workForTurn)} />}
           </Fragment>
