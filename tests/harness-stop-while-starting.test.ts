@@ -105,7 +105,7 @@ describe.skipIf(process.platform === "win32")("HarnessProcess.stop while the age
     const { harness, exits } = harnessRunning(answeringAgent(spawned), { prelaunch: `touch '${prelaunched}'; sleep 1` });
     const starting = harness.start();
     await until(() => existsSync(prelaunched));
-    await expect(harness.stop()).resolves.toEqual({ kind: "stopped" });
+    await expect(harness.stop({ kind: "stopped" })).resolves.toEqual({ kind: "stopped" });
     expect(exits).toEqual(["was stopped"]);
     await expect(starting).rejects.toThrow("The Test agent process was stopped.");
     await Bun.sleep(300);
@@ -117,12 +117,12 @@ describe.skipIf(process.platform === "win32")("HarnessProcess.stop while the age
     const { harness } = harnessRunning(answeringAgent(spawned), { prelaunch: `touch '${prelaunched}'; sleep 1` });
     const starting = harness.start();
     await until(() => existsSync(prelaunched));
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     const restarting = harness.start();
     await expect(starting).rejects.toThrow("The Test agent process was stopped.");
     await expect(restarting).resolves.toMatchObject({ agentCapabilities: {} });
     expect(existsSync(spawned)).toBe(true);
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
   }, 20_000);
 
   test("a stop ends a pre-launch command that takes long, so the start ends without waiting it out", async () => {
@@ -131,7 +131,7 @@ describe.skipIf(process.platform === "win32")("HarnessProcess.stop while the age
     const starting = harness.start();
     await until(() => existsSync(prelaunched));
     const stoppedAt = Date.now();
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     await expect(starting).rejects.toThrow("The Test agent process was stopped.");
     expect(Date.now() - stoppedAt).toBeLessThan(3000);
     expect(existsSync(spawned)).toBe(false);
@@ -150,7 +150,7 @@ describe.skipIf(process.platform === "win32")("HarnessProcess.stop while the age
     const queuedStart = queued.start();
     await until(() => existsSync(prelaunched));
     expect(stalledStartEnded).toBe(false);
-    await expect(queued.stop()).resolves.toEqual({ kind: "stopped" });
+    await expect(queued.stop({ kind: "stopped" })).resolves.toEqual({ kind: "stopped" });
     await expect(queuedStart).rejects.toThrow("The Test agent process was stopped.");
     expect(exits).toEqual(["was stopped"]);
     expect(await stalledStart).toContain("did not answer");
@@ -174,7 +174,7 @@ describe.skipIf(process.platform === "win32")("HarnessProcess.start again after 
     await harness.start();
     expect(spawnedPids(spawns)).toHaveLength(2);
 
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     await until(() => !isRunning(answering!));
     expect(exits).toEqual(["was stopped"]);
   }, 20_000);

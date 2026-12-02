@@ -84,7 +84,7 @@ describe.skipIf(!RUNS_SANDBOXES)("HarnessProcess.stop of an agent out of reach o
     const { harness, endsInside, gotSigterm } = harnessOutOfReach({ endsWithItsInput: true, endInside: async () => {} });
     await harness.start();
     const stopped = Date.now();
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     expect(Date.now() - stopped).toBeLessThan(GRACE_MS);
     await Bun.sleep(GRACE_MS + 200);
     expect([endsInside, gotSigterm()]).toEqual([[], false]);

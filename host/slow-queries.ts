@@ -1,4 +1,5 @@
 import type { Database, Statement } from "bun:sqlite";
+import { callersOfAsker } from "./call-sites.ts";
 
 /** The host answers nothing while a query runs on its thread, so one this slow froze every page, phone and agent it serves. */
 export const SLOW_QUERY_MS = 200;
@@ -34,25 +35,10 @@ function timed(statement: Statement, sql: string, { log, slowMs, now }: Required
           return value.apply(target, args);
         } finally {
           const took = now() - started;
-          if (took >= slowMs) log(`slow store query, ${Math.round(took)} ms, from ${callers()}: ${sql.replace(/\s+/g, " ").trim().slice(0, SQL_SHOWN)}`);
+          if (took >= slowMs) log(`slow store query, ${Math.round(took)} ms, from ${callersOfAsker(CALLERS_SHOWN)}: ${sql.replace(/\s+/g, " ").trim().slice(0, SQL_SHOWN)}`);
         }
       };
     },
   });
 }
 
-function callers() {
-  const frames = (new Error().stack ?? "").split("\n").slice(1).map((frame) => frame.trim());
-  return frames
-    .filter((frame) => frame.startsWith("at ") && !frame.includes("slow-queries.ts"))
-    .slice(0, CALLERS_SHOWN)
-    .map(shortFrame)
-    .join(" < ");
-}
-
-function shortFrame(frame: string) {
-  const located = /^at (?:async )?(?:(.+?) )?\(?(?:.*[/\\])?([^/\\]+?):(\d+):\d+\)?$/.exec(frame);
-  if (!located) return frame.slice("at ".length);
-  const [, name, file, line] = located;
-  return `${name ?? "<anonymous>"} ${file}:${line}`;
-}

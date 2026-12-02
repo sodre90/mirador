@@ -158,7 +158,7 @@ describe("an agent starting with environment commands", () => {
     const started = harness.start();
     const failure = started.catch((error: Error) => error.message);
     await Bun.sleep(200);
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     expect(await failure).toContain("stopped");
   }, 10_000);
 });

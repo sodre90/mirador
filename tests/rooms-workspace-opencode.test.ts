@@ -401,7 +401,7 @@ describe("a brought opencode agent working in a room's workspace", () => {
         // 5. Missing configured model is refused instead of falling back to another provider.
         expect(() => assertOpencodeModelAvailable("missing-provider/missing-model", created)).toThrow(/refusing to fall back/);
       } finally {
-        await harness?.stop();
+        await harness?.stop({ kind: "stopped" });
         canvas.stop();
         model.stop();
       }

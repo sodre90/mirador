@@ -2548,7 +2548,7 @@ export class ConversationService {
       return { error };
     } finally {
       if (this.activeProbeHarnesses.get(key) === harness) this.activeProbeHarnesses.delete(key);
-      void harness?.stop();
+      void harness?.stop({ kind: "stopped" });
     }
   }
 
@@ -3531,7 +3531,7 @@ export class ConversationService {
       this.planQuotas.forget(profileId);
       this.antigravityQuotas.forget(profileId);
       this.antigravityAccounts.delete(profileId);
-      void this.activeProbeHarnesses.get(profileId)?.stop();
+      void this.activeProbeHarnesses.get(profileId)?.stop({ kind: "restarted-for-profile" });
       this.activeProbeHarnesses.delete(profileId);
     }
     const keys = [...this.agentProcesses.keys()].filter((key) => {
@@ -3600,7 +3600,7 @@ export class ConversationService {
     clearTimeout(this.reminderTimer);
     this.jobWaits.stopAll();
     this.antigravityQuotas.stopAll();
-    return Promise.all([this.commands.shutdown(), ...[...this.agentProcesses.values()].map((harness) => harness.stop())]);
+    return Promise.all([this.commands.shutdown(), ...[...this.agentProcesses.values()].map((harness) => harness.stop({ kind: "stopped" }))]);
   }
 
   /** An open that fails after another has replaced it, as when the agent it was on is stopped, leaves the newer one be. */
@@ -3743,7 +3743,7 @@ export class ConversationService {
       const harness = this.agentProcesses.get(key);
       if (!harness) return;
       this.agentProcesses.delete(key);
-      void harness.stop();
+      void harness.stop({ kind: "stopped" });
     });
   }
 

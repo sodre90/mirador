@@ -21,6 +21,6 @@ describe("HarnessProcess.start", () => {
     );
     await expect(harness.start()).rejects.toThrow(new RegExp(`The Unrunnable agent agent process could not start: .*${UNRUNNABLE_ERROR}`));
     expect(exitedReason as string | null).toMatch(/could not start/);
-    expect(englishAgentGone(await harness.stop())).toMatch(/could not start/);
+    expect(englishAgentGone(await harness.stop({ kind: "stopped" }))).toMatch(/could not start/);
   }, 15_000);
 });

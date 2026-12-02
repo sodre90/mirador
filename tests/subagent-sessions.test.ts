@@ -102,7 +102,7 @@ process.stdin.resume();
       },
     ]);
   } finally {
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     rmSync(directory, { recursive: true, force: true });
   }
 }, 15_000);

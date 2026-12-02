@@ -62,13 +62,13 @@ describe("HarnessProcess.start", () => {
     const stalledStart = expect(stalled.harness.start()).rejects.toThrow("did not answer");
     await expect(next.harness.start()).resolves.toMatchObject({ agentCapabilities: {} });
     await stalledStart;
-    await next.harness.stop();
+    await next.harness.stop({ kind: "stopped" });
   }, 15_000);
 
-  test("stops the agent's process when it refuses initialize", async () => {
+  test("stops the agent's process when it refuses initialize, saying it could not start", async () => {
     const { harness, exits } = harnessRunning(refusingAgent);
     await expect(harness.start()).rejects.toThrow("no thanks");
     await until(() => exits.length > 0);
-    expect(exits).toEqual(["was stopped"]);
+    expect(exits).toEqual(["could not start: no thanks"]);
   }, 15_000);
 });

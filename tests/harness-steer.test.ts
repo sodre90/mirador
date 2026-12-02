@@ -37,14 +37,14 @@ describe("HarnessProcess.steer", () => {
     const harness = harnessRunning(agentSteeringWith(true, "promptRequired"));
     await harness.start();
     expect(await harness.steer("session", [{ type: "text", text: "also this" }])).toBe("promptRequired");
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
   }, 15_000);
 
   test("says the agent cannot steer when it does not advertise steering", async () => {
     const harness = harnessRunning(agentSteeringWith(false, "injected"));
     await harness.start();
     expect(await harness.steer("session", [{ type: "text", text: "also this" }])).toBe("unsupported");
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
   }, 15_000);
 
   test("does not steer into opencode even when it advertises steering", async () => {
@@ -52,6 +52,6 @@ describe("HarnessProcess.steer", () => {
     await harness.start();
     expect(await harness.canSteer()).toBe(false);
     expect(await harness.steer("session", [{ type: "text", text: "also this" }])).toBe("unsupported");
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
   }, 15_000);
 });

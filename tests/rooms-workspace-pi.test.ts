@@ -281,7 +281,7 @@ describe("a brought pi agent working in a room's workspace", () => {
       expect(canvas.calls.map(({ name }) => name)).toEqual(["room_read"]);
       expect(existsSync(markerFile)).toBe(false);
     } finally {
-      await harness.stop();
+      await harness.stop({ kind: "stopped" });
       canvas.stop();
       model.stop();
     }
@@ -315,7 +315,7 @@ describe("a brought pi agent working in a room's workspace", () => {
       await harness.start();
       await expect(harness.newSession({ cwd, mcpServers: [] })).rejects.toThrow(/extension-only-provider\/ext-model/);
     } finally {
-      await harness.stop();
+      await harness.stop({ kind: "stopped" });
     }
   }, 30_000);
 });

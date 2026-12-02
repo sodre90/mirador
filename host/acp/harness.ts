@@ -10,6 +10,7 @@ import { asyncTaskUpdateOf } from "../async-tasks.ts";
 import { commandLine, commandShell, withOutputAppendedTo } from "../command-shell.ts";
 import { killProcessTree } from "../windows-processes.ts";
 import { timestampedLines } from "../timestamped-lines.ts";
+import { callersOfAsker } from "../call-sites.ts";
 
 export type ConfigValue = string | boolean;
 
@@ -26,6 +27,8 @@ const EXIT_WAIT_MS = FORCE_KILL_GRACE_MS + END_INSIDE_WITHIN_MS + 2000;
  * output open, and Bun on Windows sometimes never reports its end, which would leave the turn running for good.
  */
 const LAST_OUTPUT_AFTER_EXIT_MS = 1000;
+/** Enough frames to get past `killAgent` and the callback it ran in to the code path that decided the stop. */
+const STOP_CALLERS_SHOWN = 6;
 /** claude-agent-acp's extension for adding a message to the running turn, advertised in `_meta.steering` at initialize. */
 const STEERING_METHOD = "_session/steering";
 /** claude-agent-acp's extension for stopping one of Claude Code's background tasks, answering `stopped: false` when it has none by that id. */
@@ -323,7 +326,8 @@ export class HarnessProcess {
    * A pre-launch command still running ends the way its timeout ends it, the shell alone, so a proxy it started in the
    * background stays up for the next start.
    */
-  async stop(reason: AgentGone = { kind: "stopped" }): Promise<AgentGone> {
+  async stop(reason: AgentGone): Promise<AgentGone> {
+    console.log(`stopping the ${this.spec.label} agent process (${this.spec.logName}, ${this.startState()}): ${reason.kind}, from ${callersOfAsker(STOP_CALLERS_SHOWN)}`);
     this.stopReason = reason;
     this.prelaunchProcess?.kill();
     this.readingEnvironment?.abort();
@@ -339,6 +343,11 @@ export class HarnessProcess {
     // launch has ended and let go of `initialized`, so the next start begins afresh rather than join this one.
     if (this.initialized && !this.child) await this.initialized.catch(() => {});
     return this.exited;
+  }
+
+  private startState() {
+    if (this.child) return "its process running";
+    return this.initialized ? "starting, no process yet" : "not running";
   }
 
   private agent() {
@@ -493,7 +502,7 @@ export class HarnessProcess {
         }),
       );
     } catch (error) {
-      if (this.stopReason === undefined) void this.stop();
+      if (this.stopReason === undefined) void this.stop({ kind: "could-not-start", cause: error instanceof Error ? error.message : String(error) });
       throw error;
     } finally {
       clearTimeout(givingUp);

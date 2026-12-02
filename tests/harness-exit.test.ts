@@ -84,7 +84,7 @@ describe("HarnessProcess.start", () => {
     expect(await harness.newSession({ cwd: tmpdir(), mcpServers: [] })).toMatchObject({ sessionId: "crashing" });
     expect(existsSync(pidFile)).toBe(true);
     const agentPid = Number(readFileSync(pidFile, "utf8"));
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     expect(await runsOnAfter(agentPid, KILL_GRACE_MS)).toBe(false);
   }, 15_000);
 });
@@ -106,7 +106,7 @@ describe("HarnessProcess.prompt", () => {
     const { sessionId } = await harness.newSession({ cwd: tmpdir(), mcpServers: [] });
     await expect(harness.prompt(sessionId, [{ type: "text", text: "hello" }])).rejects.toThrow("The Crashing agent agent process exited with 3.");
     await startedAgain;
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
   }, 15_000);
 
   test("fails with how the agent process went away even when its output never ends", async () => {
@@ -130,13 +130,13 @@ describe("HarnessProcess.prompt", () => {
     await harness.start();
     const { sessionId } = await harness.newSession({ cwd: tmpdir(), mcpServers: [] });
     const prompt = harness.prompt(sessionId, [{ type: "text", text: "hello" }]);
-    void harness.stop();
+    void harness.stop({ kind: "stopped" });
     await expect(prompt).rejects.toThrow("The Crashing agent agent process was stopped.");
   }, 15_000);
 
   test("a stop while no agent process runs is not why the next one goes away", async () => {
     const harness = crashingHarness();
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     await harness.start();
     const { sessionId } = await harness.newSession({ cwd: tmpdir(), mcpServers: [] });
     await expect(harness.prompt(sessionId, [{ type: "text", text: "hello" }])).rejects.toThrow("The Crashing agent agent process exited with 3.");
@@ -149,7 +149,7 @@ describe("HarnessProcess.prompt", () => {
     const child = Number(readFileSync(pidFile, "utf8"));
     expect(isRunning(child)).toBe(true);
 
-    await harness.stop();
+    await harness.stop({ kind: "stopped" });
     const deadline = Date.now() + 3_000;
     while (isRunning(child) && Date.now() < deadline) await Bun.sleep(20);
     expect(isRunning(child)).toBe(false);
