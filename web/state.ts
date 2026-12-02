@@ -65,6 +65,8 @@ export type Overlay =
   | { kind: "room"; roomId: string; tab?: RoomSettingsTab }
   /** Making an invite into the room for one person. */
   | { kind: "room-invite"; roomId: string }
+  /** Sharing the owner's conversation with people who only read it, or changing or stopping its share. */
+  | { kind: "share"; conversationId: string }
   /** Joining someone else's room with the invite they sent. */
   | { kind: "join-room"; invite?: string }
   /** An agent of one of your profiles into a room of a machine you joined as a person. */

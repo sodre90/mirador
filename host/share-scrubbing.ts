@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import type { Conversation } from "../shared/model.ts";
 import { isSecretName, parseEnvironment } from "../shared/profile-environment.ts";
@@ -20,6 +21,16 @@ function knownSecrets(store: Pick<Store, "listProfiles">, browserToken: string) 
   return [...new Set([...ofProfiles, ...ofHost, browserToken])];
 }
 
+/** The place as an agent may name it too: by the folder a link in its path leads to, as macOS's /tmp leads to /private/tmp. */
+function alsoByRealPath(place: Scrubbing["places"][number]): Scrubbing["places"] {
+  try {
+    const real = realpathSync(place.path);
+    return real === place.path ? [place] : [place, { ...place, path: real }];
+  } catch {
+    return [place];
+  }
+}
+
 /** The folders of this computer the conversation names, and what its readers see in their place. */
 function placesOf(store: Pick<Store, "findWorkspace">, { workspaceId, worktree }: Pick<Conversation, "workspaceId" | "worktree">): Scrubbing["places"] {
   const workspace = store.findWorkspace(workspaceId);
@@ -27,7 +38,7 @@ function placesOf(store: Pick<Store, "findWorkspace">, { workspaceId, worktree }
     { path: homedir(), shownAs: "~" },
     ...(workspace ? [{ path: workspace.path, shownAs: "" }] : []),
     ...(worktree ? [{ path: worktree.folder, shownAs: "" }, { path: worktree.root, shownAs: "" }] : []),
-  ];
+  ].flatMap(alsoByRealPath);
 }
 
 /** What a shared conversation is scrubbed of for its readers, as things are now. */

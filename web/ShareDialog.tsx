@@ -1,0 +1,166 @@
+import { useState, type Dispatch, type FormEvent } from "react";
+import type { Conversation, Person } from "../shared/model.ts";
+import { personGoesBy } from "../shared/people.ts";
+import type { Room } from "../shared/rooms.ts";
+import { DEFAULT_SHARE_VISIBILITY, SHARE_LASTINGS, SHARE_VISIBILITIES, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
+import { connection } from "./connection.ts";
+import { locale, t } from "./i18n/index.ts";
+import { Modal } from "./Palette.tsx";
+import { shownTitle } from "./shown-title.ts";
+import type { AppAction } from "./state.ts";
+
+const words = t.shares;
+
+const readableUntil = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+
+/**
+ * Shares the conversation with the people the owner invites, who only read it, or changes how much they see and for
+ * how long; once it is shared, who reads it, and stopping it.
+ */
+export function ShareDialog({
+  conversation,
+  share,
+  people,
+  shareLasting,
+  dispatch,
+  onClose,
+}: {
+  conversation: Conversation;
+  /** The room that shares the conversation, while it is shared. */
+  share: Room | undefined;
+  people: Person[];
+  shareLasting: ShareLasting;
+  dispatch: Dispatch<AppAction>;
+  onClose: () => void;
+}) {
+  const [visibility, setVisibility] = useState<ShareVisibility>(share?.shares?.visibility ?? DEFAULT_SHARE_VISIBILITY);
+  const [lasting, setLasting] = useState<ShareLasting>(share?.shares?.expiresAt === null ? "until-stopped" : shareLasting);
+  const [lastingChanged, setLastingChanged] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const changed = share === undefined || visibility !== share.shares?.visibility || lastingChanged;
+  const invite = (roomId: string) => dispatch({ type: "open-overlay", overlay: { kind: "room-invite", roomId } });
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sending || !changed) return;
+    setSending(true);
+    try {
+      const shared = await connection.sendAndAwait(
+        (requestId) => ({ type: "conversation.share", requestId, conversationId: conversation.id, name: shownTitle(conversation), visibility, lasting: share && !lastingChanged ? null : lasting }),
+        (message, requestId) => (message.type === "conversation.shared" && message.requestId === requestId ? message : message.type === "error" ? null : undefined),
+      );
+      setLastingChanged(false);
+      if (shared && !share) invite(shared.roomId);
+    } catch {
+      // Disconnected; the page says so, and the host shared nothing
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <Modal label={words.title} className="room-dialog room-invite-dialog share-dialog" onClose={onClose} closesOnEscape>
+      <header>
+        <h2>{words.title}</h2>
+        <button type="button" className="icon" title={t.shell.close} aria-label={t.shell.close} onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <p className="hint">{words.intro}</p>
+      <form onSubmit={(event) => void submit(event)}>
+        <fieldset className="room-field">
+          <legend>{words.theySee}</legend>
+          <div className="room-invite-roles share-visibilities">
+            {SHARE_VISIBILITIES.map((each) => (
+              <label key={each} data-chosen={visibility === each}>
+                <input type="radio" name="share-visibility" checked={visibility === each} onChange={() => setVisibility(each)} />
+                {words.visibilities[each]}
+              </label>
+            ))}
+          </div>
+          <p className="hint share-visibility-hint">{words.visibilityHints[visibility]}</p>
+        </fieldset>
+        <div className="room-invite-rows">
+          <label className="room-invite-row">
+            <span>{words.lasts}</span>
+            <select
+              className="share-lasting"
+              value={lasting}
+              onChange={({ target }) => {
+                setLasting(target.value as ShareLasting);
+                setLastingChanged(true);
+              }}
+            >
+              {SHARE_LASTINGS.map((each) => (
+                <option key={each} value={each}>
+                  {words.lastings[each]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {share?.shares && !lastingChanged && (
+            <p className="hint share-readable-until">{share.shares.expiresAt === null ? words.readableUntilStopped : words.readableUntil(readableUntil.format(share.shares.expiresAt))}</p>
+          )}
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="primary" disabled={sending || !changed}>
+            {share ? words.save : words.startSharing}
+          </button>
+        </div>
+      </form>
+      {share && (
+        <section className="share-readers" aria-label={words.readers}>
+          <h3>{words.readers}</h3>
+          {share.people.length === 0 ? (
+            <p className="hint">{words.noReaders}</p>
+          ) : (
+            <ul>
+              {share.people.map(({ personId }) => {
+                const name = personGoesBy(
+                  people.find(({ id }) => id === personId),
+                  t.rooms.nameless,
+                );
+                return (
+                  <li key={personId}>
+                    <span>{name}</span>
+                    <button type="button" className="icon" aria-label={words.stopReading(name)} data-hint={words.stopReading(name)} onClick={() => connection.send({ type: "room.remove-person", roomId: share.id, personId })}>
+                      ×
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <div className="form-actions">
+            {stopping ? (
+              <>
+                <span className="hint">{words.stopAsk}</span>
+                <button type="button" onClick={() => setStopping(false)}>
+                  {t.rooms.cancel}
+                </button>
+                <button
+                  type="button"
+                  className="danger share-stop-confirm"
+                  onClick={() => {
+                    connection.send({ type: "room.delete", roomId: share.id });
+                    onClose();
+                  }}
+                >
+                  {words.stop}
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="danger share-stop" onClick={() => setStopping(true)}>
+                  {words.stop}
+                </button>
+                <button type="button" className="share-invite" onClick={() => invite(share.id)}>
+                  {words.invite}
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+    </Modal>
+  );
+}

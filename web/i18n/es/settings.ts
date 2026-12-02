@@ -101,6 +101,8 @@ export const settings: Messages["settings"] = {
     after: "Plegar bajo Antiguas después de",
   },
   shares: {
+    title: "Compartir conversaciones",
+    hint: "Cuánto tiempo se puede leer una conversación que compartes, salvo que elijas otra cosa al compartirla.",
     lasting: "Duración de lo compartido",
   },
   conversationsShown: {

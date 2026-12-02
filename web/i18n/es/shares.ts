@@ -1,0 +1,43 @@
+import type { Messages } from "../en/index.ts";
+
+export const shares: Messages["shares"] = {
+  share: "Compartir",
+  shareHint: "Deja que las personas que invites lean esta conversación mientras avanza, sin escribir en ella",
+  sharedHint: "Compartida: mira quién la lee, cambia lo que ven o deja de compartirla",
+  title: "Compartir esta conversación",
+  intro: "Las personas que invites la leen desde el principio y a medida que avanza. No pueden escribir en ella ni actuar en ella. Lo que parece un secreto, y las carpetas de este equipo, quedan ocultos para ellas.",
+  theySee: "Ven",
+  visibilities: {
+    replies: "Respuestas",
+    steps: "Respuestas y pasos",
+    everything: "Todo",
+  },
+  visibilityHints: {
+    replies: "Los prompts, las respuestas del agente y sus páginas.",
+    steps: "Eso, y el título de cada paso que da el agente.",
+    everything: "Eso, lo que cada paso leyó, ejecutó y cambió, y lo que piensa el agente.",
+  },
+  lasts: "Se puede leer durante",
+  lastings: {
+    "7-days": "7 días",
+    "30-days": "30 días",
+    "until-stopped": "Hasta que dejes de compartirla",
+  },
+  readableUntil: (date) => `Se puede leer hasta el ${date}.`,
+  readableUntilStopped: "Se puede leer hasta que dejes de compartirla.",
+  startSharing: "Compartir",
+  save: "Guardar",
+  readers: "Lectores",
+  noReaders: "Nadie la lee todavía.",
+  invite: "Invitar a alguien",
+  stopReading: (name) => `Que ${name} deje de leerla`,
+  stop: "Dejar de compartir",
+  stopAsk: "Sus lectores ya no podrán leerla, y las invitaciones dejarán de funcionar.",
+  readOnly: "Solo lectura",
+  readOnlyHint: "La compartieron contigo para leerla. No puedes escribir en ella.",
+  sharedWithYou: "Compartida contigo para leer",
+  loading: "Cargando…",
+  nothingYet: "Todavía no hay nada escrito.",
+  invitedOnlyRead: "Solo leen la conversación.",
+  cameToRead: (name) => `${name} ya la lee`,
+};

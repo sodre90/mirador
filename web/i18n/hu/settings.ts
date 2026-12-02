@@ -99,6 +99,8 @@ export const settings: Messages["settings"] = {
     after: "Régebbiek alá kerül ennyi idő után",
   },
   shares: {
+    title: "Beszélgetések megosztása",
+    hint: "Meddig olvasható egy megosztott beszélgetés, hacsak megosztáskor mást nem választasz.",
     lasting: "Megosztások időtartama",
   },
   conversationsShown: {

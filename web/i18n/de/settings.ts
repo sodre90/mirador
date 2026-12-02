@@ -101,6 +101,8 @@ export const settings: Messages["settings"] = {
     after: "Unter Ältere einklappen nach",
   },
   shares: {
+    title: "Unterhaltungen freigeben",
+    hint: "Wie lange eine freigegebene Unterhaltung lesbar bleibt, sofern du beim Freigeben nichts anderes wählst.",
     lasting: "Freigaben gelten",
   },
   conversationsShown: {

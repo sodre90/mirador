@@ -20,6 +20,8 @@ These terms stay the same everywhere:
 | favourite (conversation) | kedvenc | favorita | 收藏 | Favorit |
 | side chat (a question about a conversation, beside it) | mellékszál | chat lateral | 旁聊 | Nebenchat |
 | room (where people and agents write together) | szoba | sala | 房间 | Raum |
+| share (a conversation, with people who only read it) | megoszt / megosztás | compartir | 共享 | freigeben / Freigabe (die) |
+| reader (of a shared conversation) | olvasó | lector | 读者 | Leser (der) |
 | thread (one agent's task in a room) | téma | hilo | 话题 | Thread (der) |
 | tag (an agent or a person, in a room's message) | megjelöl | etiquetar | 标记 | markieren |
 | vote (on a question of a room's agent) | szavaz / szavazás | votar / voto | 投票 | abstimmen / Stimme |

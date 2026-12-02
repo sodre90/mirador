@@ -93,7 +93,7 @@ describe("the readers of a shared conversation", () => {
   test("know it by its stand-in alone, with its title and what the agent does scrubbed", () => {
     const { view, reader } = aShare();
     const [seen] = view({ type: "conversation.upserted", conversation }, reader);
-    expect(seen).toMatchObject({ type: "conversation.upserted", conversation: { id: STAND_IN, workspaceId: "", activity: { kind: "tool", toolCalls: 3 } } });
+    expect(seen).toMatchObject({ type: "conversation.upserted", conversation: { id: STAND_IN, roomId: SHARE, workspaceId: "", activity: { kind: "tool", toolCalls: 3 } } });
     expect(textsIn([seen!])).not.toContain(WORKSPACE);
     expect(textsIn([seen!])).not.toContain('"c1"');
   });
@@ -159,6 +159,16 @@ describe("the readers of a shared conversation", () => {
     expect(view({ type: "conversation.upserted", conversation }, reader)).toEqual([]);
     expect(view(history([reply(1, "Hi.\n")]), reader)).toEqual([]);
     expect(view(live(reply(2, "Hi.\n")), reader)).toEqual([]);
+  });
+
+  test("read nothing more once the owner stops sharing it, while they were reading it", () => {
+    const { store, view, reader } = aShare();
+    view(history([]), reader);
+    expect(view(live(reply(1, "Hi.\n")), reader)).toHaveLength(1);
+    store.deleteRoom(SHARE);
+    expect(view(live(reply(2, "More.\n")), reader)).toEqual([]);
+    expect(view({ type: "conversation.upserted", conversation }, reader)).toEqual([]);
+    expect(conversationBehindStandIn(store, "reader", STAND_IN)).toBeNull();
   });
 
   test("are the only ones who read it", () => {

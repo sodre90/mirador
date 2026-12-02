@@ -1,0 +1,43 @@
+import type { Messages } from "../en/index.ts";
+
+export const shares: Messages["shares"] = {
+  share: "Freigeben",
+  shareHint: "Lass die Leute, die du einlädst, diese Unterhaltung mitlesen, ohne dass sie darin schreiben",
+  sharedHint: "Freigegeben: sieh, wer sie liest, ändere, was sie sehen, oder beende die Freigabe",
+  title: "Diese Unterhaltung freigeben",
+  intro: "Die Leute, die du einlädst, lesen sie von Anfang an und verfolgen, wie sie weitergeht. Sie können darin nicht schreiben und nichts auslösen. Was nach einem Geheimnis aussieht, und die Ordner dieses Computers bleiben vor ihnen verborgen.",
+  theySee: "Sie sehen",
+  visibilities: {
+    replies: "Antworten",
+    steps: "Antworten und Schritte",
+    everything: "Alles",
+  },
+  visibilityHints: {
+    replies: "Die Prompts, die Antworten des Agenten und seine Seiten.",
+    steps: "Das und den Titel jedes Schritts, den der Agent macht.",
+    everything: "Das, was jeder Schritt gelesen, ausgeführt und geändert hat, und das Denken des Agenten.",
+  },
+  lasts: "Lesbar für",
+  lastings: {
+    "7-days": "7 Tage",
+    "30-days": "30 Tage",
+    "until-stopped": "Bis du die Freigabe beendest",
+  },
+  readableUntil: (date) => `Lesbar bis ${date}.`,
+  readableUntilStopped: "Lesbar, bis du die Freigabe beendest.",
+  startSharing: "Freigeben",
+  save: "Speichern",
+  readers: "Leser",
+  noReaders: "Noch liest sie niemand.",
+  invite: "Jemanden einladen",
+  stopReading: (name) => `${name} nicht mehr lesen lassen`,
+  stop: "Freigabe beenden",
+  stopAsk: "Ihre Leser können sie dann nicht mehr lesen, und Einladungen zu ihr funktionieren nicht mehr.",
+  readOnly: "Nur lesen",
+  readOnlyHint: "Für dich zum Lesen freigegeben. Du kannst darin nicht schreiben.",
+  sharedWithYou: "Für dich zum Lesen freigegeben",
+  loading: "Wird geladen…",
+  nothingYet: "Noch steht nichts darin.",
+  invitedOnlyRead: "Sie lesen die Unterhaltung nur.",
+  cameToRead: (name) => `${name} liest jetzt mit`,
+};

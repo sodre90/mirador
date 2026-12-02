@@ -175,6 +175,7 @@ function ConnectRow({ ways, connect, onChoose }: { ways: WaysToConnect; connect:
 
 /** The role, how many come and how, for how long, and the one way it connects; once copied, the invite takes the form's place. */
 function InviteForm({
+  readsOnly,
   choices,
   ways,
   replaces,
@@ -185,6 +186,8 @@ function InviteForm({
   onCopy,
   onCancel,
 }: {
+  /** An invite into a share, whose people only read it, so there is no role to pick. */
+  readsOnly: boolean;
   choices: InviteChoices;
   ways: WaysToConnect | null;
   replaces: boolean;
@@ -203,10 +206,12 @@ function InviteForm({
   };
   return (
     <form onSubmit={submit}>
-      <RolePicker role={choices.role} onChange={(role) => change({ role })} />
+      {readsOnly ? <p className="hint">{t.shares.invitedOnlyRead}</p> : <RolePicker role={choices.role} onChange={(role) => change({ role })} />}
       <div className="room-invite-rows">
         <ChoiceRow label={words.howMany} chosen={choices.seats} among={ROOM_INVITE_SEATS} labelOf={words.seatChoices} onChoose={(seats) => change({ seats })} />
-        <ChoiceRow label={words.theyComeIn} chosen={choices.letsIn ?? defaultLetsIn(choices.seats)} among={ROOM_INVITE_LETS_IN} labelOf={(each) => words.letsInChoices[each]} onChoose={(letsIn) => change({ letsIn })} />
+        {!readsOnly && (
+          <ChoiceRow label={words.theyComeIn} chosen={choices.letsIn ?? defaultLetsIn(choices.seats)} among={ROOM_INVITE_LETS_IN} labelOf={(each) => words.letsInChoices[each]} onChoose={(letsIn) => change({ letsIn })} />
+        )}
         <ChoiceRow label={words.inviteWorksFor} chosen={choices.lifetime} among={ROOM_INVITE_LIFETIMES} labelOf={(each) => words.inviteLifetimes[each]} onChoose={(lifetime) => change({ lifetime })} />
         {ways && <ConnectRow ways={ways} connect={connect} onChoose={(picked) => change({ connect: picked })} />}
       </div>
@@ -232,7 +237,7 @@ function InviteForm({
 const whyOver = (expired: boolean) => (expired ? t.devices.invite.expired : words.inviteOver);
 
 /** An invite while it waits for its people: what it is, how many came, how long it has left, and its text under "Show invite" alone. */
-function WaitingInvite({ made, waiting, shown, onWithdraw }: { made: MadeInvite; waiting: RoomInvite; shown: boolean; onWithdraw: () => void }) {
+function WaitingInvite({ made, waiting, readsOnly, shown, onWithdraw }: { made: MadeInvite; waiting: RoomInvite; readsOnly: boolean; shown: boolean; onWithdraw: () => void }) {
   const { role, seats, letsIn, taken, expiresAt } = waiting;
   const soFar = seats === 1 ? words.waitingForThem : words.seatsTaken(taken, seats);
   return (
@@ -242,9 +247,13 @@ function WaitingInvite({ made, waiting, shown, onWithdraw }: { made: MadeInvite;
         <span className="hint">{words.whereToPasteInvite}</span>
       </div>
       <section className="room-invite-waiting" aria-label={words.invite}>
-        <span>
-          <strong>{words.roles[role]}</strong> · {words.seatChoices(seats)} · {words.letsInChoices[letsIn]}
-        </span>
+        {readsOnly ? (
+          <span>{words.seatChoices(seats)}</span>
+        ) : (
+          <span>
+            <strong>{words.roles[role]}</strong> · {words.seatChoices(seats)} · {words.letsInChoices[letsIn]}
+          </span>
+        )}
         <span className="room-invite-so-far">
           {soFar} · {words.expiresIn(relativeTimeOf(expiresAt, locale))}
         </span>
@@ -290,11 +299,11 @@ function MadeInviteCard({
   const nameOf = (personId: string) => personGoesBy(people.find(({ id }) => id === personId), words.nameless);
   return (
     <>
-      {waiting && <WaitingInvite made={made} waiting={waiting} shown={shown} onWithdraw={onWithdraw} />}
+      {waiting && <WaitingInvite made={made} waiting={waiting} readsOnly={room.shares !== undefined} shown={shown} onWithdraw={onWithdraw} />}
       {!waiting && !allCame && <p role="status">{whyOver(expired)}</p>}
       <div className="room-invite-joined" role="status">
         {joined.map(({ personId, role }) => (
-          <p key={personId}>{words.joinedAs(nameOf(personId), words.roles[role])}</p>
+          <p key={personId}>{room.shares ? t.shares.cameToRead(nameOf(personId)) : words.joinedAs(nameOf(personId), words.roles[role])}</p>
         ))}
       </div>
       <WaitingToJoin joiners={atTheDoor} />
@@ -341,7 +350,8 @@ export function RoomInviteDialog({
   joiners: RoomJoiner[];
   onClose: () => void;
 }) {
-  const [choices, setChoices] = useState(FIRST_CHOICES);
+  const readsOnly = room.shares !== undefined;
+  const [choices, setChoices] = useState<InviteChoices>(readsOnly ? { ...FIRST_CHOICES, role: "guest", letsIn: "at-once" } : FIRST_CHOICES);
   const [made, setMade] = useState<MadeInvite | null>(null);
   const [choosing, setChoosing] = useState(true);
   const [withdrawn, setWithdrawn] = useState(false);
@@ -408,7 +418,7 @@ export function RoomInviteDialog({
           onClose={onClose}
         />
       ) : (
-        <InviteForm choices={choices} ways={ways} replaces={made !== null} withdrawn={withdrawn} making={making} problem={problem} onChange={setChoices} onCopy={() => void copyInvite()} onCancel={cancel} />
+        <InviteForm readsOnly={readsOnly} choices={choices} ways={ways} replaces={made !== null} withdrawn={withdrawn} making={making} problem={problem} onChange={setChoices} onCopy={() => void copyInvite()} onCancel={cancel} />
       )}
     </Modal>
   );

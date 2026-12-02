@@ -546,8 +546,9 @@ export type ClientMessage =
   /**
    * Shares the owner's conversation through a room made for it, named `name` for its people, who only read it, or
    * changes how when it is shared already; answered with "conversation.shared". The owner stops it by deleting that room.
+   * `lasting` null keeps when a share stops as it is, and lets a new one last as Settings say.
    */
-  | { type: "conversation.share"; requestId: string; conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting }
+  | { type: "conversation.share"; requestId: string; conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting | null }
   /** `models` holds the model and effort chosen for each agent, by its profile id; an agent not in it takes its profile's. */
   | { type: "room.create"; requestId: string; name: string; workspaceId: string; profileIds: string[]; permissions: PermissionPreset; models: Record<string, RoomAgentModel> }
   | { type: "room.rename"; roomId: string; name: string }

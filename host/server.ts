@@ -87,7 +87,7 @@ import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, namesOthersGoBy, personView } from "./person-view.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
 import { scrubbed } from "./shared-view.ts";
-import { isShareLasting, isShareVisibility, shareExpiresAt, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
+import { invitedInto, isShareLasting, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 import { fittedMachineName, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
 import { nameRefused, nameTaken, readsAsMiradorsWords } from "../shared/people.ts";
@@ -1882,7 +1882,8 @@ export function startServer(services: HostServices) {
     const publicOrigin = config.reachability.publicAddress?.origin ?? null;
     if (connect === "address" && !publicOrigin) throw new HostProblemError({ code: "room-invite-needs-address" });
     if (connect === "peer-to-peer" && !p2p) throw new HostProblemError({ code: "room-invite-needs-peer-to-peer" });
-    const { invite, code } = roomInvites.invite(roomId, role, seats, letsIn, lifetime);
+    const invited = invitedInto(store.findRoom(roomId), { role, letsIn });
+    const { invite, code } = roomInvites.invite(roomId, invited.role, seats, invited.letsIn, lifetime);
     sendRoomInvitesToEveryPage();
     if (connect === "address") return { invite, text: roomInviteText(code, { origin: publicOrigin!, authorityFingerprint, machineName: store.machineName() }) };
     const tunnel = await roomInvites.tunnelFor(code, invite.expiresAt, p2p);
@@ -1917,12 +1918,13 @@ export function startServer(services: HostServices) {
     hub.broadcast({ type: "settings.share-lasting", lasting });
   }
 
-  function shareConversation({ conversationId, name, visibility, lasting }: { conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting }) {
+  function shareConversation({ conversationId, name, visibility, lasting }: { conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting | null }) {
     if (!isShareVisibility(visibility)) throw new HostProblemError({ code: "unknown-share-visibility", value: String(visibility) });
-    if (!isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
+    if (lasting !== null && !isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
     const conversation = store.findConversation(conversationId);
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
-    return rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt: shareExpiresAt(lasting, Date.now()) });
+    const expiresAt = shareExpiresAfterSaving(lasting, store.shareOf(conversationId)?.shares, store.shareLasting(), Date.now());
+    return rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt });
   }
 
   function setConversationsShown(shown: ConversationsShown) {

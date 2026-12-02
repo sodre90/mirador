@@ -16262,3 +16262,54 @@ button.room-message-seq:focus-visible {
   color: var(--muted);
   white-space: nowrap;
 }
+
+/* A conversation shared with you fills the pane as a conversation of your own does, with nothing to write in it with. */
+.shared-conversation {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.badge.shared-read-only {
+  color: var(--muted);
+}
+
+.room-invite-dialog.share-dialog > .hint {
+  margin-bottom: 12px;
+}
+
+.share-dialog .share-visibility-hint {
+  margin-top: 6px;
+}
+
+.share-readers {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.share-readers h3 {
+  margin: 0 0 6px;
+  font-size: inherit;
+}
+
+.share-readers ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-readers li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.share-dialog .share-readers .form-actions {
+  align-items: center;
+  margin-top: 10px;
+}

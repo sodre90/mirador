@@ -1138,7 +1138,7 @@ export function Sidebar({
       >
         <WaitingEdge side="above" hidden={outOfView.above} onClick={() => scrollToWaiting("above")} />
         <RoomsSection
-          rooms={state.rooms}
+          rooms={state.rooms.filter(({ shares }) => !shares)}
           profiles={state.profiles}
           workspaces={state.workspaces}
           selectedRoomId={state.selectedRoomId}

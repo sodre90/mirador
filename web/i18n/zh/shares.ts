@@ -1,0 +1,43 @@
+import type { Messages } from "../en/index.ts";
+
+export const shares: Messages["shares"] = {
+  share: "共享",
+  shareHint: "让你邀请的人随着进展阅读这个对话，但不能在其中写入",
+  sharedHint: "已共享：查看谁在阅读、更改他们能看到的内容，或停止共享",
+  title: "共享这个对话",
+  intro: "你邀请的人从头开始阅读，并随着对话进展继续看到新内容。他们不能在其中写入，也不能执行任何操作。看起来像机密的内容以及这台电脑的文件夹对他们保持隐藏。",
+  theySee: "他们能看到",
+  visibilities: {
+    replies: "回复",
+    steps: "回复和步骤",
+    everything: "全部",
+  },
+  visibilityHints: {
+    replies: "提示词、Agent 的回复及其页面。",
+    steps: "以上内容，以及 Agent 每个步骤的标题。",
+    everything: "以上内容，每个步骤读取、运行和更改的内容，以及 Agent 的思考。",
+  },
+  lasts: "可阅读时长",
+  lastings: {
+    "7-days": "7 天",
+    "30-days": "30 天",
+    "until-stopped": "直到你停止共享",
+  },
+  readableUntil: (date) => `可阅读至 ${date}。`,
+  readableUntilStopped: "可阅读，直到你停止共享。",
+  startSharing: "共享",
+  save: "保存",
+  readers: "读者",
+  noReaders: "还没有人阅读。",
+  invite: "邀请他人",
+  stopReading: (name) => `不再让 ${name} 阅读`,
+  stop: "停止共享",
+  stopAsk: "读者将无法再阅读它，邀请也将失效。",
+  readOnly: "只读",
+  readOnlyHint: "这是共享给你阅读的。你不能在其中写入。",
+  sharedWithYou: "共享给你阅读",
+  loading: "加载中…",
+  nothingYet: "还没有任何内容。",
+  invitedOnlyRead: "他们只能阅读这个对话。",
+  cameToRead: (name) => `${name} 现在正在阅读`,
+};

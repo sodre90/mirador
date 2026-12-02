@@ -1,0 +1,43 @@
+import type { ShareLasting, ShareVisibility } from "../../../shared/shares.ts";
+
+export const shares = {
+  share: "Share",
+  shareHint: "Let people you invite read this conversation as it goes on, without writing in it",
+  sharedHint: "Shared: see who reads it, change what they see, or stop sharing",
+  title: "Share this conversation",
+  intro: "The people you invite read it from its start and as it goes on. They can't write in it or act on it. What looks like a secret, and this computer's folders, stay hidden from them.",
+  theySee: "They see",
+  visibilities: {
+    replies: "Replies",
+    steps: "Replies and steps",
+    everything: "Everything",
+  } satisfies Record<ShareVisibility, string>,
+  visibilityHints: {
+    replies: "The prompts, the agent's replies and its pages.",
+    steps: "Those, and the title of each step the agent takes.",
+    everything: "Those, what each step read, ran and changed, and the agent's thinking.",
+  } satisfies Record<ShareVisibility, string>,
+  lasts: "Readable for",
+  lastings: {
+    "7-days": "7 days",
+    "30-days": "30 days",
+    "until-stopped": "Until you stop sharing",
+  } satisfies Record<ShareLasting, string>,
+  readableUntil: (date: string) => `Readable until ${date}.`,
+  readableUntilStopped: "Readable until you stop sharing.",
+  startSharing: "Share",
+  save: "Save",
+  readers: "Readers",
+  noReaders: "Nobody reads it yet.",
+  invite: "Invite someone",
+  stopReading: (name: string) => `Stop ${name} reading it`,
+  stop: "Stop sharing",
+  stopAsk: "Its readers can't read it any more, and invites to it stop working.",
+  readOnly: "Read only",
+  readOnlyHint: "Shared with you to read. You can't write in it.",
+  sharedWithYou: "Shared with you to read",
+  loading: "Loading…",
+  nothingYet: "Nothing written yet.",
+  invitedOnlyRead: "They only read the conversation.",
+  cameToRead: (name: string) => `${name} reads it now`,
+};

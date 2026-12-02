@@ -99,6 +99,8 @@ export const settings: Messages["settings"] = {
     after: "多久之后折叠到“较早”下",
   },
   shares: {
+    title: "共享对话",
+    hint: "你共享的对话可阅读多久，除非你在共享时另行选择。",
     lasting: "共享时长",
   },
   conversationsShown: {

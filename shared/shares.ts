@@ -1,3 +1,5 @@
+import type { RoomInviteLetsIn, RoomRole } from "./rooms.ts";
+
 /**
  * How much of the agent's work the readers of a shared conversation see: the prompts, the replies and the pages; those
  * and each step's title; or everything, the steps' contents too. Whatever looks like a secret is masked in each.
@@ -37,3 +39,17 @@ const DAYS_LASTED: Record<Exclude<ShareLasting, "until-stopped">, number> = { "7
 
 /** When a share started or changed at `now` stops; null when it lasts until the owner stops it. */
 export const shareExpiresAt = (lasting: ShareLasting, now: number) => (lasting === "until-stopped" ? null : now + DAYS_LASTED[lasting] * DAY_MS);
+
+/**
+ * When a share the owner saves at `now` stops: as the `lasting` they picked says, or, with none picked, when it stops
+ * already; a new share with none picked lasts as `lastingByDefault` says.
+ */
+export const shareExpiresAfterSaving = (lasting: ShareLasting | null, current: Pick<ConversationShare, "expiresAt"> | undefined, lastingByDefault: ShareLasting, now: number) =>
+  lasting === null && current ? current.expiresAt : shareExpiresAt(lasting ?? lastingByDefault, now);
+
+/**
+ * How an invite lets its people in: as asked, but into a share only as readers, who come in at once, since no room of
+ * the owner's shows a share's door to let them in at.
+ */
+export const invitedInto = (room: { shares?: ConversationShare } | undefined, asked: { role: RoomRole; letsIn: RoomInviteLetsIn }): { role: RoomRole; letsIn: RoomInviteLetsIn } =>
+  room?.shares ? { role: "guest", letsIn: "at-once" } : asked;

@@ -134,13 +134,13 @@ const conversationSeen = ({ harness, profileId, status, roomId, activity, create
 });
 
 /**
- * A shared conversation as its readers see it: as a room agent's is seen, but by its title, and what the agent is doing
- * now only as far as the share shows the agent's steps, scrubbed.
+ * A shared conversation as its readers see it: as a room agent's is seen, in the room that shares it, but by its title,
+ * and what the agent is doing now only as far as the share shows the agent's steps, scrubbed.
  */
-function sharedConversationSeen(conversation: Conversation, standIn: string, { visibility }: ConversationShare, scrubbing: Scrubbing): Conversation {
+function sharedConversationSeen(conversation: Conversation, standIn: string, roomId: string, { visibility }: ConversationShare, scrubbing: Scrubbing): Conversation {
   const { activity } = conversation;
   const activitySeen = activity && (visibility === "replies" ? { kind: "working" as const, title: "" } : { ...activity, title: scrubbed(activity.title, scrubbing) });
-  return { ...conversationSeen(conversation, standIn), title: scrubbed(conversation.title, scrubbing), activity: activitySeen };
+  return { ...conversationSeen(conversation, standIn), roomId, title: scrubbed(conversation.title, scrubbing), activity: activitySeen };
 }
 
 /** What of a turn's end a person who reads the agent's work sees: not what the turn took or on which model, which the room tells its owner alone. */
@@ -429,7 +429,7 @@ export function personView(
 
   /** A conversation as a person who reads its work sees it; through a share, by its title too, scrubbed. */
   const conversationSeenIn = (room: Room, conversation: Conversation, standIn: string): Conversation =>
-    room.shares ? sharedConversationSeen(conversation, standIn, room.shares, scrubbingOf(conversation)()) : conversationSeen(conversation, standIn);
+    room.shares ? sharedConversationSeen(conversation, standIn, room.id, room.shares, scrubbingOf(conversation)()) : conversationSeen(conversation, standIn);
 
   /** The reader's live view of a shared conversation, begun afresh with its history. */
   const streamFor = (conversationId: string, socket: SocketData, read: NonNullable<ReturnType<typeof shareRead>>) => {
@@ -653,7 +653,7 @@ export function personView(
       const shown = read ? { standIn: read.standIn, roomId: read.roomId } : watched(conversation.id, socket);
       if (shown === null) return [];
       socket.agentConversationsShown.set(conversation.id, shown);
-      return [{ type: "conversation.upserted", conversation: read ? sharedConversationSeen(conversation, read.standIn, read.share, read.scrubbing()) : conversationSeen(conversation, shown.standIn) }];
+      return [{ type: "conversation.upserted", conversation: read ? sharedConversationSeen(conversation, read.standIn, read.roomId, read.share, read.scrubbing()) : conversationSeen(conversation, shown.standIn) }];
     },
     "conversation.deleted": ({ conversationId }, socket) => {
       const shown = socket.agentConversationsShown.get(conversationId);

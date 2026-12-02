@@ -101,6 +101,8 @@ export const settings = {
     after: "Fold under Older after",
   },
   shares: {
+    title: "Sharing conversations",
+    hint: "How long a conversation you share stays readable, unless you pick otherwise as you share it.",
     lasting: "Shares last",
   },
   conversationsShown: {

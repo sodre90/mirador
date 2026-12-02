@@ -13,6 +13,7 @@ import { Modal } from "./Palette.tsx";
 import { useConversationLayouts, useSidebarWidth } from "./paneLayouts.ts";
 import { RoomCanvas, RoomView } from "./Room.tsx";
 import { RoomsSection } from "./RoomsSidebar.tsx";
+import { SharedConversationView } from "./SharedConversation.tsx";
 import { OwnProfileSettings, ProfilePictureSettings } from "./Settings.tsx";
 import type { AppAction, AppState } from "./state.ts";
 import type { RoomWait } from "./waiting.ts";
@@ -69,6 +70,8 @@ export function RoomsOnlyApp({
   const [voteToShow, setVoteToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const [messageToShow, setMessageToShow] = useState<{ roomId: string; messageId: string } | null>(null);
   const room = state.rooms.find(({ id }) => id === state.selectedRoomId) ?? null;
+  const sharedId = room?.shares?.conversationId;
+  const shared = sharedId === undefined ? undefined : state.threadConversations.find(({ conversationId }) => conversationId === sharedId);
   const isGuest = room !== null && room.people.some(({ personId, role }) => personId === state.you && role === "guest");
   const enabledRoomTabs = room ? room.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
   useRoomTabsSubscribed(status, room?.id, enabledRoomTabs, !isGuest);
@@ -101,7 +104,7 @@ export function RoomsOnlyApp({
       room={room}
       profiles={state.profiles}
       people={state.people}
-      items={state.roomTimeline?.canvas ?? []}
+      items={room.shares ? (shared?.canvas ?? []) : (state.roomTimeline?.canvas ?? [])}
       shown={canvasShown}
       assetsOrigin={state.canvasAssetsOrigin}
       homeDir=""
@@ -124,7 +127,19 @@ export function RoomsOnlyApp({
     <main className="chat-column">
       <LayoutToggleState.Provider value={layoutToggles}>
         {banner}
-        {room ? (
+        {room && sharedId !== undefined ? (
+          <SharedConversationView
+            key={room.id}
+            room={room}
+            conversationId={sharedId}
+            conversation={state.roomConversations.find(({ id }) => id === sharedId)}
+            opened={shared}
+            people={state.people}
+            ownerId={state.ownerId}
+            you={state.you}
+            dispatch={dispatch}
+          />
+        ) : room ? (
           <RoomView
             key={room.id}
             room={room}

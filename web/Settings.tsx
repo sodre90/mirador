@@ -1,6 +1,7 @@
 import { knownEditorIds, knownEditorNames, type EditorSetting, type EditorState } from "../shared/editors.ts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { PUSH_RELAY_CHOICES, pushRelayChoiceOf, pushRelayHost, type PushRelayChoice, type PushRelayRequest, type PushRelaySetting } from "../shared/push.ts";
+import { SHARE_LASTINGS, type ShareLasting } from "../shared/shares.ts";
 import { GIF_CONTENT_FILTERS, GIF_PROVIDER_KEY_URLS, GIF_PROVIDERS, type GifContentFilter, type GifProvider, type GifSearchSetting, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import { saveSetting } from "./saved-setting.ts";
 import { CONVERSATIONS_SHOWN_CHOICES, OLDER_AFTER_CHOICES, SIDE_CHAT_ACCESS_CHOICES, type CanvasUse, type KeepAwake, type KeepDeletedCanvas, type OlderAfter, type ConversationsShown, type ClaudeProgram, type Person, type Profile, type PromptTemplate, type SideChatAccess, type Workspace } from "../shared/model.ts";
@@ -121,6 +122,7 @@ export function SettingsDialog({
   reminderMorning,
   keepDeletedCanvas,
   olderAfter,
+  shareLasting,
   conversationsShown,
   sideChatAccess,
   claudeProgram,
@@ -157,6 +159,7 @@ export function SettingsDialog({
   reminderMorning: number;
   keepDeletedCanvas: KeepDeletedCanvas;
   olderAfter: OlderAfter;
+  shareLasting: ShareLasting;
   conversationsShown: ConversationsShown;
   sideChatAccess: SideChatAccess;
   claudeProgram: ClaudeProgram;
@@ -220,6 +223,7 @@ export function SettingsDialog({
         <ReminderSettings morning={reminderMorning} />
         <ConversationsShownSettings shown={conversationsShown} />
         <OlderConversationSettings olderAfter={olderAfter} />
+        <ShareSettings lasting={shareLasting} />
         <SideChatSettings access={sideChatAccess} />
       </>
     ),
@@ -1013,6 +1017,26 @@ function SideChatSettings({ access }: { access: SideChatAccess }) {
             {SIDE_CHAT_ACCESS_CHOICES.map((choice) => (
               <option key={choice} value={choice}>
                 {sideChatAccessLabels[choice]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </SettingsSection>
+  );
+}
+
+function ShareSettings({ lasting }: { lasting: ShareLasting }) {
+  const row = useSettingRow();
+  return (
+    <SettingsSection title={text.shares.title} hint={text.shares.hint}>
+      <div className="sending-settings">
+        <label {...row(text.shares.lasting)}>
+          {text.shares.lasting}
+          <select className="share-lasting-default" value={lasting} onChange={(event) => connection.send({ type: "settings.set-share-lasting", lasting: event.target.value as ShareLasting })}>
+            {SHARE_LASTINGS.map((choice) => (
+              <option key={choice} value={choice}>
+                {t.shares.lastings[choice]}
               </option>
             ))}
           </select>

@@ -1,0 +1,43 @@
+import type { Messages } from "../en/index.ts";
+
+export const shares: Messages["shares"] = {
+  share: "Megosztás",
+  shareHint: "Akiket meghívsz, olvashatják ezt a beszélgetést, ahogy halad, de nem írhatnak bele",
+  sharedHint: "Megosztva: nézd meg, kik olvassák, változtasd meg, mit látnak, vagy állítsd le a megosztást",
+  title: "Beszélgetés megosztása",
+  intro: "Akiket meghívsz, az elejétől olvassák, és látják, ahogy halad. Nem írhatnak bele, és nem tehetnek benne semmit. Ami titoknak tűnik, és a számítógéped mappái, rejtve maradnak előlük.",
+  theySee: "Ezt látják",
+  visibilities: {
+    replies: "Válaszok",
+    steps: "Válaszok és lépések",
+    everything: "Minden",
+  },
+  visibilityHints: {
+    replies: "A promptokat, az ágens válaszait és az oldalait.",
+    steps: "Ezeket, és az ágens minden lépésének a címét.",
+    everything: "Ezeket, azt, amit az egyes lépések olvastak, futtattak és módosítottak, és az ágens gondolkodását.",
+  },
+  lasts: "Olvasható",
+  lastings: {
+    "7-days": "7 napig",
+    "30-days": "30 napig",
+    "until-stopped": "Amíg le nem állítod a megosztást",
+  },
+  readableUntil: (date) => `Olvasható eddig: ${date}.`,
+  readableUntilStopped: "Olvasható, amíg le nem állítod a megosztást.",
+  startSharing: "Megosztás",
+  save: "Mentés",
+  readers: "Olvasók",
+  noReaders: "Még senki sem olvassa.",
+  invite: "Valaki meghívása",
+  stopReading: (name) => `${name} ne olvassa tovább`,
+  stop: "Megosztás leállítása",
+  stopAsk: "Az olvasói többé nem olvashatják, és a meghívók sem működnek tovább.",
+  readOnly: "Csak olvasható",
+  readOnlyHint: "Olvasásra osztották meg veled. Nem írhatsz bele.",
+  sharedWithYou: "Olvasásra megosztva veled",
+  loading: "Betöltés…",
+  nothingYet: "Még nincs benne semmi.",
+  invitedOnlyRead: "Csak olvassák a beszélgetést.",
+  cameToRead: (name) => `${name} most már olvassa`,
+};

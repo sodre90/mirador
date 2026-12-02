@@ -4,7 +4,7 @@ import { EMPTY_TRAIL, stepped, visited } from "./visit-trail.ts";
 import { Activity, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type Dispatch, type ReactNode } from "react";
 import { DESKTOP_SETTINGS_EVENT, SETTINGS_ROUTE } from "../shared/desktop-menu.ts";
 import { inviteInRoute, isHidden, machinesSeen } from "../shared/machines.ts";
-import { harnessRewinds, workingCopyIdOf, type Conversation, type Machine, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
+import { harnessRewinds, workingCopyIdOf, worksForARoom, type Conversation, type Machine, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
 import { turnTitle, turnsFrom, undoableTurns, type Turn } from "../shared/reverts.ts";
 import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shared/sidebar-order.ts";
 import { countWaiting, roomsWaitingFor } from "../shared/waiting.ts";
@@ -71,6 +71,7 @@ import { RoomCanvas, RoomView } from "./Room.tsx";
 import { knowsWhoSignedIn, RoomsOnlyApp, seesOnlyTheirRooms } from "./RoomsOnly.tsx";
 import { newRoomWorkspace, NewRoomDialog } from "./NewRoom.tsx";
 import { JoinRoomDialog, RoomInviteDialog } from "./RoomInvite.tsx";
+import { ShareDialog } from "./ShareDialog.tsx";
 import { BringAgentDialog } from "./BringAgent.tsx";
 import { InvitedRoomPane } from "./InvitedRoom.tsx";
 import { joinedRoomShown, joinedRoomsOf, KnockView, knocksOf, useOpenedWhenLetIn } from "./RoomsSidebar.tsx";
@@ -883,6 +884,7 @@ export function App() {
   const settingsRoom = overlay?.kind === "room" ? state.rooms.find(({ id }) => id === overlay.roomId) : undefined;
   const owner = state.people.find(({ id }) => id === state.ownerId);
   const invitedRoom = overlay?.kind === "room-invite" ? state.rooms.find(({ id }) => id === overlay.roomId) : undefined;
+  const sharing = overlay?.kind === "share" ? state.conversations.find(({ id }) => id === overlay.conversationId) : undefined;
   const bringingInto = overlay?.kind === "bring-agent" ? joinedRoomsOf(state.machines, state.machineStatuses).find(({ machine, room }) => machine.id === overlay.machineId && room.id === overlay.roomId) : undefined;
   const worktreesWorkspace = overlay?.kind === "worktrees" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const sandboxWorkspace = overlay?.kind === "workspace-sandbox" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
@@ -974,6 +976,8 @@ export function App() {
                           dispatch={dispatch}
                           sandbox={conversationSandboxOf(state, keptConversation)}
                           homeDir={state.homeDir}
+                          shared={state.rooms.some(({ shares }) => shares?.conversationId === keptConversation.id)}
+                          onShare={worksForARoom(keptConversation) ? undefined : () => dispatch({ type: "open-overlay", overlay: { kind: "share", conversationId: keptConversation.id } })}
                         />
                       </AskToRevert.Provider>
                     }
@@ -1216,6 +1220,7 @@ export function App() {
           reminderMorning={state.reminderMorning}
           keepDeletedCanvas={state.keepDeletedCanvas}
           olderAfter={state.olderAfter}
+          shareLasting={state.shareLasting}
           conversationsShown={state.conversationsShown}
           sideChatAccess={state.sideChatAccess}
           claudeProgram={state.claudeProgram}
@@ -1293,6 +1298,17 @@ export function App() {
           defaultBaseImage={state.sandboxBaseImage}
           imageFile={imageFileOfSandbox(state, roomSandbox(settingsRoom.id))}
           onInvite={() => dispatch({ type: "open-overlay", overlay: { kind: "room-invite", roomId: settingsRoom.id } })}
+          onClose={closeOverlay}
+        />
+      )}
+      {sharing && (
+        <ShareDialog
+          key={sharing.id}
+          conversation={sharing}
+          share={state.rooms.find(({ shares }) => shares?.conversationId === sharing.id)}
+          people={state.people}
+          shareLasting={state.shareLasting}
+          dispatch={dispatch}
           onClose={closeOverlay}
         />
       )}
