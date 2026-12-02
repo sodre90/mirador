@@ -3,8 +3,8 @@ import { englishProblem, type HostProblem } from "./host-problems.ts";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-/** "resets 6:20pm (Europe/Budapest)", "resets 3pm", "resets Oct 9, 2pm (Europe/Budapest)" */
-const RESET = /resets\s+(?:([a-z]{3})[a-z]*\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i;
+/** "resets 6:20pm (Europe/Budapest)", "resets 3pm", "resets Oct 9, 2pm (Europe/Budapest)", "resets Jan 1, 2027 at 12:44am (Europe/Budapest)" */
+const RESET = /resets\s+(?:([a-z]{3})[a-z]*\s+(\d{1,2})(?:,?\s*(\d{4}))?,?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i;
 
 /** "Resets in 4h15m13s" */
 const RESET_AFTER = /resets in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?/i;
@@ -65,7 +65,7 @@ export function usageLimitResetIn(text: string, now = Date.now()): number | null
   if (delay !== null) return now + delay;
   const match = RESET.exec(text);
   if (!match) return null;
-  const [, monthName, dayOfMonth, hourText, minuteText, meridiem, zone] = match;
+  const [, monthName, dayOfMonth, yearText, hourText, minuteText, meridiem, zone] = match;
   const hour12 = Number(hourText);
   const minute = Number(minuteText ?? 0);
   if (hour12 < 1 || hour12 > 12 || minute > 59) return null;
@@ -75,6 +75,7 @@ export function usageLimitResetIn(text: string, now = Date.now()): number | null
   if (monthName) {
     const month = MONTHS.indexOf(monthName.toLowerCase());
     if (month < 0) return null;
+    if (yearText) return instantOf(timeZone, Number(yearText), month, Number(dayOfMonth), hour, minute);
     const thisYear = instantOf(timeZone, today.year, month, Number(dayOfMonth), hour, minute);
     return thisYear >= now - DAY_MS ? thisYear : instantOf(timeZone, today.year + 1, month, Number(dayOfMonth), hour, minute);
   }

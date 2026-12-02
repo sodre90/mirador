@@ -16,6 +16,8 @@ describe("a usage limit's reset", () => {
     const now = at("2026-10-20T09:00:00+02:00");
     expect(usageLimitResetIn("You've hit your weekly limit · resets Oct 26, 2pm (Europe/Budapest)", now)).toBe(at("2026-10-26T14:00:00+01:00"));
     expect(usageLimitResetIn("Weekly limit reached · resets Jan 3, 9:30am (Europe/Budapest)", at("2026-12-30T10:00:00+01:00"))).toBe(at("2027-01-03T09:30:00+01:00"));
+    expect(usageLimitResetIn("You've hit your 5-hour limit · resets Jan 1, 2027 at 12:44am (Europe/Budapest)", at("2026-12-02T00:44:00+01:00"))).toBe(at("2027-01-01T00:44:00+01:00"));
+    expect(usageLimitResetIn("Weekly limit reached · resets Jan 1, 2027, 9am (Europe/Budapest)", at("2026-12-02T00:44:00+01:00"))).toBe(at("2027-01-01T09:00:00+01:00"));
   });
 
   test("uses the host's own time zone when the message names none or an unknown one, and is unknown without a time", () => {

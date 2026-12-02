@@ -71,7 +71,7 @@ test("a plugin's own window hears every conversation's activity, takes the user'
 
   await test.step("the window has no agent to send to", async () => {
     await windowView(boardWindow).getByRole("button", { name: "Ask the agent" }).click();
-    await expect(windowView(boardWindow).locator("#asked")).toHaveText("The plugin's own window belongs to no conversation, so it has no agent to send to.");
+    await expect(windowView(boardWindow).locator("#asked")).toHaveText("This view belongs to no single conversation, so it has no agent to send to.");
   });
 
   await test.step("opening it again brings back the same window", async () => {
