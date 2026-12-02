@@ -38,6 +38,8 @@ export interface PersonInRooms {
   isPluginEnabledInRoom?(roomId: string, plugin: string): boolean;
   /** Whether `threadId` is a human-started discussion thread in `roomId`. */
   isHumanThreadInRoom?(roomId: string, threadId: string): boolean;
+  /** Whether `roomId` shares one of the owner's conversations, which the person, being in it, only reads. */
+  readsOnlyIn?(roomId: string): boolean;
 }
 
 const OWNER_ONLY = null;
@@ -595,11 +597,35 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   },
 };
 
+/** All a person may send in a room that shares a conversation, which they only read: to follow it and page back through it, and to come, go and leave. */
+const SENT_BY_READERS: ReadonlySet<string> = new Set([
+  "room.subscribe",
+  "room.unsubscribe",
+  "room.mute",
+  "room.leave",
+  "presence",
+  "conversation.subscribe",
+  "conversation.unsubscribe",
+  "conversation.load-earlier",
+] satisfies PersonMessageType[]);
+
+/** The room a message is about, by whatever field of it names one: its room, an app's (whose workspace is a room's id for people), a canvas item's, or a conversation stand-in's. */
+function roomAimedAt(sent: object, person: PersonInRooms): string | null {
+  const { roomId, workspaceId, itemId, conversationId } = sent as { roomId?: unknown; workspaceId?: unknown; itemId?: unknown; conversationId?: unknown };
+  if (typeof roomId === "string") return roomId;
+  if (typeof workspaceId === "string") return workspaceId;
+  if (typeof itemId === "string") return person.roomOfCanvasItem?.(itemId) ?? null;
+  if (typeof conversationId === "string" && conversationId.includes("/")) return conversationId.slice(0, conversationId.indexOf("/"));
+  return null;
+}
+
 /** The message, from what a person other than the owner sent, when they may send it, or null when it is let go quietly; anything else throws what refuses it. */
 export function admittedFromPerson(sent: unknown, person: PersonInRooms): ClientMessage | null {
   const type = typeof sent === "object" && sent !== null ? (sent as { type?: unknown }).type : undefined;
   const admission = typeof type === "string" && Object.hasOwn(admissions, type) ? admissions[type as ClientMessage["type"]] : OWNER_ONLY;
   if (admission === OWNER_ONLY) throw new HostProblemError({ code: "only-the-owner" });
+  const aimedAt = roomAimedAt(sent as object, person);
+  if (aimedAt !== null && person.readsOnlyIn?.(aimedAt) === true && !SENT_BY_READERS.has(type as string)) throw new HostProblemError({ code: "only-the-owner" });
   const admitted = (admission as Admission<ClientMessage["type"]>)(sent as ClientMessage, person);
   return admitted === undefined ? (sent as ClientMessage) : admitted;
 }
