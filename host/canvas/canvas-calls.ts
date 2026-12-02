@@ -27,14 +27,14 @@ export interface CanvasCall {
 export async function restoreCanvas(
   conversationId: string,
   { harness, sessionId, mode, canvasShownBefore = Infinity }: LoadedSession,
-  events: StoredEvent[],
+  readHistory: () => StoredEvent[],
   store: Store,
   canvas: CanvasService,
   plugins: CanvasPlugins,
 ) {
   const holder = store.listConversations().find((conversation) => conversation.id !== conversationId && conversation.harness === harness && conversation.acpSessionId === sessionId);
   const kept = holder ? store.listCanvasItems(holder.id) : store.deletedCanvas(harness, sessionId);
-  if (!kept) return rebuildCanvas(conversationId, events, canvas, plugins);
+  if (!kept) return rebuildCanvas(conversationId, readHistory(), canvas, plugins);
   canvas.restoreItems(
     conversationId,
     kept.filter(({ createdAt }) => createdAt < canvasShownBefore),

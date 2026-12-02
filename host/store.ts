@@ -38,6 +38,7 @@ import type { PushRegistration, PushRelaySetting } from "../shared/push.ts";
 import { pluginItemOfSavedChecklist, type SavedChecklist } from "./saved-checklists.ts";
 import { pluginItemOfSavedWalkthrough, type SavedReview, type SavedTour } from "./saved-walkthroughs.ts";
 import { logSlowQueries } from "./slow-queries.ts";
+import { updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { sidebarIds, sidebarItems } from "../shared/sidebar-order.ts";
 import { DEFAULT_PERMISSION_PRESET, type PermissionPreset } from "../shared/room-permissions.ts";
 import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen } from "../shared/room-agent-setup.ts";
@@ -93,6 +94,8 @@ const hostEvent = (event: string) => `json_extract(${event}, '$.type') <> 'acp'`
 const HOST_EVENT = hostEvent("event");
 /** The agent's reports of its tool calls, a few in a hundred of its updates, which `tool_call_events` indexes apart from the rest. */
 const TOOL_CALL_EVENT = `json_extract(event, '$.type') = 'acp' AND json_extract(event, '$.update.sessionUpdate') IN ('tool_call', 'tool_call_update')`;
+/** Claude Code's reports of how its subagent tasks go, a few dozen in millions of updates, which `subagent_task_events` indexes. */
+const SUBAGENT_TASK_EVENT = `json_extract(event, '$.update._meta.claudeCode.subagentTaskStatus') IS NOT NULL`;
 
 const schema = `
   CREATE TABLE IF NOT EXISTS workspaces (
@@ -109,6 +112,7 @@ const schema = `
     WHERE json_extract(event, '$.update.toolCallId') IS NOT NULL;
   CREATE INDEX IF NOT EXISTS host_events_by_conversation ON events (conversation_id, json_extract(event, '$.type'), seq) WHERE ${HOST_EVENT};
   CREATE INDEX IF NOT EXISTS tool_call_events ON events (conversation_id, seq) WHERE ${TOOL_CALL_EVENT};
+  CREATE INDEX IF NOT EXISTS subagent_task_events ON events (conversation_id, seq) WHERE ${SUBAGENT_TASK_EVENT};
   CREATE TABLE IF NOT EXISTS canvas_items (
     id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     created_at INTEGER NOT NULL, item TEXT NOT NULL);
@@ -882,6 +886,8 @@ export interface EndedConnection {
   sent: number;
   received: number;
 }
+
+const inSeqOrder = (rows: any[]): StoredEvent[] => rows.sort((a, b) => a.seq - b.seq).map((row) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
 
 export class Store {
   private readonly db: Database;
@@ -3559,6 +3565,41 @@ export class Store {
       )
       .all(conversationId, ...types)
       .map((row: any) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
+  }
+
+  /**
+   * The conversation in outline, in order: Mirador's own events, and of the agent's updates only the latest of a kind it
+   * records. What asks whether the agent worked, and since which message or turn end, gets from it the answer the whole
+   * log gives, as any update after such an event means the latest one is after it, without reading the agent's every
+   * update: hasBegun, sessionHasRecord, openTurnTheAgentWorkedOn and the like. Not for what reads what the agent said.
+   */
+  listOutline(conversationId: string): StoredEvent[] {
+    const recorded = [...updatesTheAgentRecords];
+    const latestRecorded = this.db
+      .query(
+        `SELECT seq, at, event FROM events WHERE conversation_id = ? AND json_extract(event, '$.type') = 'acp'
+         AND json_extract(event, '$.update.sessionUpdate') IN (${recorded.map(() => "?").join(", ")}) ORDER BY seq DESC LIMIT 1`,
+      )
+      .all(conversationId, ...recorded);
+    return inSeqOrder([...this.hostEventRows(conversationId), ...latestRecorded]);
+  }
+
+  /** Mirador's own events and Claude Code's reports of its subagent tasks, in order: what a host killed hard can have left open. */
+  listHostAndSubagentTaskEvents(conversationId: string): StoredEvent[] {
+    const subagentTasks = this.db
+      .query(`SELECT seq, at, event FROM events INDEXED BY subagent_task_events WHERE conversation_id = ? AND ${SUBAGENT_TASK_EVENT}`)
+      .all(conversationId);
+    return inSeqOrder([...this.hostEventRows(conversationId), ...subagentTasks]);
+  }
+
+  /** The events stored at `at` or later, found from the newest back, so only those are read. */
+  listEventsSince(conversationId: string, at: number): StoredEvent[] {
+    const before = this.db.query("SELECT seq FROM events WHERE conversation_id = ? AND at < ? ORDER BY seq DESC LIMIT 1").get(conversationId, at) as { seq: number } | null;
+    return this.listEventsFrom(conversationId, (before?.seq ?? 0) + 1);
+  }
+
+  private hostEventRows(conversationId: string) {
+    return this.db.query(`SELECT seq, at, event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}`).all(conversationId);
   }
 
   /**

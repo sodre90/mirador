@@ -305,10 +305,16 @@ describe("restoreCanvas", () => {
     return { store, plugins, canvas };
   }
 
-  test("a continued session gets its deleted canvas back as it was, a waiting question closed, and the kept canvas is then forgotten", async () => {
+  test("a continued session gets its deleted canvas back as it was, a waiting question closed, the kept canvas is then forgotten, and its history is not read", async () => {
     const { store, plugins, canvas } = await setUp();
     store.saveDeletedCanvas("claude", "s1", [page("p1"), question("q1", ["p1"], "waiting")], 1);
-    await restoreCanvas("c1", continued, stored(claudeCall("t1", "mcp__canvas__show", { title: "From history", html: "x" }, "Shown.")), store, canvas, plugins);
+    let historyRead = false;
+    const readHistory = () => {
+      historyRead = true;
+      return stored(claudeCall("t1", "mcp__canvas__show", { title: "From history", html: "x" }, "Shown."));
+    };
+    await restoreCanvas("c1", continued, readHistory, store, canvas, plugins);
+    expect(historyRead).toBe(false);
     expect(store.listCanvasItems("c1")).toMatchObject([
       { id: "p1", conversationId: "c1", kind: "show" },
       { id: "q1", conversationId: "c1", shownBefore: ["p1"], status: "cancelled" },
@@ -319,7 +325,7 @@ describe("restoreCanvas", () => {
   test("a fork gets a copy under new ids, its questions pointing at the copied pages, and the kept canvas stays", async () => {
     const { store, plugins, canvas } = await setUp();
     store.saveDeletedCanvas("claude", "s1", [page("p1"), question("q1", ["p1"], "answered")], 1);
-    await restoreCanvas("c1", { ...continued, mode: "fork" }, [], store, canvas, plugins);
+    await restoreCanvas("c1", { ...continued, mode: "fork" }, () => [], store, canvas, plugins);
     const [copiedPage, copiedQuestion] = store.listCanvasItems("c1");
     expect(copiedPage!.id).not.toBe("p1");
     expect(copiedQuestion).toMatchObject({ status: "answered", shownBefore: [copiedPage!.id] });
@@ -330,7 +336,7 @@ describe("restoreCanvas", () => {
     const { store, plugins, canvas } = await setUp();
     store.insertConversation({ ...store.findConversation("c1")!, id: "c2", acpSessionId: "s1" });
     store.saveCanvasItem(page("p1", "c2"));
-    await restoreCanvas("c1", { ...continued, mode: "fork" }, [], store, canvas, plugins);
+    await restoreCanvas("c1", { ...continued, mode: "fork" }, () => [], store, canvas, plugins);
     expect(store.listCanvasItems("c1")).toMatchObject([{ kind: "show", title: "p1", conversationId: "c1" }]);
     expect(store.listCanvasItems("c2")).toMatchObject([{ id: "p1" }]);
   });
@@ -340,13 +346,13 @@ describe("restoreCanvas", () => {
     store.insertConversation({ ...store.findConversation("c1")!, id: "c2", acpSessionId: "s1" });
     store.saveCanvasItem({ ...page("shown in the turn", "c2"), createdAt: 10 });
     store.saveCanvasItem({ ...page("shown in the next turn", "c2"), createdAt: 20 });
-    await restoreCanvas("c1", { ...continued, mode: "fork", canvasShownBefore: 20 }, [], store, canvas, plugins);
+    await restoreCanvas("c1", { ...continued, mode: "fork", canvasShownBefore: 20 }, () => [], store, canvas, plugins);
     expect(store.listCanvasItems("c1")).toMatchObject([{ title: "shown in the turn" }]);
   });
 
   test("without a kept canvas, the canvas is rebuilt from the session's history", async () => {
     const { store, plugins, canvas } = await setUp();
-    await restoreCanvas("c1", continued, stored(claudeCall("t1", "mcp__canvas__show", { title: "From history", html: "x" }, "Shown.")), store, canvas, plugins);
+    await restoreCanvas("c1", continued, () => stored(claudeCall("t1", "mcp__canvas__show", { title: "From history", html: "x" }, "Shown.")), store, canvas, plugins);
     expect(store.listCanvasItems("c1")).toMatchObject([{ kind: "show", title: "From history" }]);
   });
 });

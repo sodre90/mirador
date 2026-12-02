@@ -250,7 +250,7 @@ const forkPointMeta = (messageId: string, atSteeredMessage = false) => ({
   ...(atSteeredMessage && { steering: { atSteeredMessage } }),
 });
 
-export type RestoreCanvas = (conversationId: string, source: LoadedSession, events: StoredEvent[]) => Promise<void>;
+export type RestoreCanvas = (conversationId: string, source: LoadedSession, readHistory: () => StoredEvent[]) => Promise<void>;
 
 const NO_NOTES: NotesForAgent = { commands: [], reverts: [], canvas: [] };
 
@@ -1114,7 +1114,7 @@ export class ConversationService {
     if (!this.startedFromCallerBy(conversation.startedBy, callerId, plugin)) {
       throw new Error(`Conversation ${conversationId} wasn't started by the ${plugin} plugin from this conversation, so its usage can't be read from here.`);
     }
-    const tokens = this.store.listEventsFrom(conversationId, 0).flatMap(({ event }) => (endsTurnWithSpend(event) && event.usage ? [event.usage] : []));
+    const tokens = this.store.listEventsOfTypes(conversationId, ["turn-end", "error"]).flatMap(({ event }) => (endsTurnWithSpend(event) && event.usage ? [event.usage] : []));
     const sum = (key: keyof TurnUsage) => tokens.reduce((total, usage) => total + usage[key], 0);
     return {
       inputTokens: sum("inputTokens"),
@@ -1444,7 +1444,7 @@ export class ConversationService {
    */
   canFork(conversationId: string): boolean {
     const conversation = this.get(conversationId);
-    return !(conversation.roomId && this.sandboxOf(conversation)) && conversation.acpSessionId !== null && sessionHasRecord(this.store.listEvents(conversationId)) && this.keepsSessionSetup(conversation);
+    return !(conversation.roomId && this.sandboxOf(conversation)) && conversation.acpSessionId !== null && this.agentHasRecorded(conversationId) && this.keepsSessionSetup(conversation);
   }
 
   /**
@@ -2278,7 +2278,7 @@ export class ConversationService {
     if (this.get(conversationId).profileId === profileId) return;
     const harness = this.agentToSwitchTo(conversationId, profileId);
     const changesAgent = harness !== this.get(conversationId).harness;
-    const handsOver = changesAgent && hasBegunSinceCleared(this.store.listEvents(conversationId));
+    const handsOver = changesAgent && hasBegunSinceCleared(this.store.listOutline(conversationId));
     const profile = profileToLaunch(this.store, { harness, profileId });
     const interrupted = runtime.running;
     runtime.holdingQueue = interrupted;
@@ -2336,7 +2336,7 @@ export class ConversationService {
     const { harness, worksInRoomsWorkspace } = conversation;
     const target = this.store.findProfile(profileId);
     if (target && worksInRoomsWorkspace) assertWorksInRoomsWorkspaces(target.harness);
-    if (!target || target.harness === harness || !staysOnItsAgent(conversation) || !hasBegun(this.store.listEvents(conversationId))) return target?.harness ?? harness;
+    if (!target || target.harness === harness || !staysOnItsAgent(conversation) || !hasBegun(this.store.listOutline(conversationId))) return target?.harness ?? harness;
     throw new HostProblemError({ code: "conversation-runs-on-other-agent", agent: harnessLabels[harness], profile: target.name, profileAgent: harnessLabels[target.harness] });
   }
 
@@ -3232,7 +3232,7 @@ export class ConversationService {
   /** A command the host no longer runs (it was restarted meanwhile) is marked as stopped, so its card stops waiting. */
   stopCommand(conversationId: string, commandId: string) {
     if (this.commands.isRunning(commandId)) return this.commands.stop(commandId);
-    const orphaned = userCommandsIn(this.store.listEvents(conversationId)).some((command) => command.commandId === commandId && !command.ended);
+    const orphaned = userCommandsIn(this.store.listEventsOfTypes(conversationId, USER_COMMAND_EVENT_TYPES)).some((command) => command.commandId === commandId && !command.ended);
     if (orphaned) this.append(conversationId, { type: "user-command-ended", commandId, exitCode: null });
   }
 
@@ -3306,7 +3306,7 @@ export class ConversationService {
 
   private goOnAfterSandboxSignIn(conversationId: string) {
     if (this.runtime(conversationId).running || this.stopping) return;
-    const unsent = messageLeftForSandboxSignIn(this.store.listEvents(conversationId));
+    const unsent = messageLeftForSandboxSignIn(this.store.listOutline(conversationId));
     if (!unsent) return void this.ensureSession(conversationId).catch(() => {});
     const { text, imageIds, authorId } = unsent;
     this.prompt(conversationId, text, { ...(imageIds && { imageIds }), ...(authorId && { authorId }) }).catch(() => {});
@@ -3571,7 +3571,7 @@ export class ConversationService {
     this.stopping = true;
     const running = [...this.runtimes].filter(([, runtime]) => runtime.running).map(([conversationId]) => conversationId);
     await Promise.all(running.map((conversationId) => Promise.race([this.stopTurn(conversationId), Bun.sleep(TURN_STOP_TIMEOUT_MS)])));
-    return running.filter((conversationId) => this.runtime(conversationId).running || !agentFinishedItsTurn(this.store.listEvents(conversationId)));
+    return running.filter((conversationId) => this.runtime(conversationId).running || !agentFinishedItsTurn(this.store.listOutline(conversationId)));
   }
 
   /**
@@ -3752,7 +3752,7 @@ export class ConversationService {
    * turn, as they would have behind it before the stop.
    */
   private async resumeStoppedTurn(conversationId: string, stoppedSessionId: string | null) {
-    const request = unfinishedTurnRequest(this.store.listEvents(conversationId));
+    const request = unfinishedTurnRequest(this.store.listOutline(conversationId));
     if (!request) return this.letTheTurnRest(conversationId);
     const runtime = this.runtime(conversationId);
     this.setStatus(conversationId, "starting");
@@ -3822,7 +3822,7 @@ export class ConversationService {
   }
 
   private agentHasRecorded(conversationId: string) {
-    return sessionHasRecord(this.store.listEvents(conversationId));
+    return sessionHasRecord(this.store.listOutline(conversationId));
   }
 
   /** A change of what its room or workspace gives its agents while the session opens is not what it was opened under. */
@@ -3915,7 +3915,7 @@ export class ConversationService {
     if (!this.config.piReleaseUrl || !program) return;
     const newer = await newerPiThan(program, harness.spec.environment, this.config.piReleaseUrl);
     if (!newer || !this.store.hasConversation(conversationId)) return;
-    const events = this.store.listEvents(conversationId);
+    const events = this.store.listOutline(conversationId);
     if (this.runtime(conversationId).running || hasBegun(events)) return;
     const shell = commandShell(loginShell, profileEnvironment(this.profileOf(this.get(conversationId))));
     const command = shellInvocation(shell, [program, "update"]);
@@ -3988,7 +3988,7 @@ export class ConversationService {
     if (conversation.harness === "claude") await this.restoreTranscriptModel(conversationId, loadedId, sessionId);
     await this.applyProfileChoices(conversationId, loadedId);
     const source: LoadedSession = { harness: conversation.harness, sessionId, mode, ...(forkPoint && { canvasShownBefore: forkPoint.canvasShownBefore }) };
-    await this.restoreCanvas(conversationId, source, this.store.listEvents(conversationId)).catch((error: unknown) =>
+    await this.restoreCanvas(conversationId, source, () => this.store.listEvents(conversationId)).catch((error: unknown) =>
       console.error(`restoring the canvas of conversation ${conversationId} failed:`, error),
     );
     this.setStatus(conversationId, "idle");
@@ -4931,7 +4931,7 @@ export class ConversationService {
   private async steersUnansweredInTranscript(conversation: Conversation, steered: SteeredMessages[]) {
     if (conversation.harness !== "claude") return [];
     const transcript = await claudeTranscript(this.claudeConfigDirOf(conversation), steered[0]!.sessionId);
-    const events = this.store.listEvents(conversation.id);
+    const events = this.store.listEventsSince(conversation.id, Math.min(...steered.map(({ steeredAt }) => steeredAt)));
     return steered.filter((steer) => !steerAnswered(transcript, events, steer));
   }
 
@@ -5112,7 +5112,7 @@ export class ConversationService {
   private endTurnsOrphanedByRestart() {
     const turnsInFlight = this.store.takeTurnsInFlight();
     turnsInFlight.forEach((id) => {
-      if (openTurnTheAgentWorkedOn(this.store.listEvents(id))) this.store.endTurnCutShortByRestart(id);
+      if (openTurnTheAgentWorkedOn(this.store.listOutline(id))) this.store.endTurnCutShortByRestart(id);
     });
     return turnsInFlight;
   }
@@ -5120,7 +5120,7 @@ export class ConversationService {
   /** Reads each conversation's log once, for the permissions and the subagent tasks the killed host left open. */
   private settleWhatAKilledHostLeftOpen() {
     this.store.listConversations().forEach(({ id }) => {
-      const events = this.store.listEvents(id);
+      const events = this.store.listHostAndSubagentTaskEvents(id);
       this.cancelPermissionsLeftOpen(id, events);
       this.endSubagentTaskLeftRunningByRestart(id, events);
     });
