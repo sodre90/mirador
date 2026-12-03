@@ -293,10 +293,7 @@ function MachineFrame({
     if (loaded) {
       pendingOpening.current = null;
       frame.current!.contentWindow!.location.href = next;
-    } else {
-      pendingOpening.current = next;
-      setAddress(next);
-    }
+    } else pendingOpening.current = next;
   }, [opening]);
   useEffect(() => {
     if (!shown || loaded) return;

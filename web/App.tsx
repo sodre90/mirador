@@ -85,11 +85,11 @@ import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from 
 import { conversationSandboxOf, openWorkspaceSandbox, WorkspaceSandboxDialog } from "./WorkspaceSandbox.tsx";
 import { foldersOfSandbox } from "./SandboxFolders.tsx";
 
-const conversationFromHash = () => location.hash.match(/^#\/c\/(.+)$/)?.[1] ?? null;
-const roomFromHash = () => location.hash.match(/^#\/r\/(.+)$/)?.[1] ?? null;
+const conversationFromHash = (hash = location.hash) => hash.match(/^#\/c\/(.+)$/)?.[1] ?? null;
+const roomFromHash = (hash = location.hash) => hash.match(/^#\/r\/(.+)$/)?.[1] ?? null;
 
-function joinedRoomFromHash() {
-  const [, machineId, roomId = null] = location.hash.match(/^#\/j\/([\w-]+)(?:\/([\w-]+))?$/) ?? [];
+function joinedRoomFromHash(hash = location.hash) {
+  const [, machineId, roomId = null] = hash.match(/^#\/j\/([\w-]+)(?:\/([\w-]+))?$/) ?? [];
   return machineId ? { machineId, roomId } : null;
 }
 
@@ -455,6 +455,7 @@ function useJoinedRoomOpenedTold(status: ConnectionStatus, { selectedJoinedRoom,
 }
 
 export function App() {
+  const [hashAtFirstRender] = useState(() => location.hash);
   const [state, dispatchToState] = useReducer(reducer, null, () => initialStateFor(conversationFromHash(), roomFromHash(), joinedRoomFromHash(), showsMachinesHere()));
   /** Someone else's machines show in this computer's own panes instead, room by room. */
   const ownMachines = state.machines.filter(({ asPerson }) => !asPerson);
@@ -739,8 +740,8 @@ export function App() {
   useTabTitle(countWaiting(state.conversations) + roomsWaitingFor(state).size);
 
   useEffect(() => {
-    const openInviteFromHash = () => {
-      const invite = inviteInRoute(location.hash);
+    const openInviteFromHash = (hash = location.hash) => {
+      const invite = inviteInRoute(hash);
       if (!invite) return false;
       dispatch({
         type: "open-overlay",
@@ -748,18 +749,23 @@ export function App() {
       });
       return true;
     };
-    const selectFromHash = () => {
-      if (openInviteFromHash()) return;
-      const conversationId = conversationFromHash();
-      const roomId = roomFromHash();
-      const joinedRoom = joinedRoomFromHash();
+    const selectFromHash = (hash = location.hash) => {
+      if (openInviteFromHash(hash)) return;
+      const conversationId = conversationFromHash(hash);
+      const roomId = roomFromHash(hash);
+      const joinedRoom = joinedRoomFromHash(hash);
       if (conversationId) dispatch({ type: "select", conversationId });
       else if (roomId) dispatch({ type: "select-room", roomId });
       else if (joinedRoom) dispatch({ type: "select-joined-room", ...joinedRoom });
     };
-    openInviteFromHash();
-    window.addEventListener("hashchange", selectFromHash);
-    return () => window.removeEventListener("hashchange", selectFromHash);
+    // A page holding this one in a frame can move its hash before this listens, and the hash effect below can write over
+    // that before its hashchange arrives.
+    const hashMovedBeforeListening = location.hash !== hashAtFirstRender;
+    if (hashMovedBeforeListening) selectFromHash();
+    else openInviteFromHash();
+    const selectFromHashSent = ({ newURL }: HashChangeEvent) => selectFromHash(new URL(newURL).hash);
+    window.addEventListener("hashchange", selectFromHashSent);
+    return () => window.removeEventListener("hashchange", selectFromHashSent);
   }, []);
 
   const latestState = useRef(state);

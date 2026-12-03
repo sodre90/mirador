@@ -162,6 +162,16 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(evesView.locator(".shared-conversation .message.agent").first()).toHaveText("Hello, reader.");
   });
 
+  await test.step("the reader the owner stopped, signed out of the owner's machine with it, comes back with a new invite under Join a room, and reads it again", async () => {
+    await shareButton(page).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Invite someone" }).click();
+    const dialog = page.getByRole("dialog", { name: /^Invite to / });
+    const comingBack = await copiedInvite(dialog);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await joinRoom(reader, comingBack);
+    await expect(shared.locator(".message.agent").first()).toHaveText("Hello, reader.");
+  });
+
   await test.step("the owner turns the share into a room with the conversation's agent, where the reader writes as a collaborator", async () => {
     await shareButton(page).click();
     await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
