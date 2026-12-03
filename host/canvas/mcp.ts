@@ -147,6 +147,14 @@ function everyToolFindingItsCallerFirst(server: McpServer, callingConversation: 
 /** opencode 2 names the session that calls a tool, its subagents' included. */
 const OPENCODE_SESSION_META = "ai.opencode/sessionID";
 
+/** Claude Code names the tool call each MCP call is for, by the id its ACP adapter reports that tool call under. */
+const CLAUDE_CODE_TOOL_USE_META = "claudecode/toolUseId";
+
+const reportedToolCallOf = ({ mcpReq }: ServerContext) => {
+  const toolUseId = mcpReq._meta?.[CLAUDE_CODE_TOOL_USE_META];
+  return typeof toolUseId === "string" ? toolUseId : undefined;
+};
+
 const hasApps = (apps: AppDocuments | null): apps is AppDocuments => apps !== null && apps.installed().length > 0;
 
 const taglineIn = (catalog: PluginCatalog | null) => (app: string) => catalog?.all.find(({ name }) => name === app)?.tagline ?? null;
@@ -335,7 +343,7 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
       if (conversations.get(caller).askMode === "next-message") {
         return { content: [{ type: "text", text: describeAsk(await canvas.errorsOfOpeningPages(item)) }] };
       }
-      const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs));
+      const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs, reportedToolCallOf(ctx)));
       const text = isGivenUp(answer) ? whyNoAnswerYet(answer) : withPageErrors(answerAsToolResult(answer), canvas.takeAskErrors(item.id));
       return { content: [{ type: "text", text }] };
     },

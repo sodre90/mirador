@@ -115,6 +115,8 @@ export class CanvasService {
   private askCancelled: (conversationId: string, itemId: string) => void = () => {};
   private readonly openingPages = new Map<string, OpeningPages>();
   private readonly brokenAsksOfTurn = new Map<string, string[]>();
+  /** The tool calls waiting on a question that have been given no result yet, by the id the agent reports each call by. */
+  private readonly unansweredToolCalls = new Map<string, { conversationId: string; itemId: string }>();
 
   constructor(
     private readonly store: Store,
@@ -239,12 +241,33 @@ export class CanvasService {
   /**
    * The answer, or why the wait gave up first: the pages the question opens with are broken, the turn that asked ended,
    * or `limitMs` passed. The question stays open, and an answer given later goes to the agent as the user's next message.
+   * A wait that throws leaves its `toolCallId` unanswered, for `toolCallFinished` to take the question back.
    */
   async waitForAnswerDuringTurn(
     item: AskItem,
     signal: AbortSignal,
     limitMs: number | null = null,
+    toolCallId?: string,
   ): Promise<GivenAnswer | AnswerWaitGivenUp> {
+    if (toolCallId) this.unansweredToolCalls.set(toolCallId, { conversationId: item.conversationId, itemId: item.id });
+    const outcome = await this.answerOrWhyNotDuringTurn(item, signal, limitMs);
+    if (toolCallId) this.unansweredToolCalls.delete(toolCallId);
+    return outcome;
+  }
+
+  /**
+   * Claude Code can stop waiting on a question's tool call without its canvas server hearing of it: its idle watchdog
+   * gives up on the call once the computer wakes from sleep, and the cancel it sends reaches a server instance of another
+   * request. The agent was told the call failed, so a question its call ended without an answer to waits for no one.
+   */
+  toolCallFinished(conversationId: string, toolCallId: string) {
+    const unanswered = this.unansweredToolCalls.get(toolCallId);
+    if (unanswered?.conversationId !== conversationId) return;
+    this.unansweredToolCalls.delete(toolCallId);
+    this.cancelAsk(unanswered.itemId);
+  }
+
+  private async answerOrWhyNotDuringTurn(item: AskItem, signal: AbortSignal, limitMs: number | null): Promise<GivenAnswer | AnswerWaitGivenUp> {
     const turnEnded = new AbortController();
     const pagesBroke = new AbortController();
     this.askingTurns.set(item.id, { conversationId: item.conversationId, turnEnded });

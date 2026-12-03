@@ -72,7 +72,7 @@ import { cutWithEllipsis, firstGraphemes } from "../shared/text-cut.ts";
 import { antigravitySessionOfCall, isInformational, isSubagentTaskEnd, subagentTaskLeftRunning } from "../shared/timeline.ts";
 import type { ConversationChoices, ConversationReply, ConversationUsage, ModelRequestSample, RanOn, StartedConversation, WorkspaceConversationStart } from "../shared/canvas-plugins.ts";
 import { canTryAgain, messageLeftForSandboxSignIn } from "../shared/try-again.ts";
-import { currentActivity, isAgentsNextStep, OpenToolCalls } from "./activity.ts";
+import { currentActivity, isAgentsNextStep, OpenToolCalls, toolCallFinishedBy } from "./activity.ts";
 import { editDiffsOf } from "./edit-diff.ts";
 import { askedPermissionOf, pendingAsk, pendingPermission, permissionDetailOf } from "./pending-requests.ts";
 import { allowsMode, askingDefaultModeOf, permissionsRuledByRoom, presetModeOf, type AskedPermission } from "../shared/room-permissions.ts";
@@ -614,6 +614,7 @@ export class ConversationService {
   private restoreCanvas: RestoreCanvas = async () => {};
   private askForm: AskForm = async () => ({ action: "decline" });
   private withdrawQuestions: (conversationId: string) => void = () => {};
+  private toolCallFinished: (conversationId: string, toolCallId: string) => void = () => {};
   private hearReply: HearReply = () => {};
   private pluginTellsItsCaller: (plugin: string) => boolean = () => false;
   private hearActivity: (conversationId: string, activity: PluginActivity) => void = () => {};
@@ -4503,6 +4504,8 @@ export class ConversationService {
     }
     if (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness) return;
     const update = notification.update;
+    const finishedToolCall = toolCallFinishedBy(update);
+    if (finishedToolCall) this.toolCallFinished(conversationId, finishedToolCall);
     this.followSubagentTask(conversationId, update);
     const subagentSession = opencodeSubagentSessionOf(update);
     if (subagentSession) this.subagentSessions.record(subagentSession, conversationId);
@@ -4948,6 +4951,11 @@ export class ConversationService {
   /** The canvas takes back a conversation's open questions, telling any tool call that waits on one. */
   withdrawsQuestionsWith(withdrawQuestions: (conversationId: string) => void) {
     this.withdrawQuestions = withdrawQuestions;
+  }
+
+  /** The canvas hears each tool call the agent reports finished, and not those a dead agent's turn leaves for Mirador to fail. */
+  hearFinishedToolCallsWith(toolCallFinished: (conversationId: string, toolCallId: string) => void) {
+    this.toolCallFinished = toolCallFinished;
   }
 
   private async handleElicitationRequest(request: acp.CreateElicitationRequest, signal: AbortSignal, fromHarness?: HarnessProcess): Promise<acp.CreateElicitationResponse> {

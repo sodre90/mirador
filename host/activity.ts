@@ -4,6 +4,9 @@ import { isInformational, isServerToolCallId } from "../shared/timeline.ts";
 
 const hasFinished = (status: acp.ToolCallStatus | null | undefined) => status === "completed" || status === "failed";
 
+export const toolCallFinishedBy = (update: acp.SessionUpdate) =>
+  (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") && hasFinished(update.status) ? update.toolCallId : null;
+
 const CLAUDE_CODE_SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
 
 const startsClaudeCodeSubagent = (update: acp.ToolCall | acp.ToolCallUpdate) => {

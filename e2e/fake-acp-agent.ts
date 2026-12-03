@@ -567,12 +567,13 @@ async function sayCanvasMany(client: acp.AgentContext, sessionId: string, calls:
   return sayText(client, sessionId, results.at(-1) ?? "Done.");
 }
 
-async function runTools(client: acp.AgentContext, sessionId: string, tools: { title: string; kind: acp.ToolKind; rawInput: unknown }[]) {
+/** Each tool call runs and ends as `status` says, completed unless told; one with a `toolCallId` is reported by it. */
+async function runTools(client: acp.AgentContext, sessionId: string, tools: { title: string; kind: acp.ToolKind; rawInput: unknown; toolCallId?: string; status?: "completed" | "failed" }[]) {
   const notify = (update: acp.SessionUpdate) => client.notify(acp.methods.client.session.update, { sessionId, update });
-  for (const { title, kind, rawInput } of tools) {
-    const toolCallId = `tool-${++nextToolCall}`;
+  for (const { title, kind, rawInput, ...given } of tools) {
+    const toolCallId = given.toolCallId ?? `tool-${++nextToolCall}`;
     await notify({ sessionUpdate: "tool_call", toolCallId, title, kind, status: "in_progress", rawInput });
-    await notify({ sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+    await notify({ sessionUpdate: "tool_call_update", toolCallId, status: given.status ?? "completed" });
   }
   return { stopReason: "end_turn" as const };
 }
