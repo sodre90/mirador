@@ -9,6 +9,7 @@ import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { ListPlugin } from "@lexical/react/LexicalListPlugin";
 import {
   $createParagraphNode,
+  $createRangeSelectionFromDom,
   CLEAR_HISTORY_COMMAND,
   $getSelection,
   $isElementNode,
@@ -35,14 +36,16 @@ import { $createQuoteNode, $isQuoteNode, QuoteNode } from "@lexical/rich-text";
 import { $createListItemNode, $createListNode, $isListNode, ListItemNode, ListNode } from "@lexical/list";
 import { $createCodeNode, $isCodeNode, CodeNode } from "@lexical/code";
 import { LinkNode } from "@lexical/link";
-import { $readBox, $selectOffsets, $writeBox, offsetOf, type WrittenBox } from "./box-markdown.ts";
+import { $endOffset, $readBox, $selectOffsets, $startOffset, $writeBox, offsetOf, type WrittenBox } from "./box-markdown.ts";
 import { closesPairAt } from "../shared/slack-markdown.ts";
 import { $formatSelection, FormatBar } from "./FormatBar.tsx";
 import { useFormatBar } from "./message-box.ts";
 
-/** What the composer reads off its box beyond a textarea's own: whether Enter, there, adds a line instead of sending. */
-interface FormattedBoxExtras {
+/** What the composer reads off its box beyond a textarea's own: whether Enter, there, adds a line instead of sending, and whether the caret is at its start or end. */
+export interface FormattedBoxExtras {
   enterAddsLine(): boolean;
+  caretAtStart(): boolean;
+  caretAtEnd(): boolean;
 }
 
 /** In the formatted box, Enter in a list or code block adds a line, and ⌘Enter (Ctrl+Enter) sends from anywhere. */
@@ -186,11 +189,22 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
     const root = element.current;
     if (!root) return;
     const nativeFocus = HTMLElement.prototype.focus;
+    // Read from the page, as the box learns of a caret moved by a key only at the selectionchange after it, which may come after the next key.
+    const caretAt = (place: (written: WrittenBox) => number) =>
+      editor.getEditorState().read(() => {
+        const { written } = box.current;
+        const onPage = $createRangeSelectionFromDom(getSelection(), editor);
+        const { start, end } = onPage ? { start: offsetOf(written, onPage.anchor), end: offsetOf(written, onPage.focus) } : box.current.selection;
+        const offset = place(written);
+        return start === offset && end === offset;
+      }, { editor });
     const extras: FormattedBoxExtras = {
       enterAddsLine: () => editor.getEditorState().read(() => {
         const block = topBlockOfSelection();
         return $isListNode(block) || $isCodeNode(block);
       }),
+      caretAtStart: () => caretAt($startOffset),
+      caretAtEnd: () => caretAt($endOffset),
     };
     Object.defineProperties(root, {
       value: { configurable: true, get: () => box.current.written.markdown },
@@ -208,6 +222,8 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
         },
       },
       enterAddsLine: { configurable: true, value: extras.enterAddsLine },
+      caretAtStart: { configurable: true, value: extras.caretAtStart },
+      caretAtEnd: { configurable: true, value: extras.caretAtEnd },
     });
     facade.current = root as unknown as HTMLTextAreaElement;
     return () => {

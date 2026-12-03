@@ -5,7 +5,7 @@ import { QuoteNode } from "@lexical/rich-text";
 import { ListItemNode, ListNode } from "@lexical/list";
 import { CodeNode } from "@lexical/code";
 import { LinkNode } from "@lexical/link";
-import { $readBox, $selectOffsets, $writeBox, offsetOf } from "../web/box-markdown.ts";
+import { $endOffset, $readBox, $selectOffsets, $startOffset, $writeBox, offsetOf } from "../web/box-markdown.ts";
 import { inlinesOfLine, type Inline } from "../shared/slack-markdown.ts";
 
 const editor = createHeadlessEditor({ nodes: [QuoteNode, ListNode, ListItemNode, CodeNode, LinkNode], onError: (error) => { throw error; } });
@@ -52,6 +52,24 @@ describe("an offset in the text, or on an empty line, maps to a point in the box
       });
       expect([offset, back]).toEqual([offset, offset]);
     }
+  });
+});
+
+describe("the box's start and end are where the caret stands at them, past any markers", () => {
+  test.each(MESSAGES)("%j", (markdown) => {
+    update(() => $readBox(markdown));
+    const box = written();
+    const caretAfter = (select: () => void) => {
+      update(select);
+      return editor.read(() => {
+        const selection = $getSelection();
+        if (!$isRangeSelection(selection)) throw new Error("no range selection");
+        return offsetOf(box, selection.anchor);
+      });
+    };
+    const [start, end] = editor.read(() => [$startOffset(box), $endOffset(box)]);
+    expect([caretAfter(() => $getRoot().selectStart()), caretAfter(() => $selectOffsets(box, 0, 0))]).toEqual([start, start]);
+    expect([caretAfter(() => $getRoot().selectEnd()), caretAfter(() => $selectOffsets(box, markdown.length, markdown.length))]).toEqual([end, end]);
   });
 });
 

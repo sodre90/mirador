@@ -35,7 +35,14 @@ async function sendAndAwaitReply(page: Page, send: () => Promise<void>) {
   await waitForTurnToEnd(page);
 }
 
+const caret = (composer: Locator) => composer.evaluate((box: HTMLTextAreaElement) => box.selectionStart);
 const caretToStart = (composer: Locator) => composer.evaluate((box: HTMLTextAreaElement) => box.setSelectionRange(0, 0));
+
+/** Presses the key, as a person would, until the box holds something else, a few times at most. */
+async function pressUntilValueChanges(composer: Locator, key: string, times = 4) {
+  const before = await composer.inputValue();
+  for (let press = 0; press < times && (await composer.inputValue()) === before; press++) await composer.press(key);
+}
 
 async function pressExpecting(composer: Locator, key: string, values: string[]) {
   for (const value of values) {
@@ -114,5 +121,25 @@ test("↑ brings back what was typed before, newest first, and ↓ goes forward 
     await sendAndAwaitReply(page, () => composer.press("Enter"));
     await expect(page.locator(".timeline:visible .message.user").last().locator(".message-images img")).toHaveJSProperty("naturalWidth", 300);
     expect(JSON.stringify(model.requests.at(-1))).toContain("data:image/png;base64,");
+  });
+
+  await test.step("from the end of a message brought back ↑ steps on, and once the caret moves ↑/↓ move it within the message", async () => {
+    const twoLines = "line one\nline two";
+    await composer.fill(twoLines);
+    await sendAndAwaitReply(page, () => composer.press("Enter"));
+    await pressExpecting(composer, "ArrowUp", [twoLines, "what is [Image #1] "]);
+    await pressExpecting(composer, "ArrowDown", [twoLines]);
+
+    await composer.press("ArrowLeft");
+    await composer.press("ArrowUp");
+    await expect(composer).toHaveValue(twoLines);
+    expect(await caret(composer)).toBeLessThanOrEqual("line one".length);
+    await composer.press("ArrowDown");
+    await expect(composer).toHaveValue(twoLines);
+    expect(await caret(composer)).toBeGreaterThan("line one".length);
+
+    await pressUntilValueChanges(composer, "ArrowUp");
+    await expect(composer).toHaveValue("what is [Image #1] ");
+    await pressExpecting(composer, "ArrowDown", [twoLines, ""]);
   });
 });
