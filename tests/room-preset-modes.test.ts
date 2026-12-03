@@ -142,6 +142,87 @@ test("a room's agent opens its session on the model and effort chosen for it in 
   expect(store.listEvents(inRoom.id).filter(({ event }) => event.type === "error")).toEqual([]);
 });
 
+test("a room's agent whose model its agent doesn't offer there fails its turn, naming the values the room holds back, rather than answer on another model", async () => {
+  const store = new Store(":memory:");
+  const project = join(scratch, `project-${crypto.randomUUID()}`);
+  mkdirSync(project);
+  const environment = "OPENAI_API_KEY=sandbox-key\nGATEWAY_KEY=gateway-key";
+  store.saveProfile({ id: "p1", name: "Gateway", harness: "codex", environment, prelaunch: "", model: "gateway/gpt", mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
+  store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "codex", profileId: "p1" }, createdAt: 1 });
+  store.insertRoom({ id: "r1", name: "Room", workspaceId: "w1", agents: [{ profileId: "p1", conversationId: null, answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, broughtAgentsFollowPermissions: false, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
+  const conversations = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const { agent, promptedOn } = agentWithModels();
+  const inRoom = conversations.startInRoom("r1", "w1", { harness: "codex", profileId: "p1" }, "Room: Gateway");
+  (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(agentProcessKey(store.findProfile("p1")!, inRoom, false), agent);
+  const failures = () => store.listEvents(inRoom.id).flatMap(({ event }) => (event.type === "error" && event.endsTurn ? [event.problem] : []));
+
+  await conversations.send(inRoom.id, "first", []);
+  await until(() => failures().length === 1 && conversations.get(inRoom.id).status === "idle");
+  expect(failures()).toEqual([{ code: "room-agent-model-not-offered", agent: "Gateway", model: "gateway/gpt", heldBack: ["GATEWAY_KEY"] }]);
+  expect(promptedOn).toEqual([]);
+
+  store.setRoomAgentModel("r1", "p1", { model: "opus", effort: null });
+  await conversations.followRoomAgentModel(inRoom.id);
+  await conversations.send(inRoom.id, "second", []);
+  await until(() => promptedOn.length === 1);
+  expect(promptedOn).toEqual(["opus low"]);
+});
+
+/** An agent that opens each session on the first of the models it offers then, and writes down the model each message went out on. */
+function agentOffering(models: string[]) {
+  const promptedOn: string[] = [];
+  const chosen = new Map<string, string>();
+  let sessions = 0;
+  const optionsOf = (sessionId: string): SessionConfigOption[] => [
+    { id: "model", name: "Model", category: "model", type: "select", currentValue: chosen.get(sessionId)!, options: models.map((value) => ({ value, name: value })) },
+  ];
+  const agent = {
+    spec: { id: "pi", label: "pi" },
+    start: async () => ({}),
+    newSession: async () => {
+      const sessionId = `session-${++sessions}`;
+      chosen.set(sessionId, models[0]!);
+      return { sessionId, configOptions: optionsOf(sessionId) };
+    },
+    setConfigOption: async (sessionId: string, _configId: string, value: string) => {
+      chosen.set(sessionId, value);
+      return { configOptions: optionsOf(sessionId) };
+    },
+    prompt: async (sessionId: string) => {
+      promptedOn.push(chosen.get(sessionId)!);
+      return { stopReason: "end_turn" };
+    },
+    cancel: async () => {},
+    closeSession: async () => {},
+  };
+  return { agent, promptedOn, offers: (more: string[]) => models.push(...more) };
+}
+
+test("a room's agent opens each session on its profile's model, never on one an earlier session fell back to", async () => {
+  const store = new Store(":memory:");
+  const project = join(scratch, `project-${crypto.randomUUID()}`);
+  mkdirSync(project);
+  store.saveProfile({ id: "p1", name: "Gateway", harness: "codex", environment: "", prelaunch: "", model: "gateway/gpt", mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
+  store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "codex", profileId: "p1" }, createdAt: 1 });
+  store.insertRoom({ id: "r1", name: "Room", workspaceId: "w1", agents: [{ profileId: "p1", conversationId: null, answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, broughtAgentsFollowPermissions: false, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
+  const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) });
+  const hostOn = () => new ConversationService(store, new Hub(), config, { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const { agent, promptedOn, offers } = agentOffering(["sandbox/gpt"]);
+  const conversations = hostOn();
+  const inRoom = conversations.startInRoom("r1", "w1", { harness: "codex", profileId: "p1" }, "Room: Gateway");
+  (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(agentProcessKey(store.findProfile("p1")!, inRoom, false), agent);
+  await conversations.send(inRoom.id, "first", []);
+  await until(() => conversations.get(inRoom.id).status === "idle" && store.listEvents(inRoom.id).some(({ event }) => event.type === "error" && event.endsTurn));
+  expect(conversations.get(inRoom.id).configOptions[0]?.currentValue).toBe("sandbox/gpt");
+
+  offers(["gateway/gpt"]);
+  const restarted = hostOn();
+  (restarted as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(agentProcessKey(store.findProfile("p1")!, inRoom, false), agent);
+  await restarted.send(inRoom.id, "second", []);
+  await until(() => promptedOn.length === 1);
+  expect(promptedOn).toEqual(["gateway/gpt"]);
+});
+
 test.each([
   { profile: "never asks", mode: "agent-full-access", opensIn: "agent", expected: "agent-full-access" },
   { profile: "names no mode, while its user's settings start it in one that never asks", mode: null, opensIn: "agent-full-access", expected: "agent-full-access" },

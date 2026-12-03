@@ -28,6 +28,7 @@ export type HostProblem =
   | { code: "could-not-resume"; cause: string; causeProblem?: HostProblem }
   | { code: "could-not-set-option"; option: string; value: string; cause: string; causeProblem?: HostProblem }
   | { code: "option-change-unanswered"; option: string; current: string; value: string; seconds: number }
+  | { code: "room-agent-model-not-offered"; agent: string; model: string; heldBack: string[] }
   | { code: "agent-cannot-load-sessions"; agent: string }
   | { code: "agent-cannot-fork-sessions"; agent: string }
   | { code: "claude-program-missing"; program: string }

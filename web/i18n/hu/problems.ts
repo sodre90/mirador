@@ -215,6 +215,9 @@ export const problems: Messages["problems"] = {
   },
   couldNotResume: (cause) => `Az ágens előző munkamenetét nem sikerült folytatni (${cause}), ezért új indul.`,
   couldNotSetOption: (option, value, cause) => `Nem sikerült átállítani (${option} → ${value}): ${cause}`,
+  roomAgentModelNotOffered: (agent, model, heldBack) =>
+    `Nem válaszolt: ${agent}. A modellje (${model}) ebben a szobában nem választható, egy másik modell pedig egy másik fiók terhére futhatna.` +
+    (heldBack.length > 0 ? ` A szoba ezeket az értékeket visszatartja tőle: ${heldBack.join(", ")}. Ha a modelljének kell valamelyik, kapcsold be a szoba beállításaiban, az Ágensek alatt.` : ""),
   optionChangeUnanswered: (option, current, value, seconds) =>
     `${option}: még mindig ez az érték: ${current}. Az ágens ${seconds} másodperce nem válaszolt a változtatásra (${value}). Akkor változik, amikor az ágens válaszol.`,
   agentCannotLoadSessions: (agent) => `Ez az ágens nem tud meglévő munkamenetet betölteni: ${agent}.`,

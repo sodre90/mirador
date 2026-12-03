@@ -144,6 +144,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.couldNotResume(causeText(problem, words));
     case "could-not-set-option":
       return words.couldNotSetOption(problem.option, problem.value, causeText(problem, words));
+    case "room-agent-model-not-offered":
+      return words.roomAgentModelNotOffered(problem.agent, problem.model, problem.heldBack);
     case "option-change-unanswered":
       return words.optionChangeUnanswered(problem.option, problem.current, problem.value, problem.seconds);
     case "agent-cannot-load-sessions":

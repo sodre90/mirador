@@ -321,3 +321,38 @@ test("an agent's git status takes no lock that a killed command would leave behi
   await tagAgent(page, "Locks", "Plain", "ENV GIT_OPTIONAL_LOCKS");
   await expect(answerSaying(page, "GIT_OPTIONAL_LOCKS is 0")).toBeVisible();
 });
+
+test("a room's agent whose model needs a value the room holds back says so rather than answer on another model, and answers on its model once the owner turns the value on", async ({ page }) => {
+  const gatedModel = "gateway-model";
+  await signIn(page, host);
+  const profiles = await createProfile(page, "Gated", `OPENCODE_FAKE_ACP_MODES=1\nOPENCODE_FAKE_ACP_MODELS=1\nFAKE_ACP_EXTRA_MODEL=${gatedModel}`, "", "opencode");
+  await openProfileTab(profiles, "Defaults");
+  await expect(profiles.getByLabel("Profile model").locator("option", { hasText: gatedModel })).toHaveCount(1, { timeout: 60_000 });
+  await profiles.getByLabel("Profile model").selectOption(gatedModel);
+  await profiles.getByRole("button", { name: "Save" }).click();
+  await expect(profiles.locator(".saved")).toHaveText("Saved");
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await createRoom(page, "Gate", ["Gated"]);
+
+  await test.step("held back, the value leaves the agent without its model, so the turn fails before anything reaches the agent", async () => {
+    await tagAgent(page, "Gate", "Gated", "first CHOICES");
+    await expect(page.locator(".room-timeline")).toContainText("The turn failed.");
+    await page.locator(".room-timeline").getByRole("button", { name: "Open thread" }).click();
+    const thread = page.getByRole("complementary", { name: "Thread of Gated" });
+    await expect(thread).toContainText(
+      `Gated did not answer: its model, ${gatedModel}, is not offered in this room, and another model could bill another account. The room holds back FAKE_ACP_EXTRA_MODEL from it.`,
+    );
+    await thread.getByRole("button", { name: "Close thread" }).click();
+    expect(readFileSync(promptsFile(), "utf8")).not.toContain("first CHOICES");
+  });
+
+  const settings = await openRoomSettings(page, "Gate", "Agents");
+  await openRoomAgent(settings, "Gated");
+  await valueSwitch(heldBackFrom(settings, "Gated"), "FAKE_ACP_EXTRA_MODEL").check();
+  await expect(settings.locator(".room-starts-afresh")).toContainText("Gated starts afresh and reads the room again, once.");
+  await settings.locator(".room-starts-afresh").getByRole("button", { name: "Change" }).click();
+  await settings.getByRole("button", { name: "Close" }).click();
+
+  await tagAgent(page, "Gate", "Gated", "again CHOICES");
+  await expect(answerSaying(page, `On model ${gatedModel}`)).toBeVisible();
+});

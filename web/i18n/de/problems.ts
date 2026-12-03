@@ -215,6 +215,9 @@ export const problems: Messages["problems"] = {
   },
   couldNotResume: (cause) => `Die vorherige Sitzung des Agenten ließ sich nicht fortsetzen (${cause}); eine neue wird gestartet.`,
   couldNotSetOption: (option, value, cause) => `${option} ließ sich nicht auf ${value} setzen: ${cause}`,
+  roomAgentModelNotOffered: (agent, model, heldBack) =>
+    `Keine Antwort von ${agent}: Sein Modell, ${model}, wird in diesem Raum nicht angeboten, und ein anderes Modell könnte einem anderen Konto berechnet werden.` +
+    (heldBack.length > 0 ? ` Der Raum hält diese Werte zurück: ${heldBack.join(", ")}. Braucht sein Modell einen davon, schalte ihn in den Einstellungen des Raums unter Agenten ein.` : ""),
   optionChangeUnanswered: (option, current, value, seconds) =>
     `${option} steht noch auf ${current}: Der Agent hat seit ${seconds} Sekunden nicht auf die Änderung zu ${value} geantwortet. Es ändert sich, sobald der Agent antwortet.`,
   agentCannotLoadSessions: (agent) => `${agent} kann keine vorhandenen Sitzungen laden.`,

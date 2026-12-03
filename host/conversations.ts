@@ -113,7 +113,7 @@ import {
   type EnvironmentGiven,
 } from "./acp/harnesses.ts";
 import { NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
-import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
+import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, profileVariablesInRoom, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
 import { HarnessProcess, type AgentLaunch, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
@@ -1591,17 +1591,48 @@ export class ConversationService {
   }
 
   /**
-   * A room's session takes the model and effort its room's owner chose for its agent as it opens, new or resumed, and
-   * as they change: the model first, as the efforts on offer depend on it. One the agent does not offer now is left out
-   * without a word, as each session opening would otherwise say it again.
+   * The model a room's conversation works on: the one its room's owner chose for its agent, else its profile's. A
+   * model picked in the conversation lasts until its session opens again, so a model a session fell back to never
+   * carries over to the next. None for any other conversation.
+   */
+  private roomAgentsModelOf(conversation: Conversation) {
+    if (!conversation.roomId || conversation.profileId === null) return null;
+    return this.roomAgentModel(conversation).model ?? this.store.findProfile(conversation.profileId)?.model ?? null;
+  }
+
+  /**
+   * A room's session takes its model, and the effort its room's owner chose for its agent, as it opens, new or resumed,
+   * and as they change: the model first, as the efforts on offer depend on it. A model the agent does not offer now is
+   * left for `assertRoomAgentModelOffered` to tell at the turn, and an effort without a word, as each session opening
+   * would otherwise say it again.
    */
   private async keepToRoomAgentModel(conversationId: string, sessionId: string) {
-    const { model, effort } = this.roomAgentModel(this.get(conversationId));
-    const modelOption = this.get(conversationId).configOptions.find(({ category }) => category === "model");
-    const modelChoice = model && modelOption ? modelChoiceFor(this.get(conversationId).configOptions, model) : null;
+    const conversation = this.get(conversationId);
+    const model = this.roomAgentsModelOf(conversation);
+    const { effort } = this.roomAgentModel(conversation);
+    const modelOption = conversation.configOptions.find(({ category }) => category === "model");
+    const modelChoice = model && modelOption ? modelChoiceFor(conversation.configOptions, model) : null;
     if (modelOption && modelChoice) await this.trySetConfigOption(conversationId, sessionId, modelOption.id, modelChoice);
     const effortOption = this.get(conversationId).configOptions.find(({ category }) => category === "thought_level");
     if (effort && effortOption && offersValue(effortOption, effort)) await this.trySetConfigOption(conversationId, sessionId, effortOption.id, effort);
+  }
+
+  /**
+   * When its agent doesn't offer a room conversation's model, as when the room holds back the value the model's key
+   * comes from, the turn fails rather than going out on another model, which may bill another account.
+   */
+  private assertRoomAgentModelOffered(conversationId: string) {
+    const conversation = this.get(conversationId);
+    const model = this.roomAgentsModelOf(conversation);
+    const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
+    const { configOptions } = conversation;
+    if (!model || !profile || !configOptions.some(({ category }) => category === "model") || modelChoiceFor(configOptions, model) !== null) return;
+    throw new HostProblemError({ code: "room-agent-model-not-offered", agent: profile.name, model, heldBack: this.valuesHeldBackInRoom(conversation.roomId!, profile) });
+  }
+
+  private valuesHeldBackInRoom(roomId: string, profile: Profile) {
+    const { variables } = this.environmentChoicesOf(roomId, profile.id);
+    return profileVariablesInRoom(profile.harness, profile.environment, variables).flatMap(({ name, given }) => (given ? [] : [name]));
   }
 
   /**
@@ -2604,6 +2635,7 @@ export class ConversationService {
         this.lookThroughSandboxFolders(conversationId);
         const sessionId = await this.ensureSession(conversationId);
         sessionOpened = true;
+        this.assertRoomAgentModelOffered(conversationId);
         this.setStatus(conversationId, "running");
         const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
         const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];

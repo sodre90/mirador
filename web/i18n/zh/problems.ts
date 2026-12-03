@@ -214,6 +214,9 @@ export const problems: Messages["problems"] = {
   },
   couldNotResume: (cause) => `无法恢复 Agent 之前的会话（${cause}），将开始一个新会话。`,
   couldNotSetOption: (option, value, cause) => `无法将 ${option} 设为 ${value}：${cause}`,
+  roomAgentModelNotOffered: (agent, model, heldBack) =>
+    `${agent} 没有回答：它的模型 ${model} 在这个房间中不可用，而换用其他模型可能会记到另一个账户上。` +
+    (heldBack.length > 0 ? `房间不向它提供这些值：${heldBack.join("、")}。如果它的模型需要其中某个，请在房间设置的“Agent”下打开它。` : ""),
   optionChangeUnanswered: (option, current, value, seconds) => `${option} 仍为 ${current}：Agent 已有 ${seconds} 秒未响应改为 ${value} 的请求。Agent 响应后即会更改。`,
   agentCannotLoadSessions: (agent) => `${agent} 无法加载已有会话。`,
   agentCannotForkSessions: (agent) => `${agent} 不支持 fork 会话。`,

@@ -215,6 +215,9 @@ export const problems: Messages["problems"] = {
   },
   couldNotResume: (cause) => `No se pudo reanudar la sesión anterior del agente (${cause}); se empieza una nueva.`,
   couldNotSetOption: (option, value, cause) => `No se pudo cambiar ${option} a ${value}: ${cause}`,
+  roomAgentModelNotOffered: (agent, model, heldBack) =>
+    `No respondió: ${agent}. Su modelo, ${model}, no se ofrece en esta sala, y otro modelo podría cobrarse a otra cuenta.` +
+    (heldBack.length > 0 ? ` La sala le retiene estos valores: ${heldBack.join(", ")}. Si su modelo necesita alguno, actívalo en la configuración de la sala, en Agentes.` : ""),
   optionChangeUnanswered: (option, current, value, seconds) =>
     `${option} sigue en ${current}: el agente no respondió al cambio a ${value} en ${seconds} segundos. Cambiará cuando el agente responda.`,
   agentCannotLoadSessions: (agent) => `${agent} no puede cargar sesiones existentes.`,

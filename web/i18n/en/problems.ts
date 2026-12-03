@@ -215,6 +215,9 @@ export const problems = {
   },
   couldNotResume: (cause: string) => `Could not resume the previous agent session (${cause}); starting a fresh one.`,
   couldNotSetOption: (option: string, value: string, cause: string) => `Could not set ${option} to ${value}: ${cause}`,
+  roomAgentModelNotOffered: (agent: string, model: string, heldBack: string[]) =>
+    `${agent} did not answer: its model, ${model}, is not offered in this room, and another model could bill another account.` +
+    (heldBack.length > 0 ? ` The room holds back ${heldBack.join(", ")} from it. If its model needs one, turn it on in the room's settings, under Agents.` : ""),
   optionChangeUnanswered: (option: string, current: string, value: string, seconds: number) =>
     `${option} is still ${current}: the agent has not answered the change to ${value} for ${seconds} seconds. It changes once the agent answers.`,
   agentCannotLoadSessions: (agent: string) => `${agent} cannot load existing sessions.`,
