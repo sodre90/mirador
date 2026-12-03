@@ -47,4 +47,9 @@ export const shares: Messages["shares"] = {
   toRoomAgentsHint: "Tus propios agentes de aquí conocen la conversación; los agentes que trae la gente, no.",
   readersRoles: "Sus roles en la sala",
   convert: "Convertir en sala",
+  startedFrom: "Empezó en",
+  startedFromHint: "La conversación de la que surgió esta sala, tal como la leíste cuando se convirtió en sala",
+  untitled: "Conversación sin título",
+  backToRoom: "Volver a la sala",
+  asTheRoomBegan: "Tal como la leíste cuando se convirtió en sala. No puedes escribir en ella.",
 };

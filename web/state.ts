@@ -41,6 +41,13 @@ export interface OpenConversation {
   canvas: CanvasItem[];
 }
 
+/** The conversation a room began as, which a person who read the share it was opened from the room, frozen as the room began. */
+export interface StartedFromOpen {
+  roomId: string;
+  conversation: Conversation;
+  opened: OpenConversation;
+}
+
 /** A host from before the editor setting opens files in IDEA. */
 const UNKNOWN_EDITOR: EditorState = { setting: { editor: "idea" }, found: [], opensIn: "IDEA" };
 
@@ -188,6 +195,7 @@ export interface AppState {
   roomPresence: (RoomPresence & { roomId: string }) | null;
   /** The agents' conversations whose threads are shown beside their room, subscribed as the kept conversations are. */
   threadConversations: OpenConversation[];
+  startedFrom: StartedFromOpen | null;
   profiles: Profile[];
   promptTemplates: PromptTemplate[];
   canvasUse: CanvasUse;
@@ -358,6 +366,7 @@ export const initialState: AppState = {
   roomTimeline: null,
   roomPresence: null,
   threadConversations: [],
+  startedFrom: null,
   profiles: [],
   promptTemplates: [],
   canvasUse: "often",
@@ -514,11 +523,11 @@ function selectShowing(state: AppState, conversationId: string | null): AppState
 
 function selectRoom(state: AppState, roomId: string): AppState {
   if (state.selectedRoomId === roomId) return { ...state, ...NOTHING_ELSEWHERE, selectedConversationId: null };
-  return { ...state, ...NOTHING_ELSEWHERE, selectedConversationId: null, selectedRoomId: roomId, roomTimeline: null, roomPresence: null, threadConversations: [] };
+  return { ...state, ...NOTHING_ELSEWHERE, selectedConversationId: null, selectedRoomId: roomId, roomTimeline: null, roomPresence: null, threadConversations: [], startedFrom: null };
 }
 
 const leavingRoom = (state: AppState): AppState =>
-  state.selectedRoomId === null ? state : { ...state, selectedRoomId: null, roomTimeline: null, roomPresence: null, threadConversations: [] };
+  state.selectedRoomId === null ? state : { ...state, selectedRoomId: null, roomTimeline: null, roomPresence: null, threadConversations: [], startedFrom: null };
 
 function keepingThreadConversations(state: AppState, conversationIds: string[]): AppState {
   if (conversationIds.join(" ") === state.threadConversations.map(({ conversationId }) => conversationId).join(" ")) return state;
@@ -766,6 +775,22 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return withOpen(state, message.conversationId, (open) =>
         open.events[0]?.seq === message.beforeSeq ? { ...open, events: [...message.events, ...open.events], hasEarlier: message.hasEarlier } : open,
       );
+    case "room.started-from":
+      return message.roomId === state.selectedRoomId
+        ? {
+            ...state,
+            startedFrom: {
+              roomId: message.roomId,
+              conversation: message.conversation,
+              opened: { conversationId: message.conversation.id, loaded: true, events: message.events, hasEarlier: message.hasEarlier, canvas: message.canvas.map((item) => withThisPagesAssetsOrigin(state, item)) },
+            },
+          }
+        : state;
+    case "room.started-from.earlier": {
+      const { startedFrom } = state;
+      if (startedFrom?.roomId !== message.roomId || startedFrom.opened.events[0]?.seq !== message.beforeSeq) return state;
+      return { ...state, startedFrom: { ...startedFrom, opened: { ...startedFrom.opened, events: [...message.events, ...startedFrom.opened.events], hasEarlier: message.hasEarlier } } };
+    }
     case "conversation.event":
       return withOpen(state, message.conversationId, (open) => {
         const lastSeq = open.events.at(-1)?.seq ?? 0;

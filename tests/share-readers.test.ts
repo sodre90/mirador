@@ -89,6 +89,13 @@ describe("a person who reads a shared conversation", () => {
     expect(sent.map((message) => refusal(() => admittedFromPerson(message, reader)))).toEqual(sent.map(() => "admitted"));
   });
 
+  test("asks for the conversation a room began as only in a room they are in, by the room and how far back alone", () => {
+    const asked = { type: "room.started-from.load", requestId: "r1", roomId: ROOM, beforeSeq: 4, conversationId: "owners-conversation" };
+    expect(admittedFromPerson(asked, reader)).toEqual({ type: "room.started-from.load", requestId: "r1", roomId: ROOM, beforeSeq: 4 });
+    expect(refusal(() => admittedFromPerson({ ...asked, roomId: "elsewhere" }, reader))).toBe("room-gone");
+    expect(refusal(() => admittedFromPerson({ ...asked, beforeSeq: -1 }, reader))).toBe("unreadable");
+  });
+
   test("still writes in an ordinary room they are a member of", () => {
     expect(refusal(() => admittedFromPerson({ type: "room.write", roomId: ROOM, text: "hi", tags: [], threadId: null }, reader))).toBe("admitted");
   });

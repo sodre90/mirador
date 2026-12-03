@@ -134,6 +134,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "conversation.load-earlier": true,
   "conversation.find": true,
   "tool-raw-output.get": true,
+  "room.started-from.load": true,
   "tool-output.get": true,
   "conversation.unsubscribe": true,
   "conversation.prompt": true,

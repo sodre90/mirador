@@ -1,0 +1,71 @@
+import { HostProblemError } from "../shared/host-problems.ts";
+import type { CanvasItem, Conversation, StoredEvent } from "../shared/model.ts";
+import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
+import { sharedConversationStandIn, type ShareBecameRoom, type ShareVisibility } from "../shared/shares.ts";
+import { pageHistoryBefore, type HistoryPages } from "./low-data.ts";
+import { conversationSeen } from "./person-view.ts";
+import { scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
+import type { Store } from "./store.ts";
+
+type StartedFromAsked = Extract<ClientMessage, { type: "room.started-from.load" }>;
+
+/**
+ * The conversation a share stops sharing as it becomes a room, as far and as its readers read it: as text for the room's
+ * own agents, and by its title and pages for the readers, who may still read it from the room.
+ */
+export function shareBecomingRoom(roomId: string, conversation: Conversation, events: StoredEvent[], pages: CanvasItem[], visibility: ShareVisibility, scrubbing: Scrubbing): ShareBecameRoom {
+  const standIn = sharedConversationStandIn(roomId);
+  return {
+    conversationId: conversation.id,
+    visibility,
+    throughSeq: events.at(-1)?.seq ?? 0,
+    text: sharedConversationText(events, visibility, scrubbing),
+    title: scrubbed(conversation.title, scrubbing),
+    pages: pages.flatMap((item) => {
+      const seen = sharedCanvasItemSeen(item, scrubbing);
+      return seen ? [{ ...seen, conversationId: standIn }] : [];
+    }),
+  };
+}
+
+/**
+ * A part of the conversation a room began as, for a person who read the share it was: by the share's stand-in, frozen as
+ * the room began, at the share's visibility and scrubbed, its newest part with its title and pages as they were then.
+ * A message still being written then is left out of any part that reaches it, as a reader who came then would not have
+ * read it whole yet.
+ */
+export function startedFromPart(
+  store: HistoryPages & Pick<Store, "startedFromReadBy" | "startedFromPages" | "findConversation">,
+  scrubbingOf: (conversation: Conversation) => Scrubbing,
+  personId: string,
+  { requestId, roomId, beforeSeq }: StartedFromAsked,
+): ServerMessage {
+  const startedFrom = store.startedFromReadBy(roomId, personId);
+  if (!startedFrom) throw new HostProblemError({ code: "only-the-owner" });
+  const conversation = store.findConversation(startedFrom.conversationId);
+  if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
+  const afterTheRoomBegan = startedFrom.throughSeq + 1;
+  const before = Math.min(beforeSeq ?? afterTheRoomBegan, afterTheRoomBegan);
+  const { events, hasEarlier } = pageHistoryBefore(store, conversation.id, before);
+  const scrubbing = scrubbingOf(conversation);
+  const seen =
+    before === afterTheRoomBegan ? new SharedStream(startedFrom.visibility, () => scrubbing).history(events) : events.flatMap((event) => sharedEventSeen(event, startedFrom.visibility, scrubbing) ?? []);
+  if (beforeSeq !== undefined) return { type: "room.started-from.earlier", requestId, roomId, beforeSeq, events: seen, hasEarlier };
+  const frozen: Conversation = {
+    ...conversationSeen(conversation, sharedConversationStandIn(roomId)),
+    roomId,
+    title: startedFrom.title,
+    status: "idle",
+    activity: null,
+    updatedAt: events.at(-1)?.at ?? conversation.createdAt,
+  };
+  return {
+    type: "room.started-from",
+    requestId,
+    roomId,
+    conversation: frozen,
+    events: seen,
+    canvas: store.startedFromPages(roomId),
+    hasEarlier,
+  };
+}

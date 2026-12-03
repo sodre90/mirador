@@ -3020,6 +3020,7 @@ export function RoomView({
   you,
   onOwnProfile,
   onOpenGifSettings,
+  onOpenStartedFrom,
   dispatch,
   onOpenOnCanvas,
   voteToShow = null,
@@ -3062,6 +3063,8 @@ export function RoomView({
   /** Opens your own name and colour, offered with the room's people where the page has no other place for it. */
   onOwnProfile?: () => void;
   onOpenGifSettings?: () => void;
+  /** Opens the conversation the room began as, which a person who read the share it was may still read. */
+  onOpenStartedFrom?: () => void;
   dispatch: Dispatch<AppAction>;
   onOpenOnCanvas: (itemId: string) => void;
   /** The waiting question the user jumped to from the canvas, scrolled into view once per click. */
@@ -3501,6 +3504,14 @@ export function RoomView({
         </div>
       </header>
       {owns && <DoorBanner joiners={joiners} onShowAll={presence ? () => setPeopleShown(true) : null} />}
+      {room.startedFrom && onOpenStartedFrom && (
+        <p className="room-started-from" data-hint={t.shares.startedFromHint}>
+          {t.shares.startedFrom}{" "}
+          <button type="button" className="link" onClick={onOpenStartedFrom}>
+            {room.startedFrom.title || t.shares.untitled}
+          </button>
+        </p>
+      )}
       <div className="timeline room-timeline" ref={roomTimeline} onScroll={onScroll}>
         {!timeline && <div className="notice-line">{words.loading}</div>}
         {timeline && shown.length === 0 && <EmptyRoom tagsAgents={tagsAgents} agentsToTag={agentsToTag} onTag={(agent) => composer.current?.tag(agent)} onInvite={owns ? invite : null} />}

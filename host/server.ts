@@ -87,7 +87,8 @@ import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
 import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, namesOthersGoBy, personView } from "./person-view.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
-import { scrubbed, sharedConversationText } from "./shared-view.ts";
+import { scrubbed } from "./shared-view.ts";
+import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
 import { invitedInto, isShareLasting, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 import { fittedMachineName, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
@@ -113,7 +114,7 @@ import { MAX_ROOM_GIF_BYTES, type RoomGifService } from "./room-gifs.ts";
 import { isRoomGifId, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import type { RoomEmojiStore } from "./room-emojis.ts";
 import { isRoomEmojiId, isRoomEmojiName, MAX_ROOM_CUSTOM_EMOJIS, MAX_ROOM_EMOJI_BYTES, type RoomCustomEmoji } from "../shared/room-emojis.ts";
-import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageEvent, wholeToolOutput } from "./low-data.ts";
+import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageHistoryBefore, wholeToolOutput } from "./low-data.ts";
 import { localImage } from "./local-images.ts";
 import { FileGrants, grantedFileResponse } from "./shown-files.ts";
 import { completeDirectories, createsDirectory, directoryToAdd, onSameFolder } from "./paths.ts";
@@ -245,11 +246,6 @@ async function textWithin(request: Request, maxBytes: number) {
   const text = await request.text();
   return Buffer.byteLength(text) > maxBytes ? null : text;
 }
-/**
- * How much of a conversation's history, as stored, a page gets at a time: the page shows at most a few hundred entries,
- * and a long conversation holds hundreds of megabytes.
- */
-const PAGE_HISTORY_SIZE = 4_000_000;
 const hostRunId = crypto.randomUUID();
 
 const parsedJson = (text: string): unknown => {
@@ -1565,18 +1561,10 @@ export function startServer(services: HostServices) {
   const lowDataHistory = (conversationId: string, subscription: LowDataSubscription): ServerMessage =>
     lowDataHistoryMessage(store, conversationId, listedCanvas(conversationId), subscription);
 
-  /** A page gets the newest turns first, about as much of them at a time as PAGE_HISTORY_SIZE, and earlier ones as it asks. */
+  /** A page gets the newest turns first, a part at a time, and earlier ones as it asks. */
   function pageHistory(conversationId: string): ServerMessage {
-    const { events, hasEarlier } = pageHistoryBefore(conversationId, Number.MAX_SAFE_INTEGER);
+    const { events, hasEarlier } = pageHistoryBefore(store, conversationId, Number.MAX_SAFE_INTEGER);
     return { type: "conversation.history", conversationId, events, canvas: listedCanvas(conversationId), hasEarlier };
-  }
-
-  /** The turns before `beforeSeq` that make up the next part of the history, or more to reach back to an event the page wants. */
-  function pageHistoryBefore(conversationId: string, beforeSeq: number, reaching?: number) {
-    const newest = store.newestTurnsWithin(conversationId, beforeSeq, PAGE_HISTORY_SIZE);
-    const fromSeq = reaching === undefined ? newest : Math.min(newest, store.turnStartOf(conversationId, reaching));
-    const events = withChunksCoalesced(store.listEventsBetween(conversationId, fromSeq, beforeSeq)).map(pageEvent);
-    return { conversationId, events, hasEarlier: store.hasEventsBefore(conversationId, fromSeq) };
   }
 
   /** The desktop app listens on /notifications with the same token and origin as the pages, and hears only system notifications. */
@@ -1618,9 +1606,7 @@ export function startServer(services: HostServices) {
     if (!share) throw new HostProblemError({ code: "room-not-a-share" });
     const conversation = store.findConversation(share.conversationId);
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
-    const events = store.listEvents(conversation.id);
-    const text = sharedConversationText(events, share.visibility, scrubbingOf(store, conversation, config.browserToken));
-    const startedFrom = { conversationId: conversation.id, visibility: share.visibility, throughSeq: events.at(-1)?.seq ?? 0, text };
+    const startedFrom = shareBecomingRoom(roomId, conversation, store.listEvents(conversation.id), canvas.list(conversation.id), share.visibility, scrubbingOf(store, conversation, config.browserToken));
     const waitedAtItsDoor = roomInvites.joiners().flatMap((joiner) => (joiner.roomId === roomId ? [joiner.personId] : []));
     rooms.convertShare(roomId, conversion, startedFrom);
     roomInvites.withdrawAllInto(roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
@@ -2281,7 +2267,7 @@ export function startServer(services: HostServices) {
         return;
       case "conversation.load-earlier": {
         const { conversationId, beforeSeq, turns, reaching } = message;
-        if (turns === undefined) return reply({ type: "conversation.earlier", requestId: message.requestId, beforeSeq, ...pageHistoryBefore(conversationId, beforeSeq, reaching) });
+        if (turns === undefined) return reply({ type: "conversation.earlier", requestId: message.requestId, beforeSeq, ...pageHistoryBefore(store, conversationId, beforeSeq, reaching) });
         const { fromSeq, hasEarlier } = store.turnsBefore(conversationId, beforeSeq, turns);
         const events = lowDataEvents(conversationId, withChunksCoalesced(store.listEventsBetween(conversationId, fromSeq, beforeSeq)));
         return reply({ type: "conversation.earlier", requestId: message.requestId, conversationId, beforeSeq, events, hasEarlier });
@@ -2292,6 +2278,8 @@ export function startServer(services: HostServices) {
       }
       case "tool-raw-output.get":
         return reply({ type: "tool-raw-output.got", requestId: message.requestId, rawOutput: store.latestRawOutput(message.conversationId, message.toolCallId) });
+      case "room.started-from.load":
+        return reply(startedFromPart(store, (conversation) => scrubbingOf(store, conversation, config.browserToken), socket.data.personId, message));
       case "tool-output.get": {
         const stored = store.findEvent(message.conversationId, message.seq);
         return reply({ type: "tool-output.got", requestId: message.requestId, content: stored ? wholeToolOutput(message.conversationId, stored) : [] });

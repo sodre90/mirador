@@ -47,4 +47,9 @@ export const shares: Messages["shares"] = {
   toRoomAgentsHint: "A saját ágenseid itt megkapják a beszélgetést; az emberek által hozott ágensek nem.",
   readersRoles: "Szerepük a szobában",
   convert: "Szobává alakítás",
+  startedFrom: "Innen indult:",
+  startedFromHint: "A beszélgetés, amelyből ez a szoba lett, úgy, ahogy akkor olvastad",
+  untitled: "Névtelen beszélgetés",
+  backToRoom: "Vissza a szobába",
+  asTheRoomBegan: "Úgy, ahogy akkor olvastad, amikor szoba lett belőle. Nem írhatsz bele.",
 };

@@ -47,4 +47,9 @@ export const shares: Messages["shares"] = {
   toRoomAgentsHint: "这里你自己的 Agent 会了解这段对话；他人带来的 Agent 不会。",
   readersRoles: "他们在房间中的角色",
   convert: "转为房间",
+  startedFrom: "源自",
+  startedFromHint: "这个房间由此对话而来，显示的是它变成房间时你读到的样子",
+  untitled: "未命名对话",
+  backToRoom: "返回房间",
+  asTheRoomBegan: "这是它变成房间时你读到的样子。你不能在其中写入。",
 };

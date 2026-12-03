@@ -346,7 +346,7 @@ describe("a share turned into a room", () => {
     const share = rooms.share(own.id, "Fix the login", { visibility: "steps", expiresAt: 5 });
     rooms.setPersonRole(share.id, "r1", "guest");
     rooms.setPersonRole(share.id, "r2", "guest");
-    const startedFrom = { conversationId: own.id, visibility: "steps" as const, throughSeq: 2, text: "User: Fix the login\n\nAssistant: Fixed it." };
+    const startedFrom = { conversationId: own.id, visibility: "steps" as const, throughSeq: 2, text: "User: Fix the login\n\nAssistant: Fixed it.", title: "Fix the login", pages: [] };
     const convert = (roomId: string, profileIds: string[], roles: Record<string, RoomRole> = {}, text = startedFrom.text) =>
       rooms.convertShare(roomId, { profileIds, models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles }, { ...startedFrom, text });
     return { ...machine, own, share, convert };
@@ -399,7 +399,7 @@ describe("a share turned into a room", () => {
 
   test("is refused for a model that is no name, or permissions that are no preset, leaving the share as it was", () => {
     const { store, rooms, share } = shared();
-    const startedFrom = { conversationId: "c1", visibility: "steps" as const, throughSeq: 0, text: "" };
+    const startedFrom = { conversationId: "c1", visibility: "steps" as const, throughSeq: 0, text: "", title: "", pages: [] };
     const notAName = { model: 42, effort: null } as unknown as RoomAgentModel;
     expect(() => rooms.convertShare(share.id, { profileIds: ["p1"], models: { p1: notAName }, permissions: DEFAULT_PERMISSION_PRESET, roles: { r1: "collaborator" } }, startedFrom)).toThrow();
     expect(() => rooms.convertShare(share.id, { profileIds: ["p1"], models: {}, permissions: "anything" as PermissionPreset, roles: { r1: "collaborator" } }, startedFrom)).toThrow();

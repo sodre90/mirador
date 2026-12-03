@@ -104,7 +104,7 @@ const approvalSeen = (approval: RoomApproval): RoomApproval => ({
  * A room agent's conversation as a person who reads its work sees it: under its stand-in, whether it is at work and
  * what it is running now, and nothing of its settings, its title, what waits in it or what it took.
  */
-const conversationSeen = ({ harness, profileId, status, roomId, activity, createdAt, updatedAt }: Conversation, standIn: string): Conversation => ({
+export const conversationSeen = ({ harness, profileId, status, roomId, activity, createdAt, updatedAt }: Conversation, standIn: string): Conversation => ({
   id: standIn,
   workspaceId: "",
   harness,
@@ -328,7 +328,7 @@ function keptFor<T>(milliseconds: number, make: () => T): () => T {
  * approver there, as made for them; nothing else. A message type missing here does not compile.
  */
 export function personView(
-  store: PeopleSeen & Pick<Store, "findRoom" | "listProfiles" | "findConversation" | "listRoomConversations" | "findRoomThread" | "findRoomBroughtCanvasItem" | "shareOf">,
+  store: PeopleSeen & Pick<Store, "findRoom" | "listProfiles" | "findConversation" | "listRoomConversations" | "findRoomThread" | "findRoomBroughtCanvasItem" | "shareOf" | "startedFromReadBy">,
   canvasViewsOf: () => Record<string, string> = () => ({}),
   apps: PersonViewApps = NO_APPS_VIEW,
   roomTabsOf: () => Record<string, string> = () => ({}),
@@ -466,6 +466,13 @@ export function personView(
     return [...gone, ...added];
   };
 
+  /** A room as the person sees it, with the conversation it began as for a person who read the share it was, while the owner keeps it. */
+  const roomSeenByPerson = (room: Room, personId: string): Room => {
+    const startedFrom = store.startedFromReadBy(room.id, personId);
+    const stillKept = startedFrom !== null && store.findConversation(startedFrom.conversationId) !== undefined;
+    return { ...roomSeenBy(room), ...(stillKept && { startedFrom: { title: startedFrom.title } }) };
+  };
+
   const agentConversationsOf = (room: Room) =>
     [...room.agents.map(({ conversationId }) => conversationId), room.shares?.conversationId ?? null].flatMap((conversationId) => {
       const conversation = conversationId === null ? undefined : store.findConversation(conversationId);
@@ -490,7 +497,7 @@ export function personView(
         installedApps.length > 0 || Object.keys(views).length > 0 || Object.keys(roomTabs).length > 0
           ? [{ type: "plugins.views", installedApps, canvasViews: views, ...(Object.keys(roomTabs).length > 0 && { roomTabs }) }]
           : [];
-      return [...agents, ...conversations, ...viewsMessage, { type: "room.upserted", room: roomSeenBy(room) }];
+      return [...agents, ...conversations, ...viewsMessage, { type: "room.upserted", room: roomSeenByPerson(room, socket.personId) }];
     }
     socket.roomSubscriptions.delete(room.id);
     socket.roomTabSubscriptions.delete(room.id);
@@ -546,7 +553,7 @@ export function personView(
       workspaces: [],
       workspaceGroups: [],
       conversations: conversationsNews.flatMap((message) => (message.type === "conversation.upserted" ? [message.conversation] : [])),
-      rooms: rooms.map(roomSeenBy),
+      rooms: rooms.map((room) => roomSeenByPerson(room, socket.personId)),
       roomApprovals: roomApprovals.filter(waitsFor(socket)).map(approvalSeen),
       roomTasksWaiting: roomTasksWaiting.filter(waitsFor(socket)),
       roomWorkspaceWaiting: roomWorkspaceWaiting.filter(waitsFor(socket)),
@@ -758,6 +765,9 @@ export function personView(
     "conversation.found": HIDDEN,
     /** Only ever the answer to the page that asked, which the host let ask only of a conversation it reads. */
     "tool-raw-output.got": (message) => [message],
+    /** Only ever the answer to the page that asked, which the host built, frozen and scrubbed, for a person who read the share. */
+    "room.started-from": (message) => [message],
+    "room.started-from.earlier": (message) => [message],
     "async-task.output.got": HIDDEN,
     "conversation.event": ({ conversationId, event }, socket) => {
       const read = shareRead(conversationId, socket);

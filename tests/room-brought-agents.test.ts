@@ -137,7 +137,7 @@ describe("an agent brought into a room a share became", () => {
     const own = store.insertConversation({ ...conversationIn("", "w1", { harness: "opencode", profileId: "p1" }, "Fix the login"), roomId: undefined });
     const share = rooms.share(own.id, "Fix the login", { visibility: "steps", expiresAt: null });
     rooms.setPersonRole(share.id, "m1", "guest");
-    rooms.convertShare(share.id, { profileIds: [], models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles: {} }, { conversationId: own.id, visibility: "steps", throughSeq: 0, text: "User: Fix the login" });
+    rooms.convertShare(share.id, { profileIds: [], models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles: {} }, { conversationId: own.id, visibility: "steps", throughSeq: 0, text: "User: Fix the login", title: "Fix the login", pages: [] });
     miaArrives();
     const agentId = rooms.bringAgent(share.id, "m1", "Coder", "claude");
     rooms.write(share.id, ownerId, "@Coder (Mia) go on", [agentId], null);

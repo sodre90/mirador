@@ -164,6 +164,28 @@ export function pageEvent(stored: StoredEvent): StoredEvent {
   return { ...stored, event: { ...stored.event, update: pageUpdate(stored.event.update) } };
 }
 
+/**
+ * How much of a conversation's history, as stored, a page gets at a time: the page shows at most a few hundred entries,
+ * and a long conversation holds hundreds of megabytes.
+ */
+const PAGE_HISTORY_SIZE = 4_000_000;
+
+/** What `pageHistoryBefore` reads from the store. */
+export interface HistoryPages {
+  newestTurnsWithin(conversationId: string, beforeSeq: number, size: number): number;
+  turnStartOf(conversationId: string, seq: number): number;
+  listEventsBetween(conversationId: string, fromSeq: number, beforeSeq: number): StoredEvent[];
+  hasEventsBefore(conversationId: string, seq: number): boolean;
+}
+
+/** The turns before `beforeSeq` that make up the next part of a page's history, or more to reach back to an event the page wants. */
+export function pageHistoryBefore(source: HistoryPages, conversationId: string, beforeSeq: number, reaching?: number) {
+  const newest = source.newestTurnsWithin(conversationId, beforeSeq, PAGE_HISTORY_SIZE);
+  const fromSeq = reaching === undefined ? newest : Math.min(newest, source.turnStartOf(conversationId, reaching));
+  const events = withChunksCoalesced(source.listEventsBetween(conversationId, fromSeq, beforeSeq)).map(pageEvent);
+  return { conversationId, events, hasEarlier: source.hasEventsBefore(conversationId, fromSeq) };
+}
+
 /** What `lowDataHistoryMessage` reads from the store, kept narrow so unit tests can pass a real store cleanly. */
 export interface LowDataEventSource {
   latestTurns(conversationId: string, turns: number): { fromSeq: number; hasEarlier: boolean };

@@ -204,6 +204,29 @@ test("the owner shares a conversation with a person, who reads it live from thei
     expect(seed).not.toContain("(tool:");
   });
 
+  await test.step("the people who read it open the conversation the room began as from the room, as they read it then, with its page and nothing the owner wrote after; the owner's room offers nothing of it", async () => {
+    await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, reader." }).click();
+    await sendMessage(page, "SAY After the room.");
+    await waitForTurnToEnd(page);
+    await expect(readersView.locator(".room-started-from")).toHaveText("Started from SAY Hello, reader.");
+    const startedFrom = evesView.locator(".room-started-from");
+    await expect(startedFrom).toHaveText("Started from SAY Hello, reader.");
+    await startedFrom.getByRole("button", { name: "SAY Hello, reader." }).click();
+    const frozen = evesView.locator("[data-started-from]");
+    await expect(frozen.locator(".message.agent").first()).toHaveText("Hello, reader.");
+    await expect(frozen.locator(".message.agent").filter({ hasText: "Second reply." })).toHaveCount(1);
+    await expect(frozen.locator(".message.agent").filter({ hasText: "After the room." })).toHaveCount(0);
+    await expect(frozen).not.toContainText(owners.projectDir);
+    await expect(frozen.getByText("Read only")).toBeVisible();
+    await expect(frozen.locator("textarea, [contenteditable]")).toHaveCount(0);
+    await expect(evesView.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").locator("#plan")).toHaveText("Steps for app.ts");
+    await frozen.getByRole("button", { name: "Back to the room" }).click();
+    await expect(evesView.locator(".room-timeline")).toContainText("Thanks for sharing.");
+    await page.locator(".sidebar .rooms .room-card").click();
+    await expect(page.locator(".room-timeline")).toContainText("Thanks for sharing.");
+    await expect(page.locator(".room-started-from")).toHaveCount(0);
+  });
+
   await test.step("shared again, stopped and shared once more while the reader stays in the room it became, the conversation reaches them each time", async () => {
     const shareWithEve = async () => {
       await shareButton(page).click();

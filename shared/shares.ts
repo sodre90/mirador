@@ -1,3 +1,4 @@
+import type { CanvasItem } from "./model.ts";
 import type { RoomInviteLetsIn, RoomRole } from "./rooms.ts";
 
 /**
@@ -29,6 +30,14 @@ export interface ShareBecameRoom {
   throughSeq: number;
   /** It as the room's own agents are told of it: scrubbed, at the share's visibility. */
   text: string;
+  /** Its title and pages as its readers saw them then, scrubbed; they read it from the room as it was. */
+  title: string;
+  pages: CanvasItem[];
+}
+
+/** The conversation a room began as, as a person who read its share knows it from the room. */
+export interface RoomStartedFrom {
+  title: string;
 }
 
 /** What the readers of a share know its conversation by, which names none of the owner's. */

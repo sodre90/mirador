@@ -47,4 +47,9 @@ export const shares = {
   toRoomAgentsHint: "Your own agents here are told of the conversation; agents people bring are not.",
   readersRoles: "Their roles in the room",
   convert: "Turn into a room",
+  startedFrom: "Started from",
+  startedFromHint: "The conversation this room began as, as you read it when it became a room",
+  untitled: "Untitled conversation",
+  backToRoom: "Back to the room",
+  asTheRoomBegan: "As you read it when it became a room. You can't write in it.",
 };

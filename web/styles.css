@@ -16275,6 +16275,21 @@ button.room-message-seq:focus-visible {
   color: var(--muted);
 }
 
+/* The conversation a room began as, for a person who read the share it was, under the room's header. */
+.room-started-from {
+  flex: none;
+  margin: 0;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(12px * var(--font-scale));
+  color: var(--muted);
+}
+
+.started-from-back {
+  flex: none;
+  white-space: nowrap;
+}
+
 .room-invite-dialog.share-dialog > .hint {
   margin-bottom: 12px;
 }

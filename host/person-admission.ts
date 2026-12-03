@@ -198,6 +198,12 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     return { type: "tool-raw-output.get", requestId, conversationId: conversationOf(person, conversationId), toolCallId };
   },
   "tool-output.get": OWNER_ONLY,
+  /** Anyone in the room may ask; the host answers only a person who read the share it began as. */
+  "room.started-from.load": ({ requestId, roomId, beforeSeq }, person) => {
+    if (!isRequestId(requestId) || !(beforeSeq === undefined || isSeq(beforeSeq))) throw unreadable();
+    roleOf(person, roomId);
+    return { type: "room.started-from.load", requestId, roomId: roomId as string, ...(beforeSeq !== undefined && { beforeSeq }) };
+  },
   /** Letting go is never refused: a stand-in the person reads no longer was let go of when they lost it. */
   "conversation.unsubscribe": ({ conversationId }, person) => {
     if (typeof conversationId !== "string") throw unreadable();

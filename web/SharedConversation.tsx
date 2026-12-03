@@ -2,12 +2,20 @@ import { useEffect, useMemo, type Dispatch } from "react";
 import { harnessLabels, type Conversation, type Person } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import { JumpToLatest, MessageWriters, TimelineOfEvents, useScrollAnchor } from "./Chat.tsx";
-import { useEarlierHistory } from "./earlier-history.ts";
+import { connection, type ConnectionStatus } from "./connection.ts";
+import { useEarlierHistory, type EarlierAsked } from "./earlier-history.ts";
 import { t } from "./i18n/index.ts";
 import { LayoutToggles } from "./LayoutToggles.tsx";
-import type { AppAction, OpenConversation } from "./state.ts";
+import type { AppAction, OpenConversation, StartedFromOpen } from "./state.ts";
 
 const words = t.shares;
+
+interface Readers {
+  /** Who wrote its prompts, by the names the reader knows them by. */
+  people: Person[];
+  ownerId: string | null;
+  you: string | null;
+}
 
 /** A conversation someone shared with you, read from its start and as it goes on, with nothing to write in it with. */
 export function SharedConversationView({
@@ -15,36 +23,97 @@ export function SharedConversationView({
   conversationId,
   conversation,
   opened,
-  people,
-  ownerId,
-  you,
   dispatch,
-}: {
+  ...readers
+}: Readers & {
   room: Room;
   /** The shared conversation, by what this page knows it as. */
   conversationId: string;
   conversation: Conversation | undefined;
   opened: OpenConversation | undefined;
-  /** Who wrote its prompts, by the names the reader knows them by. */
-  people: Person[];
-  ownerId: string | null;
-  you: string | null;
   dispatch: Dispatch<AppAction>;
 }) {
-  const { ref, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
-  const messageWriters = useMemo(() => ({ people, ownerId, ownerPicture: null, you }), [people, ownerId, you]);
   useEffect(() => {
     dispatch({ type: "keep-thread-conversations", conversationIds: [conversationId] });
     return () => dispatch({ type: "keep-thread-conversations", conversationIds: [] });
   }, [conversationId]);
   return (
-    <section className="shared-conversation" aria-label={conversation?.title || room.name} data-shared-conversation={room.id}>
+    <ReadOnlyConversation
+      title={conversation?.title || room.name}
+      conversation={conversation}
+      opened={opened}
+      readOnlyHint={words.readOnlyHint}
+      data={{ "data-shared-conversation": room.id }}
+      {...readers}
+    />
+  );
+}
+
+/**
+ * The conversation the room began as, opened from the room by a person who read the share it was: as they read it when
+ * it became the room, with earlier parts as they ask, and nothing after.
+ */
+export function StartedFromView({
+  room,
+  startedFrom,
+  status,
+  onBack,
+  ...readers
+}: Readers & { room: Room; startedFrom: StartedFromOpen | null; status: ConnectionStatus; onBack: () => void }) {
+  useEffect(() => {
+    if (status === "open") connection.send({ type: "room.started-from.load", requestId: crypto.randomUUID(), roomId: room.id });
+  }, [room.id, status]);
+  const shown = startedFrom?.roomId === room.id ? startedFrom : null;
+  const askEarlier = ({ requestId, beforeSeq }: EarlierAsked) => connection.send({ type: "room.started-from.load", requestId, roomId: room.id, beforeSeq });
+  return (
+    <ReadOnlyConversation
+      title={room.startedFrom?.title || words.untitled}
+      conversation={shown?.conversation}
+      opened={shown?.opened}
+      readOnlyHint={words.asTheRoomBegan}
+      askEarlier={askEarlier}
+      onBack={onBack}
+      data={{ "data-started-from": room.id }}
+      {...readers}
+    />
+  );
+}
+
+function ReadOnlyConversation({
+  title,
+  conversation,
+  opened,
+  readOnlyHint,
+  askEarlier,
+  onBack,
+  data,
+  people,
+  ownerId,
+  you,
+}: Readers & {
+  title: string;
+  conversation: Conversation | undefined;
+  opened: OpenConversation | undefined;
+  readOnlyHint: string;
+  askEarlier?: (asked: EarlierAsked) => boolean;
+  onBack?: () => void;
+  data: Record<`data-${string}`, string>;
+}) {
+  const { ref, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const messageWriters = useMemo(() => ({ people, ownerId, ownerPicture: null, you }), [people, ownerId, you]);
+  return (
+    <section className="shared-conversation" aria-label={title} {...data}>
       <header className="chat-header" data-pane-bar>
         <div className="title-row">
           <div className="title-line">
             <LayoutToggles />
-            <h2 className="conversation-name">{conversation?.title || room.name}</h2>
-            <span className="badge shared-read-only" data-hint={words.readOnlyHint}>
+            {onBack && (
+              <button type="button" className="link started-from-back" onClick={onBack}>
+                {words.backToRoom}
+              </button>
+            )}
+            <h2 className="conversation-name">{title}</h2>
+            <span className="badge shared-read-only" data-hint={readOnlyHint}>
               {words.readOnly}
             </span>
           </div>
@@ -52,7 +121,7 @@ export function SharedConversationView({
       </header>
       <div className="timeline" ref={ref} onScroll={onScroll}>
         <MessageWriters.Provider value={messageWriters}>
-          {conversation && opened?.loaded ? <SharedSoFar conversation={conversation} opened={opened} /> : <div className="notice-line">{words.loading}</div>}
+          {conversation && opened?.loaded ? <SharedSoFar conversation={conversation} opened={opened} askEarlier={askEarlier} /> : <div className="notice-line">{words.loading}</div>}
         </MessageWriters.Provider>
       </div>
       {awayFromLatest && <JumpToLatest onJump={jumpToLatest} />}
@@ -60,8 +129,8 @@ export function SharedConversationView({
   );
 }
 
-function SharedSoFar({ conversation, opened }: { conversation: Conversation; opened: OpenConversation }) {
-  const earlier = useEarlierHistory(opened);
+function SharedSoFar({ conversation, opened, askEarlier }: { conversation: Conversation; opened: OpenConversation; askEarlier?: (asked: EarlierAsked) => boolean }) {
+  const earlier = useEarlierHistory(opened, askEarlier);
   if (opened.events.length === 0) return <div className="notice-line">{words.nothingYet}</div>;
   return (
     <>

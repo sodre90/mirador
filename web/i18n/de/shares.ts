@@ -47,4 +47,9 @@ export const shares: Messages["shares"] = {
   toRoomAgentsHint: "Deine eigenen Agenten hier erfahren die Unterhaltung; Agenten, die andere mitbringen, nicht.",
   readersRoles: "Ihre Rollen im Raum",
   convert: "In einen Raum umwandeln",
+  startedFrom: "Hervorgegangen aus",
+  startedFromHint: "Die Unterhaltung, aus der dieser Raum wurde, so wie du sie damals gelesen hast",
+  untitled: "Unterhaltung ohne Titel",
+  backToRoom: "Zurück zum Raum",
+  asTheRoomBegan: "So, wie du sie gelesen hast, als daraus ein Raum wurde. Du kannst darin nicht schreiben.",
 };

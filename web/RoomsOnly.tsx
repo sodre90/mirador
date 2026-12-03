@@ -13,7 +13,7 @@ import { Modal } from "./Palette.tsx";
 import { useConversationLayouts, useSidebarWidth } from "./paneLayouts.ts";
 import { RoomCanvas, RoomView } from "./Room.tsx";
 import { RoomsSection } from "./RoomsSidebar.tsx";
-import { SharedConversationView } from "./SharedConversation.tsx";
+import { SharedConversationView, StartedFromView } from "./SharedConversation.tsx";
 import { OwnProfileSettings, ProfilePictureSettings } from "./Settings.tsx";
 import type { AppAction, AppState } from "./state.ts";
 import type { RoomWait } from "./waiting.ts";
@@ -70,6 +70,8 @@ export function RoomsOnlyApp({
   const [voteToShow, setVoteToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const [messageToShow, setMessageToShow] = useState<{ roomId: string; messageId: string } | null>(null);
   const room = state.rooms.find(({ id }) => id === state.selectedRoomId) ?? null;
+  const [startedFromShownIn, setStartedFromShownIn] = useState<string | null>(null);
+  const startedFromShown = room?.startedFrom !== undefined && startedFromShownIn === room.id;
   const sharedId = room?.shares?.conversationId;
   const shared = sharedId === undefined ? undefined : state.threadConversations.find(({ conversationId }) => conversationId === sharedId);
   const isGuest = room !== null && room.people.some(({ personId, role }) => personId === state.you && role === "guest");
@@ -104,7 +106,7 @@ export function RoomsOnlyApp({
       room={room}
       profiles={state.profiles}
       people={state.people}
-      items={room.shares ? (shared?.canvas ?? []) : (state.roomTimeline?.canvas ?? [])}
+      items={room.shares ? (shared?.canvas ?? []) : startedFromShown ? (state.startedFrom?.roomId === room.id ? state.startedFrom.opened.canvas : []) : (state.roomTimeline?.canvas ?? [])}
       shown={canvasShown}
       assetsOrigin={state.canvasAssetsOrigin}
       homeDir=""
@@ -139,6 +141,17 @@ export function RoomsOnlyApp({
             you={state.you}
             dispatch={dispatch}
           />
+        ) : room && startedFromShown ? (
+          <StartedFromView
+            key={room.id}
+            room={room}
+            startedFrom={state.startedFrom}
+            status={status}
+            people={state.people}
+            ownerId={state.ownerId}
+            you={state.you}
+            onBack={() => setStartedFromShownIn(null)}
+          />
         ) : room ? (
           <RoomView
             key={room.id}
@@ -166,6 +179,7 @@ export function RoomsOnlyApp({
             you={state.you}
             offersMute={!inTheirMirador || isMuted(state.roomReadings, room.id)}
             onOwnProfile={inTheirMirador ? () => setOwnProfileOpen(true) : undefined}
+            onOpenStartedFrom={() => setStartedFromShownIn(room.id)}
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnCanvas(room.id, itemId)}
             voteToShow={voteToShow?.roomId === room.id ? voteToShow : null}

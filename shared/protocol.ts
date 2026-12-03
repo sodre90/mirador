@@ -603,6 +603,11 @@ export type ClientMessage =
    * none; the agents join on the models `models` holds, and each is first told of the conversation as its readers saw it.
    */
   | { type: "room.convert-share"; roomId: string; profileIds: string[]; models: Record<string, RoomAgentModel>; permissions: PermissionPreset; roles: Record<string, RoomRole> }
+  /**
+   * From a person who read the share the room began as: the newest part of that conversation, as far as the room began,
+   * answered as `room.started-from`, or the part before `beforeSeq`, answered as `room.started-from.earlier`.
+   */
+  | { type: "room.started-from.load"; requestId: string; roomId: string; beforeSeq?: number }
   /** The host answers `room.timeline`, then sends the room's new messages as `room.message` until `room.unsubscribe`. */
   | { type: "room.subscribe"; roomId: string }
   | { type: "room.unsubscribe"; roomId: string }
@@ -949,6 +954,9 @@ export type ServerMessage =
     }
   /** The events right before `beforeSeq`. */
   | { type: "conversation.earlier"; requestId: string; conversationId: string; beforeSeq: number; events: StoredEvent[]; hasEarlier: boolean }
+  /** The conversation a room began as, to a person who read its share: frozen as the room began, by its stand-in, with its pages then. */
+  | { type: "room.started-from"; requestId: string; roomId: string; conversation: Conversation; events: StoredEvent[]; canvas: CanvasItem[]; hasEarlier: boolean }
+  | { type: "room.started-from.earlier"; requestId: string; roomId: string; beforeSeq: number; events: StoredEvent[]; hasEarlier: boolean }
   | { type: "tool-output.got"; requestId: string; content: ToolCallContent[] }
   | { type: "conversation.found"; requestId: string; conversationId: string; entries: EntryMatchCount[] }
   | { type: "tool-raw-output.got"; requestId: string; rawOutput: unknown }

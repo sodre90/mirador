@@ -213,6 +213,9 @@ const schema = `
   CREATE TABLE IF NOT EXISTS room_readers (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
     read_through INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (room_id, person_id));
+  CREATE TABLE IF NOT EXISTS room_started_from_readers (
+    room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    PRIMARY KEY (room_id, person_id));
   CREATE TABLE IF NOT EXISTS joined_room_mutes (
     machine_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE, room_id TEXT NOT NULL, PRIMARY KEY (machine_id, room_id));
   CREATE TABLE IF NOT EXISTS joined_rooms_left (
@@ -444,6 +447,8 @@ const addedColumns = [
   { table: "rooms", column: "started_from_visibility", definition: "TEXT" },
   { table: "rooms", column: "started_from_through_seq", definition: "INTEGER" },
   { table: "rooms", column: "started_from_text", definition: "TEXT" },
+  { table: "rooms", column: "started_from_title", definition: "TEXT" },
+  { table: "rooms", column: "started_from_pages", definition: "TEXT" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -696,6 +701,12 @@ interface RoomRow {
   shares_conversation_id: string | null;
   share_visibility: string | null;
   share_expires_at: number | null;
+  started_from_conversation_id: string | null;
+  started_from_visibility: string | null;
+  started_from_through_seq: number | null;
+  started_from_text: string | null;
+  started_from_title: string | null;
+  started_from_pages: string | null;
 }
 
 interface RoomAgentRow {
@@ -1789,14 +1800,36 @@ export class Store {
 
   /**
    * The share stops sharing and is a room its members may bring agents to, which began as the conversation as far as
-   * `throughSeq`, and whose own agents are told of it as `text` has it.
+   * `throughSeq`, whose own agents are told of it as `text` has it, and whose people then may still read it as they did.
    */
-  convertShare(roomId: string, { conversationId, visibility, throughSeq, text }: ShareBecameRoom) {
-    this.db
+  convertShare(roomId: string, { conversationId, visibility, throughSeq, text, title, pages }: ShareBecameRoom) {
+    this.db.transaction(() => {
+      const converted = this.db
+        .query(
+          "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ?, started_from_title = ?, started_from_pages = ? WHERE id = ? AND shares_conversation_id IS NOT NULL",
+        )
+        .run(conversationId, visibility, throughSeq, text || null, title, JSON.stringify(pages), roomId);
+      if (converted.changes > 0) this.db.query("INSERT INTO room_started_from_readers (room_id, person_id) SELECT room_id, person_id FROM room_people WHERE room_id = ?").run(roomId);
+    })();
+  }
+
+  /** The conversation a room a share became began as, for a person who read the share; null for anyone else, and for any other room. */
+  startedFromReadBy(roomId: string, personId: string): Omit<ShareBecameRoom, "text" | "pages"> | null {
+    const row = this.db
       .query(
-        "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ? WHERE id = ? AND shares_conversation_id IS NOT NULL",
+        `SELECT started_from_conversation_id, started_from_visibility, started_from_through_seq, started_from_title FROM rooms
+         JOIN room_started_from_readers ON room_started_from_readers.room_id = rooms.id
+         WHERE rooms.id = ? AND room_started_from_readers.person_id = ? AND rooms.started_from_conversation_id IS NOT NULL`,
       )
-      .run(conversationId, visibility, throughSeq, text || null, roomId);
+      .get(roomId, personId) as Pick<RoomRow, "started_from_conversation_id" | "started_from_visibility" | "started_from_through_seq" | "started_from_title"> | null;
+    if (!row?.started_from_conversation_id || !isShareVisibility(row.started_from_visibility)) return null;
+    return { conversationId: row.started_from_conversation_id, visibility: row.started_from_visibility, throughSeq: row.started_from_through_seq ?? 0, title: row.started_from_title ?? "" };
+  }
+
+  /** The pages of the conversation a room a share became began as, as its readers saw them then. */
+  startedFromPages(roomId: string): CanvasItem[] {
+    const pages = (this.db.query("SELECT started_from_pages FROM rooms WHERE id = ?").get(roomId) as { started_from_pages: string | null } | null)?.started_from_pages;
+    return pages ? (JSON.parse(pages) as CanvasItem[]) : [];
   }
 
   /** What the room's own agents are told of the conversation it began as, for a room a share became. */

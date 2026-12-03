@@ -10,8 +10,21 @@ export interface EarlierHistory {
   load: (reaching?: number) => boolean;
 }
 
-/** A page gets the newest part of a conversation's history first, and asks the host for earlier parts, one at a time. */
-export function useEarlierHistory({ conversationId, events, hasEarlier }: OpenConversation): EarlierHistory {
+export interface EarlierAsked {
+  requestId: string;
+  conversationId: string;
+  beforeSeq: number;
+  reaching?: number;
+}
+
+const askConversationEarlier = ({ requestId, conversationId, beforeSeq, reaching }: EarlierAsked) =>
+  connection.send({ type: "conversation.load-earlier", requestId, conversationId, beforeSeq, ...(reaching !== undefined && { reaching }) });
+
+/**
+ * A page gets the newest part of a conversation's history first, and asks the host for earlier parts, one at a time:
+ * of the conversation itself, or as `askEarlier` asks for them.
+ */
+export function useEarlierHistory({ conversationId, events, hasEarlier }: OpenConversation, askEarlier: (asked: EarlierAsked) => boolean = askConversationEarlier): EarlierHistory {
   const [asked, setAsked] = useState<{ requestId: string; conversationId: string; beforeSeq: number } | null>(null);
   const firstSeq = events[0]?.seq;
   const waitingFor = useRef(asked);
@@ -24,7 +37,7 @@ export function useEarlierHistory({ conversationId, events, hasEarlier }: OpenCo
   useEffect(
     () =>
       connection.onMessage((message) => {
-        if (message.type === "conversation.earlier" && message.requestId === waitingFor.current?.requestId) {
+        if ((message.type === "conversation.earlier" || message.type === "room.started-from.earlier") && message.requestId === waitingFor.current?.requestId) {
           waitingFor.current = null;
           setAsked(null);
         }
@@ -48,7 +61,7 @@ export function useEarlierHistory({ conversationId, events, hasEarlier }: OpenCo
     const requestId = crypto.randomUUID();
     const request = { requestId, conversationId, beforeSeq: firstSeq };
     waitingFor.current = request;
-    if (!connection.send({ type: "conversation.load-earlier", requestId, conversationId, beforeSeq: firstSeq, ...(reaching !== undefined && { reaching }) })) {
+    if (!askEarlier({ requestId, conversationId, beforeSeq: firstSeq, ...(reaching !== undefined && { reaching }) })) {
       waitingFor.current = null;
       return false;
     }
