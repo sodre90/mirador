@@ -1,3 +1,4 @@
+import type { ReaderRefusal } from "../../../shared/browser-readers.ts";
 import type { ShareLasting, ShareVisibility } from "../../../shared/shares.ts";
 
 export const shares = {
@@ -52,4 +53,37 @@ export const shares = {
   backToRoom: "Back to the room",
   asTheRoomBegan: "As you read it when it became a room. You can't write in it.",
   waitingForAnswer: "Waiting for an answer.",
+  browserLink: "Link for browsers",
+  browserLinkHint: "Anyone without Mirador reads it at this link, in a browser. Each new browser shows a number, which you type to let it in.",
+  browsersNeedAddress: "Browsers read a share at this Mirador's address on the network, and it has none yet. Choose one in Settings → Devices.",
+  copyBrowserLink: "Copy link",
+  browserAsks: {
+    label: (name: string) => `${name} asks to read in a browser`,
+    title: (name: string, share: string) => `${name} asks to read “${share}” in a browser`,
+    from: (address: string) => `From ${address}. Type the number their browser shows, which they tell you, to let them read it.`,
+    number: "Number",
+    letIn: "Let in",
+    turnAway: "Turn away",
+  },
+  reader: {
+    title: "Read a shared conversation",
+    connecting: "Connecting…",
+    intro: "Someone shares a conversation with you from their Mirador, to read as it goes on. Give your name, then tell them the number this page shows, and they let this browser in.",
+    name: "Your name",
+    askToRead: "Ask to read",
+    asking: "Asking…",
+    waiting: "Waiting to be let in",
+    tellNumber: "Tell the person who shared it this number. They type it in their Mirador:",
+    keepsKey: "This browser keeps a key of its own, so from now on it reads the conversation without asking again.",
+    ended: "You can't read this conversation any more: it isn't shared now, or the person who shared it stopped you reading it.",
+    noLink: "Open this page with the link you were sent to read a conversation.",
+    refusals: {
+      "no-share": "This conversation isn't shared any more, or the link is wrong.",
+      unreadable: "Something went wrong reaching Mirador. Load the page again.",
+      denied: "You weren't let in. Ask the person who shared it, and try again.",
+      busy: "Too many browsers ask to read it right now. Try again in a few minutes.",
+      expired: "Nobody let you in in time. Try again.",
+    } satisfies Record<ReaderRefusal, string>,
+    tryAgain: "Try again",
+  },
 };

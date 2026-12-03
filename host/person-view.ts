@@ -873,6 +873,9 @@ export function personView(
     "machine.added": HIDDEN,
     "join-requests.listed": HIDDEN,
     "join-request.answered": HIDDEN,
+    "browser-readers.waiting": HIDDEN,
+    "browser-reader.answered": HIDDEN,
+    "share.browser-link": HIDDEN,
     "settings.saved": (message) => [message],
     "search.results": HIDDEN,
   };

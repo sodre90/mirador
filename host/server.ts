@@ -80,7 +80,10 @@ import type { RoomService } from "./rooms.ts";
 import type { RoomQuestions } from "./room-questions.ts";
 import type { RoomReadingService } from "./room-reading.ts";
 import type { BroughtAgents } from "./brought-agents.ts";
-import { reachedAt, RoomInvites, type ReachedAt } from "./room-invites.ts";
+import { checkedName, reachedAt, RoomInvites, type ReachedAt } from "./room-invites.ts";
+import { BrowserReaders, type ReaderAdmitted, type ReaderConnection } from "./browser-readers.ts";
+import { newShareKey } from "./share-keys.ts";
+import { originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink } from "../shared/browser-readers.ts";
 import type { OwnerKey } from "./person-keys.ts";
 import { DEVICE_ROUTES, OPEN_TO_PEOPLE, SOCKETS_OPEN_TO_PEOPLE, THIS_MACHINE_ROUTES, type RouteHandlers } from "./routes.ts";
 import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
@@ -696,6 +699,85 @@ export function startServer(services: HostServices) {
   const changingOwnProfile = new SenderLimit(Date.now, MOST_PROFILE_CHANGES_A_MINUTE);
   const changingOwnAvatar = new SenderLimit(Date.now, MOST_PROFILE_CHANGES_A_MINUTE);
   const sendJoinRequestsToEveryPage = () => hub.broadcast({ type: "join-requests.listed", joinRequests: joinRequests.waiting() });
+
+  /** The share socket of each browser that has not begun to read yet, by its connection, and what ties its signature to it. */
+  const readerSockets = new Map<ReaderConnection, BrowserSocket>();
+  const pendingReaders = new WeakMap<SocketData, { binding: string; fromAddress: string; connection?: ReaderConnection }>();
+  /** Sockets of browsers reading a share, which send only what reading needs. */
+  const browserReaderSockets = new WeakSet<SocketData>();
+  const browserReaders = new BrowserReaders({
+    shareWithKey: (shareKey) => {
+      const room = store.shareWithKey(shareKey);
+      return room?.shares && (room.shares.expiresAt === null || room.shares.expiresAt > Date.now()) ? { roomId: room.id, name: room.name } : undefined;
+    },
+    readerWithKey: (roomId, readerKey) => {
+      const reader = store.browserReader(roomId, readerKey);
+      return reader && { roomId, ...reader };
+    },
+    admit: admitBrowserReader,
+    reading: browserBeginsReading,
+    waitingChanged: () => hub.broadcast({ type: "browser-readers.waiting", waiting: browserReaders.waiting() }),
+    now: Date.now,
+  });
+
+  /** A person of their own, in the share's room as its readers are, on one device: the browser, which holds no token. */
+  function admitBrowserReader(roomId: string, readerKey: string, name: string): ReaderAdmitted {
+    const personId = crypto.randomUUID();
+    const checked = checkedName(name, namesOthersGoBy(store, personId));
+    const { device } = store.inOneTransaction(() => {
+      store.insertPerson({ id: personId, name: checked.name, color: null });
+      const admitted = devices.admit(name, personId);
+      store.setRoomPersonRole(roomId, personId, "guest");
+      store.addBrowserReader(roomId, readerKey, personId, admitted.device.id);
+      return admitted;
+    });
+    personCameIn(roomId, personId);
+    return { roomId, personId, deviceId: device.id };
+  }
+
+  function browserBeginsReading(connection: ReaderConnection, { personId, deviceId }: ReaderAdmitted) {
+    const socket = readerSockets.get(connection);
+    readerSockets.delete(connection);
+    if (!socket) return;
+    pendingReaders.delete(socket.data);
+    Object.assign(socket.data, { personId, deviceId, isOwner: false });
+    browserReaderSockets.add(socket.data);
+    socketOpened(socket);
+  }
+
+  /** Browsers read a share only at this Mirador's public address, where the page they read on is this host's own. */
+  function upgradeShareReader(request: Request, server: Bun.Server<SocketData>) {
+    const origin = request.headers.get("origin");
+    if (tunnelEnds.has(request) || !config.publicOrigin) return new Response("not found", { status: 404 });
+    if (origin !== config.publicOrigin) return new Response("forbidden origin", { status: 403 });
+    const notYetSignedIn: SignedIn = { deviceId: null, personId: "", isOwner: false };
+    const address = clientAddressOf(request, server);
+    const data = socketData("page", notYetSignedIn, canvasAssetsOriginFor(request), address, false, false, null);
+    pendingReaders.set(data, { binding: originBinding(origin), fromAddress: address.fromAddress });
+    return server.upgrade(request, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
+  }
+
+  function readerSocketOpened(socket: BrowserSocket, pending: { binding: string; fromAddress: string }) {
+    const connection: ReaderConnection = {
+      send: (message) => void socket.send(JSON.stringify(message)),
+      close: () => socket.close(1000, "share socket closed"),
+      binding: pending.binding,
+      fromAddress: pending.fromAddress,
+    };
+    pendingReaders.set(socket.data, { ...pending, connection });
+    readerSockets.set(connection, socket);
+    browserReaders.opened(connection);
+  }
+
+  /** The browsers reading the share stop: its room goes, or becomes one they don't come along into. */
+  function endBrowserReadersOf(roomId: string, personId?: string) {
+    const readers = store.removeBrowserReaders(roomId, personId);
+    if (personId === undefined) browserReaders.shareEnded(roomId);
+    readers.forEach((reader) => store.removeRoomPerson(roomId, reader.personId));
+    if (readers.length > 0) revokeDevices(readers.map(({ deviceId }) => deviceId), { reason: "share ended", code: OUT_OF_ROOMS_CLOSE_CODE });
+    store.pruneUnusedPeople();
+    return new Set(readers.map((reader) => reader.personId));
+  }
 
   async function answerAboutJoining(
     request: Request,
@@ -1586,6 +1668,7 @@ export function startServer(services: HostServices) {
 
   /** Its invites are withdrawn, and the people it leaves in no room are signed out. */
   function deleteRoom(roomId: string) {
+    endBrowserReadersOf(roomId);
     const waitedAtItsDoor = roomInvites.joiners().flatMap((joiner) => (joiner.roomId === roomId ? [joiner.personId] : []));
     roomInvites.withdrawAllInto(roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
     rooms.delete(roomId);
@@ -1609,7 +1692,10 @@ export function startServer(services: HostServices) {
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
     const startedFrom = shareBecomingRoom(roomId, conversation, store.listEvents(conversation.id), canvas.list(conversation.id), share.visibility, scrubbingOf(store, conversation, config.browserToken));
     const waitedAtItsDoor = roomInvites.joiners().flatMap((joiner) => (joiner.roomId === roomId ? [joiner.personId] : []));
-    rooms.convertShare(roomId, conversion, startedFrom);
+    const browsers = endBrowserReadersOf(roomId);
+    store.forgetShareKey(roomId);
+    const roles = Object.fromEntries(Object.entries(conversion.roles).filter(([personId]) => !browsers.has(personId)));
+    rooms.convertShare(roomId, { ...conversion, roles }, startedFrom);
     roomInvites.withdrawAllInto(roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
     sendRoomInvitesToEveryPage();
     roomJoinersChanged(...waitedAtItsDoor);
@@ -1938,6 +2024,7 @@ export function startServer(services: HostServices) {
     const before = store.shareOf(conversationId)?.shares;
     const expiresAt = shareExpiresAfterSaving(lasting, before, store.shareLasting(), Date.now());
     const share = rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt });
+    if (!store.shareKeyOf(share.id)) store.setShareKey(share.id, newShareKey());
     if (before && before.visibility !== visibility) showReadersAnew(conversation);
     return share;
   }
@@ -2768,6 +2855,22 @@ export function startServer(services: HostServices) {
       case "join-request.deny":
         joinRequests.deny(message.joinRequestId);
         return sendJoinRequestsToEveryPage();
+      case "browser-reader.let-in": {
+        const answered = (() => {
+          try {
+            return browserReaders.letIn(message.waitingId, message.number) ? { problem: null } : described({ code: "join-number-wrong" });
+          } catch (error) {
+            return problemFieldsOf(error, errorMessage(error));
+          }
+        })();
+        return reply({ type: "browser-reader.answered", requestId: message.requestId, ...answered });
+      }
+      case "browser-reader.deny":
+        return browserReaders.deny(message.waitingId);
+      case "share.browser-link": {
+        const shareKey = store.findRoom(message.roomId)?.shares ? store.shareKeyOf(message.roomId) : undefined;
+        return reply({ type: "share.browser-link", requestId: message.requestId, link: shareKey && config.publicOrigin ? shareLink(config.publicOrigin, shareKey) : null });
+      }
       case "machine.ask-to-join":
         return void relays
           .askToJoin(message.machineId, (number) => reply({ type: "machine.join-asked", requestId: message.requestId, number }))
@@ -2814,6 +2917,7 @@ export function startServer(services: HostServices) {
       case "room.remove-person":
         rooms.removePerson(message.roomId, message.personId);
         apps.revokeRoomMedia(message.roomId, message.personId);
+        endBrowserReadersOf(message.roomId, message.personId);
         return roomPeopleChanged(message.roomId);
       case "room.invite":
         return void inviteIntoRoom(message).then(
@@ -3077,6 +3181,7 @@ export function startServer(services: HostServices) {
 
   const routesForDevices = refusingPeople({
     "/": webBundle ? (request: Request) => webBundle.servePage(request) : index,
+    "/share/": webBundle ? (request: Request) => webBundle.servePage(request) : index,
     "/join": { POST: join },
     "/join-challenges": { POST: challengeRoomJoin },
     "/join-requests": { POST: openJoinRequest },
@@ -3208,6 +3313,7 @@ export function startServer(services: HostServices) {
       pluginSettings: pluginSettings.all(),
     });
     hub.send(socket, { type: "join-requests.listed", joinRequests: joinRequests.waiting() });
+    hub.send(socket, { type: "browser-readers.waiting", waiting: browserReaders.waiting() });
     hub.send(socket, { type: "rooms.people-here", roomIds: roomPresence.roomsWithPeopleHere() });
     hub.send(socket, { type: "rooms.reading", personId: socket.data.personId, readings: roomReading.readingsOf(socket.data.personId) });
     if (!socket.data.isOwner) hub.send(socket, waitingToJoin(socket.data.personId));
@@ -3237,6 +3343,7 @@ export function startServer(services: HostServices) {
   function upgradeSockets(request: Request, server: Bun.Server<SocketData>) {
     const { pathname } = new URL(request.url);
     if (pathname === "/ws") return upgradeBrowser(request, server, "page");
+    if (pathname === SHARE_SOCKET_PATH) return upgradeShareReader(request, server);
     if (pathname === "/notifications") return upgradeBrowser(request, server, "notifier");
     const onJoinedMachine = joinedMachineRequest(pathname);
     if (onJoinedMachine) return relayToJoinedMachine(request, server, onJoinedMachine);
@@ -3274,40 +3381,62 @@ export function startServer(services: HostServices) {
     open(socket) {
       const relayed = relayedSocketOf(socket);
       if (relayed) return relayedSocketHandler.open(relayed);
-      hub.add(socket);
-      if (socket.data.role === "page") sendSnapshot(socket);
-      else {
-        desktopApp.connected(socket, socket.data.desktopAppCode);
-        hub.send(socket, { type: "waiting.counted", ...conversations.waiting() });
-        hub.send(socket, { type: "running-turns.counted", count: conversations.runningTurnsCount() });
-        if (newerVersion.current && socket.data.deviceId === null) hub.send(socket, { type: "newer-version.found", newerVersion: newerVersion.current });
-      }
-      if (socket.data.deviceId) deviceCameOrLeft(socket.data.deviceId);
-      else if (socket.data.role === "page") hub.send(socket, devicesListed(socket));
+      const pendingReader = pendingReaders.get(socket.data);
+      if (pendingReader) return readerSocketOpened(socket, pendingReader);
+      socketOpened(socket);
     },
     close(socket, code, reason) {
       const relayed = relayedSocketOf(socket);
       if (relayed) return relayedSocketHandler.close(relayed, code, reason);
-      hub.remove(socket);
-      if (socket.data.carriesAgents) rooms.bringerLeft(socket.data.personId);
-      roomPresence.closed(socket.data);
-      desktopApp.disconnected(socket);
-      if (socket.data.deviceId) deviceCameOrLeft(socket.data.deviceId);
-      if (code !== 1000 && code !== 1001) console.log(`browser socket closed: ${code} ${reason}`);
+      const pendingReader = pendingReaders.get(socket.data)?.connection;
+      if (pendingReader) {
+        readerSockets.delete(pendingReader);
+        return browserReaders.closed(pendingReader);
+      }
+      socketClosed(socket, code, reason);
     },
     async message(socket, raw) {
       const relayed = relayedSocketOf(socket);
       if (relayed) return relayedSocketHandler.message(relayed, raw);
-      if (socket.data.role === "notifier") return;
-      try {
-        const sent: unknown = JSON.parse(String(raw));
-        const admitted = socket.data.isOwner ? (sent as ClientMessage) : admittedFromPerson(sent, personInRooms(socket.data.personId));
-        if (admitted) await dispatch(socket, admitted);
-      } catch (error) {
-        hub.send(socket, { type: "error", ...failure(error) });
-      }
+      const pendingReader = pendingReaders.get(socket.data)?.connection;
+      if (pendingReader) return browserReaders.said(pendingReader, String(raw));
+      await socketSaid(socket, raw);
     },
   };
+
+  function socketOpened(socket: BrowserSocket) {
+    hub.add(socket);
+    if (socket.data.role === "page") sendSnapshot(socket);
+    else {
+      desktopApp.connected(socket, socket.data.desktopAppCode);
+      hub.send(socket, { type: "waiting.counted", ...conversations.waiting() });
+      hub.send(socket, { type: "running-turns.counted", count: conversations.runningTurnsCount() });
+      if (newerVersion.current && socket.data.deviceId === null) hub.send(socket, { type: "newer-version.found", newerVersion: newerVersion.current });
+    }
+    if (socket.data.deviceId) deviceCameOrLeft(socket.data.deviceId);
+    else if (socket.data.role === "page") hub.send(socket, devicesListed(socket));
+  }
+
+  function socketClosed(socket: BrowserSocket, code: number, reason: string) {
+    hub.remove(socket);
+    if (socket.data.carriesAgents) rooms.bringerLeft(socket.data.personId);
+    roomPresence.closed(socket.data);
+    desktopApp.disconnected(socket);
+    if (socket.data.deviceId) deviceCameOrLeft(socket.data.deviceId);
+    if (code !== 1000 && code !== 1001) console.log(`browser socket closed: ${code} ${reason}`);
+  }
+
+  async function socketSaid(socket: BrowserSocket, raw: string | Buffer) {
+    if (socket.data.role === "notifier") return;
+    try {
+      const sent: unknown = JSON.parse(String(raw));
+      if (browserReaderSockets.has(socket.data) && !SENT_BY_BROWSER_READERS.has((sent as { type?: unknown })?.type as string)) return;
+      const admitted = socket.data.isOwner ? (sent as ClientMessage) : admittedFromPerson(sent, personInRooms(socket.data.personId));
+      if (admitted) await dispatch(socket, admitted);
+    } catch (error) {
+      hub.send(socket, { type: "error", ...failure(error) });
+    }
+  }
 
   const options = serveOptions({
     hostname: "127.0.0.1",
@@ -3381,8 +3510,12 @@ export function startServer(services: HostServices) {
   }
 
   p2p?.start(serveTunnel, sendDevicesToEveryPage);
+  store.sharesWithoutKeys().forEach((roomId) => store.setShareKey(roomId, newShareKey()));
   endExpiredShares();
-  const endingExpiredShares = setInterval(endExpiredShares, SHARES_LOOKED_AT_EVERY_MS);
+  const endingExpiredShares = setInterval(() => {
+    endExpiredShares();
+    browserReaders.expire();
+  }, SHARES_LOOKED_AT_EVERY_MS);
   /** The page bundle is built once per set of routes, so setting the same routes again rebuilds it from the current source. */
   const rebuildUi = () => {
     if (webBundle) return webBundle.rebuild();

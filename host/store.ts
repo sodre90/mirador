@@ -216,6 +216,12 @@ const schema = `
   CREATE TABLE IF NOT EXISTS room_started_from_readers (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
     PRIMARY KEY (room_id, person_id));
+  CREATE TABLE IF NOT EXISTS share_keys (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, public_key TEXT NOT NULL UNIQUE, private_key TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS browser_readers (
+    room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, reader_key TEXT NOT NULL,
+    person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    PRIMARY KEY (room_id, reader_key));
   CREATE TABLE IF NOT EXISTS joined_room_mutes (
     machine_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE, room_id TEXT NOT NULL, PRIMARY KEY (machine_id, room_id));
   CREATE TABLE IF NOT EXISTS joined_rooms_left (
@@ -1875,6 +1881,45 @@ export class Store {
       this.db.query("INSERT INTO room_people (room_id, person_id, role) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role").run(roomId, personId, role);
       this.deleteRoomJoiner(roomId, personId);
     });
+  }
+
+  /** The share's own key, which its browser link names; the private half signs for it peer to peer. */
+  setShareKey(roomId: string, { publicKey, privateKey }: { publicKey: string; privateKey: string }) {
+    this.db.query("INSERT INTO share_keys (room_id, public_key, private_key) VALUES (?, ?, ?) ON CONFLICT (room_id) DO NOTHING").run(roomId, publicKey, privateKey);
+  }
+
+  shareKeyOf(roomId: string): string | undefined {
+    return (this.db.query("SELECT public_key FROM share_keys WHERE room_id = ?").get(roomId) as { public_key: string } | null)?.public_key;
+  }
+
+  /** The live share a share key names. */
+  shareWithKey(publicKey: string): Room | undefined {
+    const row = this.db.query("SELECT rooms.* FROM rooms JOIN share_keys ON share_keys.room_id = rooms.id WHERE share_keys.public_key = ? AND rooms.shares_conversation_id IS NOT NULL").get(publicKey) as RoomRow | null;
+    return row ? this.toRoom(row) : undefined;
+  }
+
+  /** Shares made before their rooms had keys of their own. */
+  sharesWithoutKeys(): string[] {
+    return (this.db.query("SELECT id FROM rooms WHERE shares_conversation_id IS NOT NULL AND id NOT IN (SELECT room_id FROM share_keys)").all() as { id: string }[]).map(({ id }) => id);
+  }
+
+  forgetShareKey(roomId: string) {
+    this.db.query("DELETE FROM share_keys WHERE room_id = ?").run(roomId);
+  }
+
+  addBrowserReader(roomId: string, readerKey: string, personId: string, deviceId: string) {
+    this.db.query("INSERT INTO browser_readers (room_id, reader_key, person_id, device_id) VALUES (?, ?, ?, ?)").run(roomId, readerKey, personId, deviceId);
+  }
+
+  browserReader(roomId: string, readerKey: string): { personId: string; deviceId: string } | undefined {
+    return (this.db.query("SELECT person_id AS personId, device_id AS deviceId FROM browser_readers WHERE room_id = ? AND reader_key = ?").get(roomId, readerKey) as { personId: string; deviceId: string } | null) ?? undefined;
+  }
+
+  /** Forgets the browsers that read the room's share, all of them or one person's, and gives each as its person on its device. */
+  removeBrowserReaders(roomId: string, personId?: string): { personId: string; deviceId: string }[] {
+    const removing = "DELETE FROM browser_readers WHERE room_id = ?";
+    const removed = " RETURNING person_id AS personId, device_id AS deviceId";
+    return (personId === undefined ? this.db.query(removing + removed).all(roomId) : this.db.query(`${removing} AND person_id = ?${removed}`).all(roomId, personId)) as { personId: string; deviceId: string }[];
   }
 
   /** Takes the person out of the room with their picks on its questions, their read mark and their mute there. */

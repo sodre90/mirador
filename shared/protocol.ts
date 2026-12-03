@@ -55,6 +55,7 @@ import type {
   ExternalSession,
   HarnessId,
   FoundAddress,
+  BrowserReaderWaiting,
   JoinRequest,
   ListedDevice,
   Machine,
@@ -505,6 +506,11 @@ export type ClientMessage =
   /** number is what the approver typed: the number the device asking shows. */
   | { type: "join-request.approve"; requestId: string; joinRequestId: string; number: string }
   | { type: "join-request.deny"; joinRequestId: string }
+  /** number is what the owner typed: the number the browser asking to read a share shows. */
+  | { type: "browser-reader.let-in"; requestId: string; waitingId: string; number: string }
+  | { type: "browser-reader.deny"; waitingId: string }
+  /** The link a browser reads the share at; answered with "share.browser-link". */
+  | { type: "share.browser-link"; requestId: string; roomId: string }
   /** Saved to config.json for the host's next start; null takes the address out. */
   | { type: "settings.set-public-address"; requestId: string; address: PublicAddress | null }
   | { type: "settings.set-network"; requestId: string; on: boolean }
@@ -1103,6 +1109,12 @@ export type ServerMessage =
   | { type: "join-requests.listed"; joinRequests: JoinRequest[] }
   /** problem says why it was not approved, e.g. a wrong number, which denies it. */
   | { type: "join-request.answered"; requestId: string; problem: string | null; problemAbout?: HostProblem }
+  /** Browsers waiting for the owner to type the number each shows, to read a share. */
+  | { type: "browser-readers.waiting"; waiting: BrowserReaderWaiting[] }
+  /** problem says why it was not let in, e.g. a wrong number, which turns it away. */
+  | { type: "browser-reader.answered"; requestId: string; problem: string | null; problemAbout?: HostProblem }
+  /** null when this Mirador has no public address for browsers to read at. */
+  | { type: "share.browser-link"; requestId: string; link: string | null }
   | { type: "settings.saved"; requestId: string; problem: string | null; problemAbout?: HostProblem }
   | { type: "settings.exported"; requestId: string; text: string | null; problem: string | null; problemAbout?: HostProblem }
   | { type: "settings.export-saved"; requestId: string; path: string | null; problem: string | null; problemAbout?: HostProblem; alreadyThere?: boolean }

@@ -20,6 +20,8 @@ import { connection, type ConnectionStatus } from "./connection.ts";
 import { useClosesAsDialog } from "./desktop-close.ts";
 import { JoinMachine } from "./Devices.tsx";
 import { JoinRequestPrompts } from "./JoinRequests.tsx";
+import { readsAShare } from "./share-reader.ts";
+import { ShareReaderGate, useOpensTheShareRead, useReaderPhase } from "./ShareReaderGate.tsx";
 import { KeptCanvases } from "./KeptCanvases.tsx";
 import { KnownConversations } from "./known-conversations.ts";
 import { FileToOpenPrompt } from "./FileToOpenPrompt.tsx";
@@ -480,6 +482,8 @@ export function App() {
   const shownMachine = railShown ? machines.shown : null;
   const waitingHere = state.conversations.flatMap(({ waitingFor }) => (waitingFor ? [waitingFor] : []));
   const status = useConnectionStatus();
+  const readerPhase = useReaderPhase();
+  useOpensTheShareRead(state.rooms, state.selectedRoomId, dispatch);
   const conversationLayouts = useConversationLayouts();
   const conversationIds = state.conversations.map(({ id }) => id).join(" ");
   const roomIds = state.rooms.map(({ id }) => id).join(" ");
@@ -813,6 +817,7 @@ export function App() {
     tellTheRailThePlace(hash);
   }, [state.selectedConversationId, state.selectedRoomId, state.selectedJoinedRoom, state.conversationsPicked, state.overlay, machines.shownId]);
 
+  if (readsAShare && readerPhase.at !== "reading") return <ShareReaderGate phase={readerPhase} />;
   if (status === "unauthorized") return <JoinMachine />;
   if (!knowsWhoSignedIn(state))
     return (
@@ -1132,7 +1137,7 @@ export function App() {
       {showsMachinesHere() && state.machines.length > 0 && <LinkFromMachinePrompt ownOrigins={[state.canvasAssetsOrigin, state.agentsCanvasAssetsOrigin]} />}
       <HintLayer />
       {conversation && open && <SelectionActions conversationId={conversation.id} onAsk={(text) => askInSideChat(conversation.id, text)} />}
-      <JoinRequestPrompts joinRequests={state.joinRequests} />
+      <JoinRequestPrompts joinRequests={state.joinRequests} browserReaders={state.browserReadersWaiting} rooms={state.rooms} />
       <FileToOpenPrompt fileToOpen={state.fileToOpen} dispatch={dispatch} />
       <WorktreeDeletePrompt worktreeToDelete={state.worktreeToDelete} dispatch={dispatch} />
       <WorkspaceDeletePrompt workspaceToDelete={state.workspaceToDelete} dispatch={dispatch} />

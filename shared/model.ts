@@ -127,6 +127,17 @@ export interface JoinRequest {
   expiresAt: number;
 }
 
+/** A browser that asks to read a share, waiting for the owner to type the number it shows. */
+export interface BrowserReaderWaiting {
+  id: string;
+  /** The share's room. */
+  roomId: string;
+  /** What its reader calls themselves. */
+  name: string;
+  fromAddress: string;
+  expiresAt: number;
+}
+
 /** Someone who writes in conversations. The owner of the machine is the first; their name is empty until they give one. */
 export interface Person {
   id: string;

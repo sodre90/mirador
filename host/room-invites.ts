@@ -72,7 +72,7 @@ function presentedName(presented: unknown) {
  * Of a name a person presented, the one they may go by beside names `taken` already: none where the name rules refuse it
  * or it reads as Mirador's own words, and none, with the name it clashes as, where it reads as one taken.
  */
-function checkedName(presented: unknown, taken: string[]): { name: string; nameClash?: string } {
+export function checkedName(presented: unknown, taken: string[]): { name: string; nameClash?: string } {
   const named = presentedName(presented);
   if (readsAsMiradorsWords(named)) return { name: "" };
   return nameTaken(named, taken) ? { name: "", nameClash: named } : { name: named };

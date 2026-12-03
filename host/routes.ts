@@ -13,6 +13,7 @@ export type RouteHandlers<Routes extends Record<string, RouteMethods>> = {
 /** All the network listener serves: what pages of other devices use. */
 export const DEVICE_ROUTES = {
   "/": "any",
+  "/share/": "any",
   "/join": ["POST"],
   "/join-challenges": ["POST"],
   "/join-requests": ["POST"],
@@ -72,6 +73,7 @@ type Route = keyof typeof DEVICE_ROUTES | keyof typeof THIS_MACHINE_ROUTES;
 /** A person other than the owner reaches the page itself over HTTP, what anyone reaches before signing in, and read-only app routes checked per room; every other route is the owner's. */
 export const OPEN_TO_PEOPLE: ReadonlySet<string> = new Set<Route>([
   "/",
+  "/share/",
   "/join",
   "/join-challenges",
   "/join-requests",

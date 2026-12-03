@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { typedNumber } from "../shared/join-requests.ts";
-import type { JoinRequest } from "../shared/model.ts";
+import type { BrowserReaderWaiting, JoinRequest } from "../shared/model.ts";
+import type { Room } from "../shared/rooms.ts";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
 
@@ -61,14 +62,57 @@ function JoinRequestPrompt({ request }: { request: JoinRequest }) {
   );
 }
 
-/** On every page of this host, so whoever asked to join can be let in from whichever screen is at hand. */
-export function JoinRequestPrompts({ joinRequests }: { joinRequests: JoinRequest[] }) {
-  if (joinRequests.length === 0) return null;
+/**
+ * On every page of this host, so whoever asked to join can be let in from whichever screen is at hand; and the browsers
+ * asking to read a share beside them.
+ */
+export function JoinRequestPrompts({ joinRequests, browserReaders, rooms }: { joinRequests: JoinRequest[]; browserReaders: BrowserReaderWaiting[]; rooms: Room[] }) {
+  if (joinRequests.length === 0 && browserReaders.length === 0) return null;
   return (
     <div className="join-requests">
       {joinRequests.map((request) => (
         <JoinRequestPrompt key={request.id} request={request} />
       ))}
+      {browserReaders.map((waiting) => (
+        <BrowserReaderPrompt key={waiting.id} waiting={waiting} share={rooms.find(({ id }) => id === waiting.roomId)?.name ?? ""} />
+      ))}
     </div>
+  );
+}
+
+const asking = t.shares.browserAsks;
+
+function BrowserReaderPrompt({ waiting, share }: { waiting: BrowserReaderWaiting; share: string }) {
+  const [number, setNumber] = useState("");
+  const [answering, setAnswering] = useState(false);
+  if (useExpired(waiting.expiresAt)) return null;
+
+  const letIn = (event: FormEvent) => {
+    event.preventDefault();
+    setAnswering(connection.send({ type: "browser-reader.let-in", requestId: crypto.randomUUID(), waitingId: waiting.id, number }));
+  };
+
+  return (
+    <section className="join-request browser-reader-request" role="alertdialog" aria-label={asking.label(waiting.name)}>
+      <h2>{asking.title(waiting.name, share)}</h2>
+      <p>{asking.from(waiting.fromAddress)}</p>
+      <form onSubmit={letIn}>
+        <input
+          aria-label={asking.number}
+          value={number}
+          onChange={(event) => setNumber(event.target.value)}
+          placeholder="123 456"
+          inputMode="numeric"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <button type="submit" className="primary" disabled={answering || typedNumber(number).length !== NUMBER_LENGTH}>
+          {asking.letIn}
+        </button>
+        <button type="button" disabled={answering} onClick={() => setAnswering(connection.send({ type: "browser-reader.deny", waitingId: waiting.id }))}>
+          {asking.turnAway}
+        </button>
+      </form>
+    </section>
   );
 }

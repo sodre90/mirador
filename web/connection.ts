@@ -1,5 +1,7 @@
 import { sentByPeople } from "../shared/person-messages.ts";
+import type { HostSaysToReader } from "../shared/browser-readers.ts";
 import { OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
+import { readsAShare, shareReader } from "./share-reader.ts";
 
 /** `out-of-rooms`: the host took the person this page signed in as out of their last room there, and with it every way back in. */
 export type ConnectionStatus = "connecting" | "open" | "unauthorized" | "reconnecting" | "out-of-rooms";
@@ -50,19 +52,30 @@ export class Connection {
       opened = true;
       this.restarting = false;
       this.retryDelay = 500;
-      this.setStatus("open");
+      if (readsAShare) void shareReader.begin(socket);
+      else this.setStatus("open");
     };
     socket.onmessage = (event) => {
-      this.dispatchMessage(JSON.parse(String(event.data)) as ServerMessage);
+      const said: unknown = JSON.parse(String(event.data));
+      if (readsAShare && !shareReader.reads) return this.heardAsReader(said as HostSaysToReader);
+      this.dispatchMessage(said as ServerMessage);
     };
     socket.onclose = async ({ code }) => {
+      if (code === OUT_OF_ROOMS_CLOSE_CODE && readsAShare) shareReader.ended();
       if (code === OUT_OF_ROOMS_CLOSE_CODE) return this.setStatus("out-of-rooms");
-      if (!opened && (await this.isUnauthorized())) return this.setStatus("unauthorized");
+      if (readsAShare && shareReader.refused) return;
+      if (!opened && !readsAShare && (await this.isUnauthorized())) return this.setStatus("unauthorized");
       this.setStatus("reconnecting");
       const delay = this.restarting ? RESTART_RETRY_DELAY_MS : this.retryDelay;
       setTimeout(() => this.openSocket(), delay);
       if (!this.restarting) this.retryDelay = Math.min(this.retryDelay * 2, MAX_RETRY_DELAY_MS);
     };
+  }
+
+  /** Before it reads, a browser reading a share hears what the share socket says; once it reads, the page is open. */
+  private heardAsReader(said: HostSaysToReader) {
+    shareReader.heard(said);
+    if (shareReader.reads) this.setStatus("open");
   }
 
   /** Sends at once, or as soon as the host's snapshot comes, so that what the user does while the page connects or reconnects counts. */

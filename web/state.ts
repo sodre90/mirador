@@ -1,7 +1,7 @@
 import type { EditorState } from "../shared/editors.ts";
 import { DEFAULT_SHARE_LASTING, type ShareLasting } from "../shared/shares.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isBroughtConversation, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
-import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
+import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, BrowserReaderWaiting, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES, type ReminderMode } from "../shared/reminders.ts";
 import type { ReminderUndo } from "./reminders.ts";
 import type { PushRelaySetting } from "../shared/push.ts";
@@ -249,6 +249,7 @@ export interface AppState {
   hiddenMachines: MachineSeen[];
   /** Devices asking to join this host, for this page to approve. */
   joinRequests: JoinRequest[];
+  browserReadersWaiting: BrowserReaderWaiting[];
   /** The devices that joined this host, who is connected now, and how other devices reach it. */
   devices: DevicesListed | null;
   homeDir: string;
@@ -404,6 +405,7 @@ export const initialState: AppState = {
   machineStatuses: [],
   hiddenMachines: [],
   joinRequests: [],
+  browserReadersWaiting: [],
   devices: null,
   homeDir: "",
   selectedConversationId: null,
@@ -949,10 +951,15 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "conversation.rewind-failed":
       return state;
     case "join-request.answered":
+    case "browser-reader.answered":
     case "machine.added":
       return message.problem ? withNotice(state, describedText(message.problem, message.problemAbout)) : state;
     case "join-requests.listed":
       return { ...state, joinRequests: message.joinRequests };
+    case "browser-readers.waiting":
+      return { ...state, browserReadersWaiting: message.waiting };
+    case "share.browser-link":
+      return state;
     case "devices.listed":
       return { ...state, devices: message };
     case "machines.changed":

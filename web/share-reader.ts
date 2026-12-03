@@ -1,0 +1,153 @@
+import {
+  browserPairingNumber,
+  newReaderKey,
+  originBinding,
+  readerKeyText,
+  readerStatement,
+  SHARE_PAGE_PATH,
+  shareKeyInFragment,
+  signReaderStatement,
+  type HostSaysToReader,
+  type ReaderRefusal,
+  type ReaderSays,
+} from "../shared/browser-readers.ts";
+import { commitmentTo, newNonce } from "../shared/join-requests.ts";
+
+/** The page Mirador serves at its public address for people without Mirador to read a share at. */
+export const readsAShare = globalThis.location?.pathname === SHARE_PAGE_PATH;
+
+/**
+ * `naming`: new to the share, the browser asks its reader's name before it asks to read. `waiting`: the owner is to type
+ * the number it shows. `ended`: it read, until the share stopped or the owner stopped it reading. `no-link`: the page
+ * was opened without a share's link.
+ */
+export type ReaderPhase =
+  | { at: "connecting" }
+  | { at: "naming" }
+  | { at: "asking" }
+  | { at: "waiting"; number: string }
+  | { at: "reading" }
+  | { at: "refused"; why: ReaderRefusal }
+  | { at: "ended" }
+  | { at: "no-link" };
+
+const KEY_DATABASE = "mirador-share-reader";
+const KEY_STORE = "keys";
+const READER_KEY = "reader";
+const SHARE_KEY_SAVED = "mirador-share-key";
+
+function keyDatabase() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const opening = indexedDB.open(KEY_DATABASE, 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore(KEY_STORE);
+    opening.onsuccess = () => resolve(opening.result);
+    opening.onerror = () => reject(opening.error);
+  });
+}
+
+const done = <T>(request: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+/** This browser's own key, made the first time and kept, its private half unreadable by any page. */
+async function readerKeys(): Promise<CryptoKeyPair> {
+  const database = await keyDatabase();
+  const kept = (await done(database.transaction(KEY_STORE).objectStore(KEY_STORE).get(READER_KEY))) as CryptoKeyPair | undefined;
+  if (kept) return kept;
+  const made = await newReaderKey();
+  await done(database.transaction(KEY_STORE, "readwrite").objectStore(KEY_STORE).put(made, READER_KEY));
+  return made;
+}
+
+/** The link's share, kept for when the page has moved on from its fragment or is opened again. */
+function linkedShareKey() {
+  const inLink = shareKeyInFragment(location.hash);
+  if (inLink) localStorage.setItem(SHARE_KEY_SAVED, inLink);
+  return inLink ?? shareKeyInFragment(`#k=${localStorage.getItem(SHARE_KEY_SAVED) ?? ""}`);
+}
+
+/**
+ * The browser's side of the share socket before it reads: it names the share and its key, signs the host's challenge,
+ * and, new to the share, pairs by the number it shows; then the host's own messages follow.
+ */
+class ShareReader {
+  phase: ReaderPhase = { at: "connecting" };
+  /** Whether what the host says now is Mirador's own protocol. */
+  reads = false;
+  private readonly shareKey = readsAShare ? linkedShareKey() : null;
+  private readonly listeners = new Set<() => void>();
+  private socket: WebSocket | null = null;
+  private keys: CryptoKeyPair | null = null;
+  private readerKey = "";
+  private nonce = "";
+
+  constructor() {
+    if (readsAShare && !this.shareKey) this.phase = { at: "no-link" };
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  current = () => this.phase;
+
+  async begin(socket: WebSocket) {
+    this.socket = socket;
+    this.reads = false;
+    if (!this.shareKey) return socket.close();
+    this.keys ??= await readerKeys();
+    this.readerKey ||= await readerKeyText(this.keys.publicKey);
+    this.say({ reader: { share: this.shareKey, key: this.readerKey } });
+  }
+
+  /** Takes the turn to reading at once, so the host's messages after it are Mirador's own. */
+  heard(said: HostSaysToReader) {
+    if ("reading" in said) {
+      this.reads = true;
+      return this.moveTo({ at: "reading" });
+    }
+    if ("refused" in said) return this.moveTo({ at: "refused", why: said.refused });
+    if ("pair" in said) return this.moveTo({ at: "naming" });
+    if ("challenge" in said) return void this.sign(said.challenge);
+    if ("hostNonce" in said) return void this.reveal(said.hostNonce);
+  }
+
+  askToRead(name: string) {
+    this.nonce = newNonce();
+    this.moveTo({ at: "asking" });
+    void commitmentTo(this.nonce).then((commitment) => this.say({ pair: { name, commitment } }));
+  }
+
+  ended() {
+    this.reads = false;
+    this.moveTo({ at: "ended" });
+  }
+
+  get refused() {
+    return this.phase.at === "refused" || this.phase.at === "ended" || this.phase.at === "no-link";
+  }
+
+  private async sign(challenge: string) {
+    const statement = readerStatement(this.shareKey!, originBinding(location.origin), challenge);
+    this.say({ signature: await signReaderStatement(this.keys!.privateKey, statement) });
+  }
+
+  private async reveal(hostNonce: string) {
+    this.say({ nonce: this.nonce });
+    this.moveTo({ at: "waiting", number: await browserPairingNumber(this.shareKey!, this.readerKey, this.nonce, hostNonce) });
+  }
+
+  private say(said: ReaderSays) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(said));
+  }
+
+  private moveTo(phase: ReaderPhase) {
+    this.phase = phase;
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
+export const shareReader = new ShareReader();
