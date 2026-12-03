@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,6 +57,15 @@ describe("resolveModelPreference version compatibility", () => {
 });
 
 describe("getAvailableModels with unlisted settings.model", () => {
+  // The adapter prefers ANTHROPIC_MODEL over any settings, and Claude Code sets it in its agents' shells, where these tests run too
+  const inheritedModel = process.env.ANTHROPIC_MODEL;
+  beforeAll(() => {
+    delete process.env.ANTHROPIC_MODEL;
+  });
+  afterAll(() => {
+    if (inheritedModel !== undefined) process.env.ANTHROPIC_MODEL = inheritedModel;
+  });
+
   type GetAvailableModels = (
     query: { setModel(model: string): Promise<void> },
     models: typeof OLD_OPUS_PICKER,
