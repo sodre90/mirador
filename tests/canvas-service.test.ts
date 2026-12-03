@@ -186,6 +186,60 @@ describe("CanvasService", () => {
     expect(nextMessages).toEqual([]);
   });
 
+  test("a question whose tool call the agent ends while it waits is taken back, so nothing still needs the user", async () => {
+    const { store, canvas, ask, questionsChanged } = setUp();
+    const item = ask();
+    const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
+    canvas.toolCallFinished("c1", "toolu_1");
+    expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("cancelled");
+    expect(questionsChanged).toEqual(["c1", "c1"]);
+    await expect(answer).rejects.toThrow("withdrew");
+    expect(() => canvas.answer(item.id, { label: "Red" })).toThrow();
+  });
+
+  test("a question whose wait was cut off is taken back once the agent reports its tool call ended", async () => {
+    const { store, canvas, ask } = setUp();
+    const item = ask();
+    const streamClosed = new AbortController();
+    const answer = canvas.waitForAnswerDuringTurn(item, streamClosed.signal, null, "toolu_1");
+    streamClosed.abort(new Error("connection closed"));
+    await expect(answer).rejects.toThrow("connection closed");
+    expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("waiting");
+    canvas.toolCallFinished("c1", "toolu_1");
+    expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("cancelled");
+  });
+
+  test("a tool call that ends after it gave the answer leaves the question answered", async () => {
+    const { store, canvas, ask } = setUp();
+    const item = ask();
+    const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
+    canvas.answer(item.id, { label: "Blue" });
+    expect(await answer).toEqual({ label: "Blue" });
+    canvas.toolCallFinished("c1", "toolu_1");
+    expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("answered");
+  });
+
+  test("a tool call that ends after its turn did leaves the question open for an answer as the next message", async () => {
+    const { store, canvas, nextMessages, ask } = setUp();
+    const item = ask();
+    const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
+    canvas.turnEnded("c1");
+    expect(await answer).toBe("turn-ended");
+    canvas.toolCallFinished("c1", "toolu_1");
+    expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("waiting");
+    canvas.answer(item.id, { label: "Red" });
+    expect(nextMessages).toEqual(['My answer to your question "Color?": Red']);
+  });
+
+  test("a tool call of the same id ending in another conversation leaves the question waiting for its answer", async () => {
+    const { canvas, ask } = setUp();
+    const item = ask();
+    const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
+    canvas.toolCallFinished("c2", "toolu_1");
+    canvas.answer(item.id, { label: "Blue" });
+    expect(await answer).toEqual({ label: "Blue" });
+  });
+
   test("an install question installs the offered plugin only on Install, discards it otherwise, own words too, then tells the agent what came of it", async () => {
     const { canvas, nextMessages } = setUp();
     const settled: [string, boolean][] = [];
