@@ -41,12 +41,14 @@ export const handoverBrief = (conversation: string) =>
     `</${HANDOVER_TAG}>`,
   ].join("\n");
 
+export const isHandoverBrief = (text: string) => text.startsWith(`<${HANDOVER_TAG}>`);
+
 /**
  * The user's own words of a message, without the brief that went ahead of them: an agent that replays its session, as
  * a fork of it does, sends the brief back as the user's words, in the same chunk as them or in one of its own.
  */
 export function withoutHandoverBrief(text: string) {
-  if (!text.startsWith(`<${HANDOVER_TAG}>`)) return text;
+  if (!isHandoverBrief(text)) return text;
   const briefEnd = text.indexOf(`</${HANDOVER_TAG}>`);
   return briefEnd === -1 ? "" : text.slice(briefEnd + `</${HANDOVER_TAG}>`.length).trimStart();
 }

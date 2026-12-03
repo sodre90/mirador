@@ -84,7 +84,7 @@ import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type TurnOutcome } from "../shared/system-notifications.ts";
-import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, staysOnItsAgent } from "../shared/agent-moves.ts";
+import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent } from "../shared/agent-moves.ts";
 import { hasBegun, sessionHasRecord, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
 import { antigravityQuotaNoticeIn, isUsageLimitError, usageLimitMessage, usageLimitReplyIn, usageLimitResetIn, type UsageLimitWords } from "../shared/usage-limit.ts";
@@ -93,7 +93,7 @@ import { awaitingDelivery, USER_COMMAND_EVENT_TYPES, userCommandsIn, withCommand
 import { withCanvasNotes, type CanvasNote } from "./canvas/notes.ts";
 import { NO_CANVAS_PLUGINS, type CanvasPluginGuidance } from "./canvas/guidance.ts";
 import { forkPointThrough, forkTitle, shownSessionTitle, withoutForkMarks } from "../shared/forks.ts";
-import { askedOutsideQuotes, conversationAsText, fileChangingModeOf, keepsModeThroughTurn, sideChatAccessIsAChoice, sideChatAccessNote, sideChatAccessOf, sideChatBrief, sideChatMayChangeFiles, sideChatModeOf } from "../shared/side-chats.ts";
+import { askedOutsideQuotes, conversationAsText, fileChangingModeOf, isSideChatBrief, keepsModeThroughTurn, sideChatAccessIsAChoice, sideChatAccessNote, sideChatAccessOf, sideChatBrief, sideChatMayChangeFiles, sideChatModeOf } from "../shared/side-chats.ts";
 import { endsTurn, joinedRunningTurn, lastAgentMessageId, pendingReverts, REVERT_EVENT_TYPES, rewindPointBefore, turnTitle, turnsFrom, whyNoRewindTo, withRevertNotes, type Revert } from "../shared/reverts.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import { returnedSteerSeqs } from "../shared/steered-messages.ts";
@@ -169,6 +169,8 @@ const SEARCHED_SESSIONS = 50;
 const TITLE_LENGTH = 60;
 /** The text's first line, short enough for the sidebar; empty when the text is blank. */
 const titleFrom = (text: string) => cutWithEllipsis(text.trim().split("\n")[0] ?? "", TITLE_LENGTH - 1, TITLE_LENGTH);
+/** pi names a fresh session after its first prompt, which after a move, or in a side chat, begins with Mirador's brief. */
+const isNamedAfterMiradorsBrief = (title: string) => isHandoverBrief(title) || isSideChatBrief(title);
 const CONTINUE_AFTER_INTERRUPTION = "Continue where you left off.";
 const NO_FILES_KEPT: HostProblem = { code: "no-files-kept" };
 const FILES_NO_LONGER_KEPT: HostProblem = { code: "files-no-longer-kept", turns: SNAPSHOTS_KEPT };
@@ -4577,7 +4579,7 @@ export class ConversationService {
         this.save({ ...conversation, configOptions });
       }
     }
-    if (update.sessionUpdate === "session_info_update" && update.title && !this.get(conversationId).titleSetByUser) {
+    if (update.sessionUpdate === "session_info_update" && update.title && !isNamedAfterMiradorsBrief(update.title) && !this.get(conversationId).titleSetByUser) {
       this.save({ ...this.get(conversationId), title: shownSessionTitle(this.get(conversationId).title, update.title) });
     }
     const outsideTurn = this.runtimes.get(conversationId)?.outsideTurn;

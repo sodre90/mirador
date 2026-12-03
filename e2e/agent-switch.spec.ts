@@ -70,6 +70,8 @@ test("a begun conversation moves to another agent, whose first message carries t
   await expect(page.locator(".message.agent:visible").last()).toContainText("Echo: remember the word heliotrope");
   await waitForTurnToEnd(page);
   const handovers = () => model.userMessagesInContext().filter((text) => text.includes("<mirador-handover>"));
+  const title = page.locator(".sidebar li.selected .conversation-title");
+  await expect(title).toHaveText("remember the word heliotrope");
 
   await test.step("pi's profile moves it to pi, which the timeline says gets the conversation as text", async () => {
     await (await profile()).selectOption({ label: "Pebble · pi" });
@@ -85,10 +87,15 @@ test("a begun conversation moves to another agent, whose first message carries t
     await expect(page.locator(".timeline:visible .message.user").last()).toHaveText("which word was it");
   });
 
+  await test.step("the conversation keeps its title, rather than the one pi gives its session after the brief", async () => {
+    await expect(title).toHaveText("remember the word heliotrope");
+  });
+
   await test.step("the next message goes without it", async () => {
     await sendMessage(page, "thanks");
     await waitForTurnToEnd(page);
     expect(model.userMessagesInContext().at(-1)).toContain("thanks");
     expect(handovers()).toHaveLength(1);
+    await expect(title).toHaveText("remember the word heliotrope");
   });
 });

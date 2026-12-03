@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, staysOnItsAgent, withoutHandoverBrief } from "../shared/agent-moves.ts";
+import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, withoutHandoverBrief } from "../shared/agent-moves.ts";
 import { sessionHasRecord } from "../shared/conversation-begun.ts";
 import { forkPointThrough } from "../shared/forks.ts";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
@@ -69,6 +69,12 @@ describe("the brief", () => {
 
   test("holds the conversation", () => {
     expect(brief).toContain("<conversation>\nUser: plan the parser\n</conversation>");
+  });
+
+  test("is told apart from the user's words by how it begins, as pi's session name cut from it still is", () => {
+    const piSessionName = Array.from(brief.replace(/\s+/gu, " ")).slice(0, 80).join("");
+    expect(isHandoverBrief(piSessionName)).toBe(true);
+    expect(isHandoverBrief("plan the parser")).toBe(false);
   });
 
   test("comes off the user's words of a message, and leaves any other message as it is", () => {
