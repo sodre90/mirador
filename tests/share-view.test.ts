@@ -223,6 +223,19 @@ describe("sharing a conversation", () => {
     expect(view(live(reply(1, "Hi.\n")), reader)).toEqual([]);
   });
 
+  test("stopped, lets go of the conversation for readers who stay in another room, who hear of it again when it is shared anew", () => {
+    const { store, view, reader, room } = aShare();
+    view({ type: "room.upserted", room }, reader);
+    view(history([]), reader);
+    store.deleteRoom(SHARE);
+    expect(view({ type: "room.deleted", roomId: SHARE }, reader)).toContainEqual({ type: "conversation.deleted", conversationId: STAND_IN });
+    expect(view({ type: "conversation.deleted", conversationId: conversation.id }, reader)).toEqual([]);
+    const again = roomsOn(store).share(conversation.id, "Fix app.ts", { visibility: "steps", expiresAt: null });
+    store.setRoomPersonRole(again.id, "reader", "guest");
+    const news = view({ type: "room.upserted", room: store.findRoom(again.id)! }, reader);
+    expect(news.find((message) => message.type === "conversation.upserted")).toMatchObject({ conversation: { id: sharedConversationStandIn(again.id) } });
+  });
+
   test("tells the agents of the room it becomes of the conversation as its readers read it", () => {
     const events = [stored(1, { type: "user-message", text: `Fix ${WORKSPACE}/app.ts` } as ConversationEvent), step(2), reply(3, `Done, the key was ${SECRET}.\n`)];
     const [replies, steps] = (["replies", "steps"] as const).map((visibility) => sharedConversationText(events, visibility, scrubbing()));

@@ -438,23 +438,29 @@ export function personView(
     return stream;
   };
 
-  /** The page is told of a conversation it may read, under its stand-in; one it was told of and may read no longer, of the agent's past ones or after a change of role, goes, and so does following it. */
-  const watchedConversationsNews = (room: Room, socket: SocketData, conversations: Conversation[]): ServerMessage[] => {
-    const readable = watchedIn(room, socket.personId);
-    const gone = [...socket.agentConversationsShown].filter(([conversationId, shown]) => shown.roomId === room.id && !readable.has(conversationId));
+  /** Conversations of a room the page was told of and may read no longer go, and so does following them. */
+  const conversationsLetGo = (socket: SocketData, roomId: string, readable: ReadonlyMap<string, string> = new Map()): ServerMessage[] => {
+    const gone = [...socket.agentConversationsShown].filter(([conversationId, shown]) => shown.roomId === roomId && !readable.has(conversationId));
     gone.forEach(([conversationId]) => {
       socket.agentConversationsShown.delete(conversationId);
       socket.subscriptions.delete(conversationId);
       socket.lowDataSubscriptions.delete(conversationId);
       socket.sharedStreams.delete(conversationId);
     });
+    return gone.map(([, { standIn }]) => ({ type: "conversation.deleted", conversationId: standIn }));
+  };
+
+  /** The page is told of a conversation it may read, under its stand-in; one it was told of and may read no longer, of the agent's past ones or after a change of role, goes, and so does following it. */
+  const watchedConversationsNews = (room: Room, socket: SocketData, conversations: Conversation[]): ServerMessage[] => {
+    const readable = watchedIn(room, socket.personId);
+    const gone = conversationsLetGo(socket, room.id, readable);
     const added = conversations.flatMap((conversation) => {
       const standIn = readable.get(conversation.id);
       if (standIn === undefined || socket.agentConversationsShown.has(conversation.id)) return [];
       socket.agentConversationsShown.set(conversation.id, { standIn, roomId: room.id });
       return [{ type: "conversation.upserted", conversation: conversationSeenIn(room, conversation, standIn) } satisfies ServerMessage];
     });
-    return [...gone.map(([, { standIn }]): ServerMessage => ({ type: "conversation.deleted", conversationId: standIn })), ...added];
+    return [...gone, ...added];
   };
 
   const agentConversationsOf = (room: Room) =>
@@ -663,7 +669,12 @@ export function personView(
     },
     "room.created": HIDDEN,
     "room.upserted": ({ room }, socket) => roomNewsFor(room, socket),
-    "room.deleted": (message, socket) => shownIf(socket.roomsShown.delete(message.roomId), message),
+    "room.deleted": (message, socket) => {
+      const conversationsGone = conversationsLetGo(socket, message.roomId);
+      socket.roomSubscriptions.delete(message.roomId);
+      socket.roomTabSubscriptions.delete(message.roomId);
+      return [...conversationsGone, ...shownIf(socket.roomsShown.delete(message.roomId), message)];
+    },
     "room.invited": HIDDEN,
     "room-invites.listed": HIDDEN,
     "room-joiners.listed": HIDDEN,

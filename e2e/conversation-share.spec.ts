@@ -203,4 +203,24 @@ test("the owner shares a conversation with a person, who reads it live from thei
     expect(seed).not.toContain(owners.projectDir);
     expect(seed).not.toContain("(tool:");
   });
+
+  await test.step("shared again, stopped and shared once more while the reader stays in the room it became, the conversation reaches them each time", async () => {
+    const shareWithEve = async () => {
+      await shareButton(page).click();
+      await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: /^Invite to / });
+      const invite = await copiedInvite(dialog);
+      await dialog.getByRole("button", { name: "Done" }).click();
+      await joinRoom(eve, invite);
+      await expect(evesView.locator(".shared-conversation .message.agent").first()).toHaveText("Hello, reader.");
+    };
+    await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, reader." }).click();
+    await shareWithEve();
+    await shareButton(page).click();
+    const share = page.getByRole("dialog", { name: "Share this conversation" });
+    await share.getByRole("button", { name: "Stop sharing" }).click();
+    await share.locator(".share-stop-confirm").click();
+    await expect(share).toBeHidden();
+    await shareWithEve();
+  });
 });
