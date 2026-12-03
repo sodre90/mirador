@@ -651,11 +651,21 @@ export function canvasImportMap(assetsOrigin: string) {
   };
 }
 
+/** In CSP, a URL with a path matches subpaths only when it ends in `/`; an origin alone already matches every path. */
+function cspSourcePrefix(source: string) {
+  if (!source.includes("://") || source.endsWith("/")) return source;
+  try {
+    return new URL(source).pathname !== "/" ? `${source}/` : source;
+  } catch {
+    return source;
+  }
+}
+
 export function canvasContentSecurityPolicy(assetsOrigins: string[], scriptSources = assetsOrigins, { imagesFromOtherSites = false }: CanvasPagePolicy = {}) {
   const appMedia = assetsOrigins.map((origin) => `${origin}${APP_MEDIA_PATH}`).join(" ");
   return [
     "default-src 'none'",
-    `script-src 'unsafe-inline' 'unsafe-eval' blob: ${scriptSources.join(" ")}`,
+    `script-src 'unsafe-inline' 'unsafe-eval' blob: ${scriptSources.map(cspSourcePrefix).join(" ")}`,
     "style-src 'unsafe-inline'",
     `img-src data: blob: ${appMedia}${imagesFromOtherSites ? " https: http:" : ""}`,
     "font-src data:",

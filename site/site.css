@@ -195,6 +195,8 @@ h1 {
 }
 .button:hover { border-color: var(--violet); }
 .button.primary { border-color: transparent; background: linear-gradient(135deg, var(--violet), var(--indigo)); box-shadow: 0 10px 30px rgba(118, 118, 242, 0.35); }
+.button.try { border-color: rgba(255, 138, 107, 0.55); background: rgba(255, 138, 107, 0.12); }
+.button.try:hover { border-color: var(--coral); background: rgba(255, 138, 107, 0.22); }
 
 .trailer { max-width: 980px; padding: 28px 0 24px; }
 

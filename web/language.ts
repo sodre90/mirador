@@ -12,8 +12,13 @@ function chosenLanguage() {
 
 const browserLanguages = (): string[] => (typeof navigator === "undefined" ? [] : [...(navigator.languages ?? [navigator.language])].filter(Boolean));
 
+function demoLanguage() {
+  const value = (globalThis as { __MIRADOR_DEMO_LANGUAGE__?: unknown }).__MIRADOR_DEMO_LANGUAGE__;
+  return typeof value === "string" ? value : null;
+}
+
 /** Read once as the page loads: every text of the page is picked in it, so choosing another one reloads the page. */
-export const language = languageFor(chosenLanguage(), browserLanguages());
+export const language = languageFor(demoLanguage() ?? chosenLanguage(), browserLanguages());
 
 export function chooseLanguage(next: Language) {
   if (next === language) return;

@@ -9,6 +9,11 @@ export type ConnectionStatus = "connecting" | "open" | "unauthorized" | "reconne
 type MessageListener = (message: ServerMessage) => void;
 type StatusListener = (status: ConnectionStatus) => void;
 
+export interface ConnectionTransport {
+  connect(dispatch: MessageListener, setStatus: StatusListener): void;
+  send(message: ClientMessage): void;
+}
+
 const MAX_RETRY_DELAY_MS = 10_000;
 const RESTART_RETRY_DELAY_MS = 500;
 
@@ -23,6 +28,7 @@ function socketAddress() {
 
 export class Connection {
   private socket?: WebSocket;
+  private transport?: ConnectionTransport;
   private retryDelay = 500;
   private readonly messageListeners = new Set<MessageListener>();
   private readonly statusListeners = new Set<StatusListener>();
@@ -37,6 +43,14 @@ export class Connection {
   private started = false;
   status: ConnectionStatus = "connecting";
 
+  /** Replaces the WebSocket with an in-memory transport (used by the interactive browser playground). */
+  useTransport(transport: ConnectionTransport) {
+    this.transport = transport;
+    this.started = false;
+    this.snapshotCame = false;
+    this.loadedFromHostRun = null;
+  }
+
   connect() {
     if (this.started) return;
     this.started = true;
@@ -44,6 +58,14 @@ export class Connection {
   }
 
   private openSocket() {
+    if (this.transport) {
+      this.snapshotCame = false;
+      this.transport.connect(
+        (message) => this.dispatchMessage(message),
+        (status) => this.setStatus(status),
+      );
+      return;
+    }
     const socket = new WebSocket(socketAddress());
     this.socket = socket;
     this.snapshotCame = false;
@@ -81,7 +103,8 @@ export class Connection {
   /** Sends at once, or as soon as the host's snapshot comes, so that what the user does while the page connects or reconnects counts. */
   send(message: ClientMessage): boolean {
     if (this.status === "unauthorized" || this.status === "out-of-rooms" || !this.mayBeSent(message)) return false;
-    if (this.snapshotCame && this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+    if (this.snapshotCame && this.transport) this.transport.send(message);
+    else if (this.snapshotCame && this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
     else this.unsent.push(message);
     return true;
   }
@@ -96,7 +119,7 @@ export class Connection {
     this.unsent
       .splice(0)
       .filter((message) => this.mayBeSent(message))
-      .forEach((message) => this.socket?.send(JSON.stringify(message)));
+      .forEach((message) => (this.transport ? this.transport.send(message) : this.socket?.send(JSON.stringify(message))));
   }
 
   /**

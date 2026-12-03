@@ -22,6 +22,8 @@ const folderOf = (language: Language) => (language === "en" ? "" : `${language}/
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -45,7 +47,10 @@ function servedLikeGitHubPages(root: string) {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { "content-type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream" });
+    response.writeHead(200, {
+      "content-type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream",
+      "access-control-allow-origin": "*",
+    });
     createReadStream(file).pipe(response);
   });
 }
@@ -343,3 +348,69 @@ test("Universal Links and Android App Links manifests are published under .well-
   expect(statements[0]?.target.package_name).toBe("com.sodre90.mirador");
   expect(statements[0]?.target.sha256_cert_fingerprints.length).toBeGreaterThan(0);
 });
+
+test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, Terminal toggle, Delegate, Review, Checklist, and Media plugins", async ({ page }) => {
+  const { problems } = await openSite(page);
+  await page.locator(".hero").getByRole("link", { name: en.hero.try }).click();
+  await expect(page).toHaveURL(new RegExp(`${siteUrl}try/`));
+  await expect(page).toHaveTitle(/Mirador/);
+
+  // 1. Canvas Ask: answer the 2-question wizard on the canvas and watch the agent render the chosen layout live.
+  await expect(page.locator(".canvas-panel:visible")).toBeVisible();
+  await page.locator(".canvas-panel:visible").getByText(en.try.ask.q1Options.split.label).click();
+  await page.locator(".canvas-panel:visible").getByRole("button", { name: "Next", exact: true }).click();
+  await page.locator(".canvas-panel:visible").getByText(en.try.ask.q2Options.livePreview.label).click();
+  await page.locator(".canvas-panel:visible").getByRole("button", { name: "Next", exact: true }).click();
+  await page.locator(".canvas-panel:visible").getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText(en.try.ask.replyDone, { exact: false })).toBeVisible({ timeout: 10_000 });
+
+  // 2. Plain terminal vs Mirador comparison toggle.
+  await page.locator(".demo-bar").getByRole("button", { name: en.try.bar.modeTerminal }).click();
+  await expect(page.locator(".demo-terminal-pre")).toContainText(en.try.ask.q1);
+  await page.locator(".demo-terminal-wrap").getByRole("button", { name: en.try.terminal.switchBack }).click();
+  await expect(page.locator(".demo-terminal-wrap")).toBeHidden();
+
+  // 3. Delegate: nested local-model child conversation and live delegation.
+  await page.locator(".demo-bar").getByRole("button", { name: en.try.scenarios.delegate.pill }).click();
+  await expect(page.getByText(en.try.delegate.agentVerified, { exact: false })).toBeVisible();
+  await page.locator(".demo-hint").getByRole("button", { name: en.try.delegate.runAgainPrompt }).click();
+  await expect(page.getByRole("region", { name: "Delegated tasks" }).getByText(/Local · Qwen 32B finished in/i)).toBeVisible({ timeout: 10_000 });
+
+  // 4. Code Review plugin rendered through Mirador's PluginItemView frame.
+  await page.locator(".demo-bar").getByRole("button", { name: en.try.scenarios.review.pill }).click();
+  const reviewFrame = page.locator(".canvas-panel:visible iframe").first().contentFrame();
+  await expect(reviewFrame.getByText(en.try.review.title)).toBeVisible({ timeout: 10_000 });
+  await reviewFrame.getByRole("button", { name: new RegExp(en.try.review.tabs.findings) }).click();
+  await reviewFrame.getByRole("button", { name: new RegExp(en.try.review.actions.postPr) }).click();
+  await expect(reviewFrame.getByText(en.try.review.postedBanner)).toBeVisible();
+
+  // 5. Checklist, Edit approval diff on canvas, and /btw side chat.
+  await page.locator(".demo-bar").getByRole("button", { name: en.try.scenarios.checklist.pill }).click();
+  await expect(page.locator(".canvas-panel:visible").getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+  await page.locator(".canvas-panel:visible").getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(page.getByText("All 14 checkout tests pass.", { exact: false })).toBeVisible({ timeout: 10_000 });
+  await page.locator(".demo-hint").getByRole("button", { name: /\/btw/ }).click();
+  await expect(page.getByText("Read-only side chat", { exact: false })).toBeVisible({ timeout: 10_000 });
+
+  // 6. Media plugin frame markup + To-do workspace tab + NeoManuscript app tab.
+  await page.locator(".demo-bar").getByRole("button", { name: en.try.scenarios.plugins.pill }).click();
+  const mediaFrame = page.locator(".canvas-panel:visible iframe").first().contentFrame();
+  await expect(mediaFrame.getByText("checkout-demo.mp4", { exact: false })).toBeVisible({ timeout: 10_000 });
+  await mediaFrame.locator("#apply-cut").click();
+  await expect(page.getByText("trimmed the 4-second pause", { exact: false })).toBeVisible({ timeout: 10_000 });
+
+  expect(problems).toEqual([]);
+});
+
+for (const language of TRANSLATED) {
+  const words = wordsIn[language];
+
+  test(`${languageNames[language]}: the /try/ playground boots the Mirador UI in it without errors`, async ({ page }) => {
+    const { problems } = await openSite(page, `${language}/try/`);
+    await expect(page.locator("html")).toHaveAttribute("lang", languageTags[language]);
+    await expect(page).toHaveTitle(/Mirador/);
+    await expect(page.locator(".demo-bar").getByRole("button", { name: words.try.bar.modeTerminal })).toBeVisible();
+    await expect(page.locator(".canvas-panel:visible").getByText(words.try.ask.q1Options.split.label)).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+}

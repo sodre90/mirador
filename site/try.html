@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="{{@lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{attributes.tryTitle}}</title>
+  <meta name="description" content="{{attributes.tryDescription}}">
+  <link rel="canonical" href="{{@canonical}}">
+  {{@alternates}}
+  <link rel="icon" href="{{@root}}favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Mirador">
+  <meta property="og:title" content="{{attributes.tryTitle}}">
+  <meta property="og:description" content="{{attributes.tryDescription}}">
+  <meta property="og:url" content="{{@canonical}}">
+  <meta property="og:image" content="https://mirador.sodre90.com/og.jpg">
+  <meta name="theme-color" content="#121317">
+  <link rel="preload" href="{{@root}}inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{@root}}try-assets/{{@tryCss}}">
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    window.__MIRADOR_DEMO_LANGUAGE__ = {{@langCodeJson}};
+    window.__MIRADOR_DEMO__ = {
+      language: {{@langCodeJson}},
+      homeHref: {{@tryHomeHref}},
+      installHref: {{@tryInstallHref}},
+      iconSrc: {{@tryIconSrc}},
+      assetsOrigin: {{@tryAssetsOrigin}},
+      languageLinks: {{@tryLanguageLinks}},
+      copy: {{@tryCopyJson}}
+    };
+  </script>
+  <script type="module" src="{{@root}}try-assets/{{@tryJs}}"></script>
+</body>
+</html>

@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - site/**
+      - web/**
+      - shared/**
       - docs/screenshots/**
       - desktop/assets/app-icon.svg
-      - web/favicon.svg
       - scripts/build-site.ts
       - scripts/diagrams.ts
-      - shared/i18n/languages.ts
+      - package.json
+      - bun.lock
       - .github/workflows/site.yml
   workflow_dispatch:
 
@@ -31,6 +33,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
       - run: bun scripts/build-site.ts _site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

@@ -1,6 +1,7 @@
-/** Assembles the website from site/ and the README's screenshots and icons, into the folder given (site-build/ by default): English at the root, each other language in a folder of its own. */
+/** Assembles the website from site/, the interactive /try/ playground (bundled from the real web/ app), and the README's screenshots and icons, into the folder given (site-build/ by default): English at the root, each other language in a folder of its own. */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { CANVAS_SHELL_PAGE, CAPTURE_LIBRARY_PATH } from "../shared/canvas-document.ts";
 import { LANGUAGES, languageNames, languageTags, type Language } from "../shared/i18n/languages.ts";
 import { de } from "../site/words/de.ts";
 import { en, type SiteWords } from "../site/words/en.ts";
@@ -12,19 +13,21 @@ import { DIAGRAMS, type DiagramName } from "./diagrams.ts";
 const SITE = "https://mirador.sodre90.com/";
 const LANGUAGE_KEY = "mirador-site-language";
 const SUGGESTED_KEY = "mirador-site-suggested";
-const PAGES = ["index.html", "privacy.html", "open.html"] as const;
+const PAGES = ["index.html", "privacy.html", "open.html", "try.html"] as const;
 type Page = (typeof PAGES)[number];
 
 const wordsIn: Record<Language, SiteWords> = { en, hu, es, zh, de };
 
+const isSubdirPage = (page: Page) => page === "open.html" || page === "try.html";
 const folderOf = (language: Language) => (language === "en" ? "" : `${language}/`);
-const outputOf = (page: Page) => (page === "open.html" ? "open/index.html" : page);
-const rootFrom = (language: Language, page: Page) => "../".repeat((language === "en" ? 0 : 1) + (page === "open.html" ? 1 : 0));
-const homeFrom = (page: Page) => (page === "open.html" ? "../" : "./");
-const pagePath = (language: Language, page: Page) => folderOf(language) + (page === "index.html" ? "" : page === "open.html" ? "open/" : page);
+const outputOf = (page: Page) => (page === "open.html" ? "open/index.html" : page === "try.html" ? "try/index.html" : page);
+const rootFrom = (language: Language, page: Page) => "../".repeat((language === "en" ? 0 : 1) + (isSubdirPage(page) ? 1 : 0));
+const homeFrom = (page: Page) => (isSubdirPage(page) ? "../" : "./");
+const pagePath = (language: Language, page: Page) =>
+  folderOf(language) + (page === "index.html" ? "" : page === "open.html" ? "open/" : page === "try.html" ? "try/" : page);
 
 const escapeAttribute = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-const scriptString = (text: string) => JSON.stringify(text).replaceAll("</", "<\\/");
+const scriptJson = (value: unknown) => JSON.stringify(value).replaceAll("</", "<\\/");
 
 function wordAt(words: SiteWords, key: string): string {
   const value = key.split(".").reduce<unknown>((entry, part) => (entry as Record<string, unknown> | undefined)?.[part], words);
@@ -89,12 +92,21 @@ const goToVisitorsLanguage = `
 /** A diagram in the language's words, inline, so that it takes the page's font; the site is dark. */
 const diagramIn = (language: Language, name: DiagramName) => DIAGRAMS[name]({ words: wordsIn[language].diagrams, language: languageTags[language], theme: "dark" });
 
-function render(template: string, language: Language, page: Page) {
+interface TryBundle {
+  js: string;
+  css: string;
+}
+
+function render(template: string, language: Language, page: Page, tryBundle: TryBundle) {
   const words = wordsIn[language];
+  const root = rootFrom(language, page);
+  const home = homeFrom(page);
+  const tryLanguageLinks = Object.fromEntries(LANGUAGES.map((other) => [other, root + pagePath(other, "try.html")]));
   const special: Record<string, string> = {
     lang: languageTags[language],
-    root: rootFrom(language, page),
-    home: homeFrom(page),
+    langCodeJson: scriptJson(language),
+    root,
+    home,
     canonical: SITE + pagePath(language, page),
     alternates: alternates(page),
     picker: languagePicker(language, page),
@@ -104,16 +116,24 @@ function render(template: string, language: Language, page: Page) {
     roomDiagram: diagramIn(language, "room"),
     sandboxDiagram: diagramIn(language, "sandbox-inside"),
     securityDiagram: diagramIn(language, "sandbox-security"),
-    openRoomTitle: scriptString(words.open.roomTitle),
-    openRoomBody: scriptString(words.open.roomBody),
-    openRoomHint: scriptString(words.open.roomHint),
-    openDeviceTitle: scriptString(words.open.deviceTitle),
-    openDeviceBody: scriptString(words.open.deviceBody),
-    openDeviceHint: scriptString(words.open.deviceHint),
-    openInvalidTitle: scriptString(words.open.invalidTitle),
-    openInvalidBody: scriptString(words.open.invalidBody),
-    openCopyLink: scriptString(words.open.copyLink),
-    openCopied: scriptString(words.attributes.copied),
+    openRoomTitle: scriptJson(words.open.roomTitle),
+    openRoomBody: scriptJson(words.open.roomBody),
+    openRoomHint: scriptJson(words.open.roomHint),
+    openDeviceTitle: scriptJson(words.open.deviceTitle),
+    openDeviceBody: scriptJson(words.open.deviceBody),
+    openDeviceHint: scriptJson(words.open.deviceHint),
+    openInvalidTitle: scriptJson(words.open.invalidTitle),
+    openInvalidBody: scriptJson(words.open.invalidBody),
+    openCopyLink: scriptJson(words.open.copyLink),
+    openCopied: scriptJson(words.attributes.copied),
+    tryJs: tryBundle.js,
+    tryCss: tryBundle.css,
+    tryHomeHref: scriptJson(home),
+    tryInstallHref: scriptJson(`${home}#install`),
+    tryIconSrc: scriptJson(`${root}icon.svg`),
+    tryAssetsOrigin: scriptJson(`${root}try-assets`),
+    tryLanguageLinks: scriptJson(tryLanguageLinks),
+    tryCopyJson: scriptJson(words.try),
   };
   return template.replace(/\{\{(@?)([\w.]+)\}\}/g, (_, isSpecial: string, key: string) => {
     if (!isSpecial) return wordAt(words, key);
@@ -122,19 +142,53 @@ function render(template: string, language: Language, page: Page) {
   });
 }
 
+async function buildTryAssets(repo: string, out: string): Promise<TryBundle> {
+  const tryOut = join(out, "try-assets");
+  mkdirSync(tryOut, { recursive: true });
+  const built = await Bun.build({
+    entrypoints: [join(repo, "site", "try", "entry.tsx")],
+    outdir: tryOut,
+    minify: true,
+    target: "browser",
+    define: { "process.env.NODE_ENV": '"production"' },
+    naming: {
+      entry: "[name]-[hash].[ext]",
+      chunk: "[name]-[hash].[ext]",
+      asset: "[name]-[hash].[ext]",
+    },
+  });
+  if (!built.success) {
+    throw new Error(`Building /try/ playground failed:\n${built.logs.map((entry) => entry.message).join("\n")}`);
+  }
+  const js = built.outputs.find((o) => o.kind === "entry-point" && o.path.endsWith(".js"));
+  const css = built.outputs.find((o) => o.path.endsWith(".css"));
+  if (!js || !css) throw new Error("Expected both JS and CSS outputs from /try/ build.");
+
+  writeFileSync(join(tryOut, "canvas-shell.html"), CANVAS_SHELL_PAGE);
+  cpSync(join(repo, "site", "try", "views"), join(tryOut, "plugins"), { recursive: true });
+  const screenshotPkg = dirname(Bun.resolveSync("modern-screenshot/package.json", repo));
+  cpSync(join(screenshotPkg, "dist", "index.mjs"), join(tryOut, CAPTURE_LIBRARY_PATH.replace(/^\//, "")));
+
+  return { js: basename(js.path), css: basename(css.path) };
+}
+
 const repo = join(import.meta.dir, "..");
 const out = process.argv[2] ?? join(repo, "site-build");
 
 rmSync(out, { recursive: true, force: true });
-cpSync(join(repo, "site"), out, { recursive: true, filter: (source) => ![join(repo, "site", "words"), ...PAGES.map((page) => join(repo, "site", page))].includes(source) });
+const excluded = new Set([join(repo, "site", "words"), join(repo, "site", "try"), ...PAGES.map((page) => join(repo, "site", page))]);
+cpSync(join(repo, "site"), out, { recursive: true, filter: (source) => !excluded.has(source) });
 cpSync(join(repo, "docs/screenshots"), join(out, "screenshots"), { recursive: true });
 cpSync(join(repo, "desktop/assets/app-icon.svg"), join(out, "icon.svg"));
 cpSync(join(repo, "web/favicon.svg"), join(out, "favicon.svg"));
+
+const tryBundle = await buildTryAssets(repo, out);
+
 for (const language of LANGUAGES) {
   for (const page of PAGES) {
     const destination = join(out, folderOf(language), outputOf(page));
     mkdirSync(dirname(destination), { recursive: true });
-    writeFileSync(destination, render(readFileSync(join(repo, "site", page), "utf8"), language, page));
+    writeFileSync(destination, render(readFileSync(join(repo, "site", page), "utf8"), language, page, tryBundle));
   }
 }
 console.log(out);
