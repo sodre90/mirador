@@ -38,6 +38,15 @@ describe("a person who reads a shared conversation", () => {
     expect(refusal(() => admittedFromPerson({ type: "tool-raw-output.get", requestId: "r1", conversationId: SHARED, toolCallId: "t1" }, reader))).toBe("only-the-owner");
   });
 
+  test("is refused a tool's raw output from the share, and its pages, when the message names another room too", () => {
+    const naming = (roomId: string) => [
+      { type: "tool-raw-output.get", requestId: "r1", roomId, conversationId: SHARED, toolCallId: "t1" },
+      { type: "canvas.item-action", requestId: "r1", roomId, itemId: ITEM_IN_SHARE, action: {} },
+    ];
+    const sent = [...naming(ROOM), ...naming("")];
+    expect(sent.map((message) => refusal(() => admittedFromPerson(message, reader)))).toEqual(sent.map(() => "only-the-owner"));
+  });
+
   test("is refused writing, voting, acting on a page and using an app there, by the field each names the share with", () => {
     const aimed = [
       { type: "room.write", roomId: SHARE, text: "hi", tags: [], threadId: null },

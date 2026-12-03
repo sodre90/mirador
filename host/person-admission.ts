@@ -612,14 +612,18 @@ const SENT_BY_READERS: ReadonlySet<string> = new Set([
   "conversation.load-earlier",
 ] satisfies PersonMessageType[]);
 
-/** The room a message is about, by whatever field of it names one: its room, an app's (whose workspace is a room's id for people), a canvas item's, or a conversation stand-in's. */
-function roomAimedAt(sent: object, person: PersonInRooms): string | null {
+/**
+ * The rooms a message is about, by every field of it that names one: its room, an app's (whose workspace is a room's id
+ * for people), a canvas item's, and a conversation stand-in's.
+ */
+function roomsAimedAt(sent: object, person: PersonInRooms): string[] {
   const { roomId, workspaceId, itemId, conversationId } = sent as { roomId?: unknown; workspaceId?: unknown; itemId?: unknown; conversationId?: unknown };
-  if (typeof roomId === "string") return roomId;
-  if (typeof workspaceId === "string") return workspaceId;
-  if (typeof itemId === "string") return person.roomOfCanvasItem?.(itemId) ?? null;
-  if (typeof conversationId === "string" && conversationId.includes("/")) return conversationId.slice(0, conversationId.indexOf("/"));
-  return null;
+  return [
+    typeof roomId === "string" ? roomId : null,
+    typeof workspaceId === "string" ? workspaceId : null,
+    typeof itemId === "string" ? (person.roomOfCanvasItem?.(itemId) ?? null) : null,
+    typeof conversationId === "string" && conversationId.includes("/") ? conversationId.slice(0, conversationId.indexOf("/")) : null,
+  ].filter((aimedAt) => aimedAt !== null);
 }
 
 /** The message, from what a person other than the owner sent, when they may send it, or null when it is let go quietly; anything else throws what refuses it. */
@@ -627,8 +631,8 @@ export function admittedFromPerson(sent: unknown, person: PersonInRooms): Client
   const type = typeof sent === "object" && sent !== null ? (sent as { type?: unknown }).type : undefined;
   const admission = typeof type === "string" && Object.hasOwn(admissions, type) ? admissions[type as ClientMessage["type"]] : OWNER_ONLY;
   if (admission === OWNER_ONLY) throw new HostProblemError({ code: "only-the-owner" });
-  const aimedAt = roomAimedAt(sent as object, person);
-  if (aimedAt !== null && person.readsOnlyIn?.(aimedAt) === true && !SENT_BY_READERS.has(type as string)) throw new HostProblemError({ code: "only-the-owner" });
+  const aimedAtRoomTheyOnlyRead = roomsAimedAt(sent as object, person).some((roomId) => person.readsOnlyIn?.(roomId) === true);
+  if (aimedAtRoomTheyOnlyRead && !SENT_BY_READERS.has(type as string)) throw new HostProblemError({ code: "only-the-owner" });
   const admitted = (admission as Admission<ClientMessage["type"]>)(sent as ClientMessage, person);
   return admitted === undefined ? (sent as ClientMessage) : admitted;
 }
