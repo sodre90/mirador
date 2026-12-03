@@ -46,7 +46,7 @@ import { isImageName, isSandboxKind, NO_SANDBOX, ownerKey, roomSandbox, sandboxP
 import type { SandboxConnection } from "../shared/sandbox-network.ts";
 import { sandboxFileAnswersIn, type SandboxFileAnswers } from "../shared/sandbox-file.ts";
 import { roomPluginsIn, writtenByAgent, type BroughtAgent, type BroughtAnswerEnd, type Room, type RoomAgent, type RoomAgentEvent, type RoomAgentModel, type RoomAnswerEnd, type RoomAuthor, type RoomAuthorRole, type RoomInvite, type RoomInviteLetsIn, type RoomJoiner, type RoomMessage, type RoomPerson, type RoomReaction, type RoomRole, type RoomThread, type RoomWorkspaceEvent, type TaskHeld } from "../shared/rooms.ts";
-import { DEFAULT_SHARE_LASTING, DEFAULT_SHARE_VISIBILITY, isShareLasting, isShareVisibility, type ConversationShare, type ShareLasting } from "../shared/shares.ts";
+import { DEFAULT_SHARE_LASTING, DEFAULT_SHARE_VISIBILITY, isShareLasting, isShareVisibility, type ConversationShare, type ShareBecameRoom, type ShareLasting } from "../shared/shares.ts";
 import { isGifContentFilter, isGifProvider, type GifContentFilter, type GifProvider, type GifSearchSettingsRequest, type RecentRoomGif, type RoomGif } from "../shared/room-gifs.ts";
 import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
@@ -440,6 +440,10 @@ const addedColumns = [
   { table: "rooms", column: "shares_conversation_id", definition: "TEXT" },
   { table: "rooms", column: "share_visibility", definition: "TEXT" },
   { table: "rooms", column: "share_expires_at", definition: "INTEGER" },
+  { table: "rooms", column: "started_from_conversation_id", definition: "TEXT" },
+  { table: "rooms", column: "started_from_visibility", definition: "TEXT" },
+  { table: "rooms", column: "started_from_through_seq", definition: "INTEGER" },
+  { table: "rooms", column: "started_from_text", definition: "TEXT" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -1781,6 +1785,23 @@ export class Store {
 
   setShare(roomId: string, { visibility, expiresAt }: Pick<ConversationShare, "visibility" | "expiresAt">) {
     this.db.query("UPDATE rooms SET share_visibility = ?, share_expires_at = ? WHERE id = ? AND shares_conversation_id IS NOT NULL").run(visibility, expiresAt, roomId);
+  }
+
+  /**
+   * The share stops sharing and is a room its members may bring agents to, which began as the conversation as far as
+   * `throughSeq`, and whose own agents are told of it as `text` has it.
+   */
+  convertShare(roomId: string, { conversationId, visibility, throughSeq, text }: ShareBecameRoom) {
+    this.db
+      .query(
+        "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ? WHERE id = ? AND shares_conversation_id IS NOT NULL",
+      )
+      .run(conversationId, visibility, throughSeq, text, roomId);
+  }
+
+  /** What the room's own agents are told of the conversation it began as, for a room a share became. */
+  roomStartedFromText(roomId: string): string | null {
+    return (this.db.query("SELECT started_from_text FROM rooms WHERE id = ?").get(roomId) as { started_from_text: string | null } | null)?.started_from_text ?? null;
   }
 
   /** The shares whose time ran out by `now`. */

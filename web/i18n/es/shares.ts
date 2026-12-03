@@ -40,4 +40,11 @@ export const shares: Messages["shares"] = {
   nothingYet: "Todavía no hay nada escrito.",
   invitedOnlyRead: "Solo leen la conversación.",
   cameToRead: (name) => `${name} ya la lee`,
+  toRoom: "Convertir en sala…",
+  toRoomHint: "Deja que sus lectores escriban en una sala, con agentes que conocen la conversación",
+  toRoomTitle: "Convertir en sala",
+  toRoomIntro: "Sus lectores entran en una sala donde escriben, cada uno con el rol que elijas. Sus invitaciones dejan de funcionar. Los agentes que elijas empiezan de cero allí, informados de la conversación tal como la vieron sus lectores hasta ahora. La conversación sigue siendo tuya.",
+  toRoomAgentsHint: "Tus propios agentes de aquí conocen la conversación; los agentes que trae la gente, no.",
+  readersRoles: "Sus roles en la sala",
+  convert: "Convertir en sala",
 };

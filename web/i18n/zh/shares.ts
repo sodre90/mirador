@@ -40,4 +40,11 @@ export const shares: Messages["shares"] = {
   nothingYet: "还没有任何内容。",
   invitedOnlyRead: "他们只能阅读这个对话。",
   cameToRead: (name) => `${name} 现在正在阅读`,
+  toRoom: "转为房间…",
+  toRoomHint: "让读者在房间里一起写，配上了解这段对话的 Agent",
+  toRoomTitle: "转为房间",
+  toRoomIntro: "读者会进入一个可以写作的房间，各自担任你选的角色。它的邀请将失效。你选的 Agent 在房间里重新开始，并按读者至今看到的样子了解这段对话。对话本身仍归你所有。",
+  toRoomAgentsHint: "这里你自己的 Agent 会了解这段对话；他人带来的 Agent 不会。",
+  readersRoles: "他们在房间中的角色",
+  convert: "转为房间",
 };

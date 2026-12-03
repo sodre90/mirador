@@ -429,6 +429,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "room.set-agent-host-environment": OWNER_ONLY,
   "room.set-agents-read-guests": OWNER_ONLY,
   "room.delete": OWNER_ONLY,
+  "room.convert-share": OWNER_ONLY,
   "room.subscribe": ({ roomId }, person) => void roleOf(person, roomId),
   "room.unsubscribe": ({ roomId }) => {
     if (typeof roomId !== "string") throw unreadable();

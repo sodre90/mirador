@@ -598,6 +598,11 @@ export type ClientMessage =
   | { type: "room.set-agents-read-guests"; roomId: string; read: boolean }
   /** Deletes the room with its agents' conversations in it. */
   | { type: "room.delete"; roomId: string }
+  /**
+   * Turns a share into a room its people work in: `roles` holds the role each reader takes, a member where it names
+   * none; the agents join on the models `models` holds, and each is first told of the conversation as its readers saw it.
+   */
+  | { type: "room.convert-share"; roomId: string; profileIds: string[]; models: Record<string, RoomAgentModel>; permissions: PermissionPreset; roles: Record<string, RoomRole> }
   /** The host answers `room.timeline`, then sends the room's new messages as `room.message` until `room.unsubscribe`. */
   | { type: "room.subscribe"; roomId: string }
   | { type: "room.unsubscribe"; roomId: string }

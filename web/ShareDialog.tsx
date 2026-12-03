@@ -156,6 +156,9 @@ export function ShareDialog({
                 <button type="button" className="share-invite" onClick={() => invite(share.id)}>
                   {words.invite}
                 </button>
+                <button type="button" className="share-to-room" data-hint={words.toRoomHint} onClick={() => dispatch({ type: "open-overlay", overlay: { kind: "share-to-room", roomId: share.id } })}>
+                  {words.toRoom}
+                </button>
               </>
             )}
           </div>

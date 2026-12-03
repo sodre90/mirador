@@ -2,7 +2,8 @@ import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { AskItem, CanvasItem, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import type { ShareVisibility } from "../shared/shares.ts";
-import { ANTIGRAVITY_SUBAGENT_META_KEY, COALESCED_KEY } from "../shared/timeline.ts";
+import { conversationAsText } from "../shared/side-chats.ts";
+import { ANTIGRAVITY_SUBAGENT_META_KEY, COALESCED_KEY, withChunksCoalesced } from "../shared/timeline.ts";
 import { eventSeen } from "./person-view.ts";
 import { masked, maskedInCode } from "./secret-masking.ts";
 
@@ -182,6 +183,10 @@ export function sharedEventSeen(stored: StoredEvent, visibility: ShareVisibility
   const event = seen && eventShared(seen.event, visibility, scrubbing);
   return seen && event ? { ...seen, event } : null;
 }
+
+/** The conversation as text, as its readers read it: its messages whole, at the share's visibility, scrubbed. */
+export const sharedConversationText = (events: StoredEvent[], visibility: ShareVisibility, scrubbing: Scrubbing) =>
+  conversationAsText(withChunksCoalesced(events).flatMap((stored) => sharedEventSeen(stored, visibility, scrubbing) ?? []));
 
 type ChunkUpdate = Extract<SessionUpdate, { sessionUpdate: "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" }>;
 

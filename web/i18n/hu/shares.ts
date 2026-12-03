@@ -40,4 +40,11 @@ export const shares: Messages["shares"] = {
   nothingYet: "Még nincs benne semmi.",
   invitedOnlyRead: "Csak olvassák a beszélgetést.",
   cameToRead: (name) => `${name} most már olvassa`,
+  toRoom: "Szobává alakítás…",
+  toRoomHint: "Az olvasói egy szobában írhatnak róla, a beszélgetést ismerő ágensekkel",
+  toRoomTitle: "Szobává alakítás",
+  toRoomIntro: "Az olvasói egy szobába kerülnek, ahol írhatnak, mindenki a választott szerepében. A meghívói nem működnek tovább. A választott ágensek tiszta lappal kezdenek ott, és megkapják a beszélgetést úgy, ahogy az olvasói eddig látták. Maga a beszélgetés a tiéd marad.",
+  toRoomAgentsHint: "A saját ágenseid itt megkapják a beszélgetést; az emberek által hozott ágensek nem.",
+  readersRoles: "Szerepük a szobában",
+  convert: "Szobává alakítás",
 };

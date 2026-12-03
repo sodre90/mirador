@@ -105,6 +105,7 @@ export const problems: Messages["problems"] = {
     "unknown-item": "未知项目。",
     "conversation-gone": "此对话已不存在。",
     "room-conversation-not-shared": "为房间工作的对话不能单独共享：请改为邀请他人进入该房间。",
+    "room-not-a-share": "该房间已不再共享任何对话，因此没有可转为房间的内容。",
     "terminal-closed": "该终端已关闭。",
     "host-cannot-restart": "此 host 无法在这里自行重启；请从托盘或终端重启它。",
     "idea-launcher-missing-windows": "在 PATH 中找不到 IntelliJ IDEA 的命令行启动器（idea）。请在 IDEA 安装程序中勾选 Add \"bin\" folder to the PATH，或用 Toolbox App 安装 IDEA，然后重试。",

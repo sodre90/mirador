@@ -21,6 +21,16 @@ export interface ConversationShare {
   expiresAt: number | null;
 }
 
+/** The conversation a room began as when its share became it: as far as its readers had read it, and as they read it. */
+export interface ShareBecameRoom {
+  conversationId: string;
+  visibility: ShareVisibility;
+  /** Its last event when the share became the room. */
+  throughSeq: number;
+  /** It as the room's own agents are told of it: scrubbed, at the share's visibility. */
+  text: string;
+}
+
 /** What the readers of a share know its conversation by, which names none of the owner's. */
 export const sharedConversationStandIn = (roomId: string) => `${roomId}/shared`;
 

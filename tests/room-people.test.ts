@@ -277,6 +277,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.set-agent-host-environment": true,
   "room.set-agents-read-guests": true,
   "room.delete": true,
+  "room.convert-share": true,
   "room.subscribe": true,
   "room.unsubscribe": true,
   "room.write": true,

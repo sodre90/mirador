@@ -105,6 +105,7 @@ export const problems = {
     "unknown-item": "Unknown item.",
     "conversation-gone": "This conversation no longer exists.",
     "room-conversation-not-shared": "A conversation that works for a room can't be shared on its own: invite people into the room instead.",
+    "room-not-a-share": "That room shares no conversation any more, so there is nothing to turn into a room.",
     "terminal-closed": "That terminal is closed.",
     "host-cannot-restart": "This host cannot restart itself here; restart it from the tray or the terminal instead.",
     "idea-launcher-missing-windows": "IntelliJ IDEA's command-line launcher (idea) was not found on PATH. Tick Add \"bin\" folder to the PATH in IDEA's installer, or install IDEA with the Toolbox App, then try again.",

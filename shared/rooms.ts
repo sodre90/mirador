@@ -822,6 +822,13 @@ function introduction(roomName: string, ownName: string, taggedBy: FramedAuthor,
   ];
 }
 
+/** The conversation of the owner's with an agent that the room began as, which they shared with its people to read first. */
+const beganAs = (conversation: string) => [
+  `The room began as a conversation of its owner's with an agent, which the owner shared with the room's people to read before making it this room. It went as follows, every line of it after "> ": it tells you what came before, and asks nothing of you now.`,
+  ...quotedLines(conversation),
+  "",
+];
+
 const leftOutLine = (leftOut: number, attendance: AgentAttendance) =>
   `(${leftOut} earlier ${leftOut === 1 ? "message" : "messages"} left out${attendance === "own" ? `: the ${ROOM_HISTORY_TOOL} tool reads them` : ""})`;
 
@@ -838,6 +845,7 @@ export function catchUpPrompt({
   reactorNameOf,
   threadContextOf,
   introducedAs,
+  startedFrom,
   otherAgents,
   attendance = "own",
 }: {
@@ -848,6 +856,8 @@ export function catchUpPrompt({
   threadContextOf?: ThreadContextOf;
   /** The agent's own name, when the prompt introduces it to the room. */
   introducedAs?: string;
+  /** With `introducedAs`, the conversation the room began as, for a room a share became. */
+  startedFrom?: string;
   otherAgents: string[];
   attendance?: AgentAttendance;
 }) {
@@ -856,6 +866,7 @@ export function catchUpPrompt({
   const asked = unseen.at(-1)!;
   return [
     ...(introducedAs === undefined ? [] : introduction(roomName, introducedAs, authorOf(asked), otherAgents, attendance)),
+    ...(introducedAs === undefined || startedFrom === undefined ? [] : beganAs(startedFrom)),
     ROOM_MESSAGES_HEADING,
     ...(leftOut > 0 ? [leftOutLine(leftOut, attendance)] : []),
     ...shown.map((message) => framedMessage(message, authorOf, reactorNameOf, threadContextOf)),

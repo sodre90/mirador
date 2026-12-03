@@ -14,7 +14,7 @@ import { NAME_FIELD_ATTRIBUTES } from "./typing-aids.ts";
 
 const words = t.rooms;
 
-interface ChosenAgent extends RoomAgentModel {
+export interface ChosenAgent extends RoomAgentModel {
   profileId: string;
 }
 
@@ -34,7 +34,7 @@ export function newRoomWorkspace(workspaces: Workspace[], conversations: Convers
   );
 }
 
-function AgentChip({ profile, agent, onChange, onRemove }: { profile: Profile; agent: ChosenAgent; onChange: (model: RoomAgentModel) => void; onRemove: () => void }) {
+export function AgentChip({ profile, agent, onChange, onRemove }: { profile: Profile; agent: ChosenAgent; onChange: (model: RoomAgentModel) => void; onRemove: () => void }) {
   return (
     <li className="room-agent-chip">
       <span className={`avatar agent-${profile.harness}`} aria-hidden="true">

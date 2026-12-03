@@ -87,7 +87,7 @@ import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
 import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, namesOthersGoBy, personView } from "./person-view.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
-import { scrubbed } from "./shared-view.ts";
+import { scrubbed, sharedConversationText } from "./shared-view.ts";
 import { invitedInto, isShareLasting, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 import { fittedMachineName, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
@@ -1609,6 +1609,26 @@ export function startServer(services: HostServices) {
 
   const endExpiredShares = () => store.sharesExpiredBy(Date.now()).forEach(deleteRoom);
 
+  /**
+   * The share becomes a room: its invites, made for people who would only read, go, and its own agents are told of the
+   * conversation as far and as its readers read it.
+   */
+  function convertShareToRoom({ roomId, ...conversion }: Extract<ClientMessage, { type: "room.convert-share" }>) {
+    const share = store.findRoom(roomId)?.shares;
+    if (!share) throw new HostProblemError({ code: "room-not-a-share" });
+    const conversation = store.findConversation(share.conversationId);
+    if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
+    const events = store.listEvents(conversation.id);
+    const text = sharedConversationText(events, share.visibility, scrubbingOf(store, conversation, config.browserToken));
+    const startedFrom = { conversationId: conversation.id, visibility: share.visibility, throughSeq: events.at(-1)?.seq ?? 0, text };
+    const waitedAtItsDoor = roomInvites.joiners().flatMap((joiner) => (joiner.roomId === roomId ? [joiner.personId] : []));
+    rooms.convertShare(roomId, conversion, startedFrom);
+    roomInvites.withdrawAllInto(roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
+    sendRoomInvitesToEveryPage();
+    roomJoinersChanged(...waitedAtItsDoor);
+    signOutPeopleInNoRoom(store.peopleInNoRoom(waitedAtItsDoor));
+  }
+
   /** Deleting a conversation closes the tasks its plugin tools started and its side chats with it, which share its worktree, and stops sharing it. */
   function deleteConversation(conversationId: string, worktree: DeleteOptions = {}) {
     const deleting = store.findConversation(conversationId);
@@ -2881,6 +2901,8 @@ export function startServer(services: HostServices) {
         return rooms.setAgentsReadGuests(message.roomId, message.read);
       case "room.delete":
         return deleteRoom(message.roomId);
+      case "room.convert-share":
+        return convertShareToRoom(message);
       case "room.subscribe": {
         const timeline = rooms.timeline(message.roomId);
         socket.data.roomSubscriptions.add(message.roomId);

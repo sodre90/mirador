@@ -40,4 +40,11 @@ export const shares = {
   nothingYet: "Nothing written yet.",
   invitedOnlyRead: "They only read the conversation.",
   cameToRead: (name: string) => `${name} reads it now`,
+  toRoom: "Turn into a room…",
+  toRoomHint: "Let the people reading it write in a room with it, with agents that know the conversation",
+  toRoomTitle: "Turn into a room",
+  toRoomIntro: "The people reading it join a room where they write, each as the role you pick. Its invites stop working. The agents you pick start afresh there, told of the conversation as its readers saw it so far. The conversation itself stays yours.",
+  toRoomAgentsHint: "Your own agents here are told of the conversation; agents people bring are not.",
+  readersRoles: "Their roles in the room",
+  convert: "Turn into a room",
 };

@@ -64,6 +64,7 @@ import {
   type RoomApproval,
   type RoomInvite,
   type RoomMessage,
+  type RoomRole,
   readByAgentsOf,
   type RoomTask,
   type RoomTaskApproval,
@@ -330,6 +331,69 @@ describe("a room's store", () => {
     expect(store.findRoom(room.id)).toBeUndefined();
     expect(store.listRoomMessages(room.id)).toEqual([]);
     expect(store.listRoomThreads(room.id)).toEqual([]);
+  });
+});
+
+describe("a share turned into a room", () => {
+  const BEGAN_AS = "The room began as a conversation of its owner's with an agent";
+  const shared = () => {
+    const machine = machineWithRooms();
+    const { store, rooms } = machine;
+    store.insertPerson({ id: "r1", name: "Rita", color: null });
+    store.insertPerson({ id: "r2", name: "Rob", color: null });
+    const own = store.insertConversation(conversationIn(undefined, "w1", { harness: "opencode", profileId: "p1" }, "Fix the login"));
+    const share = rooms.share(own.id, "Fix the login", { visibility: "steps", expiresAt: 5 });
+    rooms.setPersonRole(share.id, "r1", "guest");
+    rooms.setPersonRole(share.id, "r2", "guest");
+    const startedFrom = { conversationId: own.id, visibility: "steps" as const, throughSeq: 2, text: "User: Fix the login\n\nAssistant: Fixed it." };
+    const convert = (roomId: string, profileIds: string[], roles: Record<string, RoomRole> = {}) =>
+      rooms.convertShare(roomId, { profileIds, models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles }, startedFrom);
+    return { ...machine, own, share, convert };
+  };
+
+  test("gives each reader the role picked for them, a member where none is, takes in its agents with no session yet, and shares no more, nor runs out", () => {
+    const { store, share, own, convert } = shared();
+    convert(share.id, ["p2"], { r2: "collaborator" });
+    const room = store.findRoom(share.id)!;
+    expect(room.shares).toBeUndefined();
+    expect(room.people.map(({ personId, role }) => ({ personId, role }))).toEqual([
+      { personId: "r1", role: "member" },
+      { personId: "r2", role: "collaborator" },
+    ]);
+    expect(room.agents.map(({ profileId, conversationId }) => ({ profileId, conversationId }))).toEqual([{ profileId: "p2", conversationId: null }]);
+    expect(room.membersBringAgents).toBe(true);
+    expect(store.shareOf(own.id)).toBeUndefined();
+    expect(store.sharesExpiredBy(Number.MAX_SAFE_INTEGER)).toEqual([]);
+  });
+
+  test("tells its own agent of the conversation it began as when it first asks it something, and only then", () => {
+    const { store, rooms, ownerId, share, convert, sent } = shared();
+    convert(share.id, ["p1"]);
+    rooms.write(share.id, ownerId, "@Builder go on", ["p1"], null);
+    const builders = store.findRoom(share.id)!.agents[0]!.conversationId!;
+    const [first] = sent.filter(({ conversationId }) => conversationId === builders);
+    expect(first!.text).toStartWith('You are an attendee of the room "Fix the login"');
+    expect(first!.text).toContain(BEGAN_AS);
+    expect(first!.text).toContain("> User: Fix the login\n>\n> Assistant: Fixed it.");
+    rooms.write(share.id, ownerId, "@Builder and the tests", ["p1"], null);
+    expect(sent.findLast(({ conversationId }) => conversationId === builders)!.text).not.toContain(BEGAN_AS);
+  });
+
+  test("tells an own agent added after it became a room of the conversation too", () => {
+    const { store, rooms, ownerId, share, convert, sent } = shared();
+    convert(share.id, ["p1"]);
+    rooms.setAgents(share.id, ["p1", "p2"]);
+    rooms.write(share.id, ownerId, "@Reviewer look it over", ["p2"], null);
+    const reviewers = store.findRoom(share.id)!.agents.find(({ profileId }) => profileId === "p2")!.conversationId!;
+    expect(sent.find(({ conversationId }) => conversationId === reviewers)!.text).toContain(BEGAN_AS);
+  });
+
+  test("is refused for roles of people who don't read it, and for a room that shares nothing, which stay as they were", () => {
+    const { store, room, share, convert } = shared();
+    expect(problemOf(() => convert(share.id, ["p1"], { stranger: "member" }))).toBe("room-person-unknown");
+    expect(problemOf(() => convert(room.id, ["p1"]))).toBe("room-not-a-share");
+    expect(store.findRoom(share.id)!.shares).toBeDefined();
+    expect(store.findRoom(share.id)!.agents).toEqual([]);
   });
 });
 

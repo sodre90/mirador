@@ -16313,3 +16313,23 @@ button.room-message-seq:focus-visible {
   align-items: center;
   margin-top: 10px;
 }
+
+.share-dialog .share-readers .form-actions {
+  flex-wrap: wrap;
+}
+
+.share-to-room-dialog > .hint {
+  margin-bottom: 12px;
+}
+
+.share-to-room-roles {
+  display: grid;
+  gap: 6px;
+}
+
+.share-to-room-reader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

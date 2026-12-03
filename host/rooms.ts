@@ -20,7 +20,7 @@ import {
 import { WORKSPACE_TASK_MS } from "../shared/room-workspace.ts";
 import { isImageId, MOST_ROOM_MESSAGE_IMAGES } from "../shared/images.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
-import type { ConversationShare } from "../shared/shares.ts";
+import type { ConversationShare, ShareBecameRoom } from "../shared/shares.ts";
 import { replyOf } from "../shared/last-words.ts";
 import { harnessIds, worksForARoom, type AskAnswerEntry, type AskItem, type CanvasItem, type Conversation, type HarnessId, type Launch, type Profile, type ShowItem } from "../shared/model.ts";
 import type { ConversationSpend } from "../shared/canvas-plugins.ts";
@@ -548,6 +548,27 @@ export class RoomService implements RoomRules, TurnListener {
     const room: Room = { ...this.newRoom(name, conversation.workspaceId), membersBringAgents: false, shares: { conversationId, visibility, expiresAt } };
     this.store.insertRoom(room);
     return this.publish(room.id);
+  }
+
+  /**
+   * The share becomes a room its people work in: each reader takes the role picked for them, a member where none is,
+   * the agents join with no session yet on the models picked, and each of its own agents is first told of the
+   * conversation as `startedFrom` has it.
+   */
+  convertShare(roomId: string, { profileIds, models, permissions, roles }: { profileIds: string[]; models: Record<string, RoomAgentModel>; permissions: PermissionPreset; roles: Record<string, RoomRole> }, startedFrom: ShareBecameRoom): Room {
+    const room = this.existingRoom(roomId);
+    if (!room.shares) throw new HostProblemError({ code: "room-not-a-share" });
+    const readers = new Set(room.people.map(({ personId }) => personId));
+    if (!Object.entries(roles).every(([personId, role]) => readers.has(personId) && isRoomRole(role))) throw new HostProblemError({ code: "room-person-unknown" });
+    const agents = this.existingProfiles(profileIds);
+    this.store.convertShare(roomId, startedFrom);
+    readers.forEach((personId) => this.store.setRoomPersonRole(roomId, personId, roles[personId] ?? "member"));
+    this.store.setRoomPermissions(roomId, knownPreset(permissions));
+    this.store.setRoomAgents(roomId, agents);
+    agents.forEach((profileId) => this.store.setRoomAgentModel(roomId, profileId, checkedModel(models[profileId] ?? PROFILES_MODEL)));
+    this.peopleChanged(roomId);
+    this.waitingChanged(roomId);
+    return this.existingRoom(roomId);
   }
 
   private newRoom(name: string, workspaceId: string): Room {
@@ -2700,6 +2721,8 @@ export class RoomService implements RoomRules, TurnListener {
       threads: this.store.listRoomThreads(room.id),
     });
     const shown = catchUpShown(messages, this.authorOf, reactorNameOf, threadContextOf);
+    const attendance = room.agents.some((agent) => agent.profileId === profileId && agent.brought) ? "brought" : "own";
+    const startedFrom = introduced && attendance === "own" ? this.store.roomStartedFromText(room.id) : null;
     const prompt = catchUpPrompt({
       roomName: room.name,
       unseen: messages,
@@ -2707,8 +2730,9 @@ export class RoomService implements RoomRules, TurnListener {
       reactorNameOf,
       threadContextOf,
       ...(introduced && { introducedAs: this.nameOf({ profileId }) }),
+      ...(startedFrom !== null && { startedFrom }),
       otherAgents: this.otherAgentNames(room, profileId),
-      attendance: room.agents.some((agent) => agent.profileId === profileId && agent.brought) ? "brought" : "own",
+      attendance,
     });
     return { prompt, imageIds: catchUpImageIds(shown) };
   }

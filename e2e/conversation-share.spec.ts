@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, copiedInvite, createProfile, joinRoom, nameMachine, nameOwnProfile, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
@@ -8,22 +8,26 @@ import { TestHost, writeBunProgram } from "./test-host.ts";
 const owners = new TestHost({ fakePrograms: true, environment: reachedAtOwnPort });
 /** The reader's own Mirador. */
 const readers = new TestHost();
+/** The Mirador of a second reader, who joins once the owner shares the conversation again. */
+const secondReaders = new TestHost();
 
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   writeBunProgram(owners.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
   writeFileSync(join(owners.root, "builder-prompts"), "");
-  await Promise.all([owners.start(), readers.start()]);
+  await Promise.all([owners.start(), readers.start(), secondReaders.start()]);
 });
 test.afterAll(async () => {
-  await Promise.all([owners.stop(), readers.stop()]);
-  await Promise.all([owners.cleanUp(), readers.cleanUp()]);
+  await Promise.all([owners.stop(), readers.stop(), secondReaders.stop()]);
+  await Promise.all([owners.cleanUp(), readers.cleanUp(), secondReaders.cleanUp()]);
 });
+
+const ROOM_COMPOSER = /^Write in .*, @ tags an agent…$/;
 
 const shareButton = (page: Page) => page.locator(".chat-header:visible").getByRole("button", { name: "Share" });
 
-test("the owner shares a conversation with a person, who reads it live from their own Mirador with nothing to write in, until the owner stops them reading it", async ({ page, browser }) => {
+test("the owner shares a conversation with a person, who reads it live from their own Mirador with nothing to write in, until the owner stops them reading it or turns it into a room they write in", async ({ page, browser }) => {
   await signIn(page, owners);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await nameOwnProfile(page, "Ann");
@@ -138,5 +142,55 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await share.locator(".share-stop-confirm").click();
     await expect(share).toBeHidden();
     await expect(shareButton(page)).toHaveAttribute("aria-pressed", "false");
+  });
+
+  const eve = await browser.newPage();
+  const evesView = eve.frameLocator('iframe[title="Ann\'s machine"]');
+
+  await test.step("the owner shares it again, its replies alone, with another reader", async () => {
+    await shareButton(page).click();
+    const share = page.getByRole("dialog", { name: "Share this conversation" });
+    await share.getByRole("radio", { name: "Replies", exact: true }).check();
+    await share.getByRole("button", { name: "Share", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /^Invite to / });
+    const again = await copiedInvite(dialog);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await signIn(eve, secondReaders);
+    await nameOwnProfile(eve, "Eve");
+    await addWorkspace(eve, secondReaders.projectDir);
+    await joinRoom(eve, again);
+    await expect(evesView.locator(".shared-conversation .message.agent").first()).toHaveText("Hello, reader.");
+  });
+
+  await test.step("the owner turns the share into a room with the conversation's agent, where the reader writes as a collaborator", async () => {
+    await shareButton(page).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
+    const convert = page.getByRole("dialog", { name: "Turn into a room" });
+    await expect(convert.locator(".room-agent-chip-name")).toHaveText(["Builder"]);
+    await convert.getByLabel("Role of Eve").selectOption({ label: "Collaborator" });
+    await convert.getByRole("button", { name: "Turn into a room", exact: true }).click();
+    await expect(page.locator(".sidebar .rooms .room-card")).toHaveCount(1);
+    await expect(evesView.locator(".shared-conversation")).toHaveCount(0);
+    await evesView.getByRole("textbox", { name: ROOM_COMPOSER }).fill("Thanks for sharing.");
+    await evesView.getByRole("textbox", { name: ROOM_COMPOSER }).press("Enter");
+    await expect(page.locator(".room-timeline")).toContainText("Thanks for sharing.");
+  });
+
+  await test.step("the room's agent starts afresh, told of the conversation as its readers read it: its replies, without the owner's folder", async () => {
+    const composer = page.getByRole("textbox", { name: ROOM_COMPOSER });
+    await composer.fill("@Bu");
+    await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
+    await composer.pressSequentially("SAY Hello from the room.");
+    await composer.press("Enter");
+    const promptsLogged = () => readFileSync(join(owners.root, "builder-prompts"), "utf8");
+    await expect.poll(promptsLogged, { timeout: 30_000 }).toContain("The room began as a conversation");
+    await expect(evesView.locator(".room-thread-summary", { hasText: "Hello from the room." })).toHaveCount(1);
+    const prompts = promptsLogged();
+    const seed = prompts.slice(prompts.indexOf("The room began as a conversation"), prompts.indexOf("New messages in the room, the last one for you:"));
+    expect(seed).toContain("> User: SAY Hello, reader.");
+    expect(seed).toContain("> Assistant: Working in .");
+    expect(seed).toContain("> Assistant: Second reply.");
+    expect(seed).not.toContain(owners.projectDir);
+    expect(seed).not.toContain("(tool:");
   });
 });

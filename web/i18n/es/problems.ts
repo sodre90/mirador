@@ -105,6 +105,7 @@ export const problems: Messages["problems"] = {
     "unknown-item": "Elemento desconocido.",
     "conversation-gone": "Esta conversación ya no existe.",
     "room-conversation-not-shared": "Una conversación que trabaja para una sala no se puede compartir por separado: invita a la gente a la sala.",
+    "room-not-a-share": "Esa sala ya no comparte ninguna conversación, así que no hay nada que convertir en sala.",
     "terminal-closed": "Esa terminal está cerrada.",
     "host-cannot-restart": "Este host no puede reiniciarse solo aquí; reinícialo desde la bandeja o la terminal.",
     "idea-launcher-missing-windows": "No se encontró en el PATH el lanzador de línea de comandos de IntelliJ IDEA (idea). Marca Add \"bin\" folder to the PATH en el instalador de IDEA, o instala IDEA con la Toolbox App, y vuelve a intentarlo.",

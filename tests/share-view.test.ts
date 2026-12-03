@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Hub, socketData } from "../host/hub.ts";
 import { conversationBehindStandIn, personView } from "../host/person-view.ts";
 import { RoomService, type RoomSessions } from "../host/rooms.ts";
-import type { Scrubbing } from "../host/shared-view.ts";
+import { sharedConversationText, type Scrubbing } from "../host/shared-view.ts";
 import { Store } from "../host/store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import type { CanvasItem, Conversation, ConversationEvent, StoredEvent } from "../shared/model.ts";
@@ -210,6 +210,25 @@ describe("sharing a conversation", () => {
     const again = rooms.share("c2", "Fixed", { visibility: "everything", expiresAt: null });
     expect(again).toMatchObject({ id: room.id, name: "Fixed", shares: { conversationId: "c2", visibility: "everything", expiresAt: null } });
     expect(store.listRooms().filter(({ shares }) => shares?.conversationId === "c2")).toHaveLength(1);
+  });
+
+  test("ends for its readers once it becomes a room, which names it nowhere", () => {
+    const { store, view, reader, room } = aShare();
+    view({ type: "room.upserted", room }, reader);
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, { conversationId: conversation.id, visibility: "steps", throughSeq: 0, text: "" });
+    const news = view({ type: "room.upserted", room: store.findRoom(SHARE)! }, reader);
+    expect(news).toContainEqual({ type: "conversation.deleted", conversationId: STAND_IN });
+    expect(textsIn(news)).not.toContain('"c1"');
+    expect(conversationBehindStandIn(store, "reader", STAND_IN)).toBeNull();
+    expect(view(live(reply(1, "Hi.\n")), reader)).toEqual([]);
+  });
+
+  test("tells the agents of the room it becomes of the conversation as its readers read it", () => {
+    const events = [stored(1, { type: "user-message", text: `Fix ${WORKSPACE}/app.ts` } as ConversationEvent), step(2), reply(3, `Done, the key was ${SECRET}.\n`)];
+    const [replies, steps] = (["replies", "steps"] as const).map((visibility) => sharedConversationText(events, visibility, scrubbing()));
+    expect(replies).toBe("User: Fix app.ts\n\nAssistant: Done, the key was •••.");
+    expect(steps).toContain("(tool: Read .env)");
+    expect(steps).not.toContain(WORKSPACE);
   });
 
   test("is refused for a conversation that works for a room", () => {

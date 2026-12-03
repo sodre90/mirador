@@ -72,6 +72,7 @@ import { knowsWhoSignedIn, RoomsOnlyApp, seesOnlyTheirRooms } from "./RoomsOnly.
 import { newRoomWorkspace, NewRoomDialog } from "./NewRoom.tsx";
 import { JoinRoomDialog, RoomInviteDialog } from "./RoomInvite.tsx";
 import { ShareDialog } from "./ShareDialog.tsx";
+import { ShareToRoomDialog } from "./ShareToRoom.tsx";
 import { BringAgentDialog } from "./BringAgent.tsx";
 import { InvitedRoomPane } from "./InvitedRoom.tsx";
 import { joinedRoomShown, joinedRoomsOf, KnockView, knocksOf, useOpenedWhenLetIn } from "./RoomsSidebar.tsx";
@@ -885,6 +886,7 @@ export function App() {
   const owner = state.people.find(({ id }) => id === state.ownerId);
   const invitedRoom = overlay?.kind === "room-invite" ? state.rooms.find(({ id }) => id === overlay.roomId) : undefined;
   const sharing = overlay?.kind === "share" ? state.conversations.find(({ id }) => id === overlay.conversationId) : undefined;
+  const turningIntoRoom = overlay?.kind === "share-to-room" ? state.rooms.find(({ id, shares }) => id === overlay.roomId && shares) : undefined;
   const bringingInto = overlay?.kind === "bring-agent" ? joinedRoomsOf(state.machines, state.machineStatuses).find(({ machine, room }) => machine.id === overlay.machineId && room.id === overlay.roomId) : undefined;
   const worktreesWorkspace = overlay?.kind === "worktrees" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const sandboxWorkspace = overlay?.kind === "workspace-sandbox" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
@@ -1308,6 +1310,17 @@ export function App() {
           share={state.rooms.find(({ shares }) => shares?.conversationId === sharing.id)}
           people={state.people}
           shareLasting={state.shareLasting}
+          dispatch={dispatch}
+          onClose={closeOverlay}
+        />
+      )}
+      {turningIntoRoom && (
+        <ShareToRoomDialog
+          key={turningIntoRoom.id}
+          room={turningIntoRoom}
+          conversation={state.conversations.find(({ id }) => id === turningIntoRoom.shares?.conversationId)}
+          profiles={state.profiles}
+          people={state.people}
           dispatch={dispatch}
           onClose={closeOverlay}
         />

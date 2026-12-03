@@ -131,6 +131,22 @@ function roomWithMia({ peoplesTasksWait = false } = {}) {
   return { store, hub, rooms, room, ownerId, mias, miasMirador, sent, clock, notified, miaArrives, upserts, tasksToMia, posted, agentOf };
 }
 
+describe("an agent brought into a room a share became", () => {
+  test("is never told of the conversation the room began as, which its bringer may never have read", () => {
+    const { store, rooms, ownerId, miaArrives, tasksToMia } = roomWithMia();
+    const own = store.insertConversation({ ...conversationIn("", "w1", { harness: "opencode", profileId: "p1" }, "Fix the login"), roomId: undefined });
+    const share = rooms.share(own.id, "Fix the login", { visibility: "steps", expiresAt: null });
+    rooms.setPersonRole(share.id, "m1", "guest");
+    rooms.convertShare(share.id, { profileIds: [], models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles: {} }, { conversationId: own.id, visibility: "steps", throughSeq: 0, text: "User: Fix the login" });
+    miaArrives();
+    const agentId = rooms.bringAgent(share.id, "m1", "Coder", "claude");
+    rooms.write(share.id, ownerId, "@Coder (Mia) go on", [agentId], null);
+    const task = tasksToMia().at(-1)!;
+    expect(task.text).toContain('You are an attendee of the room "Fix the login"');
+    expect(task.text).not.toContain("began as a conversation");
+  });
+});
+
 describe("bringing an agent into a room", () => {
   test("a member brings one under their own name and its own, of its kind, here while their Mirador is", () => {
     const { rooms, room, miaArrives, agentOf } = roomWithMia();
