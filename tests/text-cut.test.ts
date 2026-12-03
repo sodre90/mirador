@@ -38,6 +38,48 @@ test("taking the first graphemes adds no ellipsis and never splits a flag or an 
   expect(firstGraphemes("short", 10)).toBe("short");
 });
 
+const wholeTextGraphemes = (text: string) => Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text), ({ segment }) => segment);
+
+const cutFromWholeText = (text: string, keep: number, cutWhenLongerThan = keep) => {
+  const graphemes = wholeTextGraphemes(text);
+  return graphemes.length > cutWhenLongerThan ? `${graphemes.slice(0, keep).join("")}…` : text;
+};
+
+const textsAroundTheWindowsEdge = [
+  `${"a".repeat(443)}😀${"b".repeat(50)}`,
+  `${"a".repeat(442)}${FLAG_HU}${"b".repeat(50)}`,
+  `${"a".repeat(441)}${FAMILY}${"b".repeat(50)}`,
+  `${"a".repeat(443)}${E_ACUTE}${"b".repeat(50)}`,
+  FAMILY.repeat(200),
+  `${FLAG_HU.repeat(120)}x`,
+  `${"é".repeat(300)}`,
+  "word ".repeat(4000),
+];
+
+test("a long text cuts as segmenting it whole would, also where a grapheme crosses the end of the segmented window", () => {
+  for (const text of textsAroundTheWindowsEdge) {
+    expect(cutWithEllipsis(text, 110)).toBe(cutFromWholeText(text, 110));
+    expect(cutWithEllipsis(text, 80, 120)).toBe(cutFromWholeText(text, 80, 120));
+    expect(firstGraphemes(text, 110)).toBe(wholeTextGraphemes(text).slice(0, 110).join(""));
+  }
+});
+
+test("a family emoji whose last person crosses the end of the segmented window stays whole", () => {
+  const accentedFiveTimes = `a${"́".repeat(4)}`;
+  for (let flags = 0; flags <= 16; flags++) {
+    for (let count = 1; count <= 14; count++) {
+      const text = `${FLAG_HU.repeat(flags)}${accentedFiveTimes}${FAMILY}${"z".repeat(40)}`;
+      expect(firstGraphemes(text, count)).toBe(wholeTextGraphemes(text).slice(0, count).join(""));
+      expect(cutWithEllipsis(text, count)).toBe(cutFromWholeText(text, count));
+    }
+  }
+});
+
+test("a text of long graphemes only just over the threshold is cut, and one just under it is not", () => {
+  expect(cutWithEllipsis(FAMILY.repeat(4), 3)).toBe(`${FAMILY.repeat(3)}…`);
+  expect(cutWithEllipsis(FAMILY.repeat(3), 3)).toBe(FAMILY.repeat(3));
+});
+
 test("taking the last graphemes never splits a flag or an accent", () => {
   expect(lastGraphemes(`x${FLAG_HU}${FLAG_HU}`, 1)).toBe(FLAG_HU);
   expect(lastGraphemes(`x${E_ACUTE}`, 1)).toBe(E_ACUTE);
