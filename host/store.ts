@@ -1837,6 +1837,11 @@ export class Store {
     return (this.db.query("SELECT started_from_text FROM rooms WHERE id = ?").get(roomId) as { started_from_text: string | null } | null)?.started_from_text ?? null;
   }
 
+  /** Rooms that began as this conversation when their share became a room. */
+  roomsStartedFrom(conversationId: string): string[] {
+    return (this.db.query("SELECT id FROM rooms WHERE started_from_conversation_id = ?").all(conversationId) as { id: string }[]).map(({ id }) => id);
+  }
+
   /** The shares whose time ran out by `now`. */
   sharesExpiredBy(now: number): string[] {
     return (this.db.query("SELECT id FROM rooms WHERE shares_conversation_id IS NOT NULL AND share_expires_at IS NOT NULL AND share_expires_at <= ?").all(now) as { id: string }[]).map(({ id }) => id);

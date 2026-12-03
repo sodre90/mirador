@@ -34,12 +34,22 @@ const LEFT_OUT = new Set(["_meta", "blob", "rawOutput"]);
 
 const escapedForPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+function pathVariants({ path, shownAs }: Scrubbing["places"][number]): Scrubbing["places"] {
+  if (!path) return [];
+  const forward = path.includes("\\") ? path.replaceAll("\\", "/") : null;
+  const encoded = encodeURI(forward ?? path);
+  const forms = new Set([path, ...(forward ? [forward] : []), ...(encoded !== path && encoded !== forward ? [encoded] : [])]);
+  return [...forms].map((variant) => ({ path: variant, shownAs }));
+}
+
 function withPlacesShortened(text: string, places: Scrubbing["places"]) {
-  return [...places]
+  return places
+    .flatMap(pathVariants)
     .sort((one, other) => other.path.length - one.path.length)
     .reduce((shortened, { path, shownAs }) => {
-      const inside = new RegExp(`${escapedForPattern(path)}/`, "g");
-      const itself = new RegExp(`${escapedForPattern(path)}(?![\\w.-])`, "g");
+      const escaped = escapedForPattern(path);
+      const inside = new RegExp(`${escaped}[/\\\\]`, "g");
+      const itself = new RegExp(`${escaped}(?![\\w.-])`, "g");
       return shortened.replace(inside, shownAs === "" ? "" : `${shownAs}/`).replace(itself, shownAs === "" ? "." : shownAs);
     }, text);
 }
@@ -52,7 +62,10 @@ const outsideCarriedImages = (text: string, change: (part: string) => string) =>
 
 /** The text as readers see it: the known secrets masked, this computer's folders shortened, and whatever looks like a secret masked. */
 export function scrubbed(text: string, { secrets, places }: Scrubbing, masking: (text: string) => string = masked): string {
-  const withoutKnownSecrets = secrets.filter((secret) => secret.length >= SHORTEST_SECRET).reduce((cleaned, secret) => cleaned.replaceAll(secret, MASK), text);
+  const withoutKnownSecrets = secrets
+    .filter((secret) => secret.length >= SHORTEST_SECRET)
+    .sort((one, other) => other.length - one.length)
+    .reduce((cleaned, secret) => cleaned.replaceAll(secret, MASK), text);
   return outsideCarriedImages(withPlacesShortened(withoutKnownSecrets, places), masking);
 }
 

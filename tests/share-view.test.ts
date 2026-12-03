@@ -323,6 +323,7 @@ describe("sharing a conversation", () => {
   test("no longer offers the conversation a room began as once the owner deleted it, and says it is gone", () => {
     const { store, view, reader } = aShare();
     roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing()));
+    expect(store.roomsStartedFrom(conversation.id)).toEqual([SHARE]);
     store.deleteConversation(conversation.id);
     expect(view({ type: "room.upserted", room: store.findRoom(SHARE)! }, reader).find((message) => message.type === "room.upserted")).not.toHaveProperty("room.startedFrom");
     expect(refusal(() => startedFromPart(store, scrubbing, "reader", { type: "room.started-from.load", requestId: "r1", roomId: SHARE }))).toBe("conversation-gone");

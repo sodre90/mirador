@@ -42,8 +42,26 @@ describe("text a shared conversation's readers read", () => {
     expect(scrubbed(`proxy password is ${PROFILE_SECRET}, verbose is true`, scrubbing)).toBe("proxy password is •••, verbose is true");
   });
 
+  test("masks a longer known secret whole even when a shorter secret is part of it", () => {
+    const nested: Scrubbing = { secrets: ["sharedkey", "sharedkey-extra-part"], places: [] };
+    expect(scrubbed("token is sharedkey-extra-part and sharedkey", nested)).toBe("token is ••• and •••");
+  });
+
   test("names the workspace's files relative to it, and the home folder as ~", () => {
     expect(scrubbed(`edited ${WORKSPACE}/host/main.ts and ${HOME}/.zshrc in ${WORKSPACE}`, scrubbing)).toBe("edited host/main.ts and ~/.zshrc in .");
+  });
+
+  test("shortens Windows paths written with either slash and URL-encoded folder names", () => {
+    const win: Scrubbing = {
+      secrets: [],
+      places: [
+        { path: "C:\\Users\\owner", shownAs: "~" },
+        { path: "C:\\Users\\owner\\My Project", shownAs: "" },
+      ],
+    };
+    expect(scrubbed("C:\\Users\\owner\\My Project\\src\\a.ts C:/Users/owner/My Project/src/b.ts C:/Users/owner/.env", win)).toBe("src\\a.ts src/b.ts ~/.env");
+    const spaced: Scrubbing = { secrets: [], places: [{ path: "/Users/owner/My Project", shownAs: "" }] };
+    expect(scrubbed("file:///Users/owner/My%20Project/app.ts", spaced)).toBe("file://app.ts");
   });
 
   test("leaves a folder alone whose name only starts with the workspace's", () => {

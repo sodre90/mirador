@@ -1622,11 +1622,15 @@ export function startServer(services: HostServices) {
     if (!deleting) return;
     const share = store.shareOf(conversationId);
     if (share) deleteRoom(share.id);
+    const startedFromRooms = store.roomsStartedFrom(conversationId);
     canvas.withdrawWaitingAsks(conversationId);
     terminals.closeConversation(conversationId);
     apps.forgetConversation(conversationId);
     fileGrants.forgetConversation(conversationId);
     conversations.delete(conversationId, worktree);
+    startedFromRooms.forEach((roomId) => {
+      if (store.findRoom(roomId)) rooms.publishRoom(roomId);
+    });
     mcp.forget(conversationId);
     [...store.conversationsStartedBy(conversationId), ...store.sideChatsOf(conversationId)].forEach((closing) => deleteConversation(closing, worktree));
     workspaceSandboxes.conversationGone(deleting);
@@ -2224,8 +2228,13 @@ export function startServer(services: HostServices) {
           prompts: conversations.typedElsewhere(message.conversationId),
           ...(message.ownBeforeSeq !== undefined && { ownEarlier: conversations.typedEarlierIn(message.conversationId, message.ownBeforeSeq) }),
         });
-      case "conversation.rename":
-        return conversations.rename(message.conversationId, message.title);
+      case "conversation.rename": {
+        conversations.rename(message.conversationId, message.title);
+        const share = store.shareOf(message.conversationId);
+        const renamed = share && store.findConversation(message.conversationId);
+        if (share && renamed) rooms.rename(share.id, scrubbed(renamed.title, scrubbingOf(store, renamed, config.browserToken)));
+        return;
+      }
       case "conversation.set-favourite":
         return conversations.setFavourite(message.conversationId, message.favourite);
       case "conversation.set-reminder":

@@ -131,7 +131,7 @@ function ReadOnlyConversation({
 
 function SharedSoFar({ conversation, opened, askEarlier }: { conversation: Conversation; opened: OpenConversation; askEarlier?: (asked: EarlierAsked) => boolean }) {
   const earlier = useEarlierHistory(opened, askEarlier);
-  if (opened.events.length === 0) return <div className="notice-line">{words.nothingYet}</div>;
+  if (opened.events.length === 0 && !earlier.available) return <div className="notice-line">{words.nothingYet}</div>;
   return (
     <>
       {earlier.available && (
