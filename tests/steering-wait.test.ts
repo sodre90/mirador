@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { stopsSubagentsWhenSteered } from "../host/acp/harness.ts";
 import { whatKeepsQueuedMessagesOut } from "../host/conversations.ts";
 
 const free = { hasSession: true, ownToolCall: null, queueHold: null, agentSteers: true };
@@ -25,5 +26,20 @@ describe("whatKeepsQueuedMessagesOut", () => {
     expect(whatKeepsQueuedMessagesOut(everything)).toBe("the conversation has no agent session");
     expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true })).toBe("the agent's own tool call toolu_01 is still open");
     expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true, ownToolCall: null })).toBe("the host is stopping");
+  });
+});
+
+describe("stopsSubagentsWhenSteered", () => {
+  test("Claude Code with its background tasks off stops the subagents a steered message finds, however the switch is written", () => {
+    ["1", "true", "TRUE", " yes ", "on"].forEach((value) => expect(stopsSubagentsWhenSteered("claude", { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: value })).toBe(true));
+  });
+
+  test("Claude Code with background tasks on, or the switch off, moves them to the background", () => {
+    expect(stopsSubagentsWhenSteered("claude", {})).toBe(false);
+    ["0", "false", "", "off"].forEach((value) => expect(stopsSubagentsWhenSteered("claude", { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: value })).toBe(false));
+  });
+
+  test("the switch means nothing to another agent", () => {
+    expect(stopsSubagentsWhenSteered("pi", { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" })).toBe(false);
   });
 });

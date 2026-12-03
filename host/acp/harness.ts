@@ -5,6 +5,7 @@ import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import { HostProblemError, type AgentGone, type PrelaunchFailure } from "../../shared/host-problems.ts";
 import type { HarnessId } from "../../shared/model.ts";
+import { switchedOn } from "../../shared/room-agent-setup.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
 import { asyncTaskUpdateOf } from "../async-tasks.ts";
 import { commandLine, commandShell, withOutputAppendedTo } from "../command-shell.ts";
@@ -193,6 +194,13 @@ export interface HarnessListener {
   onExit(harness: HarnessProcess, gone: AgentGone): void;
 }
 
+/**
+ * Claude Code moves the subagents its agent waits on to the background when a message joins the turn. With its
+ * background tasks off it has nowhere to move them, and stops them instead.
+ */
+export const stopsSubagentsWhenSteered = (harness: HarnessId, environment: Record<string, string>) =>
+  harness === "claude" && switchedOn(environment.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS);
+
 export class HarnessProcess {
   private child?: ChildProcess;
   private endInside?: () => Promise<void>;
@@ -284,6 +292,10 @@ export class HarnessProcess {
       _meta: { steering: { idleBehavior: "promptRequired" } },
     });
     return outcome;
+  }
+
+  stopsSubagentsWhenSteered() {
+    return stopsSubagentsWhenSteered(this.spec.id, this.environment);
   }
 
   async canSteer() {

@@ -14,6 +14,9 @@ const SUBAGENT_COMMAND = "sleep 15; echo slept";
 const STEERED = "How is it going?";
 const WHILE_WAITING = "Anything I can do meanwhile?";
 const WHILE_IN_FOREGROUND = "Can I ask you something meanwhile?";
+const NO_BACKGROUND_TASKS_PROFILE = "no background tasks";
+const SUBAGENTS_TASK = "Tell me what the repo holds.";
+const WHILE_SUBAGENT_WRITES = "Is it done yet?";
 const LONG_ENOUGH_TO_SCROLL = Array.from({ length: 30 }, (_, line) => `Detail ${line + 1} of what I want to know.`).join("\n\n");
 const COMMAND_TO_APPROVE = "rm -rf scratch; sleep 1; echo removed";
 
@@ -130,6 +133,46 @@ test("a message sent while a subagent works in the foreground joins the turn at 
     api.answerEndedCommands();
     await waitForTurnToEnd(page);
     expect(eventsInOrder).toEqual([`FOREGROUND SUBAGENT RUN ${SUBAGENT_COMMAND}`, WHILE_IN_FOREGROUND, "turn-end"]);
+  });
+});
+
+test("with Claude Code's background tasks off, a message sent while a subagent works in the foreground waits for it rather than stopping it, and goes in once it has answered", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(host.origin);
+  const dialog = await createProfile(page, NO_BACKGROUND_TASKS_PROFILE, `${subscriptionEnvironment(api)}\nCLAUDE_CONFIG_DIR=${claudeConfigDir}\nCLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`);
+  await startInManualMode(dialog);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${NO_BACKGROUND_TASKS_PROFILE} · Claude Code` });
+  await startConversation(page);
+  await turnOnYolo(page);
+
+  const card = page.locator(".timeline .tool.subagent");
+  const queue = page.locator(".queue");
+  await tellingTheStoredAgentUpdates(async () => {
+    try {
+      api.hold();
+      await sendMessage(page, `FOREGROUND SUBAGENT ${SUBAGENTS_TASK}`);
+      await expect.poll(() => api.held, { timeout: 60_000 }).toContain(`FOREGROUND SUBAGENT ${SUBAGENTS_TASK}`);
+      api.answerHeld();
+      api.hold();
+      await expect.poll(() => api.held, { timeout: 60_000 }).toContain(SUBAGENTS_TASK);
+      await expect(card).toHaveClass(/subagent-running/);
+
+      const composer = page.locator(".composer textarea");
+      await composer.fill(WHILE_SUBAGENT_WRITES);
+      await composer.press("Enter");
+      await expect(queue, "the message waits for the subagent").toContainText(WHILE_SUBAGENT_WRITES);
+      await page.waitForTimeout(3_000);
+      await expect(card, "a message steered in would have stopped the subagent within half a second").toHaveClass(/subagent-running/);
+      await expect(queue).toContainText(WHILE_SUBAGENT_WRITES);
+    } finally {
+      api.answerHeld();
+    }
+    await expect(card).toHaveClass(/subagent-done/, { timeout: 30_000 });
+    await expect(page.locator(".timeline .message.agent", { hasText: WHILE_SUBAGENT_WRITES })).toBeVisible({ timeout: 30_000 });
+    await waitForTurnToEnd(page);
+    await expect(queue).toHaveCount(0);
+    await expect(card).toHaveClass(/subagent-done/);
   });
 });
 

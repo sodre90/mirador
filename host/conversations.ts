@@ -4887,7 +4887,8 @@ export class ConversationService {
    * Messages that join the running turn. Not while a tool call of the agent's own is open: Claude Code would move a
    * running command to the background, and a question or permission prompt the agent waits on with it. Its subagents
    * and their calls don't count: Claude Code moves a subagent the agent waits for to the background, where it keeps
-   * running, and claude-agent-acp holds the turn open for the subagents it started.
+   * running, and claude-agent-acp holds the turn open for the subagents it started. With its background tasks off,
+   * Claude Code would stop that subagent instead, so then it counts.
    * Those the agent cannot take go back to the front of the queue, to go out when the turn ends.
    */
   private async steerWhileNoToolRuns(conversationId: string) {
@@ -4938,8 +4939,8 @@ export class ConversationService {
     this.sendNextQueuedMessage(conversationId);
   }
 
-  private oldestOwnToolCall({ openToolCalls }: Runtime) {
-    const toolCallId = openToolCalls.oldestOfMainAgentStartingNoSubagent();
+  private oldestOwnToolCall({ openToolCalls, harness }: Runtime) {
+    const toolCallId = harness?.stopsSubagentsWhenSteered() ? openToolCalls.oldestOfMainAgent() : openToolCalls.oldestOfMainAgentStartingNoSubagent();
     return toolCallId === null ? null : { toolCallId, kind: openToolCalls.kindOf(toolCallId) };
   }
 

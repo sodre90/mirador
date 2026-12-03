@@ -57,6 +57,7 @@ function agentOffering(harness: HarnessId, modes: string[]) {
       if (heldTurns) await new Promise<void>((answer) => heldTurns!.push(answer));
       return { stopReason: stopped.includes(sessionId) ? "cancelled" : "end_turn" };
     },
+    stopsSubagentsWhenSteered: () => false,
     canSteer: async () => true,
     steer: async (_sessionId: string, prompt: ContentBlock[]) => {
       steered.push(textIn(prompt));

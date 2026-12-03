@@ -36,6 +36,7 @@ function turnHeldOpen() {
   const canSteer = Promise.withResolvers<boolean>();
   const agent = {
     prompt: () => turnEnd.promise,
+    stopsSubagentsWhenSteered: () => false,
     canSteer: () => {
       askedCanSteer.resolve();
       return canSteer.promise;
