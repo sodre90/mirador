@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { invitedInto, shareExpiresAfterSaving } from "../shared/shares.ts";
+import { AS_IT_LASTS, invitedInto, SHARE_LASTINGS, shareExpiresAfterSaving, shareLastingPicks } from "../shared/shares.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = 1_000_000;
@@ -11,6 +11,20 @@ describe("saving a share", () => {
 
   test("lasts from now as the owner picks, or a new share as Settings say", () => {
     expect([shareExpiresAfterSaving("until-stopped", { expiresAt: 42 }, "7-days", NOW), shareExpiresAfterSaving(null, undefined, "7-days", NOW)]).toEqual([null, NOW + 7 * DAY_MS]);
+  });
+});
+
+describe("how long a share lasts, as the owner picks it", () => {
+  test("is one of the lengths for a new share", () => {
+    expect(shareLastingPicks(undefined)).toEqual(SHARE_LASTINGS);
+  });
+
+  test("starts at what a share that runs out lasts now, and offers every length from now, the one it was shared for too", () => {
+    expect(shareLastingPicks({ expiresAt: 42 })).toEqual([AS_IT_LASTS, "7-days", "30-days", "until-stopped"]);
+  });
+
+  test("starts at until stopped for a share that lasts so, and offers it no second time", () => {
+    expect(shareLastingPicks({ expiresAt: null })).toEqual([AS_IT_LASTS, "7-days", "30-days"]);
   });
 });
 

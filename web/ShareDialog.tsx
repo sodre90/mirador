@@ -2,7 +2,7 @@ import { useState, type Dispatch, type FormEvent } from "react";
 import type { Conversation, Person } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import type { Room } from "../shared/rooms.ts";
-import { DEFAULT_SHARE_VISIBILITY, SHARE_LASTINGS, SHARE_VISIBILITIES, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
+import { AS_IT_LASTS, DEFAULT_SHARE_VISIBILITY, SHARE_VISIBILITIES, shareLastingPicks, type ShareLasting, type ShareLastingPick, type ShareVisibility } from "../shared/shares.ts";
 import { connection } from "./connection.ts";
 import { locale, t } from "./i18n/index.ts";
 import { Modal } from "./Palette.tsx";
@@ -12,6 +12,8 @@ import type { AppAction } from "./state.ts";
 const words = t.shares;
 
 const readableUntil = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+
+const lastsNow = (expiresAt: number | null) => (expiresAt === null ? words.lastings["until-stopped"] : words.lastsUntil(readableUntil.format(expiresAt)));
 
 /**
  * Shares the conversation with the people the owner invites, who only read it, or changes how much they see and for
@@ -34,11 +36,12 @@ export function ShareDialog({
   onClose: () => void;
 }) {
   const [visibility, setVisibility] = useState<ShareVisibility>(share?.shares?.visibility ?? DEFAULT_SHARE_VISIBILITY);
-  const [lasting, setLasting] = useState<ShareLasting>(share?.shares?.expiresAt === null ? "until-stopped" : shareLasting);
-  const [lastingChanged, setLastingChanged] = useState(false);
+  const [lasting, setLasting] = useState<ShareLastingPick>(share?.shares ? AS_IT_LASTS : shareLasting);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const changed = share === undefined || visibility !== share.shares?.visibility || lastingChanged;
+  const lastingPicks = shareLastingPicks(share?.shares);
+  const picked = lastingPicks.includes(lasting) ? lasting : shareLasting;
+  const changed = share === undefined || visibility !== share.shares?.visibility || picked !== AS_IT_LASTS;
   const invite = (roomId: string) => dispatch({ type: "open-overlay", overlay: { kind: "room-invite", roomId } });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -46,10 +49,10 @@ export function ShareDialog({
     setSending(true);
     try {
       const shared = await connection.sendAndAwait(
-        (requestId) => ({ type: "conversation.share", requestId, conversationId: conversation.id, name: shownTitle(conversation), visibility, lasting: share && !lastingChanged ? null : lasting }),
+        (requestId) => ({ type: "conversation.share", requestId, conversationId: conversation.id, name: shownTitle(conversation), visibility, lasting: picked === AS_IT_LASTS ? null : picked }),
         (message, requestId) => (message.type === "conversation.shared" && message.requestId === requestId ? message : message.type === "error" ? null : undefined),
       );
-      setLastingChanged(false);
+      if (shared) setLasting(AS_IT_LASTS);
       if (shared && !share) invite(shared.roomId);
     } catch {
       // Disconnected; the page says so, and the host shared nothing
@@ -84,22 +87,16 @@ export function ShareDialog({
             <span>{words.lasts}</span>
             <select
               className="share-lasting"
-              value={lasting}
-              onChange={({ target }) => {
-                setLasting(target.value as ShareLasting);
-                setLastingChanged(true);
-              }}
+              value={picked}
+              onChange={({ target }) => setLasting(target.value as ShareLastingPick)}
             >
-              {SHARE_LASTINGS.map((each) => (
+              {lastingPicks.map((each) => (
                 <option key={each} value={each}>
-                  {words.lastings[each]}
+                  {each === AS_IT_LASTS ? lastsNow(share?.shares?.expiresAt ?? null) : words.lastings[each]}
                 </option>
               ))}
             </select>
           </label>
-          {share?.shares && !lastingChanged && (
-            <p className="hint share-readable-until">{share.shares.expiresAt === null ? words.readableUntilStopped : words.readableUntil(readableUntil.format(share.shares.expiresAt))}</p>
-          )}
         </div>
         <div className="form-actions">
           <button type="submit" className="primary" disabled={sending || !changed}>

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addWorkspace, copiedInvite, createProfile, joinRoom, nameMachine, nameOwnProfile, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -26,6 +26,12 @@ test.afterAll(async () => {
 const ROOM_COMPOSER = /^Write in .*, @ tags an agent…$/;
 
 const shareButton = (page: Page) => page.locator(".chat-header:visible").getByRole("button", { name: "Share" });
+
+/** How long a share lasts now, as its dialog's "Readable for" starts at. */
+const lastsNow = (dialog: Locator) => dialog.getByLabel("Readable for").locator("option:checked");
+
+/** The day `days` from now, as the share dialog writes it, which a share lasting so many days from now ends on. */
+const dayOn = (days: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(Date.now() + days * 24 * 60 * 60 * 1000);
 
 test("the owner shares a conversation with a person, who reads it live from their own Mirador with nothing to write in, until the owner stops them reading it or turns it into a room they write in", async ({ page, browser }) => {
   await signIn(page, owners);
@@ -114,16 +120,16 @@ test("the owner shares a conversation with a person, who reads it live from thei
   await test.step("showing readers less takes back the steps they read, keeps the replies and the page, and keeps the share readable until the owner stops it", async () => {
     await shareButton(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
-    await expect(share.getByText("Readable until you stop sharing.")).toBeVisible();
+    await expect(lastsNow(share)).toHaveText("Until you stop sharing");
+    await expect(share.getByLabel("Readable for").getByRole("option", { name: "Until you stop sharing" })).toHaveCount(1);
     await share.getByRole("radio", { name: "Replies", exact: true }).check();
     await share.getByRole("button", { name: "Save" }).click();
     await expect(share.getByRole("button", { name: "Save" })).toBeDisabled();
-    await expect(share.getByText("Readable until you stop sharing.")).toBeVisible();
+    await expect(lastsNow(share)).toHaveText("Until you stop sharing");
     await share.getByRole("button", { name: "Close" }).click();
     await shareButton(page).click();
     await expect(share.getByRole("radio", { name: "Replies", exact: true })).toBeChecked();
-    await expect(share.getByLabel("Readable for")).toHaveValue("until-stopped");
-    await expect(share.getByText("Readable until you stop sharing.")).toBeVisible();
+    await expect(lastsNow(share)).toHaveText("Until you stop sharing");
     await expect(shared.locator(".tool")).toHaveCount(0);
     await expect(shared.locator(".message.agent").filter({ hasText: "Second reply." })).toHaveCount(1);
     await expect(readersPage).toHaveText("Steps for app.ts");
@@ -160,6 +166,24 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await addWorkspace(eve, secondReaders.projectDir);
     await joinRoom(eve, again);
     await expect(evesView.locator(".shared-conversation .message.agent").first()).toHaveText("Hello, reader.");
+  });
+
+  await test.step("the share runs out in the 7 days Settings say, which its dialog starts at; the owner makes it last 30 days from now, then renews it for 7", async () => {
+    await shareButton(page).click();
+    const share = page.getByRole("dialog", { name: "Share this conversation" });
+    const save = share.getByRole("button", { name: "Save" });
+    await expect(lastsNow(share)).toContainText(`Until ${dayOn(7)},`);
+    await expect(save).toBeDisabled();
+    await share.getByLabel("Readable for").selectOption({ label: "30 days" });
+    await save.click();
+    await expect(lastsNow(share)).toContainText(`Until ${dayOn(30)},`);
+    await expect(save).toBeDisabled();
+    await share.getByLabel("Readable for").selectOption({ label: "7 days" });
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(lastsNow(share)).toContainText(`Until ${dayOn(7)},`);
+    await expect(save).toBeDisabled();
+    await share.getByRole("button", { name: "Close" }).click();
   });
 
   await test.step("the reader the owner stopped, signed out of the owner's machine with it, comes back with a new invite under Join a room, and reads it again", async () => {

@@ -66,6 +66,18 @@ export const shareExpiresAt = (lasting: ShareLasting, now: number) => (lasting =
 export const shareExpiresAfterSaving = (lasting: ShareLasting | null, current: Pick<ConversationShare, "expiresAt"> | undefined, lastingByDefault: ShareLasting, now: number) =>
   lasting === null && current ? current.expiresAt : shareExpiresAt(lasting ?? lastingByDefault, now);
 
+/** The owner's pick of keeping a share lasting as it does. */
+export const AS_IT_LASTS = "as-it-lasts";
+
+export type ShareLastingPick = ShareLasting | typeof AS_IT_LASTS;
+
+/**
+ * What the owner may pick for how long a share lasts: the lengths for a new one; for one shared already, first what it
+ * lasts now, then each length from now, its own too, as renewing it; but not until stopped again for a share that lasts so.
+ */
+export const shareLastingPicks = (current: Pick<ConversationShare, "expiresAt"> | undefined): ShareLastingPick[] =>
+  current === undefined ? SHARE_LASTINGS : [AS_IT_LASTS, ...SHARE_LASTINGS.filter((each) => current.expiresAt !== null || each !== "until-stopped")];
+
 /**
  * How an invite lets its people in: as asked, but into a share only as readers, who come in at once, since no room of
  * the owner's shows a share's door to let them in at.
