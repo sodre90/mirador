@@ -1,7 +1,7 @@
 import type { EditorState } from "../shared/editors.ts";
 import { DEFAULT_SHARE_LASTING, type ShareLasting } from "../shared/shares.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isBroughtConversation, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
-import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, Machine, MachineSeen, MachineStatus, Person, Profile, PromptTemplate, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
+import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES, type ReminderMode } from "../shared/reminders.ts";
 import type { ReminderUndo } from "./reminders.ts";
 import type { PushRelaySetting } from "../shared/push.ts";
@@ -196,7 +196,7 @@ export interface AppState {
   /** The agents' conversations whose threads are shown beside their room, subscribed as the kept conversations are. */
   threadConversations: OpenConversation[];
   startedFrom: StartedFromOpen | null;
-  profiles: Profile[];
+  profiles: ShownProfile[];
   promptTemplates: PromptTemplate[];
   canvasUse: CanvasUse;
   keepAwake: KeepAwake;

@@ -2,11 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Profile } from "../shared/model.ts";
+import type { HarnessId, Profile } from "../shared/model.ts";
 import { commandValues, readCommandValues, readMissingCommandValues } from "../host/acp/environment-commands.ts";
 import { harnessSpec, profileEnvironment, profileEnvironmentOnceRead, profileEnvironmentToCome } from "../host/acp/harnesses.ts";
-import { environmentInRoom, NO_ENVIRONMENT_CHOICES } from "../shared/room-agent-setup.ts";
+import { environmentInRoom, NO_ENVIRONMENT_CHOICES, type RoomAgentKind } from "../shared/room-agent-setup.ts";
 import { HarnessProcess, type HarnessSpec } from "../host/acp/harness.ts";
+
+/** An agent kind whose own config reads no key values. */
+const kindOf = (harness: HarnessId): RoomAgentKind => ({ harness, keyValues: [] });
 
 const ownEnvironment = () => ({ ...process.env }) as Record<string, string>;
 
@@ -91,7 +94,7 @@ describe("a profile's environment commands", () => {
     process.env.DEPLOY_TOKEN = "host-deploy";
     try {
       const profile = startableProfileWith("OPENAI_API_KEY=$(printf sk-printed)\nDEPLOY_TOKEN=$(printf sk-deploy)");
-      const inRoom = (variables: Record<string, boolean>) => ({ readEnvironment: harnessSpec(profile, "", (host, environment) => environmentInRoom("pi", host, environment, { ...NO_ENVIRONMENT_CHOICES, variables, wholeHostEnvironment: true })).readEnvironment! });
+      const inRoom = (variables: Record<string, boolean>) => ({ readEnvironment: harnessSpec(profile, "", (host, environment) => environmentInRoom(kindOf("pi"), host, environment, { ...NO_ENVIRONMENT_CHOICES, variables, wholeHostEnvironment: true })).readEnvironment! });
 
       const byDefault = await inRoom({}).readEnvironment(new AbortController().signal);
       expect(byDefault).toMatchObject({ OPENAI_API_KEY: "sk-printed" });

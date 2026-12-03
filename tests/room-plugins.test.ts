@@ -21,13 +21,16 @@ import { RoomService, type RoomSessions } from "../host/rooms.ts";
 import { pluginActionActor } from "../host/server.ts";
 import type { SystemNotifications } from "../host/system-notifications.ts";
 import type { AppDocumentState, OpenApp } from "../shared/apps.ts";
-import { ALL_OF_CLAUDE_SETUP, roomSetupFingerprint } from "../shared/room-agent-setup.ts";
+import { ALL_OF_CLAUDE_SETUP, roomSetupFingerprint, type RoomAgentKind } from "../shared/room-agent-setup.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { NO_SANDBOX, type SandboxSetting } from "../shared/sandbox.ts";
-import type { PluginCanvasItem, Profile } from "../shared/model.ts";
+import type { HarnessId, PluginCanvasItem, Profile } from "../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { agentStandIn } from "../shared/rooms.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
+
+/** An agent kind whose own config reads no key values. */
+const kindOf = (harness: HarnessId): RoomAgentKind => ({ harness, keyValues: [] });
 
 const BOARD_FIXTURES = join(import.meta.dir, "fixtures", "canvas-plugins");
 const APP_FIXTURES = join(import.meta.dir, "fixtures", "apps");
@@ -270,8 +273,8 @@ describe("room plugins (slice 1)", () => {
     expect(store.findRoom(room.id)!.plugins).toEqual(["checklist"]);
     expect(restarted.at(-1)).toEqual({ id: "c-host", stopsTurn: true });
 
-    const fpNone = roomSetupFingerprint("claude", "", { variables: {}, wholeHostEnvironment: false }, ALL_OF_CLAUDE_SETUP, NO_SANDBOX, []);
-    const fpBoard = roomSetupFingerprint("claude", "", { variables: {}, wholeHostEnvironment: false }, ALL_OF_CLAUDE_SETUP, NO_SANDBOX, ["board"]);
+    const fpNone = roomSetupFingerprint(kindOf("claude"), "", { variables: {}, wholeHostEnvironment: false }, ALL_OF_CLAUDE_SETUP, NO_SANDBOX, []);
+    const fpBoard = roomSetupFingerprint(kindOf("claude"), "", { variables: {}, wholeHostEnvironment: false }, ALL_OF_CLAUDE_SETUP, NO_SANDBOX, ["board"]);
     expect(fpBoard).not.toBe(fpNone);
   });
 

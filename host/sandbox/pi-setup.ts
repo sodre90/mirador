@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Profile } from "../../shared/model.ts";
-import type { EnvironmentChoices } from "../../shared/room-agent-setup.ts";
+import type { EnvironmentChoices, RoomAgentKind } from "../../shared/room-agent-setup.ts";
 import type { PiModelElsewhere } from "../../shared/sandbox.ts";
 import { profileEnvironmentToCome } from "../acp/harnesses.ts";
 import { holdsASecret } from "./agent-environment.ts";
@@ -37,7 +37,7 @@ export interface PiModelInVm {
   settings: Record<string, unknown>;
 }
 
-/** How a pi profile reaches its models through the model proxy: the routes, what the VM's pi gets, and the variables its keys and headers come from. */
+/** How a pi profile reaches its models through the model proxy: the routes, what the VM's pi gets, and the variables its config takes any key or header from. */
 export interface PiThroughProxy {
   routes: ModelRoute[];
   inVm: PiModelInVm;
@@ -93,12 +93,12 @@ export function piConfigValue(config: string, environment: Record<string, string
   return { value: variables.every((name) => environment[name]) ? value : undefined, variables };
 }
 
-type Resolved = { value: string; variables: string[] } | { elsewhere: PiModelElsewhere };
+type Resolved = { value: string } | { elsewhere: PiModelElsewhere };
 
 function resolved(config: string, environment: Record<string, string>): Resolved {
   const resolving = piConfigValue(config, environment);
   if ("command" in resolving) return { elsewhere: "key-from-command" };
-  return resolving.value === undefined ? { elsewhere: "no-key" } : { value: resolving.value, variables: resolving.variables };
+  return resolving.value === undefined ? { elsewhere: "no-key" } : { value: resolving.value };
 }
 
 const ownEnvironmentOf = (credential: Named | null): Record<string, string> =>
@@ -127,18 +127,16 @@ function mergedRawHeaders(providerHeaders: unknown, modelHeaders: unknown): [str
 }
 
 /** Headers with their values resolved, as pi does on each request: one it can't resolve fails the request, so the proxy can't stand in. */
-function headersOf(provider: Named, model: Named, environment: Record<string, string>): { headers: [string, string][]; variables: string[] } | { elsewhere: PiModelElsewhere } {
+function headersOf(provider: Named, model: Named, environment: Record<string, string>): { headers: [string, string][] } | { elsewhere: PiModelElsewhere } {
   const given = mergedRawHeaders(provider.headers, model.headers);
   if (!given) return { elsewhere: "unsupported-provider" };
   const headers: [string, string][] = [];
-  const variables: string[] = [];
   for (const [name, config] of given) {
     const value = resolved(config, environment);
     if ("elsewhere" in value) return value;
     headers.push([name, value.value]);
-    variables.push(...value.variables);
   }
-  return { headers, variables };
+  return { headers };
 }
 
 const apiOf = (provider: Named, model: Named) => model.api ?? provider.api;
@@ -193,7 +191,6 @@ interface ResolvedModelTarget {
   api: ModelApi;
   keyHeader: ModelRoute["keyHeader"];
   headers: [string, string][];
-  variables: string[];
 }
 
 function resolveModelTarget(
@@ -214,7 +211,6 @@ function resolveModelTarget(
     api,
     keyHeader: keyHeaderFor(api, provider.authHeader),
     headers: headers.headers,
-    variables: headers.variables,
   };
 }
 
@@ -227,7 +223,6 @@ interface ResolvedProvider {
   primaryApi: ModelApi;
   routes: ModelRoute[];
   models: PiProviderModelInVm[];
-  keyVariables: string[];
   secrets: string[];
 }
 
@@ -250,7 +245,6 @@ function buildProvider(
   const routes: ModelRoute[] = [];
   const routeIndexBySignature = new Map<string, number>();
   const models: PiProviderModelInVm[] = [];
-  const variables = new Set<string>(key.variables);
   const secrets = new Set<string>([key.value]);
   let primaryApi: ModelApi | null = null;
   const providerMeta = without(provider, KEPT_OF_THE_PROVIDER);
@@ -269,7 +263,6 @@ function buildProvider(
       headers: requiredTarget.headers,
       models: { families: [], ids: [] },
     });
-    requiredTarget.variables.forEach((variable) => variables.add(variable));
     requiredTarget.headers.forEach(([, value]) => secrets.add(value));
   }
 
@@ -310,7 +303,6 @@ function buildProvider(
     const route = routes[routeIndex]!;
     if (!route.models.ids.includes(target.id)) route.models.ids.push(target.id);
     models.push({ model: vmModel, routeIndex });
-    target.variables.forEach((variable) => variables.add(variable));
     modelSecrets.forEach((secret) => secrets.add(secret));
   }
 
@@ -321,7 +313,6 @@ function buildProvider(
     primaryApi,
     routes,
     models,
-    keyVariables: [...variables],
     secrets: [...secrets],
   };
 }
@@ -360,7 +351,6 @@ export function piSandboxSetupOf(
       models: primary.models,
     },
   };
-  const keyVariables = new Set<string>(primary.keyVariables);
   const allSecrets = new Set<string>(primary.secrets);
 
   if (holdsASecret([...allSecrets])(JSON.stringify({ providers, settings: keptSettings }))) {
@@ -382,13 +372,46 @@ export function piSandboxSetupOf(
     if (holdsASecret(nextSecrets)(JSON.stringify({ providers: nextProviders, settings: keptSettings }))) continue;
     routes.push(...built.routes);
     providers[providerId] = entry;
-    built.keyVariables.forEach((variable) => keyVariables.add(variable));
     built.secrets.forEach((secret) => allSecrets.add(secret));
   }
 
   const inVm: PiModelInVm = { providers, settings: keptSettings };
   if (holdsASecret(routes.flatMap(secretsOf))(JSON.stringify(inVm))) return { elsewhere: "unsupported-provider" };
-  return { routes, inVm, keyVariables: [...keyVariables] };
+  return { routes, inVm, keyVariables: piKeyValuesIn({ models, settings, auth }) };
+}
+
+const stringsIn = (named: unknown) => (isNamed(named) ? Object.values(named).filter((value): value is string => typeof value === "string") : []);
+
+const keyAndHeadersOf = (provider: Named) => [
+  ...(typeof provider.apiKey === "string" ? [provider.apiKey] : []),
+  ...stringsIn(provider.headers),
+  ...providerModelsOf(provider).flatMap((model) => stringsIn(model.headers)),
+];
+
+const keyOfCredential = (credential: unknown) => (isNamed(credential) && credential.type === "api_key" && typeof credential.key === "string" ? [credential.key] : []);
+
+/**
+ * The names of the values pi's config takes its models' keys and headers from, as `$NAME` or `${NAME}` in models.json's
+ * providers and models and in auth.json's keys: every provider's, reachable or not. A command's or a literal names none.
+ */
+export function piKeyValuesIn({ models, auth }: PiAgentFiles): string[] {
+  const providers = Object.values(namedIn(models, "providers") ?? {}).filter(isNamed);
+  const configs = [...providers.flatMap(keyAndHeadersOf), ...Object.values(isNamed(auth) ? auth : {}).flatMap(keyOfCredential)];
+  const variables = configs.flatMap((config) => {
+    const resolving = piConfigValue(config, {});
+    return "command" in resolving ? [] : resolving.variables;
+  });
+  return [...new Set(variables)].sort();
+}
+
+/** The values a profile's agent takes its models' keys from by its own config: pi's, from its agent folder; none for any other agent. */
+export function keyValuesOf(profile: Profile): string[] {
+  if (profile.harness !== "pi") return [];
+  try {
+    return piKeyValuesIn(piAgentFilesIn(piAgentFolderOf(profileEnvironmentToCome(profile))));
+  } catch {
+    return [];
+  }
 }
 
 const parsedFile = (path: string): unknown => {
@@ -430,3 +453,6 @@ export function piSandboxSetupFor(profile: Profile, choices: EnvironmentChoices)
   const environment = keyEnvironmentOf(profile, choices);
   return piSandboxSetupOf(piAgentFilesIn(piAgentFolderOf(environment)), environment, profile.model);
 }
+
+/** A profile's agent as a room gives it values. */
+export const roomAgentKindOf = (profile: Profile): RoomAgentKind => ({ harness: profile.harness, keyValues: keyValuesOf(profile) });

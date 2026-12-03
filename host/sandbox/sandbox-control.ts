@@ -16,7 +16,7 @@ import type { AgentLaunch } from "../acp/harness.ts";
 import { profileEnvironmentToCome } from "../acp/harnesses.ts";
 import type { SandboxedKind } from "./agent-environment.ts";
 import { modelRouteOf, type ModelRoute } from "./model-proxy.ts";
-import { piSandboxSetupFor } from "./pi-setup.ts";
+import { piSandboxSetupFor, roomAgentKindOf } from "./pi-setup.ts";
 import type { BroughtAgentInSandbox } from "./sandboxes.ts";
 import { SandboxNotReady } from "./vm-launcher.ts";
 
@@ -120,7 +120,7 @@ export function environmentForSandbox(profile: Profile, environment: Record<stri
 export function profileSandboxBlocker(profile: Profile, choices: EnvironmentChoices, sandboxSignIn: string | null): SandboxBlocker | null {
   const environment = (() => {
     try {
-      return profileEnvironmentToCome(profile, (host, set) => environmentInRoom(profile.harness, host, set, choices));
+      return profileEnvironmentToCome(profile, (host, set) => environmentInRoom(roomAgentKindOf(profile), host, set, choices));
     } catch {
       return {};
     }

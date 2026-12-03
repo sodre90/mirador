@@ -638,7 +638,7 @@ describe("a person other than the owner", () => {
     expect(shownToGus.room.people).toEqual(shownToMia.people);
     for (const [page, mark] of [[miaPage, miaMark], [gusPage, gusMark]] as const) {
       const { profile: agent } = await page.waitFor(isType("profile.upserted", ({ profile: shown }) => shown.id === profile.id), mark);
-      expect(agent).toEqual({ ...profile, environment: "", prelaunch: "", pluginsOff: [], createdAt: 0 });
+      expect(agent).toEqual({ ...profile, environment: "", prelaunch: "", pluginsOff: [], createdAt: 0, keyValues: [] });
     }
     const people = await miaPage.waitFor(isType("people.listed", ({ people }) => people.some(({ id }) => id === gus.id)), miaMark);
     expect(people.people.map(({ id }) => id)).not.toContain(stan.id);
@@ -1153,7 +1153,7 @@ describe("a person other than the owner", () => {
     const settingsSeen = (seen: Room[]) => seen.map(({ claudeSetup, agentsReadGuests, agents }) => ({ claudeSetup, agentsReadGuests, variables: agents.map(({ variables }) => variables) }));
     const roomsMiaWasSent = miaPage.received.filter(isType("room.upserted")).map(({ room }) => room);
     expect([...settingsSeen(rooms), ...settingsSeen(roomsMiaWasSent)]).toEqual([...rooms, ...roomsMiaWasSent].map(() => ({ claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, variables: [{}] })));
-    expect(profiles).toEqual([{ id: profile.id, name: "Builder", harness: "opencode", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 0 }]);
+    expect(profiles).toEqual([{ id: profile.id, name: "Builder", harness: "opencode", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 0, keyValues: [] }]);
     expect(people.map(({ id }) => id).toSorted()).toEqual([miaAgain.snapshot.ownerId, mia.id, gus.id].toSorted());
     expect([workspaces, conversations]).toEqual([[], []]);
     await Bun.sleep(SETTLE_MS);

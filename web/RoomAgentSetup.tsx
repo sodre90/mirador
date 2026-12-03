@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Conversation, HarnessId, Profile } from "../shared/model.ts";
+import type { Conversation, HarnessId, Profile, ShownProfile } from "../shared/model.ts";
 import {
   ALL_OF_CLAUDE_SETUP,
   CLAUDE_SETUP_CHOICES,
@@ -99,8 +99,8 @@ export function StartsAfreshWarning({ text, onConfirm, onKeep }: { text: string;
 }
 
 /** How much an agent gets of its environment in the room, in a few words. */
-export function environmentInWords({ variables: chosen, wholeHostEnvironment }: RoomAgent, { harness, environment }: Profile) {
-  const variables = profileVariablesInRoom(harness, environment, chosen);
+export function environmentInWords({ variables: chosen, wholeHostEnvironment }: RoomAgent, { harness, keyValues, environment }: ShownProfile) {
+  const variables = profileVariablesInRoom({ harness, keyValues }, environment, chosen);
   const values = variables.length === 0 ? words.profileSetsNoValues : words.profileValuesGiven(variables.filter(({ given }) => given).length, variables.length);
   return wholeHostEnvironment ? `${values} · ${words.wholeHostEnvironment}` : values;
 }
@@ -125,7 +125,7 @@ function ValueList({ label, variables, disabled, onChange }: { label: string; va
  * sees a value here, and whether everything from this computer's environment besides. The values held back as this
  * opens come first, and a value changed stays where it is, so it can be changed back.
  */
-export function AgentValues({ room, agent, profile, roomConversations }: { room: Room; agent: RoomAgent; profile: Profile; roomConversations: Conversation[] }) {
+export function AgentValues({ room, agent, profile, roomConversations }: { room: Room; agent: RoomAgent; profile: ShownProfile; roomConversations: Conversation[] }) {
   const kept = useMemo(() => ({ variables: agent.variables, wholeHostEnvironment: agent.wholeHostEnvironment }), [agent.variables, agent.wholeHostEnvironment]);
   const send = ({ variables, wholeHostEnvironment }: typeof kept) => {
     const changed = choiceChanged(agent.variables, variables);
@@ -133,7 +133,7 @@ export function AgentValues({ room, agent, profile, roomConversations }: { room:
     if (wholeHostEnvironment !== agent.wholeHostEnvironment) connection.send({ type: "room.set-agent-host-environment", roomId: room.id, profileId: profile.id, given: wholeHostEnvironment });
   };
   const { shown, change, pending, confirm, keep } = useChangeStartingAfresh(kept, send);
-  const variables = profileVariablesInRoom(profile.harness, profile.environment, shown.variables);
+  const variables = profileVariablesInRoom(profile, profile.environment, shown.variables);
   const [heldBackAtFirst] = useState(() => new Set(variables.filter(({ given }) => !given).map(({ name }) => name)));
   const listedHeldBack = variables.filter(({ name }) => heldBackAtFirst.has(name));
   const listedGiven = variables.filter(({ name }) => !heldBackAtFirst.has(name));

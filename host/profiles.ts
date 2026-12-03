@@ -1,4 +1,5 @@
-import { askModeLabels, harnessIds, harnessLabels, isPastel, type HarnessId, type Launch, type Profile, type Workspace } from "../shared/model.ts";
+import { askModeLabels, harnessIds, harnessLabels, isPastel, type HarnessId, type Launch, type Profile, type ShownProfile, type Workspace } from "../shared/model.ts";
+import { keyValuesOf } from "./sandbox/pi-setup.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
 import type { ProfileDraft } from "../shared/protocol.ts";
 import type { ConversationService } from "./conversations.ts";
@@ -85,9 +86,9 @@ export function moveProfilelessOntoProfiles(store: Store, installed: HarnessId[]
 }
 
 /** A profile as a socket gets it: without what it launches its agent with, nor its plugins' secrets, unless the socket's page edits profiles. */
-export const profileFor = (socket: BrowserSocket, profile: Profile, shownPluginSettings: ShownProfileSettings): Profile => {
-  if (socket.data.readsProfileLaunch) return profile;
-  const { pluginSettings, ...withoutLaunch } = { ...profile, environment: "", prelaunch: "" };
+export const profileFor = (socket: BrowserSocket, profile: Profile, shownPluginSettings: ShownProfileSettings): ShownProfile => {
+  if (socket.data.readsProfileLaunch) return { ...profile, keyValues: keyValuesOf(profile) };
+  const { pluginSettings, ...withoutLaunch } = { ...profile, environment: "", prelaunch: "", keyValues: [] };
   const shownSettings = withoutSecrets(pluginSettings, shownPluginSettings);
   return shownSettings ? { ...withoutLaunch, pluginSettings: shownSettings } : withoutLaunch;
 };

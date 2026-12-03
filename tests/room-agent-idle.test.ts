@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../host/config.ts";
@@ -11,7 +11,7 @@ import type { EnvironmentGiven } from "../host/acp/harnesses.ts";
 import type { Conversation, Profile } from "../shared/model.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
-import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
+import { ALL_OF_CLAUDE_SETUP, NO_ENVIRONMENT_CHOICES, roomSetupFingerprint } from "../shared/room-agent-setup.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "room-agent-idle-"));
@@ -116,4 +116,27 @@ test("a room conversation whose room is gone gets what a room's agent gets by de
   const given = inside.environmentGivenTo({ roomId: "gone" }, profile);
   expect(given?.(host, parseEnvironment("DEPLOY_TOKEN=x"))).toEqual({ PATH: "/bin", HOME: "/home/owner", OPENCODE_CONFIG: "/opencode.json" });
   expect(inside.environmentGivenTo({ roomId: null }, profile)).toBeUndefined();
+});
+
+test("a pi room agent is given the value its models.json takes its key from, and its session opened while the room held that value back starts afresh", () => {
+  const { store, conversations, inside } = roomAndOwnersConversations();
+  const piFolder = join(scratch, `pi-${crypto.randomUUID()}`);
+  mkdirSync(piFolder);
+  writeFileSync(join(piFolder, "models.json"), JSON.stringify({ providers: { gateway: { apiKey: "${LLM_GATEWAY_KEY}", models: [{ id: "gpt" }] } } }));
+  const environment = `PI_CODING_AGENT_DIR=${piFolder}\nLLM_GATEWAY_KEY=gateway-key\nDEPLOY_TOKEN=x`;
+  const pi: Profile = { ...profile, id: "pi", name: "Pi LLM-GW", harness: "pi", environment, model: "gateway/gpt" };
+  store.saveProfile(pi);
+  store.setRoomAgents("r1", [pi.id]);
+  const workshop = conversations.startInRoom("r1", "w1", { harness: "pi", profileId: pi.id }, "Launch: Pi LLM-GW");
+
+  const given = inside.environmentGivenTo({ roomId: "r1" }, pi)!({ PATH: "/bin" }, parseEnvironment(environment));
+  expect(given).toEqual({ PATH: "/bin", PI_CODING_AGENT_DIR: piFolder, LLM_GATEWAY_KEY: "gateway-key" });
+
+  const startedUnder = (keyValues: string[]) => roomSetupFingerprint({ harness: "pi", keyValues }, environment, NO_ENVIRONMENT_CHOICES, ALL_OF_CLAUDE_SETUP, NO_SANDBOX, []);
+  expect(inside.sessionSetupOf(store.findConversation(workshop.id)!)).toBe(startedUnder(["LLM_GATEWAY_KEY"]));
+  store.updateConversation({ ...store.findConversation(workshop.id)!, acpSessionId: "session-on-the-fallback-model" });
+  store.setSetupOfSession(workshop.id, startedUnder([]));
+  inside.startAfreshOnChangedSetup(workshop.id);
+  expect(store.findConversation(workshop.id)!.acpSessionId).toBeNull();
+  expect(store.listEventsOfTypes(workshop.id, ["context-cleared"])).toHaveLength(1);
 });

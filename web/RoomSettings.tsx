@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { InstalledApp } from "../shared/apps.ts";
-import type { Conversation, Person, Profile, Workspace } from "../shared/model.ts";
+import type { Conversation, Person, Profile, ShownProfile, Workspace } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { cleanRoomEmojiName, isRoomEmojiName } from "../shared/room-emojis.ts";
 import { PERMISSION_PRESETS } from "../shared/room-permissions.ts";
@@ -587,7 +587,7 @@ export function RoomSettingsDialog({
   room: Room;
   tab: RoomSettingsTab | undefined;
   workspaces: Workspace[];
-  profiles: Profile[];
+  profiles: ShownProfile[];
   people: Person[];
   ownerId: string | null;
   invites: RoomInvite[];

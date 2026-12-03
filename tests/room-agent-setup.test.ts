@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { claudeRoomSessionMeta, profileEnvironment, settingSourcesLeftOut } from "../host/acp/harnesses.ts";
 import { currentPath } from "../host/current-path.ts";
-import type { Profile } from "../shared/model.ts";
+import type { HarnessId, Profile } from "../shared/model.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
 import { NO_SANDBOX, type SandboxSetting } from "../shared/sandbox.ts";
 import {
@@ -18,7 +18,11 @@ import {
   type ClaudeSetup,
   type EnvironmentChoices,
   type VariablesChosen,
+  type RoomAgentKind,
 } from "../shared/room-agent-setup.ts";
+
+/** An agent kind whose own config reads no key values. */
+const kindOf = (harness: HarnessId): RoomAgentKind => ({ harness, keyValues: [] });
 
 const ROOM_ASKS_BEFORE_EDITING = ["Edit(**/CLAUDE.md)", "Edit(**/CLAUDE.local.md)", "Edit(**/.claude/**)", "Edit(**/.mcp.json)"];
 const CLEAN: ClaudeSetup = { ownSettings: false, workspaceSettings: false, mcpServers: false, hooks: false, claudeMdAndMemory: false };
@@ -118,7 +122,7 @@ const PROFILE_ENVIRONMENT = [
 ].join("\n");
 
 const givenTo = (harness: Profile["harness"], text = PROFILE_ENVIRONMENT, chosen: VariablesChosen = {}) =>
-  profileVariablesInRoom(harness, text, chosen).flatMap(({ name, given }) => (given ? [name] : []));
+  profileVariablesInRoom(kindOf(harness), text, chosen).flatMap(({ name, given }) => (given ? [name] : []));
 
 describe("which of its profile's environment values a room's agent gets", () => {
   test("by default, the basics and only those its kind reads for its program, settings, model and sign-in", () => {
@@ -148,7 +152,7 @@ describe("which of its profile's environment values a room's agent gets", () => 
       antigravity: "AGY_LLM_GATEWAY_URL=http://localhost:8080\nAGY_LLM_GATEWAY_WIRE_PROTOCOL=openai\nAGY_LLM_GATEWAY_API_KEY=k",
     } as const;
     for (const [harness, text] of Object.entries(examples) as [Profile["harness"], string][]) {
-      expect({ harness, left: profileVariablesInRoom(harness, text, {}).filter(({ given }) => !given) }).toEqual({ harness, left: [] });
+      expect({ harness, left: profileVariablesInRoom(kindOf(harness), text, {}).filter(({ given }) => !given) }).toEqual({ harness, left: [] });
     }
   });
 
@@ -157,7 +161,7 @@ describe("which of its profile's environment values a room's agent gets", () => 
     for (const on of ["1", "true", "YES", "On", "' TRUE '"]) expect(givenTo("claude", bedrock(on))).toEqual(["CLAUDE_CODE_USE_BEDROCK", "AWS_REGION", "AWS_PROFILE"]);
     for (const off of ["0", "false", "no", "''"]) expect(givenTo("claude", bedrock(off))).toEqual(["CLAUDE_CODE_USE_BEDROCK"]);
     expect(givenTo("claude", "CLAUDE_CODE_USE_VERTEX=1\nCLOUD_ML_REGION=us\nGOOGLE_CLOUD_PROJECT=p\nAWS_REGION=x")).toEqual(["CLAUDE_CODE_USE_VERTEX", "CLOUD_ML_REGION", "GOOGLE_CLOUD_PROJECT"]);
-    expect(givenByDefault("claude", "AWS_REGION", parseEnvironment("AWS_REGION=eu-west-1"))).toBe(false);
+    expect(givenByDefault(kindOf("claude"), "AWS_REGION", parseEnvironment("AWS_REGION=eu-west-1"))).toBe(false);
   });
 
   test("as the owner chose, by name, over the default, reading only the owner's own choices", () => {
@@ -166,9 +170,19 @@ describe("which of its profile's environment values a room's agent gets", () => 
     expect(givenTo("codex", "toString=x\nCODEX_PATH=/c", JSON.parse('{"__proto__": true, "toString": true}'))).toEqual(["toString", "CODEX_PATH"]);
   });
 
+  test("a pi agent gets the values its own config takes its models' keys and headers from, unless the owner keeps one from it", () => {
+    const gateway: RoomAgentKind = { harness: "pi", keyValues: ["LLM_GATEWAY_KEY", "GATEWAY_TEAM"] };
+    const profile = "PI_CODING_AGENT_DIR=/pi\nLLM_GATEWAY_KEY=k\nGATEWAY_TEAM=t\nDEPLOY_TOKEN=x";
+    const given = (chosen: VariablesChosen) => profileVariablesInRoom(gateway, profile, chosen).flatMap(({ name, given }) => (given ? [name] : []));
+    expect(given({})).toEqual(["PI_CODING_AGENT_DIR", "LLM_GATEWAY_KEY", "GATEWAY_TEAM"]);
+    expect(given({ LLM_GATEWAY_KEY: false })).toEqual(["PI_CODING_AGENT_DIR", "GATEWAY_TEAM"]);
+    expect(environmentInRoom(gateway, {}, parseEnvironment(profile), NOTHING_CHOSEN)).toEqual({ PI_CODING_AGENT_DIR: "/pi", LLM_GATEWAY_KEY: "k", GATEWAY_TEAM: "t" });
+    expect(givenTo("pi", profile)).toEqual(["PI_CODING_AGENT_DIR"]);
+  });
+
   test("a location of the agent's programs, settings or sign-in its profile names is always given, whatever was chosen", () => {
     const locations = "PATH=/usr/bin\nHOME=/home/agent\nCLAUDE_CONFIG_DIR=/claude\nCODEX_HOME=/codex\nXDG_CONFIG_HOME=/config\nDEPLOY_TOKEN=x";
-    expect(profileVariablesInRoom("codex", locations, { PATH: false, CLAUDE_CONFIG_DIR: false })).toEqual([
+    expect(profileVariablesInRoom(kindOf("codex"), locations, { PATH: false, CLAUDE_CONFIG_DIR: false })).toEqual([
       { name: "PATH", given: true, fixed: true },
       { name: "HOME", given: true, fixed: true },
       { name: "CLAUDE_CONFIG_DIR", given: true, fixed: true },
@@ -203,7 +217,7 @@ const HOST = {
 const BASICS = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "TERM"];
 const NOTHING_CHOSEN = { variables: {}, wholeHostEnvironment: false };
 const inRoom = (harness: Profile["harness"], profileText = "", choices: EnvironmentChoices = NOTHING_CHOSEN, host: Record<string, string> = HOST) =>
-  environmentInRoom(harness, host, parseEnvironment(profileText), choices);
+  environmentInRoom(kindOf(harness), host, parseEnvironment(profileText), choices);
 
 describe("a room's agent's process environment", () => {
   test("holds of this computer's environment only the basics and what its kind reads to run", () => {
@@ -252,7 +266,7 @@ describe("a room's agent's process environment", () => {
     const environment = inRoom("claude", profile, { variables: {}, wholeHostEnvironment: true });
     expect(environment).not.toHaveProperty("ANTHROPIC_API_KEY");
     expect(environment).not.toHaveProperty("DEPLOY_TOKEN");
-    expect(profileVariablesInRoom("claude", profile, {})).toEqual([
+    expect(profileVariablesInRoom(kindOf("claude"), profile, {})).toEqual([
       { name: "ANTHROPIC_API_KEY", given: true, fixed: false },
       { name: "DEPLOY_TOKEN", given: false, fixed: false },
     ]);
@@ -276,7 +290,7 @@ describe("a room's agent's process environment", () => {
     process.env.ROOM_TEST_HOST_SECRET = "host-secret";
     try {
       const profile: Profile = { id: "p1", name: "Codex", harness: "codex", environment: "CODEX_HOME=/codex\nDEPLOY_TOKEN=deploy", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 };
-      const launched = profileEnvironment(profile, (host, environment) => environmentInRoom("codex", host, environment, NOTHING_CHOSEN));
+      const launched = profileEnvironment(profile, (host, environment) => environmentInRoom(kindOf("codex"), host, environment, NOTHING_CHOSEN));
       expect(launched.CODEX_HOME).toBe("/codex");
       expect(launched.PATH).toBe(currentPath()!);
       expect(launched).not.toHaveProperty("DEPLOY_TOKEN");
@@ -289,7 +303,7 @@ describe("a room's agent's process environment", () => {
 
   test("a session is told apart by what it was started under: the values given, all of the host's environment, for Claude Code its setup, and its sandbox", () => {
     const fingerprint = (harness: Profile["harness"], text: string, choices: EnvironmentChoices = NOTHING_CHOSEN, setup: ClaudeSetup = ALL_OF_CLAUDE_SETUP, sandbox: SandboxSetting = NO_SANDBOX) =>
-      roomSetupFingerprint(harness, text, choices, setup, sandbox);
+      roomSetupFingerprint(kindOf(harness), text, choices, setup, sandbox);
     const base = fingerprint("claude", "ANTHROPIC_API_KEY=k\nDEPLOY_TOKEN=x");
     expect(fingerprint("claude", "ANTHROPIC_API_KEY=k\nDEPLOY_TOKEN=x", { variables: { ANTHROPIC_API_KEY: true }, wholeHostEnvironment: false })).toBe(base);
     expect(fingerprint("claude", "ANTHROPIC_API_KEY=k\nDEPLOY_TOKEN=x", { variables: { DEPLOY_TOKEN: true }, wholeHostEnvironment: false })).not.toBe(base);
@@ -300,6 +314,8 @@ describe("a room's agent's process environment", () => {
     expect(fingerprint("claude", "ANTHROPIC_API_KEY=k", NOTHING_CHOSEN, ALL_OF_CLAUDE_SETUP, { on: false, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} })).toBe(fingerprint("claude", "ANTHROPIC_API_KEY=k"));
     const sandboxed = fingerprint("claude", "ANTHROPIC_API_KEY=k", NOTHING_CHOSEN, ALL_OF_CLAUDE_SETUP, { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} });
     expect(sandboxed).not.toBe(fingerprint("claude", "ANTHROPIC_API_KEY=k"));
+    const readingItsKey: RoomAgentKind = { harness: "pi", keyValues: ["LLM_GATEWAY_KEY"] };
+    expect(roomSetupFingerprint(readingItsKey, "LLM_GATEWAY_KEY=k", NOTHING_CHOSEN, ALL_OF_CLAUDE_SETUP, NO_SANDBOX)).not.toBe(fingerprint("pi", "LLM_GATEWAY_KEY=k"));
     expect(fingerprint("claude", "ANTHROPIC_API_KEY=k", NOTHING_CHOSEN, ALL_OF_CLAUDE_SETUP, { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} })).not.toBe(sandboxed);
   });
 });

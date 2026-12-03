@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Conversation, Person, Profile } from "../shared/model.ts";
+import type { Conversation, Person, Profile, ShownProfile } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { heldToAskingInRooms } from "../shared/room-agent-setup.ts";
 import { broughtAgentName, type Room, type RoomAgent } from "../shared/rooms.ts";
@@ -41,7 +41,7 @@ function AgentRow({
 }: {
   room: Room;
   agent: RoomAgent;
-  profiles: Profile[];
+  profiles: ShownProfile[];
   conversation: Conversation | undefined;
   takesFocus: boolean;
   onOpen: () => void;
@@ -84,7 +84,7 @@ function AgentRow({
 }
 
 /** One agent of the room: what it gets of its environment, and taking it out while keeping its previous chat in the room. */
-function AgentPage({ room, agent, profiles, roomConversations, onBack }: { room: Room; agent: RoomAgent; profiles: Profile[]; roomConversations: Conversation[]; onBack: () => void }) {
+function AgentPage({ room, agent, profiles, roomConversations, onBack }: { room: Room; agent: RoomAgent; profiles: ShownProfile[]; roomConversations: Conversation[]; onBack: () => void }) {
   const profile = profiles.find(({ id }) => id === agent.profileId);
   const name = nameOf(profiles, agent.profileId);
   return (
@@ -149,7 +149,7 @@ export function AgentsTab({
   onOpen,
 }: {
   room: Room;
-  profiles: Profile[];
+  profiles: ShownProfile[];
   people: Person[];
   roomConversations: Conversation[];
   openedId: string | null;

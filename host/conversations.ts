@@ -118,6 +118,7 @@ import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from
 import { HarnessProcess, type AgentLaunch, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
 import { repositoryHooksOff } from "./sandbox/hooks-off.ts";
+import { roomAgentKindOf } from "./sandbox/pi-setup.ts";
 import { belongsToSandbox, NO_SANDBOXES, sandboxCanvasAddress, sandboxConfigFolder, sandboxOfConversation, workspaceSandboxActive, type AgentInSandbox, type ConversationSandbox, type SandboxedAgents, type SandboxStartStep } from "./sandbox/sandboxes.ts";
 import { SandboxNotReady } from "./sandbox/vm-launcher.ts";
 import { agentVersionIn } from "./sandbox/agent-version.ts";
@@ -1632,7 +1633,7 @@ export class ConversationService {
 
   private valuesHeldBackInRoom(roomId: string, profile: Profile) {
     const { variables } = this.environmentChoicesOf(roomId, profile.id);
-    return profileVariablesInRoom(profile.harness, profile.environment, variables).flatMap(({ name, given }) => (given ? [] : [name]));
+    return profileVariablesInRoom(roomAgentKindOf(profile), profile.environment, variables).flatMap(({ name, given }) => (given ? [] : [name]));
   }
 
   /**
@@ -1883,7 +1884,7 @@ export class ConversationService {
     const profile = profileId === null ? undefined : this.store.findProfile(profileId);
     if (!roomId || !profile) return null;
     const room = this.store.findRoom(roomId);
-    return roomSetupFingerprint(profile.harness, profile.environment, this.environmentChoicesOf(roomId, profile.id), room?.claudeSetup ?? ALL_OF_CLAUDE_SETUP, room?.sandbox ?? NO_SANDBOX, room?.plugins ?? []);
+    return roomSetupFingerprint(roomAgentKindOf(profile), profile.environment, this.environmentChoicesOf(roomId, profile.id), room?.claudeSetup ?? ALL_OF_CLAUDE_SETUP, room?.sandbox ?? NO_SANDBOX, room?.plugins ?? []);
   }
 
   /**
@@ -4156,7 +4157,9 @@ export class ConversationService {
    */
   private environmentGivenTo(launch: ProcessLaunch, profile: Profile): EnvironmentGiven | undefined {
     const choices = launch.roomId ? this.environmentChoicesOf(launch.roomId, profile.id) : this.inSandboxedWorkspace(launch) ? NO_ENVIRONMENT_CHOICES : null;
-    return choices ? (host, environment) => environmentInRoom(profile.harness, host, environment, choices) : undefined;
+    if (!choices) return undefined;
+    const kind = roomAgentKindOf(profile);
+    return (host, environment) => environmentInRoom(kind, host, environment, choices);
   }
 
   /** This computer's whole environment never goes into a sandboxed room's VM, whatever the room's agent was given. */

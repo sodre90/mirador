@@ -64,6 +64,7 @@ import type {
   Person,
   PickedSeveral,
   Profile,
+  ShownProfile,
   PromptTemplate,
   PublicAddress,
   ReachabilitySettings,
@@ -709,7 +710,7 @@ export type ServerMessage =
       /** The agents this computer's owner brought into rooms of other machines, and the tasks others gave them that wait for their OK. */
       broughtAgents: BroughtAgentHere[];
       broughtTasks: BroughtTaskWaiting[];
-      profiles: Profile[];
+      profiles: ShownProfile[];
       promptTemplates: PromptTemplate[];
       canvasUse: CanvasUse;
       claudeProgram: ClaudeProgram;
@@ -808,7 +809,7 @@ export type ServerMessage =
   | { type: "app.state"; state: AppDocumentState }
   /** What the app's view keeps in the workspace: to a page when it subscribes, and to the subscribed pages after each change. */
   | { type: "app.storage"; workspaceId: string; app: string; items: AppStorageItems }
-  | { type: "profile.upserted"; profile: Profile }
+  | { type: "profile.upserted"; profile: ShownProfile }
   | { type: "profile.deleted"; profileId: string }
   | { type: "profile.saved"; requestId: string; profileId: string }
   /** What the profile's agent said it offers; null when it was not there to answer. */

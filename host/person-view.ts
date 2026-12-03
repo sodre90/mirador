@@ -1,6 +1,6 @@
 import type { InstalledApp, OpenApp } from "../shared/apps.ts";
 import { englishProblem, type HostProblem } from "../shared/host-problems.ts";
-import type { CanvasItem, Conversation, ConversationEvent, Profile, StoredEvent } from "../shared/model.ts";
+import type { CanvasItem, Conversation, ConversationEvent, Profile, ShownProfile, StoredEvent } from "../shared/model.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
@@ -241,7 +241,7 @@ export function eventSeen(stored: StoredEvent): StoredEvent | null {
 const eventsSeen = (events: StoredEvent[]) => events.flatMap((event) => eventSeen(event) ?? []);
 
 /** A room's agent as people in the room see it: its name and the agent it runs on, none of its settings. */
-const agentSeen = ({ id, name, harness }: Profile): Profile => ({
+const agentSeen = ({ id, name, harness }: Profile): ShownProfile => ({
   id,
   name,
   harness,
@@ -255,6 +255,7 @@ const agentSeen = ({ id, name, harness }: Profile): Profile => ({
   color: null,
   pluginsOff: [],
   createdAt: 0,
+  keyValues: [],
 });
 
 /** The agents of the rooms, by their profiles. */

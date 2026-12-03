@@ -113,13 +113,19 @@ export const basicEnvironment = (environment: Record<string, string>) => Object.
 
 export const alwaysGiven = (name: string) => LOCATIONS.includes(name);
 
-/** Whether a room's agent gets one of its profile's values unless the owner chooses otherwise: the basics, and what its kind reads to run. */
-export function givenByDefault(harness: HarnessId, name: string, environment: ProfileEnvironment) {
-  return alwaysGiven(name) || basicOfThisComputer(name) || readByItsKind(harness, name, environment.set);
+/** A room's agent as the room gives it values: its kind, and the values its own config takes its models' keys and headers from, by name. */
+export interface RoomAgentKind {
+  harness: HarnessId;
+  keyValues: readonly string[];
 }
 
-const givenInRoom = (harness: HarnessId, name: string, environment: ProfileEnvironment, chosen: VariablesChosen) =>
-  alwaysGiven(name) || (chosenFor(chosen, name) ?? givenByDefault(harness, name, environment));
+/** Whether a room's agent gets one of its profile's values unless the owner chooses otherwise: the basics, what its kind reads to run, and its models' keys. */
+export function givenByDefault({ harness, keyValues }: RoomAgentKind, name: string, environment: ProfileEnvironment) {
+  return alwaysGiven(name) || basicOfThisComputer(name) || readByItsKind(harness, name, environment.set) || keyValues.includes(name);
+}
+
+const givenInRoom = (kind: RoomAgentKind, name: string, environment: ProfileEnvironment, chosen: VariablesChosen) =>
+  alwaysGiven(name) || (chosenFor(chosen, name) ?? givenByDefault(kind, name, environment));
 
 export interface ProfileVariable {
   name: string;
@@ -129,9 +135,9 @@ export interface ProfileVariable {
 }
 
 /** The values the profile's environment sets, and after them those a command prints, by name in its order, each with whether the room's agent gets it. */
-export function profileVariablesInRoom(harness: HarnessId, environmentText: string, chosen: VariablesChosen): ProfileVariable[] {
+export function profileVariablesInRoom(kind: RoomAgentKind, environmentText: string, chosen: VariablesChosen): ProfileVariable[] {
   const environment = parseEnvironment(environmentText);
-  return Object.keys({ ...environment.set, ...environment.commands }).map((name) => ({ name, given: givenInRoom(harness, name, environment, chosen), fixed: alwaysGiven(name) }));
+  return Object.keys({ ...environment.set, ...environment.commands }).map((name) => ({ name, given: givenInRoom(kind, name, environment, chosen), fixed: alwaysGiven(name) }));
 }
 
 /** Windows reads a name in any case, so a name withheld in one case is withheld in all of them, wherever the host runs. */
@@ -145,8 +151,9 @@ const without = (environment: Record<string, string>, withheld: string[]) => {
  * unsets stays unset, so the host's value of it never stands in for the profile's. Of the host's environment, the basics
  * every program expects and what its kind reads to run, or, where the owner turned that on, all of it.
  */
-export function environmentInRoom(harness: HarnessId, host: Record<string, string>, profile: ProfileEnvironment, { variables, wholeHostEnvironment }: EnvironmentChoices): Record<string, string> {
-  const given = Object.fromEntries(Object.entries(profile.set).filter(([name]) => givenInRoom(harness, name, profile, variables)));
+export function environmentInRoom(kind: RoomAgentKind, host: Record<string, string>, profile: ProfileEnvironment, { variables, wholeHostEnvironment }: EnvironmentChoices): Record<string, string> {
+  const { harness } = kind;
+  const given = Object.fromEntries(Object.entries(profile.set).filter(([name]) => givenInRoom(kind, name, profile, variables)));
   const withheld = [...profile.unset, ...Object.keys({ ...profile.set, ...profile.commands }).filter((name) => !Object.hasOwn(given, name))];
   const hostLeft = without(host, withheld);
   const reaching = { ...hostLeft, ...given };
@@ -156,15 +163,15 @@ export function environmentInRoom(harness: HarnessId, host: Record<string, strin
 
 /** What a room's agent session was started under: a session started under anything else is not taken up again. */
 export function roomSetupFingerprint(
-  harness: HarnessId,
+  kind: RoomAgentKind,
   environmentText: string,
   { variables, wholeHostEnvironment }: EnvironmentChoices,
   claudeSetup: ClaudeSetup,
   sandbox: SandboxSetting,
   plugins: string[] = [],
 ) {
-  const given = profileVariablesInRoom(harness, environmentText, variables).flatMap(({ name, given: isGiven }) => (isGiven ? [name] : []));
-  const loaded = harness === "claude" ? CLAUDE_SETUP_PARTS.filter((part) => claudeSetup[part]) : [];
+  const given = profileVariablesInRoom(kind, environmentText, variables).flatMap(({ name, given: isGiven }) => (isGiven ? [name] : []));
+  const loaded = kind.harness === "claude" ? CLAUDE_SETUP_PARTS.filter((part) => claudeSetup[part]) : [];
   return JSON.stringify({
     given: given.toSorted(),
     wholeHostEnvironment,

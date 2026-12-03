@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { environmentInVm, KEY_PLACEHOLDER, PI_IN_VM } from "../host/sandbox/agent-environment.ts";
 import { secretsOf } from "../host/sandbox/model-proxy.ts";
 import { BUN_FOLDER_IN_VM, NODE_FOLDER_IN_VM, NODE_IN_VM } from "../host/sandbox/tools-folder.ts";
-import { piConfigValue, piSandboxSetupFor, piSandboxSetupOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
+import { keyValuesOf, piConfigValue, piKeyValuesIn, piSandboxSetupFor, piSandboxSetupOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
 import { NO_ENVIRONMENT_CHOICES } from "../shared/room-agent-setup.ts";
 import type { Profile } from "../shared/model.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
@@ -36,6 +36,22 @@ const gatewayFiles = (
   auth,
 });
 
+const PI_PROFILE: Profile = {
+  id: "p1",
+  name: "Pi Sandbox GPT",
+  harness: "pi",
+  environment: "",
+  prelaunch: "",
+  model: "sandbox/gpt-6.2-sol",
+  mode: null,
+  effort: "xhigh",
+  bypassPermissions: false,
+  askMode: "wait",
+  color: null,
+  pluginsOff: [],
+  createdAt: 1,
+};
+
 const throughProxy = (files: PiAgentFiles, environment: Record<string, string> = ENVIRONMENT, profileModel: string | null = null) => {
   const setup = piSandboxSetupOf(files, environment, profileModel);
   if ("elsewhere" in setup) throw new Error(`the proxy can't stand in: ${setup.elsewhere}`);
@@ -62,6 +78,38 @@ describe("a value of pi's config, as pi resolves it", () => {
     expect(piConfigValue("${MISSING}", {})).toEqual({ value: undefined, variables: ["MISSING"] });
     expect(piConfigValue("$EMPTY", { EMPTY: "" })).toEqual({ value: undefined, variables: ["EMPTY"] });
     expect(piConfigValue("!op read op://vault/key", { KEY: "k1" })).toEqual({ command: true });
+  });
+});
+
+describe("the values pi's config takes its models' keys and headers from", () => {
+  test("are the names its providers' and models' keys and headers and auth.json's keys read, of every provider, reachable or not", () => {
+    const files = gatewayFiles(
+      { headers: { "X-Team": "Team $GATEWAY_TEAM" }, models: [{ ...gatewayModel, headers: { "X-Model": "${MODEL_HEADER}", "X-Count": 3 } }] },
+      {},
+      { other: { type: "api_key", key: "${AUTH_KEY}", env: { AUTH_KEY: "a" } }, signedIn: { type: "oauth", access: "$NOT_A_KEY" } },
+      { bedrock: { api: "bedrock-converse-stream", apiKey: "$BEDROCK_KEY" }, missingKey: { apiKey: "${UNSET}" } },
+    );
+    expect(piKeyValuesIn(files)).toEqual(["AUTH_KEY", "BEDROCK_KEY", "GATEWAY_TEAM", "LLM_GATEWAY_KEY", "MODEL_HEADER", "UNSET"]);
+  });
+
+  test("are none for a command, a literal or an escaped dollar, nor where models.json or auth.json is missing or not pi's", () => {
+    expect(piKeyValuesIn(gatewayFiles({ apiKey: "!op read op://vault/$KEY", headers: { "X-Team": "$$TEAM", "X-Literal": "team" } }))).toEqual([]);
+    expect(piKeyValuesIn({ models: null, settings: null, auth: null })).toEqual([]);
+    expect(piKeyValuesIn({ models: { providers: ["$KEY"] }, settings: null, auth: ["$KEY"] })).toEqual([]);
+  });
+
+  test("of a profile are read from its PI_CODING_AGENT_DIR, and none for an agent of another kind or a folder pi has no models in", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-key-values-"));
+    try {
+      writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { gateway: { apiKey: "${LLM_GATEWAY_KEY}", models: [gatewayModel] } } }));
+      const profile = (harness: Profile["harness"], environment: string): Profile => ({ ...PI_PROFILE, harness, environment });
+      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${dir}`))).toEqual(["LLM_GATEWAY_KEY"]);
+      expect(keyValuesOf(profile("opencode", `PI_CODING_AGENT_DIR=${dir}`))).toEqual([]);
+      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${join(dir, "missing")}`))).toEqual([]);
+      expect(keyValuesOf(profile("pi", "not an environment line"))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -143,7 +191,7 @@ describe("how pi reaches its models from a sandbox", () => {
         models: { families: [], ids: ["gemini-4-neon"] },
       },
     ]);
-    expect(keyVariables.toSorted()).toEqual(["GATEWAY_TEAM", "LLM_GATEWAY_KEY", "MODEL_HEADER"]);
+    expect(keyVariables).toEqual(["GATEWAY_TEAM", "LLM_GATEWAY_KEY", "MODEL_HEADER", "UNSET"]);
     expect(Object.keys(inVm.providers)).toEqual(["gateway", "other", "gemini"]);
     expect(inVm.providers.gateway).toEqual({
       routeIndex: 0,
@@ -207,10 +255,8 @@ describe("how pi reaches its models from a sandbox", () => {
   test("auth.json's key wins over models.json's, resolved with its own values first, and a credential without a key shuts models.json's out as pi does", () => {
     const literal = throughProxy(gatewayFiles({}, {}, { gateway: { type: "api_key", key: "auth-json-key-5678" } }));
     expect(literal.routes[0]!.key).toBe("auth-json-key-5678");
-    expect(literal.keyVariables).toEqual([]);
     const fromItsValues = throughProxy(gatewayFiles({ headers: { "X-Team": "$GATEWAY_TEAM" } }, {}, { gateway: { type: "api_key", key: "${AUTH_KEY}", env: { AUTH_KEY: "auth-env-key-9999", GATEWAY_TEAM: "auth-team" } } }));
     expect(fromItsValues.routes[0]).toMatchObject({ key: "auth-env-key-9999", headers: [["X-Team", "auth-team"]] });
-    expect(fromItsValues.keyVariables.toSorted()).toEqual(["AUTH_KEY", "GATEWAY_TEAM"]);
     expect(elsewhereOf(gatewayFiles({}, {}, { gateway: { type: "api_key" } }))).toBe("no-key");
     expect(throughProxy(gatewayFiles({}, {}, { other: { type: "api_key", key: "another-providers-key" } })).routes[0]!.key).toBe(GATEWAY_KEY);
   });
@@ -329,21 +375,7 @@ describe("how pi reaches its models from a sandbox", () => {
       );
       writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: "gateway", defaultModel: "gpt-6.1" }));
       writeFileSync(join(dir, "auth.json"), JSON.stringify({ sandbox: { type: "api_key", key: "sandbox-key-12345678" } }));
-      const profile: Profile = {
-        id: "p1",
-        name: "Pi Sandbox GPT",
-        harness: "pi",
-        environment: `PI_CODING_AGENT_DIR=${dir}`,
-        prelaunch: "",
-        model: "sandbox/gpt-6.2-sol",
-        mode: null,
-        effort: "xhigh",
-        bypassPermissions: false,
-        askMode: "wait",
-        color: null,
-        pluginsOff: [],
-        createdAt: 1,
-      };
+      const profile: Profile = { ...PI_PROFILE, environment: `PI_CODING_AGENT_DIR=${dir}` };
 
       const setup = piSandboxSetupFor(profile, NO_ENVIRONMENT_CHOICES);
       if ("elsewhere" in setup) throw new Error(`unexpected elsewhere: ${setup.elsewhere}`);
@@ -364,7 +396,11 @@ describe("pi's environment in the VM", () => {
     gatewayFiles({
       headers: { "X-Team": "$GATEWAY_TEAM" },
       models: [gatewayModel, { id: "gemini-4-neon", api: "google-generative-ai", baseUrl: "https://gemini.example/v1beta" }],
-    }),
+    },
+    {},
+    null,
+    { bedrock: { baseUrl: "https://bedrock.example", api: "bedrock-converse-stream", apiKey: "${BEDROCK_KEY}", models: [{ id: "bedrock-model" }] } },
+    ),
   );
   const given = {
     PI_CODING_AGENT_DIR: "/Users/me/.pi/agent",
@@ -373,6 +409,7 @@ describe("pi's environment in the VM", () => {
     PI_ACP_QUIET_STARTUP: "true",
     LLM_GATEWAY_KEY: GATEWAY_KEY,
     GATEWAY_TEAM: TEAM,
+    BEDROCK_KEY: "bedrock-key-of-a-provider-the-proxy-cant-reach",
     OPENAI_API_KEY: "sk-another-providers-key",
     ANTHROPIC_BASE_URL: "https://elsewhere.example",
     ECHOED: `prefix ${GATEWAY_KEY}`,
@@ -383,11 +420,12 @@ describe("pi's environment in the VM", () => {
   const agent = { kind: { harness: "pi" as const, model: setup.inVm, keyVariables: setup.keyVariables }, version: "1.6.0", base: { image: "debian", path: "/usr/bin:/bin" } };
   const inVm = environmentInVm(given, agent, { configFolder: "/data/sandbox/workspaces/w1/pi", modelBaseUrl: "http://127.0.0.1:7702/p/pier" }, setup.routes.flatMap(secretsOf));
 
-  test("has no key, no header value, no model provider's values and none of this computer's pi places", () => {
+  test("has no key, no header value, not even of a provider the proxy can't reach, no model provider's values and none of this computer's pi places", () => {
     expect(JSON.stringify(inVm)).not.toContain(GATEWAY_KEY);
     expect(JSON.stringify(inVm)).not.toContain(OTHER_KEY);
     expect(JSON.stringify(inVm)).not.toContain(TEAM);
-    expect(["LLM_GATEWAY_KEY", "GATEWAY_TEAM", "OPENAI_API_KEY", "ANTHROPIC_BASE_URL", "ECHOED", "OTHER_ECHOED", "PI_CODING_AGENT_SESSION_DIR"].filter((name) => Object.hasOwn(inVm, name))).toEqual([]);
+    expect(JSON.stringify(inVm)).not.toContain(given.BEDROCK_KEY);
+    expect(["LLM_GATEWAY_KEY", "GATEWAY_TEAM", "BEDROCK_KEY", "OPENAI_API_KEY", "ANTHROPIC_BASE_URL", "ECHOED", "OTHER_ECHOED", "PI_CODING_AGENT_SESSION_DIR"].filter((name) => Object.hasOwn(inVm, name))).toEqual([]);
     expect(inVm).toMatchObject({ PI_CODING_AGENT_DIR: "/data/sandbox/workspaces/w1/pi", PI_ACP_PI_COMMAND: PI_IN_VM, PI_OFFLINE: "1", PI_ACP_QUIET_STARTUP: "true", HOME: "/tmp/mirador-home", DEPLOY: "staging" });
     expect(inVm.PATH).toBe(`/opt/mirador/pi-1.6.0/bin:/usr/bin:/bin:${BUN_FOLDER_IN_VM}:${NODE_FOLDER_IN_VM}`);
   });
