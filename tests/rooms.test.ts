@@ -61,6 +61,7 @@ import {
   type AuthorOf,
   type FramedAuthor,
   type Room,
+  type RoomAgentModel,
   type RoomApproval,
   type RoomInvite,
   type RoomMessage,
@@ -346,8 +347,8 @@ describe("a share turned into a room", () => {
     rooms.setPersonRole(share.id, "r1", "guest");
     rooms.setPersonRole(share.id, "r2", "guest");
     const startedFrom = { conversationId: own.id, visibility: "steps" as const, throughSeq: 2, text: "User: Fix the login\n\nAssistant: Fixed it." };
-    const convert = (roomId: string, profileIds: string[], roles: Record<string, RoomRole> = {}) =>
-      rooms.convertShare(roomId, { profileIds, models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles }, startedFrom);
+    const convert = (roomId: string, profileIds: string[], roles: Record<string, RoomRole> = {}, text = startedFrom.text) =>
+      rooms.convertShare(roomId, { profileIds, models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles }, { ...startedFrom, text });
     return { ...machine, own, share, convert };
   };
 
@@ -386,6 +387,26 @@ describe("a share turned into a room", () => {
     rooms.write(share.id, ownerId, "@Reviewer look it over", ["p2"], null);
     const reviewers = store.findRoom(share.id)!.agents.find(({ profileId }) => profileId === "p2")!.conversationId!;
     expect(sent.find(({ conversationId }) => conversationId === reviewers)!.text).toContain(BEGAN_AS);
+  });
+
+  test("tells its own agent nothing of a conversation its readers saw nothing of", () => {
+    const { store, rooms, ownerId, share, convert, sent } = shared();
+    convert(share.id, ["p1"], {}, "");
+    rooms.write(share.id, ownerId, "@Builder go on", ["p1"], null);
+    const builders = store.findRoom(share.id)!.agents[0]!.conversationId!;
+    expect(sent.find(({ conversationId }) => conversationId === builders)!.text).not.toContain(BEGAN_AS);
+  });
+
+  test("is refused for a model that is no name, or permissions that are no preset, leaving the share as it was", () => {
+    const { store, rooms, share } = shared();
+    const startedFrom = { conversationId: "c1", visibility: "steps" as const, throughSeq: 0, text: "" };
+    const notAName = { model: 42, effort: null } as unknown as RoomAgentModel;
+    expect(() => rooms.convertShare(share.id, { profileIds: ["p1"], models: { p1: notAName }, permissions: DEFAULT_PERMISSION_PRESET, roles: { r1: "collaborator" } }, startedFrom)).toThrow();
+    expect(() => rooms.convertShare(share.id, { profileIds: ["p1"], models: {}, permissions: "anything" as PermissionPreset, roles: { r1: "collaborator" } }, startedFrom)).toThrow();
+    const room = store.findRoom(share.id)!;
+    expect(room.shares).toBeDefined();
+    expect(room.people.map(({ role }) => role)).toEqual(["guest", "guest"]);
+    expect(room.agents).toEqual([]);
   });
 
   test("is refused for roles of people who don't read it, and for a room that shares nothing, which stay as they were", () => {

@@ -561,11 +561,13 @@ export class RoomService implements RoomRules, TurnListener {
     const readers = new Set(room.people.map(({ personId }) => personId));
     if (!Object.entries(roles).every(([personId, role]) => readers.has(personId) && isRoomRole(role))) throw new HostProblemError({ code: "room-person-unknown" });
     const agents = this.existingProfiles(profileIds);
+    const preset = knownPreset(permissions);
+    const agentModels = agents.map((profileId) => ({ profileId, model: checkedModel(models[profileId] ?? PROFILES_MODEL) }));
     this.store.convertShare(roomId, startedFrom);
     readers.forEach((personId) => this.store.setRoomPersonRole(roomId, personId, roles[personId] ?? "member"));
-    this.store.setRoomPermissions(roomId, knownPreset(permissions));
+    this.store.setRoomPermissions(roomId, preset);
     this.store.setRoomAgents(roomId, agents);
-    agents.forEach((profileId) => this.store.setRoomAgentModel(roomId, profileId, checkedModel(models[profileId] ?? PROFILES_MODEL)));
+    agentModels.forEach(({ profileId, model }) => this.store.setRoomAgentModel(roomId, profileId, model));
     this.peopleChanged(roomId);
     this.waitingChanged(roomId);
     return this.existingRoom(roomId);

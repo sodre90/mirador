@@ -1796,7 +1796,7 @@ export class Store {
       .query(
         "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ? WHERE id = ? AND shares_conversation_id IS NOT NULL",
       )
-      .run(conversationId, visibility, throughSeq, text, roomId);
+      .run(conversationId, visibility, throughSeq, text || null, roomId);
   }
 
   /** What the room's own agents are told of the conversation it began as, for a room a share became. */

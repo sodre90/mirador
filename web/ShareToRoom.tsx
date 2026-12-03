@@ -41,7 +41,8 @@ export function ShareToRoomDialog({
   const changeAgent = (profileId: string, model: RoomAgentModel) => setAgents((before) => before.map((agent) => (agent.profileId === profileId ? { profileId, ...model } : agent)));
   const convert = () => {
     const models = Object.fromEntries(agents.map(({ profileId, model, effort }) => [profileId, { model, effort }]));
-    if (connection.send({ type: "room.convert-share", roomId: room.id, profileIds: agents.map(({ profileId }) => profileId), models, permissions, roles })) dispatch({ type: "select-room", roomId: room.id });
+    const rolesOfReadersNow = Object.fromEntries(room.people.map(({ personId }) => [personId, roles[personId] ?? "member"]));
+    if (connection.send({ type: "room.convert-share", roomId: room.id, profileIds: agents.map(({ profileId }) => profileId), models, permissions, roles: rolesOfReadersNow })) dispatch({ type: "select-room", roomId: room.id });
     onClose();
   };
   return (
