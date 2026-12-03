@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, createRoom, openSettings, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, openSettings, signIn, signInWithWorkspace, startConversation } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -75,7 +75,7 @@ test("the message box is dragged taller or smaller by its top edge, still grows 
 });
 
 test("a room's message box and its thread's can be dragged taller or smaller in both plain and formatted modes, sharing height and resetting on double-click", async ({ page }) => {
-  await signIn(page, host);
+  await signInWithWorkspace(page, host);
   const profiles = await createProfile(page, ROOM_AGENT, "", "", "opencode");
   await profiles.getByRole("button", { name: "Close" }).click();
   await createRoom(page, "Workshop", [ROOM_AGENT]);
