@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, reachedAtOwnPort, signIn } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, reachedAtOwnPort, roomCard, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({
@@ -187,5 +187,36 @@ test("people paste and drop images in rooms and threads, agents receive them, an
     await expect(page.locator(".room-composer .pasted-images .thumbnail")).toHaveCount(1);
     await page.locator(".room-composer button.primary").click();
     await expect(roomMessageImages(page)).toHaveCount(5);
+  });
+
+  await test.step("what was written, tagged and pasted in the room's message box waits there while you are in another room, then goes out whole", async () => {
+    await page.evaluate(() => localStorage.removeItem("mirador-message-box"));
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "# Studio" })).toBeVisible();
+    const composer = roomComposer(page);
+    const thumbnails = page.locator(".room-composer .pasted-images .thumbnail");
+    await composer.pressSequentially("@Bu");
+    await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
+    await pastePng(composer, { color: "#5bd6d6" });
+    await expect(thumbnails).toHaveCount(1);
+    await composer.pressSequentially("SAY Kept while away");
+
+    await createRoom(page, "Lobby", ["Builder"]);
+    await expect(page.getByRole("textbox", { name: "Write in Lobby, @ tags an agent…" })).toHaveValue("");
+    await roomCard(page, "Studio").click();
+    await expect(page.getByRole("heading", { name: "# Studio" })).toBeVisible();
+    await expect(composer).toHaveValue(/^@Builder \[Image #1\] *SAY Kept while away$/);
+    await expect(thumbnails).toHaveCount(1);
+
+    await composer.press("Enter");
+    await expect(page.locator(".room-timeline .room-thread-summary", { hasText: "Kept while away" })).toBeVisible();
+    await expect(roomMessageImages(page)).toHaveCount(6);
+
+    await roomCard(page, "Lobby").click();
+    await expect(page.getByRole("heading", { name: "# Lobby" })).toBeVisible();
+    await roomCard(page, "Studio").click();
+    await expect(page.getByRole("heading", { name: "# Studio" })).toBeVisible();
+    await expect(composer).toHaveValue("");
+    await expect(thumbnails).toHaveCount(0);
   });
 });

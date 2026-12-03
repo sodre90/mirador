@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
+import { useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
 import type { ImageContent } from "@agentclientprotocol/sdk/unstable";
 import { carriedImageSource, imageUrl } from "../shared/images.ts";
 import { useDraftAttachments } from "./drafts.ts";
@@ -114,28 +114,19 @@ export function useComposerImages(
 /** Images pasted or dropped into a room's message box: each goes in as `[Image #n]` at the caret, as in a chat. */
 export function useRoomComposerImages(
   roomId: string,
+  draftKey: string,
   text: string,
   setText: Dispatch<SetStateAction<string>>,
   textarea: RefObject<HTMLTextAreaElement | null>,
   onTextChanged?: (nextText: string, nextCaret: number) => void,
 ) {
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useDraftAttachments(draftKey);
   const latest = useRef(attachments);
   latest.current = attachments;
-  const currentRoomId = useRef(roomId);
-  currentRoomId.current = roomId;
   const uploading = useRef(new Set<number>());
   const [uploadingNumbers, setUploadingNumbers] = useState<number[]>([]);
   const showUploads = () => setUploadingNumbers([...uploading.current].sort((a, b) => a - b));
   const [problem, setProblem] = useState<string | null>(null);
-
-  useEffect(() => {
-    latest.current = [];
-    setAttachments([]);
-    uploading.current.clear();
-    setUploadingNumbers([]);
-    setProblem(null);
-  }, [roomId]);
 
   const reserveNumber = () => {
     const number = nextNumber([...latest.current.map(({ number }) => number), ...uploading.current]);
@@ -143,30 +134,22 @@ export function useRoomComposerImages(
     return number;
   };
 
-  const upload = async (file: File, number: number, targetRoomId: string) => {
+  const upload = async (file: File, number: number) => {
     try {
-      const imageId = await uploadRoomImage(targetRoomId, file);
-      if (currentRoomId.current !== targetRoomId) {
-        discardRoomImages(targetRoomId, [{ number, imageId }]);
-        return;
-      }
+      const imageId = await uploadRoomImage(roomId, file);
       latest.current = [...latest.current, { number, imageId }];
       setAttachments(latest.current);
     } catch (error) {
-      if (currentRoomId.current !== targetRoomId) return;
       setText((current) => withoutPlaceholder(current, number));
       setProblem(t.chat.images.couldNotAttach(file.name || t.chat.images.theImage, error instanceof Error ? error.message : String(error)));
     } finally {
-      if (currentRoomId.current === targetRoomId) {
-        uploading.current.delete(number);
-        showUploads();
-      }
+      uploading.current.delete(number);
+      showUploads();
     }
   };
 
   const attach = (files: File[]) => {
     setProblem(null);
-    const targetRoomId = roomId;
     const pasted = files.map((file) => ({ file, number: reserveNumber() }));
     showUploads();
     const insertion = pasted.map(({ number }) => `${placeholder(number)} `).join("");
@@ -176,7 +159,7 @@ export function useRoomComposerImages(
     const nextCaret = start + insertion.length;
     insertAtCaret(box, setText, insertion);
     onTextChanged?.(nextText, nextCaret);
-    pasted.forEach(({ file, number }) => void upload(file, number, targetRoomId));
+    pasted.forEach(({ file, number }) => void upload(file, number));
   };
 
   return {

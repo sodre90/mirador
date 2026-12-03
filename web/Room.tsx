@@ -74,6 +74,7 @@ import { NetworkQuestionAnswers, NetworkQuestionWait, TurnsReachedOfTimeline, ty
 import { placeText } from "./sandbox-connection-text.ts";
 import { ComposerGrip } from "./ComposerGrip.tsx";
 import { MessageImages, PastedImages, useRoomComposerImages } from "./ComposerImages.tsx";
+import { useDraft, useDraftGif, useDraftTags } from "./drafts.ts";
 import { useComposerHeightIn } from "./composer-height.ts";
 import { connection } from "./connection.ts";
 import { BroughtAgentName, HintedWhenCutShort } from "./cut-short.tsx";
@@ -1088,6 +1089,7 @@ interface RoomComposerHandle {
  */
 function RoomComposer({
   roomId,
+  draftKey,
   owns,
   gifSearch,
   placeholder,
@@ -1100,6 +1102,8 @@ function RoomComposer({
   ref,
 }: {
   roomId: string;
+  /** Where its unsent message is kept; give the box this as its `key` too, so it starts afresh with another one. */
+  draftKey: string;
   owns: boolean;
   gifSearch: GifSearchSetting;
   placeholder: string;
@@ -1111,12 +1115,12 @@ function RoomComposer({
   tellWriting: (writing: boolean) => void;
   ref?: Ref<RoomComposerHandle>;
 }) {
-  const [text, setText] = useState("");
-  const [caret, setCaret] = useState(0);
-  const [tagged, setTagged] = useState<RoomAgentShown[]>([]);
+  const [text, setText] = useDraft(draftKey);
+  const [caret, setCaret] = useState(text.length);
+  const [tagged, setTagged] = useDraftTags(draftKey);
   const [pickerState, setPickerState] = useState<{ open: true; initialQuery: string } | null>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
-  const [pendingGif, setPendingGif] = useState<RoomGif | null>(null);
+  const [pendingGif, setPendingGif] = useDraftGif(draftKey);
   const [uploadingGif, setUploadingGif] = useState(false);
   const [gifProblem, setGifProblem] = useState<string | null>(null);
   const [draggingGif, setDraggingGif] = useState(false);
@@ -1141,7 +1145,7 @@ function RoomComposer({
       setText(next.text);
       setCaret(next.caret);
     });
-    if (taggedAgent) setTagged((already) => [...already.filter(({ profileId }) => profileId !== taggedAgent.profileId), taggedAgent]);
+    if (taggedAgent) setTagged((already) => [...already.filter(({ profileId }) => profileId !== taggedAgent.profileId), { profileId: taggedAgent.profileId, name: taggedAgent.name }]);
     textarea.current?.focus();
     textarea.current?.setSelectionRange(next.caret, next.caret);
   };
@@ -1194,7 +1198,7 @@ function RoomComposer({
     setCaret(caretAfter);
     writingSignals.typed(value);
   };
-  const roomImages = useRoomComposerImages(roomId, text, setText, textarea, (nextText, nextCaret) => {
+  const roomImages = useRoomComposerImages(roomId, draftKey, text, setText, textarea, (nextText, nextCaret) => {
     setCaret(nextCaret);
     writingSignals.typed(nextText);
   });
@@ -1421,6 +1425,9 @@ function RoomComposer({
     </div>
   );
 }
+
+const roomDraftKey = (roomId: string) => `room-${roomId}`;
+const threadDraftKey = (roomId: string, threadId: string) => `${roomDraftKey(roomId)}-thread-${threadId}`;
 
 const writeIn = (roomId: string, text: string, tags: string[], threadId: string | null, gif?: RoomGif, replyToMessageId?: string, imageIds?: string[]) =>
   connection.send({ type: "room.write", roomId, text, tags, threadId, ...(gif && { gif }), ...(replyToMessageId && { replyToMessageId }), ...(imageIds && imageIds.length > 0 && { imageIds }) });
@@ -2064,8 +2071,10 @@ function ThreadColumn({
         <>
           <ThreadQuickTags agents={quickTagAgents} onTag={(target) => threadComposer.current?.tag(target)} />
           <RoomComposer
+            key={threadDraftKey(thread.roomId, thread.id)}
             ref={threadComposer}
             roomId={thread.roomId}
+            draftKey={threadDraftKey(thread.roomId, thread.id)}
             owns={owns}
             gifSearch={gifSearch}
             placeholder={agent ? words.followUpPlaceholder(agent.name) : words.tagToFollowUpPlaceholder}
@@ -2191,6 +2200,7 @@ function HumanThreadColumn({
   }, [tagsAgents, shownHere, agentsToTag]);
   const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
+  const humanThreadDraftKey = thread ? threadDraftKey(roomId, thread.id) : `${roomDraftKey(roomId)}-reply-${root?.id}`;
   const insertInThreadOrRoom = (token: string) => {
     if (threadComposer.current) threadComposer.current.insertReference(token);
     else onInsertRoomReference(token);
@@ -2403,8 +2413,10 @@ function HumanThreadColumn({
       )}
       <ThreadQuickTags agents={quickTagAgents} onTag={(target) => threadComposer.current?.tag(target)} />
       <RoomComposer
+        key={humanThreadDraftKey}
         ref={threadComposer}
         roomId={roomId}
+        draftKey={humanThreadDraftKey}
         owns={owns}
         gifSearch={gifSearch}
         placeholder={tagsAgents ? words.replyInThreadPlaceholder : words.guestReplyInThreadPlaceholder}
@@ -3662,8 +3674,10 @@ export function RoomView({
       {owns && <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={(profileId) => agentsById.get(profileId)?.name ?? nameOf(profiles, profileId)} countOf={words.approvalPosition} homeDir={homeDir} />}
       <ApprovalStrip approvals={waitingForYou} tasks={tasksWaitingForYou} workspace={workspaceWaitingForYou} network={networkAsked} agentsById={agentsById} you={you} />
       <RoomComposer
+        key={roomDraftKey(room.id)}
         ref={composer}
         roomId={room.id}
+        draftKey={roomDraftKey(room.id)}
         owns={owns}
         gifSearch={gifSearch}
         placeholder={tagsAgents ? words.placeholder(room.name) : words.guestPlaceholder(room.name)}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { RoomGif } from "../shared/room-gifs.ts";
 import type { Attachment } from "./pasted-images.ts";
 
 function stored(key: string) {
@@ -25,16 +26,31 @@ function useStoredDraft<T>(key: string, decode: (stored: string | null) => T, en
 export const useDraft = (conversationId: string) =>
   useStoredDraft(`mirador-draft-${conversationId}`, (text) => text ?? "", (text) => text || null);
 
-function decodeAttachments(json: string | null): Attachment[] {
-  try {
-    return json ? (JSON.parse(json) as Attachment[]) : [];
-  } catch {
-    return [];
-  }
-}
+const decodedJson =
+  <T>(fallback: T) =>
+  (json: string | null): T => {
+    try {
+      return json ? (JSON.parse(json) as T) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
+const encodedList = <T>(list: T[]) => (list.length > 0 ? JSON.stringify(list) : null);
 
 /** The images pasted into that unsent text. */
-export const useDraftAttachments = (conversationId: string) =>
-  useStoredDraft(`mirador-draft-images-${conversationId}`, decodeAttachments, (attachments) => (attachments.length > 0 ? JSON.stringify(attachments) : null));
+export const useDraftAttachments = (conversationId: string) => useStoredDraft(`mirador-draft-images-${conversationId}`, decodedJson<Attachment[]>([]), encodedList);
+
+export interface DraftTag {
+  profileId: string;
+  name: string;
+}
+
+/** The agents picked from the @ menu in a room's unsent text: only they are tagged when it goes out, not every name it spells. */
+export const useDraftTags = (draftKey: string) => useStoredDraft(`mirador-draft-tags-${draftKey}`, decodedJson<DraftTag[]>([]), encodedList);
+
+/** The GIF staged to go out with a room's unsent text. */
+export const useDraftGif = (draftKey: string) =>
+  useStoredDraft(`mirador-draft-gif-${draftKey}`, decodedJson<RoomGif | null>(null), (gif) => (gif ? JSON.stringify(gif) : null));
 
 export const joinDrafts = (...texts: string[]) => texts.filter((text) => text.trim()).join("\n\n");
