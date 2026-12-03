@@ -51,4 +51,5 @@ export const shares: Messages["shares"] = {
   untitled: "未命名对话",
   backToRoom: "返回房间",
   asTheRoomBegan: "这是它变成房间时你读到的样子。你不能在其中写入。",
+  waitingForAnswer: "正在等待回答。",
 };

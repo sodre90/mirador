@@ -121,7 +121,7 @@ export function RoomsOnlyApp({
       canRunAppTasks={approvesIn(room, state.you)}
       canActOnRoomTabs={approvesIn(room, state.you)}
       onOpenRoomMessage={(messageId) => showMessageInRoom(room.id, messageId)}
-      onShowInRoom={(itemId) => showVoteInRoom(room.id, itemId)}
+      onShowInRoom={room.shares || startedFromShown ? undefined : (itemId) => showVoteInRoom(room.id, itemId)}
       onHide={toggleCanvas}
     />
   );

@@ -51,4 +51,5 @@ export const shares: Messages["shares"] = {
   untitled: "Névtelen beszélgetés",
   backToRoom: "Vissza a szobába",
   asTheRoomBegan: "Úgy, ahogy akkor olvastad, amikor szoba lett belőle. Nem írhatsz bele.",
+  waitingForAnswer: "Válaszra vár.",
 };

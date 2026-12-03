@@ -120,6 +120,21 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(shared).not.toContainText(owners.projectDir);
   });
 
+  await test.step("a question waiting on the owner shows read only without room voting or owner-only errors", async () => {
+    await sendMessage(page, `CANVAS ask ${JSON.stringify({ question: "Ship today?", options: [{ label: "Yes", html: "<p>Ship now</p>" }, { label: "Wait" }] })}`);
+    const readerAsk = readersView.locator(".canvas-panel:visible .ask");
+    await expect(readerAsk.getByText("Ship today?")).toBeVisible();
+    await expect(readerAsk.locator(".ask-answer-in-room")).toHaveText("Waiting for an answer.");
+    await expect(readerAsk.getByRole("button", { name: "Show in room" })).toHaveCount(0);
+    await expect(readersView.locator(".notices .notice")).toHaveCount(0);
+    const ownerAsk = page.locator(".canvas-panel:visible .ask");
+    await ownerAsk.getByRole("radio", { name: "Yes" }).check();
+    await ownerAsk.getByRole("button", { name: "Submit" }).click();
+    await waitForTurnToEnd(page);
+    await expect(readerAsk.locator(".ask-answer-in-room")).toHaveCount(0);
+    await expect(readersView.locator(".notices .notice")).toHaveCount(0);
+  });
+
   await test.step("the reader sees a page the agent shows as it shows it, without the owner's folder", async () => {
     await sendMessage(page, `CANVAS show ${JSON.stringify({ title: "Plan", html: `<p id="plan">Steps for ${owners.projectDir}/app.ts</p>` })}`);
     await waitForTurnToEnd(page);

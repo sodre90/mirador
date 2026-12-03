@@ -51,4 +51,5 @@ export const shares: Messages["shares"] = {
   untitled: "Conversación sin título",
   backToRoom: "Volver a la sala",
   asTheRoomBegan: "Tal como la leíste cuando se convirtió en sala. No puedes escribir en ella.",
+  waitingForAnswer: "Esperando una respuesta.",
 };

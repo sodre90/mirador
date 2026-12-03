@@ -51,4 +51,5 @@ export const shares = {
   untitled: "Untitled conversation",
   backToRoom: "Back to the room",
   asTheRoomBegan: "As you read it when it became a room. You can't write in it.",
+  waitingForAnswer: "Waiting for an answer.",
 };

@@ -502,6 +502,7 @@ function AskView({
   formRef,
   answerable,
   inRoom,
+  readOnly,
   onShowInRoom,
 }: {
   item: AskItem;
@@ -511,6 +512,8 @@ function AskView({
   answerable: boolean;
   /** Its room votes on it and confirms the answer there, so here it is only read. */
   inRoom: boolean;
+  /** Seen by a person other than the machine's owner, who never reports render errors back to the agent. */
+  readOnly: boolean;
   /** Scrolls the room timeline to this question's vote card. */
   onShowInRoom?: (itemId: string) => void;
 }) {
@@ -567,7 +570,7 @@ function AskView({
       {item.status === "cancelled" && <div className="ask-answer">{words.ask.withdrawn}</div>}
       {item.status === "waiting" && inRoom && (
         <div className="ask-answer ask-answer-in-room">
-          <span>{t.rooms.vote.voteInRoom}</span>
+          <span>{onShowInRoom ? t.rooms.vote.voteInRoom : t.shares.waitingForAnswer}</span>
           {onShowInRoom && (
             <button type="button" className="link" onClick={() => onShowInRoom(item.id)}>
               {t.rooms.vote.showInRoom}
@@ -580,7 +583,16 @@ function AskView({
           <div className="ask-page-before-title" data-hint={hints.askPageBefore}>
             {words.ask.shownJustBefore(before.title)}
           </div>
-          <CanvasFrame frameId={`${item.id}-before-${before.id}`} html={before.html ?? ""} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onRendered={reportRender(before.id)} />
+          <CanvasFrame
+            frameId={`${item.id}-before-${before.id}`}
+            html={before.html ?? ""}
+            assetsOrigin={assetsOrigin}
+            className="ask-context"
+            panelFinds
+            fitsContent
+            followsTextSize
+            onRendered={readOnly ? undefined : reportRender(before.id)}
+          />
         </section>
       ))}
       {onReviewPage && (
@@ -607,7 +619,7 @@ function AskView({
           idPrefix={several ? `${item.id}-${questionIndex}` : item.id}
           radioName={several ? `ask-${item.id}-${questionIndex}` : `ask-${item.id}`}
           assetsOrigin={assetsOrigin}
-          reportPage={(option) => reportRender(item.id, { question: questionIndex, option })}
+          reportPage={readOnly ? undefined : (option) => reportRender(item.id, { question: questionIndex, option })}
         />
       )}
       {several &&
@@ -1483,6 +1495,7 @@ export function CanvasPanel({
             formRef={shownQuestionForm}
             answerable={!inRoom}
             inRoom={inRoom}
+            readOnly={readOnly}
             onShowInRoom={onShowInRoom}
           />
         )}
