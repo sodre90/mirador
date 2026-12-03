@@ -57,8 +57,8 @@ export const HIDDEN_MACHINE_STAYS_LOADED_MS = 10 * 60_000;
 /** After this long without the machine's frame finishing its initial load, explain why and offer a retry. */
 const SLOW_MACHINE_LOAD_MS = 10_000;
 
-/** Every machine shown so far, which stay loaded until hidden for HIDDEN_MACHINE_STAYS_LOADED_MS. */
-export function useKeptLoaded(shownId: string | null, onLetGo: (machineId: string) => void = () => {}) {
+/** Every machine shown so far, which stay loaded until hidden for `staysLoadedMs`. */
+export function useKeptLoaded(shownId: string | null, staysLoadedMs: number, onLetGo: (machineId: string) => void = () => {}) {
   const [visited, setVisited] = useState(() => new Set(shownId ? [shownId] : []));
   const lettingGo = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const keep = (machineId: string) => setVisited((before) => new Set(before).add(machineId));
@@ -71,7 +71,7 @@ export function useKeptLoaded(shownId: string | null, onLetGo: (machineId: strin
     keep(shownId);
     clearTimeout(lettingGo.current.get(shownId));
     return () => {
-      lettingGo.current.set(shownId, setTimeout(() => letGo(shownId), HIDDEN_MACHINE_STAYS_LOADED_MS));
+      lettingGo.current.set(shownId, setTimeout(() => letGo(shownId), staysLoadedMs));
     };
   }, [shownId]);
   return { visited, keep };
@@ -83,7 +83,7 @@ export function useShownMachine(machines: Machine[], machinesLoaded: boolean) {
   const [opening, setOpening] = useState<PlaceToOpen | null>(null);
   const places = useRef(new Map<string, string>());
   const shown = machines.find(({ id }) => id === shownId) ?? null;
-  const { visited, keep } = useKeptLoaded(shownId, (machineId) => setOpening((current) => (current?.machineId === machineId ? null : current)));
+  const { visited, keep } = useKeptLoaded(shownId, HIDDEN_MACHINE_STAYS_LOADED_MS, (machineId) => setOpening((current) => (current?.machineId === machineId ? null : current)));
   useEffect(() => {
     if (machinesLoaded && shownId && !shown) setShownId(null);
   }, [machinesLoaded, shownId, shown]);
@@ -517,7 +517,7 @@ function JoinMachinePanel({ machine, person, onJoinedRoom }: { machine: Machine;
 /** Every frame shares one cell, and moving an iframe in the page reloads what it showed, so they keep one order whatever they are named. */
 const framesInOneOrder = (machines: Machine[]) => machines.toSorted((one, other) => one.id.localeCompare(other.id));
 
-/** Each machine's own Mirador, as its host serves it; shown again within HIDDEN_MACHINE_STAYS_LOADED_MS, it is still loaded and back at once. */
+/** Each machine's own Mirador, as its host serves it; shown again while `visited` keeps it, it is still loaded and back at once. */
 export function MachineFrames({
   machines,
   person,

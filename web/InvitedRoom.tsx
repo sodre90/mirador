@@ -61,10 +61,13 @@ function InvitedRoomBar({
   );
 }
 
+/** A room of someone else's machine keeps its page this long after it was left, and with it what was written but not sent there, which that page's opaque origin can't store. */
+const SOMEONE_ELSES_ROOM_STAYS_LOADED_MS = 60 * 60_000;
+
 /**
  * Over this computer's own panes, the room of someone else's machine that is open: its page as that machine serves it,
  * in its sandbox, under this computer's own line saying whose it is. A machine shown again within
- * HIDDEN_MACHINE_STAYS_LOADED_MS is still loaded.
+ * SOMEONE_ELSES_ROOM_STAYS_LOADED_MS is still loaded.
  */
 export function InvitedRoomPane({
   machines,
@@ -106,7 +109,7 @@ export function InvitedRoomPane({
   const joined = joinedRoomShown(selected, joinedRoomsOf(machines, statuses));
   const roomId = selected?.roomId ?? joined?.room.id;
   const opening = useMemo((): PlaceToOpen | null => (selected && roomId ? { machineId: selected.machineId, place: `#/r/${roomId}` } : null), [selected, roomId]);
-  const { visited } = useKeptLoaded(machine?.id ?? null);
+  const { visited } = useKeptLoaded(machine?.id ?? null, SOMEONE_ELSES_ROOM_STAYS_LOADED_MS);
   const here = machine ? broughtInto(machine.id, roomId ?? null, { broughtAgents, broughtConversations, broughtWork, broughtTasks, profiles, workspaces }) : [];
   useBroughtWorkKept(here, dispatch);
   const workBeside = here.find(({ conversation }) => conversation.id === broughtWorkShown);

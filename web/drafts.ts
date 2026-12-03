@@ -2,23 +2,30 @@ import { useEffect, useState } from "react";
 import type { RoomGif } from "../shared/room-gifs.ts";
 import type { Attachment } from "./pasted-images.ts";
 
+/** Someone else's machine runs in an opaque origin, which can't use localStorage: there drafts last as long as its page. */
+const keptWithThePage = new Map<string, string>();
+
 function stored(key: string) {
   try {
     return localStorage.getItem(key);
   } catch {
-    return null;
+    return keptWithThePage.get(key) ?? null;
+  }
+}
+
+function store(key: string, encoded: string | null) {
+  try {
+    if (encoded === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, encoded);
+  } catch {
+    if (encoded === null) keptWithThePage.delete(key);
+    else keptWithThePage.set(key, encoded);
   }
 }
 
 function useStoredDraft<T>(key: string, decode: (stored: string | null) => T, encode: (value: T) => string | null) {
   const [draft, setDraft] = useState(() => decode(stored(key)));
-  useEffect(() => {
-    try {
-      const encoded = encode(draft);
-      if (encoded === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, encoded);
-    } catch {}
-  }, [key, draft]);
+  useEffect(() => store(key, encode(draft)), [key, draft]);
   return [draft, setDraft] as const;
 }
 

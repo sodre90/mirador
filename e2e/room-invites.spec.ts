@@ -423,6 +423,18 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
   });
 
+  await test.step("what the person wrote but didn't send in a room of the owner's machine waits there while they are in another room of it, though that page can't store anything", async () => {
+    const gardenComposer = frame.getByRole("textbox", { name: /^Write in Garden/ });
+    await gardenComposer.fill("Half a thought about the roses");
+    await roomCard(visitor, "Shed").click();
+    await expect(frame.getByRole("heading", { name: "# Shed" })).toBeVisible();
+    await expect(frame.getByRole("textbox", { name: /^Write in Shed/ })).toHaveValue("");
+    await roomCard(visitor, "Garden").click();
+    await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
+    await expect(gardenComposer).toHaveValue("Half a thought about the roses");
+    await gardenComposer.fill("");
+  });
+
   await test.step("taken out of the room that is open, while still in another one there, the room closes and goes from the list", async () => {
     await roomCard(visitor, "Shed").click();
     await expect(frame.getByRole("heading", { name: "# Shed" })).toBeVisible();
