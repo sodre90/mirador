@@ -1176,6 +1176,7 @@ export function startServer(services: HostServices) {
     if (!room || (!caller.isOwner && !room.people.some(({ personId }) => personId === caller.personId))) {
       return problemResponse({ code: "room-gone" }, 404);
     }
+    if (!caller.isOwner && room.shares) return refusedPerson();
     return { caller, room };
   }
 
@@ -1235,7 +1236,7 @@ export function startServer(services: HostServices) {
       return problemResponse({ code: "room-gif-missing" }, 400);
     }
     const sourceRoom = store.findRoom(body.fromRoomId);
-    if (!sourceRoom || (!access.caller.isOwner && !sourceRoom.people.some(({ personId }) => personId === access.caller.personId))) {
+    if (!sourceRoom || (!access.caller.isOwner && (sourceRoom.shares || !sourceRoom.people.some(({ personId }) => personId === access.caller.personId)))) {
       return problemResponse({ code: "room-gif-missing" }, 404);
     }
     try {
@@ -1256,7 +1257,7 @@ export function startServer(services: HostServices) {
   async function listRecentRoomGifs(request: Bun.BunRequest<"/rooms/:roomId/gifs/recent">) {
     const access = roomCallerIn(request, request.params.roomId);
     if (access instanceof Response) return access;
-    const roomIds = access.caller.isOwner ? store.listRooms().map(({ id }) => id) : store.roomsOf(access.caller.personId).map(({ id }) => id);
+    const roomIds = access.caller.isOwner ? store.listRooms().map(({ id }) => id) : store.roomsOf(access.caller.personId).filter(({ shares }) => !shares).map(({ id }) => id);
     const query = new URL(request.url).searchParams.get("q") ?? "";
     const gifs = store.listRecentRoomGifs(roomIds, query).filter(({ roomId, gif }) => roomGifs.gifs.existsSync(roomId, gif.id));
     return Response.json({ gifs }, { headers: { "Cache-Control": "no-store" } });
@@ -1389,7 +1390,7 @@ export function startServer(services: HostServices) {
     }
     const room = store.findRoom(request.params.workspaceId);
     const person = room?.people.find(({ personId }) => personId === caller.personId);
-    if (!room || !person || !apps.isOpenInRoom(documentId, room.id, request.params.app)) {
+    if (!room || room.shares || !person || !apps.isOpenInRoom(documentId, room.id, request.params.app)) {
       throw new AppFileRefused(404, `No ${request.params.app} document of this room is open as ${documentId}.`);
     }
     await apps.refuseUnshown(documentId, person.role, asked, room.permissions);

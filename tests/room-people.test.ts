@@ -1179,6 +1179,41 @@ describe("a person other than the owner", () => {
     expect(await answerOf("no-such-room")).toEqual({ agentId: null, problem: { code: "room-gone" } });
   });
 
+  test("reaches no room media or GIF route over HTTP for a conversation shared with them to read", async () => {
+    const shareMark = owner.mark;
+    const requestId = crypto.randomUUID();
+    owner.send({ type: "conversation.share", requestId, conversationId: ownersConversationId, name: "Shared notes", visibility: "replies", lasting: null });
+    const { roomId: shareRoomId } = await owner.waitFor(isType("conversation.shared", (message) => message.requestId === requestId), shareMark);
+    const miaMark = miaPage.mark;
+    owner.send({ type: "room.set-person-role", roomId: shareRoomId, personId: mia.id, role: "guest" });
+    await miaPage.waitFor(isType("room.upserted", ({ room }) => room.id === shareRoomId), miaMark);
+    try {
+      const origin = `http://127.0.0.1:${port}`;
+      const auth = { Cookie: `${TOKEN_COOKIE}=${tokens[mia.id]}`, Origin: origin };
+      const endpoints: [string, string, Record<string, string>, string?][] = [
+        ["GET", `/rooms/${shareRoomId}/gifs/recent`, auth],
+        ["GET", `/rooms/${shareRoomId}/gifs/g1.gif`, auth],
+        ["GET", `/rooms/${shareRoomId}/gif-search?q=hi`, auth],
+        ["GET", `/rooms/${shareRoomId}/gif-preview/t1`, auth],
+        ["GET", `/rooms/${shareRoomId}/images/i1.png`, auth],
+        ["GET", `/rooms/${shareRoomId}/emojis/e1.png`, auth],
+        ["POST", `/rooms/${shareRoomId}/images`, { ...auth, "content-type": "image/png" }, "not-an-image"],
+        ["POST", `/rooms/${shareRoomId}/gifs`, { ...auth, "content-type": "image/gif" }, "GIF89a"],
+        ["POST", `/rooms/${shareRoomId}/gifs/from-url`, { ...auth, "content-type": "application/json" }, JSON.stringify({ url: "https://example.com/a.gif" })],
+        ["POST", `/rooms/${shareRoomId}/gifs/from-search`, { ...auth, "content-type": "application/json" }, JSON.stringify({ token: "t1" })],
+        ["POST", `/rooms/${shareRoomId}/gifs/reuse`, { ...auth, "content-type": "application/json" }, JSON.stringify({ fromRoomId: roomA.id, gifId: "g1.gif" })],
+      ];
+      for (const [method, path, headers, body] of endpoints) {
+        const response = await fetch(`${origin}${path}`, { method, headers, ...(body !== undefined && { body }) });
+        expect([method, path, response.status]).toEqual([method, path, 403]);
+      }
+    } finally {
+      const endMark = miaPage.mark;
+      owner.send({ type: "room.delete", roomId: shareRoomId });
+      await miaPage.waitFor(isType("room.deleted", ({ roomId }) => roomId === shareRoomId), endMark);
+    }
+  }, 30_000);
+
   test("leaves the owner no name a brought agent in their rooms goes by", async () => {
     const ownerMark = owner.mark;
     owner.send({ type: "room.set-person-role", roomId: roomA.id, personId: mia.id, role: "member" });
