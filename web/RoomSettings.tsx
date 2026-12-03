@@ -12,6 +12,7 @@ import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection } from "./connection.ts";
 import { formatNumber, locale, t } from "./i18n/index.ts";
 import type { RoomSettingsTab } from "./i18n/en/rooms.ts";
+import { useUnexpired } from "./invite-expiry.ts";
 import { Modal } from "./Palette.tsx";
 import { AgentsTab } from "./RoomAgentsSettings.tsx";
 import { RoomPluginsTab } from "./RoomPluginsSettings.tsx";
@@ -29,29 +30,6 @@ import { compactTokenCount, formatCost } from "./usage.ts";
 const words = t.rooms;
 
 const ROOM_SETTINGS_TABS: RoomSettingsTab[] = ["general", "people", "agents", "plugins", "permissions", "sandbox", "usage"];
-
-/** How often the time an invite has left is told afresh. */
-const EXPIRY_TOLD_EVERY_MS = 30_000;
-
-/**
- * The invites not yet expired, which drop out each as it expires, with the time they have left told afresh now and then:
- * the host lists them again only when they change otherwise.
- */
-function useUnexpired(invites: RoomInvite[]) {
-  const [now, setNow] = useState(Date.now);
-  const unexpired = invites.filter(({ expiresAt }) => expiresAt > now);
-  const soonestExpiry = Math.min(...unexpired.map(({ expiresAt }) => expiresAt));
-  useEffect(() => {
-    if (!Number.isFinite(soonestExpiry)) return;
-    const timer = setTimeout(() => setNow(Date.now()), soonestExpiry - Date.now());
-    const clock = setInterval(() => setNow(Date.now()), EXPIRY_TOLD_EVERY_MS);
-    return () => {
-      clearTimeout(timer);
-      clearInterval(clock);
-    };
-  }, [soonestExpiry]);
-  return unexpired;
-}
 
 /** An invite as the owner sees it waiting: the role it gives, how many of its people came when it is for several, and when it expires. */
 function waitingInviteText({ role, seats, taken, expiresAt }: RoomInvite) {

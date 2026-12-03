@@ -223,6 +223,26 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(shared.locator(".message.agent").first()).toHaveText("Hello, reader.");
   });
 
+  await test.step("the owner sees a waiting share invite in the share dialog and can withdraw it without stopping the share", async () => {
+    await sharedBadge(page).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Invite someone" }).click();
+    const dialog = page.getByRole("dialog", { name: /^Invite to / });
+    const withdrawn = await copiedInvite(dialog);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await sharedBadge(page).click();
+    const share = page.getByRole("dialog", { name: "Share this conversation" });
+    const waiting = share.getByRole("region", { name: "Waiting invites" });
+    await expect(waiting.getByRole("listitem")).toHaveCount(1);
+    await expect(waiting).toContainText("1 person");
+    await waiting.getByRole("button", { name: /Withdraw/ }).click();
+    await expect(waiting).toHaveCount(0);
+    await share.getByRole("button", { name: "Close" }).click();
+    const join = await joinRoom(reader, withdrawn);
+    await expect(join.locator(".join-room-problem")).toHaveText("This invite code is wrong, used or expired. Ask for a new one.");
+    await reader.keyboard.press("Escape");
+    await expect(join).toBeHidden();
+  });
+
   const unused = await test.step("the owner invites one more reader, who has not come when the share becomes a room", async () => {
     await sharedBadge(page).click();
     await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Invite someone" }).click();

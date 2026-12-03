@@ -1312,17 +1312,21 @@ export function App() {
           onClose={closeOverlay}
         />
       )}
-      {sharing && (
-        <ShareDialog
-          key={sharing.id}
-          conversation={sharing}
-          share={state.rooms.find(({ shares }) => shares?.conversationId === sharing.id)}
-          people={state.people}
-          shareLasting={state.shareLasting}
-          dispatch={dispatch}
-          onClose={closeOverlay}
-        />
-      )}
+      {sharing && (() => {
+        const share = state.rooms.find(({ shares }) => shares?.conversationId === sharing.id);
+        return (
+          <ShareDialog
+            key={sharing.id}
+            conversation={sharing}
+            share={share}
+            people={state.people}
+            invites={share ? state.roomInvites.filter(({ roomId }) => roomId === share.id) : []}
+            shareLasting={state.shareLasting}
+            dispatch={dispatch}
+            onClose={closeOverlay}
+          />
+        );
+      })()}
       {turningIntoRoom && (
         <ShareToRoomDialog
           key={turningIntoRoom.id}

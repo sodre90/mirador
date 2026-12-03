@@ -1,19 +1,27 @@
 import { useState, type Dispatch, type FormEvent } from "react";
 import type { Conversation, Person } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
-import type { Room } from "../shared/rooms.ts";
+import { relativeTimeOf } from "../shared/relative-time.ts";
+import type { Room, RoomInvite } from "../shared/rooms.ts";
 import { AS_IT_LASTS, DEFAULT_SHARE_VISIBILITY, SHARE_VISIBILITIES, shareLastingPicks, type ShareLasting, type ShareLastingPick, type ShareVisibility } from "../shared/shares.ts";
 import { connection } from "./connection.ts";
 import { locale, t } from "./i18n/index.ts";
+import { useUnexpired } from "./invite-expiry.ts";
 import { Modal } from "./Palette.tsx";
 import { shownTitle } from "./shown-title.ts";
 import type { AppAction } from "./state.ts";
 
 const words = t.shares;
+const roomWords = t.rooms;
 
 const readableUntil = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
 
 const lastsNow = (expiresAt: number | null) => (expiresAt === null ? words.lastings["until-stopped"] : words.lastsUntil(readableUntil.format(expiresAt)));
+
+/** An invite into a share as the owner sees it waiting: its seats (and how many came, for several) and when it expires. */
+function waitingShareInviteText({ seats, taken, expiresAt }: RoomInvite) {
+  return [seats === 1 ? roomWords.seatChoices(1) : roomWords.seatsTaken(taken, seats), roomWords.expiresIn(relativeTimeOf(expiresAt, locale))].join(" · ");
+}
 
 /**
  * Shares the conversation with the people the owner invites, who only read it, or changes how much they see and for
@@ -23,6 +31,7 @@ export function ShareDialog({
   conversation,
   share,
   people,
+  invites,
   shareLasting,
   dispatch,
   onClose,
@@ -31,6 +40,7 @@ export function ShareDialog({
   /** The room that shares the conversation, while it is shared. */
   share: Room | undefined;
   people: Person[];
+  invites: RoomInvite[];
   shareLasting: ShareLasting;
   dispatch: Dispatch<AppAction>;
   onClose: () => void;
@@ -39,6 +49,7 @@ export function ShareDialog({
   const [lasting, setLasting] = useState<ShareLastingPick>(share?.shares ? AS_IT_LASTS : shareLasting);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const waitingInvites = useUnexpired(invites);
   const lastingPicks = shareLastingPicks(share?.shares);
   const picked = lastingPicks.includes(lasting) ? lasting : shareLasting;
   const changed = share === undefined || visibility !== share.shares?.visibility || picked !== AS_IT_LASTS;
@@ -104,6 +115,26 @@ export function ShareDialog({
           </button>
         </div>
       </form>
+      {share && waitingInvites.length > 0 && (
+        <section className="share-readers share-invites" aria-label={roomWords.waitingInvites}>
+          <h3>{roomWords.waitingInvites}</h3>
+          <ul>
+            {waitingInvites.map((waiting) => (
+              <li key={waiting.id}>
+                <span>{waitingShareInviteText(waiting)}</span>
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={roomWords.withdrawInviteOf(roomWords.seatChoices(waiting.seats), roomWords.expiresIn(relativeTimeOf(waiting.expiresAt, locale)))}
+                  onClick={() => connection.send({ type: "room.withdraw-invite", inviteId: waiting.id })}
+                >
+                  {roomWords.withdrawInvite}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {share && (
         <section className="share-readers" aria-label={words.readers}>
           <h3>{words.readers}</h3>
