@@ -69,7 +69,9 @@ test("the owner shares a conversation with a person, who reads it live from thei
   await signIn(reader, readers);
   await nameOwnProfile(reader, "Dora");
   await addWorkspace(reader, readers.projectDir);
-  const shared = reader.frameLocator('iframe[title="Ann\'s machine"]').locator(".shared-conversation");
+  const readersView = reader.frameLocator('iframe[title="Ann\'s machine"]');
+  const shared = readersView.locator(".shared-conversation");
+  const readersPage = readersView.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").locator("#plan");
 
   await test.step("the reader joins with the invite and reads the conversation from its start, read only, with the owner's folder hidden", async () => {
     await joinRoom(reader, invite);
@@ -99,7 +101,13 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(shared).not.toContainText(owners.projectDir);
   });
 
-  await test.step("showing readers less keeps the share readable until the owner stops it", async () => {
+  await test.step("the reader sees a page the agent shows as it shows it, without the owner's folder", async () => {
+    await sendMessage(page, `CANVAS show ${JSON.stringify({ title: "Plan", html: `<p id="plan">Steps for ${owners.projectDir}/app.ts</p>` })}`);
+    await waitForTurnToEnd(page);
+    await expect(readersPage).toHaveText("Steps for app.ts");
+  });
+
+  await test.step("showing readers less takes back the steps they read, keeps the replies and the page, and keeps the share readable until the owner stops it", async () => {
     await shareButton(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     await expect(share.getByText("Readable until you stop sharing.")).toBeVisible();
@@ -112,7 +120,9 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(share.getByRole("radio", { name: "Replies", exact: true })).toBeChecked();
     await expect(share.getByLabel("Readable for")).toHaveValue("until-stopped");
     await expect(share.getByText("Readable until you stop sharing.")).toBeVisible();
-    await expect(shared.locator(".message.agent").last()).toHaveText("Second reply.");
+    await expect(shared.locator(".tool")).toHaveCount(0);
+    await expect(shared.locator(".message.agent").filter({ hasText: "Second reply." })).toHaveCount(1);
+    await expect(readersPage).toHaveText("Steps for app.ts");
   });
 
   await test.step("the owner stops one reader reading it, who reads it no more", async () => {

@@ -34,6 +34,7 @@ import {
   type MachineSeen,
   type Pastel,
   type HarnessId,
+  type Conversation,
   workingCopyIdOf,
 } from "../shared/model.ts";
 import { readJobWaitRequest } from "../shared/job-waits.ts";
@@ -1923,8 +1924,18 @@ export function startServer(services: HostServices) {
     if (lasting !== null && !isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
     const conversation = store.findConversation(conversationId);
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
-    const expiresAt = shareExpiresAfterSaving(lasting, store.shareOf(conversationId)?.shares, store.shareLasting(), Date.now());
-    return rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt });
+    const before = store.shareOf(conversationId)?.shares;
+    const expiresAt = shareExpiresAfterSaving(lasting, before, store.shareLasting(), Date.now());
+    const share = rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt });
+    if (before && before.visibility !== visibility) showReadersAnew(conversation);
+    return share;
+  }
+
+  /** The readers following a shared conversation get it again from its start as the share shows it now, which takes back what it no longer shows. */
+  function showReadersAnew(conversation: Conversation) {
+    const follows = (socket: BrowserSocket) => !socket.data.isOwner && socket.data.subscriptions.has(conversation.id);
+    hub.publishWhere(follows, { type: "conversation.upserted", conversation });
+    hub.publishWhere(follows, pageHistory(conversation.id));
   }
 
   function setConversationsShown(shown: ConversationsShown) {

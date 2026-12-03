@@ -431,9 +431,9 @@ export function personView(
   const conversationSeenIn = (room: Room, conversation: Conversation, standIn: string): Conversation =>
     room.shares ? sharedConversationSeen(conversation, standIn, room.id, room.shares, scrubbingOf(conversation)()) : conversationSeen(conversation, standIn);
 
-  /** The reader's live view of a shared conversation, begun afresh with its history. */
-  const streamFor = (conversationId: string, socket: SocketData, read: NonNullable<ReturnType<typeof shareRead>>) => {
-    const stream = new SharedStream(read.share.visibility, read.scrubbing);
+  /** The reader's live view of a shared conversation, begun afresh with its history, or going on from `before` at the share's visibility now. */
+  const streamFor = (conversationId: string, socket: SocketData, read: NonNullable<ReturnType<typeof shareRead>>, before?: SharedStream) => {
+    const stream = before ? before.seenAt(read.share.visibility) : new SharedStream(read.share.visibility, read.scrubbing);
     socket.sharedStreams.set(conversationId, stream);
     return stream;
   };
@@ -749,7 +749,7 @@ export function personView(
       const read = shareRead(conversationId, socket);
       if (read) {
         const kept = socket.sharedStreams.get(conversationId);
-        const stream = kept?.visibility === read.share.visibility ? kept : streamFor(conversationId, socket, read);
+        const stream = kept?.visibility === read.share.visibility ? kept : streamFor(conversationId, socket, read, kept);
         return stream.next(event).map((seen): ServerMessage => ({ type: "conversation.event", conversationId: read.standIn, event: seen }));
       }
       const standIn = watchedStandIn(conversationId, socket);

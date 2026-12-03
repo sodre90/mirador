@@ -148,6 +148,22 @@ describe("the readers of a shared conversation", () => {
     expect(view(live(reply(4, "Done.\n")), reader)).toHaveLength(1);
   });
 
+  test("keep the words held back of a message being written when the owner changes what they see", () => {
+    const { store, view, reader } = aShare({ visibility: "steps" });
+    view(history([]), reader);
+    expect(view(live(reply(1, "The first half ")), reader)).toEqual([]);
+    store.setShare(SHARE, { visibility: "everything", expiresAt: null });
+    expect(view(live(reply(2, "and the rest.\n")), reader)).toEqual([{ type: "conversation.event", conversationId: STAND_IN, event: reply(1, "The first half and the rest.\n") }]);
+  });
+
+  test("never get thinking held back before the owner showed them replies alone", () => {
+    const { store, view, reader } = aShare({ visibility: "everything" });
+    view(history([]), reader);
+    expect(view(live(thought(1, "Half a thought ")), reader)).toEqual([]);
+    store.setShare(SHARE, { visibility: "replies", expiresAt: null });
+    expect(view(live(reply(2, "Done.\n")), reader)).toEqual([{ type: "conversation.event", conversationId: STAND_IN, event: reply(2, "Done.\n") }]);
+  });
+
   test("follow it by its stand-in, which names nothing once the share ran out", () => {
     expect(conversationBehindStandIn(aShare().store, "reader", STAND_IN)).toBe(conversation.id);
     expect(conversationBehindStandIn(aShare().store, "stranger", STAND_IN)).toBeNull();

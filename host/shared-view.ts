@@ -217,12 +217,17 @@ interface Held {
  * line and masked whole, and let out under the number of a chunk it holds, so the numbers the reader gets still rise.
  */
 export class SharedStream {
-  private held: Held | null = null;
-
   constructor(
     readonly visibility: ShareVisibility,
     private readonly scrubbing: () => Scrubbing,
+    private held: Held | null = null,
   ) {}
+
+  /** The same view at another visibility, which still holds the words of the message being written, if it shows that message too. */
+  seenAt(visibility: ShareVisibility): SharedStream {
+    const held = this.held && UPDATES_SEEN[visibility].has(this.held.update.sessionUpdate) ? this.held : null;
+    return new SharedStream(visibility, this.scrubbing, held);
+  }
 
   /**
    * The history the reader starts from, its chunks joined into whole messages; the message still being written at its
