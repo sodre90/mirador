@@ -389,7 +389,10 @@ export function personView(
 
   /** The agents' conversations of the room whose work the person reads there (including those of removed agents whose history is kept), each by its real id with its stand-in. */
   const watchedIn = (room: Room, personId: string) => {
-    if (room.shares) return new Map(isReadable(room.shares) ? [[room.shares.conversationId, sharedConversationStandIn(room.id)]] : []);
+    if (room.shares) {
+      const readsIt = isReadable(room.shares) && room.people.some((person) => person.personId === personId);
+      return new Map(readsIt ? [[room.shares.conversationId, sharedConversationStandIn(room.id)]] : []);
+    }
     if (!seesAgentsWorkIn(room, personId)) return new Map<string, string>();
     const entries: [string, string][] = [
       ...room.agents.flatMap(({ profileId, conversationId }): [string, string][] => (conversationId === null ? [] : [[conversationId, conversationStandIn(room.id, profileId, conversationId)]])),

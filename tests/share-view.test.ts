@@ -104,6 +104,11 @@ describe("the readers of a shared conversation", () => {
     expect(seen).toMatchObject({ conversation: { activity: { kind: "working", title: "" } } });
   });
 
+  test("are the only ones to hear of it with the room, not people outside it", () => {
+    const { view, stranger, room } = aShare();
+    expect(view({ type: "room.upserted", room }, stranger)).toEqual([]);
+  });
+
   test("hear of it with the room, under its stand-in, and see the room name it by the stand-in too", () => {
     const { view, reader, room } = aShare();
     const messages = view({ type: "room.upserted", room }, reader);
