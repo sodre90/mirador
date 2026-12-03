@@ -10,7 +10,7 @@ import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shar
 import { countWaiting, roomsWaitingFor } from "../shared/waiting.ts";
 import { isMuted } from "../shared/room-reading.ts";
 import { roomOpenApps } from "../shared/rooms.ts";
-import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
+import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
 import { bringsHiddenCanvasBack, latestCanvasNews, newerNews, type CanvasNews } from "./canvas-news.ts";
 import { ChatPanel } from "./Chat.tsx";
 import { ConversationWithSide, NewSideChat, SelectionActions, SideChatCanvasSwitch, SideChatColumn, timelineSelection } from "./SideChat.tsx";
@@ -317,6 +317,9 @@ function paletteEntries(
           ...(canMarkUnread(openConversation)
             ? [{ id: "mark-unread", label: t.shell.sidebar.markUnread, detail: shownTitle(openConversation), kind: "action" as const, run: () => markUnread(openConversation.id, dispatch) }]
             : []),
+          ...(worksForARoom(openConversation)
+            ? []
+            : [{ id: "share", label: t.shares.shareConversation, detail: shownTitle(openConversation), kind: "action" as const, run: () => openShareDialog(openConversation.id, dispatch) }]),
           {
             id: "remind",
             label: isPending(openConversation.reminder) ? t.reminders.changeReminder : t.reminders.remindMe,
@@ -984,8 +987,8 @@ export function App() {
                           dispatch={dispatch}
                           sandbox={conversationSandboxOf(state, keptConversation)}
                           homeDir={state.homeDir}
-                          shared={state.rooms.some(({ shares }) => shares?.conversationId === keptConversation.id)}
-                          onShare={worksForARoom(keptConversation) ? undefined : () => dispatch({ type: "open-overlay", overlay: { kind: "share", conversationId: keptConversation.id } })}
+                          shareReaders={state.rooms.find(({ shares }) => shares?.conversationId === keptConversation.id)?.people.length ?? null}
+                          onShare={worksForARoom(keptConversation) ? undefined : () => openShareDialog(keptConversation.id, dispatch)}
                         />
                       </AskToRevert.Provider>
                     }

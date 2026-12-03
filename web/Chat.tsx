@@ -159,7 +159,7 @@ export const isBusy = (conversation: Conversation) => conversation.status === "r
 /** How long a graceful stop is given before the button offers to kill the wedged agent process. */
 const STOP_FORCE_GRACE_MS = 3000;
 
-function HeaderIcon({ shape }: { shape: "find" | "fork" | "clock" | "chat" | "share" }) {
+function HeaderIcon({ shape }: { shape: "find" | "fork" | "clock" | "chat" }) {
   const paths = {
     find: <path d="M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9ZM10.3 10.3L13.5 13.5" />,
     fork: (
@@ -172,7 +172,6 @@ function HeaderIcon({ shape }: { shape: "find" | "fork" | "clock" | "chat" | "sh
     ),
     clock: <path d="M8 2.25a5.75 5.75 0 1 1 0 11.5a5.75 5.75 0 0 1 0-11.5ZM8 5v3.25l2.25 1.5" />,
     chat: <path d="M3.25 3h9.5c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25H7.5L4.5 13.5V11H3.25C2.55 11 2 10.45 2 9.75v-5.5C2 3.55 2.55 3 3.25 3Z" />,
-    share: <path d="M8 2v8M5 5l3-3l3 3M3 8.5v4.25c0 .7.55 1.25 1.25 1.25h7.5c.7 0 1.25-.55 1.25-1.25V8.5" />,
   };
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -195,7 +194,7 @@ function ChatHeader({
   begun,
   sandbox,
   onOpenSandbox,
-  shared,
+  shareReaders,
   onShare,
 }: {
   conversation: Conversation;
@@ -205,7 +204,7 @@ function ChatHeader({
   onFind: () => void;
   onFork: () => void;
   onRemind: () => void;
-  shared: boolean;
+  shareReaders: number | null;
   /** Missing for a conversation that can't be shared on its own, as one working for a room. */
   onShare?: () => void;
   /** Null for a side chat shown on its own, which has no column beside it. */
@@ -241,6 +240,11 @@ function ChatHeader({
               {words.header.inTerminal(words.terminalActivity[conversation.openInTerminal])}
             </span>
           )}
+          {onShare && shareReaders !== null && (
+            <button type="button" className="shared-badge" data-hint={t.shares.sharedHint} onClick={onShare}>
+              {t.shares.sharedBadge(shareReaders)}
+            </button>
+          )}
           <span className="header-actions">
             {(sandbox.sandboxed || sandbox.outside) && <ConversationSandboxMenu conversation={conversation} sandboxed={sandbox.sandboxed} setting={sandbox.setting} onOpenSettings={onOpenSandbox} />}
             <ConversationSettingsToggle conversation={conversation} profiles={profiles} settings={settings} />
@@ -268,18 +272,6 @@ function ChatHeader({
             <button type="button" className="icon header-icon fork-conversation" aria-label={words.header.fork} data-hint={hints.fork} disabled={!forkable} onClick={() => onFork()}>
               <HeaderIcon shape="fork" />
             </button>
-            {onShare && (
-              <button
-                type="button"
-                className={`icon header-icon share-conversation ${shared ? "set" : ""}`}
-                aria-label={t.shares.share}
-                aria-pressed={shared}
-                data-hint={shared ? t.shares.sharedHint : t.shares.shareHint}
-                onClick={onShare}
-              >
-                <HeaderIcon shape="share" />
-              </button>
-            )}
             <button
               type="button"
               className={`icon header-icon remind-conversation ${isPending(conversation.reminder) ? "set" : ""}`}
@@ -2582,7 +2574,7 @@ export function ChatPanel({
   side,
   sandbox,
   homeDir,
-  shared = false,
+  shareReaders = null,
   onShare,
 }: {
   conversation: Conversation;
@@ -2610,8 +2602,8 @@ export function ChatPanel({
   side?: { parent: Conversation; onOpenAsConversation: () => void };
   sandbox: ConversationSandbox;
   homeDir: string;
-  /** People the owner invited read it. */
-  shared?: boolean;
+  /** How many people the owner invited read it, while it is shared; null while it isn't. */
+  shareReaders?: number | null;
   /** Missing for a conversation that can't be shared on its own. */
   onShare?: () => void;
 }) {
@@ -2716,7 +2708,7 @@ export function ChatPanel({
                         begun={begun}
                         sandbox={sandbox}
                         onOpenSandbox={() => openWorkspaceSandbox(dispatch, conversation.workspaceId)}
-                        shared={shared}
+                        shareReaders={shareReaders}
                         onShare={onShare}
                       />
                     )}

@@ -16276,6 +16276,20 @@ button.room-message-seq:focus-visible {
   flex-direction: column;
 }
 
+/* While people read the conversation, its header says how many, and opens the share dialog; kept off .badge, which in the header is the conversation's status. */
+button.shared-badge {
+  border: none;
+  font-family: inherit;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 500;
+  padding: 1px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+}
+
 .badge.shared-read-only {
   color: var(--muted);
 }

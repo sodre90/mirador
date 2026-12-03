@@ -1,8 +1,8 @@
 import type { Messages } from "../en/index.ts";
 
 export const shares: Messages["shares"] = {
-  share: "Megosztás",
-  shareHint: "Akiket meghívsz, olvashatják ezt a beszélgetést, ahogy halad, de nem írhatnak bele",
+  shareConversation: "Beszélgetés megosztása…",
+  sharedBadge: (readers) => (readers === 0 ? "Megosztva" : `Megosztva · ${readers} olvasó`),
   sharedHint: "Megosztva: nézd meg, kik olvassák, változtasd meg, mit látnak, vagy állítsd le a megosztást",
   title: "Beszélgetés megosztása",
   intro: "Akiket meghívsz, az elejétől olvassák, és látják, ahogy halad. Nem írhatnak bele, és nem tehetnek benne semmit. Ami titoknak tűnik, és a számítógéped mappái, rejtve maradnak előlük.",

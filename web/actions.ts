@@ -25,6 +25,9 @@ export function forkConversation(conversation: Conversation, dispatch: Dispatch<
   connection.send({ type: "conversation.fork", conversationId: conversation.id, ...(throughTurnSeq !== undefined && { throughTurnSeq }) });
 }
 
+/** Who reads the conversation and how much they see, or sharing it with people the owner invites. */
+export const openShareDialog = (conversationId: string, dispatch: Dispatch<AppAction>) => dispatch({ type: "open-overlay", overlay: { kind: "share", conversationId } });
+
 /** Hidden conversations kept in the page have the same elements as the one on screen. */
 const onScreen = <T extends Element>(selector: string) => [...document.querySelectorAll<T>(selector)].find((element) => element.checkVisibility());
 

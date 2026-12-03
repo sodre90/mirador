@@ -1,8 +1,8 @@
 import type { Messages } from "../en/index.ts";
 
 export const shares: Messages["shares"] = {
-  share: "Freigeben",
-  shareHint: "Lass die Leute, die du einlädst, diese Unterhaltung mitlesen, ohne dass sie darin schreiben",
+  shareConversation: "Unterhaltung freigeben…",
+  sharedBadge: (readers) => (readers === 0 ? "Freigegeben" : `Freigegeben · ${readers} Leser`),
   sharedHint: "Freigegeben: sieh, wer sie liest, ändere, was sie sehen, oder beende die Freigabe",
   title: "Diese Unterhaltung freigeben",
   intro: "Die Leute, die du einlädst, lesen sie von Anfang an und verfolgen, wie sie weitergeht. Sie können darin nicht schreiben und nichts auslösen. Was nach einem Geheimnis aussieht, und die Ordner dieses Computers bleiben vor ihnen verborgen.",

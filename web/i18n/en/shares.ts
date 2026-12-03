@@ -1,8 +1,8 @@
 import type { ShareLasting, ShareVisibility } from "../../../shared/shares.ts";
 
 export const shares = {
-  share: "Share",
-  shareHint: "Let people you invite read this conversation as it goes on, without writing in it",
+  shareConversation: "Share conversation…",
+  sharedBadge: (readers: number) => (readers === 0 ? "Shared" : `Shared · ${readers} ${readers === 1 ? "reader" : "readers"}`),
   sharedHint: "Shared: see who reads it, change what they see, or stop sharing",
   title: "Share this conversation",
   intro: "The people you invite read it from its start and as it goes on. They can't write in it or act on it. What looks like a secret, and this computer's folders, stay hidden from them.",

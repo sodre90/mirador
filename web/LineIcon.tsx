@@ -73,6 +73,7 @@ const lineIconShapes = {
       <path d="M8 8v2" />
     </>
   ),
+  share: <path d="M8 2v8M5 5l3-3l3 3M3 8.5v4.25c0 .7.55 1.25 1.25 1.25h7.5c.7 0 1.25-.55 1.25-1.25V8.5" />,
   sliders: (
     <>
       <path d="M2.5 4.5h6M12 4.5h1.5" />

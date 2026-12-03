@@ -1,8 +1,8 @@
 import type { Messages } from "../en/index.ts";
 
 export const shares: Messages["shares"] = {
-  share: "共享",
-  shareHint: "让你邀请的人随着进展阅读这个对话，但不能在其中写入",
+  shareConversation: "共享对话…",
+  sharedBadge: (readers) => (readers === 0 ? "已共享" : `已共享 · ${readers} 位读者`),
   sharedHint: "已共享：查看谁在阅读、更改他们能看到的内容，或停止共享",
   title: "共享这个对话",
   intro: "你邀请的人从头开始阅读，并随着对话进展继续看到新内容。他们不能在其中写入，也不能执行任何操作。看起来像机密的内容以及这台电脑的文件夹对他们保持隐藏。",

@@ -8,6 +8,7 @@ import {
   type Pastel,
   type OlderAfter,
   type ConversationsShown,
+  worksForARoom,
 } from "../shared/model.ts";
 import { BarMenu, type BarMenuEntry } from "./BarMenu.tsx";
 import { ColorSwatches } from "./ColorSwatches.tsx";
@@ -23,7 +24,7 @@ import { ConversationTitle } from "./ConversationTitle.tsx";
 import { DesktopMenu } from "./DesktopMenu.tsx";
 import { FavouriteStar, favouriteLabel, setFavourite } from "./FavouriteStar.tsx";
 import { useDragToReorder, usePointerDrag } from "./drag-to-reorder.ts";
-import { forkConversation, startConversationIn } from "./actions.ts";
+import { forkConversation, openShareDialog, startConversationIn } from "./actions.ts";
 import { openWorkspaceSandbox, SandboxedMark, SandboxedRowMark } from "./WorkspaceSandbox.tsx";
 import { ofSandbox, workspaceSandbox } from "../shared/sandbox.ts";
 import { hints, statusHints, waitingHints } from "./hints.ts";
@@ -355,8 +356,9 @@ function ConversationMenu({
     ...(conversation.reminder ? [{ label: conversation.reminder.due ? t.reminders.dismiss : t.reminders.remove, icon: "bellOff" as const, onChoose: () => removeReminder(conversation.id) }] : []),
   ];
   const favouriteEntry: ContextMenuEntry = { label: favouriteLabel(conversation), icon: "star", onChoose: () => setFavourite(conversation.id, !conversation.favourite) };
+  const shareEntries: ContextMenuEntry[] = worksForARoom(conversation) ? [] : [{ label: t.shares.shareConversation, icon: "share", onChoose: () => openShareDialog(conversation.id, dispatch) }];
   const deleteEntries = deleteEntriesFor(conversation, deletableAround(rows, everyConversation, conversation.id), dispatch);
-  return <ContextMenu name={shownTitle(conversation)} at={at} entries={[readEntry, favouriteEntry, ...reminderEntries, forkEntry, ...deleteEntries]} onClose={onClose} />;
+  return <ContextMenu name={shownTitle(conversation)} at={at} entries={[readEntry, favouriteEntry, ...reminderEntries, forkEntry, ...shareEntries, ...deleteEntries]} onClose={onClose} />;
 }
 
 /** As a browser tab's menu closes it, the other tabs or those to its right; deleting several asks in a prompt that names them. */

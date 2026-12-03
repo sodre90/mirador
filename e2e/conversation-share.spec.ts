@@ -25,7 +25,14 @@ test.afterAll(async () => {
 
 const ROOM_COMPOSER = /^Write in .*, @ tags an agent…$/;
 
-const shareButton = (page: Page) => page.locator(".chat-header:visible").getByRole("button", { name: "Share" });
+/** Shares the conversation from its right-click menu in the sidebar. */
+async function shareFromItsMenu(page: Page) {
+  await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, reader." }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+}
+
+/** What the conversation's header shows while it is shared, which opens the share dialog. */
+const sharedBadge = (page: Page) => page.locator(".chat-header:visible .shared-badge");
 
 /** How long a share lasts now, as its dialog's "Readable for" starts at. */
 const lastsNow = (dialog: Locator) => dialog.getByLabel("Readable for").locator("option:checked");
@@ -54,8 +61,9 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await settings.getByRole("button", { name: "Close" }).click();
   });
 
-  const invite = await test.step("the owner shares it from its bar, with replies and step titles, until they stop it rather than for the 7 days Settings say, and invites one reader, with no role to pick or door to keep", async () => {
-    await shareButton(page).click();
+  const invite = await test.step("the owner shares it from its menu in the sidebar, with replies and step titles, until they stop it rather than for the 7 days Settings say, and invites one reader, with no role to pick or door to keep", async () => {
+    await expect(sharedBadge(page)).toHaveCount(0);
+    await shareFromItsMenu(page);
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     await expect(share.getByRole("radio", { name: "Replies and steps" })).toBeChecked();
     await expect(share.getByLabel("Readable for")).toHaveValue("7-days");
@@ -70,9 +78,9 @@ test("the owner shares a conversation with a person, who reads it live from thei
     return text;
   });
 
-  await test.step("the share is no room in the owner's sidebar, and the bar shows the conversation as shared", async () => {
+  await test.step("the share is no room in the owner's sidebar, and the conversation's header says it is shared, with nobody reading it yet", async () => {
     await expect(page.locator(".sidebar .rooms .room-card")).toHaveCount(0);
-    await expect(shareButton(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(sharedBadge(page)).toHaveText("Shared");
   });
 
   const reader = await browser.newPage();
@@ -94,7 +102,8 @@ test("the owner shares a conversation with a person, who reads it live from thei
   });
 
   await test.step("the owner sees who reads it", async () => {
-    await shareButton(page).click();
+    await expect(sharedBadge(page)).toHaveText("Shared · 1 reader");
+    await sharedBadge(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     const readersList = share.getByRole("region", { name: "Readers" });
     await expect(readersList.getByRole("listitem").locator("span")).toHaveText(["Dora"]);
@@ -118,7 +127,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   });
 
   await test.step("showing readers less takes back the steps they read, keeps the replies and the page, and keeps the share readable until the owner stops it", async () => {
-    await shareButton(page).click();
+    await sharedBadge(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     await expect(lastsNow(share)).toHaveText("Until you stop sharing");
     await expect(share.getByLabel("Readable for").getByRole("option", { name: "Until you stop sharing" })).toHaveCount(1);
@@ -127,7 +136,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(share.getByRole("button", { name: "Save" })).toBeDisabled();
     await expect(lastsNow(share)).toHaveText("Until you stop sharing");
     await share.getByRole("button", { name: "Close" }).click();
-    await shareButton(page).click();
+    await sharedBadge(page).click();
     await expect(share.getByRole("radio", { name: "Replies", exact: true })).toBeChecked();
     await expect(lastsNow(share)).toHaveText("Until you stop sharing");
     await expect(shared.locator(".tool")).toHaveCount(0);
@@ -140,6 +149,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await share.getByRole("region", { name: "Readers" }).getByRole("button", { name: "Stop Dora reading it" }).click();
     await expect(share.getByText("Nobody reads it yet.")).toBeVisible();
     await expect(shared).toHaveCount(0);
+    await expect(sharedBadge(page)).toHaveText("Shared");
   });
 
   await test.step("the owner stops sharing it", async () => {
@@ -147,14 +157,16 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await share.getByRole("button", { name: "Stop sharing" }).click();
     await share.locator(".share-stop-confirm").click();
     await expect(share).toBeHidden();
-    await expect(shareButton(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(sharedBadge(page)).toHaveCount(0);
   });
 
   const eve = await browser.newPage();
   const evesView = eve.frameLocator('iframe[title="Ann\'s machine"]');
 
-  await test.step("the owner shares it again, its replies alone, with another reader", async () => {
-    await shareButton(page).click();
+  await test.step("the owner shares it again from the palette, its replies alone, with another reader", async () => {
+    await page.keyboard.press("Control+KeyK");
+    await page.getByLabel("Search conversations and actions").fill("share conversation");
+    await page.getByRole("option").filter({ has: page.locator(".entry-label", { hasText: /^Share conversation…$/ }) }).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     await share.getByRole("radio", { name: "Replies", exact: true }).check();
     await share.getByRole("button", { name: "Share", exact: true }).click();
@@ -169,7 +181,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   });
 
   await test.step("the share runs out in the 7 days Settings say, which its dialog starts at; the owner makes it last 30 days from now, then renews it for 7", async () => {
-    await shareButton(page).click();
+    await sharedBadge(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     const save = share.getByRole("button", { name: "Save" });
     await expect(lastsNow(share)).toContainText(`Until ${dayOn(7)},`);
@@ -187,7 +199,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   });
 
   await test.step("the reader the owner stopped, signed out of the owner's machine with it, comes back with a new invite under Join a room, and reads it again", async () => {
-    await shareButton(page).click();
+    await sharedBadge(page).click();
     await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Invite someone" }).click();
     const dialog = page.getByRole("dialog", { name: /^Invite to / });
     const comingBack = await copiedInvite(dialog);
@@ -197,7 +209,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   });
 
   const unused = await test.step("the owner invites one more reader, who has not come when the share becomes a room", async () => {
-    await shareButton(page).click();
+    await sharedBadge(page).click();
     await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Invite someone" }).click();
     const dialog = page.getByRole("dialog", { name: /^Invite to / });
     const text = await copiedInvite(dialog);
@@ -206,7 +218,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   });
 
   await test.step("the owner turns the share into a room with the conversation's agent, where the reader writes as a collaborator", async () => {
-    await shareButton(page).click();
+    await sharedBadge(page).click();
     await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
     const convert = page.getByRole("dialog", { name: "Turn into a room" });
     await expect(convert.locator(".room-agent-chip-name")).toHaveText(["Builder"]);
@@ -269,7 +281,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
 
   await test.step("shared again, stopped and shared once more while the reader stays in the room it became, the conversation reaches them each time", async () => {
     const shareWithEve = async () => {
-      await shareButton(page).click();
+      await shareFromItsMenu(page);
       await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: /^Invite to / });
       const invite = await copiedInvite(dialog);
@@ -279,7 +291,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     };
     await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, reader." }).click();
     await shareWithEve();
-    await shareButton(page).click();
+    await sharedBadge(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     await share.getByRole("button", { name: "Stop sharing" }).click();
     await share.locator(".share-stop-confirm").click();
