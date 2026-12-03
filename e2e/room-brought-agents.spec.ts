@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { addWorkspace, agentSessionIdOn, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn, untilFramePainted, whatItMeans } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -51,6 +51,9 @@ const workPanel = (page: Page, agent = "Coder") => page.getByRole("complementary
 const waitingStrip = (page: Page) => page.getByRole("region", { name: "What your agents wait for" });
 const okCard = (page: Page) => waitingStrip(page).locator(".brought-task");
 const taskCard = (page: Page) => page.locator(".room-task-approval");
+/** Ann's task to weed the beds as a page shows it: its tag of Mia's agent, apart from what it asks. */
+const tagOfCoderToWeed = (room: Page | FrameLocator) =>
+  room.locator(".room-timeline .room-entry .message.user").filter({ hasText: "SAY Weeded the beds" }).last().locator(".room-mention.agent.agent-opencode");
 const answersOfBuilder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary-author", { hasText: "Builder" }) });
 
 /** Ann tags Mia's agent from the @ menu and gives it the rest. */
@@ -197,6 +200,8 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
 
   await test.step("opening her brought agent's thread inside the room offers a one-click jump to that task in Its work, and Ann does not see it", async () => {
     const miasRoom = mia.frameLocator(".invited-room .machine-frame.shown");
+    await expect(tagOfCoderToWeed(ann)).toHaveText("@Coder (Mia)");
+    await expect(tagOfCoderToWeed(miasRoom)).toHaveText("@Coder (Mia)");
     const miasAnswer = miasRoom.locator(".room-timeline .room-entry").filter({ hasText: "Weeded the beds" }).last();
     const frameWidthBefore = await mia.locator(".invited-room .machine-frame.shown").evaluate((element) => element.getBoundingClientRect().width);
     await miasAnswer.getByRole("button", { name: "Show in Its work" }).click();

@@ -41,6 +41,19 @@ test("the text is cut around the tags the host found, each with its @, so a tag 
   expect(textAroundMentions("@A @B", overlapping)).toEqual([{ text: "@A @B", mention: overlapping[0] }]);
 });
 
+test("the text is cut around the agents it tags as around the people, the longest name winning where an agent's starts with a person's", () => {
+  const builder = { agentId: "builder", written: "Builder (Mia)" };
+  const miasBot = { agentId: "mias-bot", written: "Mia Bot" };
+  const mia = { personId: "mia", written: "Mia" };
+  expect(textAroundMentions("@Builder (Mia) asks @Mia Bot, then @Mia", [builder, miasBot, mia])).toEqual([
+    { text: "@Builder (Mia)", mention: builder },
+    { text: " asks " },
+    { text: "@Mia Bot", mention: miasBot },
+    { text: ", then " },
+    { text: "@Mia", mention: mia },
+  ]);
+});
+
 test("one message tags at most the first MOST_PEOPLE_TAGGED people, found within as much text as a person may write", () => {
   const crowd = Array.from({ length: MOST_PEOPLE_TAGGED + 5 }, (_, index) => ({ personId: `p${index}`, name: `Guest${String.fromCharCode(97 + index)}` }));
   const tagged = mentionsIn(crowd.map(({ name }) => `@${name}`).join(" "), crowd);

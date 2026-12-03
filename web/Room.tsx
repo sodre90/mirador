@@ -89,7 +89,7 @@ import { LayoutToggles } from "./LayoutToggles.tsx";
 import { movedCaretToLineEdge } from "./line-edge-keys.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { askParentToOpenBroughtWork, onParentRoomJump, shownInAnotherMirador } from "./machine-place.ts";
-import { MarkdownText, MentionsOfMessage, RoomCustomEmojisContext, RoomReferencesContext, SlackMessageText, type RoomCustomEmojisProvided, type RoomReferencesProvided } from "./Markdown.tsx";
+import { MarkdownText, MentionsOfMessage, RoomCustomEmojisContext, RoomReferencesContext, SlackMessageText, type AgentTagRead, type MentionsRead, type RoomCustomEmojisProvided, type RoomReferencesProvided } from "./Markdown.tsx";
 import { customEmojiNameInToken } from "../shared/emojis.ts";
 import {
   buildRoomReferenceIndex,
@@ -186,6 +186,22 @@ const writtenBy = (message: RoomMessage | undefined, you: string | null) => mess
 
 /** Whether the whole entry stands out for you: it tags you, and is not merely an agent answering what you wrote, whose tag of you alone shows. */
 const callsOnYou = (message: RoomMessage, answered: RoomMessage | undefined, you: string | null) => tagsYou(message, you) && !writtenBy(answered, you);
+
+const agentTagsOf = (message: RoomMessage, agentsById: Map<string, RoomAgentShown>) =>
+  message.tags.flatMap((agentId): AgentTagRead[] => {
+    const agent = agentsById.get(agentId);
+    return agent ? [{ agentId, written: agent.name, harness: agent.harness }] : [];
+  });
+
+/**
+ * Whom the message tags and who reads it; the same object while the tagged agents keep their names and harnesses,
+ * though the room's agents are worked out again on every update, so an agent's answer isn't parsed again each time.
+ */
+function useMentionsRead(message: RoomMessage, agentsById: Map<string, RoomAgentShown>, you: string | null): MentionsRead | null {
+  const agents = agentTagsOf(message, agentsById);
+  const agentsWritten = JSON.stringify(agents);
+  return useMemo(() => (message.mentions || agents.length > 0 ? { mentions: message.mentions ?? [], agents, you } : null), [message.mentions, agentsWritten, you]);
+}
 
 const entryClasses = (message: RoomMessage, answered: RoomMessage | undefined, agentsById: Map<string, RoomAgentShown>, you: string | null, highlighted = false) => {
   const harness = writtenByAgent(message.author) ? (agentsById.get(message.author.profileId)?.harness ?? "gone") : null;
@@ -398,7 +414,7 @@ function RoomEntry({
   const { you } = useContext(MessageWriters);
   const roomEmojis = useContext(RoomCustomEmojisContext);
   const { open: reacting, pickerRef: reactPicker, close: closeReacting, toggleFrom: toggleReactingFrom, toggleReaction } = useRoomReactionPicker(message.roomId, message.id);
-  const mentionsRead = useMemo(() => (message.mentions ? { mentions: message.mentions, you } : null), [message.mentions, you]);
+  const mentionsRead = useMentionsRead(message, agentsById, you);
   return (
     <div className={entryClasses(message, answered, agentsById, you, highlighted)} data-room-message={message.id} data-room-seq={message.seq}>
       <div className="gutter">

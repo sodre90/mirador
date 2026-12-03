@@ -10,6 +10,7 @@ import { fileLinkPath, looksLikeFilePath } from "../shared/file-paths.ts";
 import { highlightCode } from "./highlight.ts";
 import { blocksOfMessage, linesOfInlines, type Block, type Inline, type LineInline, type Mark } from "../shared/slack-markdown.ts";
 import { textAroundMentions, type RoomMention } from "../shared/room-mentions.ts";
+import type { HarnessId } from "../shared/model.ts";
 import { textAroundReferences, type RoomReference, type RoomReferenceKind } from "../shared/room-references.ts";
 import { splitCustomEmojiTokens } from "../shared/emojis.ts";
 import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
@@ -27,11 +28,26 @@ const InsideCodeBlock = createContext(false);
 /** The conversation whose files the agent's paths in a text name, or null where there is none to open them in. */
 const FilesOfConversation = createContext<string | null>(null);
 
-/** The people a room message tags, as the host found them, and who reads it: each tag stands out, the reader's own the most. */
+/** An agent a room message tags, by the name it goes by in the room, which its tag shows in the colour of its harness. */
+export interface AgentTagRead {
+  agentId: string;
+  written: string;
+  harness: HarnessId | undefined;
+}
+
+/** The people a room message tags, as the host found them, the agents it tags, and who reads it: each tag stands out, the reader's own the most. */
 export interface MentionsRead {
   mentions: RoomMention[];
+  agents: AgentTagRead[];
   you: string | null;
 }
+
+type TagRead = RoomMention | AgentTagRead;
+
+/** Agents first, as a room has few of them, so a message's tags of people can't crowd its agents out. */
+const tagsRead = ({ agents, mentions }: MentionsRead): TagRead[] => [...agents, ...mentions];
+
+const taggedAnyone = (read: MentionsRead) => read.agents.length > 0 || read.mentions.length > 0;
 
 export const MentionsOfMessage = createContext<MentionsRead | null>(null);
 
@@ -60,7 +76,8 @@ export interface RoomReferencesProvided {
 
 export const RoomReferencesContext = createContext<RoomReferencesProvided | null>(null);
 
-const mentionClasses = (mention: RoomMention, you: string | null) => ["room-mention", ...(mention.personId === you ? ["you"] : [])];
+const mentionClasses = (tag: TagRead, you: string | null) =>
+  "agentId" in tag ? ["room-mention", "agent", `agent-${tag.harness ?? "gone"}`] : ["room-mention", ...(tag.personId === you ? ["you"] : [])];
 
 function RoomReferenceChip({ kind, seq, text }: { kind: RoomReferenceKind; seq: number; text: string }) {
   const roomRefs = useContext(RoomReferencesContext);
@@ -122,7 +139,7 @@ function TextWithReferences({ text }: { text: string }) {
 
 function TextWithMentions({ text }: { text: string }) {
   const read = useContext(MentionsOfMessage);
-  const pieces = useMemo(() => textAroundMentions(text, read?.mentions ?? []), [text, read?.mentions]);
+  const pieces = useMemo(() => textAroundMentions(text, read ? tagsRead(read) : []), [text, read]);
   return pieces.map(({ text: piece, mention }, index) => (
     <Fragment key={index}>
       {mention ? <span className={mentionClasses(mention, read?.you ?? null).join(" ")}>{piece}</span> : <TextWithReferences text={piece} />}
@@ -139,15 +156,15 @@ interface MarkdownNode {
 
 const KEPT_WHOLE = new Set(["link", "linkReference", "inlineCode", "code", "html"]);
 
-/** Wraps each tag of a person in the text of an agent's answer in a span of its own, leaving links and code as they are. */
+/** Wraps each tag of a person or an agent in the text of an agent's answer in a span of its own, leaving links and code as they are. */
 const remarkMentions =
-  ({ mentions, you }: MentionsRead) =>
+  (read: MentionsRead) =>
   () =>
   (tree: MarkdownNode) => {
     const split = (node: MarkdownNode): MarkdownNode[] => {
       if (node.type === "text" && node.value)
-        return textAroundMentions(node.value, mentions).map(({ text, mention }) =>
-          mention ? { type: "roomMention", data: { hName: "span", hProperties: { className: mentionClasses(mention, you) } }, children: [{ type: "text", value: text }] } : { type: "text", value: text },
+        return textAroundMentions(node.value, tagsRead(read)).map(({ text, mention }) =>
+          mention ? { type: "roomMention", data: { hName: "span", hProperties: { className: mentionClasses(mention, read.you) } }, children: [{ type: "text", value: text }] } : { type: "text", value: text },
         );
       if (node.children && !KEPT_WHOLE.has(node.type)) node.children = node.children.flatMap(split);
       return [node];
@@ -380,7 +397,7 @@ const RenderedMarkdown = memo(function RenderedMarkdown({ text }: { text: string
   const remarkPlugins = useMemo(
     () => [
       remarkGfm,
-      ...(read && read.mentions.length > 0 ? [remarkMentions(read)] : []),
+      ...(read && taggedAnyone(read) ? [remarkMentions(read)] : []),
       ...(roomRefs ? [remarkRoomReferences(roomRefs)] : []),
       ...(roomEmojis && roomEmojis.byName.size > 0 ? [remarkCustomEmojis(roomEmojis)] : []),
     ],

@@ -61,6 +61,7 @@ test("people write in a room, a tagged agent answers in its thread, and another 
   await test.step("a tagged agent answers inside its thread and shows a summary pill under the prompt in main chat", async () => {
     await tag(page, "Builder", "@Bu", "SAY Shipped it");
     const promptEntry = roomEntries(page).filter({ hasText: "@Builder SAY Shipped it" });
+    await expect(promptEntry.locator(".message .room-mention.agent.agent-opencode")).toHaveText("@Builder");
     await expect(promptEntry.locator(".room-thread-summary")).toContainText("Builder");
     await expect(promptEntry.locator(".room-thread-summary")).toContainText("Shipped it");
     await expect(roomEntries(page).locator(".message.agent")).toHaveCount(0);

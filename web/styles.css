@@ -13415,6 +13415,11 @@ button.link.room-reply-in-thread:hover:not(:disabled) {
   color: color-mix(in srgb, var(--warn) 55%, var(--text));
 }
 
+.room-mention.agent {
+  background: color-mix(in srgb, var(--agent-colour) 18%, transparent);
+  color: color-mix(in srgb, var(--agent-colour) 65%, var(--text));
+}
+
 .room-entry .author {
   flex-wrap: wrap;
   align-items: center;

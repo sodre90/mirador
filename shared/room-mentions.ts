@@ -78,17 +78,17 @@ export function stillTagged<Tagged extends { name: string }>(text: string, tagge
   return tagged.filter(({ name }) => names.includes(name.toLowerCase()));
 }
 
-/** A stretch of a message's text, which is a tag of one of the people it mentions or none. */
-export interface TextAroundMentions {
+/** A stretch of a message's text, which is one of its tags or none. */
+export interface TextAroundMentions<Tag extends { written: string } = RoomMention> {
   text: string;
-  mention?: RoomMention;
+  mention?: Tag;
 }
 
-/** The text cut into what it says and the tags of the people it mentions, each tag with its @, as the host found them when it was written. */
-export function textAroundMentions(text: string, mentions: RoomMention[]): TextAroundMentions[] {
+/** The text cut into what it says and its tags, each with its @, by the names they were written with; the longest name wins where two fit. */
+export function textAroundMentions<Tag extends { written: string }>(text: string, mentions: Tag[]): TextAroundMentions<Tag>[] {
   if (mentions.length === 0) return [{ text }];
   const written = longestNameFirst(mentions.slice(0, MOST_PEOPLE_TAGGED), (mention) => mention.written);
-  const pieces: TextAroundMentions[] = [];
+  const pieces: TextAroundMentions<Tag>[] = [];
   let cutAt = 0;
   for (const at of tagStarts(text)) {
     const mention = at >= cutAt ? written.find((each) => namedAt(text, at, each.written)) : undefined;
