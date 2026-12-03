@@ -5,7 +5,7 @@ import { answerForMainChat, keepsModeThroughTurn, quoted, sideChatAccessIsAChoic
 import type { TimelineBlock } from "../shared/timeline.ts";
 import { focusPane } from "./actions.ts";
 import { ComposerGrip } from "./ComposerGrip.tsx";
-import { useComposerHeight } from "./composer-height.ts";
+import { useComposerHeightIn } from "./composer-height.ts";
 import { connection } from "./connection.ts";
 import { useDraft } from "./drafts.ts";
 import { hints } from "./hints.ts";
@@ -206,7 +206,8 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
   const [question, setQuestion] = useDraft(`side-chat-${parent.id}`);
   const [starting, setStarting] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const composerHeight = useComposerHeight();
+  const messageArea = useRef<HTMLDivElement>(null);
+  const composerHeight = useComposerHeightIn(messageArea, box);
   const typingAidAttributes = useTypingAidAttributes();
   const { enabled: spellCheck } = useSpellCheck();
   useEffect(() => box.current?.focus(), [quotes.length]);
@@ -244,7 +245,7 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
         ))}
         {quotes.length === 0 && <p className="side-chat-tip">{words.selectToQuote}</p>}
       </div>
-      <div className="composer-area">
+      <div ref={messageArea} className="composer-area">
         <ComposerGrip textarea={box} />
         <div className="composer side-chat-new-composer">
           <textarea

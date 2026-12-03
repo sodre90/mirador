@@ -11,6 +11,7 @@ import {
   sideChatWidthIn,
   sidebarWidthWithinLimits,
   swapPanes,
+  tallestMessageBoxIn,
   toggledInView,
   type PaneId,
 } from "../web/layout.ts";
@@ -124,6 +125,12 @@ test("under the conversation, a side chat starts at half the height and leaves e
   expect(sideChatHeightIn(800, 700)).toBe(640);
   expect(sideChatHeightIn(800, 40)).toBe(160);
   expect(sideChatHeightIn(240, 200)).toBe(120);
+});
+
+test("the message box may be as tall as leaves its whole message area 70% of the pane, and no less than nothing in a pane too low for its bar and buttons", () => {
+  expect(tallestMessageBoxIn(1000, 160, 60)).toBe(600);
+  expect(tallestMessageBoxIn(420, 400, 290)).toBe(184);
+  expect(tallestMessageBoxIn(100, 200, 60)).toBe(0);
 });
 
 test("a brought agent's work drawer starts at 440 pixels, keeps a dragged width within 300 pixels and an 80-pixel margin, and recovers when the room grows", () => {

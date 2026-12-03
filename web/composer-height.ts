@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { tallestMessageBoxIn } from "./layout.ts";
 
 const STORAGE_KEY = "mirador-composer-height";
 const RAIL_COMPOSER_HEIGHT_MESSAGE = "mirador:rail-composer-height";
@@ -33,6 +34,31 @@ const subscribe = (listener: () => void) => {
 };
 
 export const useComposerHeight = () => useSyncExternalStore(subscribe, () => current);
+
+/** The tallest this message box may be where it is now, in its message area and pane. */
+export function tallestMessageBoxOf(box: HTMLElement) {
+  const area = box.closest<HTMLElement>(".composer-area");
+  const pane = area?.parentElement;
+  return area && pane ? tallestMessageBoxIn(pane.clientHeight, area.offsetHeight, box.offsetHeight) : Infinity;
+}
+
+/** The dragged height as this box takes it: lower where its pane is too low for it, as under a side chat stacked beneath. */
+export function useComposerHeightIn(area: RefObject<HTMLElement | null>, box: RefObject<HTMLElement | null>) {
+  const dragged = useComposerHeight();
+  const [tallest, setTallest] = useState(Infinity);
+  useLayoutEffect(() => {
+    const observed = area.current;
+    const pane = observed?.parentElement;
+    if (dragged === null || !observed || !pane) return;
+    const measure = () => box.current && setTallest(tallestMessageBoxOf(box.current));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    observer.observe(observed);
+    return () => observer.disconnect();
+  }, [dragged, area, box]);
+  return dragged === null ? null : Math.min(dragged, tallest);
+}
 
 /** Someone else's machine is given the message box height chosen on this computer, which its opaque origin can't store. */
 export function giveComposerHeightToMachine(frame: HTMLIFrameElement | null) {

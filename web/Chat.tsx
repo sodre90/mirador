@@ -43,7 +43,7 @@ import { MessageImages, PastedImages, useComposerImages } from "./ComposerImages
 import { useDroppedFiles } from "./dropped-files.ts";
 import { DictateButton, DictationLines, useDictation } from "./Dictation.tsx";
 import { ComposerGrip } from "./ComposerGrip.tsx";
-import { useComposerHeight } from "./composer-height.ts";
+import { useComposerHeightIn } from "./composer-height.ts";
 import { ConversationTitle } from "./ConversationTitle.tsx";
 import { linesCutShort, useCutShort } from "./cut-short.tsx";
 import { FavouriteStar } from "./FavouriteStar.tsx";
@@ -2170,7 +2170,8 @@ function Composer({
     revealPlainBoxText(textarea.current, document.activeElement === textarea.current);
   }, [placedByCode]);
   useWordsFromTabs(conversation.id, setText, textarea);
-  const composerHeight = useComposerHeight();
+  const messageArea = useRef<HTMLDivElement>(null);
+  const composerHeight = useComposerHeightIn(messageArea, textarea);
   const images = useComposerImages(conversation.id, text, setText, textarea);
   const droppedFiles = useDroppedFiles(conversation.id, setText, textarea);
   const attaching = images.uploading || droppedFiles.copying;
@@ -2376,7 +2377,7 @@ function Composer({
   };
 
   return (
-    <div className="composer-area">
+    <div ref={messageArea} className="composer-area">
       <ComposerGrip textarea={textarea} />
       {conversation.usageLimit && <UsageLimitNotice conversationId={conversation.id} wait={conversation.usageLimit} />}
       {conversation.asyncTasks.length > 0 && <BackgroundTasks conversationId={conversation.id} tasks={conversation.asyncTasks} />}

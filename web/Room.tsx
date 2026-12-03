@@ -74,7 +74,7 @@ import { NetworkQuestionAnswers, NetworkQuestionWait, TurnsReachedOfTimeline, ty
 import { placeText } from "./sandbox-connection-text.ts";
 import { ComposerGrip } from "./ComposerGrip.tsx";
 import { MessageImages, PastedImages, useRoomComposerImages } from "./ComposerImages.tsx";
-import { useComposerHeight } from "./composer-height.ts";
+import { useComposerHeightIn } from "./composer-height.ts";
 import { connection } from "./connection.ts";
 import { BroughtAgentName, HintedWhenCutShort } from "./cut-short.tsx";
 import { useEarlierHistory } from "./earlier-history.ts";
@@ -1122,7 +1122,8 @@ function RoomComposer({
   const [draggingGif, setDraggingGif] = useState(false);
   const roomEmojis = useContext(RoomCustomEmojisContext);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const composerHeight = useComposerHeight();
+  const messageArea = useRef<HTMLDivElement>(null);
+  const composerHeight = useComposerHeightIn(messageArea, textarea);
   const gifButton = useRef<HTMLButtonElement>(null);
   const pickerContainer = useRef<HTMLDivElement>(null);
   const emojiButton = useRef<HTMLButtonElement>(null);
@@ -1283,7 +1284,7 @@ function RoomComposer({
   };
   const canSend = (Boolean(text.trim()) || pendingGif !== null || roomImages.referenced.length > 0) && !tooLong && !uploadingGif && !roomImages.uploading;
   return (
-    <div className="composer-area room-composer">
+    <div ref={messageArea} className="composer-area room-composer">
       <ComposerGrip textarea={textarea} />
       {emojiPickerOpen && (
         <div ref={emojiPickerContainer} className="emoji-picker-anchor">

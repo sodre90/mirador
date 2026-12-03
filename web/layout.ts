@@ -153,6 +153,12 @@ export const sideChatWidthIn = (boxWidth: number, dragged: number | null) =>
 export const sideChatHeightIn = (boxHeight: number, dragged: number | null) =>
   sharedAlong(boxHeight, dragged ?? boxHeight / 2, MIN_STACKED_CHAT_HEIGHT, MIN_STACKED_CHAT_HEIGHT);
 
+const MAX_MESSAGE_AREA_SHARE_OF_PANE = 0.7;
+
+/** The tallest the message box may be in its pane: the whole message area, its bar and buttons too, takes at most 70% of the pane. */
+export const tallestMessageBoxIn = (paneHeight: number, areaHeight: number, boxHeight: number) =>
+  Math.max(0, Math.floor(paneHeight * MAX_MESSAGE_AREA_SHARE_OF_PANE - (areaHeight - boxHeight)));
+
 export const DEFAULT_BROUGHT_WORK_WIDTH = 440;
 export const MIN_BROUGHT_WORK_WIDTH = 300;
 export const MIN_BROUGHT_WORK_MARGIN = 80;

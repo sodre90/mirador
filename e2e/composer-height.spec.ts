@@ -68,7 +68,7 @@ test("the message box is dragged taller or smaller by its top edge, still grows 
   expectNear(await heightOf(messageBox(page)), dragged);
 
   await dragGripUp(page, grip, 2000);
-  expectNear(await heightOf(messageBox(page)), Math.floor((await paneHeight(page)) * 0.7));
+  expectNear(await heightOf(page.locator(".composer-area:visible")), (await paneHeight(page)) * 0.7);
 
   await grip.dblclick();
   expectNear(await heightOf(messageBox(page)), fitted);
@@ -154,4 +154,26 @@ test("a room's message box and its thread's can be dragged taller or smaller in 
     expectNear(await heightOf(roomBox), fittedRoom);
     expectNear(await heightOf(threadBox), fittedRoom);
   });
+
+  await test.step("with the thread stacked under the room in a narrow pane, each message area stays within its own pane and leaves room above it, however tall it was dragged", async () => {
+    await dragGripUp(page, roomGrip, 2000);
+    await page.setViewportSize({ width: 960, height: 1000 });
+    await expect(page.locator(".conversation-with-side.stacked:visible")).toBeVisible();
+    await expectMessageAreaLeavesRoomIn(roomPane);
+    await expectMessageAreaLeavesRoomIn(thread);
+
+    await dragGripUp(page, roomGrip, 2000);
+    await expectMessageAreaLeavesRoomIn(roomPane);
+    await expectMessageAreaLeavesRoomIn(thread);
+
+    await roomGrip.dblclick();
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  });
 });
+
+async function expectMessageAreaLeavesRoomIn(pane: Locator) {
+  const paneBox = (await pane.boundingBox())!;
+  const areaBox = (await pane.locator(".composer-area").boundingBox())!;
+  expect(areaBox.y + areaBox.height, "the message area ends inside its pane").toBeLessThanOrEqual(paneBox.y + paneBox.height + 1);
+  expect(areaBox.height, "the pane keeps 30% for what is above the message area").toBeLessThanOrEqual(paneBox.height * 0.7 + 2);
+}

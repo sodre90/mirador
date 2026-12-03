@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
-import { setComposerHeight } from "./composer-height.ts";
+import { setComposerHeight, tallestMessageBoxOf } from "./composer-height.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 
 const MIN_COMPOSER_HEIGHT = 40;
-const MAX_COMPOSER_SHARE_OF_PANE = 0.7;
 const COMPOSER_KEYBOARD_STEP = 24;
 
 /** The message box's top edge: dragging it sets how tall the box is at least; it still grows with longer text. */
@@ -22,8 +21,8 @@ export function ComposerGrip({ textarea }: { textarea: RefObject<HTMLTextAreaEle
   }, [dragging]);
 
   const resizeTo = (height: number) => {
-    const pane = textarea.current?.closest(".composer-area")?.parentElement?.clientHeight ?? window.innerHeight;
-    setComposerHeight(Math.min(Math.max(height, MIN_COMPOSER_HEIGHT), pane * MAX_COMPOSER_SHARE_OF_PANE));
+    if (!textarea.current) return;
+    setComposerHeight(Math.min(Math.max(height, MIN_COMPOSER_HEIGHT), tallestMessageBoxOf(textarea.current)));
   };
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
