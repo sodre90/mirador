@@ -196,6 +196,15 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(shared.locator(".message.agent").first()).toHaveText("Hello, reader.");
   });
 
+  const unused = await test.step("the owner invites one more reader, who has not come when the share becomes a room", async () => {
+    await shareButton(page).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Invite someone" }).click();
+    const dialog = page.getByRole("dialog", { name: /^Invite to / });
+    const text = await copiedInvite(dialog);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    return text;
+  });
+
   await test.step("the owner turns the share into a room with the conversation's agent, where the reader writes as a collaborator", async () => {
     await shareButton(page).click();
     await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
@@ -208,6 +217,13 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await evesView.getByRole("textbox", { name: ROOM_COMPOSER }).fill("Thanks for sharing.");
     await evesView.getByRole("textbox", { name: ROOM_COMPOSER }).press("Enter");
     await expect(page.locator(".room-timeline")).toContainText("Thanks for sharing.");
+  });
+
+  await test.step("the invite into the share that nobody used lets nobody into the room it became", async () => {
+    const join = await joinRoom(reader, unused);
+    await expect(join.locator(".join-room-problem")).toHaveText("This invite code is wrong, used or expired. Ask for a new one.");
+    await reader.keyboard.press("Escape");
+    await expect(join).toBeHidden();
   });
 
   await test.step("the room's agent starts afresh, told of the conversation as its readers read it: its replies, without the owner's folder", async () => {
