@@ -15,7 +15,7 @@ export const SHARE_SOCKET_PATH = "/share/ws";
 /** What the browser says on the share socket until it reads. */
 export type ReaderSays =
   | { reader: { share: string; key: string } }
-  | { signature: string }
+  | { signature: string; linkProof?: string }
   | { pair: { name: string; commitment: string } }
   | { nonce: string };
 
@@ -33,6 +33,8 @@ export const PAIRING_WAITS_MS = 10 * 60 * 1000;
 
 const NONCE_BYTES = 32;
 const SHARE_KEY_BYTES = 32;
+const LINK_SECRET_BYTES = 32;
+const LINK_PROOF_BYTES = 32;
 /** An uncompressed P-256 public key in SubjectPublicKeyInfo. */
 const READER_KEY_BYTES = 91;
 /** ECDSA P-256 as WebCrypto signs: r then s, 32 bytes each. */
@@ -55,10 +57,19 @@ export const isBase64urlOf = (bytes: number, text: unknown): text is string =>
 
 export const isNonce = (text: unknown): text is string => isBase64urlOf(NONCE_BYTES, text);
 export const isShareKey = (text: unknown): text is string => isBase64urlOf(SHARE_KEY_BYTES, text);
+export const isLinkSecret = (text: unknown): text is string => isBase64urlOf(LINK_SECRET_BYTES, text);
+export const isLinkProof = (text: unknown): text is string => isBase64urlOf(LINK_PROOF_BYTES, text);
 export const isReaderKey = (text: unknown): text is string => isBase64urlOf(READER_KEY_BYTES, text);
 export const isReaderSignature = (text: unknown): text is string => isBase64urlOf(SIGNATURE_BYTES, text);
 
 export const newChallenge = () => base64url(crypto.getRandomValues(new Uint8Array(NONCE_BYTES)));
+export const newLinkSecret = () => base64url(crypto.getRandomValues(new Uint8Array(LINK_SECRET_BYTES)));
+
+/** Proof that the browser holds the share's secret link parameter, bound to this connection and challenge. */
+export async function linkSecretProof(shareKey: string, binding: string, challenge: string, linkSecret: string) {
+  const text = ["mirador-browser-link", shareKey, binding, challenge, linkSecret].join("\n");
+  return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
 
 /** The page's own origin, when the browser reads at the public address. */
 export const originBinding = (origin: string) => `origin ${origin}`;
@@ -87,13 +98,20 @@ export function readerName(text: unknown) {
   return name || null;
 }
 
-export const shareLink = (origin: string, shareKey: string) => `${origin}${SHARE_PAGE_PATH}#k=${shareKey}`;
+export const shareLink = (origin: string, shareKey: string, linkSecret?: string | null) =>
+  `${origin}${SHARE_PAGE_PATH}#k=${shareKey}${linkSecret ? `&s=${linkSecret}` : ""}`;
+
+/** The share and optional link secret a link's fragment carries, or null when no valid share key is present. */
+export function shareLinkInFragment(hash: string): { shareKey: string; linkSecret: string | null } | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const shareKey = params.get("k");
+  if (!isShareKey(shareKey)) return null;
+  const secret = params.get("s");
+  return { shareKey, linkSecret: isLinkSecret(secret) ? secret : null };
+}
 
 /** The share a link's fragment names, or null. */
-export function shareKeyInFragment(hash: string) {
-  const key = new URLSearchParams(hash.replace(/^#/, "")).get("k");
-  return isShareKey(key) ? key : null;
-}
+export const shareKeyInFragment = (hash: string) => shareLinkInFragment(hash)?.shareKey ?? null;
 
 /** A browser's own key: made once, kept by the browser, never readable by any page. */
 export const newReaderKey = () => crypto.subtle.generateKey(READER_KEY_ALGORITHM, false, ["sign", "verify"]);

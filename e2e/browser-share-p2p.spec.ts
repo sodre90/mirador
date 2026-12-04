@@ -216,6 +216,21 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await expect(pageReader.getByText("Read only")).toBeVisible();
     for (const conversationsOwn of ["Hello, peer.", "Second reply.", owners.projectDir]) await expect(pageReader.locator("body")).not.toContainText(conversationsOwn);
     await pageReadersBrowser.close();
+
+    await page.locator(".canvas-panel:visible .canvas-shared-badge").click();
+    const pageShare = page.getByRole("dialog", { name: "Share this page" });
+    const pageBrowsers = browserLinkIn(pageShare);
+    await pageBrowsers.getByLabel("Browsers come in").selectOption("open-link");
+    await expect(pageBrowsers.locator("code")).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}&s=[A-Za-z0-9_-]{43}$`));
+    const openPageLink = (await pageBrowsers.locator("code").textContent())!;
+    await pageShare.getByRole("button", { name: "Close" }).click();
+
+    const openContext = await browser.newContext();
+    const openReader = await openContext.newPage();
+    await openReader.goto(openPageLink);
+    await expect(openReader.frameLocator(".shared-page .canvas-frame.show iframe").locator("#chart")).toHaveText(/^d3 \d/);
+    await expect(openReader.getByLabel("Your name")).toHaveCount(0);
+    await openContext.close();
   });
 });
 

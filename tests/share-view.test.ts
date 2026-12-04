@@ -15,8 +15,9 @@ import type { AskItem, CanvasItem, Conversation, ConversationEvent, ShowItem, St
 import type { ServerMessage } from "../shared/protocol.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { peopleReadingInBrowsers, PROFILES_MODEL, type Room } from "../shared/rooms.ts";
-import { NO_SANDBOX } from "../shared/sandbox.ts";
-import { isShareRoom, sharedConversationStandIn, type ShareVisibility } from "../shared/shares.ts";
+import { NO_SANDBOX, NO_SANDBOX_ENGINES } from "../shared/sandbox.ts";
+import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
+import { isShareRoom, linkReaderPersonId, sharedConversationStandIn, type ShareVisibility } from "../shared/shares.ts";
 
 const WORKSPACE = "/Users/owner/project";
 const SECRET = "owners-own-secret-value";
@@ -641,5 +642,85 @@ describe("sharing a canvas page", () => {
 
     const watched = view({ type: "conversation.history", conversationId: "room-conv", events: [], canvas: [show], hasEarlier: false }, member);
     expect(watched).toMatchObject([{ type: "conversation.history", canvas: [{ html: `<script src="${READERS_CANVAS}/d3.min.js"></script>` }] }]);
+  });
+
+  test("an anonymous secret-link reader reads only its share while open-link is enabled, sees no other readers' names, and loses access when disabled", () => {
+    const { store, view } = aShare();
+    store.setShareKey(SHARE, { publicKey: "A".repeat(42) + "Q", privateKey: "priv" });
+    store.setShareLinkSecret(SHARE, "S".repeat(42) + "Q");
+    const linkSocket = socketData("page", { deviceId: null, personId: linkReaderPersonId(SHARE), isOwner: false });
+
+    const seen = view(
+      {
+        type: "snapshot",
+        workspaces: [],
+        workspaceGroups: [],
+        conversations: [conversation],
+        rooms: [store.findRoom(SHARE)!],
+        roomApprovals: [],
+        roomTasksWaiting: [],
+        roomWorkspaceWaiting: [],
+        sandboxSetups: [],
+        heldChanges: [],
+        networkQuestions: [],
+        sandboxesHoldingTooMany: [],
+        sandboxFolders: [],
+        sandboxImageFiles: [],
+        roomInvites: [],
+        roomJoiners: [],
+        broughtAgents: [],
+        broughtTasks: [],
+        profiles: [],
+        promptTemplates: [],
+        canvasUse: "as-needed",
+        claudeProgram: { configured: "", found: null, version: null, installFolders: "", installCommand: "" },
+        scriptProgram: "",
+        sandboxEngines: NO_SANDBOX_ENGINES,
+        sandboxBaseImage: null,
+        editor: { setting: { editor: "first-found" }, found: [], opensIn: null },
+        pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },
+        gifSearch: DEFAULT_GIF_SEARCH_SETTING,
+        avatar: null,
+        people: store.listPeople(),
+        ownerId: store.ownerId(),
+        you: "",
+        installedAgents: [],
+        canvasAssetsOrigin: "",
+        agentsCanvasAssetsOrigin: "",
+        machines: [],
+        machineStatuses: [],
+        hiddenMachines: [],
+        hostId: "",
+        homeDir: "",
+        hostRunId: "run",
+        hostCodeChanged: false,
+        revokedPlugins: [],
+        desktopAppOutdated: false,
+        version: "",
+        answersPings: true,
+        newerVersion: null,
+        installedApps: [],
+        openApps: [],
+        canvasViews: {},
+        roomTabs: {},
+        conversationPlugins: [],
+        pluginLooks: {},
+        olderAfter: "off",
+        shareLasting: "30-days",
+        conversationsShown: "all",
+        sideChatAccess: "read-only",
+      },
+      linkSocket,
+    );
+    expect(seen).toHaveLength(1);
+    const snap = seen[0]!;
+    if (snap.type !== "snapshot") throw new Error("expected snapshot");
+    expect(snap.rooms.map(({ id }) => id)).toEqual([SHARE]);
+    expect(snap.rooms[0]!.people).toEqual([{ personId: linkReaderPersonId(SHARE), role: "guest" }]);
+    expect(snap.people.map(({ id }) => id)).toEqual([store.ownerId()]);
+    expect(conversationBehindStandIn(store, linkReaderPersonId(SHARE), STAND_IN)).toBe(conversation.id);
+
+    store.setShareLinkSecret(SHARE, null);
+    expect(conversationBehindStandIn(store, linkReaderPersonId(SHARE), STAND_IN)).toBeNull();
   });
 });

@@ -1,10 +1,12 @@
 import {
   browserPairingNumber,
+  isLinkSecret,
+  linkSecretProof,
   newReaderKey,
   readerKeyText,
   readerStatement,
   SHARE_PAGE_PATH,
-  shareKeyInFragment,
+  shareLinkInFragment,
   signReaderStatement,
   type HostSaysToReader,
   type ReaderRefusal,
@@ -38,6 +40,7 @@ const KEY_DATABASE = "mirador-share-reader";
 const KEY_STORE = "keys";
 const READER_KEY = "reader";
 const SHARE_KEY_SAVED = "mirador-share-key";
+const LINK_SECRET_PREFIX = "mirador-share-secret:";
 
 function keyDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -64,22 +67,45 @@ async function readerKeys(): Promise<CryptoKeyPair> {
   return made;
 }
 
-/** The link's share, kept for when the page has moved on from its fragment or is opened again. */
-function linkedShareKey() {
-  const inLink = shareKeyInFragment(location.hash);
-  if (inLink) localStorage.setItem(SHARE_KEY_SAVED, inLink);
-  return inLink ?? shareKeyInFragment(`#k=${localStorage.getItem(SHARE_KEY_SAVED) ?? ""}`);
+function savedLinkSecret(shareKey: string) {
+  try {
+    const stored = sessionStorage.getItem(`${LINK_SECRET_PREFIX}${shareKey}`);
+    return isLinkSecret(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberLinkSecret(shareKey: string, linkSecret: string | null) {
+  try {
+    if (linkSecret) sessionStorage.setItem(`${LINK_SECRET_PREFIX}${shareKey}`, linkSecret);
+    else sessionStorage.removeItem(`${LINK_SECRET_PREFIX}${shareKey}`);
+  } catch {}
+}
+
+/** The link's share and optional access secret, kept across reloads after the page moves on from its fragment. */
+function linkedShare(): { shareKey: string; linkSecret: string | null } | null {
+  const inLink = shareLinkInFragment(location.hash);
+  if (inLink) {
+    localStorage.setItem(SHARE_KEY_SAVED, inLink.shareKey);
+    rememberLinkSecret(inLink.shareKey, inLink.linkSecret);
+    return inLink;
+  }
+  const savedKey = shareLinkInFragment(`#k=${localStorage.getItem(SHARE_KEY_SAVED) ?? ""}`)?.shareKey ?? null;
+  return savedKey ? { shareKey: savedKey, linkSecret: savedLinkSecret(savedKey) } : null;
 }
 
 /**
- * The browser's side of the share socket before it reads: it names the share and its key, signs the host's challenge,
- * and, new to the share, pairs by the number it shows; then the host's own messages follow.
+ * The browser's side of the share socket before it reads: it names the share and its key, signs the host's challenge
+ * (with proof of the link's secret when one was given), and, new to the share, pairs by the number it shows; then the
+ * host's own messages follow.
  */
 class ShareReader {
   phase: ReaderPhase = { at: "connecting" };
   /** Whether what the host says now is Mirador's own protocol. */
   reads = false;
-  readonly shareKey = readsAShare ? linkedShareKey() : null;
+  readonly shareKey: string | null;
+  private readonly linkSecret: string | null;
   private readonly listeners = new Set<() => void>();
   private socket: WebSocket | null = null;
   private binding = "";
@@ -88,6 +114,9 @@ class ShareReader {
   private nonce = "";
 
   constructor() {
+    const linked = readsAShare ? linkedShare() : null;
+    this.shareKey = linked?.shareKey ?? null;
+    this.linkSecret = linked?.linkSecret ?? null;
     if (readsAShare && !this.shareKey) this.phase = { at: "no-link" };
   }
 
@@ -148,7 +177,9 @@ class ShareReader {
 
   private async sign(challenge: string) {
     const statement = readerStatement(this.shareKey!, this.binding, challenge);
-    this.say({ signature: await signReaderStatement(this.keys!.privateKey, statement) });
+    const signature = await signReaderStatement(this.keys!.privateKey, statement);
+    const linkProof = this.linkSecret ? await linkSecretProof(this.shareKey!, this.binding, challenge, this.linkSecret) : undefined;
+    this.say({ signature, ...(linkProof && { linkProof }) });
   }
 
   private async reveal(hostNonce: string) {

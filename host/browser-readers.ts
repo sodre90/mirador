@@ -1,10 +1,12 @@
 import {
   browserPairingNumber,
+  isLinkProof,
   isNonce,
   isReaderKey,
   isReaderSignature,
   isShareKey,
   keptCommitment,
+  linkSecretProof,
   newChallenge,
   PAIRING_WAITS_MS,
   readerName,
@@ -18,6 +20,7 @@ import { newNonce, typedNumber } from "../shared/join-requests.ts";
 import type { BrowserReaderWaiting } from "../shared/model.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { SenderAndOverallLimit, senderOf } from "./join-requests.ts";
+import { sameSecret } from "./sign-in.ts";
 
 /** One browser's share socket while it is not reading yet. */
 export interface ReaderConnection {
@@ -33,24 +36,26 @@ export interface ReaderConnection {
 /** What the host knows of a browser's share socket before it opens. */
 export type PendingReader = Pick<ReaderConnection, "binding" | "fromAddress" | "shareKey">;
 
-/** The browser reads the share as this person, on this device of theirs. */
+/** The browser reads the share as this person, on this device of theirs (null device for an ephemeral secret-link reader). */
 export interface ReaderAdmitted {
   roomId: string;
   personId: string;
-  deviceId: string;
+  deviceId: string | null;
 }
 
 export interface BrowserReadersOfShares {
   /**
-   * The live share a share key names, which new browsers pair with, or the room a share became, which only the browsers
-   * already let in read on.
+   * The live share a share key names, which new browsers pair with (or open directly when `linkSecret` is set), or the
+   * room a share became, which only the browsers already let in read on.
    */
-  shareWithKey(shareKey: string): { roomId: string; name: string; pairs: boolean } | undefined;
+  shareWithKey(shareKey: string): { roomId: string; name: string; pairs: boolean; linkSecret?: string | null } | undefined;
   readerWithKey(roomId: string, readerKey: string): ReaderAdmitted | undefined;
   /** What a browser that gave `name` would go by among the share's people: a name nobody else there goes by. */
   goesBy(roomId: string, name: string): string;
   /** Makes the browser a reader of the share, as a person of its own, by the name it gave. */
   admit(roomId: string, readerKey: string, name: string): ReaderAdmitted;
+  /** Ephemeral identity for a browser that proved it holds the share's secret link. */
+  admitByLink?(roomId: string): ReaderAdmitted;
   /** The connection reads from now on. */
   reading(connection: ReaderConnection, admitted: ReaderAdmitted): void;
   waitingChanged(): void;
@@ -66,7 +71,7 @@ export const UNNAMED_READER = "Browser";
 
 type Stage =
   | { at: "named" }
-  | { at: "challenged"; shareKey: string; roomId: string; pairs: boolean; readerKey: string; challenge: string }
+  | { at: "challenged"; shareKey: string; roomId: string; pairs: boolean; linkSecret: string | null; readerKey: string; challenge: string }
   | { at: "asked-to-pair"; shareKey: string; roomId: string; readerKey: string }
   | { at: "committed"; shareKey: string; roomId: string; readerKey: string; name: string; commitment: string; hostNonce: string }
   | { at: "waiting"; request: Waiting };
@@ -128,16 +133,21 @@ export class BrowserReaders {
       if (!share) return "no-share";
       const challenge = newChallenge();
       connection.send({ challenge });
-      return { at: "challenged", shareKey, roomId: share.roomId, pairs: share.pairs, readerKey, challenge };
+      return { at: "challenged", shareKey, roomId: share.roomId, pairs: share.pairs, linkSecret: share.linkSecret ?? null, readerKey, challenge };
     }
     if (stage.at === "challenged" && "signature" in said) {
-      const { shareKey, roomId, pairs, readerKey, challenge } = stage;
+      const { shareKey, roomId, pairs, linkSecret, readerKey, challenge } = stage;
       const signed = isReaderSignature(said.signature) && (await readerSigned(readerKey, readerStatement(shareKey, connection.binding, challenge), said.signature));
       if (!stillAt()) return null;
       if (!signed) return "unreadable";
       const reader = this.shares.readerWithKey(roomId, readerKey);
       if (reader) return this.read(connection, reader);
       if (!pairs) return "no-share";
+      if (linkSecret && this.shares.admitByLink && isLinkProof(said.linkProof)) {
+        const expected = await linkSecretProof(shareKey, connection.binding, challenge, linkSecret);
+        if (!stillAt()) return null;
+        if (sameSecret(said.linkProof, expected)) return this.read(connection, this.shares.admitByLink(roomId));
+      }
       connection.send({ pair: true });
       return { at: "asked-to-pair", shareKey, roomId, readerKey };
     }
@@ -240,7 +250,7 @@ export class BrowserReaders {
 function parsed(raw: string): ReaderSays | null {
   try {
     const said: unknown = JSON.parse(raw);
-    return typeof said === "object" && said !== null && !Array.isArray(said) && Object.keys(said).length === 1 && hasExpectedShape(said as Record<string, unknown>) ? (said as ReaderSays) : null;
+    return isObject(said) && hasExpectedShape(said) ? (said as ReaderSays) : null;
   } catch {
     return null;
   }
@@ -249,9 +259,11 @@ function parsed(raw: string): ReaderSays | null {
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function hasExpectedShape(said: Record<string, unknown>) {
-  if ("reader" in said) return isObject(said.reader) && typeof said.reader.share === "string" && typeof said.reader.key === "string";
-  if ("signature" in said) return typeof said.signature === "string";
-  if ("pair" in said) return isObject(said.pair) && typeof said.pair.commitment === "string";
-  if ("nonce" in said) return typeof said.nonce === "string";
+  const keys = Object.keys(said);
+  if (keys.length === 1 && "reader" in said) return isObject(said.reader) && typeof said.reader.share === "string" && typeof said.reader.key === "string";
+  if ("signature" in said && (keys.length === 1 || (keys.length === 2 && "linkProof" in said)))
+    return typeof said.signature === "string" && (said.linkProof === undefined || typeof said.linkProof === "string");
+  if (keys.length === 1 && "pair" in said) return isObject(said.pair) && typeof said.pair.commitment === "string";
+  if (keys.length === 1 && "nonce" in said) return typeof said.nonce === "string";
   return false;
 }

@@ -10,7 +10,7 @@ import type { RoomApproval, RoomPresence, RoomTaskApproval } from "../shared/roo
 import { agentStandIn, asksAgentsAs, broughtAgentName, PROFILES_MODEL, seesAgentsWorkIn, shownOnRoomCanvas, type Room } from "../shared/rooms.ts";
 import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "../shared/people.ts";
-import { DEFAULT_SHARE_LASTING, sharedConversationStandIn, type ConversationShare } from "../shared/shares.ts";
+import { DEFAULT_SHARE_LASTING, linkReaderRoomIdOf, sharedConversationStandIn, type ConversationShare } from "../shared/shares.ts";
 import type { ShownToPerson, SocketData } from "./hub.ts";
 import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedEventSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
@@ -29,7 +29,18 @@ export const conversationStandIn = (roomId: string, profileId: string, conversat
   `${agentStandIn(roomId, profileId)}/${new Bun.CryptoHasher("sha256").update(conversationId).digest("hex").slice(0, 16)}`;
 
 /** The conversation of a room agent (active or previously removed), by the stand-in the person knows it by, in a room where they read the agents' work; null for any other. */
-export function conversationBehindStandIn(store: Pick<Store, "roomsOf" | "listRoomConversations">, personId: string, standIn: string): string | null {
+export function conversationBehindStandIn(
+  store: Pick<Store, "roomsOf" | "listRoomConversations"> & Partial<Pick<Store, "findRoom" | "shareLinkSecretOf">>,
+  personId: string,
+  standIn: string,
+): string | null {
+  const linkRoomId = linkReaderRoomIdOf(personId);
+  if (linkRoomId !== null) {
+    const room = store.findRoom?.(linkRoomId);
+    return room?.shares && isReadable(room.shares) && (store.shareLinkSecretOf?.(room.id) ?? null) !== null && sharedConversationStandIn(room.id) === standIn
+      ? room.shares.conversationId
+      : null;
+  }
   const shared = store.roomsOf(personId).find(({ id, shares }) => shares && isReadable(shares) && sharedConversationStandIn(id) === standIn);
   if (shared?.shares) return shared.shares.conversationId;
   const watched = store
@@ -330,14 +341,37 @@ function keptFor<T>(milliseconds: number, make: () => T): () => T {
  * approver there, as made for them; nothing else. A message type missing here does not compile.
  */
 export function personView(
-  store: PeopleSeen & Pick<Store, "findRoom" | "listProfiles" | "findConversation" | "listRoomConversations" | "findRoomThread" | "findRoomBroughtCanvasItem" | "shareOf" | "startedFromReadBy">,
+  store: PeopleSeen &
+    Pick<Store, "findRoom" | "listProfiles" | "findConversation" | "listRoomConversations" | "findRoomThread" | "findRoomBroughtCanvasItem" | "shareOf" | "startedFromReadBy"> &
+    Partial<Pick<Store, "shareLinkSecretOf">>,
   canvasViewsOf: () => Record<string, string> = () => ({}),
   apps: PersonViewApps = NO_APPS_VIEW,
   roomTabsOf: () => Record<string, string> = () => ({}),
   shareScrubbing: (conversation: Conversation) => Scrubbing = NOTHING_KNOWN_TO_SCRUB,
   ownersCanvasOrigins: readonly string[] = [],
 ): ShownToPerson {
-  const isIn = (socket: SocketData, roomId: string) => store.findRoom(roomId)?.people.some(({ personId }) => personId === socket.personId) === true;
+  const linkShareRoom = (personId: string): Room | undefined => {
+    const roomId = linkReaderRoomIdOf(personId);
+    if (roomId === null) return undefined;
+    const room = store.findRoom(roomId);
+    const share = room?.shares ?? room?.sharesPage;
+    return room && share && isReadable(share) && (store.shareLinkSecretOf?.(room.id) ?? null) !== null ? room : undefined;
+  };
+  const roomsOfPerson = (personId: string): Room[] => {
+    if (linkReaderRoomIdOf(personId) !== null) {
+      const linked = linkShareRoom(personId);
+      return linked ? [linked] : [];
+    }
+    return store.roomsOf(personId);
+  };
+  const isMemberOf = (room: Room, personId: string) =>
+    linkReaderRoomIdOf(personId) === room.id
+      ? linkShareRoom(personId)?.id === room.id
+      : room.people.some((person) => person.personId === personId);
+  const isIn = (socket: SocketData, roomId: string) => {
+    const room = store.findRoom(roomId);
+    return room !== undefined && isMemberOf(room, socket.personId);
+  };
   const isNonGuestIn = (socket: SocketData, roomId: string) => {
     const member = store.findRoom(roomId)?.people.find(({ personId }) => personId === socket.personId);
     return member !== undefined && asksAgentsAs(member.role);
@@ -393,7 +427,7 @@ export function personView(
   /** The agents' conversations of the room whose work the person reads there (including those of removed agents whose history is kept), each by its real id with its stand-in. */
   const watchedIn = (room: Room, personId: string) => {
     if (room.shares) {
-      const readsIt = isReadable(room.shares) && room.people.some((person) => person.personId === personId);
+      const readsIt = isReadable(room.shares) && isMemberOf(room, personId);
       return new Map(readsIt ? [[room.shares.conversationId, sharedConversationStandIn(room.id)]] : []);
     }
     if (!seesAgentsWorkIn(room, personId)) return new Map<string, string>();
@@ -471,9 +505,11 @@ export function personView(
 
   /** A room as the person sees it, with the conversation it began as for a person who read the share it was, while the owner keeps it. */
   const roomSeenByPerson = (room: Room, personId: string): Room => {
+    const seen = roomSeenBy(room);
+    if (linkReaderRoomIdOf(personId) !== null) return { ...seen, people: [{ personId, role: "guest" }] };
     const startedFrom = store.startedFromReadBy(room.id, personId);
     const stillKept = startedFrom !== null && store.findConversation(startedFrom.conversationId) !== undefined;
-    return { ...roomSeenBy(room), ...(stillKept && { startedFrom: { title: startedFrom.title } }) };
+    return { ...seen, ...(stillKept && { startedFrom: { title: startedFrom.title } }) };
   };
 
   const agentConversationsOf = (room: Room) =>
@@ -482,17 +518,18 @@ export function personView(
       return conversation ? [conversation] : [];
     });
   const isAgentOfTheirRooms = (profileId: string, socket: SocketData) =>
-    store.roomsOf(socket.personId).some(({ agents }) => agents.some((agent) => agent.profileId === profileId));
-  const peopleSeen = (personId: string) => peopleSeenBy(store, personId);
+    roomsOfPerson(socket.personId).some(({ agents }) => agents.some((agent) => agent.profileId === profileId));
+  const peopleSeen = (personId: string) =>
+    linkReaderRoomIdOf(personId) !== null ? store.listPeople().filter(({ id }) => id === store.ownerId()) : peopleSeenBy(store, personId);
 
   /** The room as it is now for a person in it, with its agents, which they may not have been told of; for a person just taken out of it, that it is gone. */
   const roomNewsFor = (room: Room, socket: SocketData): ServerMessage[] => {
     const conversations = watchedConversationsNews(room, socket, agentConversationsOf(room));
-    if (room.people.some(({ personId }) => personId === socket.personId)) {
+    if (isMemberOf(room, socket.personId)) {
       socket.roomsShown.add(room.id);
       if (!isNonGuestIn(socket, room.id)) socket.roomTabSubscriptions.delete(room.id);
       const agents = agentsOf([room]).map((profile): ServerMessage => ({ type: "profile.upserted", profile: agentSeen(profile) }));
-      const rooms = store.roomsOf(socket.personId);
+      const rooms = roomsOfPerson(socket.personId);
       const views = canvasViewsFor(rooms, canvasViewsOf());
       const installedApps = installedAppsFor(rooms, apps.installed());
       const roomTabs = roomTabsFor(rooms, socket, roomTabsOf());
@@ -545,7 +582,7 @@ export function personView(
 
   const snapshotFor = ({ hostRunId, rooms: snapshotRooms, roomApprovals, roomTasksWaiting, roomWorkspaceWaiting, conversations, installedApps, openApps, canvasViews, roomTabs, gifSearch }: Snapshot, socket: SocketData): Snapshot => {
     const snapshotRoomsById = new Map(snapshotRooms.map((room) => [room.id, room]));
-    const rooms = store.roomsOf(socket.personId).map((room) => snapshotRoomsById.get(room.id) ?? room);
+    const rooms = roomsOfPerson(socket.personId).map((room) => snapshotRoomsById.get(room.id) ?? room);
     rooms.forEach(({ id }) => socket.roomsShown.add(id));
     socket.agentConversationsShown.clear();
     const conversationsNews = rooms.flatMap((room) => watchedConversationsNews(room, socket, conversations));
@@ -615,7 +652,7 @@ export function personView(
   const views: { [K in ServerMessage["type"]]: View<K> | typeof HIDDEN } = {
     "snapshot": (message, socket) => [snapshotFor(message, socket)],
     "apps.open": ({ openApps }, socket) => {
-      const visible = openAppsFor(store.roomsOf(socket.personId), openApps);
+      const visible = openAppsFor(roomsOfPerson(socket.personId), openApps);
       if (visible.length === 0 && !socket.sawOpenApps) return [];
       socket.sawOpenApps = visible.length > 0;
       return [{ type: "apps.open", openApps: visible }];
@@ -696,7 +733,7 @@ export function personView(
       if (!isIn(socket, message.roomId)) return [];
       const canvas = timelineCanvasSeen(message.roomId, message.canvas, socket.canvasAssetsOrigin);
       const itemPlugins = canvas.flatMap((item) => (item.kind === "plugin" ? [item.plugin] : []));
-      const views = itemPlugins.length > 0 ? canvasViewsFor(store.roomsOf(socket.personId), canvasViewsOf(), itemPlugins) : {};
+      const views = itemPlugins.length > 0 ? canvasViewsFor(roomsOfPerson(socket.personId), canvasViewsOf(), itemPlugins) : {};
       const viewsMessage: ServerMessage[] = Object.keys(views).length > 0 ? [{ type: "plugins.views", installedApps: [], canvasViews: views }] : [];
       const readsWork = readsAgentsWorkIn(socket, message.roomId);
       return [...viewsMessage, { ...message, canvas, workspaceCalls: readsWork ? message.workspaceCalls : [], broughtSteps: readsWork ? message.broughtSteps : [] }];
@@ -843,7 +880,7 @@ export function personView(
     "devices.listed": HIDDEN,
     "plugins.listed": HIDDEN,
     "plugins.views": ({ installedApps, canvasViews, roomTabs }, socket) => {
-      const rooms = store.roomsOf(socket.personId);
+      const rooms = roomsOfPerson(socket.personId);
       const filteredViews = canvasViewsFor(rooms, canvasViews);
       const filteredApps = installedAppsFor(rooms, installedApps);
       const filteredRoomTabs = roomTabsFor(rooms, socket, roomTabs ?? roomTabsOf());

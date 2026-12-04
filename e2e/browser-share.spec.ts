@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, createRoom, nameOwnProfile, openRoomSettings, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, createRoom, nameOwnProfile, openCanvasMore, openRoomSettings, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, reached at its own port as its public address, where browsers read its shares. */
@@ -285,4 +285,84 @@ test("a Mirador with no address on the network says browsers can't reach its sha
   await expect(browserLinkIn(shareDialog(page)).getByRole("alert")).toContainText(noAddress);
   await browserLinkIn(shareDialog(page)).getByRole("button", { name: "Choose another way…" }).click();
   await expect(settings.getByRole("tab", { name: "Devices" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("turning on 'Anyone with the link' puts a secret in the link so browsers read immediately without a name or number, until rotated or turned off", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Hello, open link.");
+  await waitForTurnToEnd(page);
+  await sendMessage(page, `CANVAS show ${JSON.stringify({ title: "Open chart", html: "<h1 id='open-chart'>Open to link holders</h1>" })}`);
+  await waitForTurnToEnd(page);
+
+  const firstLink = await test.step("defaults to asking the owner's OK; switching to Anyone with the link adds a secret to the URL fragment", async () => {
+    await startSharing(page, "SAY Hello, open link.");
+    const browsers = browserLinkIn(inviteDialog(page));
+    await expect(browsers.getByLabel("Browsers come in")).toHaveValue("paired");
+    await expect(browsers.locator("code")).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
+    await browsers.getByLabel("Browsers come in").selectOption("open-link");
+    await expect(browsers.locator("code")).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}&s=[A-Za-z0-9_-]{43}$`));
+    const text = (await browsers.locator("code").textContent())!;
+    await inviteDialog(page).getByRole("button", { name: "Cancel" }).click();
+    return text;
+  });
+
+  const firstContext = await browser.newContext();
+  const firstReader = await firstContext.newPage();
+  const shared = firstReader.locator(".shared-conversation");
+
+  await test.step("a browser opens the secret link and reads immediately with no name prompt or 6-digit number, even after reload, without showing in Readers", async () => {
+    await firstReader.goto(firstLink);
+    await expect(shared.locator(".message.agent").first()).toHaveText("Hello, open link.");
+    await expect(firstReader.getByLabel("Your name")).toHaveCount(0);
+    await expect(page.getByRole("alertdialog", { name: /asks to read in a browser/ })).toHaveCount(0);
+    await firstReader.reload();
+    await expect(shared.locator(".message.agent").first()).toHaveText("Hello, open link.");
+    await sharedBadge(page).click();
+    await expect(shareDialog(page).getByText("Nobody reads it yet.")).toBeVisible();
+  });
+
+  const rotatedLink = await test.step("rotating the link immediately disconnects browsers on the old secret, while the new link opens immediately", async () => {
+    const browsers = browserLinkIn(shareDialog(page));
+    await browsers.getByRole("button", { name: "New link" }).click();
+    await expect(browsers.locator("code")).not.toHaveText(firstLink);
+    const nextLink = (await browsers.locator("code").textContent())!;
+    await expect(firstReader.getByRole("alert")).toHaveText("You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.");
+    await expect(shared).toHaveCount(0);
+    return nextLink;
+  });
+
+  const secondContext = await browser.newContext();
+  const secondReader = await secondContext.newPage();
+  await secondReader.goto(rotatedLink);
+  await expect(secondReader.locator(".shared-conversation .message.agent").first()).toHaveText("Hello, open link.");
+
+  await test.step("switching back to After your OK drops the secret and disconnects link readers immediately", async () => {
+    const browsers = browserLinkIn(shareDialog(page));
+    await browsers.getByLabel("Browsers come in").selectOption("paired");
+    await expect(browsers.locator("code")).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
+    await expect(secondReader.getByRole("alert")).toHaveText("You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.");
+    await shareDialog(page).getByRole("button", { name: "Close" }).click();
+  });
+
+  await Promise.all([firstContext.close(), secondContext.close()]);
+
+  await test.step("canvas page shares also support Anyone with the link", async () => {
+    await (await openCanvasMore(page)).getByRole("menuitem", { name: "Share page…" }).click();
+    await page.getByRole("dialog", { name: "Share this page" }).getByRole("button", { name: "Share", exact: true }).click();
+    const inviting = page.getByRole("dialog", { name: /^Invite to / });
+    const browsers = browserLinkIn(inviting);
+    await expect(browsers.getByLabel("Browsers come in")).toHaveValue("paired");
+    await browsers.getByLabel("Browsers come in").selectOption("open-link");
+    await expect(browsers.locator("code")).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}&s=[A-Za-z0-9_-]{43}$`));
+    const pageLink = (await browsers.locator("code").textContent())!;
+    await inviting.getByRole("button", { name: "Cancel" }).click();
+
+    const pageContext = await browser.newContext();
+    const pageReader = await pageContext.newPage();
+    await pageReader.goto(pageLink);
+    await expect(pageReader.frameLocator(".shared-page .canvas-frame.show iframe").locator("#open-chart")).toHaveText("Open to link holders");
+    await expect(pageReader.getByLabel("Your name")).toHaveCount(0);
+    await pageContext.close();
+  });
 });

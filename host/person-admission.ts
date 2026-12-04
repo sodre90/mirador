@@ -370,6 +370,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "browser-reader.let-in": OWNER_ONLY,
   "browser-reader.deny": OWNER_ONLY,
   "share.browser-link": OWNER_ONLY,
+  "share.set-browser-access": OWNER_ONLY,
   "settings.set-public-address": OWNER_ONLY,
   "settings.set-network": OWNER_ONLY,
   "voice.set-settings": OWNER_ONLY,

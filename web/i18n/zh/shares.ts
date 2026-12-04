@@ -69,6 +69,13 @@ export const shares: Messages["shares"] = {
   waitingForAnswer: "正在等待回答。",
   browserLink: "浏览器链接",
   browserLinkHint: "没有 Mirador 的人可以通过这个链接在浏览器中阅读。每个新的浏览器都会显示一个数字，你输入它即可允许其进入。",
+  browserOpenLinkHint: "任何拿到这个链接的人都可以直接在浏览器中阅读，无需你批准。请妥善保管此链接；关闭此选项或生成新链接后，旧链接会立即失效。",
+  browserAccess: "浏览器访问方式",
+  browserAccessChoices: {
+    paired: "经你批准后",
+    openLink: "任何拿到链接的人",
+  },
+  rotateBrowserLink: "生成新链接",
   browsersNeedAddress: "浏览器通过这个 Mirador 在网络上的地址阅读共享，但它还没有地址。请在“设置 → 设备”中选择一个。",
   copyBrowserLink: "复制链接",
   browserLinkPeerToPeer: "页面来自 share.sodre90.com；对话从这个 Mirador 直接发送到浏览器，端到端加密。",

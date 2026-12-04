@@ -3,11 +3,15 @@ import { BrowserReaders, type ReaderAdmitted, type ReaderConnection } from "../h
 import {
   browserPairingNumber,
   dtlsBinding,
+  linkSecretProof,
+  newLinkSecret,
   newReaderKey,
   originBinding,
   PAIRING_WAITS_MS,
   readerKeyText,
   readerStatement,
+  shareLink,
+  shareLinkInFragment,
   signReaderStatement,
   type HostSaysToReader,
 } from "../shared/browser-readers.ts";
@@ -53,13 +57,15 @@ class Browser implements ReaderConnection {
     await this.readers.said(this, JSON.stringify(message));
   }
 
-  /** Names the share, then signs the challenge for `binding`. */
-  async signIn(binding = this.binding) {
+  /** Names the share, then signs the challenge for `binding`, optionally proving `linkSecret`. */
+  async signIn(binding = this.binding, linkSecret?: string) {
     this.readers.opened(this);
     await this.say({ reader: { share: SHARE_KEY, key: this.key } });
     const heard = this.last();
     if (!heard || !("challenge" in heard)) return;
-    await this.say({ signature: await signReaderStatement(this.keys.privateKey, readerStatement(SHARE_KEY, binding, heard.challenge)) });
+    const signature = await signReaderStatement(this.keys.privateKey, readerStatement(SHARE_KEY, binding, heard.challenge));
+    const linkProof = linkSecret ? await linkSecretProof(SHARE_KEY, binding, heard.challenge, linkSecret) : undefined;
+    await this.say({ signature, ...(linkProof && { linkProof }) });
   }
 
   /** Asks to pair, and resolves to the number it shows. */
@@ -76,6 +82,7 @@ describe("a browser reading a share", () => {
   let now: number;
   let shareLive: boolean;
   let becameARoom: boolean;
+  let linkSecret: string | null;
   let readers: BrowserReaders;
   const known = new Map<string, ReaderAdmitted>();
   const reading: { connection: ReaderConnection; admitted: ReaderAdmitted }[] = [];
@@ -87,11 +94,12 @@ describe("a browser reading a share", () => {
     now = 1_000_000;
     shareLive = true;
     becameARoom = false;
+    linkSecret = null;
     known.clear();
     reading.length = 0;
     waitingChanges = 0;
     readers = new BrowserReaders({
-      shareWithKey: (key) => (shareLive && key === SHARE_KEY ? { roomId: ROOM, name: "Plan", pairs: !becameARoom } : undefined),
+      shareWithKey: (key) => (shareLive && key === SHARE_KEY ? { roomId: ROOM, name: "Plan", pairs: !becameARoom, linkSecret } : undefined),
       readerWithKey: (roomId, key) => known.get(`${roomId} ${key}`),
       goesBy: (roomId, name) => (roomId === ROOM && name === "Ann" ? "Ann 2" : name),
       admit: (roomId, key, name) => {
@@ -100,6 +108,7 @@ describe("a browser reading a share", () => {
         known.set(`${roomId} ${key}`, admitted);
         return admitted;
       },
+      admitByLink: (roomId) => ({ roomId, personId: `link-reader:${roomId}`, deviceId: null }),
       reading: (connection, admitted) => reading.push({ connection, admitted }),
       waitingChanged: () => waitingChanges++,
       now: () => now,
@@ -262,5 +271,31 @@ describe("a browser reading a share", () => {
     const changesBefore = waitingChanges;
     readers.closed(browser);
     expect([readers.waiting(), waitingChanges]).toEqual([[], changesBefore + 1]);
+  });
+
+  test("a browser proving the share's secret link reads immediately without pairing, while a wrong secret or converted room refuses it", async () => {
+    const secret = newLinkSecret();
+    linkSecret = secret;
+    expect(shareLinkInFragment(new URL(shareLink(ORIGIN, SHARE_KEY, secret)).hash)).toEqual({ shareKey: SHARE_KEY, linkSecret: secret });
+    expect(shareLinkInFragment(new URL(shareLink(ORIGIN, SHARE_KEY)).hash)).toEqual({ shareKey: SHARE_KEY, linkSecret: null });
+
+    const allowed = await new Browser(readers).withKey();
+    await allowed.signIn(allowed.binding, secret);
+    expect(allowed.last()).toEqual({ reading: true });
+    expect(reading).toEqual([{ connection: allowed, admitted: { roomId: ROOM, personId: `link-reader:${ROOM}`, deviceId: null } }]);
+    expect(readers.waiting()).toEqual([]);
+
+    const wrong = await new Browser(readers).withKey();
+    await wrong.signIn(wrong.binding, newLinkSecret());
+    expect(wrong.last()).toEqual({ pair: true });
+
+    const missing = await new Browser(readers).withKey();
+    await missing.signIn();
+    expect(missing.last()).toEqual({ pair: true });
+
+    becameARoom = true;
+    const afterConversion = await new Browser(readers).withKey();
+    await afterConversion.signIn(afterConversion.binding, secret);
+    expect(afterConversion.last()).toEqual({ refused: "no-share" });
   });
 });

@@ -239,6 +239,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "browser-reader.let-in": true,
   "browser-reader.deny": true,
   "share.browser-link": true,
+  "share.set-browser-access": true,
   "settings.set-public-address": true,
   "settings.set-network": true,
   "voice.set-settings": true,

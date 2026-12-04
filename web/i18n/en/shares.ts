@@ -70,6 +70,13 @@ export const shares = {
   waitingForAnswer: "Waiting for an answer.",
   browserLink: "Link for browsers",
   browserLinkHint: "Anyone without Mirador reads it at this link, in a browser. Each new browser shows a number, which you type to let it in.",
+  browserOpenLinkHint: "Anyone with this link reads it right away in a browser, without asking you. Keep the link private; turning this off or making a new link stops anyone using the old one.",
+  browserAccess: "Browsers come in",
+  browserAccessChoices: {
+    paired: "After your OK",
+    openLink: "Anyone with the link",
+  },
+  rotateBrowserLink: "New link",
   browsersNeedAddress: "Browsers read a share at this Mirador's address on the network, and it has none yet. Choose one in Settings → Devices.",
   copyBrowserLink: "Copy link",
   browserLinkPeerToPeer: "The page comes from share.sodre90.com; the conversation goes from this Mirador to the browser directly, encrypted end to end.",

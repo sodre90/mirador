@@ -217,7 +217,7 @@ const schema = `
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
     PRIMARY KEY (room_id, person_id));
   CREATE TABLE IF NOT EXISTS share_keys (
-    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, public_key TEXT NOT NULL UNIQUE, private_key TEXT NOT NULL);
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, public_key TEXT NOT NULL UNIQUE, private_key TEXT NOT NULL, link_secret TEXT);
   CREATE TABLE IF NOT EXISTS browser_readers (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, reader_key TEXT NOT NULL,
     person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -453,6 +453,7 @@ const addedColumns = [
   { table: "rooms", column: "started_from_conversation_id", definition: "TEXT" },
   { table: "rooms", column: "started_from_visibility", definition: "TEXT" },
   { table: "rooms", column: "started_from_through_seq", definition: "INTEGER" },
+  { table: "share_keys", column: "link_secret", definition: "TEXT" },
   { table: "rooms", column: "started_from_text", definition: "TEXT" },
   { table: "rooms", column: "started_from_title", definition: "TEXT" },
   { table: "rooms", column: "started_from_pages", definition: "TEXT" },
@@ -1920,6 +1921,16 @@ export class Store {
 
   shareKeyOf(roomId: string): string | undefined {
     return (this.db.query("SELECT public_key FROM share_keys WHERE room_id = ?").get(roomId) as { public_key: string } | null)?.public_key;
+  }
+
+  /** The optional secret in the share's browser link allowing anyone with the link to read without 6-digit pairing; null when pairing is required. */
+  shareLinkSecretOf(roomId: string): string | null {
+    return (this.db.query("SELECT link_secret FROM share_keys WHERE room_id = ?").get(roomId) as { link_secret: string | null } | null)?.link_secret ?? null;
+  }
+
+  /** Sets or clears the secret for open-link browser reading on a share; never sent to the signaling broker. */
+  setShareLinkSecret(roomId: string, secret: string | null) {
+    this.db.query("UPDATE share_keys SET link_secret = ? WHERE room_id = ?").run(secret, roomId);
   }
 
   /**

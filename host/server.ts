@@ -83,7 +83,7 @@ import type { BroughtAgents } from "./brought-agents.ts";
 import { distinctName, reachedAt, RoomInvites, type ReachedAt } from "./room-invites.ts";
 import { BrowserReaders, UNNAMED_READER, type PendingReader, type ReaderAdmitted, type ReaderConnection } from "./browser-readers.ts";
 import { newShareKey } from "./share-keys.ts";
-import { dtlsBinding, originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink, SITE_CANVAS_ASSETS_PATH } from "../shared/browser-readers.ts";
+import { dtlsBinding, newLinkSecret, originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink, SITE_CANVAS_ASSETS_PATH } from "../shared/browser-readers.ts";
 import type { OwnerKey } from "./person-keys.ts";
 import { DEVICE_ROUTES, OPEN_TO_PEOPLE, SOCKETS_OPEN_TO_PEOPLE, THIS_MACHINE_ROUTES, type RouteHandlers } from "./routes.ts";
 import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
@@ -93,7 +93,7 @@ import { sharedPagePart } from "./shared-page.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
 import { shareName } from "./shared-view.ts";
 import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
-import { invitedInto, isShareLasting, isShareRoom, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
+import { invitedInto, isShareLasting, isShareRoom, isShareVisibility, linkReaderPersonId, linkReaderRoomIdOf, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 import { fittedMachineName, inviteConnectFor, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
 import { nameRefused, nameTaken, readsAsMiradorsWords } from "../shared/people.ts";
@@ -442,7 +442,15 @@ export function startServer(services: HostServices) {
   }
 
   const personInRooms = (personId: string): PersonInRooms => ({
-    roleIn: (roomId) => store.findRoom(roomId)?.people.find((person) => person.personId === personId)?.role ?? null,
+    roleIn: (roomId) => {
+      const room = store.findRoom(roomId);
+      if (!room) return null;
+      if (linkReaderRoomIdOf(personId) === roomId) {
+        const share = room.shares ?? room.sharesPage;
+        return share && isReadable(share) && store.shareLinkSecretOf(roomId) !== null ? "guest" : null;
+      }
+      return room.people.find((person) => person.personId === personId)?.role ?? null;
+    },
     conversationBehind: (standIn) => conversationBehindStandIn(store, personId, standIn),
     roomOfCanvasItem: (itemId) => {
       const item = store.findCanvasItem(itemId);
@@ -715,7 +723,7 @@ export function startServer(services: HostServices) {
       if (!room) return undefined;
       const share = room.shares ?? room.sharesPage;
       if (!share) return { roomId: room.id, name: room.name, pairs: false };
-      return isReadable(share) ? { roomId: room.id, name: room.name, pairs: true } : undefined;
+      return isReadable(share) ? { roomId: room.id, name: room.name, pairs: true, linkSecret: store.shareLinkSecretOf(room.id) } : undefined;
     },
     readerWithKey: (roomId, readerKey) => {
       const reader = store.browserReader(roomId, readerKey);
@@ -723,6 +731,7 @@ export function startServer(services: HostServices) {
     },
     goesBy: browserReaderGoesBy,
     admit: admitBrowserReader,
+    admitByLink: (roomId) => ({ roomId, personId: linkReaderPersonId(roomId), deviceId: null }),
     reading: browserBeginsReading,
     waitingChanged: () => hub.broadcast({ type: "browser-readers.waiting", waiting: browserReaders.waiting() }),
     now: Date.now,
@@ -806,10 +815,19 @@ export function startServer(services: HostServices) {
     browserReaders.opened(connection);
   }
 
+  /** Disconnects every anonymous browser reading the share via its secret link. */
+  function endLinkReadersOf(roomId: string) {
+    const readerId = linkReaderPersonId(roomId);
+    hub.disconnectWhere((socket) => socket.data.personId === readerId, "share ended", OUT_OF_ROOMS_CLOSE_CODE);
+  }
+
   /** Browsers stop reading the room, all of them or one person's: it goes, or the owner or the reader takes them out. */
   function endBrowserReadersOf(roomId: string, personId?: string) {
     const readers = store.removeBrowserReaders(roomId, personId);
-    if (personId === undefined) browserReaders.shareEnded(roomId);
+    if (personId === undefined) {
+      browserReaders.shareEnded(roomId);
+      endLinkReadersOf(roomId);
+    }
     readers.forEach((reader) => store.removeRoomPerson(roomId, reader.personId));
     if (readers.length > 0) revokeDevices(readers.map(({ deviceId }) => deviceId), { reason: "share ended", code: OUT_OF_ROOMS_CLOSE_CODE });
     store.pruneUnusedPeople();
@@ -1742,6 +1760,8 @@ export function startServer(services: HostServices) {
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
     const startedFrom = shareBecomingRoom(roomId, conversation, store.listEvents(conversation.id), canvas.list(conversation.id), share.visibility, scrubbingOf(store, conversation, config.browserToken));
     browserReaders.shareEnded(roomId);
+    store.setShareLinkSecret(roomId, null);
+    endLinkReadersOf(roomId);
     const readingInBrowsers = store.browserReadersIn(roomId);
     if (readingInBrowsers.length === 0) store.forgetShareKey(roomId);
     const roles: Record<string, RoomRole> = { ...conversion.roles, ...Object.fromEntries(readingInBrowsers.map((personId) => [personId, "guest"])) };
@@ -2030,11 +2050,27 @@ export function startServer(services: HostServices) {
   }
 
   /** The share's link for browsers, the way Settings name when it works now, else the other: none when neither does. */
-  function browserLinkOf(roomId: string): { link: string | null; connect: RoomInviteConnect | null } {
-    const shareKey = isShareRoom(store.findRoom(roomId)) ? store.shareKeyOf(roomId) : undefined;
+  function browserLinkOf(roomId: string): { link: string | null; connect: RoomInviteConnect | null; openLink: boolean } {
+    const isShare = isShareRoom(store.findRoom(roomId));
+    const shareKey = isShare ? store.shareKeyOf(roomId) : undefined;
+    const linkSecret = isShare ? store.shareLinkSecretOf(roomId) : null;
     const origins: Record<RoomInviteConnect, string | null> = { address: config.publicOrigin ?? null, "peer-to-peer": p2p?.browserPageOrigin() ?? null };
     const connect = shareKey ? inviteConnectFor(store.browserLinksConnect(), { address: origins.address !== null, "peer-to-peer": origins["peer-to-peer"] !== null }) : null;
-    return connect ? { link: shareLink(origins[connect]!, shareKey!), connect } : { link: null, connect: null };
+    return connect ? { link: shareLink(origins[connect]!, shareKey!, linkSecret), connect, openLink: linkSecret !== null } : { link: null, connect: null, openLink: linkSecret !== null };
+  }
+
+  /** Turns open secret-link access on or off for a share, or rotates its secret; turning off or rotating disconnects link readers immediately. */
+  function setShareBrowserAccess(roomId: string, openLink: boolean, rotate = false) {
+    if (!isShareRoom(store.findRoom(roomId))) throw new HostProblemError({ code: "room-not-a-share" });
+    const current = store.shareLinkSecretOf(roomId);
+    if (!openLink) {
+      store.setShareLinkSecret(roomId, null);
+      if (current !== null) endLinkReadersOf(roomId);
+    } else if (current === null || rotate) {
+      store.setShareLinkSecret(roomId, newLinkSecret());
+      if (current !== null) endLinkReadersOf(roomId);
+    }
+    return browserLinkOf(roomId);
   }
 
   /**
@@ -2959,6 +2995,8 @@ export function startServer(services: HostServices) {
         return browserReaders.deny(message.waitingId);
       case "share.browser-link":
         return reply({ type: "share.browser-link", requestId: message.requestId, ...browserLinkOf(message.roomId) });
+      case "share.set-browser-access":
+        return reply({ type: "share.browser-link", requestId: message.requestId, ...setShareBrowserAccess(message.roomId, message.openLink, message.rotate === true) });
       case "machine.ask-to-join":
         return void relays
           .askToJoin(message.machineId, (number) => reply({ type: "machine.join-asked", requestId: message.requestId, number }))
@@ -3135,6 +3173,7 @@ export function startServer(services: HostServices) {
       case "room.mute":
         return roomReading.mute(message.roomId, socket.data.personId, message.muted);
       case "room.leave":
+        if (linkReaderRoomIdOf(socket.data.personId) !== null) return void socket.close(OUT_OF_ROOMS_CLOSE_CODE, "left share");
         rooms.removePerson(message.roomId, socket.data.personId);
         apps.revokeRoomMedia(message.roomId, socket.data.personId);
         endBrowserReadersOf(message.roomId, socket.data.personId);

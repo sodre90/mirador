@@ -69,6 +69,13 @@ export const shares: Messages["shares"] = {
   waitingForAnswer: "Válaszra vár.",
   browserLink: "Hivatkozás böngészőkhöz",
   browserLinkHint: "Aki nem használ Miradort, ezen a hivatkozáson olvassa böngészőben. Minden új böngésző egy számot mutat, ezt beírva engeded be.",
+  browserOpenLinkHint: "Bárki, akinek megvan ez a hivatkozás, azonnal olvashatja böngészőben, jóváhagyás nélkül. Tartsd bizalmasan a hivatkozást; ha kikapcsolod vagy új hivatkozást készítesz, a régi azonnal megszűnik.",
+  browserAccess: "A böngészők belépése",
+  browserAccessChoices: {
+    paired: "Jóváhagyásoddal",
+    openLink: "Bárki a hivatkozással",
+  },
+  rotateBrowserLink: "Új hivatkozás",
   browsersNeedAddress: "A böngészők a Mirador hálózati címén olvassák a megosztást, de még nincs címe. Válassz egyet a Beállítások → Készülékek alatt.",
   copyBrowserLink: "Hivatkozás másolása",
   browserLinkPeerToPeer: "Az oldal a share.sodre90.com-ról jön; a beszélgetés közvetlenül ebből a Miradorból megy a böngészőbe, végponttól végpontig titkosítva.",

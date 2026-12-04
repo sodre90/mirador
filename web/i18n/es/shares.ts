@@ -69,6 +69,13 @@ export const shares: Messages["shares"] = {
   waitingForAnswer: "Esperando una respuesta.",
   browserLink: "Enlace para navegadores",
   browserLinkHint: "Quien no tiene Mirador la lee en un navegador con este enlace. Cada navegador nuevo muestra un número, que escribes para dejarlo entrar.",
+  browserOpenLinkHint: "Cualquiera con este enlace la lee enseguida en un navegador, sin pedirte permiso. Mantén el enlace privado; desactivar esto o crear un enlace nuevo detiene a quien use el anterior.",
+  browserAccess: "Los navegadores entran",
+  browserAccessChoices: {
+    paired: "Con tu OK",
+    openLink: "Cualquiera con el enlace",
+  },
+  rotateBrowserLink: "Nuevo enlace",
   browsersNeedAddress: "Los navegadores leen lo compartido en la dirección de este Mirador en la red, y aún no tiene ninguna. Elige una en Ajustes → Dispositivos.",
   copyBrowserLink: "Copiar enlace",
   browserLinkPeerToPeer: "La página viene de share.sodre90.com; la conversación va directamente de este Mirador al navegador, cifrada de extremo a extremo.",

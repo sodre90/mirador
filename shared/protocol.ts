@@ -514,6 +514,8 @@ export type ClientMessage =
   | { type: "browser-reader.deny"; waitingId: string }
   /** The link a browser reads the share at; answered with "share.browser-link". */
   | { type: "share.browser-link"; requestId: string; roomId: string }
+  /** Turns open secret-link access on or off for a share, or rotates its secret; answered with "share.browser-link". */
+  | { type: "share.set-browser-access"; requestId: string; roomId: string; openLink: boolean; rotate?: boolean }
   /** Saved to config.json for the host's next start; null takes the address out. */
   | { type: "settings.set-public-address"; requestId: string; address: PublicAddress | null }
   | { type: "settings.set-network"; requestId: string; on: boolean }
@@ -1136,8 +1138,8 @@ export type ServerMessage =
   /** problem says why it was not let in, e.g. a wrong number, which turns it away. */
   | { type: "browser-reader.answered"; requestId: string; problem: string | null; problemAbout?: HostProblem }
   /** null when this Mirador has no public address for browsers to read at. */
-  /** `connect` is the way the link reaches this machine; both are null when neither works now. */
-  | { type: "share.browser-link"; requestId: string; link: string | null; connect: RoomInviteConnect | null }
+  /** `connect` is the way the link reaches this machine; both are null when neither works now. `openLink` is true when anyone with the secret in the link reads without pairing. */
+  | { type: "share.browser-link"; requestId: string; link: string | null; connect: RoomInviteConnect | null; openLink: boolean }
   | { type: "settings.saved"; requestId: string; problem: string | null; problemAbout?: HostProblem }
   | { type: "settings.exported"; requestId: string; text: string | null; problem: string | null; problemAbout?: HostProblem }
   | { type: "settings.export-saved"; requestId: string; path: string | null; problem: string | null; problemAbout?: HostProblem; alreadyThere?: boolean }

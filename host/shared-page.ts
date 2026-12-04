@@ -1,7 +1,7 @@
 import { HostProblemError } from "../shared/host-problems.ts";
 import type { Conversation, ShowItem } from "../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
-import { sharedConversationStandIn } from "../shared/shares.ts";
+import { linkReaderRoomIdOf, sharedConversationStandIn } from "../shared/shares.ts";
 import { isReadable } from "./person-view.ts";
 import { canvasItemWithAssetsAt, sharedCanvasItemSeen, type CanvasAssetsMoved, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
@@ -13,7 +13,7 @@ type SharedPageAsked = Extract<ClientMessage, { type: "room.shared-page.load" }>
  * loading its libraries where the reader's page does, by the room's stand-in; none once the page or its conversation is gone.
  */
 export function sharedPagePart(
-  store: Pick<Store, "findRoom" | "findCanvasItem" | "findConversation">,
+  store: Pick<Store, "findRoom" | "findCanvasItem" | "findConversation"> & Partial<Pick<Store, "shareLinkSecretOf">>,
   scrubbingOf: (conversation: Conversation) => Scrubbing,
   personId: string,
   assets: CanvasAssetsMoved,
@@ -21,7 +21,11 @@ export function sharedPagePart(
 ): ServerMessage {
   const room = store.findRoom(roomId);
   const share = room?.sharesPage;
-  if (!share || !room.people.some((person) => person.personId === personId)) throw new HostProblemError({ code: "only-the-owner" });
+  const admitted =
+    room !== undefined &&
+    (room.people.some((person) => person.personId === personId) ||
+      (linkReaderRoomIdOf(personId) === room.id && (store.shareLinkSecretOf?.(room.id) ?? null) !== null));
+  if (!share || !admitted) throw new HostProblemError({ code: "only-the-owner" });
   const answer = (item: ShowItem | null): ServerMessage => ({ type: "room.shared-page", requestId, roomId, item });
   const item = store.findCanvasItem(share.itemId);
   const conversation = store.findConversation(share.conversationId);

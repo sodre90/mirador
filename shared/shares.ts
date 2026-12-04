@@ -126,3 +126,12 @@ export const shareLastingPicks = (current: Pick<ConversationShare, "expiresAt"> 
 /** How an invite lets its people in: as asked, but into a share only as readers. */
 export const invitedInto = (room: { shares?: ConversationShare; sharesPage?: PageShare } | undefined, asked: { role: RoomRole; letsIn: RoomInviteLetsIn }): { role: RoomRole; letsIn: RoomInviteLetsIn } =>
   isShareRoom(room) ? { role: "guest", letsIn: asked.letsIn } : asked;
+
+const LINK_READER_PREFIX = "link-reader:";
+
+/** Ephemeral socket identity for an anonymous browser reading via a share's secret link; never stored in people or devices. */
+export const linkReaderPersonId = (roomId: string) => `${LINK_READER_PREFIX}${roomId}`;
+
+/** The share room id if `personId` is an ephemeral secret-link reader, or null for any stored person. */
+export const linkReaderRoomIdOf = (personId: string): string | null =>
+  personId.startsWith(LINK_READER_PREFIX) ? personId.slice(LINK_READER_PREFIX.length) : null;
