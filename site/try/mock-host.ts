@@ -104,20 +104,17 @@ interface ChecklistItemData {
 
 interface MediaMark {
   id: string;
-  x: number;
-  y: number;
-  time: string;
+  at: number;
+  end?: number;
+  box?: { x: number; y: number; w: number; h: number };
   note: string;
-  applied?: boolean;
+  done: boolean;
 }
 
 interface MediaItemData {
   file: string;
-  duration: string;
-  currentTime: string;
-  trimmed: boolean;
-  blurred: boolean;
-  hint: string;
+  editsApplied: boolean;
+  rendered: boolean;
   marks: MediaMark[];
 }
 
@@ -517,14 +514,13 @@ function makeInitialState(copy: TryCopy) {
   };
 
   const mediaData: MediaItemData = {
-    file: "checkout-demo.mp4",
-    duration: "0:24",
-    currentTime: "0:14",
-    trimmed: false,
-    blurred: false,
-    hint: copy.plugins.mediaHint,
+    file: "harbour.mp4",
+    editsApplied: false,
+    rendered: false,
     marks: [
-      { id: "m1", x: 64, y: 42, time: "0:14", note: "Blur sk_live_… API key in terminal", applied: false },
+      { id: "m1", at: 8.4, box: { x: 31, y: 20, w: 38, h: 42 }, note: "Too dark here, lift the shadows", done: false },
+      { id: "m2", at: 19.0, end: 22.0, note: "Cut this part, it drags", done: false },
+      { id: "m3", at: 26.5, note: "Fade the sound out", done: false },
     ],
   };
 
@@ -848,11 +844,11 @@ function makeInitialState(copy: TryCopy) {
           update: {
             sessionUpdate: "tool_call",
             toolCallId: "tc-media-open",
-            title: "mcp__canvas__media_open",
+            title: "mcp__canvas__app_open (media · harbour.mp4)",
             kind: "other",
             status: "completed",
-            rawInput: { file: "checkout-demo.mp4" },
-            content: [{ type: "content", content: { type: "text", text: "Opened checkout-demo.mp4 on the canvas." } }],
+            rawInput: { app: "media", file: "harbour.mp4" },
+            content: [{ type: "content", content: { type: "text", text: "Opened harbour.mp4 in Media on the canvas." } }],
           },
         },
         { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: copy.plugins.agentIntro } } },
@@ -883,7 +879,7 @@ function makeInitialState(copy: TryCopy) {
     [
       WORKSPACE_MEDIA,
       [
-        { id: "m1", text: "Blur API key at 0:14 in checkout-demo.mp4", done: false, tag: "video" },
+        { id: "m1", text: "Lift shadows (+0.50 EV) and cut 0:19–0:22 in harbour.mp4", done: false, tag: "video" },
         { id: "m2", text: "Tighten abstract in docs/architecture.md", done: false, tag: "docs" },
       ],
     ],
@@ -1479,10 +1475,9 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
             const data = media.data as MediaItemData;
             const nextData: MediaItemData = {
               ...data,
-              trimmed: true,
-              blurred: true,
-              duration: "0:20",
-              marks: data.marks.map((m) => ({ ...m, applied: true })),
+              editsApplied: true,
+              rendered: true,
+              marks: data.marks.map((m) => ({ ...m, done: true })),
             };
             upsertCanvas({ ...media, data: nextData, updatedAt: Date.now(), agentEditedAt: Date.now() });
           }
@@ -1605,22 +1600,24 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
         if (found.plugin === "media") {
           const data = found.data as MediaItemData;
           let next = data;
-          if (action.op === "add-mark" && typeof action.x === "number" && typeof action.y === "number") {
+          if (action.op === "add-mark" && typeof action.at === "number") {
             const mark: MediaMark = {
               id: `m-${Date.now()}`,
-              x: Math.round(action.x),
-              y: Math.round(action.y),
-              time: typeof action.time === "string" ? action.time : data.currentTime,
-              note: typeof action.note === "string" && action.note.trim() ? action.note.trim() : "Cut pause & sharpen frame",
+              at: action.at,
+              end: typeof action.end === "number" ? action.end : undefined,
+              box: typeof action.box === "object" && action.box !== null ? (action.box as MediaMark["box"]) : undefined,
+              note: typeof action.note === "string" && action.note.trim() ? action.note.trim() : "Lift shadows here",
+              done: false,
             };
-            next = { ...data, marks: [...data.marks, mark] };
+            next = { ...data, editsApplied: true, marks: [...data.marks, mark] };
+            streamAgentTurn(found.conversationId, `Added edit for **${mark.note}** at \`${mark.at.toFixed(2)}s\` — preview updated live on the timeline.`);
+          } else if (action.op === "toggle-done" && typeof action.id === "string") {
+            next = { ...data, marks: data.marks.map((m) => (m.id === action.id ? { ...m, done: !m.done } : m)) };
           } else if (action.op === "apply") {
-            next = { ...data, trimmed: true, blurred: true, duration: "0:20", marks: data.marks.map((m) => ({ ...m, applied: true })) };
+            next = { ...data, editsApplied: true, rendered: true, marks: data.marks.map((m) => ({ ...m, done: true })) };
             streamAgentTurn(found.conversationId, copy.plugins.mediaAppliedReply);
-          } else if (action.op === "seek" && typeof action.time === "string") {
-            next = { ...data, currentTime: action.time };
           }
-          upsertCanvas({ ...found, data: next, updatedAt: Date.now() });
+          upsertCanvas({ ...found, data: next, updatedAt: Date.now(), agentEditedAt: Date.now() });
           dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: { ok: true }, problem: null });
           return;
         }

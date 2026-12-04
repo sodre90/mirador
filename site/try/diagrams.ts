@@ -338,12 +338,12 @@ export function terminalTranscriptFor(scenario: ScenarioId, copy: TryCopy): Term
         tokens: "14.3k / 200k (7%)",
         lines: [
           { kind: "user", text: copy.plugins.userPrompt },
-          { kind: "agent", text: "I can't display checkout-demo.mp4 in a terminal. Please tell me the exact timestamps and pixel coordinates to blur and trim." },
-          { kind: "user", text: 'At 0:14, roughly 320px from left and 180px from top (about 200x36px) there is "sk_live_…", and trim the 4s pause starting at 0:10.5.' },
-          { kind: "tool", text: "Bash(ffmpeg -i checkout-demo.mp4 -vf boxblur=…)" },
-          { kind: "tool-out", text: "Rendered guess — open Finder to check whether the blur box actually landed on the API key." },
+          { kind: "agent", text: "I can't play harbour.mp4 in a terminal. Tell me the exact timestamps and pixel coordinates for the exposure lift, cut, and fade." },
+          { kind: "user", text: "Around 0:08.4 lift the shadows (+0.5 EV), cut from 0:19.0 to 0:22.0 where the boat drags, and fade audio out from 0:26.5." },
+          { kind: "tool", text: "Bash(ffmpeg -i harbour.mp4 -filter_complex … harbour.edited.mp4)" },
+          { kind: "tool-out", text: "Rendered guess — open QuickTime to check whether the cut and exposure look right, then repeat." },
         ],
-        missingNote: "No clickable Media video frame, no workspace To-do tab, no live split NeoManuscript editor, and no visual plugin gallery.",
+        missingNote: "No live video preview, no drag-to-box frame markup, no multi-lane filmstrip timeline, no To-do tab, and no NeoManuscript split preview.",
       };
   }
 }

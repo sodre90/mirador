@@ -187,7 +187,11 @@ function render() {
   root.querySelector("[data-post]")?.addEventListener("click", () => window.mirador.send({ op: "post" }));
 }
 
+let lastDataKey = "";
 window.mirador.onItem((item) => {
+  const key = JSON.stringify(item.data);
+  if (key === lastDataKey) return;
+  lastDataKey = key;
   lastItem = item;
   render();
 });

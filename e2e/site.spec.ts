@@ -7,6 +7,7 @@ import { extname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { CANVAS_MESSAGE_SOURCE } from "../shared/canvas-document.ts";
 import { LANGUAGES, languageNames, languageTags, type Language } from "../shared/i18n/languages.ts";
+import { untilFramePainted } from "./helpers.ts";
 import { de } from "../site/words/de.ts";
 import { en, type SiteWords } from "../site/words/en.ts";
 import { es } from "../site/words/es.ts";
@@ -418,8 +419,10 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   // 4. Code Review plugin: selecting from the sidebar syncs the top demo bar pill and renders the plugin frame.
   await page.locator(".sidebar").getByText(en.try.scenarios.review.title).click();
   await expect(page.locator(".demo-bar .demo-pill.active")).toHaveText(en.try.scenarios.review.pill);
-  const reviewFrame = page.locator(".canvas-panel:visible iframe").first().contentFrame();
+  const reviewIframe = page.locator(".canvas-panel:visible iframe").first();
+  const reviewFrame = reviewIframe.contentFrame();
   await expect(reviewFrame.getByText(en.try.review.title)).toBeVisible({ timeout: 10_000 });
+  await untilFramePainted(page, reviewIframe);
   await reviewFrame.getByRole("button", { name: new RegExp(en.try.review.tabs.findings) }).click();
   await reviewFrame.getByRole("button", { name: new RegExp(en.try.review.actions.postPr) }).click();
   await expect(reviewFrame.getByText(en.try.review.postedBanner)).toBeVisible();
@@ -432,12 +435,15 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await page.locator(".demo-hint").getByRole("button", { name: /\/btw/ }).click();
   await expect(page.getByText("Read-only side chat", { exact: false })).toBeVisible({ timeout: 10_000 });
 
-  // 6. Media plugin frame markup + To-do workspace tab + NeoManuscript app tab.
+  // 6. Media plugin (harbour.mp4 with filmstrip timeline, marks & Render) + To-do + NeoManuscript.
   await page.locator(".demo-bar").getByRole("button", { name: en.try.scenarios.plugins.pill }).click();
-  const mediaFrame = page.locator(".canvas-panel:visible iframe").first().contentFrame();
-  await expect(mediaFrame.getByText("checkout-demo.mp4", { exact: false })).toBeVisible({ timeout: 10_000 });
+  const mediaIframe = page.locator(".canvas-panel:visible iframe").first();
+  const mediaFrame = mediaIframe.contentFrame();
+  await expect(mediaFrame.getByText("harbour.mp4", { exact: false })).toBeVisible({ timeout: 10_000 });
+  await untilFramePainted(page, mediaIframe);
   await mediaFrame.locator("#apply-cut").click();
-  await expect(page.getByText("trimmed the 4-second pause", { exact: false })).toBeVisible({ timeout: 10_000 });
+  await expect(mediaFrame.locator("#apply-cut")).toHaveText("✓ Rendered");
+  await expect(page.getByText("harbour.edited.mp4", { exact: false })).toBeVisible({ timeout: 10_000 });
 
   expect(problems).toEqual([]);
 });
