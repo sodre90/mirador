@@ -137,6 +137,15 @@ test("a device joins through the tunnel with an invite's one-time key, then reac
   expect(joined.status).toBe(200);
   const { token, tunnel } = (await joined.json()) as { token: string; tunnel: DeviceTunnel };
   expect(tunnel).toMatchObject({ hostKey: invite.hostKey, hostAddress: invite.hostAddress, port: 4600 });
+
+  await test.step("retrying a used invite or posting a wrong code with a paired device's key says the code is wrong, not that the key is taken", async () => {
+    const retried = await throughTunnel(`${joining.origin}/join`, { method: "POST", body: JSON.stringify({ code, name: "Phone", tunnelKey: phone.publicKey }) });
+    expect(retried.status).toBe(403);
+    expect(await retried.text()).toContain("wrong, used or expired");
+    const wrongCode = await fetch(`${host.origin}/join`, { method: "POST", body: JSON.stringify({ code: "AAAA-BBBB-CCCC", name: "Probe", tunnelKey: phone.publicKey }) });
+    expect(wrongCode.status).toBe(403);
+    expect(await wrongCode.text()).toContain("wrong, used or expired");
+  });
   joining.device.kill();
 
   const device = await dial(phone.keyFile, tunnel.deviceAddress, tunnel);

@@ -14,9 +14,12 @@ test("an invite lets one device join, however its code is typed, and its token t
   const devices = devicesAt({ now: 1_000 });
   const { code } = devices.invite();
   expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  expect(devices.waitsFor(code)).toBe(true);
+  expect(devices.waitsFor("AAAA-BBBB-CCCC")).toBe(false);
 
   const joined = devices.join(` ${code.toLowerCase().replaceAll("-", " ")} `, "Phone")!;
   expect(joined.device).toMatchObject({ name: "Phone", joinedAt: 1_000, lastSeenAt: 1_000 });
+  expect(devices.waitsFor(code)).toBe(false);
   expect(devices.deviceWithToken(joined.token)?.id).toBe(joined.device.id);
   expect(devices.join(code, "Another")).toBeNull();
   expect(devices.deviceWithToken("not-a-token")).toBeUndefined();
@@ -27,7 +30,9 @@ test("an invite stops working after 15 minutes", () => {
   const devices = devicesAt(clock);
   const { code, expiresAt } = devices.invite();
   expect(expiresAt).toBe(15 * 60_000);
+  expect(devices.waitsFor(code)).toBe(true);
   clock.now = expiresAt;
+  expect(devices.waitsFor(code)).toBe(false);
   expect(devices.join(code, "Late")).toBeNull();
 });
 
