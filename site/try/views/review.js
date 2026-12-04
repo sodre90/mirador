@@ -24,6 +24,7 @@ style.textContent = `
   .sev-issue { background: color-mix(in srgb, var(--mirador-warn, #c4751f) 18%, transparent); color: var(--mirador-warn, #c4751f); }
   .sev-nit { background: color-mix(in srgb, var(--mirador-muted, #62656e) 18%, transparent); color: var(--mirador-muted, #62656e); }
   .evidence { font-size: 11.5px; color: var(--mirador-muted, #62656e); margin-top: 6px; }
+  code.inline { font-family: var(--mirador-mono, ui-monospace, Menlo, monospace); font-size: 11.5px; padding: 1px 5px; border-radius: 4px; background: var(--mirador-code-bg, #f6f6f8); border: 1px solid var(--mirador-border, #e7e7eb); }
   .dropped { opacity: 0.55; }
   .posted { padding: 8px 11px; border-radius: 8px; background: color-mix(in srgb, var(--mirador-ok, #2e9e6b) 16%, transparent); color: var(--mirador-ok, #2e9e6b); font-weight: 600; margin-bottom: 10px; }
   textarea { width: 100%; min-height: 62px; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--mirador-border, #e7e7eb); background: var(--mirador-panel, #fff); color: var(--mirador-text, #1a1b20); margin-top: 6px; }
@@ -42,6 +43,10 @@ function esc(s) {
   return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+function inlineCode(s) {
+  return esc(s).replace(/`([^`]+)`/g, '<code class="inline">$1</code>');
+}
+
 function render() {
   if (!lastItem) return;
   const data = lastItem.data;
@@ -52,7 +57,7 @@ function render() {
   if (currentTab === "overview") {
     body = `
       <div class="card">
-        <p style="margin:0 0 8px">${esc(data.summary)}</p>
+        <p style="margin:0 0 8px">${inlineCode(data.summary)}</p>
         <div class="meta"><span>+${data.added} / −${data.removed}</span><span>·</span><code>${esc(data.branch)}</code></div>
       </div>
       <div class="card">
@@ -108,9 +113,9 @@ function render() {
           isEditing
             ? `<textarea id="reword-${f.id}">${esc(f.body)}</textarea>
                <div class="row" style="margin-top:6px"><button class="btn primary" data-save="${f.id}">Save</button><button class="btn" data-cancel="1">Cancel</button></div>`
-            : `<p style="margin:5px 0 0">${esc(f.body)}</p>`
+            : `<p style="margin:5px 0 0">${inlineCode(f.body)}</p>`
         }
-        <div class="evidence">${esc(f.evidence)}</div>
+        <div class="evidence">${inlineCode(f.evidence)}</div>
         <div class="row" style="margin-top:8px">
           <button class="btn" data-edit="${f.id}">${esc(L.reword)}</button>
           <button class="btn" data-ask="${f.id}">${esc(L.askAgent)}</button>

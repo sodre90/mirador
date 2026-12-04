@@ -54,7 +54,10 @@ if (!location.hash || location.hash === "#") {
   location.replace(`#/c/${SCENARIO_CONVERSATION_IDS.ask}`);
 }
 
-const mockHost = createMockHost(bootstrap.copy, resolvedAssetsOrigin);
+const selectionListeners = new Set<(conversationId: string) => void>();
+const mockHost = createMockHost(bootstrap.copy, resolvedAssetsOrigin, (conversationId) => {
+  selectionListeners.forEach((listener) => listener(conversationId));
+});
 connection.useTransport(mockHost.transport);
 
 function conversationIdFromHash(hash: string): string | null {
@@ -68,9 +71,14 @@ function Playground() {
   const shownTheme = useShownTheme();
 
   useEffect(() => {
-    const sync = () => setScenario(scenarioForConversation(conversationIdFromHash(location.hash)));
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    const syncHash = () => setScenario(scenarioForConversation(conversationIdFromHash(location.hash)));
+    const syncSelected = (conversationId: string) => setScenario(scenarioForConversation(conversationId));
+    window.addEventListener("hashchange", syncHash);
+    selectionListeners.add(syncSelected);
+    return () => {
+      window.removeEventListener("hashchange", syncHash);
+      selectionListeners.delete(syncSelected);
+    };
   }, []);
 
   const selectScenario = (next: ScenarioId) => {

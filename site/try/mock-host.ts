@@ -1067,7 +1067,7 @@ function makeInitialState(copy: TryCopy) {
   };
 }
 
-export function createMockHost(copy: TryCopy, assetsOrigin: string) {
+export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (conversationId: string) => void) {
   let state = makeInitialState(copy);
   let dispatch: (message: ServerMessage) => void = () => {};
   let setStatus: (status: ConnectionStatus) => void = () => {};
@@ -1320,6 +1320,11 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string) {
       case "ping":
         dispatch({ type: "pong" });
         return;
+
+      case "presence": {
+        if (message.conversationId) onSelect?.(message.conversationId);
+        return;
+      }
 
       case "conversation.subscribe": {
         const events = [...(state.eventsByConversation.get(message.conversationId) ?? [])];

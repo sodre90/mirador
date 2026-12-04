@@ -415,8 +415,9 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await page.locator(".demo-hint").getByRole("button", { name: en.try.delegate.runAgainPrompt }).click();
   await expect(page.getByRole("region", { name: "Delegated tasks" }).getByText(/Local · Qwen 32B finished in/i)).toBeVisible({ timeout: 10_000 });
 
-  // 4. Code Review plugin rendered through Mirador's PluginItemView frame.
-  await page.locator(".demo-bar").getByRole("button", { name: en.try.scenarios.review.pill }).click();
+  // 4. Code Review plugin: selecting from the sidebar syncs the top demo bar pill and renders the plugin frame.
+  await page.locator(".sidebar").getByText(en.try.scenarios.review.title).click();
+  await expect(page.locator(".demo-bar .demo-pill.active")).toHaveText(en.try.scenarios.review.pill);
   const reviewFrame = page.locator(".canvas-panel:visible iframe").first().contentFrame();
   await expect(reviewFrame.getByText(en.try.review.title)).toBeVisible({ timeout: 10_000 });
   await reviewFrame.getByRole("button", { name: new RegExp(en.try.review.tabs.findings) }).click();
