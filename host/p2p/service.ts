@@ -88,9 +88,14 @@ type Broker = PeerToPeerSettings["broker"];
 /** The broker hosts use when the environment names none. Devices keep its name from their invites, so it moves with DNS, never by renaming. */
 export const BUILT_IN_BROKER: Broker = { address: "p2p.sodre90.com:47800", key: "PsrAwnWrWi1LsRJnRUE8vcZNAAwXdgPu9Vfq60bipRA=" };
 
+/** Where browsers read a share peer to peer with the built-in broker: its signaling, and the website's page. */
+export const BUILT_IN_BROWSERS: BrowsersReadThrough = { signal: "wss://p2p.sodre90.com/signal", pageOrigin: "https://mirador.sodre90.com" };
+
 export interface BuiltInPeerToPeer {
   sidecar: DownloadedSidecar | null;
   broker: Broker | null;
+  /** Only with the built-in broker: with one the environment names, browsers read through the signaling it names too, or not at all. */
+  browsers?: BrowsersReadThrough;
 }
 
 /**
@@ -101,8 +106,8 @@ export interface BuiltInPeerToPeer {
 export function peerToPeerSettings(environment: Record<string, string | undefined>, builtIn: BuiltInPeerToPeer): PeerToPeerSettings | null {
   const { MIRADOR_P2P_BINARY: binary, MIRADOR_P2P_BROKER: address, MIRADOR_P2P_BROKER_KEY: key } = environment;
   if (!binary && !address && !key) {
-    const { sidecar, broker } = builtIn;
-    return environment.MIRADOR_P2P !== "off" && sidecar && broker ? { binary: sidecar.path, download: sidecar.download, broker } : null;
+    const { sidecar, broker, browsers } = builtIn;
+    return environment.MIRADOR_P2P !== "off" && sidecar && broker ? { binary: sidecar.path, download: sidecar.download, broker, ...(browsers && { browsers }) } : null;
   }
   if (!binary || !address || !key) throw new Error("Peer to peer needs MIRADOR_P2P_BINARY, MIRADOR_P2P_BROKER and MIRADOR_P2P_BROKER_KEY together.");
   if (!isTunnelKey(key)) throw new Error("MIRADOR_P2P_BROKER_KEY is not a key: it is 32 bytes in base64.");

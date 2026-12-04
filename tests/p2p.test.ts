@@ -6,7 +6,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity } from "../host/p2p/identity.ts";
-import { BUILT_IN_BROKER, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type TunnelEnd } from "../host/p2p/service.ts";
+import { BUILT_IN_BROKER, BUILT_IN_BROWSERS, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type TunnelEnd } from "../host/p2p/service.ts";
 import { Sidecar, type SidecarOnBrowser } from "../host/p2p/sidecar.ts";
 import type { PeerToPeerStatus } from "../shared/protocol.ts";
 import { PROBLEM_HEADER, problemInHeader } from "../shared/host-problems.ts";
@@ -177,6 +177,16 @@ test("with nothing named, peer to peer goes through the built-in broker with a d
   expect(peerToPeerSettings({}, { sidecar: null, broker: BUILT_IN_BROKER })).toBeNull();
   const named = { MIRADOR_P2P_BINARY: "/bin/mirador-p2p", MIRADOR_P2P_BROKER: "203.0.113.7:47800", MIRADOR_P2P_BROKER_KEY: brokerKey };
   expect(peerToPeerSettings({ MIRADOR_P2P: "off", ...named }, builtIn)?.broker.address).toBe("203.0.113.7:47800");
+});
+
+test("browsers read peer to peer through the built-in broker's signaling and the website's page, never through a broker the environment names unless it names their signaling too", () => {
+  const sidecar = { path: "/data/p2p/bin/mirador-p2p", download: { url: "https://example.test/mirador-p2p", sha256: "0".repeat(64) } };
+  const builtIn = { sidecar, broker: BUILT_IN_BROKER, browsers: BUILT_IN_BROWSERS };
+  expect(peerToPeerSettings({}, builtIn)?.browsers).toEqual({ signal: "wss://p2p.sodre90.com/signal", pageOrigin: "https://mirador.sodre90.com" });
+  const named = { MIRADOR_P2P_BINARY: "/bin/mirador-p2p", MIRADOR_P2P_BROKER: "127.0.0.1:47800", MIRADOR_P2P_BROKER_KEY: brokerKey };
+  expect(peerToPeerSettings(named, builtIn)).not.toHaveProperty("browsers");
+  const local = { signal: "ws://127.0.0.1:9/signal", pageOrigin: "http://127.0.0.1:8" };
+  expect(peerToPeerSettings({ ...named, MIRADOR_P2P_SIGNAL: local.signal, MIRADOR_P2P_SHARE_ORIGIN: local.pageOrigin }, builtIn)?.browsers).toEqual(local);
 });
 
 test("built-in peer to peer that can't be set up leaves the host without it, while the environment's own fails out loud", () => {
