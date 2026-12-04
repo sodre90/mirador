@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { workspaceMarkColor } from "../shared/marks.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
-import type { Conversation, JoinedRoom, Machine, MachineStatus, Person, Profile, RoomKnock, Workspace } from "../shared/model.ts";
+import type { Conversation, JoinedRoom, JoinedRoomShare, Machine, MachineStatus, Person, Profile, RoomKnock, Workspace } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import type { RoomReading } from "../shared/room-reading.ts";
 import { broughtAgentName, type Room } from "../shared/rooms.ts";
@@ -103,8 +103,8 @@ function knockText({ ownerName }: Machine, { turnedAway }: RoomKnock) {
 }
 
 /** A room of someone else's machine has a hollow mark, in its machine's colour. */
-export function JoinedRoomMark({ machine }: { machine: Machine }) {
-  return <RoomMark hollow style={machine.color ? { ...pastelVariables(machine.color), "--room-mark": "var(--pastel-stripe)" } : { "--room-mark": workspaceMarkColor(machine.name) }} />;
+export function JoinedRoomMark({ machine, shared }: { machine: Machine; shared?: JoinedRoomShare }) {
+  return <RoomMark hollow shared={shared} style={machine.color ? { ...pastelVariables(machine.color), "--room-mark": "var(--pastel-stripe)" } : { "--room-mark": workspaceMarkColor(machine.name) }} />;
 }
 
 const dismissKnock = (machineId: string, roomId: string) => connection.send({ type: "machine.dismiss-knock", machineId, roomId });
@@ -161,10 +161,10 @@ function roomSublineParts(room: Room, profiles: Profile[], people: Person[], man
   };
 }
 
-function RoomMark({ style, hollow = false }: { style: CSSProperties & { "--room-mark": string }; hollow?: boolean }) {
+function RoomMark({ style, hollow = false, shared }: { style: CSSProperties & { "--room-mark": string }; hollow?: boolean; shared?: JoinedRoomShare }) {
   return (
     <span className={`room-mark${hollow ? " hollow" : ""}`} style={style} aria-hidden="true">
-      #
+      {shared === "page" ? <LineIcon shape="page" /> : shared === "conversation" ? <LineIcon shape="share" /> : "#"}
     </span>
   );
 }
@@ -299,7 +299,7 @@ const ownRoomEntries = (room: Room, dispatch: Dispatch<AppAction>): RoomMenuEntr
 
 /** Of a room of someone else's machine: bringing an agent of your own into it, taking out those you brought, and leaving it. */
 const joinedRoomEntries = ({ machine, room }: JoinedRoomShown, brought: BroughtAgentHere[], profiles: Profile[], dispatch: Dispatch<AppAction>): RoomMenuEntry[] => [
-  { label: words.bringAgent, onChoose: () => dispatch({ type: "open-overlay", overlay: { kind: "bring-agent", machineId: machine.id, roomId: room.id } }) },
+  ...(room.shared ? [] : [{ label: words.bringAgent, onChoose: () => dispatch({ type: "open-overlay", overlay: { kind: "bring-agent", machineId: machine.id, roomId: room.id } }) }]),
   ...brought.map(({ id, profileId }) => {
     const label = words.takeOutAgent(profiles.find((profile) => profile.id === profileId)?.name ?? words.agentGone);
     return {
@@ -387,7 +387,8 @@ function JoinedRoomCard({
     const place = workspaceId === null ? words.roomsWorkspaceShort : workspaces.find(({ id }) => id === workspaceId)?.name;
     return place ? words.broughtAgentPlace(name, place) : name;
   });
-  const subline = [ownerAndMachine(machine), away && t.shell.machines.notAnswering, ...agentLabels].filter(Boolean).join(" · ");
+  const sharedLabel = room.shared === "page" ? t.shares.untitledPage : room.shared === "conversation" ? t.shares.untitledConversation : null;
+  const subline = [sharedLabel, ownerAndMachine(machine), away && t.shell.machines.notAnswering, ...agentLabels].filter(Boolean).join(" · ");
   const waiting = agentsWait || needsYou(undefined, room);
   return (
     <li
@@ -398,7 +399,7 @@ function JoinedRoomCard({
       onClick={onOpen}
       onKeyDown={openRowOnKey(onOpen)}
     >
-      <JoinedRoomMark machine={machine} />
+      <JoinedRoomMark machine={machine} shared={room.shared} />
       <span className="room-card-text">
         <span className="room-card-name">{room.name}</span>
         <HintedWhenCutShort className="room-card-subline" whole={subline}>
@@ -589,7 +590,7 @@ export function RoomsSection({
                 onClick={open}
                 onKeyDown={openRowOnKey(open)}
               >
-                <RoomMark style={{ "--room-mark": workspaceMarkColor(room.name) }} />
+                <RoomMark shared={room.sharesPage ? "page" : room.shares ? "conversation" : undefined} style={{ "--room-mark": workspaceMarkColor(room.name) }} />
                 <span className="room-card-text">
                   <span className="room-card-name">{room.name}</span>
                   <HintedWhenCutShort className="room-card-subline" whole={subline.whole}>

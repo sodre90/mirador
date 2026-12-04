@@ -558,6 +558,11 @@ button.icon.layout-toggle svg {
   font-size: calc(10px * var(--font-scale));
 }
 
+.invited-room-bar .room-mark svg {
+  width: 11px;
+  height: 11px;
+}
+
 .invited-room-whose {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13247,6 +13252,11 @@ button.link.room-reply-in-thread:hover:not(:disabled) {
   color: #fff;
   font-size: calc(12px * var(--font-scale));
   font-weight: 600;
+}
+
+.room-mark svg {
+  width: 13px;
+  height: 13px;
 }
 
 .room-mark.hollow {

@@ -94,12 +94,18 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
   const dorasView = dora.frameLocator('iframe[title="Ann\'s machine"]');
   const dorasPage = dorasView.locator(".shared-page");
 
-  await test.step("the person joins with the invite and reads the page alone in their own Mirador, read only", async () => {
+  await test.step("the person joins with the invite and reads the page alone in their own Mirador, marked as a shared page rather than a room", async () => {
     await joinRoom(dora, invite);
+    await expect(dora.locator(".invited-room-bar .invited-room-whose")).toHaveText("Ann's shared page, on Ann's machine");
+    await expect(dora.locator(".sidebar .rooms li.joined-room .room-card-subline")).toHaveText("Shared page · Ann · Ann's machine");
     await expect(dorasPage.getByRole("heading", { name: "Chart" })).toBeVisible();
-    await expect(dorasPage.getByText("Read only")).toBeVisible();
+    await expect(dorasPage.locator(".chat-header .badge")).toHaveText(["Shared page", "Read only"]);
+    await expect(dorasPage.locator(".chat-header .layout-toggle")).toHaveCount(0);
     await expect(dorasView.frameLocator(".shared-page .canvas-frame.show iframe").locator("#headline")).toHaveText("Sales are up");
     await expect(dorasView.locator(".message")).toHaveCount(0);
+    await dora.locator(".invited-room-bar").getByRole("button", { name: "More for Chart" }).click();
+    await expect(dora.getByRole("menu", { name: "More for Chart" }).getByRole("menuitem")).toHaveText(["Leave room"]);
+    await dora.keyboard.press("Escape");
   });
 
   const link = await test.step("the owner sees who reads it, from the canvas's mark too, gets a link for browsers, and has no room to turn it into", async () => {

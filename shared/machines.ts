@@ -1,4 +1,4 @@
-import type { JoinedRoom, Machine, MachineSeen, MachineStatus } from "./model.ts";
+import type { JoinedRoom, JoinedRoomShare, Machine, MachineSeen, MachineStatus } from "./model.ts";
 import { base64UrlOf, decodedInviteTunnel, encodedInviteTunnel, textOfBase64Url, tunnelOrigin, type InviteTunnel } from "./tunnel.ts";
 import { countFrom } from "./room-reading.ts";
 import { oneLine, shownAsWritten } from "./written-text.ts";
@@ -260,10 +260,20 @@ export function joinedMachineRequest(pathname: string): { machineId: string; pat
  */
 export function joinedRoomIn(listed: unknown): JoinedRoom | null {
   if (typeof listed !== "object" || listed === null) return null;
-  const { id, name, unread, mentions, toConfirm, toApprove, muted } = listed as Record<string, unknown>;
+  const { id, name, unread, mentions, toConfirm, toApprove, muted, shares, sharesPage, shared } = listed as Record<string, unknown>;
   if (!isRoomId(id) || typeof name !== "string") return null;
   const shownName = oneLine(shownAsWritten(name.slice(0, LONGEST_JOINED_ROOM_NAME * 4))).slice(0, LONGEST_JOINED_ROOM_NAME).trim();
-  return shownName ? { id, name: shownName, unread: countFrom(unread), mentions: countFrom(mentions), toConfirm: countFrom(toConfirm), toApprove: countFrom(toApprove), muted: muted === true } : null;
+  const kind: JoinedRoomShare | undefined =
+    sharesPage && typeof sharesPage === "object"
+      ? "page"
+      : shares && typeof shares === "object"
+        ? "conversation"
+        : shared === "page" || shared === "conversation"
+          ? shared
+          : undefined;
+  return shownName
+    ? { id, name: shownName, ...(kind && { shared: kind }), unread: countFrom(unread), mentions: countFrom(mentions), toConfirm: countFrom(toConfirm), toApprove: countFrom(toApprove), muted: muted === true }
+    : null;
 }
 
 /** The rooms someone else's machine lists for this computer's owner, each once, at most MOST_JOINED_ROOMS of them, as display data only. */
@@ -277,7 +287,12 @@ export function joinedRoomsIn(listed: unknown): JoinedRoom[] {
 export function withJoinedRoom(rooms: JoinedRoom[], listed: unknown): JoinedRoom[] {
   const room = joinedRoomIn(listed);
   if (!room) return rooms;
-  if (rooms.some(({ id }) => id === room.id)) return rooms.map((each) => (each.id === room.id ? { ...each, name: room.name } : each));
+  if (rooms.some(({ id }) => id === room.id))
+    return rooms.map((each) => {
+      if (each.id !== room.id) return each;
+      const { shared: _previous, ...rest } = each;
+      return { ...rest, name: room.name, ...(room.shared && { shared: room.shared }) };
+    });
   return rooms.length < MOST_JOINED_ROOMS ? [...rooms, room] : rooms;
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type Dispatch } from "react";
+import { useContext, useEffect, useMemo, type Dispatch } from "react";
 import { harnessLabels, type Conversation, type Person, type ShowItem } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import { nameSaysSomething } from "../shared/shares.ts";
@@ -7,7 +7,7 @@ import { JumpToLatest, MessageWriters, TimelineOfEvents, useScrollAnchor } from 
 import { connection, type ConnectionStatus } from "./connection.ts";
 import { useEarlierHistory, type EarlierAsked } from "./earlier-history.ts";
 import { t } from "./i18n/index.ts";
-import { LayoutToggles } from "./LayoutToggles.tsx";
+import { LayoutToggles, LayoutToggleState, SidebarToggle } from "./LayoutToggles.tsx";
 import type { AppAction, OpenConversation, StartedFromOpen } from "./state.ts";
 
 const words = t.shares;
@@ -93,6 +93,7 @@ export function SharedPageView({
   status: ConnectionStatus;
   assetsOrigin: string;
 }) {
+  const sidebar = useContext(LayoutToggleState)?.sidebar ?? null;
   useEffect(() => {
     if (status === "open") connection.send({ type: "room.shared-page.load", requestId: crypto.randomUUID(), roomId: room.id });
   }, [room.id, status]);
@@ -102,9 +103,12 @@ export function SharedPageView({
       <header className="chat-header" data-pane-bar>
         <div className="title-row">
           <div className="title-line">
-            <LayoutToggles />
+            {sidebar && <SidebarToggle sidebar={sidebar} />}
             <h2 className="conversation-name">{room.name}</h2>
-            <span className="badge shared-read-only" data-hint={words.readOnlyHint}>
+            <span className="badge shared-read-only" data-hint={words.pageSharedWithYou}>
+              {words.untitledPage}
+            </span>
+            <span className="badge shared-read-only" data-hint={words.pageSharedWithYou}>
               {words.readOnly}
             </span>
           </div>

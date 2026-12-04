@@ -97,10 +97,15 @@ export interface RoomKnock {
   turnedAway: boolean;
 }
 
+/** What a room of someone else's machine shares, when it is a read-only share rather than a room people write in. */
+export type JoinedRoomShare = "conversation" | "page";
+
 /** A room this computer's owner is in on someone else's machine, as that machine lists it: shown with the machine, trusted for nothing. */
 export interface JoinedRoom {
   id: string;
   name: string;
+  /** Set when this entry shares a conversation or a canvas page read only rather than being a room. */
+  shared?: JoinedRoomShare;
   /** What you have not read there and what waits for you there, as the machine counts them, each made a count of `countFrom`'s. */
   unread: number;
   mentions: number;

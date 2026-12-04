@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type RefObject } from "react";
 import type { BroughtAgentHere, BroughtTaskWaiting } from "../shared/brought-agents.ts";
-import type { Conversation, Machine, MachineStatus, Profile, Workspace } from "../shared/model.ts";
+import type { Conversation, JoinedRoomShare, Machine, MachineStatus, Profile, Workspace } from "../shared/model.ts";
 import { BroughtAgentsBar, BroughtAgentsWaiting, broughtInto, BroughtWorkPanel, useBroughtWorkKept, type BroughtHere, type BroughtWorkJump } from "./BroughtWork.tsx";
 import { t } from "./i18n/index.ts";
 import { broughtWorkWidthIn, MIN_BROUGHT_WORK_MARGIN, MIN_BROUGHT_WORK_WIDTH } from "./layout.ts";
@@ -18,8 +18,10 @@ const words = t.rooms;
 const NO_PLACE = () => "";
 const KEEPS_NO_PLACE = () => {};
 
-function whoseRoom({ ownerName, name, joined }: Machine) {
+function whoseRoom({ ownerName, name, joined }: Machine, shared?: JoinedRoomShare) {
   if (!joined) return name;
+  if (shared === "page") return ownerName ? t.shares.sharedPageOf(ownerName, name) : t.shares.sharedPageOnMachine(name);
+  if (shared === "conversation") return ownerName ? t.shares.sharedConversationOf(ownerName, name) : t.shares.sharedConversationOnMachine(name);
   return ownerName ? words.roomOf(ownerName, name) : words.roomOnMachine(name);
 }
 
@@ -48,8 +50,8 @@ function InvitedRoomBar({
   return (
     <header className="invited-room-bar">
       <SidebarToggle sidebar={sidebar} />
-      <JoinedRoomMark machine={machine} />
-      <span className="invited-room-whose">{[whoseRoom(machine), away && t.shell.machines.notAnswering].filter(Boolean).join(" · ")}</span>
+      <JoinedRoomMark machine={machine} shared={joined?.room.shared} />
+      <span className="invited-room-whose">{[whoseRoom(machine, joined?.room.shared), away && t.shell.machines.notAnswering].filter(Boolean).join(" · ")}</span>
       <BroughtAgentsBar here={here} workShown={workShown} profiles={profiles} dispatch={dispatch} />
       {joined && (
         <span className="invited-room-actions">
@@ -135,7 +137,7 @@ export function InvitedRoomPane({
     if (request.messageSeq !== undefined) setJumpTo({ conversationId: brought.conversationId, messageSeq: request.messageSeq, at: Date.now() });
   };
   return (
-    <section className={`invited-room ${machine ? "shown" : ""}`} aria-label={machine && whoseRoom(machine)}>
+    <section className={`invited-room ${machine ? "shown" : ""}`} aria-label={machine && whoseRoom(machine, joined?.room.shared)}>
       {machine && (
         <div className="invited-room-top">
           {banner}

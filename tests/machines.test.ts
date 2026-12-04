@@ -392,6 +392,13 @@ test("the rooms someone else's machine lists are display data: ids of a room's f
   const full = Array.from({ length: MOST_JOINED_ROOMS }, (_, index) => joined(`r${index}`, `Room ${index}`));
   expect(withJoinedRoom(full, joined("one-more", "More"))).toBe(full);
   expect(withoutJoinedRoom(listed, "r1")).toEqual([]);
+
+  const shared = joinedRoomsIn([
+    { id: "p1", name: "Chart", sharesPage: { conversationId: "p1/shared", itemId: "i1", expiresAt: null } },
+    { id: "c1", name: "Plan", shares: { conversationId: "c1/shared", visibility: "steps", expiresAt: null } },
+  ]);
+  expect(shared).toEqual([{ ...joined("p1", "Chart"), shared: "page" }, { ...joined("c1", "Plan"), shared: "conversation" }]);
+  expect(withJoinedRoom(shared, { id: "c1", name: "Plan" })).toEqual([{ ...joined("p1", "Chart"), shared: "page" }, joined("c1", "Plan")]);
 });
 
 test("what another machine counts in its rooms is taken as whole numbers in a bounded range, for the rooms it lists alone, and a room it says nothing of counts nothing", () => {
