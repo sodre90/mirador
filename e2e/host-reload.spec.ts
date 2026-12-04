@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { isHostCommandLine } from "../desktop/src/core/host-command.ts";
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, sendMessage, signIn, startConversation, waitForTurnToEnd, turnOnYolo } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, sendMessage, signIn, startConversation, waitForTurnToEnd, turnOnYolo } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
@@ -114,4 +114,32 @@ test("a host stopped from outside, like the tray's Restart, keeps the queued mes
   await expect(page.locator(".queue .queued-text")).toHaveCount(0);
   await waitForTurnToEnd(page);
   await expect(page.locator(".message.agent").last()).toHaveText(`Answered: ${QUEUED_MESSAGE}`);
+});
+
+const QUESTION = "Which fix?";
+const ANSWER = `My answer to your question "${QUESTION}": Patch`;
+
+test("a turn waiting on a question when the host restarts keeps the question open, and its answer takes the turn on", async ({ page }) => {
+  await signIn(page, host);
+  await startConversation(page);
+  await sendMessage(page, `CALL mcp__canvas__ask ${JSON.stringify({ question: QUESTION, options: [{ label: "Restart" }, { label: "Patch" }] })}`);
+  const outcome = page.locator(".canvas-outcome:visible");
+  await expect(outcome).toHaveText("needs your answer", { timeout: 60_000 });
+
+  await test.step("the restart stops the turn, and Claude Code's failed call leaves the question open", async () => {
+    const hostStarts = () => host.log.match(/Mirador is running/g)?.length ?? 0;
+    const startsBefore = hostStarts();
+    await page.keyboard.press(`${await primaryModifier(page)}+Shift+R`);
+    await expect.poll(hostStarts, { timeout: 60_000 }).toBe(startsBefore + 1);
+    await expect(page.locator(".timeline:visible")).toContainText("Turn ended: cancelled", { timeout: 60_000 });
+    await expect(outcome).toHaveText("needs your answer");
+  });
+
+  await test.step("answering it is the message the agent goes on with, with no continue past it", async () => {
+    await answerCanvasQuestion(page, "Patch");
+    await expect(page.locator(".timeline:visible .message.user").last()).toHaveText(ANSWER, { timeout: 60_000 });
+    await waitForTurnToEnd(page);
+    await expect(page.locator(".timeline:visible .message.agent").last()).toHaveText(`Answered: ${ANSWER}`);
+    await expect(page.locator(".timeline:visible .message.user", { hasText: "Continue where you left off." })).toHaveCount(0);
+  });
 });

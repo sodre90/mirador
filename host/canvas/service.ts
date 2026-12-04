@@ -259,12 +259,14 @@ export class CanvasService {
    * Claude Code can stop waiting on a question's tool call without its canvas server hearing of it: its idle watchdog
    * gives up on the call once the computer wakes from sleep, and the cancel it sends reaches a server instance of another
    * request. The agent was told the call failed, so a question its call ended without an answer to waits for no one.
+   * A call Claude Code ended because Mirador stopped its turn, as for a restart or a switch to another profile, leaves
+   * its question open: the turn rests on it, and the answer takes the turn on as the user's next message.
    */
-  toolCallFinished(conversationId: string, toolCallId: string) {
+  toolCallFinished(conversationId: string, toolCallId: string, { cutShortByStop }: { cutShortByStop: boolean }) {
     const unanswered = this.unansweredToolCalls.get(toolCallId);
     if (unanswered?.conversationId !== conversationId) return;
     this.unansweredToolCalls.delete(toolCallId);
-    this.cancelAsk(unanswered.itemId);
+    if (!cutShortByStop) this.cancelAsk(unanswered.itemId);
   }
 
   private async answerOrWhyNotDuringTurn(item: AskItem, signal: AbortSignal, limitMs: number | null): Promise<GivenAnswer | AnswerWaitGivenUp> {

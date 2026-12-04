@@ -355,6 +355,8 @@ interface TurnInProgress {
   broughtTaskId?: string;
   /** The user stopped the turn before its prompt went out, as while the turn's files are kept. */
   stoppedBeforePrompt?: boolean;
+  /** The host asked the agent to stop the turn, so a tool call that ends from then on was cut short by the stop, not given up on by the agent. */
+  stopRequested?: boolean;
   /** The stop found the turn waiting for its sandbox's folders, so it must not start at all. */
   stoppedWaitingForSandboxFolders?: boolean;
   /** The reply whose chunks last streamed, so the late chunks of a turn a stop cancelled can be recognised. */
@@ -617,7 +619,7 @@ export class ConversationService {
   private restoreCanvas: RestoreCanvas = async () => {};
   private askForm: AskForm = async () => ({ action: "decline" });
   private withdrawQuestions: (conversationId: string) => void = () => {};
-  private toolCallFinished: (conversationId: string, toolCallId: string) => void = () => {};
+  private toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void = () => {};
   private hearReply: HearReply = () => {};
   private pluginTellsItsCaller: (plugin: string) => boolean = () => false;
   private hearActivity: (conversationId: string, activity: PluginActivity) => void = () => {};
@@ -3415,6 +3417,7 @@ export class ConversationService {
       return;
     }
     if (runtime.running && conversation.acpSessionId) {
+      if (runtime.turn) runtime.turn.stopRequested = true;
       await this.awaitRecordedPrompt(conversation, runtime.turn);
       await (runtime.harness ?? this.harnessFor(conversation)).cancel(conversation.acpSessionId);
     }
@@ -3790,6 +3793,8 @@ export class ConversationService {
   private async resumeStoppedTurn(conversationId: string, stoppedSessionId: string | null) {
     const request = unfinishedTurnRequest(this.store.listOutline(conversationId));
     if (!request) return this.letTheTurnRest(conversationId);
+    // Read before the session reopens: an answer given meanwhile closes the question, yet the turn still waited on it.
+    const waitedOnAnswer = turnWaitedOnAnswer({ askMode: this.get(conversationId).askMode, askedAt: this.waitingAskAt(conversationId), turnBeganAt: request.beganAt });
     const runtime = this.runtime(conversationId);
     this.setStatus(conversationId, "starting");
     runtime.holdingQueue = true;
@@ -3801,7 +3806,6 @@ export class ConversationService {
       throw error;
     });
     runtime.holdingQueue = false;
-    const waitedOnAnswer = turnWaitedOnAnswer({ askMode: this.get(conversationId).askMode, askedAt: this.waitingAskAt(conversationId), turnBeganAt: request.beganAt });
     // The agent has the request in its history and only the user's answer is missing: a continue would take the turn
     // on past the question, whose answer would then reach the agent as a message beside an answer it never gave. A
     // session that starts afresh never asked it, so the question goes and the whole request comes back instead.
@@ -4542,7 +4546,7 @@ export class ConversationService {
     if (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness) return;
     const update = notification.update;
     const finishedToolCall = toolCallFinishedBy(update);
-    if (finishedToolCall) this.toolCallFinished(conversationId, finishedToolCall);
+    if (finishedToolCall) this.toolCallFinished(conversationId, finishedToolCall, { cutShortByStop: this.runtimes.get(conversationId)?.turn?.stopRequested === true });
     this.followSubagentTask(conversationId, update);
     const subagentSession = opencodeSubagentSessionOf(update);
     if (subagentSession) this.subagentSessions.record(subagentSession, conversationId);
@@ -4991,8 +4995,11 @@ export class ConversationService {
     this.withdrawQuestions = withdrawQuestions;
   }
 
-  /** The canvas hears each tool call the agent reports finished, and not those a dead agent's turn leaves for Mirador to fail. */
-  hearFinishedToolCallsWith(toolCallFinished: (conversationId: string, toolCallId: string) => void) {
+  /**
+   * The canvas hears each tool call the agent reports finished, and whether the host's stop of its turn cut it short;
+   * not those a dead agent's turn leaves for Mirador to fail.
+   */
+  hearFinishedToolCallsWith(toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void) {
     this.toolCallFinished = toolCallFinished;
   }
 

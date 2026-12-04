@@ -190,7 +190,7 @@ describe("CanvasService", () => {
     const { store, canvas, ask, questionsChanged } = setUp();
     const item = ask();
     const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
-    canvas.toolCallFinished("c1", "toolu_1");
+    canvas.toolCallFinished("c1", "toolu_1", { cutShortByStop: false });
     expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("cancelled");
     expect(questionsChanged).toEqual(["c1", "c1"]);
     await expect(answer).rejects.toThrow("withdrew");
@@ -205,8 +205,21 @@ describe("CanvasService", () => {
     streamClosed.abort(new Error("connection closed"));
     await expect(answer).rejects.toThrow("connection closed");
     expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("waiting");
-    canvas.toolCallFinished("c1", "toolu_1");
+    canvas.toolCallFinished("c1", "toolu_1", { cutShortByStop: false });
     expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("cancelled");
+  });
+
+  test("a tool call the host's stop of its turn cut short leaves the question open for an answer as the next message", async () => {
+    const { store, canvas, nextMessages, ask } = setUp();
+    const item = ask();
+    const turnStopped = new AbortController();
+    const answer = canvas.waitForAnswerDuringTurn(item, turnStopped.signal, null, "toolu_1");
+    turnStopped.abort(new Error("turn cancelled"));
+    await expect(answer).rejects.toThrow("turn cancelled");
+    canvas.toolCallFinished("c1", "toolu_1", { cutShortByStop: true });
+    expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("waiting");
+    canvas.answer(item.id, { label: "Red" });
+    expect(nextMessages).toEqual(['My answer to your question "Color?": Red']);
   });
 
   test("a tool call that ends after it gave the answer leaves the question answered", async () => {
@@ -215,7 +228,7 @@ describe("CanvasService", () => {
     const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
     canvas.answer(item.id, { label: "Blue" });
     expect(await answer).toEqual({ label: "Blue" });
-    canvas.toolCallFinished("c1", "toolu_1");
+    canvas.toolCallFinished("c1", "toolu_1", { cutShortByStop: false });
     expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("answered");
   });
 
@@ -225,7 +238,7 @@ describe("CanvasService", () => {
     const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
     canvas.turnEnded("c1");
     expect(await answer).toBe("turn-ended");
-    canvas.toolCallFinished("c1", "toolu_1");
+    canvas.toolCallFinished("c1", "toolu_1", { cutShortByStop: false });
     expect(asAsk(store.findCanvasItem(item.id))?.status).toBe("waiting");
     canvas.answer(item.id, { label: "Red" });
     expect(nextMessages).toEqual(['My answer to your question "Color?": Red']);
@@ -235,7 +248,7 @@ describe("CanvasService", () => {
     const { canvas, ask } = setUp();
     const item = ask();
     const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal, null, "toolu_1");
-    canvas.toolCallFinished("c2", "toolu_1");
+    canvas.toolCallFinished("c2", "toolu_1", { cutShortByStop: false });
     canvas.answer(item.id, { label: "Blue" });
     expect(await answer).toEqual({ label: "Blue" });
   });
