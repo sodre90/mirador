@@ -2997,7 +2997,6 @@ export function startServer(services: HostServices) {
         apps.revokeRoomMedia(message.roomId);
         return rooms.setPermissions(message.roomId, message.permissions);
       case "room.set-person-role":
-        if (store.browserReadersIn(message.roomId).includes(message.personId)) throw new HostProblemError({ code: "room-reader-in-browser" });
         rooms.setPersonRole(message.roomId, message.personId, message.role);
         apps.revokeRoomMedia(message.roomId, message.personId);
         roomPeopleChanged(message.roomId);

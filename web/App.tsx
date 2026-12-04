@@ -9,7 +9,7 @@ import { turnTitle, turnsFrom, undoableTurns, type Turn } from "../shared/revert
 import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shared/sidebar-order.ts";
 import { countWaiting, roomsWaitingFor } from "../shared/waiting.ts";
 import { isMuted } from "../shared/room-reading.ts";
-import { roomOpenApps } from "../shared/rooms.ts";
+import { peopleReadingInBrowsers, roomOpenApps } from "../shared/rooms.ts";
 import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
 import { bringsHiddenCanvasBack, latestCanvasNews, newerNews, type CanvasNews } from "./canvas-news.ts";
 import { ChatPanel } from "./Chat.tsx";
@@ -1316,6 +1316,7 @@ export function App() {
           workspaces={state.workspaces}
           profiles={state.profiles}
           people={state.people}
+          readingInBrowsers={peopleReadingInBrowsers(state.rooms)}
           ownerId={state.ownerId}
           invites={state.roomInvites}
           joiners={state.roomJoiners.filter(({ roomId }) => roomId === settingsRoom.id)}

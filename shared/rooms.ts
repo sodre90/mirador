@@ -111,9 +111,13 @@ export interface RoomPerson {
   role: RoomRole;
   /** The name they presented when an invite let them in, which read as one already in the room, so they came in without one; for the owner's eyes. */
   nameClash?: string;
-  /** They read the share in a browser, without Mirador, so a room it becomes leaves them out. */
+  /** They read the share in a browser, without Mirador: that share alone, or the room it became, and only reading. */
   inBrowser?: true;
 }
+
+/** The people let in to read a share in a browser, whom no other room takes in. */
+export const peopleReadingInBrowsers = (rooms: { people: RoomPerson[] }[]): ReadonlySet<string> =>
+  new Set(rooms.flatMap(({ people }) => people.flatMap(({ personId, inBrowser }) => (inBrowser ? [personId] : []))));
 
 /** How many people one room invite lets in at most, the owner's choice as they make it. */
 export const ROOM_INVITE_SEATS = [1, 5, 10, 25] as const;

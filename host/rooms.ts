@@ -965,12 +965,14 @@ export class RoomService implements RoomRules, TurnListener {
   /**
    * Lets the person into the room with the role, unless their name reads as one already there, or gives them that role
    * there, from their next message on; made a guest, they ask the agents nothing, so their tasks still waiting are declined.
-   * Who approves follows their role, so what waits in the room is told again.
+   * Who approves follows their role, so what waits in the room is told again. One reading in a browser reads only what
+   * they were let in to, as they are.
    */
   setPersonRole(roomId: string, personId: string, role: RoomRole) {
     const room = this.existingRoom(roomId);
     if (!isRoomRole(role)) throw new Error(`There is no room role "${role}".`);
     if (personId === this.store.ownerId() || !this.store.listPeople().some(({ id }) => id === personId)) throw new HostProblemError({ code: "room-person-unknown" });
+    if (this.store.readsInABrowser(personId)) throw new HostProblemError({ code: "room-reader-in-browser" });
     const comingIn = !room.people.some((person) => person.personId === personId);
     if (comingIn && this.nameTakenIn(room, personId)) throw new HostProblemError({ code: "room-person-name-taken" });
     this.store.setRoomPersonRole(roomId, personId, role);

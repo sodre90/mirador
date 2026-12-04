@@ -14,7 +14,7 @@ import { HostProblemError } from "../shared/host-problems.ts";
 import type { AskItem, CanvasItem, Conversation, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
-import type { Room } from "../shared/rooms.ts";
+import { peopleReadingInBrowsers, type Room } from "../shared/rooms.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
 import { isShareRoom, sharedConversationStandIn, type ShareVisibility } from "../shared/shares.ts";
 
@@ -245,19 +245,36 @@ describe("sharing a conversation", () => {
   const notifications = { notify: () => {}, roomTaskHeld: () => {} };
   const roomsOn = (store: Store) => new RoomService(store, new Hub(), sessions, notifications, mkdtempSync(join(tmpdir(), "share-")));
 
-  test("reads on as a guest in the room the share became, marked so for everyone in it, and may open the conversation it began as", () => {
-    const { store, view, reader } = aShare();
+  function letBeaReadInABrowser(store: Store) {
     store.insertPerson({ id: "bea", name: "Bea", color: null });
     store.insertDevice({ id: "beas-browser", name: "Bea", personId: "bea", joinedAt: 1, lastSeenAt: 1 }, "hash");
     store.setRoomPersonRole(SHARE, "bea", "guest");
     store.addBrowserReader(SHARE, "reader-key", "bea", "beas-browser");
-    const startedFrom = shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing());
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: { reader: "member", bea: "guest" } }, startedFrom);
+  }
+
+  const turnIntoARoom = (rooms: RoomService) =>
+    rooms.convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: { reader: "member", bea: "guest" } }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing()));
+
+  test("reads on as a guest in the room the share became, marked so for everyone in it, and may open the conversation it began as", () => {
+    const { store, view, reader } = aShare();
+    letBeaReadInABrowser(store);
+    turnIntoARoom(roomsOn(store));
     const beas = socketData("page", { deviceId: "beas-browser", personId: "bea", isOwner: false });
     const roomFor = (socket: typeof reader) => view({ type: "room.upserted", room: store.findRoom(SHARE)! }, socket).find((message) => message.type === "room.upserted");
     expect(roomFor(reader)).toMatchObject({ room: { people: [{ personId: "reader", role: "member" }, { personId: "bea", role: "guest", inBrowser: true }] } });
     expect(roomFor(beas)).toMatchObject({ room: { startedFrom: { title: "Fix app.ts" } } });
     expect(store.browserReadersIn(SHARE)).toEqual(["bea"]);
+  });
+
+  test("takes one let in to read it in a browser into no other room, nor changes their role in the room it became", () => {
+    const { store } = aShare();
+    letBeaReadInABrowser(store);
+    const rooms = roomsOn(store);
+    turnIntoARoom(rooms);
+    const elsewhere = rooms.create("Elsewhere", "w1", [], "ask-everything");
+    expect([SHARE, elsewhere.id].map((roomId) => refusal(() => rooms.setPersonRole(roomId, "bea", "member")))).toEqual(["room-reader-in-browser", "room-reader-in-browser"]);
+    expect(refusal(() => rooms.setPersonRole(elsewhere.id, "reader", "member"))).toBe("admitted");
+    expect(peopleReadingInBrowsers(store.listRooms())).toEqual(new Set(["bea"]));
   });
 
   test("makes a room with no agents that shares it, and sharing it again changes that room", () => {

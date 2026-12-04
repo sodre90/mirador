@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, nameOwnProfile, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, createRoom, nameOwnProfile, openRoomSettings, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, reached at its own port as its public address, where browsers read its shares. */
@@ -193,6 +193,15 @@ test("a browser let in reads on in the room the share becomes, read only and lis
   await expect(reader.locator(".shared-conversation .message.agent")).toHaveText(["Hello, room."]);
   const roomTimeline = reader.locator(".room-timeline");
 
+  await test.step("no other room of the owner's offers to add the browser's reader, who reads only what they were let in to", async () => {
+    await createRoom(page, "Elsewhere", []);
+    const settings = await openRoomSettings(page, "Elsewhere", "People");
+    await expect(settings.getByRole("list", { name: "People" })).toBeVisible();
+    await expect(settings.locator(".room-add-person option", { hasText: "Cleo" })).toHaveCount(0);
+    await settings.getByRole("button", { name: "Close" }).click();
+    await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, room." }).click();
+  });
+
   await test.step("the owner turns the share into a room, and the browser reads on in it, read only, with nothing to write, react or reply with", async () => {
     await sharedBadge(page).click();
     await shareDialog(page).getByRole("button", { name: "Turn into a room…" }).click();
@@ -217,7 +226,7 @@ test("a browser let in reads on in the room the share becomes, read only and lis
   });
 
   await test.step("the room lists the browser's reader as reading in a browser, whose role the owner can't change", async () => {
-    await page.locator(".room-header .room-here-count").click();
+    await page.locator(".room-header:visible .room-here-count").click();
     const listed = page.getByRole("dialog", { name: "People in the room" }).getByRole("list", { name: "People" }).getByRole("listitem").filter({ hasText: "Cleo" });
     await expect(listed).toContainText("in a browser");
     await expect(listed.getByRole("combobox")).toHaveCount(0);

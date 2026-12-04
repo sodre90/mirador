@@ -54,7 +54,7 @@ export const problems = {
     "room-approval-not-yours": "Only the room's owner and its approvers can answer its agents' requests.",
     "only-the-owner": "Only the machine's owner can do that.",
     "room-guests-only-write": "A guest of the room writes in it, but tags no agent and follows up in no thread.",
-    "room-reader-in-browser": "Someone reading in a browser only reads: their role in the room stays as it is.",
+    "room-reader-in-browser": "Someone reading in a browser only reads what they were let in to: they join no other room, and their role stays as it is.",
     "room-person-unknown": "That person is not known on this machine, or is its owner, who is in every room.",
     "person-name-taken": "That name is taken: the owner, an agent or another person here goes by it, or Mirador says it in a name's place. Choose another.",
     "person-name-reorders": "That name holds characters that show its letters in another order than they are written. Choose another.",

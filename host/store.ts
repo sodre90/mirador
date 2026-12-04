@@ -1958,6 +1958,10 @@ export class Store {
     return new Set((this.db.query("SELECT device_id FROM browser_readers").all() as { device_id: string }[]).map(({ device_id }) => device_id));
   }
 
+  readsInABrowser(personId: string): boolean {
+    return this.db.query("SELECT 1 FROM browser_readers WHERE person_id = ?").get(personId) !== null;
+  }
+
   browserReadersIn(roomId: string): string[] {
     return (this.db.query("SELECT person_id FROM browser_readers WHERE room_id = ?").all(roomId) as { person_id: string }[]).map(({ person_id }) => person_id);
   }

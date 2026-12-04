@@ -296,13 +296,29 @@ export function RemovePerson({ roomId, personId, name }: { roomId: string; perso
 }
 
 /** Who is in the room and as what, who waits at its door, whether their tasks start unasked, the invites still waiting, and inviting someone. */
-function PeopleTab({ room, people, ownerId, invites, joiners, onInvite }: { room: Room; people: Person[]; ownerId: string | null; invites: RoomInvite[]; joiners: RoomJoiner[]; onInvite: () => void }) {
+function PeopleTab({
+  room,
+  people,
+  readingInBrowsers,
+  ownerId,
+  invites,
+  joiners,
+  onInvite,
+}: {
+  room: Room;
+  people: Person[];
+  readingInBrowsers: ReadonlySet<string>;
+  ownerId: string | null;
+  invites: RoomInvite[];
+  joiners: RoomJoiner[];
+  onInvite: () => void;
+}) {
   const waiting = useUnexpired(invites.filter(({ roomId }) => roomId === room.id));
   const nameOf = (personId: string) => personGoesBy(people.find(({ id }) => id === personId), words.nameless);
   const inRoom = new Set([...room.people, ...joiners].map(({ personId }) => personId));
   const [peoplesTasksWait, setPeoplesTasksWait] = useSentChoice(room.peoplesTasksWait, (wait) => connection.send({ type: "room.set-peoples-tasks-wait", roomId: room.id, wait }));
   const [agentsReadGuests, setAgentsReadGuests] = useSentChoice(room.agentsReadGuests, (read) => connection.send({ type: "room.set-agents-read-guests", roomId: room.id, read }));
-  const letInBefore = people.filter(({ id }) => id !== ownerId && !inRoom.has(id));
+  const letInBefore = people.filter(({ id }) => id !== ownerId && !inRoom.has(id) && !readingInBrowsers.has(id));
   const setRole = (personId: string, role: RoomRole) => connection.send({ type: "room.set-person-role", roomId: room.id, personId, role });
   return (
     <>
@@ -548,6 +564,7 @@ export function RoomSettingsDialog({
   workspaces,
   profiles,
   people,
+  readingInBrowsers,
   ownerId,
   invites,
   joiners,
@@ -567,6 +584,8 @@ export function RoomSettingsDialog({
   workspaces: Workspace[];
   profiles: ShownProfile[];
   people: Person[];
+  /** The people let in to read a share in a browser, whom this room can't take in. */
+  readingInBrowsers: ReadonlySet<string>;
   ownerId: string | null;
   invites: RoomInvite[];
   /** Who waits at the room's door. */
@@ -608,7 +627,7 @@ export function RoomSettingsDialog({
       : undefined;
   const pages: Record<RoomSettingsTab, () => ReactNode> = {
     general: () => <GeneralTab room={room} workspaces={workspaces} onDeleted={onClose} />,
-    people: () => <PeopleTab room={room} people={people} ownerId={ownerId} invites={invites} joiners={joiners} onInvite={onInvite} />,
+    people: () => <PeopleTab room={room} people={people} readingInBrowsers={readingInBrowsers} ownerId={ownerId} invites={invites} joiners={joiners} onInvite={onInvite} />,
     agents: () => <AgentsTab room={room} profiles={profiles} people={people} roomConversations={roomConversations} openedId={openedAgentId} onOpen={setOpenedAgentId} />,
     plugins: () => <RoomPluginsTab room={room} profiles={profiles} roomConversations={roomConversations} installedApps={installedApps} roomTabs={roomTabs} />,
     permissions: () => <PermissionsTab room={room} onOpenSandbox={() => choosePage("sandbox")} />,
