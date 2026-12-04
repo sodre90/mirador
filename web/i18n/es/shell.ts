@@ -364,8 +364,8 @@ export const shell: Messages["shell"] = {
       dictate:
         "Dictar en el cuadro de mensaje: toca para empezar y se detiene cuando haces una pausa o tocas de nuevo; o mantén pulsado mientras hablas. Esc cancela (se activa en Configuración → Voz)",
       focus: "Enfocar el cuadro de mensaje / el lienzo / la terminal (no mientras editas texto)",
-      zoom: "Aumentar / reducir el texto (en una terminal, cambia el tamaño de su fuente)",
-      resetZoom: "Restablecer el tamaño del texto al 100 % (en una terminal, a 12 px)",
+      zoom: "Aumentar / reducir el texto (en una terminal, cambia el tamaño de su fuente; en el lienzo, solo el texto del lienzo)",
+      resetZoom: "Restablecer el tamaño del texto al 100 % (en una terminal, a 12 px; en una página del lienzo con tamaño propio, al de la aplicación)",
       reload: "Recargar la página, con el código de la interfaz tal como está ahora",
       restartHost:
         "Reiniciar el host para ejecutar su código tal como está ahora; los agentes que trabajan se detienen y luego continúan donde se quedaron",

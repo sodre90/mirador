@@ -261,7 +261,7 @@ function machineLoad() {
 /** One of the pictures in a choice of Settings, e.g. Light under Theme. */
 export async function chooseInSettings(page: Page, label: string, option: string) {
   const settings = await openSettings(page);
-  await settings.getByRole("radiogroup", { name: label }).getByRole("radio", { name: option }).click();
+  await settings.getByRole("radiogroup", { name: label, exact: true }).getByRole("radio", { name: option }).click();
   await settings.getByRole("button", { name: "Close" }).click();
 }
 

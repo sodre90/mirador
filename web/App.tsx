@@ -68,9 +68,8 @@ import { AskToRevert, RevertDialog } from "./Revert.tsx";
 import { ForkDialog } from "./ForkDialog.tsx";
 import { SessionsDialog } from "./Sessions.tsx";
 import { SettingsDialog } from "./Settings.tsx";
-import { findsInCanvasPage, shortcutKeys, typingStateOf, type ShortcutCommand } from "./shortcuts.ts";
-import { setFontScale, stepFontScale } from "./font-scale.ts";
-import { resetTerminalFontSize, stepTerminalFontSize } from "./terminal-settings.ts";
+import { findsInCanvasPage, shortcutKeys, type ShortcutCommand } from "./shortcuts.ts";
+import { resetTextSize, stepTextSize } from "./text-size.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
 import { Splitter } from "./Splitter.tsx";
@@ -812,11 +811,11 @@ export function App() {
         case "find":
           return findsInCanvasPage(fromCanvas, canvasPageHasFocus()) ? findInCanvasPage() : findInOpenConversation();
         case "bigger-font":
-          return setFontScale(stepFontScale(1));
+          return stepTextSize(1);
         case "smaller-font":
-          return setFontScale(stepFontScale(-1));
+          return stepTextSize(-1);
         case "reset-font":
-          return setFontScale("100");
+          return resetTextSize();
       }
       return;
     }
@@ -873,11 +872,11 @@ export function App() {
         return requestAnimationFrame(() => focusPane(pane));
       }
       case "bigger-font":
-        return typingStateOf(document.activeElement) === "terminal" ? stepTerminalFontSize(1) : setFontScale(stepFontScale(1));
+        return stepTextSize(1);
       case "smaller-font":
-        return typingStateOf(document.activeElement) === "terminal" ? stepTerminalFontSize(-1) : setFontScale(stepFontScale(-1));
+        return stepTextSize(-1);
       case "reset-font":
-        return typingStateOf(document.activeElement) === "terminal" ? resetTerminalFontSize() : setFontScale("100");
+        return resetTextSize();
     }
   });
 

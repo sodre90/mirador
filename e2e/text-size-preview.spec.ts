@@ -16,7 +16,7 @@ test("each Text size preview shows chat text at the size that step gives it, who
   await startConversation(page);
   await sendMessage(page, "How big is this text?");
   const chatTextSize = () => page.locator(".message.user").first().evaluate((message) => parseFloat(getComputedStyle(message).fontSize));
-  const choice = (await openSettings(page, "Appearance")).getByRole("radiogroup", { name: "Text size" });
+  const choice = (await openSettings(page, "Appearance")).getByRole("radiogroup", { name: "Text size", exact: true });
   for (const step of ["50%", "70%", "100%", "140%", "200%"]) {
     const option = choice.getByRole("radio", { name: step });
     await option.click();

@@ -16,7 +16,7 @@ import { settledEditNote, type EditRequest } from "./edit-approval.ts";
 import { ChangesView } from "./Changes.tsx";
 import { ChecklistView, currentTabItem, isTabItem, tabCount, useFlashOnAgentEdit } from "./Checklist.tsx";
 import { EditApproval } from "./EditApproval.tsx";
-import { FONT_SCALES, useFontScale } from "./font-scale.ts";
+import { FONT_SCALES, useEffectiveCanvasScale } from "./font-scale.ts";
 import { FRAME_BORDERS, fittedStyles, type ContentSize } from "./frame-fit.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
@@ -172,8 +172,8 @@ export function CanvasFrame({
   const frame = frameRef ?? ownFrame;
   const box = useRef<HTMLDivElement>(null);
   const roomWidth = useElementWidth(box);
-  const [fontScale] = useFontScale();
-  const zoom = followsTextSize ? FONT_SCALES[fontScale] : 1;
+  const canvasScale = useEffectiveCanvasScale();
+  const zoom = followsTextSize ? FONT_SCALES[canvasScale] : 1;
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const [errors, setErrors] = useState<string[]>([]);
@@ -272,7 +272,7 @@ export function CanvasFrame({
 
   const fitted = fitsContent ? fittedStyles(contentSize, roomWidth) : {};
   return (
-    <div ref={box} className={`canvas-frame ${className ?? ""}`} style={fitted.box}>
+    <div ref={box} className={`canvas-frame ${className ?? ""}`} style={fitted.box} data-follows-text-size={followsTextSize ? "" : undefined}>
       <iframe
         key={document}
         ref={frame}

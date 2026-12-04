@@ -41,3 +41,36 @@ export function useFontScale() {
   const scale = fontScaleChoice.use();
   return [scale, setFontScale] as const;
 }
+
+/** The canvas's own text size: the app's, until the user sets the canvas apart from it. */
+export type CanvasScale = "app" | FontScale;
+
+export const canvasScales: CanvasScale[] = ["app", ...fontScales];
+
+const canvasScaleChoice = storedChoice<CanvasScale>("mirador-canvas-scale", canvasScales, "app");
+
+export const effectiveCanvasScale = (canvas: CanvasScale, app: FontScale): FontScale => (canvas === "app" ? app : canvas);
+
+/** One step from the size the canvas shows now; a step that lands on the app's size follows the app's again. */
+export function stepCanvasScale(direction: 1 | -1): CanvasScale {
+  return steppedCanvasScale(canvasScaleChoice.get(), fontScaleChoice.get(), direction);
+}
+
+export function steppedCanvasScale(canvas: CanvasScale, app: FontScale, direction: 1 | -1): CanvasScale {
+  const stepped = steppedFontScale(effectiveCanvasScale(canvas, app), direction);
+  return stepped === app ? "app" : stepped;
+}
+
+export const setCanvasScale = (scale: CanvasScale) => canvasScaleChoice.set(scale);
+
+export const currentCanvasScale = () => canvasScaleChoice.get();
+
+export function useCanvasScale() {
+  const scale = canvasScaleChoice.use();
+  return [scale, setCanvasScale] as const;
+}
+
+/** The size canvas pages show at, following both choices. */
+export function useEffectiveCanvasScale(): FontScale {
+  return effectiveCanvasScale(canvasScaleChoice.use(), fontScaleChoice.use());
+}
