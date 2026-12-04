@@ -65,7 +65,9 @@ export function RoomsOnlyApp({
 }) {
   const [sidebarWidth] = useSidebarWidth();
   const inTheirMirador = shownInAnotherMirador();
-  const sidebarHidden = inTheirMirador || sidebarHiddenHere;
+  const readsOneShareInABrowser = readsAShare && state.rooms.length <= 1;
+  const sidebarLeftOut = inTheirMirador || readsOneShareInABrowser;
+  const sidebarHidden = sidebarLeftOut || sidebarHiddenHere;
   const [ownProfileOpen, setOwnProfileOpen] = useState(false);
   const [itemToShow, setItemToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const [voteToShow, setVoteToShow] = useState<{ roomId: string; itemId: string } | null>(null);
@@ -97,7 +99,7 @@ export function RoomsOnlyApp({
     setMessageToShow({ roomId, messageId });
   };
   const layoutToggles = {
-    sidebar: inTheirMirador ? null : { visible: !sidebarHidden, toggle: () => setSidebarHidden((wasHidden) => !wasHidden) },
+    sidebar: sidebarLeftOut ? null : { visible: !sidebarHidden, toggle: () => setSidebarHidden((wasHidden) => !wasHidden) },
     canvas: { visible: inView(layout, "canvas"), toggle: toggleCanvas, disabled: room === null || room.sharesPage !== undefined },
     terminal: { visible: false, toggle: () => {}, disabled: true },
   };

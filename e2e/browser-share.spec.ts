@@ -105,12 +105,14 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(prompt).toHaveCount(0);
   });
 
-  await test.step("asked again, the owner types the number it shows, and the browser reads the conversation, read only", async () => {
+  await test.step("asked again, the owner types the number it shows, and the browser reads the conversation, read only, across the whole window with no sidebar", async () => {
     await reader.getByRole("button", { name: "Try again" }).click();
     const number = await askToRead(reader, "Bea");
     await prompt.getByLabel("Number").fill(number);
     await prompt.getByRole("button", { name: "Let in" }).click();
     await expect(prompt).toHaveCount(0);
+    await expect(reader.locator(".sidebar")).toHaveCount(0);
+    await expect(reader.locator(".toggle-sidebar")).toHaveCount(0);
     await expect(shared.locator(".message.agent")).toHaveText(["Hello, browser."]);
     await expect(shared.getByText("Read only")).toBeVisible();
     await expect(shared.locator("textarea, [contenteditable]")).toHaveCount(0);
