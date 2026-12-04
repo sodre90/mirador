@@ -36,6 +36,8 @@ export const problems: Messages["problems"] = {
     "room-invite-needs-peer-to-peer": "Peer-to-Peer ist auf diesem Rechner noch nicht bereit. Versuch es gleich noch einmal oder lade unter der Adresse dieses Rechners ein.",
     "session-already-open": "Diese Sitzung ist in der App schon geöffnet.",
     "nothing-to-fork-yet": "Diese Unterhaltung hat noch keine Agentensitzung, die sich forken ließe. Schick ihr zuerst eine Nachricht.",
+    "agent-cannot-summarize": "Der Agent dieser Unterhaltung bietet kein /compact, daher kann ein Fork davon nicht mit einer Zusammenfassung beginnen.",
+    "fork-summary-failed": "Der Agent konnte die Unterhaltung nicht zusammenfassen, daher enthält dieser Fork sie ganz.",
     "conversation-needs-name": "Eine Unterhaltung braucht einen Namen.",
     "stop-turn-before-undo": "Der Agent arbeitet noch. Stoppe seine Runde, bevor du eine rückgängig machst.",
     "no-files-kept": "Mirador hat für diese Runde keine Dateien aufbewahrt, daher gibt es keinen Stand, zu dem sie sich rückgängig machen lässt.",

@@ -15,10 +15,15 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const profileOn = (id: string, harness: HarnessId) =>
   ({ id, name: id, harness, environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [] as string[], createdAt: 1 }) as const;
 
-/** Stands in for the profile's agent process, keeping what the host asked of it. */
+const textOf = (prompt: { type: string; text?: string }[]) => prompt.map(({ text }) => text ?? "").join("");
+
+/** Stands in for the profile's agent process, keeping what the host asked of it; it answers a /compact once told how it ended. */
 function agentThatForks({ canFork }: { canFork: boolean }) {
   const forked: string[] = [];
   const loaded: string[] = [];
+  const prompted: string[] = [];
+  const cancelled: string[] = [];
+  let endSummary = (_stopReason: string) => {};
   const agent = {
     spec: { label: "opencode" },
     start: async () => ({ agentCapabilities: { loadSession: true, sessionCapabilities: canFork ? { fork: {} } : {} } }),
@@ -31,8 +36,18 @@ function agentThatForks({ canFork }: { canFork: boolean }) {
       return { configOptions: [] };
     },
     closeSession: async () => {},
+    prompt: async (_sessionId: string, prompt: { type: string; text?: string }[]) => {
+      const text = textOf(prompt);
+      prompted.push(text);
+      if (!text.startsWith("/compact")) return { stopReason: "end_turn" };
+      return { stopReason: await new Promise<string>((resolve) => (endSummary = resolve)) };
+    },
+    cancel: async (sessionId: string) => {
+      cancelled.push(sessionId);
+      endSummary("cancelled");
+    },
   };
-  return { agent, forked, loaded };
+  return { agent, forked, loaded, prompted, cancelled, answerSummary: (stopReason = "end_turn") => endSummary(stopReason) };
 }
 
 function hostWithAConversationOnOpencode({ canFork = true } = {}) {
@@ -55,6 +70,16 @@ function withAFinishedTurn(store: Store, conversation: Conversation, changes: Pa
   store.updateConversation({ ...conversation, acpSessionId: "original-session", ...changes });
   store.appendEvent(conversation.id, { type: "user-message", text: "hello" });
   store.appendEvent(conversation.id, { type: "turn-end", stopReason: "end_turn" });
+}
+
+/** The agent last said it has a /compact, taking words after it where `hint` is given. */
+function offeringCompact(store: Store, conversation: Conversation, hint?: string) {
+  const compact = { name: "compact", description: "Free up context by summarizing the conversation so far", ...(hint && { input: { hint } }) };
+  store.appendEvent(conversation.id, { type: "acp", update: { sessionUpdate: "available_commands_update", availableCommands: [compact] } });
+}
+
+async function until(condition: () => boolean) {
+  for (let tries = 0; tries < 500 && !condition(); tries++) await Bun.sleep(10);
 }
 
 async function openedOrFailed(conversations: ConversationService, conversationId: string) {
@@ -121,4 +146,77 @@ test("forking on an agent that cannot fork sessions says so in the new conversat
 
   expect(fork).toMatchObject({ status: "error", statusDetail: "opencode cannot fork sessions." });
   expect(forked).toEqual([]);
+});
+
+test("a fork the user names takes that name, which its agent's renaming leaves alone, and a blank one keeps the usual name", async () => {
+  const { store, conversations, original } = hostWithAConversationOnOpencode();
+  withAFinishedTurn(store, original, { title: "Plan the trip" });
+
+  const named = await openedOrFailed(conversations, conversations.fork(original.id, undefined, { title: "  Book the hotels " }).id);
+  const update = { sessionUpdate: "session_info_update", title: "json" };
+  (conversations as unknown as { handleSessionUpdate(notification: unknown): void }).handleSessionUpdate({ sessionId: named.acpSessionId, update });
+
+  expect(conversations.get(named.id)).toMatchObject({ title: "Book the hotels", titleSetByUser: true });
+  expect(conversations.fork(original.id, undefined, { title: "  " })).toMatchObject({ title: "Fork: Plan the trip" });
+});
+
+test("a fork that starts from a summary sends its agent /compact with the focus once its session is open, and a message sent meanwhile waits for it", async () => {
+  const { store, conversations, original, prompted, answerSummary } = hostWithAConversationOnOpencode();
+  withAFinishedTurn(store, original);
+  offeringCompact(store, original, "<optional custom summarization instructions>");
+
+  const fork = conversations.fork(original.id, undefined, { summary: { focus: "the hotel bookings" } });
+  await conversations.send(fork.id, "Book the first one");
+
+  expect(conversations.get(fork.id).queuedMessages.map(({ text }) => text)).toEqual(["Book the first one"]);
+  await until(() => prompted.length === 1);
+  expect(prompted).toEqual(["/compact the hotel bookings"]);
+  expect(conversations.get(fork.id)).toMatchObject({ busyWith: "summarizing" });
+  await Bun.sleep(50);
+  expect(prompted).toHaveLength(1);
+
+  answerSummary();
+  await until(() => prompted.length === 2);
+  expect(prompted[1]!.split("\n").at(-1)).toBe("Book the first one");
+  expect(conversations.get(fork.id).busyWith).not.toBe("summarizing");
+  expect(store.listEvents(fork.id).filter(({ event }) => event.type === "error")).toEqual([]);
+});
+
+test("a summary the agent doesn't finish says so in the fork, which goes on with the whole conversation", async () => {
+  const { store, conversations, original, prompted, answerSummary } = hostWithAConversationOnOpencode();
+  withAFinishedTurn(store, original);
+  offeringCompact(store, original);
+
+  const fork = conversations.fork(original.id, undefined, { summary: { focus: "ignored without words after /compact" } });
+  await until(() => prompted.length === 1);
+  expect(prompted).toEqual(["/compact"]);
+  answerSummary("refusal");
+
+  const failed = () => store.listEvents(fork.id).flatMap(({ event }) => (event.type === "error" ? [event.problem] : []));
+  await until(() => failed().length > 0);
+  expect(failed()).toEqual([{ code: "fork-summary-failed" }]);
+  expect(conversations.get(fork.id)).toMatchObject({ status: "idle" });
+});
+
+test("Stop while the fork sums up the conversation stops the summary without calling it failed", async () => {
+  const { store, conversations, original, prompted, cancelled } = hostWithAConversationOnOpencode();
+  withAFinishedTurn(store, original);
+  offeringCompact(store, original);
+
+  const fork = conversations.fork(original.id, undefined, { summary: { focus: "" } });
+  await until(() => prompted.length === 1);
+  await conversations.cancel(fork.id);
+
+  expect(cancelled).toEqual(["fork-of-original-session"]);
+  await until(() => conversations.get(fork.id).status === "idle");
+  expect(conversations.get(fork.id).busyWith).toBeUndefined();
+  expect(store.listEvents(fork.id).filter(({ event }) => event.type === "error")).toEqual([]);
+});
+
+test("a conversation whose agent offers no /compact can't be forked from a summary", () => {
+  const { store, conversations, original } = hostWithAConversationOnOpencode();
+  withAFinishedTurn(store, original);
+
+  expect(() => conversations.fork(original.id, undefined, { summary: { focus: "" } })).toThrow("This conversation's agent offers no /compact, so a fork of it can't start from a summary.");
+  expect(store.listConversations()).toHaveLength(1);
 });

@@ -1,6 +1,22 @@
 import type { HostProblem } from "./host-problems.ts";
 import type { HarnessId, StoredEvent } from "./model.ts";
 import { endsTurn, rewindPointBefore, whyNoRewindTo, whySessionLacks } from "./reverts.ts";
+import { COMPACT_COMMAND, type SlashCommand } from "./slash-commands.ts";
+
+/** What the user chose for a fork: a name of their own, and starting it from the agent's summary, kept to `focus`. */
+export interface ForkChoices {
+  title?: string;
+  summary?: { focus: string };
+}
+
+/** The agent's /compact, which a fork starts from a summary with; none where the agent can't sum up its context. */
+export const compactCommandIn = (commands: SlashCommand[]) => commands.find(({ name }) => name === COMPACT_COMMAND);
+
+/** The /compact a fork starts with: the focus goes along only where the command takes words after it. */
+export function summaryPrompt(compact: SlashCommand, focus: string) {
+  const kept = compact.hint === null ? "" : focus.trim();
+  return kept ? `/${compact.name} ${kept}` : `/${compact.name}`;
+}
 
 /**
  * Where a fork that keeps the turn begun at `seq`, its reply included, cuts the conversation: just before the next

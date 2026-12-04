@@ -2467,7 +2467,7 @@ export function startServer(services: HostServices) {
         await conversations.adopt(message.workspaceId, message.launch, message.session, message.mode);
         return;
       case "conversation.fork":
-        conversations.fork(message.conversationId, message.throughTurnSeq);
+        conversations.fork(message.conversationId, message.throughTurnSeq, { title: message.title, summary: message.summary });
         return;
       case "conversation.check-fork":
         return reply({ type: "conversation.fork-checked", requestId: message.requestId, forkable: conversations.canFork(message.conversationId) });

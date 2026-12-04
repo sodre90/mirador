@@ -737,6 +737,7 @@ export type BusyWith =
   | "reloading-agent"
   | "going-back"
   | "loading-history"
+  | "summarizing"
   | "reading-terminal-turns"
   | "making-worktree"
   | "setting-up-worktree"
@@ -750,6 +751,7 @@ export const busyTexts: Record<BusyWith, string> = {
   "reloading-agent": "Reloading the agent…",
   "going-back": "Going back…",
   "loading-history": "Loading the session's history…",
+  summarizing: "Summarizing the conversation, so the fork starts small…",
   "reading-terminal-turns": "Reading the turns taken in the terminal…",
   "making-worktree": "Making the worktree…",
   "setting-up-worktree": "Setting up the worktree…",

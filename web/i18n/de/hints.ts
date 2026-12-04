@@ -184,6 +184,9 @@ export const hints: Messages["hints"] = {
   find: "Sucht Text überall in dieser Unterhaltung: in früheren Einträgen, die noch nicht geladen sind, und in eingeklappten Karten, die sich dort aufklappen, wo er gefunden wird.",
   fork: "Kopiert diese Unterhaltung in eine neue mit demselben Profil und lässt diese, wie sie ist. Eine Runde, die hier läuft, geht weiter; die Kopie enthält, was der Agent bisher davon gespeichert hat. Möglich, sobald der Agent hier an einer Nachricht gearbeitet hat.",
   forkThroughTurn: "Kopiert diese Unterhaltung bis zu dieser Runde samt Antwort in eine neue mit demselben Profil, mit dem, was der Canvas bis dahin zeigte, und lässt diese, wie sie ist. Die Kopie arbeitet mit denselben Dateien, so wie sie jetzt sind.",
+  forkFromSummary:
+    "Der Agent des Forks fasst die Unterhaltung zuerst mit /compact zusammen, sodass der Fork klein beginnt und jede Nachricht weniger kostet. Forke direkt nach der letzten Runde des Originals, solange sein Prompt-Cache warm ist, dann kostet die Zusammenfassung wenig.",
+  forkCannotSummarize: "Dieser Agent bietet kein /compact, daher kann er einen Fork nicht mit einer Zusammenfassung beginnen.",
   findOlder: "Vorheriger Treffer, weiter oben (Enter)",
   findNewer: "Nächster Treffer, weiter unten (Shift+Enter)",
   findMatchCase: "Groß-/Kleinschreibung beachten: Groß- und Kleinbuchstaben gelten als verschieden.",

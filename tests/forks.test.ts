@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { forkCutThrough, forkPointThrough, forkTitle, shownSessionTitle, withoutForkMarks } from "../shared/forks.ts";
+import { compactCommandIn, forkCutThrough, forkPointThrough, forkTitle, shownSessionTitle, summaryPrompt, withoutForkMarks } from "../shared/forks.ts";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
 
 const userMessage = (text: string) => ({ type: "user-message", text }) as ConversationEvent;
@@ -37,5 +37,24 @@ describe("a fork's title", () => {
   test("stays a fork's when the agent names the session, and a rewound conversation's loses Claude Code's mark", () => {
     expect(shownSessionTitle("Fork: Fix the build", "Fix the build (fork)")).toBe("Fork: Fix the build");
     expect(shownSessionTitle("Fix the build", "Fix the build (fork)")).toBe("Fix the build");
+  });
+});
+
+describe("a fork that starts from a summary", () => {
+  const compactTakingFocus = { name: "compact", description: "Free up context by summarizing the conversation so far", hint: "<optional custom summarization instructions>" };
+  const bareCompact = { name: "compact", description: "Compact the conversation now.", hint: null };
+
+  test("goes with the agent's /compact, and with none where the agent has none", () => {
+    expect(compactCommandIn([{ name: "init", description: "", hint: null }, compactTakingFocus])).toBe(compactTakingFocus);
+    expect(compactCommandIn([{ name: "init", description: "", hint: null }])).toBeUndefined();
+  });
+
+  test("asks for the summary kept to the focus where /compact takes words after it", () => {
+    expect(summaryPrompt(compactTakingFocus, "  the API work ")).toBe("/compact the API work");
+    expect(summaryPrompt(compactTakingFocus, "  ")).toBe("/compact");
+  });
+
+  test("sends a /compact that takes no words without the focus", () => {
+    expect(summaryPrompt(bareCompact, "the API work")).toBe("/compact");
   });
 });

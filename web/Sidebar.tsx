@@ -24,7 +24,7 @@ import { ConversationTitle } from "./ConversationTitle.tsx";
 import { DesktopMenu } from "./DesktopMenu.tsx";
 import { FavouriteStar, favouriteLabel, setFavourite } from "./FavouriteStar.tsx";
 import { useDragToReorder, usePointerDrag } from "./drag-to-reorder.ts";
-import { forkConversation, openShareDialog, startConversationIn } from "./actions.ts";
+import { askHowToFork, openShareDialog, startConversationIn } from "./actions.ts";
 import { openWorkspaceSandbox, SandboxedMark, SandboxedRowMark } from "./WorkspaceSandbox.tsx";
 import { ofSandbox, workspaceSandbox } from "../shared/sandbox.ts";
 import { hints, statusHints, waitingHints } from "./hints.ts";
@@ -350,7 +350,7 @@ function ConversationMenu({
   const readEntry: ContextMenuEntry = lastsUntilOpened(conversation.waitingFor)
     ? { label: words.markRead, icon: "mailOpen", onChoose: () => markRead(conversation.id) }
     : { label: words.markUnread, icon: "mail", onChoose: () => markUnread(conversation.id, dispatch), disabled: !canMarkUnread(conversation) };
-  const forkEntry: ContextMenuEntry = { label: t.shell.palette.forkConversation, icon: "fork", onChoose: () => forkConversation(conversation, dispatch), disabled: !forkable };
+  const forkEntry: ContextMenuEntry = { label: t.shell.palette.forkConversation, icon: "fork", onChoose: () => askHowToFork(conversation, dispatch), disabled: !forkable };
   const pending = isPending(conversation.reminder);
   const reminderEntries: ContextMenuEntry[] = [
     { label: pending ? t.reminders.changeReminder : t.reminders.remindMe, icon: "bell", onChoose: () => openReminderPicker(conversation.id, dispatch) },

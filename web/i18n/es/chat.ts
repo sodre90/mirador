@@ -80,6 +80,7 @@ export const chat: Messages["chat"] = {
     "reloading-agent": "Recargando el agente…",
     "going-back": "Retrocediendo…",
     "loading-history": "Cargando el historial de la sesión…",
+    summarizing: "Resumiendo la conversación para que el fork empiece pequeño…",
     "reading-terminal-turns": "Leyendo los turnos hechos en la terminal…",
     "making-worktree": "Creando el worktree…",
     "setting-up-worktree": "Preparando el worktree…",

@@ -165,6 +165,9 @@ export const hints: Messages["hints"] = {
   find: "在这个对话的任何位置查找文本：包括尚未加载的较早条目，以及已折叠的卡片，找到时会展开。",
   fork: "把这个对话复制成同一配置下的新对话，这个对话保持不变。这里正在进行的轮次会继续；副本包含 Agent 目前已保存的内容。Agent 在这里处理过一条消息后才能使用。",
   forkThroughTurn: "把这个对话截至这一轮及其回复复制成同一配置下的新对话，并带上画布到那时为止显示的内容，这个对话保持不变。副本使用同一批文件，保持它们现在的样子。",
+  forkFromSummary:
+    "Fork 的 Agent 会先用 /compact 把对话总结成摘要，这样 fork 从较小的上下文开始，每条消息花费更少。在原对话最后一轮之后马上 fork，趁它的提示词缓存还热，摘要的花费就很少。",
+  forkCannotSummarize: "这个 Agent 没有 /compact，所以不能从摘要开始 fork。",
   findOlder: "上一个匹配项，向上（Enter）",
   findNewer: "下一个匹配项，向下（Shift+Enter）",
   findMatchCase: "区分大小写：大写和小写字母视为不同。",

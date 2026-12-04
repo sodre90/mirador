@@ -96,6 +96,7 @@ import type { MentionSuggestion } from "./mentions.ts";
 import type { NewerVersion } from "./newer-version.ts";
 import type { PromptHistoryEntry } from "./prompt-history.ts";
 import type { PluginCommand, SlashCommand } from "./slash-commands.ts";
+import type { ForkChoices } from "./forks.ts";
 import type { WaitingSummary } from "./waiting.ts";
 import type { SplitAxis } from "./terminal-layout.ts";
 import type { SystemNotification } from "./system-notifications.ts";
@@ -305,8 +306,12 @@ export type ClientMessage =
       session: Pick<ExternalSession, "sessionId" | "title" | "inWorktree">;
       mode: AdoptMode;
     }
-  /** A new conversation with a copy of this one's agent session, which goes on as it was: whole, or through the turn begun with the message at `throughTurnSeq`. */
-  | { type: "conversation.fork"; conversationId: string; throughTurnSeq?: number }
+  /**
+   * A new conversation with a copy of this one's agent session, which goes on as it was: whole, or through the turn
+   * begun with the message at `throughTurnSeq`; named `title` where the user named it, and with `summary`, starting
+   * from the agent's summary of it.
+   */
+  | ({ type: "conversation.fork"; conversationId: string; throughTurnSeq?: number } & ForkChoices)
   /** Whether the conversation can be forked yet, for a page that does not hold its history. */
   | { type: "conversation.check-fork"; requestId: string; conversationId: string }
   /** A side chat about the conversation, read-only where its agent allows, asking `text` at once; the host answers `conversation.side-chat.started`. */

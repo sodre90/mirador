@@ -11,7 +11,7 @@ import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shar
 import { countWaiting, roomsWaitingFor } from "../shared/waiting.ts";
 import { isMuted } from "../shared/room-reading.ts";
 import { peopleReadingInBrowsers, roomOpenApps } from "../shared/rooms.ts";
-import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openPageShareDialog, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
+import { askHowToFork, canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, openPageShareDialog, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
 import { bringsHiddenCanvasBack, latestCanvasNews, newerNews, type CanvasNews } from "./canvas-news.ts";
 import {
   clearOpenedBrowserPopup,
@@ -62,6 +62,7 @@ import { DEFAULT_SIDEBAR_WIDTH, inView, sidebarWidthWithinLimits, swapPanes, tog
 import { useConversationLayouts, useSidebarHidden, useSidebarWidth } from "./paneLayouts.ts";
 import { FirstProfile, ProfilesDialog } from "./Profiles.tsx";
 import { AskToRevert, RevertDialog } from "./Revert.tsx";
+import { ForkDialog } from "./ForkDialog.tsx";
 import { SessionsDialog } from "./Sessions.tsx";
 import { SettingsDialog } from "./Settings.tsx";
 import { findsInCanvasPage, shortcutKeys, typingStateOf, type ShortcutCommand } from "./shortcuts.ts";
@@ -332,7 +333,7 @@ function paletteEntries(
       ? [
           { id: "rename", label: words.renameConversation, kind: "action", run: startRenamingOpenConversation },
           ...(canFork(openConversation, openHistory)
-            ? [{ id: "fork", label: words.forkConversation, detail: shownTitle(openConversation), kind: "action" as const, run: () => forkConversation(openConversation, dispatch) }]
+            ? [{ id: "fork", label: words.forkConversation, detail: shownTitle(openConversation), kind: "action" as const, run: () => askHowToFork(openConversation, dispatch) }]
             : []),
           ...(canMarkUnread(openConversation)
             ? [{ id: "mark-unread", label: t.shell.sidebar.markUnread, detail: shownTitle(openConversation), kind: "action" as const, run: () => markUnread(openConversation.id, dispatch) }]
@@ -1062,6 +1063,7 @@ export function App() {
   const owner = state.people.find(({ id }) => id === state.ownerId);
   const invitedRoom = overlay?.kind === "room-invite" ? state.rooms.find(({ id }) => id === overlay.roomId) : undefined;
   const sharing = overlay?.kind === "share" ? state.conversations.find(({ id }) => id === overlay.conversationId) : undefined;
+  const forking = overlay?.kind === "fork" ? state.conversations.find(({ id }) => id === overlay.conversationId) : undefined;
   const sharingPage = overlay?.kind === "share-page" ? pageShown(withSideChats(state), overlay.conversationId, overlay.itemId) : undefined;
   const turningIntoRoom = overlay?.kind === "share-to-room" ? state.rooms.find(({ id, shares }) => id === overlay.roomId && shares) : undefined;
   const bringingInto = overlay?.kind === "bring-agent" ? joinedRoomsOf(state.machines, state.machineStatuses).find(({ machine, room }) => machine.id === overlay.machineId && room.id === overlay.roomId) : undefined;
@@ -1150,7 +1152,7 @@ export function App() {
                           onManageTemplates={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
                           open={kept}
                           canvasVisible={(canvasPoppedOut || canvasInView) && canvasInFrontId === keptConversation.id}
-                          onFork={(throughTurnSeq) => forkConversation(keptConversation, dispatch, throughTurnSeq)}
+                          onFork={(throughTurnSeq) => askHowToFork(keptConversation, dispatch, throughTurnSeq)}
                           reminderMorning={state.reminderMorning}
                           dispatch={dispatch}
                           sandbox={conversationSandboxOf(state, keptConversation)}
@@ -1354,6 +1356,7 @@ export function App() {
         />
       )}
       {state.reminderUndo && <ReminderToast key={state.reminderUndo.id} undo={state.reminderUndo} dispatch={dispatch} />}
+      {overlay?.kind === "fork" && forking && <ForkDialog conversation={forking} throughTurnSeq={overlay.throughTurnSeq} dispatch={dispatch} onClose={closeOverlay} />}
       {overlay?.kind === "revert" && (
         <RevertDialog conversationId={overlay.conversationId} turn={overlay.turn} rewind={overlay.rewind ?? false} onClose={closeOverlay} />
       )}

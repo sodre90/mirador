@@ -1,7 +1,7 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, lastAgentMessage, sendMessage, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, confirmFork, createProfile, lastAgentMessage, sendMessage, signIn, startConversation } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -50,6 +50,7 @@ test("a conversation a plugin's tool starts with a title keeps that title, where
 
   await test.step("a fork of it keeps the title safe from the agent's renaming too", async () => {
     await page.locator(".chat-header:visible").getByRole("button", { name: "Fork", exact: true }).click();
+    await confirmFork(page);
     await expect(page).not.toHaveURL(new RegExp(`#/c/${titled}$`));
     await expect(shownTitled.header).toHaveText("Fork: Spectra Council 1c7ea32c · Review · Local");
     await sendMessage(page, "TITLE json");

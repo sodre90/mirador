@@ -1,5 +1,6 @@
 import type { Dispatch } from "react";
 import { sessionHasRecord } from "../shared/conversation-begun.ts";
+import type { ForkChoices } from "../shared/forks.ts";
 import type { Conversation, ConversationPlace, StoredEvent, Workspace } from "../shared/model.ts";
 import { connection } from "./connection.ts";
 import { askToFindOnPage } from "./PageFind.tsx";
@@ -19,10 +20,14 @@ export function startConversationIn(workspace: Workspace, dispatch: Dispatch<App
 export const canFork = (conversation: Conversation, history: { loaded: boolean; events: StoredEvent[] }) =>
   conversation.acpSessionId !== null && history.loaded && sessionHasRecord(history.events);
 
-/** Into a new conversation: the whole of this one, or its history through the turn begun with the message at `throughTurnSeq`. */
-export function forkConversation(conversation: Conversation, dispatch: Dispatch<AppAction>, throughTurnSeq?: number) {
+/** Asks how to fork the conversation, whole or through the turn begun with the message at `throughTurnSeq`. */
+export const askHowToFork = (conversation: Conversation, dispatch: Dispatch<AppAction>, throughTurnSeq?: number) =>
+  dispatch({ type: "open-overlay", overlay: { kind: "fork", conversationId: conversation.id, ...(throughTurnSeq !== undefined && { throughTurnSeq }) } });
+
+/** Into a new conversation, as the user chose: the whole of this one, or its history through the turn begun with the message at `throughTurnSeq`. */
+export function forkConversation(conversation: Conversation, dispatch: Dispatch<AppAction>, throughTurnSeq: number | undefined, choices: ForkChoices) {
   dispatch({ type: "awaiting-conversation", workspaceId: conversation.workspaceId });
-  connection.send({ type: "conversation.fork", conversationId: conversation.id, ...(throughTurnSeq !== undefined && { throughTurnSeq }) });
+  connection.send({ type: "conversation.fork", conversationId: conversation.id, ...(throughTurnSeq !== undefined && { throughTurnSeq }), ...choices });
 }
 
 /** Who reads the conversation and how much they see, or sharing it with people the owner invites. */

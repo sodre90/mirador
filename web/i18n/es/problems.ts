@@ -36,6 +36,8 @@ export const problems: Messages["problems"] = {
     "room-invite-needs-peer-to-peer": "La conexión de igual a igual aún no está lista en esta máquina. Vuelve a intentarlo en un momento, o invita en la dirección de esta máquina.",
     "session-already-open": "Esa sesión ya está abierta en la aplicación.",
     "nothing-to-fork-yet": "Esta conversación aún no tiene una sesión del agente de la que hacer fork. Envíale un mensaje primero.",
+    "agent-cannot-summarize": "El agente de esta conversación no ofrece /compact, así que un fork de ella no puede empezar desde un resumen.",
+    "fork-summary-failed": "El agente no pudo resumir la conversación, así que este fork la contiene entera.",
     "conversation-needs-name": "Una conversación necesita un nombre.",
     "stop-turn-before-undo": "El agente todavía está trabajando. Detén su turno antes de deshacer uno.",
     "no-files-kept": "Mirador no guardó archivos de ese turno, así que no hay nada a lo que volver.",

@@ -93,7 +93,7 @@ import { summarizeWaiting, waitingTones, type WaitingConversation, type WaitingS
 import { awaitingDelivery, USER_COMMAND_EVENT_TYPES, userCommandsIn, withCommandOutputs, type UserCommand } from "../shared/user-commands.ts";
 import { withCanvasNotes, type CanvasNote } from "./canvas/notes.ts";
 import { NO_CANVAS_PLUGINS, type CanvasPluginGuidance } from "./canvas/guidance.ts";
-import { forkPointThrough, forkTitle, shownSessionTitle, withoutForkMarks } from "../shared/forks.ts";
+import { compactCommandIn, forkPointThrough, forkTitle, shownSessionTitle, summaryPrompt, withoutForkMarks, type ForkChoices } from "../shared/forks.ts";
 import { askedOutsideQuotes, conversationAsText, fileChangingModeOf, isSideChatBrief, keepsModeThroughTurn, sideChatAccessIsAChoice, sideChatAccessNote, sideChatAccessOf, sideChatBrief, sideChatMayChangeFiles, sideChatModeOf } from "../shared/side-chats.ts";
 import { endsTurn, joinedRunningTurn, lastAgentMessageId, pendingReverts, REVERT_EVENT_TYPES, rewindPointBefore, turnTitle, turnsFrom, whyNoRewindTo, withRevertNotes, type Revert } from "../shared/reverts.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
@@ -479,6 +479,8 @@ interface Runtime {
   cancelledReply?: CancelledReplyChunks;
   /** A prompt of Mirador's own between the user's turns, a keep-alive or an idle compaction, until it is answered; `shown` lets its updates show. */
   outsideTurn?: { shown: boolean; settled: Promise<void>; lastMessage: string; lastChunk: string; lastReplyMessageId: string | null };
+  /** A fork that starts from the agent's summary, from its making until the summary is answered; Stop skips or stops it. */
+  forkSummary?: { stopped: boolean };
 }
 
 /** A change asked of the agent: the option as it stood, and the agent's answer, which settles without failing. */
@@ -1486,13 +1488,16 @@ export class ConversationService {
   /**
    * Copies the agent's session into a new conversation on the same profile: as it stands, or through the turn begun
    * with the message at `throughTurnSeq`, its reply included. A turn running in it goes on undisturbed. A title the
-   * user or a plugin gave it stays theirs in the fork, safe from the agent's renaming. The fork works where the
-   * conversation does, as the agent keeps a session by its folder, with no more of this computer than it has.
+   * user or a plugin gave it stays theirs in the fork, safe from the agent's renaming, and so does the `title` the user
+   * names the fork. The fork works where the conversation does, as the agent keeps a session by its folder, with no
+   * more of this computer than it has. With `summary`, it starts from the agent's summary of the conversation.
    */
-  fork(conversationId: string, throughTurnSeq?: number): Conversation {
+  fork(conversationId: string, throughTurnSeq?: number, { title: givenTitle, summary }: ForkChoices = {}): Conversation {
     const source = this.get(conversationId);
     const { workspaceId, harness, profileId, acpSessionId, title, titleSetByUser, worktree, roomId, broughtIntoRoom, worksInRoomsWorkspace, inSandbox, bypassPermissions } = source;
     if (!acpSessionId || !this.canFork(conversationId)) throw new HostProblemError({ code: "nothing-to-fork-yet" });
+    const compact = compactCommandIn(this.slashCommands(conversationId));
+    if (summary && !compact) throw new HostProblemError({ code: "agent-cannot-summarize" });
     const forkPoint = throughTurnSeq === undefined ? null : this.forkPointThrough(conversationId, throughTurnSeq);
     const forked = this.adoptSession(
       workspaceId,
@@ -1509,7 +1514,33 @@ export class ConversationService {
       bypassPermissions,
     );
     this.store.copyLoadedPlugins(conversationId, forked.id);
-    return forked;
+    if (givenTitle?.trim()) this.rename(forked.id, givenTitle);
+    if (summary && compact) void this.startFromSummary(forked.id, summaryPrompt(compact, summary.focus));
+    return this.get(forked.id);
+  }
+
+  /**
+   * The fork's agent sums up the conversation once its session is open, before any message of the user's, which waits
+   * for it. A summary that fails says so, and the fork goes on with the whole conversation.
+   */
+  private async startFromSummary(conversationId: string, prompt: string) {
+    const runtime = this.runtime(conversationId);
+    const summary = { stopped: false };
+    runtime.forkSummary = summary;
+    try {
+      const opened = await runtime.sessionId?.then(
+        () => true,
+        () => false,
+      );
+      if (!opened || summary.stopped) return;
+      this.setBusy(conversationId, "summarizing");
+      const stopReason = await this.promptOutsideTurns(conversationId, prompt, { shown: true });
+      if (stopReason !== "end_turn" && !summary.stopped && this.store.hasConversation(conversationId)) this.append(conversationId, problemEvent({ code: "fork-summary-failed" }));
+    } finally {
+      runtime.forkSummary = undefined;
+      if (this.statusOverrides.get(conversationId)?.busyWith === "summarizing") this.setStatus(conversationId, "idle");
+      this.sendQueueAfterPromptsThatWaited(conversationId);
+    }
   }
 
   private forkPointThrough(conversationId: string, seq: number): SessionForkPoint | null {
@@ -3485,6 +3516,7 @@ export class ConversationService {
     if (runtime.setupCommandId) this.commands.stop(runtime.setupCommandId);
     runtime.pendingPermissions.forEach(({ settle }) => settle(null));
     const conversation = this.get(conversationId);
+    if (runtime.forkSummary) return this.stopForkSummary(runtime.forkSummary, runtime, conversation);
     if (runtime.running && runtime.turn && !runtime.turn.promptSent) {
       runtime.turn.stoppedBeforePrompt = true;
       if (this.statusOverrides.get(conversationId)?.busyWith === "waiting-for-sandbox-folders") runtime.turn.stoppedWaitingForSandboxFolders = true;
@@ -3496,6 +3528,11 @@ export class ConversationService {
       await this.awaitRecordedPrompt(conversation, runtime.turn);
       await (runtime.harness ?? this.harnessFor(conversation)).cancel(conversation.acpSessionId);
     }
+  }
+
+  private async stopForkSummary(summary: NonNullable<Runtime["forkSummary"]>, runtime: Runtime, conversation: Conversation) {
+    summary.stopped = true;
+    if (runtime.outsideTurn && conversation.acpSessionId) await (runtime.harness ?? this.harnessFor(conversation)).cancel(conversation.acpSessionId);
   }
 
   /**
@@ -5301,6 +5338,7 @@ export class ConversationService {
     if (this.stopping) return "the host is stopping";
     if (runtime.usageLimit?.timer !== undefined) return "the queue waits for the usage limit to reset";
     if (runtime.steerInFlight) return "messages are on their way into the turn";
+    if (runtime.forkSummary) return "the queue waits for the fork's summary";
     if (runtime.outsideTurn) return "the queue waits for Mirador's keep-alive or idle compaction to be answered";
     return null;
   }

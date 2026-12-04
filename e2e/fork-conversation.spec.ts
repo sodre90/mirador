@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, confirmFork, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, forgetPiAcpSessionsUnder, piProgram, scriptedPiEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -52,6 +52,7 @@ async function startOn(profile: string, environment: string, agent: string) {
 /** Forks the shown conversation from its header and waits for the fork to open with its history replayed. */
 async function forkFromHeader(originalId: string, firstMessage: string) {
   await forkButton().click();
+  await confirmFork(page);
   await expect(page).not.toHaveURL(new RegExp(`#/c/${originalId}$`));
   await expect(header().locator("h2")).toContainText("Fork: ");
   await expect(userMessages().filter({ hasText: firstMessage })).toHaveCount(1, { timeout: 60_000 });
@@ -101,7 +102,8 @@ test("the palette forks the open conversation too", async () => {
   const originalId = shownConversationId();
   await page.keyboard.press("Control+KeyK");
   await page.getByLabel("Search conversations and actions").fill("fork conversation");
-  await page.getByRole("option").filter({ has: page.locator(".entry-label", { hasText: /^Fork conversation$/ }) }).click();
+  await page.getByRole("option").filter({ has: page.locator(".entry-label", { hasText: /^Fork conversation…$/ }) }).click();
+  await confirmFork(page);
 
   await expect(page).not.toHaveURL(new RegExp(`#/c/${originalId}$`));
   await expect(header().locator("h2")).toContainText("Fork: ");
@@ -156,6 +158,7 @@ test("a conversation's right-click menu in the sidebar forks it while its turn r
   await sidebarRow(claudeOriginalId).click({ button: "right" });
   await expect(menuEntry("Fork conversation")).toBeEnabled();
   await menuEntry("Fork conversation").click();
+  await confirmFork(page);
   await expect(page).not.toHaveURL(new RegExp(`#/c/(${freshId}|${claudeOriginalId})$`));
   await expect(header().locator("h2")).toContainText("Fork: ");
   await expect(agentMessages().filter({ hasText: "Answered: Second task" })).toHaveCount(1, { timeout: 60_000 });
@@ -180,6 +183,7 @@ test("Fork from here on a turn copies the conversation through that turn and its
   const firstTurn = page.locator(".timeline:visible .timeline-entry").filter({ has: page.locator(".message.user", { hasText: "First task" }) });
   await firstTurn.hover();
   await firstTurn.getByRole("button", { name: "Fork from here" }).click();
+  await confirmFork(page);
   await expect(page).not.toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
   const forkId = shownConversationId();
   await expect(agentMessages().filter({ hasText: "Answered: First task" })).toHaveCount(1, { timeout: 60_000 });
@@ -218,9 +222,63 @@ test("Fork from here brings what the canvas showed through that turn, and not wh
   const pageATurn = page.locator(".timeline:visible .timeline-entry").filter({ has: page.locator(".message.user", { hasText: "Page A" }) });
   await pageATurn.hover();
   await pageATurn.getByRole("button", { name: "Fork from here" }).click();
+  await confirmFork(page);
   await expect(page).not.toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
   await expect(agentMessages().filter({ hasText: "Shown A." })).toHaveCount(1, { timeout: 60_000 });
   await waitForTurnToEnd(page);
   await expect(agentMessages().filter({ hasText: "Shown B." })).toHaveCount(0);
   await expect(shownPage()).toHaveText("Page A");
+});
+
+test("a fork named in the dialog takes that name, which its agent leaves alone, and Escape forks nothing", async () => {
+  test.setTimeout(300_000);
+  await openConversation(claudeOriginalId);
+  await forkButton().click();
+  const dialog = page.getByRole("dialog", { name: "Fork conversation" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
+
+  await forkButton().click();
+  await expect(dialog.getByLabel("Start from a summary")).toBeEnabled();
+  await expect(dialog.locator(".fork-summary-choice")).toHaveAttribute("data-hint", /\/compact/);
+  await expect(dialog.getByLabel("Focus")).toHaveCount(0);
+  await confirmFork(page, { name: "Hotel bookings" });
+  await expect(page).not.toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
+  await expect(header().locator("h2")).toHaveText("Hotel bookings");
+  await expect(userMessages().first()).toHaveText("First task", { timeout: 60_000 });
+  await waitForTurnToEnd(page);
+  await sendMessage(page, "In the named fork");
+  await expect(lastAgentMessage(page)).toHaveText("Answered: In the named fork", { timeout: 120_000 });
+  await waitForTurnToEnd(page);
+  await expect(header().locator("h2")).toHaveText("Hotel bookings");
+});
+
+test("a fork that starts from a summary sums the conversation up first, kept to the focus, holds a message sent meanwhile, and goes on from the summary alone", async () => {
+  test.setTimeout(300_000);
+  await openConversation(claudeOriginalId);
+  await expect(userMessages().first()).toHaveText("First task");
+  api.hold();
+  await forkButton().click();
+  await confirmFork(page, { focus: "Keep the hotel bookings" });
+  await expect(page).not.toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
+  await expect.poll(() => api.heldRequests.some((messages) => messages.join("\n").includes("Keep the hotel bookings")), { timeout: 120_000 }).toBe(true);
+  await expect(header().locator(".status-detail")).toHaveText("Summarizing the conversation, so the fork starts small…");
+
+  const composer = page.locator(".composer:visible textarea");
+  await composer.fill("After the summary");
+  await composer.press("Enter");
+  await expect(page.locator(".queue:visible .queued-text")).toHaveText(["After the summary"]);
+  expect(api.held).not.toContain("After the summary");
+
+  api.answerHeld();
+  await expect(page.locator(".timeline:visible")).toContainText("Compact conversation", { timeout: 120_000 });
+  // Claude Code sends its record of the /compact along with the next message, and the fake API echoes all of it.
+  await expect(lastAgentMessage(page)).toHaveText(/^Answered: [\s\S]*<command-args>Keep the hotel bookings<\/command-args>[\s\S]*After the summary$/, { timeout: 120_000 });
+  await waitForTurnToEnd(page);
+  await expect(header().locator(".status-detail")).toHaveCount(0);
+  const forkHistory = api.history.findLast((messages) => messages.join("\n").includes("After the summary"))!.join("\n");
+  expect(forkHistory).not.toContain("Answered: First task");
+  const summaryRequest = api.heldRequests.find((messages) => messages.join("\n").includes("Keep the hotel bookings"))!.join("\n");
+  expect(summaryRequest).toContain("Answered: First task");
 });

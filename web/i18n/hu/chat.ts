@@ -78,6 +78,7 @@ export const chat: Messages["chat"] = {
     "reloading-agent": "Az ágens újratöltése…",
     "going-back": "Visszalépés…",
     "loading-history": "A munkamenet előzményeinek betöltése…",
+    summarizing: "A beszélgetés összefoglalása, hogy az elágaztatás kicsiben induljon…",
     "reading-terminal-turns": "A terminálban lezajlott körök beolvasása…",
     "making-worktree": "A worktree létrehozása…",
     "setting-up-worktree": "A worktree beállítása…",

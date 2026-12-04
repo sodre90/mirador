@@ -305,6 +305,22 @@ export const primaryModifier = async (page: Page) => ((await page.evaluate(() =>
  * Sends a message and waits until the host has it, in the timeline or the queue, so a turn it starts already shows as
  * running. At least one more: what the message sets off may add one of its own first, as a script's mirador message does.
  */
+/**
+ * Forks in the fork dialog that a fork button or menu entry opened: under the name it suggests or `name`, and with
+ * `focus`, starting from the agent's summary kept to it.
+ */
+export async function confirmFork(page: Page, { name, focus }: { name?: string; focus?: string } = {}) {
+  const dialog = page.getByRole("dialog", { name: /^(Fork conversation|Fork from here)$/ });
+  await expect(dialog.getByLabel("Name")).toHaveValue(/^Fork: /);
+  if (name !== undefined) await dialog.getByLabel("Name").fill(name);
+  if (focus !== undefined) {
+    await dialog.getByLabel("Start from a summary").check();
+    await dialog.getByLabel("Focus").fill(focus);
+  }
+  await dialog.getByLabel("Name").press("Enter");
+  await expect(dialog).toBeHidden();
+}
+
 export async function sendMessage(page: Page, text: string) {
   const composer = page.locator(".composer:visible textarea");
   await expect(composer).toBeEditable();

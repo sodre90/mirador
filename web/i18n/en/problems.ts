@@ -36,6 +36,8 @@ export const problems = {
     "room-invite-needs-peer-to-peer": "Peer to peer isn't ready on this machine yet. Try again in a moment, or invite at this machine's address.",
     "session-already-open": "That session is already open in the app.",
     "nothing-to-fork-yet": "This conversation has no agent session to fork yet. Send it a message first.",
+    "agent-cannot-summarize": "This conversation's agent offers no /compact, so a fork of it can't start from a summary.",
+    "fork-summary-failed": "The agent couldn't summarize the conversation, so this fork holds all of it.",
     "conversation-needs-name": "A conversation needs a name.",
     "stop-turn-before-undo": "The agent is still working. Stop its turn before undoing one.",
     "no-files-kept": "Mirador kept no files for that turn, so there is nothing to undo it to.",

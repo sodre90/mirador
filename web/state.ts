@@ -82,6 +82,8 @@ export type Overlay =
   | { kind: "join-room"; invite?: string }
   /** An agent of one of your profiles into a room of a machine you joined as a person. */
   | { kind: "bring-agent"; machineId: string; roomId: string }
+  /** How to fork the conversation: whole, or through the turn begun with the message at `throughTurnSeq`. */
+  | { kind: "fork"; conversationId: string; throughTurnSeq?: number }
   /** `rewind` takes the conversation and the files back; without it only the files are put back. */
   | { kind: "revert"; conversationId: string; turn: Turn; rewind?: boolean }
   | { kind: "settings"; page?: SettingsPage };

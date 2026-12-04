@@ -36,6 +36,8 @@ export const problems: Messages["problems"] = {
     "room-invite-needs-peer-to-peer": "Az egyenrangú kapcsolat még nem áll készen ezen a gépen. Próbáld újra egy pillanat múlva, vagy hívj meg a gép címén.",
     "session-already-open": "Ez a munkamenet már nyitva van az alkalmazásban.",
     "nothing-to-fork-yet": "Ennek a beszélgetésnek még nincs ágens-munkamenete, amit elágaztatni lehetne. Előbb küldj neki egy üzenetet.",
+    "agent-cannot-summarize": "Ennek a beszélgetésnek az ágensén nincs /compact parancs, így az elágaztatása nem indulhat összefoglalóból.",
+    "fork-summary-failed": "Az ágens nem tudta összefoglalni a beszélgetést, így ez az elágaztatás az egészet tartalmazza.",
     "conversation-needs-name": "A beszélgetésnek kell egy név.",
     "stop-turn-before-undo": "Az ágens még dolgozik. Állítsd le a körét, mielőtt visszavonsz egyet.",
     "no-files-kept": "A Mirador nem őrzött meg fájlokat ehhez a körhöz, így nincs mire visszaállítani.",

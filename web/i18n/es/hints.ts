@@ -184,6 +184,9 @@ export const hints: Messages["hints"] = {
   find: "Busca texto en cualquier parte de esta conversación: en entradas anteriores que aún no se han cargado y en tarjetas contraídas, que se expanden donde se encuentra.",
   fork: "Copia esta conversación en una nueva con el mismo perfil y deja esta como está. Un turno en curso aquí sigue; la copia tiene lo que el agente ha guardado de él hasta ahora. Disponible cuando el agente ya ha trabajado en un mensaje aquí.",
   forkThroughTurn: "Copia esta conversación, hasta este turno y su respuesta, en una nueva con el mismo perfil, con lo que el lienzo mostraba hasta entonces, y deja esta como está. La copia trabaja con los mismos archivos, tal como están ahora.",
+  forkFromSummary:
+    "El agente del fork primero resume la conversación con /compact, así el fork empieza pequeño y cada mensaje cuesta menos. Haz el fork justo después del último turno de la original, mientras su caché del prompt sigue caliente, y el resumen costará poco.",
+  forkCannotSummarize: "Este agente no ofrece /compact, así que no puede empezar un fork desde un resumen.",
   findOlder: "Coincidencia anterior, más arriba (Enter)",
   findNewer: "Coincidencia siguiente, más abajo (Shift+Enter)",
   findMatchCase: "Distinguir mayúsculas y minúsculas: las letras mayúsculas y minúsculas cuentan como distintas.",

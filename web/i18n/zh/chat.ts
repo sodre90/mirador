@@ -78,6 +78,7 @@ export const chat: Messages["chat"] = {
     "reloading-agent": "正在重新加载 Agent…",
     "going-back": "正在回退…",
     "loading-history": "正在加载会话历史…",
+    summarizing: "正在总结对话，让 fork 从较小的上下文开始…",
     "reading-terminal-turns": "正在读取在终端中进行的轮次…",
     "making-worktree": "正在创建工作树…",
     "setting-up-worktree": "正在准备工作树…",

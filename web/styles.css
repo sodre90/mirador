@@ -3623,6 +3623,31 @@ input.picker-search {
   gap: 4px;
 }
 
+.modal.fork-dialog {
+  width: min(460px, 100%);
+}
+
+.modal.fork-dialog form {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.modal.fork-dialog label {
+  display: grid;
+  gap: 4px;
+}
+
+.modal.fork-dialog label.fork-summary-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal.fork-dialog label.fork-summary-choice:has(input:disabled) {
+  color: var(--muted);
+}
+
 .modal.worktrees fieldset {
   display: flex;
   flex-direction: column;

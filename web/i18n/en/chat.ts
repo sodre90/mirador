@@ -84,6 +84,7 @@ export const chat = {
     "reloading-agent": "Reloading the agent…",
     "going-back": "Going back…",
     "loading-history": "Loading the session's history…",
+    summarizing: "Summarizing the conversation, so the fork starts small…",
     "reading-terminal-turns": "Reading the turns taken in the terminal…",
     "making-worktree": "Making the worktree…",
     "setting-up-worktree": "Setting up the worktree…",

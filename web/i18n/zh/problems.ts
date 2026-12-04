@@ -36,6 +36,8 @@ export const problems: Messages["problems"] = {
     "room-invite-needs-peer-to-peer": "这台机器的点对点连接还没准备好。稍后再试，或用这台机器的地址邀请。",
     "session-already-open": "该会话已在应用中打开。",
     "nothing-to-fork-yet": "这个对话还没有可以 fork 的 Agent 会话。请先给它发一条消息。",
+    "agent-cannot-summarize": "这个对话的 Agent 没有 /compact，所以它的 fork 不能从摘要开始。",
+    "fork-summary-failed": "Agent 没能总结这个对话，所以这个 fork 包含了整个对话。",
     "conversation-needs-name": "对话需要一个名称。",
     "stop-turn-before-undo": "Agent 仍在工作。撤销某一轮之前，请先停止它的当前轮次。",
     "no-files-kept": "Mirador 没有保留那一轮的文件，因此无法撤销到那里。",
