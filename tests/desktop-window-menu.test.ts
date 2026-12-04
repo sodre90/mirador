@@ -125,6 +125,11 @@ describe("menu in the window", () => {
 
   test("opens, closes and syncs the separate canvas window only when asked with the nonce", () => {
     expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1" }, "n-1")).toEqual({ type: "open-canvas-window" });
+    expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1", at: { screenX: 1900, screenY: 140 } }, "n-1")).toEqual({
+      type: "open-canvas-window",
+      at: { screenX: 1900, screenY: 140 },
+    });
+    expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1", at: { screenX: "bad", screenY: 0 } }, "n-1")).toEqual({ type: "open-canvas-window" });
     expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "guess" }, "n-1")).toBeNull();
     expect(pageRequest({ type: "desktop-close-canvas-window", nonce: "n-1" }, "n-1")).toEqual({ type: "close-canvas-window" });
     expect(pageRequest({ type: "desktop-close-canvas-window" }, "n-1")).toBeNull();

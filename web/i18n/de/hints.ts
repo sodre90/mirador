@@ -278,6 +278,8 @@ export const hints: Messages["hints"] = {
     "Ziehe nach oben, um das Nachrichtenfeld höher zu machen, nach unten, um es kleiner zu machen; mit längerem Text wächst es trotzdem. Jede Unterhaltung in diesem Browser nutzt dieselbe Höhe. Doppelklicke, damit es sich wieder an den Text anpasst.",
   paneGrip:
     "Ziehe es auf einen anderen Bereich, um die beiden zu tauschen, oder nutze Tauschen in der Befehlspalette. Jede Unterhaltung merkt sich ihr eigenes Layout; in den Einstellungen wählst du das, mit dem neue Unterhaltungen starten.",
+  paneGripPopOut:
+    "Ziehe es auf einen anderen Bereich, um die beiden zu tauschen, oder aus dem Fenster heraus, um den Canvas in einem eigenen Fenster zu öffnen (zum Beispiel auf einem anderen Monitor).",
   paneFullscreen: "Lass diesen Bereich den ganzen Platz einnehmen. Ein Doppelklick auf die Leiste tut dasselbe.",
   paneExitFullscreen: "Zurück zu den anderen Bereichen. Esc tut dasselbe, außer in einem Terminal, das Esc für sich behält.",
   canvasHide: "Blende den Canvas aus. Zeichnungen und Fragen kommen weiter an und bleiben im Verlauf; zeige ihn wieder über die Kopfzeile der Unterhaltung oder die Befehlspalette.",

@@ -222,4 +222,59 @@ test("inside the desktop app, the app opens, syncs, titles, and closes the separ
     DESKTOP_CANVAS_WINDOW_EVENT,
   );
   await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+
+  await test.step("dragging the canvas grip outside the window in the desktop app sends the drop coordinates", async () => {
+    const grip = page.locator(".canvas-panel:visible .pane-grip");
+    const box = (await grip.boundingBox())!;
+    const outsideX = page.viewportSize()!.width + 120;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(outsideX, 160, { steps: 5 });
+    await expect(page.locator(".pane-tear-off-cue")).toHaveText("Release to move canvas to its own window");
+    await page.mouse.up();
+    await expect.poll(() => sentByMain("desktop-open-canvas-window")).toContainEqual({
+      type: "desktop-open-canvas-window",
+      nonce: "nonce-1",
+      at: { screenX: expect.any(Number), screenY: expect.any(Number) },
+    });
+  });
+});
+
+test("dragging the canvas grip outside the window shows a tear-off cue and pops the canvas out on release", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+
+  const grip = page.locator(".canvas-panel:visible .pane-grip");
+  const box = (await grip.boundingBox())!;
+  const startX = box.x + box.width / 2;
+  const startY = box.y + box.height / 2;
+  const outsideX = page.viewportSize()!.width + 80;
+
+  await test.step("dragging back inside clears the cue and leaves the canvas docked", async () => {
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(outsideX, 200, { steps: 5 });
+    await expect(page.locator(".pane-tear-off-cue")).toHaveText("Release to move canvas to its own window");
+    await page.mouse.move(startX, startY, { steps: 5 });
+    await expect(page.locator(".pane-tear-off-cue")).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+  });
+
+  await test.step("releasing outside the window opens the separate canvas window and hides the docked pane", async () => {
+    const opened = page.context().waitForEvent("page");
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(outsideX, 200, { steps: 5 });
+    await expect(page.locator(".pane-tear-off-cue")).toBeVisible();
+    await page.mouse.up();
+
+    const canvasWindow = await opened;
+    await expect(canvasWindow).toHaveURL(`${host.origin}/#/canvas`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+    await canvasWindow.close();
+    await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+  });
 });

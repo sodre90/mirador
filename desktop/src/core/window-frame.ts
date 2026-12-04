@@ -48,6 +48,22 @@ export function frameToOpenWith(saved: WindowFrame | null, workAreas: WindowFram
   return reachable ? saved : defaultSize;
 }
 
+/** A window opened by tearing off a pane centers its title bar horizontally around the drop point. */
+const DROP_TITLE_BAR_OFFSET = 20;
+
+export const frameCenteredAt = (point: { x: number; y: number }, size: WindowSize): WindowFrame => ({
+  x: Math.round(point.x - size.width / 2),
+  y: Math.round(point.y - DROP_TITLE_BAR_OFFSET),
+  width: size.width,
+  height: size.height,
+});
+
+/** Opens at the drop point (keeping the saved size if any) while its title bar sits on a display; otherwise falls back to defaultSize. */
+export function frameAtDrop(point: { x: number; y: number }, saved: WindowFrame | null, workAreas: WindowFrame[], defaultSize: WindowSize): WindowFrame | WindowSize {
+  const size = saved ? { width: saved.width, height: saved.height } : defaultSize;
+  return frameToOpenWith(frameCenteredAt(point, size), workAreas, defaultSize);
+}
+
 export function readWindowFrame(file: string): WindowFrame | null {
   try {
     return parseWindowFrame(readFileSync(file, "utf8"));

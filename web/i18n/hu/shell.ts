@@ -276,6 +276,7 @@ export const shell: Messages["shell"] = {
     move: (pane) => `Áthelyezés: ${pane}`,
     fullscreen: (pane) => `Teljes képernyő: ${pane}`,
     exitFullscreen: "Kilépés a teljes képernyőből",
+    releaseToMoveOut: "Engedd el, hogy a vászon külön ablakba kerüljön",
     swap: (first, second) => `Csere: ${first} és ${second}`,
     resizeColumns: "A bal és a jobb panel átméretezése",
     resizeRows: "A felső és az alsó panel átméretezése",

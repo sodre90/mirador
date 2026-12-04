@@ -598,6 +598,34 @@ button.icon.layout-toggle svg {
   opacity: 0.55;
 }
 
+.pane.tearing-off {
+  opacity: 0.85;
+}
+
+.pane-tear-off-cue {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+.pane-tear-off-cue span {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
 .pane.drop-target::after {
   content: "";
   position: absolute;

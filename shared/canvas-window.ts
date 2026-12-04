@@ -14,6 +14,18 @@ export const canvasWindowTitle = (subject?: string | null) => {
   return trimmed ? `Mirador: Canvas — ${trimmed}` : "Mirador: Canvas";
 };
 
+/** Screen coordinates (logical CSS pixels) where the user dropped the canvas pane to tear it off. */
+export interface CanvasWindowDropPoint {
+  screenX: number;
+  screenY: number;
+}
+
+export function isCanvasWindowDropPoint(value: unknown): value is CanvasWindowDropPoint {
+  if (typeof value !== "object" || value === null) return false;
+  const point = value as Record<string, unknown>;
+  return typeof point.screenX === "number" && Number.isFinite(point.screenX) && typeof point.screenY === "number" && Number.isFinite(point.screenY);
+}
+
 /** What the main window is currently showing, which the separate canvas window follows. */
 export interface ActiveCanvasTarget {
   conversationId: string | null;

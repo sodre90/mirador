@@ -311,6 +311,7 @@ export const shell: Messages["shell"] = {
     move: (pane) => `Mover ${pane}`,
     fullscreen: (pane) => `Pantalla completa: ${pane}`,
     exitFullscreen: "Salir de pantalla completa",
+    releaseToMoveOut: "Suelta para mover el lienzo a su propia ventana",
     swap: (first, second) => `Intercambiar ${first} y ${second}`,
     resizeColumns: "Cambiar el tamaño de los paneles izquierdo y derecho",
     resizeRows: "Cambiar el tamaño de los paneles superior e inferior",

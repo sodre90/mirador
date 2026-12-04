@@ -314,6 +314,7 @@ export const shell = {
     move: (pane: string) => `Move ${pane}`,
     fullscreen: (pane: string) => `Fullscreen ${pane}`,
     exitFullscreen: "Exit fullscreen",
+    releaseToMoveOut: "Release to move canvas to its own window",
     swap: (first: string, second: string) => `Swap ${first} and ${second}`,
     resizeColumns: "Resize the left and right panes",
     resizeRows: "Resize the top and bottom panes",

@@ -2,7 +2,7 @@ import { OpensIn } from "./opens-in.ts";
 import { useMouseSteps } from "./mouse-steps.ts";
 import { EMPTY_TRAIL, stepped, visited } from "./visit-trail.ts";
 import { Activity, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type Dispatch, type ReactNode } from "react";
-import type { ActiveCanvasTarget } from "../shared/canvas-window.ts";
+import type { ActiveCanvasTarget, CanvasWindowDropPoint } from "../shared/canvas-window.ts";
 import { DESKTOP_SETTINGS_EVENT, SETTINGS_ROUTE } from "../shared/desktop-menu.ts";
 import { inviteInRoute, isHidden, machinesSeen } from "../shared/machines.ts";
 import { harnessRewinds, workingCopyIdOf, worksForARoom, type Conversation, type Machine, type ShowItem, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
@@ -610,9 +610,9 @@ export function App() {
   latestShowVoteInRoom.current = showVoteInRoom;
   const latestShowMessageInRoom = useRef(showMessageInRoom);
   latestShowMessageInRoom.current = showMessageInRoom;
-  const popOutCanvas = useCallback(() => {
+  const popOutCanvas = useCallback((at?: CanvasWindowDropPoint) => {
     if (!canOpenItemWindows()) return;
-    if (openCanvasWindow() && !inDesktopApp()) setCanvasPoppedOut(true);
+    if (openCanvasWindow(at) && !inDesktopApp()) setCanvasPoppedOut(true);
   }, []);
   const dockCanvas = useCallback(() => {
     setCanvasPoppedOut(false);
@@ -1025,7 +1025,7 @@ export function App() {
           dispatch={dispatch}
           onCloseFile={closeShownFile}
           onHide={hideCanvas}
-          onPopOut={canPopOutCanvas ? popOutCanvas : undefined}
+          onPopOut={canPopOutCanvas ? () => popOutCanvas() : undefined}
         />
         {shownRoom && (
           <RoomCanvas
@@ -1049,7 +1049,7 @@ export function App() {
             onOpenRoomMessage={(messageId) => showMessageInRoom(shownRoom.id, messageId)}
             onShowInRoom={(itemId) => showVoteInRoom(shownRoom.id, itemId)}
             onHide={hideCanvas}
-            onPopOut={canPopOutCanvas ? popOutCanvas : undefined}
+            onPopOut={canPopOutCanvas ? () => popOutCanvas() : undefined}
           />
         )}
       </KnownConversations.Provider>
@@ -1256,6 +1256,7 @@ export function App() {
           layout={layout}
           onChange={changeLayout}
           keptOutOfSight={canvasPoppedOut ? {} : { canvas: keptCanvases }}
+          onPopOut={canPopOutCanvas ? { canvas: popOutCanvas } : undefined}
           content={{
             conversation: conversationPane,
             canvas: showCanvas || showRoomCanvas ? keptCanvases : null,
@@ -1326,7 +1327,7 @@ export function App() {
               sidebar: { visible: !sidebarHidden, toggle: toggleSidebar },
               canvas: { visible: canvasInView, toggle: toggleCanvas },
               canvasPoppedOut,
-              popOutCanvas: canPopOutCanvas ? popOutCanvas : undefined,
+              popOutCanvas: canPopOutCanvas ? () => popOutCanvas() : undefined,
               dockCanvas,
               focusCanvasWindow,
               terminal: { visible: terminalInView, toggle: toggleTerminal },

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { frameToOpenWith, parseWindowFrame, readWindowFrame, WindowFrameKeeper, writeWindowFrame } from "../desktop/src/core/window-frame.ts";
+import { frameAtDrop, frameCenteredAt, frameToOpenWith, parseWindowFrame, readWindowFrame, WindowFrameKeeper, writeWindowFrame } from "../desktop/src/core/window-frame.ts";
 
 const defaultSize = { width: 1280, height: 800 };
 const builtIn = { x: 0, y: 25, width: 1512, height: 920 };
@@ -59,6 +59,14 @@ describe("window frame", () => {
   test("opens where it was when the system tells no displays", () => {
     const anywhere = { x: 5000, y: 5000, width: 800, height: 600 };
     expect(frameToOpenWith(anywhere, [], defaultSize)).toEqual(anywhere);
+  });
+
+  test("opens a torn-off window centered at the drop point on whichever display it landed on, keeping its saved size", () => {
+    expect(frameCenteredAt({ x: 2400, y: 120 }, { width: 960, height: 820 })).toEqual({ x: 1920, y: 100, width: 960, height: 820 });
+    const saved = { x: 100, y: 100, width: 1100, height: 700 };
+    expect(frameAtDrop({ x: 2500, y: 140 }, saved, [builtIn, external], { width: 960, height: 820 })).toEqual({ x: 1950, y: 120, width: 1100, height: 700 });
+    expect(frameAtDrop({ x: 2500, y: 140 }, null, [builtIn, external], { width: 960, height: 820 })).toEqual({ x: 2020, y: 120, width: 960, height: 820 });
+    expect(frameAtDrop({ x: 2500, y: -500 }, saved, [builtIn, external], { width: 960, height: 820 })).toEqual({ width: 960, height: 820 });
   });
 });
 

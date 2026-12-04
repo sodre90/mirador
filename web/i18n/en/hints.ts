@@ -255,6 +255,8 @@ export const hints = {
   splitter: "Drag to resize, double-click to reset.",
   composerGrip: "Drag up to make the message box taller, down to make it smaller; it still grows with longer text. Every conversation in this browser uses the same height. Double-click to let it fit the text again.",
   paneGrip: "Drag onto another pane to swap the two, or use Swap in the palette. Each conversation remembers its own layout; Settings picks the one new conversations start with.",
+  paneGripPopOut:
+    "Drag onto another pane to swap the two, or outside the window to open the canvas in its own window (for example on another monitor).",
   paneFullscreen: "Fill the workspace with this pane. Double-clicking the bar does the same.",
   paneExitFullscreen: "Back to the other panes. Esc does the same, except in a terminal, which keeps Esc for itself.",
   canvasHide: "Hide the canvas. Drawings and questions still arrive and stay in History; show it again from the conversation header or the palette.",

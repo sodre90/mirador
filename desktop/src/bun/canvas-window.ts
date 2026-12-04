@@ -1,8 +1,8 @@
 import Electrobun, { BrowserWindow, PATHS, Screen, Utils } from "electrobun/main";
 import { join } from "node:path";
-import { CANVAS_WINDOW_ROUTE, canvasWindowTitle, type CanvasWindowSyncMessage } from "../../../shared/canvas-window.ts";
+import { CANVAS_WINDOW_ROUTE, canvasWindowTitle, type CanvasWindowDropPoint, type CanvasWindowSyncMessage } from "../../../shared/canvas-window.ts";
 import { navigationRules } from "../core/navigation.ts";
-import { frameToOpenWith, readWindowFrame, WindowFrameKeeper } from "../core/window-frame.ts";
+import { frameAtDrop, frameToOpenWith, readWindowFrame, WindowFrameKeeper } from "../core/window-frame.ts";
 import { giveWindowIcon } from "../core/window-icon.ts";
 import { giveNonceScript, pageRequest } from "../core/window-menu.ts";
 
@@ -41,7 +41,7 @@ export class CanvasWindow {
     return this.window !== null;
   }
 
-  async open() {
+  async open(at?: CanvasWindowDropPoint) {
     if (this.window) {
       this.window.show();
       this.window.activate();
@@ -52,10 +52,11 @@ export class CanvasWindow {
     try {
       const url = await this.urlOf(CANVAS_WINDOW_ROUTE);
       if (this.window) return;
+      const frame = this.openingFrame(at);
       const window = new BrowserWindow({
         title: canvasWindowTitle(),
         url,
-        frame: this.openingFrame(),
+        frame,
         sandbox: true,
         spellCheck: this.spellCheckEnabled(),
       });
@@ -78,6 +79,7 @@ export class CanvasWindow {
         this.onOpenChanged(false);
       });
       this.window = window;
+      if (at) this.frameKeeper.remember(window.getFrame());
       this.onOpenChanged(true);
     } finally {
       this.opening = false;
@@ -103,9 +105,10 @@ export class CanvasWindow {
     this.window?.webview.executeJavascript(script);
   }
 
-  private openingFrame() {
+  private openingFrame(at?: CanvasWindowDropPoint) {
     const workAreas = Screen.getAllDisplays().map((display) => display.workArea);
-    return frameToOpenWith(readWindowFrame(this.frameFile), workAreas, DEFAULT_CANVAS_WINDOW_SIZE);
+    const saved = readWindowFrame(this.frameFile);
+    return at ? frameAtDrop({ x: at.screenX, y: at.screenY }, saved, workAreas, DEFAULT_CANVAS_WINDOW_SIZE) : frameToOpenWith(saved, workAreas, DEFAULT_CANVAS_WINDOW_SIZE);
   }
 
   private answerPage(window: BrowserWindow, detail: unknown) {

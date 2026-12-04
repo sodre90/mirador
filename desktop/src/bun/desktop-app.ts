@@ -485,7 +485,7 @@ export class DesktopApp {
     if (request?.type === "menu") this.showMenuInWindow();
     if (request?.type === "open-item-window") this.itemWindows.openItem(request.route, request.title);
     if (request?.type === "open-plugin-window") this.itemWindows.openPlugin(request.plugin);
-    if (request?.type === "open-canvas-window") void this.canvasWindow.open();
+    if (request?.type === "open-canvas-window") void this.canvasWindow.open(request.at);
     if (request?.type === "close-canvas-window") this.canvasWindow.close();
     if (request?.type === "canvas-sync") this.canvasWindow.runInPage(canvasSyncScript(request.message));
   }

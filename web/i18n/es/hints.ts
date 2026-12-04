@@ -278,6 +278,8 @@ export const hints: Messages["hints"] = {
     "Arrastra hacia arriba para hacer más alto el cuadro de mensaje, hacia abajo para hacerlo más pequeño; aun así crece con textos más largos. Todas las conversaciones de este navegador usan la misma altura. Haz doble clic para que vuelva a ajustarse al texto.",
   paneGrip:
     "Arrastra sobre otro panel para intercambiar los dos, o usa Intercambiar en la paleta. Cada conversación recuerda su propio diseño; Configuración elige con cuál empiezan las conversaciones nuevas.",
+  paneGripPopOut:
+    "Arrastra sobre otro panel para intercambiar los dos, o fuera de la ventana para abrir el lienzo en su propia ventana (por ejemplo en otro monitor).",
   paneFullscreen: "Hace que este panel llene el espacio de trabajo. Hacer doble clic en la barra hace lo mismo.",
   paneExitFullscreen: "Vuelve a los otros paneles. Esc hace lo mismo, salvo en una terminal, que se queda con Esc para sí misma.",
   canvasHide: "Oculta el lienzo. Los dibujos y las preguntas siguen llegando y se quedan en el Historial; vuelve a mostrarlo desde el encabezado de la conversación o la paleta.",

@@ -1,4 +1,4 @@
-import { isCanvasWindowSyncMessage, type CanvasWindowSyncMessage } from "../../../shared/canvas-window.ts";
+import { isCanvasWindowDropPoint, isCanvasWindowSyncMessage, type CanvasWindowDropPoint, type CanvasWindowSyncMessage } from "../../../shared/canvas-window.ts";
 import {
   DESKTOP_CANVAS_SYNC_EVENT,
   DESKTOP_CANVAS_WINDOW_EVENT,
@@ -72,7 +72,7 @@ export type PageRequest =
   | { type: "spell-check"; spellCheck: DesktopSpellCheck }
   | { type: "open-item-window"; route: ItemWindowRoute; title: string }
   | { type: "open-plugin-window"; plugin: string }
-  | { type: "open-canvas-window" }
+  | { type: "open-canvas-window"; at?: CanvasWindowDropPoint }
   | { type: "close-canvas-window" }
   | { type: "canvas-sync"; message: CanvasWindowSyncMessage }
   | { type: "window-title"; title: string };
@@ -100,7 +100,9 @@ export function pageRequest(detail: unknown, nonce: string): PageRequest | null 
     return { type: "open-item-window", route: { conversationId: message.conversationId, itemId: message.itemId }, title: message.title };
   }
   if (message.type === "desktop-open-plugin-window" && isPluginName(message.plugin)) return { type: "open-plugin-window", plugin: message.plugin };
-  if (message.type === "desktop-open-canvas-window") return { type: "open-canvas-window" };
+  if (message.type === "desktop-open-canvas-window") {
+    return isCanvasWindowDropPoint(message.at) ? { type: "open-canvas-window", at: { screenX: message.at.screenX, screenY: message.at.screenY } } : { type: "open-canvas-window" };
+  }
   if (message.type === "desktop-close-canvas-window") return { type: "close-canvas-window" };
   if (message.type === "desktop-canvas-sync" && isCanvasWindowSyncMessage(message.message)) return { type: "canvas-sync", message: message.message };
   if (message.type === "desktop-window-title" && typeof message.title === "string") return { type: "window-title", title: message.title };

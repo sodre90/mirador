@@ -3,10 +3,12 @@ import {
   CANVAS_WINDOW_NAME,
   CANVAS_WINDOW_ROUTE,
   canvasWindowTitle,
+  isCanvasWindowDropPoint,
   isCanvasWindowRoute,
   isCanvasWindowSyncMessage,
   sameActiveCanvasTarget,
 } from "../shared/canvas-window.ts";
+import { isOutsideForTearOff } from "../web/Workspace.tsx";
 
 describe("separate canvas window", () => {
   test("recognizes its own route and rejects other hashes", () => {
@@ -77,5 +79,26 @@ describe("separate canvas window", () => {
       { kind: "show-file", canvasId: "c-1", file: { conversationId: "c-1", name: "a", path: "/a", size: 1, view: { kind: "download", because: "other" }, grant: "g-1" } },
     ];
     for (const message of invalid) expect(isCanvasWindowSyncMessage(message)).toBe(false);
+  });
+
+  test("validates drop coordinates and requires clearing the viewport edges before tearing off", () => {
+    expect(isCanvasWindowDropPoint({ screenX: 1800, screenY: 120 })).toBe(true);
+    expect(isCanvasWindowDropPoint({ screenX: -400, screenY: 0 })).toBe(true);
+    for (const bad of [null, {}, { screenX: Number.NaN, screenY: 0 }, { screenX: "100", screenY: 20 }, { screenX: Infinity, screenY: 20 }]) {
+      expect(isCanvasWindowDropPoint(bad)).toBe(false);
+    }
+
+    // Inside and slightly grazing edges stay in-window (so swapping panes near the top bar doesn't tear off accidentally).
+    expect(isOutsideForTearOff(500, 300, 1280, 800)).toBe(false);
+    expect(isOutsideForTearOff(-10, 200, 1280, 800)).toBe(false);
+    expect(isOutsideForTearOff(1290, 200, 1280, 800)).toBe(false);
+    expect(isOutsideForTearOff(500, -25, 1280, 800)).toBe(false);
+    expect(isOutsideForTearOff(500, 815, 1280, 800)).toBe(false);
+
+    // Clearly past any edge tears off into its own window.
+    expect(isOutsideForTearOff(-30, 200, 1280, 800)).toBe(true);
+    expect(isOutsideForTearOff(1310, 200, 1280, 800)).toBe(true);
+    expect(isOutsideForTearOff(500, -40, 1280, 800)).toBe(true);
+    expect(isOutsideForTearOff(500, 830, 1280, 800)).toBe(true);
   });
 });

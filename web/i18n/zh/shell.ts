@@ -269,6 +269,7 @@ export const shell: Messages["shell"] = {
     move: (pane) => `移动${pane}`,
     fullscreen: (pane) => `全屏${pane}`,
     exitFullscreen: "退出全屏",
+    releaseToMoveOut: "松开即可将画布移到单独窗口",
     swap: (first, second) => `交换${first}和${second}`,
     resizeColumns: "调整左右窗格大小",
     resizeRows: "调整上下窗格大小",

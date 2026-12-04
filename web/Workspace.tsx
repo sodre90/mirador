@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { isCanvasFrameMessage } from "../shared/canvas-document.ts";
+import type { CanvasWindowDropPoint } from "../shared/canvas-window.ts";
 import { focusedFrameSending } from "./focused-frame.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
@@ -28,18 +29,30 @@ const paneOrder: PaneId[] = ["conversation", "canvas", "terminals"];
 const BAR_TITLE = "[data-bar-title]";
 const NOT_A_BAR_BACKGROUND = "button, a, input, select, textarea, label, [role=tab], [role=separator], [role=dialog], .renamable, [contenteditable]";
 
+/** Past these margins outside the viewport, releasing a poppable pane tears it off into its own window. */
+const TEAR_OFF_SIDE_MARGIN = 24;
+/** Extra slack above the top edge so grazing the window's title bar while swapping panes horizontally never tears off by mistake. */
+const TEAR_OFF_TOP_MARGIN = 36;
+
+export const isOutsideForTearOff = (clientX: number, clientY: number, width: number, height: number) =>
+  clientX < -TEAR_OFF_SIDE_MARGIN ||
+  clientX > width + TEAR_OFF_SIDE_MARGIN ||
+  clientY < -TEAR_OFF_TOP_MARGIN ||
+  clientY > height + TEAR_OFF_SIDE_MARGIN;
+
 interface PaneControls {
   fullscreen: PaneId | null;
   toggleFullscreen: (pane: PaneId) => void;
   setFullscreen: (pane: PaneId | null) => void;
   startMove: (pane: PaneId, event: ReactPointerEvent<HTMLElement>) => void;
+  canPopOut: (pane: PaneId) => boolean;
 }
 
 const PaneControlsContext = createContext<PaneControls | null>(null);
 
 const paneUnder = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-pane]")?.dataset.pane as PaneId | undefined) ?? null;
 
-/** The ⋮⋮ in a pane's bar: drag it onto another pane to swap the two. */
+/** The ⋮⋮ in a pane's bar: drag it onto another pane to swap the two, or outside the window to tear off the canvas. */
 export function PaneGrip({ pane }: { pane: PaneId }) {
   const controls = useContext(PaneControlsContext);
   if (!controls) return null;
@@ -48,7 +61,7 @@ export function PaneGrip({ pane }: { pane: PaneId }) {
       type="button"
       className="icon pane-grip"
       aria-label={panes.move(panes.names[pane])}
-      data-hint={hints.paneGrip}
+      data-hint={controls.canPopOut(pane) ? hints.paneGripPopOut : hints.paneGrip}
       onPointerDown={(event) => controls.startMove(pane, event)}
     >
       ⋮⋮
@@ -117,31 +130,51 @@ function useFullscreen(
 }
 
 /** Swapping by dragging a grip uses pointer events rather than HTML drag and drop, so it keeps working over the canvas iframe. */
-function useMovePane(onChange: (update: (layout: PaneLayout) => PaneLayout) => void) {
-  const [moving, setMoving] = useState<{ pane: PaneId; over: PaneId | null } | null>(null);
+function useMovePane(
+  onChange: (update: (layout: PaneLayout) => PaneLayout) => void,
+  onPopOut?: Partial<Record<PaneId, (at: CanvasWindowDropPoint) => void>>,
+) {
+  const [moving, setMoving] = useState<{ pane: PaneId; over: PaneId | null; tearingOff: boolean } | null>(null);
 
   const startMove = (pane: PaneId, event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    const grip = event.currentTarget;
+    const { pointerId } = event;
+    const popOut = onPopOut?.[pane];
+    try {
+      grip.setPointerCapture(pointerId);
+    } catch {}
     let over: PaneId | null = null;
-    setMoving({ pane, over });
+    let tearingOff = false;
+    setMoving({ pane, over, tearingOff });
     document.body.classList.add("moving-pane");
     const follow = (move: PointerEvent) => {
-      const under = paneUnder(move.clientX, move.clientY);
+      tearingOff = popOut !== undefined && isOutsideForTearOff(move.clientX, move.clientY, window.innerWidth, window.innerHeight);
+      const under = tearingOff ? null : paneUnder(move.clientX, move.clientY);
       over = under === pane ? null : under;
-      setMoving({ pane, over });
+      setMoving({ pane, over, tearingOff });
     };
-    const finish = (swap: boolean) => {
+    const finish = (commit: boolean, dropEvent?: PointerEvent) => {
       window.removeEventListener("pointermove", follow);
       window.removeEventListener("pointerup", drop);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", cancelOnEscape, true);
+      try {
+        if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+      } catch {}
       document.body.classList.remove("moving-pane");
       const target = over;
-      if (swap && target) onChange((layout) => swapPanes(layout, pane, target));
+      const shouldPopOut = tearingOff;
       setMoving(null);
+      if (!commit) return;
+      if (shouldPopOut && popOut && dropEvent) {
+        popOut({ screenX: dropEvent.screenX, screenY: dropEvent.screenY });
+      } else if (target) {
+        onChange((layout) => swapPanes(layout, pane, target));
+      }
     };
-    const drop = () => finish(true);
+    const drop = (up: PointerEvent) => finish(true, up);
     const cancel = () => finish(false);
     const cancelOnEscape = (key: KeyboardEvent) => {
       if (key.key !== "Escape") return;
@@ -168,16 +201,19 @@ export function WorkspaceArea({
   onChange,
   content,
   keptOutOfSight = {},
+  onPopOut,
 }: {
   layout: PaneLayout;
   onChange: (update: (layout: PaneLayout) => PaneLayout) => void;
   content: Record<PaneId, ReactNode | null>;
   keptOutOfSight?: Partial<Record<PaneId, ReactNode>>;
+  /** Called when a pane is dragged outside the window and released, with the screen drop coordinates. */
+  onPopOut?: Partial<Record<PaneId, (at: CanvasWindowDropPoint) => void>>;
 }) {
   const area = useRef<HTMLDivElement>(null);
   const shown = { conversation: content.conversation !== null, canvas: content.canvas !== null, terminals: content.terminals !== null };
   const { fullscreen, toggleFullscreen, setFullscreen } = useFullscreen(area, layout, shown, onChange);
-  const { moving, startMove } = useMovePane(onChange);
+  const { moving, startMove } = useMovePane(onChange, onPopOut);
   const [dragged, setDragged] = useState<Partial<Pick<PaneLayout, "leftShare" | "topShare">>>({});
   const shownLayout = { ...layout, ...dragged };
   const { columns, rows, areas, columnDivider, rowDivider, topLeft } = placement(shownLayout, shown, fullscreen);
@@ -200,15 +236,29 @@ export function WorkspaceArea({
   };
 
   const paneClass = (pane: PaneId) =>
-    ["pane", topLeft === pane && "top-left", fullscreen === pane && "fullscreen", moving?.pane === pane && "moving", moving?.over === pane && "drop-target"].filter(Boolean).join(" ");
+    [
+      "pane",
+      topLeft === pane && "top-left",
+      fullscreen === pane && "fullscreen",
+      moving?.pane === pane && "moving",
+      moving?.pane === pane && moving.tearingOff && "tearing-off",
+      moving?.over === pane && "drop-target",
+    ]
+      .filter(Boolean)
+      .join(" ");
 
   return (
-    <PaneControlsContext.Provider value={{ fullscreen, toggleFullscreen, setFullscreen, startMove }}>
+    <PaneControlsContext.Provider value={{ fullscreen, toggleFullscreen, setFullscreen, startMove, canPopOut: (pane) => onPopOut?.[pane] !== undefined }}>
       <div ref={area} className="workspace-area" style={{ gridTemplateColumns: columns, gridTemplateRows: rows }} onDoubleClick={fullscreenFromBar}>
         {paneOrder.map((pane) =>
           content[pane] !== null ? (
             <div key={pane} data-pane={pane} className={paneClass(pane)} style={{ gridArea: areas[pane] }} inert={fullscreen !== null && fullscreen !== pane}>
               {content[pane]}
+              {moving?.pane === pane && moving.tearingOff && (
+                <div className="pane-tear-off-cue" role="status">
+                  <span>{panes.releaseToMoveOut}</span>
+                </div>
+              )}
             </div>
           ) : (
             keptOutOfSight[pane] && (

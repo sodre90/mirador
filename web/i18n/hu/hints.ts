@@ -268,6 +268,8 @@ export const hints: Messages["hints"] = {
     "Húzd felfelé, hogy magasabb legyen az üzenetmező, lefelé, hogy kisebb; hosszabb szövegnél így is nő. Ebben a böngészőben minden beszélgetés ugyanezt a magasságot használja. Dupla kattintással újra a szöveghez igazodik.",
   paneGrip:
     "Húzd egy másik panelre, hogy felcseréld a kettőt, vagy használd a palettán a Csere parancsot. Minden beszélgetés megjegyzi a saját elrendezését; a Beállításokban választhatod ki, melyikkel induljanak az új beszélgetések.",
+  paneGripPopOut:
+    "Húzd egy másik panelre, hogy felcseréld a kettőt, vagy az ablakon kívülre, hogy a vászon külön ablakban nyíljon meg (például egy másik monitoron).",
   paneFullscreen: "Ez a panel töltse ki a munkaterületet. A sávra duplán kattintva ugyanez történik.",
   paneExitFullscreen: "Vissza a többi panelhez. Az Esc ugyanezt teszi, kivéve terminálban, amely megtartja magának az Esc-et.",
   canvasHide: "A vászon elrejtése. A rajzok és kérdések továbbra is megérkeznek, és az Előzményekben maradnak; a beszélgetés fejlécéből vagy a palettáról jelenítheted meg újra.",

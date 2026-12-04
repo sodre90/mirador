@@ -1,4 +1,4 @@
-import type { CanvasWindowSyncMessage } from "./canvas-window.ts";
+import type { CanvasWindowDropPoint, CanvasWindowSyncMessage } from "./canvas-window.ts";
 import type { Language } from "./i18n/languages.ts";
 
 /** The desktop app's menu, shown inside its window on Linux, which has no menu bar and may show no tray icon. */
@@ -74,7 +74,7 @@ export type DesktopMenuMessage =
   | ({ type: "desktop-spell-check"; nonce: string } & DesktopSpellCheck)
   | { type: "desktop-open-item-window"; nonce: string; conversationId: string; itemId: string; title: string }
   | { type: "desktop-open-plugin-window"; nonce: string; plugin: string }
-  | { type: "desktop-open-canvas-window"; nonce: string }
+  | { type: "desktop-open-canvas-window"; nonce: string; at?: CanvasWindowDropPoint }
   | { type: "desktop-close-canvas-window"; nonce: string }
   | { type: "desktop-canvas-sync"; nonce: string; message: CanvasWindowSyncMessage }
   | { type: "desktop-window-title"; nonce: string; title: string };

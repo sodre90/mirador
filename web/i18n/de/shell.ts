@@ -316,6 +316,7 @@ export const shell: Messages["shell"] = {
     move: (pane) => `${pane} verschieben`,
     fullscreen: (pane) => `Vollbild: ${pane}`,
     exitFullscreen: "Vollbild beenden",
+    releaseToMoveOut: "Loslassen, um den Canvas in ein eigenes Fenster zu verschieben",
     swap: (first, second) => `${first} und ${second} tauschen`,
     resizeColumns: "Größe des linken und rechten Bereichs ändern",
     resizeRows: "Größe des oberen und unteren Bereichs ändern",

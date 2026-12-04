@@ -2,6 +2,7 @@ import {
   CANVAS_WINDOW_NAME,
   CANVAS_WINDOW_ROUTE,
   isCanvasWindowSyncMessage,
+  type CanvasWindowDropPoint,
   type CanvasWindowSyncMessage,
 } from "../shared/canvas-window.ts";
 import {
@@ -11,8 +12,17 @@ import {
 } from "../shared/desktop-menu.ts";
 import { desktopNonce, inDesktopApp, sendToDesktopApp } from "./desktop-bridge.ts";
 
-const CANVAS_WINDOW_FEATURES = "popup,width=960,height=820";
+const CANVAS_WINDOW_WIDTH = 960;
+const CANVAS_WINDOW_HEIGHT = 820;
+const CANVAS_WINDOW_FEATURES = `popup,width=${CANVAS_WINDOW_WIDTH},height=${CANVAS_WINDOW_HEIGHT}`;
 const CHANNEL_NAME = "mirador-canvas-window";
+
+function popupFeatures(at?: CanvasWindowDropPoint) {
+  if (!at) return CANVAS_WINDOW_FEATURES;
+  const left = Math.round(at.screenX - CANVAS_WINDOW_WIDTH / 2);
+  const top = Math.round(at.screenY - 20);
+  return `popup,left=${left},top=${top},width=${CANVAS_WINDOW_WIDTH},height=${CANVAS_WINDOW_HEIGHT}`;
+}
 
 let browserChannel: BroadcastChannel | null = null;
 let openedPopup: Window | null = null;
@@ -60,14 +70,14 @@ export function onDesktopCanvasWindowState(listener: (open: boolean) => void) {
 }
 
 /** Opens the separate canvas window, or brings the existing one to the front. */
-export function openCanvasWindow(): boolean {
+export function openCanvasWindow(at?: CanvasWindowDropPoint): boolean {
   if (inDesktopApp()) {
     const nonce = desktopNonce();
     if (!nonce) return false;
-    sendToDesktopApp({ type: "desktop-open-canvas-window", nonce });
+    sendToDesktopApp({ type: "desktop-open-canvas-window", nonce, ...(at && { at }) });
     return true;
   }
-  const popup = window.open(`${location.origin}${location.pathname}${CANVAS_WINDOW_ROUTE}`, CANVAS_WINDOW_NAME, CANVAS_WINDOW_FEATURES);
+  const popup = window.open(`${location.origin}${location.pathname}${CANVAS_WINDOW_ROUTE}`, CANVAS_WINDOW_NAME, popupFeatures(at));
   if (popup) {
     openedPopup = popup;
     popup.focus();
