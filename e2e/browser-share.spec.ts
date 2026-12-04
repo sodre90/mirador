@@ -84,6 +84,19 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await reader.goto(link);
     await expect(reader.getByRole("heading", { name: "Read what's shared with you" })).toBeVisible();
     await expect(reader.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow, noarchive");
+    const gateGaps = await reader.locator(".share-reader-gate form").evaluate((form) => {
+      const label = form.querySelector("label")!;
+      const input = form.querySelector("input")!;
+      const button = form.querySelector("button")!;
+      const textRange = document.createRange();
+      textRange.selectNodeContents(label.firstChild!);
+      return {
+        labelToInput: input.getBoundingClientRect().left - textRange.getBoundingClientRect().right,
+        inputToButton: button.getBoundingClientRect().left - input.getBoundingClientRect().right,
+      };
+    });
+    expect(gateGaps.labelToInput).toBeGreaterThanOrEqual(6);
+    expect(gateGaps.inputToButton).toBeGreaterThanOrEqual(6);
     const number = await askToRead(reader, "Bea");
     await expect(prompt).toContainText("From 127.0.0.1");
     await prompt.getByLabel("Number").fill(anotherNumber(number));

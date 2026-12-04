@@ -10732,6 +10732,21 @@ button.device-revoke:hover:not(:disabled) {
   letter-spacing: 0.06em;
 }
 
+.share-reader-gate form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.share-reader-gate label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .join-requests {
   position: fixed;
   top: 16px;
