@@ -16296,6 +16296,12 @@ button.shared-badge {
   color: var(--ok);
 }
 
+button.shared-badge.has-waiting {
+  background: var(--warn-soft);
+  color: var(--warn-on-soft);
+  font-weight: 600;
+}
+
 .badge.shared-read-only {
   color: var(--muted);
 }
@@ -16323,7 +16329,8 @@ button.shared-badge {
   margin-top: 6px;
 }
 
-.share-readers {
+.share-readers,
+.share-joiners {
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--border);

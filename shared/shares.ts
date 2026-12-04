@@ -40,9 +40,29 @@ export const isShareRoom = (room: { shares?: ConversationShare; sharesPage?: Pag
 /** Whether a share's name or title tells its readers anything: not as only the dot, ~ or mask a folder or a secret scrubs to. */
 export const nameSaysSomething = (name: string) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(name);
 
-/** How many people read each canvas page the owner shares, by the page. */
-export const readersOfSharedPages = (rooms: { sharesPage?: PageShare; people: unknown[] }[]) =>
-  new Map(rooms.flatMap(({ sharesPage, people }) => (sharesPage ? [[sharesPage.itemId, people.length] as const] : [])));
+/** How many read a share now, and how many wait at its door for the owner to let them in. */
+export interface ShareCounts {
+  readers: number;
+  waiting: number;
+}
+
+/** How many read `room` and wait at its door; null when there is no share. */
+export const shareCountsOf = (
+  room: { id: string; people: unknown[] } | undefined,
+  joiners: readonly { roomId: string }[],
+): ShareCounts | null =>
+  room ? { readers: room.people.length, waiting: joiners.filter(({ roomId }) => roomId === room.id).length } : null;
+
+/** How many people read each canvas page the owner shares, and wait at its door, by the page. */
+export const readersOfSharedPages = (
+  rooms: readonly { id: string; sharesPage?: PageShare; people: unknown[] }[],
+  joiners: readonly { roomId: string }[] = [],
+) =>
+  new Map(
+    rooms.flatMap((room) =>
+      room.sharesPage ? [[room.sharesPage.itemId, shareCountsOf(room, joiners)!] as const] : [],
+    ),
+  );
 
 /** The conversation a room began as when its share became it: as far as its readers had read it, and as they read it. */
 export interface ShareBecameRoom {
@@ -103,9 +123,6 @@ export type ShareLastingPick = ShareLasting | typeof AS_IT_LASTS;
 export const shareLastingPicks = (current: Pick<ConversationShare, "expiresAt"> | undefined): ShareLastingPick[] =>
   current === undefined ? SHARE_LASTINGS : [AS_IT_LASTS, ...SHARE_LASTINGS.filter((each) => current.expiresAt !== null || each !== "until-stopped")];
 
-/**
- * How an invite lets its people in: as asked, but into a share only as readers, who come in at once, since no room of
- * the owner's shows a share's door to let them in at.
- */
+/** How an invite lets its people in: as asked, but into a share only as readers. */
 export const invitedInto = (room: { shares?: ConversationShare; sharesPage?: PageShare } | undefined, asked: { role: RoomRole; letsIn: RoomInviteLetsIn }): { role: RoomRole; letsIn: RoomInviteLetsIn } =>
-  isShareRoom(room) ? { role: "guest", letsIn: "at-once" } : asked;
+  isShareRoom(room) ? { role: "guest", letsIn: asked.letsIn } : asked;

@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, copiedInvite, createProfile, joinRoom, nameMachine, nameOwnProfile, openCanvasMore, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, allowNotifications, clickNotification, copiedInvite, createProfile, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openCanvasMore, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, whose page is shared, reached at its own port as its public address, by Miradors and browsers alike. */
@@ -193,4 +193,59 @@ test("a page or a conversation titled with nothing but this computer's folder is
     await expect(reader.locator(".shared-conversation .conversation-name")).toHaveText("Shared conversation");
     await readersBrowser.close();
   });
+});
+
+test("a page share invite asking the owner's OK marks the canvas badge while a reader waits and opens the page share dialog from the knock notification", async ({ page, browser }) => {
+  await allowNotifications(page);
+  await signIn(page, owners);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, `CANVAS show ${JSON.stringify({ title: "Door chart", html: "<h1 id='door'>Behind the door</h1>" })}`);
+  await waitForTurnToEnd(page);
+
+  const invite = await test.step("the owner shares the page with a multi-seat invite that asks their OK first", async () => {
+    const dialog = await openPageShare(page);
+    await dialog.getByRole("button", { name: "Share", exact: true }).click();
+    const inviting = page.getByRole("dialog", { name: "Invite to Door chart" });
+    await inviting.getByLabel("How many people").selectOption({ label: "Up to 5" });
+    await expect(inviting.getByLabel("They come in")).toHaveValue("after-ok");
+    const text = await copiedInvite(inviting);
+    await inviting.getByRole("button", { name: "Done" }).click();
+    return text;
+  });
+
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Another conversation.");
+  await waitForTurnToEnd(page);
+
+  const dora = await browser.newPage();
+  await signIn(dora, readers);
+  const dorasView = dora.frameLocator('iframe[title="Ann\'s machine"]');
+
+  const join = await joinRoom(dora, invite);
+  await expect(join).toHaveCount(0);
+  await expect(dora.locator(".sidebar .rooms li.room-knock .room-card-name")).toHaveText("Waiting for Ann to let you in");
+
+  const knockBody = "project · Someone waits for you to let them in, giving the name “Dora”";
+  await expect.poll(async () => (await notificationsShown(page)).map(({ body }) => body)).toContain(knockBody);
+  await clickNotification(page, knockBody);
+
+  const dialog = pageShareDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(pageSharedBadge(page)).toHaveText("Shared · 1 waiting");
+  await expect(pageSharedBadge(page)).toHaveClass(/has-waiting/);
+  const waiting = dialog.getByRole("region", { name: "Waiting to join" });
+  await expect(waiting.locator(".room-joiner-name")).toHaveText(["Dora"]);
+  await expect(waiting.locator(".room-joiner-role")).toHaveCount(0);
+
+  await waiting.getByRole("button", { name: "Let Dora in" }).click();
+  await expect(waiting).toHaveCount(0);
+  await expect(pageSharedBadge(page)).toHaveText("Shared · 1 reader");
+  await expect(pageSharedBadge(page)).not.toHaveClass(/has-waiting/);
+  await dialog.getByRole("button", { name: "Close" }).click();
+
+  await expect(dorasView.locator(".shared-page").getByRole("heading", { name: "Door chart" })).toBeVisible();
+  await expect(dorasView.frameLocator(".shared-page .canvas-frame.show iframe").locator("#door")).toHaveText("Behind the door");
+  await dora.close();
 });

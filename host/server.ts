@@ -1741,16 +1741,17 @@ export function startServer(services: HostServices) {
     const conversation = store.findConversation(share.conversationId);
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
     const startedFrom = shareBecomingRoom(roomId, conversation, store.listEvents(conversation.id), canvas.list(conversation.id), share.visibility, scrubbingOf(store, conversation, config.browserToken));
-    const waitedAtItsDoor = roomInvites.joiners().flatMap((joiner) => (joiner.roomId === roomId ? [joiner.personId] : []));
     browserReaders.shareEnded(roomId);
     const readingInBrowsers = store.browserReadersIn(roomId);
     if (readingInBrowsers.length === 0) store.forgetShareKey(roomId);
     const roles: Record<string, RoomRole> = { ...conversion.roles, ...Object.fromEntries(readingInBrowsers.map((personId) => [personId, "guest"])) };
     rooms.convertShare(roomId, { ...conversion, roles }, startedFrom);
+    const waitedAtItsDoor = store.deleteRoomJoinersIn(roomId);
     roomInvites.withdrawAllInto(roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
     sendRoomInvitesToEveryPage();
     roomJoinersChanged(...waitedAtItsDoor);
     signOutPeopleInNoRoom(store.peopleInNoRoom(waitedAtItsDoor));
+    store.pruneUnusedPeople();
     p2p?.sharesChanged();
   }
 

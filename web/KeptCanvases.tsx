@@ -1,5 +1,6 @@
 import { memo, useMemo, useState, type Dispatch } from "react";
 import type { AppDocumentState, InstalledApp, OpenApp } from "../shared/apps.ts";
+import type { ShareCounts } from "../shared/shares.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { latestPlan } from "../shared/timeline.ts";
 import { openPageShareDialog } from "./actions.ts";
@@ -62,8 +63,8 @@ export function KeptCanvases({
   homeDir: string;
   canvasViews: Record<string, string>;
   shownFiles: Record<string, ShownFile>;
-  /** How many read each page the owner shares, by the page. */
-  sharedPages: ReadonlyMap<string, number>;
+  /** How many read each page the owner shares, and wait at its door, by the page. */
+  sharedPages: ReadonlyMap<string, ShareCounts>;
   /** Whether the owner may share the pages of the conversation: not of one that works for a room. */
   sharesPagesOf: (conversationId: string) => boolean;
   dispatch: Dispatch<AppAction>;
@@ -124,7 +125,7 @@ const KeptCanvas = memo(function KeptCanvas({
   canvasViews: Record<string, string>;
   shownFile: ShownFile | undefined;
   sharesPages: boolean;
-  sharedPages: ReadonlyMap<string, number>;
+  sharedPages: ReadonlyMap<string, ShareCounts>;
   dispatch: Dispatch<AppAction>;
   onCloseFile: (canvasId: string) => void;
   onHide: () => void;

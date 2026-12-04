@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, copiedInvite, createProfile, joinRoom, nameMachine, nameOwnProfile, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, allowNotifications, clickNotification, copiedInvite, createProfile, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, whose conversation is shared, which the reader's Mirador reaches at its address. */
@@ -10,17 +10,19 @@ const owners = new TestHost({ fakePrograms: true, environment: reachedAtOwnPort 
 const readers = new TestHost();
 /** The Mirador of a second reader, who joins once the owner shares the conversation again. */
 const secondReaders = new TestHost();
+/** The Mirador of a third reader, in no other room, who waits at a share's door when it becomes a room. */
+const waiters = new TestHost();
 
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   writeBunProgram(owners.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
   writeFileSync(join(owners.root, "builder-prompts"), "");
-  await Promise.all([owners.start(), readers.start(), secondReaders.start()]);
+  await Promise.all([owners.start(), readers.start(), secondReaders.start(), waiters.start()]);
 });
 test.afterAll(async () => {
-  await Promise.all([owners.stop(), readers.stop(), secondReaders.stop()]);
-  await Promise.all([owners.cleanUp(), readers.cleanUp(), secondReaders.cleanUp()]);
+  await Promise.all([owners.stop(), readers.stop(), secondReaders.stop(), waiters.stop()]);
+  await Promise.all([owners.cleanUp(), readers.cleanUp(), secondReaders.cleanUp(), waiters.cleanUp()]);
 });
 
 const ROOM_COMPOSER = /^Write in .*, @ tags an agent…$/;
@@ -61,7 +63,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await settings.getByRole("button", { name: "Close" }).click();
   });
 
-  const invite = await test.step("the owner shares it from its menu in the sidebar, with replies and step titles, until they stop it rather than for the 7 days Settings say, and invites one reader, with no role to pick or door to keep", async () => {
+  const invite = await test.step("the owner shares it from its menu in the sidebar, with replies and step titles, until they stop it rather than for the 7 days Settings say, and invites one reader, with no role to pick", async () => {
     await expect(sharedBadge(page)).toHaveCount(0);
     await shareFromItsMenu(page);
     const share = page.getByRole("dialog", { name: "Share this conversation" });
@@ -72,7 +74,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     const dialog = page.getByRole("dialog", { name: /^Invite to / });
     await expect(dialog.getByText("They only read the conversation.")).toBeVisible();
     await expect(dialog.getByRole("radio")).toHaveCount(0);
-    await expect(dialog.getByText("They come in")).toHaveCount(0);
+    await expect(dialog.getByLabel("They come in")).toHaveValue("at-once");
     const text = await copiedInvite(dialog);
     await dialog.getByRole("button", { name: "Done" }).click();
     return text;
@@ -376,4 +378,80 @@ test("the conversation a room began as, titled with nothing but the owner's fold
   await page.getByRole("dialog", { name: "Turn into a room" }).getByRole("button", { name: "Turn into a room", exact: true }).click();
   await expect(readersView.locator(".room-started-from:visible")).toHaveText("Started from Untitled conversation");
   await reader.close();
+});
+
+test("a multi-seat share invite brings readers to the door, marks the Shared badge, opens the share dialog from the knock notification, and lets go of anyone still waiting when the share becomes a room", async ({ page, browser }) => {
+  await allowNotifications(page);
+  await signIn(page, owners);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Door test.");
+  await waitForTurnToEnd(page);
+
+  const invite = await test.step("an invite for several readers defaults to asking the owner's OK first", async () => {
+    await page.locator(".sidebar .conversation-title", { hasText: "SAY Door test." }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
+    const inviting = page.getByRole("dialog", { name: /^Invite to / });
+    await inviting.getByLabel("How many people").selectOption({ label: "Up to 5" });
+    await expect(inviting.getByLabel("They come in")).toHaveValue("after-ok");
+    const text = await copiedInvite(inviting);
+    await inviting.getByRole("button", { name: "Done" }).click();
+    return text;
+  });
+
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Elsewhere.");
+  await waitForTurnToEnd(page);
+
+  const dora = await browser.newPage();
+  await signIn(dora, readers);
+  const dorasView = dora.frameLocator('iframe[title="Ann\'s machine"]');
+
+  await test.step("a reader knocks and waits at the door; clicking the knock notification opens the conversation's share dialog, where the owner lets them in", async () => {
+    const join = await joinRoom(dora, invite);
+    await expect(join).toHaveCount(0);
+    await expect(dora.locator(".sidebar .rooms li.room-knock .room-card-name")).toHaveText("Waiting for Ann to let you in");
+
+    const knockBody = "project · Someone waits for you to let them in, giving the name “Dora”";
+    await expect.poll(async () => (await notificationsShown(page)).map(({ body }) => body)).toContain(knockBody);
+    await clickNotification(page, knockBody);
+
+    const share = page.getByRole("dialog", { name: "Share this conversation" });
+    await expect(share).toBeVisible();
+    await expect(sharedBadge(page)).toHaveText("Shared · 1 waiting");
+    await expect(sharedBadge(page)).toHaveClass(/has-waiting/);
+    const waiting = share.getByRole("region", { name: "Waiting to join" });
+    await expect(waiting.locator(".room-joiner-name")).toHaveText(["Dora"]);
+    await expect(waiting.locator(".room-joiner-role")).toHaveCount(0);
+
+    await waiting.getByRole("button", { name: "Let Dora in" }).click();
+    await expect(waiting).toHaveCount(0);
+    await expect(sharedBadge(page)).toHaveText("Shared · 1 reader");
+    await expect(sharedBadge(page)).not.toHaveClass(/has-waiting/);
+    await share.getByRole("button", { name: "Close" }).click();
+    await expect(dorasView.locator(".shared-conversation .message.agent")).toHaveText(["Door test."]);
+  });
+
+  const frank = await browser.newPage();
+  await signIn(frank, waiters);
+  await nameOwnProfile(frank, "Frank");
+  await addWorkspace(frank, waiters.projectDir);
+
+  await test.step("turning the share into a room lets go of someone still waiting at its door who is in no other room", async () => {
+    const join = await joinRoom(frank, invite);
+    await expect(join).toHaveCount(0);
+    await expect(frank.locator(".sidebar .rooms li.room-knock .room-card-name")).toHaveText("Waiting for Ann to let you in");
+    await expect(sharedBadge(page)).toHaveText("Shared · 1 reader · 1 waiting");
+    await expect(sharedBadge(page)).toHaveClass(/has-waiting/);
+
+    await sharedBadge(page).click();
+    const share = page.getByRole("dialog", { name: "Share this conversation" });
+    await share.getByRole("button", { name: "Turn into a room…" }).click();
+    await page.getByRole("dialog", { name: "Turn into a room" }).getByRole("button", { name: "Turn into a room", exact: true }).click();
+    await expect(frank.locator(".sidebar .rooms li.room-knock .room-card-name")).toHaveText("Ann turned you away");
+  });
+
+  await Promise.all([dora.close(), frank.close()]);
 });

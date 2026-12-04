@@ -10,7 +10,7 @@ import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shar
 import { countWaiting, roomsWaitingFor } from "../shared/waiting.ts";
 import { isMuted } from "../shared/room-reading.ts";
 import { peopleReadingInBrowsers, roomOpenApps } from "../shared/rooms.ts";
-import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
+import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openPageShareDialog, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
 import { bringsHiddenCanvasBack, latestCanvasNews, newerNews, type CanvasNews } from "./canvas-news.ts";
 import { ChatPanel } from "./Chat.tsx";
 import { ConversationWithSide, NewSideChat, SelectionActions, SideChatCanvasSwitch, SideChatColumn, timelineSelection } from "./SideChat.tsx";
@@ -74,7 +74,7 @@ import { knowsWhoSignedIn, RoomsOnlyApp, seesOnlyTheirRooms } from "./RoomsOnly.
 import { newRoomWorkspace, NewRoomDialog } from "./NewRoom.tsx";
 import { JoinRoomDialog, RoomInviteDialog } from "./RoomInvite.tsx";
 import { ShareDialog } from "./ShareDialog.tsx";
-import { readersOfSharedPages } from "../shared/shares.ts";
+import { isShareRoom, readersOfSharedPages, shareCountsOf, type ShareCounts } from "../shared/shares.ts";
 import { ShareToRoomDialog } from "./ShareToRoom.tsx";
 import { BringAgentDialog } from "./BringAgent.tsx";
 import { InvitedRoomPane } from "./InvitedRoom.tsx";
@@ -516,8 +516,8 @@ export function App() {
     () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs }),
     [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs],
   );
-  const sharedPagesNow = JSON.stringify([...readersOfSharedPages(state.rooms)]);
-  const sharedPages = useMemo(() => new Map<string, number>(JSON.parse(sharedPagesNow)), [sharedPagesNow]);
+  const sharedPagesNow = JSON.stringify([...readersOfSharedPages(state.rooms, state.roomJoiners)]);
+  const sharedPages = useMemo(() => new Map<string, ShareCounts>(JSON.parse(sharedPagesNow)), [sharedPagesNow]);
   const laidOutId = state.selectedConversationId ?? state.selectedRoomId;
   const layout = conversationLayouts.layoutOf(laidOutId);
   const changeLayout = (update: (layout: PaneLayout) => PaneLayout) => conversationLayouts.change(laidOutId, update);
@@ -742,7 +742,24 @@ export function App() {
     },
     [state.machines],
   );
-  const openRoom = useCallback((roomId: string, machineId?: string) => (machineId ? openJoinedRoom(machineId, roomId) : dispatch({ type: "select-room", roomId })), [machines]);
+  const latestState = useRef(state);
+  latestState.current = state;
+  const openRoom = useCallback(
+    (roomId: string, machineId?: string) => {
+      if (machineId) return openJoinedRoom(machineId, roomId);
+      const room = latestState.current.rooms.find(({ id }) => id === roomId);
+      if (room?.shares) {
+        dispatch({ type: "select", conversationId: room.shares.conversationId });
+        return openShareDialog(room.shares.conversationId, dispatch);
+      }
+      if (room?.sharesPage) {
+        dispatch({ type: "select", conversationId: room.sharesPage.conversationId });
+        return openPageShareDialog(room.sharesPage.conversationId, room.sharesPage.itemId, dispatch);
+      }
+      dispatch({ type: "select-room", roomId });
+    },
+    [machines],
+  );
   useSystemNotifications(
     shownMachine ? null : state.selectedConversationId,
     shownMachine ? null : sideChatIdBesideSelected,
@@ -769,7 +786,7 @@ export function App() {
       const roomId = roomFromHash(hash);
       const joinedRoom = joinedRoomFromHash(hash);
       if (conversationId) dispatch({ type: "select", conversationId });
-      else if (roomId) dispatch({ type: "select-room", roomId });
+      else if (roomId) openRoom(roomId);
       else if (joinedRoom) dispatch({ type: "select-joined-room", ...joinedRoom });
     };
     // A page holding this one in a frame can move its hash before this listens, and the hash effect below can write over
@@ -782,8 +799,6 @@ export function App() {
     return () => window.removeEventListener("hashchange", selectFromHashSent);
   }, []);
 
-  const latestState = useRef(state);
-  latestState.current = state;
   useEffect(() => {
     const showSettings = () => dispatch({ type: "open-overlay", overlay: { kind: "settings" } });
     /**
@@ -847,7 +862,7 @@ export function App() {
     );
 
   const conversation = state.conversations.find(({ id }) => id === state.selectedConversationId) ?? null;
-  const shownRoom = shownMachine || conversation ? null : (state.rooms.find(({ id }) => id === state.selectedRoomId) ?? null);
+  const shownRoom = shownMachine || conversation ? null : (state.rooms.find((room) => room.id === state.selectedRoomId && !isShareRoom(room)) ?? null);
   const joinedRoomIsOpen = showsMachinesHere() && state.machines.some(({ id, asPerson }) => asPerson && id === state.selectedJoinedRoom?.machineId);
   const shownKnock = knocksOf(state.machines).find(({ machine, knock }) => machine.id === state.selectedKnock?.machineId && knock.roomId === state.selectedKnock.roomId);
   const showCanvas = canvasVisible && conversation !== null && open !== null;
@@ -1006,7 +1021,7 @@ export function App() {
                           dispatch={dispatch}
                           sandbox={conversationSandboxOf(state, keptConversation)}
                           homeDir={state.homeDir}
-                          shareReaders={state.rooms.find(({ shares }) => shares?.conversationId === keptConversation.id)?.people.length ?? null}
+                          shareBadge={shareCountsOf(state.rooms.find(({ shares }) => shares?.conversationId === keptConversation.id), state.roomJoiners)}
                           onShare={worksForARoom(keptConversation) ? undefined : () => openShareDialog(keptConversation.id, dispatch)}
                         />
                       </AskToRevert.Provider>
@@ -1341,6 +1356,7 @@ export function App() {
             share={share}
             people={state.people}
             invites={share ? state.roomInvites.filter(({ roomId }) => roomId === share.id) : []}
+            joiners={share ? state.roomJoiners.filter(({ roomId }) => roomId === share.id) : []}
             shareLasting={state.shareLasting}
             dispatch={dispatch}
             onClose={closeOverlay}
@@ -1356,6 +1372,7 @@ export function App() {
             share={share}
             people={state.people}
             invites={share ? state.roomInvites.filter(({ roomId }) => roomId === share.id) : []}
+            joiners={share ? state.roomJoiners.filter(({ roomId }) => roomId === share.id) : []}
             shareLasting={state.shareLasting}
             dispatch={dispatch}
             onClose={closeOverlay}

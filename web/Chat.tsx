@@ -30,6 +30,7 @@ import { readableToolTitle as readableToolTitleOf } from "../shared/tool-title.t
 import { panelCommandLine, refusedPanelCommand } from "../shared/panel-commands.ts";
 import { adjacentPlaceholder, placeholdersIn, type TextRange } from "../shared/prompt-templates.ts";
 import { commandShownClosed, outputStartsOpen } from "../shared/shell-output.ts";
+import type { ShareCounts } from "../shared/shares.ts";
 import { replyReadingOf } from "../shared/spoken-replies.ts";
 import { awaitingDelivery, outputOf, type UserCommand } from "../shared/user-commands.ts";
 import { speaksReplies, type VoiceSettings } from "../shared/voice.ts";
@@ -194,7 +195,7 @@ function ChatHeader({
   begun,
   sandbox,
   onOpenSandbox,
-  shareReaders,
+  shareBadge,
   onShare,
 }: {
   conversation: Conversation;
@@ -204,7 +205,7 @@ function ChatHeader({
   onFind: () => void;
   onFork: () => void;
   onRemind: () => void;
-  shareReaders: number | null;
+  shareBadge: ShareCounts | null;
   /** Missing for a conversation that can't be shared on its own, as one working for a room. */
   onShare?: () => void;
   /** Null for a side chat shown on its own, which has no column beside it. */
@@ -240,9 +241,10 @@ function ChatHeader({
               {words.header.inTerminal(words.terminalActivity[conversation.openInTerminal])}
             </span>
           )}
-          {onShare && shareReaders !== null && (
-            <button type="button" className="shared-badge" data-hint={t.shares.sharedHint} onClick={onShare}>
-              {t.shares.sharedBadge(shareReaders)}
+          {onShare && shareBadge !== null && (
+            <button type="button" className={`shared-badge${shareBadge.waiting > 0 ? " has-waiting" : ""}`} data-hint={t.shares.sharedHint} onClick={onShare}>
+              {t.shares.sharedBadge(shareBadge.readers)}
+              {shareBadge.waiting > 0 && ` · ${t.rooms.waitingCount(shareBadge.waiting)}`}
             </button>
           )}
           <span className="header-actions">
@@ -2574,7 +2576,7 @@ export function ChatPanel({
   side,
   sandbox,
   homeDir,
-  shareReaders = null,
+  shareBadge = null,
   onShare,
 }: {
   conversation: Conversation;
@@ -2602,8 +2604,8 @@ export function ChatPanel({
   side?: { parent: Conversation; onOpenAsConversation: () => void };
   sandbox: ConversationSandbox;
   homeDir: string;
-  /** How many people the owner invited read it, while it is shared; null while it isn't. */
-  shareReaders?: number | null;
+  /** How many read it and wait at its door, while it is shared; null while it isn't. */
+  shareBadge?: ShareCounts | null;
   /** Missing for a conversation that can't be shared on its own. */
   onShare?: () => void;
 }) {
@@ -2708,7 +2710,7 @@ export function ChatPanel({
                         begun={begun}
                         sandbox={sandbox}
                         onOpenSandbox={() => openWorkspaceSandbox(dispatch, conversation.workspaceId)}
-                        shareReaders={shareReaders}
+                        shareBadge={shareBadge}
                         onShare={onShare}
                       />
                     )}

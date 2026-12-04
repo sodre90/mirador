@@ -4,6 +4,7 @@ import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoom
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, type AskPage } from "../shared/ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, CanvasItem, PluginCanvasItem, ShowItem } from "../shared/model.ts";
+import type { ShareCounts } from "../shared/shares.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { nextSelectionAfterSettle, nextSelectionOnArrival, waitingRoomAsks as waitingQuestions, type CanvasItemAuthor } from "../shared/room-canvas.ts";
 import { AppView } from "./AppView.tsx";
@@ -1019,8 +1020,8 @@ export function CanvasPanel({
   authorOf?: (item: CanvasItem) => CanvasItemAuthor | null;
   /** In a room, scrolls the timeline to a waiting question's vote card. */
   onShowInRoom?: (itemId: string) => void;
-  /** How many read each page the owner shares, by the page. */
-  sharedPages?: ReadonlyMap<string, number>;
+  /** How many read each page the owner shares, and wait at its door, by the page. */
+  sharedPages?: ReadonlyMap<string, ShareCounts>;
   /** Shares the page shown with people who only read it; none where the owner can't share its pages. */
   onSharePage?: (itemId: string) => void;
 }) {
@@ -1133,7 +1134,7 @@ export function CanvasPanel({
   const poppable = !readOnly && canOpenItemWindows() ? shownPluginItem : undefined;
   const popOut = () => poppable && openItemWindow({ conversationId, itemId: poppable.id }, poppable.title);
   const shownPage = !tab && selected?.kind === "show" ? selected : undefined;
-  const pageReaders = shownPage && sharedPages?.get(shownPage.id);
+  const pageShare = shownPage && sharedPages?.get(shownPage.id);
   const pageExport = usePageExport(shownPage, shownPageFrame);
   const pageMarks = usePageMarks(inRoom ? undefined : shownPage, shownPageFrame);
   const shownQuestion = !tab && selected?.kind === "ask" ? selected : undefined;
@@ -1258,9 +1259,10 @@ export function CanvasPanel({
             {outcome}
           </span>
         )}
-        {!edit.shown && shownPage && onSharePage && pageReaders !== undefined && (
-          <button type="button" className="shared-badge canvas-shared-badge" data-hint={t.shares.pageSharedHint} onClick={() => onSharePage(shownPage.id)}>
-            {t.shares.sharedBadge(pageReaders)}
+        {!edit.shown && shownPage && onSharePage && pageShare !== undefined && (
+          <button type="button" className={`shared-badge canvas-shared-badge${pageShare.waiting > 0 ? " has-waiting" : ""}`} data-hint={t.shares.pageSharedHint} onClick={() => onSharePage(shownPage.id)}>
+            {t.shares.sharedBadge(pageShare.readers)}
+            {pageShare.waiting > 0 && ` · ${t.rooms.waitingCount(pageShare.waiting)}`}
           </button>
         )}
         {(tab || !edit.shown) && edit.waiting > 0 && (

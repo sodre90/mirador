@@ -41,14 +41,14 @@ function waitingInviteText({ role, seats, taken, expiresAt }: RoomInvite) {
  * line of its own the name of the device they came on, which they chose themselves, and a name of theirs that reads as
  * one already in the room marked as the room marks it.
  */
-export function JoinerAtTheDoor({ joiner: { roomId, personId, role, name, nameClash, knownAs, deviceName } }: { joiner: RoomJoiner }) {
+export function JoinerAtTheDoor({ joiner: { roomId, personId, role, name, nameClash, knownAs, deviceName }, readsOnly = false }: { joiner: RoomJoiner; readsOnly?: boolean }) {
   const shownName = name || words.nameless;
   return (
     <li>
       <div className="room-joiner-who">
         <div className="room-joiner-line">
           <span className="room-joiner-name">{shownName}</span>
-          <span className="room-role-label room-joiner-role">{words.roles[role]}</span>
+          {!readsOnly && <span className="room-role-label room-joiner-role">{words.roles[role]}</span>}
         </div>
         <div className="room-joiner-device">{words.cameFromDevice(deviceName)}</div>
         {knownAs && <div className="hint room-joiner-known-as">{words.knownInAnotherRoomAs(knownAs)}</div>}
@@ -73,7 +73,7 @@ export function JoinerAtTheDoor({ joiner: { roomId, personId, role, name, nameCl
 }
 
 /** The people an invite took to the room's door, each to let in or turn away. */
-export function WaitingToJoin({ joiners }: { joiners: RoomJoiner[] }) {
+export function WaitingToJoin({ joiners, readsOnly = false }: { joiners: RoomJoiner[]; readsOnly?: boolean }) {
   if (joiners.length === 0) return null;
   const roomId = joiners[0]!.roomId;
   return (
@@ -94,7 +94,7 @@ export function WaitingToJoin({ joiners }: { joiners: RoomJoiner[] }) {
       </div>
       <ul className="room-joiners" aria-label={words.waitingToJoin}>
         {joiners.map((joiner) => (
-          <JoinerAtTheDoor key={joiner.personId} joiner={joiner} />
+          <JoinerAtTheDoor key={joiner.personId} joiner={joiner} readsOnly={readsOnly} />
         ))}
       </ul>
     </>

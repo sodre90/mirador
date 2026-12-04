@@ -2,13 +2,14 @@ import { useState, type Dispatch, type FormEvent } from "react";
 import type { Conversation, Person, ShowItem } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { relativeTimeOf } from "../shared/relative-time.ts";
-import type { Room, RoomInvite } from "../shared/rooms.ts";
+import type { Room, RoomInvite, RoomJoiner } from "../shared/rooms.ts";
 import { AS_IT_LASTS, DEFAULT_SHARE_VISIBILITY, SHARE_VISIBILITIES, shareLastingPicks, type ShareLasting, type ShareLastingPick, type ShareVisibility } from "../shared/shares.ts";
 import { connection } from "./connection.ts";
 import { BrowserLink } from "./BrowserLink.tsx";
 import { locale, t } from "./i18n/index.ts";
 import { useUnexpired } from "./invite-expiry.ts";
 import { Modal } from "./Palette.tsx";
+import { WaitingToJoin } from "./RoomSettings.tsx";
 import { shownTitle } from "./shown-title.ts";
 import type { AppAction } from "./state.ts";
 
@@ -19,9 +20,9 @@ const readableUntil = new Intl.DateTimeFormat(locale, { dateStyle: "medium", tim
 
 const lastsNow = (expiresAt: number | null) => (expiresAt === null ? words.lastings["until-stopped"] : words.lastsUntil(readableUntil.format(expiresAt)));
 
-/** An invite into a share as the owner sees it waiting: its seats (and how many came, for several) and when it expires. */
-function waitingShareInviteText({ seats, taken, expiresAt }: RoomInvite) {
-  return [seats === 1 ? roomWords.seatChoices(1) : roomWords.seatsTaken(taken, seats), roomWords.expiresIn(relativeTimeOf(expiresAt, locale))].join(" · ");
+/** An invite into a share as the owner sees it waiting: its seats (and how many came, for several), how they come in and when it expires. */
+function waitingShareInviteText({ seats, letsIn, taken, expiresAt }: RoomInvite) {
+  return [seats === 1 ? roomWords.seatChoices(1) : roomWords.seatsTaken(taken, seats), roomWords.letsInChoices[letsIn], roomWords.expiresIn(relativeTimeOf(expiresAt, locale))].join(" · ");
 }
 
 /** What the owner shares: a whole conversation, or one page an agent showed in it. */
@@ -47,6 +48,7 @@ export function ShareDialog({
   share,
   people,
   invites,
+  joiners,
   shareLasting,
   dispatch,
   onClose,
@@ -56,6 +58,7 @@ export function ShareDialog({
   share: Room | undefined;
   people: Person[];
   invites: RoomInvite[];
+  joiners: RoomJoiner[];
   shareLasting: ShareLasting;
   dispatch: Dispatch<AppAction>;
   onClose: () => void;
@@ -151,6 +154,11 @@ export function ShareDialog({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {share && joiners.length > 0 && (
+        <section className="share-joiners" aria-label={roomWords.waitingToJoin}>
+          <WaitingToJoin joiners={joiners} readsOnly />
         </section>
       )}
       {share && (

@@ -213,9 +213,7 @@ function InviteForm({
       {readsOnly ? <p className="hint">{readsOnly === "page" ? t.shares.pageInvitedOnlyRead : t.shares.invitedOnlyRead}</p> : <RolePicker role={choices.role} onChange={(role) => change({ role })} />}
       <div className="room-invite-rows">
         <ChoiceRow label={words.howMany} chosen={choices.seats} among={ROOM_INVITE_SEATS} labelOf={words.seatChoices} onChoose={(seats) => change({ seats })} />
-        {!readsOnly && (
-          <ChoiceRow label={words.theyComeIn} chosen={choices.letsIn ?? defaultLetsIn(choices.seats)} among={ROOM_INVITE_LETS_IN} labelOf={(each) => words.letsInChoices[each]} onChoose={(letsIn) => change({ letsIn })} />
-        )}
+        <ChoiceRow label={words.theyComeIn} chosen={choices.letsIn ?? defaultLetsIn(choices.seats)} among={ROOM_INVITE_LETS_IN} labelOf={(each) => words.letsInChoices[each]} onChoose={(letsIn) => change({ letsIn })} />
         <ChoiceRow label={words.inviteWorksFor} chosen={choices.lifetime} among={ROOM_INVITE_LIFETIMES} labelOf={(each) => words.inviteLifetimes[each]} onChoose={(lifetime) => change({ lifetime })} />
         {ways && <ConnectRow ways={ways} connect={connect} onChoose={(picked) => change({ connect: picked })} />}
       </div>
@@ -252,7 +250,9 @@ function WaitingInvite({ made, waiting, readsOnly, shown, onWithdraw }: { made: 
       </div>
       <section className="room-invite-waiting" aria-label={words.invite}>
         {readsOnly ? (
-          <span>{words.seatChoices(seats)}</span>
+          <span>
+            {words.seatChoices(seats)} · {words.letsInChoices[letsIn]}
+          </span>
         ) : (
           <span>
             <strong>{words.roles[role]}</strong> · {words.seatChoices(seats)} · {words.letsInChoices[letsIn]}
@@ -310,7 +310,7 @@ function MadeInviteCard({
           <p key={personId}>{isShareRoom(room) ? t.shares.cameToRead(nameOf(personId)) : words.joinedAs(nameOf(personId), words.roles[role])}</p>
         ))}
       </div>
-      <WaitingToJoin joiners={atTheDoor} />
+      <WaitingToJoin joiners={atTheDoor} readsOnly={isShareRoom(room)} />
       <div className="form-actions">
         {waiting ? (
           <>
@@ -358,7 +358,7 @@ export function RoomInviteDialog({
   onClose: () => void;
 }) {
   const readsOnly = room.sharesPage ? "page" : room.shares ? "conversation" : false;
-  const [choices, setChoices] = useState<InviteChoices>(readsOnly ? { ...FIRST_CHOICES, role: "guest", letsIn: "at-once" } : FIRST_CHOICES);
+  const [choices, setChoices] = useState<InviteChoices>(readsOnly ? { ...FIRST_CHOICES, role: "guest" } : FIRST_CHOICES);
   const [made, setMade] = useState<MadeInvite | null>(null);
   const [choosing, setChoosing] = useState(true);
   const [withdrawn, setWithdrawn] = useState(false);
