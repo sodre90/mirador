@@ -14,7 +14,7 @@ import { HostProblemError } from "../shared/host-problems.ts";
 import type { AskItem, CanvasItem, Conversation, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
-import { peopleReadingInBrowsers, type Room } from "../shared/rooms.ts";
+import { peopleReadingInBrowsers, PROFILES_MODEL, type Room } from "../shared/rooms.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
 import { isShareRoom, sharedConversationStandIn, type ShareVisibility } from "../shared/shares.ts";
 
@@ -323,7 +323,16 @@ describe("sharing a conversation", () => {
 
   test("lets the people who read it when it became a room read it from there as they did, frozen then, and nobody who joins later", () => {
     const { store, view, reader, stranger, room } = aShare();
-    const page: CanvasItem = { id: "page-1", conversationId: conversation.id, kind: "show", title: `Plan for ${WORKSPACE}`, status: "shown", createdAt: 1, html: `<p>${SECRET}</p>` };
+    const assets = { owners: ["http://127.0.0.1:4601"], readers: "http://127.0.0.1:5201" };
+    const page: CanvasItem = {
+      id: "page-1",
+      conversationId: conversation.id,
+      kind: "show",
+      title: `Plan for ${WORKSPACE}`,
+      status: "shown",
+      createdAt: 1,
+      html: `<p>${SECRET}</p><script src="http://127.0.0.1:4601/d3.min.js"></script>`,
+    };
     [{ type: "user-message", text: `Fix ${WORKSPACE}/app.ts` } as ConversationEvent, acp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `Done, the key was ${SECRET}.\n` } }), { type: "turn-end", stopReason: "end_turn" } as ConversationEvent].forEach(
       (event) => store.appendEvent(conversation.id, event),
     );
@@ -339,14 +348,16 @@ describe("sharing a conversation", () => {
     expect(roomFor(later)).not.toHaveProperty("room.startedFrom");
     expect(view({ type: "room.upserted", room }, stranger)).toEqual([]);
 
-    const answer = startedFromPart(store, scrubbing, "reader", { type: "room.started-from.load", requestId: "r1", roomId: SHARE });
+    const answer = startedFromPart(store, scrubbing, "reader", assets, { type: "room.started-from.load", requestId: "r1", roomId: SHARE });
     expect(answer).toMatchObject({ type: "room.started-from", requestId: "r1", roomId: SHARE, conversation: { id: STAND_IN, roomId: SHARE, workspaceId: "", title: "Fix app.ts", status: "idle", activity: null } });
     if (answer.type !== "room.started-from") throw new Error("no answer");
     expect(answer.events.map(({ event }) => event.type)).toEqual(["user-message", "acp", "turn-end"]);
-    expect(answer.canvas).toEqual([{ id: "page-1", conversationId: STAND_IN, kind: "show", title: "Plan for .", status: "shown", createdAt: 1, html: "<p>•••</p>" }]);
+    expect(answer.canvas).toEqual([
+      { id: "page-1", conversationId: STAND_IN, kind: "show", title: "Plan for .", status: "shown", createdAt: 1, html: '<p>•••</p><script src="http://127.0.0.1:5201/d3.min.js"></script>' },
+    ]);
     expect(view(answer, reader)).toEqual([answer]);
-    ['"c1"', WORKSPACE, SECRET, "After the room."].forEach((left) => expect(textsIn([answer])).not.toContain(left));
-    expect(refusal(() => startedFromPart(store, scrubbing, "later", { type: "room.started-from.load", requestId: "r2", roomId: SHARE }))).toBe("only-the-owner");
+    ['"c1"', WORKSPACE, SECRET, "After the room.", "http://127.0.0.1:4601"].forEach((left) => expect(textsIn([answer])).not.toContain(left));
+    expect(refusal(() => startedFromPart(store, scrubbing, "later", assets, { type: "room.started-from.load", requestId: "r2", roomId: SHARE }))).toBe("only-the-owner");
   });
 
   test("keeps no title for the conversation a room began as when, scrubbed, it says nothing, as one that was only the owner's folder or a secret", () => {
@@ -366,7 +377,8 @@ describe("sharing a conversation", () => {
     roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "steps", scrubbing()));
     store.appendEvent(conversation.id, acp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: " secret written later.\n" } }));
     store.appendEvent(conversation.id, { type: "user-message", text: "After the room." } as ConversationEvent);
-    const asked = (beforeSeq?: number) => startedFromPart(store, scrubbing, "reader", { type: "room.started-from.load", requestId: "r1", roomId: SHARE, ...(beforeSeq !== undefined && { beforeSeq }) });
+    const asked = (beforeSeq?: number) =>
+      startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE, ...(beforeSeq !== undefined && { beforeSeq }) });
     const textsOf = (answer: ServerMessage) => ("events" in answer ? answer.events : []).map(({ event }) => (event.type === "user-message" ? event.text : event.type === "acp" ? JSON.stringify(event.update) : event.type));
     expect(textsOf(asked())).toEqual(["First.", "turn-end", "Second."]);
     expect(asked(3)).toMatchObject({ type: "room.started-from.earlier", beforeSeq: 3, hasEarlier: false });
@@ -385,7 +397,7 @@ describe("sharing a conversation", () => {
     store.setRoomPersonRole(again.id, "reader", "guest");
     view({ type: "room.upserted", room: store.findRoom(again.id)! }, reader);
     expect(view(history(store.listEvents(conversation.id)), reader)).toMatchObject([{ type: "conversation.history", conversationId: sharedConversationStandIn(again.id), events: [{}, { seq: after.seq }] }]);
-    const frozen = startedFromPart(store, scrubbing, "reader", { type: "room.started-from.load", requestId: "r1", roomId: SHARE });
+    const frozen = startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE });
     expect(frozen).toMatchObject({ conversation: { id: STAND_IN } });
     expect(textsIn([frozen])).toContain("Before the room.");
     expect(textsIn([frozen])).not.toContain("After the room.");
@@ -397,7 +409,7 @@ describe("sharing a conversation", () => {
     expect(store.roomsStartedFrom(conversation.id)).toEqual([SHARE]);
     store.deleteConversation(conversation.id);
     expect(view({ type: "room.upserted", room: store.findRoom(SHARE)! }, reader).find((message) => message.type === "room.upserted")).not.toHaveProperty("room.startedFrom");
-    expect(refusal(() => startedFromPart(store, scrubbing, "reader", { type: "room.started-from.load", requestId: "r1", roomId: SHARE }))).toBe("conversation-gone");
+    expect(refusal(() => startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE }))).toBe("conversation-gone");
   });
 
   test("is refused for a conversation that works for a room", () => {
@@ -592,5 +604,42 @@ describe("sharing a canvas page", () => {
     expect(() => roomsOn(store).assertNoneWorkIn("w1")).not.toThrow();
     expect(store.sharesExpiredBy(9)).toEqual([]);
     expect(store.sharesExpiredBy(10)).toEqual([room.id]);
+  });
+
+  test("rewrites the owner's canvas library origin to the reader's on room canvas pages too (live, timeline and watched history)", () => {
+    const store = new Store(":memory:");
+    const OWNERS_CANVAS = "http://127.0.0.1:4601";
+    const READERS_CANVAS = "http://127.0.0.1:5201";
+    store.insertWorkspace({ id: "w1", name: "project", path: WORKSPACE, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    store.insertPerson({ id: "member", name: "Mia", color: null });
+    store.insertConversation({ ...conversation, id: "room-conv", roomId: "r1", profileId: "p1" });
+    store.insertRoom({
+      id: "r1",
+      name: "Garden",
+      workspaceId: "w1",
+      agents: [{ profileId: "p1", conversationId: "room-conv", answering: null, ...PROFILES_MODEL, variables: {}, wholeHostEnvironment: false }],
+      permissions: "ask-everything",
+      people: [{ personId: "member", role: "collaborator" }],
+      peoplesTasksWait: true,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: false,
+      broughtAgentsFollowPermissions: false,
+      sandbox: NO_SANDBOX,
+      plugins: [],
+      createdAt: 1,
+    });
+    const view = personView(store, undefined, undefined, undefined, scrubbing, [OWNERS_CANVAS]);
+    const member = socketData("page", { deviceId: "d1", personId: "member", isOwner: false }, READERS_CANVAS);
+    const show: ShowItem = { id: "s1", conversationId: "room-conv", kind: "show", title: "Chart", status: "shown", createdAt: 1, html: `<script src="${OWNERS_CANVAS}/d3.min.js"></script>` };
+
+    const upserted = view({ type: "canvas.upserted", item: show }, member);
+    expect(upserted).toMatchObject([{ type: "canvas.upserted", item: { html: `<script src="${READERS_CANVAS}/d3.min.js"></script>` } }]);
+
+    const timeline = view({ type: "room.timeline", roomId: "r1", messages: [], threads: [], votes: [], canvas: [show], workspaceCalls: [], broughtSteps: [] }, member);
+    expect(timeline).toMatchObject([{ type: "room.timeline", canvas: [{ html: `<script src="${READERS_CANVAS}/d3.min.js"></script>` }] }]);
+
+    const watched = view({ type: "conversation.history", conversationId: "room-conv", events: [], canvas: [show], hasEarlier: false }, member);
+    expect(watched).toMatchObject([{ type: "conversation.history", canvas: [{ html: `<script src="${READERS_CANVAS}/d3.min.js"></script>` }] }]);
   });
 });

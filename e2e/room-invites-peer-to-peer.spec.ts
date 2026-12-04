@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { machineAddress, roomInviteLink } from "../shared/machines.ts";
-import { addWorkspace, copiedInvite, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, copiedInvite, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { freeUdpPort } from "./free-ports.ts";
 import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
@@ -43,6 +43,7 @@ test.beforeAll(async () => {
   brokerPort = await freeUdpPort();
   broker = spawn(binary, ["broker", `--udp=127.0.0.1:${brokerPort}`, `--key-file=${join(folder, "broker.key")}`], { stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, RUST_LOG: "warn" } });
   writeBunProgram(owners.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
+  writeFileSync(join(owners.root, "builder-prompts"), "");
   await Promise.all([owners.start(), visitors.start(), reachedBothWays.start(), eves.start(), finns.start()]);
 });
 
@@ -91,7 +92,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
   await machineName.locator("input.machine-name").fill("Ann's Mac");
   await machineName.locator("input.machine-name").press("Enter");
   await machineName.getByRole("button", { name: "Close" }).click();
-  const profiles = await createProfile(page, "Builder", "", "", "opencode");
+  const profiles = await createProfile(page, "Builder", `OPENCODE_FAKE_ACP_PROMPTS=${join(owners.root, "builder-prompts")}`, "", "opencode");
   await profiles.getByRole("button", { name: "Close" }).click();
   await addWorkspace(page, owners.projectDir, "Builder · opencode");
 
@@ -201,6 +202,41 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await composer.press("Enter");
     await roomCard(page, "Garden").click();
     await expect(roomMessages).toHaveText(["Hello through the tunnel", "Back after a restart", "And after the owner's restart"]);
+  });
+
+  await test.step("a shared conversation's canvas page draws with d3, mermaid and three for the remote reader through the tunnel", async () => {
+    await startConversation(page, { withModels: false });
+    const canvasOrigin = `http://127.0.0.1:${owners.port + 1}`;
+    const html = [
+      `<p id="d3">no d3</p><p id="three">no three</p>`,
+      `<pre class="mermaid">graph LR; A-->B</pre>`,
+      `<script src="${canvasOrigin}/d3.min.js"></script>`,
+      `<script>document.getElementById("d3").textContent = "d3 " + d3.version;</script>`,
+      `<script src="${canvasOrigin}/mermaid.min.js"></script>`,
+      `<script>mermaid.initialize({ startOnLoad: true });</script>`,
+      `<script type="module">import * as THREE from "three"; document.getElementById("three").textContent = "three " + THREE.REVISION;</script>`,
+    ].join("");
+    await sendMessage(page, `CANVAS show ${JSON.stringify({ title: "Tunnel chart", html })}`);
+    await waitForTurnToEnd(page);
+    await page.locator(".sidebar .conversation-title").first().click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
+    const inviting = page.getByRole("dialog", { name: /^Invite to / });
+    const shareLink = await copiedInvite(inviting);
+    await inviting.getByRole("button", { name: "Done" }).click();
+
+    const join = await joinRoom(visitor, shareLink);
+    await expect(join).toHaveCount(0, { timeout: 60_000 });
+    const canvasFrame = frame.frameLocator(".canvas-panel:visible .canvas-frame.show iframe");
+    await expect(canvasFrame.locator("#d3")).toHaveText(/^d3 \d/, { timeout: 30_000 });
+    await expect(canvasFrame.locator("#three")).toHaveText(/^three \d/, { timeout: 30_000 });
+    await expect(canvasFrame.locator(".mermaid svg")).toBeVisible({ timeout: 30_000 });
+
+    await page.locator(".chat-header:visible .shared-badge").click();
+    const share = page.getByRole("dialog", { name: "Share this conversation" });
+    await share.getByRole("button", { name: "Stop sharing" }).click();
+    await share.locator(".share-stop-confirm").click();
+    await expect(share).toBeHidden();
   });
 
   await test.step("removed from the person's Mirador, the machine's dial and key go with it", async () => {

@@ -2459,7 +2459,9 @@ export function startServer(services: HostServices) {
       case "tool-raw-output.get":
         return reply({ type: "tool-raw-output.got", requestId: message.requestId, rawOutput: store.latestRawOutput(message.conversationId, message.toolCallId) });
       case "room.started-from.load":
-        return reply(startedFromPart(store, (conversation) => scrubbingOf(store, conversation, config.browserToken), socket.data.personId, message));
+        return reply(
+          startedFromPart(store, (conversation) => scrubbingOf(store, conversation, config.browserToken), socket.data.personId, { owners: canvas.assetsOrigins, readers: socket.data.canvasAssetsOrigin }, message),
+        );
       case "room.shared-page.load":
         return reply(
           sharedPagePart(store, (conversation) => scrubbingOf(store, conversation, config.browserToken), socket.data.personId, { owners: canvas.assetsOrigins, readers: socket.data.canvasAssetsOrigin }, message),

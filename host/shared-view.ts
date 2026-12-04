@@ -353,9 +353,15 @@ const htmlRewritten = (value: unknown, rewrite: (html: string) => string, key = 
   return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, htmlRewritten(inner, rewrite, name)]));
 };
 
+/** Where the owner's pages load canvas libraries from, and where the reader's page loads them from in their place. */
+export interface CanvasAssetsMoved {
+  owners: readonly string[];
+  readers: string;
+}
+
 /** A shared page names the canvas libraries at the owner's origins; each reader's frames load them from the origin they use. */
 export const canvasItemWithAssetsAt = (item: CanvasItem, ownersOrigins: readonly string[], readersOrigin: string) =>
-  htmlRewritten(item, (html) => replaceAssetsOrigins(html, ownersOrigins, readersOrigin)) as CanvasItem;
+  item.kind === "plugin" ? item : (htmlRewritten(item, (html) => replaceAssetsOrigins(html, ownersOrigins, readersOrigin)) as CanvasItem);
 
 /**
  * A page or question of a shared conversation as its readers see it, scrubbed as its events are; none of a plugin's

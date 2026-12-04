@@ -518,21 +518,21 @@ export function personView(
     if (conversation) {
       const roomId = conversation.roomId;
       if (typeof roomId !== "string" || conversation.profileId == null || !isIn(socket, roomId)) return [];
-      return [{ type: "canvas.upserted", item: canvasItemSeen(item, roomId, conversation.profileId) }];
+      return [{ type: "canvas.upserted", item: canvasItemWithAssetsAt(canvasItemSeen(item, roomId, conversation.profileId), ownersCanvasOrigins, socket.canvasAssetsOrigin) }];
     }
     const brought = store.findRoomBroughtCanvasItem(item.id);
     if (!brought || !isIn(socket, brought.roomId)) return [];
-    return [{ type: "canvas.upserted", item }];
+    return [{ type: "canvas.upserted", item: canvasItemWithAssetsAt(item, ownersCanvasOrigins, socket.canvasAssetsOrigin) }];
   };
 
-  const timelineCanvasSeen = (roomId: string, items: CanvasItem[]) => {
+  const timelineCanvasSeen = (roomId: string, items: CanvasItem[], readersCanvasOrigin: string) => {
     const agents = store.findRoom(roomId)?.agents ?? [];
     return items.flatMap((item) => {
       const activeProfileId = agents.find(({ conversationId }) => conversationId === item.conversationId)?.profileId;
       const saved = activeProfileId === undefined ? store.findConversation(item.conversationId) : undefined;
       const profileId = activeProfileId ?? (saved?.roomId === roomId && saved.profileId !== null ? saved.profileId : undefined);
-      if (profileId !== undefined) return [canvasItemSeen(item, roomId, profileId)];
-      return item.conversationId.startsWith(`${roomId}/`) ? [item] : [];
+      if (profileId !== undefined) return [canvasItemWithAssetsAt(canvasItemSeen(item, roomId, profileId), ownersCanvasOrigins, readersCanvasOrigin)];
+      return item.conversationId.startsWith(`${roomId}/`) ? [canvasItemWithAssetsAt(item, ownersCanvasOrigins, readersCanvasOrigin)] : [];
     });
   };
 
@@ -694,7 +694,7 @@ export function personView(
     "rooms.waiting-to-join": (message, socket) => shownIf(message.personId === socket.personId, message),
     "room.timeline": (message, socket) => {
       if (!isIn(socket, message.roomId)) return [];
-      const canvas = timelineCanvasSeen(message.roomId, message.canvas);
+      const canvas = timelineCanvasSeen(message.roomId, message.canvas, socket.canvasAssetsOrigin);
       const itemPlugins = canvas.flatMap((item) => (item.kind === "plugin" ? [item.plugin] : []));
       const views = itemPlugins.length > 0 ? canvasViewsFor(store.roomsOf(socket.personId), canvasViewsOf(), itemPlugins) : {};
       const viewsMessage: ServerMessage[] = Object.keys(views).length > 0 ? [{ type: "plugins.views", installedApps: [], canvasViews: views }] : [];
@@ -752,7 +752,7 @@ export function personView(
       }
       const standIn = watchedStandIn(message.conversationId, socket);
       if (standIn === null) return [];
-      const canvas = message.canvas.filter(shownOnRoomCanvas).map((item) => ({ ...item, conversationId: standIn }));
+      const canvas = message.canvas.filter(shownOnRoomCanvas).map((item) => ({ ...canvasItemWithAssetsAt(item, ownersCanvasOrigins, socket.canvasAssetsOrigin), conversationId: standIn }));
       return [{ ...message, conversationId: standIn, events: eventsSeen(message.events), canvas }];
     },
     "conversation.earlier": (message, socket) => {

@@ -4,7 +4,7 @@ import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { nameSaysSomething, sharedConversationStandIn, type ShareBecameRoom, type ShareVisibility } from "../shared/shares.ts";
 import { pageHistoryBefore, type HistoryPages } from "./low-data.ts";
 import { conversationSeen } from "./person-view.ts";
-import { scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
+import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, SharedStream, type CanvasAssetsMoved, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
 
 type StartedFromAsked = Extract<ClientMessage, { type: "room.started-from.load" }>;
@@ -39,6 +39,7 @@ export function startedFromPart(
   store: HistoryPages & Pick<Store, "startedFromReadBy" | "startedFromPages" | "findConversation">,
   scrubbingOf: (conversation: Conversation) => Scrubbing,
   personId: string,
+  assets: CanvasAssetsMoved,
   { requestId, roomId, beforeSeq }: StartedFromAsked,
 ): ServerMessage {
   const startedFrom = store.startedFromReadBy(roomId, personId);
@@ -66,7 +67,7 @@ export function startedFromPart(
     roomId,
     conversation: frozen,
     events: seen,
-    canvas: store.startedFromPages(roomId),
+    canvas: store.startedFromPages(roomId).map((item) => canvasItemWithAssetsAt(item, assets.owners, assets.readers)),
     hasEarlier,
   };
 }

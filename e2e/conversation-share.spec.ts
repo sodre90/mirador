@@ -135,10 +135,21 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(readersView.locator(".notices .notice")).toHaveCount(0);
   });
 
-  await test.step("the reader sees a page the agent shows as it shows it, without the owner's folder", async () => {
-    await sendMessage(page, `CANVAS show ${JSON.stringify({ title: "Plan", html: `<p id="plan">Steps for ${owners.projectDir}/app.ts</p>` })}`);
+  await test.step("the reader sees a page the agent shows as it shows it, without the owner's folder, drawing with d3 and three", async () => {
+    const canvasOrigin = `http://127.0.0.1:${owners.port + 1}`;
+    const html = [
+      `<p id="plan">Steps for ${owners.projectDir}/app.ts</p>`,
+      `<p id="d3">no d3</p><p id="three">no three</p>`,
+      `<script src="${canvasOrigin}/d3.min.js"></script>`,
+      `<script>document.getElementById("d3").textContent = "d3 " + d3.version;</script>`,
+      `<script type="module">import * as THREE from "three"; document.getElementById("three").textContent = "three " + THREE.REVISION;</script>`,
+    ].join("");
+    await sendMessage(page, `CANVAS show ${JSON.stringify({ title: "Plan", html })}`);
     await waitForTurnToEnd(page);
     await expect(readersPage).toHaveText("Steps for app.ts");
+    const frame = readersView.frameLocator(".canvas-panel:visible .canvas-frame.show iframe");
+    await expect(frame.locator("#d3")).toHaveText(/^d3 \d/);
+    await expect(frame.locator("#three")).toHaveText(/^three \d/);
   });
 
   await test.step("showing readers less takes back the steps they read, keeps the replies and the page, and keeps the share readable until the owner stops it", async () => {
@@ -306,7 +317,10 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(frozen).not.toContainText(owners.projectDir);
     await expect(frozen.getByText("Read only")).toBeVisible();
     await expect(frozen.locator("textarea, [contenteditable]")).toHaveCount(0);
-    await expect(evesView.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").locator("#plan")).toHaveText("Steps for app.ts");
+    const frozenFrame = evesView.frameLocator(".canvas-panel:visible .canvas-frame.show iframe");
+    await expect(frozenFrame.locator("#plan")).toHaveText("Steps for app.ts");
+    await expect(frozenFrame.locator("#d3")).toHaveText(/^d3 \d/);
+    await expect(frozenFrame.locator("#three")).toHaveText(/^three \d/);
     await frozen.getByRole("button", { name: "Back to the room" }).click();
     await expect(evesView.locator(".room-timeline")).toContainText("Thanks for sharing.");
     await page.locator(".sidebar .rooms .room-card").click();
