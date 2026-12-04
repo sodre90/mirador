@@ -99,7 +99,7 @@ export const devices: Messages["devices"] = {
   browserLinks: {
     title: "浏览器链接",
     about: "共享对话的链接如何连到这台机器（在该方式可用时）。",
-    peerToPeer: "点对点，经由 mirador.sodre90.com",
+    peerToPeer: "点对点，经由 share.sodre90.com",
     address: "通过这台机器的地址",
   },
   roomInvites: {

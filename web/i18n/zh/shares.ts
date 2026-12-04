@@ -67,7 +67,7 @@ export const shares: Messages["shares"] = {
   browserLinkHint: "没有 Mirador 的人可以通过这个链接在浏览器中阅读。每个新的浏览器都会显示一个数字，你输入它即可允许其进入。",
   browsersNeedAddress: "浏览器通过这个 Mirador 在网络上的地址阅读共享，但它还没有地址。请在“设置 → 设备”中选择一个。",
   copyBrowserLink: "复制链接",
-  browserLinkPeerToPeer: "页面来自 mirador.sodre90.com；对话从这个 Mirador 直接发送到浏览器，端到端加密。",
+  browserLinkPeerToPeer: "页面来自 share.sodre90.com；对话从这个 Mirador 直接发送到浏览器，端到端加密。",
   browserAsks: {
     label: (name) => `${name} 请求在浏览器中阅读`,
     title: (name, share) => `${name} 请求在浏览器中阅读“${share}”`,

@@ -182,7 +182,7 @@ test("with nothing named, peer to peer goes through the built-in broker with a d
 test("browsers read peer to peer through the built-in broker's signaling and the website's page, never through a broker the environment names unless it names their signaling too", () => {
   const sidecar = { path: "/data/p2p/bin/mirador-p2p", download: { url: "https://example.test/mirador-p2p", sha256: "0".repeat(64) } };
   const builtIn = { sidecar, broker: BUILT_IN_BROKER, browsers: BUILT_IN_BROWSERS };
-  expect(peerToPeerSettings({}, builtIn)?.browsers).toEqual({ signal: "wss://p2p.sodre90.com/signal", pageOrigin: "https://mirador.sodre90.com" });
+  expect(peerToPeerSettings({}, builtIn)?.browsers).toEqual({ signal: "wss://p2p.sodre90.com/signal", pageOrigin: "https://share.sodre90.com" });
   const named = { MIRADOR_P2P_BINARY: "/bin/mirador-p2p", MIRADOR_P2P_BROKER: "127.0.0.1:47800", MIRADOR_P2P_BROKER_KEY: brokerKey };
   expect(peerToPeerSettings(named, builtIn)).not.toHaveProperty("browsers");
   const local = { signal: "ws://127.0.0.1:9/signal", pageOrigin: "http://127.0.0.1:8" };

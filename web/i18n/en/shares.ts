@@ -68,7 +68,7 @@ export const shares = {
   browserLinkHint: "Anyone without Mirador reads it at this link, in a browser. Each new browser shows a number, which you type to let it in.",
   browsersNeedAddress: "Browsers read a share at this Mirador's address on the network, and it has none yet. Choose one in Settings → Devices.",
   copyBrowserLink: "Copy link",
-  browserLinkPeerToPeer: "The page comes from mirador.sodre90.com; the conversation goes from this Mirador to the browser directly, encrypted end to end.",
+  browserLinkPeerToPeer: "The page comes from share.sodre90.com; the conversation goes from this Mirador to the browser directly, encrypted end to end.",
   browserAsks: {
     label: (name: string) => `${name} asks to read in a browser`,
     title: (name: string, share: string) => `${name} asks to read “${share}” in a browser`,

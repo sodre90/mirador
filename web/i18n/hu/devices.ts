@@ -102,7 +102,7 @@ export const devices: Messages["devices"] = {
   browserLinks: {
     title: "Hivatkozások böngészőkhöz",
     about: "Így éri el ezt a gépet egy megosztott beszélgetés hivatkozása, ha ez az út működik.",
-    peerToPeer: "Peer to peer, a mirador.sodre90.com-on át",
+    peerToPeer: "Peer to peer, a share.sodre90.com-on át",
     address: "A gép címén",
   },
   roomInvites: {

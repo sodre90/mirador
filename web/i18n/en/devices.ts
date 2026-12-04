@@ -101,7 +101,7 @@ export const devices = {
   browserLinks: {
     title: "Links for browsers",
     about: "How a shared conversation's link reaches this machine, when that way works.",
-    peerToPeer: "Peer to peer, through mirador.sodre90.com",
+    peerToPeer: "Peer to peer, through share.sodre90.com",
     address: "At this machine's address",
   },
   roomInvites: {
