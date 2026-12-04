@@ -128,6 +128,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "settings.set-conversation-order": OWNER_ONLY,
   "settings.set-keep-deleted-canvas": OWNER_ONLY,
   "settings.set-room-invites-connect": OWNER_ONLY,
+  "settings.set-browser-links-connect": OWNER_ONLY,
   "settings.set-older-after": OWNER_ONLY,
   "settings.set-share-lasting": OWNER_ONLY,
   "settings.set-conversations-shown": OWNER_ONLY,

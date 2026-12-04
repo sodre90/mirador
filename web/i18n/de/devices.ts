@@ -101,6 +101,12 @@ export const devices: Messages["devices"] = {
     },
     restartHost: "Host neu starten",
   },
+  browserLinks: {
+    title: "Links für Browser",
+    about: "So erreicht der Link einer geteilten Unterhaltung diesen Rechner, wenn dieser Weg funktioniert.",
+    peerToPeer: "Peer-to-Peer, über mirador.sodre90.com",
+    address: "An der Adresse dieses Rechners",
+  },
   roomInvites: {
     title: "Raumeinladungen",
     about: "So verbinden sie sich, wenn du beim Erstellen nichts anderes wählst.",

@@ -56,6 +56,7 @@ export const shares: Messages["shares"] = {
   browserLinkHint: "Aki nem használ Miradort, ezen a hivatkozáson olvassa böngészőben. Minden új böngésző egy számot mutat, ezt beírva engeded be.",
   browsersNeedAddress: "A böngészők a Mirador hálózati címén olvassák a megosztást, de még nincs címe. Válassz egyet a Beállítások → Készülékek alatt.",
   copyBrowserLink: "Hivatkozás másolása",
+  browserLinkPeerToPeer: "Az oldal a mirador.sodre90.com-ról jön; a beszélgetés közvetlenül ebből a Miradorból megy a böngészőbe, végponttól végpontig titkosítva.",
   browserAsks: {
     label: (name) => `${name} böngészőben olvasná`,
     title: (name, share) => `${name} böngészőben olvasná ezt: „${share}”`,
@@ -75,6 +76,7 @@ export const shares: Messages["shares"] = {
     tellNumber: "Mondd meg ezt a számot annak, aki megosztotta. Ő beírja a Miradorjában:",
     keepsKey: "Ez a böngésző saját kulcsot őriz, így mostantól újabb kérés nélkül olvassa a beszélgetést.",
     ended: "Ezt a beszélgetést már nem olvashatod: már nincs megosztva, vagy aki megosztotta, leállította az olvasásodat.",
+    unreachable: "A beszélgetést megosztó Mirador nem válaszol: lehet, hogy nincs bekapcsolva, vagy a beszélgetés már nincs megosztva. Újrapróbálás…",
     noLink: "Ezt az oldalt azzal a hivatkozással nyisd meg, amelyet egy beszélgetés olvasásához kaptál.",
     refusals: {
       "no-share": "Ez a beszélgetés már nincs megosztva, vagy hibás a hivatkozás.",

@@ -228,6 +228,8 @@ export type ClientMessage =
   | { type: "settings.set-keep-deleted-canvas"; keep: KeepDeletedCanvas }
   /** The way room invites connect unless the owner picks the other as they make one. */
   | { type: "settings.set-room-invites-connect"; connect: RoomInviteConnect }
+  /** The way a share's link for browsers reaches this machine, when it works, else the other. */
+  | { type: "settings.set-browser-links-connect"; connect: RoomInviteConnect }
   | { type: "settings.set-older-after"; olderAfter: OlderAfter }
   /** How long a new share lasts unless the owner picks otherwise as they share. */
   | { type: "settings.set-share-lasting"; lasting: ShareLasting }
@@ -1059,8 +1061,16 @@ export type ServerMessage =
   /** Removing the workspace would delete the uncommitted files of its conversations' worktrees, so it stays until the page sends `discardsUncommitted`. */
   | { type: "workspace.delete-asks"; workspaceId: string; uncommittedFiles: number }
   /** thisDeviceId is the device the receiving page signed in as; null when it signed in with the host's own link. */
-  /** peerToPeer is null when this host doesn't connect peer to peer. */
-  | { type: "devices.listed"; devices: ListedDevice[]; thisDeviceId: string | null; reachability: ReachabilitySettings; peerToPeer: PeerToPeerStatus | null; roomInvitesConnect: RoomInviteConnect }
+  /** peerToPeer is null when this host doesn't connect peer to peer; browserLinksConnect when browsers can't read peer to peer here, so links go at its address alone. */
+  | {
+      type: "devices.listed";
+      devices: ListedDevice[];
+      thisDeviceId: string | null;
+      reachability: ReachabilitySettings;
+      peerToPeer: PeerToPeerStatus | null;
+      roomInvitesConnect: RoomInviteConnect;
+      browserLinksConnect: RoomInviteConnect | null;
+    }
   /** `folder` is where plugins are installed; `restartNeeded` once a plugin was added, updated or removed since Mirador started. */
   /** `official` is the catalog of official plugins; missing from a host older than it. */
   | { type: "plugins.listed"; folder: string; plugins: PluginInfo[]; official?: CatalogPlugin[]; restartNeeded: boolean }
@@ -1114,7 +1124,8 @@ export type ServerMessage =
   /** problem says why it was not let in, e.g. a wrong number, which turns it away. */
   | { type: "browser-reader.answered"; requestId: string; problem: string | null; problemAbout?: HostProblem }
   /** null when this Mirador has no public address for browsers to read at. */
-  | { type: "share.browser-link"; requestId: string; link: string | null }
+  /** `connect` is the way the link reaches this machine; both are null when neither works now. */
+  | { type: "share.browser-link"; requestId: string; link: string | null; connect: RoomInviteConnect | null }
   | { type: "settings.saved"; requestId: string; problem: string | null; problemAbout?: HostProblem }
   | { type: "settings.exported"; requestId: string; text: string | null; problem: string | null; problemAbout?: HostProblem }
   | { type: "settings.export-saved"; requestId: string; path: string | null; problem: string | null; problemAbout?: HostProblem; alreadyThere?: boolean }

@@ -2,6 +2,7 @@ import { useEffect, useState, type Dispatch, type FormEvent } from "react";
 import type { Conversation, Person } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { relativeTimeOf } from "../shared/relative-time.ts";
+import type { RoomInviteConnect } from "../shared/machines.ts";
 import type { Room, RoomInvite } from "../shared/rooms.ts";
 import { AS_IT_LASTS, DEFAULT_SHARE_VISIBILITY, SHARE_VISIBILITIES, shareLastingPicks, type ShareLasting, type ShareLastingPick, type ShareVisibility } from "../shared/shares.ts";
 import { connection } from "./connection.ts";
@@ -26,22 +27,24 @@ function waitingShareInviteText({ seats, taken, expiresAt }: RoomInvite) {
 
 /** Where people without Mirador read the share, in a browser: at this Mirador's public address, or nowhere until it has one. */
 function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onChooseAddress: () => void }) {
-  const [link, setLink] = useState<string | null | undefined>(undefined);
+  const [answer, setAnswer] = useState<{ link: string | null; connect: RoomInviteConnect | null } | undefined>(undefined);
   useEffect(() => {
     connection
       .sendAndAwait(
         (requestId) => ({ type: "share.browser-link", requestId, roomId }),
-        (message, requestId) => (message.type === "share.browser-link" && message.requestId === requestId ? message.link : undefined),
+        (message, requestId) => (message.type === "share.browser-link" && message.requestId === requestId ? message : undefined),
       )
-      .then(setLink, () => setLink(undefined));
+      .then(({ link, connect }) => setAnswer({ link, connect }), () => setAnswer(undefined));
   }, [roomId]);
-  if (link === undefined) return null;
+  if (answer === undefined) return null;
+  const { link, connect } = answer;
   return (
     <section className="share-browser-link" aria-label={words.browserLink}>
       <h3>{words.browserLink}</h3>
       {link ? (
         <>
           <p className="hint">{words.browserLinkHint}</p>
+          {connect === "peer-to-peer" && <p className="hint">{words.browserLinkPeerToPeer}</p>}
           <code className="invite-link">{link}</code>
           <div className="form-actions">
             <CopyButton text={link} label={words.copyBrowserLink} />

@@ -96,6 +96,12 @@ export const devices: Messages["devices"] = {
     },
     restartHost: "重启 host",
   },
+  browserLinks: {
+    title: "浏览器链接",
+    about: "共享对话的链接如何连到这台机器（在该方式可用时）。",
+    peerToPeer: "点对点，经由 mirador.sodre90.com",
+    address: "通过这台机器的地址",
+  },
   roomInvites: {
     title: "房间邀请",
     about: "默认的连接方式，创建邀请时可以另选。",

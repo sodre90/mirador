@@ -83,6 +83,7 @@ export function importInto(store: Store, manifests: PluginManifest[] = [], { wit
     conversationsShown: (value) => store.setConversationsShown(value),
     sideChatAccess: (value) => store.setSideChatAccess(value),
     roomInvitesConnect: (value) => store.setRoomInvitesConnect(value),
+    browserLinksConnect: (value) => store.setBrowserLinksConnect(value),
     conversationOrder: (value) => store.setChosenConversationOrder(value),
     pluginUpdateMode: (value) => store.setPluginUpdateMode(value),
     sandboxBaseImage: (value) => store.setSandboxBaseImageSetting(value),

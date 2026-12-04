@@ -61,6 +61,9 @@ export const newChallenge = () => base64url(crypto.getRandomValues(new Uint8Arra
 /** The page's own origin, when the browser reads at the public address. */
 export const originBinding = (origin: string) => `origin ${origin}`;
 
+/** Both ends of the DTLS a browser reads peer to peer over, the sidecar's fingerprint and the browser's, as uppercase hex. */
+export const dtlsBinding = (sidecarFingerprint: string, browserFingerprint: string) => `dtls ${sidecarFingerprint} ${browserFingerprint}`;
+
 /** What a browser signs: that it reads this share, on this connection, now. */
 export const readerStatement = (shareKey: string, binding: string, challenge: string) => ["mirador-browser-reader", shareKey, binding, challenge].join("\n");
 

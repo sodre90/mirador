@@ -9,6 +9,7 @@ import { SenderLimit } from "../join-requests.ts";
 import { problemResponse } from "../problem-response.ts";
 import type { KeyOverKind, PublicTunnelKey, Store } from "../store.ts";
 import { canonicalTunnelAddress, hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity, tunnelIdentityOnAnotherPort, type TunnelIdentity } from "./identity.ts";
+import { BrowserSignal, type AnsweredBrowser, type SignedShare } from "./browser-signal.ts";
 import { Sidecar, type AdmittedJoiner } from "./sidecar.ts";
 import { installSidecar, type DownloadedSidecar, type SidecarDownload } from "./sidecar-download.ts";
 
@@ -70,6 +71,16 @@ export interface PeerToPeerSettings {
   candidates?: string[];
   /** The canvas server on this machine's loopback, which devices reach through the tunnel at CANVAS_TUNNEL_PORT. */
   canvasAssetsPort?: number;
+  /** Where browsers read shares peer to peer: the broker's signaling and the page they read on. */
+  browsers?: BrowsersReadThrough;
+  /** The addresses the sidecar takes browsers at, in place of this machine's own: 127.0.0.1 in tests. */
+  browserAddresses?: string[];
+}
+
+export interface BrowsersReadThrough {
+  signal: string;
+  /** The origin whose /share/ page reads a share peer to peer. */
+  pageOrigin: string;
 }
 
 type Broker = PeerToPeerSettings["broker"];
@@ -96,8 +107,19 @@ export function peerToPeerSettings(environment: Record<string, string | undefine
   if (!binary || !address || !key) throw new Error("Peer to peer needs MIRADOR_P2P_BINARY, MIRADOR_P2P_BROKER and MIRADOR_P2P_BROKER_KEY together.");
   if (!isTunnelKey(key)) throw new Error("MIRADOR_P2P_BROKER_KEY is not a key: it is 32 bytes in base64.");
   const deviceBroker = environment.MIRADOR_P2P_DEVICE_BROKER || undefined;
-  const candidates = environment.MIRADOR_P2P_CANDIDATES?.split(",").map((candidate) => candidate.trim()).filter(Boolean);
-  return { binary, broker: { address, key }, ...(deviceBroker && { deviceBroker }), ...(candidates?.length && { candidates }) };
+  const candidates = listIn(environment.MIRADOR_P2P_CANDIDATES);
+  return { binary, broker: { address, key }, ...(deviceBroker && { deviceBroker }), ...(candidates.length && { candidates }), ...browsersIn(environment) };
+}
+
+const listIn = (value: string | undefined) => value?.split(",").map((each) => each.trim()).filter(Boolean) ?? [];
+
+/** Browsers read peer to peer through the signaling and page the environment names; tests name both on this machine. */
+function browsersIn(environment: Record<string, string | undefined>): Pick<PeerToPeerSettings, "browsers" | "browserAddresses"> {
+  const { MIRADOR_P2P_SIGNAL: signal, MIRADOR_P2P_SHARE_ORIGIN: pageOrigin } = environment;
+  if (!signal && !pageOrigin) return {};
+  if (!signal || !pageOrigin) throw new Error("Browsers read peer to peer with MIRADOR_P2P_SIGNAL and MIRADOR_P2P_SHARE_ORIGIN together.");
+  const browserAddresses = listIn(environment.MIRADOR_P2P_BROWSER_IPS);
+  return { browsers: { signal, pageOrigin }, ...(browserAddresses.length && { browserAddresses }) };
 }
 
 /**
@@ -160,6 +182,18 @@ interface KeyOverEntry {
   admitted: Map<string, AdmittedKey>;
 }
 
+/** Most addresses the sidecar takes browsers at, a UDP socket each. */
+const MOST_BROWSER_ADDRESSES = 8;
+
+/** This machine's addresses a browser may reach: IPv4 ones off loopback, and global IPv6 ones, not link-local or unique local. */
+function browserAddresses() {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter((address) => address && !address.internal && (address.family === "IPv4" || !/^f[cde]/i.test(address.address)))
+    .map((address) => address!.address)
+    .slice(0, MOST_BROWSER_ADDRESSES);
+}
+
 /** Addresses on this machine's networks, where a device on the same network may reach the sidecar directly. */
 function localCandidates(udpPort: number) {
   return Object.values(networkInterfaces())
@@ -194,6 +228,9 @@ export class PeerToPeer {
   private statusChanged: () => void = () => {};
   private readonly brokerAnswered = new Set<() => void>();
   private unreachableTimer: ReturnType<typeof setTimeout> | null = null;
+  private browserSignal: BrowserSignal | null = null;
+  private browsersListener: TunnelListener | null = null;
+  private liveShares: () => SignedShare[] = () => [];
 
   constructor(
     private readonly settings: PeerToPeerSettings,
@@ -213,6 +250,7 @@ export class PeerToPeer {
       (reached) => this.brokerContact(reached),
       (joiner) => this.admitJoiner(joiner),
       () => this.moveToAnotherUdpPort(folder),
+      (said) => this.browserSignal?.heardFromSidecar(said),
     );
   }
 
@@ -230,7 +268,52 @@ export class PeerToPeer {
       `--broker-key=${broker.key}`,
       ...(canvasAssetsPort ? [`--forward=${CANVAS_TUNNEL_PORT}=127.0.0.1:${canvasAssetsPort}`] : []),
       ...[...localCandidates(udpPort), ...candidates].map((candidate) => `--candidate=${candidate}`),
+      ...(this.browsersRead() ? (this.settings.browserAddresses ?? browserAddresses()).map((address) => `--browser-ip=${address}`) : []),
     ];
+  }
+
+  /**
+   * Whether browsers can read shares peer to peer here: the bridge from the sidecar to the host's share socket is a
+   * Unix socket, which the sidecar reaches on macOS and Linux alone.
+   */
+  browsersRead() {
+    return this.settings.browsers !== undefined && process.platform !== "win32";
+  }
+
+  /** The origin of the page browsers read a share on peer to peer, when they can here. */
+  browserPageOrigin() {
+    return this.browsersRead() ? this.settings.browsers!.pageOrigin : null;
+  }
+
+  /**
+   * Browsers' offers come through the broker for the shares `liveShares` gives, and their data channels reach the share
+   * socket `serve` listens on, which only the sidecar can reach, in the 0700 socket folder. Call it after `start`.
+   */
+  startBrowsers(serve: (socket: string) => TunnelListener, liveShares: () => SignedShare[]) {
+    if (!this.browsersRead()) return;
+    const socket = this.socketFor("browsers", "share");
+    rmSync(socket, { force: true });
+    this.browsersListener = serve(socket);
+    this.liveShares = liveShares;
+    const sidecar = this.sidecar;
+    this.browserSignal = new BrowserSignal(this.settings.browsers!.signal, liveShares, {
+      offer: ({ id, sdp }) => sidecar.browserOffer({ id, sdp, socket }),
+      close: (id) => sidecar.browserClose(id),
+    });
+    this.sharesChanged();
+  }
+
+  /** Registers the live shares with the broker once the sidecar runs, and lets go of the ended ones at once. */
+  sharesChanged() {
+    const signal = this.browserSignal;
+    if (!signal) return;
+    if (this.liveShares().length === 0) return signal.sharesChanged();
+    void this.sidecarRunning().then((running) => running && signal.sharesChanged());
+  }
+
+  /** The browser whose data channel the sidecar bridged, when it is one it answered with these DTLS fingerprints. */
+  browserBridged(id: string, fingerprints: string): AnsweredBrowser | null {
+    return this.browserSignal?.bridged(id, fingerprints) ?? null;
   }
 
   private moveToAnotherUdpPort(folder: string) {
@@ -338,6 +421,8 @@ export class PeerToPeer {
   stop() {
     if (this.unreachableTimer) clearTimeout(this.unreachableTimer);
     if (this.keysOverLettingGo) clearInterval(this.keysOverLettingGo);
+    this.browserSignal?.stop();
+    this.browsersListener?.stop();
     this.sidecar.stop();
     this.listeners.forEach((listener) => listener.stop());
     this.listeners.clear();
@@ -610,7 +695,7 @@ export class PeerToPeer {
   }
 
   /** Every socket's name is as long, a device's, an invite's and those of keys that are over alike, and none can be another's. */
-  private socketFor(kind: "device" | "invite" | "over", id: string) {
+  private socketFor(kind: "device" | "invite" | "over" | "browsers", id: string) {
     const name = kind === "device" ? id : `${kind} ${id}`;
     return join(this.socketFolder, `${createHash("sha256").update(name).digest("hex").slice(0, 12)}.sock`);
   }

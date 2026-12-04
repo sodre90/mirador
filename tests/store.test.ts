@@ -183,6 +183,13 @@ describe("Store", () => {
     expect(store.roomInvitesConnect()).toBe("peer-to-peer");
   });
 
+  test("browser links connect peer to peer until the owner chooses this machine's address, apart from room invites", () => {
+    const store = new Store(":memory:");
+    expect(store.browserLinksConnect()).toBe("peer-to-peer");
+    store.setBrowserLinksConnect("address");
+    expect([store.browserLinksConnect(), store.roomInvitesConnect()]).toEqual(["address", "peer-to-peer"]);
+  });
+
   test("remembers the chosen conversation order, and starts from the custom one", () => {
     const { store } = seededStore();
     expect(store.chosenConversationOrder()).toEqual({ by: "custom", direction: "ascending" });

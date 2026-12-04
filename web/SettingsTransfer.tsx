@@ -25,6 +25,7 @@ const preferenceNames: Record<string, string> = {
   conversationsShown: t.settings.conversationsShown.atMost,
   sideChatAccess: t.settings.sideChats.access,
   roomInvitesConnect: t.devices.roomInvites.title,
+  browserLinksConnect: t.devices.browserLinks.title,
   conversationOrder: t.shell.sidebar.conversationOrder,
   pluginUpdateMode: t.plugins.updateMode,
   sandboxBaseImage: t.settings.sandboxes.defaultBaseImage,

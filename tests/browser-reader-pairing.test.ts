@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { BrowserReaders, type ReaderAdmitted, type ReaderConnection } from "../host/browser-readers.ts";
 import {
   browserPairingNumber,
+  dtlsBinding,
   newReaderKey,
   originBinding,
   PAIRING_WAITS_MS,
@@ -20,6 +21,7 @@ class Browser implements ReaderConnection {
   heard: HostSaysToReader[] = [];
   closed = false;
   binding = originBinding(ORIGIN);
+  shareKey?: string;
   private nonce = newNonce();
   private keys!: CryptoKeyPair;
   key = "";
@@ -137,6 +139,19 @@ describe("a browser reading a share", () => {
     borrowed.key = (await new Browser(readers).withKey()).key;
     await borrowed.signIn();
     expect([borrowed.last(), borrowed.closed]).toEqual([{ refused: "unreadable" }, true]);
+  });
+
+  test("a browser that came peer to peer for one share reads only that one", async () => {
+    const browser = await new Browser(readers).withKey();
+    browser.binding = dtlsBinding("AB:CD", "EF:01");
+    browser.shareKey = "B".repeat(42) + "Q";
+    await browser.signIn();
+    expect(browser.last()).toEqual({ refused: "no-share" });
+    const offeredThisOne = await new Browser(readers).withKey();
+    offeredThisOne.binding = dtlsBinding("AB:CD", "EF:01");
+    offeredThisOne.shareKey = SHARE_KEY;
+    await offeredThisOne.signIn();
+    expect(offeredThisOne.last()).toEqual({ pair: true });
   });
 
   test("a share that stopped, or never was, reads nothing", async () => {

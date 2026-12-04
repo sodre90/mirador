@@ -32,6 +32,7 @@ const plainPreferences: { [Key in keyof PlainPreferences]: Preference<PlainPrefe
   conversationsShown: { here: (store) => store.conversationsShown(), fallback: DEFAULT_CONVERSATIONS_SHOWN },
   sideChatAccess: { here: (store) => store.sideChatAccess(), fallback: DEFAULT_SIDE_CHAT_ACCESS },
   roomInvitesConnect: { here: (store) => store.roomInvitesConnect(), fallback: "peer-to-peer" },
+  browserLinksConnect: { here: (store) => store.browserLinksConnect(), fallback: "peer-to-peer" },
   conversationOrder: { here: (store) => store.chosenConversationOrder(), fallback: CUSTOM_ORDER },
   pluginUpdateMode: { here: (store) => store.pluginUpdateMode(), fallback: "ask" },
   sandboxBaseImage: { here: (store) => store.sandboxBaseImageSetting(), fallback: null },

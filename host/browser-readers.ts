@@ -26,7 +26,12 @@ export interface ReaderConnection {
   /** What ties its signature to this connection: the page's origin, or both ends of its DTLS. */
   binding: string;
   fromAddress: string;
+  /** The one share it may read: the one a browser offered to connect to peer to peer. */
+  shareKey?: string;
 }
+
+/** What the host knows of a browser's share socket before it opens. */
+export type PendingReader = Pick<ReaderConnection, "binding" | "fromAddress" | "shareKey">;
 
 /** The browser reads the share as this person, on this device of theirs. */
 export interface ReaderAdmitted {
@@ -112,6 +117,7 @@ export class BrowserReaders {
     if (stage.at === "named" && "reader" in said) {
       const { share: shareKey, key: readerKey } = said.reader;
       if (!isShareKey(shareKey) || !isReaderKey(readerKey)) return "unreadable";
+      if (connection.shareKey !== undefined && connection.shareKey !== shareKey) return "no-share";
       const share = this.shares.shareWithKey(shareKey);
       if (!share) return "no-share";
       const challenge = newChallenge();

@@ -56,6 +56,7 @@ export const shares: Messages["shares"] = {
   browserLinkHint: "Quien no tiene Mirador la lee en un navegador con este enlace. Cada navegador nuevo muestra un número, que escribes para dejarlo entrar.",
   browsersNeedAddress: "Los navegadores leen lo compartido en la dirección de este Mirador en la red, y aún no tiene ninguna. Elige una en Ajustes → Dispositivos.",
   copyBrowserLink: "Copiar enlace",
+  browserLinkPeerToPeer: "La página viene de mirador.sodre90.com; la conversación va directamente de este Mirador al navegador, cifrada de extremo a extremo.",
   browserAsks: {
     label: (name) => `${name} pide leer en un navegador`,
     title: (name, share) => `${name} pide leer «${share}» en un navegador`,
@@ -75,6 +76,7 @@ export const shares: Messages["shares"] = {
     tellNumber: "Dile este número a quien la compartió. Lo escribe en su Mirador:",
     keepsKey: "Este navegador guarda una clave propia, así que desde ahora lee la conversación sin volver a pedirlo.",
     ended: "Ya no puedes leer esta conversación: ya no está compartida, o quien la compartió dejó de permitirte leerla.",
+    unreachable: "El Mirador que comparte esta conversación no responde: puede que esté desconectado, o que la conversación ya no esté compartida. Reintentando…",
     noLink: "Abre esta página con el enlace que te enviaron para leer una conversación.",
     refusals: {
       "no-share": "Esta conversación ya no está compartida, o el enlace es incorrecto.",

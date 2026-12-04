@@ -57,6 +57,7 @@ export const shares = {
   browserLinkHint: "Anyone without Mirador reads it at this link, in a browser. Each new browser shows a number, which you type to let it in.",
   browsersNeedAddress: "Browsers read a share at this Mirador's address on the network, and it has none yet. Choose one in Settings → Devices.",
   copyBrowserLink: "Copy link",
+  browserLinkPeerToPeer: "The page comes from mirador.sodre90.com; the conversation goes from this Mirador to the browser directly, encrypted end to end.",
   browserAsks: {
     label: (name: string) => `${name} asks to read in a browser`,
     title: (name: string, share: string) => `${name} asks to read “${share}” in a browser`,
@@ -76,6 +77,7 @@ export const shares = {
     tellNumber: "Tell the person who shared it this number. They type it in their Mirador:",
     keepsKey: "This browser keeps a key of its own, so from now on it reads the conversation without asking again.",
     ended: "You can't read this conversation any more: it isn't shared now, or the person who shared it stopped you reading it.",
+    unreachable: "The Mirador that shares this conversation doesn't answer: it may be offline, or the conversation isn't shared any more. Trying again…",
     noLink: "Open this page with the link you were sent to read a conversation.",
     refusals: {
       "no-share": "This conversation isn't shared any more, or the link is wrong.",

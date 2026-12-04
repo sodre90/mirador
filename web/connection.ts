@@ -1,6 +1,7 @@
 import { sentByPeople } from "../shared/person-messages.ts";
-import type { HostSaysToReader } from "../shared/browser-readers.ts";
+import { originBinding, type HostSaysToReader } from "../shared/browser-readers.ts";
 import { OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
+import { PeerSocket, peerToPeerReading } from "./peer-socket.ts";
 import { readsAShare, shareReader } from "./share-reader.ts";
 
 /** `out-of-rooms`: the host took the person this page signed in as out of their last room there, and with it every way back in. */
@@ -66,7 +67,10 @@ export class Connection {
       );
       return;
     }
-    const socket = new WebSocket(socketAddress());
+    if (readsAShare && shareReader.refused) return;
+    const peerSocket = readsAShare && peerToPeerReading ? new PeerSocket(shareReader.shareKey!, peerToPeerReading) : null;
+    // A PeerSocket carries just the part of a WebSocket this connection uses.
+    const socket = peerSocket ? (peerSocket as unknown as WebSocket) : new WebSocket(socketAddress());
     this.socket = socket;
     this.snapshotCame = false;
     let opened = false;
@@ -74,7 +78,7 @@ export class Connection {
       opened = true;
       this.restarting = false;
       this.retryDelay = 500;
-      if (readsAShare) void shareReader.begin(socket);
+      if (readsAShare) void shareReader.begin(socket, peerSocket?.binding ?? originBinding(location.origin));
       else this.setStatus("open");
     };
     socket.onmessage = (event) => {
@@ -84,6 +88,7 @@ export class Connection {
     };
     socket.onclose = async ({ code }) => {
       if (code === OUT_OF_ROOMS_CLOSE_CODE && readsAShare) shareReader.ended();
+      if (peerSocket?.unreachable) shareReader.unreachable();
       if (code === OUT_OF_ROOMS_CLOSE_CODE) return this.setStatus("out-of-rooms");
       if (readsAShare && shareReader.refused) return;
       if (!opened && !readsAShare && (await this.isUnauthorized())) return this.setStatus("unauthorized");

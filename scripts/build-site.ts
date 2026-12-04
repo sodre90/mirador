@@ -1,4 +1,10 @@
-/** Assembles the website from site/, the interactive /try/ playground (bundled from the real web/ app), and the README's screenshots and icons, into the folder given (site-build/ by default): English at the root, each other language in a folder of its own. */
+/**
+ * Assembles the website from site/, the interactive /try/ playground and the /share/ page browsers read shares on peer
+ * to peer (both bundled from the real web/ app), and the README's screenshots and icons, into the folder given
+ * (site-build/ by default): English at the root, each other language in a folder of its own. The share page reaches
+ * owners' Miradors through the broker SHARE_SIGNAL names and asks the STUN servers SHARE_ICE_SERVERS lists, the
+ * built-in broker's unless a test names its own.
+ */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CANVAS_SHELL_PAGE, CAPTURE_LIBRARY_PATH } from "../shared/canvas-document.ts";
@@ -11,6 +17,8 @@ import { zh } from "../site/words/zh.ts";
 import { DIAGRAMS, type DiagramName } from "./diagrams.ts";
 
 const SITE = "https://mirador.sodre90.com/";
+const SHARE_SIGNAL = process.env.SHARE_SIGNAL ?? "wss://p2p.sodre90.com/signal";
+const SHARE_ICE_SERVERS = (process.env.SHARE_ICE_SERVERS ?? "stun:p2p.sodre90.com:47800").split(",");
 const LANGUAGE_KEY = "mirador-site-language";
 const SUGGESTED_KEY = "mirador-site-suggested";
 const PAGES = ["index.html", "privacy.html", "open.html", "try.html"] as const;
@@ -172,17 +180,47 @@ async function buildTryAssets(repo: string, out: string): Promise<TryBundle> {
   return { js: basename(js.path), css: basename(css.path) };
 }
 
+/** The page Mirador's share links lead to when they go peer to peer: Mirador's own UI, reading over WebRTC. */
+async function buildSharePage(repo: string, out: string) {
+  const assets = join(out, "share-assets");
+  const built = await Bun.build({
+    entrypoints: [join(repo, "site", "share", "entry.tsx")],
+    outdir: assets,
+    minify: true,
+    target: "browser",
+    define: { "process.env.NODE_ENV": '"production"' },
+    naming: { entry: "[name]-[hash].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
+  });
+  if (!built.success) throw new Error(`Building the /share/ page failed:\n${built.logs.map((entry) => entry.message).join("\n")}`);
+  const js = built.outputs.find((output) => output.kind === "entry-point" && output.path.endsWith(".js"));
+  const css = built.outputs.find((output) => output.path.endsWith(".css"));
+  if (!js || !css) throw new Error("Expected both JS and CSS outputs from the /share/ build.");
+  const values: Record<string, string> = {
+    js: basename(js.path),
+    css: basename(css.path),
+    signalSource: new URL(SHARE_SIGNAL).origin.replace(/^http/, "ws"),
+    reading: escapeAttribute(JSON.stringify({ signal: SHARE_SIGNAL, iceServers: SHARE_ICE_SERVERS })),
+  };
+  const page = readFileSync(join(repo, "site", "share.html"), "utf8").replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
+    if (!(key in values)) throw new Error(`No value for {{${key}}} in site/share.html`);
+    return values[key]!;
+  });
+  mkdirSync(join(out, "share"), { recursive: true });
+  writeFileSync(join(out, "share", "index.html"), page);
+}
+
 const repo = join(import.meta.dir, "..");
 const out = process.argv[2] ?? join(repo, "site-build");
 
 rmSync(out, { recursive: true, force: true });
-const excluded = new Set([join(repo, "site", "words"), join(repo, "site", "try"), ...PAGES.map((page) => join(repo, "site", page))]);
+const excluded = new Set([join(repo, "site", "words"), join(repo, "site", "try"), join(repo, "site", "share"), join(repo, "site", "share.html"), ...PAGES.map((page) => join(repo, "site", page))]);
 cpSync(join(repo, "site"), out, { recursive: true, filter: (source) => !excluded.has(source) });
 cpSync(join(repo, "docs/screenshots"), join(out, "screenshots"), { recursive: true });
 cpSync(join(repo, "desktop/assets/app-icon.svg"), join(out, "icon.svg"));
 cpSync(join(repo, "web/favicon.svg"), join(out, "favicon.svg"));
 
 const tryBundle = await buildTryAssets(repo, out);
+await buildSharePage(repo, out);
 
 for (const language of LANGUAGES) {
   for (const page of PAGES) {

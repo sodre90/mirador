@@ -49,6 +49,7 @@ export function ShareReaderGate({ phase }: { phase: ReaderPhase }) {
         </div>
       )}
       {phase.at === "ended" && <p role="alert">{words.ended}</p>}
+      {phase.at === "unreachable" && <p role="status">{words.unreachable}</p>}
       {phase.at === "no-link" && <p role="alert">{words.noLink}</p>}
       {phase.at === "refused" && (
         <>

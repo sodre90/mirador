@@ -85,6 +85,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "settings.set-conversation-order": true,
   "settings.set-keep-deleted-canvas": true,
   "settings.set-room-invites-connect": true,
+  "settings.set-browser-links-connect": true,
   "settings.set-older-after": true,
   "settings.set-share-lasting": true,
   "settings.set-conversations-shown": true,

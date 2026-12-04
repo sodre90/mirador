@@ -1898,6 +1898,15 @@ export class Store {
     return row ? this.toRoom(row) : undefined;
   }
 
+  /** The keys of the shares live at `now`, with their private halves, which sign for them peer to peer. */
+  liveShareKeys(now: number): { roomId: string; publicKey: string; privateKey: string }[] {
+    return this.db
+      .query(
+        "SELECT share_keys.room_id AS roomId, public_key AS publicKey, private_key AS privateKey FROM share_keys JOIN rooms ON rooms.id = share_keys.room_id WHERE rooms.shares_conversation_id IS NOT NULL AND (rooms.share_expires_at IS NULL OR rooms.share_expires_at > ?) ORDER BY share_keys.room_id",
+      )
+      .all(now) as { roomId: string; publicKey: string; privateKey: string }[];
+  }
+
   /** Shares made before their rooms had keys of their own. */
   sharesWithoutKeys(): string[] {
     return (this.db.query("SELECT id FROM rooms WHERE shares_conversation_id IS NOT NULL AND id NOT IN (SELECT room_id FROM share_keys)").all() as { id: string }[]).map(({ id }) => id);
@@ -2889,6 +2898,16 @@ export class Store {
 
   setRoomInvitesConnect(connect: RoomInviteConnect) {
     this.setSetting("room_invites_connect", connect);
+  }
+
+  /** Peer to peer unless the owner chose the machine's address, as for room invites. */
+  browserLinksConnect(): RoomInviteConnect {
+    const value = this.setting("browser_links_connect");
+    return isRoomInviteConnect(value) ? value : "peer-to-peer";
+  }
+
+  setBrowserLinksConnect(connect: RoomInviteConnect) {
+    this.setSetting("browser_links_connect", connect);
   }
 
   keepAwake(): KeepAwake {

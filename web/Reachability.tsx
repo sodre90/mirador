@@ -134,6 +134,27 @@ function RoomInvitesRow({ connect: kept }: { connect: RoomInviteConnect }) {
   );
 }
 
+/** The way a share's link for browsers reaches this machine when it works, else the other. */
+function BrowserLinksRow({ connect: kept }: { connect: RoomInviteConnect }) {
+  const [connect, choose] = useSentChoice(kept, (connect) => connection.send({ type: "settings.set-browser-links-connect", connect }));
+  const labels: Record<RoomInviteConnect, string> = { "peer-to-peer": words.browserLinks.peerToPeer, address: words.browserLinks.address };
+  return (
+    <ControlRow
+      title={words.browserLinks.title}
+      note={words.browserLinks.about}
+      control={(id) => (
+        <select id={id} value={connect} onChange={(event) => choose(event.target.value as RoomInviteConnect)}>
+          {ROOM_INVITE_CONNECTS.map((each) => (
+            <option key={each} value={each}>
+              {labels[each]}
+            </option>
+          ))}
+        </select>
+      )}
+    />
+  );
+}
+
 /**
  * One way browsers and other computers reach this host. Only the chosen one shows its controls; the others keep theirs
  * hidden, so what was typed there is still there on coming back.
@@ -410,7 +431,7 @@ function AddressOutcome({
 
 /** How other devices reach this Mirador: peer to peer, and at the address it has, with what Change… opens in its place. */
 export function ConnectionSettings({
-  listed: { reachability, peerToPeer, roomInvitesConnect },
+  listed: { reachability, peerToPeer, roomInvitesConnect, browserLinksConnect },
   changingAddress,
   onChangeAddress,
 }: {
@@ -424,7 +445,7 @@ export function ConnectionSettings({
       className="connection-settings"
       aria-label={words.reach.title}
       title={words.reach.title}
-      foundAlsoBy={[words.reach.peerToPeer, words.reach.peerToPeerAbout, words.reach.addressAbout, words.roomInvites.title, words.roomInvites.about]}
+      foundAlsoBy={[words.reach.peerToPeer, words.reach.peerToPeerAbout, words.reach.addressAbout, words.roomInvites.title, words.roomInvites.about, words.browserLinks.title, words.browserLinks.about]}
     >
       <ul className="settings-rows">
         <PeerToPeerRow status={peerToPeer} />
@@ -435,6 +456,7 @@ export function ConnectionSettings({
         )}
         {reachability.restartNeeded && <RestartRow settings={reachability} />}
         <RoomInvitesRow connect={roomInvitesConnect} />
+        {browserLinksConnect && <BrowserLinksRow connect={browserLinksConnect} />}
       </ul>
     </SettingsSection>
   );

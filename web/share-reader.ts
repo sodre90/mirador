@@ -1,7 +1,6 @@
 import {
   browserPairingNumber,
   newReaderKey,
-  originBinding,
   readerKeyText,
   readerStatement,
   SHARE_PAGE_PATH,
@@ -18,8 +17,9 @@ export const readsAShare = globalThis.location?.pathname === SHARE_PAGE_PATH;
 
 /**
  * `naming`: new to the share, the browser asks its reader's name before it asks to read. `waiting`: the owner is to type
- * the number it shows. `ended`: it read, until the share stopped or the owner stopped it reading. `no-link`: the page
- * was opened without a share's link.
+ * the number it shows. `ended`: it read, until the share stopped or the owner stopped it reading. `unreachable`: read
+ * peer to peer, the owner's Mirador doesn't answer for the share now, so the page tries again. `no-link`: the page was
+ * opened without a share's link.
  */
 export type ReaderPhase =
   | { at: "connecting" }
@@ -29,6 +29,7 @@ export type ReaderPhase =
   | { at: "reading" }
   | { at: "refused"; why: ReaderRefusal }
   | { at: "ended" }
+  | { at: "unreachable" }
   | { at: "no-link" };
 
 const KEY_DATABASE = "mirador-share-reader";
@@ -76,9 +77,10 @@ class ShareReader {
   phase: ReaderPhase = { at: "connecting" };
   /** Whether what the host says now is Mirador's own protocol. */
   reads = false;
-  private readonly shareKey = readsAShare ? linkedShareKey() : null;
+  readonly shareKey = readsAShare ? linkedShareKey() : null;
   private readonly listeners = new Set<() => void>();
   private socket: WebSocket | null = null;
+  private binding = "";
   private keys: CryptoKeyPair | null = null;
   private readerKey = "";
   private nonce = "";
@@ -94,8 +96,10 @@ class ShareReader {
 
   current = () => this.phase;
 
-  async begin(socket: WebSocket) {
+  /** `binding` ties the reader key's signature to this connection: the page's origin, or both ends of its DTLS. */
+  async begin(socket: WebSocket, binding: string) {
     this.socket = socket;
+    this.binding = binding;
     this.reads = false;
     if (!this.shareKey) return socket.close();
     this.keys ??= await readerKeys();
@@ -126,12 +130,17 @@ class ShareReader {
     this.moveTo({ at: "ended" });
   }
 
+  unreachable() {
+    this.reads = false;
+    this.moveTo({ at: "unreachable" });
+  }
+
   get refused() {
     return this.phase.at === "refused" || this.phase.at === "ended" || this.phase.at === "no-link";
   }
 
   private async sign(challenge: string) {
-    const statement = readerStatement(this.shareKey!, originBinding(location.origin), challenge);
+    const statement = readerStatement(this.shareKey!, this.binding, challenge);
     this.say({ signature: await signReaderStatement(this.keys!.privateKey, statement) });
   }
 

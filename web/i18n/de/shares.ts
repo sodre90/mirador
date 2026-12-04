@@ -56,6 +56,7 @@ export const shares: Messages["shares"] = {
   browserLinkHint: "Wer kein Mirador hat, liest sie über diesen Link im Browser. Jeder neue Browser zeigt eine Zahl, die du eintippst, um ihn hereinzulassen.",
   browsersNeedAddress: "Browser lesen eine Freigabe unter der Adresse dieses Mirador im Netzwerk, und es hat noch keine. Wähle eine unter Einstellungen → Geräte.",
   copyBrowserLink: "Link kopieren",
+  browserLinkPeerToPeer: "Die Seite kommt von mirador.sodre90.com; die Unterhaltung geht direkt von diesem Mirador zum Browser, Ende-zu-Ende verschlüsselt.",
   browserAsks: {
     label: (name) => `${name} möchte im Browser lesen`,
     title: (name, share) => `${name} möchte „${share}“ im Browser lesen`,
@@ -75,6 +76,7 @@ export const shares: Messages["shares"] = {
     tellNumber: "Nenne der Person, die sie freigegeben hat, diese Zahl. Sie tippt sie in ihrem Mirador ein:",
     keepsKey: "Dieser Browser behält einen eigenen Schlüssel und liest die Unterhaltung von jetzt an, ohne erneut zu fragen.",
     ended: "Du kannst diese Unterhaltung nicht mehr lesen: Sie ist nicht mehr freigegeben, oder wer sie freigegeben hat, hat dich vom Lesen ausgeschlossen.",
+    unreachable: "Der Mirador, der diese Unterhaltung freigibt, antwortet nicht: Er ist vielleicht offline, oder die Unterhaltung ist nicht mehr freigegeben. Neuer Versuch…",
     noLink: "Öffne diese Seite mit dem Link, den du zum Lesen einer Unterhaltung bekommen hast.",
     refusals: {
       "no-share": "Diese Unterhaltung ist nicht mehr freigegeben, oder der Link ist falsch.",

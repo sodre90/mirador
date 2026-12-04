@@ -107,6 +107,7 @@ export interface FilePreferences {
   conversationsShown?: ConversationsShown;
   sideChatAccess?: SideChatAccess;
   roomInvitesConnect?: RoomInviteConnect;
+  browserLinksConnect?: RoomInviteConnect;
   conversationOrder?: ConversationOrder;
   pluginUpdateMode?: PluginUpdateMode;
   /** The base image of the sandboxes that name none of their own; null for Mirador's own. */

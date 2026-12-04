@@ -166,6 +166,7 @@ class SettingsExport {
       conversationsShown: this.store.conversationsShown(),
       sideChatAccess: this.store.sideChatAccess(),
       roomInvitesConnect: this.store.roomInvitesConnect(),
+      browserLinksConnect: this.store.browserLinksConnect(),
       conversationOrder: this.store.chosenConversationOrder(),
       pluginUpdateMode: this.store.pluginUpdateMode(),
       sandboxBaseImage: this.store.sandboxBaseImageSetting(),

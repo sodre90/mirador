@@ -17,10 +17,42 @@ export interface AdmittedJoiner {
   key: string;
 }
 
-function parsedLine(line: string): { broker?: unknown; admitted?: unknown } | null {
+/** A browser's offer for the sidecar to answer, whose data channel it bridges to the host's share `socket` once open. */
+export interface BrowserOffer {
+  id: string;
+  sdp: string;
+  socket: string;
+}
+
+/**
+ * What the sidecar says of a browser's offer: its answer, with its own DTLS fingerprint and the one the browser's offer
+ * named, both as uppercase hex; that it couldn't answer; or that the connection is over, or never came up.
+ */
+export type SidecarOnBrowser =
+  | { answered: { id: string; sdp: string; fingerprint: string; remoteFingerprint: string } }
+  | { failed: { id: string; why: string } }
+  | { closed: { id: string } };
+
+const SHA_256_FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const stringsIn = <Name extends string>(value: unknown, ...names: Name[]): value is Record<Name, string> => isRecord(value) && names.every((name) => typeof value[name] === "string");
+
+function onBrowser(told: Record<string, unknown>): SidecarOnBrowser | null {
+  const { browser_answer: answer, browser_failed: failed, browser_closed: closed } = told;
+  if (stringsIn(answer, "id", "sdp", "fingerprint", "remote_fingerprint")) {
+    const { id, sdp, fingerprint, remote_fingerprint: remoteFingerprint } = answer;
+    return SHA_256_FINGERPRINT.test(fingerprint) && SHA_256_FINGERPRINT.test(remoteFingerprint) ? { answered: { id, sdp, fingerprint, remoteFingerprint } } : null;
+  }
+  if (stringsIn(failed, "id", "why")) return { failed: { id: failed.id, why: failed.why } };
+  if (stringsIn(closed, "id")) return { closed: { id: closed.id } };
+  return null;
+}
+
+function parsedLine(line: string): Record<string, unknown> | null {
   try {
     const parsed: unknown = JSON.parse(line);
-    return typeof parsed === "object" && parsed !== null ? parsed : null;
+    return isRecord(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -59,6 +91,8 @@ export class Sidecar {
     private readonly admitted: (joiner: AdmittedJoiner) => void = () => {},
     /** Called when the sidecar exited as something else had its port, before it starts again. */
     private readonly portTaken: () => void = () => {},
+    /** Called with what the sidecar says of each browser's offer and connection. */
+    private readonly browsers: (said: SidecarOnBrowser) => void = () => {},
   ) {}
 
   start() {
@@ -105,6 +139,15 @@ export class Sidecar {
     if (this.pins.delete(key)) this.send({ unpin: { key } });
   }
 
+  /** Not told again after a restart, which ends the browser's connection: the host forgets it when it hears nothing. */
+  browserOffer(offer: BrowserOffer) {
+    this.send({ browser_offer: offer });
+  }
+
+  browserClose(id: string) {
+    this.send({ browser_close: { id } });
+  }
+
   stop() {
     this.stopped = true;
     if (this.restartTimer) clearTimeout(this.restartTimer);
@@ -117,7 +160,7 @@ export class Sidecar {
   }
 
   /** A sidecar that just died has a closed stdin until its exit is noticed; what it misses is sent again when it restarts. */
-  private send(command: { pin: SidecarPin } | { unpin: { key: string } }) {
+  private send(command: { pin: SidecarPin } | { unpin: { key: string } } | { browser_offer: BrowserOffer } | { browser_close: { id: string } }) {
     const stdin = this.process?.stdin;
     if (!stdin) return;
     void Promise.resolve()
@@ -131,8 +174,10 @@ export class Sidecar {
   /** What the sidecar tells the host on stdout, one JSON line each; anything else there is only logged. */
   private heard(line: string) {
     const told = parsedLine(line);
+    const browser = told && onBrowser(told);
     if (told?.broker === "reached" || told?.broker === "lost") this.brokerContact(told.broker === "reached");
     else if (isAdmittedJoiner(told?.admitted)) this.admitted(told.admitted);
+    else if (browser) this.browsers(browser);
     else this.log(line);
   }
 

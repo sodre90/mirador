@@ -99,6 +99,12 @@ export const devices: Messages["devices"] = {
     },
     restartHost: "Host újraindítása",
   },
+  browserLinks: {
+    title: "Hivatkozások böngészőkhöz",
+    about: "Így éri el ezt a gépet egy megosztott beszélgetés hivatkozása, ha ez az út működik.",
+    peerToPeer: "Peer to peer, a mirador.sodre90.com-on át",
+    address: "A gép címén",
+  },
   roomInvites: {
     title: "Szobameghívók",
     about: "Így kapcsolódnak, hacsak meghíváskor mást nem választasz.",

@@ -1,0 +1,166 @@
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { extname, join, normalize } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addWorkspace, createProfile, nameOwnProfile, openSettings, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { freePorts, freeUdpPort } from "./free-ports.ts";
+import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
+import { TestHost, writeBunProgram } from "./test-host.ts";
+
+const binary = sidecarProgram ?? "";
+let brokerPort = 0;
+let signalPort = 0;
+let sitePort = 0;
+let brokerKey = "";
+const signal = () => `ws://127.0.0.1:${signalPort}/signal`;
+const siteOrigin = () => `http://127.0.0.1:${sitePort}`;
+
+/** The owner's machine, with no address on the network: browsers read its shares peer to peer alone, on the website's page. */
+const owners = new TestHost({
+  fakePrograms: true,
+  environment: () => ({
+    MIRADOR_P2P_BINARY: binary,
+    MIRADOR_P2P_BROKER: `127.0.0.1:${brokerPort}`,
+    MIRADOR_P2P_BROKER_KEY: brokerKey,
+    MIRADOR_P2P_SIGNAL: signal(),
+    MIRADOR_P2P_SHARE_ORIGIN: siteOrigin(),
+    MIRADOR_P2P_BROWSER_IPS: "127.0.0.1",
+  }),
+});
+let broker: ChildProcess | undefined;
+let site: Server | undefined;
+
+test.describe.configure({ mode: "serial" });
+test.skip(!sidecarProgram, `no mirador-p2p release is pinned for ${process.platform}-${process.arch}`);
+test.skip(process.platform === "win32", "browsers read peer to peer from a Mirador on macOS or Linux");
+// The sidecar and the browser meet on this machine's loopback, which Chrome leaves out of WebRTC unless told.
+test.use({ launchOptions: { args: ["--disable-audio-output", "--allow-loopback-in-peer-connection"] } });
+
+const CONTENT_TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+
+/** Serves the built website as GitHub Pages does: a folder's index.html for the folder. */
+function serveSite(folder: string, port: number) {
+  const server = createServer((request, response) => {
+    const path = normalize(decodeURIComponent(new URL(request.url ?? "/", "http://site").pathname)).replace(/^(\.\.[/\\])+/, "");
+    const file = join(folder, path.endsWith("/") ? `${path}index.html` : path);
+    if (!file.startsWith(folder) || !existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end("not found");
+    response.writeHead(200, { "Content-Type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+  });
+  return new Promise<Server>((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+}
+
+test.beforeAll(async () => {
+  await sidecarReady();
+  const folder = join(owners.root, "p2p-test");
+  mkdirSync(folder, { recursive: true });
+  const [privateKey, publicKey] = spawnSync(binary, ["keygen"], { encoding: "utf8" }).stdout.trim().split("\n");
+  writeFileSync(join(folder, "broker.key"), privateKey!, { mode: 0o600 });
+  brokerKey = publicKey!;
+  brokerPort = await freeUdpPort();
+  signalPort = await freePorts(1);
+  sitePort = await freePorts(1);
+  broker = spawn(binary, ["broker", `--udp=127.0.0.1:${brokerPort}`, `--key-file=${join(folder, "broker.key")}`, `--signal=127.0.0.1:${signalPort}`], {
+    stdio: ["ignore", "ignore", "inherit"],
+    env: { ...process.env, RUST_LOG: "warn" },
+  });
+  const built = join(folder, "site");
+  const building = spawnSync("bun", ["scripts/build-site.ts", built], {
+    cwd: join(import.meta.dirname, ".."),
+    env: { ...process.env, SHARE_SIGNAL: signal(), SHARE_ICE_SERVERS: `stun:127.0.0.1:${brokerPort}` },
+    encoding: "utf8",
+  });
+  if (building.status !== 0) throw new Error(`Building the website failed:\n${building.stderr}`);
+  site = await serveSite(built, sitePort);
+  writeBunProgram(owners.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"));
+  writeFileSync(join(owners.root, "builder-prompts"), "");
+  await owners.start();
+});
+
+test.afterAll(async () => {
+  await owners.stop();
+  broker?.kill();
+  site?.close();
+  await owners.cleanUp();
+});
+
+const sharedBadge = (page: Page) => page.locator(".chat-header:visible .shared-badge");
+const shareDialog = (page: Page) => page.getByRole("dialog", { name: "Share this conversation" });
+const browserLinkIn = (dialog: Locator) => dialog.getByRole("region", { name: "Link for browsers" });
+
+async function askToRead(reader: Page, name: string) {
+  await reader.getByLabel("Your name").fill(name);
+  await reader.getByRole("button", { name: "Ask to read" }).click();
+  const shown = reader.getByRole("status", { name: "Waiting to be let in" }).locator(".join-number");
+  await expect(shown).toHaveText(/^\d{3} \d{3}$/);
+  return (await shown.textContent())!;
+}
+
+test("someone without Mirador reads a shared conversation live on the website's page, peer to peer, once the owner types the number it shows", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await nameOwnProfile(page, "Ann");
+  const profiles = await createProfile(page, "Builder", `OPENCODE_FAKE_ACP_PROMPTS=${join(owners.root, "builder-prompts")}`, "", "opencode");
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await addWorkspace(page, owners.projectDir, "Builder · opencode");
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Hello, peer.");
+  await waitForTurnToEnd(page);
+
+  await test.step("Settings choose the way links for browsers go, peer to peer by default", async () => {
+    const settings = await openSettings(page, "Devices");
+    await expect(settings.getByLabel("Links for browsers")).toHaveValue("peer-to-peer");
+    await settings.getByRole("button", { name: "Close" }).click();
+  });
+
+  const link = await test.step("with no address, the share dialog gives a link to the website's page, which reaches this Mirador peer to peer", async () => {
+    await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, peer." }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+    await shareDialog(page).getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
+    await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
+    await page.getByRole("dialog", { name: /^Invite to / }).getByRole("button", { name: "Cancel" }).click();
+    await sharedBadge(page).click();
+    const browsers = browserLinkIn(shareDialog(page));
+    await expect(browsers.locator("code")).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
+    await expect(browsers).toContainText("The page comes from mirador.sodre90.com");
+    const text = (await browsers.locator("code").textContent())!;
+    await shareDialog(page).getByRole("button", { name: "Close" }).click();
+    return text;
+  });
+
+  const readersBrowser = await browser.newContext();
+  const reader = await readersBrowser.newPage();
+  const prompt = page.getByRole("alertdialog", { name: "Bea asks to read in a browser" });
+  const shared = reader.locator(".shared-conversation");
+
+  await test.step("the owner types the number the browser shows, and it reads the conversation, read only", async () => {
+    await reader.goto(link);
+    const number = await askToRead(reader, "Bea");
+    await expect(prompt).toContainText("From 127.0.0.1");
+    await prompt.getByLabel("Number").fill(number);
+    await prompt.getByRole("button", { name: "Let in" }).click();
+    await expect(shared.locator(".message.agent")).toHaveText(["Hello, peer."]);
+    await expect(shared.getByText("Read only")).toBeVisible();
+    await expect(shared).not.toContainText(owners.projectDir);
+  });
+
+  await test.step("it follows the next turn as it comes, and loaded again it reads at once", async () => {
+    await expect(sharedBadge(page)).toHaveText("Shared · 1 reader");
+    await sendMessage(page, "SAY Second reply.");
+    await expect(shared.locator(".message.agent").last()).toHaveText("Second reply.");
+    await reader.reload();
+    await expect(shared.locator(".message.agent")).toHaveText(["Hello, peer.", "Second reply."]);
+    await expect(prompt).toHaveCount(0);
+  });
+
+  await test.step("the owner stops sharing it: the browser hears so at once, and loaded again it finds nobody answering for it", async () => {
+    await sharedBadge(page).click();
+    await shareDialog(page).getByRole("button", { name: "Stop sharing" }).click();
+    await shareDialog(page).locator(".share-stop-confirm").click();
+    await expect(shareDialog(page)).toBeHidden();
+    await expect(reader.getByRole("alert")).toHaveText("You can't read this conversation any more: it isn't shared now, or the person who shared it stopped you reading it.");
+    await expect(shared).toHaveCount(0);
+    await reader.reload();
+    await expect(reader.getByRole("status")).toContainText("The Mirador that shares this conversation doesn't answer");
+  });
+  await readersBrowser.close();
+});

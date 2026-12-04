@@ -98,6 +98,12 @@ export const devices = {
     },
     restartHost: "Restart host",
   },
+  browserLinks: {
+    title: "Links for browsers",
+    about: "How a shared conversation's link reaches this machine, when that way works.",
+    peerToPeer: "Peer to peer, through mirador.sodre90.com",
+    address: "At this machine's address",
+  },
   roomInvites: {
     title: "Room invites",
     about: "How they connect, unless you choose otherwise as you make one.",

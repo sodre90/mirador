@@ -115,6 +115,7 @@ const preferenceFields: Fields<FilePreferences> = {
   conversationsShown: isConversationsShown,
   sideChatAccess: isSideChatAccess,
   roomInvitesConnect: isRoomInviteConnect,
+  browserLinksConnect: isRoomInviteConnect,
   conversationOrder: isConversationOrder,
   pluginUpdateMode: isPluginUpdateMode,
   sandboxBaseImage: (value) => value === null || isImageName(value),

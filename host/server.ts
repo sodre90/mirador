@@ -81,9 +81,9 @@ import type { RoomQuestions } from "./room-questions.ts";
 import type { RoomReadingService } from "./room-reading.ts";
 import type { BroughtAgents } from "./brought-agents.ts";
 import { checkedName, reachedAt, RoomInvites, type ReachedAt } from "./room-invites.ts";
-import { BrowserReaders, type ReaderAdmitted, type ReaderConnection } from "./browser-readers.ts";
+import { BrowserReaders, type PendingReader, type ReaderAdmitted, type ReaderConnection } from "./browser-readers.ts";
 import { newShareKey } from "./share-keys.ts";
-import { originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink } from "../shared/browser-readers.ts";
+import { dtlsBinding, originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink } from "../shared/browser-readers.ts";
 import type { OwnerKey } from "./person-keys.ts";
 import { DEVICE_ROUTES, OPEN_TO_PEOPLE, SOCKETS_OPEN_TO_PEOPLE, THIS_MACHINE_ROUTES, type RouteHandlers } from "./routes.ts";
 import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
@@ -94,7 +94,7 @@ import { scrubbed } from "./shared-view.ts";
 import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
 import { invitedInto, isShareLasting, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
-import { fittedMachineName, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
+import { fittedMachineName, inviteConnectFor, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
 import { nameRefused, nameTaken, readsAsMiradorsWords } from "../shared/people.ts";
 import { personName } from "../shared/person-names.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
@@ -702,7 +702,7 @@ export function startServer(services: HostServices) {
 
   /** The share socket of each browser that has not begun to read yet, by its connection, and what ties its signature to it. */
   const readerSockets = new Map<ReaderConnection, BrowserSocket>();
-  const pendingReaders = new WeakMap<SocketData, { binding: string; fromAddress: string; connection?: ReaderConnection }>();
+  const pendingReaders = new WeakMap<SocketData, PendingReader & { connection?: ReaderConnection }>();
   /** Sockets of browsers reading a share, which send only what reading needs. */
   const browserReaderSockets = new WeakSet<SocketData>();
   const browserReaders = new BrowserReaders({
@@ -757,14 +757,36 @@ export function startServer(services: HostServices) {
     return server.upgrade(request, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
   }
 
-  function readerSocketOpened(socket: BrowserSocket, pending: { binding: string; fromAddress: string }) {
+  /**
+   * A browser reading peer to peer, whose data channel the sidecar bridged to the share socket only it reaches: its
+   * headers name the offer the host answered and the DTLS fingerprints signed over, which its reader key signs to.
+   */
+  function upgradeBridgedReader(request: Request, server: Bun.Server<SocketData>) {
+    if (new URL(request.url).pathname !== SHARE_SOCKET_PATH) return new Response("not found", { status: 404 });
+    const fingerprints = request.headers.get("x-mirador-fingerprints") ?? "";
+    const answered = p2p?.browserBridged(request.headers.get("x-mirador-browser") ?? "", fingerprints);
+    if (!answered) return new Response("no browser was answered so", { status: 403 });
+    const [sidecarFingerprint, browserFingerprint] = fingerprints.split(" ");
+    const notYetSignedIn: SignedIn = { deviceId: null, personId: "", isOwner: false };
+    const data = socketData("page", notYetSignedIn, "", { fromAddress: answered.address, tailscaleUser: null }, false, false, null);
+    pendingReaders.set(data, { binding: dtlsBinding(sidecarFingerprint, browserFingerprint), fromAddress: answered.address, shareKey: answered.shareKey });
+    return server.upgrade(request, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
+  }
+
+  function serveBridgedReaders(socket: string): TunnelListener {
+    const bridgeServer = Bun.serve(serveOptions({ unix: socket, development: config.developmentMode, fetch: upgradeBridgedReader, websocket }));
+    return { stop: () => void bridgeServer.stop(true) };
+  }
+
+  function readerSocketOpened(socket: BrowserSocket, { binding, fromAddress, shareKey }: PendingReader) {
     const connection: ReaderConnection = {
       send: (message) => void socket.send(JSON.stringify(message)),
       close: () => socket.close(1000, "share socket closed"),
-      binding: pending.binding,
-      fromAddress: pending.fromAddress,
+      binding,
+      fromAddress,
+      ...(shareKey !== undefined && { shareKey }),
     };
-    pendingReaders.set(socket.data, { ...pending, connection });
+    pendingReaders.set(socket.data, { binding, fromAddress, shareKey, connection });
     readerSockets.set(connection, socket);
     browserReaders.opened(connection);
   }
@@ -903,6 +925,7 @@ export function startServer(services: HostServices) {
     reachability: reachabilitySettings(),
     peerToPeer: p2p?.peerToPeerStatus() ?? null,
     roomInvitesConnect: store.roomInvitesConnect(),
+    browserLinksConnect: p2p?.browsersRead() ? store.browserLinksConnect() : null,
   });
   const sendDevicesToEveryPage = () => hub.sendEach(devicesListed);
   const pluginsListed = () => listedPlugins(plugins, catalog);
@@ -1677,6 +1700,7 @@ export function startServer(services: HostServices) {
     sendRoomInvitesToEveryPage();
     roomJoinersChanged(...waitedAtItsDoor);
     signOutPeopleInNoRoom(store.peopleInNoRoom(waitedAtItsDoor));
+    p2p?.sharesChanged();
   }
 
   const endExpiredShares = () => store.sharesExpiredBy(Date.now()).forEach(deleteRoom);
@@ -1700,6 +1724,7 @@ export function startServer(services: HostServices) {
     sendRoomInvitesToEveryPage();
     roomJoinersChanged(...waitedAtItsDoor);
     signOutPeopleInNoRoom(store.peopleInNoRoom(waitedAtItsDoor));
+    p2p?.sharesChanged();
   }
 
   /** Deleting a conversation closes the tasks its plugin tools started and its side chats with it, which share its worktree, and stops sharing it. */
@@ -1971,6 +1996,20 @@ export function startServer(services: HostServices) {
     sendDevicesToEveryPage();
   }
 
+  function setBrowserLinksConnect(connect: RoomInviteConnect) {
+    if (!isRoomInviteConnect(connect)) throw new Error(`There is no way for browser links to connect called "${connect}".`);
+    store.setBrowserLinksConnect(connect);
+    sendDevicesToEveryPage();
+  }
+
+  /** The share's link for browsers, the way Settings name when it works now, else the other: none when neither does. */
+  function browserLinkOf(roomId: string): { link: string | null; connect: RoomInviteConnect | null } {
+    const shareKey = store.findRoom(roomId)?.shares ? store.shareKeyOf(roomId) : undefined;
+    const origins: Record<RoomInviteConnect, string | null> = { address: config.publicOrigin ?? null, "peer-to-peer": p2p?.browserPageOrigin() ?? null };
+    const connect = shareKey ? inviteConnectFor(store.browserLinksConnect(), { address: origins.address !== null, "peer-to-peer": origins["peer-to-peer"] !== null }) : null;
+    return connect ? { link: shareLink(origins[connect]!, shareKey!), connect } : { link: null, connect: null };
+  }
+
   /**
    * An invite into the room that carries one way to this machine, the one asked for: its peer-to-peer tunnel and no
    * address, or its address and no tunnel. One that can't be made that way is withdrawn at once, and says why.
@@ -2025,6 +2064,7 @@ export function startServer(services: HostServices) {
     const expiresAt = shareExpiresAfterSaving(lasting, before, store.shareLasting(), Date.now());
     const share = rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt });
     if (!store.shareKeyOf(share.id)) store.setShareKey(share.id, newShareKey());
+    p2p?.sharesChanged();
     if (before && before.visibility !== visibility) showReadersAnew(conversation);
     return share;
   }
@@ -2089,6 +2129,7 @@ export function startServer(services: HostServices) {
     conversationsShown: setConversationsShown,
     sideChatAccess: setSideChatAccess,
     roomInvitesConnect: setRoomInvitesConnect,
+    browserLinksConnect: setBrowserLinksConnect,
     conversationOrder: setConversationOrder,
     pluginUpdateMode: setPluginUpdateMode,
     sandboxBaseImage: setSandboxBaseImage,
@@ -2240,6 +2281,8 @@ export function startServer(services: HostServices) {
         return setKeepDeletedCanvas(message.keep);
       case "settings.set-room-invites-connect":
         return setRoomInvitesConnect(message.connect);
+      case "settings.set-browser-links-connect":
+        return setBrowserLinksConnect(message.connect);
       case "settings.set-claude-program":
         return setClaudeProgram(message.path);
       case "newer-version.check":
@@ -2867,10 +2910,8 @@ export function startServer(services: HostServices) {
       }
       case "browser-reader.deny":
         return browserReaders.deny(message.waitingId);
-      case "share.browser-link": {
-        const shareKey = store.findRoom(message.roomId)?.shares ? store.shareKeyOf(message.roomId) : undefined;
-        return reply({ type: "share.browser-link", requestId: message.requestId, link: shareKey && config.publicOrigin ? shareLink(config.publicOrigin, shareKey) : null });
-      }
+      case "share.browser-link":
+        return reply({ type: "share.browser-link", requestId: message.requestId, ...browserLinkOf(message.roomId) });
       case "machine.ask-to-join":
         return void relays
           .askToJoin(message.machineId, (number) => reply({ type: "machine.join-asked", requestId: message.requestId, number }))
@@ -3512,6 +3553,7 @@ export function startServer(services: HostServices) {
   p2p?.start(serveTunnel, sendDevicesToEveryPage);
   store.sharesWithoutKeys().forEach((roomId) => store.setShareKey(roomId, newShareKey()));
   endExpiredShares();
+  p2p?.startBrowsers(serveBridgedReaders, () => store.liveShareKeys(Date.now()));
   const endingExpiredShares = setInterval(() => {
     endExpiredShares();
     browserReaders.expire();

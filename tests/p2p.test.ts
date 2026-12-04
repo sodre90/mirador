@@ -7,12 +7,15 @@ import { join } from "node:path";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity } from "../host/p2p/identity.ts";
 import { BUILT_IN_BROKER, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type TunnelEnd } from "../host/p2p/service.ts";
-import { Sidecar } from "../host/p2p/sidecar.ts";
+import { Sidecar, type SidecarOnBrowser } from "../host/p2p/sidecar.ts";
 import type { PeerToPeerStatus } from "../shared/protocol.ts";
 import { PROBLEM_HEADER, problemInHeader } from "../shared/host-problems.ts";
 import { downloadedSidecar, installSidecar, SIDECAR_RELEASE } from "../host/p2p/sidecar-download.ts";
 import { Store } from "../host/store.ts";
 import { computerName } from "../host/machine-name.ts";
+import { newShareKey } from "../host/share-keys.ts";
+import type { SignedShare } from "../host/p2p/browser-signal.ts";
+import { fakeBroker } from "./fake-signal-broker.ts";
 
 const brokerKey = newKeyPair().publicKey;
 const noBuiltIn = { sidecar: null, broker: null };
@@ -113,6 +116,56 @@ test("peer to peer is off unless the environment names the sidecar and the broke
     binary: "/bin/mirador-p2p",
     broker: { address: "203.0.113.7:47800", key: brokerKey },
   });
+});
+
+test("browsers read peer to peer through the signaling and the page the environment names together", () => {
+  const named = { MIRADOR_P2P_BINARY: "/bin/mirador-p2p", MIRADOR_P2P_BROKER: "203.0.113.7:47800", MIRADOR_P2P_BROKER_KEY: brokerKey };
+  expect(() => peerToPeerSettings({ ...named, MIRADOR_P2P_SIGNAL: "ws://127.0.0.1:9/signal" }, noBuiltIn)).toThrow(/together/);
+  const browsers = { MIRADOR_P2P_SIGNAL: "ws://127.0.0.1:9/signal", MIRADOR_P2P_SHARE_ORIGIN: "http://127.0.0.1:8", MIRADOR_P2P_BROWSER_IPS: "127.0.0.1, ::1" };
+  expect(peerToPeerSettings({ ...named, ...browsers }, noBuiltIn)).toMatchObject({
+    browsers: { signal: "ws://127.0.0.1:9/signal", pageOrigin: "http://127.0.0.1:8" },
+    browserAddresses: ["127.0.0.1", "::1"],
+  });
+  expect(peerToPeerSettings(named, noBuiltIn)).not.toHaveProperty("browsers");
+});
+
+unixOnlyTest("with browsers reading, the sidecar takes them at the named addresses, starts once a share is live, and gets their offers for the share socket", async () => {
+  const broker = fakeBroker();
+  const shares: SignedShare[] = [];
+  const served: string[] = [];
+  const { p2p } = host({ browsers: { signal: broker.url, pageOrigin: "http://127.0.0.1:8" }, browserAddresses: ["127.0.0.1"] });
+  try {
+    p2p.startBrowsers((socket) => {
+      served.push(socket);
+      return { stop: () => {} };
+    }, () => shares);
+    await Bun.sleep(100);
+    expect([existsSync(argumentsFile), broker.connections.length]).toEqual([false, 0]);
+    shares.push(newShareKey());
+    p2p.sharesChanged();
+    const deadline = Date.now() + 5000;
+    while ((broker.connections[0]?.said.length !== 1 || !existsSync(argumentsFile)) && Date.now() < deadline) await Bun.sleep(20);
+    expect(readFileSync(argumentsFile, "utf8").split("\n")).toContain("--browser-ip=127.0.0.1");
+    expect(p2p.browserPageOrigin()).toBe("http://127.0.0.1:8");
+    const nonce = Buffer.alloc(16, 3).toString("base64url");
+    broker.connections[0].socket.send(JSON.stringify({ offer: { from: "b", to: shares[0].publicKey, nonce, sdp: "v=0", address: "203.0.113.9" } }));
+    const [offer] = await commandsRead(1);
+    expect(offer).toMatchObject({ browser_offer: { sdp: "v=0", socket: served[0] } });
+    expect(served[0].startsWith(join(folder, "p2p", "s"))).toBe(true);
+  } finally {
+    broker.stop();
+  }
+});
+
+test("a host that names no signaling takes no browsers, and its sidecar listens for none", async () => {
+  const { p2p, devices } = host();
+  p2p.startBrowsers(() => {
+    throw new Error("no share socket without browsers");
+  }, () => [newShareKey()]);
+  expect([p2p.browsersRead(), p2p.browserPageOrigin()]).toEqual([false, null]);
+  const { code, expiresAt } = devices.invite();
+  await p2p.invite(code, expiresAt);
+  expect(readFileSync(argumentsFile, "utf8")).not.toContain("--browser-ip");
 });
 
 test("with nothing named, peer to peer goes through the built-in broker with a downloaded sidecar, unless it is turned off", () => {
@@ -407,6 +460,32 @@ test("a sidecar that can't start is tried again later, and the host keeps runnin
   sidecar.stop();
   expect(logged[0]).toStartWith("the sidecar did not start");
   expect(logged[1]).toBe("starting the sidecar again in 1 s");
+});
+
+unixOnlyTest("the sidecar is told of browsers' offers and says what came of each, with SHA-256 fingerprints as uppercase hex alone", async () => {
+  const fingerprint = Array.from({ length: 32 }, () => "AB").join(":");
+  const tells = [
+    { browser_answer: { id: "b1", sdp: "v=0 answer", fingerprint, remote_fingerprint: fingerprint } },
+    { browser_answer: { id: "b2", sdp: "v=0 answer", fingerprint: `sha-256 ${fingerprint}`, remote_fingerprint: fingerprint } },
+    { browser_failed: { id: "b3", why: "busy" } },
+    { browser_closed: { id: "b1" } },
+  ];
+  const said: SidecarOnBrowser[] = [];
+  const logged: string[] = [];
+  const sidecar = new Sidecar(() => [fakeSidecar(tells.map((line) => JSON.stringify(line)).join("\n"))], (line) => logged.push(line), undefined, undefined, undefined, (heard) => said.push(heard));
+  sidecar.start();
+  sidecar.browserOffer({ id: "b1", sdp: "v=0 offer", socket: join(folder, "browsers.sock") });
+  sidecar.browserClose("b1");
+  expect(await commandsRead(2)).toEqual([{ browser_offer: { id: "b1", sdp: "v=0 offer", socket: join(folder, "browsers.sock") } }, { browser_close: { id: "b1" } }] as never);
+  const deadline = Date.now() + 5000;
+  while (said.length < 3 && Date.now() < deadline) await Bun.sleep(20);
+  sidecar.stop();
+  expect(said).toEqual([
+    { answered: { id: "b1", sdp: "v=0 answer", fingerprint, remoteFingerprint: fingerprint } },
+    { failed: { id: "b3", why: "busy" } },
+    { closed: { id: "b1" } },
+  ]);
+  expect(logged.some((line) => line.includes('"b2"'))).toBe(true);
 });
 
 unixOnlyTest("a sidecar whose UDP port something else took moves to another port, keeps it, and is reached there", async () => {
