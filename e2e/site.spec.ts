@@ -387,6 +387,9 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await expect(page).toHaveTitle(/Mirador/);
 
   // 1. Canvas Ask: answer the 2-question wizard on the canvas and watch the agent render the chosen layout live.
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const layoutBox = await page.locator(".demo-stage .layout").boundingBox();
+  expect(layoutBox?.height ?? 0).toBeGreaterThan(980);
   await expect(page.locator(".canvas-panel:visible")).toBeVisible();
   await page.locator(".canvas-panel:visible").getByText(en.try.ask.q1Options.split.label).click();
   await page.locator(".canvas-panel:visible").getByRole("button", { name: "Next", exact: true }).click();

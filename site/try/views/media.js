@@ -27,12 +27,30 @@ document.head.append(style);
 const root = document.createElement("div");
 document.body.append(root);
 
+let latestData = null;
+
 function esc(s) {
   return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+root.addEventListener("click", (ev) => {
+  if (!latestData) return;
+  if (ev.target.closest("#apply-cut")) {
+    window.mirador.send({ op: "apply" });
+    return;
+  }
+  const stage = ev.target.closest("#stage");
+  if (stage) {
+    const rect = stage.getBoundingClientRect();
+    const x = ((ev.clientX - rect.left) / rect.width) * 100;
+    const y = ((ev.clientY - rect.top) / rect.height) * 100;
+    window.mirador.send({ op: "add-mark", x, y, time: latestData.currentTime, note: `Mark at ${Math.round(x)}%, ${Math.round(y)}%` });
+  }
+});
+
 window.mirador.onItem((item) => {
   const data = item.data;
+  latestData = data;
   root.innerHTML = `
     <div class="head">
       <b>${esc(data.file)} · ${esc(data.currentTime)} / ${esc(data.duration)}</b>
@@ -66,14 +84,4 @@ window.mirador.onItem((item) => {
         .join("")}
     </div>
   `;
-
-  root.querySelector("#stage").addEventListener("click", (ev) => {
-    const rect = ev.currentTarget.getBoundingClientRect();
-    const x = ((ev.clientX - rect.left) / rect.width) * 100;
-    const y = ((ev.clientY - rect.top) / rect.height) * 100;
-    window.mirador.send({ op: "add-mark", x, y, time: data.currentTime, note: `Mark at ${Math.round(x)}%, ${Math.round(y)}%` });
-  });
-  root.querySelector("#apply-cut").addEventListener("click", () => {
-    window.mirador.send({ op: "apply" });
-  });
 });
