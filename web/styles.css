@@ -30,6 +30,7 @@
   --removed-word: light-dark(#f9c5c8, #6b2a2e);
   --rail: light-dark(#f3f3f6, #0d0e11);
   --rail-card: light-dark(#ffffff, rgb(255 255 255 / 0.035));
+  --rail-card-solid: light-dark(#ffffff, #151619);
   --rail-line: light-dark(#e3e3e9, rgb(255 255 255 / 0.07));
   --rail-hover: light-dark(rgb(24 24 48 / 0.05), rgb(255 255 255 / 0.05));
   --rail-selected: light-dark(rgb(24 24 48 / 0.08), rgb(255 255 255 / 0.09));
@@ -11460,13 +11461,14 @@ button.link.more-rows {
 .sidebar-scroll > .rooms {
   flex: none;
   margin-top: 8px;
+  background: var(--rail-card-solid);
 }
 
 .rooms > header {
-  margin-top: -8px;
-  padding-top: 8px;
-  padding-left: 8px;
-  background: var(--rail-card);
+  margin: -8px -6px 0;
+  padding: 8px 8px 6px 14px;
+  border-radius: 9px 9px 0 0;
+  background: var(--rail-card-solid);
 }
 
 .room-header {

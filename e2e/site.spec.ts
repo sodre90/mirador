@@ -390,6 +390,9 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await page.setViewportSize({ width: 1440, height: 1100 });
   const layoutBox = await page.locator(".demo-stage .layout").boundingBox();
   expect(layoutBox?.height ?? 0).toBeGreaterThan(980);
+  const roomsBg = await page.locator(".rooms").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const roomsHeaderBg = await page.locator(".rooms > header").evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(roomsHeaderBg).toBe(roomsBg);
   await expect(page.locator(".canvas-panel:visible")).toBeVisible();
   await page.locator(".canvas-panel:visible").getByText(en.try.ask.q1Options.split.label).click();
   await page.locator(".canvas-panel:visible").getByRole("button", { name: "Next", exact: true }).click();
