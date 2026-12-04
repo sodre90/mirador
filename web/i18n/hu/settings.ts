@@ -38,6 +38,8 @@ export const settings: Messages["settings"] = {
     language: "Nyelv",
     languageHint: "A Mirador saját szövegeinek nyelve; kezdetben a böngészőé, ha a Mirador ismeri. Ha másikat választasz, az oldal újratöltődik. Amit az ágensek írnak, az azon a nyelven marad, amelyen írták.",
     textSize: "Szövegméret",
+    canvasTextSize: "Vászon szövegmérete",
+    sameAsAppText: "Mint a szövegméret",
     theme: "Téma",
     waitingForYou: "Rád vár",
     workspaceColours: "Munkaterületek színe",

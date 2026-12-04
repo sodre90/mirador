@@ -341,7 +341,7 @@ Windows support is new and experimental: expect rough edges, and please report w
 - **Per conversation**: each conversation remembers its arrangement, split sizes, hidden panes and full screen. *Settings → Layout* sets the default for new ones; the palette resets it.
 - **Full screen** any pane (button, or double-click its bar); Esc comes back.
 - **Show or hide** the canvas and terminals from the header or the palette, the canvas with ⌘\ and the terminals with `` ⌃` ``.
-- **Text size** across the app, from 50% to 200%: *Settings → Appearance*, or ⌘+ and ⌘− (⌘0 resets).
+- **Text size** across the app, from 50% to 200%: *Settings → Appearance*, or ⌘+ and ⌘− (⌘0 resets). The canvas can have a size of its own: *Canvas text size* in the same place, or ⌘+ and ⌘− with the canvas focused (⌘0 there makes it follow the app's again).
 
 ### Find and search
 
@@ -467,7 +467,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 *Settings…* opens a dialog of pages (Up/Down switch between them, and a search box filters across every page). Each page says whether a setting is kept in this browser or on the host.
 
-- **Appearance**: your profile (name, colour and picture), language, text size, theme (Light, Dark, Match system), *Waiting for you* style, workspace colours, machine colours, shell commands (style, colours, font and text size), timestamps, and pulsing status dots. Many choices come with pictures.
+- **Appearance**: your profile (name, colour and picture), language, text size, canvas text size, theme (Light, Dark, Match system), *Waiting for you* style, workspace colours, machine colours, shell commands (style, colours, font and text size), timestamps, and pulsing status dots. Many choices come with pictures.
 - **Conversations**: *Sending while the agent works* (Enter or ⌥Enter to steer), message box style and formatting buttons, prompt templates, reminders (morning time), long lists (conversations per workspace) and older conversations fold, side chat access (read-only vs write), check spelling (and spelling languages on Linux), macOS typing aids, images from other sites, your editor (for *Open in…* links), and the program scripts open in from file links.
 - **Agents**: which Claude Code program the host runs when not the one it finds, keeping the computer awake while agents work, which sandbox engine to use, the default base image of sandboxes, and disk space kept for sandboxes (with removal of unused images and tools).
 - **Voice**: speech recognition, the voice model and the reply voice, each on this Mac, on a server of your own, or off (the voice model can also go through a profile); the language you speak, *Translate into English*, *Send right away* and *Keep talking*; the models on this Mac. See [Voice](#voice).
@@ -499,7 +499,7 @@ Hovering almost any control explains what it does behind the scenes, together wi
 | `⌘J` | In the message box, find a prompt template and put it in |
 | `⌘B` `⌘I` `⌘⇧X` `⌘E` | Format text in the message box: bold, italic, strikethrough, inline code |
 | `⌘⇧Space` | Dictate: a tap listens until you pause, a hold until you let go |
-| `⌘+` `⌘−` / `⌘0` | Text size bigger or smaller / back to 100% (in a terminal, its font size) |
+| `⌘+` `⌘−` / `⌘0` | Text size bigger or smaller / back to 100% (in a terminal, its font size; on the canvas, the canvas's text alone, and ⌘0 makes it follow the app's again) |
 | `⌘R` / `⌘⇧R` | Reload the page / restart the host |
 | `?` | Every shortcut, terminal keys included |
 

@@ -109,6 +109,10 @@ export function commandFor(press: KeyPress, typing: TypingState, mac = isMac): S
  */
 export const findsInCanvasPage = (fromCanvas: boolean, canvasPageFocused: boolean) => fromCanvas || canvasPageFocused;
 
+/** What ⌘+, ⌘− and ⌘0 size: a focused terminal its font, the focused canvas its text, and everywhere else the app's text. */
+export const textSizeTarget = (typing: TypingState, canvasTextFocused: boolean): "terminal" | "canvas" | "app" =>
+  typing === "terminal" ? "terminal" : canvasTextFocused ? "canvas" : "app";
+
 /** In the message box: find a prompt template to put in at the caret. */
 export const findsTemplate = (press: KeyPress, mac = isMac) => holdsPrimary(press, mac) && !press.altKey && !press.shiftKey && press.code === "KeyJ";
 

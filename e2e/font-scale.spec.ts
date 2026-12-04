@@ -30,7 +30,7 @@ test("font size can be scaled from 50% to 200% in Settings and with keyboard sho
 
   await test.step("choosing 50% in Settings halves font sizes across chrome", async () => {
     const settings = await openSettings(page, "Appearance");
-    const choice = settings.getByRole("radiogroup", { name: "Text size" });
+    const choice = settings.getByRole("radiogroup", { name: "Text size", exact: true });
     await choice.getByRole("radio", { name: "50%" }).click();
     expect(await fontScale(page)).toBe("0.5");
     expect(await storedScale(page)).toBe("50");

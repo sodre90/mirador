@@ -213,7 +213,8 @@ export const hints: Messages["hints"] = {
   timestamps: "Desactivado: la hora se muestra junto al nombre de cada autor, y en una línea posterior mientras la señalas.\nActivado: cada línea muestra su hora.",
   pulses:
     "Los puntos de las conversaciones que trabajan, y de las que esperan un trabajo, pulsan. En Linux cambian varias veces por segundo, ya que cada cambio hace que la ventana se vuelva a dibujar.\nDesactivado: se quedan quietos. También se quedan quietos cuando tu sistema pide menos movimiento.",
-  textSize: "Tamaño del texto en toda la aplicación: 50 %, 70 %, 100 %, 140 % o 200 %. ⌘+ y ⌘− lo cambian paso a paso, ⌘0 lo restablece.",
+  textSize: "Tamaño del texto en toda la aplicación: 50 %, 70 %, 100 %, 140 % o 200 %. ⌘+ y ⌘− lo cambian paso a paso, ⌘0 lo restablece; en el lienzo solo cambian el lienzo.",
+  canvasTextSize: "Tamaño del texto de las páginas que los agentes muestran en el lienzo: el mismo que el de la aplicación o uno propio. Con el lienzo enfocado, ⌘+ y ⌘− lo cambian paso a paso y ⌘0 lo devuelve al de la aplicación.",
   theme: "Claro, oscuro, o igual que el ajuste del sistema.",
   waitingStyle:
     "Cómo marca la barra lateral una conversación cuyo agente te espera: por una aprobación o una respuesta (Esperándote), o porque su turno terminó mientras mirabas otra cosa (Listo, o Falló tras un error).\n\nEtiqueta y número: una etiqueta en la fila y un número en su espacio de trabajo. Solo punto: un punto de color y un título en negrita. Etiquetas y lista arriba: además enumera todas las conversaciones en espera sobre los espacios de trabajo.",

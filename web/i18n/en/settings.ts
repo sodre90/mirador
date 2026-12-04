@@ -40,6 +40,8 @@ export const settings = {
     language: "Language",
     languageHint: "The language of Mirador's own words, at first your browser's when Mirador has it. Choosing another one reloads the page. What agents write stays in the language they write in.",
     textSize: "Text size",
+    canvasTextSize: "Canvas text size",
+    sameAsAppText: "Same as text size",
     theme: "Theme",
     waitingForYou: "Waiting for you",
     workspaceColours: "Workspace colours",

@@ -1370,6 +1370,9 @@ ${pageDrawing(assetsOrigin)}
 /** On a page the panel finds in, the browser's own find must not open; other frames keep the key for their own find. */
 const CANCEL_BROWSER_FIND = "if (findKeys(event)) event.preventDefault();";
 
+/** On a page that zooms with the canvas's text size, ⌘+, ⌘− and ⌘0 size the canvas alone, not the whole window as the browser's zoom would. */
+const CANCEL_BROWSER_ZOOM = "if (zoomKeys(event)) event.preventDefault();";
+
 /** A canvas the page sizes to the window, from innerWidth and innerHeight as three.js scenes are, is zoom times its panel. */
 const WINDOW_SIZED_CANVAS_FIT =
   "canvas[data-mirador-window-sized]{width:calc(100 * var(--mirador-vw)) !important;height:calc(100 * var(--mirador-vh)) !important}";
@@ -1873,9 +1876,11 @@ ${HIDDEN_ERROR_SCRIPT}
   };
   const withModifier = (event) => event.metaKey || event.ctrlKey || event.altKey;
   const findKeys = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyF";
+  const zoomKeys = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && (["Equal", "NumpadAdd"].includes(event.code) || (!event.shiftKey && ["Minus", "NumpadSubtract", "Digit0", "Numpad0"].includes(event.code)));
   addEventListener("keydown", (event) => {
     if (!event.isTrusted || !withModifier(event)) return;
     ${findsOnPage ? CANCEL_BROWSER_FIND : ""}
+    ${followsTextSize ? CANCEL_BROWSER_ZOOM : ""}
     forwardKey(event);
   }, true);
   // Listened to after the page's own handlers, so an Esc that closes something on the page stays with the page.
