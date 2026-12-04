@@ -48,7 +48,7 @@ async function askToRead(reader: Page, name: string) {
   return (await shown.textContent())!;
 }
 
-test("the owner shares one canvas page, which a person reads in their own Mirador and someone else in a browser, with nothing else of the conversation, until the owner stops sharing it", async ({ page, browser }) => {
+test("the owner shares one canvas page, which a person reads in their own Mirador and someone else in a browser across the whole window, with nothing else of the conversation, until the owner stops sharing it", async ({ page, browser }) => {
   await signIn(page, owners);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await nameOwnProfile(page, "Ann");
@@ -103,6 +103,7 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     await expect(dorasPage.locator(".chat-header .layout-toggle")).toHaveCount(0);
     await expect(dorasView.frameLocator(".shared-page .canvas-frame.show iframe").locator("#headline")).toHaveText("Sales are up");
     await expect(dorasView.locator(".message")).toHaveCount(0);
+    await expect(dorasView.locator('[data-pane="canvas"]')).toHaveCount(0);
     await dora.locator(".invited-room-bar").getByRole("button", { name: "More for Chart" }).click();
     await expect(dora.getByRole("menu", { name: "More for Chart" }).getByRole("menuitem")).toHaveText(["Leave room"]);
     await dora.keyboard.press("Escape");
@@ -137,6 +138,7 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     await expect(bea.locator(".shared-page").getByRole("heading", { name: "Chart" })).toBeVisible();
     await expect(beasPage.locator("#headline")).toHaveText("Sales are up");
     await expect(beasPage.locator("#chart")).toHaveText(/^d3 \d/);
+    await expect(bea.locator('[data-pane="canvas"]')).toHaveCount(0);
   });
 
   await test.step("the conversation goes on, and nothing of it, nor its other page, reaches the browser, loaded again or not", async () => {

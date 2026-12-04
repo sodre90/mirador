@@ -101,7 +101,7 @@ export function RoomsOnlyApp({
     canvas: { visible: inView(layout, "canvas"), toggle: toggleCanvas, disabled: room === null || room.sharesPage !== undefined },
     terminal: { visible: false, toggle: () => {}, disabled: true },
   };
-  const roomCanvas = room && !room.sharesPage && (
+  const roomCanvas = room && !room.sharesPage ? (
     <RoomCanvas
       key={room.id}
       room={room}
@@ -125,7 +125,7 @@ export function RoomsOnlyApp({
       onShowInRoom={room.shares || startedFromShown ? undefined : (itemId) => showVoteInRoom(room.id, itemId)}
       onHide={toggleCanvas}
     />
-  );
+  ) : null;
   const roomPane = (
     <main className="chat-column">
       <LayoutToggleState.Provider value={layoutToggles}>
