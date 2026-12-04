@@ -334,3 +334,32 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await shareWithEve();
   });
 });
+
+test("the conversation a room began as, titled with nothing but the owner's folder, is one its readers started from by a name in their language, not by what the folder leaves", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY About the folder.");
+  await waitForTurnToEnd(page);
+  await page.locator(".chat-header:visible .conversation-name").click();
+  await page.getByLabel("Conversation name").fill(owners.projectDir);
+  await page.getByLabel("Conversation name").press("Enter");
+  await page.locator(".sidebar .conversation-title", { hasText: owners.projectDir }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+  await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
+  const inviting = page.getByRole("dialog", { name: /^Invite to / });
+  const invite = await copiedInvite(inviting);
+  await inviting.getByRole("button", { name: "Done" }).click();
+
+  const reader = await browser.newPage();
+  await signIn(reader, readers);
+  await joinRoom(reader, invite);
+  const readersView = reader.frameLocator('iframe[title="Ann\'s machine"]');
+  await expect(readersView.locator(".shared-conversation .message.agent")).toHaveText(["About the folder."]);
+
+  await sharedBadge(page).click();
+  await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
+  await page.getByRole("dialog", { name: "Turn into a room" }).getByRole("button", { name: "Turn into a room", exact: true }).click();
+  await expect(readersView.locator(".room-started-from:visible")).toHaveText("Started from Untitled conversation");
+  await reader.close();
+});

@@ -317,6 +317,14 @@ describe("sharing a conversation", () => {
     expect(refusal(() => startedFromPart(store, scrubbing, "later", { type: "room.started-from.load", requestId: "r2", roomId: SHARE }))).toBe("only-the-owner");
   });
 
+  test("keeps no title for the conversation a room began as when, scrubbed, it says nothing, as one that was only the owner's folder or a secret", () => {
+    const titled = (title: string) => shareBecomingRoom(SHARE, { ...conversation, title }, [], [], "steps", scrubbing()).title;
+    expect(titled(WORKSPACE)).toBe("");
+    expect(titled(`${WORKSPACE}/`)).toBe("");
+    expect(titled(` ${SECRET} `)).toBe("");
+    expect(titled(`Fix ${WORKSPACE}/app.ts`)).toBe("Fix app.ts");
+  });
+
   test("pages back through the conversation a room began as no further on than where the room began, and leaves out a message being written then", () => {
     const { store } = aShare();
     [{ type: "user-message", text: "First." } as ConversationEvent, { type: "turn-end", stopReason: "end_turn" } as ConversationEvent, { type: "user-message", text: "Second." } as ConversationEvent].forEach((event) =>

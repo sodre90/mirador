@@ -1,7 +1,7 @@
 import { HostProblemError } from "../shared/host-problems.ts";
 import type { CanvasItem, Conversation, StoredEvent } from "../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
-import { sharedConversationStandIn, type ShareBecameRoom, type ShareVisibility } from "../shared/shares.ts";
+import { nameSaysSomething, sharedConversationStandIn, type ShareBecameRoom, type ShareVisibility } from "../shared/shares.ts";
 import { pageHistoryBefore, type HistoryPages } from "./low-data.ts";
 import { conversationSeen } from "./person-view.ts";
 import { scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
@@ -15,12 +15,13 @@ type StartedFromAsked = Extract<ClientMessage, { type: "room.started-from.load" 
  */
 export function shareBecomingRoom(roomId: string, conversation: Conversation, events: StoredEvent[], pages: CanvasItem[], visibility: ShareVisibility, scrubbing: Scrubbing): ShareBecameRoom {
   const standIn = sharedConversationStandIn(roomId);
+  const title = scrubbed(conversation.title, scrubbing).trim();
   return {
     conversationId: conversation.id,
     visibility,
     throughSeq: events.at(-1)?.seq ?? 0,
     text: sharedConversationText(events, visibility, scrubbing),
-    title: scrubbed(conversation.title, scrubbing),
+    title: nameSaysSomething(title) ? title : "",
     pages: pages.flatMap((item) => {
       const seen = sharedCanvasItemSeen(item, scrubbing);
       return seen ? [{ ...seen, conversationId: standIn }] : [];

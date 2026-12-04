@@ -52,7 +52,10 @@ export interface ShareBecameRoom {
   throughSeq: number;
   /** It as the room's own agents are told of it: scrubbed, at the share's visibility. */
   text: string;
-  /** Its title and pages as its readers saw them then, scrubbed; they read it from the room as it was. */
+  /**
+   * Its title and pages as its readers saw them then, scrubbed; they read it from the room as it was. No title when the
+   * scrubbed one says nothing, as one that was only the owner's folder.
+   */
   title: string;
   pages: CanvasItem[];
 }
