@@ -3243,6 +3243,10 @@ export class Store {
     this.db.query("INSERT INTO invites (code_hash, expires_at) VALUES (?, ?)").run(codeHash, expiresAt);
   }
 
+  hasInvite(codeHash: string, now: number) {
+    return this.db.query("SELECT 1 FROM invites WHERE code_hash = ? AND expires_at > ?").get(codeHash, now) !== null;
+  }
+
   /** Removes the invite, and every expired one; whether it was there and still valid. */
   takeInvite(codeHash: string, now: number) {
     const { changes } = this.db.query("DELETE FROM invites WHERE code_hash = ? AND expires_at > ?").run(codeHash, now);

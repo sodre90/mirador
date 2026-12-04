@@ -55,6 +55,10 @@ export class DeviceService {
     return invite;
   }
 
+  waitsFor(code: string) {
+    return this.store.hasInvite(inviteKey(code), this.now());
+  }
+
   /** Uses the invite up and gives the new device its token; null if the code is wrong, used or expired. */
   join(code: string, name: string) {
     return this.store.takeInvite(inviteKey(code), this.now()) ? this.admit(name, this.store.ownerId()) : null;

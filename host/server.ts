@@ -522,7 +522,7 @@ export function startServer(services: HostServices) {
     if (typeof code !== "string") return problemResponse({ code: "invite-code-missing" }, 400);
     if (!joinsWithItsOwnInvite(request, code)) return problemResponse({ code: "invite-code-wrong" }, 403);
     if (roomInvites.waitsFor(code)) return joinRoom(request, server, code, name, person, tunnelKey);
-    if (person !== undefined) return problemResponse({ code: "invite-code-wrong" }, 403);
+    if (person !== undefined || !devices.waitsFor(code)) return problemResponse({ code: "invite-code-wrong" }, 403);
     const joiningThroughTunnel = tunnelEnds.has(request);
     const sendsKey = p2p !== null && (tunnelKey !== undefined || joiningThroughTunnel);
     const refusedKey = sendsKey ? p2p.refusedKey(tunnelKey) : null;
