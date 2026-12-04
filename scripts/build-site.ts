@@ -7,7 +7,9 @@
  */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { CAPTURE_LIBRARY_PATH, SITE_CANVAS_SHELL_PAGE } from "../shared/canvas-document.ts";
+import { CANVAS_ASSET_FILES, CANVAS_ASSET_FOLDERS } from "../host/canvas/asset-files.ts";
+import { SITE_CANVAS_ASSETS_PATH } from "../shared/browser-readers.ts";
+import { CANVAS_SHELL_PATH, CAPTURE_LIBRARY_PATH, SITE_CANVAS_SHELL_PAGE } from "../shared/canvas-document.ts";
 import { LANGUAGES, languageNames, languageTags, type Language } from "../shared/i18n/languages.ts";
 import { de } from "../site/words/de.ts";
 import { en, type SiteWords } from "../site/words/en.ts";
@@ -180,6 +182,16 @@ async function buildTryAssets(repo: string, out: string): Promise<TryBundle> {
   return { js: basename(js.path), css: basename(css.path) };
 }
 
+/** The canvas shell and libraries a share page's canvas frames load, for browsers reading peer to peer, whose own Mirador serves none. */
+function buildCanvasAssets(out: string) {
+  const assets = join(out, SITE_CANVAS_ASSETS_PATH.slice(1));
+  const at = (path: string) => join(assets, path.slice(1));
+  mkdirSync(assets, { recursive: true });
+  writeFileSync(at(CANVAS_SHELL_PATH), SITE_CANVAS_SHELL_PAGE);
+  Object.entries(CANVAS_ASSET_FOLDERS).forEach(([path, folder]) => cpSync(folder, at(path), { recursive: true }));
+  Object.entries(CANVAS_ASSET_FILES).forEach(([path, file]) => cpSync(file, at(path)));
+}
+
 /** The page Mirador's share links lead to when they go peer to peer: Mirador's own UI, reading over WebRTC. */
 async function buildSharePage(repo: string, out: string) {
   const assets = join(out, "share-assets");
@@ -221,6 +233,7 @@ cpSync(join(repo, "web/favicon.svg"), join(out, "favicon.svg"));
 
 const tryBundle = await buildTryAssets(repo, out);
 await buildSharePage(repo, out);
+buildCanvasAssets(out);
 
 for (const language of LANGUAGES) {
   for (const page of PAGES) {

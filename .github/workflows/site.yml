@@ -10,6 +10,7 @@ on:
       - docs/screenshots/**
       - desktop/assets/app-icon.svg
       - scripts/build-site.ts
+      - host/canvas/asset-files.ts
       - scripts/diagrams.ts
       - package.json
       - bun.lock

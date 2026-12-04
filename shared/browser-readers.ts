@@ -8,6 +8,8 @@ import { commitmentTo } from "./join-requests.ts";
  * peer, speak this on the share socket before Mirador's own protocol.
  */
 export const SHARE_PAGE_PATH = "/share/";
+/** Where the website serves the canvas shell and libraries for browsers reading peer to peer on its share page. */
+export const SITE_CANVAS_ASSETS_PATH = "/canvas-assets";
 export const SHARE_SOCKET_PATH = "/share/ws";
 
 /** What the browser says on the share socket until it reads. */

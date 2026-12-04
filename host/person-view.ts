@@ -12,7 +12,7 @@ import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "../shared/people.ts";
 import { DEFAULT_SHARE_LASTING, sharedConversationStandIn, type ConversationShare } from "../shared/shares.ts";
 import type { ShownToPerson, SocketData } from "./hub.ts";
-import { scrubbed, sharedCanvasItemSeen, sharedEventSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
+import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedEventSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
 
 const HIDDEN = null;
@@ -334,6 +334,7 @@ export function personView(
   apps: PersonViewApps = NO_APPS_VIEW,
   roomTabsOf: () => Record<string, string> = () => ({}),
   shareScrubbing: (conversation: Conversation) => Scrubbing = NOTHING_KNOWN_TO_SCRUB,
+  ownersCanvasOrigins: readonly string[] = [],
 ): ShownToPerson {
   const isIn = (socket: SocketData, roomId: string) => store.findRoom(roomId)?.people.some(({ personId }) => personId === socket.personId) === true;
   const isNonGuestIn = (socket: SocketData, roomId: string) => {
@@ -510,7 +511,7 @@ export function personView(
     const read = shareRead(item.conversationId, socket);
     if (read) {
       const seen = sharedCanvasItemSeen(item, read.scrubbing());
-      return seen ? [{ type: "canvas.upserted", item: { ...seen, conversationId: read.standIn } }] : [];
+      return seen ? [{ type: "canvas.upserted", item: { ...canvasItemWithAssetsAt(seen, ownersCanvasOrigins, socket.canvasAssetsOrigin), conversationId: read.standIn } }] : [];
     }
     const conversation = store.findConversation(item.conversationId);
     if (conversation) {
@@ -744,7 +745,7 @@ export function personView(
         const events = streamFor(message.conversationId, socket, read).history(message.events);
         const canvas = message.canvas.flatMap((item) => {
           const seen = sharedCanvasItemSeen(item, read.scrubbing());
-          return seen ? [{ ...seen, conversationId: read.standIn }] : [];
+          return seen ? [{ ...canvasItemWithAssetsAt(seen, ownersCanvasOrigins, socket.canvasAssetsOrigin), conversationId: read.standIn }] : [];
         });
         return [{ ...message, conversationId: read.standIn, events, canvas }];
       }

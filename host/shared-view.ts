@@ -1,5 +1,6 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { AskItem, CanvasItem, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
+import { replaceAssetsOrigins } from "../shared/brought-canvas.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import type { ShareVisibility } from "../shared/shares.ts";
 import { conversationAsText } from "../shared/side-chats.ts";
@@ -338,6 +339,17 @@ const ASK_FIELDS: { [K in keyof Required<AskItem>]: FieldChoice } = {
   errorsHeard: "left-out",
   installsPluginOffer: "left-out",
 };
+
+const htmlRewritten = (value: unknown, rewrite: (html: string) => string, key = ""): unknown => {
+  if (typeof value === "string") return key === "html" ? rewrite(value) : value;
+  if (Array.isArray(value)) return value.map((each) => htmlRewritten(each, rewrite, key));
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, htmlRewritten(inner, rewrite, name)]));
+};
+
+/** A shared page names the canvas libraries at the owner's origins; each reader's frames load them from the origin they use. */
+export const canvasItemWithAssetsAt = (item: CanvasItem, ownersOrigins: readonly string[], readersOrigin: string) =>
+  htmlRewritten(item, (html) => replaceAssetsOrigins(html, ownersOrigins, readersOrigin)) as CanvasItem;
 
 /**
  * A page or question of a shared conversation as its readers see it, scrubbed as its events are; none of a plugin's

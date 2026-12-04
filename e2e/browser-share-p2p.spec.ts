@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { createServer, type Server } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, nameOwnProfile, openSettings, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, nameOwnProfile, openSettings, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { freePorts, freeUdpPort } from "./free-ports.ts";
 import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
@@ -37,7 +37,7 @@ test.skip(process.platform === "win32", "browsers read peer to peer from a Mirad
 // The sidecar and the browser meet on this machine's loopback, which Chrome leaves out of WebRTC unless told.
 test.use({ launchOptions: { args: ["--disable-audio-output", "--allow-loopback-in-peer-connection"] } });
 
-const CONTENT_TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const CONTENT_TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 
 /** Serves the built website as GitHub Pages does: a folder's index.html for the folder. */
 function serveSite(folder: string, port: number) {
@@ -45,7 +45,7 @@ function serveSite(folder: string, port: number) {
     const path = normalize(decodeURIComponent(new URL(request.url ?? "/", "http://site").pathname)).replace(/^(\.\.[/\\])+/, "");
     const file = join(folder, path.endsWith("/") ? `${path}index.html` : path);
     if (!file.startsWith(folder) || !existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end("not found");
-    response.writeHead(200, { "Content-Type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+    response.writeHead(200, { "Content-Type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream", "Access-Control-Allow-Origin": "*" }).end(readFileSync(file));
   });
   return new Promise<Server>((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
 }
@@ -150,6 +150,16 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await reader.reload();
     await expect(shared.locator(".message.agent")).toHaveText(["Hello, peer.", "Second reply."]);
     await expect(prompt).toHaveCount(0);
+  });
+
+  await test.step("a canvas page loading d3 and three from this machine's own canvas server draws in the browser too, from the website's copy, and again once loaded anew", async () => {
+    await sendMessage(page, canvasPageLoadingLibrariesFrom(`http://127.0.0.1:${owners.port + 1}`));
+    const drawn = reader.frameLocator(".canvas-panel:visible .canvas-frame.show iframe");
+    await expect(drawn.locator("#chart")).toHaveText(/^d3 \d/);
+    await expect(drawn.locator("#scene")).toHaveText(/^three \d+/);
+    await reader.reload();
+    await expect(drawn.locator("#chart")).toHaveText(/^d3 \d/);
+    await expect(drawn.locator("#scene")).toHaveText(/^three \d+/);
   });
 
   await test.step("the owner stops sharing it: the browser hears so at once, and loaded again it finds nobody answering for it", async () => {

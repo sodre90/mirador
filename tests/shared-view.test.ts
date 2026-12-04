@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { CanvasItem, ConversationEvent } from "../shared/model.ts";
+import type { AskItem, CanvasItem, ConversationEvent, ShowItem } from "../shared/model.ts";
 import type { ShareVisibility } from "../shared/shares.ts";
-import { scrubbed, sharedCanvasItemSeen, sharedEventSeen, SharedStream, type Scrubbing } from "../host/shared-view.ts";
+import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedEventSeen, SharedStream, type Scrubbing } from "../host/shared-view.ts";
 import { COALESCED_KEY } from "../shared/timeline.ts";
 
 const HOME = "/Users/owner";
@@ -278,4 +278,17 @@ describe("a shared conversation streaming to a reader", () => {
     expect(reader.next(chunk(1, "secret plan\n", "agent_thought_chunk"))).toEqual([]);
     expect(textsOf(reader.next(chunk(2, "hello\n")))).toEqual([[2, "hello\n"]]);
   });
+});
+
+test("a shared page's libraries at any of the owner's canvas origins load from the reader's, in the page and in every answer's HTML", () => {
+  const owners = ["https://ann.example:4602", "http://127.0.0.1:4601"];
+  const show = { id: "s", conversationId: "c", kind: "show", title: "Chart at http://127.0.0.1:4601", html: '<script src="http://127.0.0.1:4601/d3.min.js"></script>', createdAt: 1 } as ShowItem;
+  expect(canvasItemWithAssetsAt(show, owners, "https://mirador.example/canvas-assets")).toEqual({ ...show, html: '<script src="https://mirador.example/canvas-assets/d3.min.js"></script>' });
+  const ask = { id: "a", conversationId: "c", kind: "ask", question: "Which?", html: "<img src=https://ann.example:4602/media/x>", options: [{ label: "One", html: '<script src="http://127.0.0.1:4601/mermaid.min.js"></script>' }], createdAt: 1 } as AskItem;
+  expect(canvasItemWithAssetsAt(ask, owners, "https://reader.example:4601")).toEqual({
+    ...ask,
+    html: "<img src=https://reader.example:4601/media/x>",
+    options: [{ label: "One", html: '<script src="https://reader.example:4601/mermaid.min.js"></script>' }],
+  });
+  expect(canvasItemWithAssetsAt(show, owners, "")).toEqual(show);
 });

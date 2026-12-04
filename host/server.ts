@@ -83,7 +83,7 @@ import type { BroughtAgents } from "./brought-agents.ts";
 import { checkedName, reachedAt, RoomInvites, type ReachedAt } from "./room-invites.ts";
 import { BrowserReaders, type PendingReader, type ReaderAdmitted, type ReaderConnection } from "./browser-readers.ts";
 import { newShareKey } from "./share-keys.ts";
-import { dtlsBinding, originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink } from "../shared/browser-readers.ts";
+import { dtlsBinding, originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink, SITE_CANVAS_ASSETS_PATH } from "../shared/browser-readers.ts";
 import type { OwnerKey } from "./person-keys.ts";
 import { DEVICE_ROUTES, OPEN_TO_PEOPLE, SOCKETS_OPEN_TO_PEOPLE, THIS_MACHINE_ROUTES, type RouteHandlers } from "./routes.ts";
 import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
@@ -350,7 +350,7 @@ export function startServer(services: HostServices) {
   } = services;
   const appStorage = new AppStorage(store, (name) => apps.installed().some((app) => app.name === name));
   conversations.deletesWithAllItHoldsBy(deleteConversation);
-  hub.showsPeople(personView(store, () => canvasPlugins.viewPaths(), apps, () => canvasPlugins.roomTabTitles(), (conversation) => scrubbingOf(store, conversation, config.browserToken)));
+  hub.showsPeople(personView(store, () => canvasPlugins.viewPaths(), apps, () => canvasPlugins.roomTabTitles(), (conversation) => scrubbingOf(store, conversation, config.browserToken), canvas.assetsOrigins));
   const roomInvites = new RoomInvites(store, devices, ownerKey.publicKey);
   const roomPresence = new RoomPresenceService(store, hub);
   rooms.hearPeopleOutOfEveryRoomWith(signOutPeopleInNoRoom);
@@ -765,10 +765,11 @@ export function startServer(services: HostServices) {
     if (new URL(request.url).pathname !== SHARE_SOCKET_PATH) return new Response("not found", { status: 404 });
     const fingerprints = request.headers.get("x-mirador-fingerprints") ?? "";
     const answered = p2p?.browserBridged(request.headers.get("x-mirador-browser") ?? "", fingerprints);
-    if (!answered) return new Response("no browser was answered so", { status: 403 });
+    const pageOrigin = p2p?.browserPageOrigin();
+    if (!answered || !pageOrigin) return new Response("no browser was answered so", { status: 403 });
     const [sidecarFingerprint, browserFingerprint] = fingerprints.split(" ");
     const notYetSignedIn: SignedIn = { deviceId: null, personId: "", isOwner: false };
-    const data = socketData("page", notYetSignedIn, "", { fromAddress: answered.address, tailscaleUser: null }, false, false, null);
+    const data = socketData("page", notYetSignedIn, `${pageOrigin}${SITE_CANVAS_ASSETS_PATH}`, { fromAddress: answered.address, tailscaleUser: null }, false, false, null);
     pendingReaders.set(data, { binding: dtlsBinding(sidecarFingerprint, browserFingerprint), fromAddress: answered.address, shareKey: answered.shareKey });
     return server.upgrade(request, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
   }

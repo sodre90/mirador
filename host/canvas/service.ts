@@ -124,7 +124,7 @@ export class CanvasService {
     private readonly conversations: ConversationService,
     private readonly notifications: SystemNotifications,
     /** Every address the canvas libraries are served at, as a page may name any of them; the first is the one agents were given. */
-    private readonly assetsOrigins: string[],
+    readonly assetsOrigins: string[],
   ) {}
 
   hearRoomQuestionsWith(listener: RoomQuestionListener) {

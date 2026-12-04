@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, nameOwnProfile, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, nameOwnProfile, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, reached at its own port as its public address, where browsers read its shares. */
@@ -131,6 +131,12 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await prompt.getByLabel("Number").fill(number);
     await prompt.getByRole("button", { name: "Let in" }).click();
     await expect(shared.locator(".message.agent")).toHaveText(["Hello, browser.", "Second reply."]);
+  });
+
+  await test.step("a canvas page loading d3 and three from this machine's canvas server draws in the browser too", async () => {
+    await sendMessage(page, canvasPageLoadingLibrariesFrom(`http://127.0.0.1:${owners.port + 1}`));
+    await expect(reader.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").locator("#chart")).toHaveText(/^d3 \d/);
+    await expect(reader.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").locator("#scene")).toHaveText(/^three \d+/);
   });
 
   await test.step("the owner stops sharing it, and the browser reads it no more", async () => {

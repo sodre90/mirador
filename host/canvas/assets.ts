@@ -1,28 +1,18 @@
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { HERE_PATH } from "../addresses.ts";
 import { APP_MEDIA_PATH } from "../../shared/apps.ts";
 import { canvasAssetsOriginOnLoopback } from "../../shared/protocol.ts";
-import { PDFJS_CMAP_MODULE_SUFFIX, PDFJS_CMAPS_PATH, PDFJS_PATHS, PDFJS_ROOT } from "../../shared/pdf-page.ts";
-import { CANVAS_SHELL_PAGE, CANVAS_SHELL_PATH, canvasShellPolicy, CAPTURE_LIBRARY_PATH, shellPolicyAskedFor } from "../../shared/canvas-document.ts";
-
-const packageDir = (name: string) => dirname(Bun.resolveSync(`${name}/package.json`, import.meta.dir));
+import { PDFJS_CMAP_MODULE_SUFFIX, PDFJS_CMAPS_PATH } from "../../shared/pdf-page.ts";
+import { CANVAS_SHELL_PAGE, CANVAS_SHELL_PATH, canvasShellPolicy, shellPolicyAskedFor } from "../../shared/canvas-document.ts";
+import { CANVAS_ASSET_FILES, CANVAS_ASSET_FOLDERS, packageDir } from "./asset-files.ts";
 
 export function assetPackageVersion(name: "d3" | "mermaid" | "three"): string {
   return JSON.parse(readFileSync(join(packageDir(name), "package.json"), "utf8")).version;
 }
 
-const mounts: Record<string, string> = {
-  "/three/build/": join(packageDir("three"), "build"),
-  "/three/addons/": join(packageDir("three"), "examples", "jsm"),
-};
-
-const singleFiles: Record<string, string> = {
-  "/d3.min.js": join(packageDir("d3"), "dist", "d3.min.js"),
-  "/mermaid.min.js": join(packageDir("mermaid"), "dist", "mermaid.min.js"),
-  ...Object.fromEntries(PDFJS_PATHS.map((path) => [path, join(packageDir("pdfjs-dist"), path.slice(PDFJS_ROOT.length))])),
-  [CAPTURE_LIBRARY_PATH]: join(packageDir("modern-screenshot"), "dist", "index.mjs"),
-};
+const mounts = CANVAS_ASSET_FOLDERS;
+const singleFiles = CANVAS_ASSET_FILES;
 
 /** Canvas pages run in opaque-origin iframes, so module imports from here need CORS. */
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" };

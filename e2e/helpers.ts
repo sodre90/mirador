@@ -724,3 +724,10 @@ export async function expectPopoverFits(popover: Locator) {
     )
     .toEqual({ sideways: 0, scrolledBy: 0, outside: [], inWindow: true });
 }
+
+/** Asks the fake agent for a canvas page that loads d3 from `canvasOrigin` and three through the import map, as agents are told to, and shows the versions it got. */
+export const canvasPageLoadingLibrariesFrom = (canvasOrigin: string) =>
+  `CANVAS show ${JSON.stringify({
+    title: "Chart",
+    html: `<p id="chart">no d3</p><p id="scene">no three</p><script src="${canvasOrigin}/d3.min.js"></script><script>document.getElementById("chart").textContent = "d3 " + d3.version</script><script type="module">import * as THREE from "three"; document.getElementById("scene").textContent = "three " + THREE.REVISION;</script>`,
+  })}`;
