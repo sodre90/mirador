@@ -19,6 +19,7 @@ import { errorResponse, problemResponse } from "./problem-response.ts";
 import { sameSecret } from "./sign-in.ts";
 import type { Store } from "./store.ts";
 import { fromThisComputer } from "./from-this-computer.ts";
+import { RelayAssetCache } from "./relay-asset-cache.ts";
 import { reachesOnJoinedMachine } from "./routes.ts";
 import { matchesIfNoneMatch } from "./web-bundle.ts";
 import { HostProblemError, PROBLEM_HEADER, problemInHeader, type HostProblem } from "../shared/host-problems.ts";
@@ -101,65 +102,6 @@ export function isCacheableImmutableAsset(response: Response): boolean {
       .filter(Boolean),
   );
   return directives.has("public") && directives.has("immutable") && !directives.has("private") && !directives.has("no-store") && !directives.has("no-cache");
-}
-
-interface CachedImmutableAsset {
-  bytes: Uint8Array<ArrayBuffer>;
-  headers: [string, string][];
-  etag: string | null;
-}
-
-/**
- * Bounded per-machine LRU cache of public immutable assets. Sandboxed opaque-origin iframes (invited rooms) do not
- * reuse WebKit's HTTP cache across mounts, so keeping hashed chunks here avoids re-downloading megabytes over a tunnel.
- */
-class ImmutableAssetCache {
-  private readonly entries = new Map<string, CachedImmutableAsset>();
-  private totalBytes = 0;
-
-  constructor(
-    private readonly maxEntryBytes = MAX_CACHED_ASSET_BYTES,
-    private readonly maxTotalBytes = MAX_RELAY_CACHE_BYTES,
-  ) {}
-
-  private key(machineId: string, pathname: string) {
-    return `${machineId}\0${pathname}`;
-  }
-
-  get(machineId: string, pathname: string): CachedImmutableAsset | null {
-    const key = this.key(machineId, pathname);
-    const entry = this.entries.get(key);
-    if (!entry) return null;
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    return entry;
-  }
-
-  set(machineId: string, pathname: string, entry: CachedImmutableAsset) {
-    if (entry.bytes.byteLength > this.maxEntryBytes) return;
-    const key = this.key(machineId, pathname);
-    const previous = this.entries.get(key);
-    if (previous) {
-      this.totalBytes -= previous.bytes.byteLength;
-      this.entries.delete(key);
-    }
-    this.entries.set(key, entry);
-    this.totalBytes += entry.bytes.byteLength;
-    for (const [oldestKey, oldest] of this.entries) {
-      if (this.totalBytes <= this.maxTotalBytes) break;
-      this.entries.delete(oldestKey);
-      this.totalBytes -= oldest.bytes.byteLength;
-    }
-  }
-
-  clearMachine(machineId: string) {
-    const prefix = `${machineId}\0`;
-    for (const [key, entry] of this.entries) {
-      if (!key.startsWith(prefix)) continue;
-      this.entries.delete(key);
-      this.totalBytes -= entry.bytes.byteLength;
-    }
-  }
 }
 
 async function collectWithinLimit(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
@@ -501,7 +443,7 @@ export class MachineRelays {
   private readonly servers = new Map<string, Bun.Server<RelayedSocket>>();
   private readonly canvasServers = new Map<string, Bun.Server<undefined>>();
   private readonly machineCanvasOrigins = new Map<string, Promise<string | null>>();
-  private readonly assetCache = new ImmutableAssetCache();
+  private readonly assetCache: RelayAssetCache;
   /** Sockets the owner's devices opened through this host's own listeners, so revoking the device or forgetting the machine closes them. */
   private readonly devicesSockets = new Map<RelayedSocket, DeviceReaching>();
   private personWriteListener: (machineId: string, write: PersonRoomWrite) => void = () => {};
@@ -510,6 +452,7 @@ export class MachineRelays {
     private readonly store: Store,
     private readonly ports: number[],
     private readonly canvasAssetsOrigin: string,
+    assetCacheFolder: string,
     /** Where this host's own page is served on this computer, which alone may frame a machine of its owner's. */
     private readonly thisHostsPages: string[],
     private readonly signedInAsOwner: (request: Request, fromThisComputer: boolean) => boolean,
@@ -517,7 +460,9 @@ export class MachineRelays {
     private readonly signedOut: (machineId: string) => void,
     private readonly ownerKey: OwnerKey,
     private readonly tunnels: MachineReach = DIRECT_REACH,
-  ) {}
+  ) {
+    this.assetCache = new RelayAssetCache(assetCacheFolder, MAX_CACHED_ASSET_BYTES, MAX_RELAY_CACHE_BYTES);
+  }
 
   /** Fires when this computer's person posts a room message through a relay to a machine joined as a person. */
   hearPersonWritesWith(listener: (machineId: string, write: PersonRoomWrite) => void) {
@@ -552,18 +497,24 @@ export class MachineRelays {
     this.canvasServers.set(machineId, server);
   }
 
+  /** The machine is gone from this host, and so is what its relay kept. */
   stop(machineId: string) {
+    this.stopRelaying(machineId);
+    this.assetCache.clearMachine(machineId);
+  }
+
+  /** The host stops; what the relays kept stays for its next run. */
+  stopAll() {
+    [...new Set([...this.servers.keys(), ...this.canvasServers.keys()])].forEach((machineId) => this.stopRelaying(machineId));
+  }
+
+  private stopRelaying(machineId: string) {
     this.closeDevicesSockets((reaching) => reaching.machineId === machineId, 1000, "machine removed");
     this.servers.get(machineId)?.stop(true);
     this.servers.delete(machineId);
     this.canvasServers.get(machineId)?.stop(true);
     this.canvasServers.delete(machineId);
     this.machineCanvasOrigins.delete(machineId);
-    this.assetCache.clearMachine(machineId);
-  }
-
-  stopAll() {
-    [...new Set([...this.servers.keys(), ...this.canvasServers.keys()])].forEach((machineId) => this.stop(machineId));
   }
 
   /** Fetches a GET path on a machine this computer joined as a person, signed in as them (e.g. a room image for a brought agent). */
@@ -893,8 +844,8 @@ export class MachineRelays {
     if (cached.etag && matchesIfNoneMatch(request.headers.get("if-none-match"), cached.etag)) {
       return new Response(null, { status: 304, headers });
     }
-    headers.set("content-length", String(cached.bytes.byteLength));
-    return new Response(request.method === "HEAD" ? null : cached.bytes, { status: 200, headers });
+    headers.set("content-length", String(cached.bytes));
+    return new Response(request.method === "HEAD" ? null : cached.body, { status: 200, headers });
   }
 
   private bodyWithImmutableCaching(machineId: string, url: URL, request: Request, response: Response, relayed: Headers) {

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authorityFingerprint, ownServingCertificate } from "../host/certificates.ts";
@@ -19,6 +19,13 @@ const machine = "https://home-server.example.ts.net";
 /** For machines that ask no one to join a room. */
 const unusedOwnerKey: OwnerKey = { publicKey: "", sign: () => "" };
 const THIS_HOSTS_PAGES = ["http://127.0.0.1:4600", "http://localhost:4600"];
+const relayCacheFolders: string[] = [];
+const relayCacheFolder = () => {
+  const folder = mkdtempSync(join(tmpdir(), "mirador-relay-cache-"));
+  relayCacheFolders.push(folder);
+  return folder;
+};
+afterAll(() => relayCacheFolders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true })));
 
 describe("forwardedHeaders", () => {
   test("signs in with the device token instead of this host's cookie or token header, and says the page is the machine's own", () => {
@@ -122,7 +129,7 @@ describe("a machine's canvas assets", () => {
   function relaysFor(origin: string, signedInAsOwner: (request: Request, fromThisComputer: boolean) => boolean = () => true) {
     const store = new Store(":memory:");
     store.insertMachine({ id: "home", name: "Home server", origin, createdAt: 1 });
-    relays = new MachineRelays(store, freePorts(3), "http://127.0.0.1:4601", THIS_HOSTS_PAGES, signedInAsOwner, () => {}, () => {}, unusedOwnerKey);
+    relays = new MachineRelays(store, freePorts(3), "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, signedInAsOwner, () => {}, () => {}, unusedOwnerKey);
     relays.startAll();
     return `http://127.0.0.1:${store.findMachine("home")!.relayPort}`;
   }
@@ -268,7 +275,7 @@ describe("a machine this computer joined as a person", () => {
     store.setMachineDeviceToken("theirs", "person-device-token");
     store.setMachineJoinedAs("theirs", joinedAs === "person" ? { asPerson: true, relayKey } : { asPerson: false });
     const signedOut: string[] = [];
-    const relays = new MachineRelays(store, [relayPort, canvasPort], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => false, () => {}, (machineId) => signedOut.push(machineId), unusedOwnerKey);
+    const relays = new MachineRelays(store, [relayPort, canvasPort], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => false, () => {}, (machineId) => signedOut.push(machineId), unusedOwnerKey);
     relays.startAll();
     cleanUps.push(() => relays.stopAll(), () => server.stop(true));
     return { asked, signedOut, relay: `http://127.0.0.1:${relayPort}`, store };
@@ -433,7 +440,7 @@ describe("a machine reached through a dial's forward", () => {
     };
     const [relayPort, canvasPort] = freePorts(2) as [number, number];
     const signedOut: string[] = [];
-    const relays = new MachineRelays(store, [relayPort, canvasPort], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => false, () => {}, (machineId) => signedOut.push(machineId), unusedOwnerKey, reach);
+    const relays = new MachineRelays(store, [relayPort, canvasPort], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => false, () => {}, (machineId) => signedOut.push(machineId), unusedOwnerKey, reach);
     relays.startAll();
     cleanUps.push(() => relays.stopAll());
     return { dial, signedOut, relayPort, relay: `http://127.0.0.1:${relayPort}`, canvasRelay: `http://127.0.0.1:${canvasPort}` };
@@ -502,7 +509,7 @@ describe("a machine reached through a dial's forward", () => {
       dialToJoin: async () => ({ forward: Promise.resolve(exited), stop: () => (stopped = true) }),
       start: () => {},
     };
-    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey, reach);
+    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey, reach);
     const invite = { ...places, joinKey: places.hostKey, joinAddress: "fd12:3456:789a:1::9" };
     await expect(relays.join("theirs", "ROOM-ABCD-EFGH-JKLM", null, invite)).rejects.toThrow("Theirs can't be reached right now.");
     expect(posted).toEqual([]);
@@ -527,7 +534,7 @@ describe("a machine reached through a dial's forward", () => {
       },
       start: () => {},
     };
-    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey, reach);
+    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey, reach);
     const invite = { ...places, joinKey: places.hostKey, joinAddress: "fd12:3456:789a:1::9" };
     expect(await relays.join("theirs", "ABCD-EFGH-JKLM", null, invite).catch((error) => (error as HostProblemError).problem)).toEqual({ code: "machine-joined-as-person", machine: "Theirs" });
     await expect(relays.join("theirs", "ABCD-EFGH-JKLM")).rejects.toThrow("remove Theirs under Machines, and add it again with the device invite");
@@ -595,7 +602,7 @@ describe("relay ports", () => {
     store.insertMachine({ id: "moved", name: "Moved", origin: "https://moved.example", createdAt: 2 });
     store.setMachineRelayPort("kept", kept);
     store.setMachineRelayPort("moved", outside);
-    const relays = new MachineRelays(store, [inRange, kept], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+    const relays = new MachineRelays(store, [inRange, kept], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
     relays.startAll();
     try {
       expect(store.listMachines().map(({ id, relayPort }) => [id, relayPort])).toEqual([
@@ -655,7 +662,7 @@ describe("a machine's close reaching the page", () => {
     portFinder.stop(true);
     const store = new Store(":memory:");
     store.insertMachine({ id: "box", name: "Box", origin: `http://127.0.0.1:${machineServer.port}`, createdAt: 1 });
-    const relays = new MachineRelays(store, [relayPort], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+    const relays = new MachineRelays(store, [relayPort], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
     relays.startAll();
     try {
       const events: string[] = [];
@@ -708,7 +715,7 @@ describe("joining a machine that made its own certificate", () => {
     cleanUps.push(() => server.stop(true));
     const store = new Store(":memory:");
     store.insertMachine({ id: "box", name: "Box", origin: `https://127.0.0.1:${server.port}`, createdAt: 1 });
-    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
     return { authority: offeredAuthority!, codesReceived, store, join: relays.join.bind(relays, "box") };
   }
 
@@ -784,7 +791,7 @@ describe("joining a machine that made its own certificate", () => {
     store.insertMachine({ id: "box", name: "Box", origin: `https://127.0.0.1:${server.port}`, createdAt: 1 });
     store.setMachineAuthority("box", ownAuthority().authority);
 
-    await new MachineRelays(store, [], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey).askToJoin("box", (number) => void requests.approve(requests.waiting()[0]!.id, number));
+    await new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey).askToJoin("box", (number) => void requests.approve(requests.waiting()[0]!.id, number));
     expect(store.machineAuthority("box")).toBe(certificate.authority);
     expect(machineStore.listDevices().map(({ name }) => name)).toEqual([expect.stringMatching(/^Mirador on /)]);
   });
@@ -816,7 +823,7 @@ describe("joining a machine that made its own certificate", () => {
     const store = new Store(":memory:");
     store.insertMachine({ id: "box", name: "Box", origin: `http://127.0.0.1:${server.port}`, createdAt: 1 });
     const key = ownerKey(dataDir);
-    return { joins, otherRequests, store, key, host: `127.0.0.1:${server.port}`, relays: new MachineRelays(store, [], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, key) };
+    return { joins, otherRequests, store, key, host: `127.0.0.1:${server.port}`, relays: new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, key) };
   }
 
   test("never joins as one of the owner's devices with a room invite's code, though the machine does not challenge it", async () => {
@@ -927,7 +934,7 @@ describe("joining a machine that made its own certificate", () => {
     cleanUps.push(() => server.stop(true));
     const store = new Store(":memory:");
     store.insertMachine({ id: "box", name: "Box", origin: `http://127.0.0.1:${server.port}`, createdAt: 1 });
-    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
     const refusedWith = (code: string) => relays.join("box", code).then(() => null, (error: Error) => (error instanceof HostProblemError ? error.problem : error.message));
     return { store, refusedWith };
   }
@@ -988,7 +995,7 @@ describe("immutable remote asset caching", () => {
     store.insertMachine({ id: "peer", name: "Peer", origin: remote.url.origin, createdAt: 1 });
     store.setMachineDeviceToken("peer", "dev-token");
     store.setMachineJoinedAs("peer", { asPerson: true, relayKey: "relay-secret-key" });
-    const relays = new MachineRelays(store, freePorts(2), "http://127.0.0.1:4601", THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+    const relays = new MachineRelays(store, freePorts(2), "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
     relays.startAll();
     cleanUps.push(() => relays.stopAll());
     const relayOrigin = `http://127.0.0.1:${store.findMachine("peer")!.relayPort}`;
@@ -1028,6 +1035,48 @@ describe("immutable remote asset caching", () => {
     const afterRestart = await fetch(`${relayOrigin}/chunk-abc.js`);
     expect(await afterRestart.text()).toBe("console.log('cached');");
     expect(chunkHits).toBe(2);
+  });
+
+  test("a restarted host serves a machine's cached chunks without asking the machine again", async () => {
+    let chunkHits = 0;
+    const remote = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        if (new URL(request.url).pathname !== "/chunk-kept.js") return new Response("not here", { status: 404 });
+        chunkHits++;
+        return new Response("console.log('kept');", {
+          headers: { "content-type": "text/javascript;charset=utf-8", "cache-control": "public, max-age=31536000, immutable", etag: '"kept1"' },
+        });
+      },
+    });
+    cleanUps.push(() => remote.stop(true));
+    const store = new Store(":memory:");
+    store.insertMachine({ id: "peer", name: "Peer", origin: remote.url.origin, createdAt: 1 });
+    store.setMachineDeviceToken("peer", "dev-token");
+    store.setMachineJoinedAs("peer", { asPerson: true, relayKey: "relay-secret-key" });
+    const cacheFolder = relayCacheFolder();
+    const relaysOn = (ports: number[]) => {
+      const relays = new MachineRelays(store, ports, "http://127.0.0.1:4601", cacheFolder, THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+      relays.startAll();
+      cleanUps.push(() => relays.stopAll());
+      return { relays, origin: `http://127.0.0.1:${store.findMachine("peer")!.relayPort}` };
+    };
+
+    const before = relaysOn(freePorts(2));
+    await (await fetch(`${before.origin}/chunk-kept.js`)).text();
+    await Bun.sleep(20);
+    before.relays.stopAll();
+
+    const after = relaysOn(freePorts(2));
+    const served = await fetch(`${after.origin}/chunk-kept.js`);
+    expect(await served.text()).toBe("console.log('kept');");
+    expect(served.headers.get("content-type")).toBe("text/javascript;charset=utf-8");
+    expect(served.headers.get("etag")).toBe('"kept1"');
+    expect(chunkHits).toBe(1);
+
+    after.relays.stop("peer");
+    expect(readdirSync(cacheFolder)).toEqual([]);
   });
 
   test("strips accept-encoding so Bun asks upstream for brotli/gzip over tunnels", () => {

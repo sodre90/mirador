@@ -549,6 +549,7 @@ const relays = new MachineRelays(
   store,
   config.relayPorts,
   `http://127.0.0.1:${config.canvasAssetsPort}`,
+  join(config.dataDir, "relay-cache"),
   [config.appOrigin, `http://localhost:${config.port}`],
   (request, fromThisComputer) => signedIn(request, fromThisComputer)?.isOwner === true,
   (machineId) => {

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomMenu, openRoomSettings, openSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
@@ -549,7 +549,7 @@ test("switching between rooms on different machines keeps each room filling the 
   }
 });
 
-test("shows a loading state while a slow remote room downloads its bundle, and compresses the bundle on the wire", async ({ page, browser }) => {
+test("shows a loading state while a slow remote room downloads its bundle, compresses the bundle on the wire, and keeps the bundle across a restart", async ({ page, browser }) => {
   const visitor = await browser.newPage();
   try {
     await signIn(page, owners);
@@ -584,7 +584,18 @@ test("shows a loading state while a slow remote room downloads its bundle, and c
 
     releaseBundle();
     await expect(loading).toHaveCount(0);
-    await expect(visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
+    const room = visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" });
+    await expect(room).toBeVisible();
+
+    const relayCache = join(visitors.dataDir, "relay-cache");
+    const keptBundleFiles = () => (existsSync(relayCache) ? readdirSync(relayCache, { recursive: true }).map(String).filter((file) => file.endsWith(".body")).sort() : []);
+    await expect.poll(() => keptBundleFiles().length).toBeGreaterThan(0);
+    const keptBeforeRestart = keptBundleFiles();
+    await visitors.restart();
+    expect(keptBundleFiles()).toEqual(keptBeforeRestart);
+    await reloadFromRestartedHost(visitor);
+    await roomCard(visitor, "Garden").click();
+    await expect(room).toBeVisible();
   } finally {
     await visitor.close();
   }
