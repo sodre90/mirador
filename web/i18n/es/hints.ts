@@ -199,6 +199,7 @@ export const hints: Messages["hints"] = {
     "El perfil con el que empiezan las conversaciones nuevas de este espacio de trabajo, y con él su agente. Se recuerda por espacio de trabajo. Las conversaciones existentes conservan el perfil con el que se ejecutan hasta que las muevas.",
   setUpProfile:
     "Toda conversación se ejecuta con un perfil. Configura el primero en el panel principal; sin nada más definido, ejecuta el agente tal como está configurado en esta máquina.",
+  sessionProfile: "Elige de qué perfil mostrar y continuar las sesiones, o Todos los perfiles para buscar en todos los agentes.",
   sessionSearch:
     "Busca sesiones de este directorio por lo que se dijo en ellas, por antiguas que sean. La búsqueda lee los registros propios del agente de cada sesión de aquí, así que encuentra sesiones que la lista no muestra.",
   sessionInWorktree: "Se inició en un worktree de este espacio de trabajo. Al continuarla o hacer un fork, se abre en un nuevo worktree propio.",

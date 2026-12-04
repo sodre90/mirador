@@ -246,10 +246,13 @@ export const shell: Messages["shell"] = {
     open: "Öffnen",
     continue: "Fortsetzen",
     fork: "Forken",
+    profile: "Profil",
+    allProfiles: "Alle Profile",
     startedInBefore: (agent) => `Sitzungen von ${agent}, gestartet in`,
     startedInMiddle: ", die neuesten zuerst, auch solche aus einem Terminal. Sie laufen weiter mit",
-    startedInAfter: ", der Wahl des Arbeitsbereichs neben",
-    newConversation: "Neue Unterhaltung",
+    startedInEnd: ".",
+    startedInAllBefore: "Sitzungen aller Profile, gestartet in",
+    startedInAllAfter: ", die neuesten zuerst, auch solche aus einem Terminal. Jede läuft mit ihrem eigenen Profil weiter.",
     continueKeepsBefore:
       "behält dieselbe Sitzung. Ist sie noch in einem Terminal offen, würden beide hineinschreiben, also schließe sie dort zuerst.",
     forkCopies: "kopiert den Verlauf in eine neue Unterhaltung und lässt das Original unberührt.",
@@ -258,6 +261,7 @@ export const shell: Messages["shell"] = {
     noneSayThat: "Keine Sitzung hier enthält das.",
     loading: "Sitzungen werden geladen…",
     noneYet: (agent) => `Noch keine Sitzungen von ${agent} in diesem Verzeichnis.`,
+    noneYetAll: "Noch keine Sitzungen in diesem Verzeichnis.",
     inWorktree: "Worktree",
   },
   search: {

@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Database } from "bun:sqlite";
+import type { Launch, Profile } from "../shared/model.ts";
+import { profileEnvironmentToCome } from "./acp/harnesses.ts";
 import { textOf } from "./claude-transcript.ts";
 
 /** How far a match's snippet reaches around the matched text, in characters. */
@@ -135,4 +137,46 @@ export function opencodeMessageTexts(db: Database, sessionId: string): string[] 
     )
     .all(sessionId) as { text: unknown }[];
   return rows.flatMap(({ text }) => (typeof text === "string" && text ? [text] : []));
+}
+
+/** Where a profile's harness keeps its sessions, so querying all profiles asks each distinct store only once. */
+export function sessionStoreKey(profile: Profile): string {
+  try {
+    const environment = profileEnvironmentToCome(profile);
+    const home = environment.HOME || homedir();
+    switch (profile.harness) {
+      case "claude":
+        return `claude:${environment.CLAUDE_CONFIG_DIR || join(home, ".claude")}`;
+      case "opencode":
+        return `opencode:${environment.XDG_DATA_HOME || join(home, ".local", "share")}`;
+      case "codex":
+        return `codex:${environment.CODEX_HOME || join(home, ".codex")}`;
+      case "pi":
+        return `pi:${environment.PI_CODING_AGENT_DIR || join(home, ".pi", "agent")}`;
+      case "copilot":
+        return `copilot:${environment.COPILOT_HOME || join(home, ".copilot")}`;
+      case "antigravity":
+        return `antigravity:${environment.FAKE_AGY_SESSIONS || home}`;
+    }
+  } catch {
+    return `profile:${profile.id}`;
+  }
+}
+
+/**
+ * One launch per distinct harness session store across `profiles`, preferring `preferredProfileId` (e.g. the
+ * workspace's default) when several profiles share a store.
+ */
+export function distinctSessionLaunches(profiles: Profile[], preferredProfileId: string | null): Launch[] {
+  const preferred = preferredProfileId === null ? undefined : profiles.find(({ id }) => id === preferredProfileId);
+  const ordered = preferred ? [preferred, ...profiles.filter(({ id }) => id !== preferred.id)] : profiles;
+  const seen = new Set<string>();
+  const launches: Launch[] = [];
+  for (const profile of ordered) {
+    const key = sessionStoreKey(profile);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    launches.push({ harness: profile.harness, profileId: profile.id });
+  }
+  return launches;
 }

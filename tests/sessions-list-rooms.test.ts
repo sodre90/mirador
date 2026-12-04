@@ -33,7 +33,7 @@ test("the sessions to continue leave out those a room's agent works in", async (
   const plainId = holding(conversations.create("w1", { harness: "opencode", profileId: PROFILE.id }), "plain");
   holding(conversations.startInRoom("r1", "w1", { harness: "opencode", profileId: PROFILE.id }, "Launch: Builder"), "in-room");
 
-  const listed = await conversations.listSessionsInWorkspace("w1", { harness: "opencode", profileId: PROFILE.id });
+  const { sessions: listed } = await conversations.listSessionsInWorkspace("w1", { harness: "opencode", profileId: PROFILE.id });
 
   expect(listed.map(({ sessionId, conversationId }) => [sessionId, conversationId])).toEqual([
     ["outside", null],

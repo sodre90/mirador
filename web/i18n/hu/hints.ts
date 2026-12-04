@@ -190,6 +190,7 @@ export const hints: Messages["hints"] = {
     "A profil, amelyen az új beszélgetések ebben a munkaterületen indulnak, és vele az ágensük. Munkaterületenként megjegyzi. A meglévő beszélgetések azon a profilon maradnak, amelyen futnak, amíg át nem teszed őket.",
   setUpProfile:
     "Minden beszélgetés egy profilon fut. Az elsőt a fő panelen állíthatod be; ha semmi mást nem adsz meg, az ágenst úgy futtatja, ahogy ezen a gépen be van állítva.",
+  sessionProfile: "Válaszd ki, melyik profil munkamenetei látszódjanak és min folytatódjanak, vagy válaszd a Minden profil opciót az összes ágenshez.",
   sessionSearch:
     "Munkamenetek keresése ebben a könyvtárban aszerint, mi hangzott el bennük, bármilyen régiek. A keresés az ágens saját feljegyzéseit olvassa minden itteni munkamenetről, így olyanokat is megtalál, amelyeket a lista nem mutat.",
   sessionInWorktree: "Ennek a munkaterületnek egy worktree-jében indult. Folytatáskor vagy elágaztatáskor saját új worktree-ben nyílik meg.",

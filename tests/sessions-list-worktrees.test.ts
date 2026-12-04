@@ -108,17 +108,18 @@ test("listSessionsInWorkspace includes deleted worktrees across pages, tags them
   ]);
   (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(profile.id, agent);
 
-  const listed = await conversations.listSessionsInWorkspace(workspace.id, { harness: "claude", profileId: profile.id });
+  const { sessions: listed } = await conversations.listSessionsInWorkspace(workspace.id, { harness: "claude", profileId: profile.id });
 
   expect(calls).toEqual([
     { cwd: undefined, cursor: undefined },
     { cwd: undefined, cursor: "1" },
   ]);
   expect(listed).toHaveLength(30);
+  const claudeLaunch = { harness: "claude" as const, profileId: profile.id };
   expect(listed.slice(0, 3)).toEqual([
-    { sessionId: "wt-deleted", title: "Deleted worktree", updatedAt: null, conversationId: null, inWorktree: true },
-    { sessionId: "in-folder", title: "In folder", updatedAt: null, conversationId: null },
-    { sessionId: "wt-more-0", title: "More 0", updatedAt: null, conversationId: null, inWorktree: true },
+    { sessionId: "wt-deleted", title: "Deleted worktree", updatedAt: null, conversationId: null, launch: claudeLaunch, inWorktree: true },
+    { sessionId: "in-folder", title: "In folder", updatedAt: null, conversationId: null, launch: claudeLaunch },
+    { sessionId: "wt-more-0", title: "More 0", updatedAt: null, conversationId: null, launch: claudeLaunch, inWorktree: true },
   ]);
   expect(listed.some((s) => s.sessionId === "elsewhere" || s.sessionId === "other-wt" || s.sessionId === "never-fetched")).toBe(false);
 });
@@ -168,14 +169,30 @@ test("searchSessionsInWorkspace finds messages in deleted worktree sessions for 
   processes.set(claudeProfile.id, claudeAgent.agent);
   processes.set(opencodeProfile.id, opencodeAgent.agent);
 
-  const claudeHits = await conversations.searchSessionsInWorkspace(workspace.id, { harness: "claude", profileId: claudeProfile.id }, "pangolin");
+  const { sessions: claudeHits } = await conversations.searchSessionsInWorkspace(workspace.id, { harness: "claude", profileId: claudeProfile.id }, "pangolin");
   expect(claudeHits).toEqual([
-    { sessionId: "wt-claude-1", title: "Reminders", updatedAt: null, conversationId: null, inWorktree: true, match: "Let us build the pangolin tracker." },
+    {
+      sessionId: "wt-claude-1",
+      title: "Reminders",
+      updatedAt: null,
+      conversationId: null,
+      launch: { harness: "claude", profileId: claudeProfile.id },
+      inWorktree: true,
+      match: "Let us build the pangolin tracker.",
+    },
   ]);
 
-  const opencodeHits = await conversations.searchSessionsInWorkspace(workspace.id, { harness: "opencode", profileId: opencodeProfile.id }, "narwhal");
+  const { sessions: opencodeHits } = await conversations.searchSessionsInWorkspace(workspace.id, { harness: "opencode", profileId: opencodeProfile.id }, "narwhal");
   expect(opencodeHits).toEqual([
-    { sessionId: "wt-oc-1", title: "Old work", updatedAt: null, conversationId: null, inWorktree: true, match: "Found the narwhal beacon." },
+    {
+      sessionId: "wt-oc-1",
+      title: "Old work",
+      updatedAt: null,
+      conversationId: null,
+      launch: { harness: "opencode", profileId: opencodeProfile.id },
+      inWorktree: true,
+      match: "Found the narwhal beacon.",
+    },
   ]);
 });
 
@@ -244,7 +261,7 @@ test("listSessionsInWorkspace sorts directory-grouped sessions newest first acro
   ]);
   (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(profile.id, agent);
 
-  const listed = await conversations.listSessionsInWorkspace(workspace.id, { harness: "antigravity", profileId: profile.id });
+  const { sessions: listed } = await conversations.listSessionsInWorkspace(workspace.id, { harness: "antigravity", profileId: profile.id });
 
   expect(calls).toEqual([
     { cwd: undefined, cursor: undefined },

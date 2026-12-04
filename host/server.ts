@@ -2252,6 +2252,7 @@ export function startServer(services: HostServices) {
       .filter(({ forBroughtAgents }) => !forBroughtAgents)
       .forEach(({ id, path }) => void workspaceIcon(path).then((icon) => reply({ type: "workspace.icon", workspaceId: id, icon })));
 
+  const newestSessionList = newestOnly<BrowserSocket>();
   const newestSessionSearch = newestOnly<BrowserSocket>();
 
   async function dispatch(socket: BrowserSocket, message: ClientMessage) {
@@ -2412,18 +2413,30 @@ export function startServer(services: HostServices) {
       case "conversation.create":
         await conversations.start(message.workspaceId, message.launch, message.prompt, message.startsIn, socket.data.personId);
         return;
-      case "sessions.list":
+      case "sessions.list": {
+        const signal = newestSessionList(socket);
         conversations
-          .listSessionsInWorkspace(message.workspaceId, message.launch)
-          .then((sessions) => reply({ type: "sessions.listed", requestId: message.requestId, sessions }))
-          .catch((error) => reply({ type: "sessions.failed", requestId: message.requestId, ...failure(error) }));
+          .listSessionsInWorkspace(message.workspaceId, message.launch, signal)
+          .then(({ sessions, failedSources }) =>
+            reply({ type: "sessions.listed", requestId: message.requestId, sessions, ...(failedSources.length > 0 && { failedSources }) }),
+          )
+          .catch((error) => {
+            if (!signal.aborted) reply({ type: "sessions.failed", requestId: message.requestId, ...failure(error) });
+          });
         return;
-      case "sessions.search":
+      }
+      case "sessions.search": {
+        const signal = newestSessionSearch(socket);
         conversations
-          .searchSessionsInWorkspace(message.workspaceId, message.launch, message.query, newestSessionSearch(socket))
-          .then((sessions) => reply({ type: "sessions.searched", requestId: message.requestId, sessions }))
-          .catch((error) => reply({ type: "sessions.failed", requestId: message.requestId, ...failure(error) }));
+          .searchSessionsInWorkspace(message.workspaceId, message.launch, message.query, signal)
+          .then(({ sessions, failedSources }) =>
+            reply({ type: "sessions.searched", requestId: message.requestId, sessions, ...(failedSources.length > 0 && { failedSources }) }),
+          )
+          .catch((error) => {
+            if (!signal.aborted) reply({ type: "sessions.failed", requestId: message.requestId, ...failure(error) });
+          });
         return;
+      }
       case "mentions.suggest":
         return reply({ type: "mentions.suggested", requestId: message.requestId, suggestions: await conversations.mentionSuggestions(message.conversationId, message.query) });
       case "slash-commands.list":

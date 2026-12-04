@@ -2679,9 +2679,47 @@ label.plugin-switch:has(input:disabled),
   white-space: nowrap;
 }
 
+.session-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.session-profile-filter {
+  flex: 0 1 auto;
+  max-width: 240px;
+}
+
 .session-search {
   width: 100%;
-  margin-top: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.session-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+}
+
+.session-profile .profile-dot {
+  margin-right: 0;
+}
+
+.session-failures {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: calc(11px * var(--font-scale));
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 /* Chat */

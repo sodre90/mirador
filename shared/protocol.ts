@@ -73,6 +73,7 @@ import type {
   RestoreFiles,
   RestorePlan,
   SessionSearchHit,
+  SessionSourceFailure,
   StatuslineRender,
   StoredEvent,
   TerminalTab,
@@ -284,9 +285,10 @@ export type ClientMessage =
   | { type: "conversation.create"; workspaceId: string; launch?: Launch; prompt?: string; startsIn?: ConversationPlace }
   /** Puts the conversation just before another of its workspace in the sidebar, or last. */
   | { type: "conversation.move"; conversationId: string; beforeConversationId: string | null }
-  | { type: "sessions.list"; requestId: string; workspaceId: string; launch: Launch }
-  /** Sessions in the workspace whose title or messages contain the query, newest first. */
-  | { type: "sessions.search"; requestId: string; workspaceId: string; launch: Launch; query: string }
+  /** Without a launch, lists sessions from every profile's distinct session store, newest first. */
+  | { type: "sessions.list"; requestId: string; workspaceId: string; launch?: Launch }
+  /** Sessions in the workspace whose title or messages contain the query, newest first; without a launch, searches across all profiles. */
+  | { type: "sessions.search"; requestId: string; workspaceId: string; launch?: Launch; query: string }
   /** The slash commands the conversation's agent takes, as it last listed them. */
   | { type: "slash-commands.list"; requestId: string; conversationId: string }
   /**
@@ -1022,8 +1024,8 @@ export type ServerMessage =
   | { type: "fs.completions"; requestId: string; directories: string[]; createsDirectory: boolean }
   | { type: "statusline.rendered"; requestId: string; statusline: StatuslineRender }
   | { type: "subagent-usage.got"; requestId: string; usage: Record<string, SubagentUsage> }
-  | { type: "sessions.listed"; requestId: string; sessions: ExternalSession[] }
-  | { type: "sessions.searched"; requestId: string; sessions: SessionSearchHit[] }
+  | { type: "sessions.listed"; requestId: string; sessions: ExternalSession[]; failedSources?: SessionSourceFailure[] }
+  | { type: "sessions.searched"; requestId: string; sessions: SessionSearchHit[]; failedSources?: SessionSourceFailure[] }
   | { type: "sessions.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "slash-commands.listed"; requestId: string; commands: SlashCommand[] }
   | { type: "conversation.fork-checked"; requestId: string; forkable: boolean }

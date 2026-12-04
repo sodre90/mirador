@@ -180,6 +180,7 @@ export const hints = {
   launch:
     "The profile new conversations in this workspace start on, and with it their agent. Remembered per workspace. Existing conversations keep the profile they run on until you move them.",
   setUpProfile: "Every conversation runs on a profile. Set up your first one in the main pane; with nothing more set, it runs the agent as it is set up on this machine.",
+  sessionProfile: "Choose which profile's sessions to show and continue on, or All profiles to look across every agent.",
   sessionSearch:
     "Find sessions in this directory by what was said in them, however old. The search reads the agent's own records of every session here, so it finds sessions the list does not show.",
   sessionInWorktree: "Started in a worktree of this workspace. Continuing or forking it opens a new worktree of its own.",

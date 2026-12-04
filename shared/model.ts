@@ -962,6 +962,15 @@ export interface ExternalSession {
   conversationId: string | null;
   /** The session ran in a git worktree of the workspace, rather than its project folder. */
   inWorktree?: boolean;
+  /** The profile and agent this session was listed from and continues on. */
+  launch?: Launch;
+}
+
+/** One profile whose sessions could not be read while listing or searching across all profiles. */
+export interface SessionSourceFailure {
+  launch: Launch;
+  message: string;
+  problem?: HostProblem;
 }
 
 export type AdoptMode = "continue" | "fork";

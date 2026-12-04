@@ -241,10 +241,13 @@ export const shell: Messages["shell"] = {
     open: "Abrir",
     continue: "Continuar",
     fork: "Fork",
+    profile: "Perfil",
+    allProfiles: "Todos los perfiles",
     startedInBefore: (agent) => `Sesiones de ${agent} iniciadas en`,
     startedInMiddle: ", las más recientes primero, incluidas las iniciadas desde la terminal. Continúan como",
-    startedInAfter: ", la opción del espacio de trabajo, junto a",
-    newConversation: "Nueva conversación",
+    startedInEnd: ".",
+    startedInAllBefore: "Sesiones de todos los perfiles iniciadas en",
+    startedInAllAfter: ", las más recientes primero, incluidas las iniciadas desde la terminal. Cada una continúa con su propio perfil.",
     continueKeepsBefore:
       "mantiene la misma sesión. Si todavía está abierta en una terminal, las dos escribirían en ella, así que ciérrala allí primero.",
     forkCopies: "copia el historial en una conversación nueva y deja la original como está.",
@@ -253,6 +256,7 @@ export const shell: Messages["shell"] = {
     noneSayThat: "Ninguna sesión de aquí dice eso.",
     loading: "Cargando sesiones…",
     noneYet: (agent) => `Todavía no hay sesiones de ${agent} en este directorio.`,
+    noneYetAll: "Todavía no hay sesiones en este directorio.",
     inWorktree: "worktree",
   },
   search: {

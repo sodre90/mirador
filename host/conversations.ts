@@ -45,6 +45,7 @@ import {
   type RestoreFiles,
   type RestorePlan,
   type SessionSearchHit,
+  type SessionSourceFailure,
   type SideChatAccess,
   type StartedBy,
   type StoredEvent,
@@ -148,7 +149,7 @@ import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
-import { claudeTranscriptPaths, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath } from "./session-transcripts.ts";
+import { claudeTranscriptPaths, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { newerPiThan } from "./pi-updates.ts";
 import { commandShell, shellInvocation } from "./command-shell.ts";
@@ -1295,19 +1296,64 @@ export class ConversationService {
     return harness === "claude" && acpSessionId ? claudeTranscript(this.claudeConfigDirOf(conversation), acpSessionId) : "";
   }
 
-  /** The newest sessions the harness knows for the workspace or its worktrees, including ones started outside the app. */
-  async listSessionsInWorkspace(workspaceId: string, launch: Launch): Promise<ExternalSession[]> {
-    const { sessions } = await this.harnessSessions(workspaceId, launch, { limit: LISTED_SESSIONS });
-    return sessions;
+  /** The newest sessions the harness knows for the workspace or its worktrees, including ones started outside the app; without a launch, queries every distinct profile store in parallel. */
+  async listSessionsInWorkspace(
+    workspaceId: string,
+    launch?: Launch,
+    outdated?: AbortSignal,
+  ): Promise<{ sessions: ExternalSession[]; failedSources: SessionSourceFailure[] }> {
+    if (launch) {
+      const { sessions } = await this.harnessSessions(workspaceId, launch, { limit: LISTED_SESSIONS, outdated });
+      return { sessions, failedSources: [] };
+    }
+    return this.acrossSessionStores(
+      workspaceId,
+      LISTED_SESSIONS,
+      outdated,
+      (each) => this.harnessSessions(workspaceId, each, { limit: LISTED_SESSIONS, outdated }).then(({ sessions }) => sessions),
+    );
   }
 
-  /** Sessions in the workspace or its worktrees whose title or messages hold what the user is looking for, newest first; a search the user has moved on from stops. */
-  async searchSessionsInWorkspace(workspaceId: string, launch: Launch, query: string, outdated?: AbortSignal): Promise<SessionSearchHit[]> {
+  /** Sessions in the workspace or its worktrees whose title or messages hold what the user is looking for, newest first; without a launch, searches across all distinct profile stores. */
+  async searchSessionsInWorkspace(
+    workspaceId: string,
+    launch: Launch | undefined,
+    query: string,
+    outdated?: AbortSignal,
+  ): Promise<{ sessions: SessionSearchHit[]; failedSources: SessionSourceFailure[] }> {
     const lowerQuery = query.trim().toLowerCase();
-    if (lowerQuery.length < MIN_SEARCH_LENGTH) return [];
+    if (lowerQuery.length < MIN_SEARCH_LENGTH) return { sessions: [], failedSources: [] };
+    if (launch) {
+      const sessions = await this.searchSessionsInLaunch(workspaceId, launch, lowerQuery, { allowTitleOnly: false, outdated });
+      return { sessions, failedSources: [] };
+    }
+    return this.acrossSessionStores(
+      workspaceId,
+      SEARCHED_SESSIONS,
+      outdated,
+      (each) => this.searchSessionsInLaunch(workspaceId, each, lowerQuery, { allowTitleOnly: true, outdated }),
+    );
+  }
+
+  private async searchSessionsInLaunch(
+    workspaceId: string,
+    launch: Launch,
+    lowerQuery: string,
+    { allowTitleOnly, outdated }: { allowTitleOnly: boolean; outdated?: AbortSignal },
+  ): Promise<SessionSearchHit[]> {
     const { profile, sessions } = await this.harnessSessions(workspaceId, launch, { outdated });
     const harness = this.harnessFor(launch);
-    if (harness.spec.id !== "claude" && harness.spec.id !== "opencode") throw new HostProblemError({ code: "agent-cannot-search-sessions", agent: harness.spec.label });
+    const readsMessages = harness.spec.id === "claude" || harness.spec.id === "opencode";
+    if (!readsMessages && !allowTitleOnly) throw new HostProblemError({ code: "agent-cannot-search-sessions", agent: harness.spec.label });
+    if (!readsMessages) {
+      const hits: SessionSearchHit[] = [];
+      for (const session of sessions) {
+        outdated?.throwIfAborted();
+        if ((session.title ?? "").toLowerCase().includes(lowerQuery)) hits.push({ ...session, match: null });
+        if (hits.length >= SEARCHED_SESSIONS) break;
+      }
+      return hits;
+    }
     const environment = profileEnvironment(profile);
     const transcriptPaths =
       harness.spec.id === "claude"
@@ -1329,6 +1375,35 @@ export class ConversationService {
     }
   }
 
+  /** Runs a session listing or search across every distinct profile store in parallel, keeping what succeeded and reporting any that failed. */
+  private async acrossSessionStores<Session extends ExternalSession>(
+    workspaceId: string,
+    limit: number,
+    outdated: AbortSignal | undefined,
+    query: (launch: Launch) => Promise<Session[]>,
+  ): Promise<{ sessions: Session[]; failedSources: SessionSourceFailure[] }> {
+    this.refuseSessionsFromThisComputerIn(workspaceId);
+    const workspace = this.existingWorkspace(workspaceId);
+    const launches = distinctSessionLaunches(this.store.listProfiles(), workspace.defaultLaunch.profileId);
+    if (launches.length === 0) return { sessions: [], failedSources: [] };
+    const settled = await Promise.allSettled(launches.map((each) => query(each)));
+    outdated?.throwIfAborted();
+    const sessions: Session[] = [];
+    const failedSources: SessionSourceFailure[] = [];
+    let firstError: unknown;
+    settled.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        sessions.push(...result.value);
+        return;
+      }
+      if (failedSources.length === 0) firstError = result.reason;
+      failedSources.push({ launch: launches[index]!, message: errorMessage(result.reason), ...problemOf(result.reason) });
+    });
+    if (failedSources.length === launches.length) throw firstError;
+    sessions.sort(byNewestFirst);
+    return { sessions: sessions.slice(0, limit), failedSources };
+  }
+
   /**
    * The harness's sessions for the workspace directory and its worktrees (including ones already removed), newest first,
    * with the app's conversation on each. A session a conversation of another workspace holds is that workspace's, though
@@ -1342,7 +1417,7 @@ export class ConversationService {
     const harness = this.harnessFor(launch);
     const capabilities = await harness.start();
     if (!capabilities.agentCapabilities?.sessionCapabilities?.list) throw new HostProblemError({ code: "agent-cannot-list-sessions", agent: harness.spec.label });
-    const conversations = this.store.listConversations();
+    const conversations = this.store.listConversations().filter((conversation) => conversation.harness === harness.spec.id);
     const conversationIdBySession = new Map(conversations.map(({ acpSessionId, id }) => [acpSessionId, id]));
     const heldElsewhere = new Set(conversations.filter((conversation) => conversation.workspaceId !== workspaceId || conversation.roomId).map(({ acpSessionId }) => acpSessionId));
     const sessions: ExternalSession[] = [];
@@ -1359,7 +1434,7 @@ export class ConversationService {
         const inWorktree = isInWorktreesDirectory(session.cwd, worktreesDir);
         if (session.cwd !== directory && !inWorktree) continue;
         seenSessions.add(session.sessionId);
-        sessions.push(externalSession(session, conversationIdBySession, inWorktree));
+        sessions.push(externalSession(session, conversationIdBySession, launch, inWorktree));
       }
       if (limit !== undefined && !readsAllPages && sessions.length >= limit) break;
       if (!page.nextCursor || seenCursors.has(page.nextCursor)) break;
@@ -1378,7 +1453,7 @@ export class ConversationService {
    */
   async adopt(workspaceId: string, launch: Launch, session: Pick<ExternalSession, "sessionId" | "title" | "inWorktree">, mode: AdoptMode): Promise<Conversation> {
     this.refuseSessionsFromThisComputerIn(workspaceId);
-    if (mode === "continue" && this.store.listConversations().some(({ acpSessionId }) => acpSessionId === session.sessionId)) {
+    if (mode === "continue" && this.store.listConversations().some(({ harness, acpSessionId }) => harness === launch.harness && acpSessionId === session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
     const worktree = session.inWorktree ? await this.worktrees.plan(this.existingWorkspace(workspaceId)) : undefined;
@@ -1399,7 +1474,7 @@ export class ConversationService {
     heldTo: Pick<Conversation, "broughtIntoRoom" | "worksInRoomsWorkspace" | "inSandbox"> = {},
     bypassPermissions?: boolean,
   ): Conversation {
-    if (mode === "continue" && this.store.listConversations().some(({ acpSessionId }) => acpSessionId === session.sessionId)) {
+    if (mode === "continue" && this.store.listConversations().some(({ harness, acpSessionId }) => harness === launch.harness && acpSessionId === session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
     const title = session.title || UNTITLED;
@@ -5774,12 +5849,14 @@ const recordedDirectory = (workspace: Workspace) => realpath(workspace.path).cat
 const externalSession = (
   { sessionId, title, updatedAt }: { sessionId: string; title?: string | null; updatedAt?: string | null },
   conversationIdBySession: Map<string | null, string>,
+  launch: Launch,
   inWorktree = false,
 ): ExternalSession => ({
   sessionId,
   title: title ?? null,
   updatedAt: updatedAt ?? null,
   conversationId: conversationIdBySession.get(sessionId) ?? null,
+  launch,
   ...(inWorktree && { inWorktree: true }),
 });
 

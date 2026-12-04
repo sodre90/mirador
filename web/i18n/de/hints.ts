@@ -199,6 +199,7 @@ export const hints: Messages["hints"] = {
     "Das Profil, mit dem neue Unterhaltungen in diesem Arbeitsbereich starten, und damit ihr Agent. Wird pro Arbeitsbereich gespeichert. Bestehende Unterhaltungen behalten ihr Profil, bis du sie verschiebst.",
   setUpProfile:
     "Jede Unterhaltung läuft mit einem Profil. Richte dein erstes im Hauptbereich ein; ohne weitere Einstellungen startet es den Agenten so, wie er auf diesem Rechner eingerichtet ist.",
+  sessionProfile: "Wähle das Profil, dessen Sitzungen angezeigt und fortgesetzt werden, oder Alle Profile, um über alle Agenten hinweg zu suchen.",
   sessionSearch:
     "Finde Sitzungen in diesem Verzeichnis nach dem, was darin gesagt wurde, egal wie alt. Die Suche liest die eigenen Aufzeichnungen des Agenten zu jeder Sitzung hier und findet so auch Sitzungen, die die Liste nicht zeigt.",
   sessionInWorktree: "Wurde in einem Worktree dieses Arbeitsbereichs gestartet. Beim Fortsetzen oder Forken öffnet sie sich in einem eigenen neuen Worktree.",
