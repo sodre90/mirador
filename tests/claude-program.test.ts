@@ -15,15 +15,20 @@ const hangs = (seconds: number) => `setTimeout(() => {}, ${seconds * 1000});`;
 const scratch = () => mkdtempSync(join(tmpdir(), "claude-program-"));
 
 /** The state letter follows the last ") ": the program's name before it, in parentheses, may itself hold spaces and parentheses. */
-const isZombie = (pid: number) => {
+const stateLetter = (pid: number) => {
   const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat[stat.lastIndexOf(") ") + 2] === "Z";
+  return stat[stat.lastIndexOf(") ") + 2];
 };
 
-/** A zombie has ended, and waits only for whatever adopted it to reap it, which nothing may do while the test runs. */
+/**
+ * A zombie (Z) has ended and waits for whatever adopted it to reap it. While that reaps it, the kernel shows it dead (X)
+ * for a moment before its pid goes, so a program seen ended can read as X a moment later.
+ */
+const hasEnded = (pid: number) => ["Z", "X"].includes(stateLetter(pid)!);
+
 const isRunning = (pid: number) => {
   try {
-    if (process.platform === "linux") return !isZombie(pid);
+    if (process.platform === "linux") return !hasEnded(pid);
     process.kill(pid, 0);
     return true;
   } catch {
