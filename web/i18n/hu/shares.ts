@@ -4,6 +4,7 @@ export const shares: Messages["shares"] = {
   shareConversation: "Beszélgetés megosztása…",
   sharedBadge: (readers) => (readers === 0 ? "Megosztva" : `Megosztva · ${readers} olvasó`),
   sharedHint: "Megosztva: nézd meg, kik olvassák, változtasd meg, mit látnak, vagy állítsd le a megosztást",
+  pageSharedHint: "Megosztott oldal: nézd meg, kik olvassák, változtasd meg, meddig olvashatják, vagy állítsd le a megosztást",
   title: "Beszélgetés megosztása",
   intro: "Akiket meghívsz, az elejétől olvassák, és látják, ahogy halad. Nem írhatnak bele, és nem tehetnek benne semmit. Ami titoknak tűnik, és a számítógéped mappái, rejtve maradnak előlük.",
   theySee: "Ezt látják",

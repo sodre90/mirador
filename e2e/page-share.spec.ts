@@ -32,6 +32,7 @@ const chartPage = (canvasOrigin: string) =>
   })}`;
 
 const pageShareDialog = (page: Page) => page.getByRole("dialog", { name: "Share this page" });
+const pageSharedBadge = (page: Page) => page.locator(".canvas-panel:visible .canvas-shared-badge");
 
 async function openPageShare(page: Page) {
   await (await openCanvasMore(page)).getByRole("menuitem", { name: "Share page…" }).click();
@@ -76,9 +77,14 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     return text;
   });
 
-  await test.step("the share is no room in the owner's sidebar, and doesn't share the conversation", async () => {
+  await test.step("the share is no room in the owner's sidebar, and doesn't share the conversation: the canvas marks the page alone as shared", async () => {
     await expect(page.locator(".sidebar .rooms .room-card")).toHaveCount(0);
     await expect(page.locator(".chat-header:visible .shared-badge")).toHaveCount(0);
+    await expect(pageSharedBadge(page)).toHaveText("Shared");
+    await page.locator(".canvas-panel:visible").getByRole("button", { name: "Older" }).click();
+    await expect(pageSharedBadge(page)).toHaveCount(0);
+    await page.locator(".canvas-panel:visible").getByRole("button", { name: "Newer" }).click();
+    await expect(pageSharedBadge(page)).toHaveText("Shared");
   });
 
   const dora = await browser.newPage();
@@ -96,8 +102,10 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     await expect(dorasView.locator(".message")).toHaveCount(0);
   });
 
-  const link = await test.step("the owner sees who reads it, gets a link for browsers, and has no room to turn it into", async () => {
-    const dialog = await openPageShare(page);
+  const link = await test.step("the owner sees who reads it, from the canvas's mark too, gets a link for browsers, and has no room to turn it into", async () => {
+    await expect(pageSharedBadge(page)).toHaveText("Shared · 1 reader");
+    await pageSharedBadge(page).click();
+    const dialog = pageShareDialog(page);
     await expect(dialog.getByRole("region", { name: "Readers" }).getByRole("listitem").locator("span")).toHaveText(["Dora"]);
     await expect(dialog.getByRole("button", { name: "Turn into a room…" })).toHaveCount(0);
     const shown = dialog.getByRole("region", { name: "Link for browsers" }).locator("code");
@@ -144,6 +152,7 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     await expect(bea.getByRole("alert")).toHaveText("You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.");
     await expect(bea.locator(".shared-page")).toHaveCount(0);
     await expect(dorasPage).toHaveCount(0);
+    await expect(pageSharedBadge(page)).toHaveCount(0);
   });
   await beasBrowser.close();
 });

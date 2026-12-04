@@ -74,6 +74,7 @@ import { knowsWhoSignedIn, RoomsOnlyApp, seesOnlyTheirRooms } from "./RoomsOnly.
 import { newRoomWorkspace, NewRoomDialog } from "./NewRoom.tsx";
 import { JoinRoomDialog, RoomInviteDialog } from "./RoomInvite.tsx";
 import { ShareDialog } from "./ShareDialog.tsx";
+import { readersOfSharedPages } from "../shared/shares.ts";
 import { ShareToRoomDialog } from "./ShareToRoom.tsx";
 import { BringAgentDialog } from "./BringAgent.tsx";
 import { InvitedRoomPane } from "./InvitedRoom.tsx";
@@ -515,6 +516,8 @@ export function App() {
     () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs }),
     [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs],
   );
+  const sharedPagesNow = JSON.stringify([...readersOfSharedPages(state.rooms)]);
+  const sharedPages = useMemo(() => new Map<string, number>(JSON.parse(sharedPagesNow)), [sharedPagesNow]);
   const laidOutId = state.selectedConversationId ?? state.selectedRoomId;
   const layout = conversationLayouts.layoutOf(laidOutId);
   const changeLayout = (update: (layout: PaneLayout) => PaneLayout) => conversationLayouts.change(laidOutId, update);
@@ -867,6 +870,7 @@ export function App() {
           homeDir={state.homeDir}
           canvasViews={state.canvasViews}
           shownFiles={state.shownFiles}
+          sharedPages={sharedPages}
           sharesPagesOf={(conversationId) => {
             const each = state.conversations.find(({ id }) => id === conversationId);
             return each !== undefined && !worksForARoom(each);

@@ -5537,6 +5537,10 @@ button.jump-to-latest svg {
   flex: 1;
 }
 
+.canvas-header button.canvas-shared-badge {
+  flex-shrink: 0;
+}
+
 .canvas-header button.canvas-nav {
   font-size: calc(18px * var(--font-scale));
   line-height: 1;

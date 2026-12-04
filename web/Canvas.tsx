@@ -975,6 +975,7 @@ export function CanvasPanel({
   onCloseFile,
   authorOf,
   onShowInRoom,
+  sharedPages,
   onSharePage,
 }: {
   conversationId: string;
@@ -1018,6 +1019,8 @@ export function CanvasPanel({
   authorOf?: (item: CanvasItem) => CanvasItemAuthor | null;
   /** In a room, scrolls the timeline to a waiting question's vote card. */
   onShowInRoom?: (itemId: string) => void;
+  /** How many read each page the owner shares, by the page. */
+  sharedPages?: ReadonlyMap<string, number>;
   /** Shares the page shown with people who only read it; none where the owner can't share its pages. */
   onSharePage?: (itemId: string) => void;
 }) {
@@ -1130,6 +1133,7 @@ export function CanvasPanel({
   const poppable = !readOnly && canOpenItemWindows() ? shownPluginItem : undefined;
   const popOut = () => poppable && openItemWindow({ conversationId, itemId: poppable.id }, poppable.title);
   const shownPage = !tab && selected?.kind === "show" ? selected : undefined;
+  const pageReaders = shownPage && sharedPages?.get(shownPage.id);
   const pageExport = usePageExport(shownPage, shownPageFrame);
   const pageMarks = usePageMarks(inRoom ? undefined : shownPage, shownPageFrame);
   const shownQuestion = !tab && selected?.kind === "ask" ? selected : undefined;
@@ -1253,6 +1257,11 @@ export function CanvasPanel({
           <span className={`canvas-outcome status-${selected.status}${outcomeIsFreeText(selected) ? " free-text" : ""}`} title={outcome}>
             {outcome}
           </span>
+        )}
+        {!edit.shown && shownPage && onSharePage && pageReaders !== undefined && (
+          <button type="button" className="shared-badge canvas-shared-badge" data-hint={t.shares.pageSharedHint} onClick={() => onSharePage(shownPage.id)}>
+            {t.shares.sharedBadge(pageReaders)}
+          </button>
         )}
         {(tab || !edit.shown) && edit.waiting > 0 && (
           <button

@@ -4,6 +4,7 @@ export const shares: Messages["shares"] = {
   shareConversation: "Compartir la conversación…",
   sharedBadge: (readers) => (readers === 0 ? "Compartida" : `Compartida · ${readers} ${readers === 1 ? "lector" : "lectores"}`),
   sharedHint: "Compartida: mira quién la lee, cambia lo que ven o deja de compartirla",
+  pageSharedHint: "Página compartida: mira quién la lee, cambia cuánto tiempo pueden leerla o deja de compartirla",
   title: "Compartir esta conversación",
   intro: "Las personas que invites la leen desde el principio y a medida que avanza. No pueden escribir en ella ni actuar en ella. Lo que parece un secreto, y las carpetas de este equipo, quedan ocultos para ellas.",
   theySee: "Ven",

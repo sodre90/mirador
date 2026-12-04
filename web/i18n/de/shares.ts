@@ -4,6 +4,7 @@ export const shares: Messages["shares"] = {
   shareConversation: "Unterhaltung freigeben…",
   sharedBadge: (readers) => (readers === 0 ? "Freigegeben" : `Freigegeben · ${readers} Leser`),
   sharedHint: "Freigegeben: sieh, wer sie liest, ändere, was sie sehen, oder beende die Freigabe",
+  pageSharedHint: "Freigegebene Seite: sieh, wer sie liest, ändere, wie lange sie es können, oder beende die Freigabe",
   title: "Diese Unterhaltung freigeben",
   intro: "Die Leute, die du einlädst, lesen sie von Anfang an und verfolgen, wie sie weitergeht. Sie können darin nicht schreiben und nichts auslösen. Was nach einem Geheimnis aussieht, und die Ordner dieses Computers bleiben vor ihnen verborgen.",
   theySee: "Sie sehen",

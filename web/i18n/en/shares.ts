@@ -5,6 +5,7 @@ export const shares = {
   shareConversation: "Share conversation…",
   sharedBadge: (readers: number) => (readers === 0 ? "Shared" : `Shared · ${readers} ${readers === 1 ? "reader" : "readers"}`),
   sharedHint: "Shared: see who reads it, change what they see, or stop sharing",
+  pageSharedHint: "Shared page: see who reads it, change how long they can, or stop sharing",
   title: "Share this conversation",
   intro: "The people you invite read it from its start and as it goes on. They can't write in it or act on it. What looks like a secret, and this computer's folders, stay hidden from them.",
   theySee: "They see",

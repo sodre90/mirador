@@ -47,6 +47,7 @@ export function KeptCanvases({
   homeDir,
   canvasViews,
   shownFiles,
+  sharedPages,
   sharesPagesOf,
   dispatch,
   onCloseFile,
@@ -61,6 +62,8 @@ export function KeptCanvases({
   homeDir: string;
   canvasViews: Record<string, string>;
   shownFiles: Record<string, ShownFile>;
+  /** How many read each page the owner shares, by the page. */
+  sharedPages: ReadonlyMap<string, number>;
   /** Whether the owner may share the pages of the conversation: not of one that works for a room. */
   sharesPagesOf: (conversationId: string) => boolean;
   dispatch: Dispatch<AppAction>;
@@ -85,6 +88,7 @@ export function KeptCanvases({
         canvasViews={canvasViews}
         shownFile={shownFiles[open.conversationId]}
         sharesPages={sharesPagesOf(open.conversationId)}
+        sharedPages={sharedPages}
         dispatch={dispatch}
         onCloseFile={onCloseFile}
         onHide={onHide}
@@ -104,6 +108,7 @@ const KeptCanvas = memo(function KeptCanvas({
   canvasViews,
   shownFile,
   sharesPages,
+  sharedPages,
   dispatch,
   onCloseFile,
   onHide,
@@ -119,6 +124,7 @@ const KeptCanvas = memo(function KeptCanvas({
   canvasViews: Record<string, string>;
   shownFile: ShownFile | undefined;
   sharesPages: boolean;
+  sharedPages: ReadonlyMap<string, number>;
   dispatch: Dispatch<AppAction>;
   onCloseFile: (canvasId: string) => void;
   onHide: () => void;
@@ -157,6 +163,7 @@ const KeptCanvas = memo(function KeptCanvas({
           shownFile={shownFile}
           onCloseFile={onCloseFile}
           onHide={onHide}
+          sharedPages={sharedPages}
           onSharePage={sharesPages ? (itemId) => openPageShareDialog(open.conversationId, itemId, dispatch) : undefined}
         />
       </CanvasShown.Provider>

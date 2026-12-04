@@ -37,6 +37,10 @@ export interface PageShare {
 /** Whether a room shares something of the owner's, a conversation or a page, so its people only read. */
 export const isShareRoom = (room: { shares?: ConversationShare; sharesPage?: PageShare } | undefined) => room?.shares !== undefined || room?.sharesPage !== undefined;
 
+/** How many people read each canvas page the owner shares, by the page. */
+export const readersOfSharedPages = (rooms: { sharesPage?: PageShare; people: unknown[] }[]) =>
+  new Map(rooms.flatMap(({ sharesPage, people }) => (sharesPage ? [[sharesPage.itemId, people.length] as const] : [])));
+
 /** The conversation a room began as when its share became it: as far as its readers had read it, and as they read it. */
 export interface ShareBecameRoom {
   conversationId: string;
