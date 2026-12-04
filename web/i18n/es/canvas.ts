@@ -57,6 +57,8 @@ export const canvas: Messages["canvas"] = {
     more: "Más",
     moreMenu: "Más opciones de la barra del lienzo",
     hide: "Ocultar",
+    dock: "Devolver",
+    moveToWindow: "Mover el lienzo a su propia ventana",
     openInWindow: "Abrir en su propia ventana",
     emptyFirst: "Cuando el agente muestre algo o te pida elegir, aparecerá aquí.",
     empty: "No hay nada en el lienzo ahora mismo. Los dibujos y preguntas anteriores están en el Historial.",
@@ -64,6 +66,9 @@ export const canvas: Messages["canvas"] = {
   itemWindow: {
     loading: "Cargando…",
     gone: "Este elemento ya no está en el lienzo: se descartó o se eliminó su conversación.",
+  },
+  canvasWindow: {
+    empty: "Elige una conversación en Mirador para ver su lienzo aquí.",
   },
   pluginWindow: {
     missing: (plugin) => `No hay instalado ningún plugin llamado ${plugin} con una ventana propia.`,

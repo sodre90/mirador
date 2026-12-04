@@ -21,6 +21,8 @@ import { restartDetail, type TrayAction, type TrayState } from "../core/tray-men
 import { hostRunsReplacedFiles, markUpdatePending, takePendingUpdate, updateRestartStopsTheHost } from "../core/update-checks.ts";
 import { registerUrlScheme } from "../core/url-scheme.ts";
 import {
+  canvasSyncScript,
+  canvasWindowStateScript,
   closeWhatHasFocusScript,
   conversationRoute,
   desktopUpdate,
@@ -37,6 +39,7 @@ import { giveAppAppearance } from "./app-appearance.ts";
 import { showApplicationMenu } from "./app-menu.ts";
 import { AppTray } from "./app-tray.ts";
 import { selfUpdateFromReleases } from "./app-updates.ts";
+import { CanvasWindow } from "./canvas-window.ts";
 import { setDockIconVisible } from "./dock.ts";
 import { ItemWindows } from "./item-windows.ts";
 import type { LinuxSpellChecker } from "./linux-spell-check.ts";
@@ -65,9 +68,11 @@ export class DesktopApp {
   private readonly supervisor: HostSupervisor;
   private readonly openAtLogin: LoginItem;
   private readonly window: MainWindow;
+  private readonly canvasWindow: CanvasWindow;
   private readonly itemWindows: ItemWindows;
   private readonly tray: AppTray;
   private readonly notifications: HostNotifications;
+  private quitting = false;
   private status: TrayState["status"] = "starting";
   private newerVersion: NewerVersion | null = null;
   private selfUpdate: SelfUpdate | null = null;
@@ -112,15 +117,36 @@ export class DesktopApp {
       pause: Bun.sleep,
     });
     const framedOrigins = [runtime.canvasOrigin, ...runtime.relayOrigins];
+    const urlOf = (route: string) => singleUseAuthUrl(runtime, this.browserToken(), route);
     this.itemWindows = new ItemWindows(
       runtime.origin,
       framedOrigins,
       this.pageNonce,
-      (route) => singleUseAuthUrl(runtime, this.browserToken(), route),
-      () => setDockIconVisible(this.window.isOpen),
+      urlOf,
+      () => setDockIconVisible(this.window.isOpen || this.canvasWindow.isOpen),
       () => this.environment.settings.current().spellCheck.enabled,
     );
-    this.window = new MainWindow(environment.appName, runtime.origin, framedOrigins, (detail) => this.answerPage(detail), paths.windowFrame, () => this.itemWindows.anyOpen, () => this.environment.settings.current().spellCheck.enabled);
+    this.canvasWindow = new CanvasWindow(
+      runtime.origin,
+      framedOrigins,
+      this.pageNonce,
+      urlOf,
+      paths.canvasWindowFrame,
+      () => this.environment.settings.current().spellCheck.enabled,
+      (open) => this.handleCanvasWindowOpenChanged(open),
+      (message) => {
+        if (this.window.isOpen) this.window.runInPage(canvasSyncScript(message));
+      },
+    );
+    this.window = new MainWindow(
+      environment.appName,
+      runtime.origin,
+      framedOrigins,
+      (detail) => this.answerPage(detail),
+      paths.windowFrame,
+      () => this.itemWindows.anyOpen || this.canvasWindow.isOpen,
+      () => this.environment.settings.current().spellCheck.enabled,
+    );
     this.tray = new AppTray(environment.appName, (action, conversationId) => void this.handle(action, conversationId));
     this.notifications = new HostNotifications({
       origin: runtime.origin,
@@ -191,6 +217,7 @@ export class DesktopApp {
     this.linuxSpellChecker?.apply(spellCheck);
     if (process.platform === "darwin") {
       this.window.setSpellCheck(spellCheck.enabled);
+      this.canvasWindow.setSpellCheck(spellCheck.enabled);
       this.itemWindows.setSpellCheck(spellCheck.enabled);
     }
   }
@@ -224,8 +251,9 @@ export class DesktopApp {
       const target = this.pendingRoute ?? route;
       this.pendingRoute = null;
       this.window.open(await singleUseAuthUrl(this.environment.runtime, this.browserToken(), target));
+      if (this.environment.settings.current().canvasWindowOpen && !this.canvasWindow.isOpen) void this.canvasWindow.open();
     });
-    if (!this.window.isOpen) setDockIconVisible(false);
+    if (!this.window.isOpen) setDockIconVisible(this.itemWindows.anyOpen || this.canvasWindow.isOpen);
   }
 
   async openUrl(url: string) {
@@ -256,12 +284,25 @@ export class DesktopApp {
   }
 
   closeWhatHasFocus() {
+    if (this.canvasWindow.closeFocused()) return;
     if (this.itemWindows.closeFocused()) return;
     this.window.runInPage(closeWhatHasFocusScript);
   }
 
+  /** Closing windows during app quit must not clear the remembered popped-out canvas state. */
+  markQuitting() {
+    this.quitting = true;
+  }
+
   stopOwnedHost() {
     this.supervisor.terminateOwned();
+  }
+
+  private handleCanvasWindowOpenChanged(open: boolean) {
+    if (open) setDockIconVisible(true);
+    else setDockIconVisible(this.window.isOpen || this.itemWindows.anyOpen);
+    if (open || !this.quitting) this.environment.settings.update({ canvasWindowOpen: open });
+    if (this.window.isOpen) this.window.runInPage(canvasWindowStateScript(open));
   }
 
   private browserToken() {
@@ -428,6 +469,7 @@ export class DesktopApp {
       this.window.runInPage(giveNonceScript(this.pageNonce));
       if (this.linuxSpellChecker?.languages.length) this.window.runInPage(giveSpellCheckLanguagesScript(this.linuxSpellChecker.languages));
       this.showUpdateInWindow();
+      this.window.runInPage(canvasWindowStateScript(this.canvasWindow.isOpen));
       if (this.pendingRoute) {
         const route = this.pendingRoute;
         this.pendingRoute = null;
@@ -443,6 +485,9 @@ export class DesktopApp {
     if (request?.type === "menu") this.showMenuInWindow();
     if (request?.type === "open-item-window") this.itemWindows.openItem(request.route, request.title);
     if (request?.type === "open-plugin-window") this.itemWindows.openPlugin(request.plugin);
+    if (request?.type === "open-canvas-window") void this.canvasWindow.open();
+    if (request?.type === "close-canvas-window") this.canvasWindow.close();
+    if (request?.type === "canvas-sync") this.canvasWindow.runInPage(canvasSyncScript(request.message));
   }
 
   private async report(error: unknown) {

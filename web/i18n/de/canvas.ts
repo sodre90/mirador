@@ -57,6 +57,8 @@ export const canvas: Messages["canvas"] = {
     more: "Mehr",
     moreMenu: "Mehr aus der Canvas-Leiste",
     hide: "Ausblenden",
+    dock: "Zurückholen",
+    moveToWindow: "Canvas in eigenes Fenster verschieben",
     openInWindow: "In eigenem Fenster öffnen",
     emptyFirst: "Wenn der Agent etwas zeigt oder dich etwas wählen lässt, erscheint es hier.",
     empty: "Gerade ist nichts im Canvas. Frühere Zeichnungen und Fragen findest du im Verlauf.",
@@ -64,6 +66,9 @@ export const canvas: Messages["canvas"] = {
   itemWindow: {
     loading: "Wird geladen…",
     gone: "Dieses Element ist nicht mehr im Canvas: Es wurde verworfen, oder seine Unterhaltung wurde gelöscht.",
+  },
+  canvasWindow: {
+    empty: "Wähle in Mirador eine Unterhaltung aus, um ihren Canvas hier zu sehen.",
   },
   pluginWindow: {
     missing: (plugin) => `Kein Plugin namens ${plugin} mit eigenem Fenster ist installiert.`,

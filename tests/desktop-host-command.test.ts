@@ -63,6 +63,7 @@ describe("runtime", () => {
       browserToken: join("/data", "browser-token"),
       pendingUpdate: join("/data", "desktop-update-pending"),
       windowFrame: join("/data", "desktop-window.json"),
+      canvasWindowFrame: join("/data", "desktop-canvas-window.json"),
       desktopSocket: join("/data", "desktop-4600.sock"),
       urlHandlerScript: join("/data", "desktop-open-url.mjs"),
       urlHandlerVbs: join("/data", "desktop-open-url.vbs"),

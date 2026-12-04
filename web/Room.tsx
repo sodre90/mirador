@@ -3900,6 +3900,8 @@ export function RoomCanvas({
   onOpenRoomMessage,
   onShowInRoom,
   onHide,
+  onPopOut,
+  onDock,
 }: {
   room: Room;
   profiles: Profile[];
@@ -3922,7 +3924,9 @@ export function RoomCanvas({
   canActOnRoomTabs?: boolean;
   onOpenRoomMessage?: (messageId: string) => void;
   onShowInRoom?: (itemId: string) => void;
-  onHide: () => void;
+  onHide?: () => void;
+  onPopOut?: () => void;
+  onDock?: () => void;
 }) {
   const authorOf = useMemo(() => roomCanvasAuthorOf(room, profiles, people, words.nameless), [room, profiles, people]);
   const apps = useMemo<WorkspaceApps>(
@@ -3964,6 +3968,8 @@ export function RoomCanvas({
           workspaceId={undefined}
           canvasViews={canvasViews}
           onHide={onHide}
+          onPopOut={onPopOut}
+          onDock={onDock}
           inRoom
           readOnly={readOnly}
           canActOnPlugins={canActOnPlugins}

@@ -56,6 +56,15 @@ function MarkBatchIcon() {
   );
 }
 
+function PopOutIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M9.5 2.5h4v4M13.5 2.5 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M12.5 9.5v2.75a1.25 1.25 0 0 1-1.25 1.25H3.75A1.25 1.25 0 0 1 2.5 12.25V4.75A1.25 1.25 0 0 1 3.75 3.5H6.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function useElementWidth(element: RefObject<HTMLElement | null>) {
   const [width, setWidth] = useState(0);
   const renderedForOwnMeasure = useRef(false);
@@ -963,6 +972,8 @@ export function CanvasPanel({
   workspaceId,
   canvasViews,
   onHide,
+  onPopOut,
+  onDock,
   inRoom = false,
   readOnly = false,
   canActOnPlugins = true,
@@ -994,7 +1005,11 @@ export function CanvasPanel({
   workspaceId: string | undefined;
   /** Where the canvas assets serve each canvas plugin's view, by plugin name. */
   canvasViews: Record<string, string>;
-  onHide: () => void;
+  onHide?: () => void;
+  /** Moves the canvas out into its own window, when docked in the main window. */
+  onPopOut?: () => void;
+  /** Moves the canvas back into the main window, when shown in its own window. */
+  onDock?: () => void;
   /** A room's canvas, which holds its agents' pages, questions and plugin items: no changes of a workspace, no pointing at a page to ask about it, and its questions are voted on in the room. */
   inRoom?: boolean;
   /** Seen by a person other than the machine's owner, who neither saves, opens local files, pops out windows nor reports on pages. */
@@ -1189,6 +1204,7 @@ export function CanvasPanel({
         ? [
             { label: words.bar.older, disabled: !older, onChoose: () => older && pick(older.id) },
             { label: words.bar.newer, disabled: !newer, onChoose: () => newer && pick(newer.id) },
+            ...(onPopOut ? [{ label: words.bar.moveToWindow, onChoose: onPopOut }] : []),
           ]
         : []),
       { label: words.bar.clear, disabled: !somethingElseShown && !checklistOpen, onChoose: clear },
@@ -1382,10 +1398,22 @@ export function CanvasPanel({
           entries={moreEntries}
           flashing={foldLevel >= FOLDS.tabs && checklistFlashing}
         />
+        {onPopOut && (
+          <button type="button" className="icon canvas-popout" aria-label={words.bar.moveToWindow} data-hint={hints.canvasMoveToWindow} onClick={onPopOut}>
+            <PopOutIcon />
+          </button>
+        )}
         <FullscreenToggle pane="canvas" />
-        <button type="button" className="link canvas-hide" data-hint={hints.canvasHide} data-shortcut={shortcutKeys().toggleCanvas} onClick={onHide}>
-          {words.bar.hide}
-        </button>
+        {onDock && (
+          <button type="button" className="link canvas-dock" data-hint={hints.canvasDock} onClick={onDock}>
+            {words.bar.dock}
+          </button>
+        )}
+        {onHide && (
+          <button type="button" className="link canvas-hide" data-hint={hints.canvasHide} data-shortcut={shortcutKeys().toggleCanvas} onClick={onHide}>
+            {words.bar.hide}
+          </button>
+        )}
       </div>
       {inRoom && waitingAsks.length > 0 && (fileOpen || waitingAsks.length > 1 || selected?.id !== waitingAsks[0]!.id) && (
         <div className="canvas-waiting-asks" role="region" aria-label={words.bar.questionsWaiting(waitingAsks.length)}>

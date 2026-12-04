@@ -5596,7 +5596,7 @@ button.jump-to-latest svg {
 
 /* The bar folds into the More menu as data-fold rises with how narrow it is: Point and ask first, then the arrows and the tabs beside the page's. */
 .canvas-header:not([data-fold="0"]) :is(.point-toggle, .mark-batch-toggle),
-.canvas-header[data-fold="2"] :is(.canvas-nav, .changes-toggle, .checklist-toggle, .checklist-dismiss, .app-toggle, .app-file) {
+.canvas-header[data-fold="2"] :is(.canvas-nav, .changes-toggle, .checklist-toggle, .checklist-dismiss, .app-toggle, .app-file, .canvas-popout) {
   display: none;
 }
 
@@ -6224,6 +6224,29 @@ button.jump-to-latest svg {
   height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+.canvas-window {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  min-width: 0;
+  min-height: 0;
+}
+
+.canvas-window .canvas-panel {
+  flex: 1;
+}
+
+.canvas-window > .canvas-switch {
+  flex: none;
+}
+
+.canvas-popout svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 
 .plugin-item-missing {

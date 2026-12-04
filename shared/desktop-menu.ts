@@ -1,3 +1,4 @@
+import type { CanvasWindowSyncMessage } from "./canvas-window.ts";
 import type { Language } from "./i18n/languages.ts";
 
 /** The desktop app's menu, shown inside its window on Linux, which has no menu bar and may show no tray icon. */
@@ -56,6 +57,12 @@ export interface DesktopSpellCheck {
 /** The Linux app answers the page's nonce request with this event, carrying the dictionary tags its spell checker has. */
 export const DESKTOP_SPELL_CHECK_LANGUAGES_EVENT = "mirador:desktop-spell-check-languages";
 
+/** The desktop app tells the main window whether the separate canvas window is open. */
+export const DESKTOP_CANVAS_WINDOW_EVENT = "mirador:desktop-canvas-window";
+
+/** The desktop app relays canvas sync messages between its main window and canvas window. */
+export const DESKTOP_CANVAS_SYNC_EVENT = "mirador:desktop-canvas-sync";
+
 export type DesktopMenuMessage =
   | { type: "desktop-menu-request"; nonce: string }
   | { type: "desktop-action"; nonce: string; action: string }
@@ -67,4 +74,7 @@ export type DesktopMenuMessage =
   | ({ type: "desktop-spell-check"; nonce: string } & DesktopSpellCheck)
   | { type: "desktop-open-item-window"; nonce: string; conversationId: string; itemId: string; title: string }
   | { type: "desktop-open-plugin-window"; nonce: string; plugin: string }
+  | { type: "desktop-open-canvas-window"; nonce: string }
+  | { type: "desktop-close-canvas-window"; nonce: string }
+  | { type: "desktop-canvas-sync"; nonce: string; message: CanvasWindowSyncMessage }
   | { type: "desktop-window-title"; nonce: string; title: string };

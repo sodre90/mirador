@@ -1,0 +1,225 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { DESKTOP_CANVAS_SYNC_EVENT, DESKTOP_CANVAS_WINDOW_EVENT, type DesktopMenuMessage } from "../shared/desktop-menu.ts";
+import { addWorkspace, callCanvasTool, createProfile, primaryModifier, sendMessage, signIn } from "./helpers.ts";
+import { TestHost, writeBunProgram } from "./test-host.ts";
+
+const host = new TestHost({ fakePrograms: true });
+const promptsFile = join(host.root, "prompts");
+const profileName = "canvas-win";
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile });
+  writeFileSync(promptsFile, "");
+  await host.start();
+});
+test.afterAll(async () => {
+  await host.stop();
+  await host.cleanUp();
+});
+
+const dockedShowView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-body > .canvas-frame.show iframe");
+const windowShowView = (page: Page) => page.frameLocator(".canvas-window .canvas-panel:visible .canvas-body > .canvas-frame.show iframe");
+
+async function chooseInPalette(page: Page, entry: string) {
+  await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
+  const palette = page.getByLabel("Search conversations and actions");
+  await palette.fill(entry);
+  await palette.press("Enter");
+}
+
+async function startConversation(page: Page, firstMessage: string) {
+  const previousUrl = page.url();
+  await page.getByRole("button", { name: "+ New conversation" }).click();
+  await expect(page).not.toHaveURL(previousUrl);
+  const conversationId = page.url().match(/#\/c\/(.+)$/)![1]!;
+  await sendMessage(page, firstMessage);
+  await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle", { timeout: 60_000 });
+  return conversationId;
+}
+
+let firstConversationId = "";
+let secondConversationId = "";
+
+test("moving the canvas to its own window hides the docked pane, follows conversation switches, stays live, and docks back", async ({ page }) => {
+  await signIn(page, host);
+  await addWorkspace(page, host.projectDir);
+  const profiles = await createProfile(page, profileName, "", "", "opencode");
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${profileName} · opencode` });
+
+  firstConversationId = await startConversation(page, "Alpha conversation");
+  await callCanvasTool(host, firstConversationId, "show", { title: "Alpha diagram", html: "<h1 id='page'>Alpha view</h1>" });
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+
+  secondConversationId = await startConversation(page, "Beta conversation");
+  await callCanvasTool(host, secondConversationId, "show", { title: "Beta diagram", html: "<h1 id='page'>Beta view</h1>" });
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Beta view");
+
+  // Switch back to Alpha before popping out.
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+
+  const opened = page.context().waitForEvent("page");
+  await page.locator(".canvas-panel:visible .canvas-popout").click();
+  const canvasWindow = await opened;
+  await canvasWindow.waitForLoadState();
+
+  await test.step("the canvas window shows only the canvas for the active conversation, and the main window hides its docked canvas", async () => {
+    await expect(canvasWindow).toHaveURL(`${host.origin}/#/canvas`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+    await expect(canvasWindow).toHaveTitle(/^Mirador: Canvas — /);
+    await expect(canvasWindow.locator(".chat-column, .sidebar")).toHaveCount(0);
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+  });
+
+  await test.step("switching conversations in Mirador updates the separate canvas window automatically", async () => {
+    await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Beta view");
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+
+    // Switching back to Alpha works cleanly too.
+    await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+  });
+
+  await test.step("new pages and questions arrive live in the separate window without unhiding the docked pane", async () => {
+    await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Beta view");
+
+    const askPromise = callCanvasTool(host, secondConversationId, "ask", {
+      question: "Pick one option",
+      options: [{ label: "Ship it" }, { label: "Wait" }],
+    });
+    await expect(canvasWindow.locator(".canvas-panel:visible")).toContainText("Pick one option");
+    await expect(canvasWindow.frameLocator(".canvas-panel:visible .ask iframe").locator("#page")).toHaveText("Beta view");
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+
+    const shipIt = canvasWindow.locator(".canvas-panel:visible .ask").getByRole("radio", { name: "Ship it", exact: true });
+    await expect(async () => {
+      await shipIt.check();
+      await expect(shipIt).toBeChecked();
+    }).toPass();
+    await canvasWindow.locator(".canvas-panel:visible .ask").getByRole("button", { name: "Submit" }).click();
+    expect(await askPromise).toContain("Ship it");
+
+    await callCanvasTool(host, secondConversationId, "show", { title: "Beta shipped", html: "<h1 id='page'>Beta shipped</h1>" });
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Beta shipped");
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+  });
+
+  await test.step("clicking Move back in the canvas window closes it and restores the docked canvas", async () => {
+    const closed = canvasWindow.waitForEvent("close");
+    await canvasWindow.locator(".canvas-panel:visible .canvas-dock").click();
+    await closed;
+    await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+    await expect(dockedShowView(page).locator("#page")).toHaveText("Beta shipped");
+  });
+});
+
+test("closing the canvas window or toggling canvas from the main window docks it back, and palette actions switch state", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+
+  const opened = page.context().waitForEvent("page");
+  await chooseInPalette(page, "Move canvas to its own window");
+  const canvasWindow = await opened;
+  await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+  await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+
+  await test.step("closing the canvas window directly docks the canvas back", async () => {
+    await canvasWindow.close();
+    await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+    await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  });
+
+  await test.step("popping out again and clicking the Canvas toggle in Mirador docks it back and closes the window", async () => {
+    const reopened = page.context().waitForEvent("page");
+    await page.locator(".canvas-panel:visible .canvas-popout").click();
+    const secondWindow = await reopened;
+    await expect(windowShowView(secondWindow).locator("#page")).toHaveText("Alpha view");
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+
+    const closed = secondWindow.waitForEvent("close");
+    await page.locator(".chat-header:visible .toggle-canvas").click();
+    await closed;
+    await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+  });
+});
+
+/** Stands in for the desktop app's bridge: hands over the nonce and keeps what the page sent it. */
+async function asInDesktopApp(page: Page) {
+  await page.addInitScript(() => {
+    const sent: DesktopMenuMessage[] = [];
+    Object.assign(window, { sentToDesktopApp: sent });
+    window.__electrobunSendToHost = (message) => {
+      sent.push(message);
+      if (message.type === "desktop-nonce-request") setTimeout(() => window.dispatchEvent(new CustomEvent("mirador:desktop-nonce", { detail: "nonce-1" })));
+    };
+  });
+  return (type: DesktopMenuMessage["type"]) =>
+    page.evaluate((type) => (window as unknown as { sentToDesktopApp: DesktopMenuMessage[] }).sentToDesktopApp.filter((message) => message.type === type), type);
+}
+
+test("inside the desktop app, the app opens, syncs, titles, and closes the separate canvas window", async ({ page }) => {
+  const sentByMain = await asInDesktopApp(page);
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+
+  const pagesBefore = page.context().pages().length;
+  await page.locator(".canvas-panel:visible .canvas-popout").click();
+  await expect.poll(() => sentByMain("desktop-open-canvas-window")).toEqual([{ type: "desktop-open-canvas-window", nonce: "nonce-1" }]);
+  expect(page.context().pages()).toHaveLength(pagesBefore);
+
+  // Desktop app reports the canvas window opened -> main window hides docked pane and sends active target.
+  await page.evaluate(
+    (eventName) => window.dispatchEvent(new CustomEvent(eventName, { detail: { open: true } })),
+    DESKTOP_CANVAS_WINDOW_EVENT,
+  );
+  await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+  await expect.poll(() => sentByMain("desktop-canvas-sync")).toContainEqual({
+    type: "desktop-canvas-sync",
+    nonce: "nonce-1",
+    message: { kind: "active", target: { conversationId: firstConversationId, sideChatId: null, roomId: null } },
+  });
+
+  // Open the standalone canvas window page as the desktop app would.
+  const canvasWindow = await page.context().newPage();
+  const sentByCanvas = await asInDesktopApp(canvasWindow);
+  await canvasWindow.goto(`${host.origin}/#/canvas`);
+  await expect.poll(() => sentByCanvas("desktop-canvas-sync")).toContainEqual({
+    type: "desktop-canvas-sync",
+    nonce: "nonce-1",
+    message: { kind: "hello" },
+  });
+
+  // Relay active conversation to canvas window.
+  await canvasWindow.evaluate(
+    ({ eventName, conversationId }) =>
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { kind: "active", target: { conversationId, sideChatId: null, roomId: null } } })),
+    { eventName: DESKTOP_CANVAS_SYNC_EVENT, conversationId: firstConversationId },
+  );
+  await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+  await expect.poll(() => sentByCanvas("desktop-window-title")).toContainEqual({
+    type: "desktop-window-title",
+    nonce: "nonce-1",
+    title: expect.stringMatching(/^Mirador: Canvas — /),
+  });
+
+  // Clicking Move back tells the desktop app to close the canvas window.
+  await canvasWindow.locator(".canvas-panel:visible .canvas-dock").click();
+  await expect.poll(() => sentByCanvas("desktop-close-canvas-window")).toEqual([{ type: "desktop-close-canvas-window", nonce: "nonce-1" }]);
+  await canvasWindow.close();
+
+  // Desktop app notifies main window that the canvas window closed -> docked pane returns.
+  await page.evaluate(
+    (eventName) => window.dispatchEvent(new CustomEvent(eventName, { detail: { open: false } })),
+    DESKTOP_CANVAS_WINDOW_EVENT,
+  );
+  await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+});

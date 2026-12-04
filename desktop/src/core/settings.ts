@@ -13,6 +13,8 @@ export interface DesktopSettings {
   language: Language;
   /** Spell checking as the page last told the app, applied at startup before any page speaks. */
   spellCheck: DesktopSpellCheck;
+  /** Whether the canvas was popped out into its own window, so the app reopens it on its saved monitor next time. */
+  canvasWindowOpen: boolean;
 }
 
 /** Where a build finds the host. */
@@ -32,6 +34,7 @@ export const defaultSettings = <Build extends BuildDefaults>(build: Build) => ({
   openAtLogin: true,
   language: "en" as Language,
   spellCheck: { enabled: true, languages: [] } as DesktopSpellCheck,
+  canvasWindowOpen: false,
 });
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
@@ -60,6 +63,7 @@ export function parseSettings(text: string, defaults: StoredSettings): StoredSet
     openAtLogin: typeof stored.openAtLogin === "boolean" ? stored.openAtLogin : defaults.openAtLogin,
     language: isLanguage(stored.language) ? stored.language : defaults.language,
     spellCheck: parseSpellCheck(stored.spellCheck, defaults.spellCheck),
+    canvasWindowOpen: typeof stored.canvasWindowOpen === "boolean" ? stored.canvasWindowOpen : defaults.canvasWindowOpen,
   };
 }
 

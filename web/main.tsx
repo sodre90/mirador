@@ -1,6 +1,9 @@
 import { createRoot } from "react-dom/client";
+import { isCanvasWindowRoute } from "../shared/canvas-window.ts";
 import { itemWindowRouteOf, pluginWindowRouteOf } from "../shared/item-window.ts";
 import { App } from "./App.tsx";
+import { CanvasWindow } from "./CanvasWindow.tsx";
+import { listenForDesktopCanvasWindow } from "./canvas-window-sync.ts";
 import { askDesktopAppForNonce, giveLanguageToDesktopApp } from "./desktop-bridge.ts";
 import { giveSpellCheckToDesktopApp } from "./spell-check.ts";
 import { closeWhatHasFocusOnCommandW } from "./desktop-close.ts";
@@ -38,12 +41,14 @@ applyWaitingStyle(storedWaitingStyle());
 applyWorkspaceColorStyle();
 applyTextCursor();
 askDesktopAppForNonce();
+listenForDesktopCanvasWindow();
 giveThemeToDesktopApp();
 giveLanguageToDesktopApp();
 giveSpellCheckToDesktopApp();
 openOutsideLinksInTheBrowser();
 closeWhatHasFocusOnCommandW();
 function Page() {
+  if (isCanvasWindowRoute(location.hash)) return <CanvasWindow />;
   const itemWindowRoute = itemWindowRouteOf(location.hash);
   if (itemWindowRoute) return <ItemWindow route={itemWindowRoute} />;
   const pluginWithWindow = pluginWindowRouteOf(location.hash);

@@ -327,7 +327,9 @@ export type AppAction =
   | { type: "close-overlay" }
   | { type: "dismiss-notice"; id: number }
   | { type: "dismiss-file-to-open" }
+  | { type: "show-file"; canvasId: string; file: ShownFile }
   | { type: "close-shown-file"; canvasId: string }
+  | { type: "clear-selection" }
   | { type: "dismiss-worktree-to-delete" }
   | { type: "dismiss-workspace-to-delete" }
   | { type: "delete-together"; deleting: DeleteTogetherRequest }
@@ -1164,8 +1166,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return { ...state, notices: state.notices.filter(({ id }) => id !== action.id) };
     case "dismiss-file-to-open":
       return { ...state, fileToOpen: null };
+    case "show-file":
+      return { ...state, shownFiles: { ...state.shownFiles, [action.canvasId]: action.file }, fileJustShown: { canvasId: action.canvasId } };
     case "close-shown-file":
       return { ...state, shownFiles: withoutShownFile(state, action.canvasId) };
+    case "clear-selection":
+      return { ...leavingRoom(state), ...NOTHING_ELSEWHERE, selectedConversationId: null };
     case "dismiss-worktree-to-delete":
       return { ...state, worktreeToDelete: null };
     case "dismiss-workspace-to-delete":

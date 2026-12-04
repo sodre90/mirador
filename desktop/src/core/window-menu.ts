@@ -1,4 +1,7 @@
+import { isCanvasWindowSyncMessage, type CanvasWindowSyncMessage } from "../../../shared/canvas-window.ts";
 import {
+  DESKTOP_CANVAS_SYNC_EVENT,
+  DESKTOP_CANVAS_WINDOW_EVENT,
   DESKTOP_CLOSE_EVENT,
   DESKTOP_MENU_EVENT,
   DESKTOP_NONCE_EVENT,
@@ -47,6 +50,12 @@ export const closeWhatHasFocusScript = `window.dispatchEvent(new CustomEvent(${J
 
 export const showSettingsScript = `window.dispatchEvent(new CustomEvent(${JSON.stringify(DESKTOP_SETTINGS_EVENT)}))`;
 
+export const canvasWindowStateScript = (open: boolean) =>
+  `window.dispatchEvent(new CustomEvent(${JSON.stringify(DESKTOP_CANVAS_WINDOW_EVENT)}, { detail: ${JSON.stringify({ open })} }))`;
+
+export const canvasSyncScript = (message: CanvasWindowSyncMessage) =>
+  `window.dispatchEvent(new CustomEvent(${JSON.stringify(DESKTOP_CANVAS_SYNC_EVENT)}, { detail: ${JSON.stringify(message)} }))`;
+
 /** Where the window shows the tray's menu (Linux) the page runs any of its actions; elsewhere only those of its update banner. */
 export const pageMayRun = (action: TrayAction, menuInWindow: boolean) => menuInWindow || action === "install-update" || action === "check-for-update";
 
@@ -63,6 +72,9 @@ export type PageRequest =
   | { type: "spell-check"; spellCheck: DesktopSpellCheck }
   | { type: "open-item-window"; route: ItemWindowRoute; title: string }
   | { type: "open-plugin-window"; plugin: string }
+  | { type: "open-canvas-window" }
+  | { type: "close-canvas-window" }
+  | { type: "canvas-sync"; message: CanvasWindowSyncMessage }
   | { type: "window-title"; title: string };
 
 /**
@@ -88,6 +100,9 @@ export function pageRequest(detail: unknown, nonce: string): PageRequest | null 
     return { type: "open-item-window", route: { conversationId: message.conversationId, itemId: message.itemId }, title: message.title };
   }
   if (message.type === "desktop-open-plugin-window" && isPluginName(message.plugin)) return { type: "open-plugin-window", plugin: message.plugin };
+  if (message.type === "desktop-open-canvas-window") return { type: "open-canvas-window" };
+  if (message.type === "desktop-close-canvas-window") return { type: "close-canvas-window" };
+  if (message.type === "desktop-canvas-sync" && isCanvasWindowSyncMessage(message.message)) return { type: "canvas-sync", message: message.message };
   if (message.type === "desktop-window-title" && typeof message.title === "string") return { type: "window-title", title: message.title };
   const url = message.type === "desktop-open-link" ? webUrl(message.url) : null;
   const leadsHereFromAfar = url !== null && message.askedBySomeoneElsesMachine === true && namesThisComputer(new URL(url).hostname);

@@ -55,6 +55,8 @@ export const canvas: Messages["canvas"] = {
     more: "Továbbiak",
     moreMenu: "A vászonsáv további gombjai",
     hide: "Elrejtés",
+    dock: "Visszahelyezés",
+    moveToWindow: "Vászon áthelyezése külön ablakba",
     openInWindow: "Megnyitás külön ablakban",
     emptyFirst: "Ha az ágens mutat valamit, vagy választást kér tőled, itt jelenik meg.",
     empty: "Most nincs semmi a vásznon. A korábbi rajzok és kérdések az Előzményekben vannak.",
@@ -62,6 +64,9 @@ export const canvas: Messages["canvas"] = {
   itemWindow: {
     loading: "Betöltés…",
     gone: "Ez az elem már nincs a vásznon: elvetették, vagy törölték a beszélgetését.",
+  },
+  canvasWindow: {
+    empty: "Válassz egy beszélgetést a Miradorban, hogy itt lásd a vásznát.",
   },
   pluginWindow: {
     missing: (plugin) => `Nincs telepítve ${plugin} nevű bővítmény saját ablakkal.`,

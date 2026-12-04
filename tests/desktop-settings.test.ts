@@ -28,14 +28,41 @@ describe("desktop settings", () => {
   });
 
   test("default to hosting from the repo with the build's bun, in the foreground, opening at login, in English", () => {
-    expect(defaultSettings(build)).toEqual({ hostDirectory: "/repo", bun: "/bin/bun", hostRunsInBackground: false, openAtLogin: true, language: "en", spellCheck: { enabled: true, languages: [] } });
+    expect(defaultSettings(build)).toEqual({
+      hostDirectory: "/repo",
+      bun: "/bin/bun",
+      hostRunsInBackground: false,
+      openAtLogin: true,
+      language: "en",
+      spellCheck: { enabled: true, languages: [] },
+      canvasWindowOpen: false,
+    });
   });
 
   test("keep valid stored values and fall back per field for the rest", () => {
     const defaults = defaultSettings(build);
-    const stored = JSON.stringify({ hostDirectory: "/elsewhere", bun: "", hostRunsInBackground: "yes", openAtLogin: false, language: "hu", spellCheck: { enabled: true, languages: [] } });
-    expect(parseSettings(stored, defaults)).toEqual({ hostDirectory: "/elsewhere", bun: "/bin/bun", hostRunsInBackground: false, openAtLogin: false, language: "hu", spellCheck: { enabled: true, languages: [] } });
-    expect(parseSettings(JSON.stringify({ language: "klingon" }), defaults).language).toBe("en");
+    const stored = JSON.stringify({
+      hostDirectory: "/elsewhere",
+      bun: "",
+      hostRunsInBackground: "yes",
+      openAtLogin: false,
+      language: "hu",
+      spellCheck: { enabled: true, languages: [] },
+      canvasWindowOpen: true,
+    });
+    expect(parseSettings(stored, defaults)).toEqual({
+      hostDirectory: "/elsewhere",
+      bun: "/bin/bun",
+      hostRunsInBackground: false,
+      openAtLogin: false,
+      language: "hu",
+      spellCheck: { enabled: true, languages: [] },
+      canvasWindowOpen: true,
+    });
+    expect(parseSettings(JSON.stringify({ language: "klingon", canvasWindowOpen: "yes" }), defaults)).toMatchObject({
+      language: "en",
+      canvasWindowOpen: false,
+    });
   });
 
   test("keep stored spell checking and fall back per field for the rest", () => {

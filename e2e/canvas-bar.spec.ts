@@ -66,6 +66,7 @@ test("the canvas bar holds what the canvas shows as tabs and what is done with a
       "Checklist 0/1",
       "Point and ask",
       "More",
+      "Move canvas to its own window",
       "Fullscreen canvas",
       "Hide",
     ]);
@@ -79,6 +80,7 @@ test("the canvas bar holds what the canvas shows as tabs and what is done with a
       "Download",
       "Save to project…",
       "Save image to project…",
+      "Share page…",
       "Clear the canvas",
     ]);
     await page.keyboard.press("Escape");
@@ -132,8 +134,10 @@ test("the canvas bar holds what the canvas shows as tabs and what is done with a
       "Download",
       "Save to project…",
       "Save image to project…",
+      "Share page…",
       "Older",
       "Newer",
+      "Move canvas to its own window",
       "Clear the canvas",
     ]);
     await page.keyboard.press("Escape");

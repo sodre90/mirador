@@ -281,6 +281,8 @@ export const hints: Messages["hints"] = {
   paneFullscreen: "Hace que este panel llene el espacio de trabajo. Hacer doble clic en la barra hace lo mismo.",
   paneExitFullscreen: "Vuelve a los otros paneles. Esc hace lo mismo, salvo en una terminal, que se queda con Esc para sí misma.",
   canvasHide: "Oculta el lienzo. Los dibujos y las preguntas siguen llegando y se quedan en el Historial; vuelve a mostrarlo desde el encabezado de la conversación o la paleta.",
+  canvasMoveToWindow: "Mueve el lienzo a una ventana propia, por ejemplo en otro monitor. Sigue la conversación que elijas en Mirador.",
+  canvasDock: "Devuelve el lienzo a la ventana principal de Mirador.",
   settings:
     "El tema, las marcas de tiempo, el diseño con el que empiezan las conversaciones nuevas, las notificaciones del sistema y, en macOS, si corrige tu ortografía o predice palabras mientras escribes.",
   queue:

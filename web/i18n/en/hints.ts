@@ -258,6 +258,8 @@ export const hints = {
   paneFullscreen: "Fill the workspace with this pane. Double-clicking the bar does the same.",
   paneExitFullscreen: "Back to the other panes. Esc does the same, except in a terminal, which keeps Esc for itself.",
   canvasHide: "Hide the canvas. Drawings and questions still arrive and stay in History; show it again from the conversation header or the palette.",
+  canvasMoveToWindow: "Moves the canvas into a window of its own, for example on another monitor. It follows whichever conversation you select in Mirador.",
+  canvasDock: "Moves the canvas back into Mirador's main window.",
   settings: "The theme, timestamps, the layout new conversations start with, system notifications, and on macOS whether it corrects your spelling or predicts words as you type.",
   queue:
     "Messages you send while the agent works wait here.\n\nWith Claude Code, pi and Codex, a message tagged \"joins the turn\" waits here only while the agent runs tools: it goes into the running turn as soon as they finish, so the agent reads it before its next step. One tagged \"after the turn\" waits until the turn ends, then goes out as your next message. Enter and ⌥Enter (Alt+Enter) send one way each; Settings picks which. opencode can't take messages into a running turn, so with it they all wait.\n\nMessages that wait go out one at a time, each when the turn before it ends, also after you press Stop. Drag a message by its ⋮⋮ to change the order they go out in. Edit moves a message back into the message box; ↑ in an empty box does the same for the last one. The queue is kept by the host, so it survives a page reload and a host restart.",

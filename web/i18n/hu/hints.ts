@@ -271,6 +271,8 @@ export const hints: Messages["hints"] = {
   paneFullscreen: "Ez a panel töltse ki a munkaterületet. A sávra duplán kattintva ugyanez történik.",
   paneExitFullscreen: "Vissza a többi panelhez. Az Esc ugyanezt teszi, kivéve terminálban, amely megtartja magának az Esc-et.",
   canvasHide: "A vászon elrejtése. A rajzok és kérdések továbbra is megérkeznek, és az Előzményekben maradnak; a beszélgetés fejlécéből vagy a palettáról jelenítheted meg újra.",
+  canvasMoveToWindow: "Áthelyezi a vásznat egy külön ablakba, például egy másik monitorra. Mindig azt a beszélgetést követi, amelyiket a Miradorban kiválasztasz.",
+  canvasDock: "Visszahelyezi a vásznat a Mirador főablakába.",
   settings:
     "A téma, az időbélyegek, az új beszélgetések kezdő elrendezése, a rendszerértesítések, macOS-en pedig az, hogy javítsa-e a helyesírásodat, vagy javasoljon-e szavakat gépelés közben.",
   queue:

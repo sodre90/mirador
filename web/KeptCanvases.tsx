@@ -52,7 +52,10 @@ export function KeptCanvases({
   sharesPagesOf,
   dispatch,
   onCloseFile,
+  onSharePage,
   onHide,
+  onPopOut,
+  onDock,
 }: {
   kept: OpenConversation[];
   shownId: string | null;
@@ -69,7 +72,10 @@ export function KeptCanvases({
   sharesPagesOf: (conversationId: string) => boolean;
   dispatch: Dispatch<AppAction>;
   onCloseFile: (canvasId: string) => void;
-  onHide: () => void;
+  onSharePage?: (conversationId: string, itemId: string) => void;
+  onHide?: () => void;
+  onPopOut?: () => void;
+  onDock?: () => void;
 }) {
   const shownOnce = useShownOnce(shownId);
   const editsInCanvas = useEditsInCanvas();
@@ -92,7 +98,10 @@ export function KeptCanvases({
         sharedPages={sharedPages}
         dispatch={dispatch}
         onCloseFile={onCloseFile}
+        onSharePage={onSharePage}
         onHide={onHide}
+        onPopOut={onPopOut}
+        onDock={onDock}
       />
     ));
 }
@@ -112,7 +121,10 @@ const KeptCanvas = memo(function KeptCanvas({
   sharedPages,
   dispatch,
   onCloseFile,
+  onSharePage,
   onHide,
+  onPopOut,
+  onDock,
 }: {
   open: OpenConversation;
   shown: boolean;
@@ -128,7 +140,10 @@ const KeptCanvas = memo(function KeptCanvas({
   sharedPages: ReadonlyMap<string, ShareCounts>;
   dispatch: Dispatch<AppAction>;
   onCloseFile: (canvasId: string) => void;
-  onHide: () => void;
+  onSharePage?: (conversationId: string, itemId: string) => void;
+  onHide?: () => void;
+  onPopOut?: () => void;
+  onDock?: () => void;
 }) {
   const plan = useMemo(() => latestPlan(open.events), [open.events]);
   const edits = useMemo(() => (editsInCanvas ? editRequestsIn(open.events) : []), [open.events, editsInCanvas]);
@@ -164,8 +179,10 @@ const KeptCanvas = memo(function KeptCanvas({
           shownFile={shownFile}
           onCloseFile={onCloseFile}
           onHide={onHide}
+          onPopOut={onPopOut}
+          onDock={onDock}
           sharedPages={sharedPages}
-          onSharePage={sharesPages ? (itemId) => openPageShareDialog(open.conversationId, itemId, dispatch) : undefined}
+          onSharePage={sharesPages ? (itemId) => (onSharePage ? onSharePage(open.conversationId, itemId) : openPageShareDialog(open.conversationId, itemId, dispatch)) : undefined}
         />
       </CanvasShown.Provider>
     </div>

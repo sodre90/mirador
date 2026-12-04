@@ -4,6 +4,8 @@ import { LANGUAGES } from "../shared/i18n/languages.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
 import { desktopWords } from "../desktop/src/core/desktop-words.ts";
 import {
+  canvasSyncScript,
+  canvasWindowStateScript,
   closeWhatHasFocusScript,
   conversationRoute,
   desktopUpdate,
@@ -119,6 +121,22 @@ describe("menu in the window", () => {
     expect(pageRequest({ type: "desktop-open-plugin-window", nonce: "n-1", plugin: "mirador-pet" }, "n-1")).toEqual({ type: "open-plugin-window", plugin: "mirador-pet" });
     expect(pageRequest({ type: "desktop-open-plugin-window", nonce: "guess", plugin: "mirador-pet" }, "n-1")).toBeNull();
     for (const plugin of ["../etc", "Pet", "", 7]) expect(pageRequest({ type: "desktop-open-plugin-window", nonce: "n-1", plugin }, "n-1")).toBeNull();
+  });
+
+  test("opens, closes and syncs the separate canvas window only when asked with the nonce", () => {
+    expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1" }, "n-1")).toEqual({ type: "open-canvas-window" });
+    expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "guess" }, "n-1")).toBeNull();
+    expect(pageRequest({ type: "desktop-close-canvas-window", nonce: "n-1" }, "n-1")).toEqual({ type: "close-canvas-window" });
+    expect(pageRequest({ type: "desktop-close-canvas-window" }, "n-1")).toBeNull();
+
+    const sync = { kind: "active", target: { conversationId: "c-1", sideChatId: null, roomId: null } } as const;
+    expect(pageRequest({ type: "desktop-canvas-sync", nonce: "n-1", message: sync }, "n-1")).toEqual({ type: "canvas-sync", message: sync });
+    expect(pageRequest({ type: "desktop-canvas-sync", nonce: "guess", message: sync }, "n-1")).toBeNull();
+    expect(pageRequest({ type: "desktop-canvas-sync", nonce: "n-1", message: { kind: "unknown" } }, "n-1")).toBeNull();
+    expect(canvasWindowStateScript(true)).toBe('window.dispatchEvent(new CustomEvent("mirador:desktop-canvas-window", { detail: {"open":true} }))');
+    expect(canvasSyncScript(sync)).toBe(
+      'window.dispatchEvent(new CustomEvent("mirador:desktop-canvas-sync", { detail: {"kind":"active","target":{"conversationId":"c-1","sideChatId":null,"roomId":null}} }))',
+    );
   });
 
   test("opens a link only when the request carries the nonce and the link is a web address", () => {

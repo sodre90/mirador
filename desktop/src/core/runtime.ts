@@ -57,6 +57,7 @@ export interface DataPaths {
   /** Written before the app hands over to the updater, and cleared by the next start: that start is running new files. */
   pendingUpdate: string;
   windowFrame: string;
+  canvasWindowFrame: string;
   /** Single-instance socket on Linux and Windows, which also receives incoming mirador:// URLs. */
   desktopSocket: string;
   /** Helper run by the OS URL handler on Linux and Windows, since Electrobun's launcher drops CLI arguments. */
@@ -76,6 +77,7 @@ export const dataPaths = (dataDir: string, port = DEFAULT_PORT): DataPaths => ({
   browserToken: join(dataDir, "browser-token"),
   pendingUpdate: join(dataDir, "desktop-update-pending"),
   windowFrame: join(dataDir, "desktop-window.json"),
+  canvasWindowFrame: join(dataDir, "desktop-canvas-window.json"),
   desktopSocket: join(dataDir, `desktop-${port}.sock`),
   urlHandlerScript: join(dataDir, "desktop-open-url.mjs"),
   urlHandlerVbs: join(dataDir, "desktop-open-url.vbs"),

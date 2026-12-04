@@ -2,6 +2,7 @@ import { OpensIn } from "./opens-in.ts";
 import { useMouseSteps } from "./mouse-steps.ts";
 import { EMPTY_TRAIL, stepped, visited } from "./visit-trail.ts";
 import { Activity, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type Dispatch, type ReactNode } from "react";
+import type { ActiveCanvasTarget } from "../shared/canvas-window.ts";
 import { DESKTOP_SETTINGS_EVENT, SETTINGS_ROUTE } from "../shared/desktop-menu.ts";
 import { inviteInRoute, isHidden, machinesSeen } from "../shared/machines.ts";
 import { harnessRewinds, workingCopyIdOf, worksForARoom, type Conversation, type Machine, type ShowItem, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
@@ -12,7 +13,19 @@ import { isMuted } from "../shared/room-reading.ts";
 import { peopleReadingInBrowsers, roomOpenApps } from "../shared/rooms.ts";
 import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openPageShareDialog, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
 import { bringsHiddenCanvasBack, latestCanvasNews, newerNews, type CanvasNews } from "./canvas-news.ts";
+import {
+  clearOpenedBrowserPopup,
+  closeCanvasWindow,
+  focusCanvasWindow,
+  isDesktopCanvasWindowOpen,
+  isOpenedBrowserPopupClosed,
+  onCanvasSync,
+  onDesktopCanvasWindowState,
+  openCanvasWindow,
+  sendCanvasSync,
+} from "./canvas-window-sync.ts";
 import { ChatPanel } from "./Chat.tsx";
+import { inDesktopApp } from "./desktop-bridge.ts";
 import { ConversationWithSide, NewSideChat, SelectionActions, SideChatCanvasSwitch, SideChatColumn, timelineSelection } from "./SideChat.tsx";
 import { useSideChatCanvas } from "./side-chat-canvas.ts";
 import { askInSideChat, closeSideChat, forgetSideChatsOfDeleted, newSideChatMayChangeFiles, selectingBeside, toggleSideChat, useSideChatsShown, type SideChatShown } from "./side-chats.ts";
@@ -177,6 +190,10 @@ interface PaneToggle {
 interface PanesInPalette {
   sidebar: PaneToggle;
   canvas: PaneToggle;
+  canvasPoppedOut: boolean;
+  popOutCanvas?: () => void;
+  dockCanvas: () => void;
+  focusCanvasWindow: () => void;
   terminal: PaneToggle;
   /** Shows the terminal pane where it is hidden, then has it open a tab, split or take the keys. */
   askTerminals: (request: TerminalPaneRequest) => void;
@@ -330,7 +347,7 @@ function paletteEntries(
             kind: "action" as const,
             run: () => openReminderPicker(openConversation.id, dispatch),
           },
-          { id: "toggle-canvas", label: canvas.visible ? t.chat.header.hideCanvas : t.chat.header.showCanvas, kind: "action", run: canvas.toggle },
+          ...(panes.canvasPoppedOut ? [] : [{ id: "toggle-canvas", label: canvas.visible ? t.chat.header.hideCanvas : t.chat.header.showCanvas, kind: "action" as const, run: canvas.toggle }]),
           ...terminalActions,
           ...fullscreenActions,
           ...swapActions,
@@ -338,6 +355,14 @@ function paletteEntries(
           ...rewindable,
           ...undoable,
         ]
+      : [];
+  const canvasWindowActions: PaletteEntry[] = panes.canvasPoppedOut
+    ? [
+        { id: "dock-canvas", label: words.dockCanvas, kind: "action", run: panes.dockCanvas },
+        { id: "focus-canvas-window", label: words.focusCanvasWindow, kind: "action", run: panes.focusCanvasWindow },
+      ]
+    : panes.popOutCanvas
+      ? [{ id: "pop-out-canvas", label: words.popOutCanvas, kind: "action", run: panes.popOutCanvas }]
       : [];
   const machineActions = state.machines.map(
     (machine): PaletteEntry => ({ id: `machine-${machine.id}`, label: words.openMachine(machine.name), detail: reachedAt(machine), kind: "action", run: () => showMachine(machine) }),
@@ -369,6 +394,7 @@ function paletteEntries(
     ...groupActions,
     { id: "toggle-sidebar", label: panes.sidebar.visible ? t.shell.sidebar.hideSidebar : t.shell.sidebar.showSidebar, kind: "action", run: panes.sidebar.toggle },
     ...openConversationActions,
+    ...canvasWindowActions,
     ...machineActions,
     ...pluginWindowActions,
     { id: "search", label: words.searchAll, detail: words.everyConversation, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "search" } }) },
@@ -416,10 +442,10 @@ function useShowCanvasForNews(news: CanvasNews | undefined, layout: PaneLayout, 
 }
 
 /** Moving a drawn conversation within the page would lose its scroll position, so they keep one order whichever is selected. */
-const inFixedOrder = (kept: OpenConversation[]) => kept.toSorted((a, b) => a.conversationId.localeCompare(b.conversationId));
+export const inFixedOrder = (kept: OpenConversation[]) => kept.toSorted((a, b) => a.conversationId.localeCompare(b.conversationId));
 
 /** The kept conversations and the side chats beside them; a side chat just opened as a conversation is in both for a moment. */
-const withSideChats = ({ kept, sideChats }: AppState) => [...kept, ...sideChats.filter(({ conversationId }) => !kept.some((each) => each.conversationId === conversationId))];
+export const withSideChats = ({ kept, sideChats }: AppState) => [...kept, ...sideChats.filter(({ conversationId }) => !kept.some((each) => each.conversationId === conversationId))];
 
 /** A page an agent showed in a conversation the page holds open. */
 const pageShown = (open: OpenConversation[], conversationId: string, itemId: string) =>
@@ -432,7 +458,7 @@ const RedrawnOnlyWhenShown = memo(
 );
 
 /** Subscribes to the room the page shows, once the host lists it, and to it again after a reconnect. */
-function useRoomSubscribed(status: ConnectionStatus, roomId: string | null) {
+export function useRoomSubscribed(status: ConnectionStatus, roomId: string | null) {
   useEffect(() => {
     if (status !== "open" || roomId === null) return;
     connection.send({ type: "room.subscribe", roomId });
@@ -441,7 +467,7 @@ function useRoomSubscribed(status: ConnectionStatus, roomId: string | null) {
 }
 
 /** Subscribes to each conversation the page starts keeping, and to all of them again after a reconnect; unsubscribes from those it lets go. */
-function useKeptConversationsSubscribed(status: ConnectionStatus, kept: OpenConversation[]) {
+export function useKeptConversationsSubscribed(status: ConnectionStatus, kept: OpenConversation[]) {
   const subscribed = useRef(new Set<string>());
   const keptIds = kept.map(({ conversationId }) => conversationId);
   useEffect(() => {
@@ -525,7 +551,8 @@ export function App() {
     changeLayout((current) => ({ ...current, hidden: { ...current.hidden, [pane]: hidden(current.hidden[pane]) } }));
   const canvasVisible = !layout.hidden.canvas;
   const terminalVisible = !layout.hidden.terminals;
-  const canvasInView = inView(layout, "canvas");
+  const [canvasPoppedOut, setCanvasPoppedOut] = useState(() => (inDesktopApp() ? isDesktopCanvasWindowOpen() : false));
+  const canvasInView = !canvasPoppedOut && inView(layout, "canvas");
   const terminalInView = inView(layout, "terminals");
   const open = selectedOpen(state);
   const sideChatsShown = useSideChatsShown();
@@ -534,6 +561,17 @@ export function App() {
     return side && "sideChatId" in side ? side.sideChatId : null;
   };
   const sideChatIdBesideSelected = state.selectedConversationId ? sideChatIdBeside(state.selectedConversationId) : null;
+  const activeCanvasTarget: ActiveCanvasTarget = shownMachine || seesOnlyTheirRooms(state)
+    ? { conversationId: null, sideChatId: null, roomId: null }
+    : {
+        conversationId: state.selectedConversationId,
+        sideChatId: sideChatIdBesideSelected,
+        roomId: state.selectedConversationId ? null : state.selectedRoomId,
+      };
+  const latestActiveCanvasTarget = useRef(activeCanvasTarget);
+  latestActiveCanvasTarget.current = activeCanvasTarget;
+  const latestCanvasPoppedOut = useRef(canvasPoppedOut);
+  latestCanvasPoppedOut.current = canvasPoppedOut;
   const openSideChat = state.sideChats.find(({ conversationId }) => conversationId === sideChatIdBesideSelected) ?? null;
   const sideChatCanvas = useSideChatCanvas(open, openSideChat, state.openApps, openSideChat !== null && state.shownFiles[openSideChat.conversationId] !== undefined);
   const canvasInFrontId = sideChatCanvas?.inFront ? sideChatIdBesideSelected : state.selectedConversationId;
@@ -548,6 +586,10 @@ export function App() {
         : undefined;
   const [roomItemToShow, setRoomItemToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const openOnRoomCanvas = (roomId: string, itemId: string) => {
+    if (latestCanvasPoppedOut.current) {
+      sendCanvasSync({ kind: "open-room-item", roomId, itemId });
+      return;
+    }
     changeLayout((current) => (inView(current, "canvas") ? current : toggledInView(current, "canvas")));
     setRoomItemToShow({ roomId, itemId });
   };
@@ -561,12 +603,93 @@ export function App() {
     changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
     setRoomMessageToShow({ roomId, messageId });
   };
+  const showDockedCanvas = () => setHidden("canvas", () => false);
+  const latestShowDockedCanvas = useRef(showDockedCanvas);
+  latestShowDockedCanvas.current = showDockedCanvas;
+  const latestShowVoteInRoom = useRef(showVoteInRoom);
+  latestShowVoteInRoom.current = showVoteInRoom;
+  const latestShowMessageInRoom = useRef(showMessageInRoom);
+  latestShowMessageInRoom.current = showMessageInRoom;
+  const popOutCanvas = useCallback(() => {
+    if (!canOpenItemWindows()) return;
+    if (openCanvasWindow() && !inDesktopApp()) setCanvasPoppedOut(true);
+  }, []);
+  const dockCanvas = useCallback(() => {
+    setCanvasPoppedOut(false);
+    closeCanvasWindow(true);
+    latestShowDockedCanvas.current();
+  }, []);
+  useEffect(() => {
+    if (!inDesktopApp()) return;
+    setCanvasPoppedOut(isDesktopCanvasWindowOpen());
+    return onDesktopCanvasWindowState((isOpen) => {
+      setCanvasPoppedOut(isOpen);
+      if (isOpen) sendCanvasSync({ kind: "active", target: latestActiveCanvasTarget.current });
+      else latestShowDockedCanvas.current();
+    });
+  }, []);
+  useEffect(() => {
+    const unsubscribe = onCanvasSync((message) => {
+      switch (message.kind) {
+        case "hello":
+          setCanvasPoppedOut(true);
+          sendCanvasSync({ kind: "active", target: latestActiveCanvasTarget.current });
+          break;
+        case "bye":
+          clearOpenedBrowserPopup();
+          setCanvasPoppedOut(false);
+          latestShowDockedCanvas.current();
+          break;
+        case "dock":
+          clearOpenedBrowserPopup();
+          setCanvasPoppedOut(false);
+          latestShowDockedCanvas.current();
+          break;
+        case "open-room-message":
+          latestShowMessageInRoom.current(message.roomId, message.messageId);
+          break;
+        case "show-in-room":
+          latestShowVoteInRoom.current(message.roomId, message.itemId);
+          break;
+        case "share-page":
+          openPageShareDialog(message.conversationId, message.itemId, dispatch);
+          break;
+        case "start-conversation": {
+          const targetWorkspace = latestState.current.workspaces.find(({ id }) => id === message.workspaceId);
+          if (targetWorkspace) startConversationIn(targetWorkspace, dispatch, message.prompt);
+          break;
+        }
+      }
+    });
+    if (!inDesktopApp()) sendCanvasSync({ kind: "ping" });
+    return unsubscribe;
+  }, [dispatch]);
+  useEffect(() => {
+    if (!canvasPoppedOut) return;
+    sendCanvasSync({ kind: "active", target: activeCanvasTarget });
+  }, [canvasPoppedOut, activeCanvasTarget.conversationId, activeCanvasTarget.sideChatId, activeCanvasTarget.roomId]);
+  useEffect(() => {
+    if (!canvasPoppedOut || inDesktopApp()) return;
+    const timer = window.setInterval(() => {
+      if (isOpenedBrowserPopupClosed()) {
+        clearOpenedBrowserPopup();
+        setCanvasPoppedOut(false);
+        latestShowDockedCanvas.current();
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [canvasPoppedOut]);
   /** The canvases a shown file took full screen, each with whose layout that is, to give back once the file is closed. */
   const fullscreenForFile = useRef(new Map<string, string | null>());
   /** A file the user opened comes in front, whatever hides or covers its canvas; where panes side by side would be too narrow to read it, it fills them. */
   useEffect(() => {
     if (!state.fileJustShown) return;
     const { canvasId } = state.fileJustShown;
+    if (latestCanvasPoppedOut.current) {
+      const file = state.shownFiles[canvasId];
+      if (file) sendCanvasSync({ kind: "show-file", canvasId, file });
+      return;
+    }
     const ofSideChat = canvasId === openSideChat?.conversationId;
     const layoutId = ofSideChat ? laidOutId : canvasId;
     const fills = window.innerWidth <= WIDEST_PHONE_LAYOUT && conversationLayouts.layoutOf(layoutId).fullscreen !== "canvas";
@@ -587,11 +710,16 @@ export function App() {
   const latestCloseFile = useRef(closeFile);
   latestCloseFile.current = closeFile;
   const closeShownFile = useCallback((canvasId: string) => latestCloseFile.current(canvasId), []);
-  const toggleCanvas = () =>
+  const toggleCanvas = () => {
+    if (canvasPoppedOut) {
+      dockCanvas();
+      return;
+    }
     changeLayout((current) => {
       const toggled = toggledInView(current, "canvas");
       return toggled.hidden.canvas && !current.hidden.canvas ? { ...toggled, canvasHiddenAfter: canvasNews?.at ?? 0 } : toggled;
     });
+  };
   const latestToggleCanvas = useRef(toggleCanvas);
   latestToggleCanvas.current = toggleCanvas;
   const hideCanvas = useCallback(() => latestToggleCanvas.current(), []);
@@ -606,7 +734,9 @@ export function App() {
   useEffect(() => {
     if (programRequest) setHidden("terminals", () => false);
   }, [programRequest]);
-  useShowCanvasForNews(canvasNews, layout, () => setHidden("canvas", () => false));
+  useShowCanvasForNews(canvasNews, layout, () => {
+    if (!latestCanvasPoppedOut.current) setHidden("canvas", () => false);
+  });
 
   const closeOverlay = useCallback(() => {
     dispatch({ type: "close-overlay" });
@@ -692,6 +822,7 @@ export function App() {
       case "focus": {
         const { pane } = command;
         if (pane === "terminals") return askTerminals({ type: "focus" });
+        if (pane === "canvas" && canvasPoppedOut) return focusCanvasWindow();
         const covered = layout.fullscreen !== null && layout.fullscreen !== (pane === "chat" ? "conversation" : pane);
         if (covered) setFullscreen(null);
         if (pane === "canvas") setHidden("canvas", () => false);
@@ -865,9 +996,10 @@ export function App() {
   const shownRoom = shownMachine || conversation ? null : (state.rooms.find((room) => room.id === state.selectedRoomId && !isShareRoom(room)) ?? null);
   const joinedRoomIsOpen = showsMachinesHere() && state.machines.some(({ id, asPerson }) => asPerson && id === state.selectedJoinedRoom?.machineId);
   const shownKnock = knocksOf(state.machines).find(({ machine, knock }) => machine.id === state.selectedKnock?.machineId && knock.roomId === state.selectedKnock.roomId);
-  const showCanvas = canvasVisible && conversation !== null && open !== null;
-  const showRoomCanvas = canvasVisible && shownRoom !== null;
+  const showCanvas = !canvasPoppedOut && canvasVisible && conversation !== null && open !== null;
+  const showRoomCanvas = !canvasPoppedOut && canvasVisible && shownRoom !== null;
   const showTerminals = terminalVisible && conversation !== null && workspace !== undefined;
+  const canPopOutCanvas = canOpenItemWindows();
   const keptCanvases = (
     <OpensIn.Provider value={state.editor.opensIn}>
       <KnownConversations.Provider value={state.conversations}>
@@ -893,6 +1025,7 @@ export function App() {
           dispatch={dispatch}
           onCloseFile={closeShownFile}
           onHide={hideCanvas}
+          onPopOut={canPopOutCanvas ? popOutCanvas : undefined}
         />
         {shownRoom && (
           <RoomCanvas
@@ -916,6 +1049,7 @@ export function App() {
             onOpenRoomMessage={(messageId) => showMessageInRoom(shownRoom.id, messageId)}
             onShowInRoom={(itemId) => showVoteInRoom(shownRoom.id, itemId)}
             onHide={hideCanvas}
+            onPopOut={canPopOutCanvas ? popOutCanvas : undefined}
           />
         )}
       </KnownConversations.Provider>
@@ -971,7 +1105,7 @@ export function App() {
           ownerId={state.ownerId}
           onManageTemplates={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
           open={opened}
-          canvasVisible={canvasInView && canvasInFrontId === sideChat.id}
+          canvasVisible={(canvasPoppedOut || canvasInView) && canvasInFrontId === sideChat.id}
           onFork={() => {}}
           reminderMorning={state.reminderMorning}
           dispatch={dispatch}
@@ -1015,7 +1149,7 @@ export function App() {
                           ownerId={state.ownerId}
                           onManageTemplates={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
                           open={kept}
-                          canvasVisible={canvasInView && canvasInFrontId === keptConversation.id}
+                          canvasVisible={(canvasPoppedOut || canvasInView) && canvasInFrontId === keptConversation.id}
                           onFork={(throughTurnSeq) => forkConversation(keptConversation, dispatch, throughTurnSeq)}
                           reminderMorning={state.reminderMorning}
                           dispatch={dispatch}
@@ -1121,7 +1255,7 @@ export function App() {
         <WorkspaceArea
           layout={layout}
           onChange={changeLayout}
-          keptOutOfSight={{ canvas: keptCanvases }}
+          keptOutOfSight={canvasPoppedOut ? {} : { canvas: keptCanvases }}
           content={{
             conversation: conversationPane,
             canvas: showCanvas || showRoomCanvas ? keptCanvases : null,
@@ -1191,6 +1325,10 @@ export function App() {
             {
               sidebar: { visible: !sidebarHidden, toggle: toggleSidebar },
               canvas: { visible: canvasInView, toggle: toggleCanvas },
+              canvasPoppedOut,
+              popOutCanvas: canPopOutCanvas ? popOutCanvas : undefined,
+              dockCanvas,
+              focusCanvasWindow,
               terminal: { visible: terminalInView, toggle: toggleTerminal },
               askTerminals,
               fullscreen: layout.fullscreen,

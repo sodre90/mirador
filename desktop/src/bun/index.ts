@@ -55,7 +55,10 @@ async function launch() {
 
   if (process.platform === "darwin") runMenuCommands({ closeWhatHasFocus: () => app?.closeWhatHasFocus(), showSettings: () => app?.showSettings() });
   Electrobun.events.on("reopen", () => void app?.openWindow());
-  Electrobun.events.on("before-quit", () => app?.stopOwnedHost());
+  Electrobun.events.on("before-quit", () => {
+    app?.markQuitting();
+    app?.stopOwnedHost();
+  });
   const initialUrl = pendingUrl;
   pendingUrl = null;
   await app.start(initialUrl);

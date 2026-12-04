@@ -281,6 +281,8 @@ export const hints: Messages["hints"] = {
   paneFullscreen: "Lass diesen Bereich den ganzen Platz einnehmen. Ein Doppelklick auf die Leiste tut dasselbe.",
   paneExitFullscreen: "Zurück zu den anderen Bereichen. Esc tut dasselbe, außer in einem Terminal, das Esc für sich behält.",
   canvasHide: "Blende den Canvas aus. Zeichnungen und Fragen kommen weiter an und bleiben im Verlauf; zeige ihn wieder über die Kopfzeile der Unterhaltung oder die Befehlspalette.",
+  canvasMoveToWindow: "Verschiebt den Canvas in ein eigenes Fenster, zum Beispiel auf einen anderen Monitor. Er folgt immer der Unterhaltung, die du in Mirador auswählst.",
+  canvasDock: "Holt den Canvas zurück ins Hauptfenster von Mirador.",
   settings:
     "Das Design, Zeitstempel, das Layout, mit dem neue Unterhaltungen starten, Systembenachrichtigungen und unter macOS, ob deine Rechtschreibung korrigiert wird oder beim Tippen Wörter vorgeschlagen werden.",
   queue:

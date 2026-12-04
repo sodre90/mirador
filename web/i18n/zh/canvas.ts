@@ -55,6 +55,8 @@ export const canvas: Messages["canvas"] = {
     more: "更多",
     moreMenu: "画布栏的更多选项",
     hide: "隐藏",
+    dock: "移回主窗口",
+    moveToWindow: "将画布移到单独窗口",
     openInWindow: "在单独的窗口中打开",
     emptyFirst: "Agent 展示内容或请你做选择时，会出现在这里。",
     empty: "画布上暂时没有内容。之前的绘图和问题在“历史”中。",
@@ -62,6 +64,9 @@ export const canvas: Messages["canvas"] = {
   itemWindow: {
     loading: "正在加载…",
     gone: "此项目已不在画布上：它已被忽略，或其对话已被删除。",
+  },
+  canvasWindow: {
+    empty: "在 Mirador 中选择一个对话，即可在这里查看它的画布。",
   },
   pluginWindow: {
     missing: (plugin) => `没有安装名为 ${plugin} 且带有自己窗口的插件。`,

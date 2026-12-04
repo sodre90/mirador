@@ -1,3 +1,4 @@
+import { canvasWindowTitle } from "../shared/canvas-window.ts";
 import { DESKTOP_NONCE_EVENT } from "../shared/desktop-menu.ts";
 import { itemWindowName, itemWindowRoute, itemWindowTitle, pluginWindowName, pluginWindowRoute, pluginWindowTitle, type ItemWindowRoute } from "../shared/item-window.ts";
 import { desktopNonce, inDesktopApp, sendToDesktopApp } from "./desktop-bridge.ts";
@@ -49,3 +50,5 @@ function showWindowTitle(title: string) {
 export const showItemWindowTitle = (itemTitle: string) => showWindowTitle(itemWindowTitle(itemTitle));
 
 export const showPluginWindowTitle = (plugin: string) => showWindowTitle(pluginWindowTitle(plugin));
+
+export const showCanvasWindowTitle = (subject?: string | null) => showWindowTitle(canvasWindowTitle(subject));
