@@ -64,16 +64,15 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
   await sendMessage(page, chartPage(`http://127.0.0.1:${owners.port + 1}`));
   await waitForTurnToEnd(page);
 
-  const invite = await test.step("the owner shares the page the canvas shows from its menu, choosing only how long, and invites a person, who only reads it", async () => {
+  const invite = await test.step("the owner shares the page the canvas shows from its menu, choosing only how long, and invites a person from the same dialog, who only reads it", async () => {
     const dialog = await openPageShare(page);
     await expect(dialog.getByRole("radio")).toHaveCount(0);
     await dialog.getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
     await dialog.getByRole("button", { name: "Share", exact: true }).click();
-    const inviting = page.getByRole("dialog", { name: "Invite to Chart" });
-    await expect(inviting.getByText("They only read the page.")).toBeVisible();
-    await expect(inviting.getByRole("region", { name: "Link for browsers" }).locator("code")).toHaveText(/\/share\/#k=[A-Za-z0-9_-]{43}$/);
-    const text = await copiedInvite(inviting);
-    await inviting.getByRole("button", { name: "Done" }).click();
+    await expect(dialog.getByRole("region", { name: "Someone with Mirador" })).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "Anyone in a browser" }).locator("code")).toHaveText(/\/share\/#k=[A-Za-z0-9_-]{43}$/);
+    const text = await copiedInvite(dialog);
+    await dialog.getByRole("button", { name: "Close" }).click();
     return text;
   });
 
@@ -114,9 +113,9 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     await expect(pageSharedBadge(page)).toHaveText("Shared · 1 reader");
     await pageSharedBadge(page).click();
     const dialog = pageShareDialog(page);
-    await expect(dialog.getByRole("region", { name: "Readers" }).getByRole("listitem").locator("span")).toHaveText(["Dora"]);
+    await expect(dialog.getByRole("region", { name: "Readers" }).getByRole("listitem")).toHaveText([/^Dora\s*in Mirador/]);
     await expect(dialog.getByRole("button", { name: "Turn into a room…" })).toHaveCount(0);
-    const shown = dialog.getByRole("region", { name: "Link for browsers" }).locator("code");
+    const shown = dialog.getByRole("region", { name: "Anyone in a browser" }).locator("code");
     await expect(shown).toHaveText(/\/share\/#k=[A-Za-z0-9_-]{43}$/);
     const text = (await shown.textContent())!;
     await dialog.getByRole("button", { name: "Close" }).click();
@@ -172,10 +171,12 @@ test("a page or a conversation titled with nothing but this computer's folder is
   await sendMessage(page, `CANVAS show ${JSON.stringify({ title: `${owners.projectDir}/`, html: "<p>About the folder</p>" })}`);
   await waitForTurnToEnd(page);
 
-  await test.step("the page is shared as a shared page", async () => {
+  const pageLink = await test.step("the page is shared as a shared page", async () => {
     const dialog = await openPageShare(page);
     await dialog.getByRole("button", { name: "Share", exact: true }).click();
-    await page.getByRole("dialog", { name: "Invite to Shared page" }).getByRole("button", { name: "Cancel" }).click();
+    const text = (await dialog.getByRole("region", { name: "Anyone in a browser" }).locator("code").textContent())!;
+    await dialog.getByRole("button", { name: "Close" }).click();
+    return text;
   });
 
   const link = await test.step("the conversation, renamed to the folder alone, is shared as a shared conversation", async () => {
@@ -184,23 +185,30 @@ test("a page or a conversation titled with nothing but this computer's folder is
     await page.getByLabel("Conversation name").press("Enter");
     await page.locator(".sidebar .conversation-title", { hasText: owners.projectDir }).click({ button: "right" });
     await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
-    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
-    const inviting = page.getByRole("dialog", { name: "Invite to Shared conversation" });
-    const text = (await inviting.getByRole("region", { name: "Link for browsers" }).locator("code").textContent())!;
-    await inviting.getByRole("button", { name: "Cancel" }).click();
+    const sharing = page.getByRole("dialog", { name: "Share this conversation" });
+    await sharing.getByRole("button", { name: "Share", exact: true }).click();
+    const text = (await sharing.getByRole("region", { name: "Anyone in a browser" }).locator("code").textContent())!;
+    await sharing.getByRole("button", { name: "Close" }).click();
     return text;
   });
 
-  await test.step("a reader sees it by that name, not by what the folder leaves", async () => {
-    const readersBrowser = await browser.newContext();
-    const reader = await readersBrowser.newPage();
-    await reader.goto(link);
-    const number = await askToRead(reader, "Cleo");
-    const prompt = page.getByRole("alertdialog", { name: "Cleo asks to read in a browser" });
-    await prompt.getByLabel("Number").fill(number);
-    await prompt.getByRole("button", { name: "Let in" }).click();
-    await expect(reader.locator(".shared-conversation .conversation-name")).toHaveText("Shared conversation");
-    await readersBrowser.close();
+  await test.step("readers see each by that name, not by what the folder leaves", async () => {
+    const readIn = async (sharedLink: string, name: string) => {
+      const readersBrowser = await browser.newContext();
+      const reader = await readersBrowser.newPage();
+      await reader.goto(sharedLink);
+      const number = await askToRead(reader, name);
+      const prompt = page.getByRole("alertdialog", { name: `${name} asks to read in a browser` });
+      await prompt.getByLabel("Number").fill(number);
+      await prompt.getByRole("button", { name: "Let in" }).click();
+      return { reader, readersBrowser };
+    };
+    const conversationReader = await readIn(link, "Cleo");
+    await expect(conversationReader.reader.locator(".shared-conversation .conversation-name")).toHaveText("Shared conversation");
+    await conversationReader.readersBrowser.close();
+    const pageReader = await readIn(pageLink, "Finn");
+    await expect(pageReader.reader.locator(".shared-page .conversation-name")).toHaveText("Shared page");
+    await pageReader.readersBrowser.close();
   });
 });
 
@@ -216,11 +224,11 @@ test("a page share invite asking the owner's OK marks the canvas badge while a r
   const invite = await test.step("the owner shares the page with a multi-seat invite that asks their OK first", async () => {
     const dialog = await openPageShare(page);
     await dialog.getByRole("button", { name: "Share", exact: true }).click();
-    const inviting = page.getByRole("dialog", { name: "Invite to Door chart" });
-    await inviting.getByLabel("How many people").selectOption({ label: "Up to 5" });
-    await expect(inviting.getByLabel("They come in")).toHaveValue("after-ok");
-    const text = await copiedInvite(inviting);
-    await inviting.getByRole("button", { name: "Done" }).click();
+    await dialog.locator(".share-invite-options summary").click();
+    await dialog.getByLabel("How many people").selectOption({ label: "Up to 5" });
+    await expect(dialog.getByLabel("They come in")).toHaveValue("after-ok");
+    const text = await copiedInvite(dialog);
+    await dialog.getByRole("button", { name: "Close" }).click();
     return text;
   });
 

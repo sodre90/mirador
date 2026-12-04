@@ -25,7 +25,7 @@ test.afterAll(async () => {
 
 const sharedBadge = (page: Page) => page.locator(".chat-header:visible .shared-badge");
 const shareDialog = (page: Page) => page.getByRole("dialog", { name: "Share this conversation" });
-const browserLinkIn = (dialog: Locator) => dialog.getByRole("region", { name: "Link for browsers" });
+const browserLinkIn = (dialog: Locator) => dialog.getByRole("region", { name: "Anyone in a browser" });
 
 /** The owner's conversation with an agent, which has said `text`. */
 async function conversationSaying(page: Page, host: TestHost, text: string) {
@@ -39,9 +39,7 @@ async function conversationSaying(page: Page, host: TestHost, text: string) {
   await waitForTurnToEnd(page);
 }
 
-const inviteDialog = (page: Page) => page.getByRole("dialog", { name: /^Invite to / });
-
-/** Shares the conversation from its sidebar menu until the owner stops it, which leaves the owner in the invite step. */
+/** Shares the conversation from its sidebar menu until the owner stops it, which leaves its dialog open on the ways to send it. */
 async function startSharing(page: Page, title: string) {
   await page.locator(".sidebar .conversation-title", { hasText: title }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
@@ -63,12 +61,12 @@ const anotherNumber = (number: string) => number.replace(/\d$/, (digit) => Strin
 test("someone without Mirador reads a shared conversation live in a browser, at the owner's address, once the owner types the number it shows, until the share stops", async ({ page, browser }) => {
   await conversationSaying(page, owners, "Hello, browser.");
 
-  const link = await test.step("right after sharing, the invite step gives a link for browsers at the owner's address, as the share dialog does after", async () => {
+  const link = await test.step("right after sharing, the share dialog gives a link for browsers at the owner's address, and the same once opened again", async () => {
     await startSharing(page, "SAY Hello, browser.");
-    const shown = browserLinkIn(inviteDialog(page)).locator("code");
+    const shown = browserLinkIn(shareDialog(page)).locator("code");
     await expect(shown).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
     const text = (await shown.textContent())!;
-    await inviteDialog(page).getByRole("button", { name: "Cancel" }).click();
+    await shareDialog(page).getByRole("button", { name: "Close" }).click();
     await sharedBadge(page).click();
     await expect(browserLinkIn(shareDialog(page)).locator("code")).toHaveText(text);
     await shareDialog(page).getByRole("button", { name: "Close" }).click();
@@ -111,10 +109,10 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await prompt.getByLabel("Number").fill(number);
     await prompt.getByRole("button", { name: "Let in" }).click();
     await expect(prompt).toHaveCount(0);
-    await expect(reader.locator(".sidebar")).toHaveCount(0);
-    await expect(reader.locator(".toggle-sidebar")).toHaveCount(0);
     await expect(shared.locator(".message.agent")).toHaveText(["Hello, browser."]);
     await expect(shared.getByText("Read only")).toBeVisible();
+    await expect(reader.locator(".sidebar")).toHaveCount(0);
+    await expect(reader.locator(".toggle-sidebar")).toHaveCount(0);
     await expect(shared.locator("textarea, [contenteditable]")).toHaveCount(0);
     await expect(shared).not.toContainText(owners.projectDir);
   });
@@ -196,8 +194,8 @@ test("a browser let in reads on in the room the share becomes, read only and lis
   await sendMessage(page, "SAY Hello, room.");
   await waitForTurnToEnd(page);
   await startSharing(page, "SAY Hello, room.");
-  const link = (await browserLinkIn(inviteDialog(page)).locator("code").textContent())!;
-  await inviteDialog(page).getByRole("button", { name: "Cancel" }).click();
+  const link = (await browserLinkIn(shareDialog(page)).locator("code").textContent())!;
+  await shareDialog(page).getByRole("button", { name: "Close" }).click();
   const readersBrowser = await browser.newContext();
   const reader = await readersBrowser.newPage();
   await reader.goto(link);
@@ -277,7 +275,7 @@ test("a Mirador with no address on the network says browsers can't reach its sha
   await conversationSaying(page, unreachable, "Hello, nobody.");
   const noAddress = "Browsers read a share at this Mirador's address on the network, and it has none yet.";
   await startSharing(page, "SAY Hello, nobody.");
-  const browsers = browserLinkIn(inviteDialog(page));
+  const browsers = browserLinkIn(shareDialog(page));
   await expect(browsers.getByRole("alert")).toContainText(noAddress);
   await browsers.getByRole("button", { name: "Choose another way…" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
@@ -299,13 +297,13 @@ test("turning on 'Anyone with the link' puts a secret in the link so browsers re
 
   const firstLink = await test.step("defaults to asking the owner's OK; switching to Anyone with the link adds a secret to the URL fragment", async () => {
     await startSharing(page, "SAY Hello, open link.");
-    const browsers = browserLinkIn(inviteDialog(page));
+    const browsers = browserLinkIn(shareDialog(page));
     await expect(browsers.getByLabel("Browsers come in")).toHaveValue("paired");
     await expect(browsers.locator("code")).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
     await browsers.getByLabel("Browsers come in").selectOption("open-link");
     await expect(browsers.locator("code")).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}&s=[A-Za-z0-9_-]{43}$`));
     const text = (await browsers.locator("code").textContent())!;
-    await inviteDialog(page).getByRole("button", { name: "Cancel" }).click();
+    await shareDialog(page).getByRole("button", { name: "Close" }).click();
     return text;
   });
 
@@ -351,14 +349,14 @@ test("turning on 'Anyone with the link' puts a secret in the link so browsers re
 
   await test.step("canvas page shares also support Anyone with the link", async () => {
     await (await openCanvasMore(page)).getByRole("menuitem", { name: "Share page…" }).click();
-    await page.getByRole("dialog", { name: "Share this page" }).getByRole("button", { name: "Share", exact: true }).click();
-    const inviting = page.getByRole("dialog", { name: /^Invite to / });
-    const browsers = browserLinkIn(inviting);
+    const sharing = page.getByRole("dialog", { name: "Share this page" });
+    await sharing.getByRole("button", { name: "Share", exact: true }).click();
+    const browsers = browserLinkIn(sharing);
     await expect(browsers.getByLabel("Browsers come in")).toHaveValue("paired");
     await browsers.getByLabel("Browsers come in").selectOption("open-link");
     await expect(browsers.locator("code")).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}&s=[A-Za-z0-9_-]{43}$`));
     const pageLink = (await browsers.locator("code").textContent())!;
-    await inviting.getByRole("button", { name: "Cancel" }).click();
+    await sharing.getByRole("button", { name: "Close" }).click();
 
     const pageContext = await browser.newContext();
     const pageReader = await pageContext.newPage();

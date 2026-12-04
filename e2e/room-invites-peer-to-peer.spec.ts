@@ -220,10 +220,10 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await waitForTurnToEnd(page);
     await page.locator(".sidebar .conversation-title").first().click({ button: "right" });
     await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
-    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
-    const inviting = page.getByRole("dialog", { name: /^Invite to / });
-    const shareLink = await copiedInvite(inviting);
-    await inviting.getByRole("button", { name: "Done" }).click();
+    const sharing = page.getByRole("dialog", { name: "Share this conversation" });
+    await sharing.getByRole("button", { name: "Share", exact: true }).click();
+    const shareLink = await copiedInvite(sharing);
+    await sharing.getByRole("button", { name: "Close" }).click();
 
     const join = await joinRoom(visitor, shareLink);
     await expect(join).toHaveCount(0, { timeout: 60_000 });

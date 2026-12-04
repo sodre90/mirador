@@ -16510,6 +16510,7 @@ button.shared-badge.has-waiting {
   margin-top: 6px;
 }
 
+.share-way,
 .share-readers,
 .share-joiners {
   margin-top: 16px;
@@ -16517,9 +16518,78 @@ button.shared-badge.has-waiting {
   border-top: 1px solid var(--border);
 }
 
+.share-way {
+  display: grid;
+  gap: 8px;
+}
+
+.share-way-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.share-way h3,
 .share-readers h3 {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: inherit;
+}
+
+.share-readers h3 {
+  margin-bottom: 6px;
+}
+
+.share-way .hint,
+.share-way .room-invite-rows {
+  margin: 0;
+}
+
+.share-invite-options summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+  cursor: pointer;
+}
+
+.share-invite-options[open] summary {
+  margin-bottom: 4px;
+}
+
+.share-invites {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.share-invites li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.share-invites li > span {
+  margin-right: auto;
+}
+
+.share-link-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.share-link-line .invite-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: normal;
 }
 
 .share-readers ul {
@@ -16537,17 +16607,18 @@ button.shared-badge.has-waiting {
   gap: 8px;
 }
 
-.share-reader-in-browser {
+.share-readers .share-reader-where {
   margin-right: auto;
 }
 
-.share-dialog .share-readers .form-actions {
+.share-dialog .share-ending {
+  flex-wrap: wrap;
   align-items: center;
-  margin-top: 10px;
+  margin-top: 16px;
 }
 
-.share-dialog .share-readers .form-actions {
-  flex-wrap: wrap;
+.share-dialog .share-ending .share-stop {
+  margin-right: auto;
 }
 
 .share-to-room-dialog > .hint {

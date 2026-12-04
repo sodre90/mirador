@@ -6,7 +6,7 @@ import { t } from "./i18n/index.ts";
 
 const words = t.shares;
 
-/** Where people without Mirador read the share, in a browser: at this Mirador's public address, or nowhere until it has one. */
+/** Where anyone without Mirador reads the share, in a browser: its link, at this Mirador's public address or peer to peer, or nowhere until it has one. */
 export function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onChooseAddress: () => void }) {
   const [answer, setAnswer] = useState<{ link: string | null; connect: RoomInviteConnect | null; openLink: boolean } | undefined>(undefined);
   const [saving, setSaving] = useState(false);
@@ -36,8 +36,11 @@ export function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onCho
     }
   };
   return (
-    <section className="share-browser-link" aria-label={words.browserLink}>
-      <h3>{words.browserLink}</h3>
+    <section className="share-way share-browser-link" aria-label={words.inBrowserWay}>
+      <div className="share-way-head">
+        <h3>{words.inBrowserWay}</h3>
+        {link && <CopyButton text={link} label={words.copyBrowserLink} />}
+      </div>
       {link ? (
         <>
           <div className="room-invite-rows">
@@ -54,15 +57,20 @@ export function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onCho
             </label>
           </div>
           <p className="hint">{openLink ? words.browserOpenLinkHint : words.browserLinkHint}</p>
-          {connect === "peer-to-peer" && <p className="hint">{words.browserLinkPeerToPeer}</p>}
-          <code className="invite-link">{link}</code>
-          <div className="form-actions">
+          {connect === "peer-to-peer" && (
+            <p className="hint" data-hint={words.browserLinkPeerToPeerHint}>
+              {words.browserLinkPeerToPeer}
+            </p>
+          )}
+          <div className="share-link-line">
+            <code className="invite-link" title={link}>
+              {link}
+            </code>
             {openLink && (
               <button type="button" className="link" disabled={saving} onClick={() => void setAccess(true, true)}>
                 {words.rotateBrowserLink}
               </button>
             )}
-            <CopyButton text={link} label={words.copyBrowserLink} />
           </div>
         </>
       ) : (

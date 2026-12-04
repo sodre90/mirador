@@ -1497,6 +1497,7 @@ export function App() {
             shared={{ page: sharingPage }}
             share={share}
             people={state.people}
+            devices={state.devices}
             invites={share ? state.roomInvites.filter(({ roomId }) => roomId === share.id) : []}
             joiners={share ? state.roomJoiners.filter(({ roomId }) => roomId === share.id) : []}
             shareLasting={state.shareLasting}
@@ -1513,6 +1514,7 @@ export function App() {
             shared={{ conversation: sharing }}
             share={share}
             people={state.people}
+            devices={state.devices}
             invites={share ? state.roomInvites.filter(({ roomId }) => roomId === share.id) : []}
             joiners={share ? state.roomJoiners.filter(({ roomId }) => roomId === share.id) : []}
             shareLasting={state.shareLasting}
@@ -1540,7 +1542,6 @@ export function App() {
           devices={state.devices}
           invites={state.roomInvites}
           joiners={state.roomJoiners.filter(({ roomId }) => roomId === invitedRoom.id)}
-          onChooseAddress={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "devices" } })}
           onClose={closeOverlay}
         />
       )}

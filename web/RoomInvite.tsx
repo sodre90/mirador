@@ -19,9 +19,7 @@ import {
   type RoomJoiner,
   type RoomRole,
 } from "../shared/rooms.ts";
-import { isShareRoom } from "../shared/shares.ts";
 import { tunnelOrigin } from "../shared/tunnel.ts";
-import { BrowserLink } from "./BrowserLink.tsx";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { replyProblemText } from "./host-error.ts";
@@ -49,7 +47,7 @@ function whyNoPeerToPeer(status: PeerToPeerStatus | null) {
 /** Each adds one ability to the one before it. */
 const ROLES_BY_ABILITY = [...ROOM_ROLES].reverse();
 
-interface InviteChoices {
+export interface InviteChoices {
   role: RoomRole;
   seats: RoomInviteSeats;
   /** Null until picked, and then as suits how many people come. */
@@ -59,7 +57,7 @@ interface InviteChoices {
   connect: RoomInviteConnect | null;
 }
 
-const FIRST_CHOICES: InviteChoices = { role: "member", seats: 1, letsIn: null, lifetime: DEFAULT_ROOM_INVITE_LIFETIME, connect: null };
+export const FIRST_CHOICES: InviteChoices = { role: "member", seats: 1, letsIn: null, lifetime: DEFAULT_ROOM_INVITE_LIFETIME, connect: null };
 
 interface MadeInvite {
   invite: RoomInvite;
@@ -71,14 +69,14 @@ interface MadeInvite {
   alreadyThere: Set<string>;
 }
 
-interface WaysToConnect {
+export interface WaysToConnect {
   works: Record<RoomInviteConnect, boolean>;
   preferred: RoomInviteConnect;
   addressHost: string;
   noPeerToPeer: string | null;
 }
 
-function waysToConnect({ reachability, peerToPeer, roomInvitesConnect }: DevicesListed): WaysToConnect {
+export function waysToConnect({ reachability, peerToPeer, roomInvitesConnect }: DevicesListed): WaysToConnect {
   const publicOrigin = reachability.publicAddress?.origin ?? null;
   return {
     works: { "peer-to-peer": peerToPeerWorks(peerToPeer), address: publicOrigin !== null },
@@ -88,10 +86,10 @@ function waysToConnect({ reachability, peerToPeer, roomInvitesConnect }: Devices
   };
 }
 
-const connectBy = (picked: RoomInviteConnect | null, { works, preferred }: WaysToConnect) => (picked && works[picked] ? picked : inviteConnectFor(preferred, works));
+export const connectBy = (picked: RoomInviteConnect | null, { works, preferred }: WaysToConnect) => (picked && works[picked] ? picked : inviteConnectFor(preferred, works));
 
 /** Whether it got there; a page that isn't a secure context has no clipboard at all. */
-async function putOnClipboard(text: string) {
+export async function putOnClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -100,7 +98,16 @@ async function putOnClipboard(text: string) {
   }
 }
 
-const withdraw = ({ id }: RoomInvite) => connection.send({ type: "room.withdraw-invite", inviteId: id });
+export const withdraw = ({ id }: RoomInvite) => connection.send({ type: "room.withdraw-invite", inviteId: id });
+
+/** Asks the host for an invite into the room as chosen: what it is and its text, or why it made none. */
+export async function requestInvite(roomId: string, { role, seats, letsIn, lifetime }: InviteChoices, connect: RoomInviteConnect) {
+  const invited = await connection.sendAndAwait(
+    (requestId) => ({ type: "room.invite", requestId, roomId, role, connect, seats, letsIn: letsIn ?? defaultLetsIn(seats), lifetime }),
+    (message, requestId) => (message.type === "room.invited" && message.requestId === requestId ? message : undefined),
+  );
+  return invited.text && invited.invite ? { invite: invited.invite, text: invited.text, problem: null } : { invite: null, text: null, problem: replyProblemText(invited) };
+}
 
 function RolePicker({ role, onChange }: { role: RoomRole; onChange: (role: RoomRole) => void }) {
   const lastGranted = ROLES_BY_ABILITY.indexOf(role);
@@ -126,7 +133,7 @@ function RolePicker({ role, onChange }: { role: RoomRole; onChange: (role: RoomR
   );
 }
 
-function ChoiceRow<Choice extends string | number>({
+export function ChoiceRow<Choice extends string | number>({
   label,
   chosen,
   among,
@@ -154,7 +161,7 @@ function ChoiceRow<Choice extends string | number>({
 }
 
 /** Shown only where there is something to choose or to know: both ways work, neither does, or not the one Settings name. */
-function ConnectRow({ ways, connect, onChoose }: { ways: WaysToConnect; connect: RoomInviteConnect | null; onChoose: (connect: RoomInviteConnect) => void }) {
+export function ConnectRow({ ways, connect, onChoose }: { ways: WaysToConnect; connect: RoomInviteConnect | null; onChoose: (connect: RoomInviteConnect) => void }) {
   const { works, preferred, addressHost, noPeerToPeer } = ways;
   if (!connect)
     return (
@@ -175,11 +182,8 @@ function ConnectRow({ ways, connect, onChoose }: { ways: WaysToConnect; connect:
   return null;
 }
 
-type SharedToRead = "conversation" | "page";
-
 /** The role, how many come and how, for how long, and the one way it connects; once copied, the invite takes the form's place. */
 function InviteForm({
-  readsOnly,
   choices,
   ways,
   replaces,
@@ -190,8 +194,6 @@ function InviteForm({
   onCopy,
   onCancel,
 }: {
-  /** An invite into a share, of a conversation or of a page, whose people only read it, so there is no role to pick. */
-  readsOnly: SharedToRead | false;
   choices: InviteChoices;
   ways: WaysToConnect | null;
   replaces: boolean;
@@ -210,7 +212,7 @@ function InviteForm({
   };
   return (
     <form onSubmit={submit}>
-      {readsOnly ? <p className="hint">{readsOnly === "page" ? t.shares.pageInvitedOnlyRead : t.shares.invitedOnlyRead}</p> : <RolePicker role={choices.role} onChange={(role) => change({ role })} />}
+      <RolePicker role={choices.role} onChange={(role) => change({ role })} />
       <div className="room-invite-rows">
         <ChoiceRow label={words.howMany} chosen={choices.seats} among={ROOM_INVITE_SEATS} labelOf={words.seatChoices} onChoose={(seats) => change({ seats })} />
         <ChoiceRow label={words.theyComeIn} chosen={choices.letsIn ?? defaultLetsIn(choices.seats)} among={ROOM_INVITE_LETS_IN} labelOf={(each) => words.letsInChoices[each]} onChoose={(letsIn) => change({ letsIn })} />
@@ -239,7 +241,7 @@ function InviteForm({
 const whyOver = (expired: boolean) => (expired ? t.devices.invite.expired : words.inviteOver);
 
 /** An invite while it waits for its people: what it is, how many came, how long it has left, and its text under "Show invite" alone. */
-function WaitingInvite({ made, waiting, readsOnly, shown, onWithdraw }: { made: MadeInvite; waiting: RoomInvite; readsOnly: boolean; shown: boolean; onWithdraw: () => void }) {
+function WaitingInvite({ made, waiting, shown, onWithdraw }: { made: MadeInvite; waiting: RoomInvite; shown: boolean; onWithdraw: () => void }) {
   const { role, seats, letsIn, taken, expiresAt } = waiting;
   const soFar = seats === 1 ? words.waitingForThem : words.seatsTaken(taken, seats);
   return (
@@ -249,15 +251,9 @@ function WaitingInvite({ made, waiting, readsOnly, shown, onWithdraw }: { made: 
         <span className="hint">{words.whereToPasteInvite}</span>
       </div>
       <section className="room-invite-waiting" aria-label={words.invite}>
-        {readsOnly ? (
-          <span>
-            {words.seatChoices(seats)} · {words.letsInChoices[letsIn]}
-          </span>
-        ) : (
-          <span>
-            <strong>{words.roles[role]}</strong> · {words.seatChoices(seats)} · {words.letsInChoices[letsIn]}
-          </span>
-        )}
+        <span>
+          <strong>{words.roles[role]}</strong> · {words.seatChoices(seats)} · {words.letsInChoices[letsIn]}
+        </span>
         <span className="room-invite-so-far">
           {soFar} · {words.expiresIn(relativeTimeOf(expiresAt, locale))}
         </span>
@@ -303,14 +299,14 @@ function MadeInviteCard({
   const nameOf = (personId: string) => personGoesBy(people.find(({ id }) => id === personId), words.nameless);
   return (
     <>
-      {waiting && <WaitingInvite made={made} waiting={waiting} readsOnly={isShareRoom(room)} shown={shown} onWithdraw={onWithdraw} />}
+      {waiting && <WaitingInvite made={made} waiting={waiting} shown={shown} onWithdraw={onWithdraw} />}
       {!waiting && !allCame && <p role="status">{whyOver(expired)}</p>}
       <div className="room-invite-joined" role="status">
         {joined.map(({ personId, role }) => (
-          <p key={personId}>{isShareRoom(room) ? t.shares.cameToRead(nameOf(personId)) : words.joinedAs(nameOf(personId), words.roles[role])}</p>
+          <p key={personId}>{words.joinedAs(nameOf(personId), words.roles[role])}</p>
         ))}
       </div>
-      <WaitingToJoin joiners={atTheDoor} readsOnly={isShareRoom(room)} />
+      <WaitingToJoin joiners={atTheDoor} />
       <div className="form-actions">
         {waiting ? (
           <>
@@ -345,7 +341,6 @@ export function RoomInviteDialog({
   devices,
   invites,
   joiners,
-  onChooseAddress,
   onClose,
 }: {
   room: Room;
@@ -353,12 +348,9 @@ export function RoomInviteDialog({
   devices: DevicesListed | null;
   invites: RoomInvite[];
   joiners: RoomJoiner[];
-  /** Opens where this Mirador's address on the network is chosen, which browsers need to read a share. */
-  onChooseAddress: () => void;
   onClose: () => void;
 }) {
-  const readsOnly = room.sharesPage ? "page" : room.shares ? "conversation" : false;
-  const [choices, setChoices] = useState<InviteChoices>(readsOnly ? { ...FIRST_CHOICES, role: "guest" } : FIRST_CHOICES);
+  const [choices, setChoices] = useState<InviteChoices>(FIRST_CHOICES);
   const [made, setMade] = useState<MadeInvite | null>(null);
   const [choosing, setChoosing] = useState(true);
   const [withdrawn, setWithdrawn] = useState(false);
@@ -372,18 +364,13 @@ export function RoomInviteDialog({
   };
   const copyInvite = async () => {
     if (!connect || making) return;
-    const { role, seats, lifetime } = choices;
-    const letsIn = choices.letsIn ?? defaultLetsIn(seats);
     const alreadyThere = new Set([...room.people, ...joiners].map(({ personId }) => personId));
     setMaking(true);
     setProblem(null);
     setWithdrawn(false);
     try {
-      const invited = await connection.sendAndAwait(
-        (requestId) => ({ type: "room.invite", requestId, roomId: room.id, role, connect, seats, letsIn, lifetime }),
-        (message, requestId) => (message.type === "room.invited" && message.requestId === requestId ? message : undefined),
-      );
-      if (!invited.text || !invited.invite) return setProblem(replyProblemText(invited));
+      const invited = await requestInvite(room.id, choices, connect);
+      if (!invited.invite) return setProblem(invited.problem);
       if (made) withdraw(made.invite);
       setMade({ invite: invited.invite, text: invited.text, copied: await putOnClipboard(invited.text), choices, alreadyThere });
       setChoosing(false);
@@ -425,9 +412,8 @@ export function RoomInviteDialog({
           onClose={onClose}
         />
       ) : (
-        <InviteForm readsOnly={readsOnly} choices={choices} ways={ways} replaces={made !== null} withdrawn={withdrawn} making={making} problem={problem} onChange={setChoices} onCopy={() => void copyInvite()} onCancel={cancel} />
+        <InviteForm choices={choices} ways={ways} replaces={made !== null} withdrawn={withdrawn} making={making} problem={problem} onChange={setChoices} onCopy={() => void copyInvite()} onCancel={cancel} />
       )}
-      {readsOnly && <BrowserLink roomId={room.id} onChooseAddress={onChooseAddress} />}
     </Modal>
   );
 }

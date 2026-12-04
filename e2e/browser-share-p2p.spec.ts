@@ -86,7 +86,7 @@ test.afterAll(async () => {
 
 const sharedBadge = (page: Page) => page.locator(".chat-header:visible .shared-badge");
 const shareDialog = (page: Page) => page.getByRole("dialog", { name: "Share this conversation" });
-const browserLinkIn = (dialog: Locator) => dialog.getByRole("region", { name: "Link for browsers" });
+const browserLinkIn = (dialog: Locator) => dialog.getByRole("region", { name: "Anyone in a browser" });
 
 /**
  * Puts every address either end offers for WebRTC nowhere, as two networks behind strict NATs with no relay between them
@@ -136,11 +136,12 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
     await shareDialog(page).getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
     await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
-    await page.getByRole("dialog", { name: /^Invite to / }).getByRole("button", { name: "Cancel" }).click();
+    await shareDialog(page).getByRole("button", { name: "Close" }).click();
     await sharedBadge(page).click();
     const browsers = browserLinkIn(shareDialog(page));
     await expect(browsers.locator("code")).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
-    await expect(browsers).toContainText("The page comes from share.sodre90.com");
+    await expect(browsers).toContainText("Encrypted end to end, from this Mirador straight to the browser.");
+    await expect(browsers.locator('[data-hint*="share.sodre90.com"]')).toHaveCount(1);
     const text = (await browsers.locator("code").textContent())!;
     await shareDialog(page).getByRole("button", { name: "Close" }).click();
     return text;
@@ -198,11 +199,10 @@ test("someone without Mirador reads a shared conversation live on the website's 
     const sharing = page.getByRole("dialog", { name: "Share this page" });
     await sharing.getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
     await sharing.getByRole("button", { name: "Share", exact: true }).click();
-    const inviting = page.getByRole("dialog", { name: /^Invite to / });
-    const shown = browserLinkIn(inviting).locator("code");
+    const shown = browserLinkIn(sharing).locator("code");
     await expect(shown).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
     const pageLink = (await shown.textContent())!;
-    await inviting.getByRole("button", { name: "Cancel" }).click();
+    await sharing.getByRole("button", { name: "Close" }).click();
 
     const pageReadersBrowser = await browser.newContext();
     const pageReader = await pageReadersBrowser.newPage();
@@ -239,9 +239,8 @@ test("a browser whose network finds no way to the owner's says so, and how to re
   await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, peer." }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
   await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
-  const inviting = page.getByRole("dialog", { name: /^Invite to / });
-  const link = (await browserLinkIn(inviting).locator("code").textContent())!;
-  await inviting.getByRole("button", { name: "Cancel" }).click();
+  const link = (await browserLinkIn(shareDialog(page)).locator("code").textContent())!;
+  await shareDialog(page).getByRole("button", { name: "Close" }).click();
 
   const pathless = await browser.newContext();
   await pathless.addInitScript(noWayBetweenNetworks);
@@ -260,9 +259,8 @@ test("a browser let in reads on, peer to peer, in the room the share becomes, lo
   await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, room." }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
   await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
-  const inviting = page.getByRole("dialog", { name: /^Invite to / });
-  const link = (await browserLinkIn(inviting).locator("code").textContent())!;
-  await inviting.getByRole("button", { name: "Cancel" }).click();
+  const link = (await browserLinkIn(shareDialog(page)).locator("code").textContent())!;
+  await shareDialog(page).getByRole("button", { name: "Close" }).click();
 
   const readersBrowser = await browser.newContext();
   const reader = await readersBrowser.newPage();
