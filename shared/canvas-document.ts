@@ -198,17 +198,27 @@ export function canvasPageMessage(document: string) {
   return { source: CANVAS_MESSAGE_SOURCE, kind: "page", document };
 }
 
-export const CANVAS_SHELL_PAGE = `<!doctype html>
+const canvasShellPage = (fromParent: string) => `<!doctype html>
 <script>
   addEventListener("message", (event) => {
     const data = event.data;
-    if (event.source !== parent || !data || data.source !== ${JSON.stringify(CANVAS_MESSAGE_SOURCE)} || data.kind !== "page") return;
+    if (!(${fromParent}) || !data || data.source !== ${JSON.stringify(CANVAS_MESSAGE_SOURCE)} || data.kind !== "page") return;
     document.open();
     document.write(data.document);
     document.close();
   });
   parent.postMessage({ source: ${JSON.stringify(CANVAS_MESSAGE_SOURCE)}, kind: "shell-ready" }, "*");
 </script>`;
+
+/** Served by Mirador's canvas server, whose policy header sandboxes it wherever it is framed, so any parent may post its page. */
+export const CANVAS_SHELL_PAGE = canvasShellPage("event.source === parent");
+
+/**
+ * The website's shell, which a static host serves without that header: framed unsandboxed by another site, it would run
+ * that site's page as the website, beside what a share's browser keeps there. So it takes pages only from the website's
+ * own pages; the origin of its address, which sandboxing leaves alone.
+ */
+export const SITE_CANVAS_SHELL_PAGE = canvasShellPage("event.source === parent && event.origin === new URL(location.href).origin");
 
 /** An app document's state for its view, posted by the panel or injected by the phone. */
 export function appStateMessage(state: unknown) {

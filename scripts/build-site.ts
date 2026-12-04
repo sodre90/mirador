@@ -7,7 +7,7 @@
  */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { CANVAS_SHELL_PAGE, CAPTURE_LIBRARY_PATH } from "../shared/canvas-document.ts";
+import { CAPTURE_LIBRARY_PATH, SITE_CANVAS_SHELL_PAGE } from "../shared/canvas-document.ts";
 import { LANGUAGES, languageNames, languageTags, type Language } from "../shared/i18n/languages.ts";
 import { de } from "../site/words/de.ts";
 import { en, type SiteWords } from "../site/words/en.ts";
@@ -172,7 +172,7 @@ async function buildTryAssets(repo: string, out: string): Promise<TryBundle> {
   const css = built.outputs.find((o) => o.path.endsWith(".css"));
   if (!js || !css) throw new Error("Expected both JS and CSS outputs from /try/ build.");
 
-  writeFileSync(join(tryOut, "canvas-shell.html"), CANVAS_SHELL_PAGE);
+  writeFileSync(join(tryOut, "canvas-shell.html"), SITE_CANVAS_SHELL_PAGE);
   cpSync(join(repo, "site", "try", "views"), join(tryOut, "plugins"), { recursive: true });
   const screenshotPkg = dirname(Bun.resolveSync("modern-screenshot/package.json", repo));
   cpSync(join(screenshotPkg, "dist", "index.mjs"), join(tryOut, CAPTURE_LIBRARY_PATH.replace(/^\//, "")));

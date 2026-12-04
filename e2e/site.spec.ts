@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { CANVAS_MESSAGE_SOURCE } from "../shared/canvas-document.ts";
 import { LANGUAGES, languageNames, languageTags, type Language } from "../shared/i18n/languages.ts";
 import { de } from "../site/words/de.ts";
 import { en, type SiteWords } from "../site/words/en.ts";
@@ -347,6 +348,36 @@ test("Universal Links and Android App Links manifests are published under .well-
   const statements = (await android.json()) as { target: { package_name: string; sha256_cert_fingerprints: string[] } }[];
   expect(statements[0]?.target.package_name).toBe("com.sodre90.mirador");
   expect(statements[0]?.target.sha256_cert_fingerprints.length).toBeGreaterThan(0);
+});
+
+/** Frames the website's canvas shell from the page open now, unsandboxed as any site could, and posts it a page: what came of it. */
+async function shellPostedAPageFrom(page: Page) {
+  return page.evaluate(
+    ({ shell, source }) =>
+      new Promise<"ran" | "refused" | "no shell">((resolve) => {
+        const frame = document.createElement("iframe");
+        frame.src = shell;
+        let ready = false;
+        addEventListener("message", (event) => {
+          if (event.source !== frame.contentWindow) return;
+          if (event.data?.kind === "shell-ready") {
+            ready = true;
+            frame.contentWindow!.postMessage({ source, kind: "page", document: "<script>parent.postMessage({ kind: 'ran' }, '*')</script>" }, "*");
+          }
+          if (event.data?.kind === "ran") resolve("ran");
+        });
+        setTimeout(() => resolve(ready ? "refused" : "no shell"), 3_000);
+        document.body.append(frame);
+      }),
+    { shell: `${siteUrl}try-assets/canvas-shell.html`, source: CANVAS_MESSAGE_SOURCE },
+  );
+}
+
+test("the website's canvas shell runs pages its own pages post, never another site's, which could otherwise run them as the website and read what a share's browser keeps", async ({ page }) => {
+  await page.goto(`${siteUrl}privacy.html`);
+  expect(await shellPostedAPageFrom(page)).toBe("ran");
+  await page.goto(`${siteUrl.replace("127.0.0.1", "localhost")}privacy.html`);
+  expect(await shellPostedAPageFrom(page)).toBe("refused");
 });
 
 test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, Terminal toggle, Delegate, Review, Checklist, and Media plugins", async ({ page }) => {
