@@ -106,6 +106,7 @@ export const problems: Messages["problems"] = {
     "conversation-gone": "Diese Unterhaltung existiert nicht mehr.",
     "room-conversation-not-shared": "Eine Unterhaltung, die für einen Raum arbeitet, lässt sich nicht einzeln freigeben: Lade die Leute stattdessen in den Raum ein.",
     "room-not-a-share": "Dieser Raum gibt keine Unterhaltung mehr frei, also gibt es nichts, was zu einem Raum werden könnte.",
+    "canvas-page-not-shareable": "Nur eine Seite, die ein Agent gezeigt hat, lässt sich freigeben, und nur solange ihre Unterhaltung erhalten bleibt.",
     "terminal-closed": "Dieses Terminal ist geschlossen.",
     "host-cannot-restart": "Dieser Host kann sich hier nicht selbst neu starten; starte ihn stattdessen über die Menüleiste oder im Terminal neu.",
     "idea-launcher-missing-windows": "Der Kommandozeilen-Launcher von IntelliJ IDEA (idea) wurde im PATH nicht gefunden. Setze im Installer von IDEA den Haken bei Add \"bin\" folder to the PATH, oder installiere IDEA mit der Toolbox App, und versuche es dann erneut.",

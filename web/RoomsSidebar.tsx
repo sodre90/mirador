@@ -144,6 +144,7 @@ export function KnockView({ machine, knock }: KnockShown) {
 /** Under a room's name: the people in it besides its owner, and its agents, or that it has none yet. */
 function roomSublineParts(room: Room, profiles: Profile[], people: Person[], manages: boolean) {
   if (room.shares) return { whole: t.shares.sharedWithYou, content: t.shares.sharedWithYou };
+  if (room.sharesPage) return { whole: t.shares.pageSharedWithYou, content: t.shares.pageSharedWithYou };
   const peoplePart = manages && room.people.length > 0 ? words.peopleCount(room.people.length) : null;
   const agents = room.agents.map(({ profileId, brought }) =>
     brought

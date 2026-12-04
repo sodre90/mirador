@@ -88,11 +88,12 @@ import type { OwnerKey } from "./person-keys.ts";
 import { DEVICE_ROUTES, OPEN_TO_PEOPLE, SOCKETS_OPEN_TO_PEOPLE, THIS_MACHINE_ROUTES, type RouteHandlers } from "./routes.ts";
 import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
 import { RoomPresenceService } from "./room-presence.ts";
-import { broughtAgentNamesIn, conversationBehindStandIn, namesOthersGoBy, personView } from "./person-view.ts";
+import { broughtAgentNamesIn, conversationBehindStandIn, isReadable, namesOthersGoBy, personView } from "./person-view.ts";
+import { sharedPagePart } from "./shared-page.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
 import { scrubbed } from "./shared-view.ts";
 import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
-import { invitedInto, isShareLasting, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
+import { invitedInto, isShareLasting, isShareRoom, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 import { fittedMachineName, inviteConnectFor, inviteIn, isRoomId, isRoomInviteConnect, joinedMachineRequest, machineAddress, roomInviteText, type RoomInviteConnect } from "../shared/machines.ts";
 import { nameRefused, nameTaken, readsAsMiradorsWords } from "../shared/people.ts";
@@ -446,7 +447,7 @@ export function startServer(services: HostServices) {
     roomOfCanvasItem: (itemId) => {
       const item = store.findCanvasItem(itemId);
       if (item) {
-        const share = store.shareOf(item.conversationId);
+        const share = store.pageShareOf(itemId) ?? store.shareOf(item.conversationId);
         if (share) return share.id;
         if (item.kind !== "plugin") return null;
         const roomId = store.findConversation(item.conversationId)?.roomId;
@@ -464,7 +465,7 @@ export function startServer(services: HostServices) {
       const thread = store.findRoomThread(threadId);
       return thread?.roomId === roomId && thread.profileId === null;
     },
-    readsOnlyIn: (roomId) => store.findRoom(roomId)?.shares !== undefined,
+    readsOnlyIn: (roomId) => isShareRoom(store.findRoom(roomId)),
   });
 
   const AUTH_REDIRECT_HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -708,7 +709,8 @@ export function startServer(services: HostServices) {
   const browserReaders = new BrowserReaders({
     shareWithKey: (shareKey) => {
       const room = store.shareWithKey(shareKey);
-      return room?.shares && (room.shares.expiresAt === null || room.shares.expiresAt > Date.now()) ? { roomId: room.id, name: room.name } : undefined;
+      const share = room?.shares ?? room?.sharesPage;
+      return room && share && isReadable(share) ? { roomId: room.id, name: room.name } : undefined;
     },
     readerWithKey: (roomId, readerKey) => {
       const reader = store.browserReader(roomId, readerKey);
@@ -1282,7 +1284,7 @@ export function startServer(services: HostServices) {
     if (!room || (!caller.isOwner && !room.people.some(({ personId }) => personId === caller.personId))) {
       return problemResponse({ code: "room-gone" }, 404);
     }
-    if (!caller.isOwner && room.shares) return refusedPerson();
+    if (!caller.isOwner && isShareRoom(room)) return refusedPerson();
     return { caller, room };
   }
 
@@ -1342,7 +1344,7 @@ export function startServer(services: HostServices) {
       return problemResponse({ code: "room-gif-missing" }, 400);
     }
     const sourceRoom = store.findRoom(body.fromRoomId);
-    if (!sourceRoom || (!access.caller.isOwner && (sourceRoom.shares || !sourceRoom.people.some(({ personId }) => personId === access.caller.personId)))) {
+    if (!sourceRoom || (!access.caller.isOwner && (isShareRoom(sourceRoom) || !sourceRoom.people.some(({ personId }) => personId === access.caller.personId)))) {
       return problemResponse({ code: "room-gif-missing" }, 404);
     }
     try {
@@ -1363,7 +1365,7 @@ export function startServer(services: HostServices) {
   async function listRecentRoomGifs(request: Bun.BunRequest<"/rooms/:roomId/gifs/recent">) {
     const access = roomCallerIn(request, request.params.roomId);
     if (access instanceof Response) return access;
-    const roomIds = access.caller.isOwner ? store.listRooms().map(({ id }) => id) : store.roomsOf(access.caller.personId).filter(({ shares }) => !shares).map(({ id }) => id);
+    const roomIds = access.caller.isOwner ? store.listRooms().map(({ id }) => id) : store.roomsOf(access.caller.personId).filter((room) => !isShareRoom(room)).map(({ id }) => id);
     const query = new URL(request.url).searchParams.get("q") ?? "";
     const gifs = store.listRecentRoomGifs(roomIds, query).filter(({ roomId, gif }) => roomGifs.gifs.existsSync(roomId, gif.id));
     return Response.json({ gifs }, { headers: { "Cache-Control": "no-store" } });
@@ -1496,7 +1498,7 @@ export function startServer(services: HostServices) {
     }
     const room = store.findRoom(request.params.workspaceId);
     const person = room?.people.find(({ personId }) => personId === caller.personId);
-    if (!room || room.shares || !person || !apps.isOpenInRoom(documentId, room.id, request.params.app)) {
+    if (!room || isShareRoom(room) || !person || !apps.isOpenInRoom(documentId, room.id, request.params.app)) {
       throw new AppFileRefused(404, `No ${request.params.app} document of this room is open as ${documentId}.`);
     }
     await apps.refuseUnshown(documentId, person.role, asked, room.permissions);
@@ -1728,12 +1730,11 @@ export function startServer(services: HostServices) {
     p2p?.sharesChanged();
   }
 
-  /** Deleting a conversation closes the tasks its plugin tools started and its side chats with it, which share its worktree, and stops sharing it. */
+  /** Deleting a conversation closes the tasks its plugin tools started and its side chats with it, which share its worktree, and stops sharing it and its pages. */
   function deleteConversation(conversationId: string, worktree: DeleteOptions = {}) {
     const deleting = store.findConversation(conversationId);
     if (!deleting) return;
-    const share = store.shareOf(conversationId);
-    if (share) deleteRoom(share.id);
+    store.sharesOf(conversationId).forEach(({ id }) => deleteRoom(id));
     const startedFromRooms = store.roomsStartedFrom(conversationId);
     canvas.withdrawWaitingAsks(conversationId);
     terminals.closeConversation(conversationId);
@@ -2005,7 +2006,7 @@ export function startServer(services: HostServices) {
 
   /** The share's link for browsers, the way Settings name when it works now, else the other: none when neither does. */
   function browserLinkOf(roomId: string): { link: string | null; connect: RoomInviteConnect | null } {
-    const shareKey = store.findRoom(roomId)?.shares ? store.shareKeyOf(roomId) : undefined;
+    const shareKey = isShareRoom(store.findRoom(roomId)) ? store.shareKeyOf(roomId) : undefined;
     const origins: Record<RoomInviteConnect, string | null> = { address: config.publicOrigin ?? null, "peer-to-peer": p2p?.browserPageOrigin() ?? null };
     const connect = shareKey ? inviteConnectFor(store.browserLinksConnect(), { address: origins.address !== null, "peer-to-peer": origins["peer-to-peer"] !== null }) : null;
     return connect ? { link: shareLink(origins[connect]!, shareKey!), connect } : { link: null, connect: null };
@@ -2067,6 +2068,20 @@ export function startServer(services: HostServices) {
     if (!store.shareKeyOf(share.id)) store.setShareKey(share.id, newShareKey());
     p2p?.sharesChanged();
     if (before && before.visibility !== visibility) showReadersAnew(conversation);
+    return share;
+  }
+
+  /** Shares the page the agent showed, named by its title, scrubbed as the conversation's readers would see it, or changes until when. */
+  function sharePage({ itemId, lasting }: { itemId: string; lasting: ShareLasting | null }) {
+    if (lasting !== null && !isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
+    const item = store.findCanvasItem(itemId);
+    const conversation = item && store.findConversation(item.conversationId);
+    if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
+    if (item.kind !== "show") throw new HostProblemError({ code: "canvas-page-not-shareable" });
+    const expiresAt = shareExpiresAfterSaving(lasting, store.pageShareOf(itemId)?.sharesPage, store.shareLasting(), Date.now());
+    const share = rooms.sharePage(itemId, scrubbed(item.title, scrubbingOf(store, conversation, config.browserToken)), expiresAt);
+    if (!store.shareKeyOf(share.id)) store.setShareKey(share.id, newShareKey());
+    p2p?.sharesChanged();
     return share;
   }
 
@@ -2421,6 +2436,10 @@ export function startServer(services: HostServices) {
         return reply({ type: "tool-raw-output.got", requestId: message.requestId, rawOutput: store.latestRawOutput(message.conversationId, message.toolCallId) });
       case "room.started-from.load":
         return reply(startedFromPart(store, (conversation) => scrubbingOf(store, conversation, config.browserToken), socket.data.personId, message));
+      case "room.shared-page.load":
+        return reply(
+          sharedPagePart(store, (conversation) => scrubbingOf(store, conversation, config.browserToken), socket.data.personId, { owners: canvas.assetsOrigins, readers: socket.data.canvasAssetsOrigin }, message),
+        );
       case "tool-output.get": {
         const stored = store.findEvent(message.conversationId, message.seq);
         return reply({ type: "tool-output.got", requestId: message.requestId, content: stored ? wholeToolOutput(message.conversationId, stored) : [] });
@@ -2933,6 +2952,8 @@ export function startServer(services: HostServices) {
         return reply({ type: "search.results", requestId: message.requestId, conversations: search.find(message.query) });
       case "conversation.share":
         return reply({ type: "conversation.shared", requestId: message.requestId, roomId: shareConversation(message).id });
+      case "canvas.share-page":
+        return reply({ type: "conversation.shared", requestId: message.requestId, roomId: sharePage(message).id });
       case "room.create":
         return reply({ type: "room.created", requestId: message.requestId, roomId: rooms.create(message.name, message.workspaceId, message.profileIds, message.permissions, message.models).id });
       case "room.rename":

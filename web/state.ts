@@ -1,7 +1,7 @@
 import type { EditorState } from "../shared/editors.ts";
 import { DEFAULT_SHARE_LASTING, type ShareLasting } from "../shared/shares.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isBroughtConversation, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
-import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, BrowserReaderWaiting, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
+import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, BrowserReaderWaiting, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, ShowItem, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES, type ReminderMode } from "../shared/reminders.ts";
 import type { ReminderUndo } from "./reminders.ts";
 import type { PushRelaySetting } from "../shared/push.ts";
@@ -74,6 +74,8 @@ export type Overlay =
   | { kind: "room-invite"; roomId: string }
   /** Sharing the owner's conversation with people who only read it, or changing or stopping its share. */
   | { kind: "share"; conversationId: string }
+  /** Sharing one page an agent showed in the owner's conversation with people who only read it, or changing or stopping its share. */
+  | { kind: "share-page"; conversationId: string; itemId: string }
   /** Turning a share into a room its readers write in. */
   | { kind: "share-to-room"; roomId: string }
   /** Joining someone else's room with the invite they sent. */
@@ -196,6 +198,8 @@ export interface AppState {
   /** The agents' conversations whose threads are shown beside their room, subscribed as the kept conversations are. */
   threadConversations: OpenConversation[];
   startedFrom: StartedFromOpen | null;
+  /** The page the shown room shares, once the host sent it; its item null when there is none to read. */
+  sharedPage: { roomId: string; item: ShowItem | null } | null;
   profiles: ShownProfile[];
   promptTemplates: PromptTemplate[];
   canvasUse: CanvasUse;
@@ -368,6 +372,7 @@ export const initialState: AppState = {
   roomPresence: null,
   threadConversations: [],
   startedFrom: null,
+  sharedPage: null,
   profiles: [],
   promptTemplates: [],
   canvasUse: "often",
@@ -525,11 +530,11 @@ function selectShowing(state: AppState, conversationId: string | null): AppState
 
 function selectRoom(state: AppState, roomId: string): AppState {
   if (state.selectedRoomId === roomId) return { ...state, ...NOTHING_ELSEWHERE, selectedConversationId: null };
-  return { ...state, ...NOTHING_ELSEWHERE, selectedConversationId: null, selectedRoomId: roomId, roomTimeline: null, roomPresence: null, threadConversations: [], startedFrom: null };
+  return { ...state, ...NOTHING_ELSEWHERE, selectedConversationId: null, selectedRoomId: roomId, roomTimeline: null, roomPresence: null, threadConversations: [], startedFrom: null, sharedPage: null };
 }
 
 const leavingRoom = (state: AppState): AppState =>
-  state.selectedRoomId === null ? state : { ...state, selectedRoomId: null, roomTimeline: null, roomPresence: null, threadConversations: [], startedFrom: null };
+  state.selectedRoomId === null ? state : { ...state, selectedRoomId: null, roomTimeline: null, roomPresence: null, threadConversations: [], startedFrom: null, sharedPage: null };
 
 function keepingThreadConversations(state: AppState, conversationIds: string[]): AppState {
   if (conversationIds.join(" ") === state.threadConversations.map(({ conversationId }) => conversationId).join(" ")) return state;
@@ -788,6 +793,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
             },
           }
         : state;
+    case "room.shared-page":
+      return message.roomId === state.selectedRoomId ? { ...state, sharedPage: { roomId: message.roomId, item: message.item && (withThisPagesAssetsOrigin(state, message.item) as ShowItem) } } : state;
     case "room.started-from.earlier": {
       const { startedFrom } = state;
       if (startedFrom?.roomId !== message.roomId || startedFrom.opened.events[0]?.seq !== message.beforeSeq) return state;

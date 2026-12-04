@@ -38,7 +38,7 @@ export interface PersonInRooms {
   isPluginEnabledInRoom?(roomId: string, plugin: string): boolean;
   /** Whether `threadId` is a human-started discussion thread in `roomId`. */
   isHumanThreadInRoom?(roomId: string, threadId: string): boolean;
-  /** Whether `roomId` shares one of the owner's conversations, which the person, being in it, only reads. */
+  /** Whether `roomId` shares one of the owner's conversations or canvas pages, which the person, being in it, only reads. */
   readsOnlyIn?(roomId: string): boolean;
 }
 
@@ -204,6 +204,12 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (!isRequestId(requestId) || !(beforeSeq === undefined || isSeq(beforeSeq))) throw unreadable();
     roleOf(person, roomId);
     return { type: "room.started-from.load", requestId, roomId: roomId as string, ...(beforeSeq !== undefined && { beforeSeq }) };
+  },
+  /** Anyone in the room may ask; the host answers only while the room shares a page they may read. */
+  "room.shared-page.load": ({ requestId, roomId }, person) => {
+    if (!isRequestId(requestId)) throw unreadable();
+    roleOf(person, roomId);
+    return { type: "room.shared-page.load", requestId, roomId: roomId as string };
   },
   /** Letting go is never refused: a stand-in the person reads no longer was let go of when they lost it. */
   "conversation.unsubscribe": ({ conversationId }, person) => {
@@ -388,6 +394,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "search": OWNER_ONLY,
   "room.create": OWNER_ONLY,
   "conversation.share": OWNER_ONLY,
+  "canvas.share-page": OWNER_ONLY,
   "room.rename": OWNER_ONLY,
   "room.set-agents": OWNER_ONLY,
   "room.set-agent-model": OWNER_ONLY,
@@ -610,7 +617,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   },
 };
 
-/** All a person may send in a room that shares a conversation, which they only read: to follow it and page back through it, and to come, go and leave. */
+/** All a person may send in a room that shares a conversation or a page, which they only read: to follow it and page back through it, to load the page, and to come, go and leave. */
 const SENT_BY_READERS: ReadonlySet<string> = new Set([
   "room.subscribe",
   "room.unsubscribe",
@@ -620,6 +627,7 @@ const SENT_BY_READERS: ReadonlySet<string> = new Set([
   "conversation.subscribe",
   "conversation.unsubscribe",
   "conversation.load-earlier",
+  "room.shared-page.load",
 ] satisfies PersonMessageType[]);
 
 /**

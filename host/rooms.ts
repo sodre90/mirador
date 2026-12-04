@@ -20,7 +20,7 @@ import {
 import { WORKSPACE_TASK_MS } from "../shared/room-workspace.ts";
 import { isImageId, MOST_ROOM_MESSAGE_IMAGES } from "../shared/images.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
-import type { ConversationShare, ShareBecameRoom } from "../shared/shares.ts";
+import { isShareRoom, type ConversationShare, type ShareBecameRoom } from "../shared/shares.ts";
 import { replyOf } from "../shared/last-words.ts";
 import { harnessIds, worksForARoom, type AskAnswerEntry, type AskItem, type CanvasItem, type Conversation, type HarnessId, type Launch, type Profile, type ShowItem } from "../shared/model.ts";
 import type { ConversationSpend } from "../shared/canvas-plugins.ts";
@@ -552,6 +552,27 @@ export class RoomService implements RoomRules, TurnListener {
   }
 
   /**
+   * Shares one page the agent showed in the owner's conversation through a room made for it, with no agents, whose people
+   * read that page alone, under `name`; sharing it again changes until when.
+   */
+  sharePage(itemId: string, name: string, expiresAt: number | null): Room {
+    const item = this.store.findCanvasItem(itemId);
+    const conversation = item && this.store.findConversation(item.conversationId);
+    if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
+    if (item.kind !== "show") throw new HostProblemError({ code: "canvas-page-not-shareable" });
+    if (worksForARoom(conversation)) throw new HostProblemError({ code: "room-conversation-not-shared" });
+    const shared = this.store.pageShareOf(itemId);
+    if (shared) {
+      this.store.renameRoom(shared.id, this.roomName(name));
+      this.store.setPageShareExpiry(shared.id, expiresAt);
+      return this.publish(shared.id);
+    }
+    const room: Room = { ...this.newRoom(name, conversation.workspaceId), membersBringAgents: false, sharesPage: { conversationId: conversation.id, itemId, expiresAt } };
+    this.store.insertRoom(room);
+    return this.publish(room.id);
+  }
+
+  /**
    * The share becomes a room its people work in: each reader takes the role picked for them, a member where none is,
    * the agents join with no session yet on the models picked, and each of its own agents is first told of the
    * conversation as `startedFrom` has it.
@@ -669,7 +690,7 @@ export class RoomService implements RoomRules, TurnListener {
 
   /** The rooms whose agents work in the workspace, which can't be removed while they do; a share ends with its conversation. */
   assertNoneWorkIn(workspaceId: string) {
-    const working = this.list().filter((room) => room.workspaceId === workspaceId && !room.shares);
+    const working = this.list().filter((room) => room.workspaceId === workspaceId && !isShareRoom(room));
     if (working.length > 0) throw new HostProblemError({ code: "workspace-has-rooms", rooms: working.map(({ name }) => name) });
   }
 

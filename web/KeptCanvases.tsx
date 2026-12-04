@@ -1,12 +1,13 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type Dispatch } from "react";
 import type { AppDocumentState, InstalledApp, OpenApp } from "../shared/apps.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { latestPlan } from "../shared/timeline.ts";
+import { openPageShareDialog } from "./actions.ts";
 import { CanvasPanel, CanvasShown } from "./Canvas.tsx";
 import { changesRefreshPoint } from "./changes.ts";
 import { editRequestsIn } from "./edit-approval.ts";
 import { useEditsInCanvas } from "./edits-in-canvas.ts";
-import type { OpenConversation, PluginTabState } from "./state.ts";
+import type { AppAction, OpenConversation, PluginTabState } from "./state.ts";
 import type { WorkspacePluginTab } from "./WorkspaceTabView.tsx";
 
 interface AppsState {
@@ -46,6 +47,8 @@ export function KeptCanvases({
   homeDir,
   canvasViews,
   shownFiles,
+  sharesPagesOf,
+  dispatch,
   onCloseFile,
   onHide,
 }: {
@@ -58,6 +61,9 @@ export function KeptCanvases({
   homeDir: string;
   canvasViews: Record<string, string>;
   shownFiles: Record<string, ShownFile>;
+  /** Whether the owner may share the pages of the conversation: not of one that works for a room. */
+  sharesPagesOf: (conversationId: string) => boolean;
+  dispatch: Dispatch<AppAction>;
   onCloseFile: (canvasId: string) => void;
   onHide: () => void;
 }) {
@@ -78,6 +84,8 @@ export function KeptCanvases({
         homeDir={homeDir}
         canvasViews={canvasViews}
         shownFile={shownFiles[open.conversationId]}
+        sharesPages={sharesPagesOf(open.conversationId)}
+        dispatch={dispatch}
         onCloseFile={onCloseFile}
         onHide={onHide}
       />
@@ -95,6 +103,8 @@ const KeptCanvas = memo(function KeptCanvas({
   homeDir,
   canvasViews,
   shownFile,
+  sharesPages,
+  dispatch,
   onCloseFile,
   onHide,
 }: {
@@ -108,6 +118,8 @@ const KeptCanvas = memo(function KeptCanvas({
   homeDir: string;
   canvasViews: Record<string, string>;
   shownFile: ShownFile | undefined;
+  sharesPages: boolean;
+  dispatch: Dispatch<AppAction>;
   onCloseFile: (canvasId: string) => void;
   onHide: () => void;
 }) {
@@ -145,6 +157,7 @@ const KeptCanvas = memo(function KeptCanvas({
           shownFile={shownFile}
           onCloseFile={onCloseFile}
           onHide={onHide}
+          onSharePage={sharesPages ? (itemId) => openPageShareDialog(open.conversationId, itemId, dispatch) : undefined}
         />
       </CanvasShown.Provider>
     </div>

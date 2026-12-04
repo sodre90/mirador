@@ -66,6 +66,7 @@ import type {
   PickedSeveral,
   Profile,
   ShownProfile,
+  ShowItem,
   PromptTemplate,
   PublicAddress,
   ReachabilitySettings,
@@ -558,6 +559,11 @@ export type ClientMessage =
    * `lasting` null keeps when a share stops as it is, and lets a new one last as Settings say.
    */
   | { type: "conversation.share"; requestId: string; conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting | null }
+  /**
+   * Shares one page of the owner's canvas (a show item) through a room made for it, named by the page's title, whose
+   * people read that page alone, or changes until when it is shared already; answered with "conversation.shared".
+   */
+  | { type: "canvas.share-page"; requestId: string; itemId: string; lasting: ShareLasting | null }
   /** `models` holds the model and effort chosen for each agent, by its profile id; an agent not in it takes its profile's. */
   | { type: "room.create"; requestId: string; name: string; workspaceId: string; profileIds: string[]; permissions: PermissionPreset; models: Record<string, RoomAgentModel> }
   | { type: "room.rename"; roomId: string; name: string }
@@ -617,6 +623,8 @@ export type ClientMessage =
    * answered as `room.started-from`, or the part before `beforeSeq`, answered as `room.started-from.earlier`.
    */
   | { type: "room.started-from.load"; requestId: string; roomId: string; beforeSeq?: number }
+  /** From a person in a room that shares a canvas page: that page, answered as `room.shared-page`. */
+  | { type: "room.shared-page.load"; requestId: string; roomId: string }
   /** The host answers `room.timeline`, then sends the room's new messages as `room.message` until `room.unsubscribe`. */
   | { type: "room.subscribe"; roomId: string }
   | { type: "room.unsubscribe"; roomId: string }
@@ -864,7 +872,7 @@ export type ServerMessage =
   | { type: "conversation.upserted"; conversation: Conversation }
   | { type: "conversation.deleted"; conversationId: string }
   | { type: "room.created"; requestId: string; roomId: string }
-  /** The room that shares the conversation. */
+  /** The room that shares the conversation, or the canvas page. */
   | { type: "conversation.shared"; requestId: string; roomId: string }
   | { type: "room.upserted"; room: Room }
   | { type: "room.deleted"; roomId: string }
@@ -966,6 +974,8 @@ export type ServerMessage =
   /** The conversation a room began as, to a person who read its share: frozen as the room began, by its stand-in, with its pages then. */
   | { type: "room.started-from"; requestId: string; roomId: string; conversation: Conversation; events: StoredEvent[]; canvas: CanvasItem[]; hasEarlier: boolean }
   | { type: "room.started-from.earlier"; requestId: string; roomId: string; beforeSeq: number; events: StoredEvent[]; hasEarlier: boolean }
+  /** The page a room shares, to a person in it while they may read it, scrubbed and by the room's stand-in; null once there is none to read. */
+  | { type: "room.shared-page"; requestId: string; roomId: string; item: ShowItem | null }
   | { type: "tool-output.got"; requestId: string; content: ToolCallContent[] }
   | { type: "conversation.found"; requestId: string; conversationId: string; entries: EntryMatchCount[] }
   | { type: "tool-raw-output.got"; requestId: string; rawOutput: unknown }

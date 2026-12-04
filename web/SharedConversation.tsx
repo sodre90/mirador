@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type Dispatch } from "react";
-import { harnessLabels, type Conversation, type Person } from "../shared/model.ts";
+import { harnessLabels, type Conversation, type Person, type ShowItem } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
+import { CanvasFrame } from "./Canvas.tsx";
 import { JumpToLatest, MessageWriters, TimelineOfEvents, useScrollAnchor } from "./Chat.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
 import { useEarlierHistory, type EarlierAsked } from "./earlier-history.ts";
@@ -76,6 +77,44 @@ export function StartedFromView({
       data={{ "data-started-from": room.id }}
       {...readers}
     />
+  );
+}
+
+/** A page someone shared with you, alone, as it is: asked for again each time the page connects, and gone once it is. */
+export function SharedPageView({
+  room,
+  sharedPage,
+  status,
+  assetsOrigin,
+}: {
+  room: Room;
+  sharedPage: { roomId: string; item: ShowItem | null } | null;
+  status: ConnectionStatus;
+  assetsOrigin: string;
+}) {
+  useEffect(() => {
+    if (status === "open") connection.send({ type: "room.shared-page.load", requestId: crypto.randomUUID(), roomId: room.id });
+  }, [room.id, status]);
+  const shown = sharedPage?.roomId === room.id ? sharedPage : null;
+  return (
+    <section className="shared-conversation shared-page" aria-label={room.name} data-shared-page={room.id}>
+      <header className="chat-header" data-pane-bar>
+        <div className="title-row">
+          <div className="title-line">
+            <LayoutToggles />
+            <h2 className="conversation-name">{room.name}</h2>
+            <span className="badge shared-read-only" data-hint={words.readOnlyHint}>
+              {words.readOnly}
+            </span>
+          </div>
+        </div>
+      </header>
+      {shown?.item ? (
+        <CanvasFrame key={shown.item.id} frameId={shown.item.id} html={shown.item.html ?? ""} assetsOrigin={assetsOrigin} className="show" followsTextSize listsErrors={false} />
+      ) : (
+        <div className="notice-line">{shown ? words.pageGone : words.loading}</div>
+      )}
+    </section>
   );
 }
 

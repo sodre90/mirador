@@ -49,6 +49,7 @@ import {
   sidebarParts,
 } from "./navigation.ts";
 import { isPending } from "../shared/reminders.ts";
+import { isShareRoom } from "../shared/shares.ts";
 import { openReminderPicker, removeReminder } from "./reminders.ts";
 import { LaterGroup, ReminderChip } from "./ReminderViews.tsx";
 import { pastelVariables } from "./pastels.ts";
@@ -1140,7 +1141,7 @@ export function Sidebar({
       >
         <WaitingEdge side="above" hidden={outOfView.above} onClick={() => scrollToWaiting("above")} />
         <RoomsSection
-          rooms={state.rooms.filter(({ shares }) => !shares)}
+          rooms={state.rooms.filter((room) => !isShareRoom(room))}
           profiles={state.profiles}
           workspaces={state.workspaces}
           selectedRoomId={state.selectedRoomId}

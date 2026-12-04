@@ -975,6 +975,7 @@ export function CanvasPanel({
   onCloseFile,
   authorOf,
   onShowInRoom,
+  onSharePage,
 }: {
   conversationId: string;
   items: CanvasItem[];
@@ -1017,6 +1018,8 @@ export function CanvasPanel({
   authorOf?: (item: CanvasItem) => CanvasItemAuthor | null;
   /** In a room, scrolls the timeline to a waiting question's vote card. */
   onShowInRoom?: (itemId: string) => void;
+  /** Shares the page shown with people who only read it; none where the owner can't share its pages. */
+  onSharePage?: (itemId: string) => void;
 }) {
   const pages = useMemo<CanvasItem[]>(() => items.filter((item) => !isTabItem(item)), [items]);
   const tabItem = currentTabItem(items);
@@ -1170,6 +1173,7 @@ export function CanvasPanel({
     ...(findTarget ? [{ label: words.bar.findOnPage, shortcut: shortcutKeys().find, onChoose: pageFind.openFind }] : []),
     ...(readOnly ? [] : pageExport.entries),
     ...(poppable ? [{ label: words.bar.openInWindow, onChoose: popOut }] : []),
+    ...(shownPage && onSharePage ? [{ label: t.shares.sharePage, onChoose: () => onSharePage(shownPage.id) }] : []),
   ];
   const moreEntries: BarMenuEntry[] = [
     ...foldedTabs,

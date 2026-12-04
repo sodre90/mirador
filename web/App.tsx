@@ -4,7 +4,7 @@ import { EMPTY_TRAIL, stepped, visited } from "./visit-trail.ts";
 import { Activity, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type Dispatch, type ReactNode } from "react";
 import { DESKTOP_SETTINGS_EVENT, SETTINGS_ROUTE } from "../shared/desktop-menu.ts";
 import { inviteInRoute, isHidden, machinesSeen } from "../shared/machines.ts";
-import { harnessRewinds, workingCopyIdOf, worksForARoom, type Conversation, type Machine, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
+import { harnessRewinds, workingCopyIdOf, worksForARoom, type Conversation, type Machine, type ShowItem, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
 import { turnTitle, turnsFrom, undoableTurns, type Turn } from "../shared/reverts.ts";
 import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shared/sidebar-order.ts";
 import { countWaiting, roomsWaitingFor } from "../shared/waiting.ts";
@@ -419,6 +419,10 @@ const inFixedOrder = (kept: OpenConversation[]) => kept.toSorted((a, b) => a.con
 
 /** The kept conversations and the side chats beside them; a side chat just opened as a conversation is in both for a moment. */
 const withSideChats = ({ kept, sideChats }: AppState) => [...kept, ...sideChats.filter(({ conversationId }) => !kept.some((each) => each.conversationId === conversationId))];
+
+/** A page an agent showed in a conversation the page holds open. */
+const pageShown = (open: OpenConversation[], conversationId: string, itemId: string) =>
+  open.find((each) => each.conversationId === conversationId)?.canvas.find((item): item is ShowItem => item.id === itemId && item.kind === "show");
 
 /** React still redraws hidden content as its props change; a hidden conversation instead catches up on what its agent did in one go when shown. */
 const RedrawnOnlyWhenShown = memo(
@@ -863,6 +867,11 @@ export function App() {
           homeDir={state.homeDir}
           canvasViews={state.canvasViews}
           shownFiles={state.shownFiles}
+          sharesPagesOf={(conversationId) => {
+            const each = state.conversations.find(({ id }) => id === conversationId);
+            return each !== undefined && !worksForARoom(each);
+          }}
+          dispatch={dispatch}
           onCloseFile={closeShownFile}
           onHide={hideCanvas}
         />
@@ -900,6 +909,7 @@ export function App() {
   const owner = state.people.find(({ id }) => id === state.ownerId);
   const invitedRoom = overlay?.kind === "room-invite" ? state.rooms.find(({ id }) => id === overlay.roomId) : undefined;
   const sharing = overlay?.kind === "share" ? state.conversations.find(({ id }) => id === overlay.conversationId) : undefined;
+  const sharingPage = overlay?.kind === "share-page" ? pageShown(withSideChats(state), overlay.conversationId, overlay.itemId) : undefined;
   const turningIntoRoom = overlay?.kind === "share-to-room" ? state.rooms.find(({ id, shares }) => id === overlay.roomId && shares) : undefined;
   const bringingInto = overlay?.kind === "bring-agent" ? joinedRoomsOf(state.machines, state.machineStatuses).find(({ machine, room }) => machine.id === overlay.machineId && room.id === overlay.roomId) : undefined;
   const worktreesWorkspace = overlay?.kind === "worktrees" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
@@ -1317,12 +1327,27 @@ export function App() {
           onClose={closeOverlay}
         />
       )}
+      {sharingPage && (() => {
+        const share = state.rooms.find(({ sharesPage }) => sharesPage?.itemId === sharingPage.id);
+        return (
+          <ShareDialog
+            key={sharingPage.id}
+            shared={{ page: sharingPage }}
+            share={share}
+            people={state.people}
+            invites={share ? state.roomInvites.filter(({ roomId }) => roomId === share.id) : []}
+            shareLasting={state.shareLasting}
+            dispatch={dispatch}
+            onClose={closeOverlay}
+          />
+        );
+      })()}
       {sharing && (() => {
         const share = state.rooms.find(({ shares }) => shares?.conversationId === sharing.id);
         return (
           <ShareDialog
             key={sharing.id}
-            conversation={sharing}
+            shared={{ conversation: sharing }}
             share={share}
             people={state.people}
             invites={share ? state.roomInvites.filter(({ roomId }) => roomId === share.id) : []}

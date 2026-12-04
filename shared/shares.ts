@@ -22,6 +22,21 @@ export interface ConversationShare {
   expiresAt: number | null;
 }
 
+/**
+ * What a room that shares one canvas page of the owner's conversation shares: that page alone, as it is, until when. Its
+ * readers see the page and nothing else of the conversation, not even its title; to them it names the conversation by
+ * sharedConversationStandIn.
+ */
+export interface PageShare {
+  conversationId: string;
+  /** The canvas page (a show item) it shares. */
+  itemId: string;
+  expiresAt: number | null;
+}
+
+/** Whether a room shares something of the owner's, a conversation or a page, so its people only read. */
+export const isShareRoom = (room: { shares?: ConversationShare; sharesPage?: PageShare } | undefined) => room?.shares !== undefined || room?.sharesPage !== undefined;
+
 /** The conversation a room began as when its share became it: as far as its readers had read it, and as they read it. */
 export interface ShareBecameRoom {
   conversationId: string;
@@ -82,5 +97,5 @@ export const shareLastingPicks = (current: Pick<ConversationShare, "expiresAt"> 
  * How an invite lets its people in: as asked, but into a share only as readers, who come in at once, since no room of
  * the owner's shows a share's door to let them in at.
  */
-export const invitedInto = (room: { shares?: ConversationShare } | undefined, asked: { role: RoomRole; letsIn: RoomInviteLetsIn }): { role: RoomRole; letsIn: RoomInviteLetsIn } =>
-  room?.shares ? { role: "guest", letsIn: "at-once" } : asked;
+export const invitedInto = (room: { shares?: ConversationShare; sharesPage?: PageShare } | undefined, asked: { role: RoomRole; letsIn: RoomInviteLetsIn }): { role: RoomRole; letsIn: RoomInviteLetsIn } =>
+  isShareRoom(room) ? { role: "guest", letsIn: "at-once" } : asked;

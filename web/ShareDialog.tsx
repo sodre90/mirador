@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type FormEvent } from "react";
-import type { Conversation, Person } from "../shared/model.ts";
+import type { Conversation, Person, ShowItem } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { relativeTimeOf } from "../shared/relative-time.ts";
 import type { RoomInviteConnect } from "../shared/machines.ts";
@@ -63,12 +63,26 @@ function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onChooseAddr
   );
 }
 
+/** What the owner shares: a whole conversation, or one page an agent showed in it. */
+export type Shared = { conversation: Conversation; page?: undefined } | { page: ShowItem; conversation?: undefined };
+
+/** Asks the host to share it, or to change how, and hears which room shares it; none when it refused. */
+function shareIt(shared: Shared, visibility: ShareVisibility, lasting: ShareLasting | null) {
+  return connection.sendAndAwait(
+    (requestId) =>
+      shared.page
+        ? { type: "canvas.share-page", requestId, itemId: shared.page.id, lasting }
+        : { type: "conversation.share", requestId, conversationId: shared.conversation.id, name: shownTitle(shared.conversation), visibility, lasting },
+    (message, requestId) => (message.type === "conversation.shared" && message.requestId === requestId ? message : message.type === "error" ? null : undefined),
+  );
+}
+
 /**
- * Shares the conversation with the people the owner invites, who only read it, or changes how much they see and for
- * how long; once it is shared, who reads it, and stopping it.
+ * Shares the conversation, or one of its pages, with the people the owner invites, who only read it, or changes how
+ * much they see and for how long; once it is shared, who reads it, and stopping it.
  */
 export function ShareDialog({
-  conversation,
+  shared: what,
   share,
   people,
   invites,
@@ -76,8 +90,8 @@ export function ShareDialog({
   dispatch,
   onClose,
 }: {
-  conversation: Conversation;
-  /** The room that shares the conversation, while it is shared. */
+  shared: Shared;
+  /** The room that shares it, while it is shared. */
   share: Room | undefined;
   people: Person[];
   invites: RoomInvite[];
@@ -85,24 +99,24 @@ export function ShareDialog({
   dispatch: Dispatch<AppAction>;
   onClose: () => void;
 }) {
+  const sharesNow = share?.shares ?? share?.sharesPage;
   const [visibility, setVisibility] = useState<ShareVisibility>(share?.shares?.visibility ?? DEFAULT_SHARE_VISIBILITY);
-  const [lasting, setLasting] = useState<ShareLastingPick>(share?.shares ? AS_IT_LASTS : shareLasting);
+  const [lasting, setLasting] = useState<ShareLastingPick>(sharesNow ? AS_IT_LASTS : shareLasting);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const waitingInvites = useUnexpired(invites);
-  const lastingPicks = shareLastingPicks(share?.shares);
+  const lastingPicks = shareLastingPicks(sharesNow);
   const picked = lastingPicks.includes(lasting) ? lasting : shareLasting;
-  const changed = share === undefined || visibility !== share.shares?.visibility || picked !== AS_IT_LASTS;
+  const visibilityChanged = what.conversation !== undefined && visibility !== share?.shares?.visibility;
+  const changed = share === undefined || visibilityChanged || picked !== AS_IT_LASTS;
+  const title = what.page ? words.pageTitle : words.title;
   const invite = (roomId: string) => dispatch({ type: "open-overlay", overlay: { kind: "room-invite", roomId } });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (sending || !changed) return;
     setSending(true);
     try {
-      const shared = await connection.sendAndAwait(
-        (requestId) => ({ type: "conversation.share", requestId, conversationId: conversation.id, name: shownTitle(conversation), visibility, lasting: picked === AS_IT_LASTS ? null : picked }),
-        (message, requestId) => (message.type === "conversation.shared" && message.requestId === requestId ? message : message.type === "error" ? null : undefined),
-      );
+      const shared = await shareIt(what, visibility, picked === AS_IT_LASTS ? null : picked);
       if (shared) setLasting(AS_IT_LASTS);
       if (shared && !share) invite(shared.roomId);
     } catch {
@@ -112,27 +126,29 @@ export function ShareDialog({
     }
   };
   return (
-    <Modal label={words.title} className="room-dialog room-invite-dialog share-dialog" onClose={onClose} closesOnEscape>
+    <Modal label={title} className="room-dialog room-invite-dialog share-dialog" onClose={onClose} closesOnEscape>
       <header>
-        <h2>{words.title}</h2>
+        <h2>{title}</h2>
         <button type="button" className="icon" title={t.shell.close} aria-label={t.shell.close} onClick={onClose}>
           ×
         </button>
       </header>
-      <p className="hint">{words.intro}</p>
+      <p className="hint">{what.page ? words.pageIntro : words.intro}</p>
       <form onSubmit={(event) => void submit(event)}>
-        <fieldset className="room-field">
-          <legend>{words.theySee}</legend>
-          <div className="room-invite-roles share-visibilities">
-            {SHARE_VISIBILITIES.map((each) => (
-              <label key={each} data-chosen={visibility === each}>
-                <input type="radio" name="share-visibility" checked={visibility === each} onChange={() => setVisibility(each)} />
-                {words.visibilities[each]}
-              </label>
-            ))}
-          </div>
-          <p className="hint share-visibility-hint">{words.visibilityHints[visibility]}</p>
-        </fieldset>
+        {what.conversation && (
+          <fieldset className="room-field">
+            <legend>{words.theySee}</legend>
+            <div className="room-invite-roles share-visibilities">
+              {SHARE_VISIBILITIES.map((each) => (
+                <label key={each} data-chosen={visibility === each}>
+                  <input type="radio" name="share-visibility" checked={visibility === each} onChange={() => setVisibility(each)} />
+                  {words.visibilities[each]}
+                </label>
+              ))}
+            </div>
+            <p className="hint share-visibility-hint">{words.visibilityHints[visibility]}</p>
+          </fieldset>
+        )}
         <div className="room-invite-rows">
           <label className="room-invite-row">
             <span>{words.lasts}</span>
@@ -143,7 +159,7 @@ export function ShareDialog({
             >
               {lastingPicks.map((each) => (
                 <option key={each} value={each}>
-                  {each === AS_IT_LASTS ? lastsNow(share?.shares?.expiresAt ?? null) : words.lastings[each]}
+                  {each === AS_IT_LASTS ? lastsNow(sharesNow?.expiresAt ?? null) : words.lastings[each]}
                 </option>
               ))}
             </select>
@@ -225,9 +241,11 @@ export function ShareDialog({
                 <button type="button" className="share-invite" onClick={() => invite(share.id)}>
                   {words.invite}
                 </button>
-                <button type="button" className="share-to-room" data-hint={words.toRoomHint} onClick={() => dispatch({ type: "open-overlay", overlay: { kind: "share-to-room", roomId: share.id } })}>
-                  {words.toRoom}
-                </button>
+                {share.shares && (
+                  <button type="button" className="share-to-room" data-hint={words.toRoomHint} onClick={() => dispatch({ type: "open-overlay", overlay: { kind: "share-to-room", roomId: share.id } })}>
+                    {words.toRoom}
+                  </button>
+                )}
               </>
             )}
           </div>

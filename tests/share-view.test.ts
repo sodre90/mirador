@@ -3,18 +3,20 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub, socketData } from "../host/hub.ts";
+import { admittedFromPerson, type PersonInRooms } from "../host/person-admission.ts";
 import { conversationBehindStandIn, personView } from "../host/person-view.ts";
 import { RoomService, type RoomSessions } from "../host/rooms.ts";
 import { sharedConversationText, type Scrubbing } from "../host/shared-view.ts";
+import { sharedPagePart } from "../host/shared-page.ts";
 import { shareBecomingRoom, startedFromPart } from "../host/started-from.ts";
 import { Store } from "../host/store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
-import type { CanvasItem, Conversation, ConversationEvent, StoredEvent } from "../shared/model.ts";
+import type { AskItem, CanvasItem, Conversation, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import type { Room } from "../shared/rooms.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
-import { sharedConversationStandIn, type ShareVisibility } from "../shared/shares.ts";
+import { isShareRoom, sharedConversationStandIn, type ShareVisibility } from "../shared/shares.ts";
 
 const WORKSPACE = "/Users/owner/project";
 const SECRET = "owners-own-secret-value";
@@ -348,5 +350,178 @@ describe("sharing a conversation", () => {
     expect(() => roomsOn(store).assertNoneWorkIn("w1")).not.toThrow();
     expect(store.sharesExpiredBy(9)).toEqual([]);
     expect(store.sharesExpiredBy(10)).toEqual([SHARE]);
+  });
+});
+
+describe("the readers of a shared canvas page", () => {
+  const OWNERS_CANVAS = "http://127.0.0.1:4601";
+  const READERS_CANVAS = "https://site.example/canvas-assets";
+  const OWNERS_PROMPT = "owners-own-prompt-words";
+  const OWNERS_REPLY = "owners-own-reply-words";
+  const OTHER_PAGE = "another-page-never-shared";
+  const sharedPage: ShowItem = {
+    id: "page-shared",
+    conversationId: conversation.id,
+    kind: "show",
+    title: `Chart of ${WORKSPACE}`,
+    status: "shown",
+    createdAt: 1,
+    html: `<script src="${OWNERS_CANVAS}/d3.min.js"></script><p>Sales, key ${SECRET}</p>`,
+  };
+  const otherPage: ShowItem = { ...sharedPage, id: "page-other", title: OTHER_PAGE, html: `<p>${OTHER_PAGE}</p>` };
+  const question: AskItem = { id: "ask-1", conversationId: conversation.id, kind: "ask", title: "Which?", status: "waiting", createdAt: 1, questions: [] } as unknown as AskItem;
+  const sessions = {} as RoomSessions;
+  const notifications = { notify: () => {}, roomTaskHeld: () => {} };
+  const roomsOn = (store: Store) => new RoomService(store, new Hub(), sessions, notifications, mkdtempSync(join(tmpdir(), "page-share-")));
+
+  /** What the host knows a person by when it admits what they send, as the server builds it. */
+  const personIn = (store: Store, personId: string): PersonInRooms => ({
+    roleIn: (roomId) => store.findRoom(roomId)?.people.find((person) => person.personId === personId)?.role ?? null,
+    conversationBehind: (standIn) => conversationBehindStandIn(store, personId, standIn),
+    roomOfCanvasItem: (itemId) => store.pageShareOf(itemId)?.id ?? null,
+    readsOnlyIn: (roomId) => isShareRoom(store.findRoom(roomId)),
+  });
+
+  function aPageShare({ expiresAt = null }: { expiresAt?: number | null } = {}) {
+    const store = new Store(":memory:");
+    store.insertWorkspace({ id: "w1", name: "project", path: WORKSPACE, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    store.insertPerson({ id: "reader", name: "Rita", color: null });
+    store.insertPerson({ id: "stranger", name: "Sam", color: null });
+    store.insertConversation(conversation);
+    [sharedPage, otherPage, question].forEach((item) => store.saveCanvasItem(item));
+    const shared = roomsOn(store).sharePage(sharedPage.id, "Chart", expiresAt);
+    store.setRoomPersonRole(shared.id, "reader", "guest");
+    const view = personView(store, undefined, undefined, undefined, scrubbing, [OWNERS_CANVAS]);
+    const reader = socketData("page", { deviceId: "d1", personId: "reader", isOwner: false }, READERS_CANVAS);
+    const stranger = socketData("page", { deviceId: "d2", personId: "stranger", isOwner: false }, READERS_CANVAS);
+    const asked = (personId: string) => sharedPagePart(store, scrubbing, personId, { owners: [OWNERS_CANVAS], readers: READERS_CANVAS }, { type: "room.shared-page.load", requestId: "r1", roomId: shared.id });
+    return { store, view, reader, stranger, room: store.findRoom(shared.id)!, asked };
+  }
+
+  /** Everything the host tells the owner's pages about the conversation, as it goes on. */
+  const everythingAbout = (room: Room): ServerMessage[] => [
+    { type: "room.upserted", room },
+    { type: "conversation.upserted", conversation },
+    history([stored(1, { type: "user-message", text: OWNERS_PROMPT } as ConversationEvent), reply(2, `${OWNERS_REPLY}\n`), step(3)], [sharedPage, otherPage, question]),
+    live(reply(4, `${OWNERS_REPLY} again.\n`)),
+    live(stored(5, { type: "user-message", text: OWNERS_PROMPT } as ConversationEvent)),
+    { type: "conversation.earlier", requestId: "r1", conversationId: conversation.id, beforeSeq: 4, events: [reply(2, `${OWNERS_REPLY}\n`)], hasEarlier: false },
+    { type: "canvas.upserted", item: sharedPage },
+    { type: "canvas.upserted", item: otherPage },
+    { type: "canvas.upserted", item: question },
+    { type: "conversation.deleted", conversationId: conversation.id },
+  ];
+  const NEVER_SEEN = ['"c1"', WORKSPACE, SECRET, OWNERS_PROMPT, OWNERS_REPLY, OTHER_PAGE, "app.ts", OWNERS_CANVAS];
+
+  test("hear nothing of its conversation: not its title, its messages, its steps or its other pages, by any message the host sends about it", () => {
+    const { view, reader, room } = aPageShare();
+    const seen = everythingAbout(room).flatMap((message) => view(message, reader));
+    NEVER_SEEN.forEach((left) => expect(textsIn(seen)).not.toContain(left));
+    expect(seen.filter(({ type }) => type !== "room.upserted")).toEqual([]);
+  });
+
+  test("hear of the room by the page's name, with a stand-in that names nothing in place of its conversation", () => {
+    const { view, reader, room } = aPageShare();
+    const [news] = view({ type: "room.upserted", room }, reader);
+    expect(news).toMatchObject({ type: "room.upserted", room: { name: "Chart", agents: [], sharesPage: { conversationId: sharedConversationStandIn(room.id), itemId: sharedPage.id, expiresAt: null } } });
+    expect(news).not.toHaveProperty("room.shares");
+  });
+
+  test("get the page alone when they ask, scrubbed, loading its libraries where their own page does", () => {
+    const { asked, room } = aPageShare();
+    const answer = asked("reader");
+    expect(answer).toEqual({
+      type: "room.shared-page",
+      requestId: "r1",
+      roomId: room.id,
+      item: { id: sharedPage.id, conversationId: sharedConversationStandIn(room.id), kind: "show", title: "Chart of .", status: "shown", createdAt: 1, html: `<script src="${READERS_CANVAS}/d3.min.js"></script><p>Sales, key •••</p>` },
+    });
+    NEVER_SEEN.forEach((left) => expect(textsIn([answer])).not.toContain(left));
+  });
+
+  test("are the only ones who get it, and get none once it ran out", () => {
+    expect(refusal(() => aPageShare().asked("stranger"))).toBe("only-the-owner");
+    expect(aPageShare({ expiresAt: Date.now() - 1 }).asked("reader")).toMatchObject({ type: "room.shared-page", item: null });
+    const { view, stranger, room } = aPageShare();
+    expect(everythingAbout(room).flatMap((message) => view(message, stranger))).toEqual([]);
+  });
+
+  test("can't follow, page back through or ask a tool's output of the conversation by the room's stand-in, nor write in the room", () => {
+    const { store, room } = aPageShare();
+    const standIn = sharedConversationStandIn(room.id);
+    const reader = personIn(store, "reader");
+    expect(conversationBehindStandIn(store, "reader", standIn)).toBeNull();
+    expect(admittedFromPerson({ type: "conversation.subscribe", conversationId: standIn }, reader)).toBeNull();
+    const refused = [
+      { type: "conversation.load-earlier", requestId: "r1", conversationId: standIn, beforeSeq: 4 },
+      { type: "tool-raw-output.get", requestId: "r1", conversationId: standIn, toolCallId: "t1" },
+      { type: "room.write", roomId: room.id, text: "hi", tags: [], threadId: null },
+      { type: "canvas.item-action", requestId: "r1", itemId: sharedPage.id, action: {} },
+    ];
+    expect(refused.map((sent) => refusal(() => admittedFromPerson(sent, reader)))).toEqual(refused.map(() => "only-the-owner"));
+    expect(admittedFromPerson({ type: "room.shared-page.load", requestId: "r1", roomId: room.id, itemId: otherPage.id }, reader)).toEqual({ type: "room.shared-page.load", requestId: "r1", roomId: room.id });
+  });
+
+  test("lose the page with the room once the owner stops sharing it", () => {
+    const { store, view, reader, room, asked } = aPageShare();
+    store.deleteRoom(room.id);
+    expect(view({ type: "room.deleted", roomId: room.id }, reader)).toEqual([]);
+    expect(refusal(() => asked("reader"))).toBe("only-the-owner");
+  });
+});
+
+describe("sharing a canvas page", () => {
+  const sessions = {} as RoomSessions;
+  const notifications = { notify: () => {}, roomTaskHeld: () => {} };
+  const roomsOn = (store: Store) => new RoomService(store, new Hub(), sessions, notifications, mkdtempSync(join(tmpdir(), "page-share-")));
+  const page: ShowItem = { id: "page-1", conversationId: conversation.id, kind: "show", title: "Chart", status: "shown", createdAt: 1, html: "<p>Chart</p>" };
+
+  function anOwner() {
+    const store = new Store(":memory:");
+    store.insertWorkspace({ id: "w1", name: "project", path: WORKSPACE, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    store.insertConversation(conversation);
+    store.saveCanvasItem(page);
+    return store;
+  }
+  const refusedSharing = (store: Store, itemId: string) => refusal(() => roomsOn(store).sharePage(itemId, "Theirs", null));
+
+  test("makes a room with no agents that shares the page alone, never the conversation, and sharing it again changes until when", () => {
+    const store = anOwner();
+    const rooms = roomsOn(store);
+    const room = rooms.sharePage(page.id, " Chart ", 5);
+    expect(room).toMatchObject({ name: "Chart", agents: [], membersBringAgents: false, sharesPage: { conversationId: conversation.id, itemId: page.id, expiresAt: 5 } });
+    expect(room).not.toHaveProperty("shares");
+    expect(rooms.sharePage(page.id, "Chart", null)).toMatchObject({ id: room.id, sharesPage: { expiresAt: null } });
+    expect(store.shareOf(conversation.id)).toBeUndefined();
+    expect(store.pageShareOf(page.id)?.id).toBe(room.id);
+    expect(store.sharesOf(conversation.id).map(({ id }) => id)).toEqual([room.id]);
+  });
+
+  test("stands beside a share of its conversation, each its own room", () => {
+    const store = anOwner();
+    const pageShare = roomsOn(store).sharePage(page.id, "Chart", null);
+    const conversationShare = roomsOn(store).share(conversation.id, "Fix app.ts", { visibility: "steps", expiresAt: null });
+    expect(store.shareOf(conversation.id)?.id).toBe(conversationShare.id);
+    expect(store.pageShareOf(page.id)?.id).toBe(pageShare.id);
+    expect(new Set(store.sharesOf(conversation.id).map(({ id }) => id))).toEqual(new Set([pageShare.id, conversationShare.id]));
+  });
+
+  test("is refused for a question, a page of a conversation that works for a room, and a page that is gone", () => {
+    const store = anOwner();
+    store.saveCanvasItem({ id: "ask-1", conversationId: conversation.id, kind: "ask", title: "Which?", status: "waiting", createdAt: 1, questions: [] } as unknown as AskItem);
+    store.insertConversation({ ...conversation, id: "c3", roomId: "some-room" });
+    store.saveCanvasItem({ ...page, id: "page-of-room", conversationId: "c3" });
+    expect(refusedSharing(store, "ask-1")).toBe("canvas-page-not-shareable");
+    expect(refusedSharing(store, "page-of-room")).toBe("room-conversation-not-shared");
+    expect(refusedSharing(store, "no-such-page")).toBe("conversation-gone");
+  });
+
+  test("never becomes a room its people work in, keeps the workspace removable, and runs out as conversation shares do", () => {
+    const store = anOwner();
+    const room = roomsOn(store).sharePage(page.id, "Chart", 10);
+    expect(refusal(() => roomsOn(store).convertShare(room.id, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, { conversationId: conversation.id, visibility: "steps", throughSeq: 0, text: "", title: "", pages: [] }))).toBe("room-not-a-share");
+    expect(() => roomsOn(store).assertNoneWorkIn("w1")).not.toThrow();
+    expect(store.sharesExpiredBy(9)).toEqual([]);
+    expect(store.sharesExpiredBy(10)).toEqual([room.id]);
   });
 });

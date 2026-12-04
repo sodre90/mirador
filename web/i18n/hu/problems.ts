@@ -106,6 +106,7 @@ export const problems: Messages["problems"] = {
     "conversation-gone": "Ez a beszélgetés már nem létezik.",
     "room-conversation-not-shared": "Egy szobának dolgozó beszélgetés nem osztható meg külön: hívd meg inkább az embereket a szobába.",
     "room-not-a-share": "Ez a szoba már nem oszt meg beszélgetést, így nincs mit szobává alakítani.",
+    "canvas-page-not-shareable": "Csak egy ágens által megjelenített oldal osztható meg, és csak amíg a beszélgetése megvan.",
     "terminal-closed": "Ez a terminál be van zárva.",
     "host-cannot-restart": "Ez a host itt nem tudja újraindítani magát; indítsd újra a tálcáról vagy a terminálból.",
     "idea-launcher-missing-windows": "Az IntelliJ IDEA parancssori indítója (idea) nem található a PATH-on. Jelöld be az IDEA telepítőjében az Add \"bin\" folder to the PATH lehetőséget, vagy telepítsd az IDEA-t a Toolbox Appal, majd próbáld újra.",

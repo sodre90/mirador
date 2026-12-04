@@ -13,7 +13,7 @@ import { Modal } from "./Palette.tsx";
 import { useConversationLayouts, useSidebarWidth } from "./paneLayouts.ts";
 import { RoomCanvas, RoomView } from "./Room.tsx";
 import { RoomsSection } from "./RoomsSidebar.tsx";
-import { SharedConversationView, StartedFromView } from "./SharedConversation.tsx";
+import { SharedConversationView, SharedPageView, StartedFromView } from "./SharedConversation.tsx";
 import { OwnProfileSettings, ProfilePictureSettings } from "./Settings.tsx";
 import type { AppAction, AppState } from "./state.ts";
 import type { RoomWait } from "./waiting.ts";
@@ -97,10 +97,10 @@ export function RoomsOnlyApp({
   };
   const layoutToggles = {
     sidebar: inTheirMirador ? null : { visible: !sidebarHidden, toggle: () => setSidebarHidden((wasHidden) => !wasHidden) },
-    canvas: { visible: inView(layout, "canvas"), toggle: toggleCanvas, disabled: room === null },
+    canvas: { visible: inView(layout, "canvas"), toggle: toggleCanvas, disabled: room === null || room.sharesPage !== undefined },
     terminal: { visible: false, toggle: () => {}, disabled: true },
   };
-  const roomCanvas = room && (
+  const roomCanvas = room && !room.sharesPage && (
     <RoomCanvas
       key={room.id}
       room={room}
@@ -129,7 +129,9 @@ export function RoomsOnlyApp({
     <main className="chat-column">
       <LayoutToggleState.Provider value={layoutToggles}>
         {banner}
-        {room && sharedId !== undefined ? (
+        {room?.sharesPage ? (
+          <SharedPageView key={room.id} room={room} sharedPage={state.sharedPage} status={status} assetsOrigin={state.canvasAssetsOrigin} />
+        ) : room && sharedId !== undefined ? (
           <SharedConversationView
             key={room.id}
             room={room}

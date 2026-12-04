@@ -79,7 +79,7 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
 
   await test.step("the owner types another number than the browser shows, which turns it away", async () => {
     await reader.goto(link);
-    await expect(reader.getByRole("heading", { name: "Read a shared conversation" })).toBeVisible();
+    await expect(reader.getByRole("heading", { name: "Read what's shared with you" })).toBeVisible();
     const number = await askToRead(reader, "Bea");
     await expect(prompt).toContainText("From 127.0.0.1");
     await prompt.getByLabel("Number").fill(anotherNumber(number));
@@ -112,7 +112,7 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(prompt).toHaveCount(0);
   });
 
-  const ended = "You can't read this conversation any more: it isn't shared now, or the person who shared it stopped you reading it.";
+  const ended = "You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.";
 
   await test.step("the owner stops the browser's reader reading it: the browser reads no more, and loaded again it has to ask anew", async () => {
     await sharedBadge(page).click();
@@ -147,7 +147,7 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(reader.getByRole("alert")).toHaveText(ended);
     await expect(shared).toHaveCount(0);
     await reader.reload();
-    await expect(reader.getByRole("alert")).toHaveText("This conversation isn't shared any more, or the link is wrong.");
+    await expect(reader.getByRole("alert")).toHaveText("This isn't shared any more, or the link is wrong.");
   });
   await readersBrowser.close();
 });

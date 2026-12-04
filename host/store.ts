@@ -449,6 +449,7 @@ const addedColumns = [
   { table: "rooms", column: "shares_conversation_id", definition: "TEXT" },
   { table: "rooms", column: "share_visibility", definition: "TEXT" },
   { table: "rooms", column: "share_expires_at", definition: "INTEGER" },
+  { table: "rooms", column: "share_page_id", definition: "TEXT" },
   { table: "rooms", column: "started_from_conversation_id", definition: "TEXT" },
   { table: "rooms", column: "started_from_visibility", definition: "TEXT" },
   { table: "rooms", column: "started_from_through_seq", definition: "INTEGER" },
@@ -707,6 +708,7 @@ interface RoomRow {
   shares_conversation_id: string | null;
   share_visibility: string | null;
   share_expires_at: number | null;
+  share_page_id: string | null;
   started_from_conversation_id: string | null;
   started_from_visibility: string | null;
   started_from_through_seq: number | null;
@@ -1703,7 +1705,7 @@ export class Store {
   insertRoom(room: Room) {
     this.db
       .query(
-        "INSERT INTO rooms (id, name, workspace_id, permissions, peoples_tasks_wait, claude_setup, agents_read_guests, members_bring_agents, brought_agents_follow_permissions, sandbox, plugins, created_at, shares_conversation_id, share_visibility, share_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO rooms (id, name, workspace_id, permissions, peoples_tasks_wait, claude_setup, agents_read_guests, members_bring_agents, brought_agents_follow_permissions, sandbox, plugins, created_at, shares_conversation_id, share_visibility, share_expires_at, share_page_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         room.id,
@@ -1718,9 +1720,10 @@ export class Store {
         JSON.stringify(room.sandbox),
         JSON.stringify(room.plugins),
         room.createdAt,
-        room.shares?.conversationId ?? null,
+        room.shares?.conversationId ?? room.sharesPage?.conversationId ?? null,
         room.shares?.visibility ?? null,
-        room.shares?.expiresAt ?? null,
+        room.shares?.expiresAt ?? room.sharesPage?.expiresAt ?? null,
+        room.sharesPage?.itemId ?? null,
       );
     this.setRoomAgents(room.id, room.agents.map(({ profileId }) => profileId));
     room.agents.forEach(({ profileId, model, effort }) => this.setRoomAgentModel(room.id, profileId, { model, effort }));
@@ -1753,6 +1756,7 @@ export class Store {
     shares_conversation_id,
     share_visibility,
     share_expires_at,
+    share_page_id,
   }: RoomRow): Room {
     const agents = this.db
       .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps FROM room_agents WHERE room_id = ? ORDER BY rowid")
@@ -1784,7 +1788,8 @@ export class Store {
       plugins: roomPluginsIn(JSON.parse(plugins)),
       ...(customEmojis.length > 0 && { customEmojis }),
       createdAt: created_at,
-      ...(shares_conversation_id !== null && {
+      ...(shares_conversation_id !== null && share_page_id !== null && { sharesPage: { conversationId: shares_conversation_id, itemId: share_page_id, expiresAt: share_expires_at } }),
+      ...(shares_conversation_id !== null && share_page_id === null && {
         shares: {
           conversationId: shares_conversation_id,
           visibility: isShareVisibility(share_visibility) ? share_visibility : DEFAULT_SHARE_VISIBILITY,
@@ -1794,14 +1799,29 @@ export class Store {
     };
   }
 
-  /** The room that shares the conversation, when the owner shares it. */
+  /** The room that shares the conversation, when the owner shares it; never one that shares one of its pages. */
   shareOf(conversationId: string): Room | undefined {
-    const row = this.db.query("SELECT * FROM rooms WHERE shares_conversation_id = ?").get(conversationId) as RoomRow | null;
+    const row = this.db.query("SELECT * FROM rooms WHERE shares_conversation_id = ? AND share_page_id IS NULL").get(conversationId) as RoomRow | null;
     return row ? this.toRoom(row) : undefined;
   }
 
+  /** The room that shares the canvas page, when the owner shares it. */
+  pageShareOf(itemId: string): Room | undefined {
+    const row = this.db.query("SELECT * FROM rooms WHERE share_page_id = ?").get(itemId) as RoomRow | null;
+    return row ? this.toRoom(row) : undefined;
+  }
+
+  /** Every room that shares the conversation or one of its pages. */
+  sharesOf(conversationId: string): Room[] {
+    return (this.db.query("SELECT * FROM rooms WHERE shares_conversation_id = ?").all(conversationId) as RoomRow[]).map((row) => this.toRoom(row));
+  }
+
+  setPageShareExpiry(roomId: string, expiresAt: number | null) {
+    this.db.query("UPDATE rooms SET share_expires_at = ? WHERE id = ? AND share_page_id IS NOT NULL").run(expiresAt, roomId);
+  }
+
   setShare(roomId: string, { visibility, expiresAt }: Pick<ConversationShare, "visibility" | "expiresAt">) {
-    this.db.query("UPDATE rooms SET share_visibility = ?, share_expires_at = ? WHERE id = ? AND shares_conversation_id IS NOT NULL").run(visibility, expiresAt, roomId);
+    this.db.query("UPDATE rooms SET share_visibility = ?, share_expires_at = ? WHERE id = ? AND shares_conversation_id IS NOT NULL AND share_page_id IS NULL").run(visibility, expiresAt, roomId);
   }
 
   /**
@@ -1812,7 +1832,7 @@ export class Store {
     this.db.transaction(() => {
       const converted = this.db
         .query(
-          "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ?, started_from_title = ?, started_from_pages = ? WHERE id = ? AND shares_conversation_id IS NOT NULL",
+          "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ?, started_from_title = ?, started_from_pages = ? WHERE id = ? AND shares_conversation_id IS NOT NULL AND share_page_id IS NULL",
         )
         .run(conversationId, visibility, throughSeq, text || null, title, JSON.stringify(pages), roomId);
       if (converted.changes > 0) this.db.query("INSERT INTO room_started_from_readers (room_id, person_id) SELECT room_id, person_id FROM room_people WHERE room_id = ?").run(roomId);

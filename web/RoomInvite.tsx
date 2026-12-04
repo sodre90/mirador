@@ -19,6 +19,7 @@ import {
   type RoomJoiner,
   type RoomRole,
 } from "../shared/rooms.ts";
+import { isShareRoom } from "../shared/shares.ts";
 import { tunnelOrigin } from "../shared/tunnel.ts";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
@@ -173,6 +174,8 @@ function ConnectRow({ ways, connect, onChoose }: { ways: WaysToConnect; connect:
   return null;
 }
 
+type SharedToRead = "conversation" | "page";
+
 /** The role, how many come and how, for how long, and the one way it connects; once copied, the invite takes the form's place. */
 function InviteForm({
   readsOnly,
@@ -186,8 +189,8 @@ function InviteForm({
   onCopy,
   onCancel,
 }: {
-  /** An invite into a share, whose people only read it, so there is no role to pick. */
-  readsOnly: boolean;
+  /** An invite into a share, of a conversation or of a page, whose people only read it, so there is no role to pick. */
+  readsOnly: SharedToRead | false;
   choices: InviteChoices;
   ways: WaysToConnect | null;
   replaces: boolean;
@@ -206,7 +209,7 @@ function InviteForm({
   };
   return (
     <form onSubmit={submit}>
-      {readsOnly ? <p className="hint">{t.shares.invitedOnlyRead}</p> : <RolePicker role={choices.role} onChange={(role) => change({ role })} />}
+      {readsOnly ? <p className="hint">{readsOnly === "page" ? t.shares.pageInvitedOnlyRead : t.shares.invitedOnlyRead}</p> : <RolePicker role={choices.role} onChange={(role) => change({ role })} />}
       <div className="room-invite-rows">
         <ChoiceRow label={words.howMany} chosen={choices.seats} among={ROOM_INVITE_SEATS} labelOf={words.seatChoices} onChoose={(seats) => change({ seats })} />
         {!readsOnly && (
@@ -299,11 +302,11 @@ function MadeInviteCard({
   const nameOf = (personId: string) => personGoesBy(people.find(({ id }) => id === personId), words.nameless);
   return (
     <>
-      {waiting && <WaitingInvite made={made} waiting={waiting} readsOnly={room.shares !== undefined} shown={shown} onWithdraw={onWithdraw} />}
+      {waiting && <WaitingInvite made={made} waiting={waiting} readsOnly={isShareRoom(room)} shown={shown} onWithdraw={onWithdraw} />}
       {!waiting && !allCame && <p role="status">{whyOver(expired)}</p>}
       <div className="room-invite-joined" role="status">
         {joined.map(({ personId, role }) => (
-          <p key={personId}>{room.shares ? t.shares.cameToRead(nameOf(personId)) : words.joinedAs(nameOf(personId), words.roles[role])}</p>
+          <p key={personId}>{isShareRoom(room) ? t.shares.cameToRead(nameOf(personId)) : words.joinedAs(nameOf(personId), words.roles[role])}</p>
         ))}
       </div>
       <WaitingToJoin joiners={atTheDoor} />
@@ -350,7 +353,7 @@ export function RoomInviteDialog({
   joiners: RoomJoiner[];
   onClose: () => void;
 }) {
-  const readsOnly = room.shares !== undefined;
+  const readsOnly = room.sharesPage ? "page" : room.shares ? "conversation" : false;
   const [choices, setChoices] = useState<InviteChoices>(readsOnly ? { ...FIRST_CHOICES, role: "guest", letsIn: "at-once" } : FIRST_CHOICES);
   const [made, setMade] = useState<MadeInvite | null>(null);
   const [choosing, setChoosing] = useState(true);

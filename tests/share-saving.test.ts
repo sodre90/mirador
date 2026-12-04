@@ -35,6 +35,10 @@ describe("an invite", () => {
     expect(invitedInto({ shares: { conversationId: "c1", visibility: "steps", expiresAt: null } }, asked)).toEqual({ role: "guest", letsIn: "at-once" });
   });
 
+  test("into a share of a canvas page lets its people in at once, only to read it", () => {
+    expect(invitedInto({ sharesPage: { conversationId: "c1", itemId: "page-1", expiresAt: null } }, asked)).toEqual({ role: "guest", letsIn: "at-once" });
+  });
+
   test("into an ordinary room lets them in as asked", () => {
     expect([invitedInto({}, asked), invitedInto(undefined, asked)]).toEqual([asked, asked]);
   });

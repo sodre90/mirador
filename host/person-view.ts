@@ -44,7 +44,7 @@ export function conversationBehindStandIn(store: Pick<Store, "roomsOf" | "listRo
 }
 
 /** A share its readers may still read: one whose time has not run out. */
-export const isReadable = ({ expiresAt }: ConversationShare, now = Date.now()) => expiresAt === null || expiresAt > now;
+export const isReadable = ({ expiresAt }: Pick<ConversationShare, "expiresAt">, now = Date.now()) => expiresAt === null || expiresAt > now;
 
 /**
  * A room as a person in it sees it: its people by id and role alone, whom they tag and see vote, nothing of the
@@ -52,7 +52,7 @@ export const isReadable = ({ expiresAt }: ConversationShare, now = Date.now()) =
  * agent's conversation there a stand-in that names none; of an agent someone brought, who did, its name and kind,
  * whether it is here, and whether it works in the room's workspace.
  */
-const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, membersBringAgents, plugins, customEmojis, createdAt, shares }: Room): Room => ({
+const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, membersBringAgents, plugins, customEmojis, createdAt, shares, sharesPage }: Room): Room => ({
   id,
   name,
   workspaceId: "",
@@ -87,6 +87,7 @@ const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, m
   ...(customEmojis && customEmojis.length > 0 && { customEmojis }),
   createdAt,
   ...(shares && { shares: { ...shares, conversationId: sharedConversationStandIn(id) } }),
+  ...(sharesPage && { sharesPage: { ...sharesPage, conversationId: sharedConversationStandIn(id) } }),
 });
 
 /** A page or question of a room's agent as people in the room see it: its conversation's stand-in in place of its conversation. */
@@ -770,6 +771,8 @@ export function personView(
     /** Only ever the answer to the page that asked, which the host built, frozen and scrubbed, for a person who read the share. */
     "room.started-from": (message) => [message],
     "room.started-from.earlier": (message) => [message],
+    /** Only ever the answer to the page that asked, which the host built from the shared page alone, scrubbed, for a person in the room that shares it. */
+    "room.shared-page": (message) => [message],
     "async-task.output.got": HIDDEN,
     "conversation.event": ({ conversationId, event }, socket) => {
       const read = shareRead(conversationId, socket);

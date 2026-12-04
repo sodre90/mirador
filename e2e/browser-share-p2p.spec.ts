@@ -167,10 +167,10 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await shareDialog(page).getByRole("button", { name: "Stop sharing" }).click();
     await shareDialog(page).locator(".share-stop-confirm").click();
     await expect(shareDialog(page)).toBeHidden();
-    await expect(reader.getByRole("alert")).toHaveText("You can't read this conversation any more: it isn't shared now, or the person who shared it stopped you reading it.");
+    await expect(reader.getByRole("alert")).toHaveText("You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.");
     await expect(shared).toHaveCount(0);
     await reader.reload();
-    await expect(reader.getByRole("status")).toContainText("The Mirador that shares this conversation doesn't answer");
+    await expect(reader.getByRole("status")).toContainText("The Mirador that shares this doesn't answer");
   });
   await readersBrowser.close();
 });
