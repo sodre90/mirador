@@ -39,6 +39,7 @@ export const shares: Messages["shares"] = {
   readOnlyHint: "Olvasásra osztották meg veled. Nem írhatsz bele.",
   sharedWithYou: "Olvasásra megosztva veled",
   loading: "Betöltés…",
+  sharedWithYouHeading: "Veled megosztva",
   nothingYet: "Még nincs benne semmi.",
   invitedOnlyRead: "Csak olvassák a beszélgetést.",
   sharePage: "Oldal megosztása…",

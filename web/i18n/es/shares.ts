@@ -39,6 +39,7 @@ export const shares: Messages["shares"] = {
   readOnlyHint: "La compartieron contigo para leerla. No puedes escribir en ella.",
   sharedWithYou: "Compartida contigo para leer",
   loading: "Cargando…",
+  sharedWithYouHeading: "Compartido contigo",
   nothingYet: "Todavía no hay nada escrito.",
   invitedOnlyRead: "Solo leen la conversación.",
   sharePage: "Compartir la página…",

@@ -40,6 +40,7 @@ export const shares = {
   readOnlyHint: "Shared with you to read. You can't write in it.",
   sharedWithYou: "Shared with you to read",
   loading: "Loading…",
+  sharedWithYouHeading: "Shared with you",
   nothingYet: "Nothing written yet.",
   invitedOnlyRead: "They only read the conversation.",
   sharePage: "Share page…",

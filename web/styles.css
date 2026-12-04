@@ -13439,6 +13439,14 @@ button.link.room-reply-in-thread:hover:not(:disabled) {
   font-weight: 500;
 }
 
+.shared-with-you .room-card-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .room-card-subline {
   color: var(--muted);
   font-size: calc(11.5px * var(--font-scale));

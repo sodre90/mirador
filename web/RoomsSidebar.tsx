@@ -80,6 +80,12 @@ export const invitedOf = (machines: Machine[], statuses: MachineStatus[]): Invit
   machinesToComeBackTo: machines.filter(({ asPerson, joined, knocks }) => asPerson && !joined && knocks.length === 0),
 });
 
+/** The rooms joined on someone else's machines, apart from what people there share with this computer's owner to read. */
+export const sharedWithYouApart = (joinedRooms: JoinedRoomShown[]) => ({
+  rooms: joinedRooms.filter(({ room }) => room.shared === undefined),
+  shares: joinedRooms.filter(({ room }) => room.shared !== undefined),
+});
+
 const knockKey = (machineId: string, roomId: string) => JSON.stringify([machineId, roomId]);
 
 /** A room this computer's owner waited at the door of opens once its owner lets them in, as a room joined at once does. */
@@ -480,40 +486,56 @@ function InvitedRooms({
   onOpenJoinedRoom: (machineId: string, roomId: string | null) => void;
 }) {
   const heading = useId();
-  if (joinedRooms.length + knocks.length + machinesToComeBackTo.length === 0) return null;
+  const sharesHeading = useId();
   const joinedShown = joinedRoomShown(selectedJoinedRoom, joinedRooms);
+  const { rooms, shares } = sharedWithYouApart(joinedRooms);
+  const card = (joined: JoinedRoomShown) => (
+    <JoinedRoomCard
+      key={`${joined.machine.id}:${joined.room.id}`}
+      joined={joined}
+      selected={joined === joinedShown}
+      broughtAgents={broughtAgents}
+      agentsWait={agentsWaitIn.has(joinedRoomKey(joined.machine.id, joined.room.id))}
+      profiles={profiles}
+      workspaces={workspaces}
+      dispatch={dispatch}
+      onOpen={() => onOpenJoinedRoom(joined.machine.id, joined.room.id)}
+    />
+  );
   return (
     <>
-      <h3 id={heading} className="rooms-invited-heading">
-        {words.invited}
-      </h3>
-      <ul aria-labelledby={heading}>
-        {joinedRooms.map((joined) => (
-          <JoinedRoomCard
-            key={`${joined.machine.id}:${joined.room.id}`}
-            joined={joined}
-            selected={joined === joinedShown}
-            broughtAgents={broughtAgents}
-            agentsWait={agentsWaitIn.has(joinedRoomKey(joined.machine.id, joined.room.id))}
-            profiles={profiles}
-            workspaces={workspaces}
-            dispatch={dispatch}
-            onOpen={() => onOpenJoinedRoom(joined.machine.id, joined.room.id)}
-          />
-        ))}
-        {knocks.map(({ machine, knock }) => (
-          <KnockCard
-            key={`knock:${machine.id}:${knock.roomId}`}
-            machine={machine}
-            knock={knock}
-            selected={selectedKnock?.machineId === machine.id && selectedKnock.roomId === knock.roomId}
-            dispatch={dispatch}
-          />
-        ))}
-        {machinesToComeBackTo.map((machine) => (
-          <MachineToComeBackToCard key={`machine:${machine.id}`} machine={machine} selected={selectedJoinedRoom?.machineId === machine.id} onOpen={() => onOpenJoinedRoom(machine.id, null)} />
-        ))}
-      </ul>
+      {rooms.length + knocks.length + machinesToComeBackTo.length > 0 && (
+        <>
+          <h3 id={heading} className="rooms-invited-heading">
+            {words.invited}
+          </h3>
+          <ul aria-labelledby={heading}>
+            {rooms.map(card)}
+            {knocks.map(({ machine, knock }) => (
+              <KnockCard
+                key={`knock:${machine.id}:${knock.roomId}`}
+                machine={machine}
+                knock={knock}
+                selected={selectedKnock?.machineId === machine.id && selectedKnock.roomId === knock.roomId}
+                dispatch={dispatch}
+              />
+            ))}
+            {machinesToComeBackTo.map((machine) => (
+              <MachineToComeBackToCard key={`machine:${machine.id}`} machine={machine} selected={selectedJoinedRoom?.machineId === machine.id} onOpen={() => onOpenJoinedRoom(machine.id, null)} />
+            ))}
+          </ul>
+        </>
+      )}
+      {shares.length > 0 && (
+        <>
+          <h3 id={sharesHeading} className="rooms-invited-heading">
+            {t.shares.sharedWithYouHeading}
+          </h3>
+          <ul className="shared-with-you" aria-labelledby={sharesHeading}>
+            {shares.map(card)}
+          </ul>
+        </>
+      )}
     </>
   );
 }

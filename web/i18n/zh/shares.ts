@@ -39,6 +39,7 @@ export const shares: Messages["shares"] = {
   readOnlyHint: "这是共享给你阅读的。你不能在其中写入。",
   sharedWithYou: "共享给你阅读",
   loading: "加载中…",
+  sharedWithYouHeading: "共享给你的",
   nothingYet: "还没有任何内容。",
   invitedOnlyRead: "他们只能阅读这个对话。",
   sharePage: "共享页面…",

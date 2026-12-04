@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { JoinedRoom, Machine, MachineStatus } from "../shared/model.ts";
-import { invitedOf, joinedRoomShown } from "../web/RoomsSidebar.tsx";
+import { invitedOf, joinedRoomShown, sharedWithYouApart } from "../web/RoomsSidebar.tsx";
 
 const machine = (id: string, changes: Partial<Machine> = {}): Machine => ({
   id,
@@ -39,6 +39,13 @@ describe("what someone else's machines have for this computer's owner", () => {
     ]);
     expect(invited.knocks.map(({ machine, knock }) => [machine.id, knock.roomId])).toEqual([["at-the-door", "orchard"]]);
     expect(invited.machinesToComeBackTo.map(({ id }) => id)).toEqual(["signed-out"]);
+  });
+
+  test("lists what people share with them to read apart from the rooms they are in", () => {
+    const sharing = invitedOf([anns], [statusOf("anns", [listed("garden"), { ...listed("plan"), shared: "conversation" }, { ...listed("chart"), shared: "page" }])]);
+    const { rooms, shares } = sharedWithYouApart(sharing.joinedRooms);
+    expect(rooms.map(({ room }) => room.id)).toEqual(["garden"]);
+    expect(shares.map(({ room }) => room.id)).toEqual(["plan", "chart"]);
   });
 
   test("shows the room picked, or the first of a machine opened without one", () => {

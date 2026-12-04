@@ -39,6 +39,7 @@ export const shares: Messages["shares"] = {
   readOnlyHint: "Für dich zum Lesen freigegeben. Du kannst darin nicht schreiben.",
   sharedWithYou: "Für dich zum Lesen freigegeben",
   loading: "Wird geladen…",
+  sharedWithYouHeading: "Für dich freigegeben",
   nothingYet: "Noch steht nichts darin.",
   invitedOnlyRead: "Sie lesen die Unterhaltung nur.",
   sharePage: "Seite freigeben…",
