@@ -54,6 +54,7 @@ export const problems: Messages["problems"] = {
     "room-approval-not-yours": "Nur der Besitzer des Raums und seine Genehmiger können die Anfragen seiner Agenten beantworten.",
     "only-the-owner": "Das kann nur der Besitzer dieser Maschine.",
     "room-guests-only-write": "Ein Gast des Raums schreibt darin, markiert aber keinen Agenten und antwortet in keinem Thread.",
+    "room-reader-in-browser": "Wer im Browser liest, liest nur: seine Rolle im Raum bleibt, wie sie ist.",
     "room-person-unknown": "Diese Person kennt die Maschine nicht, oder sie ist ihr Besitzer, der in jedem Raum ist.",
     "person-name-taken": "Dieser Name ist vergeben: Der Besitzer, ein Agent oder eine andere Person hier trägt ihn, oder Mirador schreibt ihn anstelle eines Namens. Wähle einen anderen.",
     "person-name-reorders": "Dieser Name enthält Zeichen, die seine Buchstaben in anderer Reihenfolge zeigen, als sie geschrieben sind. Wähle einen anderen.",

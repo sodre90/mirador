@@ -54,6 +54,7 @@ export const problems: Messages["problems"] = {
     "room-approval-not-yours": "Solo el propietario de la sala y sus aprobadores pueden responder a las solicitudes de sus agentes.",
     "only-the-owner": "Solo el propietario de la máquina puede hacer eso.",
     "room-guests-only-write": "Un invitado de la sala escribe en ella, pero no etiqueta agentes ni responde en hilos.",
+    "room-reader-in-browser": "Quien lee en un navegador solo lee: su papel en la sala no cambia.",
     "room-person-unknown": "Esta máquina no conoce a esa persona, o es su propietario, que está en todas las salas.",
     "person-name-taken": "Ese nombre ya está tomado: lo usa el propietario, un agente u otra persona de aquí, o Mirador lo pone en lugar de un nombre. Elige otro.",
     "person-name-reorders": "Ese nombre tiene caracteres que muestran sus letras en otro orden del que se escribieron. Elige otro.",

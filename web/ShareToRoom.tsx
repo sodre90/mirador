@@ -38,7 +38,7 @@ export function ShareToRoomDialog({
   );
   const comingAlong = room.people.filter(({ inBrowser }) => !inBrowser);
   const nameOf = (personId: string) => personGoesBy(people.find(({ id }) => id === personId), roomWords.nameless);
-  const leftOut = room.people.filter(({ inBrowser }) => inBrowser).map(({ personId }) => nameOf(personId));
+  const readingOnInBrowsers = room.people.filter(({ inBrowser }) => inBrowser).map(({ personId }) => nameOf(personId));
   const [roles, setRoles] = useState<Record<string, RoomRole>>(() => Object.fromEntries(comingAlong.map(({ personId }) => [personId, "member"])));
   const [permissions, setPermissions] = useState<PermissionPreset>(DEFAULT_PERMISSION_PRESET);
   const changeAgent = (profileId: string, model: RoomAgentModel) => setAgents((before) => before.map((agent) => (agent.profileId === profileId ? { profileId, ...model } : agent)));
@@ -106,7 +106,7 @@ export function ShareToRoomDialog({
             })}
           </fieldset>
         )}
-        {leftOut.length > 0 && <p className="hint share-to-room-left-out">{words.toRoomBrowsersStop(formatList(leftOut))}</p>}
+        {readingOnInBrowsers.length > 0 && <p className="hint share-to-room-in-browsers">{words.toRoomBrowsersReadOn(formatList(readingOnInBrowsers))}</p>}
         <details className="room-more-options">
           <summary>{roomWords.moreOptions}</summary>
           <fieldset className="room-field room-permissions-field">

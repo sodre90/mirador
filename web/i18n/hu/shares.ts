@@ -55,7 +55,7 @@ export const shares: Messages["shares"] = {
   toRoomIntro: "Az olvasói egy szobába kerülnek, ahol írhatnak, mindenki a választott szerepében. A meghívói nem működnek tovább. A választott ágensek tiszta lappal kezdenek ott, és megkapják a beszélgetést úgy, ahogy az olvasói eddig látták. Maga a beszélgetés a tiéd marad.",
   toRoomAgentsHint: "A saját ágenseid itt megkapják a beszélgetést; az emberek által hozott ágensek nem.",
   readersRoles: "Szerepük a szobában",
-  toRoomBrowsersStop: (names) => `Akik böngészőben olvassák, többé nem olvashatják, mert a szoba Miradort használó embereknek való: ${names}.`,
+  toRoomBrowsersReadOn: (names) => `Akik böngészőben olvassák, a szobát is tovább olvashatják, csak olvasásra: ${names}. Új böngésző nem kérheti, hogy olvassa.`,
   convert: "Szobává alakítás",
   startedFrom: "Innen indult:",
   startedFromHint: "A beszélgetés, amelyből ez a szoba lett, úgy, ahogy akkor olvastad",

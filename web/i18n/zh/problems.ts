@@ -54,6 +54,7 @@ export const problems: Messages["problems"] = {
     "room-approval-not-yours": "只有房间的所有者和批准人才能回应其 Agent 的请求。",
     "only-the-owner": "只有这台机器的所有者才能这样做。",
     "room-guests-only-write": "房间的访客可以在房间里发言，但不能标记 Agent，也不能在话题中跟进。",
+    "room-reader-in-browser": "在浏览器中阅读的人只能阅读：他们在房间中的角色不能更改。",
     "room-person-unknown": "这台机器不认识此人，或此人是机器的所有者，所有者在每个房间里。",
     "person-name-taken": "这个名字已被占用：所有者、某个 Agent 或这里的其他人在用它，或 Mirador 用它代替名字。请换一个。",
     "person-name-reorders": "这个名字含有会让字母以不同于书写顺序显示的字符。请换一个。",

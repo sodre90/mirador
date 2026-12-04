@@ -55,7 +55,7 @@ export const shares: Messages["shares"] = {
   toRoomIntro: "Sus lectores entran en una sala donde escriben, cada uno con el rol que elijas. Sus invitaciones dejan de funcionar. Los agentes que elijas empiezan de cero allí, informados de la conversación tal como la vieron sus lectores hasta ahora. La conversación sigue siendo tuya.",
   toRoomAgentsHint: "Tus propios agentes de aquí conocen la conversación; los agentes que trae la gente, no.",
   readersRoles: "Sus roles en la sala",
-  toRoomBrowsersStop: (names) => `Quienes la leen en un navegador dejan de leerla, porque una sala es para gente con Mirador: ${names}.`,
+  toRoomBrowsersReadOn: (names) => `Quienes la leen en un navegador siguen leyendo la sala, en solo lectura: ${names}. Ningún navegador nuevo puede pedir leerla.`,
   convert: "Convertir en sala",
   startedFrom: "Empezó en",
   startedFromHint: "La conversación de la que surgió esta sala, tal como la leíste cuando se convirtió en sala",

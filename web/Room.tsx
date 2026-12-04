@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { Fragment, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { createContext, Fragment, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { appPromptText, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import type { AskItem, CanvasItem, Conversation, HarnessId, Person, PluginCanvasItem, Profile, StoredEvent } from "../shared/model.ts";
@@ -151,6 +151,9 @@ const isTaggable = (agent: RoomAgentShown): agent is RoomAgentToTag => agent.har
 
 const agentNames = (profileIds: string[], agentsById: Map<string, RoomAgentShown>) => profileIds.map((profileId) => agentsById.get(profileId)?.name ?? words.agentGone).join(", ");
 
+/** Whether you only read the room: let in to read in a browser the share it was, you write, react and reply in nothing. */
+const RoomReadsOnly = createContext(false);
+
 function AuthorMark({ author, agentsById }: { author: RoomAuthor; agentsById: Map<string, RoomAgentShown> }) {
   if (!writtenByAgent(author)) return <PersonAvatar personId={author.personId} />;
   const agent = agentsById.get(author.profileId);
@@ -251,6 +254,7 @@ function RoomReactions({
     return [...grouped.values()];
   }, [reactions, agentsById, you, nameByPersonId]);
 
+  const readsOnly = useContext(RoomReadsOnly);
   return (
     <div className="room-reactions">
       {groups.map((group) => {
@@ -266,6 +270,7 @@ function RoomReactions({
             aria-label={tooltip}
             data-hint={tooltip}
             data-reaction-emoji={group.emoji}
+            disabled={readsOnly}
             onClick={() => onToggle(group.emoji)}
           >
             {custom ? (
@@ -277,16 +282,18 @@ function RoomReactions({
           </button>
         );
       })}
-      <button
-        type="button"
-        className="room-reaction room-reaction-add"
-        aria-label={t.emojis.reactButtonLabel}
-        aria-haspopup="dialog"
-        data-hint={hints.roomReact}
-        onClick={(event) => onOpenPicker(event.currentTarget)}
-      >
-        <LineIcon shape="smilePlus" />
-      </button>
+      {!readsOnly && (
+        <button
+          type="button"
+          className="room-reaction room-reaction-add"
+          aria-label={t.emojis.reactButtonLabel}
+          aria-haspopup="dialog"
+          data-hint={hints.roomReact}
+          onClick={(event) => onOpenPicker(event.currentTarget)}
+        >
+          <LineIcon shape="smilePlus" />
+        </button>
+      )}
     </div>
   );
 }
@@ -319,6 +326,7 @@ function RoomThreadAnswerActions({
   onToggleShare?: () => void;
 }) {
   const roomEmojis = useContext(RoomCustomEmojisContext);
+  const readsOnly = useContext(RoomReadsOnly);
   const { open, pickerRef, close, toggleFrom, toggleReaction } = useRoomReactionPicker(message.roomId, message.id);
   const hasReactions = Boolean(message.reactions && message.reactions.length > 0);
   return (
@@ -334,17 +342,19 @@ function RoomThreadAnswerActions({
             onOpenPicker={toggleFrom}
           />
         ) : (
-          <button
-            type="button"
-            className={`icon room-react-button${open ? " active" : ""}`}
-            aria-label={t.emojis.reactButtonLabel}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            data-hint={hints.roomReact}
-            onClick={(event) => toggleFrom(event.currentTarget)}
-          >
-            <LineIcon shape="smilePlus" />
-          </button>
+          !readsOnly && (
+            <button
+              type="button"
+              className={`icon room-react-button${open ? " active" : ""}`}
+              aria-label={t.emojis.reactButtonLabel}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              data-hint={hints.roomReact}
+              onClick={(event) => toggleFrom(event.currentTarget)}
+            >
+              <LineIcon shape="smilePlus" />
+            </button>
+          )
         )}
         {open && (
           <div ref={pickerRef} className="room-react-picker-anchor">
@@ -362,7 +372,7 @@ function RoomThreadAnswerActions({
           </div>
         )}
       </div>
-      {onToggleShare && (
+      {onToggleShare && !readsOnly && (
         <button
           type="button"
           className={`link room-share-to-room${message.sharedInRoom ? " is-shared" : ""}`}
@@ -386,10 +396,10 @@ function RoomEntry({
   quoted,
   agentsById,
   highlighted = false,
-  onInsertReference,
+  onInsertReference: insertReference,
   onJumpToMessage,
-  onReplyInThread,
-  onToggleShare,
+  onReplyInThread: replyInThread,
+  onToggleShare: toggleShare,
   sharedFromThreadSeq,
   onOpenSharedThread,
   children,
@@ -413,6 +423,10 @@ function RoomEntry({
   const broughtAuthor = writtenByAgent(message.author) ? agentsById.get(message.author.profileId)?.brought : undefined;
   const { you } = useContext(MessageWriters);
   const roomEmojis = useContext(RoomCustomEmojisContext);
+  const readsOnly = useContext(RoomReadsOnly);
+  const onInsertReference = readsOnly ? undefined : insertReference;
+  const onReplyInThread = readsOnly ? undefined : replyInThread;
+  const onToggleShare = readsOnly ? undefined : toggleShare;
   const { open: reacting, pickerRef: reactPicker, close: closeReacting, toggleFrom: toggleReactingFrom, toggleReaction } = useRoomReactionPicker(message.roomId, message.id);
   const mentionsRead = useMentionsRead(message, agentsById, you);
   return (
@@ -445,17 +459,19 @@ function RoomEntry({
           ) : (
             <span className="room-message-seq">#{message.seq}</span>
           )}
-          <button
-            type="button"
-            className={`icon room-react-button${reacting ? " active" : ""}`}
-            aria-label={t.emojis.reactButtonLabel}
-            aria-haspopup="dialog"
-            aria-expanded={reacting}
-            data-hint={hints.roomReact}
-            onClick={(event) => toggleReactingFrom(event.currentTarget)}
-          >
-            <LineIcon shape="smilePlus" />
-          </button>
+          {!readsOnly && (
+            <button
+              type="button"
+              className={`icon room-react-button${reacting ? " active" : ""}`}
+              aria-label={t.emojis.reactButtonLabel}
+              aria-haspopup="dialog"
+              aria-expanded={reacting}
+              data-hint={hints.roomReact}
+              onClick={(event) => toggleReactingFrom(event.currentTarget)}
+            >
+              <LineIcon shape="smilePlus" />
+            </button>
+          )}
           {onToggleShare && (
             <button
               type="button"
@@ -1097,6 +1113,17 @@ interface RoomComposerHandle {
   tag: (agent: RoomAgentShown) => void;
   /** Inserts a message or thread reference (such as `#118` or `thread #118`) where the caret is and focuses the box. */
   insertReference: (token: string) => void;
+}
+
+/** In the composer's place for one who only reads the room. */
+function ReadsOnlyLine() {
+  return (
+    <p className="room-reads-only">
+      <span className="badge shared-read-only" data-hint={t.shares.readOnlyHint}>
+        {t.shares.readOnly}
+      </span>
+    </p>
+  );
 }
 
 /**
@@ -1802,6 +1829,7 @@ function ThreadColumn({
   const access = agent?.brought?.workspace;
   const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
+  const readsOnly = useContext(RoomReadsOnly);
   const insertInThreadOrRoom = (token: string) => {
     if (followsUp && threadComposer.current) threadComposer.current.insertReference(token);
     else onInsertRoomReference(token);
@@ -2083,7 +2111,7 @@ function ThreadColumn({
         agentsById={agentsById}
         you={you}
       />
-      {followsUp && (agent !== null || agentsToTag.length > 0) && (
+      {followsUp && !readsOnly && (agent !== null || agentsToTag.length > 0) && (
         <>
           <ThreadQuickTags agents={quickTagAgents} onTag={(target) => threadComposer.current?.tag(target)} />
           <RoomComposer
@@ -2216,6 +2244,7 @@ function HumanThreadColumn({
   }, [tagsAgents, shownHere, agentsToTag]);
   const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
+  const readsOnly = useContext(RoomReadsOnly);
   const humanThreadDraftKey = thread ? threadDraftKey(roomId, thread.id) : `${roomDraftKey(roomId)}-reply-${root?.id}`;
   const insertInThreadOrRoom = (token: string) => {
     if (threadComposer.current) threadComposer.current.insertReference(token);
@@ -2427,25 +2456,31 @@ function HumanThreadColumn({
           you={you}
         />
       )}
-      <ThreadQuickTags agents={quickTagAgents} onTag={(target) => threadComposer.current?.tag(target)} />
-      <RoomComposer
-        key={humanThreadDraftKey}
-        ref={threadComposer}
-        roomId={roomId}
-        draftKey={humanThreadDraftKey}
-        owns={owns}
-        gifSearch={gifSearch}
-        placeholder={tagsAgents ? words.replyInThreadPlaceholder : words.guestReplyInThreadPlaceholder}
-        agents={agentsToTag}
-        people={peopleToTag}
-        referenceCandidates={referenceCandidates}
-        onSend={(text, tags, gif, imageIds) => {
-          writeIn(roomId, text, tags, thread?.id ?? null, gif, thread ? undefined : root?.id, imageIds);
-          jumpToLatest();
-        }}
-        onOpenGifSettings={onOpenGifSettings}
-        tellWriting={thread ? tellWritingIn(roomId, thread.id) : () => {}}
-      />
+      {readsOnly ? (
+        <ReadsOnlyLine />
+      ) : (
+        <>
+          <ThreadQuickTags agents={quickTagAgents} onTag={(target) => threadComposer.current?.tag(target)} />
+          <RoomComposer
+            key={humanThreadDraftKey}
+            ref={threadComposer}
+            roomId={roomId}
+            draftKey={humanThreadDraftKey}
+            owns={owns}
+            gifSearch={gifSearch}
+            placeholder={tagsAgents ? words.replyInThreadPlaceholder : words.guestReplyInThreadPlaceholder}
+            agents={agentsToTag}
+            people={peopleToTag}
+            referenceCandidates={referenceCandidates}
+            onSend={(text, tags, gif, imageIds) => {
+              writeIn(roomId, text, tags, thread?.id ?? null, gif, thread ? undefined : root?.id, imageIds);
+              jumpToLatest();
+            }}
+            onOpenGifSettings={onOpenGifSettings}
+            tellWriting={thread ? tellWritingIn(roomId, thread.id) : () => {}}
+          />
+        </>
+      )}
     </aside>
   );
 }
@@ -2782,8 +2817,8 @@ function AgentChip({
 }
 
 /** The room's people as this page knows them, each with their role where it is known: the owner, everyone the room lets in, and whoever else is here now. */
-function peopleOfRoom(room: Room, ownerId: string | null, here: string[]): { personId: string; role: RoleShown }[] {
-  const known: { personId: string; role: RoleShown }[] = [...(ownerId ? [{ personId: ownerId, role: "owner" as const }] : []), ...room.people];
+function peopleOfRoom(room: Room, ownerId: string | null, here: string[]): { personId: string; role: RoleShown; inBrowser?: true }[] {
+  const known: { personId: string; role: RoleShown; inBrowser?: true }[] = [...(ownerId ? [{ personId: ownerId, role: "owner" as const }] : []), ...room.people];
   const knownIds = new Set(known.map(({ personId }) => personId));
   return [...known, ...here.filter((personId) => !knownIds.has(personId)).map((personId) => ({ personId, role: null }))];
 }
@@ -2882,14 +2917,17 @@ function EmptyRoom({ tagsAgents, agentsToTag, onTag, onInvite }: { tagsAgents: b
   );
 }
 
-function PersonListed({ roomId, personId, role, isHere, owns }: { roomId: string; personId: string; role: RoleShown; isHere: boolean; owns: boolean }) {
+/** A person of the room as its people list shows them; one reading in a browser only reads, and keeps their role. */
+function PersonListed({ roomId, personId, role, inBrowser, isHere, owns }: { roomId: string; personId: string; role: RoleShown; inBrowser: boolean; isHere: boolean; owns: boolean }) {
   const name = usePersonName(personId);
-  const editableRole = owns && isRoomRole(role) ? role : null;
+  const editableRole = owns && !inBrowser && isRoomRole(role) ? role : null;
   return (
     <li>
       <PersonAvatar personId={personId} />
       <PersonName personId={personId} />
-      {editableRole ? (
+      {inBrowser ? (
+        <span className="hint room-person-in-browser">{t.shares.inBrowser}</span>
+      ) : editableRole ? (
         <RoleSelect
           className="room-role-select"
           label={words.roleOf(name)}
@@ -2900,7 +2938,7 @@ function PersonListed({ roomId, personId, role, isHere, owns }: { roomId: string
         role && <span className="room-role-label">{words.authorRoles[role]}</span>
       )}
       {isHere && <span className="room-here-mark" role="img" aria-label={words.isHere} data-hint={words.isHere} />}
-      {editableRole && <RemovePerson roomId={roomId} personId={personId} name={name} />}
+      {owns && isRoomRole(role) && <RemovePerson roomId={roomId} personId={personId} name={name} />}
     </li>
   );
 }
@@ -2961,8 +2999,8 @@ function RoomPeople({
         <div ref={popover} className="room-people" role="dialog" aria-label={words.peopleOfRoom} style={placement}>
           <h3>{words.people}</h3>
           <ul aria-label={words.people}>
-            {peopleOfRoom(room, ownerId, here).map(({ personId, role }) => (
-              <PersonListed key={personId} roomId={room.id} personId={personId} role={role} isHere={hereNow.has(personId)} owns={owns} />
+            {peopleOfRoom(room, ownerId, here).map(({ personId, role, inBrowser }) => (
+              <PersonListed key={personId} roomId={room.id} personId={personId} role={role} inBrowser={inBrowser === true} isHere={hereNow.has(personId)} owns={owns} />
             ))}
           </ul>
           {onOwnProfile && (
@@ -3053,6 +3091,7 @@ export function RoomView({
   onOpenOnCanvas,
   voteToShow = null,
   messageToShow = null,
+  readsOnly = false,
 }: {
   room: Room;
   timeline: RoomTimelineWithCanvas | null;
@@ -3099,6 +3138,8 @@ export function RoomView({
   voteToShow?: { itemId: string } | null;
   /** The room message opened from a room plugin tab, scrolled into view and highlighted once per click. */
   messageToShow?: { messageId: string } | null;
+  /** Read in a browser let in to read the share the room was: no writing, reacting or replying anywhere in it. */
+  readsOnly?: boolean;
 }) {
   const [sidePanel, setSidePanel] = useState<
     { kind: "thread"; threadId: string } | { kind: "new-thread"; messageId: string } | { kind: "workspace" } | { kind: "threads" } | null
@@ -3689,24 +3730,28 @@ export function RoomView({
       {owns && <ImageFileChangedCard of={imageFile} />}
       {owns && <HeldChangeCard changes={heldChanges} holdsTooMany={holdsTooMany} agentName={(profileId) => agentsById.get(profileId)?.name ?? nameOf(profiles, profileId)} countOf={words.approvalPosition} homeDir={homeDir} />}
       <ApprovalStrip approvals={waitingForYou} tasks={tasksWaitingForYou} workspace={workspaceWaitingForYou} network={networkAsked} agentsById={agentsById} you={you} />
-      <RoomComposer
-        key={roomDraftKey(room.id)}
-        ref={composer}
-        roomId={room.id}
-        draftKey={roomDraftKey(room.id)}
-        owns={owns}
-        gifSearch={gifSearch}
-        placeholder={tagsAgents ? words.placeholder(room.name) : words.guestPlaceholder(room.name)}
-        agents={agentsToTag}
-        people={peopleToTag}
-        referenceCandidates={referenceCandidates}
-        onSend={(text, tags, gif, imageIds) => {
-          writeIn(room.id, text, tags, null, gif, undefined, imageIds);
-          jumpToLatest();
-        }}
-        onOpenGifSettings={onOpenGifSettings}
-        tellWriting={tellWritingIn(room.id, null)}
-      />
+      {readsOnly ? (
+        <ReadsOnlyLine />
+      ) : (
+        <RoomComposer
+          key={roomDraftKey(room.id)}
+          ref={composer}
+          roomId={room.id}
+          draftKey={roomDraftKey(room.id)}
+          owns={owns}
+          gifSearch={gifSearch}
+          placeholder={tagsAgents ? words.placeholder(room.name) : words.guestPlaceholder(room.name)}
+          agents={agentsToTag}
+          people={peopleToTag}
+          referenceCandidates={referenceCandidates}
+          onSend={(text, tags, gif, imageIds) => {
+            writeIn(room.id, text, tags, null, gif, undefined, imageIds);
+            jumpToLatest();
+          }}
+          onOpenGifSettings={onOpenGifSettings}
+          tellWriting={tellWritingIn(room.id, null)}
+        />
+      )}
     </>
   );
   const openThreadSeq = thread ? (referenceIndex?.canonicalSeqByThreadId.get(thread.id) ?? messagesById.get(thread.messageId)?.seq ?? null) : null;
@@ -3822,7 +3867,9 @@ export function RoomView({
     <MessageWriters.Provider value={messageWriters}>
       <RoomCustomEmojisContext.Provider value={roomCustomEmojis}>
         <RoomReferencesContext.Provider value={roomReferences}>
-          <ConversationWithSide main={main} side={side} />
+          <RoomReadsOnly.Provider value={readsOnly}>
+            <ConversationWithSide main={main} side={side} />
+          </RoomReadsOnly.Provider>
         </RoomReferencesContext.Provider>
       </RoomCustomEmojisContext.Provider>
     </MessageWriters.Provider>

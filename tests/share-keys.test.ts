@@ -35,17 +35,31 @@ test("a share's key is Ed25519, its public half 32 bytes of base64url and its pr
   expect(derived).toMatchObject({ kty: "OKP", crv: "Ed25519", x: publicKey });
 });
 
-test("the live share keys are those of shares that haven't ended, with their private halves", () => {
+test("the live share keys are those of shares that haven't ended and of rooms shares became that browsers read on in, with their private halves", () => {
   const store = new Store(":memory:");
   store.insertWorkspace({ id: "w1", name: "project", path: "/project", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
-  const keys = { forever: newShareKey(), untilLater: newShareKey(), ended: newShareKey(), noShare: newShareKey() };
+  const keys = { forever: newShareKey(), untilLater: newShareKey(), ended: newShareKey(), becameARoom: newShareKey() };
   store.insertRoom(room("forever", { conversationId: "c1", visibility: "steps", expiresAt: null }));
   store.insertRoom(room("untilLater", { conversationId: "c2", visibility: "steps", expiresAt: NOW + 1 }));
   store.insertRoom(room("ended", { conversationId: "c3", visibility: "steps", expiresAt: NOW }));
-  store.insertRoom(room("noShare", undefined));
+  store.insertRoom(room("becameARoom", undefined));
   Object.entries(keys).forEach(([roomId, key]) => store.setShareKey(roomId, key));
   expect(store.liveShareKeys(NOW)).toEqual([
+    { roomId: "becameARoom", ...keys.becameARoom },
     { roomId: "forever", ...keys.forever },
     { roomId: "untilLater", ...keys.untilLater },
   ]);
+  expect(store.shareWithKey(keys.becameARoom.publicKey)?.id).toBe("becameARoom");
+  store.forgetShareKey("becameARoom");
+  expect(store.shareWithKey(keys.becameARoom.publicKey)).toBeUndefined();
+});
+
+test("a share readable for a while that became a room keeps its key live past that while, for the browsers that read on in it", () => {
+  const store = new Store(":memory:");
+  store.insertWorkspace({ id: "w1", name: "project", path: "/project", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+  const key = newShareKey();
+  store.insertRoom(room("untilLater", { conversationId: "c1", visibility: "steps", expiresAt: NOW + 1 }));
+  store.setShareKey("untilLater", key);
+  store.convertShare("untilLater", { conversationId: "c1", visibility: "steps", throughSeq: 0, text: "", title: "Plan", pages: [] });
+  expect(store.liveShareKeys(NOW + 2)).toEqual([{ roomId: "untilLater", ...key }]);
 });

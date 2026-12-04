@@ -56,7 +56,7 @@ export const shares = {
   toRoomIntro: "The people reading it join a room where they write, each as the role you pick. Its invites stop working. The agents you pick start afresh there, told of the conversation as its readers saw it so far. The conversation itself stays yours.",
   toRoomAgentsHint: "Your own agents here are told of the conversation; agents people bring are not.",
   readersRoles: "Their roles in the room",
-  toRoomBrowsersStop: (names: string) => `Those reading in a browser stop reading, since a room is for people with Mirador: ${names}.`,
+  toRoomBrowsersReadOn: (names: string) => `Those reading in a browser read on in the room, read only: ${names}. No new browser can ask to read it.`,
   convert: "Turn into a room",
   startedFrom: "Started from",
   startedFromHint: "The conversation this room began as, as you read it when it became a room",

@@ -110,12 +110,12 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(shared.locator(".message.agent").last()).toHaveText("Second reply.");
   });
 
-  await test.step("the owner sees the browser's reader reads in a browser: not among the devices that joined, and left out of a room the share would become", async () => {
+  await test.step("the owner sees the browser's reader reads in a browser: not among the devices that joined, and reading on in a room the share would become", async () => {
     await sharedBadge(page).click();
     await expect(shareDialog(page).getByRole("region", { name: "Readers" }).getByRole("listitem")).toHaveText([/^Bea\s*in a browser/]);
     await shareDialog(page).getByRole("button", { name: "Turn into a room…" }).click();
     const convert = page.getByRole("dialog", { name: "Turn into a room" });
-    await expect(convert.getByText("Those reading in a browser stop reading, since a room is for people with Mirador: Bea.")).toBeVisible();
+    await expect(convert.getByText("Those reading in a browser read on in the room, read only: Bea. No new browser can ask to read it.")).toBeVisible();
     await expect(convert.getByRole("combobox", { name: /Bea/ })).toHaveCount(0);
     await convert.getByRole("button", { name: "Cancel" }).click();
     const settings = await openSettings(page, "Devices");
@@ -167,6 +167,82 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(shareDialog(page)).toBeHidden();
     await expect(reader.getByRole("alert")).toHaveText(ended);
     await expect(shared).toHaveCount(0);
+    await reader.reload();
+    await expect(reader.getByRole("alert")).toHaveText("This isn't shared any more, or the link is wrong.");
+  });
+  await readersBrowser.close();
+});
+
+const ROOM_COMPOSER = /^Write in .*, @ tags an agent…$/;
+
+test("a browser let in reads on in the room the share becomes, read only and listed so, until the owner takes it out; no new browser gets in", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Hello, room.");
+  await waitForTurnToEnd(page);
+  await startSharing(page, "SAY Hello, room.");
+  const link = (await browserLinkIn(inviteDialog(page)).locator("code").textContent())!;
+  await inviteDialog(page).getByRole("button", { name: "Cancel" }).click();
+  const readersBrowser = await browser.newContext();
+  const reader = await readersBrowser.newPage();
+  await reader.goto(link);
+  const number = await askToRead(reader, "Cleo");
+  const prompt = page.getByRole("alertdialog", { name: "Cleo asks to read in a browser" });
+  await prompt.getByLabel("Number").fill(number);
+  await prompt.getByRole("button", { name: "Let in" }).click();
+  await expect(reader.locator(".shared-conversation .message.agent")).toHaveText(["Hello, room."]);
+  const roomTimeline = reader.locator(".room-timeline");
+
+  await test.step("the owner turns the share into a room, and the browser reads on in it, read only, with nothing to write, react or reply with", async () => {
+    await sharedBadge(page).click();
+    await shareDialog(page).getByRole("button", { name: "Turn into a room…" }).click();
+    const convert = page.getByRole("dialog", { name: "Turn into a room" });
+    await expect(convert.getByText("Those reading in a browser read on in the room, read only: Cleo. No new browser can ask to read it.")).toBeVisible();
+    await convert.getByRole("button", { name: "Turn into a room", exact: true }).click();
+    await page.getByRole("textbox", { name: ROOM_COMPOSER }).fill("Welcome to the room.");
+    await page.getByRole("textbox", { name: ROOM_COMPOSER }).press("Enter");
+    await expect(roomTimeline).toContainText("Welcome to the room.");
+    await expect(reader.locator(".room-reads-only")).toHaveText("Read only");
+    await expect(reader.locator("textarea, [contenteditable]")).toHaveCount(0);
+    await expect(reader.locator(".room-react-button, .room-reaction-add, .room-reply-in-thread, .room-mute")).toHaveCount(0);
+  });
+
+  await test.step("the browser opens the conversation the room began as, as it read it", async () => {
+    const startedFrom = reader.locator(".room-started-from");
+    await expect(startedFrom).toHaveText("Started from SAY Hello, room.");
+    await startedFrom.getByRole("button", { name: "SAY Hello, room." }).click();
+    await expect(reader.locator("[data-started-from] .message.agent")).toHaveText(["Hello, room."]);
+    await reader.getByRole("button", { name: "Back to the room" }).click();
+    await expect(roomTimeline).toContainText("Welcome to the room.");
+  });
+
+  await test.step("the room lists the browser's reader as reading in a browser, whose role the owner can't change", async () => {
+    await page.locator(".room-header .room-here-count").click();
+    const listed = page.getByRole("dialog", { name: "People in the room" }).getByRole("list", { name: "People" }).getByRole("listitem").filter({ hasText: "Cleo" });
+    await expect(listed).toContainText("in a browser");
+    await expect(listed.getByRole("combobox")).toHaveCount(0);
+  });
+
+  await test.step("loaded again, the browser reads the room at once", async () => {
+    await reader.reload();
+    await expect(roomTimeline).toContainText("Welcome to the room.");
+  });
+
+  await test.step("a browser new to the link is turned away, and the owner is asked nothing", async () => {
+    const newcomersBrowser = await browser.newContext();
+    const newcomer = await newcomersBrowser.newPage();
+    await newcomer.goto(link);
+    await expect(newcomer.getByRole("alert")).toHaveText("This isn't shared any more, or the link is wrong.");
+    await expect(newcomer.getByLabel("Your name")).toHaveCount(0);
+    await expect(page.getByRole("alertdialog", { name: /asks to read in a browser/ })).toHaveCount(0);
+    await newcomersBrowser.close();
+  });
+
+  await test.step("the owner takes the browser's reader out of the room, and it reads the room no more", async () => {
+    const people = page.getByRole("dialog", { name: "People in the room" });
+    await people.getByRole("button", { name: "Remove Cleo" }).click();
+    await people.getByRole("button", { name: "Confirm: Remove Cleo" }).click();
+    await expect(roomTimeline).toHaveCount(0);
     await reader.reload();
     await expect(reader.getByRole("alert")).toHaveText("This isn't shared any more, or the link is wrong.");
   });

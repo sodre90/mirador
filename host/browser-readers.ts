@@ -41,8 +41,11 @@ export interface ReaderAdmitted {
 }
 
 export interface BrowserReadersOfShares {
-  /** The live share a share key names. */
-  shareWithKey(shareKey: string): { roomId: string; name: string } | undefined;
+  /**
+   * The live share a share key names, which new browsers pair with, or the room a share became, which only the browsers
+   * already let in read on.
+   */
+  shareWithKey(shareKey: string): { roomId: string; name: string; pairs: boolean } | undefined;
   readerWithKey(roomId: string, readerKey: string): ReaderAdmitted | undefined;
   /** What a browser that gave `name` would go by among the share's people: a name nobody else there goes by. */
   goesBy(roomId: string, name: string): string;
@@ -63,7 +66,7 @@ export const UNNAMED_READER = "Browser";
 
 type Stage =
   | { at: "named" }
-  | { at: "challenged"; shareKey: string; roomId: string; readerKey: string; challenge: string }
+  | { at: "challenged"; shareKey: string; roomId: string; pairs: boolean; readerKey: string; challenge: string }
   | { at: "asked-to-pair"; shareKey: string; roomId: string; readerKey: string }
   | { at: "committed"; shareKey: string; roomId: string; readerKey: string; name: string; commitment: string; hostNonce: string }
   | { at: "waiting"; request: Waiting };
@@ -125,15 +128,16 @@ export class BrowserReaders {
       if (!share) return "no-share";
       const challenge = newChallenge();
       connection.send({ challenge });
-      return { at: "challenged", shareKey, roomId: share.roomId, readerKey, challenge };
+      return { at: "challenged", shareKey, roomId: share.roomId, pairs: share.pairs, readerKey, challenge };
     }
     if (stage.at === "challenged" && "signature" in said) {
-      const { shareKey, roomId, readerKey, challenge } = stage;
+      const { shareKey, roomId, pairs, readerKey, challenge } = stage;
       const signed = isReaderSignature(said.signature) && (await readerSigned(readerKey, readerStatement(shareKey, connection.binding, challenge), said.signature));
       if (!stillAt()) return null;
       if (!signed) return "unreadable";
       const reader = this.shares.readerWithKey(roomId, readerKey);
       if (reader) return this.read(connection, reader);
+      if (!pairs) return "no-share";
       connection.send({ pair: true });
       return { at: "asked-to-pair", shareKey, roomId, readerKey };
     }
@@ -205,7 +209,7 @@ export class BrowserReaders {
       .forEach(({ connection }) => this.refuse(connection, "expired"));
   }
 
-  /** The share stopped, or became a room browsers don't come along into: nobody waits to read it any more. */
+  /** The share stopped, or became a room no new browser comes into: nobody waits to read it any more. */
   shareEnded(roomId: string) {
     [...this.stages].filter(([, stage]) => "roomId" in stage && stage.roomId === roomId).forEach(([connection]) => this.refuse(connection, "no-share"));
     this.waitingFor(roomId).forEach(({ connection }) => this.refuse(connection, "no-share"));

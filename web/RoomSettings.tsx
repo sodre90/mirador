@@ -317,12 +317,12 @@ function PeopleTab({ room, people, ownerId, invites, joiners, onInvite }: { room
       >
         <ul className="settings-rows room-settings-rows" aria-label={words.people}>
           {room.people.length === 0 && <li className="room-none">{words.noPeople}</li>}
-          {room.people.map(({ personId, role, nameClash }) => {
+          {room.people.map(({ personId, role, nameClash, inBrowser }) => {
             const name = nameOf(personId);
             return (
               <li key={personId}>
                 <span className="room-settings-row-name">{name}</span>
-                <RoleSelect label={words.roleOf(name)} role={role} onChange={(next) => setRole(personId, next)} />
+                {inBrowser ? <span className="hint room-person-in-browser">{t.shares.inBrowser}</span> : <RoleSelect label={words.roleOf(name)} role={role} onChange={(next) => setRole(personId, next)} />}
                 <RemovePerson roomId={room.id} personId={personId} name={name} />
                 {nameClash && <span className="hint room-person-name-clash">{words.nameClash(nameClash)}</span>}
               </li>

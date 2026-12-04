@@ -75,6 +75,7 @@ class Browser implements ReaderConnection {
 describe("a browser reading a share", () => {
   let now: number;
   let shareLive: boolean;
+  let becameARoom: boolean;
   let readers: BrowserReaders;
   const known = new Map<string, ReaderAdmitted>();
   const reading: { connection: ReaderConnection; admitted: ReaderAdmitted }[] = [];
@@ -85,11 +86,12 @@ describe("a browser reading a share", () => {
     admittedNames.length = 0;
     now = 1_000_000;
     shareLive = true;
+    becameARoom = false;
     known.clear();
     reading.length = 0;
     waitingChanges = 0;
     readers = new BrowserReaders({
-      shareWithKey: (key) => (shareLive && key === SHARE_KEY ? { roomId: ROOM, name: "Plan" } : undefined),
+      shareWithKey: (key) => (shareLive && key === SHARE_KEY ? { roomId: ROOM, name: "Plan", pairs: !becameARoom } : undefined),
       readerWithKey: (roomId, key) => known.get(`${roomId} ${key}`),
       goesBy: (roomId, name) => (roomId === ROOM && name === "Ann" ? "Ann 2" : name),
       admit: (roomId, key, name) => {
@@ -110,6 +112,18 @@ describe("a browser reading a share", () => {
     await browser.signIn();
     expect(browser.last()).toEqual({ reading: true });
     expect(reading).toEqual([{ connection: browser, admitted: { roomId: ROOM, personId: "p", deviceId: "d" } }]);
+  });
+
+  test("reads on in the room a share became when let in before, and a browser new to it is turned away without pairing", async () => {
+    const before = await new Browser(readers).withKey();
+    known.set(`${ROOM} ${before.key}`, { roomId: ROOM, personId: "p", deviceId: "d" });
+    becameARoom = true;
+    await before.signIn();
+    expect(before.last()).toEqual({ reading: true });
+    const newcomer = await new Browser(readers).withKey();
+    await newcomer.signIn();
+    expect(newcomer.last()).toEqual({ refused: "no-share" });
+    expect(readers.waiting()).toEqual([]);
   });
 
   test("pairs by the number it shows, which the owner types, and then reads as a person of its own", async () => {

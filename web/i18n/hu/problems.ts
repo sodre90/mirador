@@ -54,6 +54,7 @@ export const problems: Messages["problems"] = {
     "room-approval-not-yours": "A szoba ágenseinek kéréseire csak a szoba tulajdonosa és jóváhagyói válaszolhatnak.",
     "only-the-owner": "Ezt csak a gép tulajdonosa teheti meg.",
     "room-guests-only-write": "A szoba vendége írhat a szobában, de nem jelölhet meg ágenst, és nem válaszolhat szálban.",
+    "room-reader-in-browser": "Aki böngészőben olvas, csak olvas: a szerepe a szobában nem változtatható.",
     "room-person-unknown": "Ezt a személyt nem ismeri ez a gép, vagy ő a gép tulajdonosa, aki minden szobában benne van.",
     "person-name-taken": "Ez a név foglalt: a tulajdonos, egy ágens vagy egy másik személy viseli, vagy a Mirador ezt írja név helyett. Válassz másikat.",
     "person-name-reorders": "Ebben a névben olyan karakterek vannak, amelyek a betűit más sorrendben mutatják, mint ahogy írva vannak. Válassz másikat.",

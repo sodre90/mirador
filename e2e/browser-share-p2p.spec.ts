@@ -236,3 +236,38 @@ test("a browser whose network finds no way to the owner's says so, and how to re
   await expect(reader.getByLabel("Your name")).toHaveCount(0);
   await pathless.close();
 });
+
+test("a browser let in reads on, peer to peer, in the room the share becomes, loaded again too, through the broker", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Hello, room.");
+  await waitForTurnToEnd(page);
+  await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, room." }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+  await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
+  const inviting = page.getByRole("dialog", { name: /^Invite to / });
+  const link = (await browserLinkIn(inviting).locator("code").textContent())!;
+  await inviting.getByRole("button", { name: "Cancel" }).click();
+
+  const readersBrowser = await browser.newContext();
+  const reader = await readersBrowser.newPage();
+  await reader.goto(link);
+  const number = await askToRead(reader, "Cleo");
+  const prompt = page.getByRole("alertdialog", { name: "Cleo asks to read in a browser" });
+  await prompt.getByLabel("Number").fill(number);
+  await prompt.getByRole("button", { name: "Let in" }).click();
+  await expect(reader.locator(".shared-conversation .message.agent")).toHaveText(["Hello, room."]);
+
+  await sharedBadge(page).click();
+  await shareDialog(page).getByRole("button", { name: "Turn into a room…" }).click();
+  await page.getByRole("dialog", { name: "Turn into a room" }).getByRole("button", { name: "Turn into a room", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: /^Write in .*, @ tags an agent…$/ });
+  await composer.fill("Welcome to the room.");
+  await composer.press("Enter");
+  const roomTimeline = reader.locator(".room-timeline");
+  await expect(roomTimeline).toContainText("Welcome to the room.");
+  await reader.reload();
+  await expect(roomTimeline).toContainText("Welcome to the room.");
+  await expect(reader.locator(".room-reads-only")).toHaveText("Read only");
+  await readersBrowser.close();
+});

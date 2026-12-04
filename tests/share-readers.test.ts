@@ -26,7 +26,7 @@ function refusal(send: () => unknown) {
   }
 }
 
-const FOLLOWING_AND_LEAVING = ["room.subscribe", "room.unsubscribe", "room.mute", "room.leave", "presence", "conversation.subscribe", "conversation.unsubscribe", "conversation.load-earlier", "room.shared-page.load"];
+const FOLLOWING_AND_LEAVING = ["room.subscribe", "room.unsubscribe", "room.mute", "room.leave", "presence", "conversation.subscribe", "conversation.unsubscribe", "conversation.load-earlier", "room.started-from.load", "room.shared-page.load"];
 
 describe("a person who reads a shared conversation", () => {
   test.each(PERSON_MESSAGE_TYPES.filter((type) => !FOLLOWING_AND_LEAVING.includes(type)))("is refused %s about the share, whatever names it", (type) => {

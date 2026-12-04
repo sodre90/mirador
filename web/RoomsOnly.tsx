@@ -13,6 +13,7 @@ import { Modal } from "./Palette.tsx";
 import { useConversationLayouts, useSidebarWidth } from "./paneLayouts.ts";
 import { RoomCanvas, RoomView } from "./Room.tsx";
 import { RoomsSection } from "./RoomsSidebar.tsx";
+import { readsAShare } from "./share-reader.ts";
 import { SharedConversationView, SharedPageView, StartedFromView } from "./SharedConversation.tsx";
 import { OwnProfileSettings, ProfilePictureSettings } from "./Settings.tsx";
 import type { AppAction, AppState } from "./state.ts";
@@ -179,13 +180,14 @@ export function RoomsOnlyApp({
             muted={isMuted(state.roomReadings, room.id)}
             gifSearch={state.gifSearch}
             you={state.you}
-            offersMute={!inTheirMirador || isMuted(state.roomReadings, room.id)}
+            offersMute={!readsAShare && (!inTheirMirador || isMuted(state.roomReadings, room.id))}
             onOwnProfile={inTheirMirador ? () => setOwnProfileOpen(true) : undefined}
             onOpenStartedFrom={() => setStartedFromShownIn(room.id)}
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnCanvas(room.id, itemId)}
             voteToShow={voteToShow?.roomId === room.id ? voteToShow : null}
             messageToShow={messageToShow?.roomId === room.id ? messageToShow : null}
+            readsOnly={readsAShare}
           />
         ) : (
           <>

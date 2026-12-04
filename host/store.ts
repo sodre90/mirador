@@ -1922,17 +1922,20 @@ export class Store {
     return (this.db.query("SELECT public_key FROM share_keys WHERE room_id = ?").get(roomId) as { public_key: string } | null)?.public_key;
   }
 
-  /** The live share a share key names. */
+  /**
+   * The room a share key names: a share, or a room a share became, which keeps the key while browsers let in to read
+   * the share read on in it.
+   */
   shareWithKey(publicKey: string): Room | undefined {
-    const row = this.db.query("SELECT rooms.* FROM rooms JOIN share_keys ON share_keys.room_id = rooms.id WHERE share_keys.public_key = ? AND rooms.shares_conversation_id IS NOT NULL").get(publicKey) as RoomRow | null;
+    const row = this.db.query("SELECT rooms.* FROM rooms JOIN share_keys ON share_keys.room_id = rooms.id WHERE share_keys.public_key = ?").get(publicKey) as RoomRow | null;
     return row ? this.toRoom(row) : undefined;
   }
 
-  /** The keys of the shares live at `now`, with their private halves, which sign for them peer to peer. */
+  /** The keys browsers read by at `now`, of live shares and rooms shares became, with their private halves, which sign for them peer to peer. */
   liveShareKeys(now: number): { roomId: string; publicKey: string; privateKey: string }[] {
     return this.db
       .query(
-        "SELECT share_keys.room_id AS roomId, public_key AS publicKey, private_key AS privateKey FROM share_keys JOIN rooms ON rooms.id = share_keys.room_id WHERE rooms.shares_conversation_id IS NOT NULL AND (rooms.share_expires_at IS NULL OR rooms.share_expires_at > ?) ORDER BY share_keys.room_id",
+        "SELECT share_keys.room_id AS roomId, public_key AS publicKey, private_key AS privateKey FROM share_keys JOIN rooms ON rooms.id = share_keys.room_id WHERE rooms.share_expires_at IS NULL OR rooms.share_expires_at > ? ORDER BY share_keys.room_id",
       )
       .all(now) as { roomId: string; publicKey: string; privateKey: string }[];
   }
@@ -1953,6 +1956,10 @@ export class Store {
   /** The devices of browsers reading shares, which join no more than the share they read. */
   browserReaderDeviceIds(): Set<string> {
     return new Set((this.db.query("SELECT device_id FROM browser_readers").all() as { device_id: string }[]).map(({ device_id }) => device_id));
+  }
+
+  browserReadersIn(roomId: string): string[] {
+    return (this.db.query("SELECT person_id FROM browser_readers WHERE room_id = ?").all(roomId) as { person_id: string }[]).map(({ person_id }) => person_id);
   }
 
   browserReader(roomId: string, readerKey: string): { personId: string; deviceId: string } | undefined {

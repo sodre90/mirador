@@ -52,7 +52,7 @@ import { WorkspaceGitRefused } from "./apps/workspace-git.ts";
 import { workspaceIcon } from "./workspace-icons.ts";
 import { shownProblemOf, type InstalledPlugins } from "./apps/installed-plugins.ts";
 import type { CanvasPlugins, PluginActionActor } from "./canvas/plugins.ts";
-import { approvesIn } from "../shared/rooms.ts";
+import { approvesIn, type RoomRole } from "../shared/rooms.ts";
 import { AppStorage } from "./apps/storage.ts";
 import { AppProblem, messageOf } from "./apps/plugins.ts";
 import { appKey, isPluginUpdateMode, type PluginLook, type PluginUpdate, type PluginUpdateMode, type RevokedPlugin } from "../shared/apps.ts";
@@ -465,7 +465,10 @@ export function startServer(services: HostServices) {
       const thread = store.findRoomThread(threadId);
       return thread?.roomId === roomId && thread.profileId === null;
     },
-    readsOnlyIn: (roomId) => isShareRoom(store.findRoom(roomId)),
+    readsOnlyIn: (roomId) => {
+      const room = store.findRoom(roomId);
+      return isShareRoom(room) || room?.people.some((person) => person.personId === personId && person.inBrowser) === true;
+    },
   });
 
   const AUTH_REDIRECT_HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -709,8 +712,10 @@ export function startServer(services: HostServices) {
   const browserReaders = new BrowserReaders({
     shareWithKey: (shareKey) => {
       const room = store.shareWithKey(shareKey);
-      const share = room?.shares ?? room?.sharesPage;
-      return room && share && isReadable(share) ? { roomId: room.id, name: room.name } : undefined;
+      if (!room) return undefined;
+      const share = room.shares ?? room.sharesPage;
+      if (!share) return { roomId: room.id, name: room.name, pairs: false };
+      return isReadable(share) ? { roomId: room.id, name: room.name, pairs: true } : undefined;
     },
     readerWithKey: (roomId, readerKey) => {
       const reader = store.browserReader(roomId, readerKey);
@@ -801,14 +806,22 @@ export function startServer(services: HostServices) {
     browserReaders.opened(connection);
   }
 
-  /** The browsers reading the share stop: its room goes, or becomes one they don't come along into. */
+  /** Browsers stop reading the room, all of them or one person's: it goes, or the owner or the reader takes them out. */
   function endBrowserReadersOf(roomId: string, personId?: string) {
     const readers = store.removeBrowserReaders(roomId, personId);
     if (personId === undefined) browserReaders.shareEnded(roomId);
     readers.forEach((reader) => store.removeRoomPerson(roomId, reader.personId));
     if (readers.length > 0) revokeDevices(readers.map(({ deviceId }) => deviceId), { reason: "share ended", code: OUT_OF_ROOMS_CLOSE_CODE });
     store.pruneUnusedPeople();
-    return new Set(readers.map((reader) => reader.personId));
+    forgetShareKeyNoBrowserReadsBy(roomId);
+  }
+
+  /** A room a share became keeps the share's key only while a browser let in to read the share reads on in it. */
+  function forgetShareKeyNoBrowserReadsBy(roomId: string) {
+    const room = store.findRoom(roomId);
+    if (!room || isShareRoom(room) || store.shareKeyOf(roomId) === undefined || store.browserReadersIn(roomId).length > 0) return;
+    store.forgetShareKey(roomId);
+    p2p?.sharesChanged();
   }
 
   async function answerAboutJoining(
@@ -1719,7 +1732,8 @@ export function startServer(services: HostServices) {
 
   /**
    * The share becomes a room: its invites, made for people who would only read, go, and its own agents are told of the
-   * conversation as far and as its readers read it.
+   * conversation as far and as its readers read it. Browsers let in to read the share read on in it as guests, and no
+   * new one comes in.
    */
   function convertShareToRoom({ roomId, ...conversion }: Extract<ClientMessage, { type: "room.convert-share" }>) {
     const share = store.findRoom(roomId)?.shares;
@@ -1728,9 +1742,10 @@ export function startServer(services: HostServices) {
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
     const startedFrom = shareBecomingRoom(roomId, conversation, store.listEvents(conversation.id), canvas.list(conversation.id), share.visibility, scrubbingOf(store, conversation, config.browserToken));
     const waitedAtItsDoor = roomInvites.joiners().flatMap((joiner) => (joiner.roomId === roomId ? [joiner.personId] : []));
-    const browsers = endBrowserReadersOf(roomId);
-    store.forgetShareKey(roomId);
-    const roles = Object.fromEntries(Object.entries(conversion.roles).filter(([personId]) => !browsers.has(personId)));
+    browserReaders.shareEnded(roomId);
+    const readingInBrowsers = store.browserReadersIn(roomId);
+    if (readingInBrowsers.length === 0) store.forgetShareKey(roomId);
+    const roles: Record<string, RoomRole> = { ...conversion.roles, ...Object.fromEntries(readingInBrowsers.map((personId) => [personId, "guest"])) };
     rooms.convertShare(roomId, { ...conversion, roles }, startedFrom);
     roomInvites.withdrawAllInto(roomId).forEach((withdrawn) => p2p?.inviteWithdrawn(withdrawn));
     sendRoomInvitesToEveryPage();
@@ -2982,6 +2997,7 @@ export function startServer(services: HostServices) {
         apps.revokeRoomMedia(message.roomId);
         return rooms.setPermissions(message.roomId, message.permissions);
       case "room.set-person-role":
+        if (store.browserReadersIn(message.roomId).includes(message.personId)) throw new HostProblemError({ code: "room-reader-in-browser" });
         rooms.setPersonRole(message.roomId, message.personId, message.role);
         apps.revokeRoomMedia(message.roomId, message.personId);
         roomPeopleChanged(message.roomId);
@@ -3119,6 +3135,7 @@ export function startServer(services: HostServices) {
       case "room.leave":
         rooms.removePerson(message.roomId, socket.data.personId);
         apps.revokeRoomMedia(message.roomId, socket.data.personId);
+        endBrowserReadersOf(message.roomId, socket.data.personId);
         return roomPeopleChanged(message.roomId);
       case "room.set-members-bring-agents":
         return rooms.setMembersBringAgents(message.roomId, message.allowed);

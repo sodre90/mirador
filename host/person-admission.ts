@@ -38,7 +38,10 @@ export interface PersonInRooms {
   isPluginEnabledInRoom?(roomId: string, plugin: string): boolean;
   /** Whether `threadId` is a human-started discussion thread in `roomId`. */
   isHumanThreadInRoom?(roomId: string, threadId: string): boolean;
-  /** Whether `roomId` shares one of the owner's conversations or canvas pages, which the person, being in it, only reads. */
+  /**
+   * Whether the person only reads `roomId`: it shares one of the owner's conversations or canvas pages, or they read it
+   * in a browser, let in to read the share it was.
+   */
   readsOnlyIn?(roomId: string): boolean;
 }
 
@@ -628,6 +631,7 @@ const SENT_BY_READERS: ReadonlySet<string> = new Set([
   "conversation.unsubscribe",
   "conversation.load-earlier",
   "room.shared-page.load",
+  "room.started-from.load",
 ] satisfies PersonMessageType[]);
 
 /**

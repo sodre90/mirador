@@ -76,7 +76,7 @@ const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, m
     }),
   })),
   permissions,
-  people: people.map(({ personId, role }) => ({ personId, role })),
+  people: people.map(({ personId, role, inBrowser }) => ({ personId, role, ...(inBrowser && { inBrowser }) })),
   peoplesTasksWait,
   claudeSetup: ALL_OF_CLAUDE_SETUP,
   agentsReadGuests: true,
