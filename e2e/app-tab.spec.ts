@@ -406,6 +406,21 @@ test("the agent opens an app that its changes, your clicks and outside edits all
     await expect(view(page).locator("#count")).toHaveText("0");
   });
 
+  await test.step("a question the agent asks while the app is in front gives the canvas back to the app once answered, not to Changes", async () => {
+    const changesTab = page.locator(".canvas-header:visible").getByRole("button", { name: "Changes", exact: true });
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "true");
+    const answer = callCanvasTool(host, current(page), "ask", { question: "Count on?", options: [{ label: "Yes" }, { label: "No" }] });
+    const question = page.locator(".canvas-panel:visible .ask");
+    await expect(question).toContainText("Count on?");
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "false");
+    await question.getByRole("radio", { name: "No" }).check();
+    await question.getByRole("button", { name: "Submit" }).click();
+    expect(await answer).toBe("The user chose: No");
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(changesTab).toHaveAttribute("aria-pressed", "false");
+    await expect(view(page).locator("#count")).toHaveText("0");
+  });
+
   await test.step("going to another conversation and back finds the app's page as it was, its video paused while out of sight", async () => {
     const { hash } = new URL(page.url());
     const elsewhere = hash.endsWith(first) ? second : first;

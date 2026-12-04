@@ -11,7 +11,7 @@ import { AppView } from "./AppView.tsx";
 import { BarMenu, type BarMenuEntry } from "./BarMenu.tsx";
 import { agentMarks } from "./Chat.tsx";
 import { connection } from "./connection.ts";
-import { tabInFront, type AppTab, type CoveringTab, type PluginTab } from "./covering-tab.ts";
+import { tabAfterQuestions, tabInFront, type AppTab, type CoveringTab, type PluginTab, type TabsThere } from "./covering-tab.ts";
 import { settledEditNote, type EditRequest } from "./edit-approval.ts";
 import { ChangesView } from "./Changes.tsx";
 import { ChecklistView, currentTabItem, isTabItem, tabCount, useFlashOnAgentEdit } from "./Checklist.tsx";
@@ -944,7 +944,7 @@ function useAppTabOnOpen(conversationId: string, open: OpenApp[], showTab: (tab:
 }
 
 /** What each conversation's canvas showed when the user left it, which the panel, made again for each conversation, picks up. */
-const leftViews = new Map<string, { latestId: string | undefined; selectedId: string | null; tab: CoveringTab; seenEdit: SeenEdit }>();
+const leftViews = new Map<string, { latestId: string | undefined; selectedId: string | null; tab: CoveringTab; tabBeforeQuestions: CoveringTab; seenEdit: SeenEdit }>();
 /** Each request to bring an item in front is met once, not again when the canvas mounts anew still holding it. */
 const metItemRequests = new WeakSet<{ itemId: string }>();
 
@@ -1047,6 +1047,7 @@ export function CanvasPanel({
   const waitingAsks = inRoom ? openQuestions : NO_QUESTIONS;
   const newest = newestFirst[0];
   const onCanvasByDefault = newest && !isSettledQuestion(newest) ? newest.id : null;
+  const newestQuestionWaits = newest?.kind === "ask" && !isSettledQuestion(newest);
   const checklistIsLatest = tabItem !== undefined && tabItem.createdAt > (newest?.createdAt ?? 0);
   const latestId = checklistIsLatest ? tabItem.id : newest?.id;
   const tabByDefault: CoveringTab = checklistIsLatest ? "checklist" : null;
@@ -1056,6 +1057,7 @@ export function CanvasPanel({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tabLeftOn, setTab] = useState<CoveringTab>(left && nothingNewSinceLeft ? left.tab : tabByDefault);
   const tab = tabInFront(tabLeftOn, shownFile);
+  const [tabBeforeQuestions, setTabBeforeQuestions] = useState<CoveringTab>(left?.tabBeforeQuestions ?? null);
   const changesOpen = tab === "changes";
   const checklistOpen = tab === "checklist";
   const fileOpen = tab === "file";
@@ -1071,8 +1073,10 @@ export function CanvasPanel({
   const shown = useContext(CanvasShown);
   useEffect(() => {
     if (!keptSinceLeft.current) {
+      const waitingQuestionStays = inRoom && waitingAsks.some(({ id }) => id === selectedId);
+      if (newestQuestionWaits && !checklistIsLatest && !waitingQuestionStays) setTabBeforeQuestions((before) => before ?? tab);
       setSelectedId((current) => nextSelectionOnArrival(current, pages, onCanvasByDefault, inRoom));
-      setTab((currentTab) => (inRoom && waitingAsks.some(({ id }) => id === selectedId) ? currentTab : tabByDefault));
+      setTab((currentTab) => (waitingQuestionStays ? currentTab : tabByDefault));
     }
     keptSinceLeft.current = false;
   }, [latestId]);
@@ -1080,7 +1084,7 @@ export function CanvasPanel({
     if (shown && takeArrivedReview(newest)) placeForReview(newest);
   }, [latestId, shown]);
   // After the reset to the newest item, so that an app the agent opened while the user was away stays in front.
-  useAppTabOnOpen(conversationId, apps.open, setTab, shown, newest?.kind === "ask" && !isSettledQuestion(newest));
+  useAppTabOnOpen(conversationId, apps.open, setTab, shown, newestQuestionWaits);
   useEffect(() => {
     if (!shownFile || metFiles.has(shownFile)) return;
     metFiles.add(shownFile);
@@ -1091,8 +1095,8 @@ export function CanvasPanel({
     if (checklistOpen || seenEdit.current.tabItemId !== tabItem?.id) seenEdit.current = { tabItemId: tabItem?.id, at: editAt };
   }, [checklistOpen, tabItem?.id, editAt]);
   useEffect(() => {
-    leftViews.set(conversationId, { latestId, selectedId, tab, seenEdit: seenEdit.current });
-  }, [conversationId, latestId, selectedId, tab, tabItem?.id, editAt]);
+    leftViews.set(conversationId, { latestId, selectedId, tab, tabBeforeQuestions, seenEdit: seenEdit.current });
+  }, [conversationId, latestId, selectedId, tab, tabBeforeQuestions, tabItem?.id, editAt]);
   const edit = useEditsOnCanvas(edits, () => setSelectedId(null));
   useEffect(() => {
     if (edit.shown) setTab(null);
@@ -1105,9 +1109,21 @@ export function CanvasPanel({
   const nothingCovers = changesOpen || (!tab && !somethingElseShown);
   const changesShown = !inRoom && nothingCovers;
   const outcome = selected && outcomeOf(selected);
-  const questionNote = useClearWhenSettled(selected, (settledId) =>
-    setSelectedId((current) => (current === settledId ? nextSelectionAfterSettle(settledId, pages, inRoom) : current)),
-  );
+  const questionNote = useClearWhenSettled(selected, (settledId) => {
+    setSelectedId((current) => (current === settledId ? nextSelectionAfterSettle(settledId, pages, inRoom) : current));
+    if (openQuestions.some(({ id }) => id !== settledId)) return;
+    const there: TabsThere = {
+      apps: apps.open.map(({ app }) => app),
+      pluginTabs: workspaceTabs.map(({ plugin }) => plugin),
+      checklist: Boolean(tabItem || plan),
+      file: Boolean(shownFile),
+    };
+    setTab((current) => tabAfterQuestions(current, tabBeforeQuestions, there));
+  });
+  const questionsWait = openQuestions.length > 0;
+  useEffect(() => {
+    if (!questionsWait) setTabBeforeQuestions(null);
+  }, [questionsWait]);
   const settledNote = edit.note ?? questionNote;
   const older = selected ? newestFirst[selectedIndex + 1] : newest;
   const newer = selected ? newestFirst[selectedIndex - 1] : undefined;

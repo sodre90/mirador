@@ -553,7 +553,7 @@ test("a file outside the workspace asks first, then shows on the canvas", async 
   await page.close();
 });
 
-test("the file's tab comes to a hidden canvas, gives way to what the agent shows, leaves a waiting question to answer, and closes", async () => {
+test("the file's tab comes to a hidden canvas, gives way to what the agent shows, leaves a waiting question to answer and is back once it is answered, and closes", async () => {
   const page = await openConversation(phone);
   const panel = page.locator(".canvas-panel:visible");
   await panel.getByRole("button", { name: "Hide", exact: true }).click();
@@ -573,7 +573,7 @@ test("the file's tab comes to a hidden canvas, gives way to what the agent shows
   await panel.locator(".ask-submit button.primary").click();
   expect(await answer).toContain("Wide");
 
-  await fileTab(page, "app.ts").click();
+  await expect(fileTab(page, "app.ts"), "the file's tab, in front when the question came, is back").toHaveAttribute("aria-pressed", "true");
   await shownFile(page).getByRole("button", { name: "Close" }).click();
   await expect(shownFile(page)).toHaveCount(0);
   await expect(fileTab(page, "app.ts")).toHaveCount(0);
