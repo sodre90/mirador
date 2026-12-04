@@ -393,9 +393,6 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await expect(page).toHaveTitle(/Mirador/);
 
   // 1. Canvas Ask: answer the 2-question wizard on the canvas and watch the agent render the chosen layout live.
-  await page.setViewportSize({ width: 1440, height: 1100 });
-  const layoutBox = await page.locator(".demo-stage .layout").boundingBox();
-  expect(layoutBox?.height ?? 0).toBeGreaterThan(980);
   const roomsBg = await page.locator(".rooms").evaluate((el) => getComputedStyle(el).backgroundColor);
   const roomsHeaderBg = await page.locator(".rooms > header").evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(roomsHeaderBg).toBe(roomsBg);
@@ -421,20 +418,23 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await page.locator(".demo-hint").getByRole("button", { name: en.try.delegate.runAgainPrompt }).click();
   await expect(page.getByRole("region", { name: "Delegated tasks" }).getByText(/Local · Qwen 32B finished in/i)).toBeVisible({ timeout: 10_000 });
 
-  // 4. Code Review plugin: selecting from the sidebar syncs the top demo bar pill and renders the plugin frame.
+  // 4. Code Review plugin (real mirador-review view): selecting from the sidebar syncs the top demo bar pill and renders the real plugin frame.
   await page.locator(".sidebar").getByText(en.try.scenarios.review.title).click();
   await expect(page.locator(".demo-bar .demo-pill.active")).toHaveText(en.try.scenarios.review.pill);
   const reviewIframe = page.locator(".canvas-panel:visible iframe").first();
   const reviewFrame = reviewIframe.contentFrame();
-  await expect(reviewFrame.getByText(en.try.review.title)).toBeVisible({ timeout: 10_000 });
+  await expect(reviewFrame.locator(".verdict")).toContainText("Request changes", { timeout: 10_000 });
   await untilFramePainted(page, reviewIframe);
-  await reviewFrame.getByRole("button", { name: new RegExp(en.try.review.tabs.findings) }).click();
-  await reviewFrame.getByRole("button", { name: new RegExp(en.try.review.actions.postPr) }).click();
-  await expect(reviewFrame.getByText(en.try.review.postedBanner)).toBeVisible();
+  await reviewFrame.getByRole("tab", { name: /Findings/ }).click();
+  await expect(reviewFrame.getByRole("toolbar", { name: "Filter and triage findings" })).toBeVisible();
+  await expect(reviewFrame.locator(".finding").first().getByRole("button", { name: "Keep", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await reviewFrame.getByRole("button", { name: "Post 2 findings to the pull request" }).click();
+  await expect(reviewFrame.locator(".posted-note")).toContainText("2 findings are on your pending review");
 
   // 5. Checklist, Edit approval diff on canvas, and /btw side chat.
   await page.locator(".demo-bar").getByRole("button", { name: en.try.scenarios.checklist.pill }).click();
   await expect(page.locator(".canvas-panel:visible").getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+  await page.evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
   await page.locator(".canvas-panel:visible").getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByText("All 14 checkout tests pass.", { exact: false })).toBeVisible({ timeout: 10_000 });
   await page.locator(".demo-hint").getByRole("button", { name: /\/btw/ }).click();
@@ -449,6 +449,11 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await mediaFrame.locator("#apply-cut").click();
   await expect(mediaFrame.locator("#apply-cut")).toHaveText("✓ Rendered");
   await expect(page.getByText("harbour.edited.mp4", { exact: false })).toBeVisible({ timeout: 10_000 });
+
+  // Verify the real Mirador layout fills tall viewports without collapsing to intrinsic height.
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const layoutBox = await page.locator(".demo-stage .layout").boundingBox();
+  expect(layoutBox?.height ?? 0).toBeGreaterThan(980);
 
   expect(problems).toEqual([]);
 });

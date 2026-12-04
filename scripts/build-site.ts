@@ -5,7 +5,9 @@
  * owners' Miradors through the broker SHARE_SIGNAL names and asks the STUN servers SHARE_ICE_SERVERS lists, the
  * built-in broker's unless a test names its own.
  */
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { CANVAS_ASSET_FILES, CANVAS_ASSET_FOLDERS } from "../host/canvas/asset-files.ts";
 import { SITE_CANVAS_ASSETS_PATH } from "../shared/browser-readers.ts";
@@ -152,6 +154,69 @@ function render(template: string, language: Language, page: Page, tryBundle: Try
   });
 }
 
+interface DefaultPluginEntry {
+  name: string;
+  repo: string;
+  tag: string;
+  commit: string;
+}
+
+function gitHeadAt(folder: string): string | null {
+  try {
+    return execFileSync("git", ["-C", folder, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bundles the real Code review plugin view pinned in plugins/defaults.json so /try/ always renders the exact same UI
+ * Mirador ships, without duplicating plugin code. Caches by commit hash under ~/.cache/mirador/site-plugins/.
+ */
+function copyPinnedReviewView(repo: string, destination: string) {
+  if (process.env.MIRADOR_REVIEW_VIEW && existsSync(process.env.MIRADOR_REVIEW_VIEW)) {
+    cpSync(process.env.MIRADOR_REVIEW_VIEW, destination);
+    return;
+  }
+  const defaults = JSON.parse(readFileSync(join(repo, "plugins", "defaults.json"), "utf8")) as { plugins: DefaultPluginEntry[] };
+  const review = defaults.plugins.find((entry) => entry.name === "review");
+  if (!review) throw new Error("plugins/defaults.json is missing the review plugin entry.");
+
+  const cacheDir = join(homedir(), ".cache", "mirador", "site-plugins");
+  const cached = join(cacheDir, `review-${review.commit}.js`);
+  if (existsSync(cached)) {
+    cpSync(cached, destination);
+    return;
+  }
+
+  for (const candidate of [join(repo, "..", "mirador-review"), join(homedir(), ".mirador", "plugins", "review")]) {
+    const builtView = join(candidate, "dist", "view.js");
+    if (existsSync(builtView) && gitHeadAt(candidate) === review.commit) {
+      mkdirSync(cacheDir, { recursive: true });
+      cpSync(builtView, cached);
+      cpSync(builtView, destination);
+      return;
+    }
+  }
+
+  const work = mkdtempSync(join(tmpdir(), "mirador-site-review-"));
+  try {
+    execFileSync("git", ["clone", "--depth", "1", "--branch", review.tag, review.repo, work], { stdio: "pipe" });
+    const actual = gitHeadAt(work);
+    if (actual !== review.commit) {
+      throw new Error(`Tag ${review.tag} of ${review.repo} resolved to ${actual}, expected pinned commit ${review.commit}.`);
+    }
+    execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: work, stdio: "pipe" });
+    execFileSync("bun", ["run", "build"], { cwd: work, stdio: "pipe" });
+    const builtView = join(work, "dist", "view.js");
+    mkdirSync(cacheDir, { recursive: true });
+    cpSync(builtView, cached);
+    cpSync(builtView, destination);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 async function buildTryAssets(repo: string, out: string): Promise<TryBundle> {
   const tryOut = join(out, "try-assets");
   mkdirSync(tryOut, { recursive: true });
@@ -176,6 +241,7 @@ async function buildTryAssets(repo: string, out: string): Promise<TryBundle> {
 
   writeFileSync(join(tryOut, "canvas-shell.html"), SITE_CANVAS_SHELL_PAGE);
   cpSync(join(repo, "site", "try", "views"), join(tryOut, "plugins"), { recursive: true });
+  copyPinnedReviewView(repo, join(tryOut, "plugins", "review.js"));
   const screenshotPkg = dirname(Bun.resolveSync("modern-screenshot/package.json", repo));
   cpSync(join(screenshotPkg, "dist", "index.mjs"), join(tryOut, CAPTURE_LIBRARY_PATH.replace(/^\//, "")));
 

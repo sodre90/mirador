@@ -30,7 +30,15 @@ import {
 } from "../../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../../shared/protocol.ts";
 import { DEFAULT_MORNING_MINUTES } from "../../shared/reminders.ts";
-import type { EditDiff } from "../../shared/review.ts";
+import {
+  isCommentable,
+  type EditDiff,
+  type FindingDecision,
+  type PostAs,
+  type Review,
+  type ReviewFile,
+  type SubmittedAs,
+} from "../../shared/review.ts";
 import { DEFAULT_GIF_SEARCH_SETTING } from "../../shared/room-gifs.ts";
 import { NO_SANDBOX, NO_SANDBOX_ENGINES } from "../../shared/sandbox.ts";
 import { DEFAULT_SHARE_LASTING } from "../../shared/shares.ts";
@@ -63,31 +71,41 @@ export function scenarioForConversation(conversationId: string | null): Scenario
   return "ask";
 }
 
-interface ReviewFindingData {
-  id: string;
-  severity: "blocker" | "issue" | "nit";
-  checked: "confirmed" | "plausible";
-  path: string;
-  line: number;
-  title: string;
-  body: string;
-  evidence: string;
-  decision: "keep" | "drop";
-  posted?: boolean;
-}
-
-interface ReviewItemData {
-  title: string;
-  branch: string;
-  verdict: string;
-  summary: string;
-  added: number;
-  removed: number;
-  posted: boolean;
-  labels: TryCopy["review"]["tabs"] & TryCopy["review"]["actions"] & { postedBanner: string };
-  flow: { title: string; path: string; line: number; say: string; code: { line: number; kind: "ctx" | "add" | "rem"; text: string }[] }[];
-  findings: ReviewFindingData[];
-}
+const DEMO_REVIEW_FILES: Record<string, string[]> = {
+  "src/checkout.ts": [
+    'import { inventory } from "./services/inventory";',
+    'import { withRetries } from "./retry";',
+    'import { mail } from "./services/mail";',
+    'import { orders } from "./services/orders";',
+    'import { payments } from "./services/payments";',
+    'import type { Card, Cart } from "./types";',
+    "",
+    "export async function checkout(cart: Cart, card: Card) {",
+    "  const reservation = await inventory.reserve(cart.items);",
+    "  try {",
+    "    const payment = await withRetries(() => payments.capture(card, cart.total), { attempts: 3 });",
+    "    const order = await orders.create(cart, reservation, payment);",
+    "    await mail.sendConfirmation(order);",
+    "    return order;",
+    "  } catch (error) {",
+    "    await inventory.release(reservation);",
+    "    throw error;",
+    "  }",
+    "}",
+  ],
+  "src/retry.ts": [
+    "export async function withRetries<T>(run: () => Promise<T>, { attempts }: { attempts: number }): Promise<T> {",
+    "  for (let attempt = 1; ; attempt++) {",
+    "    try {",
+    "      return await run();",
+    "    } catch (error) {",
+    "      if (attempt >= attempts) throw error;",
+    "      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));",
+    "    }",
+    "  }",
+    "}",
+  ],
+};
 
 interface ChecklistItemEntry {
   id: string;
@@ -369,61 +387,101 @@ function makeInitialState(copy: TryCopy) {
     html: delegateSummaryPage(copy, 42),
   };
 
-  const reviewData: ReviewItemData = {
-    title: copy.review.title,
-    branch: "main...retry-payments",
-    verdict: copy.review.verdictLabel,
+  const reviewFiles: ReviewFile[] = [
+    {
+      path: "src/checkout.ts",
+      oldPath: null,
+      change: "modified",
+      added: 9,
+      removed: 4,
+      hiddenBecause: null,
+      hunks: [
+        {
+          header: "@@ -1,14 +1,19 @@ export async function checkout(cart: Cart, card: Card)",
+          newStart: 1,
+          rows: [
+            { kind: "context", oldLine: 1, newLine: 1, text: 'import { inventory } from "./services/inventory";' },
+            { kind: "added", oldLine: null, newLine: 2, text: 'import { withRetries } from "./retry";' },
+            { kind: "context", oldLine: 2, newLine: 3, text: 'import { mail } from "./services/mail";' },
+            { kind: "context", oldLine: 3, newLine: 4, text: 'import { orders } from "./services/orders";' },
+            { kind: "context", oldLine: 4, newLine: 5, text: 'import { payments } from "./services/payments";' },
+            { kind: "context", oldLine: 5, newLine: 6, text: 'import type { Card, Cart } from "./types";' },
+            { kind: "context", oldLine: 6, newLine: 7, text: "" },
+            { kind: "context", oldLine: 7, newLine: 8, text: "export async function checkout(cart: Cart, card: Card) {" },
+            { kind: "context", oldLine: 8, newLine: 9, text: "  const reservation = await inventory.reserve(cart.items);" },
+            { kind: "removed", oldLine: 9, newLine: null, text: "  const payment = await payments.capture(card, cart.total);" },
+            { kind: "removed", oldLine: 10, newLine: null, text: "  const order = await orders.create(cart, reservation, payment);" },
+            { kind: "removed", oldLine: 11, newLine: null, text: "  await mail.sendConfirmation(order);" },
+            { kind: "removed", oldLine: 12, newLine: null, text: "  return order;" },
+            { kind: "added", oldLine: null, newLine: 10, text: "  try {" },
+            { kind: "added", oldLine: null, newLine: 11, text: "    const payment = await withRetries(() => payments.capture(card, cart.total), { attempts: 3 });" },
+            { kind: "added", oldLine: null, newLine: 12, text: "    const order = await orders.create(cart, reservation, payment);" },
+            { kind: "added", oldLine: null, newLine: 13, text: "    await mail.sendConfirmation(order);" },
+            { kind: "added", oldLine: null, newLine: 14, text: "    return order;" },
+            { kind: "added", oldLine: null, newLine: 15, text: "  } catch (error) {" },
+            { kind: "added", oldLine: null, newLine: 16, text: "    await inventory.release(reservation);" },
+            { kind: "added", oldLine: null, newLine: 17, text: "    throw error;" },
+            { kind: "added", oldLine: null, newLine: 18, text: "  }" },
+            { kind: "context", oldLine: 13, newLine: 19, text: "}" },
+          ],
+        },
+      ],
+    },
+    {
+      path: "src/retry.ts",
+      oldPath: null,
+      change: "added",
+      added: 10,
+      removed: 0,
+      hiddenBecause: null,
+      hunks: [
+        {
+          header: "@@ -0,0 +1,10 @@",
+          newStart: 1,
+          rows: DEMO_REVIEW_FILES["src/retry.ts"]!.map((text, index) => ({
+            kind: "added" as const,
+            oldLine: null,
+            newLine: index + 1,
+            text,
+          })),
+        },
+      ],
+    },
+  ];
+
+  const reviewData: Review = {
+    repository: "~/projects/shop-api",
+    base: "main",
+    baseCommit: "a1b2c3d4e5f60011223344556677889900aabbcc",
+    headCommit: "9f8e7d6c5b4a0011223344556677889900ddeeff",
+    pullRequest: {
+      url: "https://github.com/acme/shop-api/pull/184",
+      host: "github.com",
+      owner: "acme",
+      repo: "shop-api",
+      number: 184,
+    },
+    verdict: "Request changes: retrying payments.capture() without an idempotencyKey can double-charge cards.",
     summary: copy.review.summary,
-    added: 48,
-    removed: 5,
-    posted: false,
-    labels: { ...copy.review.tabs, ...copy.review.actions, postedBanner: copy.review.postedBanner },
+    files: reviewFiles,
     flow: [
       {
-        title: "1. Reserve inventory before capture",
-        path: "src/checkout.ts",
-        line: 4,
-        say: "Checkout reserves stock first, then enters the new try/catch block so a failed payment releases the reservation.",
-        code: [
-          { line: 3, kind: "ctx", text: "export async function checkout(cart: Cart, card: Card) {" },
-          { line: 4, kind: "ctx", text: "  const reservation = await inventory.reserve(cart.items);" },
-          { line: 5, kind: "add", text: "  try {" },
-          { line: 6, kind: "add", text: "    const payment = await withRetries(() => payments.capture(card, cart.total), { attempts: 3 });" },
-        ],
+        title: "Capture the payment with retries",
+        at: { path: "src/checkout.ts", line: 11, endLine: 11 },
+        say: "Checkout reserves stock first, then calls `payments.capture` inside `withRetries` up to 3 times.",
+        excerpt: { startLine: 8, lines: DEMO_REVIEW_FILES["src/checkout.ts"]!.slice(7, 19) },
       },
       {
-        title: "2. Retry wrapper with exponential delay",
-        path: "src/retry.ts",
-        line: 1,
-        say: "New helper retries any thrown error up to 3 times with 200ms / 400ms backoff.",
-        code: [
-          { line: 1, kind: "add", text: "export async function withRetries<T>(run: () => Promise<T>, { attempts }: { attempts: number }) {" },
-          { line: 4, kind: "add", text: "      return await run();" },
-          { line: 6, kind: "add", text: "      if (attempt >= attempts) throw error;" },
-          { line: 7, kind: "add", text: "      await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));" },
-        ],
+        title: "Back off exponentially between tries",
+        at: { path: "src/retry.ts", line: 1, endLine: 10 },
+        say: "New helper retries any thrown error up to `attempts` times with `100 * 2 ** attempt` ms backoff.",
+        excerpt: { startLine: 1, lines: DEMO_REVIEW_FILES["src/retry.ts"]! },
       },
       {
-        title: "3. Payment client accepts Idempotency-Key",
-        path: "src/services/payments.ts",
-        line: 86,
-        say: "payments.capture() already supports an optional idempotencyKey header, but checkout.ts does not pass it.",
-        code: [
-          { line: 86, kind: "ctx", text: "export async function capture(card: Card, amount: number, { idempotencyKey }: { idempotencyKey?: string } = {}) {" },
-          { line: 89, kind: "ctx", text: '    headers: { "Content-Type": "application/json", ...(idempotencyKey && { "Idempotency-Key": idempotencyKey }) },' },
-        ],
-      },
-      {
-        title: "4. Release stock when retries exhaust",
-        path: "src/checkout.ts",
-        line: 11,
-        say: "On final failure, inventory.release(reservation) frees the reserved items instead of waiting for the nightly job.",
-        code: [
-          { line: 10, kind: "add", text: "  } catch (error) {" },
-          { line: 11, kind: "add", text: "    await inventory.release(reservation);" },
-          { line: 12, kind: "add", text: "    throw error;" },
-          { line: 13, kind: "add", text: "  }" },
-        ],
+        title: "Release reserved stock on failure",
+        at: { path: "src/checkout.ts", line: 15, endLine: 18 },
+        say: "When all retry attempts fail, `inventory.release(reservation)` frees stock instead of waiting for nightly cleanup.",
+        excerpt: { startLine: 10, lines: DEMO_REVIEW_FILES["src/checkout.ts"]!.slice(9, 19) },
       },
     ],
     findings: [
@@ -431,36 +489,39 @@ function makeInitialState(copy: TryCopy) {
         id: "finding-1",
         severity: "blocker",
         checked: "confirmed",
-        path: "src/checkout.ts",
-        line: 6,
+        at: { path: "src/checkout.ts", line: 11, endLine: 11 },
         title: "Retried payment capture has no idempotencyKey",
         body: "If the bank captures the card but the HTTP response times out, retrying `payments.capture(card, cart.total)` without `{ idempotencyKey: cart.id }` charges the customer twice.",
-        evidence: "Verified in src/services/payments.ts:86 — `capture()` sends `Idempotency-Key` only when the third argument is provided.",
+        evidence: "Verified in `src/services/payments.ts:86` — `capture()` sends `Idempotency-Key` only when the third argument is provided.",
+        excerpt: { startLine: 8, lines: DEMO_REVIEW_FILES["src/checkout.ts"]!.slice(7, 19) },
         decision: "keep",
       },
       {
         id: "finding-2",
         severity: "issue",
         checked: "plausible",
-        path: "src/retry.ts",
-        line: 7,
-        title: "Add jitter to exponential backoff",
-        body: "During a brief bank outage, fixed `100 * 2 ** attempt` delays synchronize retries across concurrent checkouts. Add small random jitter.",
-        evidence: "Observed deterministic delay in src/retry.ts:7 with no randomization.",
+        at: { path: "src/retry.ts", line: 7, endLine: 7 },
+        title: "Every error is retried without jitter",
+        body: "A declined card is retried 3 times, and fixed `100 * 2 ** attempt` delays synchronize retries during a bank hiccup. Retry only transient 5xx/network errors with jitter.",
+        evidence: "Observed catch-all retry loop and deterministic `100 * 2 ** attempt` delay in `src/retry.ts:5-7`.",
+        excerpt: { startLine: 1, lines: DEMO_REVIEW_FILES["src/retry.ts"]! },
         decision: "keep",
       },
       {
         id: "finding-3",
         severity: "nit",
         checked: "confirmed",
-        path: "src/checkout.ts",
-        line: 6,
+        at: { path: "src/checkout.ts", line: 11, endLine: 11 },
         title: "Extract retry attempt count into a named constant",
         body: "Consider naming `MAX_PAYMENT_ATTEMPTS = 3` so tests and config can reference it.",
-        evidence: "Inline literal `attempts: 3` at src/checkout.ts:6.",
+        evidence: "Inline literal `attempts: 3` at `src/checkout.ts:11`.",
+        excerpt: { startLine: 9, lines: DEMO_REVIEW_FILES["src/checkout.ts"]!.slice(8, 15) },
         decision: "drop",
       },
     ],
+    posting: false,
+    pendingReviewUrl: null,
+    postAs: "draft",
   };
 
   const reviewItem: PluginCanvasItem = {
@@ -469,8 +530,9 @@ function makeInitialState(copy: TryCopy) {
     kind: "plugin",
     plugin: "review",
     type: "review",
-    icon: "◎",
+    icon: "⇄",
     placement: "page",
+    outcome: copy.review.verdictLabel,
     title: copy.review.title,
     status: "shown",
     createdAt: now - 16 * minute,
@@ -907,8 +969,8 @@ function makeInitialState(copy: TryCopy) {
       folder: "review",
       name: "review",
       title: "Code review",
-      version: "1.0.17",
-      source: { kind: "git", remote: "https://github.com/sodre90/mirador-review.git", branch: null, release: "1.0.17", commit: "bfe7766", subject: "Guided code reviews and tours" },
+      version: "1.0.18",
+      source: { kind: "git", remote: "https://github.com/sodre90/mirador-review.git", branch: null, release: "1.0.18", commit: "64f6615", subject: "Guided code reviews and tours" },
       problem: null,
       waitsForRestart: false,
       kinds: ["canvas"],
@@ -1058,6 +1120,8 @@ function makeInitialState(copy: TryCopy) {
     ] satisfies OpenApp[],
     pluginTabSeq: 1,
     manuscriptSeq: 1,
+    reviewPaneShares: null as Record<string, number> | null,
+    reviewPlace: null as Record<string, unknown> | null,
     offers: new Map<string, { offer: PluginOffer; plugin: CatalogPlugin }>(),
     terminals: new Map<string, { tabId: string; conversationId: string; cwd: string; branch: string; buffer: string; log: string }>(),
   };
@@ -1443,13 +1507,22 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
           const items = state.canvasByConversation.get(message.conversationId) ?? [];
           const review = items.find((i): i is PluginCanvasItem => i.kind === "plugin" && i.plugin === "review");
           if (review) {
-            const data = review.data as ReviewItemData;
+            const data = review.data as Review;
+            const editedAt = Date.now();
             const nextFindings = data.findings.map((f, idx) =>
               idx === 0
-                ? { ...f, title: `${f.title} (verified)`, body: `${f.body} Re-checked after your question: passing \`{ idempotencyKey: cart.id }\` prevents duplicate charges on all retry paths.` }
+                ? {
+                    ...f,
+                    body: `${f.body}\n\nRe-checked after your question: passing \`{ idempotencyKey: cart.id }\` prevents duplicate charges on all retry paths.`,
+                  }
                 : f,
             );
-            upsertCanvas({ ...review, data: { ...data, findings: nextFindings }, updatedAt: Date.now(), agentEditedAt: Date.now() });
+            upsertCanvas({
+              ...review,
+              data: { ...data, findings: nextFindings, agentEdit: { at: editedAt, parts: ["finding-1"] } },
+              updatedAt: editedAt,
+              agentEditedAt: editedAt,
+            });
           }
           streamAgentTurn(message.conversationId, copy.review.findingUpdatedReply);
           return;
@@ -1560,14 +1633,78 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
         const action = (message.action ?? {}) as Record<string, unknown>;
 
         if (found.plugin === "review") {
-          const data = found.data as ReviewItemData;
-          let next = data;
-          if (action.op === "decision" && typeof action.id === "string" && (action.decision === "keep" || action.decision === "drop")) {
-            next = { ...data, findings: data.findings.map((f) => (f.id === action.id ? { ...f, decision: action.decision as "keep" | "drop" } : f)) };
-          } else if (action.op === "reword" && typeof action.id === "string" && typeof action.body === "string") {
-            next = { ...data, findings: data.findings.map((f) => (f.id === action.id ? { ...f, body: action.body as string } : f)) };
-          } else if (action.op === "post") {
-            next = { ...data, posted: true, findings: data.findings.map((f) => (f.decision === "keep" ? { ...f, posted: true } : f)) };
+          const data = found.data as Review;
+          const kind = typeof action.kind === "string" ? action.kind : "";
+          if (kind === "recall") {
+            dispatch({
+              type: "canvas.item-acted",
+              requestId: message.requestId,
+              reply: { paneShares: state.reviewPaneShares, place: state.reviewPlace },
+              problem: null,
+            });
+            return;
+          }
+          if (kind === "remember-pane-shares") {
+            state.reviewPaneShares = (action.shares ?? null) as Record<string, number> | null;
+            dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: { ok: true }, problem: null });
+            return;
+          }
+          if (kind === "leave-place") {
+            state.reviewPlace = (action.place ?? null) as Record<string, unknown> | null;
+            dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: { ok: true }, problem: null });
+            return;
+          }
+          if (kind === "check-github-cli") {
+            dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: null, problem: null });
+            return;
+          }
+          if (kind === "read-file" && typeof action.path === "string") {
+            const lines = DEMO_REVIEW_FILES[action.path] ?? [];
+            dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: lines, problem: null });
+            return;
+          }
+          if (kind === "open-in-editor" || kind === "review-again") {
+            dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: { ok: true }, problem: null });
+            return;
+          }
+          let next: Review = data;
+          if (kind === "update-finding" && typeof action.findingId === "string") {
+            const decision = action.decision === "keep" || action.decision === "drop" ? (action.decision as FindingDecision) : undefined;
+            const body = typeof action.body === "string" ? action.body : undefined;
+            next = {
+              ...data,
+              findings: data.findings.map((f) =>
+                f.id === action.findingId ? { ...f, ...(decision ? { decision } : {}), ...(body !== undefined ? { body } : {}) } : f,
+              ),
+            };
+          } else if (kind === "choose-post") {
+            const as =
+              action.as === "draft" || action.as === "comment" || action.as === "approve" || action.as === "request-changes"
+                ? (action.as as PostAs)
+                : undefined;
+            const body = typeof action.body === "string" ? action.body : undefined;
+            next = { ...data, ...(as ? { postAs: as } : {}), ...(body !== undefined ? { postBody: body } : {}) };
+          } else if (kind === "post") {
+            const postAs =
+              action.as === "draft" || action.as === "comment" || action.as === "approve" || action.as === "request-changes"
+                ? (action.as as PostAs)
+                : (data.postAs ?? "draft");
+            const submittedAs: SubmittedAs | undefined = postAs === "draft" ? data.submittedAs : postAs;
+            const nextFindings = data.findings.map((f, index) => {
+              const file = data.files.find((each) => each.path === f.at.path);
+              if (f.decision === "keep" && !f.postedAs && isCommentable(file, f.at)) {
+                return { ...f, postedAs: { threadId: `demo-thread-${index + 1}` } };
+              }
+              return f;
+            });
+            next = {
+              ...data,
+              postAs,
+              ...(typeof action.body === "string" ? { postBody: action.body } : {}),
+              findings: nextFindings,
+              pendingReviewUrl: data.pullRequest?.url ?? "https://github.com/acme/shop-api/pull/184",
+              ...(submittedAs ? { submittedAs } : {}),
+            };
           }
           upsertCanvas({ ...found, data: next, updatedAt: Date.now() });
           dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: { ok: true }, problem: null });

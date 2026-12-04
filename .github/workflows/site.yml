@@ -7,6 +7,7 @@ on:
       - site/**
       - web/**
       - shared/**
+      - plugins/defaults.json
       - docs/screenshots/**
       - desktop/assets/app-icon.svg
       - scripts/build-site.ts
