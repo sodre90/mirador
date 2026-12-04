@@ -374,6 +374,11 @@ async function shellPostedAPageFrom(page: Page) {
   );
 }
 
+test("the share page asks search engines not to list, follow or keep it", async ({ request }) => {
+  const sharePage = await (await request.get(`${siteUrl}share/`)).text();
+  expect(sharePage).toContain('<meta name="robots" content="noindex, nofollow, noarchive" />');
+});
+
 test("the website's canvas shell runs pages its own pages post, never another site's, which could otherwise run them as the website and read what a share's browser keeps", async ({ page }) => {
   await page.goto(`${siteUrl}privacy.html`);
   expect(await shellPostedAPageFrom(page)).toBe("ran");

@@ -83,6 +83,7 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
   await test.step("the owner types another number than the browser shows, which turns it away", async () => {
     await reader.goto(link);
     await expect(reader.getByRole("heading", { name: "Read what's shared with you" })).toBeVisible();
+    await expect(reader.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow, noarchive");
     const number = await askToRead(reader, "Bea");
     await expect(prompt).toContainText("From 127.0.0.1");
     await prompt.getByLabel("Number").fill(anotherNumber(number));
