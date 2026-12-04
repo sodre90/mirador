@@ -809,7 +809,7 @@ export class ConversationService {
   }
 
   /** Conversations on a profile that keeps the prompt cache warm, but not a room's agents', side chats, or delegated conversations, which the user isn't away from. */
-  private keepsCacheWarm(conversationId: string) {
+  keepsCacheWarm(conversationId: string) {
     const conversation = this.store.findConversation(conversationId);
     const profile = conversation?.profileId == null ? undefined : this.store.findProfile(conversation.profileId);
     return (

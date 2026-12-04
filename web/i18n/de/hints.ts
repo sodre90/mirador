@@ -408,8 +408,24 @@ export const hints: Messages["hints"] = {
   promptCacheCold: "Der Prompt-Cache ist abgelaufen: Mit der nächsten Nachricht liest das Modell die ganze Unterhaltung zum vollen Preis neu und beginnt einen neuen Cache.",
   promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
     `Prompt-Cache-Trefferquote dieser Unterhaltung: ${percent} (${cached} von ${total} Eingabe-Tokens aus dem Cache gelesen). Letzte Modellanfrage vor ${ago}. Der Cache von Antigravity hat keine feste Ablaufzeit.`,
-  promptCacheKeptWarm: (count: number, ago: string) =>
-    `Mirador hat den Prompt-Cache warm gehalten, während du weg warst, mit ${count} ${count === 1 ? "kurzen Nachricht" : "kurzen Nachrichten"}, die die Unterhaltung nicht zeigt, die letzte vor ${ago}.`,
+  promptCacheWarmingArmed: (next) =>
+    `Mirador hält den Prompt-Cache warm, während du weg bist, mit kurzen Nachrichten, die die Unterhaltung nicht zeigt. Erste Nachricht in ${next}.`,
+  promptCacheWarmingNow: (count) =>
+    count > 0
+      ? `Hält den Prompt-Cache mit einer kurzen Nachricht warm, die die Unterhaltung nicht zeigt (bisher ${count} gesendet).`
+      : "Hält den Prompt-Cache mit einer kurzen Nachricht warm, die die Unterhaltung nicht zeigt.",
+  promptCacheKeptWarmActive: (count, ago, next) =>
+    `Mirador hat den Prompt-Cache warm gehalten, während du weg warst, mit ${count} ${count === 1 ? "kurzen Nachricht" : "kurzen Nachrichten"}, die die Unterhaltung nicht zeigt, die letzte vor ${ago}. Nächste in ${next}.`,
+  promptCacheKeptWarmStopped: (count, ago, reason) => {
+    const why = {
+      "cost-cap": " Angehalten, weil eine weitere Nachricht mehr kosten würde als den Cache neu zu schreiben.",
+      "time-cap": " Nach dem Zeitlimit von einer Stunde angehalten.",
+      "cache-missed": " Angehalten, weil die letzte Nachricht den Cache verfehlt hat.",
+      unanswered: " Angehalten, weil der Agent die letzte Nachricht nicht beantwortet hat.",
+      compacted: " Die Unterhaltung wurde danach verdichtet.",
+    };
+    return `Mirador hat den Prompt-Cache warm gehalten, während du weg warst, mit ${count} ${count === 1 ? "kurzen Nachricht" : "kurzen Nachrichten"}, die die Unterhaltung nicht zeigt, die letzte vor ${ago}.${reason ? why[reason] : ""}`;
+  },
   quota: (limit, percent, resetsIn) =>
     `${limit}-Nutzungslimit deines Plans: ${percent} verbraucht${resetsIn ? `, beginnt von vorn in ${resetsIn}` : ""}.\n\nDer Agent meldet es nach jeder Antwort, für das Konto des Profils dieser Unterhaltung.`,
   statuslineCommand: (command) =>

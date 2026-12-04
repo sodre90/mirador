@@ -82,28 +82,53 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
     await expect(page.locator(".timeline:visible")).not.toContainText(KEEP_WARM_PROMPT);
   });
 
-  await test.step("the status line tells when the cache was last kept warm", async () => {
-    const keptWarm = page.locator(".statusline:visible .chip.kept-warm");
-    await expect(keptWarm).toHaveText(/^kept warm \dm ago$/);
-    await expect(keptWarm).toHaveAttribute("data-hint", /Mirador kept the prompt cache warm while you were away, with \d+ short messages the conversation doesn't show/);
+  await test.step("the status line shows the active warming chip with count and next ping", async () => {
+    const keptWarm = page.locator(".statusline:visible .chip.kept-warm.armed");
+    await expect(keptWarm).toHaveText(/^kept warm · \d+× · next \dm$/);
+    await expect(keptWarm).toHaveAttribute(
+      "data-hint",
+      /Mirador kept the prompt cache warm while you were away, with \d+ short messages the conversation doesn't show.*Next in \dm\./,
+    );
   });
 
-  await test.step("a message sent while a keep-alive is being answered waits for it, then goes", async () => {
+  await test.step("a message sent while a keep-alive is being answered shows warming… and waits for it, then goes", async () => {
     api.hold();
     await expect.poll(() => api.held, { timeout: 30_000 }).toContain(KEEP_WARM_PROMPT);
+    await expect(page.locator(".statusline:visible .chip.kept-warm.pinging")).toHaveText("warming…");
     await sendMessage(page, "back again");
     await expect(page.locator(".queue:visible .queued-text")).toHaveText(["back again"]);
     api.answerHeld();
     await waitForTurnToEnd(page);
     await expect(page.locator(".timeline:visible .message.user")).toHaveText(["hello warm", "back again"]);
     await expect(page.locator(".timeline:visible .message.agent")).toHaveCount(2);
+    await expect(page.locator(".statusline:visible .chip.kept-warm.armed")).toHaveText(/^warming in \dm$/);
   });
 
-  await test.step("after keeping the cache warm for as long as it may, Mirador compacts the long conversation, and sends no keep-alive after", async () => {
+  await test.step("after keeping the cache warm for as long as it may, Mirador compacts the long conversation, shows stopped state, and sends no keep-alive after", async () => {
     await expect(page.locator(".timeline:visible")).toContainText("Compact conversation", { timeout: KEEP_WARM_FOR_MS + 60_000 });
+    const stopped = page.locator(".statusline:visible .chip.kept-warm.stopped");
+    await expect(stopped).toHaveText(/^kept warm \dm ago · \d+×$/);
+    await expect(stopped).toHaveAttribute("data-hint", /Compacted the conversation once keeping it warm ended\./);
     const sentByThen = keepAlivesSent();
     await page.waitForTimeout(3 * KEEP_WARM_EVERY_MS);
     expect(keepAlivesSent()).toBe(sentByThen);
     await expect(page.locator(".timeline:visible .message.user")).toHaveText(["hello warm", "back again"]);
+  });
+
+  await test.step("a pending ask in wait mode releases before the cache expires so keep-alives run while the question stays open", async () => {
+    await chooseProfile(page, "warm");
+    await startConversation(page);
+    const beforeAsk = keepAlivesSent();
+    await sendMessage(page, 'CALL mcp__canvas__ask {"question":"Pick one","options":[{"label":"Alpha"},{"label":"Beta"}]}');
+    const question = page.locator(".canvas-panel:visible .ask");
+    await expect(question.getByRole("heading", { name: "Pick one" })).toBeVisible({ timeout: 30_000 });
+    await waitForTurnToEnd(page);
+    await expect(question.getByRole("heading", { name: "Pick one" })).toBeVisible();
+    await expect.poll(keepAlivesSent, { timeout: 30_000 }).toBeGreaterThanOrEqual(beforeAsk + 1);
+    await expect(page.locator(".statusline:visible .chip.kept-warm.armed")).toHaveText(/^kept warm · \d+× · next \dm$/);
+    await question.getByRole("radio", { name: "Alpha", exact: true }).check();
+    await question.getByRole("button", { name: "Submit" }).click();
+    await waitForTurnToEnd(page);
+    await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Alpha");
   });
 });

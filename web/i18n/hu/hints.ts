@@ -397,8 +397,24 @@ export const hints: Messages["hints"] = {
   promptCacheCold: "A prompt gyorsítótára lejárt: a következő üzenetnél a modell teljes áron újraolvassa az egész beszélgetést, és új gyorsítótárat kezd.",
   promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
     `A beszélgetés prompt-gyorsítótárának találati aránya: ${percent} (${cached} / ${total} bemeneti token a gyorsítótárból olvasva). Az utolsó modellkérés ideje: ${ago} ezelőtt. Az Antigravity gyorsítótárának nincs rögzített lejárati ideje.`,
-  promptCacheKeptWarm: (count: number, ago: string) =>
-    `A Mirador melegen tartotta a prompt gyorsítótárát, amíg távol voltál: ${count} rövid, a beszélgetésben nem látszó üzenettel, az utolsóval ${ago} ezelőtt.`,
+  promptCacheWarmingArmed: (next) =>
+    `A Mirador melegen tartja a prompt gyorsítótárát, amíg távol vagy, rövid, a beszélgetésben nem látszó üzenetekkel. Az első üzenet ennyi idő múlva megy: ${next}.`,
+  promptCacheWarmingNow: (count) =>
+    count > 0
+      ? `A prompt gyorsítótárának melegen tartása rövid, a beszélgetésben nem látszó üzenettel (eddig ${count} elküldve).`
+      : "A prompt gyorsítótárának melegen tartása rövid, a beszélgetésben nem látszó üzenettel.",
+  promptCacheKeptWarmActive: (count, ago, next) =>
+    `A Mirador melegen tartotta a prompt gyorsítótárát, amíg távol voltál: ${count} rövid, a beszélgetésben nem látszó üzenettel, az utolsóval ${ago} ezelőtt. A következő ennyi idő múlva megy: ${next}.`,
+  promptCacheKeptWarmStopped: (count, ago, reason) => {
+    const why = {
+      "cost-cap": " Megállt, mert egy újabb üzenet többe kerülne, mint újra felmelegíteni a gyorsítótárat.",
+      "time-cap": " Megállt az egyórás korlát elérése után.",
+      "cache-missed": " Megállt, mert az utolsó üzenet nem talált a gyorsítótárban.",
+      unanswered: " Megállt, mert az ágens nem válaszolt az utolsó üzenetre.",
+      compacted: " A beszélgetés tömörítve lett a melegen tartás végén.",
+    };
+    return `A Mirador melegen tartotta a prompt gyorsítótárát, amíg távol voltál: ${count} rövid, a beszélgetésben nem látszó üzenettel, az utolsóval ${ago} ezelőtt.${reason ? why[reason] : ""}`;
+  },
   quota: (limit, percent, resetsIn) =>
     `Az előfizetésed használati korlátja (${limit}): ${percent} felhasználva${resetsIn ? `, újraindul: ${resetsIn}` : ""}.\n\nAz ágens minden válasz után jelenti, a beszélgetés profiljához tartozó fiókra.`,
   statuslineCommand: (command) =>

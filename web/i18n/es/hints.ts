@@ -406,8 +406,24 @@ export const hints: Messages["hints"] = {
   promptCacheCold: "La caché del prompt caducó: con el siguiente mensaje el modelo vuelve a leer toda la conversación a precio completo, y empieza una caché nueva.",
   promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
     `Tasa de aciertos de la caché del prompt en esta conversación: ${percent} (${cached} de ${total} tokens de entrada leídos desde la caché). Última solicitud al modelo hace ${ago}. La caché de Antigravity no tiene un tiempo de caducidad fijo.`,
-  promptCacheKeptWarm: (count: number, ago: string) =>
-    `Mirador mantuvo caliente la caché del prompt mientras no estabas, con ${count} ${count === 1 ? "mensaje corto" : "mensajes cortos"} que la conversación no muestra, el último hace ${ago}.`,
+  promptCacheWarmingArmed: (next) =>
+    `Mirador mantendrá caliente la caché del prompt mientras no estés, con mensajes cortos que la conversación no muestra. El primero irá en ${next}.`,
+  promptCacheWarmingNow: (count) =>
+    count > 0
+      ? `Manteniendo caliente la caché del prompt con un mensaje corto que la conversación no muestra (${count} enviados hasta ahora).`
+      : "Manteniendo caliente la caché del prompt con un mensaje corto que la conversación no muestra.",
+  promptCacheKeptWarmActive: (count, ago, next) =>
+    `Mirador mantuvo caliente la caché del prompt mientras no estabas, con ${count} ${count === 1 ? "mensaje corto" : "mensajes cortos"} que la conversación no muestra, el último hace ${ago}. El siguiente en ${next}.`,
+  promptCacheKeptWarmStopped: (count, ago, reason) => {
+    const why = {
+      "cost-cap": " Se detuvo porque otro mensaje costaría más que volver a calentar la caché.",
+      "time-cap": " Se detuvo al alcanzar el límite de una hora.",
+      "cache-missed": " Se detuvo porque el último mensaje no acertó la caché.",
+      unanswered: " Se detuvo porque el agente no respondió al último mensaje.",
+      compacted: " Se compactó la conversación al terminar de mantenerla caliente.",
+    };
+    return `Mirador mantuvo caliente la caché del prompt mientras no estabas, con ${count} ${count === 1 ? "mensaje corto" : "mensajes cortos"} que la conversación no muestra, el último hace ${ago}.${reason ? why[reason] : ""}`;
+  },
   quota: (limit, percent, resetsIn) =>
     `Límite de uso ${limit} de tu plan: ${percent} usado${resetsIn ? `, se reinicia en ${resetsIn}` : ""}.\n\nEl agente lo informa después de cada respuesta, para la cuenta del perfil de esta conversación.`,
   statuslineCommand: (command) =>

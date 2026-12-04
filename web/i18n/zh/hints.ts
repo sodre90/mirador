@@ -371,7 +371,21 @@ export const hints: Messages["hints"] = {
   promptCacheCold: "提示缓存已过期：下一条消息会让模型以全价重新读取整个对话，并开始新的缓存。",
   promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
     `整个对话的提示缓存命中率：${percent}（共 ${total} 个输入 token，其中 ${cached} 个从缓存读取）。上次模型请求在 ${ago}前。Antigravity 的缓存没有固定过期时间。`,
-  promptCacheKeptWarm: (count: number, ago: string) => `你离开期间，Mirador 用 ${count} 条对话中不显示的简短消息保持了提示缓存预热，最近一条在 ${ago}前。`,
+  promptCacheWarmingArmed: (next) => `你离开期间，Mirador 会用对话中不显示的简短消息保持提示缓存预热。第一条将在 ${next}后发送。`,
+  promptCacheWarmingNow: (count) =>
+    count > 0 ? `正在发送一条对话中不显示的简短消息以保持提示缓存预热（已发送 ${count} 条）。` : "正在发送一条对话中不显示的简短消息以保持提示缓存预热。",
+  promptCacheKeptWarmActive: (count, ago, next) =>
+    `你离开期间，Mirador 用 ${count} 条对话中不显示的简短消息保持了提示缓存预热，最近一条在 ${ago}前。下一条将在 ${next}后发送。`,
+  promptCacheKeptWarmStopped: (count, ago, reason) => {
+    const why = {
+      "cost-cap": "已停止，因为再发送一条消息的成本会超过重新预热缓存。",
+      "time-cap": "已达到一小时上限并停止。",
+      "cache-missed": "因上一条消息未命中缓存而停止。",
+      unanswered: "因 Agent 未回复上一条消息而停止。",
+      compacted: "保持预热结束后已压缩对话。",
+    };
+    return `你离开期间，Mirador 用 ${count} 条对话中不显示的简短消息保持了提示缓存预热，最近一条在 ${ago}前。${reason ? why[reason] : ""}`;
+  },
   quota: (limit: string, percent: string, resetsIn: string | null) =>
     `你的套餐的${limit}用量上限：已用 ${percent}${resetsIn ? `，${resetsIn}后重新开始` : ""}。\n\nAgent 在每次响应后报告它，对应这个对话所用配置的账号。`,
   statuslineCommand: (command: string) =>

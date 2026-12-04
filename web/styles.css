@@ -7152,6 +7152,39 @@ button.usage-meter:focus-visible {
   color: var(--warn);
 }
 
+.chip.kept-warm {
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.kept-warm.armed,
+.chip.kept-warm.pinging {
+  color: var(--warn-on-soft);
+}
+
+.chip.kept-warm .kept-warm-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--warn);
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+
+.chip.kept-warm.pinging .kept-warm-dot {
+  animation: kept-warm-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes kept-warm-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
 .quota-meter .usage-bar {
   width: 28px;
 }
@@ -7214,6 +7247,7 @@ button.plugin-chip:focus-visible {
 
 .statusline-plugins {
   display: flex;
+  align-items: center;
   flex-shrink: 0;
   gap: 8px;
 }

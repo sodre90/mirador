@@ -58,7 +58,7 @@ function toPromptCacheStats(
 ): PromptCacheStats | null {
   const totalInputTokens = uncachedInputTokens + cachedReadTokens;
   if (totalInputTokens <= 0 || lastRequestAt === null) return null;
-  const effectiveLastAt = keptWarm ? Math.max(lastRequestAt, keptWarm.lastAt) : lastRequestAt;
+  const effectiveLastAt = keptWarm?.lastAt ? Math.max(lastRequestAt, keptWarm.lastAt) : lastRequestAt;
   return {
     hitPercent: Math.round((cachedReadTokens / totalInputTokens) * 100),
     lastRequestAt: effectiveLastAt,

@@ -20,6 +20,7 @@ import { CanvasService } from "./canvas/service.ts";
 import { restoreCanvas } from "./canvas/canvas-calls.ts";
 import { DAY_MS, workingCopyIdOf, type AskItem } from "../shared/model.ts";
 import { agentLogsDirectory, loadConfig } from "./config.ts";
+import { keepWarmAskWaitMs } from "./prompt-cache-keep-alive.ts";
 import { ConversationService } from "./conversations.ts";
 import { DeviceService } from "./devices.ts";
 import { ownerKey } from "./person-keys.ts";
@@ -294,6 +295,7 @@ const mcp = new CanvasMcpEndpoints({
   },
   approveHostAction: (conversationId, request) => rooms.approveHostAction(conversationId, request),
   antigravityAskWaitMs: config.antigravityAskWaitMs,
+  keepWarmAskWaitMs: keepWarmAskWaitMs(config.keepWarmEveryMs),
 });
 rooms.proxiesPluginsWith({
   catalogFor: (roomPlugins) => {

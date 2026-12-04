@@ -1,4 +1,4 @@
-import type { ConversationStatus, WaitingFor } from "../../../shared/model.ts";
+import type { ConversationStatus, KeptWarmStopReason, WaitingFor } from "../../../shared/model.ts";
 
 export const hints = {
   voiceRecognition:
@@ -374,8 +374,24 @@ export const hints = {
   promptCacheCold: "The prompt cache ran out: with the next message the model reads the whole conversation again at full price, and starts a new cache.",
   promptCacheStats: (percent: string, cached: string, total: string, ago: string) =>
     `Prompt cache hit rate across this conversation: ${percent} (${cached} of ${total} input tokens read from cache). Last model request was ${ago} ago. Antigravity's cache has no fixed expiry time.`,
-  promptCacheKeptWarm: (count: number, ago: string) =>
-    `Mirador kept the prompt cache warm while you were away, with ${count} short ${count === 1 ? "message" : "messages"} the conversation doesn't show, the last ${ago} ago.`,
+  promptCacheWarmingArmed: (next: string) =>
+    `Mirador will keep the prompt cache warm while you're away, with short messages the conversation doesn't show. First keep-alive in ${next}.`,
+  promptCacheWarmingNow: (count: number) =>
+    count > 0
+      ? `Keeping the prompt cache warm with a short message the conversation doesn't show (${count} sent so far).`
+      : "Keeping the prompt cache warm with a short message the conversation doesn't show.",
+  promptCacheKeptWarmActive: (count: number, ago: string, next: string) =>
+    `Mirador kept the prompt cache warm while you were away, with ${count} short ${count === 1 ? "message" : "messages"} the conversation doesn't show, the last ${ago} ago. Next in ${next}.`,
+  promptCacheKeptWarmStopped: (count: number, ago: string, reason?: KeptWarmStopReason) => {
+    const why: Record<KeptWarmStopReason, string> = {
+      "cost-cap": " Stopped because another keep-alive would cost more than warming the cache again.",
+      "time-cap": " Stopped after reaching the one-hour limit.",
+      "cache-missed": " Stopped because the last keep-alive missed the cache.",
+      unanswered: " Stopped because the agent did not answer the last keep-alive.",
+      compacted: " Compacted the conversation once keeping it warm ended.",
+    };
+    return `Mirador kept the prompt cache warm while you were away, with ${count} short ${count === 1 ? "message" : "messages"} the conversation doesn't show, the last ${ago} ago.${reason ? why[reason] : ""}`;
+  },
   quota: (limit: string, percent: string, resetsIn: string | null) =>
     `${limit} usage limit of your plan: ${percent} used${resetsIn ? `, starts over in ${resetsIn}` : ""}.\n\nThe agent reports it after each response, for the account of this conversation's profile.`,
   statuslineCommand: (command: string) =>

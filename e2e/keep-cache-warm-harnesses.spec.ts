@@ -74,21 +74,26 @@ test("a non-Claude profile (Antigravity) keeps its prompt cache warm with hidden
     await expect(page.locator(".timeline:visible")).not.toContainText(KEEP_WARM_PROMPT);
 
     const statusline = page.locator(".statusline:visible");
-    await expect(statusline.locator(".chip.kept-warm")).toHaveText(/^kept warm \dm ago$/);
+    await expect(statusline.locator(".chip.kept-warm.armed")).toHaveText(/^kept warm · \d+× · next \dm$/);
     await expect(statusline.locator(".chip.prompt-cache.cache-stats")).toHaveText(/^cache 0% · \dm ago$/);
 
     await expect(page.locator(".timeline:visible")).toContainText("Compacted conversation.", { timeout: KEEP_WARM_FOR_MS + 15_000 });
+    await expect(statusline.locator(".chip.kept-warm.stopped")).toHaveText(/^kept warm \dm ago · \d+×$/);
+    await expect(statusline.locator(".chip.kept-warm.stopped")).toHaveAttribute("data-hint", /Compacted the conversation once keeping it warm ended\./);
     const sentAtCompact = keepAlivesSent();
     await page.waitForTimeout(2 * KEEP_WARM_EVERY_MS);
     expect(keepAlivesSent()).toBe(sentAtCompact);
   });
 
-  await test.step("a keep-alive that reports a cache miss stops further pings", async () => {
+  await test.step("a keep-alive that reports a cache miss stops further pings and explains why", async () => {
     writeFileSync(missPath(), "miss");
     const before = keepAlivesSent();
     await sendMessage(page, "second turn");
     await waitForTurnToEnd(page);
     await expect.poll(keepAlivesSent, { timeout: 10_000 }).toBe(before + 1);
+    const stopped = page.locator(".statusline:visible .chip.kept-warm.stopped");
+    await expect(stopped).toHaveText(/^kept warm \dm ago · 1×$/);
+    await expect(stopped).toHaveAttribute("data-hint", /Stopped because the last keep-alive missed the cache\./);
     await page.waitForTimeout(2 * KEEP_WARM_EVERY_MS);
     expect(keepAlivesSent()).toBe(before + 1);
     rmSync(missPath(), { force: true });

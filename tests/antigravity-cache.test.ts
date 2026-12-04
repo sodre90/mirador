@@ -56,10 +56,16 @@ describe("antigravityCacheStatsFromTranscript", () => {
     expect(antigravityCacheStatsFromTranscript(plannerLine("not-a-date", 10_000, 0))).toBeNull();
   });
 
-  test("advances lastRequestAt to keptWarm.lastAt when a keep-alive ping is newer", () => {
+  test("advances lastRequestAt to keptWarm.lastAt when a keep-alive ping is newer, and ignores armed state before the first ping", () => {
     const transcript = plannerLine("2026-12-01T09:00:00Z", 10_000, 90_000);
     const pingAt = Date.parse("2026-12-01T09:04:40Z");
-    expect(antigravityCacheStatsFromTranscript(transcript, { lastAt: pingAt, count: 1 })).toEqual({
+    expect(antigravityCacheStatsFromTranscript(transcript, { state: "armed", count: 0, lastAt: null, nextAt: pingAt })).toEqual({
+      hitPercent: 90,
+      lastRequestAt: Date.parse("2026-12-01T09:00:00Z"),
+      cachedReadTokens: 90_000,
+      totalInputTokens: 100_000,
+    });
+    expect(antigravityCacheStatsFromTranscript(transcript, { state: "armed", count: 1, lastAt: pingAt, nextAt: pingAt + 280_000 })).toEqual({
       hitPercent: 90,
       lastRequestAt: pingAt,
       cachedReadTokens: 90_000,
@@ -147,7 +153,7 @@ describe("cacheStatsFromTurnEvents", () => {
   });
 
   test("uses keptWarm.lastAt when a keep-alive ran after the last turn", () => {
-    expect(cacheStatsFromTurnEvents([turnEnd(1, 1_000, 10_000, 90_000)], { lastAt: 5_000, count: 2 })).toEqual({
+    expect(cacheStatsFromTurnEvents([turnEnd(1, 1_000, 10_000, 90_000)], { state: "armed", count: 2, lastAt: 5_000, nextAt: 10_000 })).toEqual({
       hitPercent: 90,
       lastRequestAt: 5_000,
       cachedReadTokens: 90_000,

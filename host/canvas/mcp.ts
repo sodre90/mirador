@@ -19,6 +19,7 @@ import { readJobWaitRequest, waitSetUpReply } from "../../shared/job-waits.ts";
 import { errorList } from "./notes.ts";
 import { answerAsToolResult, severalQuestionsRequest, withSomethingElse, type AnswerWaitGivenUp, type CanvasService, type RenderOutcome } from "./service.ts";
 import { ANTIGRAVITY_ASK_WAIT_MS } from "../config.ts";
+import { keepWarmAskWaitMs } from "../prompt-cache-keep-alive.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
 import { worksForARoom, type AskItem, type CanvasUse, type HarnessId, type ShowItem } from "../../shared/model.ts";
 import type { AppDocuments } from "../apps/documents.ts";
@@ -209,6 +210,7 @@ export interface CanvasServerParts {
   broughtPlugins?: BroughtRoomPlugins | null;
   approveHostAction?: ApproveHostAction | null;
   antigravityAskWaitMs?: number;
+  keepWarmAskWaitMs?: number;
 }
 
 /**
@@ -230,10 +232,24 @@ const runsInASandboxHere = (store: Store | null, conversationId: string) => {
 export type CanvasRequestFrom = "this-computer" | "sandbox";
 
 function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cutInstructionsWarning: CutInstructionsWarning, from: CanvasRequestFrom) {
-  const { canvas, conversations, assetsOrigin, apps = null, canvasPlugins = null, catalog = null, store = null, rooms = null, roomsWorkspaces = null, broughtCanvas = null, broughtPlugins = null, approveHostAction = null, antigravityAskWaitMs = ANTIGRAVITY_ASK_WAIT_MS } = parts;
+  const {
+    canvas,
+    conversations,
+    assetsOrigin,
+    apps = null,
+    canvasPlugins = null,
+    catalog = null,
+    store = null,
+    rooms = null,
+    roomsWorkspaces = null,
+    broughtCanvas = null,
+    broughtPlugins = null,
+    approveHostAction = null,
+    antigravityAskWaitMs = ANTIGRAVITY_ASK_WAIT_MS,
+    keepWarmAskWaitMs: warmAskWaitMs = keepWarmAskWaitMs(),
+  } = parts;
   const conversation = store?.findConversation(conversationId);
   const harness = conversation?.harness;
-  const askWaitLimitMs = harness === "antigravity" ? antigravityAskWaitMs : null;
   const reviewFree = reviewFreeFor(harness);
   const { roomId, worksInRoomsWorkspace, broughtIntoRoom } = conversation ?? {};
   const inHostRoom = typeof roomId === "string";
@@ -343,6 +359,11 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
       if (conversations.get(caller).askMode === "next-message") {
         return { content: [{ type: "text", text: describeAsk(await canvas.errorsOfOpeningPages(item)) }] };
       }
+      const askLimits = [
+        ...(harness === "antigravity" ? [antigravityAskWaitMs] : []),
+        ...(conversations.keepsCacheWarm?.(caller) ? [warmAskWaitMs] : []),
+      ];
+      const askWaitLimitMs = askLimits.length > 0 ? Math.min(...askLimits) : null;
       const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs, reportedToolCallOf(ctx)));
       const text = isGivenUp(answer) ? whyNoAnswerYet(answer) : withPageErrors(answerAsToolResult(answer), canvas.takeAskErrors(item.id));
       return { content: [{ type: "text", text }] };

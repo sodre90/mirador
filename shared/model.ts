@@ -599,10 +599,21 @@ export interface PromptCacheStats {
   totalInputTokens: number;
 }
 
-/** The keep-alives Mirador sent to keep a conversation's prompt cache warm since the user's last turn. */
+/** Why Mirador stopped keeping the conversation's prompt cache warm for this idle stretch. */
+export type KeptWarmStopReason = "cost-cap" | "time-cap" | "cache-missed" | "unanswered" | "compacted";
+
+/** The keep-alive state of a conversation's prompt cache since the user's last turn. */
 export interface KeptWarm {
-  lastAt: number;
+  /** Whether a keep-alive is scheduled (`armed`), currently in flight (`pinging`), or finished (`stopped`). */
+  state: "armed" | "pinging" | "stopped";
+  /** How many keep-alive pings were answered in this idle stretch (0 while waiting for the first). */
   count: number;
+  /** When the last keep-alive ping was sent (epoch ms); null before the first ping. */
+  lastAt: number | null;
+  /** When the next keep-alive ping is scheduled (epoch ms); null while pinging or stopped. */
+  nextAt: number | null;
+  /** Why keeping warm stopped, when `state` is `"stopped"`. */
+  stoppedReason?: KeptWarmStopReason;
 }
 
 /** A plugin's advice on a conversation's context. */

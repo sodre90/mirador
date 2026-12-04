@@ -1,4 +1,4 @@
-import type { KeptWarm, TurnUsage } from "../shared/model.ts";
+import type { KeptWarm, KeptWarmStopReason, TurnUsage } from "../shared/model.ts";
 import type { ModelRequest } from "./claude-requests.ts";
 
 /** What Mirador sends the agent to keep the prompt cache warm while the user is away. */
@@ -9,6 +9,11 @@ const MINUTE_MS = 60_000;
 export const KEEP_WARM_EVERY_MS = 4 * MINUTE_MS + 40_000;
 /** How long after the user's last request the cache is kept warm at most; a long conversation is compacted then. */
 export const KEEP_WARM_FOR_MS = 60 * MINUTE_MS;
+/**
+ * How long a canvas question waits inside a tool call on a profile that keeps the prompt cache warm: just short of
+ * the first keep-alive so the agent can end its turn while the cache is still warm and keep-alives can take over.
+ */
+export const keepWarmAskWaitMs = (everyMs = KEEP_WARM_EVERY_MS) => Math.round(everyMs * 0.85);
 /** A request found due this little ahead goes now rather than wait for so short a timer. */
 const DUE_WITHIN_MS = 1_000;
 
@@ -117,6 +122,8 @@ const realClock: KeepAliveClock = {
 /** The time since the user's last turn, while the conversation's cache is kept warm, and what was sent so far. */
 interface IdleStretch {
   mode: "transcript" | "acp";
+  /** `"pending"` while checking eligibility or when no keep-alive is worth sending; otherwise the state shown in the statusline. */
+  state: "pending" | KeptWarm["state"];
   /** When the user's last request started; the stretch lasts `keepWarmFor` from it at most. */
   since: number;
   /** What that request left in the cache, and on which model, which the keep-alives are worth keeping warm. */
@@ -128,6 +135,8 @@ interface IdleStretch {
   most: number;
   count: number;
   lastAt: number | null;
+  nextAt: number | null;
+  stoppedReason?: KeptWarmStopReason;
   cancelTimer: () => void;
 }
 
@@ -152,6 +161,7 @@ export class PromptCacheKeepAlive {
     this.disarm(conversationId);
     const stretch: IdleStretch = {
       mode: "transcript",
+      state: "pending",
       since: this.clock.now(),
       cached: 0,
       lastCached: 0,
@@ -160,6 +170,7 @@ export class PromptCacheKeepAlive {
       most: 0,
       count: 0,
       lastAt: null,
+      nextAt: null,
       cancelTimer: () => {},
     };
     this.stretches.set(conversationId, stretch);
@@ -167,7 +178,10 @@ export class PromptCacheKeepAlive {
     if (!this.isCurrent(conversationId, stretch)) return;
     if (requests !== null) {
       const last = requests.at(-1);
-      if (!last || !onFiveMinuteCache(requests)) return;
+      if (!last || !onFiveMinuteCache(requests) || !this.host.mayKeepWarm(conversationId)) {
+        this.stretches.delete(conversationId);
+        return;
+      }
       Object.assign(stretch, {
         mode: "transcript" as const,
         since: last.startedAt,
@@ -176,15 +190,18 @@ export class PromptCacheKeepAlive {
         writeRatio: FIVE_MINUTE_WRITE,
         most: keepAlivesWorth(cachedAfter(last), last.model, FIRST_GUESS_OVERHEAD),
       });
-      this.scheduleAt(conversationId, stretch, last.startedAt + this.every);
+      this.scheduleNext(conversationId, stretch, last.startedAt + this.every);
       return;
     }
-    if (!turn) return;
+    if (!turn || !this.host.mayKeepWarm(conversationId)) {
+      this.stretches.delete(conversationId);
+      return;
+    }
     const writeRatio = turn.wroteCache ? FIVE_MINUTE_WRITE : UNCACHED_REWRITE;
     const cached = turn.contextTokens ?? 0;
     const most = turn.reportsUsage && cached > 0 ? keepAlivesWorth(cached, turn.model, FIRST_GUESS_OVERHEAD, writeRatio) : Infinity;
     Object.assign(stretch, { mode: "acp" as const, since: turn.lastRequestAt, cached, lastCached: 0, model: turn.model, writeRatio, most });
-    this.scheduleAt(conversationId, stretch, turn.lastRequestAt + this.every);
+    this.scheduleNext(conversationId, stretch, turn.lastRequestAt + this.every);
   }
 
   disarm(conversationId: string) {
@@ -194,7 +211,14 @@ export class PromptCacheKeepAlive {
 
   keptWarm(conversationId: string): KeptWarm | null {
     const stretch = this.stretches.get(conversationId);
-    return stretch?.lastAt ? { lastAt: stretch.lastAt, count: stretch.count } : null;
+    if (!stretch || stretch.state === "pending") return null;
+    return {
+      state: stretch.state,
+      count: stretch.count,
+      lastAt: stretch.lastAt,
+      nextAt: stretch.nextAt,
+      ...(stretch.stoppedReason && { stoppedReason: stretch.stoppedReason }),
+    };
   }
 
   private async lastRequestOf(conversationId: string) {
@@ -212,51 +236,98 @@ export class PromptCacheKeepAlive {
     });
   }
 
-  private async fireTranscript(conversationId: string, stretch: IdleStretch) {
-    const last = await this.lastRequestOf(conversationId);
-    if (!this.isCurrent(conversationId, stretch) || !last) return;
-    const dueAt = last.startedAt + this.every;
-    if (dueAt > this.clock.now() + DUE_WITHIN_MS) return this.scheduleAt(conversationId, stretch, dueAt);
-    if (!this.host.mayKeepWarm(conversationId)) return;
-    if (stretch.count >= stretch.most || this.clock.now() - stretch.since >= this.keepWarmFor) {
-      if (this.host.compactsAt(conversationId, contextOf(last))) await this.host.compact(conversationId);
+  private scheduleNext(conversationId: string, stretch: IdleStretch, at: number) {
+    const sendsAnother = stretch.count < stretch.most && at - stretch.since < this.keepWarmFor;
+    if (sendsAnother) {
+      stretch.state = "armed";
+      stretch.nextAt = at;
+      stretch.stoppedReason = undefined;
+      this.scheduleAt(conversationId, stretch, at);
+      this.host.keptWarmChanged(conversationId);
       return;
     }
+    this.scheduleAt(conversationId, stretch, at);
+    if (stretch.count > 0) this.stopStretch(conversationId, stretch, stretch.count >= stretch.most ? "cost-cap" : "time-cap");
+  }
+
+  private stopStretch(conversationId: string, stretch: IdleStretch, reason?: KeptWarmStopReason) {
+    if (stretch.count === 0) {
+      const wasShown = stretch.state !== "pending";
+      this.stretches.delete(conversationId);
+      if (wasShown) this.host.keptWarmChanged(conversationId);
+      return;
+    }
+    if (stretch.state === "stopped" && stretch.nextAt === null && stretch.stoppedReason === reason) return;
+    stretch.state = "stopped";
+    stretch.nextAt = null;
+    stretch.stoppedReason = reason;
+    this.host.keptWarmChanged(conversationId);
+  }
+
+  private async fireTranscript(conversationId: string, stretch: IdleStretch) {
+    const last = await this.lastRequestOf(conversationId);
+    if (!this.isCurrent(conversationId, stretch)) return;
+    if (!last) return this.stopStretch(conversationId, stretch);
+    const dueAt = last.startedAt + this.every;
+    if (dueAt > this.clock.now() + DUE_WITHIN_MS) return this.scheduleNext(conversationId, stretch, dueAt);
+    if (!this.host.mayKeepWarm(conversationId)) return this.stopStretch(conversationId, stretch);
+    if (stretch.count >= stretch.most || this.clock.now() - stretch.since >= this.keepWarmFor) {
+      if (this.host.compactsAt(conversationId, contextOf(last))) {
+        await this.host.compact(conversationId);
+        if (this.isCurrent(conversationId, stretch)) this.stopStretch(conversationId, stretch, "compacted");
+      } else {
+        this.stopStretch(conversationId, stretch, stretch.count >= stretch.most ? "cost-cap" : "time-cap");
+      }
+      return;
+    }
+    stretch.state = "pinging";
+    stretch.nextAt = null;
+    this.host.keptWarmChanged(conversationId);
     const sentAt = this.clock.now();
     const { answered } = await this.host.sendKeepAlive(conversationId);
-    if (!this.isCurrent(conversationId, stretch) || !answered) return;
+    if (!this.isCurrent(conversationId, stretch)) return;
+    if (!answered) return this.stopStretch(conversationId, stretch, "unanswered");
     stretch.count += 1;
     stretch.lastAt = sentAt;
-    this.host.keptWarmChanged(conversationId);
     const keepAlive = await this.lastRequestOf(conversationId);
     if (!this.isCurrent(conversationId, stretch)) return;
     const answeredByTheModel = keepAlive?.keptWarm === true && keepAlive.startedAt > last.startedAt;
-    if (!answeredByTheModel || foundCacheGone(keepAlive, last)) return;
+    if (!answeredByTheModel) return this.stopStretch(conversationId, stretch, "unanswered");
+    if (foundCacheGone(keepAlive, last)) return this.stopStretch(conversationId, stretch, "cache-missed");
     stretch.most = keepAlivesWorth(stretch.cached, stretch.model, overheadOf(keepAlive));
-    this.scheduleAt(conversationId, stretch, keepAlive.startedAt + this.every);
+    this.scheduleNext(conversationId, stretch, keepAlive.startedAt + this.every);
   }
 
   private async fireAcp(conversationId: string, stretch: IdleStretch) {
-    if (!this.isCurrent(conversationId, stretch) || !this.host.mayKeepWarm(conversationId)) return;
+    if (!this.isCurrent(conversationId, stretch)) return;
+    if (!this.host.mayKeepWarm(conversationId)) return this.stopStretch(conversationId, stretch);
     if (stretch.count >= stretch.most || this.clock.now() - stretch.since >= this.keepWarmFor) {
       const context = this.host.contextTokensOf?.(conversationId) ?? stretch.cached;
-      if (this.host.compactsAt(conversationId, context)) await this.host.compact(conversationId);
+      if (this.host.compactsAt(conversationId, context)) {
+        await this.host.compact(conversationId);
+        if (this.isCurrent(conversationId, stretch)) this.stopStretch(conversationId, stretch, "compacted");
+      } else {
+        this.stopStretch(conversationId, stretch, stretch.count >= stretch.most ? "cost-cap" : "time-cap");
+      }
       return;
     }
+    stretch.state = "pinging";
+    stretch.nextAt = null;
+    this.host.keptWarmChanged(conversationId);
     const sentAt = this.clock.now();
     const { answered, usage } = await this.host.sendKeepAlive(conversationId);
-    if (!this.isCurrent(conversationId, stretch) || !answered) return;
+    if (!this.isCurrent(conversationId, stretch)) return;
+    if (!answered) return this.stopStretch(conversationId, stretch, "unanswered");
     stretch.count += 1;
     stretch.lastAt = sentAt;
-    this.host.keptWarmChanged(conversationId);
     if (usage) {
-      if (foundUsageCacheGone(usage, stretch.lastCached)) return;
+      if (foundUsageCacheGone(usage, stretch.lastCached)) return this.stopStretch(conversationId, stretch, "cache-missed");
       const totalInput = usage.inputTokens + usage.cachedReadTokens + usage.cachedWriteTokens;
       stretch.lastCached = usage.cachedWriteTokens > 0 ? usage.cachedReadTokens + usage.cachedWriteTokens : totalInput;
       if (usage.cachedWriteTokens > 0) stretch.writeRatio = FIVE_MINUTE_WRITE;
       if (stretch.cached === 0) stretch.cached = usage.cachedReadTokens;
       stretch.most = keepAlivesWorth(stretch.cached, stretch.model, usageOverheadOf(usage), stretch.writeRatio);
     }
-    this.scheduleAt(conversationId, stretch, sentAt + this.every);
+    this.scheduleNext(conversationId, stretch, sentAt + this.every);
   }
 }

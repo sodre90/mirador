@@ -138,18 +138,37 @@ function QuotaMeter({ name, window }: { name: QuotaName; window: QuotaWindow }) 
 
 const CACHE_CLOCK_MS = 10_000;
 
-/** How long the conversation's prompt cache still lasts (or its hit rate and age when there is no fixed TTL), ticking between host readings, and when Mirador last kept it warm. */
+function keptWarmDisplay(keptWarm: KeptWarm, now: number): { label: string; hint: string; state: KeptWarm["state"]; active: boolean } | null {
+  if (keptWarm.state === "pinging") {
+    return { label: words.warmingNow, hint: hints.promptCacheWarmingNow(keptWarm.count), state: "pinging", active: true };
+  }
+  if (keptWarm.state === "armed" && keptWarm.nextAt !== null) {
+    const next = timeUntil(keptWarm.nextAt, now);
+    if (keptWarm.count === 0) {
+      return { label: words.warmingIn(next), hint: hints.promptCacheWarmingArmed(next), state: "armed", active: true };
+    }
+    const ago = timeSince(keptWarm.lastAt ?? now, now);
+    return { label: words.keptWarmActive(keptWarm.count, next), hint: hints.promptCacheKeptWarmActive(keptWarm.count, ago, next), state: "armed", active: true };
+  }
+  if (keptWarm.count > 0 && keptWarm.lastAt !== null) {
+    const ago = timeSince(keptWarm.lastAt, now);
+    return { label: words.keptWarmStopped(keptWarm.count, ago), hint: hints.promptCacheKeptWarmStopped(keptWarm.count, ago, keptWarm.stoppedReason), state: "stopped", active: false };
+  }
+  return null;
+}
+
+/** How long the conversation's prompt cache still lasts (or its hit rate and age when there is no fixed TTL), ticking between host readings, and Mirador's keep-alive status. */
 function PromptCacheChip({ cache, stats, keptWarm }: { cache: PromptCache | null; stats: PromptCacheStats | null; keptWarm: KeptWarm | null }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
     const clock = setInterval(() => setNow(Date.now()), CACHE_CLOCK_MS);
     return () => clearInterval(clock);
-  }, [cache?.expiresAt, stats?.lastRequestAt, keptWarm?.lastAt]);
+  }, [cache?.expiresAt, stats?.lastRequestAt, keptWarm?.lastAt, keptWarm?.nextAt, keptWarm?.state, keptWarm?.count]);
   const cold = cache !== null && cache.expiresAt <= now;
   const statsAgo = stats && timeSince(stats.lastRequestAt, now);
   const statsPercent = stats ? `${stats.hitPercent}%` : "";
-  const keptWarmAgo = keptWarm && timeUntil(now, keptWarm.lastAt);
+  const keptWarmView = keptWarm ? keptWarmDisplay(keptWarm, now) : null;
   return (
     <>
       {cache && (
@@ -165,9 +184,10 @@ function PromptCacheChip({ cache, stats, keptWarm }: { cache: PromptCache | null
           {words.cacheStats(statsPercent, statsAgo)}
         </span>
       )}
-      {keptWarm && keptWarmAgo && (
-        <span className="chip kept-warm" data-hint={hints.promptCacheKeptWarm(keptWarm.count, keptWarmAgo)}>
-          {words.keptWarm(keptWarmAgo)}
+      {keptWarmView && (
+        <span className={`chip kept-warm ${keptWarmView.state}`} data-hint={keptWarmView.hint}>
+          {keptWarmView.active && <span className="kept-warm-dot" aria-hidden="true" />}
+          {keptWarmView.label}
         </span>
       )}
     </>

@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelRequest } from "../host/claude-requests.ts";
+import { CanvasMcpEndpoints } from "../host/canvas/mcp.ts";
+import { CanvasService } from "../host/canvas/service.ts";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
@@ -10,6 +12,7 @@ import {
   KEEP_WARM_EVERY_MS,
   KEEP_WARM_PROMPT,
   keepAlivesWorth,
+  keepWarmAskWaitMs,
   overheadOf,
   PromptCacheKeepAlive,
   usageOverheadOf,
@@ -92,10 +95,13 @@ describe("keeping the prompt cache warm", () => {
   test("sends a keep-alive shortly before the five-minute cache expires and after each one, then compacts a long conversation after an hour", async () => {
     const { keepAlive, clock, sent, compacted } = keptWarmBy([request(0, { read: 250 * K, fiveMinutes: 2 * K })], { compactsFrom: 200 * K });
     await keepAlive.armAfterTurn("c");
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "armed", count: 0, lastAt: null, nextAt: KEEP_WARM_EVERY_MS });
+    await clock.runUntil(KEEP_WARM_EVERY_MS);
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "armed", count: 1, lastAt: KEEP_WARM_EVERY_MS, nextAt: 2 * KEEP_WARM_EVERY_MS });
     await clock.runUntil(2 * 60 * MINUTE);
     expect(sent).toEqual(slots(12));
     expect(compacted).toEqual([13 * KEEP_WARM_EVERY_MS]);
-    expect(keepAlive.keptWarm("c")).toEqual({ lastAt: 12 * KEEP_WARM_EVERY_MS, count: 12 });
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "stopped", count: 12, lastAt: 12 * KEEP_WARM_EVERY_MS, nextAt: null, stoppedReason: "compacted" });
   });
 
   test("stops once more keep-alives would cost more than writing the cache again, and leaves a short conversation uncompacted", async () => {
@@ -106,6 +112,40 @@ describe("keeping the prompt cache warm", () => {
     expect(keepAlivesWorth(10 * K, "claude-haiku-4-5", measuredOverhead)).toBe(7);
     expect(sent).toEqual(slots(7));
     expect(compacted).toEqual([]);
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "stopped", count: 7, lastAt: 7 * KEEP_WARM_EVERY_MS, nextAt: null, stoppedReason: "cost-cap" });
+  });
+
+  test("reports pinging while a keep-alive is in flight and stays null when a tiny conversation is not worth warming", async () => {
+    const clock = new ManualClock();
+    const requests = [request(0, { read: 100 * K, fiveMinutes: 1 * K })];
+    let resolvePing!: (reply: KeepAliveReply) => void;
+    const states: unknown[] = [];
+    let keepAlive!: PromptCacheKeepAlive;
+    keepAlive = new PromptCacheKeepAlive(
+      {
+        recentRequestsOf: async () => [...requests],
+        mayKeepWarm: () => true,
+        sendKeepAlive: () => new Promise<KeepAliveReply>((resolve) => (resolvePing = resolve)),
+        compactsAt: () => false,
+        compact: async () => {},
+        keptWarmChanged: () => states.push(keepAlive.keptWarm("c")),
+      },
+      KEEP_WARM_EVERY_MS,
+      60 * MINUTE,
+      clock,
+    );
+    await keepAlive.armAfterTurn("c");
+    expect(states).toEqual([{ state: "armed", count: 0, lastAt: null, nextAt: KEEP_WARM_EVERY_MS }]);
+    await clock.runUntil(KEEP_WARM_EVERY_MS);
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "pinging", count: 0, lastAt: null, nextAt: null });
+    requests.push(request(KEEP_WARM_EVERY_MS, { model: "claude-opus-5-5", read: 101 * K, fiveMinutes: 50, keptWarm: true }));
+    resolvePing({ answered: true });
+    for (let turn = 0; turn < 5; turn++) await settled();
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "armed", count: 1, lastAt: KEEP_WARM_EVERY_MS, nextAt: 2 * KEEP_WARM_EVERY_MS });
+
+    const tiny = keptWarmBy([request(0, { read: 500, fiveMinutes: 500 })]);
+    await tiny.keepAlive.armAfterTurn("c");
+    expect(tiny.keepAlive.keptWarm("c")).toBeNull();
   });
 
   test("leaves alone a conversation on the one-hour cache, or one that is busy or no longer kept warm by its profile", async () => {
@@ -143,12 +183,13 @@ describe("keeping the prompt cache warm", () => {
     await unrecorded.keepAlive.armAfterTurn("c");
     await unrecorded.clock.runUntil(60 * MINUTE);
     expect(unrecorded.sent).toEqual(slots(2));
+    expect(unrecorded.keepAlive.keptWarm("c")).toEqual({ state: "stopped", count: 2, lastAt: 2 * KEEP_WARM_EVERY_MS, nextAt: null, stoppedReason: "unanswered" });
 
     const gone = keptWarmBy([request(0, { read: 100 * K, fiveMinutes: 1 * K })], { cacheGone: true });
     await gone.keepAlive.armAfterTurn("c");
     await gone.clock.runUntil(60 * MINUTE);
     expect(gone.sent).toEqual(slots(1));
-    expect(gone.keepAlive.keptWarm("c")).toEqual({ lastAt: KEEP_WARM_EVERY_MS, count: 1 });
+    expect(gone.keepAlive.keptWarm("c")).toEqual({ state: "stopped", count: 1, lastAt: KEEP_WARM_EVERY_MS, nextAt: null, stoppedReason: "cache-missed" });
   });
 });
 
@@ -188,7 +229,7 @@ describe("keeping the prompt cache warm on non-Claude ACP harnesses", () => {
     expect(worth).toBe(8);
     expect(sent).toEqual(slots(worth));
     expect(compacted).toEqual([(worth + 1) * KEEP_WARM_EVERY_MS]);
-    expect(keepAlive.keptWarm("c")).toEqual({ lastAt: worth * KEEP_WARM_EVERY_MS, count: worth });
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "stopped", count: worth, lastAt: worth * KEEP_WARM_EVERY_MS, nextAt: null, stoppedReason: "compacted" });
   });
 
   test("uses 1.25x cache write cost when explicit cache writes are reported (e.g. pi or opencode on Opus 5.5) up to the one-hour cap", async () => {
@@ -202,6 +243,7 @@ describe("keeping the prompt cache warm on non-Claude ACP harnesses", () => {
     await clock.runUntil(2 * 60 * MINUTE);
     expect(sent).toEqual(slots(12));
     expect(compacted).toEqual([]);
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "stopped", count: 12, lastAt: 12 * KEEP_WARM_EVERY_MS, nextAt: null, stoppedReason: "time-cap" });
   });
 
   test("stops after a keep-alive whose ACP usage shows a cache miss, a mid-stretch cache drop, or zero tokens", async () => {
@@ -243,6 +285,7 @@ describe("keeping the prompt cache warm on non-Claude ACP harnesses", () => {
     await clock.runUntil(2 * 60 * MINUTE);
     expect(sent).toEqual(slots(12));
     expect(compacted).toEqual([]);
+    expect(keepAlive.keptWarm("c")).toEqual({ state: "stopped", count: 12, lastAt: 12 * KEEP_WARM_EVERY_MS, nextAt: null, stoppedReason: "time-cap" });
   });
 });
 
@@ -353,5 +396,39 @@ describe("ConversationService keep-alive eligibility", () => {
 
     internals.catchingUpWithTerminal.delete(conversation.id);
     expect(internals.mayKeepCacheWarmNow(conversation.id)).toBe(true);
+  });
+
+  test("releases a pending ask in wait mode before the cache expires when keepCacheWarm is enabled, leaving the question open", async () => {
+    const { store, conversations } = serviceWithWarmProfile("claude");
+    const hub = new Hub();
+    const canvas = new CanvasService(store, hub, conversations, new SystemNotifications(store, hub), ["http://127.0.0.1:4601"]);
+    const warm = conversations.create("w1", { harness: "claude", profileId: "p1" });
+    const endpoints = new CanvasMcpEndpoints({
+      canvas,
+      conversations,
+      assetsOrigin: "http://127.0.0.1:4601",
+      store,
+      keepWarmAskWaitMs: 30,
+    });
+    const response = await endpoints.handle(
+      warm.id,
+      new Request(`http://127.0.0.1/mcp/${warm.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "ask", arguments: { question: "Which option?", options: [{ label: "A" }, { label: "B" }] } },
+        }),
+      }),
+    );
+    const body = await response.text();
+    const result = JSON.parse(body.split("\n").find((line) => line.startsWith("data: "))?.slice("data: ".length) ?? body).result;
+    expect(result.content[0].text).toContain("The user hasn't answered yet. The question stays open in their browser");
+    const items = canvas.list(warm.id);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "ask", status: "waiting" });
+    expect(keepWarmAskWaitMs()).toBeLessThan(KEEP_WARM_EVERY_MS);
   });
 });
