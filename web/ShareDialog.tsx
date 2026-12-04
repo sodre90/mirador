@@ -32,8 +32,8 @@ function shareIt(shared: Shared, visibility: ShareVisibility, lasting: ShareLast
   return connection.sendAndAwait(
     (requestId) =>
       shared.page
-        ? { type: "canvas.share-page", requestId, itemId: shared.page.id, lasting }
-        : { type: "conversation.share", requestId, conversationId: shared.conversation.id, name: shownTitle(shared.conversation), visibility, lasting },
+        ? { type: "canvas.share-page", requestId, itemId: shared.page.id, untitled: words.untitledPage, lasting }
+        : { type: "conversation.share", requestId, conversationId: shared.conversation.id, name: shownTitle(shared.conversation), untitled: words.untitledConversation, visibility, lasting },
     (message, requestId) => (message.type === "conversation.shared" && message.requestId === requestId ? message : message.type === "error" ? null : undefined),
   );
 }

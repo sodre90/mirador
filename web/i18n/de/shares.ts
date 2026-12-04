@@ -6,6 +6,7 @@ export const shares: Messages["shares"] = {
   sharedHint: "Freigegeben: sieh, wer sie liest, ändere, was sie sehen, oder beende die Freigabe",
   pageSharedHint: "Freigegebene Seite: sieh, wer sie liest, ändere, wie lange sie es können, oder beende die Freigabe",
   title: "Diese Unterhaltung freigeben",
+  untitledConversation: "Freigegebene Unterhaltung",
   intro: "Die Leute, die du einlädst, lesen sie von Anfang an und verfolgen, wie sie weitergeht. Sie können darin nicht schreiben und nichts auslösen. Was nach einem Geheimnis aussieht, und die Ordner dieses Computers bleiben vor ihnen verborgen.",
   theySee: "Sie sehen",
   visibilities: {
@@ -42,6 +43,7 @@ export const shares: Messages["shares"] = {
   invitedOnlyRead: "Sie lesen die Unterhaltung nur.",
   sharePage: "Seite freigeben…",
   pageTitle: "Diese Seite freigeben",
+  untitledPage: "Freigegebene Seite",
   pageIntro: "Die Leute, die du einlädst, sehen diese Seite so, wie sie jetzt ist, und sonst nichts aus der Unterhaltung. Sie können darauf nichts auslösen. Was nach einem Geheimnis aussieht, und die Ordner dieses Computers bleiben vor ihnen verborgen.",
   pageInvitedOnlyRead: "Sie lesen die Seite nur.",
   pageSharedWithYou: "Eine für dich zum Lesen freigegebene Seite",

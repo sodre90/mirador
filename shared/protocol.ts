@@ -556,14 +556,16 @@ export type ClientMessage =
   /**
    * Shares the owner's conversation through a room made for it, named `name` for its people, who only read it, or
    * changes how when it is shared already; answered with "conversation.shared". The owner stops it by deleting that room.
-   * `lasting` null keeps when a share stops as it is, and lets a new one last as Settings say.
+   * `lasting` null keeps when a share stops as it is, and lets a new one last as Settings say. `untitled` names it, in the
+   * owner's language, where `name` says nothing once this computer's folders and secrets are hidden from it.
    */
-  | { type: "conversation.share"; requestId: string; conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting | null }
+  | { type: "conversation.share"; requestId: string; conversationId: string; name: string; untitled: string; visibility: ShareVisibility; lasting: ShareLasting | null }
   /**
-   * Shares one page of the owner's canvas (a show item) through a room made for it, named by the page's title, whose
-   * people read that page alone, or changes until when it is shared already; answered with "conversation.shared".
+   * Shares one page of the owner's canvas (a show item) through a room made for it, named by the page's title, or by
+   * `untitled` where the title says nothing once this computer's folders and secrets are hidden from it, whose people
+   * read that page alone, or changes until when it is shared already; answered with "conversation.shared".
    */
-  | { type: "canvas.share-page"; requestId: string; itemId: string; lasting: ShareLasting | null }
+  | { type: "canvas.share-page"; requestId: string; itemId: string; untitled: string; lasting: ShareLasting | null }
   /** `models` holds the model and effort chosen for each agent, by its profile id; an agent not in it takes its profile's. */
   | { type: "room.create"; requestId: string; name: string; workspaceId: string; profileIds: string[]; permissions: PermissionPreset; models: Record<string, RoomAgentModel> }
   | { type: "room.rename"; roomId: string; name: string }

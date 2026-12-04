@@ -156,3 +156,41 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
   });
   await beasBrowser.close();
 });
+
+test("a page or a conversation titled with nothing but this computer's folder is shared by a name in the owner's language, which readers see", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await page.locator(".sidebar .conversation-title", { hasText: `SAY ${OWNERS_OWN[0]}` }).click();
+  await sendMessage(page, `CANVAS show ${JSON.stringify({ title: `${owners.projectDir}/`, html: "<p>About the folder</p>" })}`);
+  await waitForTurnToEnd(page);
+
+  await test.step("the page is shared as a shared page", async () => {
+    const dialog = await openPageShare(page);
+    await dialog.getByRole("button", { name: "Share", exact: true }).click();
+    await page.getByRole("dialog", { name: "Invite to Shared page" }).getByRole("button", { name: "Cancel" }).click();
+  });
+
+  const link = await test.step("the conversation, renamed to the folder alone, is shared as a shared conversation", async () => {
+    await page.locator(".chat-header:visible .conversation-name").click();
+    await page.getByLabel("Conversation name").fill(owners.projectDir);
+    await page.getByLabel("Conversation name").press("Enter");
+    await page.locator(".sidebar .conversation-title", { hasText: owners.projectDir }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Share", exact: true }).click();
+    const inviting = page.getByRole("dialog", { name: "Invite to Shared conversation" });
+    const text = (await inviting.getByRole("region", { name: "Link for browsers" }).locator("code").textContent())!;
+    await inviting.getByRole("button", { name: "Cancel" }).click();
+    return text;
+  });
+
+  await test.step("a reader sees it by that name, not by what the folder leaves", async () => {
+    const readersBrowser = await browser.newContext();
+    const reader = await readersBrowser.newPage();
+    await reader.goto(link);
+    const number = await askToRead(reader, "Cleo");
+    const prompt = page.getByRole("alertdialog", { name: "Cleo asks to read in a browser" });
+    await prompt.getByLabel("Number").fill(number);
+    await prompt.getByRole("button", { name: "Let in" }).click();
+    await expect(reader.locator(".shared-conversation .conversation-name")).toHaveText("Shared conversation");
+    await readersBrowser.close();
+  });
+});

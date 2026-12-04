@@ -1189,7 +1189,7 @@ describe("a person other than the owner", () => {
   test("reaches no room media or GIF route over HTTP for a conversation shared with them to read", async () => {
     const shareMark = owner.mark;
     const requestId = crypto.randomUUID();
-    owner.send({ type: "conversation.share", requestId, conversationId: ownersConversationId, name: "Shared notes", visibility: "replies", lasting: null });
+    owner.send({ type: "conversation.share", requestId, conversationId: ownersConversationId, name: "Shared notes", untitled: "Shared conversation", visibility: "replies", lasting: null });
     const { roomId: shareRoomId } = await owner.waitFor(isType("conversation.shared", (message) => message.requestId === requestId), shareMark);
     const miaMark = miaPage.mark;
     owner.send({ type: "room.set-person-role", roomId: shareRoomId, personId: mia.id, role: "guest" });

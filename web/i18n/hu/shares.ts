@@ -6,6 +6,7 @@ export const shares: Messages["shares"] = {
   sharedHint: "Megosztva: nézd meg, kik olvassák, változtasd meg, mit látnak, vagy állítsd le a megosztást",
   pageSharedHint: "Megosztott oldal: nézd meg, kik olvassák, változtasd meg, meddig olvashatják, vagy állítsd le a megosztást",
   title: "Beszélgetés megosztása",
+  untitledConversation: "Megosztott beszélgetés",
   intro: "Akiket meghívsz, az elejétől olvassák, és látják, ahogy halad. Nem írhatnak bele, és nem tehetnek benne semmit. Ami titoknak tűnik, és a számítógéped mappái, rejtve maradnak előlük.",
   theySee: "Ezt látják",
   visibilities: {
@@ -42,6 +43,7 @@ export const shares: Messages["shares"] = {
   invitedOnlyRead: "Csak olvassák a beszélgetést.",
   sharePage: "Oldal megosztása…",
   pageTitle: "Az oldal megosztása",
+  untitledPage: "Megosztott oldal",
   pageIntro: "Akiket meghívsz, ezt az oldalt látják úgy, ahogy most van, és semmi mást a beszélgetésből. Nem tehetnek rajta semmit. Ami titoknak tűnik, és a számítógéped mappái, rejtve maradnak előlük.",
   pageInvitedOnlyRead: "Csak olvassák az oldalt.",
   pageSharedWithYou: "Olvasásra megosztott oldal",

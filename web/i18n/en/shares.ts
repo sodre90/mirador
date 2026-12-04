@@ -7,6 +7,7 @@ export const shares = {
   sharedHint: "Shared: see who reads it, change what they see, or stop sharing",
   pageSharedHint: "Shared page: see who reads it, change how long they can, or stop sharing",
   title: "Share this conversation",
+  untitledConversation: "Shared conversation",
   intro: "The people you invite read it from its start and as it goes on. They can't write in it or act on it. What looks like a secret, and this computer's folders, stay hidden from them.",
   theySee: "They see",
   visibilities: {
@@ -43,6 +44,7 @@ export const shares = {
   invitedOnlyRead: "They only read the conversation.",
   sharePage: "Share page…",
   pageTitle: "Share this page",
+  untitledPage: "Shared page",
   pageIntro: "The people you invite see this page as it is now, and nothing else of the conversation. They can't act on it. What looks like a secret, and this computer's folders, stay hidden from them.",
   pageInvitedOnlyRead: "They only read the page.",
   pageSharedWithYou: "A page shared with you to read",

@@ -6,7 +6,7 @@ import { Hub, socketData } from "../host/hub.ts";
 import { admittedFromPerson, type PersonInRooms } from "../host/person-admission.ts";
 import { conversationBehindStandIn, personView } from "../host/person-view.ts";
 import { RoomService, type RoomSessions } from "../host/rooms.ts";
-import { sharedConversationText, type Scrubbing } from "../host/shared-view.ts";
+import { sharedConversationText, shareName, type Scrubbing } from "../host/shared-view.ts";
 import { sharedPagePart } from "../host/shared-page.ts";
 import { shareBecomingRoom, startedFromPart } from "../host/started-from.ts";
 import { Store } from "../host/store.ts";
@@ -226,6 +226,17 @@ describe("a browser reading a share", () => {
     store.removeBrowserReaders(SHARE, "bea");
     expect(store.findRoom(SHARE)!.people.find(({ personId }) => personId === "bea")).toEqual({ personId: "bea", role: "guest" });
     expect(store.browserReaderDeviceIds().size).toBe(0);
+  });
+});
+
+describe("a share's name for its readers", () => {
+  test("is its title, scrubbed of this computer's folders and secrets", () => {
+    expect(shareName(`Fix ${WORKSPACE}/app.ts with ${SECRET}`, "Shared page", scrubbing())).toBe("Fix app.ts with •••");
+    expect(shareName("🚀", "Shared page", scrubbing())).toBe("🚀");
+  });
+
+  test("is the name the owner gave for then, where the title scrubbed says nothing: a folder of this computer alone, or a secret", () => {
+    expect([` ${WORKSPACE} `, `${WORKSPACE}/`, SECRET, "  "].map((title) => shareName(title, "Shared page", scrubbing()))).toEqual(["Shared page", "Shared page", "Shared page", "Shared page"]);
   });
 });
 

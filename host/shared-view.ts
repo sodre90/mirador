@@ -2,7 +2,7 @@ import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { AskItem, CanvasItem, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import { replaceAssetsOrigins } from "../shared/brought-canvas.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
-import type { ShareVisibility } from "../shared/shares.ts";
+import { nameSaysSomething, type ShareVisibility } from "../shared/shares.ts";
 import { conversationAsText } from "../shared/side-chats.ts";
 import { ANTIGRAVITY_SUBAGENT_META_KEY, COALESCED_KEY, withChunksCoalesced } from "../shared/timeline.ts";
 import { eventSeen } from "./person-view.ts";
@@ -68,6 +68,12 @@ export function scrubbed(text: string, { secrets, places }: Scrubbing, masking: 
     .sort((one, other) => other.length - one.length)
     .reduce((cleaned, secret) => cleaned.replaceAll(secret, MASK), text);
   return outsideCarriedImages(withPlacesShortened(withoutKnownSecrets, places), masking);
+}
+
+/** What a share is named for its readers: its title scrubbed, or, where that says nothing, the name the owner gave for then, scrubbed too. */
+export function shareName(title: string, untitled: string, scrubbing: Scrubbing) {
+  const named = scrubbed(title, scrubbing).trim();
+  return nameSaysSomething(named) ? named : scrubbed(untitled, scrubbing).trim();
 }
 
 /** A page's HTML as readers see it: scrubbed as text is, but for values named like secrets, which in its code are as often properties its script needs. */

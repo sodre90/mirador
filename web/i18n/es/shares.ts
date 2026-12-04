@@ -6,6 +6,7 @@ export const shares: Messages["shares"] = {
   sharedHint: "Compartida: mira quién la lee, cambia lo que ven o deja de compartirla",
   pageSharedHint: "Página compartida: mira quién la lee, cambia cuánto tiempo pueden leerla o deja de compartirla",
   title: "Compartir esta conversación",
+  untitledConversation: "Conversación compartida",
   intro: "Las personas que invites la leen desde el principio y a medida que avanza. No pueden escribir en ella ni actuar en ella. Lo que parece un secreto, y las carpetas de este equipo, quedan ocultos para ellas.",
   theySee: "Ven",
   visibilities: {
@@ -42,6 +43,7 @@ export const shares: Messages["shares"] = {
   invitedOnlyRead: "Solo leen la conversación.",
   sharePage: "Compartir la página…",
   pageTitle: "Compartir esta página",
+  untitledPage: "Página compartida",
   pageIntro: "Las personas que invites ven esta página tal como está ahora, y nada más de la conversación. No pueden actuar en ella. Lo que parece un secreto, y las carpetas de este equipo, quedan ocultos para ellas.",
   pageInvitedOnlyRead: "Solo leen la página.",
   pageSharedWithYou: "Una página compartida contigo para leer",

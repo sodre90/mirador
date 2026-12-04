@@ -37,6 +37,9 @@ export interface PageShare {
 /** Whether a room shares something of the owner's, a conversation or a page, so its people only read. */
 export const isShareRoom = (room: { shares?: ConversationShare; sharesPage?: PageShare } | undefined) => room?.shares !== undefined || room?.sharesPage !== undefined;
 
+/** Whether a share's name or title tells its readers anything: not as only the dot, ~ or mask a folder or a secret scrubs to. */
+export const nameSaysSomething = (name: string) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(name);
+
 /** How many people read each canvas page the owner shares, by the page. */
 export const readersOfSharedPages = (rooms: { sharesPage?: PageShare; people: unknown[] }[]) =>
   new Map(rooms.flatMap(({ sharesPage, people }) => (sharesPage ? [[sharesPage.itemId, people.length] as const] : [])));

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type Dispatch } from "react";
 import { harnessLabels, type Conversation, type Person, type ShowItem } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
+import { nameSaysSomething } from "../shared/shares.ts";
 import { CanvasFrame } from "./Canvas.tsx";
 import { JumpToLatest, MessageWriters, TimelineOfEvents, useScrollAnchor } from "./Chat.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
@@ -40,7 +41,7 @@ export function SharedConversationView({
   }, [conversationId]);
   return (
     <ReadOnlyConversation
-      title={conversation?.title || room.name}
+      title={conversation && nameSaysSomething(conversation.title) ? conversation.title : room.name}
       conversation={conversation}
       opened={opened}
       readOnlyHint={words.readOnlyHint}

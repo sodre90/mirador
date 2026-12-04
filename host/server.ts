@@ -91,7 +91,7 @@ import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, isReadable, namesOthersGoBy, namesShownIn, personView } from "./person-view.ts";
 import { sharedPagePart } from "./shared-page.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
-import { scrubbed } from "./shared-view.ts";
+import { shareName } from "./shared-view.ts";
 import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
 import { invitedInto, isShareLasting, isShareRoom, isShareVisibility, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
@@ -2066,14 +2066,14 @@ export function startServer(services: HostServices) {
     hub.broadcast({ type: "settings.share-lasting", lasting });
   }
 
-  function shareConversation({ conversationId, name, visibility, lasting }: { conversationId: string; name: string; visibility: ShareVisibility; lasting: ShareLasting | null }) {
+  function shareConversation({ conversationId, name, untitled, visibility, lasting }: { conversationId: string; name: string; untitled: string; visibility: ShareVisibility; lasting: ShareLasting | null }) {
     if (!isShareVisibility(visibility)) throw new HostProblemError({ code: "unknown-share-visibility", value: String(visibility) });
     if (lasting !== null && !isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
     const conversation = store.findConversation(conversationId);
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
     const before = store.shareOf(conversationId)?.shares;
     const expiresAt = shareExpiresAfterSaving(lasting, before, store.shareLasting(), Date.now());
-    const share = rooms.share(conversationId, scrubbed(name, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt });
+    const share = rooms.share(conversationId, shareName(name, untitled, scrubbingOf(store, conversation, config.browserToken)), { visibility, expiresAt });
     if (!store.shareKeyOf(share.id)) store.setShareKey(share.id, newShareKey());
     p2p?.sharesChanged();
     if (before && before.visibility !== visibility) showReadersAnew(conversation);
@@ -2081,14 +2081,14 @@ export function startServer(services: HostServices) {
   }
 
   /** Shares the page the agent showed, named by its title, scrubbed as the conversation's readers would see it, or changes until when. */
-  function sharePage({ itemId, lasting }: { itemId: string; lasting: ShareLasting | null }) {
+  function sharePage({ itemId, untitled, lasting }: { itemId: string; untitled: string; lasting: ShareLasting | null }) {
     if (lasting !== null && !isShareLasting(lasting)) throw new HostProblemError({ code: "unknown-share-lasting", value: String(lasting) });
     const item = store.findCanvasItem(itemId);
     const conversation = item && store.findConversation(item.conversationId);
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
     if (item.kind !== "show") throw new HostProblemError({ code: "canvas-page-not-shareable" });
     const expiresAt = shareExpiresAfterSaving(lasting, store.pageShareOf(itemId)?.sharesPage, store.shareLasting(), Date.now());
-    const share = rooms.sharePage(itemId, scrubbed(item.title, scrubbingOf(store, conversation, config.browserToken)), expiresAt);
+    const share = rooms.sharePage(itemId, shareName(item.title, untitled, scrubbingOf(store, conversation, config.browserToken)), expiresAt);
     if (!store.shareKeyOf(share.id)) store.setShareKey(share.id, newShareKey());
     p2p?.sharesChanged();
     return share;
@@ -2387,7 +2387,7 @@ export function startServer(services: HostServices) {
         conversations.rename(message.conversationId, message.title);
         const share = store.shareOf(message.conversationId);
         const renamed = share && store.findConversation(message.conversationId);
-        if (share && renamed) rooms.rename(share.id, scrubbed(renamed.title, scrubbingOf(store, renamed, config.browserToken)));
+        if (share && renamed) rooms.rename(share.id, shareName(renamed.title, share.name, scrubbingOf(store, renamed, config.browserToken)));
         return;
       }
       case "conversation.set-favourite":
