@@ -1376,6 +1376,7 @@ export function App() {
           devices={state.devices}
           invites={state.roomInvites}
           joiners={state.roomJoiners.filter(({ roomId }) => roomId === invitedRoom.id)}
+          onChooseAddress={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "devices" } })}
           onClose={closeOverlay}
         />
       )}

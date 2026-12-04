@@ -1,12 +1,11 @@
-import { useEffect, useState, type Dispatch, type FormEvent } from "react";
+import { useState, type Dispatch, type FormEvent } from "react";
 import type { Conversation, Person, ShowItem } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { relativeTimeOf } from "../shared/relative-time.ts";
-import type { RoomInviteConnect } from "../shared/machines.ts";
 import type { Room, RoomInvite } from "../shared/rooms.ts";
 import { AS_IT_LASTS, DEFAULT_SHARE_VISIBILITY, SHARE_VISIBILITIES, shareLastingPicks, type ShareLasting, type ShareLastingPick, type ShareVisibility } from "../shared/shares.ts";
 import { connection } from "./connection.ts";
-import { CopyButton } from "./CopyButton.tsx";
+import { BrowserLink } from "./BrowserLink.tsx";
 import { locale, t } from "./i18n/index.ts";
 import { useUnexpired } from "./invite-expiry.ts";
 import { Modal } from "./Palette.tsx";
@@ -23,44 +22,6 @@ const lastsNow = (expiresAt: number | null) => (expiresAt === null ? words.lasti
 /** An invite into a share as the owner sees it waiting: its seats (and how many came, for several) and when it expires. */
 function waitingShareInviteText({ seats, taken, expiresAt }: RoomInvite) {
   return [seats === 1 ? roomWords.seatChoices(1) : roomWords.seatsTaken(taken, seats), roomWords.expiresIn(relativeTimeOf(expiresAt, locale))].join(" · ");
-}
-
-/** Where people without Mirador read the share, in a browser: at this Mirador's public address, or nowhere until it has one. */
-function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onChooseAddress: () => void }) {
-  const [answer, setAnswer] = useState<{ link: string | null; connect: RoomInviteConnect | null } | undefined>(undefined);
-  useEffect(() => {
-    connection
-      .sendAndAwait(
-        (requestId) => ({ type: "share.browser-link", requestId, roomId }),
-        (message, requestId) => (message.type === "share.browser-link" && message.requestId === requestId ? message : undefined),
-      )
-      .then(({ link, connect }) => setAnswer({ link, connect }), () => setAnswer(undefined));
-  }, [roomId]);
-  if (answer === undefined) return null;
-  const { link, connect } = answer;
-  return (
-    <section className="share-browser-link" aria-label={words.browserLink}>
-      <h3>{words.browserLink}</h3>
-      {link ? (
-        <>
-          <p className="hint">{words.browserLinkHint}</p>
-          {connect === "peer-to-peer" && <p className="hint">{words.browserLinkPeerToPeer}</p>}
-          <code className="invite-link">{link}</code>
-          <div className="form-actions">
-            <CopyButton text={link} label={words.copyBrowserLink} />
-          </div>
-        </>
-      ) : (
-        <div className="warning" role="alert">
-          <strong>{t.devices.invite.unreachableTitle}</strong>
-          <p>{words.browsersNeedAddress}</p>
-          <button type="button" className="link" onClick={onChooseAddress}>
-            {t.devices.invite.anotherWay}
-          </button>
-        </div>
-      )}
-    </section>
-  );
 }
 
 /** What the owner shares: a whole conversation, or one page an agent showed in it. */

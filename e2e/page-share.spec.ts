@@ -70,6 +70,7 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     await dialog.getByRole("button", { name: "Share", exact: true }).click();
     const inviting = page.getByRole("dialog", { name: "Invite to Chart" });
     await expect(inviting.getByText("They only read the page.")).toBeVisible();
+    await expect(inviting.getByRole("region", { name: "Link for browsers" }).locator("code")).toHaveText(/\/share\/#k=[A-Za-z0-9_-]{43}$/);
     const text = await copiedInvite(inviting);
     await inviting.getByRole("button", { name: "Done" }).click();
     return text;

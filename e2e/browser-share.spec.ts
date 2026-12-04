@@ -39,13 +39,14 @@ async function conversationSaying(page: Page, host: TestHost, text: string) {
   await waitForTurnToEnd(page);
 }
 
-/** Shares the conversation from its sidebar menu until the owner stops it, then closes the invite dialog that follows. */
-async function share(page: Page, title: string) {
+const inviteDialog = (page: Page) => page.getByRole("dialog", { name: /^Invite to / });
+
+/** Shares the conversation from its sidebar menu until the owner stops it, which leaves the owner in the invite step. */
+async function startSharing(page: Page, title: string) {
   await page.locator(".sidebar .conversation-title", { hasText: title }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
   await shareDialog(page).getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
   await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
-  await page.getByRole("dialog", { name: /^Invite to / }).getByRole("button", { name: "Cancel" }).click();
 }
 
 /** Names the reader in the browser, asks to read, and gives the number the page shows. */
@@ -62,12 +63,14 @@ const anotherNumber = (number: string) => number.replace(/\d$/, (digit) => Strin
 test("someone without Mirador reads a shared conversation live in a browser, at the owner's address, once the owner types the number it shows, until the share stops", async ({ page, browser }) => {
   await conversationSaying(page, owners, "Hello, browser.");
 
-  const link = await test.step("the share dialog gives a link for browsers at the owner's address", async () => {
-    await share(page, "SAY Hello, browser.");
-    await sharedBadge(page).click();
-    const shown = browserLinkIn(shareDialog(page)).locator("code");
+  const link = await test.step("right after sharing, the invite step gives a link for browsers at the owner's address, as the share dialog does after", async () => {
+    await startSharing(page, "SAY Hello, browser.");
+    const shown = browserLinkIn(inviteDialog(page)).locator("code");
     await expect(shown).toHaveText(new RegExp(`^${owners.origin.replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
     const text = (await shown.textContent())!;
+    await inviteDialog(page).getByRole("button", { name: "Cancel" }).click();
+    await sharedBadge(page).click();
+    await expect(browserLinkIn(shareDialog(page)).locator("code")).toHaveText(text);
     await shareDialog(page).getByRole("button", { name: "Close" }).click();
     return text;
   });
@@ -154,10 +157,16 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
 
 test("a Mirador with no address on the network says browsers can't reach its share, and where to give it one", async ({ page }) => {
   await conversationSaying(page, unreachable, "Hello, nobody.");
-  await share(page, "SAY Hello, nobody.");
-  await sharedBadge(page).click();
-  const browsers = browserLinkIn(shareDialog(page));
-  await expect(browsers.getByRole("alert")).toContainText("Browsers read a share at this Mirador's address on the network, and it has none yet.");
+  const noAddress = "Browsers read a share at this Mirador's address on the network, and it has none yet.";
+  await startSharing(page, "SAY Hello, nobody.");
+  const browsers = browserLinkIn(inviteDialog(page));
+  await expect(browsers.getByRole("alert")).toContainText(noAddress);
   await browsers.getByRole("button", { name: "Choose another way…" }).click();
-  await expect(page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Devices" })).toHaveAttribute("aria-selected", "true");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.getByRole("tab", { name: "Devices" })).toHaveAttribute("aria-selected", "true");
+  await settings.getByRole("button", { name: "Close" }).click();
+  await sharedBadge(page).click();
+  await expect(browserLinkIn(shareDialog(page)).getByRole("alert")).toContainText(noAddress);
+  await browserLinkIn(shareDialog(page)).getByRole("button", { name: "Choose another way…" }).click();
+  await expect(settings.getByRole("tab", { name: "Devices" })).toHaveAttribute("aria-selected", "true");
 });

@@ -21,6 +21,7 @@ import {
 } from "../shared/rooms.ts";
 import { isShareRoom } from "../shared/shares.ts";
 import { tunnelOrigin } from "../shared/tunnel.ts";
+import { BrowserLink } from "./BrowserLink.tsx";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { replyProblemText } from "./host-error.ts";
@@ -344,6 +345,7 @@ export function RoomInviteDialog({
   devices,
   invites,
   joiners,
+  onChooseAddress,
   onClose,
 }: {
   room: Room;
@@ -351,6 +353,8 @@ export function RoomInviteDialog({
   devices: DevicesListed | null;
   invites: RoomInvite[];
   joiners: RoomJoiner[];
+  /** Opens where this Mirador's address on the network is chosen, which browsers need to read a share. */
+  onChooseAddress: () => void;
   onClose: () => void;
 }) {
   const readsOnly = room.sharesPage ? "page" : room.shares ? "conversation" : false;
@@ -423,6 +427,7 @@ export function RoomInviteDialog({
       ) : (
         <InviteForm readsOnly={readsOnly} choices={choices} ways={ways} replaces={made !== null} withdrawn={withdrawn} making={making} problem={problem} onChange={setChoices} onCopy={() => void copyInvite()} onCancel={cancel} />
       )}
+      {readsOnly && <BrowserLink roomId={room.id} onChooseAddress={onChooseAddress} />}
     </Modal>
   );
 }
