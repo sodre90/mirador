@@ -10,7 +10,7 @@ import { groupHolds, groupsWithPaths, shownGroupOf, sidebarItems } from "../shar
 import { countWaiting, roomsWaitingFor } from "../shared/waiting.ts";
 import { isMuted } from "../shared/room-reading.ts";
 import { peopleReadingInBrowsers, roomOpenApps } from "../shared/rooms.ts";
-import { canFork, canvasPageHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openPageShareDialog, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
+import { canFork, canvasPageHasFocus, canvasTextHasFocus, findInCanvasPage, findInOpenConversation, focusPane, forkConversation, openPageShareDialog, openShareDialog, startConversationIn, startRenamingOpenConversation } from "./actions.ts";
 import { bringsHiddenCanvasBack, latestCanvasNews, newerNews, type CanvasNews } from "./canvas-news.ts";
 import { ChatPanel } from "./Chat.tsx";
 import { ConversationWithSide, NewSideChat, SelectionActions, SideChatCanvasSwitch, SideChatColumn, timelineSelection } from "./SideChat.tsx";
@@ -51,8 +51,8 @@ import { FirstProfile, ProfilesDialog } from "./Profiles.tsx";
 import { AskToRevert, RevertDialog } from "./Revert.tsx";
 import { SessionsDialog } from "./Sessions.tsx";
 import { SettingsDialog } from "./Settings.tsx";
-import { findsInCanvasPage, shortcutKeys, typingStateOf, type ShortcutCommand } from "./shortcuts.ts";
-import { setFontScale, stepFontScale } from "./font-scale.ts";
+import { findsInCanvasPage, shortcutKeys, textSizeTarget, typingStateOf, type ShortcutCommand } from "./shortcuts.ts";
+import { setCanvasScale, setFontScale, stepCanvasScale, stepFontScale } from "./font-scale.ts";
 import { resetTerminalFontSize, stepTerminalFontSize } from "./terminal-settings.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
@@ -397,6 +397,23 @@ const isModal = (state: AppState) =>
 const outOfCanvasPagesReach = (command: ShortcutCommand) =>
   ["new-conversation", "new-workspace", "restart-host", "reload-page", "toggle-terminal"].includes(command.type) || (command.type === "focus" && command.pane === "terminals");
 
+const textSizeTargetNow = () => textSizeTarget(typingStateOf(document.activeElement), canvasTextHasFocus());
+
+function stepTextSize(direction: 1 | -1) {
+  const target = textSizeTargetNow();
+  if (target === "terminal") return stepTerminalFontSize(direction);
+  if (target === "canvas") return setCanvasScale(stepCanvasScale(direction));
+  setFontScale(stepFontScale(direction));
+}
+
+/** On the canvas, back to the app's text size; elsewhere, the app's back to 100%. */
+function resetTextSize() {
+  const target = textSizeTargetNow();
+  if (target === "terminal") return resetTerminalFontSize();
+  if (target === "canvas") return setCanvasScale("app");
+  setFontScale("100");
+}
+
 /** Adding a workspace or a group opens a field in the sidebar, so a hidden sidebar comes back for it. */
 function useSidebarShownForItsFields(overlay: AppState["overlay"], showSidebar: () => void) {
   const opensSidebarField = overlay?.kind === "add-workspace" || overlay?.kind === "add-workspace-group";
@@ -638,11 +655,11 @@ export function App() {
         case "find":
           return findsInCanvasPage(fromCanvas, canvasPageHasFocus()) ? findInCanvasPage() : findInOpenConversation();
         case "bigger-font":
-          return setFontScale(stepFontScale(1));
+          return stepTextSize(1);
         case "smaller-font":
-          return setFontScale(stepFontScale(-1));
+          return stepTextSize(-1);
         case "reset-font":
-          return setFontScale("100");
+          return resetTextSize();
       }
       return;
     }
@@ -698,11 +715,11 @@ export function App() {
         return requestAnimationFrame(() => focusPane(pane));
       }
       case "bigger-font":
-        return typingStateOf(document.activeElement) === "terminal" ? stepTerminalFontSize(1) : setFontScale(stepFontScale(1));
+        return stepTextSize(1);
       case "smaller-font":
-        return typingStateOf(document.activeElement) === "terminal" ? stepTerminalFontSize(-1) : setFontScale(stepFontScale(-1));
+        return stepTextSize(-1);
       case "reset-font":
-        return typingStateOf(document.activeElement) === "terminal" ? resetTerminalFontSize() : setFontScale("100");
+        return resetTextSize();
     }
   });
 

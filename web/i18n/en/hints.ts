@@ -193,7 +193,8 @@ export const hints = {
   timestamps: "Off: the time shows next to each author's name, and on a later line while you point at it.\nOn: every line shows its time.",
   pulses:
     "The dots of working conversations, and of ones waiting on a job, pulse. On Linux they change a few times a second, as each change makes the window redraw.\nOff: they stay still. They also stay still when your system asks for reduced motion.",
-  textSize: "Text size across the app: 50%, 70%, 100%, 140%, or 200%. ⌘+ and ⌘− step it, ⌘0 resets.",
+  textSize: "Text size across the app: 50%, 70%, 100%, 140%, or 200%. ⌘+ and ⌘− step it, ⌘0 resets; on the canvas they size only the canvas.",
+  canvasTextSize: "Text size of the pages agents show on the canvas: the same as the app's, or a size of its own. With the canvas focused, ⌘+ and ⌘− step it and ⌘0 returns it to the app's.",
   theme: "Light, dark, or follow the system setting.",
   waitingStyle:
     "How the sidebar marks a conversation whose agent waits for you: for an approval or an answer (Needs you), or because its turn ended while you looked elsewhere (Done, or Failed after an error).\n\nPill and count: a pill on the row and a count on its workspace. Dot only: a coloured dot and a bold title. Pills and a list on top: also lists every waiting conversation above the workspaces.",

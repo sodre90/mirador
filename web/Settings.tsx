@@ -21,7 +21,7 @@ import { inDesktopApp } from "./desktop-bridge.ts";
 import { DeviceSettings } from "./Devices.tsx";
 import { externalImages, setExternalImages, useExternalImagesBlocked } from "./external-images.ts";
 import { setEditsInCanvas, useEditsInCanvas } from "./edits-in-canvas.ts";
-import { fontScaleLabels, useFontScale } from "./font-scale.ts";
+import { fontScaleLabels, useCanvasScale, useFontScale } from "./font-scale.ts";
 import type { PageLibraries } from "../shared/canvas-export.ts";
 import { setPageLibraries, usePageLibraries } from "./page-libraries.ts";
 import { rememberSettingsSize } from "./paneLayouts.ts";
@@ -493,6 +493,7 @@ function AppearanceSettings() {
   const [timestampsShown, setTimestampsShown] = useTimestampsShown();
   const [pulsesOn, setPulsesOn] = usePulsesOn();
   const [fontScale, setFontScale] = useFontScale();
+  const [canvasScale, setCanvasScale] = useCanvasScale();
   const [waitingStyle, setWaitingStyle] = useWaitingStyle();
   const workspaceColorStyle = useWorkspaceColorStyle();
   const machineColorStyle = useMachineColorStyle();
@@ -510,6 +511,15 @@ function AppearanceSettings() {
         columns={5}
         onChoose={setFontScale}
         preview={(option) => <FontSizePreview scale={option} />}
+      />
+      <PictureChoice
+        name={text.appearance.canvasTextSize}
+        hint={hints.canvasTextSize}
+        labels={{ app: text.appearance.sameAsAppText, ...fontScaleLabels }}
+        chosen={canvasScale}
+        columns={6}
+        onChoose={setCanvasScale}
+        preview={(option) => <FontSizePreview scale={option === "app" ? fontScale : option} />}
       />
       <PictureChoice name={text.appearance.theme} hint={hints.theme} labels={themeLabels} chosen={theme} onChoose={setTheme} preview={(option) => <ThemePreview theme={option} />} />
       <PictureChoice

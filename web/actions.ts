@@ -49,6 +49,9 @@ export function findInCanvasPage() {
 /** Whether focus sits in the canvas panel that shows a page or a question, where ⌘F finds there rather than in the conversation. */
 export const canvasPageHasFocus = () => Boolean(canvasPanelShowingPage()?.contains(document.activeElement));
 
+/** Whether focus is on the canvas showing a page, or in a page that zooms with the canvas's text size; plugin views, apps and tabs size their text with the app's. */
+export const canvasTextHasFocus = () => canvasPageHasFocus() || Boolean(document.activeElement?.closest("[data-follows-text-size]"));
+
 export function startRenamingOpenConversation() {
   onScreen<HTMLElement>('.chat-header [data-rename-trigger="click"]')?.click();
 }

@@ -36,6 +36,15 @@ describe("buildCanvasDocument", () => {
     expect(buildCanvasDocument("<p>plan</p>", "item", assetsOrigin, "light")).not.toContain('document.createElement("mirador-marks")');
   });
 
+  test("only a page that follows the text size cancels the browser's zoom keys, so they size the canvas alone", () => {
+    const cancel = "if (zoomKeys(event)) event.preventDefault();";
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light", { followsTextSize: true })).toContain(cancel);
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light")).not.toContain(cancel);
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light", { fitsContent: true })).not.toContain(cancel);
+    const keys = buildCanvasDocument("<p>", "item", assetsOrigin, "light", { followsTextSize: true });
+    expect(keys).toContain('(["Equal", "NumpadAdd"].includes(event.code) || (!event.shiftKey && ["Minus", "NumpadSubtract", "Digit0", "Numpad0"].includes(event.code)))');
+  });
+
   test("only a page that follows the text size has its viewport units read the frame's and its window-sized canvases marked", () => {
     const page = '<style>#screen{height:100vh}</style><div style="width:100vw"></div>';
     const following = buildCanvasDocument(page, "item", assetsOrigin, "light", { followsTextSize: true });

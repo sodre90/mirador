@@ -40,6 +40,8 @@ export const settings: Messages["settings"] = {
     language: "Sprache",
     languageHint: "Die Sprache von Miradors eigenen Texten, anfangs die deines Browsers, wenn Mirador sie hat. Wählst du eine andere, wird die Seite neu geladen. Was Agenten schreiben, bleibt in der Sprache, in der sie schreiben.",
     textSize: "Textgröße",
+    canvasTextSize: "Textgröße im Canvas",
+    sameAsAppText: "Wie die Textgröße",
     theme: "Design",
     waitingForYou: "Wartet auf dich",
     workspaceColours: "Farben der Arbeitsbereiche",
