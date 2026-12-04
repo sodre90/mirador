@@ -24,6 +24,8 @@ const GATHERING_WAITS_MS = 3_000;
 const SIGNALING_WAITS_MS = 15_000;
 /** The close code of a connection that could not be made, as a WebSocket's. */
 const ABNORMAL_CLOSURE = 1006;
+/** Past these, a connection that fails failed on top of a path ICE found, as in DTLS, not for want of one. */
+const ICE_FOUND_A_PATH: RTCIceConnectionState[] = ["connected", "completed"];
 
 /** The broker said the host is offline, doesn't answer for the share, or is busy: the reader is told, and the page tries again. */
 export class ShareUnreachable extends Error {}
@@ -78,6 +80,8 @@ export class PeerSocket {
   binding = "";
   /** Set when the broker or the host couldn't be reached, as against the connection ending after it was made. */
   unreachable = false;
+  /** Set when the host answered but WebRTC found no path between the two networks, as behind two strict NATs with no relay. */
+  noPath = false;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onclose: ((event: { code: number }) => void) | null = null;
@@ -116,6 +120,7 @@ export class PeerSocket {
     channel.onmessage = (event) => this.heard(new Uint8Array(event.data as ArrayBuffer));
     channel.onclose = () => this.closed(this.closedWith ?? ABNORMAL_CLOSURE);
     peer.onconnectionstatechange = () => {
+      if (peer.connectionState === "failed" && this.readyState === WebSocket.CONNECTING && !ICE_FOUND_A_PATH.includes(peer.iceConnectionState)) this.noPath = true;
       if (peer.connectionState === "failed" || peer.connectionState === "closed") this.closed(this.closedWith ?? ABNORMAL_CLOSURE);
     };
     await peer.setLocalDescription(await peer.createOffer());

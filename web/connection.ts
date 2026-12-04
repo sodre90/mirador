@@ -89,6 +89,7 @@ export class Connection {
     socket.onclose = async ({ code }) => {
       if (code === OUT_OF_ROOMS_CLOSE_CODE && readsAShare) shareReader.ended();
       if (peerSocket?.unreachable) shareReader.unreachable();
+      if (peerSocket?.noPath) shareReader.noPath();
       if (code === OUT_OF_ROOMS_CLOSE_CODE) return this.setStatus("out-of-rooms");
       if (readsAShare && shareReader.refused) return;
       if (!opened && !readsAShare && (await this.isUnauthorized())) return this.setStatus("unauthorized");

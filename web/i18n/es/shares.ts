@@ -86,6 +86,7 @@ export const shares: Messages["shares"] = {
     keepsKey: "Este navegador guarda una clave propia, así que desde ahora lee lo que compartieron sin volver a pedirlo.",
     ended: "Ya no puedes leer esto: ya no está compartido, o quien lo compartió dejó de permitirte leerlo.",
     unreachable: "El Mirador que comparte esto no responde: puede que esté desconectado, o que ya no esté compartido. Reintentando…",
+    noPath: "Desde esta red, este navegador no llega al Mirador que comparte esto: las dos redes no encuentran camino entre sí. Prueba otra red, como los datos móviles, o pide a quien lo compartió un enlace a la dirección de su Mirador. Reintentando…",
     noLink: "Abre esta página con el enlace que te enviaron para leer lo que alguien comparte.",
     refusals: {
       "no-share": "Esto ya no está compartido, o el enlace es incorrecto.",

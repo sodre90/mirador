@@ -88,6 +88,25 @@ const sharedBadge = (page: Page) => page.locator(".chat-header:visible .shared-b
 const shareDialog = (page: Page) => page.getByRole("dialog", { name: "Share this conversation" });
 const browserLinkIn = (dialog: Locator) => dialog.getByRole("region", { name: "Link for browsers" });
 
+/**
+ * Puts every address either end offers for WebRTC nowhere, as two networks behind strict NATs with no relay between them
+ * are to each other: the host answers through the broker, and then no path is found.
+ */
+function noWayBetweenNetworks() {
+  const nowhere = (sdp: string) => sdp.replace(/^(a=candidate:\S+ \d+ udp \d+ )\S+/gim, "$1192.0.2.1");
+  const local = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, "localDescription")!;
+  Object.defineProperty(RTCPeerConnection.prototype, "localDescription", {
+    get(this: RTCPeerConnection) {
+      const described = local.get!.call(this) as RTCSessionDescription | null;
+      return described && { type: described.type, sdp: nowhere(described.sdp) };
+    },
+  });
+  const setRemote = RTCPeerConnection.prototype.setRemoteDescription as (this: RTCPeerConnection, described: RTCSessionDescriptionInit) => Promise<void>;
+  RTCPeerConnection.prototype.setRemoteDescription = function (this: RTCPeerConnection, described: RTCSessionDescriptionInit) {
+    return setRemote.call(this, { type: described.type, sdp: nowhere(described.sdp ?? "") });
+  };
+}
+
 async function askToRead(reader: Page, name: string) {
   await reader.getByLabel("Your name").fill(name);
   await reader.getByRole("button", { name: "Ask to read" }).click();
@@ -198,4 +217,22 @@ test("someone without Mirador reads a shared conversation live on the website's 
     for (const conversationsOwn of ["Hello, peer.", "Second reply.", owners.projectDir]) await expect(pageReader.locator("body")).not.toContainText(conversationsOwn);
     await pageReadersBrowser.close();
   });
+});
+
+test("a browser whose network finds no way to the owner's says so, and how to read it anyway", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, peer." }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+  await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
+  const inviting = page.getByRole("dialog", { name: /^Invite to / });
+  const link = (await browserLinkIn(inviting).locator("code").textContent())!;
+  await inviting.getByRole("button", { name: "Cancel" }).click();
+
+  const pathless = await browser.newContext();
+  await pathless.addInitScript(noWayBetweenNetworks);
+  const reader = await pathless.newPage();
+  await reader.goto(link);
+  await expect(reader.getByRole("status")).toContainText("the two networks find no way to each other. Try another network, such as mobile data", { timeout: 90_000 });
+  await expect(reader.getByLabel("Your name")).toHaveCount(0);
+  await pathless.close();
 });

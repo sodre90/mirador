@@ -86,6 +86,7 @@ export const shares: Messages["shares"] = {
     keepsKey: "Ez a böngésző saját kulcsot őriz, így mostantól újabb kérés nélkül olvassa, amit megosztanak vele.",
     ended: "Ezt már nem olvashatod: már nincs megosztva, vagy aki megosztotta, leállította az olvasásodat.",
     unreachable: "Az ezt megosztó Mirador nem válaszol: lehet, hogy nincs bekapcsolva, vagy már nincs megosztva. Újrapróbálás…",
+    noPath: "Erről a hálózatról ez a böngésző nem éri el az ezt megosztó Miradort: a két hálózat nem talál utat egymáshoz. Próbáld egy másik hálózaton, például mobilneten, vagy kérj a megosztótól a Miradorja címére mutató linket. Újrapróbálás…",
     noLink: "Ezt az oldalt azzal a hivatkozással nyisd meg, amelyet a megosztott tartalom olvasásához kaptál.",
     refusals: {
       "no-share": "Ez már nincs megosztva, vagy hibás a hivatkozás.",

@@ -87,6 +87,7 @@ export const shares = {
     keepsKey: "This browser keeps a key of its own, so from now on it reads what they share without asking again.",
     ended: "You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.",
     unreachable: "The Mirador that shares this doesn't answer: it may be offline, or it isn't shared any more. Trying again…",
+    noPath: "This browser can't reach the Mirador that shares this from this network: the two networks find no way to each other. Try another network, such as mobile data, or ask the person who shared it for a link at their Mirador's address. Trying again…",
     noLink: "Open this page with the link you were sent to read what someone shares.",
     refusals: {
       "no-share": "This isn't shared any more, or the link is wrong.",

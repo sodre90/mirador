@@ -18,8 +18,9 @@ export const readsAShare = globalThis.location?.pathname === SHARE_PAGE_PATH;
 /**
  * `naming`: new to the share, the browser asks its reader's name before it asks to read. `waiting`: the owner is to type
  * the number it shows. `ended`: it read, until the share stopped or the owner stopped it reading. `unreachable`: read
- * peer to peer, the owner's Mirador doesn't answer for the share now, so the page tries again. `no-link`: the page was
- * opened without a share's link.
+ * peer to peer, the owner's Mirador doesn't answer for the share now, so the page tries again. `no-path`: read peer to
+ * peer, the owner's Mirador answered but WebRTC found no way between the two networks; the page tries again. `no-link`:
+ * the page was opened without a share's link.
  */
 export type ReaderPhase =
   | { at: "connecting" }
@@ -30,6 +31,7 @@ export type ReaderPhase =
   | { at: "refused"; why: ReaderRefusal }
   | { at: "ended" }
   | { at: "unreachable" }
+  | { at: "no-path" }
   | { at: "no-link" };
 
 const KEY_DATABASE = "mirador-share-reader";
@@ -133,6 +135,11 @@ class ShareReader {
   unreachable() {
     this.reads = false;
     this.moveTo({ at: "unreachable" });
+  }
+
+  noPath() {
+    this.reads = false;
+    this.moveTo({ at: "no-path" });
   }
 
   get refused() {

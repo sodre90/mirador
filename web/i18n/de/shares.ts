@@ -86,6 +86,7 @@ export const shares: Messages["shares"] = {
     keepsKey: "Dieser Browser behält einen eigenen Schlüssel und liest von jetzt an, was freigegeben ist, ohne erneut zu fragen.",
     ended: "Du kannst das nicht mehr lesen: Es ist nicht mehr freigegeben, oder wer es freigegeben hat, hat dich vom Lesen ausgeschlossen.",
     unreachable: "Der Mirador, der das freigibt, antwortet nicht: Er ist vielleicht offline, oder es ist nicht mehr freigegeben. Neuer Versuch…",
+    noPath: "Von diesem Netz aus erreicht dieser Browser den Mirador nicht, der das freigibt: Die beiden Netze finden keinen Weg zueinander. Versuche ein anderes Netz, etwa mobile Daten, oder bitte die Person, die es freigegeben hat, um einen Link zur Adresse ihres Mirador. Neuer Versuch…",
     noLink: "Öffne diese Seite mit dem Link, den du zum Lesen einer Freigabe bekommen hast.",
     refusals: {
       "no-share": "Das ist nicht mehr freigegeben, oder der Link ist falsch.",
