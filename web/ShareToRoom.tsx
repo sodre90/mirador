@@ -4,7 +4,7 @@ import { personGoesBy } from "../shared/people.ts";
 import { DEFAULT_PERMISSION_PRESET, PERMISSION_PRESETS, type PermissionPreset } from "../shared/room-permissions.ts";
 import { PROFILES_MODEL, ROOM_ROLES, type Room, type RoomAgentModel, type RoomRole } from "../shared/rooms.ts";
 import { connection } from "./connection.ts";
-import { t } from "./i18n/index.ts";
+import { formatList, t } from "./i18n/index.ts";
 import { AgentChip, type ChosenAgent } from "./NewRoom.tsx";
 import { Modal } from "./Palette.tsx";
 import { AgentSearch } from "./RoomAgents.tsx";
@@ -36,12 +36,15 @@ export function ShareToRoomDialog({
   const [agents, setAgents] = useState<ChosenAgent[]>(() =>
     profiles.some(({ id }) => id === conversation?.profileId) ? [{ profileId: conversation!.profileId!, ...PROFILES_MODEL }] : [],
   );
-  const [roles, setRoles] = useState<Record<string, RoomRole>>(() => Object.fromEntries(room.people.map(({ personId }) => [personId, "member"])));
+  const comingAlong = room.people.filter(({ inBrowser }) => !inBrowser);
+  const nameOf = (personId: string) => personGoesBy(people.find(({ id }) => id === personId), roomWords.nameless);
+  const leftOut = room.people.filter(({ inBrowser }) => inBrowser).map(({ personId }) => nameOf(personId));
+  const [roles, setRoles] = useState<Record<string, RoomRole>>(() => Object.fromEntries(comingAlong.map(({ personId }) => [personId, "member"])));
   const [permissions, setPermissions] = useState<PermissionPreset>(DEFAULT_PERMISSION_PRESET);
   const changeAgent = (profileId: string, model: RoomAgentModel) => setAgents((before) => before.map((agent) => (agent.profileId === profileId ? { profileId, ...model } : agent)));
   const convert = () => {
     const models = Object.fromEntries(agents.map(({ profileId, model, effort }) => [profileId, { model, effort }]));
-    const rolesOfReadersNow = Object.fromEntries(room.people.map(({ personId }) => [personId, roles[personId] ?? "member"]));
+    const rolesOfReadersNow = Object.fromEntries(comingAlong.map(({ personId }) => [personId, roles[personId] ?? "member"]));
     if (connection.send({ type: "room.convert-share", roomId: room.id, profileIds: agents.map(({ profileId }) => profileId), models, permissions, roles: rolesOfReadersNow })) dispatch({ type: "select-room", roomId: room.id });
     onClose();
   };
@@ -83,14 +86,11 @@ export function ShareToRoomDialog({
           />
           <span className="hint">{words.toRoomAgentsHint}</span>
         </div>
-        {room.people.length > 0 && (
+        {comingAlong.length > 0 && (
           <fieldset className="room-field share-to-room-roles">
             <legend>{words.readersRoles}</legend>
-            {room.people.map(({ personId }) => {
-              const name = personGoesBy(
-                people.find(({ id }) => id === personId),
-                roomWords.nameless,
-              );
+            {comingAlong.map(({ personId }) => {
+              const name = nameOf(personId);
               return (
                 <label key={personId} className="share-to-room-reader">
                   <span>{name}</span>
@@ -106,6 +106,7 @@ export function ShareToRoomDialog({
             })}
           </fieldset>
         )}
+        {leftOut.length > 0 && <p className="hint share-to-room-left-out">{words.toRoomBrowsersStop(formatList(leftOut))}</p>}
         <details className="room-more-options">
           <summary>{roomWords.moreOptions}</summary>
           <fieldset className="room-field room-permissions-field">

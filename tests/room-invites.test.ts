@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { isPublicKey, NO_AUTHORITY, ownerKey, roomJoinStatement } from "../host/person-keys.ts";
-import { reachedAt, RoomInvites, type ReachedAt } from "../host/room-invites.ts";
+import { distinctName, reachedAt, RoomInvites, type ReachedAt } from "../host/room-invites.ts";
 import { Store } from "../host/store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
@@ -556,5 +556,27 @@ describe("the owner's key", () => {
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a name for someone who can't choose another later", () => {
+  test("is the one they gave where it reads as nobody else's", () => {
+    expect(distinctName("  Bea  ", ["Ann"], "Browser")).toBe("Bea");
+  });
+
+  test("is numbered where it reads as one taken, by the first number free", () => {
+    expect(distinctName("ann", ["Ann"], "Browser")).toBe("ann 2");
+    expect(distinctName("Ann", ["Ann", "Ann 2"], "Browser")).toBe("Ann 3");
+  });
+
+  test("is the stand-in, numbered as needed, where they gave none or one that reads as Mirador's own words", () => {
+    expect(distinctName("", [], "Browser")).toBe("Browser");
+    expect(distinctName("You", ["Browser"], "Browser")).toBe("Browser 2");
+  });
+
+  test("keeps its number within the longest name a person goes by", () => {
+    const long = "B".repeat(40);
+    const named = distinctName(long, [long], "Browser");
+    expect(named).toBe(`${"B".repeat(38)} 2`);
   });
 });

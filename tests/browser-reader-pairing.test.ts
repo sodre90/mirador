@@ -79,8 +79,10 @@ describe("a browser reading a share", () => {
   const known = new Map<string, ReaderAdmitted>();
   const reading: { connection: ReaderConnection; admitted: ReaderAdmitted }[] = [];
   let waitingChanges: number;
+  const admittedNames: string[] = [];
 
   beforeEach(() => {
+    admittedNames.length = 0;
     now = 1_000_000;
     shareLive = true;
     known.clear();
@@ -89,7 +91,9 @@ describe("a browser reading a share", () => {
     readers = new BrowserReaders({
       shareWithKey: (key) => (shareLive && key === SHARE_KEY ? { roomId: ROOM, name: "Plan" } : undefined),
       readerWithKey: (roomId, key) => known.get(`${roomId} ${key}`),
-      admit: (roomId, key) => {
+      goesBy: (roomId, name) => (roomId === ROOM && name === "Ann" ? "Ann 2" : name),
+      admit: (roomId, key, name) => {
+        admittedNames.push(name);
         const admitted = { roomId, personId: `person-${known.size}`, deviceId: `device-${known.size}` };
         known.set(`${roomId} ${key}`, admitted);
         return admitted;
@@ -120,6 +124,16 @@ describe("a browser reading a share", () => {
     expect(browser.last()).toEqual({ reading: true });
     expect(reading.map(({ admitted }) => admitted.personId)).toEqual(["person-0"]);
     expect(readers.waiting()).toEqual([]);
+  });
+
+  test("the owner sees a waiting browser by the name it would go by, and it is let in by the name it gave, named anew then", async () => {
+    const browser = await new Browser(readers).withKey();
+    await browser.signIn();
+    const number = await browser.pair("Ann");
+    const [waiting] = readers.waiting();
+    expect(waiting.name).toBe("Ann 2");
+    readers.letIn(waiting.id, number!);
+    expect(admittedNames).toEqual(["Ann"]);
   });
 
   test("a wrong number turns the browser away", async () => {

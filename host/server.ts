@@ -80,15 +80,15 @@ import type { RoomService } from "./rooms.ts";
 import type { RoomQuestions } from "./room-questions.ts";
 import type { RoomReadingService } from "./room-reading.ts";
 import type { BroughtAgents } from "./brought-agents.ts";
-import { checkedName, reachedAt, RoomInvites, type ReachedAt } from "./room-invites.ts";
-import { BrowserReaders, type PendingReader, type ReaderAdmitted, type ReaderConnection } from "./browser-readers.ts";
+import { distinctName, reachedAt, RoomInvites, type ReachedAt } from "./room-invites.ts";
+import { BrowserReaders, UNNAMED_READER, type PendingReader, type ReaderAdmitted, type ReaderConnection } from "./browser-readers.ts";
 import { newShareKey } from "./share-keys.ts";
 import { dtlsBinding, originBinding, SENT_BY_BROWSER_READERS, SHARE_SOCKET_PATH, shareLink, SITE_CANVAS_ASSETS_PATH } from "../shared/browser-readers.ts";
 import type { OwnerKey } from "./person-keys.ts";
 import { DEVICE_ROUTES, OPEN_TO_PEOPLE, SOCKETS_OPEN_TO_PEOPLE, THIS_MACHINE_ROUTES, type RouteHandlers } from "./routes.ts";
 import { admittedFromPerson, type PersonInRooms } from "./person-admission.ts";
 import { RoomPresenceService } from "./room-presence.ts";
-import { broughtAgentNamesIn, conversationBehindStandIn, isReadable, namesOthersGoBy, personView } from "./person-view.ts";
+import { broughtAgentNamesIn, conversationBehindStandIn, isReadable, namesOthersGoBy, namesShownIn, personView } from "./person-view.ts";
 import { sharedPagePart } from "./shared-page.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
 import { scrubbed } from "./shared-view.ts";
@@ -716,19 +716,26 @@ export function startServer(services: HostServices) {
       const reader = store.browserReader(roomId, readerKey);
       return reader && { roomId, ...reader };
     },
+    goesBy: browserReaderGoesBy,
     admit: admitBrowserReader,
     reading: browserBeginsReading,
     waitingChanged: () => hub.broadcast({ type: "browser-readers.waiting", waiting: browserReaders.waiting() }),
     now: Date.now,
   });
 
+  /** A browser's reader can't choose another name later, so one that reads as taken in the share's room is numbered. */
+  function browserReaderGoesBy(roomId: string, name: string) {
+    const room = store.findRoom(roomId);
+    return distinctName(name, room ? namesShownIn(store, room, "") : [], UNNAMED_READER);
+  }
+
   /** A person of their own, in the share's room as its readers are, on one device: the browser, which holds no token. */
   function admitBrowserReader(roomId: string, readerKey: string, name: string): ReaderAdmitted {
     const personId = crypto.randomUUID();
-    const checked = checkedName(name, namesOthersGoBy(store, personId));
+    const goesBy = browserReaderGoesBy(roomId, name);
     const { device } = store.inOneTransaction(() => {
-      store.insertPerson({ id: personId, name: checked.name, color: null });
-      const admitted = devices.admit(name, personId);
+      store.insertPerson({ id: personId, name: goesBy, color: null });
+      const admitted = devices.admit(goesBy, personId);
       store.setRoomPersonRole(roomId, personId, "guest");
       store.addBrowserReader(roomId, readerKey, personId, admitted.device.id);
       return admitted;
@@ -913,9 +920,11 @@ export function startServer(services: HostServices) {
     return { addresses: await addressesThatAnswer(candidates, config.canvasAssetsPort), tailscale: command ? ("present" as const) : ("absent" as const), ...(problem ?? { problem: null }) };
   }
 
+  /** The devices that joined this machine; a browser reading a share joins none, and its owner sees it among the share's readers. */
   const listedDevices = (): ListedDevice[] => {
     const connections = hub.deviceConnections();
-    return devices.list().map((device) => ({ ...device, connection: connections.get(device.id) ?? null }));
+    const readingInBrowsers = store.browserReaderDeviceIds();
+    return devices.list().flatMap((device) => (readingInBrowsers.has(device.id) ? [] : [{ ...device, connection: connections.get(device.id) ?? null }]));
   };
   /** The joined device a socket signed in as, by its name, for the host log. */
   const deviceOf = ({ data: { deviceId } }: BrowserSocket) =>

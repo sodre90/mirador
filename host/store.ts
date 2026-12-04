@@ -881,7 +881,7 @@ const toRoomMessage = (row: RoomMessageRow): RoomMessage => ({
 
 const mentionsColumn = ({ mentions }: Pick<RoomMessage, "mentions">) => (mentions && mentions.length > 0 ? JSON.stringify(mentions) : null);
 
-type RoomPersonRow = { person_id: string; role: RoomRole; name_clash: string | null };
+type RoomPersonRow = { person_id: string; role: RoomRole; name_clash: string | null; in_browser: 0 | 1 };
 
 function variablesChosenIn(text: string): VariablesChosen {
   const chosen: unknown = JSON.parse(text);
@@ -889,7 +889,12 @@ function variablesChosenIn(text: string): VariablesChosen {
   return Object.fromEntries(Object.entries(chosen).filter(([name, given]) => isVariableName(name) && typeof given === "boolean"));
 }
 
-const toRoomPerson = ({ person_id, role, name_clash }: RoomPersonRow): RoomPerson => ({ personId: person_id, role, ...(name_clash !== null && { nameClash: name_clash }) });
+const toRoomPerson = ({ person_id, role, name_clash, in_browser }: RoomPersonRow): RoomPerson => ({
+  personId: person_id,
+  role,
+  ...(name_clash !== null && { nameClash: name_clash }),
+  ...(in_browser === 1 && { inBrowser: true as const }),
+});
 
 const roomInviteColumns =
   "id, room_id AS roomId, role, expires_at AS expiresAt, seats, lets_in AS letsIn, (SELECT COUNT(*) FROM room_invite_uses WHERE invite_id = room_invites.id) AS taken";
@@ -1761,7 +1766,12 @@ export class Store {
     const agents = this.db
       .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps FROM room_agents WHERE room_id = ? ORDER BY rowid")
       .all(id) as RoomAgentRow[];
-    const people = this.db.query("SELECT person_id, role, name_clash FROM room_people WHERE room_id = ? ORDER BY rowid").all(id) as RoomPersonRow[];
+    const people = this.db
+      .query(
+        `SELECT person_id, role, name_clash, EXISTS (SELECT 1 FROM browser_readers WHERE browser_readers.room_id = room_people.room_id AND browser_readers.person_id = room_people.person_id) AS in_browser
+         FROM room_people WHERE room_id = ? ORDER BY rowid`,
+      )
+      .all(id) as RoomPersonRow[];
     const customEmojis = this.listRoomCustomEmojis(id);
     return {
       id,
@@ -1938,6 +1948,11 @@ export class Store {
 
   addBrowserReader(roomId: string, readerKey: string, personId: string, deviceId: string) {
     this.db.query("INSERT INTO browser_readers (room_id, reader_key, person_id, device_id) VALUES (?, ?, ?, ?)").run(roomId, readerKey, personId, deviceId);
+  }
+
+  /** The devices of browsers reading shares, which join no more than the share they read. */
+  browserReaderDeviceIds(): Set<string> {
+    return new Set((this.db.query("SELECT device_id FROM browser_readers").all() as { device_id: string }[]).map(({ device_id }) => device_id));
   }
 
   browserReader(roomId: string, readerKey: string): { personId: string; deviceId: string } | undefined {

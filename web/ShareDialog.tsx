@@ -160,7 +160,7 @@ export function ShareDialog({
             <p className="hint">{words.noReaders}</p>
           ) : (
             <ul>
-              {share.people.map(({ personId }) => {
+              {share.people.map(({ personId, inBrowser }) => {
                 const name = personGoesBy(
                   people.find(({ id }) => id === personId),
                   t.rooms.nameless,
@@ -168,6 +168,7 @@ export function ShareDialog({
                 return (
                   <li key={personId}>
                     <span>{name}</span>
+                    {inBrowser && <span className="hint share-reader-in-browser">{words.inBrowser}</span>}
                     <button type="button" className="icon" aria-label={words.stopReading(name)} data-hint={words.stopReading(name)} onClick={() => connection.send({ type: "room.remove-person", roomId: share.id, personId })}>
                       ×
                     </button>

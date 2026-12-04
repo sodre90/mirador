@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, nameOwnProfile, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, nameOwnProfile, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, reached at its own port as its public address, where browsers read its shares. */
@@ -109,6 +109,19 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(shared.locator(".message.agent").last()).toHaveText("Second reply.");
   });
 
+  await test.step("the owner sees the browser's reader reads in a browser: not among the devices that joined, and left out of a room the share would become", async () => {
+    await sharedBadge(page).click();
+    await expect(shareDialog(page).getByRole("region", { name: "Readers" }).getByRole("listitem")).toHaveText([/^Bea\s*in a browser/]);
+    await shareDialog(page).getByRole("button", { name: "Turn into a room…" }).click();
+    const convert = page.getByRole("dialog", { name: "Turn into a room" });
+    await expect(convert.getByText("Those reading in a browser stop reading, since a room is for people with Mirador: Bea.")).toBeVisible();
+    await expect(convert.getByRole("combobox", { name: /Bea/ })).toHaveCount(0);
+    await convert.getByRole("button", { name: "Cancel" }).click();
+    const settings = await openSettings(page, "Devices");
+    await expect(settings.getByRole("list", { name: "Devices" })).not.toContainText("Bea");
+    await settings.getByRole("button", { name: "Close" }).click();
+  });
+
   await test.step("loaded again, the browser reads at once: it keeps its key", async () => {
     await reader.reload();
     await expect(shared.locator(".message.agent")).toHaveText(["Hello, browser.", "Second reply."]);
@@ -129,11 +142,15 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(shared).toHaveCount(0);
   });
 
-  await test.step("let in again, it reads once more", async () => {
-    const number = await askToRead(reader, "Bea");
-    await prompt.getByLabel("Number").fill(number);
-    await prompt.getByRole("button", { name: "Let in" }).click();
+  await test.step("let in again, giving the owner's name this time, it reads once more by a name of its own", async () => {
+    const number = await askToRead(reader, "Ann");
+    const asAnn = page.getByRole("alertdialog", { name: "Ann 2 asks to read in a browser" });
+    await asAnn.getByLabel("Number").fill(number);
+    await asAnn.getByRole("button", { name: "Let in" }).click();
     await expect(shared.locator(".message.agent")).toHaveText(["Hello, browser.", "Second reply."]);
+    await sharedBadge(page).click();
+    await expect(shareDialog(page).getByRole("region", { name: "Readers" }).getByRole("listitem")).toHaveText([/^Ann 2\s*in a browser/]);
+    await shareDialog(page).getByRole("button", { name: "Close" }).click();
   });
 
   await test.step("a canvas page loading d3 and three from this machine's canvas server draws in the browser too", async () => {

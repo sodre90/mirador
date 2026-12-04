@@ -1,7 +1,7 @@
 import { HostProblemError } from "../shared/host-problems.ts";
 import { isPastel, type Device, type Pastel } from "../shared/model.ts";
 import { nameRefused, nameTaken, readsAsMiradorsWords } from "../shared/people.ts";
-import { personName } from "../shared/person-names.ts";
+import { LONGEST_PERSON_NAME, personName } from "../shared/person-names.ts";
 import { broughtAgentName, higherRoomRole, isRoomInviteLetsIn, isRoomInviteLifetime, isRoomInviteSeats, isRoomRole, type RoomInvite, type RoomInviteLetsIn, type RoomInviteLifetime, type RoomInviteSeats, type RoomJoiner, type RoomRole } from "../shared/rooms.ts";
 import { shownAsWritten } from "../shared/written-text.ts";
 import type { InviteTunnel } from "../shared/tunnel.ts";
@@ -76,6 +76,27 @@ export function checkedName(presented: unknown, taken: string[]): { name: string
   const named = presentedName(presented);
   if (readsAsMiradorsWords(named)) return { name: "" };
   return nameTaken(named, taken) ? { name: "", nameClash: named } : { name: named };
+}
+
+const MOST_NAME_NUMBERS = 99;
+
+const numbered = (name: string, number: number) => `${name.slice(0, LONGEST_PERSON_NAME - ` ${number}`.length).trimEnd()} ${number}`;
+
+/**
+ * Of a name someone presented who can't choose another later, one they go by that reads as nobody's of `taken`: theirs
+ * where the name rules let it, numbered where it reads as one taken, and `unnamed`, numbered as needed, where they gave
+ * none the rules let them go by. None once even the numbers run out.
+ */
+export function distinctName(presented: unknown, taken: string[], unnamed: string) {
+  const checked = checkedName(presented, taken);
+  if (checked.name) return checked.name;
+  const base = checked.nameClash ?? unnamed;
+  const tries = [...(checked.nameClash ? [] : [base]), ...Array.from({ length: MOST_NAME_NUMBERS - 1 }, (_, index) => numbered(base, index + 2))];
+  for (const each of tries) {
+    const { name } = checkedName(each, taken);
+    if (name) return name;
+  }
+  return "";
 }
 
 /**

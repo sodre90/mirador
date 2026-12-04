@@ -111,6 +111,8 @@ export interface RoomPerson {
   role: RoomRole;
   /** The name they presented when an invite let them in, which read as one already in the room, so they came in without one; for the owner's eyes. */
   nameClash?: string;
+  /** They read the share in a browser, without Mirador, so a room it becomes leaves them out. */
+  inBrowser?: true;
 }
 
 /** How many people one room invite lets in at most, the owner's choice as they make it. */

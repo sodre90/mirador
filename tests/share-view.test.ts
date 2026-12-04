@@ -211,6 +211,24 @@ describe("the readers of a shared conversation", () => {
   });
 });
 
+describe("a browser reading a share", () => {
+  test("is marked among the share's people, and its device kept apart from those that joined; once it stops, neither is", () => {
+    const { store } = aShare();
+    store.insertPerson({ id: "bea", name: "Bea", color: null });
+    store.insertDevice({ id: "beas-browser", name: "Bea", personId: "bea", joinedAt: 1, lastSeenAt: 1 }, "hash");
+    store.setRoomPersonRole(SHARE, "bea", "guest");
+    store.addBrowserReader(SHARE, "reader-key", "bea", "beas-browser");
+    expect(store.findRoom(SHARE)!.people).toEqual([
+      { personId: "reader", role: "guest" },
+      { personId: "bea", role: "guest", inBrowser: true },
+    ]);
+    expect([...store.browserReaderDeviceIds()]).toEqual(["beas-browser"]);
+    store.removeBrowserReaders(SHARE, "bea");
+    expect(store.findRoom(SHARE)!.people.find(({ personId }) => personId === "bea")).toEqual({ personId: "bea", role: "guest" });
+    expect(store.browserReaderDeviceIds().size).toBe(0);
+  });
+});
+
 describe("sharing a conversation", () => {
   const sessions = {} as RoomSessions;
   const notifications = { notify: () => {}, roomTaskHeld: () => {} };

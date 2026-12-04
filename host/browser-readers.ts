@@ -44,7 +44,9 @@ export interface BrowserReadersOfShares {
   /** The live share a share key names. */
   shareWithKey(shareKey: string): { roomId: string; name: string } | undefined;
   readerWithKey(roomId: string, readerKey: string): ReaderAdmitted | undefined;
-  /** Makes the browser a reader of the share, as a person of its own. */
+  /** What a browser that gave `name` would go by among the share's people: a name nobody else there goes by. */
+  goesBy(roomId: string, name: string): string;
+  /** Makes the browser a reader of the share, as a person of its own, by the name it gave. */
   admit(roomId: string, readerKey: string, name: string): ReaderAdmitted;
   /** The connection reads from now on. */
   reading(connection: ReaderConnection, admitted: ReaderAdmitted): void;
@@ -56,7 +58,8 @@ export interface BrowserReadersOfShares {
 const MOST_WAITING_PER_SHARE = 5;
 const MOST_PAIRINGS_PER_SENDER_A_MINUTE = 10;
 const MOST_PAIRINGS_A_MINUTE = 120;
-const UNNAMED_READER = "Browser";
+/** What a browser that gave no name goes by. */
+export const UNNAMED_READER = "Browser";
 
 type Stage =
   | { at: "named" }
@@ -173,9 +176,9 @@ export class BrowserReaders {
     return [...this.stages.values()].flatMap((stage) => (stage.at === "waiting" ? [stage.request] : []));
   }
 
-  /** Browsers waiting for the owner to type their number, as the owner's pages list them. */
+  /** Browsers waiting for the owner to type their number, as the owner's pages list them: by the names they would go by. */
   waiting(): BrowserReaderWaiting[] {
-    return this.allWaiting().map(({ id, roomId, name, fromAddress, expiresAt }) => ({ id, roomId, name, fromAddress, expiresAt }));
+    return this.allWaiting().map(({ id, roomId, name, fromAddress, expiresAt }) => ({ id, roomId, name: this.shares.goesBy(roomId, name), fromAddress, expiresAt }));
   }
 
   /** Lets the browser in when the number typed is the one it shows, and otherwise turns it away; whether it let it in. */

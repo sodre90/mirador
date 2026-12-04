@@ -16343,6 +16343,10 @@ button.shared-badge {
   gap: 8px;
 }
 
+.share-reader-in-browser {
+  margin-right: auto;
+}
+
 .share-dialog .share-readers .form-actions {
   align-items: center;
   margin-top: 10px;
