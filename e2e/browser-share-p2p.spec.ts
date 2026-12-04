@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { createServer, type Server } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, nameOwnProfile, openSettings, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, canvasPageLoadingLibrariesFrom, createProfile, nameOwnProfile, openCanvasMore, openSettings, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { freePorts, freeUdpPort } from "./free-ports.ts";
 import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
@@ -173,4 +173,29 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await expect(reader.getByRole("status")).toContainText("The Mirador that shares this doesn't answer");
   });
   await readersBrowser.close();
+
+  await test.step("the owner shares the canvas page alone: a browser reads it peer to peer on the website's page, its libraries from the website's copy, and none of the conversation", async () => {
+    await (await openCanvasMore(page)).getByRole("menuitem", { name: "Share page…" }).click();
+    const sharing = page.getByRole("dialog", { name: "Share this page" });
+    await sharing.getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
+    await sharing.getByRole("button", { name: "Share", exact: true }).click();
+    const inviting = page.getByRole("dialog", { name: /^Invite to / });
+    const shown = browserLinkIn(inviting).locator("code");
+    await expect(shown).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
+    const pageLink = (await shown.textContent())!;
+    await inviting.getByRole("button", { name: "Cancel" }).click();
+
+    const pageReadersBrowser = await browser.newContext();
+    const pageReader = await pageReadersBrowser.newPage();
+    await pageReader.goto(pageLink);
+    const number = await askToRead(pageReader, "Bea");
+    await prompt.getByLabel("Number").fill(number);
+    await prompt.getByRole("button", { name: "Let in" }).click();
+    const drawn = pageReader.frameLocator(".shared-page .canvas-frame.show iframe");
+    await expect(drawn.locator("#chart")).toHaveText(/^d3 \d/);
+    await expect(drawn.locator("#scene")).toHaveText(/^three \d+/);
+    await expect(pageReader.getByText("Read only")).toBeVisible();
+    for (const conversationsOwn of ["Hello, peer.", "Second reply.", owners.projectDir]) await expect(pageReader.locator("body")).not.toContainText(conversationsOwn);
+    await pageReadersBrowser.close();
+  });
 });
