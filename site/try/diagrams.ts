@@ -202,114 +202,148 @@ export function delegateSummaryPage(copy: TryCopy, routesScanned: number): strin
   </body></html>`;
 }
 
-/** Authentic plain-terminal wall-of-text equivalent of each scenario for the "Plain terminal vs Mirador" toggle. */
-export function terminalWallFor(scenario: ScenarioId, copy: TryCopy): string {
+export type TerminalLineKind = "zsh" | "banner" | "user" | "tool" | "tool-out" | "agent" | "agent-dim" | "diff-hdr" | "diff-add" | "diff-rem" | "warn";
+
+export interface TerminalTranscript {
+  cwd: string;
+  branch: string;
+  model: string;
+  tokens: string;
+  lines: { kind: TerminalLineKind; text: string }[];
+  missingNote: string;
+}
+
+/** Authentic zsh + Claude Code CLI transcript for each scenario in the "Plain terminal vs Mirador" toggle. */
+export function terminalTranscriptFor(scenario: ScenarioId, copy: TryCopy): TerminalTranscript {
+  const cwd = scenario === "plugins" ? "~/projects/launch-media" : "~/projects/shop-api";
+  const branch = scenario === "plugins" ? "main" : "retry-payments";
+  const base = { cwd, branch, model: "claude-sonnet-4-6" };
+
   switch (scenario) {
     case "ask":
-      return `$ claude
-> ${copy.ask.userPrompt}
-
-I have two questions before editing src/settings/WorkspaceSettings.tsx.
-
-Question 1: ${copy.ask.q1}
-  1. ${copy.ask.q1Options.split.label} (Recommended) — ${copy.ask.q1Options.split.desc}
-     Imagine a left navigation rail (220px) with "General", "Canvas", "Shortcuts",
-     and "JSON" tabs, and on the right a scrolling pane with toggle switches...
-  2. ${copy.ask.q1Options.tabs.label} — ${copy.ask.q1Options.tabs.desc}
-     Picture a horizontal tab strip at the top above a 2-column grid of rounded
-     cards, each card containing one setting label and switch...
-  3. ${copy.ask.q1Options.single.label} — ${copy.ask.q1Options.single.desc}
-     Everything stacked vertically with section dividers and no sidebar.
-
-Question 2 (pick any): ${copy.ask.q2}
-  A. ${copy.ask.q2Options.livePreview.label}
-  B. ${copy.ask.q2Options.shortcuts.label}
-  C. ${copy.ask.q2Options.jsonExport.label}
-
-Please reply with something like "1, A+B" and any extra notes:
-█`;
+      return {
+        ...base,
+        tokens: "18.4k / 200k (9%)",
+        lines: [
+          { kind: "user", text: copy.ask.userPrompt },
+          { kind: "tool", text: "Read(src/settings/WorkspaceSettings.tsx)" },
+          { kind: "tool-out", text: "Read 142 lines (14 settings controls)" },
+          { kind: "agent", text: `I have two questions before editing src/settings/WorkspaceSettings.tsx.\n\nQuestion 1: ${copy.ask.q1}` },
+          {
+            kind: "agent-dim",
+            text: [
+              `  1. ${copy.ask.q1Options.split.label} (Recommended) — ${copy.ask.q1Options.split.desc}`,
+              "     Imagine a 220px left nav rail (General, Canvas, Shortcuts, JSON) beside toggle switches…",
+              `  2. ${copy.ask.q1Options.tabs.label} — ${copy.ask.q1Options.tabs.desc}`,
+              "     Picture a top tab strip above a 2-column grid of rounded cards…",
+              `  3. ${copy.ask.q1Options.single.label} — ${copy.ask.q1Options.single.desc}`,
+              "     Everything stacked vertically with dividers.",
+              "",
+              `Question 2 (pick any): ${copy.ask.q2}`,
+              `  A. ${copy.ask.q2Options.livePreview.label}`,
+              `  B. ${copy.ask.q2Options.shortcuts.label}`,
+              `  C. ${copy.ask.q2Options.jsonExport.label}`,
+            ].join("\n"),
+          },
+          { kind: "agent", text: 'Reply with something like "1, A+B" and any notes:' },
+        ],
+        missingNote: "Without Mirador's Canvas Ask, you have to imagine UI layouts from prose and reply with cryptic codes like \"1, A+B\".",
+      };
     case "show":
-      return `$ claude
-> ${copy.show.userPrompt}
-
-● Read(src/checkout.ts)
-● Bash(grep -rn "reserve|capture|release" src)
-
-Checkout touches four services sequentially inside one HTTP request:
-
-  Client -> POST /api/checkout -> inventory.reserve(cart.items)
-    -> payments.capture(card, cart.total)
-      -> orders.create(cart, reservation, payment)
-        -> await mail.sendConfirmation(order)
-          -> 200 OK
-
-Here are the three places an order can get stuck:
-  1. ${copy.show.b1}
-  2. ${copy.show.b2}
-  3. ${copy.show.b3}
-
-(Scroll up 40 lines to remember which step calls inventory.release, then describe
-in text which step you want changed and how.)
-█`;
+      return {
+        ...base,
+        tokens: "22.1k / 200k (11%)",
+        lines: [
+          { kind: "user", text: copy.show.userPrompt },
+          { kind: "tool", text: "Read(src/checkout.ts)" },
+          { kind: "tool-out", text: "Read 34 lines" },
+          { kind: "tool", text: 'Bash(grep -rn "reserve|capture|release" src)' },
+          { kind: "tool-out", text: "3 matches across src/checkout.ts, jobs/nightly.ts" },
+          {
+            kind: "agent",
+            text: [
+              "Checkout touches four services sequentially inside one HTTP request:",
+              "",
+              "  Client -> POST /api/checkout -> inventory.reserve(cart.items)",
+              "    -> payments.capture(card, cart.total)",
+              "      -> orders.create(cart, reservation, payment)",
+              "        -> await mail.sendConfirmation(order) -> 200 OK",
+              "",
+              `${copy.show.bottlenecksTitle}:`,
+              `  1. ${copy.show.b1}`,
+              `  2. ${copy.show.b2}`,
+              `  3. ${copy.show.b3}`,
+            ].join("\n"),
+          },
+        ],
+        missingNote: "No interactive diagram, no Point & ask to click a bottleneck directly, and no ‹ › visual history to compare v1 vs v2.",
+      };
     case "delegate":
-      return `$ claude
-> ${copy.delegate.userPrompt}
-
-● Read(src/routes/auth.ts)
-● Read(src/routes/orders.ts)
-● Read(src/routes/carts.ts)
-● Read(src/routes/payments.ts)
-● Read(src/routes/inventory.ts)
-... (37 more Read tool calls burning ~68,400 frontier input tokens — $0.84) ...
-
-Context window: 79% full · Compacting conversation...
-(No way to hand the repetitive sweep to your local model in parallel while you
-keep talking, inspect its child session, and wake Claude when it finishes.)
-█`;
+      return {
+        ...base,
+        tokens: "158.2k / 200k (79%)",
+        lines: [
+          { kind: "user", text: copy.delegate.userPrompt },
+          { kind: "tool", text: "Read(src/routes/auth.ts)" },
+          { kind: "tool", text: "Read(src/routes/orders.ts)" },
+          { kind: "tool", text: "Read(src/routes/carts.ts)" },
+          { kind: "tool", text: "Read(src/routes/payments.ts)" },
+          { kind: "tool-out", text: "… 38 more Read tool calls burning ~68,400 frontier input tokens ($0.84) …" },
+          { kind: "warn", text: "⚠ Context window 79% full · Auto-compacting earlier conversation…" },
+          { kind: "agent", text: "Finished reading all 42 routes. Found 2 routes missing auth middleware: POST /api/orders/export and DELETE /api/carts/expired." },
+        ],
+        missingNote: "Without the Delegate plugin, repetitive codebase sweeps bloat your frontier context window instead of running free on a local model in a nested conversation.",
+      };
     case "review":
-      return `$ claude
-> ${copy.review.userPrompt}
-
-● Bash(git diff main...retry-payments)
-diff --git a/src/checkout.ts b/src/checkout.ts
-@@ -4,7 +5,14 @@ export async function checkout(cart: Cart, card: Card) {
--  const payment = await payments.capture(card, cart.total);
-+  try {
-+    const payment = await withRetries(() => payments.capture(card, cart.total), { attempts: 3 });
-... (120 lines of raw unified diff scrolling off screen) ...
-
-Review summary:
-- BLOCKER (src/checkout.ts:8): payments.capture is retried without an idempotencyKey.
-- ISSUE (src/retry.ts:6): Fixed exponential backoff has no jitter.
-- NIT (src/checkout.ts:8): Magic number 3 for attempts.
-
-(Copy-paste each comment manually to GitHub PR #184, re-open the diff to check
-line numbers, and re-run the entire review if you question one finding.)
-█`;
+      return {
+        ...base,
+        tokens: "31.5k / 200k (16%)",
+        lines: [
+          { kind: "user", text: copy.review.userPrompt },
+          { kind: "tool", text: "Bash(git diff main...retry-payments)" },
+          { kind: "diff-hdr", text: "diff --git a/src/checkout.ts b/src/checkout.ts\n@@ -4,7 +5,14 @@ export async function checkout(cart: Cart, card: Card) {" },
+          { kind: "diff-rem", text: "-  const payment = await payments.capture(card, cart.total);" },
+          { kind: "diff-add", text: "+  try {\n+    const payment = await withRetries(() => payments.capture(card, cart.total), { attempts: 3 });" },
+          { kind: "tool-out", text: "… 114 more lines of unified diff scrolled off screen …" },
+          {
+            kind: "agent",
+            text: [
+              "Review summary:",
+              "  - BLOCKER (src/checkout.ts:6): payments.capture is retried without an idempotencyKey.",
+              "  - ISSUE   (src/retry.ts:7): Fixed exponential backoff has no jitter.",
+              "  - NIT     (src/checkout.ts:6): Extract attempts: 3 into a named constant.",
+            ].join("\n"),
+          },
+        ],
+        missingNote: "No step-by-step execution flow tour, no Keep/Drop/Reword curation, no in-place finding updates, and manual copy-pasting to GitHub PR #184.",
+      };
     case "checklist":
-      return `$ claude
-> ${copy.checklist.userPrompt}
-
-Do you want to allow Edit(src/checkout.ts)?
-  @@ -5,6 +5,10 @@
-  -  const payment = await payments.capture(card, cart.total);
-  +  const payment = await withRetries(() => payments.capture(card, cart.total, { idempotencyKey: cart.id }), { attempts: 3 });
-  [y] Allow   [a] Always allow   [n] Reject
-
-(You want to ask a quick side question about whether Stripe keys rotate on staging
-without stopping this turn — in a terminal, you have to cancel or open another tab
-and lose all conversation context. And your own checklist items live in your head.)
-█`;
+      return {
+        ...base,
+        tokens: "27.9k / 200k (14%)",
+        lines: [
+          { kind: "user", text: copy.checklist.userPrompt },
+          { kind: "agent", text: "I'm ready to update src/checkout.ts to pass idempotencyKey and release inventory on failure." },
+          { kind: "tool", text: "Edit(src/checkout.ts)" },
+          { kind: "diff-hdr", text: "@@ -5,6 +5,10 @@" },
+          { kind: "diff-rem", text: "-  const payment = await payments.capture(card, cart.total);" },
+          { kind: "diff-add", text: "+  const payment = await withRetries(() => payments.capture(card, cart.total, { idempotencyKey: cart.id }), { attempts: 3 });" },
+          { kind: "warn", text: "Allow Edit(src/checkout.ts)?  [y] Allow   [a] Always allow   [n] Reject" },
+        ],
+        missingNote: "No Unified/Split canvas diff, no shared Checklist tab where the agent hears your ticks, and no /btw side chat without interrupting this turn.",
+      };
     case "plugins":
-      return `$ claude
-> ${copy.plugins.userPrompt}
-
-Describe in text where the API key appears in checkout-demo.mp4:
-"Around 0:14, about 320px from the left and 180px from the top, roughly 200x36px,
-there is a purple box with sk_live_... and also from 0:10.5 to 0:14.0 nothing moves."
-
-(No clickable video frame, no workspace To-do tab, no live split LaTeX/Markdown
-preview, and no visual plugin gallery.)
-█`;
+      return {
+        ...base,
+        tokens: "14.3k / 200k (7%)",
+        lines: [
+          { kind: "user", text: copy.plugins.userPrompt },
+          { kind: "agent", text: "I can't display checkout-demo.mp4 in a terminal. Please tell me the exact timestamps and pixel coordinates to blur and trim." },
+          { kind: "user", text: 'At 0:14, roughly 320px from left and 180px from top (about 200x36px) there is "sk_live_…", and trim the 4s pause starting at 0:10.5.' },
+          { kind: "tool", text: "Bash(ffmpeg -i checkout-demo.mp4 -vf boxblur=…)" },
+          { kind: "tool-out", text: "Rendered guess — open Finder to check whether the blur box actually landed on the API key." },
+        ],
+        missingNote: "No clickable Media video frame, no workspace To-do tab, no live split NeoManuscript editor, and no visual plugin gallery.",
+      };
   }
 }

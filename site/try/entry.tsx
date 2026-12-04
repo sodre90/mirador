@@ -17,7 +17,7 @@ import { applyTheme, storedTheme, useShownTheme } from "../../web/theme.ts";
 import { applyTimestampsShown, storedTimestampsShown } from "../../web/timestamps.ts";
 import { applyWaitingStyle, storedWaitingStyle } from "../../web/waiting.ts";
 import { applyWorkspaceColorStyle } from "../../web/workspace-colors.ts";
-import { terminalWallFor } from "./diagrams.ts";
+import { terminalTranscriptFor } from "./diagrams.ts";
 import { createMockHost, SCENARIO_CONVERSATION_IDS, scenarioForConversation } from "./mock-host.ts";
 import type { ScenarioId, TryCopy } from "./types.ts";
 
@@ -105,7 +105,7 @@ function Playground() {
     }
   };
 
-  const terminalText = useMemo(() => terminalWallFor(scenario, copy), [scenario, copy]);
+  const transcript = useMemo(() => terminalTranscriptFor(scenario, copy), [scenario, copy]);
 
   return (
     <div className="demo-shell">
@@ -206,12 +206,70 @@ function Playground() {
             </div>
             <div className="demo-terminal-window">
               <div className="demo-terminal-chrome">
-                <span className="demo-terminal-dot" />
-                <span className="demo-terminal-dot" />
-                <span className="demo-terminal-dot" />
-                <span>zsh — claude — 112×36</span>
+                <span className="demo-terminal-dot red" />
+                <span className="demo-terminal-dot yellow" />
+                <span className="demo-terminal-dot green" />
+                <span>{transcript.cwd} — zsh — claude (112×36)</span>
+                <span className="demo-terminal-legend">
+                  <span className="demo-term-tag user">❯ You</span>
+                  <span className="demo-term-tag agent">● Claude</span>
+                  <span className="demo-term-tag tool">● Tool</span>
+                </span>
               </div>
-              <pre className="demo-terminal-pre">{terminalText}</pre>
+              <div className="demo-terminal-pre">
+                <div className="dt-zsh">
+                  <span className="dt-cwd">{transcript.cwd}</span>
+                  <span className="dt-branch">({transcript.branch})</span>
+                  <span className="dt-arrow">❯</span>
+                  <span className="dt-cmd">claude</span>
+                </div>
+                <div className="dt-banner">
+                  <b>✻ Claude Code v2.1</b>
+                  <span>{transcript.model}</span>
+                  <span>·</span>
+                  <span>{transcript.cwd}</span>
+                </div>
+                {transcript.lines.map((line, index) => (
+                  <div key={index} className={`dt-row ${line.kind}`}>
+                    {line.kind === "user" && (
+                      <>
+                        <span className="dt-prefix">❯</span>
+                        <span>{line.text}</span>
+                        <span className="dt-who">You</span>
+                      </>
+                    )}
+                    {line.kind === "agent" && (
+                      <>
+                        <span className="dt-prefix">●</span>
+                        <span>{line.text}</span>
+                      </>
+                    )}
+                    {line.kind === "tool" && (
+                      <>
+                        <span className="dt-prefix">●</span>
+                        <span>{line.text}</span>
+                      </>
+                    )}
+                    {line.kind === "tool-out" && <span>⎿ {line.text}</span>}
+                    {line.kind !== "user" && line.kind !== "agent" && line.kind !== "tool" && line.kind !== "tool-out" && <span>{line.text}</span>}
+                  </div>
+                ))}
+                <div className="dt-prompt-box">
+                  <span className="dt-arrow">❯</span>
+                  <span className="dt-cursor" aria-hidden="true" />
+                  <span style={{ fontSize: "12px" }}>{copy.terminal.promptHint}</span>
+                </div>
+              </div>
+              <div className="dt-statusline">
+                <span>⎇ {transcript.branch} · {transcript.model}</span>
+                <span>{transcript.tokens}</span>
+              </div>
+            </div>
+            <div className="demo-terminal-note">
+              <span>{transcript.missingNote}</span>
+              <button type="button" className="demo-action primary" onClick={() => setViewMode("mirador")}>
+                {copy.terminal.switchBack}
+              </button>
             </div>
           </section>
         )}

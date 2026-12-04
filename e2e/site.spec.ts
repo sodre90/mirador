@@ -403,8 +403,10 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
 
   // 2. Plain terminal vs Mirador comparison toggle.
   await page.locator(".demo-bar").getByRole("button", { name: en.try.bar.modeTerminal }).click();
-  await expect(page.locator(".demo-terminal-pre")).toContainText(en.try.ask.q1);
-  await page.locator(".demo-terminal-wrap").getByRole("button", { name: en.try.terminal.switchBack }).click();
+  await expect(page.locator(".demo-terminal-pre .dt-zsh")).toContainText("claude");
+  await expect(page.locator(".demo-terminal-pre .dt-row.user")).toContainText(en.try.ask.userPrompt);
+  await expect(page.locator(".demo-terminal-pre .dt-row.agent").first()).toContainText(en.try.ask.q1);
+  await page.locator(".demo-terminal-wrap").getByRole("button", { name: en.try.terminal.switchBack }).first().click();
   await expect(page.locator(".demo-terminal-wrap")).toBeHidden();
 
   // 3. Delegate: nested local-model child conversation and live delegation.

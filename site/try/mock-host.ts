@@ -1063,6 +1063,7 @@ function makeInitialState(copy: TryCopy) {
     pluginTabSeq: 1,
     manuscriptSeq: 1,
     offers: new Map<string, { offer: PluginOffer; plugin: CatalogPlugin }>(),
+    terminals: new Map<string, { tabId: string; conversationId: string; cwd: string; branch: string; buffer: string; log: string }>(),
   };
 }
 
@@ -1924,6 +1925,164 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string) {
 
       case "subagent-usage.get": {
         dispatch({ type: "subagent-usage.got", requestId: message.requestId, usage: {} });
+        return;
+      }
+
+      case "terminals.attach": {
+        if (!message.conversationId) return;
+        const list = [...state.terminals.entries()]
+          .filter(([, term]) => term.conversationId === message.conversationId)
+          .map(([terminalId, term]) => ({
+            id: term.tabId,
+            name: "zsh",
+            terminals: [{ id: terminalId, title: `${term.cwd} — zsh` }],
+            layout: { kind: "leaf" as const, terminalId },
+          }));
+        dispatch({ type: "terminals.listed", conversationId: message.conversationId, tabs: list });
+        return;
+      }
+
+      case "terminal.open": {
+        const conv = findConv(message.conversationId);
+        const isMedia = conv?.workspaceId === WORKSPACE_MEDIA;
+        const cwd = isMedia ? "~/projects/launch-media" : "~/projects/shop-api";
+        const branch = isMedia ? "main" : "retry-payments";
+        const prompt = `\x1b[36m${cwd}\x1b[0m \x1b[35m(${branch})\x1b[0m \x1b[32m❯\x1b[0m `;
+        const welcome = [
+          `${prompt}\x1b[1mgit status -sb\x1b[0m`,
+          `\x1b[32m## ${branch}...origin/${branch}\x1b[0m`,
+          ` \x1b[33mM\x1b[0m src/checkout.ts`,
+          `\x1b[31m??\x1b[0m src/retry.ts`,
+          `${prompt}\x1b[1mbun test\x1b[0m`,
+          `\x1b[32m✓\x1b[0m checkout retries failed capture with idempotencyKey \x1b[90m[4.2ms]\x1b[0m`,
+          `\x1b[32m✓\x1b[0m releases inventory reservation when retries exhaust \x1b[90m[2.8ms]\x1b[0m`,
+          `\x1b[90mType help, git status, git log, bun test, ls, or clear.\x1b[0m`,
+          prompt,
+        ].join("\r\n");
+        const tabId = `tab-${Date.now()}`;
+        const terminalId = `term-${Date.now()}`;
+        state.terminals.set(terminalId, { tabId, conversationId: message.conversationId, cwd, branch, buffer: "", log: welcome });
+        dispatch({
+          type: "terminals.listed",
+          conversationId: message.conversationId,
+          tabs: [...state.terminals.entries()]
+            .filter(([, term]) => term.conversationId === message.conversationId)
+            .map(([id, term]) => ({
+              id: term.tabId,
+              name: "zsh",
+              terminals: [{ id, title: `${term.cwd} — zsh` }],
+              layout: { kind: "leaf" as const, terminalId: id },
+            })),
+        });
+        dispatch({ type: "terminal.opened", requestId: message.requestId, tabId, terminalId });
+        return;
+      }
+
+      case "terminal.replay": {
+        const term = state.terminals.get(message.terminalId);
+        if (term) dispatch({ type: "terminal.replayed", terminalId: message.terminalId, data: term.log });
+        return;
+      }
+
+      case "terminal.input": {
+        const term = state.terminals.get(message.terminalId);
+        if (!term) return;
+        const prompt = `\x1b[36m${term.cwd}\x1b[0m \x1b[35m(${term.branch})\x1b[0m \x1b[32m❯\x1b[0m `;
+        let out = "";
+        for (const ch of message.data) {
+          if (ch === "\r" || ch === "\n") {
+            const cmd = term.buffer.trim();
+            term.buffer = "";
+            out += "\r\n";
+            if (cmd === "clear") {
+              term.log = prompt;
+              dispatch({ type: "terminal.cleared", terminalId: message.terminalId });
+              dispatch({ type: "terminal.output", terminalId: message.terminalId, data: prompt });
+              return;
+            }
+            if (cmd === "help") {
+              out += `\x1b[36mAvailable demo commands:\x1b[0m git status · git log · bun test · ls · clear\r\n`;
+            } else if (cmd.startsWith("git status")) {
+              out += `\x1b[32m## ${term.branch}\x1b[0m\r\n \x1b[33mM\x1b[0m src/checkout.ts\r\n\x1b[31m??\x1b[0m src/retry.ts\r\n`;
+            } else if (cmd.startsWith("git log")) {
+              out += `\x1b[33m99d56c4\x1b[0m Retry failed card payments and release stock\r\n\x1b[33m4a21b0c\x1b[0m Checkout reserves stock and captures payment\r\n`;
+            } else if (cmd.startsWith("bun test")) {
+              out += `\x1b[32m 14 pass\x1b[0m  \x1b[90m0 fail  [38.0ms]\x1b[0m\r\n`;
+            } else if (cmd === "ls") {
+              out += `\x1b[34msrc/\x1b[0m  \x1b[34mdocs/\x1b[0m  package.json  README.md\r\n`;
+            } else if (cmd) {
+              out += `\x1b[90mzsh (demo):\x1b[0m ${cmd} \x1b[90m— try 'help', 'git status', or 'bun test'\x1b[0m\r\n`;
+            }
+            out += prompt;
+          } else if (ch === "\x7f" || ch === "\b") {
+            if (term.buffer.length > 0) {
+              term.buffer = term.buffer.slice(0, -1);
+              out += "\b \b";
+            }
+          } else if (ch >= " ") {
+            term.buffer += ch;
+            out += ch;
+          }
+        }
+        if (out) {
+          term.log += out;
+          dispatch({ type: "terminal.output", terminalId: message.terminalId, data: out });
+        }
+        return;
+      }
+
+      case "terminal.clear": {
+        const term = state.terminals.get(message.terminalId);
+        if (!term) return;
+        const prompt = `\x1b[36m${term.cwd}\x1b[0m \x1b[35m(${term.branch})\x1b[0m \x1b[32m❯\x1b[0m `;
+        term.log = prompt;
+        dispatch({ type: "terminal.cleared", terminalId: message.terminalId });
+        dispatch({ type: "terminal.output", terminalId: message.terminalId, data: prompt });
+        return;
+      }
+
+      case "terminal.close": {
+        const term = state.terminals.get(message.terminalId);
+        if (!term) return;
+        const conversationId = term.conversationId;
+        state.terminals.delete(message.terminalId);
+        dispatch({
+          type: "terminals.listed",
+          conversationId,
+          tabs: [...state.terminals.entries()]
+            .filter(([, entry]) => entry.conversationId === conversationId)
+            .map(([id, entry]) => ({
+              id: entry.tabId,
+              name: "zsh",
+              terminals: [{ id, title: `${entry.cwd} — zsh` }],
+              layout: { kind: "leaf" as const, terminalId: id },
+            })),
+        });
+        return;
+      }
+
+      case "terminal.close-tab": {
+        let conversationId: string | null = null;
+        for (const [id, entry] of state.terminals.entries()) {
+          if (entry.tabId === message.tabId) {
+            conversationId = entry.conversationId;
+            state.terminals.delete(id);
+          }
+        }
+        if (conversationId) {
+          dispatch({
+            type: "terminals.listed",
+            conversationId,
+            tabs: [...state.terminals.entries()]
+              .filter(([, entry]) => entry.conversationId === conversationId)
+              .map(([id, entry]) => ({
+                id: entry.tabId,
+                name: "zsh",
+                terminals: [{ id, title: `${entry.cwd} — zsh` }],
+                layout: { kind: "leaf" as const, terminalId: id },
+              })),
+          });
+        }
         return;
       }
 
