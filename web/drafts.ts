@@ -23,15 +23,39 @@ function store(key: string, encoded: string | null) {
   }
 }
 
+/** The message boxes showing each kept draft, which read it again when it changes from elsewhere. */
+const readersOf = new Map<string, Set<() => void>>();
+
+function readingChangesOf(key: string, readAgain: () => void) {
+  const readers = readersOf.get(key) ?? new Set();
+  readersOf.set(key, readers.add(readAgain));
+  return () => {
+    readers.delete(readAgain);
+    if (readers.size === 0) readersOf.delete(key);
+  };
+}
+
 function useStoredDraft<T>(key: string, decode: (stored: string | null) => T, encode: (value: T) => string | null) {
   const [draft, setDraft] = useState(() => decode(stored(key)));
   useEffect(() => store(key, encode(draft)), [key, draft]);
+  useEffect(() => readingChangesOf(key, () => setDraft(decode(stored(key)))), [key]);
   return [draft, setDraft] as const;
 }
 
+/** A change to a kept draft from outside its message box, as from an upload that ended after the box closed. */
+function changeStoredDraft<T>(key: string, decode: (stored: string | null) => T, encode: (value: T) => string | null, change: (draft: T) => T) {
+  store(key, encode(change(decode(stored(key)))));
+  readersOf.get(key)?.forEach((readAgain) => readAgain());
+}
+
+const textKey = (draftKey: string) => `mirador-draft-${draftKey}`;
+const decodedText = (text: string | null) => text ?? "";
+const encodedText = (text: string) => text || null;
+
 /** What the user typed but hasn't sent, kept per conversation so switching away and back loses nothing. */
-export const useDraft = (conversationId: string) =>
-  useStoredDraft(`mirador-draft-${conversationId}`, (text) => text ?? "", (text) => text || null);
+export const useDraft = (conversationId: string) => useStoredDraft(textKey(conversationId), decodedText, encodedText);
+
+export const changeDraftText = (draftKey: string, change: (text: string) => string) => changeStoredDraft(textKey(draftKey), decodedText, encodedText, change);
 
 const decodedJson =
   <T>(fallback: T) =>
@@ -45,8 +69,14 @@ const decodedJson =
 
 const encodedList = <T>(list: T[]) => (list.length > 0 ? JSON.stringify(list) : null);
 
+const attachmentsKey = (draftKey: string) => `mirador-draft-images-${draftKey}`;
+const decodedAttachments = decodedJson<Attachment[]>([]);
+
 /** The images pasted into that unsent text. */
-export const useDraftAttachments = (conversationId: string) => useStoredDraft(`mirador-draft-images-${conversationId}`, decodedJson<Attachment[]>([]), encodedList);
+export const useDraftAttachments = (conversationId: string) => useStoredDraft(attachmentsKey(conversationId), decodedAttachments, encodedList);
+
+export const addDraftAttachment = (draftKey: string, attachment: Attachment) =>
+  changeStoredDraft(attachmentsKey(draftKey), decodedAttachments, encodedList, (attachments) => [...attachments, attachment]);
 
 export interface DraftTag {
   profileId: string;

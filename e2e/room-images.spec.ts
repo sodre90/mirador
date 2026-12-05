@@ -219,4 +219,55 @@ test("people paste and drop images in rooms and threads, agents receive them, an
     await expect(composer).toHaveValue("");
     await expect(thumbnails).toHaveCount(0);
   });
+
+  await test.step("an image still uploading as you leave the room joins the message box it waits in, also when you come back before it is up", async () => {
+    const composer = roomComposer(page);
+    const thumbnails = page.locator(".room-composer .pasted-images .thumbnail");
+    const uploads = await holdRoomImageUploads(page);
+    const goTo = async (room: string) => {
+      await roomCard(page, room).click();
+      await expect(page.getByRole("heading", { name: `# ${room}` })).toBeVisible();
+    };
+
+    await pastePng(composer, { color: "#d6c25b" });
+    await expect(page.locator(".room-composer .pasted-images .uploading")).toHaveCount(1);
+    await goTo("Lobby");
+    await uploads.letOneThrough();
+    await goTo("Studio");
+    await expect(thumbnails).toHaveCount(1);
+    await expect(composer).toHaveValue(/^\[Image #1\] *$/);
+
+    await pastePng(composer, { color: "#5bd6a0" });
+    await expect(composer).toHaveValue(/\[Image #2\]/);
+    await goTo("Lobby");
+    await goTo("Studio");
+    await expect(thumbnails).toHaveCount(1);
+    await uploads.letOneThrough();
+    await expect(thumbnails).toHaveCount(2);
+
+    await page.unroute(ROOM_IMAGE_UPLOADS);
+    await composer.press("Enter");
+    await expect(roomMessageImages(page)).toHaveCount(8);
+    await expect(composer).toHaveValue("");
+  });
 });
+
+const ROOM_IMAGE_UPLOADS = "**/rooms/*/images";
+
+/** Holds each room image upload back until let through, as a room reached peer to peer can be slow to take one. */
+async function holdRoomImageUploads(page: Page) {
+  const held: (() => void)[] = [];
+  await page.route(ROOM_IMAGE_UPLOADS, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await new Promise<void>((letThrough) => held.push(letThrough));
+    await route.fallback();
+  });
+  return {
+    async letOneThrough() {
+      await expect.poll(() => held.length).toBe(1);
+      const uploaded = page.waitForResponse((response) => response.request().method() === "POST" && /\/rooms\/[^/]+\/images$/.test(new URL(response.url()).pathname));
+      held.shift()!();
+      await uploaded;
+    },
+  };
+}

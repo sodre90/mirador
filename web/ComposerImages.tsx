@@ -1,7 +1,7 @@
-import { useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
 import type { ImageContent } from "@agentclientprotocol/sdk/unstable";
 import { carriedImageSource, imageUrl } from "../shared/images.ts";
-import { useDraftAttachments } from "./drafts.ts";
+import { addDraftAttachment, changeDraftText, useDraftAttachments } from "./drafts.ts";
 import { useImagePreview } from "./ImagePreview.tsx";
 import { insertAtCaret } from "./insert-at-caret.ts";
 import {
@@ -111,6 +111,18 @@ export function useComposerImages(
   };
 }
 
+/** Whether the component is still on the page: false once it has gone. */
+function useShown() {
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  return shown;
+}
+
 /** Images pasted or dropped into a room's message box: each goes in as `[Image #n]` at the caret, as in a chat. */
 export function useRoomComposerImages(
   roomId: string,
@@ -134,13 +146,25 @@ export function useRoomComposerImages(
     return number;
   };
 
+  const shown = useShown();
+
+  /** An upload that ends after the room's box closed goes to the draft the box kept, for its next opening to show. */
+  const keepAttachment = (attachment: Attachment) => {
+    if (!shown.current) return addDraftAttachment(draftKey, attachment);
+    latest.current = [...latest.current, attachment];
+    setAttachments(latest.current);
+  };
+
+  const dropPlaceholder = (number: number) => {
+    if (shown.current) setText((current) => withoutPlaceholder(current, number));
+    else changeDraftText(draftKey, (current) => withoutPlaceholder(current, number));
+  };
+
   const upload = async (file: File, number: number) => {
     try {
-      const imageId = await uploadRoomImage(roomId, file);
-      latest.current = [...latest.current, { number, imageId }];
-      setAttachments(latest.current);
+      keepAttachment({ number, imageId: await uploadRoomImage(roomId, file) });
     } catch (error) {
-      setText((current) => withoutPlaceholder(current, number));
+      dropPlaceholder(number);
       setProblem(t.chat.images.couldNotAttach(file.name || t.chat.images.theImage, error instanceof Error ? error.message : String(error)));
     } finally {
       uploading.current.delete(number);
