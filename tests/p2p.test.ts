@@ -2,11 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { hostname, tmpdir, type NetworkInterfaceInfo } from "node:os";
 import { join } from "node:path";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity } from "../host/p2p/identity.ts";
-import { BUILT_IN_BROKER, BUILT_IN_BROWSERS, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type SidecarDownloadRetry, type TunnelEnd } from "../host/p2p/service.ts";
+import { browserAddresses, BUILT_IN_BROKER, BUILT_IN_BROWSERS, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type SidecarDownloadRetry, type TunnelEnd } from "../host/p2p/service.ts";
 import { Sidecar, type SidecarOnBrowser } from "../host/p2p/sidecar.ts";
 import type { PeerToPeerStatus } from "../shared/protocol.ts";
 import { PROBLEM_HEADER, problemInHeader } from "../shared/host-problems.ts";
@@ -155,6 +155,27 @@ unixOnlyTest("with browsers reading, the sidecar takes them at the named address
   } finally {
     broker.stop();
   }
+});
+
+test("browsers are offered this machine's network, Tailscale and global IPv6 addresses, never those of Docker's or virtual machines' bridges", () => {
+  const on = (address: string, family: "IPv4" | "IPv6" = "IPv4", internal = false) => ({ address, family, internal, netmask: "", mac: "", cidr: null }) as NetworkInterfaceInfo;
+  const dockerNetworks = Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`br-${index}f2c9a1b7d3e`, [on(`172.${18 + index}.0.1`)]]));
+  const interfaces = {
+    lo0: [on("127.0.0.1", "IPv4", true), on("::1", "IPv6", true)],
+    ...dockerNetworks,
+    docker0: [on("172.17.0.1")],
+    veth3c1d2e4: [on("169.254.10.10"), on("fe80::1c2d:3eff:fe4f:5a6b", "IPv6")],
+    podman0: [on("10.88.0.1")],
+    virbr0: [on("192.168.122.1")],
+    vboxnet0: [on("192.168.56.1")],
+    vmnet8: [on("172.16.25.1")],
+    bridge100: [on("192.168.64.1")],
+    br0: [on("192.168.1.20")],
+    en0: [on("fe80::4a1:2bff:fe3c:4d5e", "IPv6"), on("192.168.1.21"), on("2001:db8::21", "IPv6"), on("fd00::21", "IPv6")],
+    utun4: [on("100.101.102.103"), on("fd7a:115c:a1e0::1", "IPv6")],
+    tailscale0: [on("100.64.0.7")],
+  };
+  expect(browserAddresses(interfaces)).toEqual(["192.168.1.20", "192.168.1.21", "2001:db8::21", "100.101.102.103", "100.64.0.7"]);
 });
 
 unixOnlyTest("a host that names no signaling takes no browsers, and its sidecar listens for none", async () => {

@@ -201,12 +201,23 @@ interface KeyOverEntry {
 /** Most addresses the sidecar takes browsers at, a UDP socket each. */
 const MOST_BROWSER_ADDRESSES = 8;
 
-/** This machine's addresses a browser may reach: IPv4 ones off loopback, and global IPv6 ones, not link-local or unique local. */
-function browserAddresses() {
-  return Object.values(networkInterfaces())
-    .flat()
-    .filter((address) => address && !address.internal && (address.family === "IPv4" || !/^f[cde]/i.test(address.address)))
-    .map((address) => address!.address)
+/**
+ * Bridges to Docker's and Podman's containers and to virtual machines, which no browser elsewhere reaches this machine
+ * through. Only Docker's br- goes: on Linux, a bridge such as br0 often carries the machine's address on its network.
+ */
+const VIRTUAL_BRIDGE = /^(docker\d|br-|veth|podman\d|virbr\d|vboxnet\d|vmnet\d|bridge\d)/;
+
+/**
+ * This machine's addresses a browser may reach: IPv4 ones off loopback, and global IPv6 ones, not link-local or unique
+ * local, on any interface but a virtual bridge. The sidecar's answer gives them to any browser that offers to read a
+ * share, before it is let in.
+ */
+export function browserAddresses(interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()) {
+  return Object.entries(interfaces)
+    .filter(([name]) => !VIRTUAL_BRIDGE.test(name))
+    .flatMap(([, addresses]) => addresses ?? [])
+    .filter((address) => !address.internal && (address.family === "IPv4" || !/^f[cde]/i.test(address.address)))
+    .map(({ address }) => address)
     .slice(0, MOST_BROWSER_ADDRESSES);
 }
 
