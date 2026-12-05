@@ -21,11 +21,15 @@ function knownSecrets(store: Pick<Store, "listProfiles">, browserToken: string) 
   return [...new Set([...ofProfiles, ...ofHost, browserToken])];
 }
 
-/** The place as an agent may name it too: by the folder a link in its path leads to, as macOS's /tmp leads to /private/tmp. */
+/**
+ * The place as an agent may name it too: by the folder a link in its path leads to, as macOS's /tmp leads to
+ * /private/tmp, and on Windows by its long name or its 8.3 short one, as RUNNER~1, of which Bun's realpath keeps the
+ * one the path was given by and only the native realpath turns a short one into the long one.
+ */
 function alsoByRealPath(place: Scrubbing["places"][number]): Scrubbing["places"] {
   try {
-    const real = realpathSync(place.path);
-    return real === place.path ? [place] : [place, { ...place, path: real }];
+    const paths = new Set([place.path, realpathSync(place.path), realpathSync.native(place.path)]);
+    return [...paths].map((path) => ({ ...place, path }));
   } catch {
     return [place];
   }

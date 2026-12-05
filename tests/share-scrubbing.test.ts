@@ -16,3 +16,11 @@ test("a shared conversation's folder is hidden by the path its agent names it by
   const scrubbing = scrubbingOf(store, { workspaceId: "w1" }, "browser-token-0123456789");
   expect([`Working in ${linked}`, `Working in ${real}/src`].map((text) => scrubbed(text, scrubbing))).toEqual(["Working in .", "Working in src"]);
 });
+
+test("a shared conversation's folder named by its 8.3 short name, as Windows names the temporary folder on GitHub's runners, is hidden by its long name too", () => {
+  const project = join(mkdtempSync(join(tmpdir(), "share-scrubbing-")), "project");
+  mkdirSync(project);
+  const store = { listProfiles: () => [], findWorkspace: () => ({ id: "w1", path: project }) as Workspace };
+  const scrubbing = scrubbingOf(store, { workspaceId: "w1" }, "browser-token-0123456789");
+  expect(scrubbed(`Working in ${realpathSync.native(project)}`, scrubbing)).toBe("Working in .");
+});
