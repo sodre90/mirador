@@ -299,6 +299,27 @@ describe("a shared conversation streaming to a reader", () => {
       return [seq, textOf(event), messageId ?? null, (_meta?.claudeCode as { parentToolUseId?: string } | undefined)?.parentToolUseId ?? null];
     });
 
+  test("masks a secret split around a step it doesn't show in a history whose parts the host joined already", () => {
+    const joinedPart = (seq: number, text: string) => ({
+      seq,
+      at: seq,
+      event: acp({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text }, _meta: { [COALESCED_KEY]: { chunks: 2, firstSeq: seq - 1, firstAt: seq - 1 } } }),
+    });
+    const unseenStep = { seq: 3, at: 3, event: acp({ sessionUpdate: "tool_call", toolCallId: TOOL_CALL_ID, title: "Read", status: "completed" }) };
+    const history = stream("replies").history([joinedPart(2, "key sk-live-0123456789abcdef"), unseenStep, joinedPart(5, "ABCDEF0123456789 done\n"), turnEnd(6)]);
+    expect(textsOf(history)).toEqual([
+      [5, "key ••• done\n"],
+      [6, "turn-end"],
+    ]);
+  });
+
+  test("holds a message whose last part the history ends on before steps it doesn't show, and lets it out whole with its next words", () => {
+    const reader = stream("replies");
+    const unseenStep = { seq: 2, at: 2, event: acp({ sessionUpdate: "tool_call", toolCallId: TOOL_CALL_ID, title: "Read", status: "in_progress" }) };
+    expect(reader.history([chunk(1, "key sk-live-0123456789abcdef"), unseenStep])).toEqual([]);
+    expect(textsOf(reader.next(chunk(3, "ABCDEF0123456789 done\n")))).toEqual([[1, "key ••• done\n"]]);
+  });
+
   test("joins the words of one message only, each going out under its own message", () => {
     const reader = stream();
     const got = [chunkOf(1, "first", { messageId: "m1" }), chunkOf(2, " second\n", { messageId: "m2" })].flatMap((event) => reader.next(event));

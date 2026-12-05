@@ -49,6 +49,23 @@ test("the coalesced history makes the same timeline as the chunks, down to each 
   }
 });
 
+test("a message's parts already coalesced on either side of a step left out join as one, with all their chunks, from the first one's number and time", () => {
+  const events = stored([chunk("agent_message_chunk", "m1", "The key "), chunk("agent_message_chunk", "m1", "is sk-"), acp({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Read" }), chunk("agent_message_chunk", "m1", "live-"), chunk("agent_message_chunk", "m1", "123\n")]);
+  const withoutTheStep = withChunksCoalesced(events).filter(({ seq }) => seq !== 3);
+  expect(withChunksCoalesced(withoutTheStep)).toEqual([
+    { seq: 5, at: 5000, event: chunk("agent_message_chunk", "m1", "The key is sk-live-123\n", { "mirador/coalesced": { chunks: 4, firstSeq: 1, firstAt: 1000 } }) },
+  ]);
+});
+
+test("a coalesced history with steps left out, coalesced again, makes the same timeline as the chunks with those steps left out", () => {
+  const withoutSteps = (events: StoredEvent[]) => events.filter(({ event }) => event.type !== "acp" || event.update.sessionUpdate !== "tool_call");
+  for (let seed = 1; seed <= 300; seed++) {
+    const next = random(seed);
+    const events = stored([...streamedTurn(next), ...streamedTurn(next)]);
+    expect({ seed, timeline: buildTimeline(withChunksCoalesced(withoutSteps(withChunksCoalesced(events)))) }).toEqual({ seed, timeline: buildTimeline(withoutSteps(events)) });
+  }
+});
+
 test("a message's chunks go out as one, under the last chunk's number, and other events as they are", () => {
   const events = stored([
     { type: "user-message", text: "hi" },

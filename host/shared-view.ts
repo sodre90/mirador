@@ -4,7 +4,7 @@ import { replaceAssetsOrigins } from "../shared/brought-canvas.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import { nameSaysSomething, type ShareVisibility } from "../shared/shares.ts";
 import { conversationAsText } from "../shared/side-chats.ts";
-import { ANTIGRAVITY_SUBAGENT_META_KEY, COALESCED_KEY, withChunksCoalesced } from "../shared/timeline.ts";
+import { ANTIGRAVITY_SUBAGENT_META_KEY, COALESCED_KEY, ofOneMessage, withChunksCoalesced } from "../shared/timeline.ts";
 import { eventSeen } from "./person-view.ts";
 import { masked, maskedInCode } from "./secret-masking.ts";
 
@@ -177,19 +177,22 @@ function stepTitleOnly(update: ToolUpdate, scrubbing: Scrubbing): ToolUpdate {
   } as ToolUpdate;
 }
 
-function updateShared(update: SessionUpdate, visibility: ShareVisibility, scrubbing: Scrubbing): SessionUpdate | null {
-  if (!UPDATES_SEEN[visibility].has(update.sessionUpdate)) return null;
-  if (visibility !== "everything" && embedsAFile(update)) return null;
+function updateShared(update: SessionUpdate, visibility: ShareVisibility, scrubbing: Scrubbing): SessionUpdate {
   if (isToolUpdate(update) && visibility === "steps") return stepTitleOnly(update, scrubbing);
   const meta = "_meta" in update ? update._meta : undefined;
   return { ...(scrubbedDeep(update, scrubbing) as SessionUpdate), ...layoutMeta(meta, scrubbing) } as SessionUpdate;
 }
 
+function shownAt(event: ConversationEvent, visibility: ShareVisibility) {
+  if (event.type === "permission" || event.type === "permission-resolved") return false;
+  if (event.type !== "acp") return true;
+  return UPDATES_SEEN[visibility].has(event.update.sessionUpdate) && (visibility === "everything" || !embedsAFile(event.update));
+}
+
 function eventShared(event: ConversationEvent, visibility: ShareVisibility, scrubbing: Scrubbing): ConversationEvent | null {
-  if (event.type === "permission" || event.type === "permission-resolved") return null;
+  if (!shownAt(event, visibility)) return null;
   if (event.type !== "acp") return scrubbedDeep(event, scrubbing) as ConversationEvent;
-  const update = updateShared(event.update, visibility, scrubbing);
-  return update === null ? null : { type: "acp", update };
+  return { type: "acp", update: updateShared(event.update, visibility, scrubbing) };
 }
 
 /**
@@ -204,9 +207,24 @@ export function sharedEventSeen(stored: StoredEvent, visibility: ShareVisibility
   return seen && event ? { ...seen, event } : null;
 }
 
+/**
+ * What readers see of a part of the conversation, each message's chunks joined across the steps between them they don't
+ * see, as their live view joins them, so a secret split around one is masked whole; not yet scrubbed.
+ */
+const seenWhole = (events: StoredEvent[], visibility: ShareVisibility) =>
+  withChunksCoalesced(
+    events.filter((stored) => {
+      const seen = eventSeen(stored);
+      return seen !== null && shownAt(seen.event, visibility);
+    }),
+  );
+
+/** A part of a shared conversation as its readers see it: its messages whole, at the share's visibility, scrubbed. */
+export const sharedEventsSeen = (events: StoredEvent[], visibility: ShareVisibility, scrubbing: Scrubbing) =>
+  seenWhole(events, visibility).flatMap((stored) => sharedEventSeen(stored, visibility, scrubbing) ?? []);
+
 /** The conversation as text, as its readers read it: its messages whole, at the share's visibility, scrubbed. */
-export const sharedConversationText = (events: StoredEvent[], visibility: ShareVisibility, scrubbing: Scrubbing) =>
-  conversationAsText(withChunksCoalesced(events).flatMap((stored) => sharedEventSeen(stored, visibility, scrubbing) ?? []));
+export const sharedConversationText = (events: StoredEvent[], visibility: ShareVisibility, scrubbing: Scrubbing) => conversationAsText(sharedEventsSeen(events, visibility, scrubbing));
 
 type ChunkUpdate = Extract<SessionUpdate, { sessionUpdate: "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" }>;
 
@@ -217,14 +235,6 @@ function streamedText({ event }: StoredEvent): { update: ChunkUpdate; text: stri
   if (update.sessionUpdate !== "user_message_chunk" && update.sessionUpdate !== "agent_message_chunk" && update.sessionUpdate !== "agent_thought_chunk") return null;
   return update.content.type === "text" ? { update, text: update.content.text } : null;
 }
-
-/** Which message a chunk is of, and whose, as the timeline tells them apart; not how many chunks the history joined into it. */
-function messageOf({ sessionUpdate, messageId, _meta }: ChunkUpdate) {
-  const { [COALESCED_KEY]: _, ...writtenBy } = _meta ?? {};
-  return JSON.stringify([sessionUpdate, messageId ?? null, writtenBy]);
-}
-
-const sameMessage = (one: ChunkUpdate, other: ChunkUpdate) => messageOf(one) === messageOf(other);
 
 /** Past this much text without a line break, what is held is let out up to its last space, as a secret holds none. */
 const MOST_HELD = 2_000;
@@ -268,10 +278,11 @@ export class SharedStream {
    */
   history(events: StoredEvent[]): StoredEvent[] {
     this.held = null;
-    const last = events.at(-1);
+    const whole = seenWhole(events, this.visibility);
+    const last = whole.at(-1);
     const writing = last && this.streamedSeen(last);
     if (writing) this.held = { update: writing.update, text: writing.text, seq: last.seq, at: last.at };
-    return (writing ? events.slice(0, -1) : events).flatMap((stored) => this.seen(stored) ?? []);
+    return (writing ? whole.slice(0, -1) : whole).flatMap((stored) => this.seen(stored) ?? []);
   }
 
   /**
@@ -284,7 +295,7 @@ export class SharedStream {
       const seen = this.seen(stored);
       return seen ? [...this.letOutAll(), seen] : [];
     }
-    const before = this.held && sameMessage(this.held.update, streamed.update) ? this.held : null;
+    const before = this.held && ofOneMessage(this.held.update, streamed.update) ? this.held : null;
     const leftBehind = before ? [] : this.letOutAll();
     const text = (before?.text ?? "") + streamed.text;
     const cut = letOutTo(text);

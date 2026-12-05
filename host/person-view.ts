@@ -12,7 +12,7 @@ import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "../shared/people.ts";
 import { DEFAULT_SHARE_LASTING, linkReaderRoomIdOf, sharedConversationStandIn, type ConversationShare } from "../shared/shares.ts";
 import type { ShownToPerson, SocketData } from "./hub.ts";
-import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedEventSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
+import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedEventsSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
 
 const HIDDEN = null;
@@ -794,7 +794,7 @@ export function personView(
     "conversation.earlier": (message, socket) => {
       const read = shareRead(message.conversationId, socket);
       if (read) {
-        const events = message.events.flatMap((event) => sharedEventSeen(event, read.share.visibility, read.scrubbing()) ?? []);
+        const events = sharedEventsSeen(message.events, read.share.visibility, read.scrubbing());
         return [{ ...message, conversationId: read.standIn, events }];
       }
       const standIn = watchedStandIn(message.conversationId, socket);

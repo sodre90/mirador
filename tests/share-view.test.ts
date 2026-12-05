@@ -59,6 +59,12 @@ const reply = (seq: number, text: string) => stored(seq, acp({ sessionUpdate: "a
 const thought = (seq: number, text: string) => stored(seq, acp({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text } }));
 const step = (seq: number) => stored(seq, acp({ sessionUpdate: "tool_call", toolCallId: "t1", title: `Read ${WORKSPACE}/.env`, status: "completed", rawInput: { command: `cat ${WORKSPACE}/.env` } }));
 
+const turnEnd = (seq: number) => stored(seq, { type: "turn-end", stopReason: "end_turn" } as ConversationEvent);
+/** A reply whose secret the agent split around a step that readers of its replies alone don't see. */
+const secretSplitAroundAStep = [reply(1, `The key is ${SECRET.slice(0, 10)}`), step(2), reply(3, `${SECRET.slice(10)} now.\n`), turnEnd(4)];
+const textsOfEvents = (events: StoredEvent[]) => events.map(({ seq, event }) => [seq, event.type === "acp" && "content" in event.update ? (event.update.content as { text?: string }).text : event.type]);
+const eventsIn = (messages: ServerMessage[]) => messages.flatMap((message) => ("events" in message ? message.events : []));
+
 function aShare({ visibility = "steps", expiresAt = null }: { visibility?: ShareVisibility; expiresAt?: number | null } = {}) {
   const store = new Store(":memory:");
   store.insertWorkspace({ id: "w1", name: "project", path: WORKSPACE, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
@@ -153,6 +159,19 @@ describe("the readers of a shared conversation", () => {
     expect(first).toEqual([]);
     expect(textsIn(second)).not.toContain(SECRET.slice(10));
     expect(second).toEqual([{ type: "conversation.event", conversationId: STAND_IN, event: reply(1, "The key is ••• now.\n") }]);
+  });
+
+  test("get a secret split around a step they don't see masked whole, in their history and a page back alike", () => {
+    const { view, reader } = aShare({ visibility: "replies" });
+    const fromHistory = view(history(secretSplitAroundAStep), reader);
+    const fromEarlier = view({ type: "conversation.earlier", requestId: "r1", conversationId: conversation.id, beforeSeq: 5, events: secretSplitAroundAStep, hasEarlier: false }, reader);
+    [fromHistory, fromEarlier].forEach((messages) => {
+      expect(textsIn(messages)).not.toContain(SECRET.slice(10));
+      expect(textsOfEvents(eventsIn(messages))).toEqual([
+        [3, "The key is ••• now.\n"],
+        [4, "turn-end"],
+      ]);
+    });
   });
 
   test("see from then on only what the share shows after the owner narrows it", () => {
@@ -320,6 +339,23 @@ describe("sharing a conversation", () => {
     expect(replies).toBe("User: Fix app.ts\n\nAssistant: Done, the key was •••.");
     expect(steps).toContain("(tool: Read .env)");
     expect(steps).not.toContain(WORKSPACE);
+  });
+
+  test("tell the agents of the room it becomes of a secret split around a step its readers didn't see masked whole", () => {
+    expect(sharedConversationText(secretSplitAroundAStep, "replies", scrubbing())).toBe("Assistant: The key is ••• now.");
+  });
+
+  test("read a secret split around a step they didn't see masked whole in the conversation a room began as, its newest part and a part back", () => {
+    const { store } = aShare({ visibility: "replies" });
+    const events = [{ type: "user-message", text: "Go on." } as ConversationEvent, ...secretSplitAroundAStep.map(({ event }) => event)];
+    events.forEach((event) => store.appendEvent(conversation.id, event));
+    const startedFrom = shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing());
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, startedFrom);
+    const asked = (beforeSeq?: number) => startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE, ...(beforeSeq !== undefined && { beforeSeq }) });
+    const newest = asked();
+    const aPartBack = asked(startedFrom.throughSeq);
+    [newest, aPartBack].forEach((answer) => expect(textsIn([answer])).not.toContain(SECRET.slice(10)));
+    expect(textsOfEvents(eventsIn([aPartBack])).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n"]);
   });
 
   test("lets the people who read it when it became a room read it from there as they did, frozen then, and nobody who joins later", () => {

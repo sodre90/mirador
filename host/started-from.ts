@@ -4,7 +4,7 @@ import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { nameSaysSomething, sharedConversationStandIn, type ShareBecameRoom, type ShareVisibility } from "../shared/shares.ts";
 import { pageHistoryBefore, type HistoryPages } from "./low-data.ts";
 import { conversationSeen } from "./person-view.ts";
-import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, SharedStream, type CanvasAssetsMoved, type Scrubbing } from "./shared-view.ts";
+import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventsSeen, SharedStream, type CanvasAssetsMoved, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
 
 type StartedFromAsked = Extract<ClientMessage, { type: "room.started-from.load" }>;
@@ -51,7 +51,7 @@ export function startedFromPart(
   const { events, hasEarlier } = pageHistoryBefore(store, conversation.id, before);
   const scrubbing = scrubbingOf(conversation);
   const seen =
-    before === afterTheRoomBegan ? new SharedStream(startedFrom.visibility, () => scrubbing).history(events) : events.flatMap((event) => sharedEventSeen(event, startedFrom.visibility, scrubbing) ?? []);
+    before === afterTheRoomBegan ? new SharedStream(startedFrom.visibility, () => scrubbing).history(events) : sharedEventsSeen(events, startedFrom.visibility, scrubbing);
   if (beforeSeq !== undefined) return { type: "room.started-from.earlier", requestId, roomId, beforeSeq, events: seen, hasEarlier };
   const frozen: Conversation = {
     ...conversationSeen(conversation, sharedConversationStandIn(roomId)),
