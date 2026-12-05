@@ -1,11 +1,11 @@
-import { useState, type Dispatch, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent } from "react";
 import type { RoomInviteConnect } from "../shared/machines.ts";
 import type { Conversation, Person, ShowItem } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { relativeTimeOf } from "../shared/relative-time.ts";
 import { defaultLetsIn, ROOM_INVITE_LETS_IN, ROOM_INVITE_LIFETIMES, ROOM_INVITE_SEATS, type Room, type RoomInvite, type RoomJoiner } from "../shared/rooms.ts";
 import { AS_IT_LASTS, DEFAULT_SHARE_VISIBILITY, SHARE_VISIBILITIES, shareLastingPicks, type ShareLasting, type ShareLastingPick, type ShareVisibility } from "../shared/shares.ts";
-import { BrowserLink } from "./BrowserLink.tsx";
+import { BrowserLink, fetchBrowserLink, type BrowserLinkState } from "./BrowserLink.tsx";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { locale, t } from "./i18n/index.ts";
@@ -19,9 +19,11 @@ import type { AppAction, DevicesListed } from "./state.ts";
 const words = t.shares;
 const roomWords = t.rooms;
 
-const readableUntil = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+const readableDate = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
+const readableDateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
 
-const lastsNow = (expiresAt: number | null) => (expiresAt === null ? words.lastings["until-stopped"] : words.lastsUntil(readableUntil.format(expiresAt)));
+const lastsNow = (expiresAt: number | null) => (expiresAt === null ? words.lastings["until-stopped"] : words.lastsUntil(readableDate.format(expiresAt)));
+const lastsNowFull = (expiresAt: number | null) => (expiresAt === null ? words.lastings["until-stopped"] : words.lastsUntil(readableDateTime.format(expiresAt)));
 
 /** An invite into a share as the owner sees it waiting: its seats (and how many came, for several), how they come in and when it expires. */
 function waitingShareInviteText({ seats, letsIn, taken, expiresAt }: RoomInvite) {
@@ -60,12 +62,25 @@ const sameInvite = (made: MadeShareInvite, choices: InviteChoices, connect: Room
   made.choices.lifetime === choices.lifetime &&
   made.connect === connect;
 
+type ShareTab = "browser" | "mirador";
+
 /**
- * Invites people who have Mirador to read the share: "Copy invite" makes one as its folded options say and copies it.
+ * Invites people who have Mirador to read the share: "Copy invite" makes one as its options say and copies it.
  * While it waits, the same button copies it again; changed options make a new one, and the one before stops working.
  */
-function InviteWithMirador({ share, devices, invites }: { share: Room; devices: DevicesListed | null; invites: RoomInvite[] }) {
+function InviteWithMirador({
+  share,
+  devices,
+  invites,
+  hidden,
+}: {
+  share: Room;
+  devices: DevicesListed | null;
+  invites: RoomInvite[];
+  hidden: boolean;
+}) {
   const [choices, setChoices] = useState<InviteChoices>(SHARE_INVITE_CHOICES);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [made, setMade] = useState<MadeShareInvite | null>(null);
   const [shown, setShown] = useState(false);
   const [making, setMaking] = useState(false);
@@ -77,6 +92,7 @@ function InviteWithMirador({ share, devices, invites }: { share: Room; devices: 
   const copiesAgain = madeWaiting !== null && sameInvite(madeWaiting, choices, connect);
   const letsIn = choices.letsIn ?? defaultLetsIn(choices.seats);
   const change = (changed: Partial<InviteChoices>) => setChoices({ ...choices, ...changed });
+  const summary = [roomWords.seatChoices(choices.seats), roomWords.letsInChoices[letsIn], roomWords.inviteLifetimes[choices.lifetime]].join(" · ");
   const copyNewInvite = async () => {
     if (!connect || making) return;
     setMaking(true);
@@ -95,26 +111,43 @@ function InviteWithMirador({ share, devices, invites }: { share: Room; devices: 
     }
   };
   return (
-    <section className="share-way share-with-mirador" aria-label={words.withMirador}>
-      <div className="share-way-head">
-        <h3>{words.withMirador}</h3>
-        {copiesAgain ? (
-          <CopyButton className="primary" text={madeWaiting.text} label={roomWords.copyInviteAgain} />
-        ) : (
-          <button type="button" className="primary" autoFocus={made === null} disabled={!connect || making} onClick={() => void copyNewInvite()}>
-            {roomWords.copyInvite}
-          </button>
+    <section
+      id="share-panel-mirador"
+      role="tabpanel"
+      aria-labelledby="share-tab-mirador"
+      hidden={hidden}
+      className="share-panel share-with-mirador"
+    >
+      <div className="share-mirador-card">
+        <div className="share-mirador-head">
+          <div className="share-mirador-summary">
+            <span>{summary}</span>
+            <button
+              type="button"
+              className="link share-options-toggle"
+              aria-expanded={optionsOpen}
+              onClick={() => setOptionsOpen(!optionsOpen)}
+            >
+              {words.inviteOptions}
+            </button>
+          </div>
+          {copiesAgain ? (
+            <CopyButton className="primary" text={madeWaiting.text} label={roomWords.copyInviteAgain} />
+          ) : (
+            <button type="button" className="primary" disabled={!connect || making} onClick={() => void copyNewInvite()}>
+              {roomWords.copyInvite}
+            </button>
+          )}
+        </div>
+        {optionsOpen && (
+          <div className="share-options-grid">
+            <ChoiceRow label={roomWords.howMany} chosen={choices.seats} among={ROOM_INVITE_SEATS} labelOf={roomWords.seatChoices} onChoose={(seats) => change({ seats })} />
+            <ChoiceRow label={roomWords.theyComeIn} chosen={letsIn} among={ROOM_INVITE_LETS_IN} labelOf={(each) => roomWords.letsInChoices[each]} onChoose={(picked) => change({ letsIn: picked })} />
+            <ChoiceRow label={roomWords.inviteWorksFor} chosen={choices.lifetime} among={ROOM_INVITE_LIFETIMES} labelOf={(each) => roomWords.inviteLifetimes[each]} onChoose={(lifetime) => change({ lifetime })} />
+            {ways && connect && <ConnectRow ways={ways} connect={connect} onChoose={(picked) => change({ connect: picked })} />}
+          </div>
         )}
       </div>
-      <details className="share-invite-options">
-        <summary>{[roomWords.seatChoices(choices.seats), roomWords.letsInChoices[letsIn], roomWords.inviteLifetimes[choices.lifetime]].join(" · ")}</summary>
-        <div className="room-invite-rows">
-          <ChoiceRow label={roomWords.howMany} chosen={choices.seats} among={ROOM_INVITE_SEATS} labelOf={roomWords.seatChoices} onChoose={(seats) => change({ seats })} />
-          <ChoiceRow label={roomWords.theyComeIn} chosen={letsIn} among={ROOM_INVITE_LETS_IN} labelOf={(each) => roomWords.letsInChoices[each]} onChoose={(picked) => change({ letsIn: picked })} />
-          <ChoiceRow label={roomWords.inviteWorksFor} chosen={choices.lifetime} among={ROOM_INVITE_LIFETIMES} labelOf={(each) => roomWords.inviteLifetimes[each]} onChoose={(lifetime) => change({ lifetime })} />
-          {ways && connect && <ConnectRow ways={ways} connect={connect} onChoose={(picked) => change({ connect: picked })} />}
-        </div>
-      </details>
       {ways && !connect && <ConnectRow ways={ways} connect={null} onChoose={() => {}} />}
       {problem && <p className="warning">{problem}</p>}
       {madeWaiting && !copiesAgain && <p className="hint">{roomWords.replacesInvite}</p>}
@@ -152,37 +185,78 @@ function InviteWithMirador({ share, devices, invites }: { share: Room; devices: 
 }
 
 function Readers({ share, people }: { share: Room; people: Person[] }) {
+  if (share.people.length === 0) return null;
   return (
     <section className="share-readers" aria-label={words.readers}>
-      <h3>{words.readers}</h3>
-      {share.people.length === 0 ? (
-        <p className="hint">{words.noReaders}</p>
-      ) : (
-        <ul>
-          {share.people.map(({ personId, inBrowser }) => {
-            const name = personGoesBy(
-              people.find(({ id }) => id === personId),
-              roomWords.nameless,
-            );
-            return (
-              <li key={personId}>
-                <span>{name}</span>
-                <small className="hint share-reader-where">{inBrowser ? words.inBrowser : words.inMirador}</small>
-                <button type="button" className="icon" aria-label={words.stopReading(name)} data-hint={words.stopReading(name)} onClick={() => connection.send({ type: "room.remove-person", roomId: share.id, personId })}>
-                  ×
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <div className="share-readers-head">
+        <h3>{words.readers}</h3>
+        <span className="share-count-badge">{share.people.length}</span>
+      </div>
+      <ul>
+        {share.people.map(({ personId, inBrowser }) => {
+          const name = personGoesBy(
+            people.find(({ id }) => id === personId),
+            roomWords.nameless,
+          );
+          const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
+          return (
+            <li key={personId}>
+              <span className="share-reader-avatar" aria-hidden="true">
+                {initial}
+              </span>
+              <span className="share-reader-name">{name}</span>
+              <small className="share-reader-where">{inBrowser ? words.inBrowser : words.inMirador}</small>
+              <button
+                type="button"
+                className="icon"
+                aria-label={words.stopReading(name)}
+                data-hint={words.stopReading(name)}
+                onClick={() => connection.send({ type: "room.remove-person", roomId: share.id, personId })}
+              >
+                ×
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
 
+function VisibilityPicker({
+  visibility,
+  disabled,
+  onChange,
+}: {
+  visibility: ShareVisibility;
+  disabled?: boolean;
+  onChange: (next: ShareVisibility) => void;
+}) {
+  return (
+    <fieldset className="room-field share-visibility">
+      <legend>{words.theySee}</legend>
+      <div className="room-invite-roles share-visibilities">
+        {SHARE_VISIBILITIES.map((each) => (
+          <label key={each} data-chosen={visibility === each}>
+            <input
+              type="radio"
+              name="share-visibility"
+              checked={visibility === each}
+              disabled={disabled}
+              onChange={() => onChange(each)}
+            />
+            {words.visibilities[each]}
+          </label>
+        ))}
+      </div>
+      <p className="hint share-visibility-hint">{words.visibilityHints[visibility]}</p>
+    </fieldset>
+  );
+}
+
 /**
- * Shares the conversation, or one of its pages, read only: how much readers see and for how long; once shared, the two
- * ways to send it (an invite for people with Mirador, a link for anyone in a browser), who reads it, and stopping it.
+ * Shares the conversation, or one of its pages, read only: first a focused one-click confirmation that shares and copies
+ * the browser link; once shared, tabbed Browser / Mirador sharing with live auto-saving settings and a compact footer.
  */
 export function ShareDialog({
   shared: what,
@@ -210,32 +284,94 @@ export function ShareDialog({
   const [visibility, setVisibility] = useState<ShareVisibility>(share?.shares?.visibility ?? DEFAULT_SHARE_VISIBILITY);
   const [lasting, setLasting] = useState<ShareLastingPick>(sharesNow ? AS_IT_LASTS : shareLasting);
   const [sending, setSending] = useState(false);
+  const [savingOption, setSavingOption] = useState(false);
   const [sharedSoon, setSharedSoon] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [tab, setTab] = useState<ShareTab>("browser");
+  const [prefetched, setPrefetched] = useState<{ roomId: string; state: BrowserLinkState; copiedLink: string | null } | null>(null);
+  const browserTabRef = useRef<HTMLButtonElement>(null);
+  const miradorTabRef = useRef<HTMLButtonElement>(null);
+  const lastingId = useId();
+  const waitingInvites = useUnexpired(invites);
+
+  useEffect(() => {
+    if (share?.shares?.visibility) setVisibility(share.shares.visibility);
+  }, [share?.shares?.visibility]);
+
   const lastingPicks = shareLastingPicks(sharesNow);
-  const picked = lastingPicks.includes(lasting) ? lasting : shareLasting;
-  const visibilityChanged = what.conversation !== undefined && visibility !== share?.shares?.visibility;
-  const changed = share === undefined || visibilityChanged || picked !== AS_IT_LASTS;
+  const picked = lastingPicks.includes(lasting) ? lasting : sharesNow ? AS_IT_LASTS : shareLasting;
   const busy = sending || (sharedSoon && share === undefined);
   const title = what.page ? words.pageTitle : words.title;
-  const submit = async (event: FormEvent) => {
+
+  const startSharing = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || !changed) return;
+    if (busy || share !== undefined) return;
     setSending(true);
     try {
       const shared = await shareIt(what, visibility, picked === AS_IT_LASTS ? null : picked);
-      if (shared) setLasting(AS_IT_LASTS);
-      if (shared && !share) setSharedSoon(true);
+      if (!shared) return;
+      setLasting(AS_IT_LASTS);
+      const fetched = await fetchBrowserLink(shared.roomId).catch(() => null);
+      if (fetched) {
+        const copied = fetched.link ? await putOnClipboard(fetched.link) : false;
+        setPrefetched({ roomId: shared.roomId, state: fetched, copiedLink: copied ? fetched.link : null });
+      }
+      setSharedSoon(true);
     } catch {
       // Disconnected; the page says so, and the host shared nothing
     } finally {
       setSending(false);
     }
   };
+
+  const changeVisibility = async (next: ShareVisibility) => {
+    setVisibility(next);
+    if (!share || savingOption) return;
+    setSavingOption(true);
+    try {
+      await shareIt(what, next, null);
+    } catch {
+      // Disconnected; the page says so
+    } finally {
+      setSavingOption(false);
+    }
+  };
+
+  const changeLasting = async (next: ShareLastingPick) => {
+    if (!share) {
+      setLasting(next);
+      return;
+    }
+    if (next === AS_IT_LASTS || savingOption) return;
+    setLasting(next);
+    setSavingOption(true);
+    try {
+      await shareIt(what, visibility, next);
+    } catch {
+      // Disconnected; the page says so
+    } finally {
+      setLasting(AS_IT_LASTS);
+      setSavingOption(false);
+    }
+  };
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next: ShareTab = tab === "browser" ? "mirador" : "browser";
+    setTab(next);
+    (next === "browser" ? browserTabRef : miradorTabRef).current?.focus();
+  };
+
+  const initialBrowser = share && prefetched?.roomId === share.id ? prefetched : null;
+
   return (
     <Modal label={title} className="room-dialog room-invite-dialog share-dialog" onClose={onClose} closesOnEscape>
       <header>
-        <h2>{title}</h2>
+        <div className="share-title-group">
+          {share && <span className="share-live-dot" aria-hidden="true" />}
+          <h2>{title}</h2>
+        </div>
         <button type="button" className="icon" title={t.shell.close} aria-label={t.shell.close} onClick={onClose}>
           ×
         </button>
@@ -243,82 +379,140 @@ export function ShareDialog({
       <p className="hint share-intro" data-hint={what.page ? words.pageIntroHint : words.introHint}>
         {what.page ? words.pageIntro : words.intro}
       </p>
-      <form onSubmit={(event) => void submit(event)}>
-        {what.conversation && (
-          <fieldset className="room-field">
-            <legend>{words.theySee}</legend>
-            <div className="room-invite-roles share-visibilities">
-              {SHARE_VISIBILITIES.map((each) => (
-                <label key={each} data-chosen={visibility === each}>
-                  <input type="radio" name="share-visibility" checked={visibility === each} onChange={() => setVisibility(each)} />
-                  {words.visibilities[each]}
-                </label>
-              ))}
-            </div>
-            <p className="hint share-visibility-hint">{words.visibilityHints[visibility]}</p>
-          </fieldset>
-        )}
-        <div className="room-invite-rows">
-          <label className="room-invite-row">
-            <span>{words.lasts}</span>
-            <select className="share-lasting" value={picked} onChange={({ target }) => setLasting(target.value as ShareLastingPick)}>
+
+      {!share ? (
+        <form className="share-start-form" onSubmit={(event) => void startSharing(event)}>
+          {what.conversation && <VisibilityPicker visibility={visibility} disabled={busy} onChange={setVisibility} />}
+          <div className="share-card-row share-duration-card">
+            <label htmlFor={lastingId}>{words.lasts}</label>
+            <select
+              id={lastingId}
+              className="share-lasting"
+              value={picked}
+              disabled={busy}
+              onChange={({ target }) => setLasting(target.value as ShareLastingPick)}
+            >
               {lastingPicks.map((each) => (
                 <option key={each} value={each}>
                   {each === AS_IT_LASTS ? lastsNow(sharesNow?.expiresAt ?? null) : words.lastings[each]}
                 </option>
               ))}
             </select>
-          </label>
-        </div>
-        {(changed || busy) && (
+          </div>
           <div className="form-actions">
-            <button type="submit" className="primary" disabled={busy}>
-              {share ? words.save : words.startSharing}
+            <button type="submit" className="primary" autoFocus disabled={busy}>
+              {words.shareAndCopyLink}
             </button>
           </div>
-        )}
-      </form>
-      {share && (
+        </form>
+      ) : (
         <>
-          <InviteWithMirador key={share.id} share={share} devices={devices} invites={invites} />
-          <BrowserLink roomId={share.id} onChooseAddress={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "devices" } })} />
+          {what.conversation && <VisibilityPicker visibility={visibility} disabled={savingOption} onChange={(next) => void changeVisibility(next)} />}
+
+          <div className="share-tabs" role="tablist" aria-label={words.shareWays}>
+            <button
+              ref={browserTabRef}
+              id="share-tab-browser"
+              type="button"
+              role="tab"
+              aria-selected={tab === "browser"}
+              aria-controls="share-panel-browser"
+              tabIndex={tab === "browser" ? 0 : -1}
+              onClick={() => setTab("browser")}
+              onKeyDown={onTabKeyDown}
+            >
+              {words.inBrowserTab}
+            </button>
+            <button
+              ref={miradorTabRef}
+              id="share-tab-mirador"
+              type="button"
+              role="tab"
+              aria-selected={tab === "mirador"}
+              aria-controls="share-panel-mirador"
+              tabIndex={tab === "mirador" ? 0 : -1}
+              onClick={() => setTab("mirador")}
+              onKeyDown={onTabKeyDown}
+            >
+              {words.withMiradorTab}
+              {waitingInvites.length > 0 && <span className="share-tab-count">{waitingInvites.length}</span>}
+            </button>
+          </div>
+
+          <BrowserLink
+            roomId={share.id}
+            initialState={initialBrowser?.state}
+            initiallyCopiedLink={initialBrowser?.copiedLink}
+            hidden={tab !== "browser"}
+            onChooseAddress={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "devices" } })}
+          />
+          <InviteWithMirador key={share.id} share={share} devices={devices} invites={invites} hidden={tab !== "mirador"} />
+
           {joiners.length > 0 && (
             <section className="share-joiners" aria-label={roomWords.waitingToJoin}>
               <WaitingToJoin joiners={joiners} readsOnly />
             </section>
           )}
+
           <Readers share={share} people={people} />
-          <div className="form-actions share-ending">
+
+          <footer className="share-footer">
             {stopping ? (
-              <>
+              <div className="share-stop-bar">
                 <span className="hint">{words.stopAsk}</span>
-                <button type="button" onClick={() => setStopping(false)}>
-                  {roomWords.cancel}
-                </button>
-                <button
-                  type="button"
-                  className="danger share-stop-confirm"
-                  onClick={() => {
-                    connection.send({ type: "room.delete", roomId: share.id });
-                    onClose();
-                  }}
-                >
-                  {words.stop}
-                </button>
-              </>
+                <div className="share-stop-actions">
+                  <button type="button" onClick={() => setStopping(false)}>
+                    {roomWords.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    className="danger share-stop-confirm"
+                    onClick={() => {
+                      connection.send({ type: "room.delete", roomId: share.id });
+                      onClose();
+                    }}
+                  >
+                    {words.stop}
+                  </button>
+                </div>
+              </div>
             ) : (
               <>
-                <button type="button" className="danger share-stop" onClick={() => setStopping(true)}>
-                  {words.stop}
-                </button>
-                {share.shares && (
-                  <button type="button" className="share-to-room" data-hint={words.toRoomHint} onClick={() => dispatch({ type: "open-overlay", overlay: { kind: "share-to-room", roomId: share.id } })}>
-                    {words.toRoom}
+                <div className="share-footer-actions">
+                  <button type="button" className="share-stop" onClick={() => setStopping(true)}>
+                    {words.stop}
                   </button>
-                )}
+                  {share.shares && (
+                    <button
+                      type="button"
+                      className="share-to-room"
+                      data-hint={words.toRoomHint}
+                      onClick={() => dispatch({ type: "open-overlay", overlay: { kind: "share-to-room", roomId: share.id } })}
+                    >
+                      {words.toRoom}
+                    </button>
+                  )}
+                </div>
+                <div className="share-footer-meta">
+                  {share.people.length === 0 && <span className="share-empty-readers">{words.readersCount(0)}</span>}
+                  <select
+                    aria-label={words.lasts}
+                    title={lastsNowFull(sharesNow?.expiresAt ?? null)}
+                    className="share-lasting share-lasting-pill"
+                    value={picked}
+                    disabled={savingOption}
+                    onChange={({ target }) => void changeLasting(target.value as ShareLastingPick)}
+                  >
+                    {lastingPicks.map((each) => (
+                      <option key={each} value={each}>
+                        {each === AS_IT_LASTS ? lastsNow(sharesNow?.expiresAt ?? null) : words.lastings[each]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </>
             )}
-          </div>
+          </footer>
         </>
       )}
     </Modal>

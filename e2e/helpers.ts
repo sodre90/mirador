@@ -701,7 +701,11 @@ export async function openInviteDialog(page: Page, room: string) {
 
 /** Copies the invite dialog's invite and reads it under "Show invite", which a page that can't copy has opened already. */
 export async function copiedInvite(dialog: Locator) {
-  await dialog.getByRole("button", { name: "Copy invite" }).click();
+  const miradorTab = dialog.getByRole("tab", { name: /^With Mirador/ });
+  const copyButton = dialog.getByRole("button", { name: "Copy invite" });
+  await expect(miradorTab.or(copyButton).first()).toBeVisible();
+  if ((await miradorTab.count()) > 0 && (await miradorTab.getAttribute("aria-selected")) !== "true") await miradorTab.click();
+  await copyButton.click();
   await expect(dialog.getByText("They paste it in their Mirador under Rooms → Join a room.")).toBeVisible({ timeout: 60_000 });
   const show = dialog.getByRole("button", { name: "Show invite" });
   if ((await show.getAttribute("aria-expanded")) !== "true") await show.click();

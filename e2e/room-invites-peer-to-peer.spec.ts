@@ -221,7 +221,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await page.locator(".sidebar .conversation-title").first().click({ button: "right" });
     await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
     const sharing = page.getByRole("dialog", { name: "Share this conversation" });
-    await sharing.getByRole("button", { name: "Share", exact: true }).click();
+    await sharing.getByRole("button", { name: "Share & copy link" }).click();
     const shareLink = await copiedInvite(sharing);
     await sharing.getByRole("button", { name: "Close" }).click();
 

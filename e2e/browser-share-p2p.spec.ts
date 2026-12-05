@@ -86,7 +86,7 @@ test.afterAll(async () => {
 
 const sharedBadge = (page: Page) => page.locator(".chat-header:visible .shared-badge");
 const shareDialog = (page: Page) => page.getByRole("dialog", { name: "Share this conversation" });
-const browserLinkIn = (dialog: Locator) => dialog.getByRole("region", { name: "Anyone in a browser" });
+const browserLinkIn = (dialog: Locator) => dialog.getByRole("tabpanel", { name: "In a browser" });
 
 /**
  * Puts every address either end offers for WebRTC nowhere, as two networks behind strict NATs with no relay between them
@@ -135,7 +135,7 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, peer." }).click({ button: "right" });
     await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
     await shareDialog(page).getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
-    await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
+    await shareDialog(page).getByRole("button", { name: "Share & copy link" }).click();
     await shareDialog(page).getByRole("button", { name: "Close" }).click();
     await sharedBadge(page).click();
     const browsers = browserLinkIn(shareDialog(page));
@@ -198,7 +198,7 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await (await openCanvasMore(page)).getByRole("menuitem", { name: "Share page…" }).click();
     const sharing = page.getByRole("dialog", { name: "Share this page" });
     await sharing.getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
-    await sharing.getByRole("button", { name: "Share", exact: true }).click();
+    await sharing.getByRole("button", { name: "Share & copy link" }).click();
     const shown = browserLinkIn(sharing).locator("code");
     await expect(shown).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
     const pageLink = (await shown.textContent())!;
@@ -220,7 +220,7 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await page.locator(".canvas-panel:visible .canvas-shared-badge").click();
     const pageShare = page.getByRole("dialog", { name: "Share this page" });
     const pageBrowsers = browserLinkIn(pageShare);
-    await pageBrowsers.getByLabel("Browsers come in").selectOption("open-link");
+    await pageBrowsers.getByLabel("Access").selectOption("open-link");
     await expect(pageBrowsers.locator("code")).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}&s=[A-Za-z0-9_-]{43}$`));
     const openPageLink = (await pageBrowsers.locator("code").textContent())!;
     await pageShare.getByRole("button", { name: "Close" }).click();
@@ -238,7 +238,7 @@ test("a browser whose network finds no way to the owner's says so, and how to re
   await signIn(page, owners);
   await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, peer." }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
-  await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
+  await shareDialog(page).getByRole("button", { name: "Share & copy link" }).click();
   const link = (await browserLinkIn(shareDialog(page)).locator("code").textContent())!;
   await shareDialog(page).getByRole("button", { name: "Close" }).click();
 
@@ -258,7 +258,7 @@ test("a browser let in reads on, peer to peer, in the room the share becomes, lo
   await waitForTurnToEnd(page);
   await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, room." }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
-  await shareDialog(page).getByRole("button", { name: "Share", exact: true }).click();
+  await shareDialog(page).getByRole("button", { name: "Share & copy link" }).click();
   const link = (await browserLinkIn(shareDialog(page)).locator("code").textContent())!;
   await shareDialog(page).getByRole("button", { name: "Close" }).click();
 

@@ -70,13 +70,15 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(share.getByRole("radio", { name: "Replies and steps" })).toBeChecked();
     await expect(share.getByLabel("Readable for")).toHaveValue("7-days");
     await share.getByLabel("Readable for").selectOption({ label: "Until you stop sharing" });
-    await share.getByRole("button", { name: "Share", exact: true }).click();
-    const withMirador = share.getByRole("region", { name: "Someone with Mirador" });
-    await expect(withMirador.getByRole("button", { name: "Copy invite" })).toBeFocused();
-    await expect(share.getByRole("button", { name: "Share", exact: true })).toHaveCount(0);
-    await expect(share.getByRole("region", { name: "Anyone in a browser" })).toBeVisible();
+    await share.getByRole("button", { name: "Share & copy link" }).click();
+    await expect(share.getByRole("button", { name: "Share & copy link" })).toHaveCount(0);
+    await expect(share.getByRole("tabpanel", { name: "In a browser" })).toBeVisible();
+    await expect(share.getByRole("tabpanel", { name: "In a browser" }).getByRole("button", { name: "Copied" })).toBeVisible();
+    await share.getByRole("tab", { name: /^With Mirador/ }).click();
+    const withMirador = share.getByRole("tabpanel", { name: /^With Mirador/ });
     await expect(withMirador.getByRole("radio")).toHaveCount(0);
-    await expect(withMirador.locator(".share-invite-options summary")).toHaveText("1 person · At once · 1 day");
+    await expect(withMirador.locator(".share-mirador-summary > span")).toHaveText("1 person · At once · 1 day");
+    await withMirador.getByRole("button", { name: "Options" }).click();
     await expect(withMirador.getByLabel("They come in")).toHaveValue("at-once");
     const text = await copiedInvite(share);
     await share.getByRole("button", { name: "Close" }).click();
@@ -111,7 +113,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await sharedBadge(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     const readersList = share.getByRole("region", { name: "Readers" });
-    await expect(readersList.getByRole("listitem").locator("span")).toHaveText(["Dora"]);
+    await expect(readersList.getByRole("listitem").locator(".share-reader-name")).toHaveText(["Dora"]);
     await expect(readersList.getByRole("button", { name: "Stop Dora reading it" })).toBeVisible();
     await share.getByRole("button", { name: "Close" }).click();
   });
@@ -163,8 +165,8 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await expect(lastsNow(share)).toHaveText("Until you stop sharing");
     await expect(share.getByLabel("Readable for").getByRole("option", { name: "Until you stop sharing" })).toHaveCount(1);
     await share.getByRole("radio", { name: "Replies", exact: true }).check();
-    await share.getByRole("button", { name: "Save" }).click();
     await expect(share.getByRole("button", { name: "Save" })).toHaveCount(0);
+    await expect(shared.locator(".tool")).toHaveCount(0);
     await expect(lastsNow(share)).toHaveText("Until you stop sharing");
     await share.getByRole("button", { name: "Close" }).click();
     await sharedBadge(page).click();
@@ -178,7 +180,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   await test.step("the owner stops one reader reading it, who reads it no more", async () => {
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     await share.getByRole("region", { name: "Readers" }).getByRole("button", { name: "Stop Dora reading it" }).click();
-    await expect(share.getByText("Nobody reads it yet.")).toBeVisible();
+    await expect(share.getByText("0 readers")).toBeVisible();
     await expect(shared).toHaveCount(0);
     await expect(sharedBadge(page)).toHaveText("Shared");
   });
@@ -200,7 +202,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     await page.getByRole("option").filter({ has: page.locator(".entry-label", { hasText: /^Share conversation…$/ }) }).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
     await share.getByRole("radio", { name: "Replies", exact: true }).check();
-    await share.getByRole("button", { name: "Share", exact: true }).click();
+    await share.getByRole("button", { name: "Share & copy link" }).click();
     const again = await copiedInvite(share);
     await share.getByRole("button", { name: "Close" }).click();
     await signIn(eve, secondReaders);
@@ -213,18 +215,11 @@ test("the owner shares a conversation with a person, who reads it live from thei
   await test.step("the share runs out in the 7 days Settings say, which its dialog starts at; the owner makes it last 30 days from now, then renews it for 7", async () => {
     await sharedBadge(page).click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
-    const save = share.getByRole("button", { name: "Save" });
-    await expect(lastsNow(share)).toContainText(`Until ${dayOn(7)},`);
-    await expect(save).toHaveCount(0);
+    await expect(lastsNow(share)).toHaveText(`Until ${dayOn(7)}`);
     await share.getByLabel("Readable for").selectOption({ label: "30 days" });
-    await save.click();
-    await expect(lastsNow(share)).toContainText(`Until ${dayOn(30)},`);
-    await expect(save).toHaveCount(0);
+    await expect(lastsNow(share)).toHaveText(`Until ${dayOn(30)}`);
     await share.getByLabel("Readable for").selectOption({ label: "7 days" });
-    await expect(save).toBeEnabled();
-    await save.click();
-    await expect(lastsNow(share)).toContainText(`Until ${dayOn(7)},`);
-    await expect(save).toHaveCount(0);
+    await expect(lastsNow(share)).toHaveText(`Until ${dayOn(7)}`);
     await share.getByRole("button", { name: "Close" }).click();
   });
 
@@ -243,6 +238,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     const withdrawn = await copiedInvite(share);
     await share.getByRole("button", { name: "Close" }).click();
     await sharedBadge(page).click();
+    await share.getByRole("tab", { name: /^With Mirador/ }).click();
     const waiting = share.getByRole("list", { name: "Waiting invites" });
     await expect(waiting.getByRole("listitem")).toHaveCount(1);
     await expect(waiting).toContainText("1 person");
@@ -332,7 +328,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
     const shareWithEve = async () => {
       await shareFromItsMenu(page);
       const share = page.getByRole("dialog", { name: "Share this conversation" });
-      await share.getByRole("button", { name: "Share", exact: true }).click();
+      await share.getByRole("button", { name: "Share & copy link" }).click();
       const invite = await copiedInvite(share);
       await share.getByRole("button", { name: "Close" }).click();
       await joinRoom(eve, invite);
@@ -361,7 +357,7 @@ test("the conversation a room began as, titled with nothing but the owner's fold
   await page.locator(".sidebar .conversation-title", { hasText: owners.projectDir }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
   const sharing = page.getByRole("dialog", { name: "Share this conversation" });
-  await sharing.getByRole("button", { name: "Share", exact: true }).click();
+  await sharing.getByRole("button", { name: "Share & copy link" }).click();
   const invite = await copiedInvite(sharing);
   await sharing.getByRole("button", { name: "Close" }).click();
 
@@ -391,11 +387,12 @@ test("a multi-seat share invite brings readers to the door, marks the Shared bad
     await page.locator(".sidebar .conversation-title", { hasText: "SAY Door test." }).click({ button: "right" });
     await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
     const sharing = page.getByRole("dialog", { name: "Share this conversation" });
-    await sharing.getByRole("button", { name: "Share", exact: true }).click();
-    await sharing.locator(".share-invite-options summary").click();
+    await sharing.getByRole("button", { name: "Share & copy link" }).click();
+    await sharing.getByRole("tab", { name: /^With Mirador/ }).click();
+    await sharing.getByRole("button", { name: "Options" }).click();
     await sharing.getByLabel("How many people").selectOption({ label: "Up to 5" });
     await expect(sharing.getByLabel("They come in")).toHaveValue("after-ok");
-    await expect(sharing.locator(".share-invite-options summary")).toHaveText("Up to 5 · After my OK · 1 day");
+    await expect(sharing.locator(".share-mirador-summary > span")).toHaveText("Up to 5 · After my OK · 1 day");
     const text = await copiedInvite(sharing);
     await sharing.getByRole("button", { name: "Close" }).click();
     return text;

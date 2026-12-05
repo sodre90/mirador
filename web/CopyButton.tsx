@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "./i18n/index.ts";
 
 /** Copies the text, and says in its label whether it did. */
-export function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
-  const [outcome, setOutcome] = useState<"copied" | "failed" | null>(null);
+export function CopyButton({ text, label, className, initiallyCopied = false }: { text: string; label: string; className?: string; initiallyCopied?: boolean }) {
+  const [outcome, setOutcome] = useState<"copied" | "failed" | null>(initiallyCopied ? "copied" : null);
+  useEffect(() => {
+    if (initiallyCopied) setOutcome("copied");
+  }, [initiallyCopied]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);

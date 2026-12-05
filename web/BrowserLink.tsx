@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { RoomInviteConnect } from "../shared/machines.ts";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
@@ -6,20 +6,56 @@ import { t } from "./i18n/index.ts";
 
 const words = t.shares;
 
+export interface BrowserLinkState {
+  link: string | null;
+  connect: RoomInviteConnect | null;
+  openLink: boolean;
+}
+
+export function fetchBrowserLink(roomId: string): Promise<BrowserLinkState> {
+  return connection
+    .sendAndAwait(
+      (requestId) => ({ type: "share.browser-link", requestId, roomId }),
+      (message, requestId) => (message.type === "share.browser-link" && message.requestId === requestId ? message : undefined),
+    )
+    .then(({ link, connect, openLink }) => ({ link, connect, openLink }));
+}
+
 /** Where anyone without Mirador reads the share, in a browser: its link, at this Mirador's public address or peer to peer, or nowhere until it has one. */
-export function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onChooseAddress: () => void }) {
-  const [answer, setAnswer] = useState<{ link: string | null; connect: RoomInviteConnect | null; openLink: boolean } | undefined>(undefined);
+export function BrowserLink({
+  roomId,
+  initialState,
+  initiallyCopiedLink,
+  hidden = false,
+  onChooseAddress,
+}: {
+  roomId: string;
+  initialState?: BrowserLinkState | null;
+  initiallyCopiedLink?: string | null;
+  hidden?: boolean;
+  onChooseAddress: () => void;
+}) {
+  const [answer, setAnswer] = useState<BrowserLinkState | undefined>(initialState ?? undefined);
   const [saving, setSaving] = useState(false);
+  const accessId = useId();
   useEffect(() => {
-    connection
-      .sendAndAwait(
-        (requestId) => ({ type: "share.browser-link", requestId, roomId }),
-        (message, requestId) => (message.type === "share.browser-link" && message.requestId === requestId ? message : undefined),
-      )
-      .then(({ link, connect, openLink }) => setAnswer({ link, connect, openLink }), () => setAnswer(undefined));
-  }, [roomId]);
-  if (answer === undefined) return null;
-  const { link, connect, openLink } = answer;
+    if (initialState) {
+      setAnswer(initialState);
+      return;
+    }
+    let cancelled = false;
+    fetchBrowserLink(roomId).then(
+      (fetched) => {
+        if (!cancelled) setAnswer(fetched);
+      },
+      () => {
+        if (!cancelled) setAnswer(undefined);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, initialState]);
   const setAccess = async (nextOpenLink: boolean, rotate = false) => {
     if (saving) return;
     setSaving(true);
@@ -36,42 +72,60 @@ export function BrowserLink({ roomId, onChooseAddress }: { roomId: string; onCho
     }
   };
   return (
-    <section className="share-way share-browser-link" aria-label={words.inBrowserWay}>
-      <div className="share-way-head">
-        <h3>{words.inBrowserWay}</h3>
-        {link && <CopyButton text={link} label={words.copyBrowserLink} />}
-      </div>
-      {link ? (
+    <section
+      id="share-panel-browser"
+      role="tabpanel"
+      aria-labelledby="share-tab-browser"
+      hidden={hidden}
+      className="share-panel share-browser-link"
+    >
+      {answer === undefined ? (
+        <p className="hint share-loading">{words.loading}</p>
+      ) : answer.link ? (
         <>
-          <div className="room-invite-rows">
-            <label className="room-invite-row">
-              <span>{words.browserAccess}</span>
+          <div className="share-url-bar">
+            <code className="invite-link" title={answer.link}>
+              {answer.link}
+            </code>
+            <CopyButton
+              key={answer.link}
+              className="primary"
+              text={answer.link}
+              label={words.copyBrowserLink}
+              initiallyCopied={initiallyCopiedLink === answer.link}
+            />
+          </div>
+          <div className="share-card-row">
+            <div className="share-card-text">
+              <label htmlFor={accessId}>{words.browserAccess}</label>
+              <p className="hint">{answer.openLink ? words.browserOpenLinkHint : words.browserLinkHint}</p>
+            </div>
+            <div className="share-card-controls">
               <select
-                value={openLink ? "open-link" : "paired"}
+                id={accessId}
+                value={answer.openLink ? "open-link" : "paired"}
                 disabled={saving}
                 onChange={({ target }) => void setAccess(target.value === "open-link")}
               >
                 <option value="paired">{words.browserAccessChoices.paired}</option>
                 <option value="open-link">{words.browserAccessChoices.openLink}</option>
               </select>
-            </label>
+              {answer.openLink && (
+                <button type="button" className="link share-rotate-link" disabled={saving} onClick={() => void setAccess(true, true)}>
+                  {words.rotateBrowserLink}
+                </button>
+              )}
+            </div>
           </div>
-          <p className="hint">{openLink ? words.browserOpenLinkHint : words.browserLinkHint}</p>
-          {connect === "peer-to-peer" && (
-            <p className="hint" data-hint={words.browserLinkPeerToPeerHint}>
-              {words.browserLinkPeerToPeer}
+          {answer.connect === "peer-to-peer" && (
+            <p className="hint share-trust-note" data-hint={words.browserLinkPeerToPeerHint}>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <rect x="3" y="7" width="10" height="7" rx="1.5" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+              </svg>
+              <span>{words.browserLinkPeerToPeer}</span>
             </p>
           )}
-          <div className="share-link-line">
-            <code className="invite-link" title={link}>
-              {link}
-            </code>
-            {openLink && (
-              <button type="button" className="link" disabled={saving} onClick={() => void setAccess(true, true)}>
-                {words.rotateBrowserLink}
-              </button>
-            )}
-          </div>
         </>
       ) : (
         <div className="warning" role="alert">
