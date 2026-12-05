@@ -116,7 +116,7 @@ const greenShare = (picture: Locator) =>
   });
 
 test("pages the agent shows or asks with follow the text size chosen in Settings, and marks on them land where the user points", async ({ page, context, browserName }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 900 });
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
   const profiles = await createProfile(page, profileName, "", "", "opencode");
