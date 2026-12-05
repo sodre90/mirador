@@ -10,7 +10,7 @@ import { BroughtAgentName, HintedWhenCutShort } from "./cut-short.tsx";
 import { textCutShort, useCutShort } from "./cut-short.tsx";
 import { t } from "./i18n/index.ts";
 import { LineIcon } from "./LineIcon.tsx";
-import { AgentSearch, ModelChoice } from "./RoomAgents.tsx";
+import { AgentSearch, RoomAgentModelChoice } from "./RoomAgents.tsx";
 import { AgentValues, ClaudeSetupSection, environmentInWords, nameOf, UnconfinedLine } from "./RoomAgentSetup.tsx";
 import { MeaningMark, RoomSection, SwitchRow } from "./RoomSection.tsx";
 import { WorkspaceAccessLine } from "./RoomWorkspace.tsx";
@@ -46,7 +46,7 @@ function AgentRow({
   takesFocus: boolean;
   onOpen: () => void;
 }) {
-  const { profileId, model, effort } = agent;
+  const { profileId } = agent;
   const profile = profiles.find(({ id }) => id === profileId);
   const name = nameOf(profiles, profileId);
   const [nameElement, cutShort] = useCutShort<HTMLSpanElement>(textCutShort, name);
@@ -71,13 +71,7 @@ function AgentRow({
         </span>
       </button>
       <span className="room-settings-agent-choices">
-        <ModelChoice
-          agentName={name}
-          profile={profile}
-          conversation={conversation}
-          chosen={{ model, effort }}
-          onChange={(chosen) => connection.send({ type: "room.set-agent-model", roomId: room.id, profileId, ...chosen })}
-        />
+        <RoomAgentModelChoice room={room} profileId={profileId} agentName={name} profile={profile} conversation={conversation} />
       </span>
     </li>
   );

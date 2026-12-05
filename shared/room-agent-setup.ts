@@ -158,6 +158,23 @@ export function profileVariablesInRoom(kind: RoomAgentKind, environmentText: str
   return Object.keys({ ...environment.set, ...environment.commands }).map((name) => ({ name, given: givenInRoom(kind, name, environment, chosen), fixed: alwaysGiven(name) }));
 }
 
+const givenNames = (kind: RoomAgentKind, environmentText: string, chosen: VariablesChosen) =>
+  profileVariablesInRoom(kind, environmentText, chosen).flatMap(({ name, given }) => (given ? [name] : []));
+
+/**
+ * Whether a room's agent, moved from one model to another, gets other values of its profile, as a pi agent does on
+ * another provider's model: its session was started under the values it got, so it starts afresh.
+ */
+export function modelChangeChangesValuesGiven(
+  { harness, environment, providerKeyValues }: { harness: HarnessId; environment: string; providerKeyValues?: ProviderKeyValues },
+  chosen: VariablesChosen,
+  from: string | null,
+  to: string | null,
+) {
+  const givenOn = (model: string | null) => givenNames(roomAgentKind(harness, model, providerKeyValues), environment, chosen);
+  return JSON.stringify(givenOn(from)) !== JSON.stringify(givenOn(to));
+}
+
 /** Windows reads a name in any case, so a name withheld in one case is withheld in all of them, wherever the host runs. */
 const without = (environment: Record<string, string>, withheld: string[]) => {
   const withheldInAnyCase = new Set(withheld.map((name) => name.toUpperCase()));
@@ -188,7 +205,7 @@ export function roomSetupFingerprint(
   sandbox: SandboxSetting,
   plugins: string[] = [],
 ) {
-  const given = profileVariablesInRoom(kind, environmentText, variables).flatMap(({ name, given: isGiven }) => (isGiven ? [name] : []));
+  const given = givenNames(kind, environmentText, variables);
   const loaded = kind.harness === "claude" ? CLAUDE_SETUP_PARTS.filter((part) => claudeSetup[part]) : [];
   return JSON.stringify({
     given: given.toSorted(),

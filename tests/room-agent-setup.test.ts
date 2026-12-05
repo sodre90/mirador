@@ -14,6 +14,7 @@ import {
   environmentInRoom,
   givenByDefault,
   heldToAskingInRooms,
+  modelChangeChangesValuesGiven,
   NONE_OF_CLAUDE_SETUP,
   profileVariablesInRoom,
   roomAgentKind,
@@ -191,6 +192,16 @@ describe("which of its profile's environment values a room's agent gets", () => 
     expect(givenOn("other/other-model")).toEqual(["PI_CODING_AGENT_DIR", "OTHER_KEY"]);
     expect(givenOn("elsewhere/some-model")).toEqual(["PI_CODING_AGENT_DIR"]);
     expect(profileVariablesInRoom(roomAgentKind("pi", "other/other-model", keyValues), profile, { LLM_GATEWAY_KEY: true }).filter(({ given }) => given)).toHaveLength(3);
+  });
+
+  test("a pi agent moved to another provider's model gets other values, so it starts afresh; one moved within its provider, or a value the owner chose for both, doesn't", () => {
+    const providerKeyValues = { byProvider: { gateway: ["LLM_GATEWAY_KEY"], other: ["OTHER_KEY"] }, profilesProvider: "gateway" };
+    const pi = { harness: "pi" as const, environment: "PI_CODING_AGENT_DIR=/pi\nLLM_GATEWAY_KEY=k\nOTHER_KEY=o", providerKeyValues };
+    expect(modelChangeChangesValuesGiven(pi, {}, null, "other/other-model")).toBe(true);
+    expect(modelChangeChangesValuesGiven(pi, {}, "other/other-model", "keyless/free-model")).toBe(true);
+    expect(modelChangeChangesValuesGiven(pi, {}, null, "gateway/gateway-mini")).toBe(false);
+    expect(modelChangeChangesValuesGiven(pi, { LLM_GATEWAY_KEY: true, OTHER_KEY: true }, null, "other/other-model")).toBe(false);
+    expect(modelChangeChangesValuesGiven({ ...pi, harness: "claude" }, {}, null, "claude-opus-5-5")).toBe(false);
   });
 
   test("a room's settings tell what a pi agent gets of a profile from a host older than the page, which names no key values", () => {

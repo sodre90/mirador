@@ -112,7 +112,7 @@ import { RoomGifPicker } from "./RoomGifPicker.tsx";
 import { ConversationWithSide } from "./SideChat.tsx";
 import type { AppAction, OpenConversation, RoomTimelineWithCanvas } from "./state.ts";
 import { GroupedSuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
-import { ModelChoice, offeredAlready } from "./RoomAgents.tsx";
+import { offeredAlready, RoomAgentModelChoice } from "./RoomAgents.tsx";
 import { nameOf } from "./RoomAgentSetup.tsx";
 import { HeldChangeCard } from "./Sandbox.tsx";
 import { ImageFileChangedCard, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
@@ -2767,13 +2767,7 @@ function AgentChip({
           </div>
           {owns && !agent.brought ? (
             <div className="room-agent-card-actions">
-              <ModelChoice
-                agentName={agent.name}
-                profile={agent.profile}
-                conversation={agent.conversation}
-                chosen={agent.model}
-                onChange={(chosen) => connection.send({ type: "room.set-agent-model", roomId: room.id, profileId: agent.profileId, ...chosen })}
-              />
+              <RoomAgentModelChoice room={room} profileId={agent.profileId} agentName={agent.name} profile={agent.profile} conversation={agent.conversation} />
               {stop && <RoomStopButton control={stop} />}
               <button
                 type="button"
@@ -3020,7 +3014,7 @@ function RoomPeople({
             <>
               <h3>{words.agents}</h3>
               <ul aria-label={words.agents}>
-                {agents.map(({ profileId, name, harness, brought, profile, conversation, answering, background, model }) => (
+                {agents.map(({ profileId, name, harness, brought, profile, conversation, answering, background }) => (
                   <li key={profileId} className="room-people-agent">
                     <div className="room-people-agent-line">
                       <RoomAgentAvatar ownerPersonId={brought?.personId ?? null} harness={harness} />
@@ -3040,13 +3034,7 @@ function RoomPeople({
                     )}
                     {owns && !brought && (
                       <div className="room-people-agent-choices">
-                        <ModelChoice
-                          agentName={name}
-                          profile={profile}
-                          conversation={conversation}
-                          chosen={model}
-                          onChange={(chosen) => connection.send({ type: "room.set-agent-model", roomId: room.id, profileId, ...chosen })}
-                        />
+                        <RoomAgentModelChoice room={room} profileId={profileId} agentName={name} profile={profile} conversation={conversation} />
                       </div>
                     )}
                   </li>

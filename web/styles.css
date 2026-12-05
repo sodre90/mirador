@@ -13997,6 +13997,10 @@ select.room-agent-choice-select:focus-visible {
   flex-basis: 100%;
 }
 
+:is(.room-settings-agent-choices, .room-agent-card-actions, .room-people-agent-choices) > .room-starts-afresh {
+  flex-basis: 100%;
+}
+
 .room-sandbox legend {
   margin-bottom: 4px;
 }

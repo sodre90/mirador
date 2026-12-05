@@ -1,11 +1,13 @@
 import type { SessionConfigOption, SessionConfigSelectOption } from "@agentclientprotocol/sdk/unstable";
 import { useEffect, useState } from "react";
 import { categoryChoices } from "../shared/config-options.ts";
-import type { Conversation, Profile } from "../shared/model.ts";
-import type { RoomAgentModel } from "../shared/rooms.ts";
+import type { Conversation, Profile, ShownProfile } from "../shared/model.ts";
+import { modelChangeChangesValuesGiven } from "../shared/room-agent-setup.ts";
+import type { Room, RoomAgentModel } from "../shared/rooms.ts";
 import { connection } from "./connection.ts";
 import { chosenLabelCutShort, useCutShort } from "./cut-short.tsx";
 import { t } from "./i18n/index.ts";
+import { roomStartsAfreshText, StartsAfreshWarning, useChangeStartingAfresh, workingThere } from "./RoomAgentSetup.tsx";
 import { useSentChoice } from "./sent-choice.ts";
 import { NAME_FIELD_ATTRIBUTES } from "./typing-aids.ts";
 
@@ -95,34 +97,74 @@ function ChoiceSelect({ label, choices, shown, current, onChange }: { label: str
   );
 }
 
+const STARTS_NONE_AFRESH = () => [];
+
 /**
  * The model a room's agent runs on and its effort, shown quietly and changed in place; nothing while its agent offers
  * none. Each pick goes with the other as last picked, so a pick made before the host kept the one before never undoes it.
+ * A model that starts agents afresh waits for the owner to confirm it.
  */
 export function ModelChoice({
   agentName,
   profile,
   conversation,
   chosen,
+  startsAfreshOn = STARTS_NONE_AFRESH,
   onChange,
 }: {
   agentName: string;
   profile: Profile | undefined;
   conversation: Conversation | undefined;
   chosen: RoomAgentModel;
+  startsAfreshOn?: (model: string | null) => string[];
   onChange: (model: RoomAgentModel) => void;
 }) {
   const { models, efforts, takesModelNextSession } = useModelChoices(profile?.id ?? null, conversation);
-  const [model, pickModel] = useSentChoice(chosen.model, (picked) => onChange({ model: picked, effort }));
-  const [effort, pickEffort] = useSentChoice(chosen.effort, (picked) => onChange({ model, effort: picked }));
+  const { shown: model, saved: savedModel, change, pending, confirm, keep } = useChangeStartingAfresh(chosen.model, (picked) => onChange({ model: picked, effort }));
+  const [effort, pickEffort] = useSentChoice(chosen.effort, (picked) => onChange({ model: savedModel, effort: picked }));
   if (!profile || models.length === 0) return null;
   const live = conversation?.configOptions ?? [];
+  const pickModel = (picked: string) => change(picked, startsAfreshOn(picked), false);
   return (
     <>
       <ChoiceSelect label={words.modelOf(agentName)} choices={models} shown={model} current={currentOf(live, "model") ?? profile.model} onChange={pickModel} />
       {efforts.length > 0 && <ChoiceSelect label={words.effortOf(agentName)} choices={efforts} shown={effort} current={currentOf(live, "thought_level") ?? profile.effort} onChange={pickEffort} />}
       {takesModelNextSession && model !== null && <span className="hint room-model-next-session">{words.modelFromNextSession}</span>}
+      {pending && <StartsAfreshWarning text={roomStartsAfreshText(startsAfreshOn(pending.value), false)} onConfirm={confirm} onKeep={keep} />}
     </>
+  );
+}
+
+/**
+ * The model and effort the room's owner picks for one of its own agents. Once it works in the room, a model that gives
+ * it other values of its profile, as another provider's model does a pi agent, starts it afresh.
+ */
+export function RoomAgentModelChoice({
+  room,
+  profileId,
+  agentName,
+  profile,
+  conversation,
+}: {
+  room: Room;
+  profileId: string;
+  agentName: string;
+  profile: ShownProfile | undefined;
+  conversation: Conversation | undefined;
+}) {
+  const agent = room.agents.find((each) => each.profileId === profileId);
+  if (!agent) return null;
+  const startsAfreshOn = (model: string | null) =>
+    profile && workingThere(agent, conversation ? [conversation] : []) && modelChangeChangesValuesGiven(profile, agent.variables, agent.model, model) ? [agentName] : [];
+  return (
+    <ModelChoice
+      agentName={agentName}
+      profile={profile}
+      conversation={conversation}
+      chosen={{ model: agent.model, effort: agent.effort }}
+      startsAfreshOn={startsAfreshOn}
+      onChange={(chosen) => connection.send({ type: "room.set-agent-model", roomId: room.id, profileId, ...chosen })}
+    />
   );
 }
 
