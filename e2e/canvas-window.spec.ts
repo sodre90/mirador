@@ -1,7 +1,7 @@
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { isCanvasWindowRoute } from "../shared/canvas-window.ts";
+import { CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS, isCanvasWindowRoute } from "../shared/canvas-window.ts";
 import { DESKTOP_CANVAS_SYNC_EVENT, DESKTOP_CANVAS_WINDOW_EVENT, type DesktopMenuMessage } from "../shared/desktop-menu.ts";
 import { addWorkspace, callCanvasTool, createProfile, openCanvasMore, primaryModifier, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
@@ -234,6 +234,52 @@ test("a plugin's tab in the canvas window opens a conversation and adds to its c
 
   await canvasWindow.close();
   await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+});
+
+const canvasHiddenInLayoutOf = (page: Page, conversationId: string) =>
+  page.evaluate((id) => JSON.parse(localStorage.getItem("mirador-conversation-layouts") ?? "{}")[id]?.hidden?.canvas === true, conversationId);
+
+test("a reload of the canvas window never docks the canvas, and docking leaves a canvas the conversation hides hidden", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Beta shipped");
+  await page.locator(".chat-header:visible .toggle-canvas").click();
+  await expect(page.locator('[data-pane="canvas"]:visible')).toHaveCount(0);
+  expect(await canvasHiddenInLayoutOf(page, secondConversationId)).toBe(true);
+
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  const opened = page.context().waitForEvent("page");
+  await page.locator(".canvas-panel:visible .canvas-popout").click();
+  const canvasWindow = await opened;
+  await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+
+  await test.step("while the canvas window reloads, the main window never shows the docked canvas", async () => {
+    await page.evaluate(() => {
+      const seen = { dockedCanvas: false };
+      Object.assign(window, { seen });
+      const lookForDockedCanvas = () => {
+        if (document.querySelector('[data-pane="canvas"]')?.checkVisibility()) seen.dockedCanvas = true;
+      };
+      new MutationObserver(lookForDockedCanvas).observe(document.body, { childList: true, subtree: true, attributes: true });
+    });
+    await canvasWindow.reload();
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+    await page.waitForTimeout(CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS + 500);
+    expect(await page.evaluate(() => (window as unknown as { seen: { dockedCanvas: boolean } }).seen.dockedCanvas)).toBe(false);
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+  });
+
+  await test.step("closed while a conversation that hides its canvas shows, the canvas docks hidden there and shown elsewhere", async () => {
+    await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Beta shipped");
+    await canvasWindow.close();
+    await page.waitForTimeout(CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS + 500);
+    expect(await canvasHiddenInLayoutOf(page, secondConversationId)).toBe(true);
+    await expect(page.locator('[data-pane="canvas"]:visible')).toHaveCount(0);
+    await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+    await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  });
 });
 
 /** Stands in for the desktop app's bridge: hands over the nonce and keeps what the page sent it. */

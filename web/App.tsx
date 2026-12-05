@@ -2,7 +2,7 @@ import { OpensIn } from "./opens-in.ts";
 import { useMouseSteps } from "./mouse-steps.ts";
 import { EMPTY_TRAIL, stepped, visited } from "./visit-trail.ts";
 import { Activity, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type Dispatch, type ReactNode } from "react";
-import type { ActiveCanvasTarget, CanvasWindowDropPoint } from "../shared/canvas-window.ts";
+import { CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS, type ActiveCanvasTarget, type CanvasWindowDropPoint } from "../shared/canvas-window.ts";
 import { DESKTOP_SETTINGS_EVENT, SETTINGS_ROUTE } from "../shared/desktop-menu.ts";
 import { inviteInRoute, isHidden, machinesSeen } from "../shared/machines.ts";
 import { harnessRewinds, workingCopyIdOf, worksForARoom, type Conversation, type Machine, type ShowItem, type Workspace, type WorkspaceGroup } from "../shared/model.ts";
@@ -621,31 +621,34 @@ export function App() {
     closeCanvasWindow(true);
     latestShowDockedCanvas.current();
   }, []);
+  /** The canvas docks where each conversation's layout has it, which stays as the user left it. */
+  const dockAsCanvasWindowLeft = useCallback(() => {
+    clearOpenedBrowserPopup();
+    setCanvasPoppedOut(false);
+  }, []);
   useEffect(() => {
     if (!inDesktopApp()) return;
     setCanvasPoppedOut(isDesktopCanvasWindowOpen());
     return onDesktopCanvasWindowState((isOpen) => {
       setCanvasPoppedOut(isOpen);
       if (isOpen) sendCanvasSync({ kind: "active", target: latestActiveCanvasTarget.current });
-      else latestShowDockedCanvas.current();
     });
   }, []);
   useEffect(() => {
+    let dockUnlessBackSoon: number | undefined;
     const unsubscribe = onCanvasSync((message) => {
       switch (message.kind) {
         case "hello":
+          window.clearTimeout(dockUnlessBackSoon);
           setCanvasPoppedOut(true);
           sendCanvasSync({ kind: "active", target: latestActiveCanvasTarget.current });
           break;
         case "bye":
-          clearOpenedBrowserPopup();
-          setCanvasPoppedOut(false);
-          latestShowDockedCanvas.current();
+          window.clearTimeout(dockUnlessBackSoon);
+          dockUnlessBackSoon = window.setTimeout(dockAsCanvasWindowLeft, CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS);
           break;
         case "dock":
-          clearOpenedBrowserPopup();
-          setCanvasPoppedOut(false);
-          latestShowDockedCanvas.current();
+          dockAsCanvasWindowLeft();
           break;
         case "open-room-message":
           latestShowMessageInRoom.current(message.roomId, message.messageId);
@@ -670,7 +673,10 @@ export function App() {
       }
     });
     if (!inDesktopApp()) sendCanvasSync({ kind: "ping" });
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      window.clearTimeout(dockUnlessBackSoon);
+    };
   }, [dispatch]);
   useEffect(() => {
     if (!canvasPoppedOut) return;
@@ -679,11 +685,7 @@ export function App() {
   useEffect(() => {
     if (!canvasPoppedOut || inDesktopApp()) return;
     const timer = window.setInterval(() => {
-      if (isOpenedBrowserPopupClosed()) {
-        clearOpenedBrowserPopup();
-        setCanvasPoppedOut(false);
-        latestShowDockedCanvas.current();
-      }
+      if (isOpenedBrowserPopupClosed()) dockAsCanvasWindowLeft();
     }, 500);
     return () => window.clearInterval(timer);
   }, [canvasPoppedOut]);

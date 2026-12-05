@@ -19,6 +19,9 @@ export function canvasWindowOwnerIn(hash: string): string | null {
 
 export const isCanvasWindowRoute = (hash: string) => hash === CANVAS_WINDOW_ROUTE || canvasWindowOwnerIn(hash) !== null;
 
+/** How long the main window waits, after its canvas window said bye, for a hello from the page that reloaded there before it docks the canvas. */
+export const CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS = 2_000;
+
 /** Browser popups find the existing canvas window by this name instead of opening a second one. */
 export const CANVAS_WINDOW_NAME = "mirador-canvas";
 
