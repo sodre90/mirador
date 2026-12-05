@@ -20,17 +20,23 @@ const CANVAS_WINDOW_HEIGHT = 820;
 const CANVAS_WINDOW_FEATURES = `popup,width=${CANVAS_WINDOW_WIDTH},height=${CANVAS_WINDOW_HEIGHT}`;
 const CHANNEL_NAME = "mirador-canvas-window";
 const TAB_ID_KEY = "mirador-tab-id";
-const idOfThisLoad = crypto.randomUUID();
 const ownerOfThisCanvasWindow = canvasWindowOwnerIn(location.hash);
+let tabId: string | null = null;
+
+/** crypto.randomUUID is only there in a secure context, which a phone's plain http isn't. */
+const newTabId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join("");
 
 /** The tab's own id, kept through its reloads so that the canvas window it opened stays its own. */
 function thisTabId(): string {
+  if (tabId) return tabId;
   try {
-    const kept = sessionStorage.getItem(TAB_ID_KEY);
-    if (kept) return kept;
-    sessionStorage.setItem(TAB_ID_KEY, idOfThisLoad);
+    tabId = sessionStorage.getItem(TAB_ID_KEY);
   } catch {}
-  return idOfThisLoad;
+  tabId ??= newTabId();
+  try {
+    sessionStorage.setItem(TAB_ID_KEY, tabId);
+  } catch {}
+  return tabId;
 }
 
 /** In a browser's canvas window, the tab that opened it; in a tab, the tab itself. */

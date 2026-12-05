@@ -450,6 +450,16 @@ test("dragging the canvas grip outside the window shows a tear-off cue and pops 
   });
 });
 
+test("a page that isn't a secure context, as over a phone's plain http, still loads, and so does a canvas window there", async ({ page }) => {
+  await page.context().addInitScript(() => Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined }));
+  await signIn(page, host);
+  const canvasWindow = await page.context().newPage();
+  await canvasWindow.goto(`${host.origin}/#/canvas`);
+  await expect(canvasWindow.locator(".canvas-window .empty-state")).toHaveText("Select a conversation in Mirador to see its canvas here.");
+  await expect(page.getByText("No conversation selected")).toBeVisible();
+  await canvasWindow.close();
+});
+
 test("a canvas kept hidden doesn't draw again while another conversation streams", async ({ page }) => {
   await signIn(page, host);
   await page.goto(`${host.origin}/#/c/${firstConversationId}`);
