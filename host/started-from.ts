@@ -2,7 +2,7 @@ import { HostProblemError } from "../shared/host-problems.ts";
 import type { CanvasItem, Conversation, StoredEvent } from "../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { nameSaysSomething, sharedConversationStandIn, type ShareBecameRoom, type ShareVisibility } from "../shared/shares.ts";
-import { pageHistoryBefore, type HistoryPages } from "./low-data.ts";
+import { pageHistoryBefore, readersPageBefore, type HistoryPages } from "./low-data.ts";
 import { conversationSeen } from "./person-view.ts";
 import { canvasItemWithAssetsAt, frozenEventsSeen, scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventsSeen, type CanvasAssetsMoved, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
@@ -47,11 +47,12 @@ export function startedFromPart(
   const conversation = store.findConversation(startedFrom.conversationId);
   if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
   const afterTheRoomBegan = startedFrom.throughSeq + 1;
-  const before = Math.min(beforeSeq ?? afterTheRoomBegan, afterTheRoomBegan);
-  const { events, hasEarlier } = pageHistoryBefore(store, conversation.id, before);
+  const reachesWhereTheRoomBegan = beforeSeq === undefined || beforeSeq >= afterTheRoomBegan;
+  const { events, hasEarlier } = reachesWhereTheRoomBegan ? pageHistoryBefore(store, conversation.id, afterTheRoomBegan) : readersPageBefore(store, conversation.id, beforeSeq);
   const scrubbing = scrubbingOf(conversation);
-  const seen =
-    before === afterTheRoomBegan ? frozenEventsSeen(events, startedFrom.visibility, scrubbing) : sharedEventsSeen(events, startedFrom.visibility, scrubbing);
+  const seen = reachesWhereTheRoomBegan
+    ? frozenEventsSeen(events, startedFrom.visibility, scrubbing)
+    : sharedEventsSeen(events, startedFrom.visibility, scrubbing);
   if (beforeSeq !== undefined) return { type: "room.started-from.earlier", requestId, roomId, beforeSeq, events: seen, hasEarlier };
   const frozen: Conversation = {
     ...conversationSeen(conversation, sharedConversationStandIn(roomId)),

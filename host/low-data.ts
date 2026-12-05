@@ -186,6 +186,14 @@ export function pageHistoryBefore(source: HistoryPages, conversationId: string, 
   return { conversationId, events, hasEarlier: source.hasEventsBefore(conversationId, fromSeq) };
 }
 
+/**
+ * The part before `beforeSeq` for a person other than the owner, who may ask before any event: it ends where the turn
+ * that holds that event starts, so no message is split between parts and a secret written across its chunks is masked
+ * whole. Every part the host gives starts where a turn does, so paging back leaves nothing out.
+ */
+export const readersPageBefore = (source: HistoryPages, conversationId: string, beforeSeq: number) =>
+  pageHistoryBefore(source, conversationId, source.turnStartOf(conversationId, beforeSeq));
+
 /** What `lowDataHistoryMessage` reads from the store, kept narrow so unit tests can pass a real store cleanly. */
 export interface LowDataEventSource {
   latestTurns(conversationId: string, turns: number): { fromSeq: number; hasEarlier: boolean };

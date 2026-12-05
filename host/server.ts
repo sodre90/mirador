@@ -118,7 +118,7 @@ import { MAX_ROOM_GIF_BYTES, type RoomGifService } from "./room-gifs.ts";
 import { isRoomGifId, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import type { RoomEmojiStore } from "./room-emojis.ts";
 import { isRoomEmojiId, isRoomEmojiName, MAX_ROOM_CUSTOM_EMOJIS, MAX_ROOM_EMOJI_BYTES, type RoomCustomEmoji } from "../shared/room-emojis.ts";
-import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageHistoryBefore, wholeToolOutput } from "./low-data.ts";
+import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageHistoryBefore, readersPageBefore, wholeToolOutput } from "./low-data.ts";
 import { localImage } from "./local-images.ts";
 import { FileGrants, grantedFileResponse } from "./shown-files.ts";
 import { completeDirectories, createsDirectory, directoryToAdd, onSameFolder } from "./paths.ts";
@@ -2497,7 +2497,10 @@ export function startServer(services: HostServices) {
         return;
       case "conversation.load-earlier": {
         const { conversationId, beforeSeq, turns, reaching } = message;
-        if (turns === undefined) return reply({ type: "conversation.earlier", requestId: message.requestId, beforeSeq, ...pageHistoryBefore(store, conversationId, beforeSeq, reaching) });
+        if (turns === undefined) {
+          const page = socket.data.isOwner ? pageHistoryBefore(store, conversationId, beforeSeq, reaching) : readersPageBefore(store, conversationId, beforeSeq);
+          return reply({ type: "conversation.earlier", requestId: message.requestId, beforeSeq, ...page });
+        }
         const { fromSeq, hasEarlier } = store.turnsBefore(conversationId, beforeSeq, turns);
         const events = lowDataEvents(conversationId, withChunksCoalesced(store.listEventsBetween(conversationId, fromSeq, beforeSeq)));
         return reply({ type: "conversation.earlier", requestId: message.requestId, conversationId, beforeSeq, events, hasEarlier });

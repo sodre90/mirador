@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub, socketData } from "../host/hub.ts";
+import { readersPageBefore } from "../host/low-data.ts";
 import { admittedFromPerson, type PersonInRooms } from "../host/person-admission.ts";
 import { conversationBehindStandIn, personView } from "../host/person-view.ts";
 import { RoomService, type RoomSessions } from "../host/rooms.ts";
@@ -62,6 +63,18 @@ const step = (seq: number) => stored(seq, acp({ sessionUpdate: "tool_call", tool
 const turnEnd = (seq: number) => stored(seq, { type: "turn-end", stopReason: "end_turn" } as ConversationEvent);
 /** A reply whose secret the agent split around a step that readers of its replies alone don't see. */
 const secretSplitAroundAStep = [reply(1, `The key is ${SECRET.slice(0, 10)}`), step(2), reply(3, `${SECRET.slice(10)} now.\n`), turnEnd(4)];
+const userMessage = (seq: number, text: string) => stored(seq, { type: "user-message", text } as ConversationEvent);
+/** A turn whose reply holds a secret the agent split between two chunks, and a turn after it. */
+const secretSplitBetweenChunks = [
+  userMessage(1, "Go on."),
+  reply(2, `The key is ${SECRET.slice(0, 10)}`),
+  reply(3, `${SECRET.slice(10)} now.\n`),
+  turnEnd(4),
+  userMessage(5, "And then?"),
+  reply(6, "Done.\n"),
+  turnEnd(7),
+];
+const storedIn = (store: Store, events: StoredEvent[]) => events.forEach(({ event }) => store.appendEvent(conversation.id, event));
 const textsOfEvents = (events: StoredEvent[]) => events.map(({ seq, event }) => [seq, event.type === "acp" && "content" in event.update ? (event.update.content as { text?: string }).text : event.type]);
 const eventsIn = (messages: ServerMessage[]) => messages.flatMap((message) => ("events" in message ? message.events : []));
 
@@ -94,6 +107,14 @@ function aShare({ visibility = "steps", expiresAt = null }: { visibility?: Share
   const stranger = socketData("page", { deviceId: "d2", personId: "stranger", isOwner: false });
   return { store, view, reader, stranger, room: store.findRoom(SHARE)! };
 }
+
+/** What the host knows a person by when it admits what they send, as the server builds it. */
+const personIn = (store: Store, personId: string): PersonInRooms => ({
+  roleIn: (roomId) => store.findRoom(roomId)?.people.find((person) => person.personId === personId)?.role ?? null,
+  conversationBehind: (standIn) => conversationBehindStandIn(store, personId, standIn),
+  roomOfCanvasItem: (itemId) => store.pageShareOf(itemId)?.id ?? null,
+  readsOnlyIn: (roomId) => isShareRoom(store.findRoom(roomId)),
+});
 
 const history = (events: StoredEvent[], canvas: CanvasItem[] = []): ServerMessage => ({ type: "conversation.history", conversationId: conversation.id, events, canvas });
 const live = (event: StoredEvent): ServerMessage => ({ type: "conversation.event", conversationId: conversation.id, event });
@@ -172,6 +193,19 @@ describe("the readers of a shared conversation", () => {
         [4, "turn-end"],
       ]);
     });
+  });
+
+  test("get no part of a message in a page back asked to end inside it, so a secret split between its chunks stays masked", () => {
+    const { store, view, reader } = aShare({ visibility: "replies" });
+    storedIn(store, secretSplitBetweenChunks);
+    const pageBefore = (beforeSeq: number) => {
+      const admitted = admittedFromPerson({ type: "conversation.load-earlier", requestId: "r1", conversationId: STAND_IN, beforeSeq }, personIn(store, "reader"));
+      if (admitted?.type !== "conversation.load-earlier") throw new Error("not admitted");
+      return view({ type: "conversation.earlier", requestId: "r1", beforeSeq, ...readersPageBefore(store, admitted.conversationId, admitted.beforeSeq) }, reader);
+    };
+    expect(textsIn(pageBefore(3))).not.toContain(SECRET.slice(0, 10));
+    expect(eventsIn(pageBefore(3))).toEqual([]);
+    expect(textsOfEvents(eventsIn(pageBefore(5))).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n", "turn-end"]);
   });
 
   test("see from then on only what the share shows after the owner narrows it", () => {
@@ -347,15 +381,25 @@ describe("sharing a conversation", () => {
 
   test("read a secret split around a step they didn't see masked whole in the conversation a room began as, its newest part and a part back", () => {
     const { store } = aShare({ visibility: "replies" });
-    const events = [{ type: "user-message", text: "Go on." } as ConversationEvent, ...secretSplitAroundAStep.map(({ event }) => event)];
-    events.forEach((event) => store.appendEvent(conversation.id, event));
-    const startedFrom = shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing());
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, startedFrom);
+    const nextTurn = [userMessage(6, "And then?"), reply(7, "Done.\n"), turnEnd(8)];
+    storedIn(store, [userMessage(1, "Go on."), ...secretSplitAroundAStep, ...nextTurn]);
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing()));
     const asked = (beforeSeq?: number) => startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE, ...(beforeSeq !== undefined && { beforeSeq }) });
     const newest = asked();
-    const aPartBack = asked(startedFrom.throughSeq);
+    const aPartBack = asked(nextTurn[0]!.seq);
     [newest, aPartBack].forEach((answer) => expect(textsIn([answer])).not.toContain(SECRET.slice(10)));
-    expect(textsOfEvents(eventsIn([aPartBack])).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n"]);
+    expect(textsOfEvents(eventsIn([aPartBack])).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n", "turn-end"]);
+  });
+
+  test("ends a part back through the conversation a room began as where a turn starts, so a secret split between a message's chunks stays masked", () => {
+    const { store } = aShare({ visibility: "replies" });
+    storedIn(store, secretSplitBetweenChunks);
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing()));
+    const aPartBefore = (beforeSeq: number) =>
+      startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE, beforeSeq });
+    expect(textsIn([aPartBefore(3)])).not.toContain(SECRET.slice(0, 10));
+    expect(eventsIn([aPartBefore(3)])).toEqual([]);
+    expect(textsOfEvents(eventsIn([aPartBefore(5)])).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n", "turn-end"]);
   });
 
   test("keeps in the conversation a room began as the message the agent wrote before steps still running then, scrubbed whole", () => {
@@ -502,14 +546,6 @@ describe("the readers of a shared canvas page", () => {
   const sessions = {} as RoomSessions;
   const notifications = { notify: () => {}, roomTaskHeld: () => {} };
   const roomsOn = (store: Store) => new RoomService(store, new Hub(), sessions, notifications, mkdtempSync(join(tmpdir(), "page-share-")));
-
-  /** What the host knows a person by when it admits what they send, as the server builds it. */
-  const personIn = (store: Store, personId: string): PersonInRooms => ({
-    roleIn: (roomId) => store.findRoom(roomId)?.people.find((person) => person.personId === personId)?.role ?? null,
-    conversationBehind: (standIn) => conversationBehindStandIn(store, personId, standIn),
-    roomOfCanvasItem: (itemId) => store.pageShareOf(itemId)?.id ?? null,
-    readsOnlyIn: (roomId) => isShareRoom(store.findRoom(roomId)),
-  });
 
   function aPageShare({ expiresAt = null }: { expiresAt?: number | null } = {}) {
     const store = new Store(":memory:");

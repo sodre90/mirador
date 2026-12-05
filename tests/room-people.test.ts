@@ -869,6 +869,15 @@ describe("a person other than the owner", () => {
     await miaPage.waitFor(isType("tool-raw-output.got", ({ requestId }) => requestId === "raw"), miaMark);
     miaPage.send({ type: "conversation.load-earlier", requestId: "earlier", conversationId: standIn, beforeSeq: history.events[0]!.seq });
     expect((await miaPage.waitFor(isType("conversation.earlier", ({ requestId }) => requestId === "earlier"), miaMark)).conversationId).toBe(standIn);
+    const toolCallSeq = history.events.find(({ event }) => event.type === "acp" && event.update.sessionUpdate === "tool_call" && event.update.toolCallId === toolCall)!.seq;
+    const turnStart = history.events.findLast(({ seq, event }) => event.type === "user-message" && seq <= toolCallSeq)!.seq;
+    miaPage.send({ type: "conversation.load-earlier", requestId: "inside-a-turn", conversationId: standIn, beforeSeq: toolCallSeq });
+    const miasInsideATurn = await miaPage.waitFor(isType("conversation.earlier", ({ requestId }) => requestId === "inside-a-turn"), miaMark);
+    expect(miasInsideATurn.events.filter(({ seq }) => seq >= turnStart)).toEqual([]);
+    const ownersInsideATurnMark = owner.mark;
+    owner.send({ type: "conversation.load-earlier", requestId: "owners-inside-a-turn", conversationId: agentConversationId, beforeSeq: toolCallSeq });
+    const ownersInsideATurn = await owner.waitFor(isType("conversation.earlier", ({ requestId }) => requestId === "owners-inside-a-turn"), ownersInsideATurnMark);
+    expect(ownersInsideATurn.events.some(({ seq }) => seq === turnStart)).toBe(true);
 
     miaMark = miaPage.mark;
     await ownerWritesIn(roomA, "@Builder TOKENS 1200 300 0.05 SAY Spent where Mia reads", [profile.id]);
