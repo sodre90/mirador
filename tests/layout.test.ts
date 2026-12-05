@@ -128,9 +128,14 @@ test("under the conversation, a side chat starts at half the height and leaves e
 });
 
 test("the message box may be as tall as leaves its whole message area 70% of the pane, and no less than nothing in a pane too low for its bar and buttons", () => {
-  expect(tallestMessageBoxIn(1000, 160, 60)).toBe(600);
-  expect(tallestMessageBoxIn(420, 400, 290)).toBe(184);
-  expect(tallestMessageBoxIn(100, 200, 60)).toBe(0);
+  expect(tallestMessageBoxIn({ pane: 1000, beside: 0, area: 160, box: 60 })).toBe(600);
+  expect(tallestMessageBoxIn({ pane: 420, beside: 0, area: 400, box: 290 })).toBe(184);
+  expect(tallestMessageBoxIn({ pane: 100, beside: 0, area: 200, box: 60 })).toBe(0);
+});
+
+test("the message box leaves the pane room for what can't shrink beside its message area, as a room's header wrapped onto three lines, where that needs more than 30% of it", () => {
+  expect(tallestMessageBoxIn({ pane: 493, beside: 150, area: 345, box: 291 })).toBe(289);
+  expect(tallestMessageBoxIn({ pane: 1000, beside: 150, area: 160, box: 60 })).toBe(600);
 });
 
 test("a brought agent's work drawer starts at 440 pixels, keeps a dragged width within 300 pixels and an 80-pixel margin, and recovers when the room grows", () => {

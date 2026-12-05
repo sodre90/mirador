@@ -39,7 +39,21 @@ export const useComposerHeight = () => useSyncExternalStore(subscribe, () => cur
 export function tallestMessageBoxOf(box: HTMLElement) {
   const area = box.closest<HTMLElement>(".composer-area");
   const pane = area?.parentElement;
-  return area && pane ? tallestMessageBoxIn(pane.clientHeight, area.offsetHeight, box.offsetHeight) : Infinity;
+  return area && pane ? tallestMessageBoxIn({ pane: pane.clientHeight, beside: leastHeightBeside(area, pane), area: area.offsetHeight, box: box.offsetHeight }) : Infinity;
+}
+
+const scrolls = (style: CSSStyleDeclaration) => style.overflowY === "auto" || style.overflowY === "scroll";
+
+const verticalPaddingAndBorder = (style: CSSStyleDeclaration) =>
+  [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth].reduce((sum, value) => sum + (parseFloat(value) || 0), 0);
+
+/** What the rest of the pane takes at least: a timeline that scrolls shrinks to its padding, anything else, as a header, keeps its height. */
+function leastHeightBeside(area: HTMLElement, pane: HTMLElement) {
+  return [...pane.children]
+    .filter((child): child is HTMLElement => child !== area && child instanceof HTMLElement)
+    .map((child) => ({ child, style: getComputedStyle(child) }))
+    .filter(({ style }) => style.position !== "absolute" && style.position !== "fixed")
+    .reduce((sum, { child, style }) => sum + (scrolls(style) ? verticalPaddingAndBorder(style) : child.offsetHeight), 0);
 }
 
 /** The dragged height as this box takes it: lower where its pane is too low for it, as under a side chat stacked beneath. */
@@ -54,7 +68,7 @@ export function useComposerHeightIn(area: RefObject<HTMLElement | null>, box: Re
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
-    observer.observe(observed);
+    [...pane.children].forEach((child) => observer.observe(child));
     return () => observer.disconnect();
   }, [dragged, area, box]);
   return dragged === null ? null : Math.min(dragged, tallest);
