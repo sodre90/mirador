@@ -2,6 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { StoredEvent } from "../shared/model.ts";
 import { promptHistory, steppedTo, type HistoryStep, type PromptHistoryEntry } from "../shared/prompt-history.ts";
 import { connection } from "./connection.ts";
+import type { FormattedBoxExtras } from "./FormattedBox.tsx";
 import { restoredDraft, type Attachment } from "./pasted-images.ts";
 
 export interface BoxContent {
@@ -41,10 +42,20 @@ function stepFor(event: KeyboardEvent<HTMLTextAreaElement>): HistoryStep | null 
   return null;
 }
 
+type Box = HTMLTextAreaElement & Partial<FormattedBoxExtras>;
+
+/** The formatted box's caret stands after the opening markers of what starts it, past offset 0. */
+const caretAtStart = (box: Box) => box.caretAtStart?.() ?? (box.selectionStart === 0 && box.selectionEnd === 0);
+
+/** The formatted box's caret stands before the closing markers of what ends it, short of its markdown's length. */
+const caretAtEnd = (box: Box) => box.caretAtEnd?.() ?? (box.selectionStart === box.value.length && box.selectionEnd === box.value.length);
+
 /**
  * ↑ brings back the messages typed before, newest first, as in Claude Code; ↓ goes forward again and, past the newest,
  * back to what was being written. ↑ starts from the very start of the box only, so in a longer message it first moves
- * the caret as usual. Editing the entry shown makes it the message being written.
+ * the caret as usual. An entry brought back has the caret at its end, where ↑/↓ go on stepping; once the caret moves
+ * away, they move it within the entry until it reaches the start (↑) or the end again. Editing the entry shown makes it
+ * the message being written.
  */
 export function usePromptHistory({
   conversationId,
@@ -64,15 +75,19 @@ export function usePromptHistory({
   const [recalled, setRecalled] = useState<Recalled | null>(null);
   const shown = recalled?.conversationId === conversationId && recalled.shownText === inTheBox.text ? recalled : null;
 
-  /** Handles ↑/↓ when they step through the history; returns whether they did. */
+  /** Handles ↑/↓ when they step through the history. */
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const step = stepFor(event);
-    const { selectionStart, selectionEnd } = event.currentTarget;
-    const caretAtStart = selectionStart === 0 && selectionEnd === 0;
-    if (!step || !(shown || (step === "older" && caretAtStart))) return false;
+    if (!step) return;
+    const browsing = shown !== null && caretAtEnd(event.currentTarget);
+    if (!browsing && !(step === "older" && caretAtStart(event.currentTarget))) return;
     const history = promptHistory(events, typed.prompts, typed.ownEarlier);
     const target = steppedTo(history, shown?.entryText ?? null, step);
-    if (target === null) return false;
+    if (target === null) {
+      // At the oldest entry ↑ keeps the caret at its end, so that ↓ steps forward at once.
+      if (browsing) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     const draft = shown?.draft ?? inTheBox;
     if (target === "draft") {
@@ -84,7 +99,6 @@ export function usePromptHistory({
       put(content, entry);
       setRecalled({ conversationId, entryText: entry.text, shownText: content.text, draft });
     }
-    return true;
   };
   return { onKeyDown, showing: shown !== null };
 }

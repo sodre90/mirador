@@ -228,6 +228,16 @@ function pointAt(written: WrittenBox, offset: number): { key: NodeKey; offset: n
   return nearestLine ? { key: nearestLine.key, offset: nearestLine.child, type: "element" } : { key: $getRoot().getKey(), offset: 0, type: "element" };
 }
 
+/** The markdown offset of the box's start, where the caret stands there: after any opening markers. */
+export function $startOffset(written: WrittenBox): number {
+  return offsetOf(written, pointAt(written, 0));
+}
+
+/** The markdown offset of the box's end, where the caret stands there: before any closing markers. */
+export function $endOffset(written: WrittenBox): number {
+  return offsetOf(written, pointAt(written, written.markdown.length));
+}
+
 /** The markdown offset of a point in the box. */
 export function offsetOf(written: WrittenBox, point: { key: NodeKey; offset: number; type: "text" | "element" }): number {
   if (point.type === "text") {
