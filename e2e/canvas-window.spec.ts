@@ -280,6 +280,21 @@ test("a reload of the canvas window never docks the canvas, and docking leaves a
     await page.goto(`${host.origin}/#/c/${firstConversationId}`);
     await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
   });
+
+  await test.step("moved back from the main window's palette while that conversation shows, the canvas docks hidden there too", async () => {
+    const reopened = page.context().waitForEvent("page");
+    await page.locator(".canvas-panel:visible .canvas-popout").click();
+    const secondWindow = await reopened;
+    await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+    await expect(windowShowView(secondWindow).locator("#page")).toHaveText("Beta shipped");
+    const closed = secondWindow.waitForEvent("close");
+    await chooseInPalette(page, "Move canvas back to main window");
+    await closed;
+    expect(await canvasHiddenInLayoutOf(page, secondConversationId)).toBe(true);
+    await expect(page.locator('[data-pane="canvas"]:visible')).toHaveCount(0);
+    await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+    await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  });
 });
 
 /** Stands in for the desktop app's bridge: hands over the nonce and keeps what the page sent it. */

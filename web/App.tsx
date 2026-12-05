@@ -605,9 +605,6 @@ export function App() {
     changeLayout((current) => (current.fullscreen === "canvas" ? { ...current, fullscreen: null } : current));
     setRoomMessageToShow({ roomId, messageId });
   };
-  const showDockedCanvas = () => setHidden("canvas", () => false);
-  const latestShowDockedCanvas = useRef(showDockedCanvas);
-  latestShowDockedCanvas.current = showDockedCanvas;
   const latestShowVoteInRoom = useRef(showVoteInRoom);
   latestShowVoteInRoom.current = showVoteInRoom;
   const latestShowMessageInRoom = useRef(showMessageInRoom);
@@ -617,12 +614,11 @@ export function App() {
     if (openCanvasWindow(at) && !inDesktopApp()) setCanvasPoppedOut(true);
   }, []);
   const popOutCanvasWithoutDrop = useCallback(() => popOutCanvas(), [popOutCanvas]);
+  /** Docking puts the canvas where each conversation's layout has it, which stays as the user left it. */
   const dockCanvas = useCallback(() => {
     setCanvasPoppedOut(false);
     closeCanvasWindow(true);
-    latestShowDockedCanvas.current();
   }, []);
-  /** The canvas docks where each conversation's layout has it, which stays as the user left it. */
   const dockAsCanvasWindowLeft = useCallback(() => {
     clearOpenedBrowserPopup();
     setCanvasPoppedOut(false);
