@@ -218,6 +218,14 @@ function streamedText({ event }: StoredEvent): { update: ChunkUpdate; text: stri
   return update.content.type === "text" ? { update, text: update.content.text } : null;
 }
 
+/** Which message a chunk is of, and whose, as the timeline tells them apart; not how many chunks the history joined into it. */
+function messageOf({ sessionUpdate, messageId, _meta }: ChunkUpdate) {
+  const { [COALESCED_KEY]: _, ...writtenBy } = _meta ?? {};
+  return JSON.stringify([sessionUpdate, messageId ?? null, writtenBy]);
+}
+
+const sameMessage = (one: ChunkUpdate, other: ChunkUpdate) => messageOf(one) === messageOf(other);
+
 /** Past this much text without a line break, what is held is let out up to its last space, as a secret holds none. */
 const MOST_HELD = 2_000;
 
@@ -266,14 +274,17 @@ export class SharedStream {
     return (writing ? events.slice(0, -1) : events).flatMap((stored) => this.seen(stored) ?? []);
   }
 
-  /** What the reader gets of an event as it comes: none, or what it lets out of a message, and the event after it. */
+  /**
+   * What the reader gets of an event as it comes: none, or what it lets out of a message, and the event after it. An
+   * event the reader doesn't see leaves the message being written held, as their page reads on in it.
+   */
   next(stored: StoredEvent): StoredEvent[] {
     const streamed = this.streamedSeen(stored);
     if (!streamed) {
       const seen = this.seen(stored);
-      return [...this.letOutAll(), ...(seen ? [seen] : [])];
+      return seen ? [...this.letOutAll(), seen] : [];
     }
-    const before = this.held?.update.sessionUpdate === streamed.update.sessionUpdate ? this.held : null;
+    const before = this.held && sameMessage(this.held.update, streamed.update) ? this.held : null;
     const leftBehind = before ? [] : this.letOutAll();
     const text = (before?.text ?? "") + streamed.text;
     const cut = letOutTo(text);

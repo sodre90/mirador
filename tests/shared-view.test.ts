@@ -278,6 +278,51 @@ describe("a shared conversation streaming to a reader", () => {
     expect(reader.next(chunk(1, "secret plan\n", "agent_thought_chunk"))).toEqual([]);
     expect(textsOf(reader.next(chunk(2, "hello\n")))).toEqual([[2, "hello\n"]]);
   });
+
+  test("holds a message's unfinished line across what the reader doesn't see, and masks a secret split around it", () => {
+    const reader = stream("replies");
+    const unseenStep = { seq: 2, at: 2, event: acp({ sessionUpdate: "tool_call_update", toolCallId: TOOL_CALL_ID, status: "completed" }) };
+    const hiddenThought = chunk(3, "hmm", "agent_thought_chunk");
+    const got = [chunk(1, "key sk-live-0123456789abcdef"), unseenStep, hiddenThought, chunk(4, "ABCDEF0123456789 done\n")].flatMap((event) => reader.next(event));
+    expect(textsOf(got)).toEqual([[1, "key ••• done\n"]]);
+  });
+
+  const chunkOf = (seq: number, text: string, from: { messageId?: string; parentToolUseId?: string }) => ({
+    seq,
+    at: seq,
+    event: acp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text }, messageId: from.messageId, ...(from.parentToolUseId && { _meta: { claudeCode: { parentToolUseId: from.parentToolUseId } } }) }),
+  });
+  const messagesOf = (events: { seq: number; event: ConversationEvent }[]) =>
+    events.map(({ seq, event }) => {
+      if (event.type !== "acp" || event.update.sessionUpdate !== "agent_message_chunk") return [seq, event.type];
+      const { messageId, _meta } = event.update;
+      return [seq, textOf(event), messageId ?? null, (_meta?.claudeCode as { parentToolUseId?: string } | undefined)?.parentToolUseId ?? null];
+    });
+
+  test("joins the words of one message only, each going out under its own message", () => {
+    const reader = stream();
+    const got = [chunkOf(1, "first", { messageId: "m1" }), chunkOf(2, " second\n", { messageId: "m2" })].flatMap((event) => reader.next(event));
+    expect(messagesOf(got)).toEqual([
+      [1, "first", "m1", null],
+      [2, " second\n", "m2", null],
+    ]);
+  });
+
+  test("keeps a subagent's words apart from those of the agent that started it", () => {
+    const reader = stream();
+    const got = [chunkOf(1, "main says", {}), chunkOf(2, " sub says\n", { parentToolUseId: "toolu_task" })].flatMap((event) => reader.next(event));
+    expect(messagesOf(got)).toEqual([
+      [1, "main says", null, null],
+      [2, " sub says\n", null, "toolu_task"],
+    ]);
+  });
+
+  test("joins the message the history ended on, its chunks joined, with its next words as they stream", () => {
+    const reader = stream();
+    const joined = { ...chunkOf(5, "my API_K", { messageId: "m1" }), event: acp({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "my API_K" }, _meta: { [COALESCED_KEY]: { chunks: 3, firstSeq: 3, firstAt: 3 } } }) };
+    expect(reader.history([joined])).toEqual([]);
+    expect(messagesOf(reader.next(chunkOf(6, "EY=sk-live-123 ok\n", { messageId: "m1" })))).toEqual([[5, "my API_KEY=••• ok\n", "m1", null]]);
+  });
 });
 
 test("a shared page's libraries at any of the owner's canvas origins load from the reader's, in the page and in every answer's HTML", () => {
