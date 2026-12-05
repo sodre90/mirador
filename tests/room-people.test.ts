@@ -16,6 +16,7 @@ import { PERSON_MESSAGE_TYPES } from "../shared/person-messages.ts";
 import { OUT_OF_ROOMS_CLOSE_CODE, TOKEN_COOKIE, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
 import { inviteIn, machineAddress } from "../shared/machines.ts";
 import { ALL_OF_CLAUDE_SETUP, type ClaudeSetup } from "../shared/room-agent-setup.ts";
+import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { type Room, type RoomInviteLetsIn, type RoomInviteSeats, type RoomRole, type RoomThread } from "../shared/rooms.ts";
 import { fakeProgram } from "./fake-program.ts";
 
@@ -1219,6 +1220,31 @@ describe("a person other than the owner", () => {
       const endMark = miaPage.mark;
       owner.send({ type: "room.delete", roomId: shareRoomId });
       await miaPage.waitFor(isType("room.deleted", ({ roomId }) => roomId === shareRoomId), endMark);
+    }
+  }, 30_000);
+
+  test("keeps the share's browser link and open link as they were when turning the share into a room is refused", async () => {
+    const shareMark = owner.mark;
+    const requestId = crypto.randomUUID();
+    owner.send({ type: "conversation.share", requestId, conversationId: ownersConversationId, name: "Shared plan", untitled: "Shared conversation", visibility: "replies", lasting: null });
+    const { roomId: shareRoomId } = await owner.waitFor(isType("conversation.shared", (message) => message.requestId === requestId), shareMark);
+    const linkOf = async (asked: Extract<ClientMessage, { type: "share.browser-link" | "share.set-browser-access" }>) => {
+      const mark = owner.mark;
+      owner.send(asked);
+      const { requestId: _, ...link } = await owner.waitFor(isType("share.browser-link", (message) => message.requestId === asked.requestId), mark);
+      return link;
+    };
+    try {
+      const opened = await linkOf({ type: "share.set-browser-access", requestId: "open-link", roomId: shareRoomId, openLink: true });
+      expect([opened.openLink, opened.link]).toEqual([true, expect.stringContaining("&s=")]);
+      const refusedMark = owner.mark;
+      owner.send({ type: "room.convert-share", roomId: shareRoomId, profileIds: [], models: {}, permissions: DEFAULT_PERMISSION_PRESET, roles: { "reader-who-left": "member" } });
+      await owner.waitForError("room-person-unknown", refusedMark);
+      expect(await linkOf({ type: "share.browser-link", requestId: "link-after", roomId: shareRoomId })).toEqual(opened);
+    } finally {
+      const endMark = owner.mark;
+      owner.send({ type: "room.delete", roomId: shareRoomId });
+      await owner.waitFor(isType("room.deleted", ({ roomId }) => roomId === shareRoomId), endMark);
     }
   }, 30_000);
 
