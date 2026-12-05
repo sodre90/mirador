@@ -130,7 +130,7 @@ describe("the request log", () => {
 
   test("has none for a session without a transcript, and looks for it again next time", async () => {
     let path: string | null = null;
-    const log = new ClaudeRequestLog({ findTranscript: async () => path });
+    const log = new ClaudeRequestLog({ findTranscript: async () => path, now: () => atMs(0) });
     expect(await log.requestsOf("/config", "session", 0)).toEqual([]);
     path = transcriptFile(userRecord(0), answer("msg_1", 1, { output_tokens: 1 }));
     expect(await log.requestsOf("/config", "session", 0)).toHaveLength(1);

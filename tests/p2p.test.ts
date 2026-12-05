@@ -157,7 +157,7 @@ unixOnlyTest("with browsers reading, the sidecar takes them at the named address
   }
 });
 
-test("a host that names no signaling takes no browsers, and its sidecar listens for none", async () => {
+unixOnlyTest("a host that names no signaling takes no browsers, and its sidecar listens for none", async () => {
   const { p2p, devices } = host();
   p2p.startBrowsers(() => {
     throw new Error("no share socket without browsers");
