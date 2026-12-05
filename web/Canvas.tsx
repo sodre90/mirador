@@ -823,8 +823,8 @@ function useReviewPlacement() {
   };
 }
 
-/** How much of the bar folds into its More menu as it narrows: Point and ask first, then the arrows and the tabs beside the page's. */
-const FOLDS = { none: 0, pageTools: 1, tabs: 2 };
+/** How much of the bar folds into its More menu as it narrows: the pop-out button first, then Point and ask, then the arrows and the tabs beside the page's. */
+const FOLDS = { none: 0, popOut: 1, pageTools: 2, tabs: 3 };
 const FOLD_LEVELS = Object.values(FOLDS);
 const SMALLEST_TITLE_REM = 4;
 
@@ -1188,6 +1188,7 @@ export function CanvasPanel({
       : { kind: undefined, title: words.bar.canvas, empty: true };
   const tabsFolded = foldLevel >= FOLDS.tabs;
   const pageToolsFolded = foldLevel >= FOLDS.pageTools;
+  const popOutFolded = foldLevel >= FOLDS.popOut;
   const firstAfterSeparator = (entries: BarMenuEntry[]) => entries.map((entry, index) => (index === 0 ? { ...entry, separatorBefore: true } : entry));
   const foldedTabs: BarMenuEntry[] = tabsFolded
     ? [
@@ -1220,9 +1221,9 @@ export function CanvasPanel({
         ? [
             { label: words.bar.older, disabled: !older, onChoose: () => older && pick(older.id) },
             { label: words.bar.newer, disabled: !newer, onChoose: () => newer && pick(newer.id) },
-            ...(onPopOut ? [{ label: words.bar.moveToWindow, onChoose: onPopOut }] : []),
           ]
         : []),
+      ...(popOutFolded && onPopOut ? [{ label: words.bar.moveToWindow, onChoose: onPopOut }] : []),
       { label: words.bar.clear, disabled: !somethingElseShown && !checklistOpen, onChoose: clear },
     ]),
     ...apps.elsewhere.map(({ workspaceId, app, documentId, title, file }, index) => ({

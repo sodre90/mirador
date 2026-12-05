@@ -5695,9 +5695,10 @@ button.jump-to-latest svg {
   white-space: nowrap;
 }
 
-/* The bar folds into the More menu as data-fold rises with how narrow it is: Point and ask first, then the arrows and the tabs beside the page's. */
-.canvas-header:not([data-fold="0"]) :is(.point-toggle, .mark-batch-toggle),
-.canvas-header[data-fold="2"] :is(.canvas-nav, .changes-toggle, .checklist-toggle, .checklist-dismiss, .app-toggle, .app-file, .canvas-popout) {
+/* The bar folds into the More menu as data-fold rises with how narrow it is: the pop-out button first, then Point and ask, then the arrows and the tabs beside the page's. */
+.canvas-header:not([data-fold="0"]) .canvas-popout,
+.canvas-header:is([data-fold="2"], [data-fold="3"]) :is(.point-toggle, .mark-batch-toggle),
+.canvas-header[data-fold="3"] :is(.canvas-nav, .changes-toggle, .checklist-toggle, .checklist-dismiss, .app-toggle, .app-file) {
   display: none;
 }
 
@@ -5737,7 +5738,7 @@ button.jump-to-latest svg {
   color: var(--faint);
 }
 
-.canvas-header[data-fold="2"] .canvas-outcome {
+.canvas-header[data-fold="3"] .canvas-outcome {
   flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
