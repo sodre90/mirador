@@ -789,7 +789,7 @@ export class RoomService implements RoomRules, TurnListener {
     const agent = this.existingRoom(roomId).agents.find((each) => each.profileId === profileId);
     const profile = this.store.findProfile(profileId);
     if (!agent || !profile) return;
-    const variables = profileVariablesInRoom(roomAgentKindOf(profile), profile.environment, agent.variables);
+    const variables = profileVariablesInRoom(roomAgentKindOf(profile, agent.model), profile.environment, agent.variables);
     const before = variables.find((variable) => variable.name === name);
     if (!before) throw new Error("A variable is chosen among those its profile sets.");
     if (before.fixed) return;

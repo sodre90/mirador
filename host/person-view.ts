@@ -267,7 +267,6 @@ const agentSeen = ({ id, name, harness }: Profile): ShownProfile => ({
   color: null,
   pluginsOff: [],
   createdAt: 0,
-  keyValues: [],
 });
 
 /** The agents of the rooms, by their profiles. */

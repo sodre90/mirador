@@ -282,8 +282,14 @@ export interface Profile {
   createdAt: number;
 }
 
-/** A profile as a page gets it: with the values its agent's own config takes its models' keys from, by name, for a page that reads its launch. */
-export type ShownProfile = Profile & { keyValues: string[] };
+/** The values a pi agent's own config takes each provider's model keys and headers from, by name, and the provider of its profile's model. */
+export interface ProviderKeyValues {
+  byProvider: Record<string, string[]>;
+  profilesProvider: string | null;
+}
+
+/** A profile as a page gets it: for a page that reads its launch, with its agent's key values, which a host older than the page leaves out. */
+export type ShownProfile = Profile & { providerKeyValues?: ProviderKeyValues };
 
 /** What a new conversation starts: a profile, on its agent. No profile only until the first one is set up. */
 export interface Launch {

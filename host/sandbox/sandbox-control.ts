@@ -120,7 +120,7 @@ export function environmentForSandbox(profile: Profile, environment: Record<stri
 export function profileSandboxBlocker(profile: Profile, choices: EnvironmentChoices, sandboxSignIn: string | null): SandboxBlocker | null {
   const environment = (() => {
     try {
-      return profileEnvironmentToCome(profile, (host, set) => environmentInRoom(roomAgentKindOf(profile), host, set, choices));
+      return profileEnvironmentToCome(profile, (host, set) => environmentInRoom(roomAgentKindOf(profile, profile.model), host, set, choices));
     } catch {
       return {};
     }

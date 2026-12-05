@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Profile } from "../../shared/model.ts";
-import type { EnvironmentChoices, RoomAgentKind } from "../../shared/room-agent-setup.ts";
+import type { Profile, ProviderKeyValues } from "../../shared/model.ts";
+import { NO_PROVIDER_KEY_VALUES, providerOfModel, roomAgentKind, type EnvironmentChoices, type RoomAgentKind } from "../../shared/room-agent-setup.ts";
 import type { PiModelElsewhere } from "../../shared/sandbox.ts";
 import { profileEnvironmentToCome } from "../acp/harnesses.ts";
 import { holdsASecret } from "./agent-environment.ts";
@@ -390,27 +390,55 @@ const keyAndHeadersOf = (provider: Named) => [
 
 const keyOfCredential = (credential: unknown) => (isNamed(credential) && credential.type === "api_key" && typeof credential.key === "string" ? [credential.key] : []);
 
+const keyValuesNamedIn = (configs: string[]) => {
+  const variables = configs.flatMap((config) => {
+    const resolving = piConfigValue(config, {});
+    return "command" in resolving ? [] : resolving.variables;
+  });
+  return [...new Set(variables)].sort();
+};
+
 /**
  * The names of the values pi's config takes its models' keys and headers from, as `$NAME` or `${NAME}` in models.json's
  * providers and models and in auth.json's keys: every provider's, reachable or not. A command's or a literal names none.
  */
 export function piKeyValuesIn({ models, auth }: PiAgentFiles): string[] {
   const providers = Object.values(namedIn(models, "providers") ?? {}).filter(isNamed);
-  const configs = [...providers.flatMap(keyAndHeadersOf), ...Object.values(isNamed(auth) ? auth : {}).flatMap(keyOfCredential)];
-  const variables = configs.flatMap((config) => {
-    const resolving = piConfigValue(config, {});
-    return "command" in resolving ? [] : resolving.variables;
-  });
-  return [...new Set(variables)].sort();
+  return keyValuesNamedIn([...providers.flatMap(keyAndHeadersOf), ...Object.values(isNamed(auth) ? auth : {}).flatMap(keyOfCredential)]);
+}
+
+/** The same names by provider: those of its models.json entry and of its auth.json key, which is all a built-in provider has. */
+function piKeyValuesByProvider({ models, auth }: PiAgentFiles): Record<string, string[]> {
+  const providers = namedIn(models, "providers") ?? {};
+  const credentials = isNamed(auth) ? auth : {};
+  const providerIds = [...new Set([...Object.keys(providers), ...Object.keys(credentials)])];
+  return Object.fromEntries(
+    providerIds.map((providerId) => {
+      const provider = providers[providerId];
+      return [providerId, keyValuesNamedIn([...(isNamed(provider) ? keyAndHeadersOf(provider) : []), ...keyOfCredential(credentials[providerId])])];
+    }),
+  );
+}
+
+/** The provider of the model a pi profile answers on: its model's, the models.json provider that lists a bare model id, else settings.json's default. */
+function piProviderOf({ models, settings }: PiAgentFiles, profileModel: string | null): string | null {
+  const settingsObject = isNamed(settings) ? settings : null;
+  const named = profileModel?.trim() || null;
+  if (named === null) return typeof settingsObject?.defaultProvider === "string" ? settingsObject.defaultProvider : null;
+  const providerNamed = providerOfModel(named);
+  if (providerNamed !== null) return providerNamed;
+  const listing = chosenPiModel(namedIn(models, "providers"), settingsObject, named);
+  return "elsewhere" in listing ? null : listing.providerId;
 }
 
 /** The values a profile's agent takes its models' keys from by its own config: pi's, from its agent folder; none for any other agent. */
-export function keyValuesOf(profile: Profile): string[] {
-  if (profile.harness !== "pi") return [];
+export function keyValuesOf(profile: Profile): ProviderKeyValues {
+  if (profile.harness !== "pi") return NO_PROVIDER_KEY_VALUES;
   try {
-    return piKeyValuesIn(piAgentFilesIn(piAgentFolderOf(profileEnvironmentToCome(profile))));
+    const files = piAgentFilesIn(piAgentFolderOf(profileEnvironmentToCome(profile)));
+    return { byProvider: piKeyValuesByProvider(files), profilesProvider: piProviderOf(files, profile.model) };
   } catch {
-    return [];
+    return NO_PROVIDER_KEY_VALUES;
   }
 }
 
@@ -454,5 +482,5 @@ export function piSandboxSetupFor(profile: Profile, choices: EnvironmentChoices)
   return piSandboxSetupOf(piAgentFilesIn(piAgentFolderOf(environment)), environment, profile.model);
 }
 
-/** A profile's agent as a room gives it values. */
-export const roomAgentKindOf = (profile: Profile): RoomAgentKind => ({ harness: profile.harness, keyValues: keyValuesOf(profile) });
+/** A profile's agent as a room gives it values, on the model the room chose for it, else its profile's. */
+export const roomAgentKindOf = (profile: Profile, roomModel: string | null): RoomAgentKind => roomAgentKind(profile.harness, roomModel, keyValuesOf(profile));

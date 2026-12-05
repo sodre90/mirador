@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { environmentInVm, KEY_PLACEHOLDER, PI_IN_VM } from "../host/sandbox/agent-environment.ts";
 import { secretsOf } from "../host/sandbox/model-proxy.ts";
 import { BUN_FOLDER_IN_VM, NODE_FOLDER_IN_VM, NODE_IN_VM } from "../host/sandbox/tools-folder.ts";
-import { keyValuesOf, piConfigValue, piKeyValuesIn, piSandboxSetupFor, piSandboxSetupOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
-import { NO_ENVIRONMENT_CHOICES } from "../shared/room-agent-setup.ts";
+import { keyValuesOf, piConfigValue, piKeyValuesIn, piSandboxSetupFor, piSandboxSetupOf, roomAgentKindOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
+import { NO_ENVIRONMENT_CHOICES, NO_PROVIDER_KEY_VALUES } from "../shared/room-agent-setup.ts";
 import type { Profile } from "../shared/model.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
@@ -98,15 +98,42 @@ describe("the values pi's config takes its models' keys and headers from", () =>
     expect(piKeyValuesIn({ models: { providers: ["$KEY"] }, settings: null, auth: ["$KEY"] })).toEqual([]);
   });
 
-  test("of a profile are read from its PI_CODING_AGENT_DIR, and none for an agent of another kind or a folder pi has no models in", () => {
+  test("of a profile are read from its PI_CODING_AGENT_DIR by provider, and none for an agent of another kind or a folder pi has no models in", () => {
     const dir = mkdtempSync(join(tmpdir(), "pi-key-values-"));
     try {
       writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { gateway: { apiKey: "${LLM_GATEWAY_KEY}", models: [gatewayModel] } } }));
       const profile = (harness: Profile["harness"], environment: string): Profile => ({ ...PI_PROFILE, harness, environment });
-      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${dir}`))).toEqual(["LLM_GATEWAY_KEY"]);
-      expect(keyValuesOf(profile("opencode", `PI_CODING_AGENT_DIR=${dir}`))).toEqual([]);
-      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${join(dir, "missing")}`))).toEqual([]);
-      expect(keyValuesOf(profile("pi", "not an environment line"))).toEqual([]);
+      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${dir}`))).toEqual({ byProvider: { gateway: ["LLM_GATEWAY_KEY"] }, profilesProvider: "sandbox" });
+      expect(keyValuesOf(profile("opencode", `PI_CODING_AGENT_DIR=${dir}`))).toEqual(NO_PROVIDER_KEY_VALUES);
+      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${join(dir, "missing")}`)).byProvider).toEqual({});
+      expect(keyValuesOf(profile("pi", "not an environment line"))).toEqual(NO_PROVIDER_KEY_VALUES);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a room's pi agent gets of them only its own model's provider's: the room's choice of model, else its profile's, else pi's default", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-key-values-"));
+    try {
+      writeFileSync(
+        join(dir, "models.json"),
+        JSON.stringify({
+          providers: {
+            gateway: { apiKey: "${LLM_GATEWAY_KEY}", headers: { "X-Team": "$GATEWAY_TEAM" }, models: [gatewayModel] },
+            other: { apiKey: "${OTHER_KEY}", models: [{ id: "other-model" }] },
+          },
+        }),
+      );
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: "gateway", defaultModel: gatewayModel.id }));
+      writeFileSync(join(dir, "auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: "$OWN_ANTHROPIC_KEY" } }));
+      const keyValuesOn = (profileModel: string | null, roomModel: string | null) =>
+        roomAgentKindOf({ ...PI_PROFILE, environment: `PI_CODING_AGENT_DIR=${dir}`, model: profileModel }, roomModel).keyValues;
+      expect(keyValuesOn(null, null)).toEqual(["GATEWAY_TEAM", "LLM_GATEWAY_KEY"]);
+      expect(keyValuesOn("other-model", null)).toEqual(["OTHER_KEY"]);
+      expect(keyValuesOn("other/other-model", null)).toEqual(["OTHER_KEY"]);
+      expect(keyValuesOn(null, "other/other-model")).toEqual(["OTHER_KEY"]);
+      expect(keyValuesOn("other/other-model", "anthropic/claude-opus-5")).toEqual(["OWN_ANTHROPIC_KEY"]);
+      expect(keyValuesOn(null, "elsewhere/some-model")).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

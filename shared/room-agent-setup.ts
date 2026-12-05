@@ -1,4 +1,4 @@
-import type { HarnessId } from "./model.ts";
+import type { HarnessId, ProviderKeyValues } from "./model.ts";
 import { parseEnvironment, type ProfileEnvironment } from "./profile-environment.ts";
 import type { SandboxSetting } from "./sandbox.ts";
 
@@ -113,10 +113,28 @@ export const basicEnvironment = (environment: Record<string, string>) => Object.
 
 export const alwaysGiven = (name: string) => LOCATIONS.includes(name);
 
-/** A room's agent as the room gives it values: its kind, and the values its own config takes its models' keys and headers from, by name. */
+/** A room's agent as the room gives it values: its kind, and the values its own config takes its model's key and headers from, by name. */
 export interface RoomAgentKind {
   harness: HarnessId;
   keyValues: readonly string[];
+}
+
+export const NO_PROVIDER_KEY_VALUES: ProviderKeyValues = { byProvider: {}, profilesProvider: null };
+
+/** The provider of a model named as pi names its models, `provider/id`; null for one named without it. */
+export function providerOfModel(model: string | null) {
+  const [provider, ...id] = (model?.trim() ?? "").split("/");
+  return provider && id.length > 0 ? provider : null;
+}
+
+/**
+ * A room's agent as the room gives it values, on its model: the one the room chose for it, else its profile's. Of what
+ * its own config reads, it gets by default only the key values of that model's provider; none where its host named
+ * none, as a host older than the page doesn't.
+ */
+export function roomAgentKind(harness: HarnessId, roomModel: string | null, { byProvider, profilesProvider }: ProviderKeyValues = NO_PROVIDER_KEY_VALUES): RoomAgentKind {
+  const provider = providerOfModel(roomModel) ?? profilesProvider;
+  return { harness, keyValues: provider !== null && Object.hasOwn(byProvider, provider) ? byProvider[provider]! : [] };
 }
 
 /** Whether a room's agent gets one of its profile's values unless the owner chooses otherwise: the basics, what its kind reads to run, and its models' keys. */

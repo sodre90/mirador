@@ -10,6 +10,7 @@ import {
   narrowsClaudeSetup,
   NONE_OF_CLAUDE_SETUP,
   profileVariablesInRoom,
+  roomAgentKind,
   type ClaudeSetup,
   type ClaudeSetupChoice,
   type ClaudeSetupPart,
@@ -99,8 +100,8 @@ export function StartsAfreshWarning({ text, onConfirm, onKeep }: { text: string;
 }
 
 /** How much an agent gets of its environment in the room, in a few words. */
-export function environmentInWords({ variables: chosen, wholeHostEnvironment }: RoomAgent, { harness, keyValues, environment }: ShownProfile) {
-  const variables = profileVariablesInRoom({ harness, keyValues }, environment, chosen);
+export function environmentInWords({ variables: chosen, wholeHostEnvironment, model }: RoomAgent, { harness, providerKeyValues, environment }: ShownProfile) {
+  const variables = profileVariablesInRoom(roomAgentKind(harness, model, providerKeyValues), environment, chosen);
   const values = variables.length === 0 ? words.profileSetsNoValues : words.profileValuesGiven(variables.filter(({ given }) => given).length, variables.length);
   return wholeHostEnvironment ? `${values} · ${words.wholeHostEnvironment}` : values;
 }
@@ -133,7 +134,7 @@ export function AgentValues({ room, agent, profile, roomConversations }: { room:
     if (wholeHostEnvironment !== agent.wholeHostEnvironment) connection.send({ type: "room.set-agent-host-environment", roomId: room.id, profileId: profile.id, given: wholeHostEnvironment });
   };
   const { shown, change, pending, confirm, keep } = useChangeStartingAfresh(kept, send);
-  const variables = profileVariablesInRoom(profile, profile.environment, shown.variables);
+  const variables = profileVariablesInRoom(roomAgentKind(profile.harness, agent.model, profile.providerKeyValues), profile.environment, shown.variables);
   const [heldBackAtFirst] = useState(() => new Set(variables.filter(({ given }) => !given).map(({ name }) => name)));
   const listedHeldBack = variables.filter(({ name }) => heldBackAtFirst.has(name));
   const listedGiven = variables.filter(({ name }) => !heldBackAtFirst.has(name));

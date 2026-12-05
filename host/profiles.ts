@@ -87,8 +87,8 @@ export function moveProfilelessOntoProfiles(store: Store, installed: HarnessId[]
 
 /** A profile as a socket gets it: without what it launches its agent with, nor its plugins' secrets, unless the socket's page edits profiles. */
 export const profileFor = (socket: BrowserSocket, profile: Profile, shownPluginSettings: ShownProfileSettings): ShownProfile => {
-  if (socket.data.readsProfileLaunch) return { ...profile, keyValues: keyValuesOf(profile) };
-  const { pluginSettings, ...withoutLaunch } = { ...profile, environment: "", prelaunch: "", keyValues: [] };
+  if (socket.data.readsProfileLaunch) return { ...profile, providerKeyValues: keyValuesOf(profile) };
+  const { pluginSettings, ...withoutLaunch } = { ...profile, environment: "", prelaunch: "" };
   const shownSettings = withoutSecrets(pluginSettings, shownPluginSettings);
   return shownSettings ? { ...withoutLaunch, pluginSettings: shownSettings } : withoutLaunch;
 };

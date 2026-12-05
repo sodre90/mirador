@@ -281,7 +281,6 @@ function makeInitialState(copy: TryCopy) {
       pluginSettings: { delegate: { profile: PROFILE_LOCAL, model: "qwen2.5-coder:32b" } },
       pluginsOff: [],
       createdAt: now - 60 * minute,
-      keyValues: [],
     },
     {
       id: PROFILE_LOCAL,
@@ -298,7 +297,6 @@ function makeInitialState(copy: TryCopy) {
       color: "mint",
       pluginsOff: [],
       createdAt: now - 59 * minute,
-      keyValues: [],
     },
   ];
 

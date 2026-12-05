@@ -1704,9 +1704,14 @@ export class ConversationService {
   }
 
   /** The model and effort the room's owner chose for the agent of a room's conversation; none for any other conversation. */
-  private roomAgentModel({ roomId, profileId }: Conversation): RoomAgentModel {
+  private roomAgentModel({ roomId, profileId }: Pick<Conversation, "roomId" | "profileId">): RoomAgentModel {
     const room = roomId ? this.store.findRoom(roomId) : undefined;
     return room?.agents.find((agent) => agent.profileId === profileId) ?? PROFILES_MODEL;
+  }
+
+  /** A profile's agent as its room gives it values, on the model the room chose for it; outside a room, on its profile's. */
+  private roomAgentKindIn(roomId: string | undefined, profile: Profile) {
+    return roomAgentKindOf(profile, this.roomAgentModel({ roomId, profileId: profile.id }).model);
   }
 
   /**
@@ -1751,7 +1756,7 @@ export class ConversationService {
 
   private valuesHeldBackInRoom(roomId: string, profile: Profile) {
     const { variables } = this.environmentChoicesOf(roomId, profile.id);
-    return profileVariablesInRoom(roomAgentKindOf(profile), profile.environment, variables).flatMap(({ name, given }) => (given ? [] : [name]));
+    return profileVariablesInRoom(this.roomAgentKindIn(roomId, profile), profile.environment, variables).flatMap(({ name, given }) => (given ? [] : [name]));
   }
 
   /**
@@ -2002,7 +2007,7 @@ export class ConversationService {
     const profile = profileId === null ? undefined : this.store.findProfile(profileId);
     if (!roomId || !profile) return null;
     const room = this.store.findRoom(roomId);
-    return roomSetupFingerprint(roomAgentKindOf(profile), profile.environment, this.environmentChoicesOf(roomId, profile.id), room?.claudeSetup ?? ALL_OF_CLAUDE_SETUP, room?.sandbox ?? NO_SANDBOX, room?.plugins ?? []);
+    return roomSetupFingerprint(this.roomAgentKindIn(roomId, profile), profile.environment, this.environmentChoicesOf(roomId, profile.id), room?.claudeSetup ?? ALL_OF_CLAUDE_SETUP, room?.sandbox ?? NO_SANDBOX, room?.plugins ?? []);
   }
 
   /**
@@ -4290,7 +4295,7 @@ export class ConversationService {
   private environmentGivenTo(launch: ProcessLaunch, profile: Profile): EnvironmentGiven | undefined {
     const choices = launch.roomId ? this.environmentChoicesOf(launch.roomId, profile.id) : this.inSandboxedWorkspace(launch) ? NO_ENVIRONMENT_CHOICES : null;
     if (!choices) return undefined;
-    const kind = roomAgentKindOf(profile);
+    const kind = this.roomAgentKindIn(launch.roomId, profile);
     return (host, environment) => environmentInRoom(kind, host, environment, choices);
   }
 

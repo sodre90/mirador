@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { claudeRoomSessionMeta, profileEnvironment, settingSourcesLeftOut } from "../host/acp/harnesses.ts";
 import { currentPath } from "../host/current-path.ts";
-import type { HarnessId, Profile } from "../shared/model.ts";
+import type { HarnessId, Profile, ShownProfile } from "../shared/model.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
+import type { RoomAgent } from "../shared/rooms.ts";
+import { environmentInWords } from "../web/RoomAgentSetup.tsx";
 import { NO_SANDBOX, type SandboxSetting } from "../shared/sandbox.ts";
 import {
   ALL_OF_CLAUDE_SETUP,
@@ -14,6 +16,7 @@ import {
   heldToAskingInRooms,
   NONE_OF_CLAUDE_SETUP,
   profileVariablesInRoom,
+  roomAgentKind,
   roomSetupFingerprint,
   type ClaudeSetup,
   type EnvironmentChoices,
@@ -178,6 +181,23 @@ describe("which of its profile's environment values a room's agent gets", () => 
     expect(given({ LLM_GATEWAY_KEY: false })).toEqual(["PI_CODING_AGENT_DIR", "GATEWAY_TEAM"]);
     expect(environmentInRoom(gateway, {}, parseEnvironment(profile), NOTHING_CHOSEN)).toEqual({ PI_CODING_AGENT_DIR: "/pi", LLM_GATEWAY_KEY: "k", GATEWAY_TEAM: "t" });
     expect(givenTo("pi", profile)).toEqual(["PI_CODING_AGENT_DIR"]);
+  });
+
+  test("a pi agent gets by default only the key values of its own model's provider: the room's choice of model, else its profile's", () => {
+    const keyValues = { byProvider: { gateway: ["LLM_GATEWAY_KEY"], other: ["OTHER_KEY"] }, profilesProvider: "gateway" };
+    const profile = "PI_CODING_AGENT_DIR=/pi\nLLM_GATEWAY_KEY=k\nOTHER_KEY=o\nDEPLOY_TOKEN=x";
+    const givenOn = (roomModel: string | null) => profileVariablesInRoom(roomAgentKind("pi", roomModel, keyValues), profile, {}).flatMap(({ name, given }) => (given ? [name] : []));
+    expect(givenOn(null)).toEqual(["PI_CODING_AGENT_DIR", "LLM_GATEWAY_KEY"]);
+    expect(givenOn("other/other-model")).toEqual(["PI_CODING_AGENT_DIR", "OTHER_KEY"]);
+    expect(givenOn("elsewhere/some-model")).toEqual(["PI_CODING_AGENT_DIR"]);
+    expect(profileVariablesInRoom(roomAgentKind("pi", "other/other-model", keyValues), profile, { LLM_GATEWAY_KEY: true }).filter(({ given }) => given)).toHaveLength(3);
+  });
+
+  test("a room's settings tell what a pi agent gets of a profile from a host older than the page, which names no key values", () => {
+    const environment = "PI_CODING_AGENT_DIR=/pi\nLLM_GATEWAY_KEY=k\nDEPLOY_TOKEN=x";
+    const fromOlderHost: Profile = { id: "p1", name: "Pi", harness: "pi", environment, prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 };
+    const agent: RoomAgent = { profileId: fromOlderHost.id, conversationId: null, answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false };
+    expect(environmentInWords(agent, fromOlderHost as ShownProfile)).toBe("1 of 3 profile values");
   });
 
   test("a location of the agent's programs, settings or sign-in its profile names is always given, whatever was chosen", () => {
