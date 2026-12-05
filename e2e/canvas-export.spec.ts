@@ -184,6 +184,7 @@ test("a page the agent showed can be copied as an image or HTML, downloaded, and
       "Ask agent to save Markdown file",
       "Save to project…",
       "Save image to project…",
+      "Share page…",
       "Clear the canvas",
     ]);
     await page.keyboard.press("Escape");
