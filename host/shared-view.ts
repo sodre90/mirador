@@ -236,6 +236,22 @@ function streamedText({ event }: StoredEvent): { update: ChunkUpdate; text: stri
   return update.content.type === "text" ? { update, text: update.content.text } : null;
 }
 
+function streamedTextSeen(stored: StoredEvent, visibility: ShareVisibility) {
+  const streamed = streamedText(stored);
+  return streamed && UPDATES_SEEN[visibility].has(streamed.update.sessionUpdate) ? streamed : null;
+}
+
+/**
+ * A part of a shared conversation nothing streams after, as the room it became keeps it: whole, as no next words come
+ * for its messages to wait for, but for a message still being written at its very end, which its readers had not read
+ * whole yet.
+ */
+export function frozenEventsSeen(events: StoredEvent[], visibility: ShareVisibility, scrubbing: Scrubbing): StoredEvent[] {
+  const seen = sharedEventsSeen(events, visibility, scrubbing);
+  const last = events.at(-1);
+  return last && streamedTextSeen(last, visibility) ? seen.slice(0, -1) : seen;
+}
+
 /** Past this much text without a line break, what is held is let out up to its last space, as a secret holds none. */
 const MOST_HELD = 2_000;
 
@@ -310,8 +326,7 @@ export class SharedStream {
   }
 
   private streamedSeen(stored: StoredEvent) {
-    const streamed = streamedText(stored);
-    return streamed && UPDATES_SEEN[this.visibility].has(streamed.update.sessionUpdate) ? streamed : null;
+    return streamedTextSeen(stored, this.visibility);
   }
 
   private seen(stored: StoredEvent) {

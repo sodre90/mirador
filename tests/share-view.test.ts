@@ -358,6 +358,17 @@ describe("sharing a conversation", () => {
     expect(textsOfEvents(eventsIn([aPartBack])).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n"]);
   });
 
+  test("keeps in the conversation a room began as the message the agent wrote before steps still running then, scrubbed whole", () => {
+    const { store } = aShare({ visibility: "replies" });
+    const stillRunning = acp({ sessionUpdate: "tool_call", toolCallId: "t2", title: "Run tests", status: "in_progress" });
+    const events = [{ type: "user-message", text: "Go on." } as ConversationEvent, ...secretSplitAroundAStep.slice(0, 3).map(({ event }) => event), stillRunning];
+    events.forEach((event) => store.appendEvent(conversation.id, event));
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing()));
+    const frozen = startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE });
+    expect(textsIn([frozen])).not.toContain(SECRET.slice(10));
+    expect(textsOfEvents(eventsIn([frozen])).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n"]);
+  });
+
   test("lets the people who read it when it became a room read it from there as they did, frozen then, and nobody who joins later", () => {
     const { store, view, reader, stranger, room } = aShare();
     const assets = { owners: ["http://127.0.0.1:4601"], readers: "http://127.0.0.1:5201" };
