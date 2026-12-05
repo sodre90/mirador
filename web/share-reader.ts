@@ -38,7 +38,6 @@ export type ReaderPhase =
 
 const KEY_DATABASE = "mirador-share-reader";
 const KEY_STORE = "keys";
-const READER_KEY = "reader";
 const SHARE_KEY_SAVED = "mirador-share-key";
 const LINK_SECRET_PREFIX = "mirador-share-secret:";
 
@@ -57,13 +56,19 @@ const done = <T>(request: IDBRequest<T>) =>
     request.onerror = () => reject(request.error);
   });
 
-/** This browser's own key, made the first time and kept, its private half unreadable by any page. */
-async function readerKeys(): Promise<CryptoKeyPair> {
+const readerKeyFor = (shareKey: string) => `reader:${shareKey}`;
+
+/**
+ * This browser's own key for reading the share, made the first time it reads it and kept, its private half unreadable
+ * by any page. Each share gets a key of its own: every owner's shares are read on one origin, and owners must not tell
+ * that their readers are the same browser.
+ */
+export async function readerKeys(shareKey: string): Promise<CryptoKeyPair> {
   const database = await keyDatabase();
-  const kept = (await done(database.transaction(KEY_STORE).objectStore(KEY_STORE).get(READER_KEY))) as CryptoKeyPair | undefined;
+  const kept = (await done(database.transaction(KEY_STORE).objectStore(KEY_STORE).get(readerKeyFor(shareKey)))) as CryptoKeyPair | undefined;
   if (kept) return kept;
   const made = await newReaderKey();
-  await done(database.transaction(KEY_STORE, "readwrite").objectStore(KEY_STORE).put(made, READER_KEY));
+  await done(database.transaction(KEY_STORE, "readwrite").objectStore(KEY_STORE).put(made, readerKeyFor(shareKey)));
   return made;
 }
 
@@ -133,7 +138,7 @@ class ShareReader {
     this.binding = binding;
     this.reads = false;
     if (!this.shareKey) return socket.close();
-    this.keys ??= await readerKeys();
+    this.keys ??= await readerKeys(this.shareKey);
     this.readerKey ||= await readerKeyText(this.keys.publicKey);
     this.say({ reader: { share: this.shareKey, key: this.readerKey } });
   }
