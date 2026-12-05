@@ -98,6 +98,9 @@ const TOOL_CALL_EVENT = `json_extract(event, '$.type') = 'acp' AND json_extract(
 /** Claude Code's reports of how its subagent tasks go, a few dozen in millions of updates, which `subagent_task_events` indexes. */
 const SUBAGENT_TASK_EVENT = `json_extract(event, '$.update._meta.claudeCode.subagentTaskStatus') IS NOT NULL`;
 
+/** The indexes of the events table, which take a while to build over a long history. */
+const EVENT_INDEXES = ["events_by_type", "events_by_tool_call", "host_events_by_conversation", "tool_call_events", "subagent_task_events"];
+
 const schema = `
   CREATE TABLE IF NOT EXISTS workspaces (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
@@ -955,6 +958,9 @@ export class Store {
   private bringUpToDate() {
     const hadPromptTemplates = this.hasTable("prompt_templates");
     const keptTrackOfOfferedTemplates = this.hasTable("offered_prompt_templates");
+    if (this.hasTable("events") && EVENT_INDEXES.some((name) => !this.hasIndex(name))) {
+      console.log("Indexing the conversation history: a one-time step that can take a while on a large history.");
+    }
     this.db.run(schema);
     const hasTurnTimes = this.hasColumn("conversations", "last_message_at");
     const devicesHadPeople = this.hasColumn("devices", "person_id");
@@ -1110,6 +1116,10 @@ export class Store {
 
   private hasTable(name: string) {
     return this.db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== null;
+  }
+
+  private hasIndex(name: string) {
+    return this.db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) !== null;
   }
 
   close() {
