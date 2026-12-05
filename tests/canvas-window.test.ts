@@ -67,6 +67,8 @@ describe("separate canvas window", () => {
       { kind: "open-room-message", roomId: "r-1", messageId: "m-1" },
       { kind: "share-page", conversationId: "c-1", itemId: "i-1" },
       { kind: "start-conversation", workspaceId: "w-1", prompt: "Fix the bug" },
+      { kind: "open-conversation", conversationId: "c-2" },
+      { kind: "add-to-composer", conversationId: "c-1", text: "Look at this" },
       {
         kind: "show-file",
         canvasId: "c-1",
@@ -95,6 +97,8 @@ describe("separate canvas window", () => {
       { kind: "open-room-item", roomId: "", itemId: "i-1" },
       { kind: "share-page", conversationId: "c-1" },
       { kind: "start-conversation", workspaceId: "w-1", prompt: 42 },
+      { kind: "open-conversation", conversationId: "" },
+      { kind: "add-to-composer", conversationId: "c-1" },
       { kind: "show-file", canvasId: "c-1", file: { conversationId: "c-1", name: "a", path: "/a", size: 1, view: { kind: "image" }, grant: "g-1" } },
       { kind: "show-file", canvasId: "c-1", file: { conversationId: "c-1", name: "a", path: "/a", size: 1, view: { kind: "download", because: "other" }, grant: "g-1" } },
     ];

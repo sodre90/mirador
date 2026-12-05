@@ -21,6 +21,7 @@ import { useFontScale } from "./font-scale.ts";
 import { KnownConversations, startedFrom } from "./known-conversations.ts";
 import { showFramedHint } from "./Hint.tsx";
 import { openFile } from "./open-file.ts";
+import { openConversationFromPlugin } from "./tab-handoffs.ts";
 import { useShownTheme } from "./theme.ts";
 import { useTypingAids } from "./typing-aids.ts";
 import { usePaneFullscreen } from "./Workspace.tsx";
@@ -158,7 +159,7 @@ export function PluginItemView({
     if (!conversations || !startedFrom(conversations, conversationId, { callerId: item.conversationId, plugin: item.plugin })) {
       throw new Error(`Conversation ${conversationId} wasn't started by the ${item.plugin} plugin from this conversation, so its view can't open it.`);
     }
-    location.hash = `#/c/${conversationId}`;
+    openConversationFromPlugin(conversationId);
   };
 
   const received = (message: CanvasFrameMessage) => {

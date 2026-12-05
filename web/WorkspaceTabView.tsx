@@ -15,7 +15,7 @@ import { useFontScale } from "./font-scale.ts";
 import { showFramedHint } from "./Hint.tsx";
 import { KnownConversations } from "./known-conversations.ts";
 import { onPage, themeVariables } from "./PluginItemView.tsx";
-import { addToComposerFromTab, startConversationFromTab } from "./tab-handoffs.ts";
+import { addToComposerFromTab, openConversationFromPlugin, startConversationFromTab } from "./tab-handoffs.ts";
 import { useShownTheme } from "./theme.ts";
 
 /** A plugin's tab in a workspace, as the canvas bar offers it. */
@@ -86,7 +86,7 @@ export function WorkspaceTabView({
     if (!conversations?.some(({ id, workspaceId: inWorkspace }) => id === openedId && inWorkspace === workspaceId)) {
       throw new Error(`Conversation ${openedId} isn't one of this workspace's, so the tab can't open it.`);
     }
-    location.hash = `#/c/${openedId}`;
+    openConversationFromPlugin(openedId);
   };
   const received = (message: CanvasFrameMessage) => {
     if (message.kind === "item-ready") {

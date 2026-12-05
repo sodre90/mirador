@@ -1,9 +1,9 @@
-import { writeFileSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { isCanvasWindowRoute } from "../shared/canvas-window.ts";
 import { DESKTOP_CANVAS_SYNC_EVENT, DESKTOP_CANVAS_WINDOW_EVENT, type DesktopMenuMessage } from "../shared/desktop-menu.ts";
-import { addWorkspace, callCanvasTool, createProfile, openCanvasMore, primaryModifier, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, openCanvasMore, primaryModifier, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -13,6 +13,7 @@ const profileName = "canvas-win";
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
+  cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "workspace-tab-plugins", "tally"), join(host.dataDir, "plugins", "tally"), { recursive: true });
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile });
   writeFileSync(promptsFile, "");
   await host.start();
@@ -24,6 +25,9 @@ test.afterAll(async () => {
 
 const dockedShowView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-body > .canvas-frame.show iframe");
 const windowShowView = (page: Page) => page.frameLocator(".canvas-window .canvas-panel:visible .canvas-body > .canvas-frame.show iframe");
+const tallyTabFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-frame.workspace-tab iframe");
+const tallyTab = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-frame.workspace-tab iframe");
+const tallyTabToggle = (page: Page) => page.locator(".canvas-panel:visible .workspace-tab-toggle", { hasText: "Tally" });
 const opensAsCanvasWindow = (page: Page) => page.url().startsWith(`${host.origin}/`) && isCanvasWindowRoute(new URL(page.url()).hash);
 
 async function chooseInPalette(page: Page, entry: string) {
@@ -185,6 +189,49 @@ test("only the tab that moved the canvas to its own window drives it and acts on
   });
 
   await otherTab.close();
+  await canvasWindow.close();
+  await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+});
+
+test("a plugin's tab in the canvas window opens a conversation and adds to its composer in the tab that owns the window, which stays a canvas window when it reloads", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Beta shipped");
+  const opened = page.context().waitForEvent("page");
+  await page.locator(".canvas-panel:visible .canvas-popout").click();
+  const canvasWindow = await opened;
+  await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Beta shipped");
+
+  const openTallyTab = async () => {
+    await tallyTabToggle(canvasWindow).click();
+    await expect(tallyTab(canvasWindow).locator("#place")).toHaveText("Drawn in the tab");
+    await untilFramePainted(canvasWindow, tallyTabFrame(canvasWindow));
+  };
+
+  await test.step("opening a conversation from the tab shows it in the tab that owns the window, which the window follows", async () => {
+    await openTallyTab();
+    await tallyTab(canvasWindow).getByLabel("Conversation").fill(firstConversationId);
+    await tallyTab(canvasWindow).getByRole("button", { name: "Open the conversation" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/c/${firstConversationId}$`));
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+    expect(opensAsCanvasWindow(canvasWindow)).toBe(true);
+  });
+
+  await test.step("words the tab adds go to the composer of the tab that owns the window", async () => {
+    await openTallyTab();
+    await tallyTab(canvasWindow).getByRole("button", { name: "Add to the composer" }).click();
+    await expect(tallyTab(canvasWindow).locator("#handed")).toHaveText("Added");
+    await expect(page.locator(".composer:visible textarea")).toHaveValue("Tally adds this");
+    await page.locator(".composer:visible textarea").fill("");
+  });
+
+  await test.step("reloaded, the canvas window is still only the canvas", async () => {
+    await canvasWindow.reload();
+    await expect(canvasWindow.locator(".canvas-window")).toBeVisible();
+    await expect(canvasWindow.locator(".chat-column, .sidebar")).toHaveCount(0);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+  });
+
   await canvasWindow.close();
   await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
 });

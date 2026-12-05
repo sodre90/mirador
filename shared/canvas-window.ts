@@ -62,7 +62,9 @@ export type CanvasWindowSyncMessage =
   | { kind: "open-room-message"; roomId: string; messageId: string }
   | { kind: "show-file"; canvasId: string; file: ShownFile }
   | { kind: "share-page"; conversationId: string; itemId: string }
-  | { kind: "start-conversation"; workspaceId: string; prompt: string };
+  | { kind: "start-conversation"; workspaceId: string; prompt: string }
+  | { kind: "open-conversation"; conversationId: string }
+  | { kind: "add-to-composer"; conversationId: string; text: string };
 
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const isNullableId = (value: unknown): value is string | null => value === null || isId(value);
@@ -118,6 +120,10 @@ export function isCanvasWindowSyncMessage(value: unknown): value is CanvasWindow
       return isId(message.conversationId) && isId(message.itemId);
     case "start-conversation":
       return isId(message.workspaceId) && typeof message.prompt === "string";
+    case "open-conversation":
+      return isId(message.conversationId);
+    case "add-to-composer":
+      return isId(message.conversationId) && typeof message.text === "string";
     default:
       return false;
   }

@@ -21,7 +21,7 @@ import { shownTitle } from "./shown-title.ts";
 import { SideChatCanvasSwitch } from "./SideChat.tsx";
 import { useSideChatCanvas } from "./side-chat-canvas.ts";
 import { initialStateFor, reducer, selectedOpen } from "./state.ts";
-import { onConversationToStart } from "./tab-handoffs.ts";
+import { onConversationToOpen, onConversationToStart, onWordsForComposer } from "./tab-handoffs.ts";
 import { applyTheme, storedTheme } from "./theme.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { tabsOfRoom, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
@@ -102,14 +102,23 @@ export function CanvasWindow() {
     };
   }, [sendByeOnce]);
 
-  useEffect(
-    () =>
+  useEffect(() => {
+    const handedToMainWindow = [
       onConversationToStart(({ workspaceId, prompt }) => {
         sendCanvasSync({ kind: "start-conversation", workspaceId, prompt });
         return true;
       }),
-    [],
-  );
+      onConversationToOpen(({ conversationId }) => {
+        sendCanvasSync({ kind: "open-conversation", conversationId });
+        return true;
+      }),
+      onWordsForComposer(({ conversationId, text }) => {
+        sendCanvasSync({ kind: "add-to-composer", conversationId, text });
+        return true;
+      }),
+    ];
+    return () => handedToMainWindow.forEach((stopTaking) => stopTaking());
+  }, []);
 
   useEffect(() => {
     if (target.conversationId && state.selectedConversationId !== target.conversationId && state.conversations.some(({ id }) => id === target.conversationId)) {

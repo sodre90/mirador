@@ -28,7 +28,7 @@ import { ChatPanel } from "./Chat.tsx";
 import { inDesktopApp } from "./desktop-bridge.ts";
 import { ConversationWithSide, NewSideChat, SelectionActions, SideChatCanvasSwitch, SideChatColumn, timelineSelection } from "./SideChat.tsx";
 import { useSideChatCanvas } from "./side-chat-canvas.ts";
-import { askInSideChat, closeSideChat, forgetSideChatsOfDeleted, newSideChatMayChangeFiles, selectingBeside, toggleSideChat, useSideChatsShown, type SideChatShown } from "./side-chats.ts";
+import { addToComposer, askInSideChat, closeSideChat, forgetSideChatsOfDeleted, newSideChatMayChangeFiles, selectingBeside, toggleSideChat, useSideChatsShown, type SideChatShown } from "./side-chats.ts";
 import { connection, type ConnectionStatus } from "./connection.ts";
 import { useClosesAsDialog } from "./desktop-close.ts";
 import { JoinMachine } from "./Devices.tsx";
@@ -661,6 +661,12 @@ export function App() {
           if (targetWorkspace) startConversationIn(targetWorkspace, dispatch, message.prompt);
           break;
         }
+        case "open-conversation":
+          dispatch({ type: "select", conversationId: message.conversationId });
+          break;
+        case "add-to-composer":
+          addToComposer(message.conversationId, message.text);
+          break;
       }
     });
     if (!inDesktopApp()) sendCanvasSync({ kind: "ping" });
