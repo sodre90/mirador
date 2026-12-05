@@ -446,6 +446,8 @@ export class MachineRelays {
   private readonly assetCache: RelayAssetCache;
   /** Sockets the owner's devices opened through this host's own listeners, so revoking the device or forgetting the machine closes them. */
   private readonly devicesSockets = new Map<RelayedSocket, DeviceReaching>();
+  /** Requests of the owner's devices still waiting on the machine: revoking the device or forgetting the machine takes them out, and a socket taken out never opens. */
+  private readonly devicesRequestsUnderway = new Set<DeviceReaching>();
   private personWriteListener: (machineId: string, write: PersonRoomWrite) => void = () => {};
 
   constructor(
@@ -537,7 +539,17 @@ export class MachineRelays {
    * machine's page in this computer's frame is. What it answers goes to the device as data, never as a page.
    */
   async relayForOwnersDevice(deviceId: string, machineId: string, path: string, request: Request, server: Bun.Server<RelayedSocket>, canvasAssetsOrigin: string) {
-    const known = this.store.findMachine(machineId);
+    const reachedBy: DeviceReaching = { deviceId, machineId };
+    this.devicesRequestsUnderway.add(reachedBy);
+    try {
+      return await this.relayOwnersDeviceRequest(reachedBy, path, request, server, canvasAssetsOrigin);
+    } finally {
+      this.devicesRequestsUnderway.delete(reachedBy);
+    }
+  }
+
+  private async relayOwnersDeviceRequest(reachedBy: DeviceReaching, path: string, request: Request, server: Bun.Server<RelayedSocket>, canvasAssetsOrigin: string) {
+    const known = this.store.findMachine(reachedBy.machineId);
     if (!known?.asPerson) return new Response("unknown machine", { status: 404 });
     const opensSocket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
     if (!reachesOnJoinedMachine(path, request.method, opensSocket)) return new Response("not found", { status: 404 });
@@ -546,7 +558,7 @@ export class MachineRelays {
     if (!machine) return didNotAnswer(known);
     const asked = `${path}${new URL(request.url).search}`;
     const headers = forwardedHeaders(request.headers, machine.origin, this.store.machineDeviceToken(machine.id), canvasAssetsOrigin);
-    if (opensSocket) return this.relaySocket(machine, asked, headers, request, server, { deviceId, machineId });
+    if (opensSocket) return this.relaySocket(machine, asked, headers, request, server, reachedBy);
     const response = await this.fetchFromMachine(machine, asked, request, headers);
     if (!response) return didNotAnswer(machine);
     if (response.status === 401) this.forgetRevokedSignIn(machine);
@@ -968,6 +980,7 @@ export class MachineRelays {
   }
 
   private closeDevicesSockets(isTarget: (reaching: DeviceReaching) => boolean, code: number, reason: string) {
+    [...this.devicesRequestsUnderway].filter(isTarget).forEach((reaching) => this.devicesRequestsUnderway.delete(reaching));
     [...this.devicesSockets].forEach(([data, reaching]) => {
       if (!isTarget(reaching)) return;
       this.devicesSockets.delete(data);
@@ -981,6 +994,10 @@ export class MachineRelays {
     if (!way) return new Response(`${machine.name} did not open the socket.`, { status: 502 });
     const upstream = await openUpstream(way, path, headers, this.store.machineAuthority(machine.id));
     if (!upstream) return new Response(`${machine.name} did not open the socket.`, { status: 502 });
+    if (reachedBy && !this.devicesRequestsUnderway.has(reachedBy)) {
+      upstream.close();
+      return new Response(`${machine.name} is no longer reached from this device.`, { status: 403 });
+    }
     const onPageMessage = machine.asPerson
       ? (message: string | Buffer) => {
           const write = personRoomWriteIn(typeof message === "string" ? message : undefined);

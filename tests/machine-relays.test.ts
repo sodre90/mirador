@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { authorityFingerprint, ownServingCertificate } from "../host/certificates.ts";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { JoinRequestService } from "../host/join-requests.ts";
-import { allowedCanvasOrigin, fetchAnswered, forwardedCanvasHeaders, forwardedHeaders, isCacheableImmutableAsset, joinRefusalIn, machineClosedSocket, MachineRelays, pageSocketOpened, pathPastKey, relayedHeaders } from "../host/machine-relays.ts";
-import type { MachineReach } from "../host/machine-tunnels.ts";
+import { allowedCanvasOrigin, fetchAnswered, forwardedCanvasHeaders, forwardedHeaders, isCacheableImmutableAsset, joinRefusalIn, machineClosedSocket, MachineRelays, pageSocketOpened, pathPastKey, relayedHeaders, relayedSocketHandler } from "../host/machine-relays.ts";
+import { DIRECT_REACH, type MachineReach } from "../host/machine-tunnels.ts";
 import { atAddress, DIALS_THROUGH_SOCKETS, tunnelOriginsOf, type Forward } from "../host/p2p/dial.ts";
 import type { Machine } from "../shared/model.ts";
 import type { RelayedSocket } from "../host/machine-relays.ts";
@@ -612,6 +612,72 @@ describe("relay ports", () => {
     } finally {
       relays.stopAll();
     }
+  });
+});
+
+describe("a socket the owner's phone opens to a machine joined as a person", () => {
+  const cleanUps: (() => void)[] = [];
+  afterEach(() => cleanUps.splice(0).forEach((cleanUp) => cleanUp()));
+  const PHONE = "phone";
+
+  /**
+   * The phone opens its socket while this host still waits to reach the machine; `meanwhile` happens then. Resolves to
+   * what the machine said on the socket, or "refused".
+   */
+  async function phoneSocketWhen(meanwhile: (relays: MachineRelays) => void) {
+    const theirMachine = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request, server) => (server.upgrade(request) ? undefined : new Response("not a socket")),
+      websocket: { open: (socket) => void socket.send("hello from the machine"), message: () => {} },
+    });
+    const store = new Store(":memory:");
+    store.insertMachine({ id: "theirs", name: "Theirs", origin: `http://127.0.0.1:${theirMachine.port}`, createdAt: 1 });
+    store.setMachineDeviceToken("theirs", "person-device-token");
+    store.setMachineJoinedAs("theirs", { asPerson: true, relayKey: "k".repeat(43) });
+    let reachTheMachine = () => {};
+    let askedToReach = () => {};
+    const asked = new Promise<void>((resolve) => (askedToReach = resolve));
+    const reached = new Promise<void>((resolve) => (reachTheMachine = resolve));
+    const slowReach: MachineReach = {
+      ...DIRECT_REACH,
+      reached: async (known) => {
+        askedToReach();
+        await reached;
+        return known;
+      },
+    };
+    const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => false, () => {}, () => {}, unusedOwnerKey, slowReach);
+    const thisHost = Bun.serve<RelayedSocket>({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request, server) => relays.relayForOwnersDevice(PHONE, "theirs", "/ws", request, server, "http://127.0.0.1:4601"),
+      websocket: relayedSocketHandler,
+    });
+    cleanUps.push(() => thisHost.stop(true), () => theirMachine.stop(true));
+    const said = new Promise<string>((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${thisHost.port}/ws`);
+      socket.onmessage = (event) => resolve(String(event.data));
+      socket.onerror = () => resolve("refused");
+      socket.onclose = () => resolve("refused");
+      cleanUps.push(() => socket.close());
+    });
+    await asked;
+    meanwhile(relays);
+    reachTheMachine();
+    return said;
+  }
+
+  test("reaches the machine while the phone and the machine stay as they were", async () => {
+    expect(await phoneSocketWhen(() => {})).toBe("hello from the machine");
+  });
+
+  test("is refused when the phone was revoked while this host reached the machine", async () => {
+    expect(await phoneSocketWhen((relays) => relays.disconnectDevices(new Set([PHONE]), 4001, "device revoked"))).toBe("refused");
+  });
+
+  test("is refused when the machine was removed while this host reached it", async () => {
+    expect(await phoneSocketWhen((relays) => relays.stop("theirs"))).toBe("refused");
   });
 });
 
