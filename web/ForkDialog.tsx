@@ -52,7 +52,7 @@ export function ForkDialog({
   onClose: () => void;
 }) {
   const suggestedName = forkTitle(shownTitle(conversation));
-  const [name, setName] = useState(suggestedName);
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [startsFromSummary, setStartsFromSummary] = useState(false);
   const [focus, setFocus] = useState("");
   const compact = useCompactCommand(conversation.id);
@@ -62,7 +62,7 @@ export function ForkDialog({
     return true;
   });
   const fork = () => {
-    const givenName = name.trim();
+    const givenName = typedName?.trim();
     const choices: ForkChoices = {
       ...(givenName && givenName !== suggestedName && { title: givenName }),
       ...(startsFromSummary && compact && { summary: { focus } }),
@@ -82,7 +82,7 @@ export function ForkDialog({
       >
         <label>
           {words.name}
-          <input autoFocus {...NAME_FIELD_ATTRIBUTES} value={name} onFocus={(event) => event.target.select()} onChange={(event) => setName(event.target.value)} />
+          <input autoFocus {...NAME_FIELD_ATTRIBUTES} value={typedName ?? suggestedName} onFocus={(event) => event.target.select()} onChange={(event) => setTypedName(event.target.value)} />
         </label>
         <label className="fork-summary-choice" data-hint={compact === null ? hints.forkCannotSummarize : hints.forkFromSummary}>
           <input type="checkbox" checked={startsFromSummary} disabled={!compact} onChange={(event) => setStartsFromSummary(event.target.checked)} />

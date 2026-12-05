@@ -261,6 +261,32 @@ test("a fork named in the dialog takes that name, which its agent leaves alone, 
   await expect(page).toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
 });
 
+test("a fork name left as suggested follows the original's new name, given while the dialog is open", async ({ browser }) => {
+  test.setTimeout(300_000);
+  await openConversation(claudeOriginalId);
+  const originalTitle = (await header().locator("h2").textContent())!;
+  await forkButton().click();
+  const dialog = page.getByRole("dialog", { name: "Fork conversation" });
+  await expect(dialog.getByLabel("Name")).toHaveValue(`Fork: ${originalTitle}`);
+
+  // Renamed from another page, as the agent may rename it meanwhile: the dialog's page only hears the new name.
+  const elsewhere = await browser.newPage();
+  await signIn(elsewhere, host);
+  await elsewhere.goto(`${host.origin}/#/c/${claudeOriginalId}`);
+  await elsewhere.locator(`.workspace li[data-reorder-id="${claudeOriginalId}"] .conversation-title`).dblclick();
+  await elsewhere.getByLabel("Conversation name").fill("Trip plans");
+  await elsewhere.getByLabel("Conversation name").press("Enter");
+  await expect(elsewhere.locator(`.workspace li[data-reorder-id="${claudeOriginalId}"] .conversation-title`)).toHaveText("Trip plans");
+  await elsewhere.close();
+
+  await expect(dialog.getByLabel("Name")).toHaveValue("Fork: Trip plans");
+  await confirmFork(page);
+  await expect(page).not.toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
+  await expect(header().locator("h2")).toHaveText("Fork: Trip plans");
+  await expect(userMessages().first()).toHaveText("First task", { timeout: 60_000 });
+  await waitForTurnToEnd(page);
+});
+
 test("a fork that starts from a summary sums the conversation up first, kept to the focus, holds a message sent meanwhile, and goes on from the summary alone", async () => {
   test.setTimeout(300_000);
   await openConversation(claudeOriginalId);
