@@ -6,7 +6,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity } from "../host/p2p/identity.ts";
-import { BUILT_IN_BROKER, BUILT_IN_BROWSERS, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type TunnelEnd } from "../host/p2p/service.ts";
+import { BUILT_IN_BROKER, BUILT_IN_BROWSERS, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type SidecarDownloadRetry, type TunnelEnd } from "../host/p2p/service.ts";
 import { Sidecar, type SidecarOnBrowser } from "../host/p2p/sidecar.ts";
 import type { PeerToPeerStatus } from "../shared/protocol.ts";
 import { PROBLEM_HEADER, problemInHeader } from "../shared/host-problems.ts";
@@ -90,13 +90,13 @@ async function peerToPeerReaches(p2p: PeerToPeer, status: PeerToPeerStatus) {
   while (p2p.peerToPeerStatus() !== status && Date.now() < deadline) await Bun.sleep(20);
 }
 
-function host(more: Partial<PeerToPeerSettings> = {}, now: () => number = Date.now) {
+function host(more: Partial<PeerToPeerSettings> = {}, now: () => number = Date.now, sidecarDownloadRetry?: SidecarDownloadRetry) {
   const store = new Store(":memory:");
   const devices = new DeviceService(store, now);
   const listening = new Map<string, TunnelEnd>();
   const settings = { binary: more.binary ?? fakeSidecar(), broker: { address: "203.0.113.7:47800", key: brokerKey }, ...more };
   const statuses: string[] = [];
-  p2p = new PeerToPeer(settings, join(folder, "p2p"), store, now, 50);
+  p2p = new PeerToPeer(settings, join(folder, "p2p"), store, now, 50, sidecarDownloadRetry);
   const started = p2p;
   started.start(
     (socket, end) => {
@@ -631,6 +631,76 @@ unixOnlyTest("a sidecar that couldn't be downloaded says so", async () => {
   const { code, expiresAt } = devices.invite();
   expect(await p2p.invite(code, expiresAt)).toBeNull();
   expect(p2p.peerToPeerStatus()).toBe("sidecar-unavailable");
+});
+
+/** A sidecar released for download: it writes down its arguments and commands as `fakeSidecar` does. */
+const releasedSidecar = () => `#!/bin/sh\nprintf '%s\\n' "$@" > '${argumentsFile}'\necho '{"broker":"reached"}'\ncat >> '${commandsFile}'\n`;
+
+/** The share keys the host registered with the broker, once it has registered any or a few seconds have passed. */
+async function registeredWith(broker: ReturnType<typeof fakeBroker>) {
+  const keys = () => broker.connections.flatMap(({ said }) => said.flatMap(({ register }) => (register ? [register.key] : [])));
+  const deadline = Date.now() + 3000;
+  while (keys().length === 0 && Date.now() < deadline) await Bun.sleep(20);
+  return keys();
+}
+
+const readingBrowsers = (broker: ReturnType<typeof fakeBroker>) => ({ browsers: { signal: broker.url, pageOrigin: "http://127.0.0.1:8" }, browserAddresses: ["127.0.0.1"] });
+
+unixOnlyTest("live shares are registered with the broker whenever the sidecar starts, also when an invite starts it after its download failed", async () => {
+  const script = releasedSidecar();
+  const server = sidecarServer(script);
+  const broker = fakeBroker();
+  try {
+    const sha256 = sha256Of(script);
+    const shares = [newShareKey()];
+    const { p2p, devices, settings } = host({ binary: join(folder, "bin", "sidecar"), download: { url: `${server.url}-missing`, sha256 }, ...readingBrowsers(broker) });
+    p2p.startBrowsers(() => ({ stop: () => {} }), () => shares);
+    await peerToPeerReaches(p2p, "sidecar-unavailable");
+    expect(broker.connections).toHaveLength(0);
+    settings.download = { url: server.url, sha256 };
+    const { code, expiresAt } = devices.invite();
+    expect(await p2p.invite(code, expiresAt)).not.toBeNull();
+    expect(await registeredWith(broker)).toEqual([shares[0].publicKey]);
+  } finally {
+    broker.stop();
+    server.stop();
+  }
+});
+
+unixOnlyTest("while shares are live, a sidecar whose download failed is tried again by itself, slower each time, and registers them once it runs", async () => {
+  const script = releasedSidecar();
+  const failedAt: number[] = [];
+  let released = false;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => (released ? new Response(script) : (failedAt.push(Date.now()), new Response("Not Found", { status: 404 }))) });
+  const broker = fakeBroker();
+  const failures = async (count: number) => {
+    const deadline = Date.now() + 3000;
+    while (failedAt.length < count && Date.now() < deadline) await Bun.sleep(10);
+    return failedAt.length;
+  };
+  try {
+    const retry = { firstMs: 100, lastMs: 400 };
+    const shares = [newShareKey()];
+    const { p2p } = host({ binary: join(folder, "bin", "sidecar"), download: { url: `http://127.0.0.1:${server.port}/sidecar`, sha256: sha256Of(script) }, ...readingBrowsers(broker) }, Date.now, retry);
+    p2p.startBrowsers(() => ({ stop: () => {} }), () => shares);
+    expect(await failures(4)).toBe(4);
+    const waited = failedAt.slice(1).map((at, index) => at - failedAt[index]);
+    expect(waited.map((ms, index) => ms >= retry.firstMs * 2 ** index - 5), `waited ${waited.join(", ")} ms`).toEqual([true, true, true]);
+
+    shares.length = 0;
+    p2p.sharesChanged();
+    await Bun.sleep(retry.lastMs * 2);
+    expect(failedAt, "with no share live, nothing needs the sidecar").toHaveLength(4);
+
+    shares.push(newShareKey());
+    p2p.sharesChanged();
+    expect(await failures(5)).toBe(5);
+    released = true;
+    expect(await registeredWith(broker)).toEqual([shares[0].publicKey]);
+  } finally {
+    broker.stop();
+    server.stop(true);
+  }
 });
 
 unixOnlyTest("a sidecar that exits immediately on startup reports broker-unreachable without waiting for timeout", async () => {

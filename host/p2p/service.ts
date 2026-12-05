@@ -60,6 +60,13 @@ const BROKER_UNREACHABLE_AFTER_MS = 15_000;
 /** Longer paths don't fit in a Unix socket's address on macOS (104 bytes) and Linux (108). */
 export const LONGEST_SOCKET_PATH = 100;
 
+/** How long after a failed download of the sidecar it is tried again while shares are live, twice as long each time up to `lastMs`. */
+export interface SidecarDownloadRetry {
+  firstMs: number;
+  lastMs: number;
+}
+const SIDECAR_DOWNLOAD_RETRY: SidecarDownloadRetry = { firstMs: 15_000, lastMs: 15 * 60_000 };
+
 export interface PeerToPeerSettings {
   binary: string;
   /** Where to fetch the binary from the first time it is needed, when the environment does not name one. */
@@ -240,6 +247,8 @@ export class PeerToPeer {
   private browserSignal: BrowserSignal | null = null;
   private browsersListener: TunnelListener | null = null;
   private liveShares: () => SignedShare[] = () => [];
+  private downloadRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private nextDownloadRetryMs: number;
 
   constructor(
     private readonly settings: PeerToPeerSettings,
@@ -247,7 +256,9 @@ export class PeerToPeer {
     private readonly store: Store,
     private readonly now: () => number = Date.now,
     private readonly joinKeyKeptAfterUseMs = JOIN_KEY_KEPT_AFTER_USE_MS,
+    private readonly downloadRetry = SIDECAR_DOWNLOAD_RETRY,
   ) {
+    this.nextDownloadRetryMs = downloadRetry.firstMs;
     this.identity = tunnelIdentity(folder);
     this.answersToKeysOver = new SenderLimit(now, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE);
     this.socketFolder = join(folder, "s");
@@ -354,8 +365,9 @@ export class PeerToPeer {
   }
 
   /**
-   * Starts the sidecar the first time something needs it, downloading it first when it comes from a release. A
-   * download that failed is tried again by whatever needs the sidecar next.
+   * Starts the sidecar the first time something needs it, downloading it first when it comes from a release, and
+   * registers the live shares once it runs. A download that failed is tried again by whatever needs the sidecar next,
+   * and later by itself while shares are live.
    */
   sidecarRunning(): Promise<boolean> {
     this.sidecarStarted ??= this.startSidecar();
@@ -369,12 +381,23 @@ export class PeerToPeer {
       console.error(`p2p: ${error instanceof Error ? error.message : String(error)}`);
       this.sidecarStarted = null;
       this.setStatus("sidecar-unavailable");
+      this.downloadAgainLaterForLiveShares();
       return false;
     }
     this.setStatus("connecting");
     this.waitForTheBroker();
     this.sidecar.start();
+    this.browserSignal?.sharesChanged();
     return true;
+  }
+
+  private downloadAgainLaterForLiveShares() {
+    if (this.downloadRetryTimer || this.liveShares().length === 0) return;
+    this.downloadRetryTimer = setTimeout(() => {
+      this.downloadRetryTimer = null;
+      this.sharesChanged();
+    }, this.nextDownloadRetryMs);
+    this.nextDownloadRetryMs = Math.min(this.nextDownloadRetryMs * 2, this.downloadRetry.lastMs);
   }
 
   peerToPeerStatus(): PeerToPeerStatus {
@@ -429,6 +452,7 @@ export class PeerToPeer {
 
   stop() {
     if (this.unreachableTimer) clearTimeout(this.unreachableTimer);
+    if (this.downloadRetryTimer) clearTimeout(this.downloadRetryTimer);
     if (this.keysOverLettingGo) clearInterval(this.keysOverLettingGo);
     this.browserSignal?.stop();
     this.browsersListener?.stop();
