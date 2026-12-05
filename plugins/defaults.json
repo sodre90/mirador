@@ -1,6 +1,6 @@
 {
   "plugins": [
     { "name": "checklist", "repo": "https://github.com/sodre90/mirador-checklist.git", "tag": "v1.0.6", "commit": "db96375471067cf1d740971c1acdce65c945a546" },
-    { "name": "review", "repo": "https://github.com/sodre90/mirador-review.git", "tag": "v1.0.18", "commit": "64f661557921d3df2b9b74c3ebf2827930f928aa" }
+    { "name": "review", "repo": "https://github.com/sodre90/mirador-review.git", "tag": "v1.0.19", "commit": "3085c9b246cf5301c4c6d659b2ae22d2cc9949d8" }
   ]
 }

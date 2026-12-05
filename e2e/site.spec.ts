@@ -173,6 +173,18 @@ test("the footer leads to the privacy policy, which loads without errors and lea
   expect(problems).toEqual([]);
 });
 
+test("on a slow machine the playground's code review opens with nothing in the console, as its view no longer reaches for focus the browser refuses it", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium slows its CPU on request");
+  const { problems } = await openSite(page, "try/");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+  await page.locator(".sidebar").getByText(en.try.scenarios.review.title).click();
+  const reviewIframe = page.locator(".canvas-panel:visible iframe").first();
+  await expect(reviewIframe.contentFrame().locator(".verdict")).toContainText("Request changes", { timeout: 30_000 });
+  await untilFramePainted(page, reviewIframe);
+  expect(problems).toEqual([]);
+});
+
 for (const language of TRANSLATED) {
   const words = wordsIn[language];
 
