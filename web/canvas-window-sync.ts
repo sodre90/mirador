@@ -49,6 +49,16 @@ let desktopCanvasOpen = false;
 const desktopStateListeners = new Set<(open: boolean) => void>();
 let pendingDesktopSync: CanvasWindowSyncMessage[] = [];
 let desktopListenersAttached = false;
+const desktopSyncListeners = new Set<(message: CanvasWindowSyncMessage) => void>();
+/** What the desktop app relayed before anything on the page listened, such as what the canvas window asked of a main window it opened for that. */
+let desktopSyncUnheard: CanvasWindowSyncMessage[] = [];
+
+function hearDesktopSync(event: Event) {
+  const message = (event as CustomEvent<unknown>).detail;
+  if (!isCanvasWindowSyncMessage(message)) return;
+  if (desktopSyncListeners.size === 0) desktopSyncUnheard.push(message);
+  else desktopSyncListeners.forEach((listener) => listener(message));
+}
 
 function getBrowserChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === "undefined") return null;
@@ -64,8 +74,8 @@ function flushPendingDesktopSync(nonce: string) {
 }
 
 /**
- * Listens for the desktop app's canvas-window state from page startup so a startup reopen event that arrives
- * before React mounts is never missed, and flushes queued sync messages once the nonce arrives.
+ * Listens for the desktop app's canvas-window state and sync messages from page startup so that what arrives before
+ * React mounts is never missed, and flushes queued sync messages once the nonce arrives.
  */
 export function listenForDesktopCanvasWindow() {
   if (!inDesktopApp() || window.parent !== window || desktopListenersAttached) return;
@@ -79,6 +89,7 @@ export function listenForDesktopCanvasWindow() {
     desktopCanvasOpen = open;
     desktopStateListeners.forEach((listener) => listener(open));
   });
+  window.addEventListener(DESKTOP_CANVAS_SYNC_EVENT, hearDesktopSync);
 }
 
 export const isDesktopCanvasWindowOpen = () => desktopCanvasOpen;
@@ -152,12 +163,11 @@ export function sendCanvasSync(message: CanvasWindowSyncMessage) {
 
 export function onCanvasSync(listener: (message: CanvasWindowSyncMessage) => void): () => void {
   if (inDesktopApp()) {
-    const onEvent = (event: Event) => {
-      const detail = (event as CustomEvent<unknown>).detail;
-      if (isCanvasWindowSyncMessage(detail)) listener(detail);
-    };
-    window.addEventListener(DESKTOP_CANVAS_SYNC_EVENT, onEvent);
-    return () => window.removeEventListener(DESKTOP_CANVAS_SYNC_EVENT, onEvent);
+    desktopSyncListeners.add(listener);
+    const unheard = desktopSyncUnheard;
+    desktopSyncUnheard = [];
+    unheard.forEach(listener);
+    return () => void desktopSyncListeners.delete(listener);
   }
   const channel = getBrowserChannel();
   if (!channel) return () => {};

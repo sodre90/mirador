@@ -371,6 +371,31 @@ test("inside the desktop app, the app opens, syncs, titles, and closes the separ
   });
 });
 
+test("inside the desktop app, what the canvas window asked while the main window was closed happens once the reopened main window's page is ready", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  const itemId = (await page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.show iframe").getAttribute("title"))!;
+
+  const reopened = await page.context().newPage();
+  await reopened.addInitScript(
+    ({ stateEvent, syncEvent, asked }) => {
+      window.__electrobunSendToHost = (message) => {
+        if (message.type !== "desktop-nonce-request") return;
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent("mirador:desktop-nonce", { detail: "nonce-1" }));
+          window.dispatchEvent(new CustomEvent(stateEvent, { detail: { open: true } }));
+          window.dispatchEvent(new CustomEvent(syncEvent, { detail: asked }));
+        });
+      };
+    },
+    { stateEvent: DESKTOP_CANVAS_WINDOW_EVENT, syncEvent: DESKTOP_CANVAS_SYNC_EVENT, asked: { kind: "share-page", conversationId: firstConversationId, itemId } },
+  );
+  await reopened.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(reopened.getByRole("dialog", { name: "Share this page" })).toBeVisible();
+  await reopened.close();
+});
+
 test("dragging the canvas grip outside the window shows a tear-off cue and pops the canvas out on release", async ({ page }) => {
   await signIn(page, host);
   await page.goto(`${host.origin}/#/c/${firstConversationId}`);

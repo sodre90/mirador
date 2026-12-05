@@ -6,6 +6,7 @@ import { incomingInviteRoute } from "../../../shared/machines.ts";
 import type { NewerVersion } from "../../../shared/newer-version.ts";
 import type { WaitingConversation } from "../../../shared/waiting.ts";
 import { inLanguage } from "../../../web/notification-text.ts";
+import { CanvasWindowRequests } from "../core/canvas-window-requests.ts";
 import { HostNotifications, nativeNotification } from "../core/host-notifications.ts";
 import { hostAnswers, spawnOwnedHost } from "../core/host-process.ts";
 import { HostSupervisor, type HostStatus } from "../core/host-supervisor.ts";
@@ -69,6 +70,7 @@ export class DesktopApp {
   private readonly openAtLogin: LoginItem;
   private readonly window: MainWindow;
   private readonly canvasWindow: CanvasWindow;
+  private readonly canvasWindowRequests: CanvasWindowRequests;
   private readonly itemWindows: ItemWindows;
   private readonly tray: AppTray;
   private readonly notifications: HostNotifications;
@@ -134,10 +136,13 @@ export class DesktopApp {
       paths.canvasWindowFrame,
       () => this.environment.settings.current().spellCheck.enabled,
       (open) => this.handleCanvasWindowOpenChanged(open),
-      (message) => {
-        if (this.window.isOpen) this.window.runInPage(canvasSyncScript(message));
-      },
+      (message) => this.canvasWindowRequests.fromCanvasWindow(message),
     );
+    this.canvasWindowRequests = new CanvasWindowRequests({
+      isOpen: () => this.window.isOpen,
+      open: () => void this.openWindow(),
+      deliver: (message) => this.window.runInPage(canvasSyncScript(message)),
+    });
     this.window = new MainWindow(
       environment.appName,
       runtime.origin,
@@ -475,6 +480,7 @@ export class DesktopApp {
         this.pendingRoute = null;
         this.window.runInPage(showRouteScript(route));
       }
+      this.canvasWindowRequests.mainPageReady();
     }
     if (request?.type === "open-link") this.window.openInBrowser(request.url);
     if (request?.type === "close-window") void this.window.closeAfterAsking(this.words());

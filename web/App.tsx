@@ -634,7 +634,9 @@ export function App() {
       if (isOpen) sendCanvasSync({ kind: "active", target: latestActiveCanvasTarget.current });
     });
   }, []);
+  const knowsTheWorkspaces = knowsWhoSignedIn(state);
   useEffect(() => {
+    if (!knowsTheWorkspaces) return;
     let dockUnlessBackSoon: number | undefined;
     const unsubscribe = onCanvasSync((message) => {
       switch (message.kind) {
@@ -677,7 +679,7 @@ export function App() {
       unsubscribe();
       window.clearTimeout(dockUnlessBackSoon);
     };
-  }, [dispatch]);
+  }, [dispatch, knowsTheWorkspaces]);
   useEffect(() => {
     if (!canvasPoppedOut) return;
     sendCanvasSync({ kind: "active", target: activeCanvasTarget });
