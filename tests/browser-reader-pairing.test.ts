@@ -68,6 +68,21 @@ class Browser implements ReaderConnection {
     await this.say({ signature, ...(linkProof && { linkProof }) });
   }
 
+  /** Names the share and resolves to the challenge it is given, so the share can change before the browser answers. */
+  async nameTheShare() {
+    this.readers.opened(this);
+    await this.say({ reader: { share: SHARE_KEY, key: this.key } });
+    const heard = this.last();
+    return heard && "challenge" in heard ? heard.challenge : "";
+  }
+
+  /** Answers the challenge, proving `linkSecret`; what it says is in flight until the promise settles. */
+  async answer(challenge: string, linkSecret: string) {
+    const signature = await signReaderStatement(this.keys.privateKey, readerStatement(SHARE_KEY, this.binding, challenge));
+    const linkProof = await linkSecretProof(SHARE_KEY, this.binding, challenge, linkSecret);
+    return this.say({ signature, linkProof });
+  }
+
   /** Asks to pair, and resolves to the number it shows. */
   async pair(name = "Anna") {
     await this.say({ pair: { name, commitment: await commitmentTo(this.nonce) } });
@@ -83,6 +98,8 @@ describe("a browser reading a share", () => {
   let shareLive: boolean;
   let becameARoom: boolean;
   let linkSecret: string | null;
+  /** The owner rotates the link the moment the host next reads it, as while the host checks a browser's proof. */
+  let rotatesOnceRead: boolean;
   let readers: BrowserReaders;
   const known = new Map<string, ReaderAdmitted>();
   const reading: { connection: ReaderConnection; admitted: ReaderAdmitted }[] = [];
@@ -95,11 +112,17 @@ describe("a browser reading a share", () => {
     shareLive = true;
     becameARoom = false;
     linkSecret = null;
+    rotatesOnceRead = false;
     known.clear();
     reading.length = 0;
     waitingChanges = 0;
     readers = new BrowserReaders({
-      shareWithKey: (key) => (shareLive && key === SHARE_KEY ? { roomId: ROOM, name: "Plan", pairs: !becameARoom, linkSecret } : undefined),
+      shareWithKey: (key) => {
+        if (!shareLive || key !== SHARE_KEY) return undefined;
+        const share = { roomId: ROOM, name: "Plan", pairs: !becameARoom, linkSecret };
+        if (rotatesOnceRead) [linkSecret, rotatesOnceRead] = [newLinkSecret(), false];
+        return share;
+      },
       readerWithKey: (roomId, key) => known.get(`${roomId} ${key}`),
       goesBy: (roomId, name) => (roomId === ROOM && name === "Ann" ? "Ann 2" : name),
       admit: (roomId, key, name) => {
@@ -297,5 +320,28 @@ describe("a browser reading a share", () => {
     const afterConversion = await new Browser(readers).withKey();
     await afterConversion.signIn(afterConversion.binding, secret);
     expect(afterConversion.last()).toEqual({ refused: "no-share" });
+  });
+
+  test.each([
+    ["turned off", () => null],
+    ["rotated", () => newLinkSecret()],
+  ])("a browser that began with the open link before it was %s pairs, and doesn't read by the old link", async (_, linkAfter) => {
+    const oldSecret = newLinkSecret();
+    linkSecret = oldSecret;
+    const browser = await new Browser(readers).withKey();
+    const challenge = await browser.nameTheShare();
+    linkSecret = linkAfter();
+    await browser.answer(challenge, oldSecret);
+    expect([browser.last(), reading]).toEqual([{ pair: true }, []]);
+  });
+
+  test("a browser whose open link is rotated while the host checks its proof pairs, and doesn't read by the old link", async () => {
+    const oldSecret = newLinkSecret();
+    linkSecret = oldSecret;
+    const browser = await new Browser(readers).withKey();
+    const challenge = await browser.nameTheShare();
+    rotatesOnceRead = true;
+    await browser.answer(challenge, oldSecret);
+    expect([browser.last(), reading]).toEqual([{ pair: true }, []]);
   });
 });

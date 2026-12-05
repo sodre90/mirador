@@ -71,7 +71,7 @@ export const UNNAMED_READER = "Browser";
 
 type Stage =
   | { at: "named" }
-  | { at: "challenged"; shareKey: string; roomId: string; pairs: boolean; linkSecret: string | null; readerKey: string; challenge: string }
+  | { at: "challenged"; shareKey: string; roomId: string; pairs: boolean; readerKey: string; challenge: string }
   | { at: "asked-to-pair"; shareKey: string; roomId: string; readerKey: string }
   | { at: "committed"; shareKey: string; roomId: string; readerKey: string; name: string; commitment: string; hostNonce: string }
   | { at: "waiting"; request: Waiting };
@@ -133,20 +133,21 @@ export class BrowserReaders {
       if (!share) return "no-share";
       const challenge = newChallenge();
       connection.send({ challenge });
-      return { at: "challenged", shareKey, roomId: share.roomId, pairs: share.pairs, linkSecret: share.linkSecret ?? null, readerKey, challenge };
+      return { at: "challenged", shareKey, roomId: share.roomId, pairs: share.pairs, readerKey, challenge };
     }
     if (stage.at === "challenged" && "signature" in said) {
-      const { shareKey, roomId, pairs, linkSecret, readerKey, challenge } = stage;
+      const { shareKey, roomId, pairs, readerKey, challenge } = stage;
       const signed = isReaderSignature(said.signature) && (await readerSigned(readerKey, readerStatement(shareKey, connection.binding, challenge), said.signature));
       if (!stillAt()) return null;
       if (!signed) return "unreadable";
       const reader = this.shares.readerWithKey(roomId, readerKey);
       if (reader) return this.read(connection, reader);
       if (!pairs) return "no-share";
+      const linkSecret = this.currentLinkSecret(shareKey);
       if (linkSecret && this.shares.admitByLink && isLinkProof(said.linkProof)) {
         const expected = await linkSecretProof(shareKey, connection.binding, challenge, linkSecret);
         if (!stillAt()) return null;
-        if (sameSecret(said.linkProof, expected)) return this.read(connection, this.shares.admitByLink(roomId));
+        if (sameSecret(said.linkProof, expected) && this.currentLinkSecret(shareKey) === linkSecret) return this.read(connection, this.shares.admitByLink(roomId));
       }
       connection.send({ pair: true });
       return { at: "asked-to-pair", shareKey, roomId, readerKey };
@@ -174,6 +175,14 @@ export class BrowserReaders {
       return null;
     }
     return "unreadable";
+  }
+
+  /**
+   * The open link as it is now, which a browser is let in by only while it stays so: turning the link off or rotating
+   * it cuts off those reading by it, and none still proving it may come in after.
+   */
+  private currentLinkSecret(shareKey: string) {
+    return this.shares.shareWithKey(shareKey)?.linkSecret ?? null;
   }
 
   /** A sender's new request takes the place of one it still waits on; past that, the share takes no more. */
