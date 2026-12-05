@@ -2,6 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SessionNotification, SessionUpdate } from "@agentclientprotocol/sdk/unstable";
+import { CanvasService } from "../host/canvas/service.ts";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService, type HearReply } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
@@ -20,8 +22,8 @@ const callerAgent = {
   closeSession: async () => {},
 };
 
-/** An agent whose turn runs until cancelled, as a long review's does. */
-function hangingAgent() {
+/** An agent whose turn runs until cancelled, as a long review's does; `onCancel` hears the cancel before the turn ends. */
+function hangingAgent(onCancel: (sessionId: string) => void = () => {}) {
   const prompted = Promise.withResolvers<void>();
   const cancelled = Promise.withResolvers<void>();
   let cancels = 0;
@@ -34,8 +36,9 @@ function hangingAgent() {
       await cancelled.promise;
       return { stopReason: "cancelled" };
     },
-    cancel: async () => {
+    cancel: async (sessionId: string) => {
       cancels += 1;
+      onCancel(sessionId);
       cancelled.resolve();
     },
     closeSession: async () => {},
@@ -141,4 +144,52 @@ test("stopping one whose turn already ended, or an unknown conversation, resolve
   await conversations.stopStarted(callerId, "board", "no-such-conversation");
 
   expect(cancels()).toBe(0);
+});
+
+const QUESTION_CALL = "toolu_question";
+
+/**
+ * A conversation the plugin started whose turn waits on a canvas question, and whose agent, cancelled, reports the
+ * question's tool call failed, as Claude Code does.
+ */
+async function startedWaitingOnQuestion() {
+  let reportUpdate: (sessionId: string, update: SessionUpdate) => void = () => {};
+  const { agent, prompted } = hangingAgent((sessionId) => reportUpdate(sessionId, { sessionUpdate: "tool_call_update", toolCallId: QUESTION_CALL, status: "failed" }));
+  const { conversations, store, callerId, replied } = callerBesideHelper(agent);
+  reportUpdate = (sessionId, update) => (conversations as unknown as { handleSessionUpdate: (notification: SessionNotification) => void }).handleSessionUpdate({ sessionId, update });
+  const canvas = new CanvasService(store, new Hub(), conversations, new SystemNotifications(store, new Hub()), []);
+  conversations.withdrawsQuestionsWith((conversationId) => canvas.withdrawWaitingAsks(conversationId));
+  conversations.hearFinishedToolCallsWith((conversationId, toolCallId, ending) => canvas.toolCallFinished(conversationId, toolCallId, ending));
+  const started = conversations.startBeside(callerId, "board", "Helper", "Review the change");
+  await prompted;
+  const question = canvas.openAsk(started.id, { question: "Which volume?", options: [{ label: "A" }, { label: "B" }] });
+  void canvas.waitForAnswerDuringTurn(question, new AbortController().signal, null, QUESTION_CALL).catch(() => {});
+  const questionStatus = () => store.findCanvasItem(question.id)?.status;
+  return { conversations, callerId, startedId: started.id, replied, questionStatus };
+}
+
+test("stopping a conversation a plugin started takes back the question its turn waits on, as Stop does", async () => {
+  const { conversations, callerId, startedId, replied, questionStatus } = await startedWaitingOnQuestion();
+
+  await conversations.stopStarted(callerId, "board", startedId);
+  await replied;
+
+  expect(questionStatus()).toBe("cancelled");
+});
+
+test("any other stop of that turn, as a room's, takes back the question whose call the agent reports failed", async () => {
+  const { conversations, startedId, replied, questionStatus } = await startedWaitingOnQuestion();
+
+  await conversations.cancel(startedId);
+  await replied;
+
+  expect(questionStatus()).toBe("cancelled");
+});
+
+test("a host restart's stop of that turn leaves its question open, for the answer to carry the turn on", async () => {
+  const { conversations, startedId, questionStatus } = await startedWaitingOnQuestion();
+
+  expect(await conversations.prepareForRestart()).toEqual([startedId]);
+
+  expect(questionStatus()).toBe("waiting");
 });

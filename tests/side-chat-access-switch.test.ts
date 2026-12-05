@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContentBlock, RequestPermissionRequest, SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
+import { CanvasService } from "../host/canvas/service.ts";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
@@ -317,6 +318,22 @@ describe("a side chat that may change files, switched to reading", () => {
     expect(claude.stopped).toEqual([]);
     expect(claude.modeOf.get(claude.store.findConversation(claudeSideChat.id)!.acpSessionId!)).toBe("plan");
     claude.answerTurns();
+  });
+
+  test("takes back the question the turn it stops waits on, as Stop does", async () => {
+    const codex = besideAConversation({ harness: "codex", modes: codexModes, profileMode: "workspace-write" });
+    const canvas = new CanvasService(codex.store, new Hub(), codex.conversations, new SystemNotifications(codex.store, new Hub()), []);
+    codex.conversations.withdrawsQuestionsWith((conversationId) => canvas.withdrawWaitingAsks(conversationId));
+    codex.store.setSideChatAccess("can-change-files");
+    codex.holdTurns();
+    const sideChat = codex.ask("Fix the typo");
+    await until(() => codex.prompts.length === 1);
+    const question = canvas.openAsk(sideChat.id, { question: "Which file?", options: [{ label: "A" }, { label: "B" }] });
+
+    await codex.conversations.switchSideChatAccess(sideChat.id, "read-only");
+
+    expect(codex.store.findCanvasItem(question.id)?.status).toBe("cancelled");
+    await codex.settled(sideChat.id, 1);
   });
 });
 

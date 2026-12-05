@@ -356,8 +356,11 @@ interface TurnInProgress {
   broughtTaskId?: string;
   /** The user stopped the turn before its prompt went out, as while the turn's files are kept. */
   stoppedBeforePrompt?: boolean;
-  /** The host asked the agent to stop the turn, so a tool call that ends from then on was cut short by the stop, not given up on by the agent. */
-  stopRequested?: boolean;
+  /**
+   * The host stopped the turn to carry it on, for a restart or a switch to another profile, so a tool call that ends from
+   * then on was cut short by that stop, not given up on by the agent.
+   */
+  stoppedToCarryOn?: boolean;
   /** The stop found the turn waiting for its sandbox's folders, so it must not start at all. */
   stoppedWaitingForSandboxFolders?: boolean;
   /** The reply whose chunks last streamed, so the late chunks of a turn a stop cancelled can be recognised. */
@@ -1076,6 +1079,7 @@ export class ConversationService {
     const runtime = this.runtime(conversationId);
     if (runtime.running) {
       this.stopJobsWakingIt(conversationId);
+      this.withdrawQuestions(conversationId);
       return this.cancel(conversationId);
     }
     if (this.resumedByAJob(conversationId)) {
@@ -2066,7 +2070,10 @@ export class ConversationService {
   private async stopTurnThatCouldStillChangeFiles(sideChatId: string) {
     const { harness, sideChatMayChangeFiles } = this.get(sideChatId);
     const { running, turn } = this.runtime(sideChatId);
-    if (!sideChatMayChangeFiles && keepsModeThroughTurn(harness) && running && turn?.promptSent) await this.cancel(sideChatId);
+    if (!sideChatMayChangeFiles && keepsModeThroughTurn(harness) && running && turn?.promptSent) {
+      this.withdrawQuestions(sideChatId);
+      await this.cancel(sideChatId);
+    }
   }
 
   private turnDownWaitingPermissions(conversationId: string) {
@@ -2540,16 +2547,20 @@ export class ConversationService {
     this.continueStoppedTurns(await this.killAgent(harness, { kind: "restarted-for-reload" }));
   }
 
-  /** A turn whose agent cannot take the cancel, such as one still starting, is waited for all the same. */
-  private async stopTurn(conversationId: string) {
-    const { turnEnded } = this.runtime(conversationId);
+  /**
+   * For a restart or a switch to another profile, which carry the turn on: the question it waits on stays open. A turn
+   * whose agent cannot take the cancel, such as one still starting, is waited for all the same.
+   */
+  private async stopTurnToCarryOn(conversationId: string) {
+    const { turn, turnEnded } = this.runtime(conversationId);
+    if (turn) turn.stoppedToCarryOn = true;
     await this.cancel(conversationId).catch((error) => console.error(`cancelling the turn failed; waiting for it to end:`, error));
     await turnEnded;
   }
 
   /** An agent that ignores the cancel has its process killed after a while, as Force stop would. */
   private async stopTurnEvenIfIgnored(conversationId: string) {
-    const stopped = await Promise.race([this.stopTurn(conversationId).then(() => true), Bun.sleep(TURN_STOP_TIMEOUT_MS).then(() => false)]);
+    const stopped = await Promise.race([this.stopTurnToCarryOn(conversationId).then(() => true), Bun.sleep(TURN_STOP_TIMEOUT_MS).then(() => false)]);
     if (!stopped) await this.forceCancel(conversationId);
   }
 
@@ -3527,7 +3538,6 @@ export class ConversationService {
       return;
     }
     if (runtime.running && conversation.acpSessionId) {
-      if (runtime.turn) runtime.turn.stopRequested = true;
       await this.awaitRecordedPrompt(conversation, runtime.turn);
       await (runtime.harness ?? this.harnessFor(conversation)).cancel(conversation.acpSessionId);
     }
@@ -3724,7 +3734,7 @@ export class ConversationService {
   async prepareForRestart(): Promise<string[]> {
     this.stopping = true;
     const running = [...this.runtimes].filter(([, runtime]) => runtime.running).map(([conversationId]) => conversationId);
-    await Promise.all(running.map((conversationId) => Promise.race([this.stopTurn(conversationId), Bun.sleep(TURN_STOP_TIMEOUT_MS)])));
+    await Promise.all(running.map((conversationId) => Promise.race([this.stopTurnToCarryOn(conversationId), Bun.sleep(TURN_STOP_TIMEOUT_MS)])));
     return running.filter((conversationId) => this.runtime(conversationId).running || !agentFinishedItsTurn(this.store.listOutline(conversationId)));
   }
 
@@ -4661,7 +4671,7 @@ export class ConversationService {
     if (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness) return;
     const update = notification.update;
     const finishedToolCall = toolCallFinishedBy(update);
-    if (finishedToolCall) this.toolCallFinished(conversationId, finishedToolCall, { cutShortByStop: this.runtimes.get(conversationId)?.turn?.stopRequested === true });
+    if (finishedToolCall) this.toolCallFinished(conversationId, finishedToolCall, { cutShortByStop: this.runtimes.get(conversationId)?.turn?.stoppedToCarryOn === true });
     this.followSubagentTask(conversationId, update);
     const subagentSession = opencodeSubagentSessionOf(update);
     if (subagentSession) this.subagentSessions.record(subagentSession, conversationId);
@@ -5111,8 +5121,8 @@ export class ConversationService {
   }
 
   /**
-   * The canvas hears each tool call the agent reports finished, and whether the host's stop of its turn cut it short;
-   * not those a dead agent's turn leaves for Mirador to fail.
+   * The canvas hears each tool call the agent reports finished, and whether the host's stop of its turn for a restart or a
+   * profile switch cut it short; not those a dead agent's turn leaves for Mirador to fail.
    */
   hearFinishedToolCallsWith(toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void) {
     this.toolCallFinished = toolCallFinished;
