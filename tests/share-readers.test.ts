@@ -78,6 +78,16 @@ describe("a person who reads a shared conversation", () => {
     expect(admittedFromPerson({ type: "conversation.unsubscribe", conversationId: SHARED }, reader)).toEqual({ type: "conversation.unsubscribe", conversationId: "owners-conversation" });
   });
 
+  test("pages back no further than a page's part at a time, however far back they ask to reach", () => {
+    expect(admittedFromPerson({ type: "conversation.load-earlier", requestId: "r1", conversationId: SHARED, beforeSeq: Number.MAX_SAFE_INTEGER, reaching: 0 }, reader)).toEqual({
+      type: "conversation.load-earlier",
+      requestId: "r1",
+      conversationId: "owners-conversation",
+      beforeSeq: Number.MAX_SAFE_INTEGER,
+    });
+    expect(refusal(() => admittedFromPerson({ type: "conversation.load-earlier", requestId: "r1", conversationId: SHARED, beforeSeq: 40, reaching: -1 }, reader))).toBe("unreadable");
+  });
+
   test("comes to the share, says they are looking, mutes it and leaves it", () => {
     const sent = [
       { type: "room.subscribe", roomId: SHARE },

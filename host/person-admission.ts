@@ -192,9 +192,13 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     const followed = person.conversationBehind(conversationId);
     return followed === null ? IGNORED : { type: "conversation.subscribe", conversationId: followed };
   },
+  /**
+   * A page's part at a time: reaching back to an event is for the owner's find bar, and would have the host load and
+   * scrub as much of the conversation as a person asks for, every time they ask.
+   */
   "conversation.load-earlier": ({ requestId, conversationId, beforeSeq, turns, reaching }, person) => {
     if (!isRequestId(requestId) || !isSeq(beforeSeq) || turns !== undefined || !(reaching === undefined || isSeq(reaching))) throw unreadable();
-    return { type: "conversation.load-earlier", requestId, conversationId: conversationOf(person, conversationId), beforeSeq, ...(reaching !== undefined && { reaching }) };
+    return { type: "conversation.load-earlier", requestId, conversationId: conversationOf(person, conversationId), beforeSeq };
   },
   "conversation.find": OWNER_ONLY,
   "tool-raw-output.get": ({ requestId, conversationId, toolCallId }, person) => {
