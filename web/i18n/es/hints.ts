@@ -187,6 +187,8 @@ export const hints: Messages["hints"] = {
   forkFromSummary:
     "El agente del fork primero resume la conversación con /compact, así el fork empieza pequeño y cada mensaje cuesta menos. Haz el fork justo después del último turno de la original, mientras su caché del prompt sigue caliente, y el resumen costará poco.",
   forkCannotSummarize: "Este agente no ofrece /compact, así que no puede empezar un fork desde un resumen.",
+  forkOrigin: "Abre la conversación de la que se hizo este fork",
+  forkOriginDeleted: "La conversación de la que se hizo este fork, eliminada desde entonces",
   findOlder: "Coincidencia anterior, más arriba (Enter)",
   findNewer: "Coincidencia siguiente, más abajo (Shift+Enter)",
   findMatchCase: "Distinguir mayúsculas y minúsculas: las letras mayúsculas y minúsculas cuentan como distintas.",

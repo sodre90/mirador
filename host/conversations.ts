@@ -1490,7 +1490,8 @@ export class ConversationService {
    * with the message at `throughTurnSeq`, its reply included. A turn running in it goes on undisturbed. A title the
    * user or a plugin gave it stays theirs in the fork, safe from the agent's renaming, and so does the `title` the user
    * names the fork. The fork works where the conversation does, as the agent keeps a session by its folder, with no
-   * more of this computer than it has. With `summary`, it starts from the agent's summary of the conversation.
+   * more of this computer than it has, and keeps which conversation it came from. With `summary`, it starts from the
+   * agent's summary of the conversation.
    */
   fork(conversationId: string, throughTurnSeq?: number, { title: givenTitle, summary }: ForkChoices = {}): Conversation {
     const source = this.get(conversationId);
@@ -1514,6 +1515,8 @@ export class ConversationService {
       bypassPermissions,
     );
     this.store.copyLoadedPlugins(conversationId, forked.id);
+    this.store.recordForkOf(forked.id, { conversationId, title });
+    this.republish(forked.id);
     if (givenTitle?.trim()) this.rename(forked.id, givenTitle);
     if (summary && compact) void this.startFromSummary(forked.id, summaryPrompt(compact, summary.focus));
     return this.get(forked.id);

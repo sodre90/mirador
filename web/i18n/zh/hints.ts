@@ -168,6 +168,8 @@ export const hints: Messages["hints"] = {
   forkFromSummary:
     "Fork 的 Agent 会先用 /compact 把对话总结成摘要，这样 fork 从较小的上下文开始，每条消息花费更少。在原对话最后一轮之后马上 fork，趁它的提示词缓存还热，摘要的花费就很少。",
   forkCannotSummarize: "这个 Agent 没有 /compact，所以不能从摘要开始 fork。",
+  forkOrigin: "打开这个 fork 所来自的对话",
+  forkOriginDeleted: "这个 fork 所来自的对话，之后已被删除",
   findOlder: "上一个匹配项，向上（Enter）",
   findNewer: "下一个匹配项，向下（Shift+Enter）",
   findMatchCase: "区分大小写：大写和小写字母视为不同。",

@@ -145,6 +145,7 @@ import { ImageFileChangedCard } from "./SandboxImageFile.tsx";
 import { SetupCard } from "./SandboxSetupSteps.tsx";
 import { ConversationSandboxMenu, openWorkspaceSandbox, type ConversationSandbox } from "./WorkspaceSandbox.tsx";
 import { TurnNetworkLine, TurnsReachedOfTimeline, useTurnsReached, type SandboxOfConversation } from "./TurnNetworkLine.tsx";
+import type { ForkOrigin } from "./fork-origin.ts";
 
 const words = t.chat;
 
@@ -197,6 +198,8 @@ function ChatHeader({
   onOpenSandbox,
   shareBadge,
   onShare,
+  forkOrigin,
+  onOpenConversation,
 }: {
   conversation: Conversation;
   profiles: Profile[];
@@ -215,6 +218,8 @@ function ChatHeader({
   begun: boolean;
   sandbox: ConversationSandbox;
   onOpenSandbox: () => void;
+  forkOrigin: ForkOrigin | null;
+  onOpenConversation: (conversationId: string) => void;
 }) {
   const statusDetail = statusDetailOf(conversation, sandbox.setup);
   const settings = useConversationSettings();
@@ -288,9 +293,25 @@ function ChatHeader({
           </span>
         </div>
       </div>
+      {forkOrigin && <ForkOriginLine origin={forkOrigin} onOpenConversation={onOpenConversation} />}
       {statusDetail && <div className={conversation.busyWith ? "status-detail busy" : "status-detail"}>{statusDetail}</div>}
       <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={begun} settings={settings} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} sandbox={sandbox} />
     </header>
+  );
+}
+
+function ForkOriginLine({ origin: { title, conversationId }, onOpenConversation }: { origin: ForkOrigin; onOpenConversation: (conversationId: string) => void }) {
+  return (
+    <p className="fork-origin" data-hint={conversationId ? hints.forkOrigin : hints.forkOriginDeleted}>
+      {words.header.forkedFrom}{" "}
+      {conversationId ? (
+        <button type="button" className="link" onClick={() => onOpenConversation(conversationId)}>
+          {title}
+        </button>
+      ) : (
+        <span>{title}</span>
+      )}
+    </p>
   );
 }
 
@@ -2578,6 +2599,7 @@ export function ChatPanel({
   homeDir,
   shareBadge = null,
   onShare,
+  forkOrigin = null,
 }: {
   conversation: Conversation;
   /** The conversations this one's plugin tools started that the user hasn't dismissed. */
@@ -2608,6 +2630,7 @@ export function ChatPanel({
   shareBadge?: ShareCounts | null;
   /** Missing for a conversation that can't be shared on its own. */
   onShare?: () => void;
+  forkOrigin?: ForkOrigin | null;
 }) {
   const timeline = useTimeline(open.events);
   const sideChatShown = conversation.id in useSideChatsShown();
@@ -2712,6 +2735,8 @@ export function ChatPanel({
                         onOpenSandbox={() => openWorkspaceSandbox(dispatch, conversation.workspaceId)}
                         shareBadge={shareBadge}
                         onShare={onShare}
+                        forkOrigin={forkOrigin}
+                        onOpenConversation={(conversationId) => dispatch({ type: "select", conversationId })}
                       />
                     )}
                     {find.query !== null && <FindBar find={find} />}

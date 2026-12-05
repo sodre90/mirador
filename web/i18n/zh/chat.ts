@@ -18,6 +18,7 @@ export const chat: Messages["chat"] = {
     inTerminal: (activity) => `在终端中 · ${activity}`,
     find: "查找",
     fork: "Fork",
+    forkedFrom: "Fork 自",
     showCanvas: "显示画布",
     hideCanvas: "隐藏画布",
     showTerminal: "显示终端",

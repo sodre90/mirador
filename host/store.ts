@@ -29,7 +29,7 @@ import type {
   Workspace,
   WorkspaceGroup,
 } from "../shared/model.ts";
-import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isCanvasUse, isConversationPlace, isConversationsShown, isKeepAwake, isKeepDeletedCanvas, isOlderAfter, isPastel, isSideChatAccess, keptForMs, type CanvasUse, type ConversationPlace, type ConversationsShown, type ConversationWorktree, type KeepAwake, type OlderAfter, type KeepDeletedCanvas, type JoinedRoom, type Pastel, type SideChatAccess } from "../shared/model.ts";
+import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isCanvasUse, isConversationPlace, isConversationsShown, isKeepAwake, isKeepDeletedCanvas, isOlderAfter, isPastel, isSideChatAccess, keptForMs, type CanvasUse, type ConversationPlace, type ConversationsShown, type ConversationWorktree, type ForkOf, type KeepAwake, type OlderAfter, type KeepDeletedCanvas, type JoinedRoom, type Pastel, type SideChatAccess } from "../shared/model.ts";
 import { defaultPromptTemplates } from "../shared/prompt-templates.ts";
 import { fittedMachineName, isRoomInviteConnect, joinedRoomsIn, type RoomInviteConnect } from "../shared/machines.ts";
 import type { TunnelPlaces } from "../shared/tunnel.ts";
@@ -457,6 +457,7 @@ const addedColumns = [
   { table: "rooms", column: "started_from_text", definition: "TEXT" },
   { table: "rooms", column: "started_from_title", definition: "TEXT" },
   { table: "rooms", column: "started_from_pages", definition: "TEXT" },
+  { table: "conversations", column: "fork_of", definition: "TEXT" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -537,6 +538,7 @@ type ConversationRow = {
   side_chat_of: string | null;
   side_chat_may_change_files: number;
   side_chat_access: string | null;
+  fork_of: string | null;
   room_id: string | null;
   brought_into_room: number;
   works_in_rooms_workspace: number;
@@ -677,6 +679,7 @@ const toConversation = (row: ConversationRow): Conversation => ({
   position: row.position,
   ...(row.worktree && { worktree: JSON.parse(row.worktree) as ConversationWorktree }),
   ...startedByOf(row),
+  ...(row.fork_of && { forkOf: JSON.parse(row.fork_of) as ForkOf }),
   ...(row.side_chat_of && { sideChatOf: row.side_chat_of }),
   ...(row.side_chat_may_change_files === 1 && { sideChatMayChangeFiles: true as const }),
   ...(isSideChatAccess(row.side_chat_access) && { sideChatAccess: row.side_chat_access }),
@@ -1587,6 +1590,10 @@ export class Store {
   /** The side chat becomes a conversation of its own. */
   endSideChat(conversationId: string) {
     this.db.query("UPDATE conversations SET side_chat_of = NULL, side_chat_may_change_files = 0 WHERE id = ?").run(conversationId);
+  }
+
+  recordForkOf(conversationId: string, forkOf: ForkOf) {
+    this.db.query("UPDATE conversations SET fork_of = ? WHERE id = ?").run(JSON.stringify(forkOf), conversationId);
   }
 
   /** The conversation a plugin's tool started works for the caller, which is owed word of how its work ends. */

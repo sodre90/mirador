@@ -112,6 +112,18 @@ test("a fork goes on with the plugins its original had loaded, as its copy of th
   expect(store.loadedPlugins(conversations.fork(original.id).id)).toEqual(["race"]);
 });
 
+test("a fork keeps which conversation it came from and that one's title then, through the original's deletion", async () => {
+  const { store, conversations, original } = hostWithAConversationOnOpencode();
+  withAFinishedTurn(store, original, { title: "Plan the trip" });
+
+  const fork = conversations.fork(original.id, undefined, { title: "Book the hotels" });
+  await openedOrFailed(conversations, fork.id);
+  store.deleteConversation(original.id);
+
+  expect(fork.forkOf).toEqual({ conversationId: original.id, title: "Plan the trip" });
+  expect(store.findConversation(fork.id)?.forkOf).toEqual({ conversationId: original.id, title: "Plan the trip" });
+});
+
 test("a fork keeps a title the user gave the conversation safe from its agent's renaming, as the original does", async () => {
   const renamedByItsAgent = async (titleSetByUser: boolean) => {
     const { store, conversations, original } = hostWithAConversationOnOpencode();

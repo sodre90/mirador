@@ -814,6 +814,8 @@ export interface Conversation {
   worktree?: ConversationWorktree;
   /** Only on a conversation a plugin's tool started, such as a delegated task. */
   startedBy?: StartedBy;
+  /** Only on a fork: the conversation it was forked from, which its header links back to. */
+  forkOf?: ForkOf;
   /** Only on a side chat: the conversation it asks about, beside which it shows and under which the sidebar lists it. */
   sideChatOf?: string;
   /** Only on a side chat that may change files as its conversation does: let to when it started, or switched since. */
@@ -837,6 +839,12 @@ export interface Conversation {
   reminder?: Reminder;
   createdAt: number;
   updatedAt: number;
+}
+
+/** The conversation a fork came from, with its title as it was then, for when that conversation is deleted. */
+export interface ForkOf {
+  conversationId: string;
+  title: string;
 }
 
 /** The conversation another one works for, which shows it above its composer and under it in the sidebar. */

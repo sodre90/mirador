@@ -2976,6 +2976,16 @@ button.subagents-running {
   color: var(--muted);
 }
 
+/* The conversation a fork was made from, under the fork's title. */
+.fork-origin {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .conversation-settings .controls {
   display: flex;
   flex-wrap: wrap;

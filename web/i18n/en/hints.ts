@@ -169,6 +169,8 @@ export const hints = {
   forkFromSummary:
     "The fork's agent first sums up the conversation with /compact, so the fork starts small and each message costs less. Fork right after the original's last turn, while its prompt cache is warm, and the summary costs little.",
   forkCannotSummarize: "This agent offers no /compact, so it can't start a fork from a summary.",
+  forkOrigin: "Open the conversation this fork was made from",
+  forkOriginDeleted: "The conversation this fork was made from, deleted since",
   findOlder: "Previous match, further up (Enter)",
   findNewer: "Next match, further down (Shift+Enter)",
   findMatchCase: "Match case: capital and small letters count as different.",

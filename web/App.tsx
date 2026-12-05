@@ -54,6 +54,7 @@ import { canOpenItemWindows, openPluginWindow } from "./item-window.ts";
 import { launchLabel } from "./launch-label.ts";
 import { useProgramRequest } from "./program-request.ts";
 import { shownTitle } from "./shown-title.ts";
+import { forkOriginOf } from "./fork-origin.ts";
 import { requestOfTerminalPane, type TerminalPaneRequest } from "./terminal-pane-request.ts";
 import { stepThroughOwnMessages } from "./own-messages.ts";
 import { adjacentConversation, adjacentWorkspaceConversation, currentWorkspace, nextWaitingConversation, numberedConversation } from "./navigation.ts";
@@ -1159,6 +1160,7 @@ export function App() {
                           homeDir={state.homeDir}
                           shareBadge={shareCountsOf(state.rooms.find(({ shares }) => shares?.conversationId === keptConversation.id), state.roomJoiners)}
                           onShare={worksForARoom(keptConversation) ? undefined : () => openShareDialog(keptConversation.id, dispatch)}
+                          forkOrigin={forkOriginOf(keptConversation, state.conversations)}
                         />
                       </AskToRevert.Provider>
                     }

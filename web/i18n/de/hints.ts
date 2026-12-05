@@ -187,6 +187,8 @@ export const hints: Messages["hints"] = {
   forkFromSummary:
     "Der Agent des Forks fasst die Unterhaltung zuerst mit /compact zusammen, sodass der Fork klein beginnt und jede Nachricht weniger kostet. Forke direkt nach der letzten Runde des Originals, solange sein Prompt-Cache warm ist, dann kostet die Zusammenfassung wenig.",
   forkCannotSummarize: "Dieser Agent bietet kein /compact, daher kann er einen Fork nicht mit einer Zusammenfassung beginnen.",
+  forkOrigin: "Öffnet die Unterhaltung, von der dieser Fork stammt",
+  forkOriginDeleted: "Die Unterhaltung, von der dieser Fork stammt, inzwischen gelöscht",
   findOlder: "Vorheriger Treffer, weiter oben (Enter)",
   findNewer: "Nächster Treffer, weiter unten (Shift+Enter)",
   findMatchCase: "Groß-/Kleinschreibung beachten: Groß- und Kleinbuchstaben gelten als verschieden.",

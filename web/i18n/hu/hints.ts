@@ -178,6 +178,8 @@ export const hints: Messages["hints"] = {
   forkFromSummary:
     "Az elágaztatás ágense előbb a /compact paranccsal összefoglalja a beszélgetést, így az elágaztatás kicsiben indul, és minden üzenet kevesebbe kerül. Közvetlenül az eredeti utolsó köre után ágaztasd el, amíg a prompt gyorsítótára meleg: így az összefoglaló keveset kerül.",
   forkCannotSummarize: "Ennek az ágensnek nincs /compact parancsa, így nem tud összefoglalóból indítani egy elágaztatást.",
+  forkOrigin: "Annak a beszélgetésnek a megnyitása, amelyből ez az elágaztatás készült",
+  forkOriginDeleted: "A beszélgetés, amelyből ez az elágaztatás készült; azóta törölték",
   findOlder: "Előző találat, feljebb (Enter)",
   findNewer: "Következő találat, lejjebb (Shift+Enter)",
   findMatchCase: "Kis- és nagybetű megkülönböztetése.",

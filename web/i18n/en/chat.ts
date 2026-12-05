@@ -24,6 +24,7 @@ export const chat = {
     inTerminal: (activity: string) => `in a terminal · ${activity}`,
     find: "Find",
     fork: "Fork",
+    forkedFrom: "Forked from",
     showCanvas: "Show canvas",
     hideCanvas: "Hide canvas",
     showTerminal: "Show terminal",

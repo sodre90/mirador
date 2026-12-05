@@ -41,6 +41,7 @@ const openConversation = (conversationId: string) => page.evaluate((id) => (loca
 const shownConversationId = () => page.url().match(/#\/c\/(.+)$/)![1]!;
 const sidebarRow = (conversationId: string) => page.locator(`.workspace li[data-reorder-id="${conversationId}"]`);
 const menuEntry = (name: string) => page.getByRole("menu").getByRole("menuitem", { name });
+const forkOrigin = () => header().locator(".fork-origin");
 
 async function startOn(profile: string, environment: string, agent: string) {
   const dialog = await createProfile(page, profile, environment, "", agent);
@@ -230,9 +231,11 @@ test("Fork from here brings what the canvas showed through that turn, and not wh
   await expect(shownPage()).toHaveText("Page A");
 });
 
-test("a fork named in the dialog takes that name, which its agent leaves alone, and Escape forks nothing", async () => {
+test("a fork named in the dialog takes that name, which its agent leaves alone, links back to its original, and Escape forks nothing", async () => {
   test.setTimeout(300_000);
   await openConversation(claudeOriginalId);
+  await expect(forkOrigin()).toHaveCount(0);
+  const originalTitle = (await header().locator("h2").textContent())!;
   await forkButton().click();
   const dialog = page.getByRole("dialog", { name: "Fork conversation" });
   await page.keyboard.press("Escape");
@@ -252,6 +255,10 @@ test("a fork named in the dialog takes that name, which its agent leaves alone, 
   await expect(lastAgentMessage(page)).toHaveText("Answered: In the named fork", { timeout: 120_000 });
   await waitForTurnToEnd(page);
   await expect(header().locator("h2")).toHaveText("Hotel bookings");
+
+  await expect(forkOrigin()).toHaveText(`Forked from ${originalTitle}`);
+  await forkOrigin().getByRole("button", { name: originalTitle }).click();
+  await expect(page).toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
 });
 
 test("a fork that starts from a summary sums the conversation up first, kept to the focus, holds a message sent meanwhile, and goes on from the summary alone", async () => {
@@ -281,4 +288,14 @@ test("a fork that starts from a summary sums the conversation up first, kept to 
   expect(forkHistory).not.toContain("Answered: First task");
   const summaryRequest = api.heldRequests.find((messages) => messages.join("\n").includes("Keep the hotel bookings"))!.join("\n");
   expect(summaryRequest).toContain("Answered: First task");
+
+  await test.step("once the original is deleted, the fork still names it, with nothing to open", async () => {
+    const originalTitle = (await forkOrigin().getByRole("button").textContent())!;
+    await sidebarRow(claudeOriginalId).hover();
+    await sidebarRow(claudeOriginalId).getByRole("button", { name: "Delete conversation" }).click();
+    await sidebarRow(claudeOriginalId).getByRole("button", { name: "Confirm: Delete conversation" }).click();
+    await expect(sidebarRow(claudeOriginalId)).toHaveCount(0);
+    await expect(forkOrigin()).toHaveText(`Forked from ${originalTitle}`);
+    await expect(forkOrigin().getByRole("button")).toHaveCount(0);
+  });
 });

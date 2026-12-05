@@ -18,6 +18,7 @@ export const chat: Messages["chat"] = {
     inTerminal: (activity) => `terminálban · ${activity}`,
     find: "Keresés",
     fork: "Elágaztatás",
+    forkedFrom: "Elágaztatva ebből:",
     showCanvas: "Vászon mutatása",
     hideCanvas: "Vászon elrejtése",
     showTerminal: "Terminál mutatása",
