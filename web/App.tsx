@@ -616,6 +616,7 @@ export function App() {
     if (!canOpenItemWindows()) return;
     if (openCanvasWindow(at) && !inDesktopApp()) setCanvasPoppedOut(true);
   }, []);
+  const popOutCanvasWithoutDrop = useCallback(() => popOutCanvas(), [popOutCanvas]);
   const dockCanvas = useCallback(() => {
     setCanvasPoppedOut(false);
     closeCanvasWindow(true);
@@ -1037,7 +1038,7 @@ export function App() {
           dispatch={dispatch}
           onCloseFile={closeShownFile}
           onHide={hideCanvas}
-          onPopOut={canPopOutCanvas ? () => popOutCanvas() : undefined}
+          onPopOut={canPopOutCanvas ? popOutCanvasWithoutDrop : undefined}
         />
         {shownRoom && (
           <RoomCanvas
@@ -1061,7 +1062,7 @@ export function App() {
             onOpenRoomMessage={(messageId) => showMessageInRoom(shownRoom.id, messageId)}
             onShowInRoom={(itemId) => showVoteInRoom(shownRoom.id, itemId)}
             onHide={hideCanvas}
-            onPopOut={canPopOutCanvas ? () => popOutCanvas() : undefined}
+            onPopOut={canPopOutCanvas ? popOutCanvasWithoutDrop : undefined}
           />
         )}
       </KnownConversations.Provider>
@@ -1341,7 +1342,7 @@ export function App() {
               sidebar: { visible: !sidebarHidden, toggle: toggleSidebar },
               canvas: { visible: canvasInView, toggle: toggleCanvas },
               canvasPoppedOut,
-              popOutCanvas: canPopOutCanvas ? () => popOutCanvas() : undefined,
+              popOutCanvas: canPopOutCanvas ? popOutCanvasWithoutDrop : undefined,
               dockCanvas,
               focusCanvasWindow,
               terminal: { visible: terminalInView, toggle: toggleTerminal },

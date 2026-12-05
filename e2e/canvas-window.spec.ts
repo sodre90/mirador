@@ -434,3 +434,31 @@ test("dragging the canvas grip outside the window shows a tear-off cue and pops 
     await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
   });
 });
+
+test("a canvas kept hidden doesn't draw again while another conversation streams", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Beta shipped");
+
+  /** React gives an element's props a new object each time the component around it draws again. */
+  const hiddenKeptCanvasesDrawnAgain = () =>
+    page.evaluate(() => {
+      const hiddenKeptCanvases = [...document.querySelectorAll<HTMLElement>(".kept-canvas")].filter((canvas) => canvas.style.display === "none");
+      const reactPropsOf = (element: HTMLElement) => {
+        const key = Object.keys(element).find((name) => name.startsWith("__reactProps$"))!;
+        return (element as unknown as Record<string, unknown>)[key];
+      };
+      const marked = window as unknown as { propsWhenMarked?: Map<HTMLElement, unknown> };
+      marked.propsWhenMarked ??= new Map(hiddenKeptCanvases.map((canvas) => [canvas, reactPropsOf(canvas)]));
+      const drawnAgain = [...marked.propsWhenMarked].filter(([canvas, props]) => reactPropsOf(canvas) !== props).length;
+      return { hidden: hiddenKeptCanvases.length, drawnAgain };
+    });
+  expect(await hiddenKeptCanvasesDrawnAgain()).toEqual({ hidden: 1, drawnAgain: 0 });
+
+  await sendMessage(page, "Beta streams on");
+  await expect(page.locator(".timeline:visible .message.user", { hasText: "Beta streams on" })).toBeVisible();
+  await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle", { timeout: 60_000 });
+  expect(await hiddenKeptCanvasesDrawnAgain()).toEqual({ hidden: 1, drawnAgain: 0 });
+});
