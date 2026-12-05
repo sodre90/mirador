@@ -87,6 +87,21 @@ export function BrowserLink({
             <code className="invite-link" title={answer.link}>
               {answer.link}
             </code>
+            {answer.openLink && (
+              <button
+                type="button"
+                className="icon share-rotate-link"
+                aria-label={words.rotateBrowserLink}
+                data-hint={words.rotateBrowserLinkHint}
+                disabled={saving}
+                onClick={() => void setAccess(true, true)}
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7" />
+                  <path d="M13.5 2.5v2.8h-2.8" />
+                </svg>
+              </button>
+            )}
             <CopyButton
               key={answer.link}
               className="primary"
@@ -100,22 +115,16 @@ export function BrowserLink({
               <label htmlFor={accessId}>{words.browserAccess}</label>
               <p className="hint">{answer.openLink ? words.browserOpenLinkHint : words.browserLinkHint}</p>
             </div>
-            <div className="share-card-controls">
-              <select
-                id={accessId}
-                value={answer.openLink ? "open-link" : "paired"}
-                disabled={saving}
-                onChange={({ target }) => void setAccess(target.value === "open-link")}
-              >
-                <option value="paired">{words.browserAccessChoices.paired}</option>
-                <option value="open-link">{words.browserAccessChoices.openLink}</option>
-              </select>
-              {answer.openLink && (
-                <button type="button" className="link share-rotate-link" disabled={saving} onClick={() => void setAccess(true, true)}>
-                  {words.rotateBrowserLink}
-                </button>
-              )}
-            </div>
+            <select
+              id={accessId}
+              className="share-access-select"
+              value={answer.openLink ? "open-link" : "paired"}
+              disabled={saving}
+              onChange={({ target }) => void setAccess(target.value === "open-link")}
+            >
+              <option value="paired">{words.browserAccessChoices.paired}</option>
+              <option value="open-link">{words.browserAccessChoices.openLink}</option>
+            </select>
           </div>
           {answer.connect === "peer-to-peer" && (
             <p className="hint share-trust-note" data-hint={words.browserLinkPeerToPeerHint}>

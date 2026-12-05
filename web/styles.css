@@ -16644,9 +16644,26 @@ button.shared-badge.has-waiting {
   color: var(--text);
 }
 
-.share-url-bar button {
+.share-url-bar .primary {
   flex: none;
   padding: 6px 12px;
+}
+
+.share-url-bar .share-rotate-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.share-url-bar .share-rotate-link:hover:not(:disabled) {
+  background: var(--panel);
+  color: var(--text);
 }
 
 .share-card-row {
@@ -16676,23 +16693,11 @@ button.shared-badge.has-waiting {
   font-size: calc(12px * var(--font-scale));
 }
 
-.share-card-controls {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex: none;
-}
-
-.share-card-controls select,
+.share-access-select,
 .share-duration-card select {
+  flex: none;
   padding: 5px 24px 5px 9px;
   font-size: calc(12.5px * var(--font-scale));
-}
-
-.share-rotate-link {
-  padding: 0;
-  font-size: calc(12px * var(--font-scale));
 }
 
 .share-trust-note {

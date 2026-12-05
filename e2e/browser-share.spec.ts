@@ -324,7 +324,7 @@ test("turning on 'Anyone with the link' puts a secret in the link so browsers re
 
   const rotatedLink = await test.step("rotating the link immediately disconnects browsers on the old secret, while the new link opens immediately", async () => {
     const browsers = browserLinkIn(shareDialog(page));
-    await browsers.getByRole("button", { name: "New link" }).click();
+    await browsers.getByRole("button", { name: "Reset link" }).click();
     await expect(browsers.locator("code")).not.toHaveText(firstLink);
     const nextLink = (await browsers.locator("code").textContent())!;
     await expect(firstReader.getByRole("alert")).toHaveText("You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.");
