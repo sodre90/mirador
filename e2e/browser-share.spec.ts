@@ -142,6 +142,15 @@ test("someone without Mirador reads a shared conversation live in a browser, at 
     await expect(prompt).toHaveCount(0);
   });
 
+  await test.step("another tab of the browser opens a link to another share, and this tab, loaded again, still reads its own", async () => {
+    const otherTab = await readersBrowser.newPage();
+    await otherTab.goto(`${owners.origin}/share/#k=${"A".repeat(43)}`);
+    await expect(otherTab.getByRole("alert")).toHaveText("This isn't shared any more, or the link is wrong.");
+    await otherTab.close();
+    await reader.reload();
+    await expect(shared.locator(".message.agent")).toHaveText(["Hello, browser.", "Second reply."]);
+  });
+
   const ended = "You can't read this any more: it isn't shared now, or the person who shared it stopped you reading it.";
 
   await test.step("the owner stops the browser's reader reading it: the browser reads no more, and loaded again it has to ask anew", async () => {

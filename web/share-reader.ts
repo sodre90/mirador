@@ -88,15 +88,18 @@ function rememberLinkSecret(shareKey: string, linkSecret: string | null) {
   } catch {}
 }
 
-/** The link's share and optional access secret, kept across reloads after the page moves on from its fragment. */
-function linkedShare(): { shareKey: string; linkSecret: string | null } | null {
+/**
+ * The link's share and optional access secret, kept across reloads after the page moves on from its fragment. The tab
+ * keeps them, not the browser, so a tab goes on reading its own share whichever another tab opened since.
+ */
+export function linkedShare(): { shareKey: string; linkSecret: string | null } | null {
   const inLink = shareLinkInFragment(location.hash);
   if (inLink) {
-    localStorage.setItem(SHARE_KEY_SAVED, inLink.shareKey);
+    sessionStorage.setItem(SHARE_KEY_SAVED, inLink.shareKey);
     rememberLinkSecret(inLink.shareKey, inLink.linkSecret);
     return inLink;
   }
-  const savedKey = shareLinkInFragment(`#k=${localStorage.getItem(SHARE_KEY_SAVED) ?? ""}`)?.shareKey ?? null;
+  const savedKey = shareLinkInFragment(`#k=${sessionStorage.getItem(SHARE_KEY_SAVED) ?? ""}`)?.shareKey ?? null;
   return savedKey ? { shareKey: savedKey, linkSecret: savedLinkSecret(savedKey) } : null;
 }
 

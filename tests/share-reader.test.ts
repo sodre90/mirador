@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { newShareKey } from "../host/share-keys.ts";
-import { readerKeyText } from "../shared/browser-readers.ts";
-import { readerKeys } from "../web/share-reader.ts";
+import { newLinkSecret, readerKeyText } from "../shared/browser-readers.ts";
+import { linkedShare, readerKeys } from "../web/share-reader.ts";
 
-const hadIndexedDB = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+const PAGE_GLOBALS = ["indexedDB", "location", "localStorage", "sessionStorage"] as const;
+const pageGlobalsBefore = PAGE_GLOBALS.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 
 /** Stands in for the browser's IndexedDB as far as the share page uses it: one store, which keeps what is put in it. */
 function keptInIndexedDB() {
@@ -18,11 +19,21 @@ function keptInIndexedDB() {
   return { open: () => answering(database) };
 }
 
-beforeEach(() => Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: keptInIndexedDB() }));
-afterEach(() => {
-  if (hadIndexedDB) Object.defineProperty(globalThis, "indexedDB", hadIndexedDB);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
-});
+/** Stands in for a page's localStorage or sessionStorage. */
+function webStorage() {
+  const kept = new Map<string, string>();
+  return { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
+}
+
+const setPageGlobal = (name: (typeof PAGE_GLOBALS)[number], value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, value });
+
+beforeEach(() => setPageGlobal("indexedDB", keptInIndexedDB()));
+afterEach(() =>
+  pageGlobalsBefore.forEach(([name, before]) => {
+    if (before) Object.defineProperty(globalThis, name, before);
+    else Reflect.deleteProperty(globalThis, name);
+  }),
+);
 
 test("a browser reads each share with a reader key of its own, so owners can't tell their readers are the same, and keeps it for that share", async () => {
   const [first, second] = [newShareKey().publicKey, newShareKey().publicKey];
@@ -30,4 +41,22 @@ test("a browser reads each share with a reader key of its own, so owners can't t
   const firstReaderKey = await readerKeyFor(first);
   expect(await readerKeyFor(first)).toBe(firstReaderKey);
   expect(await readerKeyFor(second)).not.toBe(firstReaderKey);
+});
+
+test("a tab reads the share it was opened for, loaded again too, whichever share another tab of the browser opened since", () => {
+  const browsersOwn = webStorage();
+  const linkedIn = (tab: ReturnType<typeof webStorage>, hash: string) => {
+    setPageGlobal("location", { hash });
+    setPageGlobal("localStorage", browsersOwn);
+    setPageGlobal("sessionStorage", tab);
+    return linkedShare();
+  };
+  const [first, second] = [newShareKey().publicKey, newShareKey().publicKey];
+  const linkSecret = newLinkSecret();
+  const [firstTab, secondTab] = [webStorage(), webStorage()];
+  expect(linkedIn(firstTab, `#k=${first}&s=${linkSecret}`)).toEqual({ shareKey: first, linkSecret });
+  expect(linkedIn(secondTab, `#k=${second}`)).toEqual({ shareKey: second, linkSecret: null });
+  expect(linkedIn(firstTab, ""), "loaded again once the page dropped the link").toEqual({ shareKey: first, linkSecret });
+  expect(linkedIn(firstTab, "#/r/room-1"), "loaded again on the room it reads").toEqual({ shareKey: first, linkSecret });
+  expect(linkedIn(webStorage(), ""), "a new tab opened with no link reads no share").toBeNull();
 });
