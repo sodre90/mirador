@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   CANVAS_WINDOW_NAME,
   CANVAS_WINDOW_ROUTE,
+  canvasSyncMessageFor,
+  canvasWindowOwnerIn,
+  canvasWindowRouteOwnedBy,
   canvasWindowTitle,
   isCanvasWindowDropPoint,
   isCanvasWindowRoute,
@@ -16,6 +19,23 @@ describe("separate canvas window", () => {
     for (const hash of ["", "#/c/c-1", "#/canvas/extra", "#/item/c-1/i-1", "#/plugin/board"]) {
       expect(isCanvasWindowRoute(hash)).toBe(false);
     }
+  });
+
+  test("a browser's canvas window carries the tab that owns it in its route, which stays a canvas window route", () => {
+    const route = canvasWindowRouteOwnedBy("tab 1/a");
+    expect(isCanvasWindowRoute(route)).toBe(true);
+    expect(canvasWindowOwnerIn(route)).toBe("tab 1/a");
+    expect(canvasWindowOwnerIn(CANVAS_WINDOW_ROUTE)).toBeNull();
+    for (const hash of ["", "#/c/c-1", "#/canvas?owner=", "#/canvas/extra?owner=t-1"]) expect(canvasWindowOwnerIn(hash)).toBeNull();
+  });
+
+  test("over the channel every tab hears, a tab and its canvas window take only the messages of the canvas window it owns", () => {
+    const hello = { kind: "hello" };
+    expect(canvasSyncMessageFor("tab-a", { owner: "tab-a", message: hello })).toEqual({ kind: "hello" });
+    expect(canvasSyncMessageFor("tab-b", { owner: "tab-a", message: hello })).toBeNull();
+    expect(canvasSyncMessageFor("tab-a", hello)).toBeNull();
+    expect(canvasSyncMessageFor("tab-a", { owner: "tab-a", message: { kind: "unknown" } })).toBeNull();
+    expect(canvasSyncMessageFor("tab-a", null)).toBeNull();
   });
 
   test("keeps a fixed window name and title prefix for window managers", () => {

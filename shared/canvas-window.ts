@@ -3,7 +3,21 @@ import type { ShownFile, ShownFileView } from "./shown-file.ts";
 /** The route the separate canvas window opens at. */
 export const CANVAS_WINDOW_ROUTE = "#/canvas";
 
-export const isCanvasWindowRoute = (hash: string) => hash === CANVAS_WINDOW_ROUTE;
+const OWNED_ROUTE_PREFIX = `${CANVAS_WINDOW_ROUTE}?owner=`;
+
+/** A browser's canvas window carries the id of the tab that opened it, its owner: only that tab drives it and hears from it. */
+export const canvasWindowRouteOwnedBy = (owner: string) => `${OWNED_ROUTE_PREFIX}${encodeURIComponent(owner)}`;
+
+export function canvasWindowOwnerIn(hash: string): string | null {
+  if (!hash.startsWith(OWNED_ROUTE_PREFIX)) return null;
+  try {
+    return decodeURIComponent(hash.slice(OWNED_ROUTE_PREFIX.length)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export const isCanvasWindowRoute = (hash: string) => hash === CANVAS_WINDOW_ROUTE || canvasWindowOwnerIn(hash) !== null;
 
 /** Browser popups find the existing canvas window by this name instead of opening a second one. */
 export const CANVAS_WINDOW_NAME = "mirador-canvas";
@@ -107,4 +121,17 @@ export function isCanvasWindowSyncMessage(value: unknown): value is CanvasWindow
     default:
       return false;
   }
+}
+
+/** The channel of a browser reaches every Mirador tab: each message there names the tab that owns the canvas window. */
+export interface OwnedCanvasWindowSyncMessage {
+  owner: string;
+  message: CanvasWindowSyncMessage;
+}
+
+/** The message, when it was sent about the canvas window `owner` owns; null for another tab's or a malformed one. */
+export function canvasSyncMessageFor(owner: string, data: unknown): CanvasWindowSyncMessage | null {
+  if (typeof data !== "object" || data === null) return null;
+  const owned = data as Record<string, unknown>;
+  return owned.owner === owner && isCanvasWindowSyncMessage(owned.message) ? owned.message : null;
 }

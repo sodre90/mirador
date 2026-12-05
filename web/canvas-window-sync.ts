@@ -1,9 +1,12 @@
 import {
   CANVAS_WINDOW_NAME,
-  CANVAS_WINDOW_ROUTE,
+  canvasSyncMessageFor,
+  canvasWindowOwnerIn,
+  canvasWindowRouteOwnedBy,
   isCanvasWindowSyncMessage,
   type CanvasWindowDropPoint,
   type CanvasWindowSyncMessage,
+  type OwnedCanvasWindowSyncMessage,
 } from "../shared/canvas-window.ts";
 import {
   DESKTOP_CANVAS_SYNC_EVENT,
@@ -16,6 +19,22 @@ const CANVAS_WINDOW_WIDTH = 960;
 const CANVAS_WINDOW_HEIGHT = 820;
 const CANVAS_WINDOW_FEATURES = `popup,width=${CANVAS_WINDOW_WIDTH},height=${CANVAS_WINDOW_HEIGHT}`;
 const CHANNEL_NAME = "mirador-canvas-window";
+const TAB_ID_KEY = "mirador-tab-id";
+const idOfThisLoad = crypto.randomUUID();
+const ownerOfThisCanvasWindow = canvasWindowOwnerIn(location.hash);
+
+/** The tab's own id, kept through its reloads so that the canvas window it opened stays its own. */
+function thisTabId(): string {
+  try {
+    const kept = sessionStorage.getItem(TAB_ID_KEY);
+    if (kept) return kept;
+    sessionStorage.setItem(TAB_ID_KEY, idOfThisLoad);
+  } catch {}
+  return idOfThisLoad;
+}
+
+/** In a browser's canvas window, the tab that opened it; in a tab, the tab itself. */
+const canvasWindowOwner = () => ownerOfThisCanvasWindow ?? thisTabId();
 
 function popupFeatures(at?: CanvasWindowDropPoint) {
   if (!at) return CANVAS_WINDOW_FEATURES;
@@ -77,7 +96,7 @@ export function openCanvasWindow(at?: CanvasWindowDropPoint): boolean {
     sendToDesktopApp({ type: "desktop-open-canvas-window", nonce, ...(at && { at }) });
     return true;
   }
-  const popup = window.open(`${location.origin}${location.pathname}${CANVAS_WINDOW_ROUTE}`, CANVAS_WINDOW_NAME, popupFeatures(at));
+  const popup = window.open(`${location.origin}${location.pathname}${canvasWindowRouteOwnedBy(thisTabId())}`, CANVAS_WINDOW_NAME, popupFeatures(at));
   if (popup) {
     openedPopup = popup;
     popup.focus();
@@ -128,7 +147,7 @@ export function sendCanvasSync(message: CanvasWindowSyncMessage) {
     else pendingDesktopSync.push(message);
     return;
   }
-  getBrowserChannel()?.postMessage(message);
+  getBrowserChannel()?.postMessage({ owner: canvasWindowOwner(), message } satisfies OwnedCanvasWindowSyncMessage);
 }
 
 export function onCanvasSync(listener: (message: CanvasWindowSyncMessage) => void): () => void {
@@ -143,7 +162,8 @@ export function onCanvasSync(listener: (message: CanvasWindowSyncMessage) => voi
   const channel = getBrowserChannel();
   if (!channel) return () => {};
   const onMessage = (event: MessageEvent) => {
-    if (isCanvasWindowSyncMessage(event.data)) listener(event.data);
+    const message = canvasSyncMessageFor(canvasWindowOwner(), event.data);
+    if (message) listener(message);
   };
   channel.addEventListener("message", onMessage);
   return () => channel.removeEventListener("message", onMessage);

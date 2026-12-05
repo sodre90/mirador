@@ -1,8 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { isCanvasWindowRoute } from "../shared/canvas-window.ts";
 import { DESKTOP_CANVAS_SYNC_EVENT, DESKTOP_CANVAS_WINDOW_EVENT, type DesktopMenuMessage } from "../shared/desktop-menu.ts";
-import { addWorkspace, callCanvasTool, createProfile, primaryModifier, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, openCanvasMore, primaryModifier, sendMessage, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -23,6 +24,7 @@ test.afterAll(async () => {
 
 const dockedShowView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-body > .canvas-frame.show iframe");
 const windowShowView = (page: Page) => page.frameLocator(".canvas-window .canvas-panel:visible .canvas-body > .canvas-frame.show iframe");
+const opensAsCanvasWindow = (page: Page) => page.url().startsWith(`${host.origin}/`) && isCanvasWindowRoute(new URL(page.url()).hash);
 
 async function chooseInPalette(page: Page, entry: string) {
   await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
@@ -69,7 +71,7 @@ test("moving the canvas to its own window hides the docked pane, follows convers
   await canvasWindow.waitForLoadState();
 
   await test.step("the canvas window shows only the canvas for the active conversation, and the main window hides its docked canvas", async () => {
-    await expect(canvasWindow).toHaveURL(`${host.origin}/#/canvas`);
+    await expect.poll(() => opensAsCanvasWindow(canvasWindow)).toBe(true);
     await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
     await expect(canvasWindow).toHaveTitle(/^Mirador: Canvas — /);
     await expect(canvasWindow.locator(".chat-column, .sidebar")).toHaveCount(0);
@@ -149,6 +151,42 @@ test("closing the canvas window or toggling canvas from the main window docks it
     await closed;
     await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
   });
+});
+
+test("only the tab that moved the canvas to its own window drives it and acts on it, while another tab keeps its docked canvas", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  const opened = page.context().waitForEvent("page");
+  await page.locator(".canvas-panel:visible .canvas-popout").click();
+  const canvasWindow = await opened;
+  await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+
+  const otherTab = await page.context().newPage();
+  await otherTab.goto(`${host.origin}/#/c/${secondConversationId}`);
+  await expect(dockedShowView(otherTab).locator("#page")).toHaveText("Beta shipped");
+
+  await test.step("the canvas window follows the tab that owns it, and the other tab keeps its canvas docked", async () => {
+    await page.goto(`${host.origin}/#/c/${secondConversationId}`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Beta shipped");
+    await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+    await expect(otherTab.locator('[data-pane="canvas"]')).toBeVisible();
+    await expect(dockedShowView(otherTab).locator("#page")).toHaveText("Beta shipped");
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+  });
+
+  await test.step("what the canvas window asks for happens in the tab that owns it only", async () => {
+    await (await openCanvasMore(canvasWindow)).getByRole("menuitem", { name: "Share page…" }).click();
+    await expect(page.getByRole("dialog", { name: "Share this page" })).toBeVisible();
+    await expect(otherTab.getByRole("dialog", { name: "Share this page" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+  });
+
+  await otherTab.close();
+  await canvasWindow.close();
+  await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
 });
 
 /** Stands in for the desktop app's bridge: hands over the nonce and keeps what the page sent it. */
@@ -271,7 +309,7 @@ test("dragging the canvas grip outside the window shows a tear-off cue and pops 
     await page.mouse.up();
 
     const canvasWindow = await opened;
-    await expect(canvasWindow).toHaveURL(`${host.origin}/#/canvas`);
+    await expect.poll(() => opensAsCanvasWindow(canvasWindow)).toBe(true);
     await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
     await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
     await canvasWindow.close();
