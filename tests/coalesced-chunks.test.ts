@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
-import { buildTimeline, withChunksCoalesced, withStreamedEvent } from "../shared/timeline.ts";
+import { buildTimeline, timelineWithStreamedText, withChunksCoalesced, withStreamedEvent } from "../shared/timeline.ts";
 
 const stored = (events: ConversationEvent[]): StoredEvent[] => events.map((event, index) => ({ seq: index + 1, at: (index + 1) * 1000, event }));
 const acp = (update: SessionUpdate): ConversationEvent => ({ type: "acp", update });
@@ -135,6 +135,22 @@ test("a reply that goes on streaming after the history loaded stays one event, u
   const held = events.slice(2).reduce(withStreamedEvent, withChunksCoalesced(events.slice(0, 2)));
   expect(held.map(({ seq }) => seq)).toEqual([1, 4]);
   expect(held[1]).toMatchObject({ at: 4000, event: { update: { content: { text: "Hello!" }, _meta: { "mirador/coalesced": { chunks: 3, firstSeq: 2, firstAt: 2000 } } } } });
+});
+
+test("adjacent user_message_chunk events from a replayed session coalesce into one event matching buildTimeline", () => {
+  const events = stored([
+    acp({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Here is " } }),
+    acp({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "my prompt" } }),
+    chunk("agent_message_chunk", "m1", "Got "),
+    chunk("agent_message_chunk", "m1", "it."),
+  ]);
+  const coalesced = withChunksCoalesced(events);
+  expect(coalesced.map(({ seq }) => seq)).toEqual([2, 4]);
+  expect(buildTimeline(coalesced)).toEqual(buildTimeline(events));
+
+  const extended = withStreamedEvent([events[0]!], events[1]!);
+  expect(extended).toEqual([coalesced[0]!]);
+  expect(timelineWithStreamedText({ events: [events[0]!], timeline: buildTimeline([events[0]!]) }, extended)).toBeNull();
 });
 
 test(

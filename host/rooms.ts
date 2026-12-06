@@ -400,6 +400,7 @@ export class RoomService implements RoomRules, TurnListener {
    */
   private readonly broughtAsksUnder = new Map<string, Pick<RoomBroughtTask, "roomId" | "agentId" | "letThrough" | "sentAt">>();
   private sandboxes = NO_SANDBOX_CONTROL;
+  private withdrawQuestions: (conversationId: string) => void = () => {};
   private roomGifs: Pick<RoomGifStore, "existsSync" | "deleteRoom"> = { existsSync: () => false, deleteRoom: () => {} };
   private roomImages: Pick<RoomImageStore, "existsSync" | "path" | "delete" | "deleteRoom"> = { existsSync: () => false, path: () => null, delete: () => {}, deleteRoom: () => {} };
   private conversationImages: Pick<ImageStore, "copyFrom"> = { copyFrom: (_conversationId, imageId) => imageId };
@@ -505,6 +506,10 @@ export class RoomService implements RoomRules, TurnListener {
 
   readsConversationSpendWith(reader: (conversationId: string, since: number | null) => Promise<ConversationSpend | null>) {
     this.readConversationSpend = reader;
+  }
+
+  withdrawsQuestionsWith(withdrawQuestions: (conversationId: string) => void) {
+    this.withdrawQuestions = withdrawQuestions;
   }
 
   /** A person an invite just let into the room: pages hear of them as of one the owner let in, cleaning up if an existing member's role was lowered. */
@@ -902,10 +907,10 @@ export class RoomService implements RoomRules, TurnListener {
   }
 
   /** An agent someone brought runs on their own computer, so no sandbox here is its business; in one, no agent gets this computer's whole environment. */
-  private sandboxBlockerOf({ profileId, brought, variables }: RoomAgent): SandboxBlocker | null {
+  private sandboxBlockerOf({ profileId, brought, variables, model }: RoomAgent): SandboxBlocker | null {
     const profile = this.store.findProfile(profileId);
     if (brought || !profile) return null;
-    return profileSandboxBlocker(profile, { variables, wholeHostEnvironment: false }, this.store.sandboxSignInOf(profile.id));
+    return profileSandboxBlocker(profile, { variables, wholeHostEnvironment: false }, this.store.sandboxSignInOf(profile.id), model);
   }
 
   async answerHeldChange(roomId: string, changeId: string, answer: HeldChangeAnswer) {
@@ -952,11 +957,15 @@ export class RoomService implements RoomRules, TurnListener {
       this.stopBroughtPluginCalls((call) => call.roomId === roomId && call.agentId === agent.profileId);
       this.denyPendingHostApprovals((pending) => pending.conversationId === agentStandIn(roomId, agent.profileId));
       this.workspaceCalls.endAll((sent) => sent.roomId === roomId && sent.agentId === agent.profileId);
+      for (const item of this.store.listRoomBroughtCanvasItemsOfAgent(roomId, agent.profileId)) {
+        if (item.kind === "ask" && item.status === "waiting") this.withdrawBroughtAsk(roomId, agent.profileId, item.id);
+      }
       this.hub.sendToAgentsOf(agent.brought.personId, { type: "room.brought-stop", personId: agent.brought.personId, roomId, agentId: agent.profileId });
       return;
     }
     if (agent.conversationId === null) return;
     this.denyPendingHostApprovals((pending) => pending.conversationId === agent.conversationId);
+    this.withdrawQuestions(agent.conversationId);
     void this.sessions.cancel?.(agent.conversationId, { force: isOwner && force }).catch((error: unknown) =>
       console.error(`stopping agent ${profileId} in room ${roomId} failed:`, error),
     );
@@ -1560,6 +1569,7 @@ export class RoomService implements RoomRules, TurnListener {
     if (!found || found.roomId !== roomId || found.agentId !== agentId || found.item.kind !== "ask" || found.item.status !== "waiting") return;
     const cancelled: AskItem = { ...found.item, status: "cancelled", updatedAt: Date.now() };
     this.broughtAsksUnder.delete(itemId);
+    this.pendingBroughtAskAnswers.delete(itemId);
     this.store.saveRoomBroughtCanvasItem(roomId, agentId, cancelled);
     this.hub.publishToRoom(roomId, { type: "canvas.upserted", item: cancelled });
     this.broughtQuestionListener(roomId, cancelled, false);

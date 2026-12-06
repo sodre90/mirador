@@ -128,3 +128,60 @@ test("a pasted image opens over the page, scaled down to fit the window and cent
     await expect(preview).toHaveCount(0);
   }
 });
+
+test("a side chat keeps an image whose upload finishes while closed, and shows its uploading state if reopened mid-upload", async ({ page }) => {
+  await signIn(page, host);
+  await page.locator(".workspace li").first().click();
+  const mainId = await startScriptedConversation(page);
+
+  await page.locator(".chat-column:visible").getByRole("button", { name: "Side chat", exact: true }).click();
+  const sideChat = page.locator("aside.side-chat");
+  await sideChat.locator("textarea").fill("quick side check");
+  await sideChat.locator("textarea").press("Enter");
+  await expect(sideChat.locator(".side-chat-heading h2")).toHaveText("quick side check");
+
+  const held: (() => void)[] = [];
+  await page.route("**/conversations/*/images", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await new Promise<void>((resolve) => held.push(resolve));
+    await route.continue();
+  });
+  const letOneThrough = async () => {
+    await expect.poll(() => held.length).toBeGreaterThanOrEqual(1);
+    const uploaded = page.waitForResponse((response) => response.request().method() === "POST" && /\/conversations\/[^/]+\/images$/.test(new URL(response.url()).pathname));
+    held.shift()!();
+    await uploaded;
+  };
+  const reopenSideChat = async () => {
+    const row = page.locator(".workspace li.side-chat-row", { hasText: "quick side check" });
+    if (!(await row.isVisible())) await page.locator(`.workspace li[data-reorder-id="${mainId}"] .delegated-toggle`).click();
+    await row.click();
+    await expect(sideChat.locator(".side-chat-heading h2")).toHaveText("quick side check");
+  };
+
+  // Paste while open, close side chat (unmounts composer), let upload finish while closed, reopen.
+  await pasteImage(sideChat.locator(".composer textarea"), { width: 40, height: 30, color: "#5ba0d6" });
+  await expect(sideChat.locator(".pasted-images li.uploading")).toHaveCount(1);
+  await sideChat.getByRole("button", { name: "Close side chat" }).click();
+  await expect(sideChat).toHaveCount(0);
+  await letOneThrough();
+
+  await reopenSideChat();
+  await expect(sideChat.locator(".pasted-images .thumbnail")).toHaveCount(1);
+  await expect(sideChat.locator(".composer textarea")).toHaveValue(/^\[Image #1\] *$/);
+
+  // Paste a second image, close, reopen mid-upload: uploading chip stays visible and Send stays disabled until upload finishes.
+  await pasteImage(sideChat.locator(".composer textarea"), { width: 40, height: 30, color: "#d6a05b" });
+  await expect(sideChat.locator(".composer textarea")).toHaveValue(/\[Image #2\]/);
+  await sideChat.getByRole("button", { name: "Close side chat" }).click();
+  await expect(sideChat).toHaveCount(0);
+  await reopenSideChat();
+  await expect(sideChat.locator(".pasted-images li.uploading")).toHaveText(/\[Image #2\]\s*Uploading…/);
+  await expect(sideChat.locator(".composer .send")).toBeDisabled();
+
+  await letOneThrough();
+  await expect(sideChat.locator(".pasted-images li.uploading")).toHaveCount(0);
+  await expect(sideChat.locator(".pasted-images .thumbnail")).toHaveCount(2);
+  await expect(sideChat.locator(".composer .send")).toBeEnabled();
+  await page.unroute("**/conversations/*/images");
+});

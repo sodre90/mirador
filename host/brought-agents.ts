@@ -1210,6 +1210,7 @@ export class BroughtAgents {
     if (!brought?.conversationId) return;
     this.stopWorkspaceCalls((call) => call.conversationId === brought.conversationId);
     this.stopPluginCalls((call) => call.conversationId === brought.conversationId);
+    this.canvas?.withdrawWaitingAsks(brought.conversationId);
     void this.sessions.cancel(brought.conversationId).catch((error: unknown) =>
       console.error(`stopping brought agent ${agentId} in room ${roomId} failed:`, error),
     );

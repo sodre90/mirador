@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
+import { useCallback, useSyncExternalStore, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
 import type { ImageContent } from "@agentclientprotocol/sdk/unstable";
 import { carriedImageSource, imageUrl } from "../shared/images.ts";
-import { addDraftAttachment, changeDraftText, useDraftAttachments } from "./drafts.ts";
+import { draftUploads } from "./composer-uploads.ts";
+import { addDraftAttachment, changeDraftText, readDraftAttachments, readDraftText, useDraftAttachments } from "./drafts.ts";
 import { useImagePreview } from "./ImagePreview.tsx";
 import { insertAtCaret } from "./insert-at-caret.ts";
 import {
@@ -9,7 +10,6 @@ import {
   discardRoomImages,
   imageFilesIn,
   imagesToPaste,
-  nextNumber,
   placeholder,
   referencedAttachments,
   restoredDraft,
@@ -22,6 +22,14 @@ import { t } from "./i18n/index.ts";
 
 const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
+function useDraftUploadState(draftKey: string) {
+  const subscribe = useCallback((onStoreChange: () => void) => draftUploads.subscribe(draftKey, onStoreChange), [draftKey]);
+  return useSyncExternalStore(subscribe, () => draftUploads.stateOf(draftKey));
+}
+
+const formatAttachError = (file: File, error: unknown) =>
+  t.chat.images.couldNotAttach(file.name || t.chat.images.theImage, error instanceof Error ? error.message : String(error));
+
 /** Images pasted or dropped into the message box: each goes in as `[Image #n]` at the caret, as in Claude Code. */
 export function useComposerImages(
   conversationId: string,
@@ -30,39 +38,20 @@ export function useComposerImages(
   textarea: RefObject<HTMLTextAreaElement | null>,
 ) {
   const [attachments, setAttachments] = useDraftAttachments(conversationId);
-  const latest = useRef(attachments);
-  latest.current = attachments;
-  const uploading = useRef(new Set<number>());
-  const [uploadingNumbers, setUploadingNumbers] = useState<number[]>([]);
-  const showUploads = () => setUploadingNumbers([...uploading.current].sort((a, b) => a - b));
-  const [problem, setProblem] = useState<string | null>(null);
-
-  const reserveNumber = () => {
-    const number = nextNumber([...latest.current.map(({ number }) => number), ...uploading.current]);
-    uploading.current.add(number);
-    return number;
-  };
-
-  const upload = async (file: File, number: number) => {
-    try {
-      const imageId = await uploadImage(conversationId, file);
-      latest.current = [...latest.current, { number, imageId }];
-      setAttachments(latest.current);
-    } catch (error) {
-      setText((current) => withoutPlaceholder(current, number));
-      setProblem(t.chat.images.couldNotAttach(file.name || t.chat.images.theImage, error instanceof Error ? error.message : String(error)));
-    } finally {
-      uploading.current.delete(number);
-      showUploads();
-    }
-  };
+  const { uploadingNumbers, problem } = useDraftUploadState(conversationId);
 
   const attach = (files: File[]) => {
-    setProblem(null);
-    const pasted = files.map((file) => ({ file, number: reserveNumber() }));
-    showUploads();
-    insertAtCaret(textarea.current, setText, pasted.map(({ number }) => `${placeholder(number)} `).join(""));
-    pasted.forEach(({ file, number }) => void upload(file, number));
+    const { numbers, run } = draftUploads.prepare(conversationId, files, {
+      upload: (file) => uploadImage(conversationId, file),
+      discard: (unused) => discardImages(conversationId, unused),
+      readText: () => readDraftText(conversationId),
+      readAttachments: () => readDraftAttachments(conversationId),
+      addAttachment: (attachment) => addDraftAttachment(conversationId, attachment),
+      removePlaceholder: (number) => changeDraftText(conversationId, (current) => withoutPlaceholder(current, number)),
+      formatError: formatAttachError,
+    });
+    insertAtCaret(textarea.current, setText, numbers.map((number) => `${placeholder(number)} `).join(""));
+    void run();
   };
 
   return {
@@ -92,35 +81,24 @@ export function useComposerImages(
       discardImages(conversationId, [attachment]);
     },
     restore(queuedText: string, imageIds: string[]) {
-      const restored = restoredDraft(queuedText, imageIds, latest.current);
-      latest.current = [...latest.current, ...restored.attachments];
-      setAttachments(latest.current);
+      const current = readDraftAttachments(conversationId);
+      const reserved = [...current, ...draftUploads.stateOf(conversationId).uploadingNumbers.map((number) => ({ number, imageId: "" }))];
+      const restored = restoredDraft(queuedText, imageIds, reserved);
+      setAttachments([...current, ...restored.attachments]);
       return restored.text;
     },
     replace(replacements: Attachment[]) {
-      latest.current = replacements;
       setAttachments(replacements);
     },
     /** The message went out: images pasted but left out of it go. */
     clearAfterSending() {
-      const sent = referencedAttachments(text, latest.current);
-      discardImages(conversationId, latest.current.filter((attachment) => !sent.includes(attachment)));
-      setProblem(null);
+      const current = readDraftAttachments(conversationId);
+      const sent = referencedAttachments(text, current);
+      discardImages(conversationId, current.filter((attachment) => !sent.includes(attachment)));
+      draftUploads.clearProblem(conversationId);
       setAttachments([]);
     },
   };
-}
-
-/** Whether the component is still on the page: false once it has gone. */
-function useShown() {
-  const shown = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
-  return shown;
 }
 
 /** Images pasted or dropped into a room's message box: each goes in as `[Image #n]` at the caret, as in a chat. */
@@ -133,57 +111,26 @@ export function useRoomComposerImages(
   onTextChanged?: (nextText: string, nextCaret: number) => void,
 ) {
   const [attachments, setAttachments] = useDraftAttachments(draftKey);
-  const latest = useRef(attachments);
-  latest.current = attachments;
-  const uploading = useRef(new Set<number>());
-  const [uploadingNumbers, setUploadingNumbers] = useState<number[]>([]);
-  const showUploads = () => setUploadingNumbers([...uploading.current].sort((a, b) => a - b));
-  const [problem, setProblem] = useState<string | null>(null);
-
-  const reserveNumber = () => {
-    const number = nextNumber([...latest.current.map(({ number }) => number), ...uploading.current]);
-    uploading.current.add(number);
-    return number;
-  };
-
-  const shown = useShown();
-
-  /** An upload that ends after the room's box closed goes to the draft the box kept, for its next opening to show. */
-  const keepAttachment = (attachment: Attachment) => {
-    if (!shown.current) return addDraftAttachment(draftKey, attachment);
-    latest.current = [...latest.current, attachment];
-    setAttachments(latest.current);
-  };
-
-  const dropPlaceholder = (number: number) => {
-    if (shown.current) setText((current) => withoutPlaceholder(current, number));
-    else changeDraftText(draftKey, (current) => withoutPlaceholder(current, number));
-  };
-
-  const upload = async (file: File, number: number) => {
-    try {
-      keepAttachment({ number, imageId: await uploadRoomImage(roomId, file) });
-    } catch (error) {
-      dropPlaceholder(number);
-      setProblem(t.chat.images.couldNotAttach(file.name || t.chat.images.theImage, error instanceof Error ? error.message : String(error)));
-    } finally {
-      uploading.current.delete(number);
-      showUploads();
-    }
-  };
+  const { uploadingNumbers, problem } = useDraftUploadState(draftKey);
 
   const attach = (files: File[]) => {
-    setProblem(null);
-    const pasted = files.map((file) => ({ file, number: reserveNumber() }));
-    showUploads();
-    const insertion = pasted.map(({ number }) => `${placeholder(number)} `).join("");
+    const { numbers, run } = draftUploads.prepare(draftKey, files, {
+      upload: (file) => uploadRoomImage(roomId, file),
+      discard: (unused) => discardRoomImages(roomId, unused),
+      readText: () => readDraftText(draftKey),
+      readAttachments: () => readDraftAttachments(draftKey),
+      addAttachment: (attachment) => addDraftAttachment(draftKey, attachment),
+      removePlaceholder: (number) => changeDraftText(draftKey, (current) => withoutPlaceholder(current, number)),
+      formatError: formatAttachError,
+    });
+    const insertion = numbers.map((number) => `${placeholder(number)} `).join("");
     const box = textarea.current;
     const [start, end] = box ? [box.selectionStart, box.selectionEnd] : [text.length, text.length];
     const nextText = text.slice(0, start) + insertion + text.slice(end);
     const nextCaret = start + insertion.length;
     insertAtCaret(box, setText, insertion);
     onTextChanged?.(nextText, nextCaret);
-    pasted.forEach(({ file, number }) => void upload(file, number));
+    void run();
   };
 
   return {
@@ -197,15 +144,14 @@ export function useRoomComposerImages(
       const nextText = withoutPlaceholder(text, attachment.number);
       setText(nextText);
       onTextChanged?.(nextText, Math.min(textarea.current?.selectionStart ?? nextText.length, nextText.length));
-      latest.current = latest.current.filter(({ imageId }) => imageId !== attachment.imageId);
-      setAttachments(latest.current);
+      setAttachments((current) => current.filter(({ imageId }) => imageId !== attachment.imageId));
       discardRoomImages(roomId, [attachment]);
     },
     clearAfterSending() {
-      const sent = referencedAttachments(text, latest.current);
-      discardRoomImages(roomId, latest.current.filter((attachment) => !sent.includes(attachment)));
-      setProblem(null);
-      latest.current = [];
+      const current = readDraftAttachments(draftKey);
+      const sent = referencedAttachments(text, current);
+      discardRoomImages(roomId, current.filter((attachment) => !sent.includes(attachment)));
+      draftUploads.clearProblem(draftKey);
       setAttachments([]);
     },
   };

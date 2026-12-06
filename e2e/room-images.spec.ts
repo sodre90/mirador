@@ -223,6 +223,8 @@ test("people paste and drop images in rooms and threads, agents receive them, an
   await test.step("an image still uploading as you leave the room joins the message box it waits in, also when you come back before it is up", async () => {
     const composer = roomComposer(page);
     const thumbnails = page.locator(".room-composer .pasted-images .thumbnail");
+    const uploadingChips = page.locator(".room-composer .pasted-images .uploading");
+    const sendButton = page.locator(".room-composer button.primary");
     const uploads = await holdRoomImageUploads(page);
     const goTo = async (room: string) => {
       await roomCard(page, room).click();
@@ -230,44 +232,86 @@ test("people paste and drop images in rooms and threads, agents receive them, an
     };
 
     await pastePng(composer, { color: "#d6c25b" });
-    await expect(page.locator(".room-composer .pasted-images .uploading")).toHaveCount(1);
+    await expect(uploadingChips).toHaveCount(1);
     await goTo("Lobby");
     await uploads.letOneThrough();
     await goTo("Studio");
     await expect(thumbnails).toHaveCount(1);
     await expect(composer).toHaveValue(/^\[Image #1\] *$/);
 
+    // Coming back mid-upload shows the uploading chip, holds Send, and gives a new paste the next number.
     await pastePng(composer, { color: "#5bd6a0" });
     await expect(composer).toHaveValue(/\[Image #2\]/);
     await goTo("Lobby");
     await goTo("Studio");
     await expect(thumbnails).toHaveCount(1);
+    await expect(uploadingChips).toHaveCount(1);
+    await expect(uploadingChips.first()).toContainText("[Image #2]");
+    await expect(sendButton).toBeDisabled();
+
+    await pastePng(composer, { color: "#6a5bd6" });
+    await expect(composer).toHaveValue(/\[Image #3\]/);
+    await expect(uploadingChips).toHaveCount(2);
+
     await uploads.letOneThrough();
-    await expect(thumbnails).toHaveCount(2);
+    await uploads.letOneThrough();
+    await expect(uploadingChips).toHaveCount(0);
+    await expect(thumbnails).toHaveCount(3);
+    await expect(sendButton).toBeEnabled();
+
+    await composer.press("Enter");
+    await expect(roomMessageImages(page)).toHaveCount(9);
+    await expect(composer).toHaveValue("");
+
+    // Emptying the draft after reopening mid-upload discards the late image when its upload finishes.
+    const beforeDiscard = storedRoomImages();
+    await pastePng(composer, { color: "#d65b9c" });
+    await expect(uploadingChips).toHaveCount(1);
+    await goTo("Lobby");
+    await goTo("Studio");
+    await expect(uploadingChips).toHaveCount(1);
+    await composer.fill("");
+    await uploads.letOneThrough();
+    await expect(uploadingChips).toHaveCount(0);
+    await expect(thumbnails).toHaveCount(0);
+    await expect.poll(storedRoomImages).toEqual(beforeDiscard);
+
+    // A late upload error that arrives while away removes the placeholder and surfaces when returning.
+    await pastePng(composer, { color: "#d68c5b" });
+    await expect(composer).toHaveValue(/^\[Image #1\] *$/);
+    await goTo("Lobby");
+    await uploads.failOne(500, "upload broke");
+    await goTo("Studio");
+    await expect(composer).toHaveValue("");
+    await expect(page.locator(".room-composer .composer-problem")).toContainText("upload broke");
 
     await page.unroute(ROOM_IMAGE_UPLOADS);
-    await composer.press("Enter");
-    await expect(roomMessageImages(page)).toHaveCount(8);
-    await expect(composer).toHaveValue("");
   });
 });
 
 const ROOM_IMAGE_UPLOADS = "**/rooms/*/images";
 
-/** Holds each room image upload back until let through, as a room reached peer to peer can be slow to take one. */
+/** Holds each room image upload back until let through or failed, as a room reached peer to peer can be slow to take one. */
 async function holdRoomImageUploads(page: Page) {
-  const held: (() => void)[] = [];
+  const held: ((action: "continue" | { status: number; body: string }) => void)[] = [];
   await page.route(ROOM_IMAGE_UPLOADS, async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
-    await new Promise<void>((letThrough) => held.push(letThrough));
-    await route.fallback();
+    const action = await new Promise<"continue" | { status: number; body: string }>((resolve) => held.push(resolve));
+    if (action === "continue") return route.fallback();
+    await route.fulfill({ status: action.status, contentType: "text/plain", body: action.body });
   });
   return {
     async letOneThrough() {
-      await expect.poll(() => held.length).toBe(1);
+      await expect.poll(() => held.length).toBeGreaterThanOrEqual(1);
       const uploaded = page.waitForResponse((response) => response.request().method() === "POST" && /\/rooms\/[^/]+\/images$/.test(new URL(response.url()).pathname));
-      held.shift()!();
+      held.shift()!("continue");
       await uploaded;
+    },
+    async failOne(status: number, body: string) {
+      await expect.poll(() => held.length).toBeGreaterThanOrEqual(1);
+      const failed = page.waitForResponse((response) => response.request().method() === "POST" && /\/rooms\/[^/]+\/images$/.test(new URL(response.url()).pathname));
+      held.shift()!({ status, body });
+      await failed;
     },
   };
 }

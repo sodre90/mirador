@@ -4596,7 +4596,8 @@ export class ConversationService {
   /** A sandbox sees its workspace's folder alone, so a workspace's conversation that works in a worktree of its own can't start in it. */
   private async agentInSandbox({ owner, setting }: ConversationSandbox, launch: ProcessLaunch, profile: Profile, { command, environment: here }: AgentLaunch): Promise<AgentInSandbox> {
     const environment = environmentForSandbox(profile, here, this.store.sandboxSignInOf(profile.id));
-    const model = modelInSandbox(profile, launch.roomId ? this.environmentChoicesOf(launch.roomId, profile.id) : NO_ENVIRONMENT_CHOICES, environment);
+    const roomModel = launch.roomId ? this.roomAgentModel({ roomId: launch.roomId, profileId: profile.id }).model : null;
+    const model = modelInSandbox(profile, launch.roomId ? this.environmentChoicesOf(launch.roomId, profile.id) : NO_ENVIRONMENT_CHOICES, environment, roomModel);
     if ("blocker" in model) throw new SandboxNotReady({ kind: "blocked", blocker: model.blocker });
     if (owner.kind === "workspace" && launch.id && this.get(launch.id).worktree) throw new SandboxNotReady({ kind: "blocked", blocker: { kind: "conversation-in-worktree" } });
     const { harness } = model.kind;

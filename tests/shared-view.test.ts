@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AskItem, CanvasItem, ConversationEvent, ShowItem } from "../shared/model.ts";
 import type { ShareVisibility } from "../shared/shares.ts";
-import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedEventSeen, SharedStream, type Scrubbing } from "../host/shared-view.ts";
+import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, SharedStream, type Scrubbing } from "../host/shared-view.ts";
 import { COALESCED_KEY } from "../shared/timeline.ts";
 
 const HOME = "/Users/owner";
@@ -204,14 +204,14 @@ describe("a shared conversation's pages and questions", () => {
 });
 
 describe("a shared conversation streaming to a reader", () => {
-  const chunk = (seq: number, text: string, sessionUpdate: "agent_message_chunk" | "agent_thought_chunk" = "agent_message_chunk") => ({
+  const chunk = (seq: number, text: string, sessionUpdate: "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" = "agent_message_chunk") => ({
     seq,
     at: seq,
     event: acp({ sessionUpdate, content: { type: "text", text } }),
   });
   const turnEnd = (seq: number) => ({ seq, at: seq, event: { type: "turn-end", stopReason: "end_turn" } as ConversationEvent });
   const textOf = (event: ConversationEvent) => {
-    if (event.type !== "acp" || event.update.sessionUpdate !== "agent_message_chunk" && event.update.sessionUpdate !== "agent_thought_chunk") return event.type;
+    if (event.type !== "acp" || (event.update.sessionUpdate !== "user_message_chunk" && event.update.sessionUpdate !== "agent_message_chunk" && event.update.sessionUpdate !== "agent_thought_chunk")) return event.type;
     return event.update.content.type === "text" ? event.update.content.text : event.update.content.type;
   };
   const textsOf = (events: { seq: number; event: ConversationEvent }[]) => events.map(({ seq, event }) => [seq, textOf(event)]);
@@ -336,6 +336,27 @@ describe("a shared conversation streaming to a reader", () => {
       [1, "main says", null, null],
       [2, " sub says\n", null, "toolu_task"],
     ]);
+  });
+
+  test("joins adjacent user_message_chunk events in shared history as the live view does and masks secrets split across them", () => {
+    const first = chunk(1, "use sk-live-0123456789abcdef", "user_message_chunk");
+    const second = chunk(2, "ABCDEF0123456789 please\n", "user_message_chunk");
+
+    const fromHistory = stream("replies").history([first, second, turnEnd(3)]);
+    expect(textsOf(fromHistory)).toEqual([
+      [2, "use ••• please\n"],
+      [3, "turn-end"],
+    ]);
+
+    const live = stream("replies");
+    const fromLive = [first, second, turnEnd(3)].flatMap((event) => live.next(event));
+    expect(textsOf(fromLive)).toEqual([
+      [1, "use ••• please\n"],
+      [3, "turn-end"],
+    ]);
+
+    expect(sharedConversationText([first, second, turnEnd(3)], "replies", scrubbing)).toContain("use ••• please");
+    expect(sharedConversationText([first, second, turnEnd(3)], "replies", scrubbing)).not.toContain("sk-live-");
   });
 
   test("joins the message the history ended on, its chunks joined, with its next words as they stream", () => {

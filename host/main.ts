@@ -237,6 +237,7 @@ rooms.withEmojis(roomEmojiStore);
 rooms.readsConversationSpendWith((conversationId, since) => canvasPlugins.conversationSpend(conversationId, since));
 canvasPlugins.sendsRoomPromptsWith((roomId, personId, profileId, answeringMessageId, text) => void rooms.writeFromPlugin(roomId, personId, profileId, answeringMessageId, text));
 canvasPlugins.approvesHostActionsWith((conversationId, request) => rooms.approveHostAction(conversationId, request));
+rooms.withdrawsQuestionsWith((conversationId) => canvas.withdrawWaitingAsks(conversationId));
 conversations.followsRoomRulesOf(rooms);
 const roomQuestions = new RoomQuestions(
   store,

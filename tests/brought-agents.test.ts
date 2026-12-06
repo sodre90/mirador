@@ -1165,11 +1165,29 @@ describe("brought agent background waits and resumed turns", () => {
     expect(() => mirador.brought.clearSession("no-such-agent")).toThrow(HostProblemError);
   });
 
-  test("stopping a brought agent from the room cancels its local conversation without clearing context", async () => {
+  test("stopping a brought agent from the room cancels its local conversation and withdraws waiting questions without clearing context", async () => {
     const mirador = miasMirador();
+    const conversations = { send: async () => {}, questionsChanged: () => {} } as unknown as ConversationService;
+    const notifications = { notify: () => {} } as unknown as SystemNotifications;
+    const canvas = new CanvasService(mirador.store, new Hub(), conversations, notifications, []);
+    canvas.hearAskCancelledWith((conversationId, itemId) => mirador.brought.cancelAsk(conversationId, itemId));
+    mirador.brought.answersCanvasWith(canvas);
+
     const agent = await mirador.bringCoder("any-time");
+    mirador.task("t-stop");
+    mirador.startTurn(agent.conversationId!, mirador.prompts[0]!.broughtTaskId);
+    const asked = canvas.openAsk(agent.conversationId!, {
+      question: "Proceed?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+    mirador.brought.forwardAsk(agent.conversationId!, asked);
+
     mirador.brought.heard("ann", { type: "room.brought-stop", personId: "mia", roomId: "r1", agentId: agent.agentId! });
     expect(mirador.cancelled).toEqual([agent.conversationId!]);
     expect(mirador.cleared).toEqual([]);
+    expect(mirador.store.findCanvasItem(asked.id)?.status).toBe("cancelled");
+    expect(mirador.sentToAnn("room.brought-canvas-cancel")).toEqual([
+      { type: "room.brought-canvas-cancel", roomId: "r1", agentId: agent.agentId!, itemId: asked.id },
+    ]);
   });
 });

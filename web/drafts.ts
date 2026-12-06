@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useMemo, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import type { RoomGif } from "../shared/room-gifs.ts";
 import type { Attachment } from "./pasted-images.ts";
 
@@ -6,6 +6,7 @@ import type { Attachment } from "./pasted-images.ts";
 const keptWithThePage = new Map<string, string>();
 
 function stored(key: string) {
+  if (keptWithThePage.has(key)) return keptWithThePage.get(key)!;
   try {
     return localStorage.getItem(key);
   } catch {
@@ -17,6 +18,7 @@ function store(key: string, encoded: string | null) {
   try {
     if (encoded === null) localStorage.removeItem(key);
     else localStorage.setItem(key, encoded);
+    keptWithThePage.delete(key);
   } catch {
     if (encoded === null) keptWithThePage.delete(key);
     else keptWithThePage.set(key, encoded);
@@ -36,9 +38,23 @@ function readingChangesOf(key: string, readAgain: () => void) {
 }
 
 function useStoredDraft<T>(key: string, decode: (stored: string | null) => T, encode: (value: T) => string | null) {
-  const [draft, setDraft] = useState(() => decode(stored(key)));
-  useEffect(() => store(key, encode(draft)), [key, draft]);
-  useEffect(() => readingChangesOf(key, () => setDraft(decode(stored(key)))), [key]);
+  const subscribe = useCallback((onStoreChange: () => void) => readingChangesOf(key, onStoreChange), [key]);
+  const raw = useSyncExternalStore(subscribe, () => stored(key));
+  const draft = useMemo(() => decode(raw), [raw]);
+  const latestKey = useRef(key);
+  latestKey.current = key;
+  const latestDecode = useRef(decode);
+  latestDecode.current = decode;
+  const latestEncode = useRef(encode);
+  latestEncode.current = encode;
+  const setDraft: Dispatch<SetStateAction<T>> = useCallback((update) => {
+    const current = latestDecode.current(stored(latestKey.current));
+    const next = typeof update === "function" ? (update as (previous: T) => T)(current) : update;
+    const encoded = latestEncode.current(next);
+    if (encoded === stored(latestKey.current)) return;
+    store(latestKey.current, encoded);
+    readersOf.get(latestKey.current)?.forEach((readAgain) => readAgain());
+  }, []);
   return [draft, setDraft] as const;
 }
 
@@ -54,6 +70,8 @@ const encodedText = (text: string) => text || null;
 
 /** What the user typed but hasn't sent, kept per conversation so switching away and back loses nothing. */
 export const useDraft = (conversationId: string) => useStoredDraft(textKey(conversationId), decodedText, encodedText);
+
+export const readDraftText = (draftKey: string) => decodedText(stored(textKey(draftKey)));
 
 export const changeDraftText = (draftKey: string, change: (text: string) => string) => changeStoredDraft(textKey(draftKey), decodedText, encodedText, change);
 
@@ -74,6 +92,8 @@ const decodedAttachments = decodedJson<Attachment[]>([]);
 
 /** The images pasted into that unsent text. */
 export const useDraftAttachments = (conversationId: string) => useStoredDraft(attachmentsKey(conversationId), decodedAttachments, encodedList);
+
+export const readDraftAttachments = (draftKey: string) => decodedAttachments(stored(attachmentsKey(draftKey)));
 
 export const addDraftAttachment = (draftKey: string, attachment: Attachment) =>
   changeStoredDraft(attachmentsKey(draftKey), decodedAttachments, encodedList, (attachments) => [...attachments, attachment]);

@@ -6,6 +6,7 @@ import { environmentInVm, KEY_PLACEHOLDER, PI_IN_VM } from "../host/sandbox/agen
 import { secretsOf } from "../host/sandbox/model-proxy.ts";
 import { BUN_FOLDER_IN_VM, NODE_FOLDER_IN_VM, NODE_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { keyValuesOf, piConfigValue, piKeyValuesIn, piSandboxSetupFor, piSandboxSetupOf, roomAgentKindOf, type PiAgentFiles, type PiThroughProxy } from "../host/sandbox/pi-setup.ts";
+import { modelInSandbox, profileSandboxBlocker } from "../host/sandbox/sandbox-control.ts";
 import { NO_ENVIRONMENT_CHOICES, NO_PROVIDER_KEY_VALUES } from "../shared/room-agent-setup.ts";
 import type { Profile } from "../shared/model.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
@@ -412,6 +413,51 @@ describe("how pi reaches its models from a sandbox", () => {
         { upstream: "https://sandbox-gateway.example/v1", key: "sandbox-key-12345678", models: { ids: ["gpt-6.2-sol"] } },
         { upstream: "https://llm-gateway.example/v1", key: "gw-key-12345678", models: { ids: ["gpt-6.1"] } },
       ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("piSandboxSetupFor, modelInSandbox and profileSandboxBlocker build the proxy on the room's model rather than the profile's", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-room-model-"));
+    try {
+      writeFileSync(
+        join(dir, "models.json"),
+        JSON.stringify({
+          providers: {
+            gateway: { baseUrl: "https://llm-gateway.example/v1", api: "openai-responses", apiKey: "${LLM_GATEWAY_KEY}", models: [gatewayModel] },
+            sandbox: { baseUrl: "https://sandbox-gateway.example/v1", api: "openai-responses", models: [{ id: "gpt-6.2-sol" }] },
+          },
+        }),
+      );
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: "sandbox", defaultModel: "gpt-6.2-sol" }));
+      writeFileSync(join(dir, "auth.json"), JSON.stringify({ sandbox: { type: "api_key", key: "sandbox-key-12345678" } }));
+      const baseEnv = `PI_CODING_AGENT_DIR=${dir}\nLLM_GATEWAY_KEY=${GATEWAY_KEY}`;
+      const roomChoices = { variables: {}, wholeHostEnvironment: false };
+
+      // Profile uses a built-in provider, but room overrides to a proxied models.json model.
+      const builtInProfile: Profile = { ...PI_PROFILE, model: "anthropic/claude-opus-5", environment: baseEnv };
+      expect(piSandboxSetupFor(builtInProfile, roomChoices)).toEqual({ elsewhere: "built-in-provider" });
+      expect(profileSandboxBlocker(builtInProfile, roomChoices, null)).toEqual({ kind: "pi-model-elsewhere", agent: builtInProfile.name, why: "built-in-provider" });
+
+      const roomSetup = piSandboxSetupFor(builtInProfile, roomChoices, "gateway/gpt-6.1");
+      if ("elsewhere" in roomSetup) throw new Error(`unexpected elsewhere: ${roomSetup.elsewhere}`);
+      expect(roomSetup.inVm.settings).toEqual({ defaultProvider: "gateway", defaultModel: "gpt-6.1" });
+      expect(roomSetup.routes[0]).toMatchObject({ upstream: "https://llm-gateway.example/v1", key: GATEWAY_KEY, models: { ids: ["gpt-6.1"] } });
+      expect(profileSandboxBlocker(builtInProfile, roomChoices, null, "gateway/gpt-6.1")).toBeNull();
+      const inSandbox = modelInSandbox(builtInProfile, roomChoices, { PI_CODING_AGENT_DIR: dir, LLM_GATEWAY_KEY: GATEWAY_KEY }, "gateway/gpt-6.1");
+      if ("blocker" in inSandbox) throw new Error(`unexpected blocker: ${JSON.stringify(inSandbox.blocker)}`);
+      expect(inSandbox.kind).toMatchObject({ harness: "pi", model: { settings: { defaultProvider: "gateway", defaultModel: "gpt-6.1" } } });
+
+      // Profile uses a proxied model, but room overrides to an unproxied built-in model.
+      const proxiedProfile: Profile = { ...PI_PROFILE, model: "sandbox/gpt-6.2-sol", environment: baseEnv };
+      expect(profileSandboxBlocker(proxiedProfile, roomChoices, null)).toBeNull();
+      expect(piSandboxSetupFor(proxiedProfile, roomChoices, "anthropic/claude-opus-5")).toEqual({ elsewhere: "built-in-provider" });
+      expect(profileSandboxBlocker(proxiedProfile, roomChoices, null, "anthropic/claude-opus-5")).toEqual({
+        kind: "pi-model-elsewhere",
+        agent: proxiedProfile.name,
+        why: "built-in-provider",
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

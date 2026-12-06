@@ -90,17 +90,22 @@ export interface ModelInSandbox {
  * How an agent of this profile, with this environment and what its room or workspace gives it, reaches its model from a
  * sandbox; or why it can't run in one: only Claude Code and pi do, and only where the model proxy can add the key for them.
  */
-export function modelInSandbox(profile: Profile, choices: EnvironmentChoices, environment: Record<string, string>): ModelInSandbox | { blocker: SandboxBlocker } {
+export function modelInSandbox(
+  profile: Profile,
+  choices: EnvironmentChoices,
+  environment: Record<string, string>,
+  roomModel: string | null = null,
+): ModelInSandbox | { blocker: SandboxBlocker } {
   const { harness, name: agent } = profile;
   if (harness === "claude") {
     const how = signInElsewhere(environment);
-    const route = modelRouteOf(environment, profile.model);
+    const route = modelRouteOf(environment, roomModel ?? profile.model);
     const keyVariable = modelKeyVariableOf(environment);
     if (how || !route || !keyVariable) return { blocker: { kind: "agent-signs-in-elsewhere", agent, how: how ?? "subscription" } };
     return { routes: [route], kind: { harness, keyVariable } };
   }
   if (harness === "pi") {
-    const setup = piSandboxSetupFor(profile, choices);
+    const setup = piSandboxSetupFor(profile, choices, roomModel);
     if ("elsewhere" in setup) return { blocker: { kind: "pi-model-elsewhere", agent, why: setup.elsewhere } };
     return { routes: setup.routes, kind: { harness, model: setup.inVm, keyVariables: setup.keyVariables } };
   }
@@ -117,14 +122,14 @@ export function environmentForSandbox(profile: Profile, environment: Record<stri
 }
 
 /** Why an agent of this profile can't run in a sandbox, given what of its environment it gets there; null where it can. */
-export function profileSandboxBlocker(profile: Profile, choices: EnvironmentChoices, sandboxSignIn: string | null): SandboxBlocker | null {
+export function profileSandboxBlocker(profile: Profile, choices: EnvironmentChoices, sandboxSignIn: string | null, roomModel: string | null = null): SandboxBlocker | null {
   const environment = (() => {
     try {
-      return profileEnvironmentToCome(profile, (host, set) => environmentInRoom(roomAgentKindOf(profile, profile.model), host, set, choices));
+      return profileEnvironmentToCome(profile, (host, set) => environmentInRoom(roomAgentKindOf(profile, roomModel), host, set, choices));
     } catch {
       return {};
     }
   })();
-  const model = modelInSandbox(profile, choices, environmentForSandbox(profile, environment, sandboxSignIn));
+  const model = modelInSandbox(profile, choices, environmentForSandbox(profile, environment, sandboxSignIn), roomModel);
   return "blocker" in model ? model.blocker : null;
 }

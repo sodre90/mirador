@@ -1005,7 +1005,7 @@ function textAddedToLastEvent(before: StoredEvent[], after: StoredEvent[]): { ki
   const [lastBefore, lastAfter] = [before.at(-1), after.at(-1)];
   if (!lastBefore || !lastAfter || before.length !== after.length || !before.every((stored, index) => index === before.length - 1 || stored === after[index])) return null;
   const [chunkBefore, chunkAfter] = [coalescibleChunk(lastBefore), coalescibleChunk(lastAfter)];
-  if (!chunkBefore || !chunkAfter || !sameMessage(asFirstChunk(chunkBefore.update), asFirstChunk(chunkAfter.update))) return null;
+  if (!chunkBefore || !chunkAfter || chunkAfter.update.sessionUpdate === "user_message_chunk" || !sameMessage(asFirstChunk(chunkBefore.update), asFirstChunk(chunkAfter.update))) return null;
   if (
     claudeCodeMeta(chunkAfter.update).parentToolUseId ||
     opencodeChildMeta(chunkAfter.update) ||
@@ -1017,14 +1017,13 @@ function textAddedToLastEvent(before: StoredEvent[], after: StoredEvent[]): { ki
   return { kind, before: chunkBefore.text, text: chunkAfter.text.slice(chunkBefore.text.length) };
 }
 
-type ChunkUpdate = Extract<SessionUpdate, { sessionUpdate: "agent_message_chunk" | "agent_thought_chunk" }>;
 type MessageChunk = Extract<SessionUpdate, { sessionUpdate: "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" }>;
 
-/** Streamed text of the reply or of the thinking, which may go out together with the chunks before it. */
-function coalescibleChunk({ event }: StoredEvent): { update: ChunkUpdate; text: string } | null {
+/** Streamed text of a user message, reply or thinking, which may go out together with the chunks before it. */
+function coalescibleChunk({ event }: StoredEvent): { update: MessageChunk; text: string } | null {
   if (event.type !== "acp") return null;
   const { update } = event;
-  if (update.sessionUpdate !== "agent_message_chunk" && update.sessionUpdate !== "agent_thought_chunk") return null;
+  if (update.sessionUpdate !== "user_message_chunk" && update.sessionUpdate !== "agent_message_chunk" && update.sessionUpdate !== "agent_thought_chunk") return null;
   return update.content.type === "text" && !isInformational(update._meta) ? { update, text: update.content.text } : null;
 }
 
@@ -1052,7 +1051,7 @@ class ChunkRun {
 
   constructor(
     private readonly first: StoredEvent,
-    private readonly update: ChunkUpdate,
+    private readonly update: MessageChunk,
     text: string,
     private readonly streamedBefore: Streamed | null,
   ) {
@@ -1063,7 +1062,7 @@ class ChunkRun {
   }
 
   /** The timeline would read the run as a repeat of the whole message if it came to hold just that. */
-  takes(update: ChunkUpdate, text: string) {
+  takes(update: MessageChunk, text: string) {
     return ofOneMessage(update, this.update) && !this.wouldRepeatWhole(text);
   }
 

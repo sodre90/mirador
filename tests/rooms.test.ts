@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
@@ -2957,18 +2957,23 @@ describe("room agent background jobs and tasks", () => {
     rooms.write(room.id, ownerId, "@Builder work on this", ["p1"], null);
     const builderId = conversationOf("p1");
 
-    // Owner stops own agent (normal and force), without clearing context.
+    const withdrawnQuestions: string[] = [];
+    rooms.withdrawsQuestionsWith((conversationId) => withdrawnQuestions.push(conversationId));
+
+    // Owner stops own agent (normal and force), without clearing context, withdrawing waiting questions.
     rooms.stopAgent(room.id, "p1", ownerId);
     rooms.stopAgent(room.id, "p1", ownerId, { force: true });
     expect(cancelled).toEqual([
       { conversationId: builderId, force: false },
       { conversationId: builderId, force: true },
     ]);
+    expect(withdrawnQuestions).toEqual([builderId, builderId]);
     expect(startedAfresh).toEqual([]);
 
     // Approver can stop own agent, never force-stop.
     rooms.stopAgent(room.id, "p1", approverId, { force: true });
     expect(cancelled.at(-1)).toEqual({ conversationId: builderId, force: false });
+    expect(withdrawnQuestions).toEqual([builderId, builderId, builderId]);
 
     // Regular member and guest cannot stop an own room agent.
     expect(() => rooms.stopAgent(room.id, "p1", memberId)).toThrow(HostProblemError);
@@ -3013,5 +3018,37 @@ describe("room agent background jobs and tasks", () => {
     expect(() => admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: "p1", force: true }, asRole("approver"))).toThrow(HostProblemError);
     expect(() => admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: "p1" }, asRole("guest"))).toThrow(HostProblemError);
     expect(() => admittedFromPerson({ type: "room.stop-agent", roomId: room.id, profileId: "" }, asRole("approver"))).toThrow();
+  });
+
+  test("sandboxCheck evaluates a pi room agent against the room's chosen model instead of the profile's model", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "room-pi-sandbox-model-"));
+    try {
+      writeFileSync(
+        join(dir, "models.json"),
+        JSON.stringify({
+          providers: {
+            gateway: { baseUrl: "https://llm-gateway.example/v1", api: "openai-responses", apiKey: "gw-key-12345678", models: [{ id: "gpt-6.1" }] },
+          },
+        }),
+      );
+      const { store, rooms } = machineWithRooms();
+      store.saveProfile({
+        ...profile("pi-1", "Pi"),
+        harness: "pi",
+        environment: `PI_CODING_AGENT_DIR=${dir}`,
+        model: "anthropic/claude-opus-5",
+      });
+      const piRoom = rooms.create("Pi Sandbox", "w1", ["pi-1"], DEFAULT_PERMISSION_PRESET);
+
+      expect((await rooms.sandboxCheck(piRoom.id)).blockers).toEqual([{ kind: "pi-model-elsewhere", agent: "Pi", why: "built-in-provider" }]);
+
+      rooms.setAgentModel(piRoom.id, "pi-1", { model: "gateway/gpt-6.1", effort: null });
+      expect((await rooms.sandboxCheck(piRoom.id)).blockers).toEqual([]);
+
+      rooms.setAgentModel(piRoom.id, "pi-1", { model: "anthropic/claude-opus-5", effort: null });
+      expect((await rooms.sandboxCheck(piRoom.id)).blockers).toEqual([{ kind: "pi-model-elsewhere", agent: "Pi", why: "built-in-provider" }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

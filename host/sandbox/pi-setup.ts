@@ -476,10 +476,10 @@ function keyEnvironmentOf(profile: Profile, { variables }: EnvironmentChoices) {
   }
 }
 
-/** How a pi profile's agent reaches its models through the model proxy, as its room or workspace gives it its environment. */
-export function piSandboxSetupFor(profile: Profile, choices: EnvironmentChoices): PiSandboxSetup {
+/** How a pi profile's agent reaches its models through the model proxy, on the model its room chose for it (else its profile's). */
+export function piSandboxSetupFor(profile: Profile, choices: EnvironmentChoices, roomModel: string | null = null): PiSandboxSetup {
   const environment = keyEnvironmentOf(profile, choices);
-  return piSandboxSetupOf(piAgentFilesIn(piAgentFolderOf(environment)), environment, profile.model);
+  return piSandboxSetupOf(piAgentFilesIn(piAgentFolderOf(environment)), environment, roomModel ?? profile.model);
 }
 
 /** A profile's agent as a room gives it values, on the model the room chose for it, else its profile's. */

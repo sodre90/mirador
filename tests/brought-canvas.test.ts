@@ -240,6 +240,21 @@ describe("room host brought-agent canvas show, ask, voting, and teardown", () =>
     expect(cancelled?.status).toBe("cancelled");
   });
 
+  test("stopping a brought agent cancels its waiting room questions", () => {
+    const { rooms, mia, ownerId, room, agentId, task, sentToAgents } = makeRoomHost();
+    rooms.broughtCanvasAsk(mia.id, room.id, agentId, task.id, "ask-stop", {
+      title: "Proceed?",
+      question: "Proceed?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      allowOther: true,
+    });
+
+    rooms.stopAgent(room.id, agentId, ownerId);
+    const cancelled = rooms.canvas(room.id).find(({ id }) => id === "ask-stop");
+    expect(cancelled?.status).toBe("cancelled");
+    expect(sentToAgents.some(({ message }) => message.type === "room.brought-stop" && message.agentId === agentId)).toBe(true);
+  });
+
   test("rejects colliding itemIds so a brought agent cannot overwrite an existing canvas item", () => {
     const { rooms, mia, room, agentId, task } = makeRoomHost();
     rooms.broughtCanvasShow(mia.id, room.id, agentId, task.id, "same-id", "Original", "<p>first</p>");
