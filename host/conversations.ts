@@ -499,6 +499,8 @@ interface OptionChange {
 interface StoppedTurn {
   conversationId: string;
   sessionId: string | null;
+  /** Whether `killAgent` set `holdingQueue` on this conversation so its continuation runs ahead of any queued messages. */
+  held: boolean;
 }
 
 /** A change to the folders of a sandbox whose VM runs without it, waiting for no turn to run there to start the VM again. */
@@ -922,8 +924,9 @@ export class ConversationService {
 
   /** Kills an agent process that ignored cancelling a keep-alive or idle compaction, continuing any sibling turns on it. */
   private async killIgnoredOutsideTurn(harness: HarnessProcess) {
-    const stopped = await this.killAgent(harness, { kind: "force-stopped" });
+    const stopped = await this.killAgent(harness, { kind: "force-stopped" }, () => !this.stopping);
     if (!this.stopping) this.continueStoppedTurns(stopped);
+    else this.releaseHeldStoppedTurns(stopped);
   }
 
   /**
@@ -2491,13 +2494,23 @@ export class ConversationService {
       this.setStatus(conversationId, "idle");
       return sessionId;
     })
-      .finally(() => (runtime.holdingQueue = false))
       .then(() => {
-        if (runtime.running) return;
+        if (runtime.running) {
+          runtime.holdingQueue = false;
+          return;
+        }
         if (interrupted) return this.resumeStoppedTurn(conversationId, conversation.acpSessionId);
+        runtime.holdingQueue = false;
         this.sendNextQueuedMessage(conversationId);
       })
-      .catch(() => this.sendNextQueuedMessage(conversationId));
+      .catch(() => {
+        runtime.holdingQueue = false;
+        if (interrupted) {
+          this.deliverOwedReply(conversationId, "failed");
+          this.broughtTasks.settleLost(conversationId);
+        }
+        this.sendNextQueuedMessage(conversationId);
+      });
   }
 
   /** The profile's own agent, which a conversation that stays on its agent may move to only before it has begun. */
@@ -2563,7 +2576,9 @@ export class ConversationService {
   private async restartAgentProcessOf(conversation: Conversation) {
     const harness = this.agentProcesses.get(this.processKeyOf(this.profileOf(conversation), conversation));
     if (!harness) return;
-    this.continueStoppedTurns(await this.killAgent(harness, { kind: "restarted-for-reload" }));
+    const stopped = await this.killAgent(harness, { kind: "restarted-for-reload" }, () => !this.stopping);
+    if (!this.stopping) this.continueStoppedTurns(stopped);
+    else this.releaseHeldStoppedTurns(stopped);
   }
 
   /**
@@ -2933,7 +2948,12 @@ export class ConversationService {
     this.idleOwnProcesses.delete(conversationId);
     const runtime = this.runtimes.get(conversationId);
     const busy =
-      runtime?.running || runtime?.outsideTurn || runtime?.pendingPermissions.size || runtime?.queuedMessages.length || runtime?.subagentTasksAtWork.size;
+      runtime?.running ||
+      runtime?.holdingQueue ||
+      runtime?.outsideTurn ||
+      runtime?.pendingPermissions.size ||
+      runtime?.queuedMessages.length ||
+      runtime?.subagentTasksAtWork.size;
     if (this.stopping || !runtime?.harness || busy || !this.isOwnProcess(conversationId, runtime.harness)) return;
     void this.killAgent(runtime.harness, { kind: "stopped" });
   }
@@ -3609,23 +3629,37 @@ export class ConversationService {
   private async forceCancel(conversationId: string): Promise<void> {
     const harness = this.runtime(conversationId).harness;
     if (!harness) return this.cancel(conversationId);
-    const stopped = await this.killAgent(harness, { kind: "force-stopped" });
-    this.continueStoppedTurns(stopped.filter((turn) => turn.conversationId !== conversationId));
+    const stopped = await this.killAgent(harness, { kind: "force-stopped" }, (id) => id !== conversationId && !this.stopping);
+    const siblings = stopped.filter((turn) => turn.conversationId !== conversationId);
+    if (!this.stopping) this.continueStoppedTurns(siblings);
+    else this.releaseHeldStoppedTurns(siblings);
   }
 
   /**
    * Every turn the kill ends is the host's doing rather than the agent's failure, so each ends the way a stop ends it.
-   * Returns those turns once they all have ended.
+   * Running conversations named by `willContinue` hold their queues before `harness.stop`, so no queued message starts a
+   * turn before `resumeStoppedTurn` can continue the stopped turn. Returns those turns once they all have ended.
    */
-  private async killAgent(harness: HarnessProcess, reason: AgentGone): Promise<StoppedTurn[]> {
+  private async killAgent(harness: HarnessProcess, reason: AgentGone, willContinue: (conversationId: string) => boolean = () => false): Promise<StoppedTurn[]> {
     const onHarness = [...this.runtimes].filter(([, runtime]) => runtime.harness === harness);
     onHarness.forEach(([conversationId, runtime]) => {
       const snapshot = this.snapshotConversationRestart(conversationId, "agent");
       if (snapshot) runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, snapshot);
     });
     const running = onHarness.filter(([, runtime]) => runtime.running);
-    running.forEach(([, runtime]) => (runtime.killedOnPurpose = true));
-    const stopped = running.map(([conversationId]) => ({ conversationId, sessionId: this.get(conversationId).acpSessionId }));
+    const heldForContinuation = new Set<string>();
+    running.forEach(([conversationId, runtime]) => {
+      runtime.killedOnPurpose = true;
+      if (willContinue(conversationId)) {
+        runtime.holdingQueue = true;
+        heldForContinuation.add(conversationId);
+      }
+    });
+    const stopped = running.map(([conversationId]) => ({
+      conversationId,
+      sessionId: this.get(conversationId).acpSessionId,
+      held: heldForContinuation.has(conversationId),
+    }));
     this.moveIdleConversationsOff(harness);
     await harness.stop(reason);
     await Promise.all(running.map(([, runtime]) => runtime.turnEnded));
@@ -3654,6 +3688,17 @@ export class ConversationService {
   /** As after a restart, on a fresh agent process. */
   private continueStoppedTurns(turns: StoppedTurn[]) {
     turns.forEach(({ conversationId, sessionId }) => this.resumeStoppedTurn(conversationId, sessionId).catch(() => {}));
+  }
+
+  /** Releases queues that `killAgent` held when the turns will not be continued after all (shutdown or deleted profile). */
+  private releaseHeldStoppedTurns(turns: StoppedTurn[]) {
+    turns.forEach(({ conversationId, held }) => {
+      if (!held || !this.store.hasConversation(conversationId)) return;
+      this.runtime(conversationId).holdingQueue = false;
+      if (this.stopping) return;
+      this.deliverOwedReply(conversationId);
+      this.sendNextQueuedMessage(conversationId);
+    });
   }
 
   respondToPermission(conversationId: string, permissionId: string, optionId: string | null) {
@@ -3747,8 +3792,12 @@ export class ConversationService {
     if (keys.length === 0) return;
     const harnesses = keys.map((key) => this.agentProcesses.get(key)!);
     keys.forEach((key) => this.agentProcesses.delete(key));
-    void Promise.all(harnesses.map((harness) => this.killAgent(harness, { kind: "restarted-for-profile" }))).then((stopped) => {
-      if (this.store.findProfile(profileId)) this.continueStoppedTurns(stopped.flat());
+    void Promise.all(
+      harnesses.map((harness) => this.killAgent(harness, { kind: "restarted-for-profile" }, () => !this.stopping && Boolean(this.store.findProfile(profileId)))),
+    ).then((stopped) => {
+      const all = stopped.flat();
+      if (!this.stopping && this.store.findProfile(profileId)) this.continueStoppedTurns(all);
+      else this.releaseHeldStoppedTurns(all);
     });
   }
 
@@ -3763,7 +3812,10 @@ export class ConversationService {
       .filter(([key]) => this.store.findProfile(key.split("/")[0])?.harness === "claude")
       .forEach(([key, harness]) => {
         this.agentProcesses.delete(key);
-        void this.killAgent(harness, { kind: "restarted-for-claude-program" }).then((stopped) => this.continueStoppedTurns(stopped));
+        void this.killAgent(harness, { kind: "restarted-for-claude-program" }, () => !this.stopping).then((stopped) => {
+          if (!this.stopping) this.continueStoppedTurns(stopped);
+          else this.releaseHeldStoppedTurns(stopped);
+        });
       });
   }
 
@@ -3981,6 +4033,7 @@ export class ConversationService {
    * turn, as they would have behind it before the stop.
    */
   private async resumeStoppedTurn(conversationId: string, stoppedSessionId: string | null) {
+    if (!this.store.hasConversation(conversationId)) return;
     const request = unfinishedTurnRequest(this.store.listOutline(conversationId));
     if (!request) return this.letTheTurnRest(conversationId);
     // Read before the session reopens: an answer given meanwhile closes the question, yet the turn still waited on it.
@@ -3995,6 +4048,7 @@ export class ConversationService {
       this.sendNextQueuedMessage(conversationId);
       throw error;
     });
+    if (runtime.outsideTurn) await runtime.outsideTurn.settled;
     runtime.holdingQueue = false;
     // The agent has the request in its history and only the user's answer is missing: a continue would take the turn
     // on past the question, whose answer would then reach the agent as a message beside an answer it never gave. A
@@ -4007,6 +4061,7 @@ export class ConversationService {
 
   /** The turn a stop cut short gets no message of the host's: it waits for the user, whose next one carries it on. */
   private letTheTurnRest(conversationId: string) {
+    this.runtime(conversationId).holdingQueue = false;
     this.setStatus(conversationId, "idle");
     this.deliverOwedReply(conversationId);
     this.broughtTasks.settleLost(conversationId);
