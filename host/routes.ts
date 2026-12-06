@@ -59,6 +59,8 @@ export const THIS_MACHINE_ROUTES = {
   "/auth": "any",
   "/sign-in-codes": ["POST"],
   "/mcp/:conversationId": "any",
+  "/mcp/opencode/:profileId": "any",
+  "/mcp/opencode/:profileId/worktree": "any",
   "/sessions/:sessionId/messages": ["POST"],
   "/sessions/:sessionId/job-waits": ["POST"],
   "/devices": ["GET"],

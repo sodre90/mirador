@@ -231,78 +231,28 @@ const runsInASandboxHere = (store: Store | null, conversationId: string) => {
 /** Where a canvas request came from: this computer, or a sandbox's VM through its canvas socket. */
 export type CanvasRequestFrom = "this-computer" | "sandbox";
 
-function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cutInstructionsWarning: CutInstructionsWarning, from: CanvasRequestFrom) {
+function registerShowAndAskTools(
+  server: McpServer,
+  parts: CanvasServerParts,
+  callingConversation: (ctx: ServerContext) => Promise<string>,
+  {
+    harness,
+    roomId,
+    reviewFree,
+  }: {
+    harness: HarnessId | undefined;
+    roomId: string | undefined;
+    reviewFree: ReturnType<typeof reviewFreeFor>;
+  },
+) {
   const {
     canvas,
     conversations,
-    assetsOrigin,
-    apps = null,
-    canvasPlugins = null,
-    catalog = null,
     store = null,
-    rooms = null,
-    roomsWorkspaces = null,
     broughtCanvas = null,
-    broughtPlugins = null,
-    approveHostAction = null,
     antigravityAskWaitMs = ANTIGRAVITY_ASK_WAIT_MS,
     keepWarmAskWaitMs: warmAskWaitMs = keepWarmAskWaitMs(),
   } = parts;
-  const conversation = store?.findConversation(conversationId);
-  const harness = conversation?.harness;
-  const reviewFree = reviewFreeFor(harness);
-  const { roomId, worksInRoomsWorkspace, broughtIntoRoom } = conversation ?? {};
-  const inHostRoom = typeof roomId === "string";
-  const roomPlugins = inHostRoom ? (store?.findRoom(roomId)?.plugins ?? []) : [];
-  const roomHasApps = inHostRoom && hasApps(apps) && apps.installedFor(roomPlugins).length > 0;
-  const inWorkspaceSandbox = !inHostRoom && !worksForARoomHere(store, conversationId) && runsInASandboxHere(store, conversationId);
-  const workspaceSandboxPlugins = inWorkspaceSandbox && conversation ? (store?.findWorkspace(conversation.workspaceId)?.sandboxPlugins ?? []) : [];
-  const workspaceSandboxHasApps = inWorkspaceSandbox && hasApps(apps) && apps.installedFor(workspaceSandboxPlugins).length > 0;
-  const broughtCatalog = broughtIntoRoom === true && from === "this-computer" ? (broughtPlugins?.pluginCatalogFor(conversationId) ?? null) : null;
-  const showAndAskAlone = worksForARoomHere(store, conversationId) || from === "sandbox" || runsInASandboxHere(store, conversationId);
-  const plugins = canvasPlugins?.guidanceFor(conversationId) ?? NO_CANVAS_PLUGINS;
-  const pluginsHere = getsPluginLinesInSystemPrompt(harness) ? withoutPluginLines(plugins) : plugins;
-  const broughtGuidance: CanvasPluginGuidance = broughtCatalog
-    ? { ...NO_CANVAS_PLUGINS, instructions: broughtCatalog.instructions, toolNames: broughtCatalog.tools.map(({ name }) => name) }
-    : NO_CANVAS_PLUGINS;
-  const instructions = inHostRoom
-    ? canvasInstructions(assetsOrigin, roomHasApps ? withAppTools(pluginsHere, apps, catalog, roomPlugins) : pluginsHere)
-    : inWorkspaceSandbox
-      ? canvasInstructions(assetsOrigin, workspaceSandboxHasApps ? withAppTools(pluginsHere, apps, catalog, workspaceSandboxPlugins) : pluginsHere)
-      : broughtCatalog
-        ? canvasInstructions(assetsOrigin, broughtGuidance)
-        : showAndAskAlone
-          ? canvasInstructions(assetsOrigin)
-          : canvasServerInstructions(harness, store?.canvasUse() ?? "often", assetsOrigin, withAppTools(pluginsHere, apps, catalog));
-  cutInstructionsWarning.check(harness, instructions);
-  const server = new McpServer({ name: CANVAS_SERVER_NAME, version: MIRADOR_VERSION }, { instructions });
-
-  /**
-   * The conversations on one opencode agent process each add their canvas server under the same name, and opencode keeps
-   * only the last one added: every call reaches that conversation's address, whichever conversation made it. opencode 2
-   * names the session that calls, which finds its conversation; a session that finds none is refused. A conversation
-   * that works for a room, or runs in a sandbox, runs on an agent process of its own, so its address serves it alone,
-   * and no other conversation's address serves one that works for a room.
-   */
-  const sharesOpencodeProcess = (callerId: string) => {
-    if (harness !== "opencode") return false;
-    const caller = store?.findConversation(callerId);
-    return (
-      caller !== undefined &&
-      caller.harness === "opencode" &&
-      caller.profileId === conversation?.profileId &&
-      !worksForARoom(caller) &&
-      !runsInASandboxHere(store, callerId)
-    );
-  };
-  const callingConversation = async ({ mcpReq }: ServerContext) => {
-    const sessionId = mcpReq._meta?.[OPENCODE_SESSION_META];
-    const caller = sessionId === undefined ? conversationId : typeof sessionId === "string" ? await conversations.conversationOfSession(sessionId) : undefined;
-    if (caller === undefined) throw new Error(CALLER_UNKNOWN);
-    if (caller !== conversationId && (showAndAskAlone || !sharesOpencodeProcess(caller))) throw new Error(CALLER_ELSEWHERE);
-    return caller;
-  };
-  everyToolFindingItsCallerFirst(server, callingConversation);
 
   server.registerTool(
     "show",
@@ -369,17 +319,23 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
       return { content: [{ type: "text", text }] };
     },
   );
+}
 
-  if (showAndAskAlone) {
-    if (inHostRoom && rooms) registerRoomTools(server, rooms, callingConversation, { _meta: loadedUpFront, ...reviewFree });
-    if (inHostRoom && roomHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, roomPlugins, approveHostAction ?? undefined);
-    if (inHostRoom) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
-    if (inWorkspaceSandbox && workspaceSandboxHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, workspaceSandboxPlugins);
-    if (inWorkspaceSandbox && workspaceSandboxPlugins.length > 0) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
-    if (worksInRoomsWorkspace && roomsWorkspaces && from === "this-computer") registerRoomWorkspaceTools(server, roomsWorkspaces, callingConversation, { _meta: loadedUpFront });
-    if (broughtIntoRoom === true && broughtPlugins && from === "this-computer") registerBroughtPluginTools(server, broughtPlugins, conversationId, callingConversation, { _meta: loadedUpFront });
-    return server;
-  }
+function registerOwnerTools(
+  server: McpServer,
+  parts: CanvasServerParts,
+  callingConversation: (ctx: ServerContext) => Promise<string>,
+  {
+    reviewFree,
+    registerPlugins,
+    includeLand,
+  }: {
+    reviewFree: ReturnType<typeof reviewFreeFor>;
+    registerPlugins: () => void;
+    includeLand: boolean;
+  },
+) {
+  const { canvas, conversations, apps = null, canvasPlugins = null, catalog = null, store = null } = parts;
 
   server.registerTool(
     "when_done",
@@ -431,11 +387,133 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
   );
 
   if (hasApps(apps)) registerAppTools(server, apps, conversations, callingConversation);
-  canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
+  registerPlugins();
   if (catalog && catalog.notInstalled().length > 0) registerPluginInstallTool(server, catalog, canvas, callingConversation);
   if (store) registerUsageStatsTool(server, store, callingConversation, () => canvasPlugins?.toolTitles() ?? {}, reviewFree);
   if (store) registerPlanUsageTool(server, store, conversations, callingConversation, reviewFree);
-  if (store?.findConversation(conversationId)?.worktree) registerLandTool(server, conversations, callingConversation, loadedUpFront);
+  if (includeLand) registerLandTool(server, conversations, callingConversation, loadedUpFront);
+}
+
+function buildOpencodeProfileCanvasServer(profileId: string, worktree: boolean, parts: CanvasServerParts, cutInstructionsWarning: CutInstructionsWarning) {
+  const { conversations, assetsOrigin, apps = null, canvasPlugins = null, catalog = null, store = null } = parts;
+  const plugins = canvasPlugins?.guidanceForProfile(profileId) ?? NO_CANVAS_PLUGINS;
+  const instructions = canvasServerInstructions("opencode", store?.canvasUse() ?? "often", assetsOrigin, withAppTools(plugins, apps, catalog));
+  cutInstructionsWarning.check("opencode", instructions);
+  const server = new McpServer({ name: CANVAS_SERVER_NAME, version: MIRADOR_VERSION }, { instructions });
+
+  const callingConversation = async ({ mcpReq }: ServerContext) => {
+    const sessionId = mcpReq._meta?.[OPENCODE_SESSION_META];
+    const caller = typeof sessionId === "string" ? await conversations.conversationOfSession(sessionId) : undefined;
+    if (caller === undefined) throw new Error(CALLER_UNKNOWN);
+    const target = store?.findConversation(caller);
+    if (
+      !target ||
+      target.harness !== "opencode" ||
+      target.profileId !== profileId ||
+      worksForARoom(target) ||
+      runsInASandboxHere(store, caller) ||
+      (worktree && !target.worktree)
+    ) {
+      throw new Error(CALLER_ELSEWHERE);
+    }
+    return caller;
+  };
+  everyToolFindingItsCallerFirst(server, callingConversation);
+  registerShowAndAskTools(server, parts, callingConversation, { harness: "opencode", roomId: undefined, reviewFree: {} });
+  registerOwnerTools(server, parts, callingConversation, {
+    reviewFree: {},
+    registerPlugins: () => canvasPlugins?.registerToolsForProfile(server, profileId, callingConversation),
+    includeLand: worktree,
+  });
+  return server;
+}
+
+function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cutInstructionsWarning: CutInstructionsWarning, from: CanvasRequestFrom) {
+  const {
+    conversations,
+    assetsOrigin,
+    apps = null,
+    canvasPlugins = null,
+    catalog = null,
+    store = null,
+    rooms = null,
+    roomsWorkspaces = null,
+    broughtPlugins = null,
+    approveHostAction = null,
+  } = parts;
+  const conversation = store?.findConversation(conversationId);
+  const harness = conversation?.harness;
+  const reviewFree = reviewFreeFor(harness);
+  const { roomId, worksInRoomsWorkspace, broughtIntoRoom } = conversation ?? {};
+  const inHostRoom = typeof roomId === "string";
+  const roomPlugins = inHostRoom ? (store?.findRoom(roomId)?.plugins ?? []) : [];
+  const roomHasApps = inHostRoom && hasApps(apps) && apps.installedFor(roomPlugins).length > 0;
+  const inWorkspaceSandbox = !inHostRoom && !worksForARoomHere(store, conversationId) && runsInASandboxHere(store, conversationId);
+  const workspaceSandboxPlugins = inWorkspaceSandbox && conversation ? (store?.findWorkspace(conversation.workspaceId)?.sandboxPlugins ?? []) : [];
+  const workspaceSandboxHasApps = inWorkspaceSandbox && hasApps(apps) && apps.installedFor(workspaceSandboxPlugins).length > 0;
+  const broughtCatalog = broughtIntoRoom === true && from === "this-computer" ? (broughtPlugins?.pluginCatalogFor(conversationId) ?? null) : null;
+  const showAndAskAlone = worksForARoomHere(store, conversationId) || from === "sandbox" || runsInASandboxHere(store, conversationId);
+  const plugins = canvasPlugins?.guidanceFor(conversationId) ?? NO_CANVAS_PLUGINS;
+  const pluginsHere = getsPluginLinesInSystemPrompt(harness) ? withoutPluginLines(plugins) : plugins;
+  const broughtGuidance: CanvasPluginGuidance = broughtCatalog
+    ? { ...NO_CANVAS_PLUGINS, instructions: broughtCatalog.instructions, toolNames: broughtCatalog.tools.map(({ name }) => name) }
+    : NO_CANVAS_PLUGINS;
+  const instructions = inHostRoom
+    ? canvasInstructions(assetsOrigin, roomHasApps ? withAppTools(pluginsHere, apps, catalog, roomPlugins) : pluginsHere)
+    : inWorkspaceSandbox
+      ? canvasInstructions(assetsOrigin, workspaceSandboxHasApps ? withAppTools(pluginsHere, apps, catalog, workspaceSandboxPlugins) : pluginsHere)
+      : broughtCatalog
+        ? canvasInstructions(assetsOrigin, broughtGuidance)
+        : showAndAskAlone
+          ? canvasInstructions(assetsOrigin)
+          : canvasServerInstructions(harness, store?.canvasUse() ?? "often", assetsOrigin, withAppTools(pluginsHere, apps, catalog));
+  cutInstructionsWarning.check(harness, instructions);
+  const server = new McpServer({ name: CANVAS_SERVER_NAME, version: MIRADOR_VERSION }, { instructions });
+
+  /**
+   * The conversations on one opencode agent process each add their canvas server under the same name, and opencode keeps
+   * only the last one added: every call reaches that conversation's address, whichever conversation made it. opencode 2
+   * names the session that calls, which finds its conversation; a session that finds none is refused. A conversation
+   * that works for a room, or runs in a sandbox, runs on an agent process of its own, so its address serves it alone,
+   * and no other conversation's address serves one that works for a room.
+   */
+  const sharesOpencodeProcess = (callerId: string) => {
+    if (harness !== "opencode") return false;
+    const caller = store?.findConversation(callerId);
+    return (
+      caller !== undefined &&
+      caller.harness === "opencode" &&
+      caller.profileId === conversation?.profileId &&
+      !worksForARoom(caller) &&
+      !runsInASandboxHere(store, callerId)
+    );
+  };
+  const callingConversation = async ({ mcpReq }: ServerContext) => {
+    const sessionId = mcpReq._meta?.[OPENCODE_SESSION_META];
+    const caller = sessionId === undefined ? conversationId : typeof sessionId === "string" ? await conversations.conversationOfSession(sessionId) : undefined;
+    if (caller === undefined) throw new Error(CALLER_UNKNOWN);
+    if (caller !== conversationId && (showAndAskAlone || !sharesOpencodeProcess(caller))) throw new Error(CALLER_ELSEWHERE);
+    return caller;
+  };
+  everyToolFindingItsCallerFirst(server, callingConversation);
+  registerShowAndAskTools(server, parts, callingConversation, { harness, roomId, reviewFree });
+
+  if (showAndAskAlone) {
+    if (inHostRoom && rooms) registerRoomTools(server, rooms, callingConversation, { _meta: loadedUpFront, ...reviewFree });
+    if (inHostRoom && roomHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, roomPlugins, approveHostAction ?? undefined);
+    if (inHostRoom) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
+    if (inWorkspaceSandbox && workspaceSandboxHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, workspaceSandboxPlugins);
+    if (inWorkspaceSandbox && workspaceSandboxPlugins.length > 0) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
+    if (worksInRoomsWorkspace && roomsWorkspaces && from === "this-computer") registerRoomWorkspaceTools(server, roomsWorkspaces, callingConversation, { _meta: loadedUpFront });
+    if (broughtIntoRoom === true && broughtPlugins && from === "this-computer") registerBroughtPluginTools(server, broughtPlugins, conversationId, callingConversation, { _meta: loadedUpFront });
+    return server;
+  }
+
+  registerOwnerTools(server, parts, callingConversation, {
+    reviewFree,
+    registerPlugins: () => canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree),
+    includeLand: Boolean(store?.findConversation(conversationId)?.worktree),
+  });
 
   return server;
 }
@@ -447,6 +525,8 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
  */
 export class CanvasMcpEndpoints {
   private readonly handlers: Record<CanvasRequestFrom, Map<string, McpHttpHandler>> = { "this-computer": new Map(), sandbox: new Map() };
+  /** Shared canvas servers for non-room, non-sandbox opencode processes, keyed by `${profileId}:${worktree ? "worktree" : "main"}`. */
+  private readonly opencodeProfiles = new Map<string, McpHttpHandler>();
   private readonly cutInstructionsWarning = new CutInstructionsWarning();
 
   constructor(private readonly parts: CanvasServerParts) {}
@@ -459,8 +539,19 @@ export class CanvasMcpEndpoints {
     return this.handlerFor(conversationId, "sandbox").fetch(request);
   }
 
+  handleOpencodeProfile(profileId: string, worktree: boolean, request: Request) {
+    return this.opencodeProfileHandlerFor(profileId, worktree).fetch(request);
+  }
+
   forget(conversationId: string) {
     Object.values(this.handlers).forEach((handlers) => handlers.delete(conversationId));
+  }
+
+  forgetDeletedOpencodeProfiles() {
+    for (const key of [...this.opencodeProfiles.keys()]) {
+      const profileId = key.slice(0, key.lastIndexOf(":"));
+      if (!this.parts.store?.findProfile(profileId)) this.opencodeProfiles.delete(key);
+    }
   }
 
   /** The profile's conversations list their tools again, once a save turned one of its plugins on or off; Claude Code does at once. */
@@ -470,6 +561,8 @@ export class CanvasMcpEndpoints {
         if (this.parts.store?.findConversation(conversationId)?.profileId === profileId) handler.notify.toolsChanged();
       }
     }
+    this.opencodeProfiles.get(`${profileId}:main`)?.notify.toolsChanged();
+    this.opencodeProfiles.get(`${profileId}:worktree`)?.notify.toolsChanged();
   }
 
   /** The room's conversations list their tools again, on this computer and in its sandbox, once its enabled plugins change. */
@@ -503,6 +596,16 @@ export class CanvasMcpEndpoints {
     if (!handler) {
       handler = createMcpHandler(() => buildCanvasServer(conversationId, this.parts, this.cutInstructionsWarning, from));
       handlers.set(conversationId, handler);
+    }
+    return handler;
+  }
+
+  private opencodeProfileHandlerFor(profileId: string, worktree: boolean) {
+    const key = `${profileId}:${worktree ? "worktree" : "main"}`;
+    let handler = this.opencodeProfiles.get(key);
+    if (!handler) {
+      handler = createMcpHandler(() => buildOpencodeProfileCanvasServer(profileId, worktree, this.parts, this.cutInstructionsWarning));
+      this.opencodeProfiles.set(key, handler);
     }
     return handler;
   }

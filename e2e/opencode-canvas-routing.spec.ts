@@ -1,5 +1,7 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, roomCard, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, createProfile, createRoom, lastAgentMessage, reloadFromRestartedHost, roomCard, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -7,7 +9,34 @@ const host = new TestHost();
 const model = new ScriptedModel();
 const PROFILE = "Scripted";
 
+test.describe.configure({ mode: "serial" });
+
+function installPetPlugin() {
+  const folder = join(host.dataDir, "plugins", "pet");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(folder, "plugin.json"),
+    JSON.stringify({ name: "pet", title: "Pet", version: "1.0.0", api: 3, canvas: { host: "host.ts", view: "view.js" } }),
+  );
+  writeFileSync(
+    join(folder, "host.ts"),
+    `export default {
+      items: {},
+      guidance: { instructions: "Use pet to pet the cat." },
+      tools: {
+        pet: {
+          description: "Pet the cat",
+          input: { type: "object", properties: { name: { type: "string" } } },
+          run(input: { name?: string }) { return "Purred for " + (input?.name ?? "cat"); },
+        },
+      },
+    };`,
+  );
+  writeFileSync(join(folder, "view.js"), `export function mount() {}`);
+}
+
 test.beforeAll(async ({ browser }) => {
+  installPetPlugin();
   await model.start();
   await host.start();
   const page = await browser.newPage();
@@ -139,5 +168,57 @@ test("an owner's conversation and a room's on one opencode profile and folder ea
     await roomCard(page, "Annex").click();
     await expect(page.getByRole("heading", { name: "# Annex" })).toBeVisible();
     await expectRoomKeepsItsTools(page, "Annex");
+  });
+});
+
+test("an opencode conversation keeps its canvas and plugin tools across a host restart and after deleting a sibling conversation", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page, host);
+  const kept = await startedConversation(page);
+
+  await test.step("the plugin tool and ask work in a fresh opencode session", async () => {
+    await sendMessage(page, 'CALL pet {"name":"Mittens"}');
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toContainText("Tool result: Purred for Mittens");
+
+    await sendMessage(page, "ASK Treat before restart");
+    await expect(page.locator(".ask")).toBeVisible({ timeout: 60_000 });
+    await answerCanvasQuestion(page, "Blue");
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toContainText("Blue");
+  });
+
+  await test.step("after a host restart, the resumed conversation still calls canvas plugin tools and ask", async () => {
+    await host.restart();
+    await reloadFromRestartedHost(page);
+    await open(page, kept);
+
+    await sendMessage(page, 'CALL pet {"name":"Luna"}');
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toContainText("Tool result: Purred for Luna");
+    expect(canvasToolsOfferedWith('CALL pet {"name":"Luna"}')).toContain("pet");
+
+    await sendMessage(page, "ASK Treat after restart");
+    await expect(page.locator(".ask")).toBeVisible({ timeout: 60_000 });
+    await answerCanvasQuestion(page, "Blue");
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toContainText("Blue");
+  });
+
+  await test.step("deleting a sibling conversation on the same opencode profile and folder leaves the kept conversation's canvas tools working", async () => {
+    const sibling = await startedConversation(page);
+    await open(page, sibling);
+    const deleteButton = page.locator(`li[data-reorder-id="${sibling}"]`).getByRole("button", { name: "Delete conversation" });
+    await deleteButton.click();
+    await deleteButton.click();
+    await expect(page.locator(`li[data-reorder-id="${sibling}"]`)).toHaveCount(0);
+
+    await open(page, kept);
+    await sendMessage(page, 'CALL pet {"name":"AfterDelete"}');
+    await waitForTurnToEnd(page);
+    await expect(lastAgentMessage(page)).toContainText("Tool result: Purred for AfterDelete");
+    await sendMessage(page, "SHOW Still works after sibling delete");
+    await expect(shownTitle(page)).toHaveText("Still works after sibling delete", { timeout: 60_000 });
+    await waitForTurnToEnd(page);
   });
 });

@@ -89,6 +89,81 @@ describe("MCP opencode session metadata scoping (MIR-02)", () => {
     expect(await callTitle("c-op-1", "s-op-2")).toContain("serves only its own conversation");
     expect(await callTitle("c-op-1", "s-op-sbx")).toContain("serves only its own conversation");
   });
+
+  test("shared opencode profile MCP endpoint scopes callers strictly by profile, harness, room, sandbox, and worktree, and survives sibling deletion", async () => {
+    const store = storeWithConversation();
+    const base = store.findConversation("c1")!;
+    const sandboxOn: SandboxSetting = { ...NO_SANDBOX, on: true };
+    store.saveProfile({ id: "p-op-1", name: "op1", harness: "opencode", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
+    store.saveProfile({ id: "p-op-2", name: "op2", harness: "opencode", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 2 });
+    store.insertWorkspace({ id: "w-sandbox", name: "ws-sandbox", path: join(root, "ws-sandbox-2"), defaultLaunch: { harness: "claude", profileId: null }, createdAt: 2 });
+    store.setWorkspaceSandbox("w-sandbox", sandboxOn);
+    store.insertConversation({ ...base, id: "c-op-main", harness: "opencode", profileId: "p-op-1" });
+    store.insertConversation({ ...base, id: "c-op-sibling", harness: "opencode", profileId: "p-op-1" });
+    store.insertConversation({ ...base, id: "c-op-wt", harness: "opencode", profileId: "p-op-1", worktree: { id: "wt1", root: join(root, "repo"), folder: join(root, "wt"), branch: "b" } });
+    store.insertConversation({ ...base, id: "c-op-other", harness: "opencode", profileId: "p-op-2" });
+    store.insertConversation({ ...base, id: "c-op-room", harness: "opencode", profileId: "p-op-1", roomId: "r1" });
+    store.insertConversation({ ...base, id: "c-op-sbx", workspaceId: "w-sandbox", harness: "opencode", profileId: "p-op-1", inSandbox: true });
+    store.insertConversation({ ...base, id: "c-claude-same-id", harness: "claude", profileId: "p-op-1" });
+
+    const retitled: [string, string][] = [];
+    const sessionMap: Record<string, string> = {
+      "s-main": "c-op-main",
+      "s-wt": "c-op-wt",
+      "s-other": "c-op-other",
+      "s-room": "c-op-room",
+      "s-sbx": "c-op-sbx",
+      "s-claude": "c-claude-same-id",
+    };
+    const conversations = {
+      conversationOfSession: async (id: string) => sessionMap[id],
+      retitleFromAgent: (cid: string, title: string) => {
+        retitled.push([cid, title]);
+        return title;
+      },
+    } as unknown as ConversationService;
+    const endpoints = new CanvasMcpEndpoints({
+      canvas: { show: async () => ({ item: { id: "i1", kind: "show" }, render: { status: "ok" } }) } as unknown as CanvasService,
+      conversations,
+      assetsOrigin: "http://127.0.0.1:4601",
+      store,
+    });
+
+    const callProfileTitle = async (profileId: string, worktree: boolean, targetSession?: string) => {
+      const request = new Request(`http://127.0.0.1/mcp/opencode/${profileId}${worktree ? "/worktree" : ""}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "title_conversation",
+            arguments: { title: "Named" },
+            ...(targetSession !== undefined && { _meta: { "ai.opencode/sessionID": targetSession } }),
+          },
+        }),
+      });
+      return (await endpoints.handleOpencodeProfile(profileId, worktree, request)).text();
+    };
+
+    // Delete a sibling conversation: the shared profile endpoint continues serving c-op-main.
+    store.deleteConversation("c-op-sibling");
+    endpoints.forget("c-op-sibling");
+    expect(await callProfileTitle("p-op-1", false, "s-main")).toContain("This conversation is now titled");
+    expect(retitled).toEqual([["c-op-main", "Named"]]);
+
+    // Worktree endpoint accepts worktree conversation, rejects non-worktree conversation.
+    expect(await callProfileTitle("p-op-1", true, "s-wt")).toContain("This conversation is now titled");
+    expect(await callProfileTitle("p-op-1", true, "s-main")).toContain("serves only its own conversation");
+
+    // Rejects missing session meta, other profile, room, sandbox, and non-opencode conversations.
+    expect(await callProfileTitle("p-op-1", false)).toContain("knows no conversation");
+    expect(await callProfileTitle("p-op-1", false, "s-other")).toContain("serves only its own conversation");
+    expect(await callProfileTitle("p-op-1", false, "s-room")).toContain("serves only its own conversation");
+    expect(await callProfileTitle("p-op-1", false, "s-sbx")).toContain("serves only its own conversation");
+    expect(await callProfileTitle("p-op-1", false, "s-claude")).toContain("serves only its own conversation");
+  });
 });
 
 describe("canvas.item-action authorization after brought agent removal (MIR-03)", () => {

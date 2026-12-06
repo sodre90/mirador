@@ -147,7 +147,7 @@ import { computerName } from "./machine-name.ts";
 import { TunnelRefused, type PeerToPeer, type TunnelEnd, type TunnelListener } from "./p2p/service.ts";
 import { thisMacModelsInUse, voiceSettingsProblem, voiceSettingsWithoutKeys, type VoiceSettings } from "../shared/voice.ts";
 import { described, englishProblem, HostProblemError, problemFieldsOf, problemOf, type DescribedProblem, type HostProblem } from "../shared/host-problems.ts";
-import { conversationCanvasToken } from "./canvas-token.ts";
+import { conversationCanvasToken, opencodeProfileCanvasToken } from "./canvas-token.ts";
 import { isImageName, isSandboxNetwork, isSandboxOwner, roomSandbox, workspaceSandbox, type SandboxEngines, type SandboxKind, type SandboxOwner } from "../shared/sandbox.ts";
 import { imageIn, isSandboxFileAnswer } from "../shared/sandbox-file.ts";
 import { isSandboxKept, type SandboxDisk, type SandboxKept } from "../shared/sandbox-disk.ts";
@@ -1134,6 +1134,18 @@ export function startServer(services: HostServices) {
     if (refused) return refused;
     if (!store.findConversation(conversationId)) return new Response("unknown conversation", { status: 404 });
     return mcp.handle(conversationId, request);
+  }
+
+  /**
+   * Shared non-room, non-sandbox opencode processes keep one "canvas" MCP server per directory across sibling
+   * conversations, so they talk to a profile-scoped endpoint that stays up when a sibling conversation is deleted.
+   */
+  function serveOpencodeProfileMcp(request: Request, profileId: string, worktree: boolean) {
+    const refused = refusedAgentRequest(request, opencodeProfileCanvasToken(config.mcpToken, profileId));
+    if (refused) return refused;
+    const profile = store.findProfile(profileId);
+    if (!profile || profile.harness !== "opencode") return new Response("unknown profile", { status: 404 });
+    return mcp.handleOpencodeProfile(profileId, worktree, request);
   }
 
   /** A script knows only the agent session it was started from, so it reaches the conversation running that session. */
@@ -3379,6 +3391,8 @@ export function startServer(services: HostServices) {
     "/auth": authenticate,
     "/sign-in-codes": { POST: mintSignInCode },
     "/mcp/:conversationId": (request: Bun.BunRequest<"/mcp/:conversationId">) => serveMcp(request, request.params.conversationId),
+    "/mcp/opencode/:profileId": (request: Bun.BunRequest<"/mcp/opencode/:profileId">) => serveOpencodeProfileMcp(request, request.params.profileId, false),
+    "/mcp/opencode/:profileId/worktree": (request: Bun.BunRequest<"/mcp/opencode/:profileId/worktree">) => serveOpencodeProfileMcp(request, request.params.profileId, true),
     "/sessions/:sessionId/messages": { POST: receiveScriptMessage },
     "/sessions/:sessionId/job-waits": { POST: receiveJobWait },
     "/devices": { GET: listDevicesForCommandLine },

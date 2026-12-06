@@ -162,7 +162,7 @@ import { AntigravitySubagentLinks, antigravityAppDataDir, readAntigravitySubagen
 import { ClaudeRequestLog } from "./claude-requests.ts";
 import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost, type TurnToKeepWarm } from "./prompt-cache-keep-alive.ts";
 import { UnknownSessionUpdates } from "./unknown-session-updates.ts";
-import { conversationCanvasToken } from "./canvas-token.ts";
+import { conversationCanvasToken, opencodeProfileCanvasToken } from "./canvas-token.ts";
 import { takeRestartBackgroundTasks, writeRestartBackgroundTasks } from "./restart.ts";
 import { holdsAFavourite, restsWithAllItHolds } from "../shared/deleting-together.ts";
 
@@ -4526,11 +4526,29 @@ export class ConversationService {
     return this.store.hasConversation(conversationId) && this.get(conversationId).acpSessionId === sessionId;
   }
 
-  private canvasServerFor(conversationId: string, url = `${this.config.appOrigin}/mcp/${conversationId}`): acp.McpServer {
+  private canvasServerFor(conversationId: string, url?: string): acp.McpServer {
+    const conversation = this.store.findConversation(conversationId);
+    if (
+      url === undefined &&
+      conversation &&
+      conversation.harness === "opencode" &&
+      conversation.profileId !== null &&
+      !worksForARoom(conversation) &&
+      !this.runsInSandbox(conversation) &&
+      this.sandboxOf(conversation) === null
+    ) {
+      const suffix = conversation.worktree ? "/worktree" : "";
+      return {
+        type: "http",
+        name: CANVAS_SERVER_NAME,
+        url: `${this.config.appOrigin}/mcp/opencode/${conversation.profileId}${suffix}`,
+        headers: [{ name: "Authorization", value: `Bearer ${opencodeProfileCanvasToken(this.config.mcpToken, conversation.profileId)}` }],
+      };
+    }
     return {
       type: "http",
       name: CANVAS_SERVER_NAME,
-      url,
+      url: url ?? `${this.config.appOrigin}/mcp/${conversationId}`,
       headers: [{ name: "Authorization", value: `Bearer ${conversationCanvasToken(this.config.mcpToken, conversationId)}` }],
     };
   }

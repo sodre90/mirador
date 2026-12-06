@@ -565,6 +565,7 @@ async function routesRefusedTo(token: string) {
   const filled = (path: string) =>
     path
       .replace(":conversationId", agentConversationId)
+      .replace(":profileId", "profile")
       .replace(":workspaceId", workspace.id)
       .replace(":app", "media")
       .replace(":imageId", "image")

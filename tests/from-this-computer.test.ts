@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { freePorts } from "../e2e/free-ports.ts";
 import { SignInCodes } from "../host/sign-in-codes.ts";
 import { Store } from "../host/store.ts";
-import { conversationCanvasToken } from "../host/canvas-token.ts";
+import { conversationCanvasToken, opencodeProfileCanvasToken } from "../host/canvas-token.ts";
 import { AGENT_TOKENS_ONLY_HERE, BROWSER_TOKEN_ONLY_HERE, fromThisComputer } from "../host/from-this-computer.ts";
 import { englishProblem } from "../shared/host-problems.ts";
 import { TOKEN_COOKIE } from "../shared/protocol.ts";
@@ -179,6 +179,8 @@ describe("the host's own token", () => {
   /** What agents, scripts and commands reach with a token of theirs, and how each is answered on this computer. */
   const agentRoutes = (): { method: "GET" | "POST" | "DELETE"; path: string; token: string; here: number }[] => [
     { method: "POST", path: "/mcp/no-such-conversation", token: conversationCanvasToken(MCP_TOKEN, "no-such-conversation"), here: 404 },
+    { method: "POST", path: "/mcp/opencode/no-such-profile", token: opencodeProfileCanvasToken(MCP_TOKEN, "no-such-profile"), here: 404 },
+    { method: "POST", path: "/mcp/opencode/no-such-profile/worktree", token: opencodeProfileCanvasToken(MCP_TOKEN, "no-such-profile"), here: 404 },
     { method: "POST", path: "/sessions/no-such-session/messages", token: scriptToken(), here: 404 },
     { method: "POST", path: "/sessions/no-such-session/job-waits", token: scriptToken(), here: 404 },
     { method: "GET", path: "/devices", token: browserToken, here: 200 },

@@ -450,6 +450,26 @@ export class CanvasPlugins {
     });
   }
 
+  /** Plugins enabled for owner conversations on a profile (outside rooms and sandboxes). */
+  private pluginsForProfile(profileId: string): CanvasPlugin[] {
+    const turnedOff = this.pluginsOffFor(this.store.findProfile(profileId));
+    return this.plugins.filter(({ manifest }) => !turnedOff.includes(manifest.name));
+  }
+
+  /** Guidance for a shared opencode profile canvas server: every plugin enabled on that profile, with profile-level guidance. */
+  guidanceForProfile(profileId: string): CanvasPluginGuidance {
+    const profile = this.store.findProfile(profileId);
+    const plugins = this.pluginsForProfile(profileId);
+    const addedByPlugin = new Map(plugins.map((plugin) => [plugin.manifest.name, this.addedGuidanceOfProfile(plugin, profile)]));
+    const guidance = this.guidanceOf(plugins, (plugin) => loadsOnRequest(plugin) && addedByPlugin.get(plugin.manifest.name) === undefined, { offerInstall: true });
+    const added = [...addedByPlugin.values()].filter((each): each is NonNullable<typeof each> => each !== undefined);
+    return this.withOfferedPlugins({
+      ...guidance,
+      instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions],
+      often: [...guidance.often, ...added.flatMap(({ often }) => often ?? [])],
+    });
+  }
+
   /** The plugins that load on request and the conversation hasn't asked for already: the same for its whole session, as plugin_load is loaded up front. */
   private waitingPlugins(conversationId: string): CanvasPlugin[] {
     const conversation = this.store.findConversation(conversationId);
@@ -462,6 +482,20 @@ export class CanvasPlugins {
       return plugin.host.guidanceFor?.((id) => this.settingFor(plugin, conversationId, id)) ?? undefined;
     } catch (error) {
       console.error(`the ${plugin.manifest.name} plugin failed to give guidance for conversation ${conversationId}:`, error);
+      return undefined;
+    }
+  }
+
+  private addedGuidanceOfProfile(plugin: CanvasPlugin, profile: Profile | undefined) {
+    try {
+      return (
+        plugin.host.guidanceFor?.((id) => {
+          const setting = this.profileSettingNamed(plugin, id);
+          return this.readSetting(setting, profileSettingValue(profile?.pluginSettings, plugin.manifest.name, setting), profile ?? null);
+        }) ?? undefined
+      );
+    } catch (error) {
+      console.error(`the ${plugin.manifest.name} plugin failed to give guidance for profile ${profile?.id ?? "none"}:`, error);
       return undefined;
     }
   }
@@ -996,12 +1030,28 @@ export class CanvasPlugins {
 
   /**
    * Puts on the conversation's canvas server the plugin tools its agent calls on their own, use_tool for the rest, and
-   * plugin_load for the plugins waiting to be loaded; what a tool throws reaches the agent as a tool error. The
-   * conversations on one opencode process share its profile, so the calling one's tools are the same.
+   * plugin_load for the plugins waiting to be loaded; what a tool throws reaches the agent as a tool error.
    */
   registerTools(server: McpServer, conversationId: string, callingConversation: (ctx: ServerContext) => Promise<string>, reviewFree: { annotations?: ToolAnnotations } = {}) {
-    const plugins = this.pluginsOf(conversationId);
-    this.registerLoadTool(server, this.waitingPlugins(conversationId), callingConversation, reviewFree);
+    this.registerPluginTools(server, this.pluginsOf(conversationId), this.waitingPlugins(conversationId), callingConversation, reviewFree);
+  }
+
+  /** Puts a profile's canvas plugin tools on a shared opencode profile canvas server so siblings cannot overwrite one another's tool list. */
+  registerToolsForProfile(server: McpServer, profileId: string, callingConversation: (ctx: ServerContext) => Promise<string>, reviewFree: { annotations?: ToolAnnotations } = {}) {
+    const profile = this.store.findProfile(profileId);
+    const plugins = this.pluginsForProfile(profileId);
+    const waiting = plugins.filter((plugin) => loadsOnRequest(plugin) && this.addedGuidanceOfProfile(plugin, profile) === undefined);
+    this.registerPluginTools(server, plugins, waiting, callingConversation, reviewFree);
+  }
+
+  private registerPluginTools(
+    server: McpServer,
+    plugins: CanvasPlugin[],
+    waiting: CanvasPlugin[],
+    callingConversation: (ctx: ServerContext) => Promise<string>,
+    reviewFree: { annotations?: ToolAnnotations },
+  ) {
+    this.registerLoadTool(server, waiting, callingConversation, reviewFree);
     for (const plugin of plugins) {
       for (const [name, tool] of Object.entries(plugin.host.tools)) {
         if (!runsNatively(plugin, tool)) continue;

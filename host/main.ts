@@ -478,7 +478,10 @@ const profiles = new ProfileService(store, hub, conversations, pluginSettings.sh
   const givesConversations = canvasPlugins.conversationPlugins().some((each) => each.plugin === plugin);
   return pluginSwitch || givesConversations ? { pluginSwitch } : undefined;
 });
-profiles.whenProfilesChange(() => canvasPlugins.profilesChanged());
+profiles.whenProfilesChange(() => {
+  canvasPlugins.profilesChanged();
+  mcp.forgetDeletedOpencodeProfiles();
+});
 profiles.whenSavedOver((previous, saved) => {
   if (canvasPlugins.pluginsOffFor(previous).join("\n") !== canvasPlugins.pluginsOffFor(saved).join("\n")) mcp.toolsChangedForProfile(saved.id);
 });
