@@ -363,7 +363,7 @@ export const shell = {
       format: "In the formatted message box: bold / italic / strikethrough / code, on the selection or on what you type next (Aa shows every format)",
       dictate: "Dictate into the message box: tap to start, and it stops when you pause or tap again; or hold while you talk. Esc cancels (Settings → Voice turns it on)",
       focus: "Focus the message box / the canvas / the terminal (not while editing text)",
-      zoom: "Make text bigger / smaller (in a terminal, changes its font size instead; on the canvas, only the canvas's text)",
+      zoom: "Make text bigger / smaller (in a terminal, changes its font size instead; on a canvas page, only the canvas's text)",
       resetZoom: "Reset text size to 100% (in a terminal, resets to 12 px; on a canvas page with a size of its own, back to the app's)",
       reload: "Reload the page, with the UI code as it is now",
       restartHost: "Restart the host to run its code as it is now; working agents stop and then continue where they left off",

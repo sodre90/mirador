@@ -2,7 +2,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, r
 import { join } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type FrameLocator, type Page } from "@playwright/test";
 import { MAX_SHOWN_TEXT_BYTES } from "../shared/shown-file.ts";
-import { addWorkspace, callCanvasTool, chooseFromCanvasMore, createProfile, openSettings, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseFromCanvasMore, createProfile, openSettings, primaryModifier, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram, writeCompiledBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -689,6 +689,36 @@ test("a plugin item in a window of its own shows the file its view opens there, 
     await stepsWindow.close();
     await page.getByRole("button", { name: "Dismiss the checklist" }).click();
   });
+  await page.close();
+});
+
+test("an HTML file in a plugin item's own window zooms with the canvas's text size, stepped and reset by the zoom keys pressed in it", async () => {
+  writeFileSync(inProject("sized.html"), `<p id="line" style="font-size: 13px; line-height: 20px; margin: 0">Sized with the canvas</p>`);
+  const page = await openConversation(phone);
+  await callCanvasTool(host, conversationId, "show_card", { title: "Sized", text: "Open a page" });
+  await expect(page.locator(".canvas-panel:visible .page-tab")).toContainText("Sized");
+  const opened = page.context().waitForEvent("page");
+  await chooseFromCanvasMore(page, "Open in its own window");
+  const itemWindow = await opened;
+  const pluginView = itemWindow.frameLocator(".item-window .canvas-frame.plugin iframe");
+  await expect(pluginView.locator("#title")).toHaveText("Sized");
+  await pluginView.locator("body").evaluate((_, path) => (window as unknown as { mirador: { openFile: (path: string) => void } }).mirador.openFile(path), inFiles("sized.html"));
+  const line = itemWindow.locator(".item-window .shown-file iframe").contentFrame().locator("#line");
+  await expect(line).toBeVisible();
+  const lineZoom = () => line.evaluate((node) => node.getBoundingClientRect().height / 20);
+  const appScale = () => itemWindow.evaluate(() => document.documentElement.style.getPropertyValue("--font-scale"));
+  await expect.poll(lineZoom).toBeCloseTo(1, 1);
+  const primary = await primaryModifier(itemWindow);
+
+  await line.click();
+  await itemWindow.keyboard.press(`${primary}+Equal`);
+  await expect.poll(lineZoom).toBeCloseTo(1.4, 1);
+  expect(await appScale()).toBe("1");
+
+  await itemWindow.keyboard.press(`${primary}+Digit0`);
+  await expect.poll(lineZoom).toBeCloseTo(1, 1);
+  expect(await appScale()).toBe("1");
+  await itemWindow.close();
   await page.close();
 });
 

@@ -341,7 +341,7 @@ Windows support is new and experimental: expect rough edges, and please report w
 - **Per conversation**: each conversation remembers its arrangement, split sizes, hidden panes and full screen. *Settings → Layout* sets the default for new ones; the palette resets it.
 - **Full screen** any pane (button, or double-click its bar); Esc comes back.
 - **Show or hide** the canvas and terminals from the header or the palette, the canvas with ⌘\ and the terminals with `` ⌃` ``.
-- **Text size** across the app, from 50% to 200%: *Settings → Appearance*, or ⌘+ and ⌘− (⌘0 resets). The canvas can have a size of its own: *Canvas text size* in the same place, or ⌘+ and ⌘− with the canvas focused (⌘0 there makes it follow the app's again; when it already does, ⌘0 resets the app's as anywhere else).
+- **Text size** across the app, from 50% to 200%: *Settings → Appearance*, or ⌘+ and ⌘− (⌘0 resets). The canvas can have a size of its own: *Canvas text size* in the same place, or ⌘+ and ⌘− with a canvas page focused (⌘0 there makes it follow the app's again; when it already does, ⌘0 resets the app's as anywhere else).
 
 ### Find and search
 
