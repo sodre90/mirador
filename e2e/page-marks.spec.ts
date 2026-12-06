@@ -447,4 +447,82 @@ test("the user selects text or points at an element on a page the agent showed, 
       await touchScreen.close();
     }
   });
+
+  await test.step("comments wait per page when the agent shows another page or the user steps through history", async () => {
+    await stopPointing(page);
+    await selectTextIn(shown.locator("#splits"));
+    await shown.getByRole("button", { name: "Ask about this" }).click();
+    await collect(page, "Keep splits as option one");
+    await shown.locator("#save").click();
+    await collect(page, "Use a softer blue");
+    await stopPointing(page);
+    await waitingCount(page, 2);
+    await expect(waitingOutlines(shown)).toHaveText(["1", "2"]);
+    await batchToggle(page).click();
+    await batchList(page, 2).getByRole("textbox").fill("Overall note for layouts");
+    await batchToggle(page).click();
+
+    // The agent shows a newer page mid-turn, advancing the canvas to it.
+    await callCanvasTool(host, conversationId, "show", {
+      title: "Pricing comparison",
+      html: `<h1 id="pricing">Pricing</h1><button id="buy">Buy</button>`,
+    });
+    await expect(shown.locator("#pricing")).toHaveText("Pricing");
+    await expect(batchToggle(page)).toHaveCount(0);
+    await expect(waitingOutlines(shown)).toHaveCount(0);
+
+    // Collect a separate comment on the newer page too.
+    await pointToggle(page).click();
+    await shown.locator("#buy").click();
+    await collect(page, "Make Buy clearer");
+    await stopPointing(page);
+    await waitingCount(page, 1);
+    await expect(waitingOutlines(shown)).toHaveText(["1"]);
+
+    // History marks each page that still holds waiting comments, and picking Page A restores its batch, note, and outlines.
+    await page.locator(".canvas-header:visible .history-toggle").click();
+    const history = page.locator(".canvas-panel:visible .canvas-history");
+    await expect(history.locator(".history-entry", { hasText: "Workspace layout options" }).locator(".entry-comments")).toHaveText("2 comments");
+    await expect(history.locator(".history-entry", { hasText: "Pricing comparison" }).locator(".entry-comments")).toHaveText("1 comment");
+    await history.locator(".history-entry", { hasText: "Workspace layout options" }).click();
+
+    await expect(shown.locator("#splits")).toBeVisible();
+    await waitingCount(page, 2);
+    await expect(waitingOutlines(shown)).toHaveText(["1", "2"]);
+
+    // Stepping with › and ‹ preserves both pages' comments and outlines.
+    await page.locator(".canvas-header:visible").getByRole("button", { name: "Newer" }).click();
+    await expect(shown.locator("#pricing")).toHaveText("Pricing");
+    await waitingCount(page, 1);
+    await expect(waitingOutlines(shown)).toHaveText(["1"]);
+    await page.locator(".canvas-header:visible").getByRole("button", { name: "Older" }).click();
+    await expect(shown.locator("#splits")).toBeVisible();
+    await waitingCount(page, 2);
+    await expect(waitingOutlines(shown)).toHaveText(["1", "2"]);
+
+    await batchToggle(page).click();
+    const layoutsList = batchList(page, 2);
+    await expect(layoutsList.getByRole("listitem")).toHaveCount(2);
+    await expect(layoutsList).toContainText("Keep splits as option one");
+    await expect(layoutsList).toContainText("Use a softer blue");
+    await expect(layoutsList.getByRole("textbox")).toHaveValue("Overall note for layouts");
+
+    // Sending Page A's comments clears only Page A; stepping forward with › still holds Page B's comment and outline.
+    await layoutsList.getByRole("button", { name: "Send 2 comments" }).click();
+    await expect(layoutsList).toBeHidden();
+    await expect(batchToggle(page)).toHaveCount(0);
+    await expect(waitingOutlines(shown)).toHaveCount(0);
+    await expect.poll(recordedPrompts).toContain("Keep splits as option one");
+    await expect.poll(recordedPrompts).toContain("Their note on all the comments: Overall note for layouts");
+    await waitForIdle(page);
+
+    await page.locator(".canvas-header:visible").getByRole("button", { name: "Newer" }).click();
+    await expect(shown.locator("#pricing")).toHaveText("Pricing");
+    await waitingCount(page, 1);
+    await expect(waitingOutlines(shown)).toHaveText(["1"]);
+    await batchToggle(page).click();
+    await expect(batchList(page, 1).getByRole("listitem")).toContainText("Make Buy clearer");
+    await batchList(page, 1).getByRole("button", { name: "Discard all" }).click();
+    await expect(batchToggle(page)).toHaveCount(0);
+  });
 });

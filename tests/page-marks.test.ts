@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
+  MAX_BATCH_COMMENTS,
   MAX_MARKED_HTML,
   MAX_MARKED_PATH,
   MAX_MARKED_TEXT,
@@ -11,6 +12,17 @@ import {
   type MarkComment,
   type PageMark,
 } from "../shared/page-marks.ts";
+import {
+  addPageMarkComment,
+  clearAllPageMarkBatches,
+  discardPageMarkBatch,
+  editPageMarkComment,
+  isPageMarkBatchSending,
+  pageMarkBatchOf,
+  removePageMarkComment,
+  setPageMarkBatchOverall,
+  setPageMarkBatchSending,
+} from "../web/page-mark-batches.ts";
 
 const comment = (mark: PageMark, words: string): MarkComment => ({ id: words, mark, words });
 
@@ -202,5 +214,60 @@ describe("pageMarkLabel", () => {
     expect(pageMarkLabel({ kind: "text", text: "x".repeat(80), element: cell })).toBe(`“${"x".repeat(59)}…”`);
     expect(pageMarkLabel({ kind: "element", element: cell })).toBe("the element td.pro");
     expect(pageMarkLabel({ kind: "area", element: cell, image: png })).toBe("the marked area");
+  });
+});
+
+describe("page mark batches per page", () => {
+  afterEach(() => clearAllPageMarkBatches());
+
+  const pageA = { id: "page-a", title: "Layouts", conversationId: "c1" };
+  const pageB = { id: "page-b", title: "Pricing", conversationId: "c1" };
+  const textMark: PageMark = { kind: "text", text: "Split conversation panes", element: cell };
+  const buttonMark: PageMark = { kind: "element", element: { path: "button#save", html: '<button id="save">Save</button>' } };
+
+  test("keeps comments and overall notes independently per page", () => {
+    addPageMarkComment(pageA, textMark, "Why splits?", "c-a1");
+    addPageMarkComment(pageA, buttonMark, "Make it green", "c-a2");
+    setPageMarkBatchOverall(pageA.id, "Keep the layout calm");
+
+    addPageMarkComment(pageB, buttonMark, "Rename Save", "c-b1");
+    setPageMarkBatchOverall(pageB.id, "Match the rest");
+
+    expect(pageMarkBatchOf(pageA.id)?.comments.map((c) => c.words)).toEqual(["Why splits?", "Make it green"]);
+    expect(pageMarkBatchOf(pageA.id)?.overall).toBe("Keep the layout calm");
+    expect(pageMarkBatchOf(pageB.id)?.comments.map((c) => c.words)).toEqual(["Rename Save"]);
+    expect(pageMarkBatchOf(pageB.id)?.overall).toBe("Match the rest");
+  });
+
+  test("editing, removing, or discarding one page's batch leaves another page's batch intact", () => {
+    addPageMarkComment(pageA, textMark, "First draft", "c-a1");
+    addPageMarkComment(pageB, buttonMark, "Keep this one", "c-b1");
+
+    editPageMarkComment(pageA.id, "c-a1", "Revised comment");
+    expect(pageMarkBatchOf(pageA.id)?.comments[0]?.words).toBe("Revised comment");
+    expect(pageMarkBatchOf(pageB.id)?.comments[0]?.words).toBe("Keep this one");
+
+    expect(removePageMarkComment(pageA.id, "c-a1")).toBe(true);
+    expect(pageMarkBatchOf(pageA.id)).toBeUndefined();
+    expect(pageMarkBatchOf(pageB.id)?.comments).toHaveLength(1);
+
+    addPageMarkComment(pageA, textMark, "Another", "c-a2");
+    discardPageMarkBatch(pageB.id);
+    expect(pageMarkBatchOf(pageB.id)).toBeUndefined();
+    expect(pageMarkBatchOf(pageA.id)?.comments.map((c) => c.words)).toEqual(["Another"]);
+  });
+
+  test("caps comments per page without blocking other pages, and tracks sending per page", () => {
+    for (let i = 0; i < MAX_BATCH_COMMENTS; i++) {
+      expect(addPageMarkComment(pageA, buttonMark, `Note ${i}`, `a-${i}`)).not.toBeNull();
+    }
+    expect(addPageMarkComment(pageA, buttonMark, "Too many", "a-extra")).toBeNull();
+    expect(addPageMarkComment(pageB, buttonMark, "Room on B", "b-1")).not.toBeNull();
+
+    setPageMarkBatchSending(pageA.id, true);
+    expect(isPageMarkBatchSending(pageA.id)).toBe(true);
+    expect(isPageMarkBatchSending(pageB.id)).toBe(false);
+    setPageMarkBatchSending(pageA.id, false);
+    expect(isPageMarkBatchSending(pageA.id)).toBe(false);
   });
 });

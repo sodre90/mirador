@@ -777,17 +777,20 @@ function CanvasHistory({
   items,
   selectedId,
   authorOf,
+  commentsOn,
   onPick,
 }: {
   items: CanvasItem[];
   selectedId: string | null;
   authorOf?: (item: CanvasItem) => CanvasItemAuthor | null;
+  commentsOn?: (itemId: string) => number;
   onPick: (id: string) => void;
 }) {
   return (
     <ul className="canvas-history" aria-label={words.bar.history}>
       {items.map((item) => {
         const author = authorOf?.(item) ?? null;
+        const waitingComments = commentsOn?.(item.id) ?? 0;
         return (
           <li key={item.id}>
             <button type="button" className={`history-entry ${item.id === selectedId ? "selected" : ""} status-${item.status}`} onClick={() => onPick(item.id)}>
@@ -797,6 +800,7 @@ function CanvasHistory({
               <span className="entry-kind">{iconOf(item)}</span>
               {author && <span className="entry-author">{author.name}</span>}
               <span className="entry-title">{item.title}</span>
+              {waitingComments > 0 && <span className="entry-comments">{words.markBatch.bar(waitingComments)}</span>}
               <span className="entry-outcome">{outcomeOf(item)}</span>
             </button>
           </li>
@@ -1164,10 +1168,11 @@ export function CanvasPanel({
   const shownPluginItem = checklistOpen ? tabItem : !tab && selected?.kind === "plugin" ? selected : undefined;
   const poppable = !readOnly && canOpenItemWindows() ? shownPluginItem : undefined;
   const popOut = () => poppable && openItemWindow({ conversationId, itemId: poppable.id }, poppable.title);
-  const shownPage = !tab && selected?.kind === "show" ? selected : undefined;
+  const selectedPage = selected?.kind === "show" ? selected : undefined;
+  const shownPage = !tab ? selectedPage : undefined;
   const pageShare = shownPage && sharedPages?.get(shownPage.id);
   const pageExport = usePageExport(shownPage, shownPageFrame);
-  const pageMarks = usePageMarks(inRoom ? undefined : shownPage, shownPageFrame);
+  const pageMarks = usePageMarks(inRoom ? undefined : shownPage, shownPageFrame, inRoom ? undefined : selectedPage);
   const shownQuestion = !tab && selected?.kind === "ask" ? selected : undefined;
   const findTarget: FindTarget | undefined = shownPage
     ? { kind: "page", id: shownPage.id, frame: shownPageFrame }
@@ -1460,7 +1465,15 @@ export function CanvasPanel({
       )}
       {pageExport.opened}
       {pageFind.opened}
-      {historyOpen && <CanvasHistory items={newestFirst} selectedId={selected?.id ?? null} authorOf={authorOf} onPick={pick} />}
+      {historyOpen && (
+        <CanvasHistory
+          items={newestFirst}
+          selectedId={selected?.id ?? null}
+          authorOf={authorOf}
+          commentsOn={inRoom ? undefined : pageMarks.waitingOn}
+          onPick={pick}
+        />
+      )}
       <div className="canvas-body">
         {nothingCovers && !somethingElseShown && (
           <div className="empty-state">

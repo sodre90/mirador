@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { canvasMarkDoneMessage, canvasPointMessage, canvasWaitingMarksMessage, type CanvasFrameMessage } from "../shared/canvas-document.ts";
 import type { ShowItem } from "../shared/model.ts";
 import {
@@ -8,7 +8,6 @@ import {
   pageMarkLabel,
   pageMarkPrompt,
   waitingMarksOf,
-  type MarkComment,
   type MarkedArea,
   type MarkIntent,
   type PageMark,
@@ -17,11 +16,24 @@ import { useEnterWhileBusy } from "./busy-sending.ts";
 import { connection } from "./connection.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
+import {
+  addPageMarkComment,
+  discardPageMarkBatch,
+  editPageMarkComment,
+  isPageMarkBatchSending,
+  pageMarkBatchesSnapshot,
+  removePageMarkComment,
+  sendingPageMarkBatchesSnapshot,
+  setPageMarkBatchOverall,
+  setPageMarkBatchSending,
+  subscribePageMarkBatches,
+  subscribePageMarkBatchSending,
+  type PageMarkBatch,
+} from "./page-mark-batches.ts";
 import { discardImages, uploadImage } from "./pasted-images.ts";
 import { isMac, keyLabels } from "./shortcuts.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { usePaneFullscreen } from "./Workspace.tsx";
-import { randomId } from "../shared/random-id.ts";
 
 const phrases = t.canvas.pageMarks;
 const batchPhrases = t.canvas.markBatch;
@@ -32,14 +44,6 @@ const SENT_NOTE_MS = 8000;
 interface Note {
   text: string;
   failed?: boolean;
-}
-
-/** The comments collected on one page, waiting to go to its agent as a single message. */
-interface Batch {
-  pageId: string;
-  pageTitle: string;
-  conversationId: string;
-  comments: MarkComment[];
 }
 
 function useFadingNote() {
@@ -81,13 +85,19 @@ const sentNoteFor = (label: string, intent: MarkIntent) => (intent === "change" 
 /**
  * Marking part of the page the agent showed, to ask about it or have it changed: point mode, which the canvas bar turns
  * on, the mark the page reports, and the box for the user's words, which sends them with the mark to the page's agent.
- * Words put on several marks instead go on the list of comments waiting to be sent together.
+ * Words put on several marks instead go on that page's own list of comments waiting to be sent together, which stays with
+ * the page when another tab covers it, another page arrives, or the user steps through history.
  */
-export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIFrameElement | null>): {
+export function usePageMarks(
+  page: ShowItem | undefined,
+  frame: RefObject<HTMLIFrameElement | null>,
+  selectedPage: ShowItem | undefined = page,
+): {
   pointing: boolean;
   point: (on: boolean) => void;
   received: (message: CanvasFrameMessage) => void;
   waiting: number;
+  waitingOn: (pageId: string) => number;
   listOpen: boolean;
   toggleList: () => void;
   opened: ReactNode;
@@ -95,26 +105,31 @@ export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIF
   const [pointing, setPointing] = useState(false);
   const [mark, setMark] = useState<PageMark | null>(null);
   const [marksMade, setMarksMade] = useState(0);
-  const [batch, setBatch] = useState<Batch | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const [sendingBatch, setSendingBatch] = useState(false);
   const [note, setNote] = useFadingNote();
   const enterWhileBusy = useEnterWhileBusy();
   const fullscreen = usePaneFullscreen("canvas");
+  const batches = useSyncExternalStore(subscribePageMarkBatches, pageMarkBatchesSnapshot);
+  const sendingPages = useSyncExternalStore(subscribePageMarkBatchSending, sendingPageMarkBatchesSnapshot);
+  // A tab opened over the page is not another page: `selectedPage` still names it so its waiting comments stay reachable.
+  const batchPage = page ?? selectedPage;
+  const batch = batchPage ? batches.get(batchPage.id) : undefined;
+  const sendingBatch = batchPage ? sendingPages.has(batchPage.id) : false;
+  const batchPageIdRef = useRef(batchPage?.id);
+  batchPageIdRef.current = batchPage?.id;
+
   useEffect(() => {
     setPointing(false);
     setMark(null);
-    setEditing(null);
-    // A tab opened over the page is not another page: what was collected on it waits for the user to come back to it.
-    if (page && batch && batch.pageId !== page.id) {
-      setBatch(null);
-      setListOpen(false);
-    }
   }, [page?.id]);
+  useEffect(() => {
+    setEditing(null);
+    setListOpen(false);
+  }, [batchPage?.id]);
 
   const postToPage = (message: object) => frame.current?.contentWindow?.postMessage(message, "*");
-  // The page comes up afresh each time it shows again, as after a tab opened over it, and asks for these once it can draw them.
+  // The page comes up afresh each time it shows again, as after a tab opened over it or stepping back in history, and asks for these once it can draw them.
   const outlineWaitingOnPage = () => postToPage(canvasWaitingMarksMessage(page && batch?.pageId === page.id ? waitingMarksOf(batch.comments) : []));
   useEffect(outlineWaitingOnPage, [batch, page?.id]);
   const finishMark = () => {
@@ -148,13 +163,8 @@ export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIF
     finishMark();
   };
   const addComment = (words: string) => {
-    if (!page || !mark || (batch && batch.comments.length >= MAX_BATCH_COMMENTS)) return;
-    const added: MarkComment = { id: randomId(), mark, words };
-    setBatch((current) =>
-      current && current.pageId === page.id
-        ? { ...current, comments: [...current.comments, added] }
-        : { pageId: page.id, pageTitle: page.title, conversationId: page.conversationId, comments: [added] },
-    );
+    if (!page || !mark || isPageMarkBatchSending(page.id)) return;
+    if (!addPageMarkComment(page, mark, words)) return;
     setMark(null);
     setNote(null);
     // The page leaves point mode after every mark, so collecting comments one after another would cost a toggle each.
@@ -163,49 +173,59 @@ export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIF
     setPointing(true);
   };
   const removeComment = (id: string) => {
-    if (!batch) return;
-    const kept = batch.comments.filter((comment) => comment.id !== id);
-    setBatch(kept.length > 0 ? { ...batch, comments: kept } : null);
-    if (kept.length === 0) setListOpen(false);
+    if (!batch || isPageMarkBatchSending(batch.pageId)) return;
+    if (removePageMarkComment(batch.pageId, id)) setListOpen(false);
+    if (editing === id) setEditing(null);
   };
   const saveComment = (id: string, words: string) => {
-    setBatch((current) => (current ? { ...current, comments: current.comments.map((comment) => (comment.id === id ? { ...comment, words } : comment)) } : current));
+    if (!batch || isPageMarkBatchSending(batch.pageId)) return;
+    editPageMarkComment(batch.pageId, id, words);
     setEditing(null);
   };
+  const changeOverall = (overall: string) => {
+    if (!batch || isPageMarkBatchSending(batch.pageId)) return;
+    setPageMarkBatchOverall(batch.pageId, overall);
+  };
   const discardAll = () => {
-    setBatch(null);
+    if (!batch || isPageMarkBatchSending(batch.pageId)) return;
+    discardPageMarkBatch(batch.pageId);
     setListOpen(false);
     setEditing(null);
   };
   /** The message is made from the comments as they stand when Send is pressed, so they can't change until it has gone. */
-  const sendBatch = async (overall: string, intent: MarkIntent) => {
-    if (!batch || batch.comments.length === 0) return;
-    setSendingBatch(true);
+  const sendBatch = async (intent: MarkIntent) => {
+    const target = batch;
+    if (!target || target.comments.length === 0 || isPageMarkBatchSending(target.pageId)) return;
+    setPageMarkBatchSending(target.pageId, true);
     try {
-      const { text, imageMarks } = batchedMarkPrompt(batch.pageTitle, batch.comments, overall, intent);
-      const count = batch.comments.length;
-      const uploaded = await uploadPictures(batch.conversationId, imageMarks).catch(async (error: unknown) => {
+      const { text, imageMarks } = batchedMarkPrompt(target.pageTitle, target.comments, target.overall, intent);
+      const count = target.comments.length;
+      const uploaded = await uploadPictures(target.conversationId, imageMarks).catch((error: unknown) => {
         setNote({ text: failureText(error), failed: true });
         return null;
       });
       if (uploaded === null) return;
       const sent = connection.send({
         type: "conversation.prompt",
-        conversationId: batch.conversationId,
+        conversationId: target.conversationId,
         text,
         imageIds: uploaded,
         afterTurn: enterWhileBusy === "after-turn",
       });
       if (!sent) {
         // Pictures stored for a message the host never took would sit with the conversation forever.
-        discardImages(batch.conversationId, uploaded.map((imageId, number) => ({ number: number + 1, imageId })));
+        discardImages(target.conversationId, uploaded.map((imageId, number) => ({ number: number + 1, imageId })));
         setNote({ text: phrases.notConnected, failed: true });
         return;
       }
-      discardAll();
+      discardPageMarkBatch(target.pageId);
+      if (batchPageIdRef.current === target.pageId) {
+        setListOpen(false);
+        setEditing(null);
+      }
       setNote({ text: batchPhrases.sent(count, intent) });
     } finally {
-      setSendingBatch(false);
+      setPageMarkBatchSending(target.pageId, false);
     }
   };
 
@@ -216,8 +236,8 @@ export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIF
         <MarkWordsBox
           key={`mark-${marksMade}`}
           mark={mark}
-          batching={batch !== null}
-          batchFull={batch !== null && batch.comments.length >= MAX_BATCH_COMMENTS}
+          batching={batch !== undefined}
+          batchFull={batch !== undefined && batch.comments.length >= MAX_BATCH_COMMENTS}
           batchSending={sendingBatch}
           onSend={send}
           onAdd={addComment}
@@ -235,7 +255,16 @@ export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIF
         />
       )}
       {listOpen && batch && (
-        <MarkBatchList batch={batch} sending={sendingBatch} onEdit={setEditing} onRemove={removeComment} onDiscard={discardAll} onSend={sendBatch} onClose={() => setListOpen(false)} />
+        <MarkBatchList
+          batch={batch}
+          sending={sendingBatch}
+          onChangeOverall={changeOverall}
+          onEdit={setEditing}
+          onRemove={removeComment}
+          onDiscard={discardAll}
+          onSend={sendBatch}
+          onClose={() => setListOpen(false)}
+        />
       )}
       {note && (
         <div className={`page-mark-sent ${note.failed ? "failed" : ""}`} role="status">
@@ -252,7 +281,8 @@ export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIF
   const toggleList = () => {
     if (!sendingBatch) setListOpen((open) => !open);
   };
-  return { pointing, point, received, waiting: batch?.comments.length ?? 0, listOpen, toggleList, opened };
+  const waitingOn = (pageId: string) => batches.get(pageId)?.comments.length ?? 0;
+  return { pointing, point, received, waiting: batch?.comments.length ?? 0, waitingOn, listOpen, toggleList, opened };
 }
 
 /**
@@ -379,24 +409,25 @@ function MarkWordsBox({
 function MarkBatchList({
   batch,
   sending,
+  onChangeOverall,
   onEdit,
   onRemove,
   onDiscard,
   onSend,
   onClose,
 }: {
-  batch: Batch;
+  batch: PageMarkBatch;
   sending: boolean;
+  onChangeOverall: (overall: string) => void;
   onEdit: (id: string) => void;
   onRemove: (id: string) => void;
   onDiscard: () => void;
-  onSend: (overall: string, intent: MarkIntent) => Promise<void>;
+  onSend: (intent: MarkIntent) => Promise<void>;
   onClose: () => void;
 }) {
-  const [overall, setOverall] = useState("");
   const count = batch.comments.length;
   const full = count >= MAX_BATCH_COMMENTS;
-  const send = (intent: MarkIntent) => () => onSend(overall, intent);
+  const send = (intent: MarkIntent) => () => onSend(intent);
   return (
     <div className="mark-batch" role="dialog" aria-label={batchPhrases.listLabel(count)}>
       <div className="mark-batch-head">
@@ -429,11 +460,11 @@ function MarkBatchList({
         ))}
       </ol>
       <textarea
-        value={overall}
+        value={batch.overall}
         rows={2}
         disabled={sending}
         placeholder={batchPhrases.overallPlaceholder}
-        onChange={(event) => setOverall(event.target.value)}
+        onChange={(event) => onChangeOverall(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") onClose();
         }}

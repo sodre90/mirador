@@ -6284,6 +6284,13 @@ button.jump-to-latest svg {
   white-space: nowrap;
 }
 
+.history-entry .entry-comments {
+  color: var(--accent);
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .history-entry .entry-outcome {
   color: var(--muted);
   font-size: calc(11.5px * var(--font-scale));
