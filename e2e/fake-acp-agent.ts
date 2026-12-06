@@ -547,10 +547,11 @@ async function callCanvasTool(sessionId: string, name: string, input: unknown) {
   const server = canvasServers.get(sessionId);
   if (!server) return "No canvas server was given.";
   trace(`calls canvas tool ${name} in ${sessionId}`);
+  const meta = server.url.includes("/mcp/opencode/") ? { _meta: { "ai.opencode/sessionID": sessionId } } : {};
   const response = await fetch(server.url, {
     method: "POST",
     headers: { ...server.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input, ...meta } }),
   });
   const body = await response.text();
   const event = body.split("\n").find((line) => line.startsWith("data: "));
