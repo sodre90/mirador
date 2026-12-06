@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addWorkspace, answerCanvasQuestion, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
+import { addWorkspace, addWorkspaceFromSidebar, answerCanvasQuestion, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { ScriptedModel, antigravityProgram, scriptedAntigravityEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -12,6 +12,11 @@ const model = new ScriptedModel();
 const PROFILE = "scripted Antigravity";
 const CANVAS_INSTRUCTIONS = "The user finds long terminal text and ASCII diagrams hard to read";
 const CANVAS_USE_GUIDANCE = "Pages are much easier for the user to read than long terminal text";
+const activeWorkspacesOf = (systemPrompt: string) =>
+  (/Active Workspaces:\n([\s\S]*?)\nCommand Working Directory:/.exec(systemPrompt)?.[1] ?? "")
+    .split("\n")
+    .map((line) => line.replace(/^- /, "").trim())
+    .filter(Boolean);
 let page: Page;
 
 test.describe.configure({ mode: "serial" });
@@ -43,6 +48,7 @@ test("an Antigravity conversation replies and shows a canvas page without asking
   const systemPrompt = model.systemPromptInContext();
   expect(systemPrompt.split(CANVAS_INSTRUCTIONS).length - 1, "the canvas server's instructions reach the model once, in the system prompt").toBe(1);
   expect(systemPrompt, "canvas use is Often by default").toContain(CANVAS_USE_GUIDANCE);
+  expect(activeWorkspacesOf(systemPrompt), "Antigravity sees only the conversation's folder, not the host's folder").toEqual([realpathSync(host.projectDir)]);
 
   await sendMessage(page, "SHOW Scripted page");
   await expect(page.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").locator("h1")).toHaveText("Scripted page", { timeout: 60_000 });
@@ -110,4 +116,17 @@ test("a profile's AGY_PATH is the agy that runs", async () => {
   await waitForTurnToEnd(page);
   await expect(lastAgentMessage(page)).toContainText("Echo: hello by path", { timeout: 60_000 });
   expect(existsSync(ran)).toBe(true);
+});
+
+test("an Antigravity conversation in another workspace sees only that workspace, not the host's or earlier workspace's folder", async () => {
+  const secondProject = mkdtempSync(join(host.root, "second-project-"));
+  await addWorkspaceFromSidebar(page, secondProject, `${PROFILE} · Antigravity`);
+  const previousUrl = page.url();
+  await workspaceCard(page, secondProject).getByRole("button", { name: "+ New conversation" }).click();
+  await expect(page).not.toHaveURL(previousUrl);
+  await expect(page.locator(".chat-header:visible h2")).toHaveText("New conversation");
+  await sendMessage(page, "hello second workspace");
+  await waitForTurnToEnd(page);
+  await expect(lastAgentMessage(page)).toContainText("Echo: hello second workspace", { timeout: 60_000 });
+  expect(activeWorkspacesOf(model.systemPromptInContext())).toEqual([realpathSync(secondProject)]);
 });

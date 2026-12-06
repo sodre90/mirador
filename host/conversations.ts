@@ -1,3 +1,4 @@
+import { realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2743,8 +2744,13 @@ export class ConversationService {
     let harness: HarnessProcess | null = null;
     try {
       const spec = harnessSpec(profile, this.store.claudeProgramSetting());
+      const cwd = profile.harness === "antigravity" ? existingDirectory(tmpdir()) : undefined;
       harness = new HarnessProcess(
-        { ...withEnvironment(spec, (environment) => ({ ...environment, ...this.scriptEnvironment(environment.PATH) })), logName: logApart ? `${spec.logName}.check` : spec.logName },
+        {
+          ...withEnvironment(spec, (environment) => ({ ...environment, ...this.scriptEnvironment(environment.PATH) })),
+          ...(cwd && { cwd }),
+          logName: logApart ? `${spec.logName}.check` : spec.logName,
+        },
         {
           onSessionUpdate: () => {},
           onPermissionRequest: async () => ({ outcome: { outcome: "cancelled" as const } }),
@@ -2755,7 +2761,7 @@ export class ConversationService {
       );
       this.activeProbeHarnesses.set(key, harness);
       const agent = harness;
-      const session = agent.start().then(() => agent.newSession({ cwd: tmpdir(), mcpServers: [] }));
+      const session = agent.start().then(() => agent.newSession({ cwd: cwd ?? tmpdir(), mcpServers: [] }));
       // The timed-out agent may still fail the session later; by then the probe has stopped it and no longer cares.
       session.catch(() => {});
       const created = await Promise.race([session, Bun.sleep(timeoutMs).then(() => null)]);
@@ -4683,16 +4689,24 @@ export class ConversationService {
     if (existing) return existing;
     const spec = harnessSpec(profile, this.store.claudeProgramSetting(), this.environmentGivenTo(launch, profile));
     const lockForRoomsWorkspace = this.roomsWorkspaceEnvironment(launch, profile);
-    const onThisComputer = withEnvironment(spec, (environment) =>
-      lockForRoomsWorkspace({ ...environment, ...this.scriptEnvironmentFor(launch, environment.PATH), ...this.testModelEnvironment(launch) }),
-    );
+    const cwd = this.agentWorkingDirectory(profile, launch);
+    const onThisComputer = {
+      ...withEnvironment(spec, (environment) =>
+        lockForRoomsWorkspace({ ...environment, ...this.scriptEnvironmentFor(launch, environment.PATH), ...this.testModelEnvironment(launch) }),
+      ),
+      ...(cwd && { cwd }),
+    };
     const mayBeSandboxed =
       launch.roomId !== undefined ||
       this.inSandboxedWorkspace(launch) ||
       Boolean((launch.broughtIntoRoom || launch.worksInRoomsWorkspace) && launch.workspaceId && workspaceSandboxActive(this.store, launch.workspaceId));
     const harness: HarnessProcess = new HarnessProcess(
       mayBeSandboxed
-        ? { ...onThisComputer, launching: (environment) => this.sandboxedAgentLaunch(harness, launch, profile, { command: onThisComputer.command, environment }) }
+        ? {
+            ...onThisComputer,
+            launching: (environment) =>
+              this.sandboxedAgentLaunch(harness, launch, profile, { command: onThisComputer.command, environment, ...(onThisComputer.cwd && { cwd: onThisComputer.cwd }) }),
+          }
         : onThisComputer,
       {
         onSessionUpdate: (notification) => this.handleSessionUpdate(notification, harness),
@@ -4708,6 +4722,20 @@ export class ConversationService {
     );
     this.agentProcesses.set(key, harness);
     return harness;
+  }
+
+  /**
+   * Antigravity adds its process's working directory to Active Workspaces (and loads rules from it) ahead of the
+   * session's `cwd`, so spawning `agy acp` in the conversation's resolved folder keeps the host's folder out of it.
+   */
+  private agentWorkingDirectory(profile: Pick<Profile, "harness">, launch: ProcessLaunch): string | undefined {
+    if (profile.harness !== "antigravity") return undefined;
+    const candidate = launch.id
+      ? this.workspaceOf(launch.id).path
+      : launch.workspaceId
+        ? this.existingWorkspace(launch.workspaceId).path
+        : tmpdir();
+    return existingDirectory(candidate) ?? existingDirectory(tmpdir());
   }
 
   /**
@@ -6169,6 +6197,16 @@ export function optionThatAllows(options: acp.PermissionOption[]): string | null
  * long. Claude Code files a session under the spelling it started in, but looks sessions up only under the long one.
  */
 const recordedDirectory = (workspace: Workspace) => realpath(workspace.path).catch(() => workspace.path);
+
+/** Resolved path of an existing directory, for spawning a child process in without failing on a missing folder or symlink spelling. */
+export function existingDirectory(path: string): string | undefined {
+  try {
+    const resolved = realpathSync(path);
+    return statSync(resolved).isDirectory() ? resolved : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const externalSession = (
   { sessionId, title, updatedAt }: { sessionId: string; title?: string | null; updatedAt?: string | null },

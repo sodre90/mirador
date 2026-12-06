@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { HarnessProcess } from "../host/acp/harness.ts";
 import { harnessSpec, installedHarnesses, launchEnvironment, loginCommand, sessionMeta, sessionSystemPrompt } from "../host/acp/harnesses.ts";
 import { findAntigravity } from "../host/acp/antigravity-program.ts";
+import { existingDirectory } from "../host/conversations.ts";
 import { canvasInstructions, canvasUseGuidance, titleGuidance } from "../host/canvas/guidance.ts";
 import { canvasToolName } from "../host/canvas/tool-names.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
@@ -121,3 +123,73 @@ test("an Antigravity canvas call reads as canvas · show in the timeline", () =>
   expect(block?.kind).toBe("tool");
   expect(readableToolTitle((block as { title: string }).title, {})).toBe("canvas · show");
 });
+
+test("existingDirectory resolves symlinks to a real directory and returns undefined for missing paths or files", () => {
+  const folder = mkdtempSync(join(tmpdir(), "mirador-existing-dir-"));
+  const file = join(folder, "file.txt");
+  writeFileSync(file, "hello");
+  expect(existingDirectory(folder)).toBe(realpathSync(folder));
+  expect(existingDirectory(file)).toBeUndefined();
+  expect(existingDirectory(join(folder, "does-not-exist"))).toBeUndefined();
+  if (process.platform !== "win32") {
+    const link = join(folder, "link");
+    symlinkSync(folder, link);
+    expect(existingDirectory(link)).toBe(realpathSync(folder));
+  }
+});
+
+test("HarnessProcess spawns the agent in its configured working directory, both directly and through launching", async () => {
+  const logDir = mkdtempSync(join(tmpdir(), "mirador-harness-cwd-logs-"));
+  const targetDir = realpathSync(mkdtempSync(join(tmpdir(), "mirador-harness-cwd-target-")));
+  const script = join(logDir, "report-cwd.ts");
+  writeFileSync(
+    script,
+    `const lines = process.stdin;
+let buffer = "";
+lines.on("data", (chunk) => {
+  buffer += chunk.toString();
+  for (const line of buffer.split("\\n")) {
+    if (!line.trim()) continue;
+    const msg = JSON.parse(line);
+    if (msg.method === "initialize") {
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentInfo: { name: process.cwd(), version: "1" }, agentCapabilities: {} } }) + "\\n");
+    }
+  }
+  buffer = "";
+});
+`,
+  );
+  const listener = {
+    onSessionUpdate: () => {},
+    onPermissionRequest: async () => ({ outcome: { outcome: "cancelled" } }) as never,
+    onElicitationRequest: async () => ({ action: "cancel" as const }),
+    onExit: () => {},
+  };
+
+  const direct = new HarnessProcess(
+    { id: "antigravity", label: "Direct cwd", logName: "direct-cwd", command: [process.execPath, script], environment: { ...process.env } as Record<string, string>, cwd: targetDir, prelaunch: "", startsOneAtATime: false },
+    listener,
+    logDir,
+  );
+  const directInit = await direct.start();
+  expect(directInit.agentInfo?.name).toBe(targetDir);
+  await direct.stop({ kind: "stopped" });
+
+  const viaLaunching = new HarnessProcess(
+    {
+      id: "antigravity",
+      label: "Launching cwd",
+      logName: "launching-cwd",
+      command: [process.execPath, script],
+      environment: { ...process.env } as Record<string, string>,
+      prelaunch: "",
+      startsOneAtATime: false,
+      launching: async (environment) => ({ command: [process.execPath, script], environment, cwd: targetDir }),
+    },
+    listener,
+    logDir,
+  );
+  const launchedInit = await viaLaunching.start();
+  expect(launchedInit.agentInfo?.name).toBe(targetDir);
+  await viaLaunching.stop({ kind: "stopped" });
+}, 15_000);

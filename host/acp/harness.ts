@@ -131,10 +131,10 @@ async function killedAfterGrace(child: ChildProcess, endInside: (() => Promise<v
 }
 
 /** The agent's arguments are the host's own, such as `acp`, so only the program's path, which may hold spaces, needs quoting for cmd.exe. */
-const spawnAgent = (program: string, args: string[], environment: Record<string, string>): ChildProcess =>
+const spawnAgent = (program: string, args: string[], environment: Record<string, string>, cwd?: string): ChildProcess =>
   isWindowsBatchFile(program)
-    ? spawn(`"${program}"`, args, { stdio: ["pipe", "pipe", "pipe"], env: environment, shell: true })
-    : spawn(program, args, { stdio: ["pipe", "pipe", "pipe"], env: environment });
+    ? spawn(`"${program}"`, args, { stdio: ["pipe", "pipe", "pipe"], env: environment, ...(cwd && { cwd }), shell: true })
+    : spawn(program, args, { stdio: ["pipe", "pipe", "pipe"], env: environment, ...(cwd && { cwd }) });
 
 /**
  * codex-acp sends an AIR client a command's output only to one that takes Zed's `terminal_output` chunks, which pi-acp
@@ -155,6 +155,8 @@ export interface HarnessSpec {
   logName: string;
   command: string[];
   environment: Record<string, string>;
+  /** Working directory the agent process spawns in when it needs one (e.g. Antigravity adds its process cwd to Active Workspaces). */
+  cwd?: string;
   /** The environment with what the profile's commands print now, read as the agent starts; unset for a profile with none. */
   readEnvironment?: (signal: AbortSignal) => Promise<Record<string, string>>;
   /** Shell command run before the agent starts, e.g. to bring up a local proxy. */
@@ -177,6 +179,7 @@ export interface HarnessSpec {
 export interface AgentLaunch {
   command: string[];
   environment: Record<string, string>;
+  cwd?: string;
   gone?: () => void;
   goneAs?: () => AgentGone | undefined;
   /**
@@ -397,7 +400,9 @@ export class HarnessProcess {
 
   private async launch(ownStart: number) {
     this.endIfStoppedBeforeSpawning(ownStart);
-    const launched: AgentLaunch = this.spec.launching ? await this.spec.launching(this.environment) : { command: this.spec.command, environment: this.environment };
+    const launched: AgentLaunch = this.spec.launching
+      ? await this.spec.launching(this.environment)
+      : { command: this.spec.command, environment: this.environment, ...(this.spec.cwd && { cwd: this.spec.cwd }) };
     try {
       this.endIfStoppedBeforeSpawning(ownStart);
     } catch (error) {
@@ -405,7 +410,7 @@ export class HarnessProcess {
       throw error;
     }
     const [command, ...args] = launched.command;
-    const child = this.spawnedOrGone(launched, () => spawnAgent(command!, args, launched.environment));
+    const child = this.spawnedOrGone(launched, () => spawnAgent(command!, args, launched.environment, launched.cwd));
     this.child = child;
     this.endInside = launched.endInside;
     let exitedBecause = (_reason: AgentGone) => {};
