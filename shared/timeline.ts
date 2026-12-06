@@ -13,6 +13,7 @@ import type {
   ToolKind,
 } from "@agentclientprotocol/sdk/unstable";
 import { withoutHandoverBrief } from "./agent-moves.ts";
+import { withoutRestartNote } from "./restart-note.ts";
 import { hookNoticeIn } from "./hook-message.ts";
 import type { HostProblem } from "./host-problems.ts";
 import { wantsSandboxSignIn } from "./sandbox.ts";
@@ -660,7 +661,7 @@ class TimelineBuilder {
     switch (update.sessionUpdate) {
       case "user_message_chunk":
         if (update.content.type === "image") return this.appendImage("user", origin, update.content, into);
-        const ownWords = withoutHandoverBrief(contentText(update.content));
+        const ownWords = withoutRestartNote(withoutHandoverBrief(contentText(update.content)));
         if (!ownWords) return;
         return this.appendText("user", origin, ownWords, into);
       case "agent_message_chunk":

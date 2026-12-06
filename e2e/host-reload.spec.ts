@@ -90,6 +90,9 @@ test("Cmd+R serves the UI as it is now; Cmd+Shift+R restarts the host in place, 
     await waitForTurnToEnd(page);
     await expect(page.locator(".message.agent").last()).toHaveText("Answered: queued before the restart");
     expect(api.answered).toEqual(expect.arrayContaining(["Continue where you left off.", "queued before the restart"]));
+    expect(api.userMessages.get("Continue where you left off.")).toContain("<mirador-restart>");
+    expect(api.userMessages.get("Continue where you left off.")).toContain(SLOW_SCRIPT);
+    expect(api.userMessages.get("queued before the restart")).not.toContain("<mirador-restart>");
     await expect(page.locator(".timeline .notice-line", { hasText: "Turn ended:" })).toHaveText(["Turn ended: cancelled"]);
     await expect(page.locator(".timeline .error-line")).toHaveCount(0);
     await expect(page.locator(".timeline")).not.toContainText("Could not resume");
@@ -114,6 +117,8 @@ test("a host stopped from outside, like the tray's Restart, keeps the queued mes
   await expect(page.locator(".queue .queued-text")).toHaveCount(0);
   await waitForTurnToEnd(page);
   await expect(page.locator(".message.agent").last()).toHaveText(`Answered: ${QUEUED_MESSAGE}`);
+  expect(api.userMessages.get(QUEUED_MESSAGE)).toContain("<mirador-restart>");
+  expect(api.userMessages.get(QUEUED_MESSAGE)).toContain(SLOW_SCRIPT);
 });
 
 const QUESTION = "Which fix?";
@@ -140,6 +145,7 @@ test("a turn waiting on a question when the host restarts keeps the question ope
     await expect(page.locator(".timeline:visible .message.user").last()).toHaveText(ANSWER, { timeout: 60_000 });
     await waitForTurnToEnd(page);
     await expect(page.locator(".timeline:visible .message.agent").last()).toHaveText(`Answered: ${ANSWER}`);
+    expect(api.userMessages.get(ANSWER)).not.toContain("<mirador-restart>");
     await expect(page.locator(".timeline:visible .message.user", { hasText: "Continue where you left off." })).toHaveCount(0);
   });
 });

@@ -105,6 +105,13 @@ export class OpenToolCalls {
     return this.kinds.get(toolCallId) ?? null;
   }
 
+  /** Titles of open command calls (`kind === "execute"`), in the order they started. */
+  openExecuteTitles() {
+    return [...this.titles.entries()]
+      .filter(([toolCallId, title]) => this.kinds.get(toolCallId) === "execute" && title.trim() !== "")
+      .map(([, title]) => title);
+  }
+
   /** The one started last. */
   latest() {
     return [...this.titles.values()].at(-1) ?? null;

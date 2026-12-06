@@ -3,11 +3,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../host/config.ts";
-import { ConversationService, agentFinishedItsTurn, lastTurnRequest, openTurnTheAgentWorkedOn, turnWaitedOnAnswer, unfinishedTurnRequest } from "../host/conversations.ts";
+import { ConversationService, agentFinishedItsTurn, interruptedTurnCommands, lastTurnRequest, openTurnTheAgentWorkedOn, turnWaitedOnAnswer, unfinishedTurnRequest } from "../host/conversations.ts";
+import { OpenToolCalls } from "../host/activity.ts";
 import { newestWaitingAsk } from "../shared/ask.ts";
 import { Hub } from "../host/hub.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
-import { HostRestart, hostCommandLine, relaunchOf, stoppedWithinTimeout, takeRelaunchEnvironment, takeTurnsStoppedForRestart } from "../host/restart.ts";
+import { HostRestart, hostCommandLine, relaunchOf, stoppedWithinTimeout, takeRelaunchEnvironment, takeRestartBackgroundTasks, takeTurnsStoppedForRestart, writeRestartBackgroundTasks } from "../host/restart.ts";
+import { isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, withoutRestartNote, type RestartBackgroundContext } from "../shared/restart-note.ts";
+import { buildTimeline } from "../shared/timeline.ts";
 import { Store } from "../host/store.ts";
 import type { AskMode, CanvasItem, ConversationEvent } from "../shared/model.ts";
 import { isEdit, namesTheFolderItself, newestChangeIn, SourceWatcher } from "../host/source-watcher.ts";
@@ -758,5 +761,143 @@ describe("stoppedWithinTimeout", () => {
     let started = false;
     await stoppedWithinTimeout(async () => void (started = true), 100);
     expect(started).toBe(true);
+  });
+});
+
+describe("surviving background tasks across a restart", () => {
+  test("restartBackgroundNote names surviving commands, background tasks, and job waits, and returns null when nothing could survive", () => {
+    const empty: RestartBackgroundContext = { restarted: "host", asyncTasks: [], openCommands: [], ranCommands: false };
+    expect(restartBackgroundNote(empty)).toBeNull();
+
+    const note = restartBackgroundNote(
+      {
+        restarted: "host",
+        openCommands: ["Run npm run dev"],
+        ranCommands: true,
+        asyncTasks: [{ description: "Build server", taskType: "local_bash", outputFilePath: "/tmp/build.log" }],
+      },
+      [{ job: { kind: "process", pid: 4242 }, sshHost: null, message: "check build.log" }],
+    )!;
+    expect(isRestartNote(note)).toBe(true);
+    expect(note).toContain("Mirador restarted");
+    expect(note).toContain("- Run npm run dev");
+    expect(note).toContain("- Build server [local_bash] (output: /tmp/build.log)");
+    expect(note).toContain("- process 4242 — on exit: check build.log");
+    expect(note).toContain("do not start a duplicate");
+    expect(withoutRestartNote(`${note}\n\nContinue where you left off.`)).toBe("Continue where you left off.");
+    expect(withoutRestartNote(note)).toBe("");
+    expect(withoutRestartNote("Continue where you left off.")).toBe("Continue where you left off.");
+
+    const agentNote = restartBackgroundNote({ restarted: "agent", asyncTasks: [], openCommands: [], ranCommands: true })!;
+    expect(agentNote).toContain("Your agent process restarted");
+    expect(agentNote).toContain("do not start a duplicate");
+  });
+
+  test("mergeRestartBackgroundContext deduplicates tasks and commands and upgrades agent restarts to host restarts", () => {
+    const first: RestartBackgroundContext = {
+      restarted: "agent",
+      asyncTasks: [{ description: "Dev server", taskType: "local_bash", outputFilePath: "/tmp/dev.log" }],
+      openCommands: ["Run npm run dev"],
+      ranCommands: true,
+    };
+    const merged = mergeRestartBackgroundContext(first, {
+      restarted: "host",
+      asyncTasks: [
+        { description: "Dev server", taskType: "local_bash", outputFilePath: "/tmp/dev.log" },
+        { description: "Watcher", taskType: "local_bash", outputFilePath: null },
+      ],
+      openCommands: ["Run npm run dev", "Run bun test"],
+      ranCommands: false,
+    });
+    expect(merged).toEqual({
+      restarted: "host",
+      asyncTasks: [
+        { description: "Dev server", taskType: "local_bash", outputFilePath: "/tmp/dev.log" },
+        { description: "Watcher", taskType: "local_bash", outputFilePath: null },
+      ],
+      openCommands: ["Run npm run dev", "Run bun test"],
+      ranCommands: true,
+    });
+  });
+
+  test("buildTimeline strips a replayed restart note from user_message_chunk", () => {
+    const note = restartBackgroundNote({ restarted: "host", asyncTasks: [], openCommands: ["Run dev"], ranCommands: true })!;
+    const blocks = buildTimeline([
+      { seq: 1, at: 1, event: { type: "acp", update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: `${note}\n\nContinue where you left off.` } } } },
+    ]);
+    expect(blocks).toMatchObject([{ kind: "user", text: "Continue where you left off." }]);
+  });
+
+  test("takeRestartBackgroundTasks reads the snapshot once and tolerates missing or corrupt files", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "mirador-restart-bg-"));
+    const snapshot: Record<string, RestartBackgroundContext> = {
+      c1: { restarted: "host", asyncTasks: [], openCommands: ["Run sleep 60"], ranCommands: true },
+    };
+    expect(takeRestartBackgroundTasks(dataDir)).toEqual({});
+    writeRestartBackgroundTasks(dataDir, snapshot);
+    expect(takeRestartBackgroundTasks(dataDir)).toEqual(snapshot);
+    expect(takeRestartBackgroundTasks(dataDir)).toEqual({});
+
+    writeRestartBackgroundTasks(dataDir, snapshot);
+    writeRestartBackgroundTasks(dataDir, {});
+    expect(takeRestartBackgroundTasks(dataDir)).toEqual({});
+
+    writeFileSync(join(dataDir, "restart-background-tasks.json"), "{not json");
+    expect(takeRestartBackgroundTasks(dataDir)).toEqual({});
+    expect(existsSync(join(dataDir, "restart-background-tasks.json"))).toBe(false);
+  });
+
+  test("OpenToolCalls.openExecuteTitles keeps only open execute tool calls", () => {
+    const open = new OpenToolCalls();
+    open.follow({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Read app.ts", kind: "read", status: "in_progress" });
+    open.follow({ sessionUpdate: "tool_call", toolCallId: "t2", title: "Run dev server", kind: "execute", status: "in_progress" });
+    open.follow({ sessionUpdate: "tool_call", toolCallId: "t3", title: "Run tests", kind: "execute", status: "in_progress" });
+    open.follow({ sessionUpdate: "tool_call_update", toolCallId: "t3", status: "completed" });
+    expect(open.openExecuteTitles()).toEqual(["Run dev server"]);
+  });
+
+  test("interruptedTurnCommands finds open and finished execute calls from the last interrupted turn only", () => {
+    const stored = (events: ConversationEvent[]) => events.map((event, index) => ({ seq: index + 1, at: index, event }));
+    const earlierTurn: ConversationEvent[] = [
+      { type: "user-message", text: "first" },
+      { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "old", title: "Run old", kind: "execute", status: "in_progress" } },
+      { type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId: "old", status: "completed" } },
+      { type: "turn-end", stopReason: "end_turn" },
+    ];
+    expect(
+      interruptedTurnCommands(
+        stored([
+          ...earlierTurn,
+          { type: "user-message", text: "second" },
+          { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "c1", title: "Read file", kind: "read", status: "in_progress" } },
+          { type: "turn-end", stopReason: "cancelled", cutShortByRestart: true },
+        ]),
+      ),
+    ).toEqual({ openCommands: [], ranCommands: false });
+
+    expect(
+      interruptedTurnCommands(
+        stored([
+          ...earlierTurn,
+          { type: "user-message", text: "second" },
+          { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "c1", title: "Run nohup server &", kind: "execute", status: "in_progress" } },
+          { type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" } },
+          { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "c2", title: "Run sleep 60", kind: "execute", status: "in_progress" } },
+          { type: "turn-end", stopReason: "cancelled", cutShortByRestart: true },
+        ]),
+      ),
+    ).toEqual({ openCommands: ["Run sleep 60"], ranCommands: true });
+
+    expect(
+      interruptedTurnCommands(
+        stored([
+          ...earlierTurn,
+          { type: "user-message", text: "second" },
+          { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "c1", title: "Run nohup server &", kind: "execute", status: "in_progress" } },
+          { type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" } },
+          { type: "turn-end", stopReason: "cancelled", cutShortByRestart: true },
+        ]),
+      ),
+    ).toEqual({ openCommands: [], ranCommands: true });
   });
 });

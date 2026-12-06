@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { HOST_RELAUNCH } from "../shared/host-relaunch.ts";
+import type { RestartBackgroundContext } from "../shared/restart-note.ts";
 import type { ConversationService } from "./conversations.ts";
 import type { Hub } from "./hub.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 
 const STOPPED_TURNS_FILE = "turns-stopped-for-restart.json";
+const RESTART_BACKGROUND_TASKS_FILE = "restart-background-tasks.json";
 const SERVICES_STOP_TIMEOUT_MS = 5_000;
 
 /** Settles once the services have stopped, or after `timeoutMs` if one of them hangs; a hanging stop is left running, not cancelled. */
@@ -89,6 +91,30 @@ export function takeTurnsStoppedForRestart(dataDir: string): string[] {
   const conversationIds = JSON.parse(readFileSync(path, "utf8")) as string[];
   rmSync(path);
   return conversationIds;
+}
+
+/** Records commands and background tasks still alive across a restart, so the next host tells their agents before they start duplicates. */
+export function writeRestartBackgroundTasks(dataDir: string, byConversation: Record<string, RestartBackgroundContext>) {
+  const path = join(dataDir, RESTART_BACKGROUND_TASKS_FILE);
+  if (Object.keys(byConversation).length === 0) {
+    rmSync(path, { force: true });
+    return;
+  }
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(path, JSON.stringify(byConversation), { mode: 0o600 });
+}
+
+/** The commands and background tasks the previous host recorded before stopping. Read once. */
+export function takeRestartBackgroundTasks(dataDir: string): Record<string, RestartBackgroundContext> {
+  const path = join(dataDir, RESTART_BACKGROUND_TASKS_FILE);
+  if (!existsSync(path)) return {};
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as Record<string, RestartBackgroundContext>;
+  } catch {
+    return {};
+  } finally {
+    rmSync(path, { force: true });
+  }
 }
 
 /** Tracks whether the host runs its current source, and restarts it in place when asked. */

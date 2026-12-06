@@ -26,10 +26,10 @@ const textOf = (content: MessagesRequest["messages"][number]["content"]) =>
 const imageTypesIn = (content: MessagesRequest["messages"][number]["content"]) =>
   typeof content === "string" ? [] : content.filter(({ type }) => type === "image").map(({ source }) => source?.media_type ?? "");
 
-/** What a reply quotes: the newest text the user typed, after Claude Code's system reminders. */
+/** What a reply quotes: the newest text the user typed, after Claude Code's system reminders and Mirador's restart notes. */
 const lastTypedText = ({ messages }: MessagesRequest) =>
   textOf(messages.findLast(({ role }) => role === "user")?.content ?? "")
-    .split(/<\/system-reminder>/)
+    .split(/(?:<\/system-reminder>|<\/mirador-restart>)/)
     .at(-1)!
     .trim();
 

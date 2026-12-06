@@ -86,6 +86,7 @@ import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } fro
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type TurnOutcome } from "../shared/system-notifications.ts";
 import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent } from "../shared/agent-moves.ts";
+import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
 import { hasBegun, sessionHasRecord, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
 import { antigravityQuotaNoticeIn, isUsageLimitError, usageLimitMessage, usageLimitReplyIn, usageLimitResetIn, type UsageLimitWords } from "../shared/usage-limit.ts";
@@ -162,6 +163,7 @@ import { ClaudeRequestLog } from "./claude-requests.ts";
 import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost, type TurnToKeepWarm } from "./prompt-cache-keep-alive.ts";
 import { UnknownSessionUpdates } from "./unknown-session-updates.ts";
 import { conversationCanvasToken } from "./canvas-token.ts";
+import { takeRestartBackgroundTasks, writeRestartBackgroundTasks } from "./restart.ts";
 import { holdsAFavourite, restsWithAllItHolds } from "../shared/deleting-together.ts";
 
 const MAX_TITLE_LENGTH = 200;
@@ -170,8 +172,8 @@ const SEARCHED_SESSIONS = 50;
 const TITLE_LENGTH = 60;
 /** The text's first line, short enough for the sidebar; empty when the text is blank. */
 const titleFrom = (text: string) => cutWithEllipsis(text.trim().split("\n")[0] ?? "", TITLE_LENGTH - 1, TITLE_LENGTH);
-/** pi names a fresh session after its first prompt, which after a move, or in a side chat, begins with Mirador's brief. */
-const isNamedAfterMiradorsBrief = (title: string) => isHandoverBrief(title) || isSideChatBrief(title);
+/** pi names a fresh session after its first prompt, which after a move, restart note, or in a side chat, begins with Mirador's brief. */
+const isNamedAfterMiradorsBrief = (title: string) => isHandoverBrief(title) || isSideChatBrief(title) || isRestartNote(title);
 const CONTINUE_AFTER_INTERRUPTION = "Continue where you left off.";
 const NO_FILES_KEPT: HostProblem = { code: "no-files-kept" };
 const FILES_NO_LONGER_KEPT: HostProblem = { code: "files-no-longer-kept", turns: SNAPSHOTS_KEPT };
@@ -377,6 +379,8 @@ interface TurnInProgress {
   lastChunk: string;
   /** The turn's own tool calls, to tell whether a page it showed was its last step. */
   toolCalls: TurnToolCall[];
+  /** Whether any shell/command tool call (`kind === "execute"`) ran in this turn, so a restart can warn that its child processes may survive. */
+  ranCommand?: boolean;
   /** What kept queued messages out of the turn when the host last tried to steer them in, as the host log says it. */
   queuedMessagesKeptOutBy?: string | null;
   /**
@@ -453,6 +457,8 @@ interface Runtime {
   sideChatAccessToTell?: SideChatAccess;
   /** A room's agent on a new session after an earlier one, which lost all it was told in the room: its next prompt tells it again. */
   roomContextLost?: boolean;
+  /** Surviving commands or background tasks from before a host or agent-process restart, told ahead of the next prompt so the agent does not start duplicates. */
+  restartContext?: RestartBackgroundContext;
   /** The latest permission request still reading the files it would edit; the next one shows after it. */
   permissionArriving?: Promise<unknown>;
   queuedMessages: QueuedMessage[];
@@ -620,6 +626,8 @@ export class ConversationService {
   readonly changes: Changes;
   /** While the host stops or restarts, messages wait in the queue for the next host, and turns it ends are not the agent's failures. */
   private stopping = false;
+  /** Ensures shutdown() does not overwrite the pre-stop restart snapshot already persisted by prepareForRestart(). */
+  private restartBackgroundTasksSaved = false;
   private reminderTimer?: ReturnType<typeof setTimeout>;
   private canvasNotesOf: (conversationId: string) => CanvasNote[] = () => [];
   private restoreCanvas: RestoreCanvas = async () => {};
@@ -2439,6 +2447,7 @@ export class ConversationService {
     const handsOver = changesAgent && hasBegunSinceCleared(this.store.listOutline(conversationId));
     const profile = profileToLaunch(this.store, { harness, profileId });
     const interrupted = runtime.running;
+    const restartSnapshot = this.snapshotConversationRestart(conversationId, "agent");
     runtime.holdingQueue = interrupted;
     if (interrupted) {
       await this.stopTurnEvenIfIgnored(conversationId).catch((error: unknown) => {
@@ -2446,6 +2455,7 @@ export class ConversationService {
         throw error;
       });
     }
+    if (restartSnapshot) runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, restartSnapshot);
     const conversation = this.get(conversationId);
     const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
     this.stopDedicatedHarness(conversation.profileId, conversationId);
@@ -2510,6 +2520,7 @@ export class ConversationService {
     await runtime.sessionId?.catch(() => {});
     // As in a rewind, what the old session says while it closes belongs to the context cleared.
     this.sessions.forget(conversationId);
+    runtime.restartContext = undefined;
     const released = this.releaseSession(conversationId, runtime, this.get(conversationId).acpSessionId);
     this.forgetContextUsage(conversationId);
     this.save({ ...this.get(conversationId), acpSessionId: null });
@@ -2769,7 +2780,7 @@ export class ConversationService {
         this.assertRoomAgentModelOffered(conversationId);
         this.setStatus(conversationId, "running");
         const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
-        const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
+        const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId), ...this.takeRestartWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
         const harness = this.harnessFor(this.get(conversationId));
         turn.promptSent = { text, sentAt: Date.now() };
         turn.lastRequestAt = turn.promptSent.sentAt;
@@ -3588,7 +3599,12 @@ export class ConversationService {
    * Returns those turns once they all have ended.
    */
   private async killAgent(harness: HarnessProcess, reason: AgentGone): Promise<StoppedTurn[]> {
-    const running = [...this.runtimes].filter(([, runtime]) => runtime.harness === harness && runtime.running);
+    const onHarness = [...this.runtimes].filter(([, runtime]) => runtime.harness === harness);
+    onHarness.forEach(([conversationId, runtime]) => {
+      const snapshot = this.snapshotConversationRestart(conversationId, "agent");
+      if (snapshot) runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, snapshot);
+    });
+    const running = onHarness.filter(([, runtime]) => runtime.running);
     running.forEach(([, runtime]) => (runtime.killedOnPurpose = true));
     const stopped = running.map(([conversationId]) => ({ conversationId, sessionId: this.get(conversationId).acpSessionId }));
     this.moveIdleConversationsOff(harness);
@@ -3739,8 +3755,30 @@ export class ConversationService {
   async prepareForRestart(): Promise<string[]> {
     this.stopping = true;
     const running = [...this.runtimes].filter(([, runtime]) => runtime.running).map(([conversationId]) => conversationId);
+    const beforeStop = new Map<string, { openCommands: string[]; ranCommands: boolean }>();
+    for (const conversationId of running) {
+      const runtime = this.runtime(conversationId);
+      const openCommands = runtime.openToolCalls.openExecuteTitles();
+      const ranCommands = openCommands.length > 0 || runtime.turn?.ranCommand === true;
+      beforeStop.set(conversationId, { openCommands, ranCommands });
+    }
     await Promise.all(running.map((conversationId) => Promise.race([this.stopTurnToCarryOn(conversationId), Bun.sleep(TURN_STOP_TIMEOUT_MS)])));
-    return running.filter((conversationId) => this.runtime(conversationId).running || !agentFinishedItsTurn(this.store.listOutline(conversationId)));
+    const stillToContinue = running.filter((conversationId) => this.runtime(conversationId).running || !agentFinishedItsTurn(this.store.listOutline(conversationId)));
+    const surviving: Record<string, RestartBackgroundContext> = {};
+    const toCheck = new Set<string>([...stillToContinue, ...this.asyncTasks.activeByConversation().keys()]);
+    for (const conversationId of toCheck) {
+      const turnCommands = stillToContinue.includes(conversationId) ? beforeStop.get(conversationId) : undefined;
+      const context: RestartBackgroundContext = {
+        restarted: "host",
+        asyncTasks: this.survivingAsyncTasks(conversationId),
+        openCommands: turnCommands?.openCommands ?? [],
+        ranCommands: turnCommands?.ranCommands ?? false,
+      };
+      if (hasRestartBackgroundContext(context)) surviving[conversationId] = context;
+    }
+    writeRestartBackgroundTasks(this.config.dataDir, surviving);
+    this.restartBackgroundTasksSaved = true;
+    return stillToContinue;
   }
 
   /**
@@ -3752,7 +3790,9 @@ export class ConversationService {
   resumeAfterRestart(stoppedTurns: string[]) {
     this.withdrawAsksOrphanedByRestart(stoppedTurns);
     this.jobWaits.startAll();
+    const savedBackground = takeRestartBackgroundTasks(this.config.dataDir);
     this.store.listConversations().forEach(({ id, acpSessionId }) => {
+      this.armRestartContextAfterRestart(id, savedBackground[id], stoppedTurns.includes(id));
       if (this.backgroundOf(id)) this.notifyBackground(id);
       if (stoppedTurns.includes(id)) return void this.resumeStoppedTurn(id, acpSessionId).catch(() => {});
       this.broughtTasks.settleLost(id);
@@ -3766,6 +3806,7 @@ export class ConversationService {
 
   shutdown() {
     this.stopping = true;
+    this.saveRestartBackgroundTasksOnce();
     clearTimeout(this.reminderTimer);
     this.jobWaits.stopAll();
     this.antigravityQuotas.stopAll();
@@ -5000,6 +5041,9 @@ export class ConversationService {
   private followToolCalls(conversationId: string, update: acp.SessionUpdate, activityBefore: Activity | null) {
     const runtime = this.runtime(conversationId);
     if (!runtime.running) return;
+    if ((update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") && update.kind === "execute" && runtime.turn && !runtime.turn.ended) {
+      runtime.turn.ranCommand = true;
+    }
     const madeBySubagent = isSubagentReport(update);
     const finishedOne = runtime.openToolCalls.follow(update, madeBySubagent);
     if (finishedOne && !madeBySubagent && runtime.turn && !runtime.turn.ended) runtime.turn.lastRequestAt = Date.now();
@@ -5178,6 +5222,61 @@ export class ConversationService {
     if (!mightOweOne) return [];
     const handedOver = eventsToHandOver(this.store.listEvents(conversationId));
     return handedOver ? [textBlock(handoverBrief(conversationAsText(handedOver)))] : [];
+  }
+
+  /** Commands and background tasks left alive across a host or agent-process restart, told once on the next prompt. */
+  private takeRestartWords(conversationId: string): acp.ContentBlock[] {
+    const runtime = this.runtime(conversationId);
+    const context = runtime.restartContext;
+    if (!context) return [];
+    runtime.restartContext = undefined;
+    const note = restartBackgroundNote(context, this.jobWaits.in(conversationId));
+    return note ? [textBlock(note)] : [];
+  }
+
+  private survivingAsyncTasks(conversationId: string): SurvivingAsyncTask[] {
+    return this.asyncTasks.activeIn(conversationId).map(({ description, taskType, outputFilePath }) => ({ description, taskType, outputFilePath }));
+  }
+
+  private snapshotConversationRestart(conversationId: string, restarted: "host" | "agent"): RestartBackgroundContext | null {
+    const runtime = this.runtimes.get(conversationId);
+    const openCommands = runtime?.running ? runtime.openToolCalls.openExecuteTitles() : [];
+    const ranCommands = runtime?.running === true && (openCommands.length > 0 || runtime.turn?.ranCommand === true);
+    const context: RestartBackgroundContext = {
+      restarted,
+      asyncTasks: this.survivingAsyncTasks(conversationId),
+      openCommands,
+      ranCommands,
+    };
+    return hasRestartBackgroundContext(context, runtime?.running ? this.jobWaits.in(conversationId) : []) ? context : null;
+  }
+
+  private saveRestartBackgroundTasksOnce() {
+    if (this.restartBackgroundTasksSaved) return;
+    this.restartBackgroundTasksSaved = true;
+    const surviving: Record<string, RestartBackgroundContext> = {};
+    const ids = new Set<string>([...this.runtimes.keys(), ...this.asyncTasks.activeByConversation().keys()]);
+    for (const conversationId of ids) {
+      const snapshot = this.snapshotConversationRestart(conversationId, "host");
+      if (snapshot) surviving[conversationId] = snapshot;
+    }
+    writeRestartBackgroundTasks(this.config.dataDir, surviving);
+  }
+
+  private armRestartContextAfterRestart(conversationId: string, saved: RestartBackgroundContext | undefined, willContinue: boolean) {
+    let context = saved;
+    const liveWaits = this.jobWaits.in(conversationId);
+    if (!context && this.turnsCutShortByCrash.has(conversationId)) {
+      const { openCommands, ranCommands } = interruptedTurnCommands(this.store.listEvents(conversationId));
+      if (openCommands.length > 0 || ranCommands || liveWaits.length > 0) {
+        context = { restarted: "host", asyncTasks: [], openCommands, ranCommands };
+      }
+    } else if (!context && willContinue && liveWaits.length > 0) {
+      context = { restarted: "host", asyncTasks: [], openCommands: [], ranCommands: false };
+    }
+    if (!context || !hasRestartBackgroundContext(context, liveWaits)) return;
+    const runtime = this.runtime(conversationId);
+    runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, context);
   }
 
   private async promptContent(conversationId: string, text: string, imageIds: string[]): Promise<acp.ContentBlock[]> {
@@ -5741,6 +5840,28 @@ export function lastTurnRequest(events: StoredEvent[]): TurnRequest | null {
   const lastEnd = events.findLastIndex(endsTurn);
   const start = events.slice(0, Math.max(lastEnd, 0)).findLastIndex(endsTurn) + 1;
   return turnRequestWithin(events.slice(start, lastEnd === -1 ? undefined : lastEnd), events);
+}
+
+/** Commands that ran, or were still open, in the last interrupted turn of `events` (used after an unclean crash). */
+export function interruptedTurnCommands(events: StoredEvent[]): { openCommands: string[]; ranCommands: boolean } {
+  const lastEnd = events.findLastIndex(endsTurn);
+  const tail = events.slice(lastEnd + 1);
+  const slice = tail.some(({ event }) => event.type === "acp")
+    ? tail
+    : lastEnd === -1
+      ? []
+      : events.slice(events.slice(0, lastEnd).findLastIndex(endsTurn) + 1, lastEnd);
+  const open = new OpenToolCalls();
+  let ranCommands = false;
+  for (const { event } of slice) {
+    if (event.type !== "acp") continue;
+    const { update } = event;
+    if ((update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") && update.kind === "execute") {
+      ranCommands = true;
+    }
+    open.follow(update, isSubagentReport(update));
+  }
+  return { openCommands: open.openExecuteTitles(), ranCommands };
 }
 
 /**

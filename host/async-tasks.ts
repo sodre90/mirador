@@ -100,6 +100,21 @@ export class AsyncTasks {
     return [...(this.byConversation.get(conversationId)?.values() ?? [])];
   }
 
+  /** Running or paused tasks in `conversationId`: the ones whose work may outlive an agent or host restart. */
+  activeIn(conversationId: string): AsyncTask[] {
+    return this.in(conversationId).filter(({ state }) => state === "running" || state === "paused");
+  }
+
+  /** Every conversation that currently holds running or paused background tasks. */
+  activeByConversation(): Map<string, AsyncTask[]> {
+    const active = new Map<string, AsyncTask[]>();
+    for (const conversationId of this.byConversation.keys()) {
+      const tasks = this.activeIn(conversationId);
+      if (tasks.length > 0) active.set(conversationId, tasks);
+    }
+    return active;
+  }
+
   outputFileOf(conversationId: string, asyncTaskId: string): string | null {
     return this.byConversation.get(conversationId)?.get(asyncTaskId)?.outputFilePath ?? null;
   }

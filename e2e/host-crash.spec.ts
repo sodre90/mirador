@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, sendMessage, signIn, startConversation, turnOnYolo } from "./helpers.ts";
+import { addWorkspace, sendMessage, signIn, startConversation, turnOnYolo, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
@@ -30,4 +30,9 @@ test("a host killed in the middle of a turn comes back with that turn ended, not
 
   await expect(page.locator(".timeline")).toContainText("Turn ended: cancelled", { timeout: 60_000 });
   await expect(page.locator(".working")).toHaveCount(0);
+
+  await sendMessage(page, "Check what is still running");
+  await waitForTurnToEnd(page);
+  expect(api.userMessages.get("Check what is still running")).toContain("<mirador-restart>");
+  expect(api.userMessages.get("Check what is still running")).toContain("sleep 60");
 });
