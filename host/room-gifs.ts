@@ -23,6 +23,8 @@ import {
 import { oneLine } from "../shared/written-text.ts";
 
 export const MAX_ROOM_GIF_BYTES = 15 * 1024 * 1024;
+/** Largest raw GIF/WebP payload passed into an agent prompt (keeps base64 safely under providers' 5 MB image limit). */
+export const MAX_AGENT_GIF_BYTES = 3_500_000;
 const MAX_PREVIEW_BYTES = 5 * 1024 * 1024;
 const MAX_HTML_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 3;
@@ -83,6 +85,178 @@ export function cleanGifTitle(title: string): string {
   return oneLine(title).trim().slice(0, MAX_ROOM_GIF_TITLE);
 }
 
+function skipGifSubBlocks(bytes: Uint8Array, start: number): number {
+  let pos = start;
+  while (pos < bytes.byteLength) {
+    const size = bytes[pos++]!;
+    if (size === 0) return pos;
+    pos += size;
+    if (pos > bytes.byteLength) return -1;
+  }
+  return -1;
+}
+
+/**
+ * Extracts a single static frame from an animated GIF87a/GIF89a, keeping its logical screen descriptor,
+ * color tables, and transparency extension; returns `bytes` unchanged when the GIF already has only one frame,
+ * or `null` when the stream is malformed.
+ */
+export function extractGifFirstFrame(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.byteLength < 14) return null;
+  const header = ascii(bytes, 0, 6);
+  if (header !== "GIF87a" && header !== "GIF89a") return null;
+  const packed = bytes[10]!;
+  const gctSize = packed & 0x80 ? 3 * (1 << ((packed & 7) + 1)) : 0;
+  const headerEnd = 13 + gctSize;
+  if (headerEnd >= bytes.byteLength) return null;
+
+  let pos = headerEnd;
+  let gce: Uint8Array | null = null;
+  let frameStart = -1;
+  let frameEnd = -1;
+  let hasSecondFrame = false;
+
+  while (pos < bytes.byteLength) {
+    const intro = bytes[pos]!;
+    if (intro === 0x3b) break;
+    if (intro === 0x21) {
+      if (pos + 2 > bytes.byteLength) return null;
+      const label = bytes[pos + 1]!;
+      const next = skipGifSubBlocks(bytes, pos + 2);
+      if (next < 0) return null;
+      if (frameStart < 0 && label === 0xf9) {
+        gce = bytes.slice(pos, next);
+        if (gce.byteLength === 8) {
+          gce[3] = gce[3]! & ~0x1c;
+          gce[4] = 0;
+          gce[5] = 0;
+        }
+      }
+      pos = next;
+      continue;
+    }
+    if (intro === 0x2c) {
+      if (frameStart >= 0) {
+        hasSecondFrame = true;
+        break;
+      }
+      if (pos + 10 > bytes.byteLength) return null;
+      const imgPacked = bytes[pos + 9]!;
+      const lctSize = imgPacked & 0x80 ? 3 * (1 << ((imgPacked & 7) + 1)) : 0;
+      const lzwStart = pos + 10 + lctSize;
+      if (lzwStart + 1 > bytes.byteLength) return null;
+      const next = skipGifSubBlocks(bytes, lzwStart + 1);
+      if (next < 0) return null;
+      frameStart = pos;
+      frameEnd = next;
+      pos = next;
+      continue;
+    }
+    return null;
+  }
+
+  if (frameStart < 0 || frameEnd < 0) return null;
+  if (!hasSecondFrame) return bytes;
+
+  const gceLen = gce?.byteLength ?? 0;
+  const frameLen = frameEnd - frameStart;
+  const out = new Uint8Array(headerEnd + gceLen + frameLen + 1);
+  out.set(bytes.subarray(0, headerEnd), 0);
+  if (gce) out.set(gce, headerEnd);
+  out.set(bytes.subarray(frameStart, frameEnd), headerEnd + gceLen);
+  out[headerEnd + gceLen + frameLen] = 0x3b;
+  return out;
+}
+
+const wrapRiffWebp = (payload: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(12 + payload.byteLength);
+  out.set([0x52, 0x49, 0x46, 0x46], 0); // "RIFF"
+  new DataView(out.buffer).setUint32(4, 4 + payload.byteLength, true);
+  out.set([0x57, 0x45, 0x42, 0x50], 8); // "WEBP"
+  out.set(payload, 12);
+  return out;
+};
+
+/**
+ * Extracts the first frame of an animated WebP container (`VP8X` with animation flag + `ANMF`) as a static WebP;
+ * returns `bytes` unchanged when the WebP is already static, or `null` if malformed.
+ */
+export function extractWebpFirstFrame(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.byteLength < 16 || ascii(bytes, 0, 4) !== "RIFF" || ascii(bytes, 8, 12) !== "WEBP") return null;
+  if (ascii(bytes, 12, 16) !== "VP8X") return bytes;
+  if (bytes.byteLength < 30) return null;
+  const flags = bytes[20]!;
+  if ((flags & 0x02) === 0) return bytes;
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let pos = 12;
+  while (pos + 8 <= bytes.byteLength) {
+    const fourcc = ascii(bytes, pos, pos + 4);
+    const size = view.getUint32(pos + 4, true);
+    const dataStart = pos + 8;
+    const paddedEnd = dataStart + size + (size & 1);
+    if (paddedEnd > bytes.byteLength) return null;
+    if (fourcc === "ANMF") {
+      if (size <= 16) return null;
+      const frameWMinus1 = bytes[dataStart + 6]! | (bytes[dataStart + 7]! << 8) | (bytes[dataStart + 8]! << 16);
+      const frameHMinus1 = bytes[dataStart + 9]! | (bytes[dataStart + 10]! << 8) | (bytes[dataStart + 11]! << 16);
+      let sub = dataStart + 16;
+      const frameLimit = dataStart + size;
+      let alphChunk: Uint8Array | null = null;
+      let imageChunk: Uint8Array | null = null;
+      while (sub + 8 <= frameLimit) {
+        const subCc = ascii(bytes, sub, sub + 4);
+        const subSize = view.getUint32(sub + 4, true);
+        const subEnd = sub + 8 + subSize + (subSize & 1);
+        if (subEnd > frameLimit) return null;
+        if (subCc === "ALPH") alphChunk = bytes.subarray(sub, subEnd);
+        else if (subCc === "VP8 " || subCc === "VP8L") {
+          imageChunk = bytes.subarray(sub, subEnd);
+          break;
+        }
+        sub = subEnd;
+      }
+      if (!imageChunk) return null;
+      if (!alphChunk) return wrapRiffWebp(imageChunk);
+      const vp8x = new Uint8Array(18);
+      vp8x.set([0x56, 0x50, 0x38, 0x58], 0); // "VP8X"
+      new DataView(vp8x.buffer).setUint32(4, 10, true);
+      vp8x[8] = 0x10; // alpha flag only (no animation)
+      vp8x[12] = frameWMinus1 & 0xff;
+      vp8x[13] = (frameWMinus1 >> 8) & 0xff;
+      vp8x[14] = (frameWMinus1 >> 16) & 0xff;
+      vp8x[15] = frameHMinus1 & 0xff;
+      vp8x[16] = (frameHMinus1 >> 8) & 0xff;
+      vp8x[17] = (frameHMinus1 >> 16) & 0xff;
+      const payload = new Uint8Array(vp8x.byteLength + alphChunk.byteLength + imageChunk.byteLength);
+      payload.set(vp8x, 0);
+      payload.set(alphChunk, vp8x.byteLength);
+      payload.set(imageChunk, vp8x.byteLength + alphChunk.byteLength);
+      return wrapRiffWebp(payload);
+    }
+    pos = paddedEnd;
+  }
+  return null;
+}
+
+/**
+ * Prepares a room GIF or WebP for a multimodal agent prompt: extracts the first frame from animated files so
+ * providers receive a compact static image, and drops payloads that still exceed `maxBytes` rather than failing the turn.
+ */
+export function gifBytesForAgent(
+  bytes: Uint8Array,
+  maxBytes = MAX_AGENT_GIF_BYTES,
+): { bytes: Uint8Array; extension: RoomGifExtension } | null {
+  const detected = detectRoomGif(bytes);
+  if (!detected) return null;
+  const prepared =
+    detected.extension === "gif"
+      ? (extractGifFirstFrame(bytes) ?? bytes)
+      : (extractWebpFirstFrame(bytes) ?? bytes);
+  if (prepared.byteLength > maxBytes) return null;
+  return { bytes: prepared, extension: detected.extension };
+}
+
 /** GIFs sent in rooms, stored on the room host under `<dataDir>/room-gifs/<roomId>/` so every viewer loads them from `'self'`. */
 export class RoomGifStore {
   constructor(private readonly directory: string) {}
@@ -107,6 +281,11 @@ export class RoomGifStore {
   existsSync(roomId: string, gifId: string): boolean {
     if (!isRoomId(roomId) || !isRoomGifId(gifId)) return false;
     return existsSync(join(this.directory, roomId, gifId));
+  }
+
+  path(roomId: string, gifId: string): string | null {
+    if (!this.existsSync(roomId, gifId)) return null;
+    return join(this.directory, roomId, gifId);
   }
 
   file(roomId: string, gifId: string) {

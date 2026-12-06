@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
@@ -59,6 +59,15 @@ export class ImageStore {
     mkdirSync(this.folder(conversationId), { recursive: true, mode: 0o700 });
     const destination = join(this.folder(conversationId), imageId);
     if (!existsSync(destination)) copyFileSync(sourcePath, destination);
+    return imageId;
+  }
+
+  /** Writes prepared image bytes (such as an extracted GIF frame) into a conversation's image folder under `imageId`. */
+  writeWithId(conversationId: string, imageId: string, bytes: Uint8Array): string {
+    if (!isImageId(imageId)) throw new HostProblemError({ code: "not-an-image-of-conversation" });
+    mkdirSync(this.folder(conversationId), { recursive: true, mode: 0o700 });
+    const destination = join(this.folder(conversationId), imageId);
+    if (!existsSync(destination)) writeFileSync(destination, bytes);
     return imageId;
   }
 

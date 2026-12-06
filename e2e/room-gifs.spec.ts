@@ -106,7 +106,7 @@ test.afterAll(async () => {
 const roomComposer = (page: Page | FrameLocator) => page.getByRole("textbox", { name: "Write in Lounge, @ tags an agent…" });
 const roomGifs = (page: Page | FrameLocator) => page.locator(".room-timeline .room-gif img");
 
-test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/GIPHY search, /gif, recent tab, and threads while agents receive captions", async ({ page, browser }) => {
+test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/GIPHY search, /gif, recent tab, and threads while agents receive captions and images", async ({ page, browser }) => {
   await signIn(page, host);
   await nameOwnProfile(page, "Ann");
   await nameMachine(page, "Ann's machine");
@@ -209,7 +209,7 @@ test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/G
     await expect(roomGifs(page)).toHaveCount(5);
   });
 
-  await test.step("agents receive [GIF: ...] captions in catch-up and thread follow-ups, and GIFs survive reload", async () => {
+  await test.step("agents receive [GIF: ...] captions and GIF images in catch-up and thread follow-ups, and GIFs survive reload", async () => {
     await roomComposer(page).fill("@Bu");
     await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
     await roomComposer(page).pressSequentially("SAY Got your GIFs");
@@ -222,8 +222,10 @@ test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/G
     expect(prompt).toContain("[GIF: Party Parrot]");
     expect(prompt).toContain("[GIF: KLIPY celebrate party]");
     expect(prompt).toContain("[GIF: GIPHY spicy reaction]");
+    const gifBlocksBeforeThread = prompt.match(/\[image:image\/gif:\d+\]/g) ?? [];
+    expect(gifBlocksBeforeThread).toHaveLength(4);
 
-    // Send a GIF directly in the agent's thread.
+    // Send a GIF directly in the agent's thread, then tag @Builder so it sees the thread GIF too.
     await answer.getByRole("button", { name: "Open thread" }).click();
     const thread = page.getByRole("complementary", { name: "Thread of Builder" });
     await thread.getByRole("button", { name: "Add a GIF" }).click();
@@ -231,6 +233,14 @@ test("people send GIFs in rooms via paste/upload/link, inline unfiltered KLIPY/G
     await threadPicker.getByRole("tab", { name: "Recent" }).click();
     await threadPicker.getByRole("button", { name: "Party Parrot" }).click();
     await expect(thread.locator(".room-gif img")).toHaveCount(1);
+
+    const threadComposer = thread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
+    await threadComposer.fill("@Bu");
+    await thread.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();
+    await threadComposer.pressSequentially("SAY Saw thread GIF");
+    await threadComposer.press("Enter");
+    await expect(thread.getByText("Saw thread GIF", { exact: true })).toBeVisible();
+    expect(recordedPrompts().match(/\[image:image\/gif:\d+\]/g) ?? []).toHaveLength(5);
 
     await page.reload();
     await expect(page.getByRole("heading", { name: "# Lounge" })).toBeVisible();

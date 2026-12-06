@@ -31,6 +31,8 @@ import {
 } from "../shared/brought-plugins.ts";
 import { HostProblemError, type HostProblem } from "../shared/host-problems.ts";
 import { imageTypes, isImageId, MAX_CATCH_UP_IMAGES, roomImageUrl } from "../shared/images.ts";
+import { isRoomGifId, roomGifUrl } from "../shared/room-gifs.ts";
+import { gifBytesForAgent } from "./room-gifs.ts";
 import { replyOf } from "../shared/last-words.ts";
 import { isRoomId, MOST_ROOMS_READ } from "../shared/machines.ts";
 import { isBroughtConversation, type AskItem, type Conversation, type ConversationEvent, type Launch, type ShowItem, type StoredEvent } from "../shared/model.ts";
@@ -1150,12 +1152,25 @@ export class BroughtAgents {
     for (const remoteId of remoteImageIds.slice(-MAX_CATCH_UP_IMAGES)) {
       if (!isImageId(remoteId)) continue;
       try {
-        const response = await source.fetchAsPerson(machineId, roomImageUrl(roomId, remoteId));
+        let response = await source.fetchAsPerson(machineId, roomImageUrl(roomId, remoteId));
+        let fromGif = false;
+        if (!response?.ok && isRoomGifId(remoteId)) {
+          response = await source.fetchAsPerson(machineId, roomGifUrl(roomId, remoteId));
+          fromGif = true;
+        }
         if (!response?.ok) continue;
         if (Number(response.headers.get("content-length") ?? 0) > MAX_IMAGE_BYTES) continue;
         const buffer = await response.arrayBuffer();
         if (buffer.byteLength > MAX_IMAGE_BYTES) continue;
-        const extension = detectImageExtension(new Uint8Array(buffer));
+        const raw = new Uint8Array(buffer);
+        if (fromGif) {
+          const prepared = gifBytesForAgent(raw);
+          if (!prepared) continue;
+          const slice = prepared.bytes.buffer.slice(prepared.bytes.byteOffset, prepared.bytes.byteOffset + prepared.bytes.byteLength) as ArrayBuffer;
+          saved.push(await source.images.save(conversationId, imageTypes[prepared.extension], slice));
+          continue;
+        }
+        const extension = detectImageExtension(raw);
         if (!extension) continue;
         saved.push(await source.images.save(conversationId, imageTypes[extension], buffer));
       } catch {

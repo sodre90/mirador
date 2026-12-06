@@ -340,9 +340,16 @@ export function roomMessageTextOrGif({ text, gif, imageIds }: Pick<RoomMessage, 
   return body ? `${body}\n${caption}` : caption;
 }
 
-/** Distinct image ids carried by the shown catch-up messages in order, keeping the newest if over the limit. */
-export function catchUpImageIds(shown: readonly Pick<RoomMessage, "imageIds">[]): string[] {
-  const ids = [...new Set(shown.flatMap((message) => message.imageIds ?? []))];
+/** Distinct image and GIF ids carried by the shown catch-up messages in order, keeping the newest if over the limit. */
+export function catchUpImageIds(shown: readonly Pick<RoomMessage, "imageIds" | "gif">[]): string[] {
+  const ids = [
+    ...new Set(
+      shown.flatMap((message) => [
+        ...(message.imageIds ?? []),
+        ...(message.gif ? [message.gif.id] : []),
+      ]),
+    ),
+  ];
   return ids.length > MAX_CATCH_UP_IMAGES ? ids.slice(-MAX_CATCH_UP_IMAGES) : ids;
 }
 

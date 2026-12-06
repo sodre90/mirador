@@ -4,21 +4,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   detectRoomGif,
+  extractGifFirstFrame,
   extractGifFromHtml,
+  extractWebpFirstFrame,
+  gifBytesForAgent,
   isPrivateOrReservedIp,
   parseGiphyResults,
   parseKlipyResults,
   RoomGifService,
   RoomGifStore,
 } from "../host/room-gifs.ts";
+import { BroughtAgents } from "../host/brought-agents.ts";
+import { ImageStore } from "../host/images.ts";
+import { RoomImageStore } from "../host/room-images.ts";
 import { admittedFromPerson } from "../host/person-admission.ts";
 import { personView } from "../host/person-view.ts";
 import { RoomService } from "../host/rooms.ts";
 import { Store } from "../host/store.ts";
 import { Hub } from "../host/hub.ts";
+import type { Conversation, Launch, Profile } from "../shared/model.ts";
 import { DEFAULT_GIF_SEARCH_SETTING, isRoomGif, roomGifCaption, roomGifCommand } from "../shared/room-gifs.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
-import { framedMessage, roomHistory, type RoomMessage } from "../shared/rooms.ts";
+import { catchUpImageIds, framedMessage, roomHistory, type RoomMessage } from "../shared/rooms.ts";
 import { snapshotMessage } from "./snapshot-message.ts";
 
 /** Minimal valid 2x3 GIF89a image. */
@@ -395,6 +402,250 @@ describe("RoomGifStore and RoomGifService", () => {
     // Deleting the room removes its GIF folder.
     rooms.delete(room.id);
     expect(gifs.existsSync(room.id, saved.id)).toBe(false);
+    store.close();
+  });
+
+  test("extracts static first frame from animated GIF and WebP, and drops oversized payloads for agent prompts", () => {
+    // 2-frame animated GIF with NETSCAPE2.0 application extension and GCE transparency on frame 1.
+    const animatedGif = new Uint8Array([
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // GIF89a
+      0x04, 0x00, 0x05, 0x00, // 4x5
+      0x80, 0x00, 0x00, // GCT flag (2 colors)
+      0x00, 0x00, 0x00, 0xff, 0xff, 0xff, // GCT
+      // NETSCAPE2.0 application extension
+      0x21, 0xff, 0x0b, 0x4e, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2e, 0x30, 0x03, 0x01, 0x00, 0x00, 0x00,
+      // GCE before frame 1: disposal=2 (0x08), transparent flag=1 (0x01), delay=10 (0x0a, 0x00), transparent index=1
+      0x21, 0xf9, 0x04, 0x09, 0x0a, 0x00, 0x01, 0x00,
+      // Frame 1
+      0x2c, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00,
+      0x02, 0x02, 0x44, 0x01, 0x00,
+      // GCE + Frame 2
+      0x21, 0xf9, 0x04, 0x09, 0x0a, 0x00, 0x01, 0x00,
+      0x2c, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00,
+      0x02, 0x05, 0x44, 0x01, 0x02, 0x03, 0x04, 0x00,
+      0x3b,
+    ]);
+
+    const single = sampleGif(4, 5);
+    expect(extractGifFirstFrame(single)).toBe(single);
+
+    const extracted = extractGifFirstFrame(animatedGif)!;
+    expect(extracted).not.toBeNull();
+    expect(extracted.byteLength).toBeLessThan(animatedGif.byteLength);
+    expect(detectRoomGif(extracted)).toEqual({ extension: "gif", width: 4, height: 5 });
+    // Extracted frame is itself single-frame (idempotent) and keeps transparency while zeroing delay/disposal.
+    expect(extractGifFirstFrame(extracted)).toBe(extracted);
+    expect(extracted[19]).toBe(0x21);
+    expect(extracted[20]).toBe(0xf9);
+    expect(extracted[22]).toBe(0x01); // transparent flag kept, disposal bits cleared
+    expect(extracted[23]).toBe(0x00); // delay lo cleared
+    expect(extracted[24]).toBe(0x00); // delay hi cleared
+
+    // Animated WebP (VP8X animation flag + ANMF carrying a VP8L chunk).
+    const vp8lChunk = new Uint8Array([
+      0x56, 0x50, 0x38, 0x4c, // "VP8L"
+      0x0c, 0x00, 0x00, 0x00, // size = 12 (32-byte total static WebP)
+      0x2f, 0x03, 0x40, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 4x6 VP8L signature
+    ]);
+    const anmfPayload = new Uint8Array(16 + vp8lChunk.byteLength);
+    anmfPayload[6] = 3; // width - 1 = 3 -> 4
+    anmfPayload[9] = 5; // height - 1 = 5 -> 6
+    anmfPayload.set(vp8lChunk, 16);
+    const anmfChunk = new Uint8Array(8 + anmfPayload.byteLength);
+    anmfChunk.set([0x41, 0x4e, 0x4d, 0x46], 0); // "ANMF"
+    new DataView(anmfChunk.buffer).setUint32(4, anmfPayload.byteLength, true);
+    anmfChunk.set(anmfPayload, 8);
+    const vp8xChunk = new Uint8Array([
+      0x56, 0x50, 0x38, 0x58, // "VP8X"
+      0x0a, 0x00, 0x00, 0x00,
+      0x02, 0x00, 0x00, 0x00, // animation flag
+      0x03, 0x00, 0x00, // width - 1
+      0x05, 0x00, 0x00, // height - 1
+    ]);
+    const animatedWebp = new Uint8Array(12 + vp8xChunk.byteLength + anmfChunk.byteLength);
+    animatedWebp.set([0x52, 0x49, 0x46, 0x46], 0);
+    new DataView(animatedWebp.buffer).setUint32(4, 4 + vp8xChunk.byteLength + anmfChunk.byteLength, true);
+    animatedWebp.set([0x57, 0x45, 0x42, 0x50], 8);
+    animatedWebp.set(vp8xChunk, 12);
+    animatedWebp.set(anmfChunk, 12 + vp8xChunk.byteLength);
+
+    const staticWebp = extractWebpFirstFrame(animatedWebp)!;
+    expect(staticWebp).not.toBeNull();
+    expect(staticWebp.byteLength).toBeLessThan(animatedWebp.byteLength);
+    expect(detectRoomGif(staticWebp)).toEqual({ extension: "webp", width: 4, height: 6 });
+
+    // Oversized single frame is skipped gracefully instead of throwing.
+    expect(gifBytesForAgent(single, 10)).toBeNull();
+    expect(gifBytesForAgent(animatedGif, animatedGif.byteLength - 1)?.extension).toBe("gif");
+  });
+
+  test("attaches room GIFs to own and brought room agent prompts alongside pasted images", async () => {
+    const dir = tempDir();
+    const store = new Store(join(dir, "state.sqlite"));
+    const hub = new Hub();
+    const gifs = new RoomGifStore(join(dir, "room-gifs"));
+    const roomImages = new RoomImageStore(join(dir, "room-images"));
+    const conversationImages = new ImageStore(join(dir, "images"));
+    const workspaceId = crypto.randomUUID();
+    const profile: Profile = {
+      id: "p1",
+      name: "Builder",
+      harness: "opencode",
+      environment: "",
+      prelaunch: "",
+      model: null,
+      mode: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      pluginsOff: [],
+      createdAt: 1,
+    };
+    store.saveProfile(profile);
+    store.insertWorkspace({ id: workspaceId, name: "App", path: dir, defaultLaunch: { harness: "opencode", profileId: "p1" }, createdAt: 1 });
+
+    const sent: { conversationId: string; text: string; imageIds: string[] }[] = [];
+    const makeConv = (roomId: string | undefined, wsId: string, launch: Launch, title: string): Conversation => ({
+      id: crypto.randomUUID(),
+      workspaceId: wsId,
+      harness: launch.harness,
+      profileId: launch.profileId,
+      title,
+      titleSetByUser: false,
+      acpSessionId: null,
+      askMode: "wait",
+      bypassPermissions: false,
+      status: "idle",
+      statusDetail: null,
+      openInTerminal: null,
+      contextUsage: null,
+      queuedMessages: [],
+      usageLimit: null,
+      jobWaits: [],
+      asyncTasks: [],
+      waitingFor: null,
+      pendingRequest: null,
+      lastWords: null,
+      activity: null,
+      configOptions: [],
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+      ...(roomId ? { roomId } : {}),
+    });
+
+    const rooms = new RoomService(
+      store,
+      hub,
+      {
+        startInRoom(roomId, wsId, launch, title) {
+          return store.insertConversation(makeConv(roomId, wsId, launch, title));
+        },
+        async send(conversationId, text, imageIds) {
+          sent.push({ conversationId, text, imageIds });
+        },
+        deleteWithAllItHolds: () => {},
+        waitingPermissions: () => [],
+        answerPermission: () => {},
+        followRoomPreset: async () => {},
+        followRoomAgentModel: async () => {},
+        takeQueuedRoomPrompts: () => [],
+        startAfreshInRoom: () => {},
+      },
+      { notify: () => {}, roomTaskHeld: () => {} },
+      dir,
+    );
+    rooms.withGifs(gifs);
+    rooms.withImages(roomImages, conversationImages);
+
+    const room = rooms.create("Lounge", workspaceId, [profile.id], DEFAULT_PERMISSION_PRESET, {});
+    // Save a 2-frame animated GIF so we verify frame extraction into conversationImages while keeping the room's animated GIF intact.
+    const animatedGif = new Uint8Array([
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x03, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
+      0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00,
+      0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x03, 0x44, 0x01, 0x02, 0x00,
+      0x3b,
+    ]);
+    const savedGif = await gifs.save(room.id, animatedGif, "Happy cat");
+    expect(catchUpImageIds([{ gif: savedGif }])).toEqual([savedGif.id]);
+
+    rooms.write(room.id, store.ownerId(), "@Builder what is in this GIF?", [profile.id], null, savedGif);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.imageIds).toEqual([savedGif.id]);
+    expect(sent[0]!.text).toContain("[GIF: Happy cat]");
+
+    // Conversation holds extracted static first frame; room GIF store still keeps the full animated GIF.
+    const convGifBytes = new Uint8Array(await conversationImages.file(sent[0]!.conversationId, savedGif.id).arrayBuffer());
+    const roomGifBytes = new Uint8Array(await gifs.file(room.id, savedGif.id).arrayBuffer());
+    expect(roomGifBytes.byteLength).toBe(animatedGif.byteLength);
+    expect(convGifBytes.byteLength).toBeLessThan(animatedGif.byteLength);
+    expect(detectRoomGif(convGifBytes)).toEqual({ extension: "gif", width: 2, height: 3 });
+
+    // Brought agents fall back from /rooms/:roomId/images/:id to /rooms/:roomId/gifs/:id and extract frame 1.
+    const machineId = crypto.randomUUID();
+    const broughtAgentId = crypto.randomUUID();
+    store.insertMachine({ id: machineId, name: "Host", origin: "https://host.example", createdAt: 1 });
+    store.insertBroughtAgentHere({
+      id: crypto.randomUUID(),
+      machineId,
+      roomId: room.id,
+      agentId: broughtAgentId,
+      profileId: profile.id,
+      workspaceId,
+      othersTasks: "any-time",
+      conversationId: null,
+    });
+    const broughtSent: { conversationId: string; imageIds: string[] }[] = [];
+    let finishBrought!: () => void;
+    const broughtDone = new Promise<void>((resolve) => (finishBrought = resolve));
+    const broughtAgents = new BroughtAgents(
+      store,
+      { broadcast() {} },
+      { send: () => true },
+      {
+        createBroughtIntoRoom(wsId, launch, title) {
+          return store.insertConversation(makeConv(undefined, wsId, launch, title));
+        },
+        async send(conversationId, _text, imageIds) {
+          broughtSent.push({ conversationId, imageIds });
+          finishBrought();
+        },
+        async cancel() {},
+        heldTasksChanged() {},
+        dropQueuedBroughtTasks() {},
+        broughtTasksInHand: () => [],
+      },
+      { notify() {} },
+      join(dir, "brought"),
+    );
+    const fetchedPaths: string[] = [];
+    broughtAgents.readsRoomImagesWith(async (_mId, path) => {
+      fetchedPaths.push(path);
+      if (path.includes("/gifs/")) return new Response(animatedGif, { headers: { "Content-Type": "image/gif" } });
+      return new Response("not found", { status: 404 });
+    }, conversationImages);
+
+    broughtAgents.heard(machineId, {
+      type: "room.brought-task",
+      personId: "p1",
+      roomId: room.id,
+      agentId: broughtAgentId,
+      taskId: crypto.randomUUID(),
+      text: "[GIF: Happy cat]",
+      imageIds: [savedGif.id],
+      byName: "Ann",
+      byRole: "owner",
+      fromYou: true,
+    });
+    await broughtDone;
+    expect(fetchedPaths).toEqual([`/rooms/${room.id}/images/${savedGif.id}`, `/rooms/${room.id}/gifs/${savedGif.id}`]);
+    expect(broughtSent).toHaveLength(1);
+    expect(broughtSent[0]!.imageIds).toHaveLength(1);
+    const broughtGifBytes = new Uint8Array(await conversationImages.file(broughtSent[0]!.conversationId, broughtSent[0]!.imageIds[0]!).arrayBuffer());
+    expect(broughtGifBytes.byteLength).toBeLessThan(animatedGif.byteLength);
+    expect(detectRoomGif(broughtGifBytes)).toEqual({ extension: "gif", width: 2, height: 3 });
+
     store.close();
   });
 });

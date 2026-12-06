@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
@@ -153,7 +153,7 @@ import { RoomWorkspaceCalls, type WorkspaceCallSent, type WorkspaceCallUnderWay 
 import { inRoomsSandbox } from "./room-workspace/sandbox-place.ts";
 import { onThisComputer, type WorkspacePlace } from "./room-workspace/workspace-place.ts";
 import { isRoomGif, type RoomGif } from "../shared/room-gifs.ts";
-import { cleanGifTitle, type RoomGifStore } from "./room-gifs.ts";
+import { cleanGifTitle, gifBytesForAgent, type RoomGifStore } from "./room-gifs.ts";
 import { MAX_REACTIONS_PER_MESSAGE_EMOJIS, normalizeReactionEmoji } from "../shared/emojis.ts";
 import type { ImageStore } from "./images.ts";
 import type { RoomEmojiStore } from "./room-emojis.ts";
@@ -401,9 +401,12 @@ export class RoomService implements RoomRules, TurnListener {
   private readonly broughtAsksUnder = new Map<string, Pick<RoomBroughtTask, "roomId" | "agentId" | "letThrough" | "sentAt">>();
   private sandboxes = NO_SANDBOX_CONTROL;
   private withdrawQuestions: (conversationId: string) => void = () => {};
-  private roomGifs: Pick<RoomGifStore, "existsSync" | "deleteRoom"> = { existsSync: () => false, deleteRoom: () => {} };
+  private roomGifs: Pick<RoomGifStore, "existsSync" | "path" | "deleteRoom"> = { existsSync: () => false, path: () => null, deleteRoom: () => {} };
   private roomImages: Pick<RoomImageStore, "existsSync" | "path" | "delete" | "deleteRoom"> = { existsSync: () => false, path: () => null, delete: () => {}, deleteRoom: () => {} };
-  private conversationImages: Pick<ImageStore, "copyFrom"> = { copyFrom: (_conversationId, imageId) => imageId };
+  private conversationImages: Pick<ImageStore, "copyFrom" | "writeWithId"> = {
+    copyFrom: (_conversationId, imageId) => imageId,
+    writeWithId: (_conversationId, imageId) => imageId,
+  };
   private roomEmojis: Pick<RoomEmojiStore, "deleteRoom"> = { deleteRoom: () => {} };
   private readonly workspaceCalls: RoomWorkspaceCalls;
   /** In-memory live progress of brought agents currently working on a task, keyed by `${roomId}\n${agentId}`. */
@@ -457,11 +460,11 @@ export class RoomService implements RoomRules, TurnListener {
     this.sandboxes = sandboxes;
   }
 
-  withGifs(gifs: Pick<RoomGifStore, "existsSync" | "deleteRoom">) {
+  withGifs(gifs: Pick<RoomGifStore, "existsSync" | "path" | "deleteRoom">) {
     this.roomGifs = gifs;
   }
 
-  withImages(images: Pick<RoomImageStore, "existsSync" | "path" | "delete" | "deleteRoom">, conversationImages: Pick<ImageStore, "copyFrom">) {
+  withImages(images: Pick<RoomImageStore, "existsSync" | "path" | "delete" | "deleteRoom">, conversationImages: Pick<ImageStore, "copyFrom" | "writeWithId">) {
     this.roomImages = images;
     this.conversationImages = conversationImages;
   }
@@ -2777,11 +2780,21 @@ export class RoomService implements RoomRules, TurnListener {
     const copied: string[] = [];
     for (const imageId of imageIds) {
       const sourcePath = this.roomImages.path(roomId, imageId);
-      if (!sourcePath) continue;
+      if (sourcePath) {
+        try {
+          copied.push(this.conversationImages.copyFrom(conversationId, imageId, sourcePath));
+        } catch {
+          // Leave out a missing or unreadable file rather than failing the whole prompt.
+        }
+        continue;
+      }
+      const gifPath = this.roomGifs.path(roomId, imageId);
+      if (!gifPath) continue;
       try {
-        copied.push(this.conversationImages.copyFrom(conversationId, imageId, sourcePath));
+        const prepared = gifBytesForAgent(new Uint8Array(readFileSync(gifPath)));
+        if (prepared) copied.push(this.conversationImages.writeWithId(conversationId, imageId, prepared.bytes));
       } catch {
-        // Leave out a missing or unreadable file rather than failing the whole prompt.
+        // Leave out an unreadable or oversized GIF rather than failing the whole prompt.
       }
     }
     return copied;
