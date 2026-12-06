@@ -894,6 +894,44 @@ describe("a person other than the owner", () => {
     expect(sentToMia.every(({ conversationId }) => conversationId === standIn)).toBe(true);
     expect(sentToMia.some(({ event }) => ofSessionState(event))).toBe(false);
 
+    const secretTool = {
+      toolCallId: "scrubbed-raw-call",
+      title: "Inspect {{folder}}/README.md",
+      kind: "execute",
+      rawInput: { command: "echo room-only {{folder}}/README.md" },
+      rawOutput: { output: "secret room-only and Bearer eyJhbGciOi.abc in {{folder}}/README.md", metadata: { exit: 0 } },
+      locations: [{ path: "{{folder}}/README.md", line: 1 }],
+      _meta: { claudeCode: { toolName: "Bash", toolResponse: { stdout: "room-only" } } },
+    };
+    miaMark = miaPage.mark;
+    await ownerWritesIn(roomA, `@Builder RUN TOOLS ${JSON.stringify([secretTool])}`, [profile.id]);
+    await miaPage.waitFor(isType("conversation.event", ({ conversationId, event }) => conversationId === standIn && event.event.type === "turn-end"), miaMark);
+    const scrubbedCall = miaPage.received
+      .slice(miaMark)
+      .filter(isType("conversation.event"))
+      .find(({ event }) => event.event.type === "acp" && event.event.update.sessionUpdate === "tool_call" && event.event.update.toolCallId === "scrubbed-raw-call");
+    expect(scrubbedCall?.event.event).toEqual({
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "scrubbed-raw-call",
+        title: "Inspect README.md",
+        kind: "execute",
+        status: "in_progress",
+        rawInput: { command: "echo ••• README.md" },
+        locations: [{ path: "README.md", line: 1 }],
+        _meta: { claudeCode: { toolName: "Bash" } },
+      },
+    });
+    miaMark = miaPage.mark;
+    miaPage.send({ type: "tool-raw-output.get", requestId: "raw-scrubbed", conversationId: standIn, toolCallId: "scrubbed-raw-call" });
+    const miasRaw = await miaPage.waitFor(isType("tool-raw-output.got", ({ requestId }) => requestId === "raw-scrubbed"), miaMark);
+    expect(miasRaw.rawOutput).toEqual({ output: "secret ••• and Bearer ••• in README.md", metadata: { exit: 0 } });
+    const ownersRawMark = owner.mark;
+    owner.send({ type: "tool-raw-output.get", requestId: "owner-raw", conversationId: agentConversationId, toolCallId: "scrubbed-raw-call" });
+    const ownersRaw = await owner.waitFor(isType("tool-raw-output.got", ({ requestId }) => requestId === "owner-raw"), ownersRawMark);
+    expect(ownersRaw.rawOutput).toEqual({ output: expect.stringMatching(/^secret room-only and Bearer eyJhbGciOi\.abc in .*[\\/]project[\\/]README\.md$/), metadata: { exit: 0 } });
+
     gusMark = gusPage.mark;
     owner.send({ type: "room.set-person-role", roomId: roomA.id, personId: gus.id, role: "approver" });
     await gusPage.waitFor(isType("conversation.upserted", ({ conversation }) => conversation.id === standIn), gusMark);

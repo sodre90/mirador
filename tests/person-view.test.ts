@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { eventSeen, personView } from "../host/person-view.ts";
+import { conversationStandIn, eventSeen, personView } from "../host/person-view.ts";
 import { socketData } from "../host/hub.ts";
+import { type Scrubbing } from "../host/shared-view.ts";
 import { Store } from "../host/store.ts";
 import { englishProblem, type HostProblem } from "../shared/host-problems.ts";
-import type { Conversation, ConversationEvent } from "../shared/model.ts";
+import { rawOutputOnHost } from "../shared/low-data.ts";
+import type { Conversation, ConversationEvent, StoredEvent } from "../shared/model.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
+import { COALESCED_KEY } from "../shared/timeline.ts";
 
 type ConversationError = Extract<ConversationEvent, { type: "error" }>;
 
@@ -231,5 +234,292 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
       type: "room.upserted",
       room: { agents: [{ profileId: "p1", background: { messageId: "m1", count: 2, since: 1234 } }] },
     });
+  });
+
+  test("scrubs secrets, host folders and non-layout _meta from tool calls, permissions, approvals, streams and raw output", () => {
+    const HOME = "/Users/owner";
+    const WORKSPACE = "/Users/owner/prj/shop";
+    const PROFILE_SECRET = "hunter2-owners-proxy-pass";
+    const scrubbing: Scrubbing = {
+      secrets: [PROFILE_SECRET],
+      places: [
+        { path: HOME, shownAs: "~" },
+        { path: WORKSPACE, shownAs: "" },
+      ],
+    };
+
+    const toolCall: ConversationEvent = {
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "toolu_01ABCdefGHIjklMNOpqrSTUvwx",
+        title: `curl -H "Authorization: Bearer eyJhbGciOi.abc" ${WORKSPACE}/api`,
+        kind: "execute",
+        status: "completed",
+        rawInput: { command: `cat ${HOME}/.netrc`, code: `PASS=${PROFILE_SECRET}` },
+        rawOutput: rawOutputOnHost(0),
+        content: [
+          { type: "content", content: { type: "text", text: `wrote ${WORKSPACE}/src/app.ts with API_KEY=sk-live-123` } },
+          { type: "diff", path: `${WORKSPACE}/src/app.ts`, oldText: `token=${PROFILE_SECRET}`, newText: "mode=safe" },
+        ],
+        locations: [{ path: `${WORKSPACE}/src/app.ts`, line: 12 }],
+        _meta: {
+          claudeCode: { toolName: "Bash", toolResponse: { stdout: `secret ${PROFILE_SECRET}` } },
+          terminal_output: { data: `Authorization: Bearer eyJhbGciOi.abc in ${WORKSPACE}/run.sh\n` },
+          terminal_exit: { exit_code: 0 },
+          privateNote: "should-not-pass",
+        },
+      },
+    };
+
+    expect(eventSeen({ seq: 1, at: 1, event: toolCall }, scrubbing)?.event).toEqual({
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "toolu_01ABCdefGHIjklMNOpqrSTUvwx",
+        title: 'curl -H "Authorization: Bearer •••" api',
+        kind: "execute",
+        status: "completed",
+        rawInput: { command: "cat ~/.netrc", code: "PASS=•••" },
+        rawOutput: rawOutputOnHost(0),
+        content: [
+          { type: "content", content: { type: "text", text: "wrote src/app.ts with API_KEY=•••" } },
+          { type: "diff", path: "src/app.ts", oldText: "token=•••", newText: "mode=safe" },
+        ],
+        locations: [{ path: "src/app.ts", line: 12 }],
+        _meta: {
+          claudeCode: { toolName: "Bash" },
+          terminal_output: { data: "Authorization: Bearer ••• in run.sh\n" },
+          terminal_exit: { exit_code: 0 },
+        },
+      },
+    });
+
+    const inlineRaw: ConversationEvent = {
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "t-raw",
+        status: "completed",
+        rawOutput: { output: `leaked ${PROFILE_SECRET} in ${HOME}/.env`, _meta: { hidden: true } },
+      },
+    };
+    expect(eventSeen({ seq: 2, at: 2, event: inlineRaw }, scrubbing)?.event).toEqual({
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "t-raw",
+        status: "completed",
+        rawOutput: { output: "leaked ••• in ~/.env" },
+      },
+    });
+
+    const perm: ConversationEvent = {
+      type: "permission",
+      permissionId: "perm-0123456789abcdef01234567",
+      toolCall: {
+        toolCallId: "toolu_01ABCdefGHIjklMNOpqrSTUvwx",
+        title: `Edit ${WORKSPACE}/.env`,
+        rawInput: { command: `export API_KEY=sk-live-123` },
+        locations: [{ path: `${WORKSPACE}/.env` }],
+        _meta: { claudeCode: { toolName: "Edit", toolResponse: { secret: PROFILE_SECRET } } },
+      },
+      options: [{ optionId: "allow-once-0123456789abcdef", name: `Allow in ${WORKSPACE}`, kind: "allow_once" }],
+      edits: [
+        {
+          path: `${WORKSPACE}/.env`,
+          change: "modified",
+          added: 1,
+          removed: 0,
+          hunks: [{ header: "@@ -1 +1 @@", newStart: 1, rows: [{ kind: "added", oldLine: null, newLine: 1, text: `SECRET=${PROFILE_SECRET}` }] }],
+          hiddenBecause: null,
+          located: true,
+          lineCount: 1,
+        },
+      ],
+    };
+    expect(eventSeen({ seq: 3, at: 3, event: perm }, scrubbing)?.event).toEqual({
+      type: "permission",
+      permissionId: "perm-0123456789abcdef01234567",
+      toolCall: {
+        toolCallId: "toolu_01ABCdefGHIjklMNOpqrSTUvwx",
+        title: "Edit .env",
+        rawInput: { command: "export API_KEY=•••" },
+        locations: [{ path: ".env" }],
+        _meta: { claudeCode: { toolName: "Edit" } },
+      },
+      options: [{ optionId: "allow-once-0123456789abcdef", name: "Allow in .", kind: "allow_once" }],
+      edits: [
+        {
+          path: ".env",
+          change: "modified",
+          added: 1,
+          removed: 0,
+          hunks: [{ header: "@@ -1 +1 @@", newStart: 1, rows: [{ kind: "added", oldLine: null, newLine: 1, text: "SECRET=•••" }] }],
+          hiddenBecause: null,
+          located: true,
+          lineCount: 1,
+        },
+      ],
+    });
+
+    const store = new Store(":memory:");
+    store.saveProfile({
+      id: "p1",
+      name: "Builder",
+      harness: "opencode",
+      environment: `PROXY_PASS=${PROFILE_SECRET}`,
+      prelaunch: "",
+      model: null,
+      mode: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      pluginsOff: [],
+      createdAt: 1,
+    });
+    store.insertWorkspace({ id: "w1", name: "shop", path: WORKSPACE, defaultLaunch: { harness: "opencode", profileId: "p1" }, createdAt: 1 });
+    store.insertPerson({ id: "approver", name: "Pat", color: null });
+    const room = {
+      id: "r1",
+      name: "Workshop",
+      workspaceId: "w1",
+      agents: [{ profileId: "p1", conversationId: "c1", answering: null, model: null, effort: null, variables: {}, wholeHostEnvironment: false }],
+      permissions: DEFAULT_PERMISSION_PRESET,
+      people: [{ personId: "approver", role: "approver" as const }],
+      peoplesTasksWait: false,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: false,
+      broughtAgentsFollowPermissions: false,
+      sandbox: NO_SANDBOX,
+      plugins: [],
+      createdAt: 1,
+    };
+    store.insertRoom(room);
+    const conversation: Conversation = {
+      id: "c1",
+      workspaceId: "w1",
+      harness: "opencode",
+      profileId: "p1",
+      title: "Workshop: Builder",
+      titleSetByUser: false,
+      acpSessionId: "s1",
+      askMode: "wait",
+      bypassPermissions: false,
+      status: "running",
+      statusDetail: null,
+      openInTerminal: null,
+      contextUsage: null,
+      queuedMessages: [],
+      usageLimit: null,
+      jobWaits: [],
+      asyncTasks: [],
+      waitingFor: null,
+      pendingRequest: null,
+      lastWords: null,
+      activity: { kind: "tool", title: `curl -H "Authorization: Bearer secret123" ${WORKSPACE}/x`, toolCalls: 1 },
+      configOptions: [],
+      position: 0,
+      roomId: "r1",
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    store.insertConversation(conversation);
+    store.setRoomAgentConversation("r1", "p1", "c1");
+    store.setRoomPersonRole("r1", "approver", "approver");
+
+    const view = personView(store, undefined, undefined, undefined, () => scrubbing);
+    const approverSocket = socketData("page", { deviceId: "d1", personId: "approver", isOwner: false });
+    const standIn = conversationStandIn("r1", "p1", "c1");
+
+    const [upserted] = view({ type: "conversation.upserted", conversation }, approverSocket);
+    expect(upserted).toMatchObject({ type: "conversation.upserted", conversation: { id: standIn, activity: { title: 'curl -H "Authorization: Bearer •••" x' } } });
+
+    const [approvalsMsg] = view(
+      {
+        type: "room.approvals",
+        roomId: "r1",
+        approvals: [
+          {
+            roomId: "r1",
+            conversationId: "c1",
+            profileId: "p1",
+            file: `${WORKSPACE}/.env`,
+            outsideWorkspace: false,
+            at: 1,
+            threadId: null,
+            task: null,
+            approvers: ["approver"],
+            request: {
+              kind: "permission",
+              permissionId: "perm-1",
+              title: `Run in ${WORKSPACE}`,
+              toolKind: "execute",
+              command: `curl -H "Authorization: Bearer eyJhbGciOi.abc" ${HOME}/a`,
+              description: `Uses ${PROFILE_SECRET}`,
+              options: [{ optionId: "allow", name: `Allow ${WORKSPACE}`, kind: "allow_once" }],
+            },
+          },
+        ],
+        tasks: [],
+        workspace: [],
+      },
+      approverSocket,
+    );
+    expect(approvalsMsg).toMatchObject({
+      type: "room.approvals",
+      approvals: [
+        {
+          conversationId: standIn,
+          file: ".env",
+          request: {
+            permissionId: "perm-1",
+            title: "Run in .",
+            command: 'curl -H "Authorization: Bearer •••" ~/a',
+            description: "Uses •••",
+            options: [{ optionId: "allow", name: "Allow .", kind: "allow_once" }],
+          },
+        },
+      ],
+    });
+
+    const chunk = (seq: number, text: string): StoredEvent => ({ seq, at: seq, event: { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });
+    const hiddenUsage: StoredEvent = { seq: 2, at: 2, event: { type: "acp", update: { sessionUpdate: "usage_update", size: 100, used: 10 } } };
+    const midStep: StoredEvent = { seq: 4, at: 4, event: { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "t-mid", title: `Read ${WORKSPACE}/a.ts`, status: "completed" } } };
+    const [hist] = view(
+      {
+        type: "conversation.history",
+        conversationId: "c1",
+        events: [chunk(1, "pass hunter2-own"), hiddenUsage, chunk(3, "ers-proxy-pass\n"), midStep, chunk(5, "set API_K")],
+        canvas: [],
+        hasEarlier: false,
+      },
+      approverSocket,
+    );
+    expect(hist).toMatchObject({
+      type: "conversation.history",
+      conversationId: standIn,
+      events: [
+        { event: { type: "acp", update: { content: { text: "pass •••\n" }, _meta: { [COALESCED_KEY]: { chunks: 2, firstSeq: 1, firstAt: 1 } } } } },
+        { event: { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "t-mid", title: "Read a.ts", status: "completed" } } },
+      ],
+    });
+
+    const streamed = [
+      ...view({ type: "conversation.event", conversationId: "c1", event: chunk(6, "EY=sk-live-123 done\n") }, approverSocket),
+      ...view({ type: "conversation.event", conversationId: "c1", event: { seq: 7, at: 7, event: { type: "turn-end", stopReason: "end_turn" } } }, approverSocket),
+    ];
+    expect(streamed).toEqual([
+      { type: "conversation.event", conversationId: standIn, event: chunk(5, "set API_KEY=••• done\n") },
+      { type: "conversation.event", conversationId: standIn, event: { seq: 7, at: 7, event: { type: "turn-end", stopReason: "end_turn" } } },
+    ]);
+
+    const [rawMsg] = view(
+      { type: "tool-raw-output.got", requestId: "r-raw", rawOutput: { stdout: "Authorization: Bearer secret123", _meta: { x: 1 } } },
+      approverSocket,
+    );
+    expect(rawMsg).toEqual({ type: "tool-raw-output.got", requestId: "r-raw", rawOutput: { stdout: "Authorization: Bearer •••" } });
   });
 });

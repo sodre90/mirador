@@ -144,7 +144,6 @@ export const SENT_BY_BROWSER_READERS: ReadonlySet<string> = new Set([
   "conversation.subscribe",
   "conversation.unsubscribe",
   "conversation.load-earlier",
-  "tool-raw-output.get",
   "room.shared-page.load",
   "room.started-from.load",
 ] satisfies PersonMessageType[]);

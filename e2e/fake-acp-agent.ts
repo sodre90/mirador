@@ -491,6 +491,8 @@ async function answerAsked(client: acp.AgentContext, sessionId: string, asked: s
   if (canvasMany !== null) return sayCanvasMany(client, sessionId, JSON.parse(canvasMany));
   const canvasCall = after("CANVAS ");
   if (canvasCall !== null) return sayCanvasAnswer(client, sessionId, canvasCall);
+  const run = after("RUN TOOLS ");
+  if (run !== null) return runTools(client, sessionId, JSON.parse(run));
   const steps = after("ASK ");
   if (steps !== null) return askOneByOne(client, sessionId, JSON.parse(steps));
   const pingPong = after("PINGPONG ");
@@ -568,12 +570,32 @@ async function sayCanvasMany(client: acp.AgentContext, sessionId: string, calls:
 }
 
 /** Each tool call runs and ends as `status` says, completed unless told; one with a `toolCallId` is reported by it. */
-async function runTools(client: acp.AgentContext, sessionId: string, tools: { title: string; kind: acp.ToolKind; rawInput: unknown; toolCallId?: string; status?: "completed" | "failed" }[]) {
+async function runTools(
+  client: acp.AgentContext,
+  sessionId: string,
+  tools: { title: string; kind: acp.ToolKind; rawInput: unknown; rawOutput?: unknown; locations?: { path: string; line?: number }[]; _meta?: Record<string, unknown>; toolCallId?: string; status?: "completed" | "failed" }[],
+) {
+  const folder = sessionFolders.get(sessionId) ?? "";
+  const expand = (value: unknown): unknown => {
+    if (typeof value === "string") return value.replaceAll("{{folder}}", folder).replace(/\{\{env:([A-Z0-9_]+)\}\}/g, (_, name: string) => process.env[name] ?? "");
+    if (Array.isArray(value)) return value.map(expand);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expand(v)]));
+    return value;
+  };
   const notify = (update: acp.SessionUpdate) => client.notify(acp.methods.client.session.update, { sessionId, update });
-  for (const { title, kind, rawInput, ...given } of tools) {
+  for (const { title, kind, rawInput, rawOutput, locations, _meta, ...given } of tools) {
     const toolCallId = given.toolCallId ?? `tool-${++nextToolCall}`;
-    await notify({ sessionUpdate: "tool_call", toolCallId, title, kind, status: "in_progress", rawInput });
-    await notify({ sessionUpdate: "tool_call_update", toolCallId, status: given.status ?? "completed" });
+    await notify({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      title: expand(title) as string,
+      kind,
+      status: "in_progress",
+      rawInput: expand(rawInput),
+      ...(locations && { locations: expand(locations) as { path: string; line?: number }[] }),
+      ...(_meta && { _meta: expand(_meta) as Record<string, unknown> }),
+    });
+    await notify({ sessionUpdate: "tool_call_update", toolCallId, status: given.status ?? "completed", ...(rawOutput !== undefined && { rawOutput: expand(rawOutput) }) });
   }
   return { stopReason: "end_turn" as const };
 }

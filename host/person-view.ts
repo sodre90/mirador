@@ -12,7 +12,7 @@ import { DEFAULT_GIF_SEARCH_SETTING } from "../shared/room-gifs.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "../shared/people.ts";
 import { DEFAULT_SHARE_LASTING, linkReaderRoomIdOf, sharedConversationStandIn, type ConversationShare } from "../shared/shares.ts";
 import type { ShownToPerson, SocketData } from "./hub.ts";
-import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedEventsSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
+import { canvasItemWithAssetsAt, roomEventsSeen, scrubbed, scrubbedRawOutput, scrubbedRoomEvent, sharedCanvasItemSeen, sharedEventsSeen, SharedStream, type Scrubbing } from "./shared-view.ts";
 import type { Store } from "./store.ts";
 
 const HIDDEN = null;
@@ -104,12 +104,20 @@ const roomSeenBy = ({ id, name, agents, permissions, people, peoplesTasksWait, m
 /** A page or question of a room's agent as people in the room see it: its conversation's stand-in in place of its conversation. */
 const canvasItemSeen = (item: CanvasItem, roomId: string, profileId: string): CanvasItem => ({ ...item, conversationId: conversationStandIn(roomId, profileId, item.conversationId) });
 
-/** A request a room's agent waits on, as an approver of the room sees it: its conversation's stand-in in place of its conversation. */
-const approvalSeen = (approval: RoomApproval): RoomApproval => ({
+/** A request a room's agent waits on, as an approver of the room sees it: its conversation's stand-in and its details scrubbed. */
+const approvalSeen = (approval: RoomApproval, scrubbing: Scrubbing): RoomApproval => ({
   ...approval,
   conversationId: approval.conversationId.startsWith(`${approval.roomId}/`)
     ? approval.conversationId
     : conversationStandIn(approval.roomId, approval.profileId, approval.conversationId),
+  file: approval.file === null ? null : scrubbed(approval.file, scrubbing),
+  request: {
+    ...approval.request,
+    title: scrubbed(approval.request.title, scrubbing),
+    command: approval.request.command === null ? null : scrubbed(approval.request.command, scrubbing),
+    description: approval.request.description === null ? null : scrubbed(approval.request.description, scrubbing),
+    options: approval.request.options.map((option) => ({ ...option, name: scrubbed(option.name, scrubbing) })),
+  },
 });
 
 /**
@@ -241,16 +249,23 @@ const EVENT_VIEWS: { [K in ConversationEvent["type"]]: EventView<K> } = {
 };
 
 /**
- * An event of a room agent's conversation as a person who reads its work sees it: only explicitly allow-listed agent
- * work events and fields, excluding the owner's ! commands, checkpoints, session state, and host-specific notices.
+ * An event of a room agent's conversation filtered to the allow-list, before scrubbing secrets and folders.
+ * Shared with `shared-view.ts` so shares and room views scrub each event once with their own rules.
  */
-export function eventSeen(stored: StoredEvent): StoredEvent | null {
+export function allowedEvent(stored: StoredEvent): StoredEvent | null {
   const view = EVENT_VIEWS[stored.event.type] as EventView<ConversationEvent["type"]> | undefined;
   const seen = view ? view(stored.event) : null;
   return seen === null ? null : { seq: stored.seq, at: stored.at, event: seen };
 }
 
-const eventsSeen = (events: StoredEvent[]) => events.flatMap((event) => eventSeen(event) ?? []);
+/**
+ * An event of a room agent's conversation as a person who reads its work sees it: only explicitly allow-listed agent
+ * work events and fields, scrubbed of secrets, host folders and non-layout agent notes.
+ */
+export function eventSeen(stored: StoredEvent, scrubbing: Scrubbing = NOTHING_KNOWN_TO_SCRUB()): StoredEvent | null {
+  const seen = allowedEvent(stored);
+  return seen === null ? null : { ...seen, event: scrubbedRoomEvent(seen.event, scrubbing) };
+}
 
 /** A room's agent as people in the room see it: its name and the agent it runs on, none of its settings. */
 const agentSeen = ({ id, name, harness }: Profile): ShownProfile => ({
@@ -451,11 +466,17 @@ export function personView(
 
   const scrubbingKept = new Map<string, () => Scrubbing>();
 
-  /** What a shared conversation is scrubbed of, worked out again once it was kept a while, for all its readers. */
+  /** What a conversation is scrubbed of, worked out again once it was kept a while, for all non-owners reading it. */
   const scrubbingOf = (conversation: Conversation) => {
     const kept = scrubbingKept.get(conversation.id) ?? keptFor(SCRUBBING_KEPT_MS, () => shareScrubbing(store.findConversation(conversation.id) ?? conversation));
     scrubbingKept.set(conversation.id, kept);
     return kept;
+  };
+
+  /** Lazy scrubbing lookup by conversation id, falling back to pattern-only masking when the conversation is gone or brought. */
+  const scrubbingFor = (conversationId: string): (() => Scrubbing) => {
+    const conversation = store.findConversation(conversationId);
+    return conversation ? scrubbingOf(conversation) : NOTHING_KNOWN_TO_SCRUB;
   };
 
   /** The share through which the person reads the conversation, while they may; null for any other. */
@@ -466,13 +487,27 @@ export function personView(
     return conversation ? { share: room.shares, standIn: sharedConversationStandIn(room.id), roomId: room.id, scrubbing: scrubbingOf(conversation) } : null;
   };
 
-  /** A conversation as a person who reads its work sees it; through a share, by its title too, scrubbed. */
-  const conversationSeenIn = (room: Room, conversation: Conversation, standIn: string): Conversation =>
-    room.shares ? sharedConversationSeen(conversation, standIn, room.id, room.shares, scrubbingOf(conversation)()) : conversationSeen(conversation, standIn);
+  /** A conversation as a person who reads its work sees it: with its activity scrubbed, and through a share its title too. */
+  const roomConversationSeen = (conversation: Conversation, standIn: string, scrubbing: Scrubbing): Conversation => {
+    const seen = conversationSeen(conversation, standIn);
+    return { ...seen, activity: seen.activity ? { ...seen.activity, title: scrubbed(seen.activity.title, scrubbing) } : null };
+  };
+
+  const conversationSeenIn = (room: Room, conversation: Conversation, standIn: string): Conversation => {
+    const scrubbing = scrubbingOf(conversation)();
+    return room.shares ? sharedConversationSeen(conversation, standIn, room.id, room.shares, scrubbing) : roomConversationSeen(conversation, standIn, scrubbing);
+  };
 
   /** The reader's live view of a shared conversation, begun afresh with its history, or going on from `before` at the share's visibility now. */
   const streamFor = (conversationId: string, socket: SocketData, read: NonNullable<ReturnType<typeof shareRead>>, before?: SharedStream) => {
     const stream = before ? before.seenAt(read.share.visibility) : new SharedStream(read.share.visibility, read.scrubbing);
+    socket.sharedStreams.set(conversationId, stream);
+    return stream;
+  };
+
+  /** A collaborator or approver's live scrubbed view of a room agent's conversation. */
+  const roomStreamFor = (conversationId: string, socket: SocketData, scrubbing: () => Scrubbing) => {
+    const stream = new SharedStream("room", scrubbing);
     socket.sharedStreams.set(conversationId, stream);
     return stream;
   };
@@ -593,7 +628,7 @@ export function personView(
       workspaceGroups: [],
       conversations: conversationsNews.flatMap((message) => (message.type === "conversation.upserted" ? [message.conversation] : [])),
       rooms: rooms.map((room) => roomSeenByPerson(room, socket.personId)),
-      roomApprovals: roomApprovals.filter(waitsFor(socket)).map(approvalSeen),
+      roomApprovals: roomApprovals.filter(waitsFor(socket)).map((approval) => approvalSeen(approval, scrubbingFor(approval.conversationId)())),
       roomTasksWaiting: roomTasksWaiting.filter(waitsFor(socket)),
       roomWorkspaceWaiting: roomWorkspaceWaiting.filter(waitsFor(socket)),
       sandboxSetups: [],
@@ -708,7 +743,14 @@ export function personView(
       const shown = read ? { standIn: read.standIn, roomId: read.roomId } : watched(conversation.id, socket);
       if (shown === null) return [];
       socket.agentConversationsShown.set(conversation.id, shown);
-      return [{ type: "conversation.upserted", conversation: read ? sharedConversationSeen(conversation, read.standIn, read.roomId, read.share, read.scrubbing()) : conversationSeen(conversation, shown.standIn) }];
+      return [
+        {
+          type: "conversation.upserted",
+          conversation: read
+            ? sharedConversationSeen(conversation, read.standIn, read.roomId, read.share, read.scrubbing())
+            : roomConversationSeen(conversation, shown.standIn, scrubbingOf(conversation)()),
+        },
+      ];
     },
     "conversation.deleted": ({ conversationId }, socket) => {
       const shown = socket.agentConversationsShown.get(conversationId);
@@ -746,7 +788,13 @@ export function personView(
     "room.alert": (message, socket) => shownIf(message.personId === socket.personId && isIn(socket, message.roomId), message),
     /** Everyone in the room hears of it, so that a person no longer an approver drops what waited for them. */
     "room.approvals": ({ roomId, approvals, tasks, workspace }, socket) =>
-      shownIf(isIn(socket, roomId), { type: "room.approvals", roomId, approvals: approvals.filter(waitsFor(socket)).map(approvalSeen), tasks: tasks.filter(waitsFor(socket)), workspace: workspace.filter(waitsFor(socket)) }),
+      shownIf(isIn(socket, roomId), {
+        type: "room.approvals",
+        roomId,
+        approvals: approvals.filter(waitsFor(socket)).map((approval) => approvalSeen(approval, scrubbingFor(approval.conversationId)())),
+        tasks: tasks.filter(waitsFor(socket)),
+        workspace: workspace.filter(waitsFor(socket)),
+      }),
     "room.workspace-call-shown": (message, socket) => shownIf(readsAgentsWorkIn(socket, message.call.roomId), message),
     "room.brought-step-shown": (message, socket) => shownIf(readsAgentsWorkIn(socket, message.step.roomId), message),
     "room.brought-activity-shown": (message, socket) => shownIf(isIn(socket, message.roomId), message),
@@ -788,8 +836,9 @@ export function personView(
       }
       const standIn = watchedStandIn(message.conversationId, socket);
       if (standIn === null) return [];
+      const events = roomStreamFor(message.conversationId, socket, scrubbingFor(message.conversationId)).history(message.events);
       const canvas = message.canvas.filter(shownOnRoomCanvas).map((item) => ({ ...canvasItemWithAssetsAt(item, ownersCanvasOrigins, socket.canvasAssetsOrigin), conversationId: standIn }));
-      return [{ ...message, conversationId: standIn, events: eventsSeen(message.events), canvas }];
+      return [{ ...message, conversationId: standIn, events, canvas }];
     },
     "conversation.earlier": (message, socket) => {
       const read = shareRead(message.conversationId, socket);
@@ -798,12 +847,12 @@ export function personView(
         return [{ ...message, conversationId: read.standIn, events }];
       }
       const standIn = watchedStandIn(message.conversationId, socket);
-      return standIn === null ? [] : [{ ...message, conversationId: standIn, events: eventsSeen(message.events) }];
+      return standIn === null ? [] : [{ ...message, conversationId: standIn, events: roomEventsSeen(message.events, scrubbingFor(message.conversationId)()) }];
     },
     "tool-output.got": HIDDEN,
     "conversation.found": HIDDEN,
-    /** Only ever the answer to the page that asked, which the host let ask only of a conversation it reads. */
-    "tool-raw-output.got": (message) => [message],
+    /** Only ever the answer to the page that asked, which the host let ask only of a conversation it reads, scrubbed of known secrets and host folders; masked again here as a backstop. */
+    "tool-raw-output.got": (message) => [{ ...message, rawOutput: scrubbedRawOutput(message.rawOutput, NOTHING_KNOWN_TO_SCRUB()) }],
     /** Only ever the answer to the page that asked, which the host built, frozen and scrubbed, for a person who read the share. */
     "room.started-from": (message) => [message],
     "room.started-from.earlier": (message) => [message],
@@ -818,8 +867,10 @@ export function personView(
         return stream.next(event).map((seen): ServerMessage => ({ type: "conversation.event", conversationId: read.standIn, event: seen }));
       }
       const standIn = watchedStandIn(conversationId, socket);
-      const seen = standIn === null ? null : eventSeen(event);
-      return standIn === null || seen === null ? [] : [{ type: "conversation.event", conversationId: standIn, event: seen }];
+      if (standIn === null) return [];
+      const kept = socket.sharedStreams.get(conversationId);
+      const stream = kept?.visibility === "room" ? kept : roomStreamFor(conversationId, socket, scrubbingFor(conversationId));
+      return stream.next(event).map((seen): ServerMessage => ({ type: "conversation.event", conversationId: standIn, event: seen }));
     },
     "conversation.revert-previewed": HIDDEN,
     "conversation.reverted": HIDDEN,

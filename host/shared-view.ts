@@ -1,11 +1,12 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { AskItem, CanvasItem, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import { replaceAssetsOrigins } from "../shared/brought-canvas.ts";
+import { isRawOutputOnHost } from "../shared/low-data.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import { nameSaysSomething, type ShareVisibility } from "../shared/shares.ts";
 import { conversationAsText } from "../shared/side-chats.ts";
 import { ANTIGRAVITY_SUBAGENT_META_KEY, COALESCED_KEY, ofOneMessage, withChunksCoalesced } from "../shared/timeline.ts";
-import { eventSeen } from "./person-view.ts";
+import { allowedEvent } from "./person-view.ts";
 import { masked, maskedInCode } from "./secret-masking.ts";
 
 /** What a shared conversation is cleaned of before it leaves this computer. */
@@ -98,6 +99,9 @@ function scrubbedDeep(value: unknown, scrubbing: Scrubbing, key = "", inToolArgu
   );
 }
 
+/** A tool's raw output as a person other than the owner may read it: every string scrubbed, with raw blobs and agent notes left out. */
+export const scrubbedRawOutput = (rawOutput: unknown, scrubbing: Scrubbing): unknown => scrubbedDeep(rawOutput, scrubbing, "", true);
+
 type Meta = { [key: string]: unknown };
 
 const objectAt = (meta: Meta | null | undefined, key: string) => {
@@ -111,14 +115,16 @@ const unlessEmpty = (meta: Meta) => (Object.keys(meta).length > 0 ? meta : undef
 
 /**
  * What of the agent's notes on an update the timeline lays it out by: which tool, whose subagent it is and how that
- * ended, whether it went to the background, which mode, whether it only informs, and which streamed chunks it joins;
- * nothing a tool was given or gave back.
+ * ended, whether it went to the background, which mode, whether it only informs, which streamed chunks it joins, and
+ * (where step output is shown) a command's scrubbed terminal output and exit code; nothing else a tool gave back.
  */
-function layoutMeta(meta: Meta | null | undefined, scrubbing: Scrubbing): { _meta?: Meta } {
+function layoutMeta(meta: Meta | null | undefined, scrubbing: Scrubbing, keepTerminalOutput = false): { _meta?: Meta } {
   const claudeCode = objectAt(meta, "claudeCode");
   const coalesced = objectAt(meta, COALESCED_KEY);
   const antigravity = objectAt(meta, ANTIGRAVITY_SUBAGENT_META_KEY);
   const opencode = objectAt(meta, "opencode/child-session");
+  const terminalOutput = keepTerminalOutput ? objectAt(meta, "terminal_output") : undefined;
+  const terminalExit = keepTerminalOutput ? objectAt(meta, "terminal_exit") : undefined;
   const picked = {
     ...(claudeCode && {
       claudeCode: unlessEmpty({
@@ -137,6 +143,8 @@ function layoutMeta(meta: Meta | null | undefined, scrubbing: Scrubbing): { _met
         ...(typeof opencode.title === "string" && { title: scrubbed(opencode.title, scrubbing) }),
       },
     }),
+    ...(terminalOutput && typeof terminalOutput.data === "string" && { terminal_output: { data: scrubbed(terminalOutput.data, scrubbing) } }),
+    ...(terminalExit && typeof terminalExit.exit_code === "number" && { terminal_exit: { exit_code: terminalExit.exit_code } }),
     ...(typeof meta?.[MODE_NAME_META_KEY] === "string" && { [MODE_NAME_META_KEY]: meta[MODE_NAME_META_KEY] }),
   };
   const kept = Object.fromEntries(Object.entries(picked).filter(([, inner]) => inner !== undefined));
@@ -145,14 +153,18 @@ function layoutMeta(meta: Meta | null | undefined, scrubbing: Scrubbing): { _met
 
 type Update = SessionUpdate["sessionUpdate"];
 
+/** What a stream shows a non-owner: a share's visibility level, or a room collaborator/approver's full scrubbed view of a room agent's work. */
+export type StreamView = ShareVisibility | "room";
+
 const REPLIES: Update[] = ["user_message_chunk", "agent_message_chunk", "notice"];
 const STEPS: Update[] = [...REPLIES, "tool_call", "tool_call_update", "plan", "current_mode_update"];
 const EVERYTHING: Update[] = [...STEPS, "agent_thought_chunk"];
 
-const UPDATES_SEEN: Record<ShareVisibility, Set<Update>> = {
+const UPDATES_SEEN: Record<StreamView, Set<Update>> = {
   replies: new Set(REPLIES),
   steps: new Set(STEPS),
   everything: new Set(EVERYTHING),
+  room: new Set(EVERYTHING),
 };
 
 type ToolUpdate = Extract<SessionUpdate, { sessionUpdate: "tool_call" | "tool_call_update" }>;
@@ -180,7 +192,43 @@ function stepTitleOnly(update: ToolUpdate, scrubbing: Scrubbing): ToolUpdate {
 function updateShared(update: SessionUpdate, visibility: ShareVisibility, scrubbing: Scrubbing): SessionUpdate {
   if (isToolUpdate(update) && visibility === "steps") return stepTitleOnly(update, scrubbing);
   const meta = "_meta" in update ? update._meta : undefined;
-  return { ...(scrubbedDeep(update, scrubbing) as SessionUpdate), ...layoutMeta(meta, scrubbing) } as SessionUpdate;
+  return { ...(scrubbedDeep(update, scrubbing) as SessionUpdate), ...layoutMeta(meta, scrubbing, isToolUpdate(update)) } as SessionUpdate;
+}
+
+function scrubbedToolUpdate(update: ToolUpdate, scrubbing: Scrubbing): ToolUpdate {
+  const rawOutput =
+    update.rawOutput === undefined
+      ? undefined
+      : update.rawOutput === null || isRawOutputOnHost(update.rawOutput)
+        ? update.rawOutput
+        : scrubbedRawOutput(update.rawOutput, scrubbing);
+  return {
+    ...(scrubbedDeep(update, scrubbing) as ToolUpdate),
+    ...(rawOutput !== undefined && { rawOutput }),
+    ...layoutMeta(update._meta, scrubbing, true),
+  };
+}
+
+/**
+ * One allowed event of a room agent's conversation as a collaborator or approver sees it: secrets masked, this
+ * computer's folders shortened, raw blobs and non-layout agent notes left out, while keeping permission requests and
+ * the marker that a tool's raw output can be fetched on demand.
+ */
+export function scrubbedRoomEvent(event: ConversationEvent, scrubbing: Scrubbing): ConversationEvent {
+  if (event.type === "acp") {
+    const { update } = event;
+    if (isToolUpdate(update)) return { type: "acp", update: scrubbedToolUpdate(update, scrubbing) };
+    const meta = "_meta" in update ? update._meta : undefined;
+    return { type: "acp", update: { ...(scrubbedDeep(update, scrubbing) as SessionUpdate), ...layoutMeta(meta, scrubbing) } as SessionUpdate };
+  }
+  if (event.type === "permission") {
+    const { toolCall, ...rest } = event;
+    return {
+      ...(scrubbedDeep(rest, scrubbing) as Omit<Extract<ConversationEvent, { type: "permission" }>, "toolCall">),
+      toolCall: { ...(scrubbedDeep(toolCall, scrubbing) as typeof toolCall), ...layoutMeta(toolCall._meta, scrubbing) },
+    };
+  }
+  return scrubbedDeep(event, scrubbing) as ConversationEvent;
 }
 
 function shownAt(event: ConversationEvent, visibility: ShareVisibility) {
@@ -202,7 +250,7 @@ function eventShared(event: ConversationEvent, visibility: ShareVisibility, scru
  * the host joins, or one of the events a SharedStream lets out.
  */
 export function sharedEventSeen(stored: StoredEvent, visibility: ShareVisibility, scrubbing: Scrubbing): StoredEvent | null {
-  const seen = eventSeen(stored);
+  const seen = allowedEvent(stored);
   const event = seen && eventShared(seen.event, visibility, scrubbing);
   return seen && event ? { ...seen, event } : null;
 }
@@ -211,17 +259,24 @@ export function sharedEventSeen(stored: StoredEvent, visibility: ShareVisibility
  * What readers see of a part of the conversation, each message's chunks joined across the steps between them they don't
  * see, as their live view joins them, so a secret split around one is masked whole; not yet scrubbed.
  */
-const seenWhole = (events: StoredEvent[], visibility: ShareVisibility) =>
+const seenWhole = (events: StoredEvent[], view: StreamView) =>
   withChunksCoalesced(
     events.filter((stored) => {
-      const seen = eventSeen(stored);
-      return seen !== null && shownAt(seen.event, visibility);
+      const seen = allowedEvent(stored);
+      return seen !== null && (view === "room" || shownAt(seen.event, view));
     }),
   );
 
 /** A part of a shared conversation as its readers see it: its messages whole, at the share's visibility, scrubbed. */
 export const sharedEventsSeen = (events: StoredEvent[], visibility: ShareVisibility, scrubbing: Scrubbing) =>
   seenWhole(events, visibility).flatMap((stored) => sharedEventSeen(stored, visibility, scrubbing) ?? []);
+
+/** A part of a room agent's conversation as a collaborator or approver sees it: its messages whole, scrubbed. */
+export const roomEventsSeen = (events: StoredEvent[], scrubbing: Scrubbing) =>
+  seenWhole(events, "room").flatMap((stored) => {
+    const seen = allowedEvent(stored);
+    return seen ? [{ ...seen, event: scrubbedRoomEvent(seen.event, scrubbing) }] : [];
+  });
 
 /** The conversation as text, as its readers read it: its messages whole, at the share's visibility, scrubbed. */
 export const sharedConversationText = (events: StoredEvent[], visibility: ShareVisibility, scrubbing: Scrubbing) => conversationAsText(sharedEventsSeen(events, visibility, scrubbing));
@@ -236,9 +291,9 @@ function streamedText({ event }: StoredEvent): { update: ChunkUpdate; text: stri
   return update.content.type === "text" ? { update, text: update.content.text } : null;
 }
 
-function streamedTextSeen(stored: StoredEvent, visibility: ShareVisibility) {
+function streamedTextSeen(stored: StoredEvent, view: StreamView) {
   const streamed = streamedText(stored);
-  return streamed && UPDATES_SEEN[visibility].has(streamed.update.sessionUpdate) ? streamed : null;
+  return streamed && UPDATES_SEEN[view].has(streamed.update.sessionUpdate) ? streamed : null;
 }
 
 /**
@@ -271,19 +326,20 @@ interface Held {
 }
 
 /**
- * One reader's live view of a shared conversation. Its messages stream a few words per chunk, so a secret or its name
- * can be split between chunks, each too short to look like one: a message's text is held back to its latest whole
- * line and masked whole, and let out under the number of a chunk it holds, so the numbers the reader gets still rise.
+ * One non-owner's live view of a conversation (shared or a room agent's). Messages stream a few words per chunk, so a
+ * secret or its name can be split between chunks, each too short to look like one: a message's text is held back to its
+ * latest whole line and masked whole, and let out under the number of a chunk it holds, so the numbers the reader gets
+ * still rise.
  */
 export class SharedStream {
   constructor(
-    readonly visibility: ShareVisibility,
+    readonly visibility: StreamView,
     private readonly scrubbing: () => Scrubbing,
     private held: Held | null = null,
   ) {}
 
   /** The same view at another visibility, which still holds the words of the message being written, if it shows that message too. */
-  seenAt(visibility: ShareVisibility): SharedStream {
+  seenAt(visibility: StreamView): SharedStream {
     const held = this.held && UPDATES_SEEN[visibility].has(this.held.update.sessionUpdate) ? this.held : null;
     return new SharedStream(visibility, this.scrubbing, held);
   }
@@ -330,6 +386,10 @@ export class SharedStream {
   }
 
   private seen(stored: StoredEvent) {
+    if (this.visibility === "room") {
+      const seen = allowedEvent(stored);
+      return seen ? { ...seen, event: scrubbedRoomEvent(seen.event, this.scrubbing()) } : null;
+    }
     return sharedEventSeen(stored, this.visibility, this.scrubbing());
   }
 

@@ -91,7 +91,7 @@ import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, isReadable, namesOthersGoBy, namesShownIn, personView } from "./person-view.ts";
 import { sharedPagePart } from "./shared-page.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
-import { shareName } from "./shared-view.ts";
+import { scrubbedRawOutput, shareName } from "./shared-view.ts";
 import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
 import { invitedInto, isShareLasting, isShareRoom, isShareVisibility, linkReaderPersonId, linkReaderRoomIdOf, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
@@ -2494,6 +2494,7 @@ export function startServer(services: HostServices) {
       case "conversation.unsubscribe":
         socket.data.subscriptions.delete(message.conversationId);
         socket.data.lowDataSubscriptions.delete(message.conversationId);
+        socket.data.sharedStreams.delete(message.conversationId);
         return;
       case "conversation.load-earlier": {
         const { conversationId, beforeSeq, turns, reaching } = message;
@@ -2509,8 +2510,13 @@ export function startServer(services: HostServices) {
         const { requestId, conversationId, query, caseSensitive, beforeSeq } = message;
         return reply({ type: "conversation.found", requestId, conversationId, entries: search.matchesBefore(conversationId, query, { caseSensitive }, beforeSeq) });
       }
-      case "tool-raw-output.get":
-        return reply({ type: "tool-raw-output.got", requestId: message.requestId, rawOutput: store.latestRawOutput(message.conversationId, message.toolCallId) });
+      case "tool-raw-output.get": {
+        const rawOutput = store.latestRawOutput(message.conversationId, message.toolCallId);
+        if (socket.data.isOwner) return reply({ type: "tool-raw-output.got", requestId: message.requestId, rawOutput });
+        const conversation = store.findConversation(message.conversationId);
+        const scrubbing = conversation ? scrubbingOf(store, conversation, config.browserToken) : { secrets: [], places: [] };
+        return reply({ type: "tool-raw-output.got", requestId: message.requestId, rawOutput: scrubbedRawOutput(rawOutput, scrubbing) });
+      }
       case "room.started-from.load":
         return reply(
           startedFromPart(store, (conversation) => scrubbingOf(store, conversation, config.browserToken), socket.data.personId, { owners: canvas.assetsOrigins, readers: socket.data.canvasAssetsOrigin }, message),
