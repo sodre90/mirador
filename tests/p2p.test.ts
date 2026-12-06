@@ -6,7 +6,7 @@ import { hostname, tmpdir, type NetworkInterfaceInfo } from "node:os";
 import { join } from "node:path";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { hostAddressIn, isTunnelKey, joinerAddress, newDeviceAddress, newKeyPair, tunnelIdentity } from "../host/p2p/identity.ts";
-import { browserAddresses, BUILT_IN_BROKER, BUILT_IN_BROWSERS, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type SidecarDownloadRetry, type TunnelEnd } from "../host/p2p/service.ts";
+import { browserAddresses, BUILT_IN_BROKER, BUILT_IN_BROWSERS, localCandidates, MOST_ADMITTED_PER_INVITE, MOST_ANSWERS_TO_A_KEY_OVER_A_MINUTE, MOST_KEYS_OVER_OF_A_KIND, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails, type PeerToPeerSettings, type SidecarDownloadRetry, type TunnelEnd } from "../host/p2p/service.ts";
 import { Sidecar, type SidecarOnBrowser } from "../host/p2p/sidecar.ts";
 import type { PeerToPeerStatus } from "../shared/protocol.ts";
 import { PROBLEM_HEADER, problemInHeader } from "../shared/host-problems.ts";
@@ -164,6 +164,7 @@ test("browsers are offered this machine's network, Tailscale and global IPv6 add
     lo0: [on("127.0.0.1", "IPv4", true), on("::1", "IPv6", true)],
     ...dockerNetworks,
     docker0: [on("172.17.0.1")],
+    docker_gwbridge: [on("172.18.0.1")],
     veth3c1d2e4: [on("169.254.10.10"), on("fe80::1c2d:3eff:fe4f:5a6b", "IPv6")],
     podman0: [on("10.88.0.1")],
     virbr0: [on("192.168.122.1")],
@@ -176,6 +177,10 @@ test("browsers are offered this machine's network, Tailscale and global IPv6 add
     tailscale0: [on("100.64.0.7")],
   };
   expect(browserAddresses(interfaces)).toEqual(["192.168.1.20", "192.168.1.21", "2001:db8::21", "100.101.102.103", "100.64.0.7"]);
+  expect(localCandidates(51820, interfaces)).toEqual(["192.168.1.20:51820", "192.168.1.21:51820", "100.101.102.103:51820", "100.64.0.7:51820"]);
+
+  const manyReal = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`eth${index}`, [on(`10.0.${index}.2`)]]));
+  expect(localCandidates(51820, manyReal)).toHaveLength(8);
 });
 
 unixOnlyTest("a host that names no signaling takes no browsers, and its sidecar listens for none", async () => {
@@ -720,6 +725,35 @@ unixOnlyTest("while shares are live, a sidecar whose download failed is tried ag
     expect(await registeredWith(broker)).toEqual([shares[0].publicKey]);
   } finally {
     broker.stop();
+    server.stop(true);
+  }
+});
+
+unixOnlyTest("paired devices also retry a failed sidecar download by themselves without any live share or new invite", async () => {
+  const script = releasedSidecar();
+  let attempts = 0;
+  let released = false;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => (released ? new Response(script) : (attempts += 1, new Response("Not Found", { status: 404 }))) });
+  try {
+    const store = new Store(":memory:");
+    const devices = new DeviceService(store);
+    const { device } = devices.admit("Phone", store.ownerId());
+    store.setDeviceTunnel(device.id, { key: newKeyPair().publicKey, address: newDeviceAddress(tunnelIdentity(folder).prefix) });
+    const settings: PeerToPeerSettings = {
+      binary: join(folder, "bin", "sidecar"),
+      broker: { address: "127.0.0.1:1", key: brokerKey },
+      download: { url: `http://127.0.0.1:${server.port}/sidecar`, sha256: sha256Of(script) },
+    };
+    p2p = new PeerToPeer(settings, folder, store, Date.now, undefined, { firstMs: 80, lastMs: 300 });
+    p2p.start(() => ({ stop: () => {} }));
+    await peerToPeerReaches(p2p, "sidecar-unavailable");
+    const deadline = Date.now() + 2000;
+    while (attempts < 2 && Date.now() < deadline) await Bun.sleep(20);
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    released = true;
+    await peerToPeerReaches(p2p, "ready");
+    expect(existsSync(argumentsFile)).toBe(true);
+  } finally {
     server.stop(true);
   }
 });

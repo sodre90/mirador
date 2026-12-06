@@ -198,14 +198,21 @@ interface KeyOverEntry {
   admitted: Map<string, AdmittedKey>;
 }
 
-/** Most addresses the sidecar takes browsers at, a UDP socket each. */
-const MOST_BROWSER_ADDRESSES = 8;
+/** Most local addresses passed to the sidecar, for browsers or device candidates. */
+const MOST_LOCAL_ADDRESSES = 8;
 
 /**
- * Bridges to Docker's and Podman's containers and to virtual machines, which no browser elsewhere reaches this machine
- * through. Only Docker's br- goes: on Linux, a bridge such as br0 often carries the machine's address on its network.
+ * Bridges to Docker's and Podman's containers and to virtual machines, which neither browsers nor paired devices
+ * elsewhere reach this machine through. Only Docker's br- goes: on Linux, a bridge such as br0 often carries the
+ * machine's address on its network.
  */
-const VIRTUAL_BRIDGE = /^(docker\d|br-|veth|podman\d|virbr\d|vboxnet\d|vmnet\d|bridge\d)/;
+const VIRTUAL_BRIDGE = /^(docker(?:\d|_gwbridge)|br-|veth|podman\d|virbr\d|vboxnet\d|vmnet\d|bridge\d)/;
+
+const realAddressesIn = (interfaces: ReturnType<typeof networkInterfaces>) =>
+  Object.entries(interfaces)
+    .filter(([name]) => !VIRTUAL_BRIDGE.test(name))
+    .flatMap(([, addresses]) => addresses ?? [])
+    .filter((address) => !address.internal);
 
 /**
  * This machine's addresses a browser may reach: IPv4 ones off loopback, and global IPv6 ones, not link-local or unique
@@ -213,20 +220,18 @@ const VIRTUAL_BRIDGE = /^(docker\d|br-|veth|podman\d|virbr\d|vboxnet\d|vmnet\d|b
  * share, before it is let in.
  */
 export function browserAddresses(interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()) {
-  return Object.entries(interfaces)
-    .filter(([name]) => !VIRTUAL_BRIDGE.test(name))
-    .flatMap(([, addresses]) => addresses ?? [])
-    .filter((address) => !address.internal && (address.family === "IPv4" || !/^f[cde]/i.test(address.address)))
+  return realAddressesIn(interfaces)
+    .filter((address) => address.family === "IPv4" || !/^f[cde]/i.test(address.address))
     .map(({ address }) => address)
-    .slice(0, MOST_BROWSER_ADDRESSES);
+    .slice(0, MOST_LOCAL_ADDRESSES);
 }
 
 /** Addresses on this machine's networks, where a device on the same network may reach the sidecar directly. */
-function localCandidates(udpPort: number) {
-  return Object.values(networkInterfaces())
-    .flat()
-    .filter((address) => address && !address.internal && address.family === "IPv4")
-    .map((address) => `${address!.address}:${udpPort}`);
+export function localCandidates(udpPort: number, interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()) {
+  return realAddressesIn(interfaces)
+    .filter((address) => address.family === "IPv4")
+    .map(({ address }) => `${address}:${udpPort}`)
+    .slice(0, MOST_LOCAL_ADDRESSES);
 }
 
 /**
@@ -378,11 +383,15 @@ export class PeerToPeer {
   /**
    * Starts the sidecar the first time something needs it, downloading it first when it comes from a release, and
    * registers the live shares once it runs. A download that failed is tried again by whatever needs the sidecar next,
-   * and later by itself while shares are live.
+   * and later by itself while paired devices, invites or shares still need it.
    */
   sidecarRunning(): Promise<boolean> {
     this.sidecarStarted ??= this.startSidecar();
     return this.sidecarStarted;
+  }
+
+  private needsSidecar() {
+    return this.listeners.size > 0 || this.joinKeys.size > 0 || this.keysOver.size > 0 || this.liveShares().length > 0;
   }
 
   private async startSidecar() {
@@ -392,9 +401,10 @@ export class PeerToPeer {
       console.error(`p2p: ${error instanceof Error ? error.message : String(error)}`);
       this.sidecarStarted = null;
       this.setStatus("sidecar-unavailable");
-      this.downloadAgainLaterForLiveShares();
+      this.downloadAgainLater();
       return false;
     }
+    this.nextDownloadRetryMs = this.downloadRetry.firstMs;
     this.setStatus("connecting");
     this.waitForTheBroker();
     this.sidecar.start();
@@ -402,11 +412,12 @@ export class PeerToPeer {
     return true;
   }
 
-  private downloadAgainLaterForLiveShares() {
-    if (this.downloadRetryTimer || this.liveShares().length === 0) return;
+  private downloadAgainLater() {
+    if (this.downloadRetryTimer || !this.needsSidecar()) return;
     this.downloadRetryTimer = setTimeout(() => {
       this.downloadRetryTimer = null;
-      this.sharesChanged();
+      if (!this.needsSidecar()) return;
+      void this.sidecarRunning();
     }, this.nextDownloadRetryMs);
     this.nextDownloadRetryMs = Math.min(this.nextDownloadRetryMs * 2, this.downloadRetry.lastMs);
   }
