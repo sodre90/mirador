@@ -1433,8 +1433,16 @@ export class ConversationService {
     const capabilities = await harness.start();
     if (!capabilities.agentCapabilities?.sessionCapabilities?.list) throw new HostProblemError({ code: "agent-cannot-list-sessions", agent: harness.spec.label });
     const conversations = this.store.listConversations().filter((conversation) => conversation.harness === harness.spec.id);
-    const conversationIdBySession = new Map(conversations.map(({ acpSessionId, id }) => [acpSessionId, id]));
-    const heldElsewhere = new Set(conversations.filter((conversation) => conversation.workspaceId !== workspaceId || conversation.roomId).map(({ acpSessionId }) => acpSessionId));
+    const conversationIdBySession = new Map<string, string>();
+    const heldElsewhere = new Set<string>();
+    for (const conversation of conversations) {
+      const elsewhere = conversation.workspaceId !== workspaceId || Boolean(conversation.roomId);
+      for (const sessionId of [conversation.acpSessionId, this.store.pendingAdoptionOf(conversation.id)?.sessionId]) {
+        if (!sessionId) continue;
+        if (elsewhere) heldElsewhere.add(sessionId);
+        else conversationIdBySession.set(sessionId, conversation.id);
+      }
+    }
     const sessions: ExternalSession[] = [];
     const seenSessions = new Set<string>();
     const seenCursors = new Set<string>();
@@ -1468,11 +1476,23 @@ export class ConversationService {
    */
   async adopt(workspaceId: string, launch: Launch, session: Pick<ExternalSession, "sessionId" | "title" | "inWorktree">, mode: AdoptMode): Promise<Conversation> {
     this.refuseSessionsFromThisComputerIn(workspaceId);
+    if (this.sessionHeldOutsideWorkspace(workspaceId, launch.harness, session.sessionId)) {
+      throw new HostProblemError({ code: "session-already-open" });
+    }
     if (mode === "continue" && this.store.hasOpenSession(launch.harness, session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
     const worktree = session.inWorktree ? await this.worktrees.plan(this.existingWorkspace(workspaceId)) : undefined;
     return this.adoptSession(workspaceId, launch, session, mode, null, worktree);
+  }
+
+  /** Whether another workspace's or room's conversation holds `sessionId`, already loaded or awaiting its first load. */
+  private sessionHeldOutsideWorkspace(workspaceId: string, harness: HarnessId, sessionId: string): boolean {
+    return this.store.listConversations().some((conversation) => {
+      if (conversation.harness !== harness) return false;
+      if (conversation.workspaceId === workspaceId && !conversation.roomId) return false;
+      return conversation.acpSessionId === sessionId || this.store.pendingAdoptionOf(conversation.id)?.sessionId === sessionId;
+    });
   }
 
   private refuseSessionsFromThisComputerIn(workspaceId: string) {

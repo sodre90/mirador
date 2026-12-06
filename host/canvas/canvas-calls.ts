@@ -32,7 +32,16 @@ export async function restoreCanvas(
   canvas: CanvasService,
   plugins: CanvasPlugins,
 ) {
-  const holder = store.listConversations().find((conversation) => conversation.id !== conversationId && conversation.harness === harness && conversation.acpSessionId === sessionId);
+  const target = store.findConversation(conversationId);
+  const holder = store
+    .listConversations()
+    .find(
+      (conversation) =>
+        conversation.id !== conversationId &&
+        conversation.harness === harness &&
+        conversation.acpSessionId === sessionId &&
+        (!target || conversation.workspaceId === target.workspaceId),
+    );
   const kept = holder ? store.listCanvasItems(holder.id) : store.deletedCanvas(harness, sessionId);
   if (!kept) return rebuildCanvas(conversationId, readHistory(), canvas, plugins);
   canvas.restoreItems(

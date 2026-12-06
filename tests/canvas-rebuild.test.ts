@@ -341,6 +341,15 @@ describe("restoreCanvas", () => {
     expect(store.listCanvasItems("c2")).toMatchObject([{ id: "p1" }]);
   });
 
+  test("never copies a live conversation's canvas from another workspace", async () => {
+    const { store, plugins, canvas } = await setUp();
+    store.insertWorkspace({ id: "w-other", name: "Other", path: "/tmp/other-workspace", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 2 });
+    store.insertConversation({ ...store.findConversation("c1")!, id: "c-other", workspaceId: "w-other", acpSessionId: "s1" });
+    store.saveCanvasItem(page("other-workspace-page", "c-other"));
+    await restoreCanvas("c1", { ...continued, mode: "fork" }, () => [], store, canvas, plugins);
+    expect(store.listCanvasItems("c1")).toEqual([]);
+  });
+
   test("a fork through a turn copies only what the canvas showed before the next turn began", async () => {
     const { store, plugins, canvas } = await setUp();
     store.insertConversation({ ...store.findConversation("c1")!, id: "c2", acpSessionId: "s1" });

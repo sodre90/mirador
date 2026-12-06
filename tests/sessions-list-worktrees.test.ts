@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -275,4 +275,58 @@ test("listSessionsInWorkspace sorts directory-grouped sessions newest first acro
     { sessionId: "old-folder-0", inWorktree: undefined },
   ]);
   expect(listed.some(({ sessionId }) => sessionId === "wt-undated" || sessionId === "old-folder-29")).toBe(false);
+});
+
+test("sessions held or pending adoption in another workspace are hidden from listing and refused on fork or continue", async () => {
+  const store = new Store(":memory:");
+  const project = join(scratch, "proj-two-workspaces");
+  mkdirSync(project, { recursive: true });
+  const projectLink = join(scratch, "proj-two-workspaces-link");
+  symlinkSync(project, projectLink, "junction");
+  const dataDir = join(scratch, "data-two-workspaces");
+  mkdirSync(dataDir, { recursive: true });
+  const profile = profileOf("p-claude", "claude");
+  store.saveProfile(profile);
+  const first = { id: "55555555-0000-0000-0000-000000000001", name: "first", path: project, defaultLaunch: { harness: "claude" as const, profileId: profile.id }, createdAt: 1 };
+  const second = { id: "55555555-0000-0000-0000-000000000002", name: "second", path: projectLink, defaultLaunch: { harness: "claude" as const, profileId: profile.id }, createdAt: 2 };
+  store.insertWorkspace(first);
+  store.insertWorkspace(second);
+  const conversations = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: dataDir }), {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const inside = conversations as unknown as { ensureSession: (id: string) => Promise<string> };
+  inside.ensureSession = async () => "not-started";
+
+  const loadedInFirst = await conversations.adopt(first.id, { harness: "claude", profileId: profile.id }, { sessionId: "s-loaded", title: "Loaded" }, "continue");
+  store.updateConversation({ ...loadedInFirst, acpSessionId: "s-loaded" });
+  store.setPendingAdoption(loadedInFirst.id, null);
+
+  const pendingInFirst = await conversations.adopt(first.id, { harness: "claude", profileId: profile.id }, { sessionId: "s-pending", title: "Pending" }, "continue");
+  expect(pendingInFirst.acpSessionId).toBeNull();
+
+  const { agent } = harnessHarness("claude", [
+    {
+      sessions: [
+        { sessionId: "s-loaded", cwd: project, title: "Loaded" },
+        { sessionId: "s-pending", cwd: project, title: "Pending" },
+        { sessionId: "s-free", cwd: project, title: "Free" },
+      ],
+    },
+  ]);
+  (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(profile.id, agent);
+
+  const listedInFirst = await conversations.listSessionsInWorkspace(first.id, { harness: "claude", profileId: profile.id });
+  expect(listedInFirst.sessions.map(({ sessionId, conversationId }) => ({ sessionId, conversationId }))).toEqual([
+    { sessionId: "s-loaded", conversationId: loadedInFirst.id },
+    { sessionId: "s-pending", conversationId: pendingInFirst.id },
+    { sessionId: "s-free", conversationId: null },
+  ]);
+
+  const listedInSecond = await conversations.listSessionsInWorkspace(second.id, { harness: "claude", profileId: profile.id });
+  expect(listedInSecond.sessions.map(({ sessionId }) => sessionId)).toEqual(["s-free"]);
+
+  await expect(
+    conversations.adopt(second.id, { harness: "claude", profileId: profile.id }, { sessionId: "s-loaded", title: "Loaded" }, "fork"),
+  ).rejects.toMatchObject({ problem: { code: "session-already-open" } });
+  await expect(
+    conversations.adopt(second.id, { harness: "claude", profileId: profile.id }, { sessionId: "s-pending", title: "Pending" }, "fork"),
+  ).rejects.toMatchObject({ problem: { code: "session-already-open" } });
 });
