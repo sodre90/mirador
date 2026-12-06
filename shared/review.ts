@@ -132,6 +132,25 @@ export type GitHubCliProblem = "missing" | "logged-out";
 export type PostAs = "draft" | "comment" | "approve" | "request-changes";
 export type SubmittedAs = Exclude<PostAs, "draft">;
 
+/** What posting a review to GitHub is currently doing. */
+export type PostProgressStage = "checking" | "starting" | "comment" | "reply" | "resolving" | "submitting";
+
+/** Where an in-progress post to GitHub currently is, updated as each step runs. */
+export interface PostProgress {
+  stage: PostProgressStage;
+  postAs: PostAs;
+  /** Comments and replies finished so far (posted or refused by GitHub). */
+  done: number;
+  /** Total comments and replies this post is sending. */
+  total: number;
+  /** How many finished items GitHub refused (or failed to resolve). */
+  failed: number;
+  /** The finding or answer currently being sent, when `stage` is "comment", "reply" or "resolving". */
+  currentId?: string;
+  /** Short label for what is currently being sent, e.g. a finding's title or a conversation's path:line. */
+  currentLabel?: string;
+}
+
 export interface PullRequestRef {
   url: string;
   host: string;
@@ -170,6 +189,8 @@ export interface Review extends Walkthrough {
   /** Missing on reviews published before answers existed; read it with answersOf. */
   answers?: ReviewAnswer[];
   posting: boolean;
+  /** Where an in-progress post to GitHub currently is; cleared once posting finishes. */
+  postProgress?: PostProgress;
   pendingReviewUrl: string | null;
   /** Set once posting found the pull request's head moved on from the commit reviewed, until a post goes through. */
   pullRequestMovedOn?: PullRequestMovedOn;
