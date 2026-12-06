@@ -17,6 +17,7 @@ import { ProfilePluginsTab, usePluginsTabHasRows } from "./ProfilePluginsTab.tsx
 import { UnsavedMark } from "./UnsavedMark.tsx";
 import { ProfileDot } from "./ProfileDot.tsx";
 import { useTypingAidAttributes } from "./typing-aids.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.profiles;
 const environmentFormat = words.environmentFormat;
@@ -71,7 +72,7 @@ function useSaveProfile(onSaved: (profileId: string) => void) {
     [],
   );
   const save = (profile: ProfileDraft) => {
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     setSaveProblem(null);
     if (connection.send({ type: "profile.save", requestId, profile })) setPendingRequest(requestId);
   };
@@ -102,7 +103,7 @@ function useProfileTest() {
     [],
   );
   const test = (profile: ProfileDraft, launch: string) => {
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     setAnswer(null);
     if (connection.send({ type: "profile.test", requestId, profile })) setAsking({ requestId, launch });
   };
@@ -160,7 +161,7 @@ function useAgentChoices(profile: Profile | undefined) {
   useEffect(() => {
     if (!profile?.id) return;
     setFetched(null);
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const stopListening = connection.onMessage((message) => {
       if (message.type === "profile.choices.got" && message.requestId === requestId) setFetched(message.configOptions);
     });

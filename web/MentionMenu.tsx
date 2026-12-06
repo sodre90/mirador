@@ -5,6 +5,7 @@ import { connection } from "./connection.ts";
 import { pathCommands } from "./plugin-commands.tsx";
 import { SuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
 import { t } from "./i18n/index.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const LIST_ID = "mention-paths";
 
@@ -13,7 +14,7 @@ function useMentionSuggestions(conversationId: string, query: string | null) {
   const [answered, setAnswered] = useState<{ conversationId: string; suggestions: MentionSuggestion[] } | null>(null);
   useEffect(() => {
     if (query === null) return;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "mentions.suggested" && message.requestId === requestId) setAnswered({ conversationId, suggestions: message.suggestions });
     });

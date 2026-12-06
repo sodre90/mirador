@@ -31,6 +31,7 @@ import { scrollWithAFinger } from "./terminal-touch.ts";
 import { wheelPastTheScrollAreaInFullScreenPrograms } from "./terminal-wheel.ts";
 import { terminalAfter, terminalToward, type PlacedTerminal } from "./terminal-navigation.ts";
 import { FullscreenToggle, PaneGrip } from "./Workspace.tsx";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.terminals;
 
@@ -70,13 +71,13 @@ const splitLabel = (terminal: TabTerminal, index: number) => terminal.title ?? w
 
 /** The host answers this window alone with terminal.opened. */
 function requestTerminal(conversationId: string, split: TerminalSplit | null) {
-  const requestId = crypto.randomUUID();
+  const requestId = randomId();
   connection.send({ type: "terminal.open", requestId, conversationId, split, columns: INITIAL_COLUMNS, rows: INITIAL_ROWS });
   return requestId;
 }
 
 function requestProgramTerminal(request: ProgramRequest) {
-  const requestId = crypto.randomUUID();
+  const requestId = randomId();
   connection.send({ ...request, requestId, columns: INITIAL_COLUMNS, rows: INITIAL_ROWS });
   return requestId;
 }

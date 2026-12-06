@@ -9,6 +9,7 @@ import { useEarlierHistory, type EarlierAsked } from "./earlier-history.ts";
 import { t } from "./i18n/index.ts";
 import { LayoutToggles, LayoutToggleState, SidebarToggle } from "./LayoutToggles.tsx";
 import type { AppAction, OpenConversation, StartedFromOpen } from "./state.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.shares;
 
@@ -63,7 +64,7 @@ export function StartedFromView({
   ...readers
 }: Readers & { room: Room; startedFrom: StartedFromOpen | null; status: ConnectionStatus; onBack: () => void }) {
   useEffect(() => {
-    if (status === "open") connection.send({ type: "room.started-from.load", requestId: crypto.randomUUID(), roomId: room.id });
+    if (status === "open") connection.send({ type: "room.started-from.load", requestId: randomId(), roomId: room.id });
   }, [room.id, status]);
   const shown = startedFrom?.roomId === room.id ? startedFrom : null;
   const askEarlier = ({ requestId, beforeSeq }: EarlierAsked) => connection.send({ type: "room.started-from.load", requestId, roomId: room.id, beforeSeq });
@@ -95,7 +96,7 @@ export function SharedPageView({
 }) {
   const sidebar = useContext(LayoutToggleState)?.sidebar ?? null;
   useEffect(() => {
-    if (status === "open") connection.send({ type: "room.shared-page.load", requestId: crypto.randomUUID(), roomId: room.id });
+    if (status === "open") connection.send({ type: "room.shared-page.load", requestId: randomId(), roomId: room.id });
   }, [room.id, status]);
   const shown = sharedPage?.roomId === room.id ? sharedPage : null;
   return (

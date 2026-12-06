@@ -3,6 +3,7 @@ import type { StoredEvent } from "../shared/model.ts";
 import { promptHistory, steppedTo, type HistoryStep, type PromptHistoryEntry } from "../shared/prompt-history.ts";
 import { connection } from "./connection.ts";
 import { restoredDraft, type Attachment } from "./pasted-images.ts";
+import { randomId } from "../shared/random-id.ts";
 
 export interface BoxContent {
   text: string;
@@ -24,7 +25,7 @@ interface Recalled {
 function useTypedElsewhere(conversationId: string, ownBeforeSeq: number | undefined) {
   const [answered, setAnswered] = useState<{ conversationId: string; prompts: string[]; ownEarlier: PromptHistoryEntry[] } | null>(null);
   useEffect(() => {
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "prompt-history.listed" && message.requestId === requestId) setAnswered({ conversationId, prompts: message.prompts, ownEarlier: message.ownEarlier ?? [] });
     });

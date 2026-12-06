@@ -325,8 +325,9 @@ function appBridge(frameId: string, storage: AppStorageItems) {
     if (data.kind === "app-answer") requests.get(data.requestId)?.resolve(data.value);
     if (data.kind === "app-file-failed" || data.kind === "app-answer-failed") requests.get(data.requestId)?.reject(new Error(data.message));
   });
+  const nextId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""));
   const ask = (message, what) => {
-    const requestId = crypto.randomUUID();
+    const requestId = nextId();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle(reject, new Error("Mirador didn't answer " + what + ".")), ${APP_ANSWER_MS});
       const settle = (finish, result) => {
@@ -339,7 +340,7 @@ function appBridge(frameId: string, storage: AppStorageItems) {
     });
   };
   const request = (message) => {
-    const requestId = crypto.randomUUID();
+    const requestId = nextId();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle(reject, new Error("Mirador didn't answer the action.")), ${APP_ANSWER_MS});
       const settle = (finish, result) => {
@@ -549,8 +550,9 @@ function pluginItemBridge(frameId: string, { opensFiles = false, opensConversati
   });
   addEventListener("focusout", noHint);
   addEventListener("scroll", noHint, true);
+  const nextId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""));
   const request = (message) => {
-    const requestId = crypto.randomUUID();
+    const requestId = nextId();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle(reject, new Error("Mirador didn't answer the action.")), ${APP_ANSWER_MS});
       const settle = (finish, result) => {

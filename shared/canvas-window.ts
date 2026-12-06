@@ -25,6 +25,16 @@ export const CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS = 2_000;
 /** Browser popups find the existing canvas window by this name instead of opening a second one. */
 export const CANVAS_WINDOW_NAME = "mirador-canvas";
 
+/** Window name prefix used when an orphaned browser canvas window opens a fresh main tab to adopt its owner id. */
+const ADOPT_CANVAS_WINDOW_PREFIX = "mirador-adopt-canvas:";
+
+export const adoptCanvasWindowName = (owner: string) => `${ADOPT_CANVAS_WINDOW_PREFIX}${owner}`;
+
+export function adoptedCanvasOwnerIn(windowName: string): string | null {
+  if (!windowName.startsWith(ADOPT_CANVAS_WINDOW_PREFIX)) return null;
+  return windowName.slice(ADOPT_CANVAS_WINDOW_PREFIX.length) || null;
+}
+
 /** Window managers match the canvas window by its fixed prefix, so it stays English whatever Mirador's language. */
 export const canvasWindowTitle = (subject?: string | null) => {
   const trimmed = subject?.trim();
@@ -57,6 +67,7 @@ export const sameActiveCanvasTarget = (a: ActiveCanvasTarget, b: ActiveCanvasTar
 export type CanvasWindowSyncMessage =
   | { kind: "hello" }
   | { kind: "bye" }
+  | { kind: "owner-bye" }
   | { kind: "ping" }
   | { kind: "active"; target: ActiveCanvasTarget }
   | { kind: "dock" }
@@ -67,7 +78,8 @@ export type CanvasWindowSyncMessage =
   | { kind: "share-page"; conversationId: string; itemId: string }
   | { kind: "start-conversation"; workspaceId: string; prompt: string }
   | { kind: "open-conversation"; conversationId: string }
-  | { kind: "add-to-composer"; conversationId: string; text: string };
+  | { kind: "add-to-composer"; requestId: string; conversationId: string; text: string }
+  | { kind: "add-to-composer-result"; requestId: string; ok: boolean; error?: string };
 
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const isNullableId = (value: unknown): value is string | null => value === null || isId(value);
@@ -107,6 +119,7 @@ export function isCanvasWindowSyncMessage(value: unknown): value is CanvasWindow
   switch (message.kind) {
     case "hello":
     case "bye":
+    case "owner-bye":
     case "ping":
     case "dock":
       return true;
@@ -126,7 +139,9 @@ export function isCanvasWindowSyncMessage(value: unknown): value is CanvasWindow
     case "open-conversation":
       return isId(message.conversationId);
     case "add-to-composer":
-      return isId(message.conversationId) && typeof message.text === "string";
+      return isId(message.requestId) && isId(message.conversationId) && typeof message.text === "string";
+    case "add-to-composer-result":
+      return isId(message.requestId) && typeof message.ok === "boolean" && (message.error === undefined || typeof message.error === "string");
     default:
       return false;
   }
@@ -143,4 +158,34 @@ export function canvasSyncMessageFor(owner: string, data: unknown): CanvasWindow
   if (typeof data !== "object" || data === null) return null;
   const owned = data as Record<string, unknown>;
   return owned.owner === owner && isCanvasWindowSyncMessage(owned.message) ? owned.message : null;
+}
+
+/**
+ * Browser Duplicate Tab copies `sessionStorage`, giving the new tab the original tab's id. Tabs coordinate over the
+ * broadcast channel so the duplicate detects the live original and switches to a fresh id of its own.
+ */
+export type TabOwnershipMessage =
+  | { tabClaim: "who-owns"; owner: string; instanceId: string; startedAt: number }
+  | { tabClaim: "i-own"; owner: string; instanceId: string; startedAt: number };
+
+export function isTabOwnershipMessage(data: unknown): data is TabOwnershipMessage {
+  if (typeof data !== "object" || data === null) return false;
+  const candidate = data as Record<string, unknown>;
+  return (
+    (candidate.tabClaim === "who-owns" || candidate.tabClaim === "i-own") &&
+    isId(candidate.owner) &&
+    isId(candidate.instanceId) &&
+    typeof candidate.startedAt === "number" &&
+    Number.isFinite(candidate.startedAt)
+  );
+}
+
+/** True when `mine` is the newer (or tie-broken) duplicate and should give up the shared tab id to `other`. */
+export function shouldYieldTabOwnership(
+  mine: { instanceId: string; startedAt: number },
+  other: { instanceId: string; startedAt: number },
+): boolean {
+  if (mine.instanceId === other.instanceId) return false;
+  if (other.startedAt !== mine.startedAt) return other.startedAt < mine.startedAt;
+  return other.instanceId < mine.instanceId;
 }

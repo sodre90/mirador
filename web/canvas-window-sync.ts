@@ -1,12 +1,17 @@
 import {
+  adoptCanvasWindowName,
+  adoptedCanvasOwnerIn,
   CANVAS_WINDOW_NAME,
   canvasSyncMessageFor,
   canvasWindowOwnerIn,
   canvasWindowRouteOwnedBy,
   isCanvasWindowSyncMessage,
+  isTabOwnershipMessage,
+  shouldYieldTabOwnership,
   type CanvasWindowDropPoint,
   type CanvasWindowSyncMessage,
   type OwnedCanvasWindowSyncMessage,
+  type TabOwnershipMessage,
 } from "../shared/canvas-window.ts";
 import {
   DESKTOP_CANVAS_SYNC_EVENT,
@@ -14,43 +19,114 @@ import {
   DESKTOP_NONCE_EVENT,
 } from "../shared/desktop-menu.ts";
 import { desktopNonce, inDesktopApp, sendToDesktopApp } from "./desktop-bridge.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const CANVAS_WINDOW_WIDTH = 960;
 const CANVAS_WINDOW_HEIGHT = 820;
 const CANVAS_WINDOW_FEATURES = `popup,width=${CANVAS_WINDOW_WIDTH},height=${CANVAS_WINDOW_HEIGHT}`;
 const CHANNEL_NAME = "mirador-canvas-window";
 const TAB_ID_KEY = "mirador-tab-id";
+const TAB_CLAIM_WAIT_MS = 60;
 const ownerOfThisCanvasWindow = canvasWindowOwnerIn(location.hash);
+const hadBrowserOpener = !inDesktopApp() && ownerOfThisCanvasWindow !== null && window.opener !== null;
+const tabInstanceId = randomId();
+const tabStartedAt = Date.now();
 let tabId: string | null = null;
+let tabClaimAttached = false;
+let tabIdSettled: Promise<void> = Promise.resolve();
+let resolveTabIdSettled: (() => void) | null = null;
+const tabOwnershipLostListeners = new Set<() => void>();
 
-/** crypto.randomUUID is only there in a secure context, which a phone's plain http isn't. */
-const newTabId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join("");
+function saveTabId(next: string) {
+  tabId = next;
+  try {
+    sessionStorage.setItem(TAB_ID_KEY, next);
+  } catch {}
+}
 
-/** The tab's own id, kept through its reloads so that the canvas window it opened stays its own. */
+function settleTabId() {
+  const done = resolveTabIdSettled;
+  resolveTabIdSettled = null;
+  done?.();
+}
+
+function yieldTabOwnership() {
+  saveTabId(randomId());
+  settleTabId();
+  tabOwnershipLostListeners.forEach((listener) => listener());
+}
+
+function attachTabClaimListener(channel: BroadcastChannel) {
+  if (tabClaimAttached || ownerOfThisCanvasWindow !== null || inDesktopApp()) return;
+  tabClaimAttached = true;
+  channel.addEventListener("message", (event: MessageEvent) => {
+    if (!isTabOwnershipMessage(event.data)) return;
+    const incoming = event.data;
+    if (incoming.instanceId === tabInstanceId || incoming.owner !== tabId) return;
+    const mine = { instanceId: tabInstanceId, startedAt: tabStartedAt };
+    const other = { instanceId: incoming.instanceId, startedAt: incoming.startedAt };
+    if (shouldYieldTabOwnership(mine, other)) {
+      yieldTabOwnership();
+      return;
+    }
+    if (incoming.tabClaim === "who-owns") {
+      channel.postMessage({
+        tabClaim: "i-own",
+        owner: tabId,
+        instanceId: tabInstanceId,
+        startedAt: tabStartedAt,
+      } satisfies TabOwnershipMessage);
+    }
+  });
+}
+
+/**
+ * The tab's own id, kept through reloads so its canvas window stays its own. A duplicated browser tab inherits the
+ * original tab's `sessionStorage`, so it probes live tabs over BroadcastChannel and switches to a fresh id when the
+ * original is still open. A main tab opened by an orphaned canvas window adopts that window's owner id via `window.name`.
+ */
 function thisTabId(): string {
   if (tabId) return tabId;
+  const adopted = adoptedCanvasOwnerIn(window.name);
+  if (adopted) {
+    window.name = "";
+    saveTabId(adopted);
+    getBrowserChannel();
+    return adopted;
+  }
+  let stored: string | null = null;
   try {
-    tabId = sessionStorage.getItem(TAB_ID_KEY);
+    stored = sessionStorage.getItem(TAB_ID_KEY);
   } catch {}
-  tabId ??= newTabId();
-  try {
-    sessionStorage.setItem(TAB_ID_KEY, tabId);
-  } catch {}
-  return tabId;
+  if (stored) {
+    tabId = stored;
+    const channel = getBrowserChannel();
+    if (channel && ownerOfThisCanvasWindow === null && !inDesktopApp()) {
+      tabIdSettled = new Promise<void>((resolve) => {
+        resolveTabIdSettled = resolve;
+        window.setTimeout(settleTabId, TAB_CLAIM_WAIT_MS);
+      });
+      channel.postMessage({
+        tabClaim: "who-owns",
+        owner: stored,
+        instanceId: tabInstanceId,
+        startedAt: tabStartedAt,
+      } satisfies TabOwnershipMessage);
+    }
+    return stored;
+  }
+  const fresh = randomId();
+  saveTabId(fresh);
+  getBrowserChannel();
+  return fresh;
 }
 
 /** In a browser's canvas window, the tab that opened it; in a tab, the tab itself. */
 const canvasWindowOwner = () => ownerOfThisCanvasWindow ?? thisTabId();
 
-function popupFeatures(at?: CanvasWindowDropPoint) {
-  if (!at) return CANVAS_WINDOW_FEATURES;
-  const left = Math.round(at.screenX - CANVAS_WINDOW_WIDTH / 2);
-  const top = Math.round(at.screenY - 20);
-  return `popup,left=${left},top=${top},width=${CANVAS_WINDOW_WIDTH},height=${CANVAS_WINDOW_HEIGHT}`;
-}
-
 let browserChannel: BroadcastChannel | null = null;
 let openedPopup: Window | null = null;
+let openedMainWindow: Window | null = null;
 let desktopCanvasOpen = false;
 const desktopStateListeners = new Set<(open: boolean) => void>();
 let pendingDesktopSync: CanvasWindowSyncMessage[] = [];
@@ -68,8 +144,20 @@ function hearDesktopSync(event: Event) {
 
 function getBrowserChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === "undefined") return null;
-  if (!browserChannel) browserChannel = new BroadcastChannel(CHANNEL_NAME);
+  if (!browserChannel) {
+    browserChannel = new BroadcastChannel(CHANNEL_NAME);
+    attachTabClaimListener(browserChannel);
+  }
   return browserChannel;
+}
+
+if (ownerOfThisCanvasWindow === null && !inDesktopApp()) thisTabId();
+
+function popupFeatures(at?: CanvasWindowDropPoint) {
+  if (!at) return CANVAS_WINDOW_FEATURES;
+  const left = Math.round(at.screenX - CANVAS_WINDOW_WIDTH / 2);
+  const top = Math.round(at.screenY - 20);
+  return `popup,left=${left},top=${top},width=${CANVAS_WINDOW_WIDTH},height=${CANVAS_WINDOW_HEIGHT}`;
 }
 
 function flushPendingDesktopSync(nonce: string) {
@@ -155,6 +243,43 @@ export const isOpenedBrowserPopupClosed = () => !inDesktopApp() && openedPopup !
 
 export function clearOpenedBrowserPopup() {
   openedPopup = null;
+}
+
+/** True when this browser canvas window was opened by a main tab whose window has now closed. */
+export const isBrowserCanvasOpenerClosed = () => !inDesktopApp() && hadBrowserOpener && (window.opener === null || window.opener.closed);
+
+/** True when this browser canvas window has an explicit owning tab in its route hash. */
+export const hasBrowserCanvasOwner = () => inDesktopApp() || ownerOfThisCanvasWindow !== null;
+
+/** Opens a fresh main Mirador tab that adopts this browser canvas window's owner id. */
+export function openMainWindowForCanvas(route: string): boolean {
+  if (inDesktopApp()) return false;
+  if (openedMainWindow && !openedMainWindow.closed) {
+    openedMainWindow.focus();
+    return true;
+  }
+  const opened = window.open(`${location.origin}${location.pathname}${route}`, adoptCanvasWindowName(canvasWindowOwner()));
+  if (opened) {
+    openedMainWindow = opened;
+    opened.focus();
+  }
+  return Boolean(opened);
+}
+
+/** Pings any canvas window owned by this tab once duplicated-tab ownership probing has settled. */
+export function pingCanvasWindow(): () => void {
+  let cancelled = false;
+  void tabIdSettled.then(() => {
+    if (!cancelled) sendCanvasSync({ kind: "ping" });
+  });
+  return () => {
+    cancelled = true;
+  };
+}
+
+export function onTabOwnershipLost(listener: () => void): () => void {
+  tabOwnershipLostListeners.add(listener);
+  return () => void tabOwnershipLostListeners.delete(listener);
 }
 
 export function sendCanvasSync(message: CanvasWindowSyncMessage) {

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  adoptCanvasWindowName,
+  adoptedCanvasOwnerIn,
   CANVAS_WINDOW_NAME,
   CANVAS_WINDOW_ROUTE,
   canvasSyncMessageFor,
@@ -9,8 +11,11 @@ import {
   isCanvasWindowDropPoint,
   isCanvasWindowRoute,
   isCanvasWindowSyncMessage,
+  isTabOwnershipMessage,
   sameActiveCanvasTarget,
+  shouldYieldTabOwnership,
 } from "../shared/canvas-window.ts";
+import { randomId } from "../shared/random-id.ts";
 import { isOutsideForTearOff } from "../web/Workspace.tsx";
 
 describe("separate canvas window", () => {
@@ -58,6 +63,7 @@ describe("separate canvas window", () => {
     const valid = [
       { kind: "hello" },
       { kind: "bye" },
+      { kind: "owner-bye" },
       { kind: "ping" },
       { kind: "dock" },
       { kind: "active", target: { conversationId: "c-1", sideChatId: "s-1", roomId: null } },
@@ -68,7 +74,9 @@ describe("separate canvas window", () => {
       { kind: "share-page", conversationId: "c-1", itemId: "i-1" },
       { kind: "start-conversation", workspaceId: "w-1", prompt: "Fix the bug" },
       { kind: "open-conversation", conversationId: "c-2" },
-      { kind: "add-to-composer", conversationId: "c-1", text: "Look at this" },
+      { kind: "add-to-composer", requestId: "req-1", conversationId: "c-1", text: "Look at this" },
+      { kind: "add-to-composer-result", requestId: "req-1", ok: true },
+      { kind: "add-to-composer-result", requestId: "req-1", ok: false, error: "Not open" },
       {
         kind: "show-file",
         canvasId: "c-1",
@@ -98,7 +106,10 @@ describe("separate canvas window", () => {
       { kind: "share-page", conversationId: "c-1" },
       { kind: "start-conversation", workspaceId: "w-1", prompt: 42 },
       { kind: "open-conversation", conversationId: "" },
-      { kind: "add-to-composer", conversationId: "c-1" },
+      { kind: "add-to-composer", conversationId: "c-1", text: "missing requestId" },
+      { kind: "add-to-composer", requestId: "", conversationId: "c-1", text: "empty requestId" },
+      { kind: "add-to-composer-result", requestId: "req-1", ok: "yes" },
+      { kind: "add-to-composer-result", requestId: "req-1", ok: false, error: 7 },
       { kind: "show-file", canvasId: "c-1", file: { conversationId: "c-1", name: "a", path: "/a", size: 1, view: { kind: "image" }, grant: "g-1" } },
       { kind: "show-file", canvasId: "c-1", file: { conversationId: "c-1", name: "a", path: "/a", size: 1, view: { kind: "download", because: "other" }, grant: "g-1" } },
     ];
@@ -124,5 +135,41 @@ describe("separate canvas window", () => {
     expect(isOutsideForTearOff(1310, 200, 1280, 800)).toBe(true);
     expect(isOutsideForTearOff(500, -40, 1280, 800)).toBe(true);
     expect(isOutsideForTearOff(500, 830, 1280, 800)).toBe(true);
+  });
+
+  test("encodes adoption window names and coordinates duplicated tab ownership", () => {
+    expect(adoptedCanvasOwnerIn(adoptCanvasWindowName("tab-1"))).toBe("tab-1");
+    expect(adoptedCanvasOwnerIn("mirador-adopt-canvas:")).toBeNull();
+    expect(adoptedCanvasOwnerIn("other-name")).toBeNull();
+
+    expect(isTabOwnershipMessage({ tabClaim: "who-owns", owner: "tab-1", instanceId: "i-2", startedAt: 200 })).toBe(true);
+    expect(isTabOwnershipMessage({ tabClaim: "i-own", owner: "tab-1", instanceId: "i-1", startedAt: 100 })).toBe(true);
+    expect(isTabOwnershipMessage({ tabClaim: "who-owns", owner: "", instanceId: "i-1", startedAt: 100 })).toBe(false);
+    expect(isTabOwnershipMessage({ owner: "tab-1", message: { kind: "hello" } })).toBe(false);
+
+    // Newer duplicate yields to the older original; identical timestamps break ties deterministically.
+    expect(shouldYieldTabOwnership({ instanceId: "dup", startedAt: 200 }, { instanceId: "orig", startedAt: 100 })).toBe(true);
+    expect(shouldYieldTabOwnership({ instanceId: "orig", startedAt: 100 }, { instanceId: "dup", startedAt: 200 })).toBe(false);
+    expect(shouldYieldTabOwnership({ instanceId: "b", startedAt: 100 }, { instanceId: "a", startedAt: 100 })).toBe(true);
+    expect(shouldYieldTabOwnership({ instanceId: "a", startedAt: 100 }, { instanceId: "b", startedAt: 100 })).toBe(false);
+    expect(shouldYieldTabOwnership({ instanceId: "same", startedAt: 100 }, { instanceId: "same", startedAt: 100 })).toBe(false);
+  });
+
+  test("randomId produces a valid UUID v4 even when crypto.randomUUID is unavailable", () => {
+    const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(randomId()).toMatch(uuidV4);
+    const descriptor = Object.getOwnPropertyDescriptor(Crypto.prototype, "randomUUID") ?? Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+    const original = crypto.randomUUID;
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      const a = randomId();
+      const b = randomId();
+      expect(a).toMatch(uuidV4);
+      expect(b).toMatch(uuidV4);
+      expect(a).not.toBe(b);
+    } finally {
+      if (descriptor) Object.defineProperty(crypto, "randomUUID", descriptor);
+      else Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
+    }
   });
 });

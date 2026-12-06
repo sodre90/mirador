@@ -21,6 +21,7 @@ import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { giveThemeToMachine } from "./theme.ts";
 import { NAME_FIELD_ATTRIBUTES } from "./typing-aids.ts";
 import { mostUrgentTone } from "./waiting.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const machineFromHash = () => location.hash.match(/^#\/m\/([\w-]+)$/)?.[1] ?? null;
 
@@ -111,7 +112,7 @@ function useAddedMachineShown(machines: Machine[], show: (machineId: string) => 
     show(added.id);
   }, [added?.id]);
   return useCallback(({ name, origin }: MachineSeen) => {
-    if (addingOrigin.current !== origin && connection.send({ type: "machine.add", requestId: crypto.randomUUID(), name, address: origin })) addingOrigin.current = origin;
+    if (addingOrigin.current !== origin && connection.send({ type: "machine.add", requestId: randomId(), name, address: origin })) addingOrigin.current = origin;
   }, []);
 }
 
@@ -408,7 +409,7 @@ function JoinMachinePanel({ machine, person, onJoinedRoom }: { machine: Machine;
   /** Follows the host's answers until the last, as asking to join waits there until someone approves it. */
   const tryToJoin = (send: (requestId: string) => ClientMessage) => {
     stopListeningRef.current?.();
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const stopListening = connection.onMessage((message) => {
       if (message.type === "machine.join-asked" && message.requestId === requestId) return setAskedNumber(message.number);
       if (message.type !== "machine.join-answered" || message.requestId !== requestId) return;

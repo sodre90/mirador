@@ -7,6 +7,7 @@ import { downloadFile } from "./download-file.ts";
 import { t } from "./i18n/index.ts";
 import { currentPageLibraries } from "./page-libraries.ts";
 import { hostErrorText } from "./host-error.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.canvas.pageExport;
 
@@ -44,7 +45,7 @@ const CAPTURE_TIMEOUT_MS = 30_000;
 function capturedPage(frame: HTMLIFrameElement): Promise<Blob> {
   const page = frame.contentWindow;
   if (!page) return Promise.reject(new Error(words.pageNotShown));
-  const requestId = crypto.randomUUID();
+  const requestId = randomId();
   return new Promise((resolve, reject) => {
     const stopWaiting = () => {
       window.removeEventListener("message", listener);

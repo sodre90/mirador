@@ -8,6 +8,7 @@ import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { suggestionAttributes, usePickedSuggestion } from "./SuggestionList.tsx";
 import { useTypingAidAttributes } from "./typing-aids.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const NEW_TEMPLATE = "new";
 
@@ -201,7 +202,7 @@ function TemplateEditor({ template, inConfigFile, onCreated }: { template: Promp
   const problem = name.trim() && text.trim() ? promptTemplateProblem({ id: template?.id ?? NEW_TEMPLATE, name, text }) : null;
   const save = (event: FormEvent) => {
     event.preventDefault();
-    const templateId = template?.id ?? crypto.randomUUID();
+    const templateId = template?.id ?? randomId();
     if (connection.send({ type: "prompt-template.save", template: { id: templateId, name, text } }) && !template) onCreated(templateId);
   };
   const remove = () => template && connection.send({ type: "prompt-template.delete", templateId: template.id });

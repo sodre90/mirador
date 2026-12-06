@@ -20,6 +20,7 @@ import { ProfileDot } from "./ProfileDot.tsx";
 import type { AppAction } from "./state.ts";
 import { hostErrorText } from "./host-error.ts";
 import { WorktreeIcon } from "./Worktrees.tsx";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.shell.sessions;
 const ALL_PROFILES = "all";
@@ -39,7 +40,7 @@ function useWorkspaceSessions(workspaceId: string, launch: Launch | undefined) {
   const [listing, setListing] = useState<Listing>({ state: "loading" });
   useEffect(() => {
     setListing({ state: "loading" });
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "sessions.listed" && message.requestId === requestId) {
         setListing({ state: "listed", sessions: message.sessions, failedSources: message.failedSources ?? [] });
@@ -59,7 +60,7 @@ function useSessionSearch(workspaceId: string, launch: Launch | undefined, query
     setAnswered(null);
     const trimmed = query.trim();
     if (!enabled || trimmed.length < MIN_SEARCH_LENGTH) return;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "sessions.searched" && message.requestId === requestId) {
         setAnswered({ query: trimmed, sessions: message.sessions, failedSources: message.failedSources ?? [] });

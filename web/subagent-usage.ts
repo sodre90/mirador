@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SubagentUsage } from "../shared/subagent-usage.ts";
 import { connection } from "./connection.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const REFRESH_MS = 5_000;
 
@@ -12,7 +13,7 @@ export function useSubagentUsage(conversationId: string, toolCallIds: string[]) 
     if (!asked) return;
     let latestRequest: string | null = null;
     const request = () => {
-      latestRequest = crypto.randomUUID();
+      latestRequest = randomId();
       connection.send({ type: "subagent-usage.get", requestId: latestRequest, conversationId, toolCallIds: asked.split(" ") });
     };
     const stopListening = connection.onMessage((message) => {

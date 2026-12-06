@@ -5,6 +5,7 @@ import type { SlashCommand } from "../shared/slash-commands.ts";
 import { connection } from "./connection.ts";
 import type { AppAction, AppState } from "./state.ts";
 import { addToComposerFromTab } from "./tab-handoffs.ts";
+import { randomId } from "../shared/random-id.ts";
 
 export const sideChatSlashCommand: SlashCommand = { name: SIDE_CHAT_COMMAND, description: "Ask about this conversation in a side chat, without interrupting it", hint: "question" };
 
@@ -83,7 +84,7 @@ export const firstMessage = (quotes: string[], question: string) => [...quotes.m
 
 /** Asks the host for the side chat, and shows it beside the conversation once it is there. */
 export function startSideChat(conversationId: string, text: string) {
-  const requestId = crypto.randomUUID();
+  const requestId = randomId();
   const unsubscribe = connection.onMessage((message) => {
     if (message.type !== "conversation.side-chat.started" || message.requestId !== requestId) return;
     unsubscribe();

@@ -8,6 +8,7 @@ import { formatNumber, t } from "./i18n/index.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { AllowPlace, bytesText, refusalText } from "./SandboxNetworkActivity.tsx";
 import { placeText, writtenOf } from "./sandbox-connection-text.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.rooms.sandbox.network.activity;
 const asks = words.question;
@@ -39,7 +40,7 @@ function useTurnsAsked(kind: SandboxOwner["kind"] | undefined, id: string | unde
     const owner = { kind, id };
     let requestId = "";
     const ask = () => {
-      requestId = crypto.randomUUID();
+      requestId = randomId();
       connection.send({ type: "sandbox.list-turn-network", requestId, owner, conversationId, turnStarts: startsOf(startsKey) });
     };
     const stopListening = connection.onMessage((message) => {

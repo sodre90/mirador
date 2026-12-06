@@ -21,6 +21,7 @@ import { discardImages, uploadImage } from "./pasted-images.ts";
 import { isMac, keyLabels } from "./shortcuts.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { usePaneFullscreen } from "./Workspace.tsx";
+import { randomId } from "../shared/random-id.ts";
 
 const phrases = t.canvas.pageMarks;
 const batchPhrases = t.canvas.markBatch;
@@ -148,7 +149,7 @@ export function usePageMarks(page: ShowItem | undefined, frame: RefObject<HTMLIF
   };
   const addComment = (words: string) => {
     if (!page || !mark || (batch && batch.comments.length >= MAX_BATCH_COMMENTS)) return;
-    const added: MarkComment = { id: crypto.randomUUID(), mark, words };
+    const added: MarkComment = { id: randomId(), mark, words };
     setBatch((current) =>
       current && current.pageId === page.id
         ? { ...current, comments: [...current.comments, added] }

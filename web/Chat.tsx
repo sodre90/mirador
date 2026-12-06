@@ -146,6 +146,7 @@ import { SetupCard } from "./SandboxSetupSteps.tsx";
 import { ConversationSandboxMenu, openWorkspaceSandbox, type ConversationSandbox } from "./WorkspaceSandbox.tsx";
 import { TurnNetworkLine, TurnsReachedOfTimeline, useTurnsReached, type SandboxOfConversation } from "./TurnNetworkLine.tsx";
 import type { ForkOrigin } from "./fork-origin.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.chat;
 
@@ -370,7 +371,7 @@ function RawOutput({ block, conversationId }: { block: ToolBlock; conversationId
   const current = fetched?.of === block.rawOutput ? fetched : null;
   useEffect(() => {
     if (!onHost || !shown || current) return;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const asked = block.rawOutput;
     const stopListening = connection.onMessage((message) => {
       if (message.type === "tool-raw-output.got" && message.requestId === requestId) setFetched({ of: asked, rawOutput: message.rawOutput });

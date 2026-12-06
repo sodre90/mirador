@@ -18,38 +18,56 @@ interface WordsForComposer {
   text: string;
 }
 
+type TakeResult = boolean | Promise<void>;
+
+interface HandOff<Detail> {
+  detail: Detail;
+  pending?: Promise<void>;
+}
+
 /** Throws when no listener took it, so the tab hears that nothing on the page could. */
-const handOver = <Detail>(name: string, detail: Detail, nobodyTookIt: string) => {
-  const taken = !window.dispatchEvent(new CustomEvent(name, { detail, cancelable: true }));
+const handOver = <Detail>(name: string, detail: Detail, nobodyTookIt: string): void | Promise<void> => {
+  const handOff: HandOff<Detail> = { detail };
+  const taken = !window.dispatchEvent(new CustomEvent<HandOff<Detail>>(name, { detail: handOff, cancelable: true }));
   if (!taken) throw new Error(nobodyTookIt);
+  return handOff.pending;
 };
 
 export const startConversationFromTab = (workspaceId: string, prompt: string) => {
   if (!prompt.trim()) throw new Error("The message is empty.");
-  handOver<ConversationToStart>(START_CONVERSATION, { workspaceId, prompt }, "Mirador can't start a conversation here.");
+  return handOver<ConversationToStart>(START_CONVERSATION, { workspaceId, prompt }, "Mirador can't start a conversation here.");
 };
 
 export const addToComposerFromTab = (conversationId: string, text: string) => {
   if (!text.trim()) throw new Error("There is nothing to add.");
-  handOver<WordsForComposer>(ADD_TO_COMPOSER, { conversationId, text }, "The conversation's composer isn't open.");
+  return handOver<WordsForComposer>(ADD_TO_COMPOSER, { conversationId, text }, "The conversation's composer isn't open.");
 };
 
 /** A plugin's view shows the conversation: the page goes to it, unless a canvas window takes it to its main window. */
 export function openConversationFromPlugin(conversationId: string) {
-  const takenElsewhere = !window.dispatchEvent(new CustomEvent<ConversationToOpen>(OPEN_CONVERSATION, { detail: { conversationId }, cancelable: true }));
+  const handOff: HandOff<ConversationToOpen> = { detail: { conversationId } };
+  const takenElsewhere = !window.dispatchEvent(new CustomEvent<HandOff<ConversationToOpen>>(OPEN_CONVERSATION, { detail: handOff, cancelable: true }));
   if (!takenElsewhere) location.hash = `#/c/${conversationId}`;
 }
 
-/** `take` says whether it took the hand-off; the first to take it ends it. */
-export const onConversationToStart = (take: (start: ConversationToStart) => boolean) => takeWhen(START_CONVERSATION, take);
+/** `take` says whether it took the hand-off (or returns a promise for an async hand-off); the first to take it ends it. */
+export const onConversationToStart = (take: (start: ConversationToStart) => TakeResult) => takeWhen(START_CONVERSATION, take);
 
-export const onWordsForComposer = (take: (words: WordsForComposer) => boolean) => takeWhen(ADD_TO_COMPOSER, take);
+export const onWordsForComposer = (take: (words: WordsForComposer) => TakeResult) => takeWhen(ADD_TO_COMPOSER, take);
 
-export const onConversationToOpen = (take: (open: ConversationToOpen) => boolean) => takeWhen(OPEN_CONVERSATION, take);
+export const onConversationToOpen = (take: (open: ConversationToOpen) => TakeResult) => takeWhen(OPEN_CONVERSATION, take);
 
-function takeWhen<Detail>(name: string, take: (detail: Detail) => boolean) {
+function takeWhen<Detail>(name: string, take: (detail: Detail) => TakeResult) {
   const handle = (event: Event) => {
-    if (!event.defaultPrevented && take((event as CustomEvent<Detail>).detail)) event.preventDefault();
+    if (event.defaultPrevented) return;
+    const handOff = (event as CustomEvent<HandOff<Detail>>).detail;
+    const result = take(handOff.detail);
+    if (result === true) {
+      event.preventDefault();
+    } else if (result !== false) {
+      handOff.pending = result;
+      event.preventDefault();
+    }
   };
   window.addEventListener(name, handle);
   return () => window.removeEventListener(name, handle);

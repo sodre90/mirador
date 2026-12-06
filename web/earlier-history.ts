@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { connection } from "./connection.ts";
 import type { OpenConversation } from "./state.ts";
+import { randomId } from "../shared/random-id.ts";
 
 export interface EarlierHistory {
   /** The host holds events before those the page holds. */
@@ -58,7 +59,7 @@ export function useEarlierHistory({ conversationId, events, hasEarlier }: OpenCo
 
   const load = (reaching?: number) => {
     if (!hasEarlier || firstSeq === undefined || loading || isWaitingHere(waitingFor.current)) return false;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const request = { requestId, conversationId, beforeSeq: firstSeq };
     waitingFor.current = request;
     if (!askEarlier({ requestId, conversationId, beforeSeq: firstSeq, ...(reaching !== undefined && { reaching }) })) {

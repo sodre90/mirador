@@ -46,6 +46,7 @@ import {
   usedShare,
   type QuotaName,
 } from "./usage.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const TERMINAL_FONT_SIZE = 12;
 const TERMINAL_PADDING_X = 8;
@@ -248,7 +249,7 @@ function useStatuslineRender(conversation: Conversation, pluginsOff: string[], c
     if (!columns) return;
     let latestRequest: string | null = null;
     const request = () => {
-      latestRequest = crypto.randomUUID();
+      latestRequest = randomId();
       connection.send({ type: "statusline.render", requestId: latestRequest, conversationId: conversation.id, columns, runCommand });
     };
     const stopListening = connection.onMessage((message) => {
@@ -309,7 +310,7 @@ function TerminalText({ text, fontFamily }: { text: string; fontFamily: string }
 
 /** A chip that opens the plugin's window first hands the window what to show, as an action of its own. */
 function openFromChip(plugin: string, opens: NonNullable<StatuslineChip["opensWindow"]>) {
-  if (opens !== true) connection.send({ type: "plugin-window.action", requestId: crypto.randomUUID(), plugin, action: opens.action });
+  if (opens !== true) connection.send({ type: "plugin-window.action", requestId: randomId(), plugin, action: opens.action });
   openPluginWindow(plugin);
 }
 

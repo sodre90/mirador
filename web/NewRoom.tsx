@@ -11,6 +11,7 @@ import { UnconfinedMark } from "./RoomAgentSetup.tsx";
 import { PresetChoice } from "./RoomPresetChoice.tsx";
 import type { AppAction } from "./state.ts";
 import { NAME_FIELD_ATTRIBUTES } from "./typing-aids.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.rooms;
 
@@ -75,7 +76,7 @@ export function NewRoomDialog({
   const changeAgent = (profileId: string, model: RoomAgentModel) => setAgents((before) => before.map((agent) => (agent.profileId === profileId ? { profileId, ...model } : agent)));
   const create = () => {
     if (!canCreate) return;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     let stop: (() => void) | null = null;
     const done = () => {
       clearTimeout(timer);

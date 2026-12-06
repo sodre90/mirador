@@ -27,6 +27,7 @@ import {
 } from "./plugin-rows.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { UnsavedMark } from "./UnsavedMark.tsx";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.profiles;
 const tabWords = words.pluginsTab;
@@ -55,7 +56,7 @@ function usePluginProfileCheck(plugin: string) {
     [],
   );
   const check = (profile: ProfileDraft, formKey: string) => {
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     setOutcome(null);
     if (connection.send({ type: "plugin.check-profile", requestId, plugin, profile })) setAsking({ requestId, formKey });
   };

@@ -232,6 +232,56 @@ test("a plugin's tab in the canvas window opens a conversation and adds to its c
     await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
   });
 
+  await test.step("when the owning tab closes, add-to-composer fails cleanly and asking to share opens a new main window that adopts the canvas", async () => {
+    await openTallyTab();
+    const adoptedPromise = page.context().waitForEvent("page");
+    await page.close();
+    await tallyTab(canvasWindow).getByRole("button", { name: "Add to the composer" }).click();
+    await expect(tallyTab(canvasWindow).locator("#handed")).toContainText("composer isn't open");
+    await tallyTabToggle(canvasWindow).click();
+    await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+    await (await openCanvasMore(canvasWindow)).getByRole("menuitem", { name: "Share page…" }).click();
+    const adoptedMain = await adoptedPromise;
+    await expect(adoptedMain.getByRole("dialog", { name: "Share this page" })).toBeVisible();
+    await adoptedMain.keyboard.press("Escape");
+    await expect(adoptedMain.locator('[data-pane="canvas"]')).toHaveCount(0);
+    await canvasWindow.close();
+    await expect(adoptedMain.locator('[data-pane="canvas"]')).toBeVisible();
+    await adoptedMain.close();
+  });
+});
+
+test("a duplicated tab with copied sessionStorage picks its own id and never owns the original tab's canvas window", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  const opened = page.context().waitForEvent("page");
+  await page.locator(".canvas-panel:visible .canvas-popout").click();
+  const canvasWindow = await opened;
+  await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+
+  const originalTabId = await page.evaluate(() => sessionStorage.getItem("mirador-tab-id"));
+  expect(originalTabId).toBeTruthy();
+
+  const dupTab = await page.context().newPage();
+  await dupTab.addInitScript((copiedId: string) => {
+    if (!sessionStorage.getItem("mirador-tab-id")) sessionStorage.setItem("mirador-tab-id", copiedId);
+  }, originalTabId!);
+  await dupTab.goto(`${host.origin}/#/c/${secondConversationId}`);
+  await expect(dockedShowView(dupTab).locator("#page")).toHaveText("Beta shipped");
+
+  const dupTabId = await dupTab.evaluate(() => sessionStorage.getItem("mirador-tab-id"));
+  expect(dupTabId).toBeTruthy();
+  expect(dupTabId).not.toBe(originalTabId);
+
+  // Canvas window still follows the original tab, and its requests reach only the original tab.
+  await expect(windowShowView(canvasWindow).locator("#page")).toHaveText("Alpha view");
+  await (await openCanvasMore(canvasWindow)).getByRole("menuitem", { name: "Share page…" }).click();
+  await expect(page.getByRole("dialog", { name: "Share this page" })).toBeVisible();
+  await expect(dupTab.getByRole("dialog", { name: "Share this page" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await dupTab.close();
   await canvasWindow.close();
   await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
 });
@@ -369,6 +419,51 @@ test("inside the desktop app, the app opens, syncs, titles, and closes the separ
   );
   await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
 
+  await test.step("popping out again within 2 s of closing the desktop canvas window never briefly docks from an old bye timer", async () => {
+    await page.evaluate(
+      ({ stateEvent, syncEvent }) => {
+        window.dispatchEvent(new CustomEvent(stateEvent, { detail: { open: true } }));
+        window.dispatchEvent(new CustomEvent(syncEvent, { detail: { kind: "bye" } }));
+        window.dispatchEvent(new CustomEvent(stateEvent, { detail: { open: false } }));
+        window.dispatchEvent(new CustomEvent(stateEvent, { detail: { open: true } }));
+      },
+      { stateEvent: DESKTOP_CANVAS_WINDOW_EVENT, syncEvent: DESKTOP_CANVAS_SYNC_EVENT },
+    );
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+    await page.waitForTimeout(CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS + 300);
+    await expect(page.locator('[data-pane="canvas"]')).toHaveCount(0);
+    await page.evaluate(
+      (eventName) => window.dispatchEvent(new CustomEvent(eventName, { detail: { open: false } })),
+      DESKTOP_CANVAS_WINDOW_EVENT,
+    );
+    await expect(page.locator('[data-pane="canvas"]')).toBeVisible();
+  });
+
+  await test.step("add-to-composer from desktop canvas window reports failure when the main window has no open composer, and success when it does", async () => {
+    await page.evaluate(
+      ({ syncEvent }) =>
+        window.dispatchEvent(new CustomEvent(syncEvent, { detail: { kind: "add-to-composer", requestId: "req-missing", conversationId: "not-open-conversation", text: "Hello" } })),
+      { syncEvent: DESKTOP_CANVAS_SYNC_EVENT },
+    );
+    await expect.poll(() => sentByMain("desktop-canvas-sync")).toContainEqual({
+      type: "desktop-canvas-sync",
+      nonce: "nonce-1",
+      message: { kind: "add-to-composer-result", requestId: "req-missing", ok: false, error: "The conversation's composer isn't open." },
+    });
+    await page.evaluate(
+      ({ syncEvent, conversationId }) =>
+        window.dispatchEvent(new CustomEvent(syncEvent, { detail: { kind: "add-to-composer", requestId: "req-open", conversationId, text: "From canvas" } })),
+      { syncEvent: DESKTOP_CANVAS_SYNC_EVENT, conversationId: firstConversationId },
+    );
+    await expect.poll(() => sentByMain("desktop-canvas-sync")).toContainEqual({
+      type: "desktop-canvas-sync",
+      nonce: "nonce-1",
+      message: { kind: "add-to-composer-result", requestId: "req-open", ok: true },
+    });
+    await expect(page.locator(".composer:visible textarea")).toHaveValue("From canvas");
+    await page.locator(".composer:visible textarea").fill("");
+  });
+
   await test.step("dragging the canvas grip outside the window in the desktop app sends the drop coordinates", async () => {
     const grip = page.locator(".canvas-panel:visible .pane-grip");
     const box = (await grip.boundingBox())!;
@@ -450,14 +545,20 @@ test("dragging the canvas grip outside the window shows a tear-off cue and pops 
   });
 });
 
-test("a page that isn't a secure context, as over a phone's plain http, still loads, and so does a canvas window there", async ({ page }) => {
+test("a page that isn't a secure context, as over a phone's plain http, still loads and opens conversations, and so does a canvas window there", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.context().addInitScript(() => Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined }));
   await signIn(page, host);
+  await expect(page.getByText("No conversation selected")).toBeVisible();
+  await page.goto(`${host.origin}/#/c/${firstConversationId}`);
+  await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
   const canvasWindow = await page.context().newPage();
+  canvasWindow.on("pageerror", (error) => pageErrors.push(error.message));
   await canvasWindow.goto(`${host.origin}/#/canvas`);
   await expect(canvasWindow.locator(".canvas-window .empty-state")).toHaveText("Select a conversation in Mirador to see its canvas here.");
-  await expect(page.getByText("No conversation selected")).toBeVisible();
   await canvasWindow.close();
+  expect(pageErrors).toEqual([]);
 });
 
 test("a canvas kept hidden doesn't draw again while another conversation streams", async ({ page }) => {

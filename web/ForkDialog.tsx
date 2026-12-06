@@ -11,6 +11,7 @@ import { Modal } from "./Palette.tsx";
 import { shownTitle } from "./shown-title.ts";
 import type { AppAction } from "./state.ts";
 import { NAME_FIELD_ATTRIBUTES } from "./typing-aids.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.shell.forkDialog;
 
@@ -18,7 +19,7 @@ const words = t.shell.forkDialog;
 function useCompactCommand(conversationId: string) {
   const [compact, setCompact] = useState<SlashCommand | null | undefined>(undefined);
   useEffect(() => {
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "slash-commands.listed" && message.requestId === requestId) setCompact(compactCommandIn(message.commands) ?? null);
     });

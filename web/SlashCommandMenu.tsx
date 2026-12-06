@@ -9,6 +9,7 @@ import { sideChatSlashCommand } from "./side-chats.ts";
 import { pluginCommands } from "./plugin-commands.tsx";
 import { SuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
 import { t } from "./i18n/index.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const LIST_ID = "slash-commands";
 
@@ -31,7 +32,7 @@ function useSlashCommands({ conversationId, harness, profileId }: AgentOfConvers
 
   useEffect(() => {
     if (!wanted || listed || hasGuess) return;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "slash-commands.listed" && message.requestId === requestId) setGuessed({ key: guessKey, commands: message.commands });
     });

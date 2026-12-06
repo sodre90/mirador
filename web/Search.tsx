@@ -8,6 +8,7 @@ import { Modal } from "./Palette.tsx";
 import { relativeTimeOf } from "../shared/relative-time.ts";
 import { shownTitle } from "./shown-title.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const TYPING_PAUSE_MS = 150;
 
@@ -19,7 +20,7 @@ function useSearchResults(query: string) {
   const [answered, setAnswered] = useState<{ query: string; conversations: ConversationMatches[] } | null>(null);
   useEffect(() => {
     if (query.trim().length < MIN_SEARCH_LENGTH) return;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "search.results" && message.requestId === requestId) setAnswered({ query, conversations: message.conversations });
     });

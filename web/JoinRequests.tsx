@@ -4,6 +4,7 @@ import type { BrowserReaderWaiting, JoinRequest } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.devices.joinRequest;
 
@@ -25,7 +26,7 @@ function JoinRequestPrompt({ request }: { request: JoinRequest }) {
 
   const approve = (event: FormEvent) => {
     event.preventDefault();
-    setAnswering(connection.send({ type: "join-request.approve", requestId: crypto.randomUUID(), joinRequestId: request.id, number }));
+    setAnswering(connection.send({ type: "join-request.approve", requestId: randomId(), joinRequestId: request.id, number }));
   };
 
   return (
@@ -89,7 +90,7 @@ function BrowserReaderPrompt({ waiting, share }: { waiting: BrowserReaderWaiting
 
   const letIn = (event: FormEvent) => {
     event.preventDefault();
-    setAnswering(connection.send({ type: "browser-reader.let-in", requestId: crypto.randomUUID(), waitingId: waiting.id, number }));
+    setAnswering(connection.send({ type: "browser-reader.let-in", requestId: randomId(), waitingId: waiting.id, number }));
   };
 
   return (

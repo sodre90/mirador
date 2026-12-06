@@ -21,7 +21,9 @@ import {
   isOpenedBrowserPopupClosed,
   onCanvasSync,
   onDesktopCanvasWindowState,
+  onTabOwnershipLost,
   openCanvasWindow,
+  pingCanvasWindow,
   sendCanvasSync,
 } from "./canvas-window-sync.ts";
 import { ChatPanel } from "./Chat.tsx";
@@ -609,42 +611,54 @@ export function App() {
   latestShowVoteInRoom.current = showVoteInRoom;
   const latestShowMessageInRoom = useRef(showMessageInRoom);
   latestShowMessageInRoom.current = showMessageInRoom;
-  const popOutCanvas = useCallback((at?: CanvasWindowDropPoint) => {
-    if (!canOpenItemWindows()) return;
-    if (openCanvasWindow(at) && !inDesktopApp()) setCanvasPoppedOut(true);
+  const dockTimer = useRef<number | undefined>(undefined);
+  const cancelPendingDock = useCallback(() => {
+    window.clearTimeout(dockTimer.current);
+    dockTimer.current = undefined;
   }, []);
+  const popOutCanvas = useCallback(
+    (at?: CanvasWindowDropPoint) => {
+      if (!canOpenItemWindows()) return;
+      cancelPendingDock();
+      if (openCanvasWindow(at) && !inDesktopApp()) setCanvasPoppedOut(true);
+    },
+    [cancelPendingDock],
+  );
   const popOutCanvasWithoutDrop = useCallback(() => popOutCanvas(), [popOutCanvas]);
   /** Docking puts the canvas where each conversation's layout has it, which stays as the user left it. */
   const dockCanvas = useCallback(() => {
+    cancelPendingDock();
     setCanvasPoppedOut(false);
     closeCanvasWindow(true);
-  }, []);
+  }, [cancelPendingDock]);
   const dockAsCanvasWindowLeft = useCallback(() => {
+    cancelPendingDock();
     clearOpenedBrowserPopup();
     setCanvasPoppedOut(false);
-  }, []);
+  }, [cancelPendingDock]);
   useEffect(() => {
     if (!inDesktopApp()) return;
     setCanvasPoppedOut(isDesktopCanvasWindowOpen());
     return onDesktopCanvasWindowState((isOpen) => {
+      cancelPendingDock();
       setCanvasPoppedOut(isOpen);
       if (isOpen) sendCanvasSync({ kind: "active", target: latestActiveCanvasTarget.current });
     });
-  }, []);
+  }, [cancelPendingDock]);
   const knowsTheWorkspaces = knowsWhoSignedIn(state);
   useEffect(() => {
     if (!knowsTheWorkspaces) return;
-    let dockUnlessBackSoon: number | undefined;
     const unsubscribe = onCanvasSync((message) => {
       switch (message.kind) {
         case "hello":
-          window.clearTimeout(dockUnlessBackSoon);
+          cancelPendingDock();
           setCanvasPoppedOut(true);
           sendCanvasSync({ kind: "active", target: latestActiveCanvasTarget.current });
           break;
         case "bye":
-          window.clearTimeout(dockUnlessBackSoon);
-          dockUnlessBackSoon = window.setTimeout(dockAsCanvasWindowLeft, CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS);
+          if (inDesktopApp()) break;
+          cancelPendingDock();
+          dockTimer.current = window.setTimeout(dockAsCanvasWindowLeft, CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS);
           break;
         case "dock":
           dockAsCanvasWindowLeft();
@@ -656,6 +670,7 @@ export function App() {
           latestShowVoteInRoom.current(message.roomId, message.itemId);
           break;
         case "share-page":
+          dispatch({ type: "select", conversationId: message.conversationId });
           openPageShareDialog(message.conversationId, message.itemId, dispatch);
           break;
         case "start-conversation": {
@@ -666,17 +681,37 @@ export function App() {
         case "open-conversation":
           dispatch({ type: "select", conversationId: message.conversationId });
           break;
-        case "add-to-composer":
-          addToComposer(message.conversationId, message.text);
+        case "add-to-composer": {
+          const added = addToComposer(message.conversationId, message.text);
+          sendCanvasSync({
+            kind: "add-to-composer-result",
+            requestId: message.requestId,
+            ok: added,
+            ...(added ? {} : { error: "The conversation's composer isn't open." }),
+          });
           break;
+        }
       }
     });
-    if (!inDesktopApp()) sendCanvasSync({ kind: "ping" });
+    const stopPing = inDesktopApp() ? () => {} : pingCanvasWindow();
+    const stopOwnershipLost = onTabOwnershipLost(dockAsCanvasWindowLeft);
+    let ownerByeSent = false;
+    const sendOwnerBye = () => {
+      if (ownerByeSent || inDesktopApp() || !latestCanvasPoppedOut.current) return;
+      ownerByeSent = true;
+      sendCanvasSync({ kind: "owner-bye" });
+    };
+    window.addEventListener("pagehide", sendOwnerBye);
+    window.addEventListener("beforeunload", sendOwnerBye);
     return () => {
       unsubscribe();
-      window.clearTimeout(dockUnlessBackSoon);
+      stopPing();
+      stopOwnershipLost();
+      cancelPendingDock();
+      window.removeEventListener("pagehide", sendOwnerBye);
+      window.removeEventListener("beforeunload", sendOwnerBye);
     };
-  }, [dispatch, knowsTheWorkspaces]);
+  }, [dispatch, knowsTheWorkspaces, cancelPendingDock, dockAsCanvasWindowLeft]);
   useEffect(() => {
     if (!canvasPoppedOut) return;
     sendCanvasSync({ kind: "active", target: activeCanvasTarget });

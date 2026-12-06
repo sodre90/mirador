@@ -6,6 +6,7 @@ import type { CanvasItem, Profile } from "../shared/model.ts";
 import { itemRooms, type ItemRoom } from "../shared/canvas-plugins.ts";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
+import { randomId } from "../shared/random-id.ts";
 
 let current: PluginSettings[] = [];
 const listeners = new Set<() => void>();
@@ -80,7 +81,7 @@ function useModelsOfProfile(profileId: string | null): SettingChoice[] {
   useEffect(() => {
     setModels([]);
     if (!profileId) return;
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const stopListening = connection.onMessage((message) => {
       if (message.type !== "profile.choices.got" || message.requestId !== requestId) return;
       setModels(categoryChoices(message.configOptions ?? [], "model").map((choice) => ({ value: choice.value, label: nameWithPrice(choice) })));

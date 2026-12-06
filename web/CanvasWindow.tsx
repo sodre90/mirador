@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { sameActiveCanvasTarget, type ActiveCanvasTarget } from "../shared/canvas-window.ts";
+import { CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS, sameActiveCanvasTarget, type ActiveCanvasTarget, type CanvasWindowSyncMessage } from "../shared/canvas-window.ts";
 import { workingCopyIdOf, worksForARoom } from "../shared/model.ts";
+import { randomId } from "../shared/random-id.ts";
 import { isShareRoom, readersOfSharedPages, type ShareCounts } from "../shared/shares.ts";
 import { findInCanvasPage } from "./actions.ts";
 import { HostBanner, inFixedOrder, useConnectionStatus, useKeptConversationsSubscribed, useRoomSubscribed, withSideChats } from "./App.tsx";
-import { closeCanvasWindow, onCanvasSync, sendCanvasSync } from "./canvas-window-sync.ts";
+import { closeCanvasWindow, hasBrowserCanvasOwner, isBrowserCanvasOpenerClosed, onCanvasSync, openMainWindowForCanvas, sendCanvasSync } from "./canvas-window-sync.ts";
 import { connection } from "./connection.ts";
+import { inDesktopApp } from "./desktop-bridge.ts";
 import { JoinMachine } from "./Devices.tsx";
 import { FileToOpenPrompt } from "./FileToOpenPrompt.tsx";
 import { applyFontScale, currentFontScale, setFontScale, stepFontScale } from "./font-scale.ts";
@@ -27,6 +29,28 @@ import { useShortcuts } from "./useShortcuts.ts";
 import { tabsOfRoom, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 
 const EMPTY_TARGET: ActiveCanvasTarget = { conversationId: null, sideChatId: null, roomId: null };
+const COMPOSER_HANDOFF_TIMEOUT_MS = 5_000;
+
+function routeForTarget(target: ActiveCanvasTarget): string {
+  if (target.conversationId) return `#/c/${target.conversationId}`;
+  if (target.roomId) return `#/r/${target.roomId}`;
+  return "#/";
+}
+
+function routeForCanvasRequest(message: CanvasWindowSyncMessage, fallback: ActiveCanvasTarget): string {
+  switch (message.kind) {
+    case "open-conversation":
+    case "share-page":
+      return `#/c/${message.conversationId}`;
+    case "open-room-message":
+    case "show-in-room":
+      return `#/r/${message.roomId}`;
+    case "start-conversation":
+      return "#/";
+    default:
+      return routeForTarget(fallback);
+  }
+}
 
 /**
  * The canvas in a window of its own, following whichever conversation, side chat, or room the main window shows.
@@ -36,8 +60,35 @@ export function CanvasWindow() {
   const [state, dispatch] = useReducer(reducer, null, () => initialStateFor(null, null, null, false));
   const status = useConnectionStatus();
   const [target, setTarget] = useState<ActiveCanvasTarget>(EMPTY_TARGET);
+  const latestTarget = useRef(target);
+  latestTarget.current = target;
   const [roomItemToShow, setRoomItemToShow] = useState<{ roomId: string; itemId: string } | null>(null);
   const byeSent = useRef(false);
+  const ownerAlive = useRef(hasBrowserCanvasOwner());
+  const pendingForOwner = useRef<CanvasWindowSyncMessage[]>([]);
+  const pendingComposerAdds = useRef(new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: number }>());
+
+  const isOrphaned = useCallback(() => !inDesktopApp() && (!ownerAlive.current || isBrowserCanvasOpenerClosed()), []);
+
+  const rejectPendingComposerAdds = useCallback((message: string) => {
+    for (const [id, pending] of pendingComposerAdds.current) {
+      window.clearTimeout(pending.timer);
+      pendingComposerAdds.current.delete(id);
+      pending.reject(new Error(message));
+    }
+  }, []);
+
+  const requestOfMainWindow = useCallback(
+    (message: CanvasWindowSyncMessage) => {
+      if (!isOrphaned()) {
+        sendCanvasSync(message);
+        return;
+      }
+      pendingForOwner.current.push(message);
+      openMainWindowForCanvas(routeForCanvasRequest(message, latestTarget.current));
+    },
+    [isOrphaned],
+  );
 
   const sendByeOnce = useCallback(() => {
     if (byeSent.current) return;
@@ -46,10 +97,15 @@ export function CanvasWindow() {
   }, []);
 
   const dock = useCallback(() => {
+    if (isOrphaned()) {
+      location.hash = routeForTarget(latestTarget.current);
+      location.reload();
+      return;
+    }
     byeSent.current = true;
     sendCanvasSync({ kind: "dock" });
     closeCanvasWindow(false);
-  }, []);
+  }, [isOrphaned]);
 
   useEffect(() => {
     followTitleInDesktopApp();
@@ -69,16 +125,36 @@ export function CanvasWindow() {
   }, []);
 
   useEffect(() => {
+    let ownerGoneTimer: number | undefined;
+    const ownerReconnected = () => {
+      window.clearTimeout(ownerGoneTimer);
+      ownerGoneTimer = undefined;
+      ownerAlive.current = true;
+      if (pendingForOwner.current.length === 0) return;
+      const queued = pendingForOwner.current;
+      pendingForOwner.current = [];
+      queued.forEach((queuedMessage) => sendCanvasSync(queuedMessage));
+    };
     const unsubscribe = onCanvasSync((message) => {
       switch (message.kind) {
         case "ping":
           sendCanvasSync({ kind: "hello" });
+          ownerReconnected();
           break;
         case "active":
+          ownerReconnected();
           setTarget((current) => (sameActiveCanvasTarget(current, message.target) ? current : message.target));
           if (message.target.conversationId) dispatch({ type: "select", conversationId: message.target.conversationId });
           else if (message.target.roomId) dispatch({ type: "select-room", roomId: message.target.roomId });
           else dispatch({ type: "clear-selection" });
+          break;
+        case "owner-bye":
+          if (inDesktopApp()) break;
+          window.clearTimeout(ownerGoneTimer);
+          ownerGoneTimer = window.setTimeout(() => {
+            ownerAlive.current = false;
+            rejectPendingComposerAdds("The conversation's composer isn't open.");
+          }, CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS);
           break;
         case "dock":
           byeSent.current = true;
@@ -90,6 +166,15 @@ export function CanvasWindow() {
         case "show-file":
           dispatch({ type: "show-file", canvasId: message.canvasId, file: message.file });
           break;
+        case "add-to-composer-result": {
+          const pending = pendingComposerAdds.current.get(message.requestId);
+          if (!pending) break;
+          window.clearTimeout(pending.timer);
+          pendingComposerAdds.current.delete(message.requestId);
+          if (message.ok) pending.resolve();
+          else pending.reject(new Error(message.error ?? "The conversation's composer isn't open."));
+          break;
+        }
       }
     });
     sendCanvasSync({ kind: "hello" });
@@ -97,28 +182,38 @@ export function CanvasWindow() {
     window.addEventListener("beforeunload", sendByeOnce);
     return () => {
       unsubscribe();
+      window.clearTimeout(ownerGoneTimer);
+      rejectPendingComposerAdds("The canvas window closed.");
       window.removeEventListener("pagehide", sendByeOnce);
       window.removeEventListener("beforeunload", sendByeOnce);
     };
-  }, [sendByeOnce]);
+  }, [sendByeOnce, rejectPendingComposerAdds]);
 
   useEffect(() => {
     const handedToMainWindow = [
       onConversationToStart(({ workspaceId, prompt }) => {
-        sendCanvasSync({ kind: "start-conversation", workspaceId, prompt });
+        requestOfMainWindow({ kind: "start-conversation", workspaceId, prompt });
         return true;
       }),
       onConversationToOpen(({ conversationId }) => {
-        sendCanvasSync({ kind: "open-conversation", conversationId });
+        requestOfMainWindow({ kind: "open-conversation", conversationId });
         return true;
       }),
       onWordsForComposer(({ conversationId, text }) => {
-        sendCanvasSync({ kind: "add-to-composer", conversationId, text });
-        return true;
+        if (isOrphaned()) return Promise.reject(new Error("The conversation's composer isn't open."));
+        const requestId = randomId();
+        return new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(() => {
+            pendingComposerAdds.current.delete(requestId);
+            reject(new Error("The conversation's composer isn't open."));
+          }, COMPOSER_HANDOFF_TIMEOUT_MS);
+          pendingComposerAdds.current.set(requestId, { resolve, reject, timer });
+          sendCanvasSync({ kind: "add-to-composer", requestId, conversationId, text });
+        });
       }),
     ];
     return () => handedToMainWindow.forEach((stopTaking) => stopTaking());
-  }, []);
+  }, [requestOfMainWindow, isOrphaned]);
 
   useEffect(() => {
     if (target.conversationId && state.selectedConversationId !== target.conversationId && state.conversations.some(({ id }) => id === target.conversationId)) {
@@ -181,7 +276,7 @@ export function CanvasWindow() {
   const sharedPagesNow = JSON.stringify([...readersOfSharedPages(state.rooms, state.roomJoiners)]);
   const sharedPages = useMemo(() => new Map<string, ShareCounts>(JSON.parse(sharedPagesNow)), [sharedPagesNow]);
   const closeShownFile = useCallback((canvasId: string) => dispatch({ type: "close-shown-file", canvasId }), []);
-  const sharePage = useCallback((conversationId: string, itemId: string) => sendCanvasSync({ kind: "share-page", conversationId, itemId }), []);
+  const sharePage = useCallback((conversationId: string, itemId: string) => requestOfMainWindow({ kind: "share-page", conversationId, itemId }), [requestOfMainWindow]);
 
   if (status === "unauthorized") return <JoinMachine />;
 
@@ -236,8 +331,8 @@ export function CanvasWindow() {
               shownFile={state.shownFiles[shownRoom.id]}
               onCloseFile={closeShownFile}
               readOnly={false}
-              onOpenRoomMessage={(messageId) => sendCanvasSync({ kind: "open-room-message", roomId: shownRoom.id, messageId })}
-              onShowInRoom={(itemId) => sendCanvasSync({ kind: "show-in-room", roomId: shownRoom.id, itemId })}
+              onOpenRoomMessage={(messageId) => requestOfMainWindow({ kind: "open-room-message", roomId: shownRoom.id, messageId })}
+              onShowInRoom={(itemId) => requestOfMainWindow({ kind: "show-in-room", roomId: shownRoom.id, itemId })}
               onDock={dock}
             />
           )}

@@ -6,6 +6,7 @@ import { toolNameOf, type SandboxOwner } from "../shared/sandbox.ts";
 import { connection } from "./connection.ts";
 import { formatList, formatNumber, t } from "./i18n/index.ts";
 import { SettingsSection } from "./SettingsSection.tsx";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.settings.sandboxDisk;
 
@@ -51,7 +52,7 @@ export function usedByText({ sandboxes, profileIds, everySandbox, toolInstalls }
 
 /** Asks the host what it keeps for sandboxes, once it removed this where it is given, and hands on its answer. */
 function askForKept(removed: SandboxKept | null, answered: (kept: Kept) => void) {
-  const requestId = crypto.randomUUID();
+  const requestId = randomId();
   const stopListening = connection.onMessage((message) => {
     if (message.type !== "sandbox.kept" || message.requestId !== requestId) return;
     stopListening();

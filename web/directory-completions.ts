@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { connection } from "./connection.ts";
+import { randomId } from "../shared/random-id.ts";
 
 /** The folders of this computer whose path starts with the one typed, as the host lists them, and whether adding it makes a new one. */
 export function useDirectoryCompletions(prefix: string) {
@@ -15,7 +16,7 @@ export function useDirectoryCompletions(prefix: string) {
     [],
   );
   useEffect(() => {
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     latestRequest.current = requestId;
     connection.send({ type: "fs.complete", requestId, prefix });
   }, [prefix]);

@@ -73,6 +73,7 @@ import { groupsAround, sidebarItems, workspacesUnder, type SidebarGroupItem, typ
 import { forgetFoldsOfDeleted, setDelegationsOpen, setGroupFolded, setWorkspaceFolded, useFoldedGroups, useFoldedWorkspaces, useOpenedDelegations } from "./workspace-groups.ts";
 import { iconInTheme, type WorkspaceIcon } from "../shared/workspace-icon.ts";
 import { landingBefore, landingMoves, sidebarLandingAt, type SidebarLanding, type SidebarRow } from "../shared/workspace-drop.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.shell.sidebar;
 const sandboxWords = t.shell.workspaceSandbox;
@@ -402,7 +403,7 @@ function deleteEntriesFor(conversation: Conversation, around: ReturnType<typeof 
 function useHostSaysForkable(conversationId: string) {
   const [forkable, setForkable] = useState(false);
   useEffect(() => {
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     const unsubscribe = connection.onMessage((message) => {
       if (message.type === "conversation.fork-checked" && message.requestId === requestId) setForkable(message.forkable);
     });

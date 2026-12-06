@@ -9,6 +9,7 @@ import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { joinedText, rangesOver, scrollToMiddle } from "./text-ranges.ts";
 import type { TimelineBlock } from "../shared/timeline.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.canvas.find;
 
@@ -164,7 +165,7 @@ function useUnheldMatches(
   const waiting = asksHost && !current;
   useEffect(() => {
     if (!waiting) return;
-    const asked = { requestId: crypto.randomUUID(), conversationId, query: query!, caseSensitive, beforeSeq: firstHeldSeq! };
+    const asked = { requestId: randomId(), conversationId, query: query!, caseSensitive, beforeSeq: firstHeldSeq! };
     const stopListening = connection.onMessage((message) => {
       if (message.type === "conversation.found" && message.requestId === asked.requestId) setAnswered({ ...asked, entries: message.entries });
     });

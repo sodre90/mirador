@@ -9,6 +9,7 @@ import { formatNumber, locale, t } from "./i18n/index.ts";
 import { Modal } from "./Palette.tsx";
 import { placeText, writtenOf, type AskerOf } from "./sandbox-connection-text.ts";
 import { formatFullTime } from "./timestamps.ts";
+import { randomId } from "../shared/random-id.ts";
 
 const words = t.rooms.sandbox.network.activity;
 
@@ -19,7 +20,7 @@ function useConnections(owner: SandboxOwner, conversationId: string | null) {
   useEffect(() => {
     let requestId = "";
     const ask = () => {
-      requestId = crypto.randomUUID();
+      requestId = randomId();
       connection.send({ type: "sandbox.list-network", requestId, owner: { kind, id }, conversationId });
     };
     const stopListening = connection.onMessage((message) => {

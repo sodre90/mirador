@@ -3,6 +3,7 @@ import { originBinding, type HostSaysToReader } from "../shared/browser-readers.
 import { OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
 import { PeerSocket, peerToPeerReading } from "./peer-socket.ts";
 import { readsAShare, shareReader } from "./share-reader.ts";
+import { randomId } from "../shared/random-id.ts";
 
 /** `out-of-rooms`: the host took the person this page signed in as out of their last room there, and with it every way back in. */
 export type ConnectionStatus = "connecting" | "open" | "unauthorized" | "reconnecting" | "out-of-rooms";
@@ -139,7 +140,7 @@ export class Connection {
     if (this.status !== "open" || (this.socket && this.socket.readyState !== WebSocket.OPEN)) {
       return Promise.reject(new Error("Not connected to the host."));
     }
-    const requestId = crypto.randomUUID();
+    const requestId = randomId();
     return new Promise<T>((resolve, reject) => {
       let settled = false;
       const cleanUp = () => {
