@@ -240,12 +240,13 @@ connection.onStatus((status) => {
   lastStatus = status;
 });
 
-/** Reads the last reply aloud once the turn a dictated message started ends, for the page that dictated it. */
+/** Reads the last reply aloud once the turn a dictated message started ends, for the page that dictated it — unless dictation is starting or listening. */
 export function readWhenSpokenTurnEnds(conversationId: string, events: StoredEvent[], timeline: TimelineBlock[], readingAs: string | null) {
   if (awaited?.conversationId !== conversationId) return;
   const outcome = spokenTurn(events, awaited.afterSeq);
   if (outcome === "going-on") return;
   awaited = null;
+  if (microphonesListening > 0) return;
   const reply = outcome === "ended" ? lastReply(timeline) : null;
   if (reply && readingAs) void readReply(conversationId, reply.key, reply.text, readingAs);
 }
@@ -339,12 +340,20 @@ function clockTicks() {
   for (let beat = 0; beat < CLOCK_BEATS; beat++) clockBeat(beat % 2 === 0 ? clockBeats.tick : clockBeats.tock, at + beat * CLOCK_BEAT_SECONDS);
 }
 
-/** The microphone would hear the clock, so it keeps quiet while one listens, until what this gives back is called. */
-export function quietClock() {
+export const microphoneListening = () => microphonesListening > 0;
+
+/**
+ * The microphone would hear the clock or an automatic spoken reply, so both stay quiet while a microphone is starting
+ * or listening, until what this gives back is called.
+ */
+export function quietWhileListening() {
+  let released = false;
   microphonesListening++;
   beatsToCome.forEach((beat) => beat.stop());
   return () => {
-    microphonesListening--;
+    if (released) return;
+    released = true;
+    microphonesListening = Math.max(0, microphonesListening - 1);
   };
 }
 

@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
 import type { TimelineBlock } from "../shared/timeline.ts";
 import { lastReply, spokenTurn } from "../shared/spoken-replies.ts";
-import { lendMicrophone, spokenConversationIn } from "../web/spoken-conversation.ts";
+import { endSpokenConversation, followSpokenConversation, lendMicrophone, spokenConversationIn } from "../web/spoken-conversation.ts";
+import { quietWhileListening } from "../web/reply-player.ts";
 
 const stored = (...events: ConversationEvent[]): StoredEvent[] => events.map((event, index) => ({ seq: index + 1, at: index, event }));
 const asked: ConversationEvent = { type: "user-message", text: "Run the e2e tests." };
@@ -47,5 +48,38 @@ describe("keeping a spoken conversation going", () => {
     expect(heard.slice(2)).toEqual(["busy", "later"]);
     busy();
     later();
+  });
+
+  test("skips automatic reading in a spoken conversation if a microphone is already listening", async () => {
+    const realFetch = globalThis.fetch;
+    const fetched: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetched.push(String(input));
+      return new Response(JSON.stringify({ sentences: ["Should not play."] }), { headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const release = quietWhileListening();
+    try {
+      spokenConversationIn("c-mic").sentFromTheMessageBox([]);
+      followSpokenConversation(
+        "c-mic",
+        {
+          events: stored(asked, answered, ended),
+          timeline: [
+            { kind: "user", key: "u1", at: 0, text: "Run the e2e tests." },
+            { kind: "agent", key: "a1", at: 1, text: "All passed." },
+          ],
+          canvas: [],
+          awaitingApproval: false,
+        },
+        "en:alloy",
+      );
+      await Bun.sleep(10);
+      expect(fetched).toEqual([]);
+      expect(spokenConversationIn("c-mic").phase).toBe("idle");
+    } finally {
+      release();
+      endSpokenConversation("c-mic");
+      globalThis.fetch = realFetch;
+    }
   });
 });

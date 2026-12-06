@@ -12,9 +12,9 @@ import { t } from "./i18n/index.ts";
 import { insertAtCaret } from "./insert-at-caret.ts";
 import { pauseWatch, type PauseWatch, type SpeechSpan } from "./pause-watch.ts";
 import { startRecording, type Recording } from "./recorder.ts";
-import { allowReplyAudio, chime, quietClock, stopReading } from "./reply-player.ts";
+import { allowReplyAudio, chime, quietWhileListening, stopReading } from "./reply-player.ts";
 import { dictates, shortcutKeys } from "./shortcuts.ts";
-import { lendMicrophone, spokenConversationIn } from "./spoken-conversation.ts";
+import { endSpokenConversation, lendMicrophone, spokenConversationIn } from "./spoken-conversation.ts";
 
 const words = t.dictation;
 const RECOGNITION_OFF = words.recognitionOff;
@@ -51,6 +51,7 @@ interface Listening {
   recording: Promise<Recording>;
   heardSpeech: () => boolean;
   speechSpan: () => SpeechSpan | null;
+  releaseQuiet: () => void;
 }
 
 /**
@@ -113,6 +114,7 @@ export function useDictation({
       const recording = await ending.recording;
       if (!ending.heardSpeech()) {
         recording.cancel();
+        ending.releaseQuiet();
         if (nextDictationBegan()) return;
         setPhase("idle");
         setProblem(NOTHING_HEARD);
@@ -122,10 +124,12 @@ export function useDictation({
       setPhase("transcribing");
       /** Keep talking waits long for the first word, and the silence and noise before it are what recognition makes words up from. */
       const clip = await recording.finish(keepsTalking ? ending.speechSpan() : null);
+      ending.releaseQuiet();
       if (settings.keepTalking && speaksReplies(settings)) void chime("heard");
       const dictated = await transcribed(conversationId, clip);
       put(dictated);
     } catch (error) {
+      ending.releaseQuiet();
       if (nextDictationBegan()) return;
       setProblem(problemOf(error));
       if (keepsTalking) spokenConversationIn(conversationId).listeningFailed(problemOf(error));
@@ -141,8 +145,10 @@ export function useDictation({
 
   /** The microphone would hear a reply being read aloud. */
   const begin = ({ listeningAgain = false } = {}) => {
+    if (!listeningAgain) endSpokenConversation(conversationId);
     sendsWhatIsHeard.current = listeningAgain;
     setListeningFor(listeningAgain ? whatIsHeardNextIn(conversationId) : "message");
+    const releaseQuiet = quietWhileListening();
     stopReading();
     if (speaksReplies(settings)) allowReplyAudio();
     setProblem(null);
@@ -160,10 +166,12 @@ export function useDictation({
       recording: startRecording((level) => watch && onLevel(watch, level), recordingStarted),
       heardSpeech: () => watch?.heardSpeech() ?? false,
       speechSpan: () => watch?.speechSpan() ?? null,
+      releaseQuiet,
     };
     listening.current = started;
     setPhase("starting");
     started.recording.catch((error) => {
+      started.releaseQuiet();
       if (listening.current !== started) return;
       listening.current = null;
       press.current = { kind: "up" };
@@ -177,7 +185,13 @@ export function useDictation({
     if (!cancelled) return;
     listening.current = null;
     press.current = { kind: "up" };
-    cancelled.recording.then((recording) => recording.cancel(), () => {});
+    cancelled.recording.then(
+      (recording) => {
+        recording.cancel();
+        cancelled.releaseQuiet();
+      },
+      () => cancelled.releaseQuiet(),
+    );
     setPhase("idle");
   };
 
@@ -239,9 +253,6 @@ export function useDictation({
       }),
     [conversationId],
   );
-
-  const microphoneOpen = phase === "starting" || phase === "listening";
-  useEffect(() => (microphoneOpen ? quietClock() : undefined), [microphoneOpen]);
 
   useEffect(() => {
     const pressFromKeys = (at?: number) => {

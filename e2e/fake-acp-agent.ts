@@ -389,6 +389,7 @@ async function goWithAnswer(client: acp.AgentContext, sessionId: string, answer:
 }
 
 async function sayText(client: acp.AgentContext, sessionId: string, text: string) {
+  await heldBy(process.env.FAKE_ACP_SAY_HELD_BY);
   await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } });
   return { stopReason: "end_turn" as const };
 }

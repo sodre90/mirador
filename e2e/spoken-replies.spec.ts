@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ const SUMMARY = ["The agent ran the end to end tests.", "All of them passed."];
 const summed: string[] = [];
 const spoken: { input: string; voice: string; format: string }[] = [];
 let speechFails = false;
+let nextTranscription = `SAY ${REPLY}`;
 
 /** Speech recognition, a voice model and a reply voice, as OpenAI-style servers of the user's own would answer. */
 const voiceServer = createServer((request, response) => {
@@ -24,7 +26,7 @@ const voiceServer = createServer((request, response) => {
     const body = Buffer.concat(chunks).toString();
     if (request.url!.endsWith("/audio/transcriptions")) {
       response.setHeader("content-type", "application/json");
-      return response.end(JSON.stringify({ text: `SAY ${REPLY}`, language: "en" }));
+      return response.end(JSON.stringify({ text: nextTranscription, language: "en" }));
     }
     if (request.url!.endsWith("/chat/completions")) {
       const { messages } = JSON.parse(body) as { messages: { content: string }[] };
@@ -44,10 +46,14 @@ const voiceServer = createServer((request, response) => {
 });
 
 const host = new TestHost({ fakePrograms: true });
+const sayGate = () => join(host.root, "hold-say");
 
 test.beforeAll(async () => {
   await new Promise<void>((resolve) => voiceServer.listen(0, "127.0.0.1", resolve));
-  writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: join(host.root, "prompts") });
+  writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), {
+    FAKE_ACP_PROMPTS: join(host.root, "prompts"),
+    FAKE_ACP_SAY_HELD_BY: sayGate(),
+  });
   await host.start();
 });
 test.afterAll(async () => {
@@ -157,6 +163,39 @@ test("a reply to a dictated message is summed up and read aloud as the turn ends
     await expect(readAloud).toBeVisible({ timeout: 15_000 });
     expect(summed.length).toBe(summedBefore + 1);
     expect(spoken.slice(-2).map(({ voice }) => voice)).toEqual(["nova", "nova"]);
+  });
+
+  await test.step("a dictated turn ending while the user is already dictating the next message does not play into the microphone", async () => {
+    const dictate = page.locator(".composer:visible").getByRole("button", { name: "Dictate" });
+    const summedBefore = summed.length;
+    const spokenBefore = spoken.length;
+    nextTranscription = "SAY Held while dictating the next message.";
+    writeFileSync(sayGate(), "");
+    try {
+      await dictate.click();
+      await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Held while dictating the next message.", { timeout: 30_000 });
+      await expect(page.locator(".chat-header:visible .badge")).toHaveText("running");
+
+      // Start dictating the next message while the first dictated turn is still running.
+      await dictate.click();
+      await expect(dictate).toHaveAttribute("aria-pressed", "true");
+
+      // Let the first turn finish while the microphone is open.
+      rmSync(sayGate(), { force: true });
+      await expect(reply.locator(".message.agent")).toHaveText("Held while dictating the next message.", { timeout: 15_000 });
+      await waitForTurnToEnd(page);
+
+      // Cancel the second dictation and verify nothing was summed up or spoken into the microphone.
+      await page.keyboard.press("Escape");
+      await expect(dictate).toHaveAttribute("aria-pressed", "false");
+      await page.waitForTimeout(800);
+      expect(summed).toHaveLength(summedBefore);
+      expect(spoken).toHaveLength(spokenBefore);
+      await expect(stopReading).toHaveCount(0);
+    } finally {
+      rmSync(sayGate(), { force: true });
+      nextTranscription = `SAY ${REPLY}`;
+    }
   });
 
   await test.step("without a voice model to sum them up, replies have no button, and Settings says what they need", async () => {

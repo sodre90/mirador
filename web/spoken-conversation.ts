@@ -3,7 +3,7 @@ import type { CanvasItem, StoredEvent } from "../shared/model.ts";
 import { SpokenConversation, type ConversationView, type ReadingOutcome } from "../shared/spoken-conversation.ts";
 import type { TimelineBlock } from "../shared/timeline.ts";
 import { connection } from "./connection.ts";
-import { chime, readingProblemOf, readReply, sayAloud, stopReadingAloudIn, tickTheClock } from "./reply-player.ts";
+import { chime, microphoneListening, readingProblemOf, readReply, sayAloud, stopReadingAloudIn, tickTheClock } from "./reply-player.ts";
 
 /** A composer's microphone, as Keep talking uses it. */
 export interface ConversationMicrophone {
@@ -42,8 +42,10 @@ function created(conversationId: string) {
         composer.send(message);
         return true;
       },
-      readReply: async (key, reply) => outcomeOf(conversationId, key, await readReply(conversationId, key, reply, conversation.readingAs)),
-      say: async (key, sentences) => outcomeOf(conversationId, `spoken:${key}`, await sayAloud(conversationId, `spoken:${key}`, sentences)),
+      readReply: async (key, reply) =>
+        microphoneListening() ? { kind: "stopped" } : outcomeOf(conversationId, key, await readReply(conversationId, key, reply, conversation.readingAs)),
+      say: async (key, sentences) =>
+        microphoneListening() ? { kind: "stopped" } : outcomeOf(conversationId, `spoken:${key}`, await sayAloud(conversationId, `spoken:${key}`, sentences)),
       stopSpeaking: () => stopReadingAloudIn(conversationId),
       answer: (itemId, answer, answers) => void connection.send({ type: "ask.answer", itemId, ...answer, answers }),
       ticking: tickTheClock,
