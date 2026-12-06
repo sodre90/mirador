@@ -12,6 +12,8 @@ import { followTitleInDesktopApp, showItemWindowTitle } from "./item-window.ts";
 import { PluginItemView } from "./PluginItemView.tsx";
 import { ShownFileView } from "./ShownFileView.tsx";
 import { initialStateFor, reducer, selectedOpen, type AppState } from "./state.ts";
+import { isTextSizeCommand, runTextSizeCommand } from "./text-size.ts";
+import { useShortcuts } from "./useShortcuts.ts";
 
 /** Subscribes to the item's conversation once connected, and again after each reconnect. */
 function useConversationSubscribed(status: ConnectionStatus, conversationId: string) {
@@ -41,6 +43,8 @@ export function ItemWindow({ route }: { route: ItemWindowRoute }) {
   const [state, dispatch] = useReducer(reducer, route.conversationId, initialStateFor);
   const status = useConnectionStatus();
   useConversationSubscribed(status, route.conversationId);
+  // A shown page cancels the browser's zoom keys, so the window sizes text itself; its other keys stay the browser's.
+  useShortcuts(runTextSizeCommand, isTextSizeCommand);
   useEffect(() => {
     followTitleInDesktopApp();
     const unsubscribe = connection.onMessage((message) => dispatch({ type: "server", message }));

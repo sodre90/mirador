@@ -369,8 +369,8 @@ export const shell: Messages["shell"] = {
       dictate:
         "In das Nachrichtenfeld diktieren: tippe zum Starten, es stoppt, wenn du pausierst oder erneut tippst; oder halte gedrückt, während du sprichst. Esc bricht ab (Einstellungen → Stimme schaltet es ein)",
       focus: "Nachrichtenfeld / Canvas / Terminal fokussieren (nicht während der Textbearbeitung)",
-      zoom: "Text größer / kleiner (in einem Terminal ändert es stattdessen dessen Schriftgröße)",
-      resetZoom: "Textgröße auf 100 % zurücksetzen (in einem Terminal auf 12 px)",
+      zoom: "Text größer / kleiner (in einem Terminal ändert es stattdessen dessen Schriftgröße, im Canvas nur den Text des Canvas)",
+      resetZoom: "Textgröße auf 100 % zurücksetzen (in einem Terminal auf 12 px, auf einer Canvas-Seite mit eigener Größe auf die der App)",
       reload: "Seite neu laden, mit dem UI-Code in der aktuellen Fassung",
       restartHost:
         "Host neu starten, um seinen Code in der aktuellen Fassung auszuführen; arbeitende Agenten stoppen und machen dann dort weiter, wo sie aufgehört haben",

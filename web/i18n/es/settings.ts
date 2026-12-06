@@ -40,6 +40,8 @@ export const settings: Messages["settings"] = {
     language: "Idioma",
     languageHint: "El idioma de los textos propios de Mirador; al principio, el de tu navegador si Mirador lo tiene. Al elegir otro, se recarga la página. Lo que escriben los agentes se queda en el idioma en que lo escriben.",
     textSize: "Tamaño del texto",
+    canvasTextSize: "Tamaño del texto del lienzo",
+    sameAsAppText: "Igual que el tamaño del texto",
     theme: "Tema",
     waitingForYou: "Esperando tu respuesta",
     workspaceColours: "Colores de los espacios de trabajo",

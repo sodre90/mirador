@@ -21,7 +21,7 @@ import { inDesktopApp } from "./desktop-bridge.ts";
 import { DeviceSettings } from "./Devices.tsx";
 import { externalImages, setExternalImages, useExternalImagesBlocked } from "./external-images.ts";
 import { setEditsInCanvas, useEditsInCanvas } from "./edits-in-canvas.ts";
-import { fontScaleLabels, useFontScale } from "./font-scale.ts";
+import { canvasScales, fontScaleLabels, useCanvasScale, useFontScale } from "./font-scale.ts";
 import type { PageLibraries } from "../shared/canvas-export.ts";
 import { setPageLibraries, usePageLibraries } from "./page-libraries.ts";
 import { rememberSettingsSize } from "./paneLayouts.ts";
@@ -365,6 +365,7 @@ function PictureChoice<Option extends string>({
   name,
   hint,
   labels,
+  options = Object.keys(labels) as Option[],
   chosen,
   columns,
   onChoose,
@@ -373,6 +374,8 @@ function PictureChoice<Option extends string>({
   name: string;
   hint: string;
   labels: Record<Option, string>;
+  /** In order: Object.keys puts number-like keys first, whatever order the labels were written in. */
+  options?: Option[];
   chosen: Option;
   columns?: number;
   onChoose: (option: Option) => void;
@@ -388,7 +391,7 @@ function PictureChoice<Option extends string>({
         aria-label={name}
         style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
       >
-        {(Object.keys(labels) as Option[]).map((option) => (
+        {options.map((option) => (
           <button
             key={option}
             type="button"
@@ -493,6 +496,7 @@ function AppearanceSettings() {
   const [timestampsShown, setTimestampsShown] = useTimestampsShown();
   const [pulsesOn, setPulsesOn] = usePulsesOn();
   const [fontScale, setFontScale] = useFontScale();
+  const [canvasScale, setCanvasScale] = useCanvasScale();
   const [waitingStyle, setWaitingStyle] = useWaitingStyle();
   const workspaceColorStyle = useWorkspaceColorStyle();
   const machineColorStyle = useMachineColorStyle();
@@ -510,6 +514,16 @@ function AppearanceSettings() {
         columns={5}
         onChoose={setFontScale}
         preview={(option) => <FontSizePreview scale={option} />}
+      />
+      <PictureChoice
+        name={text.appearance.canvasTextSize}
+        hint={hints.canvasTextSize}
+        labels={{ app: text.appearance.sameAsAppText, ...fontScaleLabels }}
+        options={canvasScales}
+        chosen={canvasScale}
+        columns={6}
+        onChoose={setCanvasScale}
+        preview={(option) => <FontSizePreview scale={option === "app" ? fontScale : option} />}
       />
       <PictureChoice name={text.appearance.theme} hint={hints.theme} labels={themeLabels} chosen={theme} onChoose={setTheme} preview={(option) => <ThemePreview theme={option} />} />
       <PictureChoice

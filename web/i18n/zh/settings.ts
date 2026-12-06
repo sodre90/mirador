@@ -38,6 +38,8 @@ export const settings: Messages["settings"] = {
     language: "语言",
     languageHint: "Mirador 自身文字使用的语言，默认跟随浏览器的语言（前提是 Mirador 支持）。选择其他语言会重新加载页面。Agent 写的内容仍用它们自己的语言。",
     textSize: "文字大小",
+    canvasTextSize: "画布文字大小",
+    sameAsAppText: "与文字大小相同",
     theme: "主题",
     waitingForYou: "等你处理",
     workspaceColours: "工作区颜色",

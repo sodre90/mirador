@@ -17,7 +17,7 @@ import {
   type NavigationState,
 } from "../web/navigation.ts";
 import { matchesQuery } from "../web/Palette.tsx";
-import { commandFor, dictates, findsInCanvasPage, findsTemplate, repeatsWhenHeld, shortcutKeys, type KeyPress } from "../web/shortcuts.ts";
+import { commandFor, dictates, findsInCanvasPage, findsTemplate, repeatsWhenHeld, shortcutKeys, textSizeTarget, type KeyPress } from "../web/shortcuts.ts";
 import { terminalKeyAction } from "../web/terminal-keys.ts";
 
 const press = (code: string, modifiers: Partial<KeyPress> = {}, key = ""): KeyPress => ({
@@ -594,5 +594,23 @@ describe("findsInCanvasPage", () => {
 
   test("leaves ⌘F to the conversation where the canvas has no page to find on", () => {
     expect(findsInCanvasPage(false, false)).toBe(false);
+  });
+});
+
+describe("textSizeTarget", () => {
+  test("a focused terminal gets its own font size, whatever else has focus", () => {
+    expect(textSizeTarget("terminal", false)).toBe("terminal");
+    expect(textSizeTarget("terminal", true)).toBe("terminal");
+  });
+
+  test("focus in the canvas's text (a shown page or a frame following the text size) sizes the canvas", () => {
+    expect(textSizeTarget("not-typing", true)).toBe("canvas");
+    expect(textSizeTarget("typing", true)).toBe("canvas");
+  });
+
+  test("everywhere else they size the app", () => {
+    expect(textSizeTarget("not-typing", false)).toBe("app");
+    expect(textSizeTarget("typing", false)).toBe("app");
+    expect(textSizeTarget("empty-field", false)).toBe("app");
   });
 });

@@ -210,7 +210,8 @@ export const hints: Messages["hints"] = {
   timestamps: "Kikapcsolva: az idő minden szerző neve mellett látszik, egy későbbi soron pedig akkor, ha fölé viszed az egeret.\nBekapcsolva: minden sor mutatja az idejét.",
   pulses:
     "A dolgozó és egy feladatra váró beszélgetések pöttyei lüktetnek. Linuxon másodpercenként néhányszor változnak, mert minden változás újrarajzoltatja az ablakot.\nKikapcsolva: mozdulatlanok maradnak. Akkor is mozdulatlanok, ha a rendszered csökkentett mozgást kér.",
-  textSize: "Szövegméret az egész alkalmazásban: 50%, 70%, 100%, 140% vagy 200%. A ⌘+ és a ⌘− lépteti, a ⌘0 visszaállítja.",
+  textSize: "Szövegméret az egész alkalmazásban: 50%, 70%, 100%, 140% vagy 200%. A ⌘+ és a ⌘− lépteti, a ⌘0 visszaállítja; a vásznon csak a vásznat méretezik.",
+  canvasTextSize: "A vásznon megjelenő oldalak szövegmérete: ugyanaz, mint az alkalmazásé, vagy saját méret. Ha a vászon a fókuszban van, a ⌘+ és a ⌘− lépteti, a ⌘0 visszaállítja az alkalmazáséra.",
   theme: "Világos, sötét, vagy a rendszerbeállítást követi.",
   waitingStyle:
     "Hogyan jelöli az oldalsáv azt a beszélgetést, amelynek az ágense rád vár: jóváhagyásra vagy válaszra (Rád vár), vagy mert a köre véget ért, amíg máshol jártál (Kész, illetve hiba után Sikertelen).\n\nCímke és szám: egy címke a soron és egy szám a munkaterületén. Csak pötty: egy színes pötty és félkövér cím. Címkék és lista felül: emellett minden várakozó beszélgetést felsorol a munkaterületek fölött.",

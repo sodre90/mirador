@@ -75,7 +75,7 @@ test("searching Settings shows what it finds on every page under its headings, a
   await expect(pageName("Appearance")).toBeVisible();
   await expect(found.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
   await expect(found.getByRole("heading", { name: "Appearance" })).toHaveCount(1);
-  await expect(found.getByRole("radiogroup", { name: "Text size" })).toBeHidden();
+  await expect(found.getByRole("radiogroup", { name: "Text size", exact: true })).toBeHidden();
   await expect(heading("Side chats")).toBeHidden();
 
   await search.fill("export");
@@ -105,7 +105,7 @@ test("searching Settings shows what it finds on every page under its headings, a
   await expect(search).toHaveValue("");
   await expect(found).toHaveCount(0);
   await expect(settings.getByRole("tab", { name: "Appearance" })).toHaveAttribute("aria-selected", "true");
-  await expect(settings.getByRole("radiogroup", { name: "Text size" })).toBeVisible();
+  await expect(settings.getByRole("radiogroup", { name: "Text size", exact: true })).toBeVisible();
   await search.press("Escape");
   await expect(settings).toHaveCount(0);
 

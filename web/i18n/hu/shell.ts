@@ -327,8 +327,8 @@ export const shell: Messages["shell"] = {
       dictate:
         "Diktálás az üzenetmezőbe: koppints az indításhoz, és leáll, ha szünetet tartasz vagy újra koppintasz; vagy tartsd lenyomva, amíg beszélsz. Az Esc megszakítja (a Beállítások → Hang kapcsolja be)",
       focus: "Fókusz az üzenetmezőre / a vászonra / a terminálra (szövegszerkesztés közben nem)",
-      zoom: "Nagyobb / kisebb szöveg (terminálban inkább a betűméretét változtatja)",
-      resetZoom: "A szövegméret visszaállítása 100%-ra (terminálban 12 px-re)",
+      zoom: "Nagyobb / kisebb szöveg (terminálban inkább a betűméretét változtatja; a vásznon csak a vászon szövegét)",
+      resetZoom: "A szövegméret visszaállítása 100%-ra (terminálban 12 px-re; saját méretű vászonoldalon az alkalmazás szövegméretére)",
       reload: "Az oldal újratöltése, a felület kódjával a mostani állapotában",
       restartHost: "A host újraindítása, hogy a kódját a mostani állapotában futtassa; a dolgozó ágensek leállnak, majd ott folytatják, ahol abbahagyták",
       sendWhileBusy:
