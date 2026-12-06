@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from 
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { checkedIcon } from "../host/icon-image.ts";
 import { workspaceIcon } from "../host/workspace-icons.ts";
 import { iconInTheme } from "../shared/workspace-icon.ts";
 
@@ -19,17 +20,20 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const drawing = (name: string) => `<svg xmlns="http://www.w3.org/2000/svg"><title>${name}</title></svg>`;
-const write = (path: string, content: string) => {
+/** Deterministic distinct colour per candidate path so each rendered PNG identifies which file won. */
+function colourOf(name: string) {
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return `rgb(${(hash >> 16) & 255}, ${(hash >> 8) & 255}, ${hash & 255})`;
+}
+
+const drawing = (name: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="${colourOf(name)}"/></svg>`;
+const write = (path: string, content: string | Buffer) => {
   mkdirSync(dirname(join(folder, path)), { recursive: true });
   writeFileSync(join(folder, path), content);
 };
 const draw = (...paths: string[]) => paths.forEach((path) => write(path, drawing(path)));
-const drawn = (url: string | null | undefined) => url && Buffer.from(url.split(",")[1]!, "base64").toString().match(/<title>(.*)<\/title>/)?.[1];
-const shown = async () => {
-  const icon = await workspaceIcon(folder);
-  return icon && { light: drawn(icon.light), dark: drawn(icon.dark) };
-};
+const renderedUrl = async (name: string) => (await checkedIcon(Buffer.from(drawing(name)))).dataUrl!;
 
 describe("workspaceIcon", () => {
   test("finds none in a folder without one, and in a folder that is gone", async () => {
@@ -45,51 +49,59 @@ describe("workspaceIcon", () => {
     ];
     draw(...inOrder);
     for (const path of inOrder) {
-      expect(await shown()).toEqual({ light: path, dark: null });
+      expect(await workspaceIcon(folder)).toEqual({ light: await renderedUrl(path), dark: null });
       rmSync(join(folder, path));
     }
     expect(await workspaceIcon(folder)).toBeNull();
   });
 
-  test("passes over one it can't show", async () => {
-    write(".mirador/icon.svg", "<svg><script/></svg>");
-    mkdirSync(join(folder, ".mirador/icon.png"));
+  test("passes over broken SVGs and broken PNGs and falls back to the next candidate", async () => {
+    write(".mirador/icon.svg", "<svg><rect");
+    const brokenPng = Buffer.from("89504e470d0a1a0a0000000d49484452000000400000004008060000000000000000", "hex");
+    write(".mirador/icon.png", brokenPng);
     draw(".idea/icon.svg");
-    expect(await shown()).toEqual({ light: ".idea/icon.svg", dark: null });
+    expect(await workspaceIcon(folder)).toEqual({ light: await renderedUrl(".idea/icon.svg"), dark: null });
+    expect(logged.mock.calls.flat()).toEqual([
+      `${join(folder, ".mirador/icon.svg")} isn't shown as its workspace's icon: it could not be drawn as an SVG`,
+      `${join(folder, ".mirador/icon.png")} isn't shown as its workspace's icon: it is cut short or broken`,
+    ]);
   });
 
   test("logs why it passes over one, once, and nothing of one behind the icon it shows", async () => {
-    write(".mirador/icon.svg", "<svg><script/></svg>");
+    write(".mirador/icon.svg", "<svg><rect");
     write(".mirador/icon.png", "a".repeat(257 * 1024));
     draw(".idea/icon.svg");
-    write("favicon.svg", "<svg><script/></svg>");
+    write("favicon.svg", "<svg><rect");
     await workspaceIcon(folder);
     expect(logged.mock.calls.flat()).toEqual([
-      `${join(folder, ".mirador/icon.svg")} isn't shown as its workspace's icon: it holds "<script", which is no plain shape`,
+      `${join(folder, ".mirador/icon.svg")} isn't shown as its workspace's icon: it could not be drawn as an SVG`,
       `${join(folder, ".mirador/icon.png")} isn't shown as its workspace's icon: it is over 256 KB`,
     ]);
   });
 
   test("gives a dark theme the dark icon beside the icon, and nothing for favicons", async () => {
     draw(".idea/icon.svg", ".idea/icon_dark.svg", "favicon_dark.svg");
-    expect(await shown()).toEqual({ light: ".idea/icon.svg", dark: ".idea/icon_dark.svg" });
+    expect(await workspaceIcon(folder)).toEqual({
+      light: await renderedUrl(".idea/icon.svg"),
+      dark: await renderedUrl(".idea/icon_dark.svg"),
+    });
   });
 
   test("keeps Mirador's own icon in a dark theme over IntelliJ's dark one", async () => {
     draw(".mirador/icon.svg", ".idea/icon_dark.svg");
-    expect(await shown()).toEqual({ light: ".mirador/icon.svg", dark: null });
+    expect(await workspaceIcon(folder)).toEqual({ light: await renderedUrl(".mirador/icon.svg"), dark: null });
   });
 
   test("shows a dark icon alone in a dark theme only", async () => {
     draw(".mirador/icon_dark.png");
-    expect(await shown()).toEqual({ light: null, dark: ".mirador/icon_dark.png" });
+    expect(await workspaceIcon(folder)).toEqual({ light: null, dark: await renderedUrl(".mirador/icon_dark.png") });
   });
 
   test("follows a link inside the workspace and refuses one leading out of it", async () => {
     draw("assets/logo.svg");
     mkdirSync(join(folder, ".mirador"));
     symlinkSync(join(folder, "assets/logo.svg"), join(folder, ".mirador/icon.svg"));
-    expect(await shown()).toEqual({ light: "assets/logo.svg", dark: null });
+    expect(await workspaceIcon(folder)).toEqual({ light: await renderedUrl("assets/logo.svg"), dark: null });
     rmSync(join(folder, ".mirador"), { recursive: true });
     const outside = join(root, "project-secrets");
     mkdirSync(outside);
@@ -103,7 +115,7 @@ describe("workspaceIcon", () => {
     draw("favicon.svg");
     const link = join(root, "link");
     symlinkSync(folder, link);
-    expect(drawn((await workspaceIcon(link))?.light)).toBe("favicon.svg");
+    expect((await workspaceIcon(link))?.light).toBe(await renderedUrl("favicon.svg"));
   });
 });
 

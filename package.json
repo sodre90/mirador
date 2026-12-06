@@ -22,6 +22,7 @@
     "@lexical/rich-text": "0.53.0",
     "@lexical/utils": "0.53.0",
     "@modelcontextprotocol/server": "2.4.0",
+    "@resvg/resvg-wasm": "^2.6.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/addon-web-links": "^0.12.0",

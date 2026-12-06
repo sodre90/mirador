@@ -11,15 +11,25 @@ const hostileDir = join(host.root, "hostile-clone");
 const brokenDir = join(host.root, "broken-icon");
 const filteredDir = join(host.root, "drop-shadow");
 const tracedDir = join(host.root, "traced-logo");
+const selfCrossingDir = join(host.root, "self-crossing");
 
 const square = (colour: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="${colour}"/></svg>`;
 
-/** Were its filter drawn, it would be blue all over. */
-const filteredYellowSquare = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><filter id="s"><feFlood flood-color="rgb(0, 0, 255)"/></filter></defs><rect width="24" height="24" fill="rgb(255, 255, 0)" filter="url(#s)"/></svg>`;
+/** Rasterised safely on the host into a PNG, so its filter draws cleanly without ever running in the browser. */
+const filteredBlueSquare = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><filter id="s"><feFlood flood-color="rgb(0, 0, 255)"/></filter></defs><rect width="24" height="24" fill="rgb(255, 255, 0)" filter="url(#s)"/></svg>`;
 
 const tracedMagentaSquare = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="rgb(255, 0, 255)" d="M0 0h24v24H0z${"M6 6h.1v.1z".repeat(14_000)}"/></svg>`;
 
-/** Drawn at 24 pixels it takes a browser minutes, on the page's own thread. */
+/** A 60 KB path of self-crossing lines that used to freeze WebKit for minutes when drawn directly as SVG. */
+function selfCrossingSquare() {
+  let seed = 1;
+  const next = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0xffffffff);
+  const segments: string[] = [];
+  while (segments.join("").length < 60 * 1024) segments.push(`L${(next() * 24).toFixed(1)} ${(next() * 24).toFixed(1)}`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="rgb(0, 128, 128)"/><path fill="rgb(0, 128, 128)" fill-rule="evenodd" d="M0 0${segments.join("")}Z"/></svg>`;
+}
+
+/** Expands into 10^7 nodes; resvg rejects it on the host before anything reaches the browser. */
 const fanOut = `<svg xmlns="http://www.w3.org/2000/svg"><defs><g id="l0"><rect width="1" height="1"/></g>${[1, 2, 3, 4, 5, 6, 7]
   .map((level) => `<g id="l${level}">${`<use href="#l${level - 1}"/>`.repeat(10)}</g>`)
   .join("")}</defs><use href="#l7"/></svg>`;
@@ -33,12 +43,13 @@ function write(directory: string, path: string, content: string | Buffer) {
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
-  [shopDir, plainDir, hostileDir, brokenDir, filteredDir, tracedDir].forEach((directory) => mkdirSync(directory, { recursive: true }));
+  [shopDir, plainDir, hostileDir, brokenDir, filteredDir, tracedDir, selfCrossingDir].forEach((directory) => mkdirSync(directory, { recursive: true }));
   write(shopDir, "public/favicon.svg", square("rgb(255, 0, 0)"));
   write(hostileDir, ".idea/icon.svg", fanOut);
   write(brokenDir, ".mirador/icon.png", pngSaying64PixelsWithNoPicture);
-  write(filteredDir, ".idea/icon.svg", filteredYellowSquare);
+  write(filteredDir, ".idea/icon.svg", filteredBlueSquare);
   write(tracedDir, ".idea/icon.svg", tracedMagentaSquare);
+  write(selfCrossingDir, ".idea/icon.svg", selfCrossingSquare());
   await host.start();
 });
 test.afterAll(async () => {
@@ -58,26 +69,32 @@ const colourShown = (page: Page, directory: string) =>
     return [...context.getImageData(12, 12, 1, 1).data].slice(0, 3).join(" ");
   });
 
-test("a workspace shows its folder's icon in place of its initials, and one without an icon keeps them", async ({ page }) => {
+test("a workspace shows its folder's icon in place of its initials as a PNG, and one without an icon keeps them", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, shopDir);
   await addWorkspaceFromSidebar(page, plainDir);
   await expect(icon(page, shopDir)).toBeVisible();
+  await expect(icon(page, shopDir)).toHaveAttribute("src", /^data:image\/png;base64,/);
   expect(await colourShown(page, shopDir)).toBe("255 0 0");
   await expect(mark(page, shopDir)).toHaveText("");
   await expect(mark(page, plainDir)).toHaveText("PN");
   await expect(icon(page, plainDir)).toHaveCount(0);
 });
 
-test("an icon with a filter shows without it, and one traced from a picture shows though its outlines are long", async ({ page }) => {
+test("SVGs with filters, long traced outlines, or dense self-crossing paths arrive rasterised as PNGs without stalling the page", async ({ page }) => {
   expect(tracedMagentaSquare.length).toBeGreaterThan(150 * 1024);
   await signIn(page, host);
   await addWorkspaceFromSidebar(page, filteredDir);
   await addWorkspaceFromSidebar(page, tracedDir);
+  await addWorkspaceFromSidebar(page, selfCrossingDir);
   await expect(icon(page, filteredDir)).toBeVisible();
-  expect(await colourShown(page, filteredDir)).toBe("255 255 0");
+  await expect(icon(page, filteredDir)).toHaveAttribute("src", /^data:image\/png;base64,/);
+  expect(await colourShown(page, filteredDir)).toBe("0 0 255");
   await expect(icon(page, tracedDir)).toBeVisible();
   expect(await colourShown(page, tracedDir)).toBe("255 0 255");
+  await expect(icon(page, selfCrossingDir)).toBeVisible();
+  await expect(icon(page, selfCrossingDir)).toHaveAttribute("src", /^data:image\/png;base64,/);
+  expect(await colourShown(page, selfCrossingDir)).toBe("0 128 128");
 });
 
 test("the icon opens the workspace's colours as the initials do", async ({ page }) => {
@@ -113,14 +130,14 @@ function iconsAnswered(page: Page) {
   return () => [...answered.values()].sort();
 }
 
-test("an icon made to freeze the page, and one that is broken, leave the initials", async ({ page }) => {
+test("an icon made to freeze the page, and a broken PNG, are refused on the host and leave the initials", async ({ page }) => {
   await signIn(page, host);
   await addWorkspaceFromSidebar(page, hostileDir);
   await addWorkspaceFromSidebar(page, brokenDir);
   await expect(workspaceCard(page, brokenDir)).toBeVisible();
   const answers = iconsAnswered(page);
   await page.reload();
-  await expect.poll(answers, "only the plain and the hostile folder give no icon").toEqual([false, false, true, true, true, true]);
+  await expect.poll(answers, "plain, hostile, and broken folders all give no icon from the host").toEqual([false, false, false, true, true, true, true]);
   await expect(mark(page, brokenDir)).toHaveText("BI");
   await expect(mark(page, hostileDir)).toHaveText("HC");
   await expect(icon(page, shopDir)).toBeVisible();

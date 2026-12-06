@@ -23,7 +23,7 @@ async function iconAt(realFolder: string, path: string): Promise<CheckedIcon | n
   try {
     const found = await stat(real);
     if (!found.isFile()) return refused("it is no file");
-    return found.size > MAX_ICON_BYTES ? refused(TOO_LARGE) : checkedIcon(await Bun.file(real).slice(0, MAX_ICON_BYTES).bytes());
+    return found.size > MAX_ICON_BYTES ? refused(TOO_LARGE) : await checkedIcon(await Bun.file(real).slice(0, MAX_ICON_BYTES).bytes());
   } catch {
     return refused("it can't be read");
   }
@@ -31,10 +31,19 @@ async function iconAt(realFolder: string, path: string): Promise<CheckedIcon | n
 
 type CheckedIcons = Map<string, CheckedIcon | null>;
 
-function firstShown(candidates: string[], icons: CheckedIcons) {
-  const path = candidates.find((candidate) => icons.get(candidate)?.dataUrl);
-  const passedOver = path === undefined ? candidates : candidates.slice(0, candidates.indexOf(path));
-  return { dataUrl: (path !== undefined && icons.get(path)?.dataUrl) || null, passedOver };
+/** Evaluates candidates in priority order so icons behind the winning candidate are never read or rasterised. */
+async function firstShown(realFolder: string, candidates: string[], checked: CheckedIcons) {
+  const passedOver: string[] = [];
+  for (const candidate of candidates) {
+    let result = checked.get(candidate);
+    if (result === undefined) {
+      result = await iconAt(realFolder, candidate);
+      checked.set(candidate, result);
+    }
+    if (result?.dataUrl) return { dataUrl: result.dataUrl, passedOver };
+    passedOver.push(candidate);
+  }
+  return { dataUrl: null, passedOver };
 }
 
 const logRefusals = (folder: string, paths: string[], icons: CheckedIcons) =>
@@ -47,10 +56,9 @@ const logRefusals = (folder: string, paths: string[], icons: CheckedIcons) =>
 export async function workspaceIcon(folder: string): Promise<WorkspaceIcon | null> {
   const realFolder = await realpath(folder).catch(() => null);
   if (realFolder === null) return null;
-  const paths = [...new Set([...lightIcons, ...darkIcons])];
-  const icons: CheckedIcons = new Map(await Promise.all(paths.map(async (path) => [path, await iconAt(realFolder, path)] as const)));
-  const { dataUrl: light, passedOver: passedOverInLight } = firstShown(lightIcons, icons);
-  const { dataUrl: dark, passedOver: passedOverInDark } = firstShown(darkIcons, icons);
-  logRefusals(folder, [...passedOverInLight, ...passedOverInDark], icons);
+  const checked: CheckedIcons = new Map();
+  const { dataUrl: light, passedOver: passedOverInLight } = await firstShown(realFolder, lightIcons, checked);
+  const { dataUrl: dark, passedOver: passedOverInDark } = await firstShown(realFolder, darkIcons, checked);
+  logRefusals(folder, [...passedOverInLight, ...passedOverInDark], checked);
   return light || dark ? { light, dark: dark === light ? null : dark } : null;
 }

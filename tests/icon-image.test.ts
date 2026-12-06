@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { checkedIcon } from "../host/icon-image.ts";
+import { checkedIcon, RASTERIZED_SVG_PX } from "../host/icon-image.ts";
 
-const iconDataUrl = (bytes: Uint8Array) => checkedIcon(bytes).dataUrl;
-const refusal = (bytes: Uint8Array) => checkedIcon(bytes).refusal;
+const iconDataUrl = async (bytes: Uint8Array, svgTimeoutMs?: number) => (await checkedIcon(bytes, svgTimeoutMs === undefined ? undefined : { svgTimeoutMs })).dataUrl;
+const refusal = async (bytes: Uint8Array, svgTimeoutMs?: number) => (await checkedIcon(bytes, svgTimeoutMs === undefined ? undefined : { svgTimeoutMs })).refusal;
 
 const chunk = (type: string, data: Buffer) => {
   const body = Buffer.concat([Buffer.from(type), data]);
@@ -23,6 +23,11 @@ const png = (width: number, height: number) => {
   header.writeUInt32BE(height, 4);
   header[8] = 1;
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc(8))), chunk("IEND", Buffer.alloc(0))]);
+};
+
+const pngDimensions = (dataUrl: string) => {
+  const bytes = Buffer.from(dataUrl.split(",")[1]!, "base64");
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 };
 
 const bitmap = (width: number, height: number) => {
@@ -45,138 +50,132 @@ const ico = (...images: Buffer[]) => {
   return Buffer.concat([directory, ...images]);
 };
 
-const svg = (content: string, before = "") => Buffer.from(`${before}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24">${content}</svg>`);
-const decoded = (url: string | null) => url && Buffer.from(url.split(",")[1]!, "base64").toString();
+const svg = (content: string, before = "", viewBox = "0 0 24 24") =>
+  Buffer.from(`${before}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewBox}">${content}</svg>`);
 
 describe("raster icons", () => {
-  test("are known by their bytes", () => {
-    expect(iconDataUrl(png(64, 64))).toStartWith("data:image/png;base64,");
-    expect(iconDataUrl(ico(bitmap(16, 16), png(256, 256)))).toStartWith("data:image/x-icon;base64,");
+  test("are known by their bytes", async () => {
+    expect(await iconDataUrl(png(64, 64))).toStartWith("data:image/png;base64,");
+    expect(await iconDataUrl(ico(bitmap(16, 16), png(256, 256)))).toStartWith("data:image/x-icon;base64,");
   });
 
-  test("are refused when larger than 2048 pixels across or 256 KB, also inside an ICO", () => {
-    expect(iconDataUrl(png(2048, 2048))).not.toBeNull();
-    expect(iconDataUrl(png(2049, 16))).toBeNull();
-    expect(iconDataUrl(png(16, 30000))).toBeNull();
-    expect(iconDataUrl(ico(png(64, 64), png(30000, 30000)))).toBeNull();
-    expect(iconDataUrl(ico(bitmap(30000, 16)))).toBeNull();
-    expect(iconDataUrl(Buffer.concat([png(64, 64), Buffer.alloc(256 * 1024)]))).toBeNull();
+  test("are refused when larger than 2048 pixels across or 256 KB, also inside an ICO", async () => {
+    expect(await iconDataUrl(png(2048, 2048))).not.toBeNull();
+    expect(await iconDataUrl(png(2049, 16))).toBeNull();
+    expect(await iconDataUrl(png(16, 30000))).toBeNull();
+    expect(await iconDataUrl(ico(png(64, 64), png(30000, 30000)))).toBeNull();
+    expect(await iconDataUrl(ico(bitmap(30000, 16)))).toBeNull();
+    expect(await iconDataUrl(Buffer.concat([png(64, 64), Buffer.alloc(256 * 1024)]))).toBeNull();
   });
 
-  test("are refused when cut short or empty", () => {
-    expect(iconDataUrl(png(64, 64).subarray(0, 12))).toBeNull();
-    expect(iconDataUrl(ico())).toBeNull();
-    expect(iconDataUrl(ico(png(64, 64)).subarray(0, 24))).toBeNull();
-    expect(iconDataUrl(new Uint8Array())).toBeNull();
+  test("are refused when cut short, corrupt, or missing image data", async () => {
+    expect(await refusal(png(64, 64).subarray(0, 12))).toBe("it is cut short or broken");
+    const ihdrOnly = Buffer.from("89504e470d0a1a0a0000000d49484452000000400000004008060000000000000000", "hex");
+    expect(await refusal(ihdrOnly)).toBe("it is cut short or broken");
+    const badIdat = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      png(16, 16).subarray(8, 33),
+      chunk("IDAT", Buffer.from("not-zlib")),
+      chunk("IEND", Buffer.alloc(0)),
+    ]);
+    expect(await refusal(badIdat)).toBe("it is cut short or broken");
+    expect(await refusal(ico())).toBe("it is cut short or broken");
+    expect(await refusal(ico(png(64, 64)).subarray(0, 24))).toBe("it is cut short or broken");
+    expect(await refusal(new Uint8Array())).toBe("it is cut short or no readable text");
   });
 });
 
-describe("plain SVG icons", () => {
-  test("are taken as editors export them", () => {
+describe("SVG icons rasterised to PNG", () => {
+  test("are rasterised into bounded PNGs as editors export them", async () => {
     const exports = [
       svg('<path d="M0 0h9"/>'),
-      svg('<title>Shop</title><style>.a{fill:url(#g)}</style><defs><linearGradient id="g"><stop stop-color="red"/></linearGradient></defs><rect class="a" width="9" height="9"/>', '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Made by hand -->\n'),
+      svg(
+        '<title>Shop</title><style>.a{fill:url(#g)}</style><defs><linearGradient id="g"><stop stop-color="red"/></linearGradient></defs><rect class="a" width="9" height="9"/>',
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Made by hand -->\n',
+      ),
       svg('<rect width="9" height="9"/>', '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'),
       svg('<g clip-path="url(#c)"><use xlink:href="#p"/></g><defs><clipPath id="c"><rect width="9" height="9"/></clipPath><path id="p" d="M0 0h9"/></defs>'),
-      svg('<sodipodi:namedview/><metadata><rdf:RDF><cc:Work><dc:format>image/svg+xml</dc:format></cc:Work></rdf:RDF></metadata><svg:path d="M0 0h9"/>'),
+      svg('<rect width="24" height="24" fill="rgb(0, 128, 255)"/>', '<?xml version="1.0" encoding="ISO-2022-JP"?>'),
     ];
-    exports.forEach((each) => expect(iconDataUrl(each)).toStartWith("data:image/svg+xml;charset=utf-8;base64,"));
+    for (const each of exports) {
+      const url = await iconDataUrl(each);
+      expect(url).toStartWith("data:image/png;base64,");
+      expect(pngDimensions(url!)).toEqual({ width: RASTERIZED_SVG_PX, height: RASTERIZED_SVG_PX });
+    }
   });
 
-  test("lose the encoding they declare, so a browser reads what was checked", () => {
-    expect(decoded(iconDataUrl(svg("<g/>", '<?xml version="1.0" encoding="ISO-2022-JP"?>')))).toStartWith("<svg ");
+  test("fit the longest side of non-square SVGs to the target size without blowing up the other", async () => {
+    const wide = await iconDataUrl(svg('<rect width="48" height="24" fill="red"/>', "", "0 0 48 24"));
+    expect(pngDimensions(wide!)).toEqual({ width: RASTERIZED_SVG_PX, height: RASTERIZED_SVG_PX / 2 });
+    const tall = await iconDataUrl(svg('<rect width="24" height="48" fill="red"/>', "", "0 0 24 48"));
+    expect(pngDimensions(tall!)).toEqual({ width: RASTERIZED_SVG_PX / 2, height: RASTERIZED_SVG_PX });
+    expect(await refusal(svg('<rect width="1" height="100000" fill="red"/>', "", "0 0 1 100000"))).toBe("it has no image");
   });
 
-  test("are taken with outlines up to 256 KB, as those traced from a picture have", () => {
+  test("rasterise Mirador's own app icon (with its drop shadow) and traced outlines up to 256 KB", async () => {
+    const appIcon = await iconDataUrl(readFileSync(join(import.meta.dir, "../desktop/assets/app-icon.svg")));
+    expect(appIcon).toStartWith("data:image/png;base64,");
+    expect(pngDimensions(appIcon!)).toEqual({ width: RASTERIZED_SVG_PX, height: RASTERIZED_SVG_PX });
+
     const traced = (kilobytes: number) => svg(`<path fill="red" d="M0 0${"l1 1".repeat(Math.floor((kilobytes * 1024) / 4 / 5))}"/>`.repeat(5));
-    expect(iconDataUrl(traced(159))).not.toBeNull();
-    expect(iconDataUrl(traced(255))).not.toBeNull();
-    expect(refusal(traced(257))).toBe("it is over 256 KB");
-    expect(iconDataUrl(svg(`<polygon class='a' points='${"1 1 ".repeat(32 * 1024)}'/>`))).not.toBeNull();
+    expect(await iconDataUrl(traced(159))).toStartWith("data:image/png;base64,");
+    expect(await iconDataUrl(traced(255))).toStartWith("data:image/png;base64,");
+    expect(await refusal(traced(257))).toBe("it is over 256 KB");
   });
 
-  const padding = " ".repeat(64 * 1024);
-  const longBesidesOutlines: Record<string, Buffer> = {
-    elements: svg("<g/>".repeat(17 * 1024)),
-    "a style sheet": svg(`<style>${padding}</style>`),
-    "a style sheet that reads like an outline": svg(`<style>/* path d="*/${padding}/*" */</style>`),
-    "an outline's style": svg(`<path style="${padding}" d="M0 0"/>`),
-    "an outline's style that reads like its data": svg(`<path style=' d="${padding}"'/>`),
-    "the data of no outline": svg(`<g d="${padding}"/>`),
-  };
-  test.each(Object.entries(longBesidesOutlines))("are refused over 64 KB of %s", (_, each) => expect(refusal(each)).toBe("it is over 64 KB besides the outlines of its shapes"));
+  test("flatten slow browser-stalling shapes (self-crossing path, dashed zigzag, nested opacity) into static PNGs", async () => {
+    let seed = 1;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0xffffffff);
+    const segments: string[] = [];
+    while (segments.join("").length < 60 * 1024) segments.push(`L${(rand() * 24).toFixed(1)} ${(rand() * 24).toFixed(1)}`);
+    const selfCrossing = svg(`<path fill="red" fill-rule="evenodd" d="M0 0${segments.join("")}Z"/>`);
+    expect(await iconDataUrl(selfCrossing)).toStartWith("data:image/png;base64,");
 
-  test("are taken when they only mention a filter", () => {
-    const named = '<g id="filter" class="icon-filter" style="color-interpolation-filters:sRGB"><title>Coffee filter</title></g>';
-    expect(decoded(iconDataUrl(svg(named)))).toBe(svg(named).toString());
-    expect(decoded(iconDataUrl(svg("<g/>", "<!-- filter: none -->")))).toBe(svg("<g/>").toString());
+    const zig = Array.from({ length: 4000 }, (_, i) => `L${(i % 2) * 24} ${((i * 0.006) % 24).toFixed(2)}`).join("");
+    const dashedZigzag = svg(`<path fill="none" stroke="red" stroke-width="2" stroke-dasharray="0.01 0.01" stroke-linecap="round" d="M0 0${zig}"/>`);
+    expect(await iconDataUrl(dashedZigzag)).toStartWith("data:image/png;base64,");
+
+    let nested = '<rect width="24" height="24" fill="red"/>';
+    for (let i = 0; i < 400; i++) nested = `<g opacity="0.99">${nested}</g>`;
+    expect(await iconDataUrl(svg(nested))).toStartWith("data:image/png;base64,");
   });
 
-  test("are taken as Mirador's own app icon, which has a shadow", () => {
-    const drawn = decoded(iconDataUrl(readFileSync(join(import.meta.dir, "../desktop/assets/app-icon.svg"))));
-    expect(drawn).toContain("<circle ");
-    expect(drawn).not.toContain("filter");
+  test("refuse a fan-out SVG bomb and abort a slow SVG when it exceeds the timeout, then keep serving normal icons", async () => {
+    const fanOut = svg(
+      `<defs><g id="l0"><rect width="1" height="1"/></g>${[1, 2, 3, 4, 5, 6, 7]
+        .map((level) => `<g id="l${level}">${`<use href="#l${level - 1}"/>`.repeat(10)}</g>`)
+        .join("")}</defs><use href="#l7"/>`,
+    );
+    expect(await refusal(fanOut)).toBe("it expands into too many parts");
+
+    const turb = Array.from({ length: 1200 }, () => `<feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="8"/>`).join("");
+    const slow = svg(`<defs><filter id="f">${turb}</filter></defs><rect width="24" height="24" fill="red" filter="url(#f)"/>`);
+    const started = performance.now();
+    expect(await refusal(slow, 50)).toBe("it took too long to draw");
+    expect(performance.now() - started).toBeLessThan(1_000);
+
+    // Worker pool recovers cleanly after terminating a timed-out worker.
+    expect(await iconDataUrl(svg('<rect width="24" height="24" fill="rgb(0, 200, 0)"/>'))).toStartWith("data:image/png;base64,");
   });
 
-  const filtered: Record<string, [string, string]> = {
-    "an element and the attribute naming it": ['<defs><filter id="s"><feDropShadow dy="1"/></filter></defs><rect width="9" filter="url(#s)" height="9"/>', '<defs></defs><rect width="9" height="9"/>'],
-    "elements that are empty or prefixed": ['<filter id="a"/><filter/><g/><svg:filter id="b"><svg:feFlood/></svg:filter><g/>', "<g/><g/>"],
-    "a property of a style attribute": ['<g style="fill:red;filter:url(#s);stroke:none"/>', '<g style="fill:red;stroke:none"/>'],
-    "a property naming it in quotes": [
-      `<g style="filter:url('#s');fill:red"/><g style='filter: url("#s")'/><g style="filter:url(&quot;#s&quot;);fill:red"/>`,
-      `<g style="fill:red"/><g style=''/><g style="fill:red"/>`,
-    ],
-    "properties of a style sheet": ["<style>.a{FILTER:url(#s)}.b{-webkit-filter:blur(9px);backdrop-filter : blur(9px);fill:red}</style>", "<style>.a{}.b{fill:red}</style>"],
-    "one that removing another puts together": ["<style>.a{fil<filter/>ter:blur(9px)}</style>", "<style>.a{}</style>"],
-    "one its style sheet's comment or CDATA section splits": ["<style>.a{fil<!-- -->ter:blur(9px);fill:red}.b{fil<![CDATA[ter]]>:blur(9px)}</style>", "<style>.a{fill:red}.b{}</style>"],
-  };
-  test.each(Object.entries(filtered))("lose a filter: %s", (_, [given, left]) => expect(decoded(iconDataUrl(svg(given)))).toBe(svg(left).toString()));
-
-  test("lose a doctype, as one for XHTML names characters that could spell a filter", () => {
-    const xhtml = '<!DOCTYPE svg PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">';
-    expect(decoded(iconDataUrl(svg('<g style="f&bsol;69lter:blur(9px)"/>', xhtml)))).toStartWith("<svg ");
+  test("turn SVGs with scripts, foreignObject, or external images into inert static PNGs without executing or fetching", async () => {
+    for (const hostile of [
+      svg('<script>top.HACKED = 1</script><rect width="24" height="24" fill="red"/>'),
+      svg('<foreignObject><iframe/></foreignObject><rect width="24" height="24" fill="red"/>'),
+      svg('<image href="http://127.0.0.1:1/never-fetched.png" width="24" height="24"/>'),
+      svg('<image href="/etc/hosts" width="24" height="24"/>'),
+    ]) {
+      const url = await iconDataUrl(hostile);
+      expect(url).toStartWith("data:image/png;base64,");
+    }
   });
 
-  test("keep a style sheet in a CDATA section, as some editors write it", () => {
-    expect(decoded(iconDataUrl(svg("<style><![CDATA[g > rect{fill:red}]]></style><rect/>")))).toBe(svg("<style>g > rect{fill:red}</style><rect/>").toString());
+  test("are refused with clear reasons when malformed, non-SVG, binary, or holding control characters", async () => {
+    expect(await refusal(Buffer.from("TOKEN=secret"))).toBe("it is no PNG, ICO or SVG");
+    expect(await refusal(svg("\u001b[31m<rect/>"))).toBe("it holds control characters");
+    expect(await refusal(Buffer.from("<svg><rect"))).toBe("it could not be drawn as an SVG");
+    expect(await refusal(Buffer.from(svg("<g/>").toString(), "utf16le"))).toBe("it holds control characters");
+    expect(await refusal(Buffer.from([...svg("<g/>"), 0xff]))).toBe("it is cut short or no readable text");
+    expect(await refusal(png(2049, 16))).toBe("it has no image, or one over 2048 pixels across");
   });
-
-  test("are refused with the reason, for the host's log", () => {
-    expect(refusal(Buffer.from("TOKEN=secret"))).toBe("it is no PNG, ICO or SVG");
-    expect(refusal(svg('<image href="a.png"/>'))).toBe('it holds "<image", which is no plain shape');
-    expect(refusal(svg("\u001b[31m<image/>"))).toBe("it holds control characters");
-    expect(refusal(svg("<style>@import 'a.css'</style>"))).toBe('it holds "@import"');
-    expect(refusal(png(64, 64).subarray(0, 12))).toBe("it is cut short or no readable text");
-    expect(refusal(png(2049, 16))).toBe("it has no image, or one over 2048 pixels across");
-  });
-
-  test("are refused as no SVG, and in another encoding", () => {
-    expect(iconDataUrl(Buffer.from("TOKEN=secret"))).toBeNull();
-    expect(iconDataUrl(Buffer.from(svg("<g/>").toString(), "utf16le"))).toBeNull();
-    expect(iconDataUrl(Buffer.from([...svg("<g/>"), 0xff]))).toBeNull();
-  });
-
-  const hostile: Record<string, Buffer> = {
-    "a script": svg("<script>top.HACKED = 1</script>"),
-    "a script under another prefix": svg('<x:script xmlns:x="http://www.w3.org/2000/svg">top.HACKED = 1</x:script>'),
-    "HTML inside": svg("<foreignObject><iframe/></foreignObject>"),
-    "another image": svg('<image href="http://example.com/a.png"/>'),
-    "a pattern": svg('<pattern id="p"/>'),
-    "an animation": svg('<rect><animate attributeName="x" dur="1s"/></rect>'),
-    "entities": svg("&a;", '<!DOCTYPE svg [<!ENTITY a "aaaa">]>'),
-    "a processing instruction": svg("<g/>", '<?xml-stylesheet href="a.css"?>'),
-    "a filter parted from its colon": svg("<style>.a{filter/**/:blur(90px)}</style>"),
-    "a filter a style sheet's element splits": svg("<style>.a{fil<g/>ter:blur(90px)}</style>"),
-    "a filter an element splits in a style sheet that looks closed": svg('<style title="/>">.a{fil<title/>ter:blur(90px)}</style>'),
-    "a filter making an image": svg("<style>svg{background-image:filter(linear-gradient(red,red),blur(90px))}</style>"),
-    "a filter spelled with a CSS escape": svg('<g style="f\\69lter:blur(90px)"/>'),
-    "a filter spelled with a character reference": svg('<g style="&#102;ilter:blur(90px)"/>'),
-    "a drawing nested in an address": svg('<g style="mask-image:url(data:image/svg+xml;base64,AAAA)"/>'),
-    "an imported style sheet": svg('<style>@import "a.css"</style>'),
-    "a reference its style sheet repeats": svg('<style>rect{mask:url(#m)}</style><mask id="m"><rect width="9" height="9"/></mask>'),
-    "references that multiply": svg(
-      `<defs><g id="l0"><rect width="1" height="1"/></g>${[1, 2, 3, 4, 5, 6].map((level) => `<g id="l${level}">${`<use href="#l${level - 1}"/>`.repeat(10)}</g>`).join("")}</defs><use href="#l6"/>`,
-    ),
-  };
-  test.each(Object.entries(hostile))("are refused with %s", (_, each) => expect(iconDataUrl(each)).toBeNull());
 });
