@@ -143,7 +143,7 @@ import type { Landable, Landed } from "../shared/changes.ts";
 import { Checkpoints, SNAPSHOTS_KEPT } from "./checkpoints.ts";
 import { profileNamed, profileToLaunch } from "./profiles.ts";
 import type { ProfileDraft, ProfileTestResult } from "../shared/protocol.ts";
-import type { Store, UnseenTurnEnd } from "./store.ts";
+import type { PendingSessionAdoption, Store, UnseenTurnEnd } from "./store.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
 import type { TerminalProgram } from "./terminals.ts";
 import { claudeConfigDir } from "./terminal-sessions.ts";
@@ -449,8 +449,6 @@ interface Runtime {
   openedUnder?: string | null;
   /** The Agent tool calls whose subagent's task claude-agent-acp last said runs; they outlive the turns, and the agent's process or session ending takes them with it. */
   subagentTasksAtWork: Set<string>;
-  /** A session Continue found held by Codex's daemon: the next message tries to continue it again, once the user has freed it, so its history replays ahead of that message. */
-  heldCodexSession?: string;
   /** What a side chat's brief hands over to its agent, until the first question takes the brief along; null where its session holds the conversation. */
   sideChatHandover?: { conversation: string | null };
   /** What a side chat was switched to since its agent last heard what it may do. */
@@ -1467,7 +1465,7 @@ export class ConversationService {
    */
   async adopt(workspaceId: string, launch: Launch, session: Pick<ExternalSession, "sessionId" | "title" | "inWorktree">, mode: AdoptMode): Promise<Conversation> {
     this.refuseSessionsFromThisComputerIn(workspaceId);
-    if (mode === "continue" && this.store.listConversations().some(({ harness, acpSessionId }) => harness === launch.harness && acpSessionId === session.sessionId)) {
+    if (mode === "continue" && this.store.hasOpenSession(launch.harness, session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
     const worktree = session.inWorktree ? await this.worktrees.plan(this.existingWorkspace(workspaceId)) : undefined;
@@ -1488,12 +1486,14 @@ export class ConversationService {
     heldTo: Pick<Conversation, "broughtIntoRoom" | "worksInRoomsWorkspace" | "inSandbox"> = {},
     bypassPermissions?: boolean,
   ): Conversation {
-    if (mode === "continue" && this.store.listConversations().some(({ harness, acpSessionId }) => harness === launch.harness && acpSessionId === session.sessionId)) {
+    if (mode === "continue" && this.store.hasOpenSession(launch.harness, session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
     const title = session.title || UNTITLED;
     const conversation = this.insertConversation(workspaceId, launch, mode === "fork" ? forkTitle(title) : withoutForkMarks(title), session.titleSetByUser, worktree, undefined, heldTo, bypassPermissions);
-    this.ensureSession(conversation.id, () => this.loadExternalSession(conversation.id, session.sessionId, mode, forkPoint)).catch(() => {});
+    const adoption: PendingSessionAdoption = { sessionId: session.sessionId, mode, forkPoint };
+    this.store.setPendingAdoption(conversation.id, adoption);
+    this.ensureSession(conversation.id, () => this.loadExternalSession(conversation.id, adoption)).catch(() => {});
     return conversation;
   }
 
@@ -1838,7 +1838,8 @@ export class ConversationService {
     const conversation = this.store.findConversation(conversationId);
     if (this.stopping || !conversation) return;
     this.leaveProcess(conversationId);
-    if (conversation.acpSessionId === null) return;
+    if (conversation.acpSessionId === null && !this.store.pendingAdoptionOf(conversationId)) return;
+    this.store.setPendingAdoption(conversationId, null);
     this.forgetContextUsage(conversationId);
     this.save({ ...conversation, acpSessionId: null });
     this.append(conversationId, { type: "context-cleared" });
@@ -2460,6 +2461,7 @@ export class ConversationService {
     const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
     this.stopDedicatedHarness(conversation.profileId, conversationId);
     if (changesAgent) {
+      this.store.setPendingAdoption(conversationId, null);
       this.forgetContextUsage(conversationId);
       this.promptCacheKeepAlive.disarm(conversationId);
     }
@@ -2522,6 +2524,7 @@ export class ConversationService {
     this.sessions.forget(conversationId);
     runtime.restartContext = undefined;
     const released = this.releaseSession(conversationId, runtime, this.get(conversationId).acpSessionId);
+    this.store.setPendingAdoption(conversationId, null);
     this.forgetContextUsage(conversationId);
     this.save({ ...this.get(conversationId), acpSessionId: null });
     this.append(conversationId, { type: "context-cleared" });
@@ -2748,7 +2751,14 @@ export class ConversationService {
     if (!this.showsSandboxStart(conversationId)) this.setStatus(conversationId, "starting");
     this.store.turnStarted(conversationId);
     this.hearActivity(conversationId, { kind: "turn-started" });
-    if (runtime.heldCodexSession) await this.ensureSession(conversationId).catch(() => {});
+    let pendingAdoptionError: unknown;
+    let hasPendingAdoptionError = false;
+    if (this.store.pendingAdoptionOf(conversationId)) {
+      await this.ensureSession(conversationId).catch((error: unknown) => {
+        pendingAdoptionError = error;
+        hasPendingAdoptionError = true;
+      });
+    }
     const turnSeq = this.appendUserMessage(
       conversationId,
       {
@@ -2775,6 +2785,7 @@ export class ConversationService {
         this.notifyTurnEnded(conversationId, { stopReason: "cancelled" });
       } else {
         this.lookThroughSandboxFolders(conversationId);
+        if (hasPendingAdoptionError) throw pendingAdoptionError;
         const sessionId = await this.ensureSession(conversationId);
         sessionOpened = true;
         this.assertRoomAgentModelOffered(conversationId);
@@ -4053,12 +4064,9 @@ export class ConversationService {
   }
 
   private async openSession(conversationId: string, { applyProfile = false }: { applyProfile?: boolean } = {}): Promise<string> {
+    const pendingAdoption = this.store.pendingAdoptionOf(conversationId);
+    if (pendingAdoption) return this.loadExternalSession(conversationId, pendingAdoption, { applyProfile });
     const runtime = this.runtime(conversationId);
-    const held = runtime.heldCodexSession;
-    if (held) {
-      runtime.heldCodexSession = undefined;
-      return this.loadExternalSession(conversationId, held, "continue", null);
-    }
     const conversation = this.get(conversationId);
     const isFirstSession = conversation.acpSessionId === null;
     const setupKept = this.keepsSessionSetup(conversation);
@@ -4179,8 +4187,16 @@ export class ConversationService {
     }
   }
 
-  /** Replayed history arrives as session updates before the load request returns, so the session is bound first. */
-  private async loadExternalSession(conversationId: string, sessionId: string, mode: AdoptMode, forkPoint: SessionForkPoint | null): Promise<string> {
+  /**
+   * Replayed history arrives as session updates during `loadSession`, buffered in `replaysBeingRead` so a failed load
+   * writes no partial events and keeps `pendingAdoption` persisted for retry rather than falling back to a fresh session.
+   */
+  private async loadExternalSession(
+    conversationId: string,
+    adoption: PendingSessionAdoption,
+    { applyProfile = false }: { applyProfile?: boolean } = {},
+  ): Promise<string> {
+    const { sessionId, mode, forkPoint } = adoption;
     const conversation = this.get(conversationId);
     const harness = this.processToOpenOn(conversation);
     const capabilities = await harness.start();
@@ -4192,21 +4208,39 @@ export class ConversationService {
       mode === "fork"
         ? (await harness.forkSession({ ...sessionRequest, sessionId, ...(forkPoint && { _meta: { ...sessionRequest._meta, ...forkPointMeta(forkPoint.messageId) } }) })).sessionId
         : sessionId;
+    const sourceSessionId = adoption.source?.sessionId ?? sessionId;
+    const sourceMode = adoption.source?.mode ?? mode;
+    const canvasShownBefore = adoption.source?.canvasShownBefore ?? forkPoint?.canvasShownBefore;
+    if (mode === "fork") {
+      this.store.setPendingAdoption(conversationId, {
+        sessionId: loadedId,
+        mode: "continue",
+        forkPoint: null,
+        source: { sessionId: sourceSessionId, mode: sourceMode, ...(canvasShownBefore !== undefined && { canvasShownBefore }) },
+      });
+    }
     this.muteNotifier(conversation, loadedId);
-    this.save({ ...this.get(conversationId), acpSessionId: loadedId });
-    this.sessions.bind(conversationId, loadedId);
-    const loaded = await harness.loadSession({ ...sessionRequest, sessionId: loadedId }).catch((error: unknown) => {
+    this.updatesForUnknownSessions.take(loadedId);
+    const replay: acp.SessionNotification[] = [];
+    this.replaysBeingRead.set(loadedId, replay);
+    let loaded: acp.LoadSessionResponse;
+    try {
+      loaded = await harness.loadSession({ ...sessionRequest, sessionId: loadedId });
+    } catch (error: unknown) {
       this.closeSessionIfConversationDeleted(conversationId, harness, loadedId);
-      const problem = asCodexSessionHeld(error);
-      if (problem !== error) this.runtime(conversationId).heldCodexSession = loadedId;
-      throw problem;
-    });
+      throw asCodexSessionHeld(error);
+    } finally {
+      this.replaysBeingRead.delete(loadedId);
+    }
     this.closeSessionIfConversationDeleted(conversationId, harness, loadedId);
     this.assertRoomsWorkspaceModel(conversation, harness, loadedId, loaded);
     this.bindSession(conversationId, loadedId, loaded.configOptions);
-    if (conversation.harness === "claude") await this.restoreTranscriptModel(conversationId, loadedId, sessionId);
+    replay.forEach((notification) => this.handleSessionUpdate(notification));
+    this.store.setPendingAdoption(conversationId, null);
+    if (applyProfile) await this.applyProfileModel(conversationId, loadedId, Date.now() + this.startChoicesTimeoutMs);
+    else if (conversation.harness === "claude") await this.restoreTranscriptModel(conversationId, loadedId, sourceSessionId);
     await this.applyProfileChoices(conversationId, loadedId);
-    const source: LoadedSession = { harness: conversation.harness, sessionId, mode, ...(forkPoint && { canvasShownBefore: forkPoint.canvasShownBefore }) };
+    const source: LoadedSession = { harness: conversation.harness, sessionId: sourceSessionId, mode: sourceMode, ...(canvasShownBefore !== undefined && { canvasShownBefore }) };
     await this.restoreCanvas(conversationId, source, () => this.store.listEvents(conversationId)).catch((error: unknown) =>
       console.error(`restoring the canvas of conversation ${conversationId} failed:`, error),
     );

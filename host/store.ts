@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { isPluginUpdateMode, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
 import type { AvailableCommand, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import type {
+  AdoptMode,
   AskMode,
   CanvasItem,
   ContextUsage,
@@ -461,8 +462,34 @@ const addedColumns = [
   { table: "rooms", column: "started_from_title", definition: "TEXT" },
   { table: "rooms", column: "started_from_pages", definition: "TEXT" },
   { table: "conversations", column: "fork_of", definition: "TEXT" },
+  { table: "conversations", column: "pending_adoption", definition: "TEXT" },
   { table: "room_messages", column: "edited_at", definition: "INTEGER" },
 ];
+
+/** An external session being continued or forked until `loadSession` finishes replaying it into the conversation. */
+export interface PendingSessionAdoption {
+  sessionId: string;
+  mode: AdoptMode;
+  forkPoint: { messageId: string; canvasShownBefore: number } | null;
+  /** Set once `forkSession` created a new session id, so retrying `loadSession` does not fork a second copy. */
+  source?: { sessionId: string; mode: AdoptMode; canvasShownBefore?: number };
+}
+
+function parsePendingAdoption(raw: string | null | undefined): PendingSessionAdoption | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingSessionAdoption>;
+    if (typeof parsed.sessionId !== "string" || (parsed.mode !== "continue" && parsed.mode !== "fork")) return null;
+    return {
+      sessionId: parsed.sessionId,
+      mode: parsed.mode,
+      forkPoint: parsed.forkPoint ?? null,
+      ...(parsed.source && { source: parsed.source }),
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
 /** Another conversation's tool call reports, with what tells when an unfinished call stopped: its turns' ends, its last event, and whether a turn of it still runs. */
@@ -1678,6 +1705,23 @@ export class Store {
 
   setSetupOfSession(conversationId: string, setup: string | null) {
     this.db.query("UPDATE conversations SET room_setup = ? WHERE id = ?").run(setup, conversationId);
+  }
+
+  /** External session awaiting its first successful `loadSession` (persisted so failed Continue/Fork retries across restarts). */
+  pendingAdoptionOf(conversationId: string): PendingSessionAdoption | null {
+    const row = this.db.query("SELECT pending_adoption FROM conversations WHERE id = ?").get(conversationId) as { pending_adoption: string | null } | null;
+    return parsePendingAdoption(row?.pending_adoption);
+  }
+
+  setPendingAdoption(conversationId: string, adoption: PendingSessionAdoption | null) {
+    this.db.query("UPDATE conversations SET pending_adoption = ? WHERE id = ?").run(adoption ? JSON.stringify(adoption) : null, conversationId);
+  }
+
+  /** Whether any conversation already holds `sessionId` for `harness`, either loaded or awaiting its initial load. */
+  hasOpenSession(harness: HarnessId, sessionId: string): boolean {
+    if (this.db.query("SELECT 1 FROM conversations WHERE harness = ? AND acp_session_id = ? LIMIT 1").get(harness, sessionId)) return true;
+    const pending = this.db.query("SELECT pending_adoption FROM conversations WHERE harness = ? AND pending_adoption IS NOT NULL").all(harness) as { pending_adoption: string }[];
+    return pending.some(({ pending_adoption }) => parsePendingAdoption(pending_adoption)?.sessionId === sessionId);
   }
 
   saveQueuedMessages(conversationId: string, messages: QueuedMessage[]) {
