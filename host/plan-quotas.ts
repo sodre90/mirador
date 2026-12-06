@@ -1,3 +1,4 @@
+import type { CurrentPlanLimits } from "../shared/canvas-plugins.ts";
 import type { PlanQuotas, QuotaWindow } from "../shared/model.ts";
 import { quotasForAntigravityModel, type AntigravityQuotaGroup, type ModelIdentity } from "./antigravity-quotas.ts";
 
@@ -128,5 +129,19 @@ export class PlanQuotasByProfile {
     const fiveHour = isCurrent(quotas?.fiveHour, now);
     const sevenDay = isCurrent(quotas?.sevenDay, now);
     return fiveHour || sevenDay ? { fiveHour, sevenDay } : null;
+  }
+
+  /** All active quota groups for a profile (one entry for Claude/Codex, one per model group for Antigravity). */
+  allCurrentOf(profileId: string | null, now: number): CurrentPlanLimits[] {
+    const groups = this.groupsByProfile.get(profileId);
+    if (groups) {
+      return groups.flatMap(({ name, models, quotas }) => {
+        const fiveHour = isCurrent(quotas.fiveHour, now);
+        const sevenDay = isCurrent(quotas.sevenDay, now);
+        return fiveHour || sevenDay ? [{ group: name, models: [...models], fiveHour, sevenDay }] : [];
+      });
+    }
+    const single = this.of(profileId, now);
+    return single ? [{ fiveHour: single.fiveHour, sevenDay: single.sevenDay }] : [];
   }
 }

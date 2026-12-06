@@ -26,6 +26,8 @@ import {
   type ConversationSpend,
   type ConversationStart,
   type ConversationUsage,
+  type CurrentPlanLimits,
+  type PluginUsageAccess,
   type WorkspaceTabContext,
   type ConversationReply,
   type PluginItemType,
@@ -42,7 +44,7 @@ import {
   type WorkspaceConversationStart,
 } from "../../shared/canvas-plugins.ts";
 import { parseReminderTime } from "../../shared/reminders.ts";
-import type { PluginCommand } from "../../shared/slash-commands.ts";
+import { COMPACT_COMMAND, type PluginCommand } from "../../shared/slash-commands.ts";
 import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
 import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
@@ -50,7 +52,9 @@ import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
 import { conversationSettingValue, type ConversationPlugin, isChoiceSetting, pluginsOffFor, isTextSetting, modelSettingsOf, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, type PluginProfileSetting } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
-import { usageHistoryOf, type ModelRequestsOf } from "../turn-samples.ts";
+import { conversationUsageDetailOf, profileRequestsOf, usageHistoryOf, usageOverviewOf, type ModelRequestsOf, type UsageHistoryExtras } from "../turn-samples.ts";
+import type { SubagentUsage } from "../../shared/subagent-usage.ts";
+import { toolReportApart, usageReportApart } from "../usage-reports.ts";
 import { categoryChoices } from "../../shared/config-options.ts";
 import { canvasViewPath, messageOf, type CanvasPlugin } from "../apps/plugins.ts";
 import type { Hub } from "../hub.ts";
@@ -214,6 +218,12 @@ export class CanvasPlugins {
     throw new Error("Mirador can't read model requests yet.");
   };
 
+  private readCurrentPlanLimits: (profileId: string | null, now: number) => CurrentPlanLimits[] = () => [];
+
+  private readSubagentUsage: (conversationId: string, toolCallIds: string[]) => Promise<Record<string, SubagentUsage>> = async () => ({});
+
+  private checkAgentHasCommand: (conversationId: string, command: string) => boolean = () => false;
+
   private startInWorkspace: StartInWorkspace = async () => {
     throw new Error("Mirador can't start conversations yet.");
   };
@@ -277,6 +287,18 @@ export class CanvasPlugins {
 
   readsModelRequestsWith(read: ModelRequestsOf) {
     this.readModelRequests = read;
+  }
+
+  readsPlanQuotasWith(read: (profileId: string | null, now: number) => CurrentPlanLimits[]) {
+    this.readCurrentPlanLimits = read;
+  }
+
+  readsSubagentUsageWith(read: (conversationId: string, toolCallIds: string[]) => Promise<Record<string, SubagentUsage>>) {
+    this.readSubagentUsage = read;
+  }
+
+  checksAgentCommandWith(check: (conversationId: string, command: string) => boolean) {
+    this.checkAgentHasCommand = check;
   }
 
   startsWorkspaceConversationsWith(start: StartInWorkspace) {
@@ -606,8 +628,51 @@ export class CanvasPlugins {
     }
   }
 
+  private usageHistoryExtras(): UsageHistoryExtras {
+    return {
+      currentPlanLimitsOf: (profileId, now) => this.readCurrentPlanLimits(profileId, now),
+      subagentUsageOf: (conversationId, toolCallIds) => this.readSubagentUsage(conversationId, toolCallIds),
+      conversationSpendOf: (conversationId) => this.conversationSpend(conversationId, null),
+      canCompactOf: (conversationId) => this.checkAgentHasCommand(conversationId, COMPACT_COMMAND),
+    };
+  }
+
   private usageHistoryOf(conversationId: string) {
-    return usageHistoryOf(this.store, conversationId, (id, since) => this.readModelRequests(id, since));
+    return usageHistoryOf(this.store, conversationId, (id, since) => this.readModelRequests(id, since), this.usageHistoryExtras());
+  }
+
+  private pluginUsageAccess(plugin: CanvasPlugin): PluginUsageAccess {
+    const pluginName = plugin.manifest.name;
+    const isProfileAllowed = (profileId: string | null) => {
+      if (profileId === null) return true;
+      const profile = this.store.findProfile(profileId);
+      return profile ? !this.pluginsOffFor(profile).includes(pluginName) : false;
+    };
+    return {
+      overview: (since) =>
+        usageOverviewOf(
+          this.store,
+          since,
+          (profile) => !this.pluginsOffFor(profile).includes(pluginName),
+          (profileId, now) => this.readCurrentPlanLimits(profileId, now),
+        ),
+      profileRequests: async (profileId, since) => {
+        if (!isProfileAllowed(profileId)) return [];
+        return profileRequestsOf(this.store, profileId, since, (id, s) => this.readModelRequests(id, s));
+      },
+      conversationDetail: async (conversationId) => {
+        const conversation = this.store.findConversation(conversationId);
+        if (!conversation || !isProfileAllowed(conversation.profileId)) return null;
+        return conversationUsageDetailOf(this.store, conversationId, (id, s) => this.readModelRequests(id, s), this.usageHistoryExtras());
+      },
+      stats: async (query = {}) => {
+        if (this.store.path === ":memory:") throw new Error("Usage stats require a file-backed Mirador database.");
+        const options = { pluginTools: this.toolTitles(), excerpts: true };
+        return query.tool
+          ? toolReportApart(this.store.path, { ...query, tool: query.tool }, options)
+          : usageReportApart(this.store.path, query, options);
+      },
+    };
   }
 
   private statuslineContext(plugin: CanvasPlugin, conversation: Conversation): StatuslineContext {
@@ -713,7 +778,12 @@ export class CanvasPlugins {
   private readonly windowsSettling = new Set<string>();
 
   private windowContext(plugin: CanvasPlugin): PluginWindowContext {
-    return { storage: this.storageOf(plugin), windowChanged: () => this.windowChanged(plugin.manifest.name), ...this.profilesSettings(plugin) };
+    return {
+      storage: this.storageOf(plugin),
+      windowChanged: () => this.windowChanged(plugin.manifest.name),
+      usage: this.pluginUsageAccess(plugin),
+      ...this.profilesSettings(plugin),
+    };
   }
 
   private windowChanged(name: string) {
@@ -1512,7 +1582,15 @@ export class CanvasPlugins {
   }
 
   private pluginProfiles(): PluginProfile[] {
-    return this.store.listProfiles().map(({ id, name, harness, model, effort }) => ({ id, name, agent: harness, model: model ? this.namedModel(id, model) : null, effort }));
+    return this.store.listProfiles().map(({ id, name, harness, model, effort, keepCacheWarm, freeModel }) => ({
+      id,
+      name,
+      agent: harness,
+      model: model ? this.namedModel(id, model) : null,
+      effort,
+      ...(keepCacheWarm && { keepCacheWarm: true }),
+      ...(freeModel && { freeModel: true }),
+    }));
   }
 
   private namedModel(profileId: string, model: string): { id: string; name: string } {

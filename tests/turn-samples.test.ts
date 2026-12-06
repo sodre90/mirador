@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { usageHistoryOf, type ModelRequestsOf } from "../host/turn-samples.ts";
+import { conversationUsageDetailOf, usageHistoryOf, usageOverviewOf, type ModelRequestsOf } from "../host/turn-samples.ts";
 import type { ModelRequestSample } from "../shared/canvas-plugins.ts";
 import type { ConversationEvent } from "../shared/model.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
@@ -53,9 +53,33 @@ describe("a conversation's turns, as a plugin reads them", () => {
         toolCalls: 3,
         context: { used: 92_352, size: 200_000 },
         costSoFar: { amount: 0.42, currency: "USD" },
+        conversationKind: "normal",
+        endedBy: "end_turn",
       },
-      { conversationId: "c1", startedAt: 12_000, endedAt: 20_000, model: null, tokens: null, toolCalls: 0, context: null, costSoFar: null },
-      { conversationId: "c1", startedAt: null, endedAt: 30_000, model: null, tokens: null, toolCalls: null, context: null, costSoFar: null },
+      {
+        conversationId: "c1",
+        startedAt: 12_000,
+        endedAt: 20_000,
+        model: null,
+        tokens: null,
+        toolCalls: 0,
+        context: null,
+        costSoFar: null,
+        conversationKind: "normal",
+        endedBy: "error",
+      },
+      {
+        conversationId: "c1",
+        startedAt: null,
+        endedAt: 30_000,
+        model: null,
+        tokens: null,
+        toolCalls: null,
+        context: null,
+        costSoFar: null,
+        conversationKind: "normal",
+        endedBy: "cancelled",
+      },
     ]);
   });
 
@@ -126,5 +150,199 @@ describe("a conversation's model requests, as a plugin reads them", () => {
       ["c2", 0],
     ]);
     expect(await usageHistoryOf(store, "deleted", readRequests).profileRequests(0)).toEqual([]);
+  });
+});
+
+describe("plan quota samples", () => {
+  test("records on change at most once a minute, records resets immediately, merges live readings, and prunes after 8 days", () => {
+    const store = storeWithThreeConversations();
+    const MINUTE = 60_000;
+    const DAY = 24 * 60 * MINUTE;
+    const t0 = 10 * DAY;
+
+    store.recordPlanQuota("p1", { fiveHour: { usedPercent: 20, resetsAt: t0 + 5 * 60 * MINUTE }, sevenDay: null }, t0);
+    // Same value -> ignored
+    store.recordPlanQuota("p1", { fiveHour: { usedPercent: 20, resetsAt: t0 + 5 * 60 * MINUTE }, sevenDay: null }, t0 + 2 * MINUTE);
+    // Changed within 1 minute -> throttled
+    store.recordPlanQuota("p1", { fiveHour: { usedPercent: 25, resetsAt: t0 + 5 * 60 * MINUTE }, sevenDay: null }, t0 + 30_000);
+    // Changed after 1 minute -> recorded
+    store.recordPlanQuota("p1", { fiveHour: { usedPercent: 32, resetsAt: t0 + 5 * 60 * MINUTE }, sevenDay: null }, t0 + 2 * MINUTE);
+    // Window reset -> recorded immediately even within 1 minute
+    store.recordPlanQuota("p1", { fiveHour: { usedPercent: 1, resetsAt: t0 + 10 * 60 * MINUTE }, sevenDay: null }, t0 + 2 * MINUTE + 10_000);
+
+    expect(store.listPlanQuotaSamples("p1", 0)).toEqual([
+      { window: "five-hour", usedPercent: 20, resetsAt: t0 + 5 * 60 * MINUTE, at: t0 },
+      { window: "five-hour", usedPercent: 32, resetsAt: t0 + 5 * 60 * MINUTE, at: t0 + 2 * MINUTE },
+      { window: "five-hour", usedPercent: 1, resetsAt: t0 + 10 * 60 * MINUTE, at: t0 + 2 * MINUTE + 10_000 },
+    ]);
+
+    // Live reading newer than stored is merged in planLimits()
+    const history = usageHistoryOf(store, "c1", noRequests, {
+      currentPlanLimitsOf: () => [
+        { fiveHour: { usedPercent: 8, resetsAt: t0 + 10 * 60 * MINUTE, reportedAt: t0 + 5 * MINUTE }, sevenDay: null },
+      ],
+    });
+    expect(history.planLimits(0).at(-1)).toEqual({
+      window: "five-hour",
+      usedPercent: 8,
+      resetsAt: t0 + 10 * 60 * MINUTE,
+      at: t0 + 5 * MINUTE,
+    });
+
+    // Pruning after 8 days
+    const t9 = t0 + 9 * DAY;
+    store.recordPlanQuota("p1", { fiveHour: { usedPercent: 15, resetsAt: t9 + 5 * 60 * MINUTE }, sevenDay: null }, t9);
+    expect(store.listPlanQuotaSamples("p1", 0).map(({ at }) => at)).toEqual([t9]);
+  });
+
+  test("records Antigravity model groups separately", () => {
+    const store = storeWithThreeConversations();
+    store.recordPlanQuotaGroups(
+      "p1",
+      [
+        { name: "Gemini", models: ["gemini-4-neon"], quotas: { fiveHour: { usedPercent: 10, resetsAt: 50_000 }, sevenDay: null } },
+        { name: "Claude", models: ["claude-opus"], quotas: { fiveHour: { usedPercent: 40, resetsAt: 60_000 }, sevenDay: null } },
+      ],
+      10_000,
+    );
+    expect(store.listPlanQuotaSamples("p1", 0)).toEqual([
+      { window: "five-hour", group: "Claude", usedPercent: 40, resetsAt: 60_000, at: 10_000 },
+      { window: "five-hour", group: "Gemini", usedPercent: 10, resetsAt: 50_000, at: 10_000 },
+    ]);
+  });
+});
+
+describe("conversation detail and cross-profile overview", () => {
+  test("conversationUsageDetailOf aggregates tool bloat, masked prompts, subagents and real spend", async () => {
+    const store = storeWithThreeConversations();
+    store.saveProfile({
+      id: "p1",
+      name: "Work",
+      harness: "claude",
+      environment: "",
+      prelaunch: "",
+      createdAt: 1,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: true,
+      freeModel: false,
+      idleCompaction: true,
+      pluginsOff: [],
+    });
+
+    appendAt(store, "c1", 1_000, { type: "user-message", text: "Check why tests fail with sk-ant-secret12345678901234567890" });
+    appendAt(store, "c1", 1_100, {
+      type: "acp",
+      update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read", kind: "read", _meta: { claudeCode: { toolName: "Read" } } },
+    });
+    appendAt(store, "c1", 1_500, {
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "t1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "x".repeat(5_000) } }],
+      },
+    });
+    appendAt(store, "c1", 1_600, {
+      type: "acp",
+      update: { sessionUpdate: "tool_call", toolCallId: "t2", title: "Agent", kind: "other", _meta: { claudeCode: { toolName: "Agent" } } },
+    });
+    appendAt(store, "c1", 1_700, {
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "t-child",
+        title: "Read",
+        kind: "read",
+        _meta: { claudeCode: { toolName: "Read", parentToolUseId: "t2" } },
+      },
+    });
+    appendAt(store, "c1", 2_000, {
+      type: "turn-end",
+      stopReason: "end_turn",
+      usage,
+      model: "claude-opus-5-5",
+      startedAt: 1_000,
+      toolCalls: 2,
+      context: { used: 120_000, size: 1_000_000 },
+      costSoFar: { amount: 0.5, currency: "USD" },
+    });
+
+    const detail = await conversationUsageDetailOf(store, "c1", noRequests, {
+      subagentUsageOf: async (_id, ids) => {
+        expect(ids).toEqual(["t2"]);
+        return { t2: { model: "claude-haiku", inputTokens: 100, outputTokens: 200, cacheReadTokens: 3_000, cacheWriteTokens: 400 } };
+      },
+      conversationSpendOf: async () => ({ total: { amount: 0.45, currency: "USD" } }),
+      canCompactOf: () => true,
+    });
+
+    expect(detail).not.toBeNull();
+    expect(detail!.keepCacheWarm).toBe(true);
+    expect(detail!.canCompact).toBe(true);
+    expect(detail!.realSpend).toEqual({ total: { amount: 0.45, currency: "USD" } });
+    expect(detail!.subagents).toEqual({ count: 1, inputTokens: 100, outputTokens: 200, cachedReadTokens: 3_000, cachedWriteTokens: 400 });
+    expect(detail!.turns).toHaveLength(1);
+    expect(detail!.turns[0]!.promptPreview).not.toContain("sk-ant-secret");
+    expect(detail!.turns[0]!.topTools[0]).toEqual({ tool: "Read", kind: "read", calls: 1, failed: 0, outputChars: 5_000, durationMs: 400 });
+  });
+
+  test("usageOverviewOf respects disabled profiles and computes exact period cost deltas", () => {
+    const store = storeWithThreeConversations();
+    store.saveProfile({
+      id: "p1",
+      name: "Enabled",
+      harness: "claude",
+      environment: "",
+      prelaunch: "",
+      createdAt: 1,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: true,
+      freeModel: false,
+      idleCompaction: true,
+      pluginsOff: [],
+    });
+    store.saveProfile({
+      id: "p2",
+      name: "Disabled",
+      harness: "pi",
+      environment: "",
+      prelaunch: "",
+      createdAt: 2,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: false,
+      freeModel: true,
+      idleCompaction: true,
+      pluginsOff: ["usage"],
+    });
+    const c2 = store.findConversation("c2")!;
+    store.updateConversation({ ...c2, profileId: "p2" });
+
+    // Prior turn before window with costSoFar = $10.00
+    appendAt(store, "c1", 500, { type: "turn-end", stopReason: "end_turn", usage, costSoFar: { amount: 10, currency: "USD" } });
+    // In-window turn with costSoFar = $10.75 -> delta should be $0.75, not $10.75
+    appendAt(store, "c1", 2_000, { type: "turn-end", stopReason: "end_turn", usage, costSoFar: { amount: 10.75, currency: "USD" } });
+    // Turn on disabled profile p2
+    appendAt(store, "c2", 2_500, { type: "turn-end", stopReason: "end_turn", usage, costSoFar: { amount: 5, currency: "USD" } });
+
+    const overview = usageOverviewOf(store, 1_000, (profile) => !profile.pluginsOff.includes("usage"));
+    expect(overview.profiles.map(({ name }) => name)).toEqual(["Enabled"]);
+    expect(overview.conversations.map(({ id }) => id)).toEqual(["c1"]);
+    expect(overview.conversations[0]!.reportedCost).toEqual({ amount: 0.75, currency: "USD" });
   });
 });

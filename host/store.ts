@@ -5,6 +5,8 @@ import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { isPluginUpdateMode, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
 import type { AvailableCommand, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
+import type { ConversationKind, PlanQuotaSample, PlanQuotaWindowKind } from "../shared/canvas-plugins.ts";
+import type { AntigravityQuotaGroup } from "./antigravity-quotas.ts";
 import type {
   AdoptMode,
   AskMode,
@@ -21,6 +23,7 @@ import type {
   JoinRequest,
   Launch,
   Person,
+  PlanQuotas,
   Profile,
   PromptTemplate,
   PublicAddress,
@@ -263,6 +266,11 @@ const schema = `
   CREATE TABLE IF NOT EXISTS sandbox_folders (
     owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL, path TEXT NOT NULL, writable INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL,
     PRIMARY KEY (owner_kind, owner_id, path));
+  CREATE TABLE IF NOT EXISTS plan_quota_samples (
+    profile_id TEXT NOT NULL, window TEXT NOT NULL, group_name TEXT NOT NULL DEFAULT '',
+    used_percent REAL NOT NULL, resets_at INTEGER, at INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, window, group_name, at));
+  CREATE INDEX IF NOT EXISTS plan_quota_samples_at ON plan_quota_samples (at);
   CREATE TABLE IF NOT EXISTS sandbox_connections (
     id INTEGER PRIMARY KEY, owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL,
     conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE, brought_agent TEXT,
@@ -975,9 +983,37 @@ export interface EndedConnection {
 
 const inSeqOrder = (rows: any[]): StoredEvent[] => rows.sort((a, b) => a.seq - b.seq).map((row) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
 
+export interface StoredTurnEnd extends StoredEvent {
+  conversationId: string;
+  profileId: string | null;
+  workspaceId: string;
+  conversationKind: ConversationKind;
+}
+
+export interface StoredConversationMeta {
+  id: string;
+  title: string;
+  workspaceId: string;
+  workspaceName: string;
+  profileId: string | null;
+  profileName: string | null;
+  harness: HarnessId;
+  kind: ConversationKind;
+  createdAt: number;
+  contextUsage: ContextUsage | null;
+}
+
+const conversationKindFromRow = (row: { roomId: string | null; startedByPlugin: string | null; sideChatOf: string | null }): ConversationKind =>
+  row.roomId ? "room" : row.startedByPlugin ? "delegated" : row.sideChatOf ? "side-chat" : "normal";
+
+const QUOTA_SAMPLE_MIN_INTERVAL_MS = 60_000;
+const QUOTA_SAMPLES_KEPT_MS = 8 * 24 * 60 * 60_000;
+const QUOTA_PRUNE_EVERY_MS = 60 * 60_000;
+
 export class Store {
   private readonly db: Database;
   private readonly nextSeq = new Map<string, number>();
+  private lastQuotaPruneAt = 0;
 
   constructor(readonly path: string) {
     this.db = new Database(path, { create: true, strict: true });
@@ -2994,6 +3030,7 @@ export class Store {
   deleteProfile(id: string) {
     this.db.query("DELETE FROM profiles WHERE id = ?").run(id);
     this.db.query("UPDATE workspaces SET default_profile_id = NULL WHERE default_profile_id = ?").run(id);
+    this.deletePlanQuotaSamples(id);
   }
 
   /** The agents that workspaces and conversations from before profiles were required still run without one. */
@@ -3923,18 +3960,175 @@ export class Store {
    * The events that ended turns at or after `since`, oldest first: turn ends, and errors that ended a turn. Of one
    * conversation, or of every conversation on a profile, null for those on none.
    */
-  listTurnEnds(of: { conversationId: string } | { profileId: string | null }, since: number): (StoredEvent & { conversationId: string })[] {
+  listTurnEnds(of: { conversationId: string } | { profileId: string | null }, since: number): StoredTurnEnd[] {
     const [scope, value] = "conversationId" in of ? ["events.conversation_id = ?", of.conversationId] : ["conversations.profile_id IS ?", of.profileId];
     return this.db
       .query(
-        `SELECT events.conversation_id AS conversationId, seq, at, event FROM events INDEXED BY events_by_type
+        `SELECT events.conversation_id AS conversationId, seq, at, event,
+           conversations.profile_id AS profileId, conversations.workspace_id AS workspaceId,
+           conversations.room_id AS roomId, conversations.started_by_plugin AS startedByPlugin, conversations.side_chat_of AS sideChatOf
+         FROM events INDEXED BY events_by_type
          JOIN conversations ON conversations.id = events.conversation_id
          WHERE json_extract(event, '$.type') IN ('turn-end', 'error') AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
            AND at >= ? AND ${scope}
          ORDER BY at, seq`,
       )
       .all(since, value)
-      .map((row: any) => ({ conversationId: row.conversationId, seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
+      .map((row: any) => ({
+        conversationId: row.conversationId,
+        profileId: row.profileId ?? null,
+        workspaceId: row.workspaceId,
+        conversationKind: conversationKindFromRow(row),
+        seq: row.seq,
+        at: row.at,
+        event: JSON.parse(row.event),
+      }));
+  }
+
+  /** All turn-ending events across every conversation at or after `since`, oldest first. */
+  listAllTurnEnds(since: number): StoredTurnEnd[] {
+    return this.db
+      .query(
+        `SELECT events.conversation_id AS conversationId, seq, at, event,
+           conversations.profile_id AS profileId, conversations.workspace_id AS workspaceId,
+           conversations.room_id AS roomId, conversations.started_by_plugin AS startedByPlugin, conversations.side_chat_of AS sideChatOf
+         FROM events INDEXED BY events_by_type
+         JOIN conversations ON conversations.id = events.conversation_id
+         WHERE json_extract(event, '$.type') IN ('turn-end', 'error') AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
+           AND at >= ?
+         ORDER BY at, seq`,
+      )
+      .all(since)
+      .map((row: any) => ({
+        conversationId: row.conversationId,
+        profileId: row.profileId ?? null,
+        workspaceId: row.workspaceId,
+        conversationKind: conversationKindFromRow(row),
+        seq: row.seq,
+        at: row.at,
+        event: JSON.parse(row.event),
+      }));
+  }
+
+  /** Room-aware metadata for a set of conversations, for usage overviews and drill-downs. */
+  listConversationOverviewMeta(conversationIds?: string[]): StoredConversationMeta[] {
+    const query = conversationIds
+      ? `SELECT c.id, CASE WHEN r.id IS NULL THEN c.title ELSE r.name || ': ' || COALESCE(p.name, c.title) END AS title,
+           c.workspace_id AS workspaceId, w.name AS workspaceName, c.profile_id AS profileId, p.name AS profileName,
+           c.harness, c.room_id AS roomId, c.started_by_plugin AS startedByPlugin, c.side_chat_of AS sideChatOf,
+           c.created_at AS createdAt, c.context_usage AS contextUsage
+         FROM conversations c JOIN workspaces w ON w.id = c.workspace_id LEFT JOIN profiles p ON p.id = c.profile_id LEFT JOIN rooms r ON r.id = c.room_id
+         WHERE c.id IN (SELECT value FROM json_each(?))`
+      : `SELECT c.id, CASE WHEN r.id IS NULL THEN c.title ELSE r.name || ': ' || COALESCE(p.name, c.title) END AS title,
+           c.workspace_id AS workspaceId, w.name AS workspaceName, c.profile_id AS profileId, p.name AS profileName,
+           c.harness, c.room_id AS roomId, c.started_by_plugin AS startedByPlugin, c.side_chat_of AS sideChatOf,
+           c.created_at AS createdAt, c.context_usage AS contextUsage
+         FROM conversations c JOIN workspaces w ON w.id = c.workspace_id LEFT JOIN profiles p ON p.id = c.profile_id LEFT JOIN rooms r ON r.id = c.room_id`;
+    const rows = (conversationIds ? this.db.query(query).all(JSON.stringify(conversationIds)) : this.db.query(query).all()) as any[];
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      workspaceId: row.workspaceId,
+      workspaceName: row.workspaceName,
+      profileId: row.profileId ?? null,
+      profileName: row.profileName ?? null,
+      harness: row.harness,
+      kind: conversationKindFromRow(row),
+      createdAt: row.createdAt,
+      contextUsage: row.contextUsage ? (JSON.parse(row.contextUsage) as ContextUsage) : null,
+    }));
+  }
+
+  /** The last costSoFar reported for a conversation strictly before `before`, so period cost deltas stay exact across window boundaries. */
+  lastCostBefore(conversationId: string, before: number): { amount: number; currency: string } | null {
+    const row = this.db
+      .query(
+        `SELECT json_extract(event, '$.costSoFar') AS cost FROM events INDEXED BY host_events_by_conversation
+         WHERE conversation_id = ? AND ${HOST_EVENT} AND json_extract(event, '$.type') IN ('turn-end', 'error')
+           AND at < ? AND json_extract(event, '$.costSoFar') IS NOT NULL
+         ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(conversationId, before) as { cost: string } | null;
+    if (!row?.cost) return null;
+    try {
+      const parsed = JSON.parse(row.cost);
+      return typeof parsed?.amount === "number" && typeof parsed?.currency === "string" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Persists a profile's plan quota observations on change, at most once a minute per window, pruned after 8 days. */
+  recordPlanQuota(profileId: string | null, quotas: PlanQuotas, at: number, group = "") {
+    if (quotas.fiveHour) this.recordPlanQuotaSample(profileId, "five-hour", quotas.fiveHour.usedPercent, quotas.fiveHour.resetsAt, at, group);
+    if (quotas.sevenDay) this.recordPlanQuotaSample(profileId, "seven-day", quotas.sevenDay.usedPercent, quotas.sevenDay.resetsAt, at, group);
+  }
+
+  recordPlanQuotaGroups(profileId: string | null, groups: AntigravityQuotaGroup[], at: number) {
+    for (const { name, quotas } of groups) this.recordPlanQuota(profileId, quotas, at, name);
+  }
+
+  recordPlanQuotaSample(profileId: string | null, window: PlanQuotaWindowKind, usedPercent: number, resetsAt: number | null, at: number, group = "") {
+    const profileKey = profileId ?? "";
+    const latest = this.db
+      .query(
+        `SELECT used_percent AS usedPercent, resets_at AS resetsAt, at FROM plan_quota_samples
+         WHERE profile_id = ? AND window = ? AND group_name = ? ORDER BY at DESC LIMIT 1`,
+      )
+      .get(profileKey, window, group) as { usedPercent: number; resetsAt: number | null; at: number } | null;
+    if (latest) {
+      const samePercent = Math.abs(latest.usedPercent - usedPercent) < 0.01;
+      const sameReset = latest.resetsAt === resetsAt;
+      if (samePercent && sameReset) return;
+      if (sameReset && at - latest.at < QUOTA_SAMPLE_MIN_INTERVAL_MS) return;
+    }
+    this.db
+      .query(
+        `INSERT OR REPLACE INTO plan_quota_samples (profile_id, window, group_name, used_percent, resets_at, at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(profileKey, window, group, usedPercent, resetsAt, at);
+    if (at - this.lastQuotaPruneAt >= QUOTA_PRUNE_EVERY_MS) {
+      this.lastQuotaPruneAt = at;
+      this.db.query("DELETE FROM plan_quota_samples WHERE at < ?").run(at - QUOTA_SAMPLES_KEPT_MS);
+    }
+  }
+
+  listPlanQuotaSamples(profileId: string | null, since: number): PlanQuotaSample[] {
+    const rows = this.db
+      .query(
+        `SELECT window, group_name AS groupName, used_percent AS usedPercent, resets_at AS resetsAt, at
+         FROM plan_quota_samples WHERE profile_id = ? AND at >= ? ORDER BY at, group_name`,
+      )
+      .all(profileId ?? "", since) as { window: PlanQuotaWindowKind; groupName: string; usedPercent: number; resetsAt: number | null; at: number }[];
+    return rows.map(({ window, groupName, usedPercent, resetsAt, at }) => ({
+      window,
+      ...(groupName ? { group: groupName } : {}),
+      usedPercent,
+      resetsAt: resetsAt ?? null,
+      at,
+    }));
+  }
+
+  listAllPlanQuotaSamples(since: number): Map<string | null, PlanQuotaSample[]> {
+    const rows = this.db
+      .query(
+        `SELECT profile_id AS profileId, window, group_name AS groupName, used_percent AS usedPercent, resets_at AS resetsAt, at
+         FROM plan_quota_samples WHERE at >= ? ORDER BY at, group_name`,
+      )
+      .all(since) as { profileId: string; window: PlanQuotaWindowKind; groupName: string; usedPercent: number; resetsAt: number | null; at: number }[];
+    const byProfile = new Map<string | null, PlanQuotaSample[]>();
+    for (const { profileId, window, groupName, usedPercent, resetsAt, at } of rows) {
+      const key = profileId || null;
+      const list = byProfile.get(key) ?? [];
+      list.push({ window, ...(groupName ? { group: groupName } : {}), usedPercent, resetsAt: resetsAt ?? null, at });
+      byProfile.set(key, list);
+    }
+    return byProfile;
+  }
+
+  deletePlanQuotaSamples(profileId: string | null) {
+    this.db.query("DELETE FROM plan_quota_samples WHERE profile_id = ?").run(profileId ?? "");
   }
 
   /** The snapshot of the files kept for the turn that began with the message at `turnSeq`. */

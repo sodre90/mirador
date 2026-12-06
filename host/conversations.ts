@@ -604,7 +604,9 @@ export class ConversationService {
   private readonly planQuotas = new PlanQuotasByProfile();
   private readonly antigravityAccounts = new Map<string | null, string>();
   private readonly antigravityQuotas = new AntigravityQuotaReader((profileId, usage, conversationIds) => {
-    const quotasChanged = this.planQuotas.recordGroups(profileId, usage.groups, Date.now());
+    const now = Date.now();
+    const quotasChanged = this.planQuotas.recordGroups(profileId, usage.groups, now);
+    this.store.recordPlanQuotaGroups(profileId, usage.groups, now);
     const accountChanged = this.recordAntigravityAccount(profileId, usage.account);
     if (quotasChanged || accountChanged) {
       conversationIds.forEach((conversationId) => this.republish(conversationId));
@@ -743,6 +745,10 @@ export class ConversationService {
 
   planQuotasOfProfile(profileId: string | null, now: number, model?: ModelIdentity | null) {
     return this.planQuotas.of(profileId, now, model);
+  }
+
+  allPlanQuotasOfProfile(profileId: string | null, now: number) {
+    return this.planQuotas.allCurrentOf(profileId, now);
   }
 
   accountOf(conversationId: string): string | null {
@@ -4878,7 +4884,12 @@ export class ConversationService {
       const model = update._meta?.["_claude/model"];
       if (typeof model === "string") this.runtime(conversationId).reportedModel = model;
       const quotas = reportedQuotas(update._meta);
-      if (quotas) this.planQuotas.record(this.get(conversationId).profileId, quotas, Date.now());
+      if (quotas) {
+        const now = Date.now();
+        const profileId = this.get(conversationId).profileId;
+        this.planQuotas.record(profileId, quotas, now);
+        this.store.recordPlanQuota(profileId, quotas, now);
+      }
       this.publish(this.get(conversationId));
       return;
     }

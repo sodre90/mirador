@@ -257,6 +257,9 @@ export interface ConversationUsage {
   turns: number;
 }
 
+/** How a conversation was started: a normal chat, an agent in a room, a plugin-delegated chat, or a side chat. Plugin API 29 brought it. */
+export type ConversationKind = "normal" | "room" | "delegated" | "side-chat";
+
 /** One turn of a conversation, as Mirador recorded it as the turn ended. Plugin API 22 brought it. */
 export interface TurnSample {
   conversationId: string;
@@ -272,6 +275,10 @@ export interface TurnSample {
   context: { used: number; size: number } | null;
   /** What the agent last reported the whole conversation cost by the turn's end; a turn's own cost is the change since the turn before. */
   costSoFar: { amount: number; currency: string } | null;
+  /** Normal chat, room agent, delegated chat or side chat. Plugin API 29 brought it. */
+  conversationKind?: ConversationKind;
+  /** How the turn ended, e.g. "end_turn", "cancelled" or "error". Plugin API 29 brought it. */
+  endedBy?: string;
 }
 
 /** One request the main thread of a Claude Code conversation made to its model, as Claude Code's transcript of it tells. Plugin API 26 brought it. */
@@ -289,6 +296,139 @@ export interface ModelRequestSample {
   keptWarm: boolean;
 }
 
+/** Which plan usage window a quota sample belongs to. Plugin API 29 brought it. */
+export type PlanQuotaWindowKind = "five-hour" | "seven-day";
+
+/** One recorded observation of a profile's plan usage limit, kept for eight days. Plugin API 29 brought it. */
+export interface PlanQuotaSample {
+  window: PlanQuotaWindowKind;
+  /** Model group name for agents with per-group quotas (such as Antigravity); omitted for single-bucket plans. */
+  group?: string;
+  usedPercent: number;
+  resetsAt: number | null;
+  at: number;
+}
+
+/** The latest known usage limits of a profile (or one model group of an Antigravity profile). Plugin API 29 brought it. */
+export interface CurrentPlanLimits {
+  group?: string;
+  models?: string[];
+  fiveHour: { usedPercent: number; resetsAt: number | null; reportedAt: number } | null;
+  sevenDay: { usedPercent: number; resetsAt: number | null; reportedAt: number } | null;
+}
+
+/** Tool activity aggregated inside one turn of a conversation, for spotting what bloated its context. Plugin API 29 brought it. */
+export interface ConversationToolBloat {
+  tool: string;
+  kind: string;
+  calls: number;
+  failed: number;
+  outputChars: number;
+  durationMs: number;
+}
+
+/** One turn in a conversation's detailed breakdown. Plugin API 29 brought it. */
+export interface ConversationTurnDetail extends TurnSample {
+  /** Start of the user's message that began the turn, with secrets masked; null when none was recorded. */
+  promptPreview: string | null;
+  /** The tools called during this turn, ranked by output size and call count. */
+  topTools: ConversationToolBloat[];
+}
+
+/** What a conversation's subagents spent together, where Mirador can read them (Claude Code). Plugin API 29 brought it. */
+export interface ConversationSubagentSummary {
+  count: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedReadTokens: number;
+  cachedWriteTokens: number;
+}
+
+/** Detailed usage breakdown of one conversation, for per-conversation inspection. Plugin API 29 brought it. */
+export interface ConversationUsageDetail {
+  conversationId: string;
+  title: string;
+  workspaceId: string;
+  workspaceName: string;
+  agent: string;
+  profileId: string | null;
+  profileName: string | null;
+  kind: ConversationKind;
+  createdAt: number;
+  keepCacheWarm: boolean;
+  freeModel: boolean;
+  canCompact: boolean;
+  turns: ConversationTurnDetail[];
+  subagents: ConversationSubagentSummary;
+  requests: ModelRequestSample[];
+  realSpend: ConversationSpend | null;
+}
+
+/** One conversation summarized in a usage overview. Plugin API 29 brought it. */
+export interface UsageConversationSummary {
+  id: string;
+  title: string;
+  workspaceId: string;
+  workspaceName: string;
+  profileId: string | null;
+  profileName: string | null;
+  agent: string;
+  kind: ConversationKind;
+  lastActivityAt: number;
+  turns: number;
+  toolCalls: number;
+  context: { used: number; size: number } | null;
+  tokens: TurnUsage;
+  reportedCost: { amount: number; currency: string } | null;
+  keepCacheWarm: boolean;
+  freeModel: boolean;
+}
+
+/** One profile summarized in a usage overview, with its current limits and recorded quota samples. Plugin API 29 brought it. */
+export interface UsageProfileOverview {
+  id: string | null;
+  name: string;
+  agent: string;
+  keepCacheWarm: boolean;
+  freeModel: boolean;
+  /** One entry for single-bucket plans (Claude Code, Codex); one per model group for Antigravity; empty when unknown. */
+  currentPlanLimits: CurrentPlanLimits[];
+  planLimitSamples: PlanQuotaSample[];
+}
+
+/** A turn sample tagged with its profile and workspace for cross-profile overviews. Plugin API 29 brought it. */
+export interface OverviewTurnSample extends TurnSample {
+  profileId: string | null;
+  workspaceId: string;
+}
+
+/** Cross-profile usage snapshot for a plugin's own window, covering only profiles where the plugin is enabled. Plugin API 29 brought it. */
+export interface UsageOverview {
+  since: number;
+  profiles: UsageProfileOverview[];
+  workspaces: { id: string; name: string }[];
+  conversations: UsageConversationSummary[];
+  turns: OverviewTurnSample[];
+}
+
+/** Filters for Mirador's built-in usage_stats report when read by a plugin window. Plugin API 29 brought it. */
+export interface UsageStatsQuery {
+  since?: string;
+  until?: string;
+  workspace?: string;
+  profile?: string;
+  tool?: string;
+  compare?: boolean;
+}
+
+/** Usage data a plugin's own window can read across enabled profiles. Plugin API 29 brought it. */
+export interface PluginUsageAccess {
+  overview(since: number): UsageOverview;
+  profileRequests(profileId: string | null, since: number): Promise<ModelRequestSample[]>;
+  conversationDetail(conversationId: string): Promise<ConversationUsageDetail | null>;
+  stats(query?: UsageStatsQuery): Promise<unknown>;
+}
+
 /** A conversation's turns as Mirador recorded them, oldest first, for what a plugin tells of how they spend tokens. Plugin API 22 brought it. */
 export interface UsageHistory {
   /** The conversation's turns that ended at or after `since`, in epoch milliseconds; all of them without it. */
@@ -302,6 +442,12 @@ export interface UsageHistory {
   requests(since?: number): Promise<ModelRequestSample[]>;
   /** The same for every conversation on the conversation's profile with a turn that ended at or after `since`. Plugin API 26 brought it. */
   profileRequests(since: number): Promise<ModelRequestSample[]>;
+  /** Recorded plan usage-limit samples for this conversation's profile since `since`, oldest first. Plugin API 29 brought it. */
+  planLimits(since: number): PlanQuotaSample[];
+  /** Detailed turn, tool-bloat, subagent and spend breakdown of this conversation. Plugin API 29 brought it. */
+  conversationDetail(): Promise<ConversationUsageDetail | null>;
+  /** Profile-level hints about this conversation's profile (`keepCacheWarm`, `freeModel`). Plugin API 29 brought it. */
+  profileInfo(): { id: string | null; name: string | null; agent: string; keepCacheWarm: boolean; freeModel: boolean } | null;
 }
 
 /**
@@ -334,6 +480,8 @@ export interface PluginWindowContext extends ProfilesSettings {
   storage: CanvasPluginStorage;
   /** Mirador asks `window.state` again soon after, and hands what it returns to the plugin's open windows. */
   windowChanged(): void;
+  /** Usage overviews, conversation details and stats across profiles where this plugin is enabled. Plugin API 29 brought it. */
+  usage: PluginUsageAccess;
 }
 
 /** The profiles, and what each set for the plugin, for work that belongs to no conversation. Plugin API 14 brought them. */
@@ -381,6 +529,10 @@ export interface PluginProfile {
   model: { id: string; name: string } | null;
   /** The effort its conversations start on, as the profile sets it, e.g. "high"; null when it leaves it to its agent. Plugin API 15 brought it. */
   effort: string | null;
+  /** Whether the profile asks Mirador to keep its five-minute prompt cache warm while the user is away. Plugin API 29 brought it. */
+  keepCacheWarm?: boolean;
+  /** Whether the profile is marked as a free/local model whose tokens cost $0. Plugin API 29 brought it. */
+  freeModel?: boolean;
 }
 
 /** A conversation a plugin starts of its own in a workspace: on the profile with that id, working on `prompt` at once. */

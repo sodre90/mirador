@@ -34,9 +34,12 @@ import { newestFirst } from "./newer-version.ts";
  * lets its advice on the context come as a promise; API 27 lets a canvas plugin report a conversation's real spend, e.g.
  * from a gateway's logs, in place of the agent's estimate; API 28 brings a canvas plugin's room tab, lets its background
  * work reach rooms where the plugin is enabled, lets a plugin that sets `postsInRooms` post messages into a room tagging
- * its agents, and tells it when a room agent's answer posts.
+ * its agents, and tells it when a room agent's answer posts; API 29 adds recorded plan-limit samples and conversation
+ * usage details to `usageHistory`, adds `keepCacheWarm` and `freeModel` to profiles and conversation kinds to turn
+ * samples, and lets a plugin's window read usage overviews, profile requests, conversation details and usage stats
+ * across profiles where the plugin is enabled.
  */
-export const APP_PLUGIN_API = 28;
+export const APP_PLUGIN_API = 29;
 
 /** The first plugin API whose canvas host may report a conversation's real spend. */
 export const CONVERSATION_SPEND_API = 27;

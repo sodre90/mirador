@@ -170,6 +170,9 @@ canvasPlugins.deletesConversationsWith((callerId, plugin, conversationId) => con
 canvasPlugins.promptsStartedWith((callerId, plugin, pluginTitle, conversationId, text) => conversations.promptStarted(callerId, plugin, pluginTitle, conversationId, text));
 canvasPlugins.readsUsageWith((callerId, plugin, conversationId) => conversations.usageOf(callerId, plugin, conversationId));
 canvasPlugins.readsModelRequestsWith((conversationId, since) => conversations.modelRequestsOf(conversationId, since));
+canvasPlugins.readsPlanQuotasWith((profileId, now) => conversations.allPlanQuotasOfProfile(profileId, now));
+canvasPlugins.readsSubagentUsageWith((conversationId, toolCallIds) => conversations.subagentUsage(conversationId, toolCallIds));
+canvasPlugins.checksAgentCommandWith((conversationId, command) => conversations.agentHasCommand(conversationId, command));
 canvasPlugins.startsWorkspaceConversationsWith((workspaceId, pluginTitle, start) => conversations.startForPlugin(workspaceId, pluginTitle, start));
 canvasPlugins.asksProfileChoicesWith((profileId) => conversations.profileChoicesForPlugin(profileId));
 conversations.hearRepliesWith(
