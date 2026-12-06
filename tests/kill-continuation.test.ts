@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
+import type { ConversationReply } from "../shared/canvas-plugins.ts";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
@@ -74,6 +75,8 @@ function setupSharedAgent(harness: HarnessId) {
   const promptsBySession = new Map<string, string[]>();
   const activePrompts = new Map<string, RunningPrompt>();
   let holdNextPrompt = false;
+  let failNextStart = false;
+  let replyForPrompt: (text: string) => string = (text) => `Working on: ${text}`;
 
   const makeProcess = () => {
     processNumber += 1;
@@ -81,7 +84,10 @@ function setupSharedAgent(harness: HarnessId) {
     const myInFlight = new Set<RunningPrompt>();
     const proc = {
       spec: { id: harness, label: harness, environment: {} },
-      start: async () => ({ agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } }),
+      start: async () => {
+        if (failNextStart) throw new Error("agent failed to start");
+        return { agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } };
+      },
       newSession: async () => {
         sessionNumber += 1;
         return { sessionId: `s-${sessionNumber}`, configOptions: [] };
@@ -94,7 +100,7 @@ function setupSharedAgent(harness: HarnessId) {
         // Record agent output so sessionHasRecord() is true and resume reuses sessionId.
         internal.handleSessionUpdate({
           sessionId,
-          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `Working on: ${text}` } },
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: replyForPrompt(text) } },
         });
         if (!holdNextPrompt) return Promise.resolve({ stopReason: "end_turn" as const });
         return new Promise<acp.PromptResponse>((resolve, reject) => {
@@ -133,6 +139,8 @@ function setupSharedAgent(harness: HarnessId) {
     promptsBySession,
     activePrompts,
     setHoldNextPrompt: (hold: boolean) => (holdNextPrompt = hold),
+    setFailNextStart: (fail: boolean) => (failNextStart = fail),
+    setReplyForPrompt: (fn: (text: string) => string) => (replyForPrompt = fn),
     currentProcess: () => currentProcess,
   };
 }
@@ -245,4 +253,109 @@ test("when a turn finishes with end_turn just as killAgent stops the process, le
   );
   // The first turn actually finished, so it is not continued again, and the queued message runs next.
   expect(promptsBySession.get(sessionId)).toEqual(["Almost done", "Next in queue"]);
+});
+
+test("a delegated conversation cut by a sibling forceCancel does not report stopped, and delivers its finished reply once continued", async () => {
+  const { conversations, internal, activePrompts, setHoldNextPrompt, setReplyForPrompt } = setupSharedAgent("opencode");
+  const heard: { conversationId: string; reply: ConversationReply }[] = [];
+  conversations.hearRepliesWith(
+    (started, _startedBy, reply) => {
+      heard.push({ conversationId: started.id, reply });
+    },
+    () => true,
+  );
+
+  const caller = conversations.create("w1");
+  const sibling = conversations.create("w1");
+
+  setHoldNextPrompt(true);
+  setReplyForPrompt((text) => (text === "Continue where you left off." ? "Blast radius: 3 files." : "Partial investigation…"));
+  const delegated = conversations.startBeside(caller.id, "delegate", "p1", "CB-35582 FSTAB_VALIDATION blast radius", "Blast radius");
+  const siblingTurn = conversations.prompt(sibling.id, "Sibling task");
+
+  await waitFor(() => conversations.get(delegated.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+  await waitFor(() => conversations.get(sibling.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+
+  // Force-stopping the sibling kills the shared agent process and continues the delegated conversation.
+  setHoldNextPrompt(false);
+  await internal.forceCancel(sibling.id);
+  await siblingTurn;
+
+  await waitFor(() => heard.length, (count) => count >= 1);
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toMatchObject({
+    conversationId: delegated.id,
+    reply: { ended: "finished", text: "Blast radius: 3 files." },
+  });
+  expect(conversations.get(delegated.id).startedBy?.reply).toEqual({
+    ended: "finished",
+    opening: "Blast radius: 3 files.",
+  });
+});
+
+test("a delegated conversation cut by restartProfile delivers its finished reply once continued, or failed if continuation cannot reopen", async () => {
+  const { conversations, activePrompts, setHoldNextPrompt, setFailNextStart, setReplyForPrompt } = setupSharedAgent("opencode");
+  const heard: { conversationId: string; reply: ConversationReply }[] = [];
+  conversations.hearRepliesWith(
+    (started, _startedBy, reply) => {
+      heard.push({ conversationId: started.id, reply });
+    },
+    () => true,
+  );
+
+  const caller = conversations.create("w1");
+  setHoldNextPrompt(true);
+  setReplyForPrompt((text) => (text === "Continue where you left off." ? "Finished after profile edit." : "Mid-way…"));
+  const delegated = conversations.startBeside(caller.id, "delegate", "p1", "Check migration", "Migration");
+  await waitFor(() => conversations.get(delegated.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+
+  setHoldNextPrompt(false);
+  conversations.restartProfile("p1");
+
+  await waitFor(() => heard.length, (count) => count >= 1);
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toMatchObject({
+    conversationId: delegated.id,
+    reply: { ended: "finished", text: "Finished after profile edit." },
+  });
+
+  // When continuation itself fails to reopen the agent, the caller hears "failed" rather than hanging.
+  setHoldNextPrompt(true);
+  const failing = conversations.startBeside(caller.id, "delegate", "p1", "Will fail on restart", "Failing");
+  await waitFor(() => conversations.get(failing.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+
+  setFailNextStart(true);
+  setHoldNextPrompt(false);
+  conversations.restartProfile("p1");
+
+  await waitFor(() => heard.length, (count) => count >= 2);
+  expect(heard[1]).toMatchObject({
+    conversationId: failing.id,
+    reply: { ended: "failed" },
+  });
+});
+
+test("force-stopping a delegated conversation itself still reports stopped to its caller", async () => {
+  const { conversations, internal, activePrompts, setHoldNextPrompt } = setupSharedAgent("opencode");
+  const heard: { conversationId: string; reply: ConversationReply }[] = [];
+  conversations.hearRepliesWith(
+    (started, _startedBy, reply) => {
+      heard.push({ conversationId: started.id, reply });
+    },
+    () => true,
+  );
+
+  const caller = conversations.create("w1");
+  setHoldNextPrompt(true);
+  const delegated = conversations.startBeside(caller.id, "delegate", "p1", "Stop directly", "Stop me");
+  await waitFor(() => conversations.get(delegated.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+
+  await internal.forceCancel(delegated.id);
+
+  await waitFor(() => heard.length, (count) => count >= 1);
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toMatchObject({
+    conversationId: delegated.id,
+    reply: { ended: "stopped" },
+  });
 });

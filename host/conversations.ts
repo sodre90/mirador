@@ -2872,7 +2872,7 @@ export class ConversationService {
   /** What follows a turn once it has ended, however it ended: the plugin that started it hears, and the queue moves on. */
   private turnIsOver(conversationId: string, turn: TurnInProgress, turnSeq: number | undefined, endedOnItsOwn: acp.PromptResponse | undefined) {
     if (endedOnItsOwn && !this.stopping && this.keepsCacheWarm(conversationId)) this.keepCacheWarmAfterTurn(conversationId, turn, endedOnItsOwn);
-    if (!this.stopping) this.deliverOwedReply(conversationId);
+    if (!this.stopping && !this.runtime(conversationId).holdingQueue) this.deliverOwedReply(conversationId);
     if (!this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
     this.takeUpFolderChangesAfterTurn(conversationId);
     this.sendNextQueuedMessage(conversationId);
