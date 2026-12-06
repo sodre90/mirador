@@ -260,7 +260,7 @@ export const hu: SiteWords = {
     openApp: "Megnyitás a Miradorban",
     copyLink: "Meghívólink másolása",
     pasteHint: "Böngészőben használod a Miradort? Másold ki a meghívólinket, és illeszd be a Miradorban.",
-    privacy: "A meghívó adatai a böngésződben maradnak, és soha nem jutnak el a mirador.sodre90.com szerverére.",
+    privacy: "A meghívó adatai a böngésződben maradnak, és soha nem jutnak el a getmirador.app szerverére.",
     install: "Még nincs Miradorod? Telepítsd innen",
   },
   try: {

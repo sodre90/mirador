@@ -260,7 +260,7 @@ export const de: SiteWords = {
     openApp: "In Mirador öffnen",
     copyLink: "Einladungslink kopieren",
     pasteHint: "Du nutzt Mirador im Browser? Kopiere den Einladungslink und füge ihn in Mirador ein.",
-    privacy: "Die Einladungsdaten bleiben in deinem Browser und werden nie an mirador.sodre90.com gesendet.",
+    privacy: "Die Einladungsdaten bleiben in deinem Browser und werden nie an getmirador.app gesendet.",
     install: "Du hast Mirador noch nicht? Installieren",
   },
   try: {

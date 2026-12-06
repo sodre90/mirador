@@ -20,9 +20,9 @@ import { hu } from "../site/words/hu.ts";
 import { zh } from "../site/words/zh.ts";
 import { DIAGRAMS, type DiagramName } from "./diagrams.ts";
 
-const SITE = "https://mirador.sodre90.com/";
-const SHARE_SIGNAL = process.env.SHARE_SIGNAL ?? "wss://p2p.sodre90.com/signal";
-const SHARE_ICE_SERVERS = (process.env.SHARE_ICE_SERVERS ?? "stun:p2p.sodre90.com:47800").split(",");
+const SITE = "https://getmirador.app/";
+const SHARE_SIGNAL = process.env.SHARE_SIGNAL ?? "wss://p2p.getmirador.app/signal";
+const SHARE_ICE_SERVERS = (process.env.SHARE_ICE_SERVERS ?? "stun:p2p.getmirador.app:47800").split(",");
 const LANGUAGE_KEY = "mirador-site-language";
 const SUGGESTED_KEY = "mirador-site-suggested";
 const PAGES = ["index.html", "privacy.html", "open.html", "try.html"] as const;

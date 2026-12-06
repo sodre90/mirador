@@ -253,7 +253,7 @@ test("another computer running Mirador joins through the tunnel with a peer-to-p
     const invite = settings.getByRole("region", { name: "Invite" });
     await invite.getByRole("radio", { name: "Another computer" }).check();
     const link = (await invite.locator(".invite-link").textContent())!;
-    expect(link).toMatch(/^https:\/\/mirador\.sodre90\.com\/open\/#join\/[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\?tunnel=/);
+    expect(link).toMatch(/^https:\/\/getmirador\.app\/open\/#join\/[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\?tunnel=/);
 
     await signIn(peerPage, peer);
     await peerPage.getByRole("button", { name: "Machines…" }).click();
@@ -308,7 +308,7 @@ test("with an address of its own as well, phone and computer invites join peer t
     expect(new URL((await link.textContent())!).origin).toBe(`http://[${tunnel.hostAddress}]:4600`);
 
     await joins.getByRole("radio", { name: "Another computer" }).check();
-    await expect(link).toHaveText(/^https:\/\/mirador\.sodre90\.com\/open\/#join\//);
+    await expect(link).toHaveText(/^https:\/\/getmirador\.app\/open\/#join\//);
     await expect(link).toBeVisible();
     await expect(invite).toContainText("Open Machines… in the other computer's Mirador and paste this link.");
 
@@ -348,7 +348,7 @@ test("a phone's and a computer's invite give a machine name with accents as Sett
     expect(tunnelIn(new URL(phoneLink).hash)!.name).toBe("Zoë’s Műhely");
 
     await invite.getByRole("radio", { name: "Another computer" }).check();
-    await expect(link).toHaveText(/^https:\/\/mirador\.sodre90\.com\/open\/#join\//);
+    await expect(link).toHaveText(/^https:\/\/getmirador\.app\/open\/#join\//);
     expect(readOneCharacterAByte((await link.textContent())!).name).toBe("Zoë’s Műhely");
   } finally {
     await named.stop();

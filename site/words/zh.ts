@@ -260,7 +260,7 @@ export const zh: SiteWords = {
     openApp: "在 Mirador 中打开",
     copyLink: "复制邀请链接",
     pasteHint: "在浏览器里使用 Mirador？复制邀请链接并粘贴到 Mirador 中。",
-    privacy: "邀请内容只留在你的浏览器里，绝不会发送到 mirador.sodre90.com。",
+    privacy: "邀请内容只留在你的浏览器里，绝不会发送到 getmirador.app。",
     install: "还没有安装 Mirador？前往安装",
   },
   try: {

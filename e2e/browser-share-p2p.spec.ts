@@ -141,7 +141,7 @@ test("someone without Mirador reads a shared conversation live on the website's 
     const browsers = browserLinkIn(shareDialog(page));
     await expect(browsers.locator("code")).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
     await expect(browsers).toContainText("Encrypted end to end, from this Mirador straight to the browser.");
-    await expect(browsers.locator('[data-hint*="share.sodre90.com"]')).toHaveCount(1);
+    await expect(browsers.locator('[data-hint*="share.getmirador.app"]')).toHaveCount(1);
     const text = (await browsers.locator("code").textContent())!;
     await shareDialog(page).getByRole("button", { name: "Close" }).click();
     return text;

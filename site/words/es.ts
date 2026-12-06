@@ -260,7 +260,7 @@ export const es: SiteWords = {
     openApp: "Abrir en Mirador",
     copyLink: "Copiar enlace de invitación",
     pasteHint: "¿Usas Mirador en un navegador? Copia el enlace de invitación y pégalo en Mirador.",
-    privacy: "Los datos de la invitación se quedan en tu navegador y nunca se envían a mirador.sodre90.com.",
+    privacy: "Los datos de la invitación se quedan en tu navegador y nunca se envían a getmirador.app.",
     install: "¿Aún no tienes Mirador? Instálalo",
   },
   try: {

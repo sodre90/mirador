@@ -264,7 +264,7 @@ export const en = {
     openApp: "Open in Mirador",
     copyLink: "Copy invite link",
     pasteHint: "Using Mirador in a browser? Copy the invite link and paste it in Mirador.",
-    privacy: "The invite details stay in your browser and are never sent to mirador.sodre90.com.",
+    privacy: "The invite details stay in your browser and are never sent to getmirador.app.",
     install: "Don't have Mirador yet? Install it",
   },
   try: {

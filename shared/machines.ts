@@ -58,7 +58,7 @@ export const inviteLink = (origin: string, code: string, authorityFingerprint: s
   `${origin}/#/join/${code}${authorityFingerprint ? `/${authorityFingerprint}` : ""}${tunnel ? `?tunnel=${encodedInviteTunnel(tunnel)}` : ""}`;
 
 /** Static handoff page on Mirador's site: clickable in messaging apps, while everything after # stays in the browser. */
-export const MIRADOR_OPEN_ORIGIN = "https://mirador.sodre90.com";
+export const MIRADOR_OPEN_ORIGIN = "https://getmirador.app";
 export const MIRADOR_OPEN_PREFIX = `${MIRADOR_OPEN_ORIGIN}/open/#`;
 
 /** A device invite link only Mirador opens, carrying the machine's tunnel alone for another computer's Mirador to open or paste under Machines. */
@@ -71,15 +71,15 @@ export const deviceTunnelInviteLink = (code: string, tunnel: InviteTunnel) => `$
 const roomInvitePath = /^#\/room-invite\/([\w-]+?)(?:\/([\w-]+))?(?:\?(tunnel|name)=([\w-]+))?$/;
 
 const miradorSchemeLink = /^mirador:\/\/\/?(\S*)$/i;
-const miradorOpenLink = /^https:\/\/mirador\.sodre90\.com\/open\/?(?:#\/?(\S*))?$/i;
+const miradorOpenLink = /^https:\/\/(?:getmirador\.app|mirador\.sodre90\.com)\/open\/?(?:#\/?(\S*))?$/i;
 
-/** Whether text is a mirador:// link or a mirador.sodre90.com/open/ handoff link, valid or broken. */
+/** Whether text is a mirador:// link or a getmirador.app/open/ (or legacy mirador.sodre90.com/open/) handoff link, valid or broken. */
 const isMiradorAppLink = (text: string) => miradorSchemeLink.test(text) || miradorOpenLink.test(text);
 
 /**
  * The #part that a link only Mirador opens stands for, or null for any other text. Accepts both mirador://… and the
- * clickable https://mirador.sodre90.com/open/#… handoff form: what follows the prefix is what follows #/ in a link to
- * an address.
+ * clickable https://getmirador.app/open/#… (and legacy mirador.sodre90.com/open/#…) handoff form: what follows the
+ * prefix is what follows #/ in a link to an address.
  */
 export function hashOfMiradorLink(text: string) {
   const trimmed = text.trim();
@@ -166,7 +166,7 @@ function addressInTunnel(hash: string): MachineAddress | null {
 
 /**
  * The route hash (#/room-invite/… or #/join/…) for a well-formed peer-to-peer invite link opened by the OS
- * (either mirador://… or https://mirador.sodre90.com/open/#…), or null for anything else.
+ * (either mirador://… or https://getmirador.app/open/#…), or null for anything else.
  */
 export function incomingInviteRoute(text: string): string | null {
   const hash = hashOfMiradorLink(text);

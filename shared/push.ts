@@ -13,7 +13,7 @@ export type PushPlatform = "ios" | "android";
 export type PushKind = "alert" | "clear" | "live-activity-end";
 
 /** The relay Macs push through with the grants phones get from it, unless their owner sets a relay of their own. */
-export const DEFAULT_PUSH_RELAY = "https://push.sodre90.com";
+export const DEFAULT_PUSH_RELAY = "https://push.getmirador.app";
 
 /** What a Mac posts to the push relay's /push. */
 export interface PushRequest {

@@ -8,14 +8,14 @@ import { Connection } from "../web/connection.ts";
 describe("interactive /try/ playground transport and CSP", () => {
   test("canvasContentSecurityPolicy appends a trailing slash to subpath asset prefixes without changing bare origins", () => {
     expect(canvasContentSecurityPolicy(["https://assets.example"])).toContain("script-src 'unsafe-inline' 'unsafe-eval' blob: https://assets.example;");
-    expect(canvasContentSecurityPolicy(["https://mirador.sodre90.com/try-assets"])).toContain(
-      "script-src 'unsafe-inline' 'unsafe-eval' blob: https://mirador.sodre90.com/try-assets/;",
+    expect(canvasContentSecurityPolicy(["https://getmirador.app/try-assets"])).toContain(
+      "script-src 'unsafe-inline' 'unsafe-eval' blob: https://getmirador.app/try-assets/;",
     );
   });
 
   test("Connection.useTransport delivers the mock host snapshot and answers Canvas Ask interactively", async () => {
     const conn = new Connection();
-    const { transport } = createMockHost(en.try, "https://mirador.sodre90.com/try-assets");
+    const { transport } = createMockHost(en.try, "https://getmirador.app/try-assets");
     const received: ServerMessage[] = [];
     conn.onMessage((msg) => received.push(msg));
     conn.useTransport(transport);

@@ -82,7 +82,7 @@ export const shares: Messages["shares"] = {
   browsersNeedAddress: "A böngészők a Mirador hálózati címén olvassák a megosztást, de még nincs címe. Válassz egyet a Beállítások → Készülékek alatt.",
   copyBrowserLink: "Hivatkozás másolása",
   browserLinkPeerToPeer: "Végponttól végpontig titkosítva, ebből a Miradorból egyenesen a böngészőbe.",
-  browserLinkPeerToPeerHint: "Az olvasóoldal a share.sodre90.com-ról jön; amit mutat, az közvetlenül ebből a Miradorból megy a böngészőbe.",
+  browserLinkPeerToPeerHint: "Az olvasóoldal a share.getmirador.app-ról jön; amit mutat, az közvetlenül ebből a Miradorból megy a böngészőbe.",
   browserAsks: {
     label: (name) => `${name} böngészőben olvasná`,
     title: (name, share) => `${name} böngészőben olvasná ezt: „${share}”`,

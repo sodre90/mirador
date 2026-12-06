@@ -104,7 +104,7 @@ export const devices: Messages["devices"] = {
   browserLinks: {
     title: "Links für Browser",
     about: "So erreicht der Link einer geteilten Unterhaltung diesen Rechner, wenn dieser Weg funktioniert.",
-    peerToPeer: "Peer-to-Peer, über share.sodre90.com",
+    peerToPeer: "Peer-to-Peer, über share.getmirador.app",
     address: "An der Adresse dieses Rechners",
   },
   roomInvites: {

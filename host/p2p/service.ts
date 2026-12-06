@@ -93,14 +93,14 @@ export interface BrowsersReadThrough {
 type Broker = PeerToPeerSettings["broker"];
 
 /** The broker hosts use when the environment names none. Devices keep its name from their invites, so it moves with DNS, never by renaming. */
-export const BUILT_IN_BROKER: Broker = { address: "p2p.sodre90.com:47800", key: "PsrAwnWrWi1LsRJnRUE8vcZNAAwXdgPu9Vfq60bipRA=" };
+export const BUILT_IN_BROKER: Broker = { address: "p2p.getmirador.app:47800", key: "PsrAwnWrWi1LsRJnRUE8vcZNAAwXdgPu9Vfq60bipRA=" };
 
 /**
  * Where browsers read a share peer to peer with the built-in broker: its signaling, and the website's share page on an
  * origin of its own, so the keys its readers keep share no origin with the rest of the site. The broker's Caddy serves
  * that origin from the website (sodre90/mirador-ops).
  */
-export const BUILT_IN_BROWSERS: BrowsersReadThrough = { signal: "wss://p2p.sodre90.com/signal", pageOrigin: "https://share.sodre90.com" };
+export const BUILT_IN_BROWSERS: BrowsersReadThrough = { signal: "wss://p2p.getmirador.app/signal", pageOrigin: "https://share.getmirador.app" };
 
 export interface BuiltInPeerToPeer {
   sidecar: DownloadedSidecar | null;

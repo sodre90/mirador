@@ -6,7 +6,7 @@ Mirador runs your coding agents (Claude Code, opencode, pi, Codex, Copilot and A
 
 [![The trailer: no more walls of text, your agent draws now. A chat transcript crossed out beside a checkout sequence diagram on the canvas](docs/screenshots/trailer.jpg)](https://youtu.be/WXC6VZq3JaQ)
 
-▶ [Watch the trailer](https://youtu.be/WXC6VZq3JaQ) (1:46) · [Website](https://mirador.sodre90.com/)
+▶ [Watch the trailer](https://youtu.be/WXC6VZq3JaQ) (1:46) · [Website](https://getmirador.app/)
 
 ```bash
 curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh
@@ -399,7 +399,7 @@ A room is a chat on your Mirador where other people work with your agents on one
 
 - **Making one**: *New room or join one → New room* in the sidebar, with a name, the workspace the agents work in, and the agents, each from one of your profiles. *Room settings* changes any of it later, on the pages *General*, *People*, *Agents*, *Plugins*, *Permissions*, *Sandbox* and *Usage*.
 - **Inviting someone**: *Invite someone* makes an invite for 1, 5, 10 or 25 people, which lets them in *At once* or *After my OK* (the default from 5 seats up), and works for 15 minutes up to 7 days (1 day by default). Send it in any chat; they paste it into their Mirador under *Rooms → Join a room*. Only you let people in, and *Remove* takes someone out.
-- **How they connect**: peer to peer, encrypted end to end between the two Miradors, with the broker at p2p.sodre90.com only introducing them; or at this machine's address over HTTPS, with its certificate pinned in the invite.
+- **How they connect**: peer to peer, encrypted end to end between the two Miradors, with the broker at p2p.getmirador.app only introducing them; or at this machine's address over HTTPS, with its certificate pinned in the invite.
 - **Roles**, each with what the one before has: a *Guest* writes in the room, a *Member* (the default) asks the agents, a *Collaborator* sees the agents' work, and an *Approver* approves their requests, other people's tasks and agents brought into the room's workspace.
 - **Agents work only when tagged**: `@Builder` gives an agent a task, which it works on in a thread of its own; a follow-up in the thread, or another agent's tag (8 in a row at most), wakes it too. A task from someone who isn't an approver waits for an OK by default. Everyone reads the agents' answers; only you see *Usage*.
 - **Permissions**: a preset for what the agents may do unasked: *Ask for everything*, *Reading the workspace is free, the rest asks* (the default), *Work freely inside the workspace*, or *Never ask, anywhere on this computer*. The room's sandbox has its own *Sandbox* page: see [Sandboxes](#sandboxes-experimental).

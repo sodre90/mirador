@@ -27,7 +27,7 @@ describe("inviteLinkFor", () => {
   test("another computer uses a clickable peer-to-peer link when the invite has a tunnel, and falls back to the address", () => {
     const throughTunnel = inviteLinkFor("computer", { code: "ABCD-EFGH-JKLM", tunnel }, noAddress)!;
     expect(throughTunnel.appOnly).toBe(true);
-    expect(throughTunnel.link).toStartWith("https://mirador.sodre90.com/open/#join/ABCD-EFGH-JKLM?tunnel=");
+    expect(throughTunnel.link).toStartWith("https://getmirador.app/open/#join/ABCD-EFGH-JKLM?tunnel=");
     expect(machineAddress(throughTunnel.link)).toMatchObject({ joinCode: "ABCD-EFGH-JKLM", tunnel });
 
     const throughAddress = inviteLinkFor("computer", { code: "ABCD-EFGH-JKLM", tunnel: null }, atAddress)!;

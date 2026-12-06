@@ -105,7 +105,7 @@ test("the first screen says what Mirador is, with the install line, the way to t
   await expect(page.locator("#install .command code").filter({ hasText: WINDOWS_INSTALL })).toBeInViewport();
   await expect(hero.getByRole("link", { name: "Download" })).toHaveAttribute("href", "https://github.com/sodre90/mirador/releases/latest");
   await expect(hero.getByRole("link", { name: "Star on GitHub" })).toHaveAttribute("href", "https://github.com/sodre90/mirador");
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://mirador.sodre90.com/og.jpg");
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://getmirador.app/og.jpg");
 });
 
 test("Copy puts each command on the clipboard as it is shown", async ({ page, context }) => {
@@ -196,7 +196,7 @@ for (const language of TRANSLATED) {
     await expect(page.locator(".hero .button.primary")).toHaveText(words.hero.download);
     expect(await page.locator("h1").evaluate((heading) => getComputedStyle(heading).hyphens), "headings break between words, never inside one").toBe("manual");
     await expect(page.locator("link[rel=alternate]")).toHaveCount(LANGUAGES.length + 1);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://mirador.sodre90.com/${language}/`);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://getmirador.app/${language}/`);
     await expectEveryPictureLoaded(page);
     expect(await page.evaluate(async () => (await document.fonts.load('700 20px "Inter"')).length)).toBeGreaterThan(0);
 

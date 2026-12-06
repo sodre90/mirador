@@ -82,7 +82,7 @@ export const shares: Messages["shares"] = {
   browsersNeedAddress: "Browser lesen eine Freigabe unter der Adresse dieses Mirador im Netzwerk, und es hat noch keine. Wähle eine unter Einstellungen → Geräte.",
   copyBrowserLink: "Link kopieren",
   browserLinkPeerToPeer: "Ende-zu-Ende verschlüsselt, von diesem Mirador direkt zum Browser.",
-  browserLinkPeerToPeerHint: "Die Leseseite kommt von share.sodre90.com; was sie zeigt, geht direkt von diesem Mirador zum Browser.",
+  browserLinkPeerToPeerHint: "Die Leseseite kommt von share.getmirador.app; was sie zeigt, geht direkt von diesem Mirador zum Browser.",
   browserAsks: {
     label: (name) => `${name} möchte im Browser lesen`,
     title: (name, share) => `${name} möchte „${share}“ im Browser lesen`,

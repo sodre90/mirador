@@ -85,7 +85,7 @@ export function homebrewCask(version: string, sha256: CaskChecksums) {
 
   name "Mirador"
   desc "Canvas for coding agents to draw, ask and review beside the conversation"
-  homepage "https://mirador.sodre90.com/"
+  homepage "https://getmirador.app/"
 
   livecheck do
     url :url

@@ -22,5 +22,5 @@ test("neither uninstall nor zap touches the conversations in ~/.mirador", () => 
 });
 
 test("the cask's homepage is Mirador's website", () => {
-  expect(cask).toContain('homepage "https://mirador.sodre90.com/"');
+  expect(cask).toContain('homepage "https://getmirador.app/"');
 });
