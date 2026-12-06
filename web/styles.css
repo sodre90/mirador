@@ -17251,3 +17251,50 @@ button.shared-badge.has-waiting {
   justify-content: space-between;
   gap: 12px;
 }
+
+/*
+ * WebKit promotes every overflowing nested scroller inside a timeline to a composited layer with a non-volatile
+ * IOSurface that stays pinned off-screen. Keeping them hidden until pointed at or focused preserves scroll position
+ * and lets WebKit release their backing stores once the pointer leaves.
+ */
+@media (hover: hover) {
+  :root[data-nested-scroll="on-hover"]
+    :is(.timeline-entry, .shown-file-markdown)
+    :is(
+      .markdown pre,
+      .markdown table,
+      .tool-output,
+      .raw pre,
+      .diff pre,
+      .shell-output,
+      .brought-task-text,
+      .brought-task-raw,
+      .room-approval-task-text,
+      .room-approval-sent-along-text,
+      .room-approval-sent-along-list,
+      .workspace-call-path,
+      .workspace-call-text
+    ) {
+    overflow: hidden;
+  }
+
+  :root[data-nested-scroll="on-hover"] :is(.timeline-entry, .shown-file-markdown) .copyable-code:is(:hover, :focus-within) > pre,
+  :root[data-nested-scroll="on-hover"] :is(.timeline-entry, .shown-file-markdown) :is(.markdown pre, .markdown table):is(:hover, :focus-within) {
+    overflow-x: auto;
+  }
+
+  :root[data-nested-scroll="on-hover"]
+    .timeline-entry
+    :is(.tool-output, .raw pre, .diff pre, .shell-output, .brought-task-text, .brought-task-raw):is(:hover, :focus-within) {
+    overflow: auto;
+  }
+
+  :root[data-nested-scroll="on-hover"]
+    .timeline-entry
+    :is(.room-approval-task-text, .room-approval-sent-along-text, .room-approval-sent-along-list, .workspace-call-path, .workspace-call-text):is(
+      :hover,
+      :focus-within
+    ) {
+    overflow-y: auto;
+  }
+}
