@@ -102,7 +102,7 @@ import { startingAfreshOnDefaultBaseImage } from "./sandbox-starts-afresh.ts";
 import { tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
-import { conversationSandboxOf, openWorkspaceSandbox, WorkspaceSandboxDialog } from "./WorkspaceSandbox.tsx";
+import { conversationSandboxOf, openWorkspaceSandbox, SandboxStartBlockedDialog, WorkspaceSandboxDialog } from "./WorkspaceSandbox.tsx";
 import { foldersOfSandbox } from "./SandboxFolders.tsx";
 
 const conversationFromHash = (hash = location.hash) => hash.match(/^#\/c\/(.+)$/)?.[1] ?? null;
@@ -1112,6 +1112,7 @@ export function App() {
   const bringingInto = overlay?.kind === "bring-agent" ? joinedRoomsOf(state.machines, state.machineStatuses).find(({ machine, room }) => machine.id === overlay.machineId && room.id === overlay.roomId) : undefined;
   const worktreesWorkspace = overlay?.kind === "worktrees" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const sandboxWorkspace = overlay?.kind === "workspace-sandbox" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
+  const blockedStartWorkspace = overlay?.kind === "sandbox-start-blocked" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const layoutToggles = {
     sidebar: { visible: !sidebarHidden, toggle: toggleSidebar },
     canvas: { visible: canvasInView, toggle: toggleCanvas, disabled: !(conversation && open) && !shownRoom },
@@ -1497,6 +1498,18 @@ export function App() {
           homeDir={state.homeDir}
           defaultBaseImage={state.sandboxBaseImage}
           imageFile={imageFileOfSandbox(state, workspaceSandbox(sandboxWorkspace.id))}
+          onClose={closeOverlay}
+        />
+      )}
+      {blockedStartWorkspace && overlay?.kind === "sandbox-start-blocked" && (
+        <SandboxStartBlockedDialog
+          key={blockedStartWorkspace.id}
+          workspace={blockedStartWorkspace}
+          profiles={state.profiles}
+          initialCheck={overlay.check}
+          prompt={overlay.prompt}
+          startsIn={overlay.startsIn}
+          dispatch={dispatch}
           onClose={closeOverlay}
         />
       )}

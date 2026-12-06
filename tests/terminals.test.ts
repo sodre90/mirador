@@ -709,3 +709,31 @@ test("openOnceFolderReady opens nothing if the window disconnects or leaves the 
   expect(await whileClosing).toBeNull();
   expect(store.listTerminalTabs("c1")).toEqual([]);
 });
+
+test("openStandaloneProgram runs without a conversation, masks secrets, sends output only to its own socket, and closes on socketClosed", async () => {
+  const owner = fakeBrowser();
+  const other = fakeBrowser();
+  const token = "sk-ant-oat01-standalone-sign-in-secret-987654";
+  const caught: string[] = [];
+
+  const started = terminals.openStandaloneProgram(owner.socket, undefined, 80, 24, {
+    tabName: "Claude Code sandbox sign-in",
+    command: [process.execPath, "-e", `console.log("token=" + ${JSON.stringify(token)}); process.stdin.resume();`],
+    printsSecret: setupTokenCaught((value) => caught.push(value)),
+    leastColumns: 240,
+  });
+
+  await outputContaining(owner.received, `token=${MASKED_SECRET}`);
+  expect(caught).toEqual([token]);
+  expect(outputOf(owner.received)).not.toContain(token);
+  expect(owner.received.some((message) => message.type === "terminals.listed")).toBe(false);
+  expect(other.received).toEqual([]);
+
+  terminals.replay(owner.socket, started.terminalId);
+  expect(replayed(owner.received, started.terminalId)).toContain(`token=${MASKED_SECRET}`);
+  expect(replayed(owner.received, started.terminalId)).not.toContain(token);
+
+  terminals.socketClosed(owner.socket);
+  await started.exited;
+  expect(store.listTerminalTabs("c1")).toEqual([]);
+});

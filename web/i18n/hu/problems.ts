@@ -540,7 +540,7 @@ export const problems: Messages["problems"] = {
   },
   sandboxAgentSignsInElsewhere: {
     subscription: (agent: string) =>
-      `${agent} Claude-előfizetéssel jelentkezik be, amelyet be kellene vinni a sandboxba: adj a profiljának inkább API-kulcsot vagy a claude setup-token parancsból kapott CLAUDE_CODE_OAUTH_TOKEN értéket.`,
+      `${agent} Claude-előfizetéssel jelentkezik be, amellyel még nincs bejelentkezve sandboxokhoz: használd a sandbox-bejelentkezést, vagy adj a profiljának inkább API-kulcsot.`,
     bedrock: (agent: string) => `${agent} az Amazon Bedrockot használja, amelyet a sandbox még nem támogat.`,
     vertex: (agent: string) => `${agent} a Google Vertex AI-t használja, amelyet a sandbox még nem támogat.`,
     foundry: (agent: string) => `${agent} a Microsoft Foundryt használja, amelyet a sandbox még nem támogat.`,

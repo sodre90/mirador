@@ -2858,6 +2858,30 @@ export function startServer(services: HostServices) {
         void exited?.then(() => signedIn || conversations.sandboxSignInEnded(conversationId, false));
         return reply({ type: "terminal.opened", requestId: message.requestId, ...opened });
       }
+      case "terminal.open-profile-sandbox-sign-in": {
+        let signedIn = false;
+        let terminalId = "";
+        try {
+          const workspace = message.workspaceId ? store.findWorkspace(message.workspaceId) : undefined;
+          const program = await conversations.sandboxSignInProgramForProfileId(message.profileId, (profile, token) => {
+            if (signedIn) return;
+            signedIn = true;
+            profiles.keepSandboxSignIn(profile.id, token);
+            if (terminalId && hub.isConnected(socket)) reply({ type: "sandbox-sign-in.ended", terminalId, signedIn: true });
+          });
+          if (!hub.isConnected(socket)) return;
+          const opened = terminals.openStandaloneProgram(socket, workspace?.path, message.columns, message.rows, program);
+          terminalId = opened.terminalId;
+          reply({ type: "sandbox-sign-in.started", requestId: message.requestId, terminalId });
+          if (signedIn && hub.isConnected(socket)) reply({ type: "sandbox-sign-in.ended", terminalId, signedIn: true });
+          void opened.exited.then(() => {
+            if (!signedIn && hub.isConnected(socket)) reply({ type: "sandbox-sign-in.ended", terminalId, signedIn: false });
+          });
+        } catch (error) {
+          if (hub.isConnected(socket)) reply({ type: "sandbox-sign-in.failed", requestId: message.requestId, ...failure(error) });
+        }
+        return;
+      }
       case "terminal.follow-job": {
         await conversations.workingCopyReady(message.conversationId);
         const program = conversations.jobFollowProgram(message.conversationId, message.waitId);
@@ -3587,6 +3611,7 @@ export function startServer(services: HostServices) {
 
   function socketClosed(socket: BrowserSocket, code: number, reason: string) {
     hub.remove(socket);
+    terminals.socketClosed(socket);
     if (socket.data.carriesAgents) rooms.bringerLeft(socket.data.personId);
     roomPresence.closed(socket.data);
     desktopApp.disconnected(socket);

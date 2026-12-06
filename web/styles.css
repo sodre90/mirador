@@ -3838,9 +3838,135 @@ input.picker-search {
   color: var(--accent);
 }
 
+.workspace-heading .workspace-sandboxed.has-warning {
+  color: var(--warn-on-soft);
+}
+
 .workspace-heading .workspace-sandboxed .line-icon {
   width: calc(12px * var(--font-scale));
   height: calc(12px * var(--font-scale));
+}
+
+.workspace-sandbox-profile-warning {
+  flex: 0 0 100%;
+  margin: 2px 0 0 8px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--warn-soft);
+  color: var(--warn-on-soft);
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.3;
+  text-align: left;
+}
+
+.workspace-sandbox-profile-warning:hover {
+  filter: brightness(0.97);
+}
+
+.workspace-sandbox-starts-on-sign-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal.sandbox-start-blocked {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal.sandbox-start-blocked > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.modal.sandbox-start-blocked > header h2 {
+  margin: 0;
+}
+
+.sandbox-start-blocked-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sandbox-start-blocked-why,
+.sandbox-sign-in-unfinished,
+.sandbox-sign-in-status {
+  margin: 0;
+  font-size: calc(13px * var(--font-scale));
+}
+
+.sandbox-sign-in-unfinished {
+  color: var(--warn-on-soft);
+}
+
+.sandbox-sign-in-status {
+  color: var(--ok-on-soft, var(--accent));
+  font-weight: 500;
+}
+
+.sandbox-start-blocked-choices,
+.sandbox-start-blocked-ready {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sandbox-start-blocked-other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.sandbox-start-blocked-other label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(12.5px * var(--font-scale));
+}
+
+.modal.sandbox-start-blocked > .form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sandbox-sign-in-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sandbox-sign-in-terminal {
+  display: flex;
+  flex-direction: column;
+  height: 240px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.sandbox-sign-in-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sandbox-sign-in-buttons {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
 }
 
 button.waiting-pill.workspace-held {

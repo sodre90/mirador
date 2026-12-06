@@ -61,7 +61,7 @@ const tabCloseAsksAgain = (tab: TerminalTab, busy: BusyClose | null): busy is Bu
 const isMiddleButton = (event: MouseEvent) => event.button === 1;
 
 /** What a terminal tells its pane: a pane key pressed in it, and that it got the keyboard focus. */
-interface TerminalEvents {
+export interface TerminalEvents {
   command: (command: PaneCommand, terminalId: string) => void;
   focused: (terminalId: string) => void;
 }
@@ -179,7 +179,7 @@ function historyReplayer(view: Terminal) {
   };
 }
 
-function TerminalView({ terminalId, focus, events }: { terminalId: string; focus: FocusRequest | undefined; events: RefObject<TerminalEvents> }) {
+export function TerminalView({ terminalId, focus, events }: { terminalId: string; focus: FocusRequest | undefined; events: RefObject<TerminalEvents> }) {
   const viewElement = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);

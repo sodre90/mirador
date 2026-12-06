@@ -351,6 +351,8 @@ export const hints: Messages["hints"] = {
   updateAgent: (command) => `Ejecuta ${command} aquí, como lo haría ! en el cuadro de mensaje. Las conversaciones que inicies después usan la versión nueva.`,
   signInForSandbox:
     "Ejecuta claude setup-token en una pestaña de terminal de esta conversación. Apruébalo en el navegador con la cuenta de Claude que este perfil debe usar en los sandboxes. Mirador guarda el token que crea solo para los sandboxes, oculto en la terminal, y tu mensaje se envía de nuevo.",
+  signInForSandboxDialog:
+    "Ejecuta claude setup-token aquí. Apruébalo en el navegador con la cuenta de Claude que este perfil debe usar en los sandboxes. Mirador guarda el token que crea solo para los sandboxes, oculto en la terminal.",
   logIn:
     "Abre el inicio de sesión propio del agente en una pestaña de terminal de esta conversación, con su perfil, de modo que un perfil con cuenta propia inicie sesión con esa. Cuando diga que has iniciado sesión, envía tu mensaje de nuevo.",
   queuedGrip: "Arrastra para cambiar el orden en que salen los mensajes en cola: salen desde arriba.",

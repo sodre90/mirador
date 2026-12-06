@@ -463,6 +463,8 @@ export type ClientMessage =
   | { type: "terminal.open-login"; requestId: string; conversationId: string; columns: number; rows: number }
   /** Runs `claude setup-token` for the conversation's profile in a terminal tab, whose token its agents use in sandboxes; answered with terminal.opened. */
   | { type: "terminal.open-sandbox-sign-in"; requestId: string; conversationId: string; columns: number; rows: number }
+  /** Runs `claude setup-token` for `profileId` in a standalone terminal (without a conversation), whose token its agents use in sandboxes; answered with sandbox-sign-in.started. */
+  | { type: "terminal.open-profile-sandbox-sign-in"; requestId: string; profileId: string; workspaceId?: string; columns: number; rows: number }
   | { type: "terminal.follow-job"; requestId: string; conversationId: string; waitId: string; columns: number; rows: number }
   /** Runs a command Claude Code opens a panel for only in its own terminal, in a new tab of the conversation's terminals. */
   | { type: "terminal.open-panel-command"; requestId: string; conversationId: string; line: string; columns: number; rows: number }
@@ -1049,6 +1051,9 @@ export type ServerMessage =
   | { type: "changes.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "terminals.listed"; conversationId: string; tabs: TerminalTab[] }
   | { type: "terminal.opened"; requestId: string; tabId: string; terminalId: string }
+  | { type: "sandbox-sign-in.started"; requestId: string; terminalId: string }
+  | { type: "sandbox-sign-in.failed"; requestId: string; message: string; problem?: HostProblem }
+  | { type: "sandbox-sign-in.ended"; terminalId: string; signedIn: boolean }
   | { type: "terminal.replayed"; terminalId: string; data: string }
   | { type: "terminal.output"; terminalId: string; data: string }
   | { type: "terminal.exited"; terminalId: string; exitCode: number }

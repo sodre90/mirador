@@ -1,19 +1,58 @@
 import type { Dispatch } from "react";
 import { sessionHasRecord } from "../shared/conversation-begun.ts";
 import type { ForkChoices } from "../shared/forks.ts";
-import type { Conversation, ConversationPlace, StoredEvent, Workspace } from "../shared/model.ts";
+import type { Conversation, ConversationPlace, Launch, StoredEvent, Workspace } from "../shared/model.ts";
 import { connection } from "./connection.ts";
 import { askToFindOnPage } from "./PageFind.tsx";
 import type { AppAction } from "./state.ts";
+import { checkWorkspaceSandboxFresh } from "./workspace-sandbox-check.ts";
+
+/** Starts a new conversation in `workspaceId` on the host, either on its default profile or on an explicit `launch`. */
+export function createConversationIn(
+  workspaceId: string,
+  dispatch: Dispatch<AppAction>,
+  { launch, prompt, startsIn }: { launch?: Launch; prompt?: string; startsIn?: ConversationPlace } = {},
+) {
+  dispatch({ type: "awaiting-conversation", workspaceId });
+  connection.send({
+    type: "conversation.create",
+    workspaceId,
+    ...(launch && { launch }),
+    ...(prompt && { prompt }),
+    ...(startsIn && { startsIn }),
+  });
+}
+
+const checkingSandboxStart = new Set<string>();
 
 /**
- * Without a profile yet, the main pane offers to set one up instead, as it does with no conversation open. Without
- * `startsIn`, the conversation works where the workspace starts its conversations.
+ * Without a profile yet, the main pane offers to set one up instead, as it does with no conversation open. When the
+ * workspace's sandbox is on, asks the host whether its default profile can run there first so `+` warns and offers
+ * sandbox sign-in or another profile instead of starting a conversation that fails at once. Without `startsIn`, the
+ * conversation works where the workspace starts its conversations.
  */
 export function startConversationIn(workspace: Workspace, dispatch: Dispatch<AppAction>, prompt?: string, startsIn?: ConversationPlace) {
   if (workspace.defaultLaunch.profileId === null) return dispatch({ type: "select", conversationId: null });
-  dispatch({ type: "awaiting-conversation", workspaceId: workspace.id });
-  connection.send({ type: "conversation.create", workspaceId: workspace.id, ...(prompt && { prompt }), ...(startsIn && { startsIn }) });
+  if (!workspace.sandbox.on) return createConversationIn(workspace.id, dispatch, { prompt, startsIn });
+  if (checkingSandboxStart.has(workspace.id)) return;
+  checkingSandboxStart.add(workspace.id);
+  void checkWorkspaceSandboxFresh(workspace.id)
+    .then(
+      (check) => {
+        if (check.startsOn !== null) {
+          dispatch({
+            type: "open-overlay",
+            overlay: { kind: "sandbox-start-blocked", workspaceId: workspace.id, check, ...(prompt && { prompt }), ...(startsIn && { startsIn }) },
+          });
+          return;
+        }
+        createConversationIn(workspace.id, dispatch, { prompt, startsIn });
+      },
+      () => {},
+    )
+    .finally(() => {
+      checkingSandboxStart.delete(workspace.id);
+    });
 }
 
 /** The agent has a session to copy once it has worked on a message there, as the conversation's loaded history shows. */

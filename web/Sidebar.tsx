@@ -26,6 +26,8 @@ import { FavouriteStar, favouriteLabel, setFavourite } from "./FavouriteStar.tsx
 import { useDragToReorder, usePointerDrag } from "./drag-to-reorder.ts";
 import { askHowToFork, openShareDialog, startConversationIn } from "./actions.ts";
 import { openWorkspaceSandbox, SandboxedMark, SandboxedRowMark } from "./WorkspaceSandbox.tsx";
+import { sandboxBlockerText } from "./problem-text.ts";
+import { useWorkspaceSandboxCheck } from "./workspace-sandbox-check.ts";
 import { ofSandbox, workspaceSandbox } from "../shared/sandbox.ts";
 import { hints, statusHints, waitingHints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
@@ -646,6 +648,8 @@ function WorkspaceSection({
     dispatch({ type: "delete-together", deleting: { workspaceId: workspace.id, which: "older", conversationIds: olderRows.map(({ id }) => id), staying: 0 } });
   const [moreOpen, setMoreOpen] = useOpenWhileHolding(more, selectedConversationId);
   const [olderOpen, setOlderOpen] = useOpenWhileHolding(older, selectedConversationId);
+  const sandboxCheck = useWorkspaceSandboxCheck(workspace, profiles, { enabled: workspace.sandbox.on });
+  const sandboxRefusedText = workspace.sandbox.on && sandboxCheck?.startsOn ? sandboxBlockerText(sandboxCheck.startsOn, t.problems) : null;
   const conversationList = useRef<HTMLUListElement>(null);
   const conversationDrag = useDragToReorder(
     (conversationId, beforeConversationId) => connection.send({ type: "conversation.move", conversationId, beforeConversationId }),
@@ -706,7 +710,14 @@ function WorkspaceSection({
           <div className="workspace-name" title={workspace.path}>
             {workspace.name}
           </div>
-          {workspace.sandbox.on && <SandboxedMark className="workspace-sandboxed" hint={sandboxWords.workspaceSandboxed} wordless onOpen={() => openWorkspaceSandbox(dispatch, workspace.id)} />}
+          {workspace.sandbox.on && (
+            <SandboxedMark
+              className={sandboxRefusedText ? "workspace-sandboxed has-warning" : "workspace-sandboxed"}
+              hint={sandboxRefusedText ? sandboxWords.workspaceSandboxedRefused(sandboxRefusedText) : sandboxWords.workspaceSandboxed}
+              wordless
+              onOpen={() => openWorkspaceSandbox(dispatch, workspace.id)}
+            />
+          )}
         </div>
         <WaitingCount conversations={conversations} />
         {holdsChanges && (
@@ -765,6 +776,16 @@ function WorkspaceSection({
           <span className="workspace-folder">{parentFolder(workspace.path, homeDir)}</span>
           <LaunchPicker workspace={workspace} profiles={profiles} dispatch={dispatch} />
         </div>
+        {sandboxRefusedText && (
+          <button
+            type="button"
+            className="workspace-sandbox-profile-warning"
+            data-hint={sandboxRefusedText}
+            onClick={() => openWorkspaceSandbox(dispatch, workspace.id)}
+          >
+            {sandboxWords.rowProfileRefused}
+          </button>
+        )}
       </header>
       {pickingColor && <WorkspaceColorPicker workspace={workspace} mark={mark} onClose={closePicker} />}
       {!folded && shown.length > 0 && (

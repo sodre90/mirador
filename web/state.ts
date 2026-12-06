@@ -1,7 +1,7 @@
 import type { EditorState } from "../shared/editors.ts";
 import { DEFAULT_SHARE_LASTING, type ShareLasting } from "../shared/shares.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isBroughtConversation, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
-import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, HarnessId, JoinRequest, BrowserReaderWaiting, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, ShowItem, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
+import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, ConversationPlace, HarnessId, JoinRequest, BrowserReaderWaiting, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, ShowItem, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
 import { DEFAULT_MORNING_MINUTES, type ReminderMode } from "../shared/reminders.ts";
 import type { ReminderUndo } from "./reminders.ts";
 import type { PushRelaySetting } from "../shared/push.ts";
@@ -28,7 +28,7 @@ import type { BroughtAgentHere, BroughtTaskWaiting } from "../shared/brought-age
 import type { RoomQuestionVotes } from "../shared/room-votes.ts";
 import type { NetworkQuestion } from "../shared/sandbox-network.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
-import { NO_SANDBOX_ENGINES, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type OwnedSetup, type SandboxEngines, type SandboxFolders, type SandboxOwner } from "../shared/sandbox.ts";
+import { NO_SANDBOX_ENGINES, roomSandbox, sameOwner, workspaceSandbox, type HeldChange, type OwnedSetup, type SandboxEngines, type SandboxFolders, type SandboxOwner, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
 import type { SandboxImageFile } from "../shared/sandbox-file.ts";
 
 export interface OpenConversation {
@@ -65,6 +65,8 @@ export type Overlay =
   | { kind: "workspace-color"; workspaceId: string }
   | { kind: "worktrees"; workspaceId: string }
   | { kind: "workspace-sandbox"; workspaceId: string }
+  /** `+` on a sandboxed workspace whose default profile can't run in its sandbox: offers sandbox sign-in or a profile that runs there. */
+  | { kind: "sandbox-start-blocked"; workspaceId: string; check: WorkspaceSandboxCheck; prompt?: string; startsIn?: ConversationPlace }
   | { kind: "add-workspace" }
   | { kind: "add-workspace-group"; parentId: string | null }
   | { kind: "new-room" }
@@ -922,6 +924,9 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "subagent-usage.got":
     case "terminals.listed":
     case "terminal.opened":
+    case "sandbox-sign-in.started":
+    case "sandbox-sign-in.failed":
+    case "sandbox-sign-in.ended":
     case "terminal.replayed":
     case "terminal.output":
     case "terminal.exited":

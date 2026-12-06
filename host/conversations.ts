@@ -3456,8 +3456,16 @@ export class ConversationService {
    * conversation is sandboxed: the browser signs a Claude subscription in, and the token it prints goes to `caught`
    * instead of the terminal, for the profile's agents to use in sandboxes.
    */
-  async sandboxSignInProgram(conversationId: string, caught: (profile: Profile, token: string) => void): Promise<TerminalProgram> {
-    const profile = this.profileOf(this.get(conversationId));
+  sandboxSignInProgram(conversationId: string, caught: (profile: Profile, token: string) => void): Promise<TerminalProgram> {
+    return this.sandboxSignInProgramForProfile(this.profileOf(this.get(conversationId)), caught);
+  }
+
+  /** As `sandboxSignInProgram`, for a profile named by id before any conversation starts on it. */
+  sandboxSignInProgramForProfileId(profileId: string, caught: (profile: Profile, token: string) => void): Promise<TerminalProgram> {
+    return this.sandboxSignInProgramForProfile(this.profileWithId(profileId), caught);
+  }
+
+  private async sandboxSignInProgramForProfile(profile: Profile, caught: (profile: Profile, token: string) => void): Promise<TerminalProgram> {
     if (profile.harness !== "claude") throw new HostProblemError({ code: "agent-has-no-sandbox-sign-in", agent: harnessLabels[profile.harness] });
     await profileEnvironmentOnceRead(profile);
     const environment = launchEnvironment(profile.harness, profile, this.store.claudeProgramSetting());

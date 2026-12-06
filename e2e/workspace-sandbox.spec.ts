@@ -1192,11 +1192,11 @@ test("while the workspace is sandboxed, a Codex profile is refused with what to 
   test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
   await signIn(page, host);
   const card = projectCard(page);
-  const refusedCodex =
-    "Coder can't run in a sandbox yet: sandboxes run Claude Code and pi agents for now, other kinds are coming. Pick a profile that can run there, or turn the sandbox off for this workspace.";
   await card.getByLabel("Agent", { exact: true }).selectOption({ label: "Coder · Codex" });
 
-  await test.step("the sandbox's settings say new conversations start on a profile that can't run there", async () => {
+  await test.step("the workspace row and sandbox settings say new conversations start on a profile that can't run there", async () => {
+    await expect(card.locator(".workspace-sandbox-profile-warning")).toHaveText("Default profile can't run in the sandbox");
+    await expect(card.locator(".workspace-sandboxed.has-warning")).toBeVisible();
     const dialog = await openSandboxOf(page, card, "project");
     await expect(dialog.locator(".workspace-sandbox-starts-on-why")).toHaveText(
       "New conversations here start on a profile that can't run in the sandbox. Coder can't run in a sandbox yet: sandboxes run Claude Code and pi agents for now, other kinds are coming.",
@@ -1207,16 +1207,27 @@ test("while the workspace is sandboxed, a Codex profile is refused with what to 
     await dialog.getByRole("button", { name: "Done" }).click();
   });
 
-  await test.step("a conversation on it says so under its header as it starts, and again for a message, starting nothing", async () => {
+  await test.step("+ warns instead of starting a failing conversation, and lets you start on a profile that runs in the sandbox", async () => {
     const execsBefore = containerCalls().filter(([command]) => command === "exec").length;
-    await startConversation(page);
-    const refused = `This workspace runs its agents in a sandbox, where this one can't run. ${refusedCodex}`;
-    await expect(chatHeader(page).locator(".badge")).toHaveText("error");
-    await expect(page.locator(".status-detail:visible")).toHaveText(refused);
-    await sendMessage(page, "SAY Hello.");
-    await expect(page.locator(".error-line:visible")).toHaveText(refused);
-    await keepPageScreenshot(page, "codex-refused");
+    const rowsBefore = await card.locator("li[data-reorder-id]").count();
+    const urlBefore = page.url();
+    await card.getByRole("button", { name: "+ New conversation" }).click();
+    const blocked = page.getByRole("dialog", { name: "Can't start in the sandbox" });
+    await expect(blocked).toBeVisible();
+    await expect(blocked.locator(".sandbox-start-blocked-why")).toHaveText(
+      "Coder can't run in a sandbox yet: sandboxes run Claude Code and pi agents for now, other kinds are coming.",
+    );
+    await expect(page).toHaveURL(urlBefore);
+    await expect(card.locator("li[data-reorder-id]")).toHaveCount(rowsBefore);
     expect(containerCalls().filter(([command]) => command === "exec")).toHaveLength(execsBefore);
+    await keepScreenshot(blocked, "codex-start-blocked");
+
+    await blocked.getByRole("button", { name: "Start on Builder · Claude Code" }).click();
+    await expect(blocked).toHaveCount(0);
+    await expect(page).not.toHaveURL(urlBefore);
+    await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveText("Sandboxed");
+    await expect(chatHeader(page)).toContainText("Builder");
+    await expect(card.locator(".workspace-sandbox-profile-warning")).toBeVisible();
   });
 
   await test.step("the sandbox's settings start new conversations on a profile picked there from those that can run in it", async () => {
@@ -1225,6 +1236,8 @@ test("while the workspace is sandboxed, a Codex profile is refused with what to 
     await expect(dialog.locator(".workspace-sandbox-starts-on")).toHaveCount(0);
     await expect(card.locator(".agent-chip-label")).toHaveText("Builder · Claude Code");
     await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(card.locator(".workspace-sandbox-profile-warning")).toHaveCount(0);
+    await expect(card.locator(".workspace-sandboxed.has-warning")).toHaveCount(0);
   });
 
   await test.step("the worktree choice is off, says why, and leads to the sandbox's settings", async () => {
@@ -1269,7 +1282,7 @@ test("turned off, sandboxed conversations stay in the sandbox unless moved out, 
     await expect(sandboxSwitch(dialog)).toBeChecked();
     await dialog.getByRole("checkbox", { name: /^Move the (\d+ )?sandboxed conversations? out when turning this off$/ }).check();
     await sandboxSwitch(dialog).uncheck();
-    await expect(dialog.getByRole("alert").locator("span")).toHaveText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.");
+    await expect(dialog.getByRole("alert").locator("span")).toHaveText("2 conversations here start afresh as they go on: their agents won't remember what was said before.");
     await expect(dialog.locator(".workspace-sandbox-bring-in")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Change" }).click();
     await expect(sandboxSwitch(dialog)).not.toBeChecked();
@@ -1800,14 +1813,22 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
     await addWorkspaceFromSidebar(page, subscriptionWorkspace);
     const card = workspaceCard(page, subscriptionWorkspace);
     await card.getByLabel("Agent", { exact: true }).selectOption({ label: "Subscriber · Claude Code" });
+
+    const beforeFirst = page.url();
+    await card.getByRole("button", { name: "+ New conversation" }).click();
+    await expect(page).not.toHaveURL(beforeFirst);
+    const firstConversationUrl = page.url();
+
+    await card.getByRole("button", { name: "+ New conversation" }).click();
+    await expect(page).not.toHaveURL(firstConversationUrl);
+    const secondConversationUrl = page.url();
+
     const dialog = await openSandboxOf(page, card, "subscription-project");
+    await dialog.getByRole("checkbox", { name: "Bring the 2 conversations here into the sandbox too" }).check();
     await sandboxSwitch(dialog).check();
     await dialog.getByRole("button", { name: "Done" }).click();
 
-    const previousUrl = page.url();
-    await card.getByRole("button", { name: "+ New conversation" }).click();
-    await expect(page).not.toHaveURL(previousUrl);
-    const firstConversationUrl = page.url();
+    await page.goto(firstConversationUrl);
     await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveText("Sandboxed");
     const seen = join(host.root, "subscription-seen");
     await sendMessage(page, `WRITE ${JSON.stringify([{ edit: seen, content: "{{env:CLAUDE_CODE_OAUTH_TOKEN}}\n{{env:ANTHROPIC_BASE_URL}}" }])}`);
@@ -1824,14 +1845,16 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
     };
 
     await test.step("the sandbox refuses the turn, saying why, and offers the sign-in", async () => {
-      await expect(signInLine).toContainText("Subscriber signs in with a Claude subscription");
+      await expect(signInLine).toContainText(
+        "Subscriber signs in with a Claude subscription, which isn't signed in for sandboxes yet: sign in for the sandbox, or give its profile an API key instead.",
+      );
+      await expect(signInLine).not.toContainText("CLAUDE_CODE_OAUTH_TOKEN");
       await expect(signInButton).toBeVisible();
       await keepScreenshot(signInLine, "sandbox-sign-in-offered");
     });
 
-    await card.getByRole("button", { name: "+ New conversation" }).click();
-    await expect(page).not.toHaveURL(firstConversationUrl);
-    const secondConversationUrl = page.url();
+    await page.goto(secondConversationUrl);
+    await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveText("Sandboxed");
     await sendMessage(page, "Another refused turn before sign-in");
     await expect(signInButton).toBeVisible();
     await page.goto(firstConversationUrl);
@@ -1900,6 +1923,97 @@ test("a Claude Code profile that signs in with a Claude subscription is signed i
   } finally {
     provider.close();
   }
+});
+
+test("in a sandboxed workspace whose default profile needs sandbox sign-in, the row and sandbox settings warn and + offers sandbox sign-in or another profile without starting a failing conversation", async ({ page }) => {
+  test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
+  const subscriptionWorkspace = join(host.root, "subscription-project");
+  const expectedReason =
+    "Subscriber signs in with a Claude subscription, which isn't signed in for sandboxes yet: sign in for the sandbox, or give its profile an API key instead.";
+  await signIn(page, host);
+  const card = workspaceCard(page, subscriptionWorkspace);
+  const typeInDialogTerminal = async (dialog: Locator, line: string) => {
+    await dialog.locator(".sandbox-sign-in-terminal .xterm").click();
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+  };
+
+  await test.step("the workspace row and sandbox settings warn and point at sandbox sign-in", async () => {
+    await expect(card.locator(".workspace-sandbox-profile-warning")).toHaveText("Default profile can't run in the sandbox");
+    await expect(card.locator(".workspace-sandboxed.has-warning")).toBeVisible();
+    await card.locator(".workspace-sandbox-profile-warning").click();
+    const dialog = sandboxDialog(page, "subscription-project");
+    await expect(dialog.locator(".workspace-sandbox-starts-on-why")).toHaveText(
+      `New conversations here start on a profile that can't run in the sandbox. ${expectedReason}`,
+    );
+    await expect(dialog.locator(".workspace-sandbox-starts-on")).not.toContainText("CLAUDE_CODE_OAUTH_TOKEN");
+    await expect(dialog.locator(".workspace-sandbox-starts-on").getByRole("button", { name: "Sign in for the sandbox" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+  });
+
+  await test.step("+ warns without starting a failing conversation, handles an unfinished sign-in, and starts once signed in", async () => {
+    const rowsBefore = await card.locator("li[data-reorder-id]").count();
+    const urlBefore = page.url();
+    await card.getByRole("button", { name: "+ New conversation" }).click();
+    const blocked = page.getByRole("dialog", { name: "Can't start in the sandbox" });
+    await expect(blocked).toBeVisible();
+    await expect(blocked.locator(".sandbox-start-blocked-why")).toHaveText(expectedReason);
+    await expect(blocked).not.toContainText("CLAUDE_CODE_OAUTH_TOKEN");
+    await expect(blocked.getByRole("button", { name: "Sign in for the sandbox" })).toBeVisible();
+    await expect(blocked.getByLabel("Start on another profile")).toBeVisible();
+    await expect(page).toHaveURL(urlBefore);
+    await expect(card.locator("li[data-reorder-id]")).toHaveCount(rowsBefore);
+    await keepScreenshot(blocked, "subscription-start-blocked");
+
+    await blocked.getByRole("button", { name: "Sign in for the sandbox" }).click();
+    const screen = blocked.locator(".sandbox-sign-in-terminal .xterm-rows");
+    await expect(screen).toContainText("Paste code here if prompted >");
+    await typeInDialogTerminal(blocked, "");
+    await expect(screen).toContainText("No code given");
+    await typeInDialogTerminal(blocked, "");
+    await expect(blocked.locator(".sandbox-sign-in-terminal")).toHaveCount(0);
+    await expect(blocked.locator(".sandbox-sign-in-unfinished")).toHaveText("The sandbox sign-in did not finish.");
+    await expect(card.locator("li[data-reorder-id]")).toHaveCount(rowsBefore);
+
+    await blocked.getByRole("button", { name: "Sign in for the sandbox" }).click();
+    await expect(screen).toContainText("Paste code here if prompted >");
+    await typeInDialogTerminal(blocked, "code-from-the-browser");
+    await expect(screen).toContainText("Press Enter to finish.");
+    await expect(screen).toContainText("••••••••");
+    await expect(screen).not.toContainText("sk-ant-oat01");
+    await expect(blocked.locator(".sandbox-sign-in-status")).toHaveText("Signed in for the sandbox.");
+    await typeInDialogTerminal(blocked, "");
+    await expect(blocked).toHaveCount(0);
+    await expect(page).not.toHaveURL(urlBefore);
+    await expect(card.locator("li[data-reorder-id]")).toHaveCount(rowsBefore + 1);
+    await expect(chatHeader(page).locator(".conversation-sandboxed")).toHaveText("Sandboxed");
+    await expect(card.locator(".workspace-sandbox-profile-warning")).toHaveCount(0);
+    expect(await page.content()).not.toContain(SETUP_TOKEN);
+  });
+
+  await test.step("removing the sandbox sign-in brings the row warning back, and signing in from sandbox settings clears both", async () => {
+    const profilesDialog = await openProfiles(page);
+    await profilesDialog.locator(".profile-list li", { hasText: "Subscriber" }).click();
+    await profilesDialog.locator(".profile-sandbox-sign-in").getByRole("button", { name: "Remove" }).click();
+    await expect(profilesDialog.locator(".profile-sandbox-sign-in")).toHaveCount(0);
+    await profilesDialog.getByRole("button", { name: "Close" }).click();
+    await expect(card.locator(".workspace-sandbox-profile-warning")).toBeVisible();
+
+    await card.locator(".workspace-sandbox-profile-warning").click();
+    const dialog = sandboxDialog(page, "subscription-project");
+    await dialog.locator(".workspace-sandbox-starts-on").getByRole("button", { name: "Sign in for the sandbox" }).click();
+    const screen = dialog.locator(".sandbox-sign-in-terminal .xterm-rows");
+    await expect(screen).toContainText("Paste code here if prompted >");
+    await typeInDialogTerminal(dialog, "code-from-the-browser");
+    await expect(screen).toContainText("Press Enter to finish.");
+    await expect(screen).toContainText("••••••••");
+    await expect(dialog.locator(".sandbox-sign-in-status")).toHaveText("Signed in for the sandbox.");
+    await typeInDialogTerminal(dialog, "");
+    await expect(dialog.locator(".workspace-sandbox-starts-on")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(card.locator(".workspace-sandbox-profile-warning")).toHaveCount(0);
+    expect(await page.content()).not.toContain(SETUP_TOKEN);
+  });
 });
 
 test("a pi profile exposes every reachable models.json provider in the sandbox, routing Google Generative AI, OpenAI and Anthropic separately with their own keys", async ({ page }) => {

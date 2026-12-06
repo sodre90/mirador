@@ -1,5 +1,6 @@
 import type { Subprocess } from "bun";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import { MAX_TERMINALS_PER_TAB, type TerminalTab } from "../shared/model.ts";
 import type { ServerMessage, TerminalSplit } from "../shared/protocol.ts";
@@ -51,8 +52,10 @@ const linesOf = (text: string) => text.split(/(?<=\n)/);
 
 interface Shell {
   id: string;
-  conversationId: string;
-  tabId: string;
+  conversationId: string | null;
+  tabId: string | null;
+  /** Set when running standalone outside any conversation's tabs; its output goes only to this socket. */
+  ownerSocket: BrowserSocket | null;
   child: Subprocess;
   scrollback: string[];
   scrollbackLength: number;
@@ -109,6 +112,7 @@ interface Tab {
 
 interface ShellStart {
   program?: TerminalProgram;
+  ownerSocket?: BrowserSocket;
   /** A shell started again after the host stopped keeps the id its terminal has in the saved layout. */
   restarting?: { terminalId: string; scrollback: string };
 }
@@ -225,7 +229,7 @@ export class TerminalService {
   /** Runs `program` in a new tab, which closes when it exits, unless the program's key says it already runs: only a program it starts gives its exit. */
   openProgram(conversationId: string, columns: number, rows: number, program: TerminalProgram): { tabId: string; terminalId: string; exited?: Promise<number> } {
     const running = program.key === undefined ? undefined : this.shellsIn(conversationId).find(({ programKey }) => programKey === program.key);
-    if (running) return { tabId: running.tabId, terminalId: running.id };
+    if (running && running.tabId !== null) return { tabId: running.tabId, terminalId: running.id };
     const cwd = this.existingFolderOf(conversationId);
     this.restartSavedTabs(conversationId);
     const tab = this.newTab(conversationId, program);
@@ -234,6 +238,27 @@ export class TerminalService {
     this.tabs.set(tab.id, tab);
     this.publishListing(conversationId);
     return { tabId: tab.id, terminalId: shell.id, exited: shell.child.exited };
+  }
+
+  /**
+   * Runs `program` in a terminal owned by `socket` alone, outside any conversation's tabs (such as sandbox sign-in
+   * before a conversation starts). Ends with the program or when the socket closes.
+   */
+  openStandaloneProgram(
+    socket: BrowserSocket,
+    cwd: string | undefined,
+    columns: number,
+    rows: number,
+    program: TerminalProgram,
+  ): { terminalId: string; exited: Promise<number> } {
+    const folder = cwd && existsSync(cwd) ? cwd : homedir();
+    const shell = this.spawn(null, folder, columns, rows, { program, ownerSocket: socket });
+    return { terminalId: shell.id, exited: shell.child.exited };
+  }
+
+  /** Closes any standalone terminals opened by a browser socket that just disconnected. */
+  socketClosed(socket: BrowserSocket) {
+    [...this.shells.values()].filter(({ ownerSocket }) => ownerSocket === socket).forEach(({ id }) => void this.close(id));
   }
 
   input(terminalId: string, data: string) {
@@ -255,7 +280,7 @@ export class TerminalService {
     shell.scrollback = [cursorLine];
     shell.scrollbackLength = cursorLine.length;
     if (shell.saved) this.saveScrollbackNow(shell);
-    this.publish(shell.conversationId, { type: "terminal.cleared", terminalId });
+    this.publishToShell(shell, { type: "terminal.cleared", terminalId });
   }
 
   /**
@@ -399,14 +424,15 @@ export class TerminalService {
     return { id: crypto.randomUUID(), conversationId, name: numbered(number), layout: null, saved: program === undefined };
   }
 
-  private spawn(tab: Tab, cwd: string, columns: number, rows: number, { program, restarting }: ShellStart = {}) {
+  private spawn(tab: Tab | null, cwd: string, columns: number, rows: number, { program, ownerSocket, restarting }: ShellStart = {}) {
     const decoder = new TextDecoder();
     const environment = program?.environment ?? agentEnvironment(hostEnvironment());
     const command = program?.command ?? terminalShell(loginShell, environment);
     const shell: Shell = {
       id: restarting?.terminalId ?? crypto.randomUUID(),
-      conversationId: tab.conversationId,
-      tabId: tab.id,
+      conversationId: tab?.conversationId ?? null,
+      tabId: tab?.id ?? null,
+      ownerSocket: ownerSocket ?? null,
       child: undefined!,
       scrollback: restarting ? linesOf(restarting.scrollback) : [],
       scrollbackLength: restarting?.scrollback.length ?? 0,
@@ -416,7 +442,7 @@ export class TerminalService {
       program: command[0]!,
       programKey: program?.key,
       runsTheAgent: program?.runsTheAgent === true,
-      saved: tab.saved,
+      saved: tab?.saved === true,
       printsSecret: program?.printsSecret,
       heldOutput: "",
       leastColumns: program?.leastColumns ?? 0,
@@ -452,14 +478,14 @@ export class TerminalService {
       shell.trimmed.read(oldest);
     }
     if (shell.saved && !this.stopping) this.scrollbackChanged(shell);
-    this.publish(shell.conversationId, { type: "terminal.output", terminalId: shell.id, data: text });
+    this.publishToShell(shell, { type: "terminal.output", terminalId: shell.id, data: text });
     const read = readTitle(shell.titleCarry, text);
     shell.titleCarry = read.carry;
     this.retitle(shell, read.title);
   }
 
   private retitle(shell: Shell, title: string | undefined) {
-    if (title === undefined) return;
+    if (title === undefined || shell.conversationId === null) return;
     const kept = isConsoleTitleOf(shell.program, title) ? null : title.slice(0, TITLE_CHARACTERS) || null;
     if (kept === shell.title) return;
     shell.title = kept;
@@ -472,11 +498,12 @@ export class TerminalService {
     this.shells.delete(shell.id);
     this.unsavedScrollback.delete(shell);
     this.removeFromTab(shell);
-    this.publish(shell.conversationId, { type: "terminal.exited", terminalId: shell.id, exitCode });
-    this.publishListing(shell.conversationId);
+    this.publishToShell(shell, { type: "terminal.exited", terminalId: shell.id, exitCode });
+    if (shell.conversationId !== null) this.publishListing(shell.conversationId);
   }
 
   private removeFromTab(shell: Shell) {
+    if (shell.tabId === null) return;
     const tab = this.tabs.get(shell.tabId);
     if (!tab?.layout) return;
     tab.layout = withoutTerminal(tab.layout, shell.id);
@@ -503,6 +530,14 @@ export class TerminalService {
 
   private publishListing(conversationId: string) {
     this.publish(conversationId, this.listing(conversationId));
+  }
+
+  private publishToShell(shell: Shell, message: ServerMessage) {
+    if (shell.ownerSocket) {
+      if (this.hub.isConnected(shell.ownerSocket)) this.hub.send(shell.ownerSocket, message);
+      return;
+    }
+    if (shell.conversationId !== null) this.publish(shell.conversationId, message);
   }
 
   private publish(conversationId: string, message: ServerMessage) {

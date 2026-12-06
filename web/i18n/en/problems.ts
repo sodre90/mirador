@@ -534,7 +534,7 @@ export const problems = {
   } satisfies Record<PiModelElsewhere, (agent: string) => string>,
   sandboxAgentSignsInElsewhere: {
     subscription: (agent: string) =>
-      `${agent} signs in with a Claude subscription, which would have to go into the sandbox: give its profile an API key or a CLAUDE_CODE_OAUTH_TOKEN from claude setup-token instead.`,
+      `${agent} signs in with a Claude subscription, which isn't signed in for sandboxes yet: sign in for the sandbox, or give its profile an API key instead.`,
     bedrock: (agent: string) => `${agent} uses Amazon Bedrock, which sandboxes don't support yet.`,
     vertex: (agent: string) => `${agent} uses Google Vertex AI, which sandboxes don't support yet.`,
     foundry: (agent: string) => `${agent} uses Microsoft Foundry, which sandboxes don't support yet.`,

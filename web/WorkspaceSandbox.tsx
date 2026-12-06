@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch } from "react";
 import type { InstalledApp } from "../shared/apps.ts";
-import type { Conversation, Profile, Workspace } from "../shared/model.ts";
+import type { Conversation, ConversationPlace, Profile, Workspace } from "../shared/model.ts";
 import { holdsTooMany, NO_SANDBOX, ofSandbox, roomSandbox, setupOf, workspaceSandbox, type HeldChange, type SandboxBlocker, type SandboxFolders, type SandboxSetting, type SandboxSetup, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
 import type { NetworkQuestion } from "../shared/sandbox-network.ts";
+import { createConversationIn } from "./actions.ts";
 import { placedBelow, useClosing } from "./BarMenu.tsx";
 import { connection } from "./connection.ts";
+import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import type { WorkspaceSandboxPage } from "./i18n/en/shell.ts";
 import { launchLabel } from "./launch-label.ts";
@@ -16,6 +18,7 @@ import { sandboxBlockerText } from "./problem-text.ts";
 import { RoomSection, WhatItMeans } from "./RoomSection.tsx";
 import { HeldChangeCard, NetworkChoice, SandboxImageField, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
+import { SandboxSignInPanel } from "./SandboxSignInPanel.tsx";
 import { sandboxPageBadges, sandboxPendingBanners } from "./sandbox-badges.ts";
 import { workspaceAskerOf } from "./sandbox-connection-text.ts";
 import { ConversationNetworkActivityDialog, SandboxNetworkActivityPage } from "./SandboxNetworkActivity.tsx";
@@ -23,6 +26,7 @@ import { ImageFileField, imageFileOfSandbox, type ImageFileOfSandbox } from "./S
 import { settingsPanel, SettingsPageList } from "./SettingsPages.tsx";
 import { StartsAfreshWarning, useChangeStartingAfresh } from "./RoomAgentSetup.tsx";
 import type { AppAction, AppState } from "./state.ts";
+import { isSubscriptionSandboxBlocker, useWorkspaceSandboxCheck } from "./workspace-sandbox-check.ts";
 
 const words = t.shell.workspaceSandbox;
 
@@ -30,36 +34,6 @@ const switchWords: SandboxSwitchWords = { turnOn: words.turnOn, checking: words.
 
 const SANDBOX_PAGES: WorkspaceSandboxPage[] = ["general", "network", "activity", "image", "folders", "plugins"];
 const APP_TOOL_NAMES = ["app_open", "apply", "app_state", "app_run"];
-
-/** What the host's check of the workspace hangs on: its folder, the profile its new conversations start on, and every profile, any of which may start them. */
-function checkedAgainst(workspace: Workspace, profiles: Profile[]) {
-  return JSON.stringify([workspace.path, workspace.defaultLaunch.profileId, profiles.map(({ id, harness, environment }) => [id, harness, environment])]);
-}
-
-/** Whether this computer and the workspace can have a sandbox, asked again whenever the workspace's folder, default profile or the profiles change. */
-function useWorkspaceSandboxCheck(workspace: Workspace, profiles: Profile[]) {
-  const [check, setCheck] = useState<WorkspaceSandboxCheck | null>(null);
-  const against = checkedAgainst(workspace, profiles);
-  useEffect(() => {
-    let wanted = true;
-    connection
-      .sendAndAwait(
-        (requestId) => ({ type: "workspace.check-sandbox", requestId, workspaceId: workspace.id }),
-        (message, requestId) =>
-          message.type === "workspace.sandbox-checked" && message.requestId === requestId
-            ? { availability: message.availability, blockers: message.blockers, startsOn: message.startsOn, profilesThatRun: message.profilesThatRun }
-            : undefined,
-      )
-      .then(
-        (got) => wanted && setCheck(got),
-        () => {},
-      );
-    return () => {
-      wanted = false;
-    };
-  }, [workspace.id, against]);
-  return check;
-}
 
 /** The workspace's own conversations, those of its rooms aside. */
 const ownConversations = (workspace: Workspace, conversations: Conversation[]) => conversations.filter(({ workspaceId, roomId }) => workspaceId === workspace.id && roomId === undefined);
@@ -104,11 +78,28 @@ function TakeConversationsOut({ count, taking, onChange }: { count: number; taki
 const profileName = (profiles: Profile[]) => (profileId: string) => profiles.find(({ id }) => id === profileId)?.name ?? t.rooms.agentGone;
 
 /**
- * That new conversations here start on a profile that can't run in the sandbox, and why, with the profiles that can to
- * start them on instead; or, where none can, the kind of profile that would.
+ * That new conversations here start on a profile that can't run in the sandbox, and why, with the sandbox sign-in when
+ * it's a Claude subscription profile and the profiles that can to start them on instead; or, where none can, the kind
+ * of profile that would.
  */
-function StartsOnRefused({ workspace, profiles, why, profilesThatRun }: { workspace: Workspace; profiles: Profile[]; why: SandboxBlocker; profilesThatRun: string[] }) {
+function StartsOnRefused({
+  workspace,
+  profiles,
+  why,
+  profilesThatRun,
+  unfinished,
+  onStartSignIn,
+}: {
+  workspace: Workspace;
+  profiles: Profile[];
+  why: SandboxBlocker;
+  profilesThatRun: string[];
+  unfinished: boolean;
+  onStartSignIn: (profileId: string) => void;
+}) {
   const runnable = profiles.filter(({ id }) => profilesThatRun.includes(id));
+  const defaultProfileId = workspace.defaultLaunch.profileId;
+  const canSignIn = isSubscriptionSandboxBlocker(why) && defaultProfileId !== null;
   const startOn = (profileId: string) => {
     const profile = runnable.find(({ id }) => id === profileId);
     if (profile) connection.send({ type: "workspace.set-default-launch", workspaceId: workspace.id, launch: { harness: profile.harness, profileId } });
@@ -116,8 +107,25 @@ function StartsOnRefused({ workspace, profiles, why, profilesThatRun }: { worksp
   return (
     <div className="workspace-sandbox-warning workspace-sandbox-starts-on">
       <p className="workspace-sandbox-starts-on-why">{words.startsOnRefused(sandboxBlockerText(why, t.problems))}</p>
+      {unfinished && (
+        <p className="sandbox-sign-in-unfinished" role="status">
+          {t.chat.notice.sandboxSignInUnfinished}
+        </p>
+      )}
+      {canSignIn && (
+        <div className="workspace-sandbox-starts-on-sign-in">
+          <button
+            type="button"
+            className="primary"
+            data-hint={hints.signInForSandboxDialog}
+            onClick={() => onStartSignIn(defaultProfileId)}
+          >
+            {t.chat.entry.signInForSandbox}
+          </button>
+        </div>
+      )}
       {runnable.length === 0 ? (
-        <p className="workspace-sandbox-no-profile-runs">{words.noProfileRuns}</p>
+        !canSignIn && <p className="workspace-sandbox-no-profile-runs">{words.noProfileRuns}</p>
       ) : (
         <label className="workspace-sandbox-start-on">
           {words.startOn}
@@ -239,10 +247,13 @@ export function WorkspaceSandboxDialog({
   imageFile: ImageFileOfSandbox | null;
   onClose: () => void;
 }) {
-  const check = useWorkspaceSandboxCheck(workspace, profiles);
+  const check = useWorkspaceSandboxCheck(workspace, profiles, { freshOnMount: true });
   const [bringingIn, setBringingIn] = useState(false);
   const [takingOut, setTakingOut] = useState(false);
   const [confirmingMoveAllOut, setConfirmingMoveAllOut] = useState(false);
+  const [signingInProfileId, setSigningInProfileId] = useState<string | null>(null);
+  const [signInUnfinished, setSignInUnfinished] = useState(false);
+  const signingIn = signingInProfileId !== null;
   const [switchedTo, setSwitchedTo] = useState<string | null>(null);
   const [page, setPage] = useState<WorkspaceSandboxPage>("general");
   const own = ownConversations(workspace, conversations);
@@ -295,7 +306,7 @@ export function WorkspaceSandboxDialog({
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || signingIn) return;
       if (pending !== null) control.keep();
       else if (pluginsControl.pending !== null) pluginsControl.keep();
       else if (confirmingMoveAllOut) setConfirmingMoveAllOut(false);
@@ -303,7 +314,7 @@ export function WorkspaceSandboxDialog({
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [pending, control.keep, pluginsControl.pending, pluginsControl.keep, confirmingMoveAllOut, onClose]);
+  }, [pending, control.keep, pluginsControl.pending, pluginsControl.keep, confirmingMoveAllOut, signingIn, onClose]);
 
   const startsAfreshText = (conversationIds: string[], stopsTurn: boolean) => (stopsTurn ? words.stopsAndStartsAfresh(conversationIds.length) : words.startsAfresh(conversationIds.length));
   const warning = pending ? (
@@ -421,7 +432,38 @@ export function WorkspaceSandboxDialog({
               )}
             </div>
           )}
-          {check?.startsOn && <StartsOnRefused workspace={workspace} profiles={profiles} why={check.startsOn} profilesThatRun={check.profilesThatRun} />}
+          {signingInProfileId ? (
+            <div className="workspace-sandbox-warning workspace-sandbox-starts-on">
+              <SandboxSignInPanel
+                profileId={signingInProfileId}
+                workspaceId={workspace.id}
+                primaryDoneLabel={words.done}
+                onComplete={() => {
+                  setSignInUnfinished(false);
+                  setSigningInProfileId(null);
+                }}
+                onUnfinished={() => {
+                  setSignInUnfinished(true);
+                  setSigningInProfileId(null);
+                }}
+                onCancel={() => setSigningInProfileId(null)}
+              />
+            </div>
+          ) : (
+            check?.startsOn && (
+              <StartsOnRefused
+                workspace={workspace}
+                profiles={profiles}
+                why={check.startsOn}
+                profilesThatRun={check.profilesThatRun}
+                unfinished={signInUnfinished}
+                onStartSignIn={(profileId) => {
+                  setSignInUnfinished(false);
+                  setSigningInProfileId(profileId);
+                }}
+              />
+            )
+          )}
           {switchedProfile && (
             <p className="hint workspace-sandbox-switched-profile" role="status">
               {words.switchedDefaultProfile(launchLabel({ harness: switchedProfile.harness, profileId: switchedProfile.id }, profiles))}
@@ -463,6 +505,157 @@ export function WorkspaceSandboxDialog({
         <button type="button" className="primary" disabled={hasPending} onClick={onClose}>
           {words.done}
         </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Shown when `+` (or ⌘N / palette) tries to start a conversation in a sandboxed workspace whose default profile can't
+ * run in its sandbox: avoids starting a failing conversation, offering sandbox sign-in or another profile that runs
+ * there, or opening the workspace's sandbox settings.
+ */
+export function SandboxStartBlockedDialog({
+  workspace,
+  profiles,
+  initialCheck,
+  prompt,
+  startsIn,
+  dispatch,
+  onClose,
+}: {
+  workspace: Workspace;
+  profiles: Profile[];
+  initialCheck: WorkspaceSandboxCheck;
+  prompt?: string;
+  startsIn?: ConversationPlace;
+  dispatch: Dispatch<AppAction>;
+  onClose: () => void;
+}) {
+  const liveCheck = useWorkspaceSandboxCheck(workspace, profiles);
+  const check = liveCheck ?? initialCheck;
+  const why = check.startsOn;
+  const runnable = profiles.filter(({ id }) => check.profilesThatRun.includes(id));
+  const defaultProfileId = workspace.defaultLaunch.profileId;
+  const canSignIn = isSubscriptionSandboxBlocker(why) && defaultProfileId !== null;
+  const [signingIn, setSigningIn] = useState(false);
+  const [unfinished, setUnfinished] = useState(false);
+  const [chosenProfileId, setChosenProfileId] = useState(() => runnable[0]?.id ?? "");
+
+  const selectedRunnable = runnable.find(({ id }) => id === chosenProfileId) ?? runnable[0];
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || signingIn) return;
+      onClose();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [signingIn, onClose]);
+
+  const startOnDefault = () => {
+    onClose();
+    createConversationIn(workspace.id, dispatch, { prompt, startsIn });
+  };
+
+  const startOnProfile = (profile: Profile) => {
+    onClose();
+    createConversationIn(workspace.id, dispatch, { launch: { harness: profile.harness, profileId: profile.id }, prompt, startsIn });
+  };
+
+  const openSettings = () => openWorkspaceSandbox(dispatch, workspace.id);
+
+  return (
+    <Modal label={words.startBlockedTitle} className="sandbox-start-blocked" onClose={onClose}>
+      <header>
+        <h2>{words.startBlockedTitle}</h2>
+        <button type="button" className="icon" title={t.settings.close} aria-label={t.settings.close} onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <div className="sandbox-start-blocked-body">
+        {signingIn && defaultProfileId ? (
+          <>
+            {(why ?? initialCheck.startsOn) && <p className="sandbox-start-blocked-why">{sandboxBlockerText((why ?? initialCheck.startsOn)!, t.problems)}</p>}
+            <SandboxSignInPanel
+              profileId={defaultProfileId}
+              workspaceId={workspace.id}
+              primaryDoneLabel={words.startConversation}
+              onComplete={startOnDefault}
+              onUnfinished={() => {
+                setUnfinished(true);
+                setSigningIn(false);
+              }}
+              onCancel={() => setSigningIn(false)}
+            />
+          </>
+        ) : why ? (
+          <>
+            <p className="sandbox-start-blocked-why">{sandboxBlockerText(why, t.problems)}</p>
+            {unfinished && (
+              <p className="sandbox-sign-in-unfinished" role="status">
+                {t.chat.notice.sandboxSignInUnfinished}
+              </p>
+            )}
+            <div className="sandbox-start-blocked-choices">
+              {canSignIn && (
+                <button
+                  type="button"
+                  className="primary"
+                  data-hint={hints.signInForSandboxDialog}
+                  onClick={() => {
+                    setUnfinished(false);
+                    setSigningIn(true);
+                  }}
+                >
+                  {t.chat.entry.signInForSandbox}
+                </button>
+              )}
+              {runnable.length === 1 && selectedRunnable && (
+                <button type="button" className={canSignIn ? undefined : "primary"} onClick={() => startOnProfile(selectedRunnable)}>
+                  {words.startOnProfile(launchLabel({ harness: selectedRunnable.harness, profileId: selectedRunnable.id }, profiles))}
+                </button>
+              )}
+              {runnable.length > 1 && selectedRunnable && (
+                <div className="sandbox-start-blocked-other">
+                  <label>
+                    {words.startOnOther}
+                    <select value={selectedRunnable.id} onChange={(event) => setChosenProfileId(event.target.value)}>
+                      {runnable.map(({ id, harness }) => (
+                        <option key={id} value={id}>
+                          {launchLabel({ harness, profileId: id }, profiles)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" className={canSignIn ? undefined : "primary"} onClick={() => startOnProfile(selectedRunnable)}>
+                    {words.startConversation}
+                  </button>
+                </div>
+              )}
+              {runnable.length === 0 && !canSignIn && <p className="workspace-sandbox-no-profile-runs">{words.noProfileRuns}</p>}
+            </div>
+          </>
+        ) : (
+          <div className="sandbox-start-blocked-ready">
+            <p className="sandbox-sign-in-status" role="status">
+              {t.chat.notice.sandboxSignedIn}
+            </p>
+            <button type="button" className="primary" onClick={startOnDefault}>
+              {words.startConversation}
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="form-actions">
+        <button type="button" className="link" onClick={openSettings}>
+          {words.sandboxSettings}
+        </button>
+        {!signingIn && (
+          <button type="button" onClick={onClose}>
+            {t.shell.worktrees.cancel}
+          </button>
+        )}
       </div>
     </Modal>
   );

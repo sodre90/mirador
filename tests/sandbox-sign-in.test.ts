@@ -9,6 +9,13 @@ import type { ConversationEvent, Profile, StoredEvent } from "../shared/model.ts
 import { NO_ENVIRONMENT_CHOICES } from "../shared/room-agent-setup.ts";
 import { wantsSandboxSignIn, type SandboxBlocker } from "../shared/sandbox.ts";
 import { buildTimeline } from "../shared/timeline.ts";
+import { en } from "../web/i18n/en/index.ts";
+import { de } from "../web/i18n/de/index.ts";
+import { es } from "../web/i18n/es/index.ts";
+import { hu } from "../web/i18n/hu/index.ts";
+import { zh } from "../web/i18n/zh/index.ts";
+import { isSubscriptionSandboxBlocker, workspaceSandboxCheckKey } from "../web/workspace-sandbox-check.ts";
+import { NO_SANDBOX } from "../shared/sandbox.ts";
 import { messageLeftForSandboxSignIn } from "../shared/try-again.ts";
 
 const TOKEN = `sk-ant-oat01-${"x".repeat(40)}`;
@@ -245,5 +252,48 @@ describe("a profile's sandbox sign-in, as the store keeps it", () => {
     ]);
     expect(broadcasts).toEqual([true, undefined]);
     expect(changed).toBe(2);
+  });
+});
+
+describe("pre-start sandbox checks and reworded subscription message", () => {
+  test("workspaceSandboxCheckKey changes when sandbox sign-in or default profile changes", () => {
+    const workspace = {
+      id: "w1",
+      name: "project",
+      path: "/tmp/project",
+      color: null,
+      groupId: null,
+      defaultLaunch: { harness: "claude" as const, profileId: "p1" },
+      newConversationsIn: "folder" as const,
+      worktreeSetup: "",
+      sideChatAccess: "read-only" as const,
+      sandbox: { ...NO_SANDBOX, on: true },
+      sandboxPlugins: [],
+      position: 0,
+      createdAt: 0,
+    };
+    const before = workspaceSandboxCheckKey(workspace, [claude]);
+    const afterSignIn = workspaceSandboxCheckKey(workspace, [{ ...claude, sandboxSignedIn: true }]);
+    const afterRename = workspaceSandboxCheckKey(workspace, [{ ...claude, name: "Work" }]);
+    const afterSandboxOff = workspaceSandboxCheckKey({ ...workspace, sandbox: NO_SANDBOX }, [claude]);
+    expect(afterSignIn).not.toBe(before);
+    expect(afterRename).not.toBe(before);
+    expect(afterSandboxOff).not.toBe(before);
+  });
+
+  test("isSubscriptionSandboxBlocker matches only Claude subscription blockers", () => {
+    expect(isSubscriptionSandboxBlocker({ kind: "agent-signs-in-elsewhere", agent: "Subscriber", how: "subscription" })).toBe(true);
+    expect(isSubscriptionSandboxBlocker({ kind: "agent-signs-in-elsewhere", agent: "Bedrock", how: "bedrock" })).toBe(false);
+    expect(isSubscriptionSandboxBlocker({ kind: "agent-kind-coming", agent: "Coder", harness: "codex" })).toBe(false);
+    expect(isSubscriptionSandboxBlocker(null)).toBe(false);
+  });
+
+  test("sandboxAgentSignsInElsewhere.subscription points at the sandbox sign-in rather than CLAUDE_CODE_OAUTH_TOKEN in every language", () => {
+    for (const bundle of [en, hu, es, zh, de]) {
+      const text = bundle.problems.sandboxAgentSignsInElsewhere.subscription("Subscriber");
+      expect(text).toContain("Subscriber");
+      expect(text).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+      expect(text).not.toContain("setup-token");
+    }
   });
 });

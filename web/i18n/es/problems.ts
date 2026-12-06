@@ -540,7 +540,7 @@ export const problems: Messages["problems"] = {
   },
   sandboxAgentSignsInElsewhere: {
     subscription: (agent: string) =>
-      `${agent} inicia sesión con una suscripción de Claude, que tendría que entrar en el sandbox: dale a su perfil una clave de API o un CLAUDE_CODE_OAUTH_TOKEN de claude setup-token.`,
+      `${agent} inicia sesión con una suscripción de Claude, que aún no ha iniciado sesión para sandboxes: usa el inicio de sesión para el sandbox, o dale a su perfil una clave de API.`,
     bedrock: (agent: string) => `${agent} usa Amazon Bedrock, que los sandboxes aún no admiten.`,
     vertex: (agent: string) => `${agent} usa Google Vertex AI, que los sandboxes aún no admiten.`,
     foundry: (agent: string) => `${agent} usa Microsoft Foundry, que los sandboxes aún no admiten.`,
