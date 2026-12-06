@@ -2484,7 +2484,15 @@ export function startServer(services: HostServices) {
       case "conversation.check-fork":
         return reply({ type: "conversation.fork-checked", requestId: message.requestId, forkable: conversations.canFork(message.conversationId) });
       case "conversation.side-chat.start":
-        return reply({ type: "conversation.side-chat.started", requestId: message.requestId, sideChatId: conversations.startSideChat(message.conversationId, message.text, socket.data.personId).id });
+        try {
+          return reply({
+            type: "conversation.side-chat.started",
+            requestId: message.requestId,
+            sideChatId: conversations.startSideChat(message.conversationId, message.text, socket.data.personId).id,
+          });
+        } catch (error) {
+          return reply({ type: "conversation.side-chat.failed", requestId: message.requestId, ...failure(error) });
+        }
       case "conversation.set-side-chat-access":
         return conversations.switchSideChatAccess(message.conversationId, message.sideChatAccess);
       case "conversation.side-chat.promote":

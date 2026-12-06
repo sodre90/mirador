@@ -6,6 +6,8 @@ export const sideChat = {
   askPlaceholder: "Ask about this conversation…",
   ask: "Ask",
   starting: "Starting…",
+  startTimedOut: "Starting the side chat timed out. Try again.",
+  notConnected: "Not connected to the host.",
   removeQuote: "Remove quote",
   readOnly: "Read-only",
   canChange: "Can change files",

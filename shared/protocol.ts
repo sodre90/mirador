@@ -1039,6 +1039,7 @@ export type ServerMessage =
   | { type: "slash-commands.listed"; requestId: string; commands: SlashCommand[] }
   | { type: "conversation.fork-checked"; requestId: string; forkable: boolean }
   | { type: "conversation.side-chat.started"; requestId: string; sideChatId: string }
+  | { type: "conversation.side-chat.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "prompt-history.listed"; requestId: string; prompts: string[]; ownEarlier?: PromptHistoryEntry[] }
   | { type: "mentions.suggested"; requestId: string; suggestions: MentionSuggestion[] }
   | { type: "changes.listed"; requestId: string; list: ChangeList }

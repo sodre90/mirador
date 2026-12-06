@@ -14,7 +14,7 @@ import { MIN_MAIN_CHAT_WIDTH, MIN_SIDE_CHAT_WIDTH, MIN_STACKED_CHAT_HEIGHT, side
 import { setSideChatSize, useSideChatSize } from "./paneLayouts.ts";
 import { shortcutKeys } from "./shortcuts.ts";
 import { shownTitle } from "./shown-title.ts";
-import { addToComposer, askInSideChat, closeSideChat, dropQuote, firstMessage, startSideChat } from "./side-chats.ts";
+import { addToComposer, askInSideChat, clearSideChatStartError, closeSideChat, dropQuote, firstMessage, setSideChatStartError, startSideChat, useSideChatStartError } from "./side-chats.ts";
 import { questionWaitsOn } from "./side-chat-canvas.ts";
 import { Splitter } from "./Splitter.tsx";
 import type { OpenConversation } from "./state.ts";
@@ -205,18 +205,31 @@ export function SendToMainChat({ parent, timeline, busy }: { parent: Conversatio
 export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conversation; quotes: string[]; mayChangeFiles: boolean }) {
   const [question, setQuestion] = useDraft(`side-chat-${parent.id}`);
   const [starting, setStarting] = useState(false);
+  const startError = useSideChatStartError(parent.id);
+  const mounted = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
   const messageArea = useRef<HTMLDivElement>(null);
   const composerHeight = useComposerHeightIn(messageArea, box);
   const typingAidAttributes = useTypingAidAttributes();
   const { enabled: spellCheck } = useSpellCheck();
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => box.current?.focus(), [quotes.length]);
   const canAsk = !starting && (question.trim() !== "" || quotes.length > 0);
   const ask = () => {
     if (!canAsk) return;
+    const message = firstMessage(quotes, question);
     setStarting(true);
-    startSideChat(parent.id, firstMessage(quotes, question));
-    setQuestion("");
+    void startSideChat(parent.id, message, { onStarted: () => setQuestion("") }).catch((caught: unknown) => {
+      setSideChatStartError(parent.id, caught instanceof Error ? caught.message : String(caught));
+      if (!mounted.current) return;
+      setStarting(false);
+      requestAnimationFrame(() => box.current?.focus());
+    });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -238,7 +251,15 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
         {quotes.map((quote, index) => (
           <blockquote key={index} className="side-chat-quote">
             <span>{quote}</span>
-            <button type="button" className="icon" aria-label={words.removeQuote} onClick={() => dropQuote(parent.id, index)}>
+            <button
+              type="button"
+              className="icon"
+              aria-label={words.removeQuote}
+              onClick={() => {
+                clearSideChatStartError(parent.id);
+                dropQuote(parent.id, index);
+              }}
+            >
               ×
             </button>
           </blockquote>
@@ -246,6 +267,11 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
         {quotes.length === 0 && <p className="side-chat-tip">{words.selectToQuote}</p>}
       </div>
       <div ref={messageArea} className="composer-area">
+        {startError && (
+          <p className="side-chat-start-error" role="alert">
+            {startError}
+          </p>
+        )}
         <ComposerGrip textarea={box} />
         <div className="composer side-chat-new-composer">
           <textarea
@@ -258,7 +284,10 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
             placeholder={words.askPlaceholder}
             aria-label={words.askPlaceholder}
             disabled={starting}
-            onChange={(event) => setQuestion(event.target.value)}
+            onChange={(event) => {
+              clearSideChatStartError(parent.id);
+              setQuestion(event.target.value);
+            }}
             onKeyDown={onKeyDown}
           />
           <div className="side-chat-new-actions">

@@ -914,6 +914,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "slash-commands.listed":
     case "conversation.fork-checked":
     case "conversation.side-chat.started":
+    case "conversation.side-chat.failed":
     case "prompt-history.listed":
     case "mentions.suggested":
     case "tool-output.got":

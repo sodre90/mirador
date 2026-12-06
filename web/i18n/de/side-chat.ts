@@ -8,6 +8,8 @@ export const sideChat: Messages["sideChat"] = {
   askPlaceholder: "Frag zu dieser Unterhaltung…",
   ask: "Fragen",
   starting: "Startet…",
+  startTimedOut: "Beim Starten des Nebenchats wurde das Zeitlimit überschritten. Versuch es noch einmal.",
+  notConnected: "Nicht mit dem Host verbunden.",
   removeQuote: "Zitat entfernen",
   readOnly: "Nur lesen",
   canChange: "Kann Dateien ändern",

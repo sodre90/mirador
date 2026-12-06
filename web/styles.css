@@ -11709,6 +11709,15 @@ button.link.more-rows {
   margin: 0 12px 12px;
 }
 
+.side-chat-start-error {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--err-soft);
+  color: var(--err);
+  font-size: calc(12px * var(--font-scale));
+}
+
 .side-chat-answer-actions {
   display: flex;
   justify-content: flex-end;

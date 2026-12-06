@@ -59,7 +59,7 @@ import { useDragToReorder } from "./drag-to-reorder.ts";
 import { useEarlierHistory, type EarlierHistory } from "./earlier-history.ts";
 import { openFile } from "./open-file.ts";
 import { useOwnMessageSteps } from "./own-messages.ts";
-import { joinDrafts, useDraft } from "./drafts.ts";
+import { changeDraftText, joinDrafts, useDraft } from "./drafts.ts";
 import { onWordsForComposer } from "./tab-handoffs.ts";
 import { useStoppedMessageEdit } from "./edit-stopped.ts";
 import { isLoginCommand, requestLogin, requestSandboxSignIn } from "./login-request.ts";
@@ -101,7 +101,7 @@ import { isPending, reminderCommandIn, reminderFromCommand } from "../shared/rem
 import { openReminderPicker, reminderTimeText, setReminder } from "./reminders.ts";
 import { sideChatQuestionIn } from "../shared/side-chats.ts";
 import { SendToMainChat, SideChatHeader } from "./SideChat.tsx";
-import { askInSideChat, sideChatParentOf, startSideChat, toggleSideChat, useSideChatsShown } from "./side-chats.ts";
+import { askInSideChat, setSideChatStartError, sideChatParentOf, startSideChat, toggleSideChat, useSideChatsShown } from "./side-chats.ts";
 import { ReminderBanner } from "./ReminderViews.tsx";
 import { useSubagentUsage } from "./subagent-usage.ts";
 import {
@@ -2556,8 +2556,12 @@ function Composer({
 /** `/btw`: a side chat beside the conversation, or beside the one this side chat is about; asked straight away when there is a question. */
 function askBeside(conversation: Conversation, question: string) {
   const parentId = sideChatParentOf(conversation);
-  if (question.trim()) startSideChat(parentId, question);
-  else askInSideChat(parentId);
+  if (!question.trim()) return askInSideChat(parentId);
+  void startSideChat(parentId, question).catch((caught: unknown) => {
+    changeDraftText(`side-chat-${parentId}`, () => question);
+    setSideChatStartError(parentId, caught instanceof Error ? caught.message : String(caught));
+    askInSideChat(parentId);
+  });
 }
 
 /** Words a plugin's workspace tab adds to this conversation's composer, after what the user already wrote, with the caret after them. */

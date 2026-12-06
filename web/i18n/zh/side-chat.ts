@@ -8,6 +8,8 @@ export const sideChat: Messages["sideChat"] = {
   askPlaceholder: "就这个对话提问…",
   ask: "提问",
   starting: "正在开始…",
+  startTimedOut: "启动旁聊超时，请重试。",
+  notConnected: "未连接到 host。",
   removeQuote: "移除引用",
   readOnly: "只读",
   canChange: "可以更改文件",

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, clickWorkspaceButton, conversationSettings, createProfile, openSettings, sendMessage, signIn, startConversation, turnOnYolo, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
+import { addWorkspace, clickWorkspaceButton, conversationSettings, createProfile, openProfiles, openSettings, sendMessage, signIn, startConversation, turnOnYolo, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 import type { ClientMessage } from "../shared/protocol.ts";
 
@@ -530,4 +530,38 @@ test("a file-changing side chat inherits its conversation's YOLO setting when op
     await expect(sideChat()).toHaveCount(0);
     await expect(page.locator(".chat-header:visible .yolo-on")).toBeVisible();
   });
+});
+
+test("a side chat that fails to start shows the error, clears Starting, and keeps the user's question in the form", async () => {
+  const created = await createProfile(page, "Doomed", "", "", "opencode");
+  await created.getByRole("button", { name: "Close" }).click();
+  await startOn("Doomed", "opencode");
+
+  const profiles = await openProfiles(page);
+  await profiles.locator(".profile-list li", { hasText: "Doomed" }).click();
+  await profiles.getByRole("button", { name: "Delete profile" }).click();
+  await profiles.getByRole("button", { name: "Confirm: Delete profile" }).click();
+  await profiles.getByRole("button", { name: "Close" }).click();
+
+  await page.locator(".chat-header:visible").getByRole("button", { name: "Side chat" }).click();
+  const textarea = sideChat().getByPlaceholder("Ask about this conversation…");
+  await textarea.fill("Why did this test fail?");
+  await sideChat().getByRole("button", { name: "Ask" }).click();
+
+  const alert = sideChat().locator(".side-chat-start-error");
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText(/profile/i);
+  await expect(textarea).toBeEnabled();
+  await expect(textarea).toHaveValue("Why did this test fail?");
+  await expect(sideChat().getByRole("button", { name: "Ask" })).toBeEnabled();
+
+  await sideChat().getByRole("button", { name: "Close side chat" }).click();
+  await expect(sideChat()).toHaveCount(0);
+
+  // `/btw question` failing also preserves the question in the draft form with the error shown.
+  await mainComposer().fill("/btw Keep this /btw question too");
+  await mainComposer().press("Enter");
+  await expect(sideChat().locator(".side-chat-heading h2")).toHaveText("New question");
+  await expect(sideChat().locator(".side-chat-start-error")).toBeVisible();
+  await expect(sideChat().getByPlaceholder("Ask about this conversation…")).toHaveValue("Keep this /btw question too");
 });

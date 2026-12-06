@@ -8,6 +8,8 @@ export const sideChat: Messages["sideChat"] = {
   askPlaceholder: "Pregunta sobre esta conversación…",
   ask: "Preguntar",
   starting: "Iniciando…",
+  startTimedOut: "Se agotó el tiempo al iniciar el chat lateral. Inténtalo de nuevo.",
+  notConnected: "Sin conexión con el host.",
   removeQuote: "Quitar cita",
   readOnly: "Solo lectura",
   canChange: "Puede cambiar archivos",

@@ -3,6 +3,8 @@ import type { Conversation } from "../shared/model.ts";
 import { SIDE_CHAT_COMMAND, quoted, sideChatMayChangeFiles } from "../shared/side-chats.ts";
 import type { SlashCommand } from "../shared/slash-commands.ts";
 import { connection } from "./connection.ts";
+import { hostErrorText } from "./host-error.ts";
+import { t } from "./i18n/index.ts";
 import type { AppAction, AppState } from "./state.ts";
 import { addToComposerFromTab } from "./tab-handoffs.ts";
 import { randomId } from "../shared/random-id.ts";
@@ -44,9 +46,41 @@ const subscribe = (listener: () => void) => {
 
 export const useSideChatsShown = () => useSyncExternalStore(subscribe, () => shown);
 
-export const showSideChat = (conversationId: string, sideChatId: string) => save({ ...shown, [conversationId]: { sideChatId } });
+/** The last failed side-chat start error per parent conversation, cleared once edited, retried, opened, or closed. */
+let startErrors: Record<string, string> = {};
+const errorListeners = new Set<() => void>();
+
+function setStartError(conversationId: string, error: string | null) {
+  if (error === null) {
+    if (!(conversationId in startErrors)) return;
+    const { [conversationId]: _cleared, ...rest } = startErrors;
+    startErrors = rest;
+  } else {
+    if (startErrors[conversationId] === error) return;
+    startErrors = { ...startErrors, [conversationId]: error };
+  }
+  errorListeners.forEach((listener) => listener());
+}
+
+const subscribeStartErrors = (listener: () => void) => {
+  errorListeners.add(listener);
+  return () => void errorListeners.delete(listener);
+};
+
+export const useSideChatStartError = (conversationId: string): string | null =>
+  useSyncExternalStore(subscribeStartErrors, () => startErrors[conversationId] ?? null);
+
+export const clearSideChatStartError = (conversationId: string) => setStartError(conversationId, null);
+
+export const setSideChatStartError = (conversationId: string, error: string) => setStartError(conversationId, error);
+
+export const showSideChat = (conversationId: string, sideChatId: string) => {
+  setStartError(conversationId, null);
+  save({ ...shown, [conversationId]: { sideChatId } });
+};
 
 export function closeSideChat(conversationId: string) {
+  setStartError(conversationId, null);
   if (!(conversationId in shown)) return;
   const { [conversationId]: _closed, ...rest } = shown;
   save(rest);
@@ -82,15 +116,52 @@ export function dropQuote(conversationId: string, index: number) {
 /** The side chat's first message: the quotes, then the question. */
 export const firstMessage = (quotes: string[], question: string) => [...quotes.map(quoted), question.trim()].filter(Boolean).join("\n\n");
 
-/** Asks the host for the side chat, and shows it beside the conversation once it is there. */
-export function startSideChat(conversationId: string, text: string) {
+export const SIDE_CHAT_START_TIMEOUT_MS = 15_000;
+
+/**
+ * Asks the host for the side chat, and shows it beside the conversation once it is there.
+ * Rejects with a user-facing error if the host refuses, disconnects, or does not answer in time,
+ * always cleaning up its message, status and timer handles.
+ */
+export function startSideChat(
+  conversationId: string,
+  text: string,
+  { timeoutMs = SIDE_CHAT_START_TIMEOUT_MS, onStarted }: { timeoutMs?: number; onStarted?: () => void } = {},
+): Promise<string> {
   const requestId = randomId();
-  const unsubscribe = connection.onMessage((message) => {
-    if (message.type !== "conversation.side-chat.started" || message.requestId !== requestId) return;
-    unsubscribe();
-    showSideChat(conversationId, message.sideChatId);
+  setStartError(conversationId, null);
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const cleanUp = () => {
+      settled = true;
+      clearTimeout(timer);
+      unsubscribeMessage();
+      unsubscribeStatus();
+    };
+    const fail = (message: string) => {
+      if (settled) return;
+      cleanUp();
+      reject(new Error(message));
+    };
+    const unsubscribeMessage = connection.onMessage((message) => {
+      if (settled) return;
+      if (message.type === "conversation.side-chat.started" && message.requestId === requestId) {
+        cleanUp();
+        onStarted?.();
+        showSideChat(conversationId, message.sideChatId);
+        resolve(message.sideChatId);
+      } else if (message.type === "conversation.side-chat.failed" && message.requestId === requestId) {
+        fail(hostErrorText(message));
+      }
+    });
+    const unsubscribeStatus = connection.onStatus((status) => {
+      if (status !== "open") fail(t.sideChat.notConnected);
+    });
+    const timer = setTimeout(() => fail(t.sideChat.startTimedOut), timeoutMs);
+    if (!connection.send({ type: "conversation.side-chat.start", requestId, conversationId, text })) {
+      fail(t.sideChat.notConnected);
+    }
   });
-  if (!connection.send({ type: "conversation.side-chat.start", requestId, conversationId, text })) unsubscribe();
 }
 
 /** Whatever selects a side chat, from the sidebar to a notification, shows it beside its conversation instead. */

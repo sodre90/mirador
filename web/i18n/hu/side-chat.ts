@@ -8,6 +8,8 @@ export const sideChat: Messages["sideChat"] = {
   askPlaceholder: "Kérdezz erről a beszélgetésről…",
   ask: "Kérdezés",
   starting: "Indul…",
+  startTimedOut: "A mellékszál indítása időtúllépés miatt megszakadt. Próbáld újra.",
+  notConnected: "Nincs kapcsolat a hosttal.",
   removeQuote: "Idézet eltávolítása",
   readOnly: "Csak olvasás",
   canChange: "Fájlokat is módosíthat",
