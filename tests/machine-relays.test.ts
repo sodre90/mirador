@@ -196,6 +196,38 @@ describe("a machine's canvas assets", () => {
     expect((await fetch(`${canvasRelay}/d3.min.js`, { method: "HEAD" })).status).toBe(200);
   });
 
+  test("stream 206 media ranges through the canvas relay with exact content-length and content-range", async () => {
+    const canvas = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => {
+        if (request.headers.get("range") === "bytes=0-3") {
+          return new Response("abcd", {
+            status: 206,
+            headers: { "content-type": "video/mp4", "accept-ranges": "bytes", "content-range": "bytes 0-3/10", "content-length": "4" },
+          });
+        }
+        return new Response("abcdefghij", { headers: { "content-type": "video/mp4", "accept-ranges": "bytes", "content-length": "10" } });
+      },
+    });
+    const web = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) =>
+        new URL(request.url).pathname === "/mirador-here"
+          ? Response.json({ mirador: true, canvasOrigin: canvas.url.origin })
+          : Response.json({ canvasAssetsOrigin: request.headers.get("mirador-canvas-assets-origin") }),
+    });
+    servers.push(canvas, web);
+    const canvasRelay = await canvasAssetsOriginTold(relaysFor(web.url.origin));
+    const response = await fetch(`${canvasRelay}/app-media/clip.mp4`, { headers: { range: "bytes=0-3" } });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-3/10");
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
+    expect(response.headers.get("content-length")).toBe("4");
+    expect(await response.text()).toBe("abcd");
+  });
+
   test("never let an address-joined machine steer the canvas relay to another host, loopback, or metadata IP", () => {
     const personMachine = { origin: "https://theirs.example:4610", asPerson: true };
     expect(allowedCanvasOrigin(personMachine, "https://theirs.example:4611")).toBe("https://theirs.example:4611");
@@ -231,6 +263,22 @@ describe("relayedHeaders", () => {
     expect(relayedHeaders(new Headers({ location: `${machine}/` }), machine, "http://127.0.0.1:4620", keyPath).get("location")).toBe("http://127.0.0.1:4620/the-relay-key/");
     expect(relayedHeaders(new Headers({ location: "/#/r/1" }), machine, "http://127.0.0.1:4620", keyPath).get("location")).toBe("/the-relay-key/#/r/1");
     expect(relayedHeaders(new Headers({ location: "//elsewhere.example/" }), machine, "http://127.0.0.1:4620", keyPath).get("location")).toBe("//elsewhere.example/");
+  });
+
+  test("preserves content-length on uncompressed responses such as 206 media ranges, and drops it when compressed or rewritten", () => {
+    const range = new Headers({ "content-type": "video/mp4", "accept-ranges": "bytes", "content-range": "bytes 0-9/100", "content-length": "10" });
+    expect(Object.fromEntries(relayedHeaders(range, machine, "http://127.0.0.1:4621"))).toEqual({
+      "content-type": "video/mp4",
+      "accept-ranges": "bytes",
+      "content-range": "bytes 0-9/100",
+      "content-length": "10",
+    });
+
+    const compressed = new Headers({ "content-type": "text/javascript", "content-encoding": "gzip", "content-length": "42" });
+    expect(relayedHeaders(compressed, machine, "http://127.0.0.1:4621").has("content-length")).toBe(false);
+
+    const rewritten = new Headers({ "content-type": "text/html", "content-length": "120" });
+    expect(relayedHeaders(rewritten, machine, "http://127.0.0.1:4620", "", { bodyChanged: true }).has("content-length")).toBe(false);
   });
 });
 

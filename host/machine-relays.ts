@@ -62,10 +62,10 @@ const MAX_CACHED_ASSET_BYTES = 16 * 1024 * 1024;
 const MAX_RELAY_CACHE_BYTES = 64 * 1024 * 1024;
 /**
  * Cookies and site data ignore ports, so a cookie the machine set would land on this host's own address and replace its
- * sign-in, and Clear-Site-Data would sign this computer out of it. fetch has already decoded the body, so its encoding
- * and length no longer apply.
+ * sign-in, and Clear-Site-Data would sign this computer out of it. fetch decodes compressed bodies, so their encoding
+ * no longer applies, and their length only applies while uncompressed and unchanged.
  */
-const UNRELAYED_RESPONSE_HEADERS = new Set(["set-cookie", "clear-site-data", "content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"]);
+const UNRELAYED_RESPONSE_HEADERS = new Set(["set-cookie", "clear-site-data", "content-encoding", "transfer-encoding", "connection", "keep-alive"]);
 /** What a page in a sandboxed frame without allow-same-origin sends as its Origin. */
 const OPAQUE_ORIGIN = "null";
 const RELAY_KEY_BYTES = 32;
@@ -285,12 +285,20 @@ const roomJoinedIn = (answer: { roomId?: unknown; waiting?: unknown }): RoomJoin
 export async function fetchAnswered(way: Way, path: string, init: RequestInit, answerTimeoutMs: number | null) {
   const givenUp = new AbortController();
   const timer = answerTimeoutMs === null ? undefined : setTimeout(() => givenUp.abort(), answerTimeoutMs);
+  const caller = init.signal;
+  const abortFromCaller = () => givenUp.abort(caller?.reason);
+  if (caller?.aborted) givenUp.abort(caller.reason);
+  else caller?.addEventListener("abort", abortFromCaller, { once: true });
+  let answered = false;
   try {
-    return await fetchThrough(way, path, { ...init, signal: givenUp.signal });
+    const response = await fetchThrough(way, path, { ...init, signal: givenUp.signal });
+    answered = true;
+    return response;
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
+    if (!answered) caller?.removeEventListener("abort", abortFromCaller);
   }
 }
 
@@ -396,10 +404,12 @@ function withoutFrameAncestors(policy: string) {
 }
 
 /** Redirects stay on the relay, under its key for a machine joined as a person: `keyPath` is "/" and the key, or empty. */
-export function relayedHeaders(upstream: Headers, machineOrigin: string, relayOrigin: string, keyPath = "") {
+export function relayedHeaders(upstream: Headers, machineOrigin: string, relayOrigin: string, keyPath = "", { bodyChanged = false } = {}) {
+  const dropLength = bodyChanged || upstream.has("content-encoding");
   const headers = new Headers();
   for (const [name, value] of upstream) {
     if (UNRELAYED_RESPONSE_HEADERS.has(name)) continue;
+    if (name === "content-length" && dropLength) continue;
     if (name === "content-security-policy") {
       const kept = withoutFrameAncestors(value);
       if (kept) headers.append(name, kept);
@@ -758,7 +768,7 @@ export class MachineRelays {
 
   private listenForCanvas(machineId: string, port: number) {
     try {
-      return Bun.serve({ hostname: "127.0.0.1", port, fetch: (request) => this.relayCanvas(machineId, port, request) });
+      return Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 0, fetch: (request) => this.relayCanvas(machineId, port, request) });
     } catch {
       return null;
     }
@@ -805,10 +815,16 @@ export class MachineRelays {
     const canvas = await this.machineCanvasWay(machine);
     if (!canvas) return new Response(`${machine.name} did not say where its canvas assets are.`, { status: 502 });
     const url = new URL(request.url);
-    const init: RequestInit = { method: request.method, headers: forwardedCanvasHeaders(request.headers, relayOrigin), redirect: "manual", ...trusting(this.store.machineAuthority(machineId)) };
+    const init: RequestInit = {
+      method: request.method,
+      headers: forwardedCanvasHeaders(request.headers, relayOrigin),
+      redirect: "manual",
+      signal: request.signal,
+      ...trusting(this.store.machineAuthority(machineId)),
+    };
     const response = await fetchAnswered(canvas, `${url.pathname}${url.search}`, init, answerTimeoutFor(machine, request.method));
     if (!response) {
-      this.machineCanvasOrigins.delete(machineId);
+      if (!request.signal.aborted) this.machineCanvasOrigins.delete(machineId);
       return new Response(`${machine.name} did not answer.`, { status: 502 });
     }
     const relayed = relayedHeaders(response.headers, canvas.origin, relayOrigin);
@@ -930,11 +946,17 @@ export class MachineRelays {
     if (!response) return didNotAnswer(machine);
     if (response.status === 401) this.forgetRevokedSignIn(machine);
     const keyPath = `/${machine.relayKey}`;
-    const body = request.method === "GET" && isPage(response) ? connectingToRelay(await response.text(), relayOrigin) : response.body;
+    const rewritesPage = request.method === "GET" && isPage(response);
+    const body = rewritesPage ? connectingToRelay(await response.text(), relayOrigin) : response.body;
     return new Response(body, {
       status: response.status,
       statusText: response.statusText,
-      headers: sandboxedAsInTheirFrame(withOpenCors(relayedHeaders(response.headers, machine.origin, relayOrigin, keyPath)), relayOrigin, canvasRelayOrigin, this.thisHostsPages),
+      headers: sandboxedAsInTheirFrame(
+        withOpenCors(relayedHeaders(response.headers, machine.origin, relayOrigin, keyPath, { bodyChanged: rewritesPage })),
+        relayOrigin,
+        canvasRelayOrigin,
+        this.thisHostsPages,
+      ),
     });
   }
 
