@@ -67,6 +67,7 @@ export type HostProblem =
   | { code: "not-a-machine-address"; address: string }
   | { code: "machine-already-added"; origin: string }
   | { code: "unknown-machine-colour"; value: string }
+  | { code: "invalid-ssh-host"; value: string }
   | { code: "answer-all-questions"; count: number }
   | { code: "tab-terminal-limit"; count: number }
   | { code: "room-message-too-long"; most: number }
@@ -100,6 +101,7 @@ export type HostProblem =
   | { code: "script-program-not-found"; program: string }
   | { code: "editor-launcher-missing"; editor: string; launcher: string }
   | { code: "editor-command-not-found"; program: string }
+  | { code: "editor-cannot-open-remote"; editor: string }
   | { code: "file-name-unsafe-through-cmd"; path: string; program: string }
   | { code: "script-program-through-cmd"; program: string }
   | { code: "git-failed"; command: string; directory: string; output: string }

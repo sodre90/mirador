@@ -18,6 +18,7 @@ import { followTitleInDesktopApp, showCanvasWindowTitle } from "./item-window.ts
 import { KeptCanvases } from "./KeptCanvases.tsx";
 import { KnownConversations } from "./known-conversations.ts";
 import { OpensIn } from "./opens-in.ts";
+import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-editor.ts";
 import { RoomCanvas } from "./Room.tsx";
 import { shownTitle } from "./shown-title.ts";
 import { SideChatCanvasSwitch } from "./SideChat.tsx";
@@ -114,6 +115,7 @@ export function CanvasWindow() {
     connection.connect();
     return unsubscribe;
   }, []);
+  useRemoteOpenInEditor(dispatch);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -278,6 +280,8 @@ export function CanvasWindow() {
   const closeShownFile = useCallback((canvasId: string) => dispatch({ type: "close-shown-file", canvasId }), []);
   const sharePage = useCallback((conversationId: string, itemId: string) => requestOfMainWindow({ kind: "share-page", conversationId, itemId }), [requestOfMainWindow]);
 
+  const effectiveOpensIn = useEffectiveOpensIn(state.editor.opensIn);
+
   if (status === "unauthorized") return <JoinMachine />;
 
   const showConversation = conversation !== null && open !== null;
@@ -286,7 +290,7 @@ export function CanvasWindow() {
   return (
     <div className="canvas-window">
       <HostBanner status={status} state={state} />
-      <OpensIn.Provider value={state.editor.opensIn}>
+      <OpensIn.Provider value={effectiveOpensIn}>
         <KnownConversations.Provider value={state.conversations}>
           {showConversation && sideChatCanvas && <SideChatCanvasSwitch main={open} side={openSideChat!} sideChatInFront={sideChatCanvas.inFront} onPick={sideChatCanvas.pick} />}
           <KeptCanvases

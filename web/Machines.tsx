@@ -9,6 +9,7 @@ import { connection } from "./connection.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { machineRemovalAsked, removeMachine } from "./machine-removal.ts";
+import { MachineEditorDialog } from "./MachineEditorDialog.tsx";
 import { colorAttributes, reachedAt, seenPart } from "./MachineRail.tsx";
 import { NameToJoinWith, useNameToJoinWith, type JoiningPerson } from "./name-to-join.tsx";
 import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
@@ -127,6 +128,7 @@ function AddMachine({
 function MachineRow({ machine, onOpen }: { machine: Machine; onOpen: (machine: Machine) => void }) {
   const [pickingColor, setPickingColor] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [editingEditor, setEditingEditor] = useState(false);
   const choose = (color: Pastel | null) => {
     connection.send({ type: "machine.set-color", machineId: machine.id, color });
     setPickingColor(false);
@@ -153,11 +155,17 @@ function MachineRow({ machine, onOpen }: { machine: Machine; onOpen: (machine: M
       <button type="button" onClick={() => setRenaming(true)}>
         {words.rename}
       </button>
+      {!machine.asPerson && (
+        <button type="button" className={machine.editor ? "machine-editor-set" : undefined} data-hint={hints.machineEditor} onClick={() => setEditingEditor(true)}>
+          {words.editor}
+        </button>
+      )}
       <ConfirmButton className="danger" {...machineRemovalAsked(machine)} onConfirm={() => removeMachine(machine.id)}>
         {words.remove}
       </ConfirmButton>
       {pickingColor && <ColorSwatches label={words.colourOf(machine.name)} chosen={machine.color} onChoose={choose} />}
       {renaming && <RenameMachineDialog machine={machine} onClose={() => setRenaming(false)} />}
+      {editingEditor && <MachineEditorDialog machine={machine} onClose={() => setEditingEditor(false)} />}
     </li>
   );
 }

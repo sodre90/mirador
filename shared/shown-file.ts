@@ -21,6 +21,8 @@ export interface ShownFile {
   size: number;
   view: ShownFileView;
   grant: string;
+  /** 1-based line to highlight and scroll to when opened via "Open in editor" from another computer. */
+  line?: number;
 }
 
 export const shownFileUrl = ({ conversationId, grant }: Pick<ShownFile, "conversationId" | "grant">) => `/conversations/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(grant)}`;

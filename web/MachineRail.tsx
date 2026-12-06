@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { remoteOpensIn } from "../shared/editors.ts";
 import { markInitials } from "../shared/marks.ts";
 import { spacedNumber } from "../shared/join-requests.ts";
 import { machineAddress, SOMEONE_ELSES_MACHINE_SANDBOX, type MachineToJoin } from "../shared/machines.ts";
@@ -11,7 +12,19 @@ import { hints } from "./hints.ts";
 import { replyProblemText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
 import { useMachineColorStyle } from "./machine-colors.ts";
-import { openBroughtWorkIn, placeIn, shownInAnotherMirador, tellTheMachineItIsShown, tellTheMachineToJumpToRoomMessage, type JumpToRoomMessageRequest, type OpenBroughtWorkRequest } from "./machine-place.ts";
+import {
+  giveEditorToMachine,
+  openBroughtWorkIn,
+  openInEditorIn,
+  placeIn,
+  replyOpenedInEditor,
+  shownInAnotherMirador,
+  tellTheMachineItIsShown,
+  tellTheMachineToJumpToRoomMessage,
+  type JumpToRoomMessageRequest,
+  type OpenBroughtWorkRequest,
+} from "./machine-place.ts";
+import { MachineEditorDialog } from "./MachineEditorDialog.tsx";
 import { machineRemovalAsked, removeMachine } from "./machine-removal.ts";
 import { giveComposerHeightToMachine, useComposerHeight } from "./composer-height.ts";
 import { giveMessageBoxToMachine, useFormatBar, useMessageBox } from "./message-box.ts";
@@ -153,6 +166,7 @@ function useMenuAtPointer() {
 function MachineButton({ machine, status, shown, onShow }: { machine: Machine; status: MachineStatus | undefined; shown: boolean; onShow: () => void }) {
   const { menuAt, openMenu, closeMenu } = useMenuAtPointer();
   const [renaming, setRenaming] = useState(false);
+  const [editingEditor, setEditingEditor] = useState(false);
   const away = !machine.joined || status?.reachable === false;
   return (
     <>
@@ -176,12 +190,14 @@ function MachineButton({ machine, status, shown, onShow }: { machine: Machine; s
           entries={[
             { label: words.open, icon: "open", onChoose: onShow },
             { label: words.rename, icon: "pencil", onChoose: () => setRenaming(true) },
+            ...(!machine.asPerson ? [{ label: words.editor, icon: "sliders" as const, onChoose: () => setEditingEditor(true) }] : []),
             { label: words.remove, icon: "trash", asked: machineRemovalAsked(machine), onChoose: () => removeMachine(machine.id) },
           ]}
           onClose={closeMenu}
         />
       )}
       {renaming && <RenameMachineDialog machine={machine} onClose={() => setRenaming(false)} />}
+      {editingEditor && <MachineEditorDialog machine={machine} onClose={() => setEditingEditor(false)} />}
     </>
   );
 }
@@ -266,6 +282,7 @@ function MachineFrame({
   roomJump,
   striped,
   place,
+  editorOpensIn,
   onPlace,
   onOpenBroughtWork,
 }: {
@@ -275,6 +292,7 @@ function MachineFrame({
   roomJump: RoomJumpToOpen | null;
   striped: boolean;
   place: string;
+  editorOpensIn: string | null;
   onPlace: (machineId: string, place: string) => void;
   onOpenBroughtWork?: (machineId: string, request: OpenBroughtWorkRequest) => void;
 }) {
@@ -284,6 +302,8 @@ function MachineFrame({
   const onOpenBroughtWorkRef = useRef(onOpenBroughtWork);
   onOpenBroughtWorkRef.current = onOpenBroughtWork;
   const [address, setAddress] = useState(() => `${relayAddress(machine)}${opening?.place ?? place}`);
+  const addressRef = useRef(address);
+  addressRef.current = address;
   const [loaded, setLoaded] = useState(false);
   const [slow, setSlow] = useState(false);
   const [reloadAttempt, setReloadAttempt] = useState(0);
@@ -320,8 +340,13 @@ function MachineFrame({
   const giveComposerHeight = () => {
     if (machine.asPerson) giveComposerHeightToMachine(frame.current);
   };
+  const remoteEditorLabel = machine.asPerson ? null : remoteOpensIn(editorOpensIn, machine.editor);
+  const giveEditor = () => {
+    if (!machine.asPerson) giveEditorToMachine(frame.current, remoteEditorLabel);
+  };
   useEffect(giveMessageBox, [messageBox, formatBar]);
   useEffect(giveComposerHeight, [composerHeight]);
+  useEffect(giveEditor, [remoteEditorLabel]);
   useEffect(() => {
     if (machine.asPerson) {
       const hearBroughtWork = (event: MessageEvent) => {
@@ -332,12 +357,39 @@ function MachineFrame({
       window.addEventListener("message", hearBroughtWork);
       return () => window.removeEventListener("message", hearBroughtWork);
     }
-    const rememberPlace = (event: MessageEvent) => {
+    const hearOwnMachine = (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow || event.origin !== new URL(addressRef.current).origin) return;
       const sent = placeIn(event.data);
-      if (sent !== null && event.source === frame.current?.contentWindow && event.origin === new URL(address).origin) onPlace(machine.id, sent);
+      if (sent !== null) onPlace(machine.id, sent);
+      const editorRequest = openInEditorIn(event.data);
+      if (!editorRequest) return;
+      const replyTarget = frame.current;
+      const targetOrigin = event.origin;
+      void connection
+        .sendAndAwait(
+          (requestId) => ({
+            type: "machine.open-in-editor",
+            requestId,
+            machineId: machine.id,
+            project: editorRequest.project,
+            file: editorRequest.file,
+            line: editorRequest.line,
+          }),
+          (message, requestId) => (message.type === "machine.opened-in-editor" && message.requestId === requestId ? message : undefined),
+        )
+        .then(
+          ({ opened, problem, problemAbout }) =>
+            replyOpenedInEditor(replyTarget, targetOrigin, {
+              requestId: editorRequest.requestId,
+              opened,
+              ...(problem !== null && { problem }),
+              ...(problemAbout && { problemAbout }),
+            }),
+          () => replyOpenedInEditor(replyTarget, targetOrigin, { requestId: editorRequest.requestId, opened: false }),
+        );
     };
-    window.addEventListener("message", rememberPlace);
-    return () => window.removeEventListener("message", rememberPlace);
+    window.addEventListener("message", hearOwnMachine);
+    return () => window.removeEventListener("message", hearOwnMachine);
   }, []);
   const retry = () => {
     pendingOpening.current = null;
@@ -368,6 +420,7 @@ function MachineFrame({
           giveThemeToMachine(frame.current);
           giveMessageBox();
           giveComposerHeight();
+          giveEditor();
         }}
       />
       {shown && !loaded && (
@@ -526,6 +579,7 @@ export function MachineFrames({
   visited,
   opening,
   roomJump = null,
+  editorOpensIn = null,
   placeOf,
   onPlace,
   onJoinedRoom,
@@ -537,6 +591,7 @@ export function MachineFrames({
   visited: Set<string>;
   opening: PlaceToOpen | null;
   roomJump?: RoomJumpToOpen | null;
+  editorOpensIn?: string | null;
   placeOf: (machineId: string) => string;
   onPlace: (machineId: string, place: string) => void;
   /** An invite pasted in a machine's place took this computer's owner into this room of it, or to its door. */
@@ -556,6 +611,7 @@ export function MachineFrames({
           roomJump={roomJump?.machineId === machine.id ? roomJump : null}
           striped={striped && !machine.asPerson}
           place={placeOf(machine.id)}
+          editorOpensIn={editorOpensIn}
           onPlace={onPlace}
           onOpenBroughtWork={onOpenBroughtWork}
         />

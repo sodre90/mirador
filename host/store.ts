@@ -1,6 +1,6 @@
 import { DEFAULT_MORNING_MINUTES, isMorningMinutes, type Reminder } from "../shared/reminders.ts";
 import { CUSTOM_ORDER, isConversationOrder, type ConversationOrder } from "../shared/conversation-order.ts";
-import { isEditorSetting, type EditorSetting } from "../shared/editors.ts";
+import { isEditorSetting, isMachineEditorSetting, normalizeMachineEditor, type EditorSetting, type MachineEditorSetting } from "../shared/editors.ts";
 import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { isPluginUpdateMode, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
@@ -428,6 +428,7 @@ const addedColumns = [
   { table: "room_invites", column: "lets_in", definition: "TEXT NOT NULL DEFAULT 'at-once'" },
   { table: "machines", column: "owner_name", definition: "TEXT" },
   { table: "machines", column: "knocks", definition: "TEXT" },
+  { table: "machines", column: "editor", definition: "TEXT" },
   { table: "workspaces", column: "side_chat_access", definition: "TEXT" },
   { table: "workspaces", column: "for_brought_agents", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "rooms", column: "plugins", definition: "TEXT NOT NULL DEFAULT '[]'" },
@@ -645,15 +646,27 @@ type MachineRow = {
   peer_to_peer: number;
   knocks: string | null;
   owner_name: string | null;
+  editor: string | null;
 };
 
 const MACHINE_COLUMNS =
-  "SELECT id, name, origin, created_at, relay_port, device_token IS NOT NULL AS joined, color, host_id, out_of_rooms, as_person, relay_key, tunnel IS NOT NULL AS peer_to_peer, knocks, owner_name FROM machines";
+  "SELECT id, name, origin, created_at, relay_port, device_token IS NOT NULL AS joined, color, host_id, out_of_rooms, as_person, relay_key, tunnel IS NOT NULL AS peer_to_peer, knocks, owner_name, editor FROM machines";
 
 type JobWaitRow = { id: string; conversation_id: string; job: string; ssh_host: string | null; message: string; resume: number; since: number };
 
+function storedMachineEditor(raw: string | null): MachineEditorSetting | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isMachineEditorSetting(parsed) ? normalizeMachineEditor(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
 const toMachine = (row: unknown): Machine => {
-  const { id, name, origin, created_at, relay_port, joined, color, host_id, out_of_rooms, as_person, relay_key, peer_to_peer, knocks, owner_name } = row as MachineRow;
+  const { id, name, origin, created_at, relay_port, joined, color, host_id, out_of_rooms, as_person, relay_key, peer_to_peer, knocks, owner_name, editor } = row as MachineRow;
+  const parsedEditor = storedMachineEditor(editor);
   return {
     id,
     name,
@@ -669,6 +682,7 @@ const toMachine = (row: unknown): Machine => {
     peerToPeer: peer_to_peer === 1,
     knocks: knocks ? (JSON.parse(knocks) as RoomKnock[]) : [],
     ownerName: owner_name,
+    ...(parsedEditor && { editor: parsedEditor }),
   };
 };
 
@@ -3458,6 +3472,10 @@ export class Store {
 
   setMachineColor(id: string, color: Pastel | null) {
     this.db.query("UPDATE machines SET color = ? WHERE id = ?").run(color, id);
+  }
+
+  setMachineEditor(id: string, editor: MachineEditorSetting | null) {
+    this.db.query("UPDATE machines SET editor = ? WHERE id = ?").run(editor ? JSON.stringify(editor) : null, id);
   }
 
   /** What this computer calls the machine, as its rail and lists show it; the machine itself keeps its own name. */

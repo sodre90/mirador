@@ -100,6 +100,8 @@ export const problems: Messages["problems"] = {
     "group-needs-name": "分组需要一个名称",
     "that-is-this-machine": "那就是这台机器。",
     "machine-gone": "那台机器已不在你的机器中。",
+    "remote-editor-path-invalid": "该文件路径或行号无法在编辑器中打开。",
+    "machine-cannot-open-in-editor": "那台机器无法在这台电脑的编辑器中打开文件。",
     "unknown-question": "未知问题。",
     "question-already-answered": "此问题已被回答或已撤回。",
     "question-takes-one-answer": "此问题只接受一个回答。",
@@ -260,6 +262,7 @@ export const problems: Messages["problems"] = {
   notAnImageName: (value) => `“${value}”不是镜像名，例如 ghcr.io/you/image:tag。`,
   machineAlreadyAdded: (origin) => `${origin} 已在你的机器中。`,
   unknownMachineColour: (value) => `未知的机器颜色：${value}`,
+  invalidSshHost: (value) => `“${value}”不是有效的 SSH 主机，例如 devbox 或 user@host。`,
   answerAllQuestions: (count) => `请回答全部 ${count} 个问题。`,
   tabTerminalLimit: (count) => `一个标签页最多容纳 ${count} 个终端。`,
   roomMessageTooLong: (most) => `房间消息最多 ${most} 个字符。`,
@@ -287,6 +290,8 @@ export const problems: Messages["problems"] = {
   executableNotOpened: (file) => `${file} 是可执行文件，xdg-open 可能会运行它，因此 Mirador 不会打开它。你可以在“设置 › 对话”中指定用来打开脚本的程序。`,
   editorLauncherMissing: (editor, launcher) => `在 host 的 PATH 中找不到 ${editor} 的命令行启动器（${launcher}）。请先设置它，或在“设置 › 对话”中选择其他编辑器。`,
   editorCommandNotFound: (program) => `Mirador 在 host 的 PATH 中找不到 ${program}，即“设置 › 对话”中指定的编辑器。`,
+  editorCannotOpenRemote: (editor) =>
+    `${editor} 无法通过 SSH 打开另一台机器上的文件。请在“设置 › 对话”中选择 VS Code、Cursor、Zed 或 IDEA，或为这台机器设置自定义命令。`,
   fileNameUnsafeThroughCmd: (path, program) =>
     `${program} 通过 cmd.exe 运行，而 cmd.exe 可能把 ${path} 文件名的一部分当作命令，因此 Mirador 不用它打开该文件。请重命名该文件，或在“设置 › 对话”中指定编辑器的 .exe，例如 VS Code 的 Code.exe。`,
   scriptProgramNotFound: (program) => `Mirador 在 host 的 PATH 中找不到 ${program}，即“设置 › 对话”中指定用来打开脚本的程序。`,

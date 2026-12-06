@@ -100,6 +100,8 @@ export const problems: Messages["problems"] = {
     "group-needs-name": "Eine Gruppe braucht einen Namen",
     "that-is-this-machine": "Das ist dieser Rechner.",
     "machine-gone": "Dieser Rechner gehört nicht mehr zu deinen Rechnern.",
+    "remote-editor-path-invalid": "Dieser Dateipfad oder diese Zeilennummer lässt sich nicht im Editor öffnen.",
+    "machine-cannot-open-in-editor": "Dieser Rechner kann keine Dateien in einem Editor auf diesem Computer öffnen.",
     "unknown-question": "Unbekannte Frage.",
     "question-already-answered": "Diese Frage wurde schon beantwortet oder zurückgezogen.",
     "question-takes-one-answer": "Diese Frage nimmt nur eine Antwort an.",
@@ -265,6 +267,7 @@ export const problems: Messages["problems"] = {
   notAnImageName: (value) => `„${value}“ ist kein Image-Name wie ghcr.io/du/image:tag.`,
   machineAlreadyAdded: (origin) => `${origin} gehört schon zu deinen Rechnern.`,
   unknownMachineColour: (value) => `Unbekannte Rechnerfarbe: ${value}`,
+  invalidSshHost: (value) => `„${value}“ ist kein gültiger SSH-Host, etwa devbox oder user@host.`,
   answerAllQuestions: (count) => `Beantworte alle ${count} Fragen.`,
   tabTerminalLimit: (count) => `Ein Tab fasst höchstens ${count} Terminals.`,
   roomMessageTooLong: (most) => `Eine Nachricht im Raum fasst höchstens ${most} Zeichen.`,
@@ -294,6 +297,8 @@ export const problems: Messages["problems"] = {
   editorLauncherMissing: (editor, launcher) =>
     `Der Kommandozeilen-Launcher von ${editor} (${launcher}) wurde im PATH des Hosts nicht gefunden. Richte ihn ein, oder wähle unter Einstellungen › Unterhaltungen einen anderen Editor.`,
   editorCommandNotFound: (program) => `Mirador findet ${program}, den Editor aus Einstellungen › Unterhaltungen, nicht im PATH des Hosts.`,
+  editorCannotOpenRemote: (editor) =>
+    `${editor} kann keine Dateien auf einem anderen Rechner über SSH öffnen. Wähle unter Einstellungen › Unterhaltungen VS Code, Cursor, Zed oder IDEA, oder lege für diesen Rechner einen eigenen Befehl fest.`,
   fileNameUnsafeThroughCmd: (path, program) =>
     `${program} läuft über cmd.exe, das einen Teil des Namens von ${path} als Befehl auffassen könnte, daher öffnet Mirador die Datei nicht damit. Benenne die Datei um, oder gib unter Einstellungen › Unterhaltungen die .exe eines Editors an, etwa Code.exe für VS Code.`,
   scriptProgramNotFound: (program) =>

@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { launchEditor } from "../editor.ts";
 import { fromJsonSchema, type McpServer, type ServerContext, type ToolAnnotations } from "@modelcontextprotocol/server";
 import type { BroughtPluginCallResult, BroughtPluginTool, BroughtRoomPluginCatalog } from "../../shared/brought-plugins.ts";
@@ -116,6 +116,8 @@ export interface PluginActionActor {
   personId: string;
   isOwner: boolean;
   mayApprove: boolean;
+  /** When the page sits on another computer than this host, sends the target back to that page instead of spawning locally. */
+  openInEditor?: (target: { conversationId: string; project: string; file: string; line: number }) => void;
 }
 
 /** `worktree`: "own" starts it in a git worktree of its own, rather than where the caller works; `{ from }` starts its branch at the commit it names. */
@@ -1447,6 +1449,13 @@ export class CanvasPlugins {
       openInEditor: (file, line) => {
         if (!actor.isOwner) throw new Error("Only the room's owner can open files in their editor.");
         if (!isAbsolute(file) || !Number.isInteger(line) || line < 1) throw new Error(`${file}:${line} is not an absolute path and a line in it.`);
+        if (actor.openInEditor) {
+          const workspaceId = brought ? this.store.findRoom(brought.roomId)?.workspaceId : conversation?.workspaceId;
+          const workspace = workspaceId ? this.store.findWorkspace(workspaceId) : undefined;
+          const project = conversation?.worktree?.folder ?? workspace?.path ?? dirname(file);
+          actor.openInEditor({ conversationId, project, file, line });
+          return;
+        }
         launchEditor(this.store.editorSetting(), file, line);
       },
       stopConversation: (startedConversationId) => {

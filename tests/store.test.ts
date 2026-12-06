@@ -549,6 +549,16 @@ describe("Store", () => {
     expect(store.listMachines()[0]?.color).toBeNull();
   });
 
+  test("remembers a machine's remote editor setting until cleared", () => {
+    const store = new Store(":memory:");
+    store.insertMachine({ id: "m1", name: "Home server", origin: "https://home-server.example", createdAt: 1 });
+    expect(store.findMachine("m1")?.editor).toBeUndefined();
+    store.setMachineEditor("m1", { sshHost: "alice@devbox", command: "my-ed {ssh} {file}:{line}" });
+    expect(store.findMachine("m1")?.editor).toEqual({ sshHost: "alice@devbox", command: "my-ed {ssh} {file}:{line}" });
+    store.setMachineEditor("m1", null);
+    expect(store.listMachines()[0]?.editor).toBeUndefined();
+  });
+
   test("keeps the name this computer gives a machine, and lists it by that name", () => {
     const store = new Store(":memory:");
     store.insertMachine({ id: "m1", name: "Home server", origin: "https://home-server.example", createdAt: 1 });

@@ -1,8 +1,9 @@
 import { isConversationOrder, type ConversationOrder } from "../shared/conversation-order.ts";
 import type { DevicesAndPeople } from "../shared/devices.ts";
 import { isMorningMinutes } from "../shared/reminders.ts";
-import { editorState } from "./editor.ts";
-import { isEditorSetting, type EditorSetting } from "../shared/editors.ts";
+import { editorState, launchRemoteEditor } from "./editor.ts";
+import { isEditorSetting, isMachineEditorSetting, isValidSshHost, normalizeMachineEditor, type EditorSetting, type MachineEditorSetting } from "../shared/editors.ts";
+import type { ShownFile } from "../shared/shown-file.ts";
 import { homedir, tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import index from "../web/index.html";
@@ -1090,6 +1091,30 @@ export function startServer(services: HostServices) {
     broadcastMachines();
   }
 
+  function setMachineEditor(machineId: string, setting: MachineEditorSetting | null) {
+    const machine = store.findMachine(machineId);
+    if (!machine || machine.asPerson) throw new HostProblemError({ code: "machine-cannot-open-in-editor" });
+    if (setting !== null && !isMachineEditorSetting(setting)) throw new HostProblemError({ code: "invalid-ssh-host", value: "" });
+    const normalized = normalizeMachineEditor(setting);
+    if (normalized && normalized.sshHost !== "" && !isValidSshHost(normalized.sshHost)) {
+      throw new HostProblemError({ code: "invalid-ssh-host", value: normalized.sshHost });
+    }
+    store.setMachineEditor(machineId, normalized);
+    broadcastMachines();
+  }
+
+  function openInRemoteMachineEditor(machineId: string, project: string, file: string, line: number): { opened: boolean } & (DescribedProblem | { problem: null }) {
+    const machine = store.findMachine(machineId);
+    if (!machine || machine.asPerson) return { opened: false, ...described({ code: "machine-cannot-open-in-editor" }) };
+    if (!machine.editor) return { opened: false, problem: null };
+    try {
+      launchRemoteEditor(store.editorSetting(), machine.editor, { project, file, line });
+      return { opened: true, problem: null };
+    } catch (error) {
+      return { opened: false, ...problemFieldsOf(error, errorMessage(error)) };
+    }
+  }
+
   /** What this computer calls the machine in its rail and lists; the machine's own Mirador keeps its own name. */
   function renameMachine(machineId: string, name: string) {
     const shown = fittedMachineName(name);
@@ -1714,6 +1739,26 @@ export function startServer(services: HostServices) {
     if (!showsItself) return conversations.changes.openFile(conversationId, path, ownerAgreed === true);
     const file = await conversations.changes.fileToShow(conversationId, path, ownerAgreed === true);
     reply({ type: "files.shown", file: { ...file, grant: fileGrants.grant(conversationId, file.path) } });
+  }
+
+  async function sendRemoteOpenInEditor(conversationId: string, project: string, file: string, line: number, reply: (message: ServerMessage) => void) {
+    let shownFile: ShownFile | undefined;
+    let fileProblem: DescribedProblem | undefined;
+    try {
+      const shown = await conversations.changes.fileToShow(conversationId, file, true);
+      shownFile = { ...shown, line, grant: fileGrants.grant(conversationId, shown.path) };
+    } catch (error) {
+      fileProblem = problemFieldsOf(error, errorMessage(error));
+    }
+    reply({
+      type: "files.open-in-editor",
+      conversationId,
+      project,
+      file,
+      line,
+      ...(shownFile && { shownFile }),
+      ...(fileProblem && fileProblem),
+    });
   }
 
   const listedCanvas = (conversationId: string) => canvas.list(conversationId).map((item) => (item.kind === "plugin" ? canvasPlugins.listed(item) : item));
@@ -2717,11 +2762,16 @@ export function startServer(services: HostServices) {
         return message.askPage
           ? canvas.reportAskPage(message.itemId, message.askPage, { errors: message.errors })
           : canvas.reportRender(message.itemId, { errors: message.errors });
-      case "canvas.item-action":
-        return void canvasPlugins.act(message.itemId, message.action, pluginActionActor(store, message.itemId, socket.data)).then(
+      case "canvas.item-action": {
+        const actor = pluginActionActor(store, message.itemId, socket.data);
+        if (actor.isOwner && showsFilesItself(socket.data, message)) {
+          actor.openInEditor = ({ conversationId, project, file, line }) => void sendRemoteOpenInEditor(conversationId, project, file, line, reply);
+        }
+        return void canvasPlugins.act(message.itemId, message.action, actor).then(
           (answer) => reply({ type: "canvas.item-acted", requestId: message.requestId, reply: answer, problem: null }),
           (error) => reply({ type: "canvas.item-acted", requestId: message.requestId, reply: null, ...problemFieldsOf(error, messageOf(error)) }),
         );
+      }
       case "canvas.run-command":
         return void canvasPlugins.runCommand(message.conversationId, message.command, message.arguments).then(
           (answer) => reply({ type: "canvas.command-ran", requestId: message.requestId, reply: answer, problem: null }),
@@ -2810,8 +2860,11 @@ export function startServer(services: HostServices) {
           .then((landed) => reply({ type: "changes.landed", requestId: message.requestId, landed }))
           .catch((error) => reply({ type: "changes.failed", requestId: message.requestId, ...failure(error) }));
         return;
-      case "changes.open-in-editor":
-        return conversations.changes.openInEditor(message.conversationId, message.path, message.line);
+      case "changes.open-in-editor": {
+        if (!showsFilesItself(socket.data, message)) return conversations.changes.openInEditor(message.conversationId, message.path, message.line);
+        const target = conversations.changes.resolveEditorTarget(message.conversationId, message.path, message.line);
+        return sendRemoteOpenInEditor(message.conversationId, target.project, target.file, target.line, reply);
+      }
       case "files.open":
         return followFileLink(message, showsFilesItself(socket.data, message), reply).catch((error) =>
           reply(error instanceof OutsideWorkspace ? { type: "files.ask-to-open", conversationId: message.conversationId, file: error.file } : { type: "error", ...failure(error) }),
@@ -3020,6 +3073,16 @@ export function startServer(services: HostServices) {
         return removeMachine(message.machineId);
       case "machine.set-color":
         return colorMachine(message.machineId, message.color);
+      case "machine.set-editor":
+        return setMachineEditor(message.machineId, message.editor);
+      case "machine.open-in-editor":
+        return reply({
+          type: "machine.opened-in-editor",
+          requestId: message.requestId,
+          ...(pageOnHost(socket.data)
+            ? openInRemoteMachineEditor(message.machineId, message.project, message.file, message.line)
+            : { opened: false, ...described({ code: "machine-cannot-open-in-editor" }) }),
+        });
       case "machine.hide":
         return hideMachine(message.machine);
       case "machine.show-again":

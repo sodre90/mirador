@@ -7,6 +7,7 @@ import type {
   ToolKind,
 } from "@agentclientprotocol/sdk/unstable";
 import type { ConversationReply, PluginItemPlacement, StatuslineChip } from "./canvas-plugins.ts";
+import type { MachineEditorSetting } from "./editors.ts";
 import type { HostProblem } from "./host-problems.ts";
 import type { Reminder } from "./reminders.ts";
 import type { EditDiff } from "./review.ts";
@@ -73,6 +74,8 @@ export interface Machine {
   knocks: RoomKnock[];
   /** Of a machine joined as a person: what its owner goes by, as the machine last said it, cleaned; null while it said none. */
   ownerName: string | null;
+  /** How this computer opens files of this machine in an editor here (over SSH or a custom command); unset opens them on the canvas. */
+  editor?: MachineEditorSetting | null;
 }
 
 /**

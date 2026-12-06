@@ -330,8 +330,10 @@ export type AppAction =
   | { type: "open-overlay"; overlay: Overlay }
   | { type: "close-overlay" }
   | { type: "dismiss-notice"; id: number }
+  | { type: "notice"; text: string }
   | { type: "dismiss-file-to-open" }
   | { type: "show-file"; canvasId: string; file: ShownFile }
+  | { type: "show-remote-file"; file: ShownFile }
   | { type: "close-shown-file"; canvasId: string }
   | { type: "clear-selection" }
   | { type: "dismiss-worktree-to-delete" }
@@ -892,6 +894,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return answersDeletingTogether(state.deletingTogether, message.conversationIds) ? { ...state, deletingTogether: { ...state.deletingTogether, sent: false, asked } } : state;
     }
     case "fs.completions":
+    case "files.open-in-editor":
+    case "machine.opened-in-editor":
     case "pong":
     case "profile.saved":
     case "profile.choices.got":
@@ -1172,10 +1176,16 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return { ...state, overlay: null };
     case "dismiss-notice":
       return { ...state, notices: state.notices.filter(({ id }) => id !== action.id) };
+    case "notice":
+      return withNotice(state, action.text);
     case "dismiss-file-to-open":
       return { ...state, fileToOpen: null };
     case "show-file":
       return { ...state, shownFiles: { ...state.shownFiles, [action.canvasId]: action.file }, fileJustShown: { canvasId: action.canvasId } };
+    case "show-remote-file": {
+      const canvasId = canvasOfLinksIn(state, action.file.conversationId);
+      return { ...state, shownFiles: { ...state.shownFiles, [canvasId]: action.file }, fileJustShown: { canvasId } };
+    }
     case "close-shown-file":
       return { ...state, shownFiles: withoutShownFile(state, action.canvasId) };
     case "clear-selection":

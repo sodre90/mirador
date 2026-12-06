@@ -62,6 +62,14 @@ export function systemOpenCommand(file: string, platform: NodeJS.Platform = proc
   return { command: ["xdg-open", file], environment: {} };
 }
 
+/** Opens a URL scheme (such as jetbrains://gateway/...) with the system handler; passes the URL via env on Windows to avoid shell parsing. */
+export function systemOpenUrlCommand(url: string, platform: NodeJS.Platform = process.platform): OpeningCommand {
+  if (platform === "darwin") return { command: ["open", url], environment: {} };
+  if (platform === "win32")
+    return { command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Start-Process $env:MIRADOR_OPEN_URL"], environment: { MIRADOR_OPEN_URL: url } };
+  return { command: ["xdg-open", url], environment: {} };
+}
+
 const programOnPath = (name: string) => Bun.which(name, { PATH: currentPath() });
 
 /**
@@ -94,6 +102,11 @@ function opens({ command, environment }: OpeningCommand) {
 }
 
 export const openWithSystemDefault = (file: string) => opens(systemOpenCommand(file));
+
+export function launchUrlWithSystemDefault(url: string) {
+  const { command, environment } = systemOpenUrlCommand(url);
+  Bun.spawn(command, { env: { ...process.env, ...environment }, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
+}
 
 export const openAsText = (file: string, scriptProgram: string) => opens(scriptOpeningCommand(file, scriptProgram));
 

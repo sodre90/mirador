@@ -1,7 +1,17 @@
+import type { HostProblem } from "../shared/host-problems.ts";
+import { randomId } from "../shared/random-id.ts";
+
 const PLACE_MESSAGE = "mirador:machine-place";
 const SHOWN_MESSAGE = "mirador:machine-shown";
 const BROUGHT_WORK_MESSAGE = "mirador:open-brought-work";
 const JUMP_TO_ROOM_MESSAGE = "mirador:jump-to-room-message";
+const EDITOR_MESSAGE = "mirador:machine-editor";
+const OPEN_IN_EDITOR_MESSAGE = "mirador:open-in-editor";
+const OPENED_IN_EDITOR_MESSAGE = "mirador:opened-in-editor";
+
+const MAX_REMOTE_EDITOR_PATH = 4096;
+const MAX_REQUEST_ID = 100;
+const RAIL_EDITOR_TIMEOUT_MS = 5_000;
 
 /** Request from the outer Mirador to jump an invited room's frame to a specific message or thread. */
 export interface JumpToRoomMessageRequest {
@@ -99,4 +109,109 @@ export const isShownByTheRail = () => shownByTheRail;
 export function whenTheRailShowsOrHides(listener: () => void) {
   shownListeners.add(listener);
   return () => void shownListeners.delete(listener);
+}
+
+/** Tells an own-machine rail frame what editor this computer will open its files in (or null when files open on the canvas). */
+export function giveEditorToMachine(frame: HTMLIFrameElement | null, opensIn: string | null) {
+  frame?.contentWindow?.postMessage({ type: EDITOR_MESSAGE, opensIn }, "*");
+}
+
+const editorListeners = new Set<() => void>();
+let railEditorOpensIn: string | null = null;
+
+if (typeof window !== "undefined" && window.parent !== window) {
+  window.addEventListener("message", ({ source, data }: MessageEvent) => {
+    const { type, opensIn } = (typeof data === "object" && data !== null ? data : {}) as { type?: unknown; opensIn?: unknown };
+    if (source !== window.parent || type !== EDITOR_MESSAGE || (opensIn !== null && typeof opensIn !== "string") || opensIn === railEditorOpensIn) return;
+    railEditorOpensIn = opensIn;
+    editorListeners.forEach((listener) => listener());
+  });
+}
+
+export const currentRailEditorOpensIn = () => railEditorOpensIn;
+
+export function whenRailEditorChanges(listener: () => void) {
+  editorListeners.add(listener);
+  return () => void editorListeners.delete(listener);
+}
+
+/** Request from an own-machine rail frame to open a remote file in the viewing computer's local editor. */
+export interface OpenInEditorRequest {
+  requestId: string;
+  project: string;
+  file: string;
+  line: number;
+}
+
+/** Reply from the viewing computer's Mirador to a rail frame's `mirador:open-in-editor` request. */
+export interface OpenInEditorReply {
+  requestId: string;
+  opened: boolean;
+  problem?: string;
+  problemAbout?: HostProblem;
+}
+
+const isRemotePath = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= MAX_REMOTE_EDITOR_PATH && !/[\0\r\n]/.test(value);
+
+/** A valid open-in-editor request from a trusted own-machine rail frame; anything else is ignored. */
+export function openInEditorIn(data: unknown): OpenInEditorRequest | null {
+  const { type, requestId, project, file, line } = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  if (
+    type !== OPEN_IN_EDITOR_MESSAGE ||
+    typeof requestId !== "string" ||
+    requestId.length === 0 ||
+    requestId.length > MAX_REQUEST_ID ||
+    !isRemotePath(project) ||
+    !isRemotePath(file) ||
+    typeof line !== "number" ||
+    !Number.isSafeInteger(line) ||
+    line < 1
+  ) {
+    return null;
+  }
+  return { requestId, project, file, line };
+}
+
+/** A valid reply from the outer Mirador to `mirador:open-in-editor`; anything else is ignored. */
+export function openedInEditorIn(data: unknown): OpenInEditorReply | null {
+  const { type, requestId, opened, problem, problemAbout } = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  if (type !== OPENED_IN_EDITOR_MESSAGE || typeof requestId !== "string" || !requestId || typeof opened !== "boolean") return null;
+  const about =
+    typeof problemAbout === "object" && problemAbout !== null && typeof (problemAbout as { code?: unknown }).code === "string"
+      ? (problemAbout as HostProblem)
+      : undefined;
+  return {
+    requestId,
+    opened,
+    ...(typeof problem === "string" && problem.length > 0 && { problem }),
+    ...(about && { problemAbout: about }),
+  };
+}
+
+/** Answers a trusted own-machine frame at its verified origin. */
+export function replyOpenedInEditor(frame: HTMLIFrameElement | null, targetOrigin: string, reply: OpenInEditorReply) {
+  frame?.contentWindow?.postMessage({ type: OPENED_IN_EDITOR_MESSAGE, ...reply }, targetOrigin);
+}
+
+/** Asks the outer Mirador (on the viewing computer) to open a remote file in its configured editor; falls back cleanly on timeout or older hosts. */
+export function askTheRailToOpenInEditor(request: Omit<OpenInEditorRequest, "requestId">): Promise<Omit<OpenInEditorReply, "requestId">> {
+  if (typeof window === "undefined" || window.parent === window) return Promise.resolve({ opened: false });
+  const requestId = randomId();
+  return new Promise((resolve) => {
+    const finish = (answer: Omit<OpenInEditorReply, "requestId">) => {
+      clearTimeout(timer);
+      window.removeEventListener("message", hear);
+      resolve(answer);
+    };
+    const hear = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
+      const reply = openedInEditorIn(event.data);
+      if (!reply || reply.requestId !== requestId) return;
+      finish({ opened: reply.opened, ...(reply.problem && { problem: reply.problem }), ...(reply.problemAbout && { problemAbout: reply.problemAbout }) });
+    };
+    const timer = setTimeout(() => finish({ opened: false }), RAIL_EDITOR_TIMEOUT_MS);
+    window.addEventListener("message", hear);
+    window.parent.postMessage({ type: OPEN_IN_EDITOR_MESSAGE, requestId, ...request }, "*");
+  });
 }

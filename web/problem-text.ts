@@ -220,6 +220,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.machineAlreadyAdded(problem.origin);
     case "unknown-machine-colour":
       return words.unknownMachineColour(problem.value);
+    case "invalid-ssh-host":
+      return words.invalidSshHost(problem.value);
     case "answer-all-questions":
       return words.answerAllQuestions(problem.count);
     case "room-message-too-long":
@@ -276,6 +278,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.editorLauncherMissing(problem.editor, problem.launcher);
     case "editor-command-not-found":
       return words.editorCommandNotFound(problem.program);
+    case "editor-cannot-open-remote":
+      return words.editorCannotOpenRemote(problem.editor);
     case "file-name-unsafe-through-cmd":
       return words.fileNameUnsafeThroughCmd(problem.path, problem.program);
     case "script-program-through-cmd":

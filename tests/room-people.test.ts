@@ -253,6 +253,8 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "machine.rename": true,
   "machine.remove": true,
   "machine.set-color": true,
+  "machine.set-editor": true,
+  "machine.open-in-editor": true,
   "machine.hide": true,
   "machine.show-again": true,
   "machine.join": true,

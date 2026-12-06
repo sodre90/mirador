@@ -10,6 +10,7 @@ import { hints } from "./hints.ts";
 import { formatNumber, t } from "./i18n/index.ts";
 import { storedChoice } from "./stored-choice.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
+import { openInEditor } from "./open-file.ts";
 import { openInLabel, useOpensIn } from "./opens-in.ts";
 
 const words = t.canvas.changes;
@@ -275,7 +276,7 @@ function UnchangedFile({ conversationId, path }: { conversationId: string; path:
       <div className="edit-approval-bar">
         <span className="review-empty">{words.noChangesInFile}</span>
         <span className="spacer" />
-        <button type="button" className="link" data-hint={hints.changesOpenInEditor} onClick={() => connection.send({ type: "changes.open-in-editor", conversationId, path, line: 1 })}>
+        <button type="button" className="link" data-hint={hints.changesOpenInEditor} onClick={() => openInEditor(conversationId, path, 1)}>
           {openInLabel(opensIn)}
         </button>
       </div>
@@ -296,7 +297,7 @@ function SelectedFile({ conversationId, file, loaded, homeDir }: { conversationI
             type="button"
             className="link"
             data-hint={hints.changesOpenInEditor}
-            onClick={() => connection.send({ type: "changes.open-in-editor", conversationId, path: file.path, line: firstChangedLine(changes) })}
+            onClick={() => openInEditor(conversationId, file.path, firstChangedLine(changes))}
           >
             {openInLabel(opensIn)}
           </button>

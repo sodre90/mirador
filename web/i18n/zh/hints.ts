@@ -87,6 +87,7 @@ export const hints: Messages["hints"] = {
   thisComputer: "这台电脑自己的工作区和对话",
   manageMachines: "添加或移除机器",
   machineColor: "给这台机器设置一个颜色，以便区分。保存在这台电脑上。",
+  machineEditor: "设置“在编辑器中打开”如何在这台电脑上打开这台机器的文件：通过 SSH 或使用自定义命令。",
   machineColorStyle:
     "你给机器设置的颜色显示在哪里：仅在其机器栏按钮上，或者也作为其视图顶部的一条色带，让你一眼看出自己在哪台机器上工作。在“机器…”中给机器设置颜色。",
   machines: "运行 Mirador 的其他电脑，例如在这台电脑休眠时 Agent 仍能继续工作的服务器。",

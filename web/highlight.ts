@@ -155,6 +155,12 @@ export function highlightCode(code: string, fenceName: string): CodeSpan[] | nul
   return grammar === Prism.languages.diff ? spans.map(wholeDiffLineColored) : spans;
 }
 
+/** Colors a code block split into lines, keeping multi-line tokens such as block comments coloured across lines. */
+export function highlightLines(code: string, fenceName: string): CodeSpan[][] | null {
+  const spans = highlightCode(code, fenceName);
+  return spans ? splitIntoLines(spans) : null;
+}
+
 /** Prism marks only a diff line's sign as added or removed, and the rest of the line as just "line". */
 function wholeDiffLineColored(span: CodeSpan, index: number, spans: CodeSpan[]): CodeSpan {
   const sign = spans[index - 1]?.type?.match(/\b(inserted|deleted)\b/)?.[1];

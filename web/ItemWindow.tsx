@@ -10,6 +10,7 @@ import { HintLayer } from "./Hint.tsx";
 import { t } from "./i18n/index.ts";
 import { followTitleInDesktopApp, showItemWindowTitle } from "./item-window.ts";
 import { PluginItemView } from "./PluginItemView.tsx";
+import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-editor.ts";
 import { ShownFileView } from "./ShownFileView.tsx";
 import { initialStateFor, reducer, selectedOpen, type AppState } from "./state.ts";
 import { isTextSizeCommand, runTextSizeCommand } from "./text-size.ts";
@@ -30,9 +31,9 @@ function shownItem(state: AppState, itemId: string): PluginCanvasItem | null | u
   return item?.kind === "plugin" && !item.dismissed ? item : null;
 }
 
-function ItemView({ item, state }: { item: PluginCanvasItem; state: AppState }) {
+function ItemView({ item, state, opensIn }: { item: PluginCanvasItem; state: AppState; opensIn: string | null }) {
   const view = <PluginItemView item={item} viewPath={state.canvasViews[item.plugin]} assetsOrigin={state.canvasAssetsOrigin} fitsContent={isTabItem(item)} />;
-  return <OpensIn.Provider value={state.editor.opensIn}>{isTabItem(item) ? <div className="checklist">{view}</div> : view}</OpensIn.Provider>;
+  return <OpensIn.Provider value={opensIn}>{isTabItem(item) ? <div className="checklist">{view}</div> : view}</OpensIn.Provider>;
 }
 
 /**
@@ -51,11 +52,14 @@ export function ItemWindow({ route }: { route: ItemWindowRoute }) {
     connection.connect();
     return unsubscribe;
   }, []);
+  useRemoteOpenInEditor(dispatch);
   const item = shownItem(state, route.itemId);
   const shownFile = state.shownFiles[route.conversationId];
   useEffect(() => {
     if (item) showItemWindowTitle(item.title);
   }, [item?.title]);
+
+  const effectiveOpensIn = useEffectiveOpensIn(state.editor.opensIn);
 
   if (status === "unauthorized") return <JoinMachine />;
   return (
@@ -66,7 +70,7 @@ export function ItemWindow({ route }: { route: ItemWindowRoute }) {
         {item === null && <div className="empty-state item-gone">{t.canvas.itemWindow.gone}</div>}
         {item && (
           <div className="item-under-file" hidden={shownFile !== undefined}>
-            <ItemView item={item} state={state} />
+            <ItemView item={item} state={state} opensIn={effectiveOpensIn} />
           </div>
         )}
         {shownFile && <ShownFileView file={shownFile} assetsOrigin={state.canvasAssetsOrigin} onClose={() => dispatch({ type: "close-shown-file", canvasId: route.conversationId })} />}

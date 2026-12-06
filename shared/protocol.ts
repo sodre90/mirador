@@ -1,4 +1,4 @@
-import type { EditorSetting, EditorState } from "./editors.ts";
+import type { EditorSetting, EditorState, MachineEditorSetting } from "./editors.ts";
 import type { Reminder } from "./reminders.ts";
 import type { ClaudeSetup } from "./room-agent-setup.ts";
 import type { HeldChange, HeldChangeAnswer, HeldChangeText, OwnedSetup, SandboxCheck, SandboxEngines, SandboxFolderRefusal, SandboxFolders, SandboxKind, SandboxNetwork, SandboxOwner, SandboxSetting, SandboxSetup, WorkspaceSandboxCheck } from "./sandbox.ts";
@@ -416,7 +416,7 @@ export type ClientMessage =
   /** The user stops the task an open document has under way. */
   | { type: "app.stop-task"; workspaceId: string; app: string; documentId?: string }
   /** What the user did in a plugin item's view, for the plugin's host code; answered with "canvas.item-acted". */
-  | { type: "canvas.item-action"; requestId: string; itemId: string; action: unknown }
+  | { type: "canvas.item-action"; requestId: string; itemId: string; action: unknown; addressedElsewhere?: boolean }
   /** The user runs a plugin's tool from the slash menu, by its command's name, with what follows the name; answered with "canvas.command-ran". */
   | { type: "canvas.run-command"; requestId: string; conversationId: string; command: string; arguments?: string }
   /** A plugin's own window opened: it gets the window's state now, and again whenever the plugin changes it. */
@@ -445,7 +445,7 @@ export type ClientMessage =
   | { type: "changes.commit"; requestId: string; conversationId: string; paths: string[]; message: string }
   | { type: "changes.landable"; requestId: string; conversationId: string }
   | { type: "changes.land"; requestId: string; conversationId: string }
-  | { type: "changes.open-in-editor"; conversationId: string; path: string; line: number }
+  | { type: "changes.open-in-editor"; conversationId: string; path: string; line: number; addressedElsewhere?: boolean }
   /**
    * Opens a file in the program the host's system uses for it, when it is in the workspace or the agent changed it, or
    * when the owner agreed to open it although it is neither. A page on another computer gets a "files.shown" instead:
@@ -541,6 +541,10 @@ export type ClientMessage =
   | { type: "machine.rename"; machineId: string; name: string }
   | { type: "machine.remove"; machineId: string }
   | { type: "machine.set-color"; machineId: string; color: Pastel | null }
+  /** How this computer opens files of this machine in an editor here (over SSH or with a custom command); null clears it. */
+  | { type: "machine.set-editor"; machineId: string; editor: MachineEditorSetting | null }
+  /** Opens a remote machine's file at `line` in this computer's editor; answered with `machine.opened-in-editor`. */
+  | { type: "machine.open-in-editor"; requestId: string; machineId: string; project: string; file: string; line: number }
   /** Keeps a machine one of this computer's machines has joined out of the rail; machine.show-again brings it back. */
   | { type: "machine.hide"; machine: MachineSeen }
   | { type: "machine.show-again"; machine: MachineSeen }
@@ -1084,6 +1088,17 @@ export type ServerMessage =
   | { type: "files.ask-to-open"; conversationId: string; file: string }
   /** A file link followed on another computer than the host's: the page shows the file on the canvas, its bytes asked for with the grant. */
   | { type: "files.shown"; file: ShownFile }
+  /** Open in editor requested from a page on another computer: the viewing computer's Mirador opens it remotely if configured, else the page shows `shownFile` at `line`. */
+  | {
+      type: "files.open-in-editor";
+      conversationId: string;
+      project: string;
+      file: string;
+      line: number;
+      shownFile?: ShownFile;
+      problem?: string;
+      problemAbout?: HostProblem;
+    }
   | { type: "conversation.delete-asks"; conversationId: string; uncommittedFiles: number; branches: string[] }
   /** Deleting the conversations together would delete the uncommitted files of their worktrees, each counted once, so they stay until the page sends `discardsUncommitted`. */
   | { type: "conversations.delete-asks"; conversationIds: string[]; uncommittedFiles: number; branches: string[] }
@@ -1145,6 +1160,8 @@ export type ServerMessage =
    * carried the machine's tunnel: then nothing stays added.
    */
   | { type: "machine.added"; requestId: string; machineId: string | null; roomId: string | null; waiting: boolean; problem: string | null; problemAbout?: HostProblem }
+  /** Whether this computer opened a remote machine's file in a local editor; without `opened` or `problem`, no remote editor is set for that machine. */
+  | { type: "machine.opened-in-editor"; requestId: string; opened: boolean; problem: string | null; problemAbout?: HostProblem }
   | { type: "join-requests.listed"; joinRequests: JoinRequest[] }
   /** problem says why it was not approved, e.g. a wrong number, which denies it. */
   | { type: "join-request.answered"; requestId: string; problem: string | null; problemAbout?: HostProblem }

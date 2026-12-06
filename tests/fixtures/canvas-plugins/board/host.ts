@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { CanvasHost, CanvasPluginContext } from "../../../../shared/canvas-plugins.ts";
 
 /**
@@ -148,7 +149,7 @@ const host: CanvasHost<BoardData> = {
     return to ? { instructions: `- hand_over: hand tasks to ${to} without asking.` } : null;
   },
   async action(item, action, context) {
-    const { kind, key, value, text, afterTurn, inThisRun } = action as Record<string, unknown>;
+    const { kind, key, value, text, afterTurn, inThisRun, path, line } = action as Record<string, unknown>;
     if (kind === "remember") {
       context.storage.set(key as string, value);
       return context.storage.get(key as string) ?? null;
@@ -157,6 +158,10 @@ const host: CanvasHost<BoardData> = {
     if (kind === "hold") {
       if (inThisRun) held.add(item.id);
       return void context.change(item.id, { data: { ...(item.data as Report), holding: true } });
+    }
+    if (kind === "open-in-editor") {
+      context.openInEditor(join(context.workspace.folder, String(path ?? "")), Number(line ?? 1));
+      return { opened: true };
     }
     if (kind !== "press" || item.type !== "card") throw new Error("A card can only be pressed.");
     const card = item.data as Card;

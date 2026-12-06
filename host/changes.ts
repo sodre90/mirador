@@ -402,17 +402,24 @@ export class Changes {
     return { path, source: "files", diffs: [{ ...fileChangeDiff(path, { kind: "missing" }, { kind: "missing" }), change: "modified", ...noEarlierVersion }] };
   }
 
-  /** Opens a file of the project, or one the agent changed anywhere in this conversation, in the editor Settings name. */
-  async openInEditor(conversationId: string, path: string, line: number) {
+  /** Resolves a file of the project, or one the agent changed anywhere in this conversation, to its workspace folder and absolute path. */
+  resolveEditorTarget(conversationId: string, path: string, line: number): { project: string; file: string; line: number } {
     const workspace = this.workspaceOf(conversationId);
     if (!Number.isInteger(line) || line < 1) throw new HostProblemError({ code: "not-a-line-number", line: String(line) });
+    const project = resolve(workspace.path);
     if (isAbsolute(path)) {
       const changedByAgent = this.agentEdits(conversationId, workspace, 0).some((edit) => edit.path === normalize(path));
       if (!changedByAgent) throw new HostProblemError({ code: "agent-did-not-change-file", path });
-      return this.launchEditor(normalize(path), line);
+      return { project, file: normalize(path), line };
     }
     if (!withinWorkspace(workspace, path)) throw new HostProblemError({ code: "not-a-workspace-file", path });
-    this.launchEditor(join(resolve(workspace.path), path), line);
+    return { project, file: join(project, path), line };
+  }
+
+  /** Opens a file of the project, or one the agent changed anywhere in this conversation, in the editor Settings name. */
+  async openInEditor(conversationId: string, path: string, line: number) {
+    const target = this.resolveEditorTarget(conversationId, path, line);
+    this.launchEditor(target.file, target.line);
   }
 
   /**

@@ -100,6 +100,8 @@ export const problems = {
     "group-needs-name": "A group needs a name",
     "that-is-this-machine": "That is this machine.",
     "machine-gone": "That machine is no longer among your machines.",
+    "remote-editor-path-invalid": "That file path or line number is not valid to open in an editor.",
+    "machine-cannot-open-in-editor": "That machine cannot open files in an editor on this computer.",
     "unknown-question": "Unknown question.",
     "question-already-answered": "This question was already answered or withdrawn.",
     "question-takes-one-answer": "This question takes one answer.",
@@ -264,6 +266,7 @@ export const problems = {
   notAnImageName: (value: string) => `"${value}" isn't an image name, such as ghcr.io/you/image:tag.`,
   machineAlreadyAdded: (origin: string) => `${origin} is already among your machines.`,
   unknownMachineColour: (value: string) => `Unknown machine colour ${value}`,
+  invalidSshHost: (value: string) => `"${value}" is not a valid SSH host, such as devbox or user@host.`,
   answerAllQuestions: (count: number) => `Answer all ${count} questions.`,
   tabTerminalLimit: (count: number) => `A tab holds at most ${count} terminals.`,
   roomMessageTooLong: (most: number) => `A room message holds at most ${most} characters.`,
@@ -293,6 +296,8 @@ export const problems = {
   editorLauncherMissing: (editor: string, launcher: string) =>
     `${editor}'s command-line launcher (${launcher}) was not found on the host's PATH. Set it up, or pick another editor in Settings › Conversations.`,
   editorCommandNotFound: (program: string) => `Mirador cannot find ${program}, the editor Settings › Conversations name, on the host's PATH.`,
+  editorCannotOpenRemote: (editor: string) =>
+    `${editor} cannot open files on another machine over SSH. Pick VS Code, Cursor, Zed or IDEA in Settings › Conversations, or set a custom command for this machine.`,
   fileNameUnsafeThroughCmd: (path: string, program: string) =>
     `${program} runs through cmd.exe, which could take part of ${path}'s name for a command, so Mirador does not open it with it. Rename the file, or name an editor's .exe in Settings › Conversations, such as Code.exe for VS Code.`,
   scriptProgramNotFound: (program: string) =>

@@ -44,6 +44,7 @@ import { DeleteTogetherPrompt, WorkspaceDeletePrompt, WorktreeDeletePrompt, Work
 import { shownInAnotherMirador, tellTheRailThePlace } from "./machine-place.ts";
 import { LinkFromMachinePrompt } from "./LinkFromMachinePrompt.tsx";
 import { MachineFrames, MachineRail, reachedAt, showsMachinesHere, useShownMachine } from "./MachineRail.tsx";
+import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-editor.ts";
 import { MachinesDialog, openMachine } from "./Machines.tsx";
 import { PluginsDialog } from "./Plugins.tsx";
 import { NewerVersionBanner } from "./NewerVersion.tsx";
@@ -885,6 +886,8 @@ export function App() {
     connection.connect();
     return unsubscribe;
   }, []);
+  useRemoteOpenInEditor(dispatch);
+  const effectiveOpensIn = useEffectiveOpensIn(state.editor.opensIn);
 
   const sideChatsBesideKept = state.kept.flatMap(({ conversationId }) => sideChatIdBeside(conversationId) ?? []).join(" ");
   useEffect(() => dispatch({ type: "keep-side-chats", conversationIds: sideChatsBesideKept ? sideChatsBesideKept.split(" ") : [] }), [sideChatsBesideKept]);
@@ -1044,7 +1047,7 @@ export function App() {
   const showTerminals = terminalVisible && conversation !== null && workspace !== undefined;
   const canPopOutCanvas = canOpenItemWindows();
   const keptCanvases = (
-    <OpensIn.Provider value={state.editor.opensIn}>
+    <OpensIn.Provider value={effectiveOpensIn}>
       <KnownConversations.Provider value={state.conversations}>
         {showCanvas && sideChatCanvas && <SideChatCanvasSwitch main={open} side={openSideChat!} sideChatInFront={sideChatCanvas.inFront} onPick={sideChatCanvas.pick} />}
         <KeptCanvases
@@ -1339,6 +1342,7 @@ export function App() {
           shownId={shownMachine?.id ?? null}
           visited={machines.visited}
           opening={machines.opening}
+          editorOpensIn={state.editor.opensIn}
           placeOf={machines.placeOf}
           onPlace={machines.rememberPlace}
           onJoinedRoom={joinedRoom}

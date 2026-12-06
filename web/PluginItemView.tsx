@@ -11,6 +11,7 @@ import {
   type PluginItemContext,
 } from "../shared/canvas-document.ts";
 import type { PluginCanvasItem } from "../shared/model.ts";
+import { namesThisComputer } from "../shared/this-computer.ts";
 import { CanvasFrame } from "./Canvas.tsx";
 import { connection } from "./connection.ts";
 import { replyProblemText } from "./host-error.ts";
@@ -28,8 +29,9 @@ import { usePaneFullscreen } from "./Workspace.tsx";
 
 /** Hands the user's action to the item's plugin on the host and waits for its reply. */
 async function replyTo(itemId: string, action: unknown): Promise<unknown> {
+  const addressedElsewhere = !namesThisComputer(location.hostname);
   const acted = await connection.sendAndAwait(
-    (requestId) => ({ type: "canvas.item-action", requestId, itemId, action }),
+    (requestId) => ({ type: "canvas.item-action", requestId, itemId, action, ...(addressedElsewhere && { addressedElsewhere }) }),
     (message, requestId) => (message.type === "canvas.item-acted" && message.requestId === requestId ? message : undefined),
   );
   const problem = replyProblemText(acted);

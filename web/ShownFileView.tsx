@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { pdfBytesMessage, pdfPage } from "../shared/pdf-page.ts";
 import { MAX_SHOWN_TEXT_BYTES, shownFileUrl, type ShownFile } from "../shared/shown-file.ts";
 import { CanvasFrame } from "./Canvas.tsx";
+import { highlightLines } from "./highlight.ts";
 import { hints } from "./hints.ts";
 import { locale, t } from "./i18n/index.ts";
 import { HighlightedText, MarkdownText } from "./Markdown.tsx";
@@ -91,7 +92,52 @@ function ImageView({ bytes, mimeType, name }: { bytes: Blob; mimeType: string; n
 /** What Prism knows the file's language by: its extension, or its whole name where it has none, as Dockerfile. */
 const languageNameOf = (fileName: string) => (fileName.includes(".") ? fileName.split(".").at(-1)! : fileName);
 
-function TextView({ text, name }: { text: string; name: string }) {
+function NumberedTextView({ text, name, line }: { text: string; name: string; line: number }) {
+  const targetRef = useRef<HTMLDivElement>(null);
+  const normalized = text.replace(/\r\n/g, "\n");
+  const content = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
+  const coloured = content.length <= MOST_CHARACTERS_COLOURED;
+  const rawLines = useMemo(() => content.split("\n"), [content]);
+  const highlighted = useMemo(() => (coloured ? highlightLines(content, languageNameOf(name)) : null), [coloured, content, name]);
+  const targetLine = Math.min(Math.max(1, line), rawLines.length);
+  const numberWidth = `${Math.max(3, String(rawLines.length).length)}ch`;
+  useEffect(() => {
+    targetRef.current?.scrollIntoView({ block: "center" });
+  }, [targetLine, content]);
+  return (
+    <div className="shown-file-text shown-file-lines highlighted-code" style={{ "--line-number-width": numberWidth } as CSSProperties} tabIndex={0}>
+      {rawLines.map((raw, index) => {
+        const number = index + 1;
+        const isTarget = number === targetLine;
+        const spans = highlighted?.[index];
+        return (
+          <div key={number} ref={isTarget ? targetRef : undefined} className={`shown-file-line${isTarget ? " target" : ""}`} data-line={number}>
+            <span className="shown-file-line-number" aria-hidden="true">
+              {number}
+            </span>
+            <span className="shown-file-line-code">
+              {spans
+                ? spans.map(({ text: spanText, type }, spanIndex) =>
+                    type ? (
+                      <span key={spanIndex} className={`token ${type}`}>
+                        {spanText}
+                      </span>
+                    ) : (
+                      spanText
+                    ),
+                  )
+                : raw}
+              {"\n"}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function TextView({ text, name, line }: { text: string; name: string; line?: number }) {
+  if (line !== undefined) return <NumberedTextView text={text} name={name} line={line} />;
   const coloured = text.length <= MOST_CHARACTERS_COLOURED;
   return (
     <pre className="shown-file-text highlighted-code" tabIndex={0}>
@@ -137,6 +183,7 @@ function FileContent({ file, assetsOrigin }: { file: ShownFile; assetsOrigin: st
         return (
           <WithText bytes={bytes}>
             {(text) => {
+              if (file.line !== undefined) return <TextView text={text} name={file.name} line={file.line} />;
               if (view.kind === "html") return <CanvasFrame frameId={FRAME_ID} html={text} assetsOrigin={assetsOrigin} className="show" followsTextSize listsErrors={false} />;
               if (view.kind === "markdown")
                 return (
@@ -158,8 +205,8 @@ export function ShownFileView({ file, shown = true, assetsOrigin, onClose }: { f
   return (
     <section className="shown-file" aria-label={file.name} hidden={!shown}>
       <div className="shown-file-bar">
-        <span className="shown-file-name" title={file.path}>
-          {file.name}
+        <span className="shown-file-name" title={file.line !== undefined ? `${file.path}:${file.line}` : file.path}>
+          {file.line !== undefined ? `${file.name}:${file.line}` : file.name}
         </span>
         <span className="shown-file-size">{sizeText(file.size)}</span>
         <span className="spacer" />

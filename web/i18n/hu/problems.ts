@@ -100,6 +100,8 @@ export const problems: Messages["problems"] = {
     "group-needs-name": "A csoportnak kell egy név",
     "that-is-this-machine": "Ez ugyanez a gép.",
     "machine-gone": "Ez a gép már nincs a gépeid között.",
+    "remote-editor-path-invalid": "Ez a fájlútvonal vagy sorszám nem érvényes a szerkesztőben való megnyitáshoz.",
+    "machine-cannot-open-in-editor": "Ez a gép nem nyithat meg fájlokat ezen a számítógépen lévő szerkesztőben.",
     "unknown-question": "Ismeretlen kérdés.",
     "question-already-answered": "Erre a kérdésre már válaszoltak, vagy visszavonták.",
     "question-takes-one-answer": "Erre a kérdésre egy válasz adható.",
@@ -264,6 +266,7 @@ export const problems: Messages["problems"] = {
   notAnImageName: (value) => `Ez nem image-név, mint például ghcr.io/te/image:tag: „${value}”.`,
   machineAlreadyAdded: (origin) => `Ez már a gépeid között van: ${origin}.`,
   unknownMachineColour: (value) => `Ismeretlen gépszín: ${value}`,
+  invalidSshHost: (value) => `Ez nem érvényes SSH-host (például devbox vagy user@host): „${value}”.`,
   answerAllQuestions: (count) => `Válaszolj az összes kérdésre (${count}).`,
   tabTerminalLimit: (count) => `Egy lapon legfeljebb ${count} terminál lehet.`,
   roomMessageTooLong: (most) => `Egy szobaüzenet legfeljebb ${most} karakter lehet.`,
@@ -293,6 +296,8 @@ export const problems: Messages["problems"] = {
   editorLauncherMissing: (editor, launcher) =>
     `A szerkesztő parancssori indítója (${launcher}) nem található a host PATH-ján: ${editor}. Állítsd be, vagy válassz másik szerkesztőt a Beállítások › Beszélgetések alatt.`,
   editorCommandNotFound: (program) => `A Mirador nem találja a host PATH-ján a Beállítások › Beszélgetések alatt megadott szerkesztőt: ${program}`,
+  editorCannotOpenRemote: (editor) =>
+    `Nem tud fájlokat megnyitni másik gépen SSH-n keresztül: ${editor}. Válassz VS Code, Cursor, Zed vagy IDEA szerkesztőt a Beállítások › Beszélgetések alatt, vagy adj meg saját parancsot ehhez a géphez.`,
   fileNameUnsafeThroughCmd: (path, program) =>
     `Ez a program a cmd.exe-n keresztül fut: ${program}. A cmd.exe a fájl nevének egy részét parancsnak vehetné (${path}), ezért a Mirador nem nyitja meg vele. Nevezd át a fájlt, vagy adj meg egy szerkesztő .exe fájlját a Beállítások › Beszélgetések alatt, például a VS Code-hoz a Code.exe-t.`,
   scriptProgramNotFound: (program) =>

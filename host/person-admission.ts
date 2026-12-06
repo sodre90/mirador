@@ -387,6 +387,8 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "machine.rename": OWNER_ONLY,
   "machine.remove": OWNER_ONLY,
   "machine.set-color": OWNER_ONLY,
+  "machine.set-editor": OWNER_ONLY,
+  "machine.open-in-editor": OWNER_ONLY,
   "machine.hide": OWNER_ONLY,
   "machine.show-again": OWNER_ONLY,
   "machine.join": OWNER_ONLY,

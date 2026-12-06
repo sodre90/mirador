@@ -100,6 +100,8 @@ export const problems: Messages["problems"] = {
     "group-needs-name": "Un grupo necesita un nombre",
     "that-is-this-machine": "Esa es esta máquina.",
     "machine-gone": "Esa máquina ya no está entre tus máquinas.",
+    "remote-editor-path-invalid": "Esa ruta de archivo o número de línea no es válido para abrir en un editor.",
+    "machine-cannot-open-in-editor": "Esa máquina no puede abrir archivos en un editor de este equipo.",
     "unknown-question": "Pregunta desconocida.",
     "question-already-answered": "Esta pregunta ya se respondió o se retiró.",
     "question-takes-one-answer": "Esta pregunta admite una sola respuesta.",
@@ -264,6 +266,7 @@ export const problems: Messages["problems"] = {
   notAnImageName: (value) => `“${value}” no es un nombre de imagen, como ghcr.io/tu/imagen:tag.`,
   machineAlreadyAdded: (origin) => `${origin} ya está entre tus máquinas.`,
   unknownMachineColour: (value) => `Color de máquina desconocido: ${value}`,
+  invalidSshHost: (value) => `“${value}” no es un host SSH válido, como devbox o user@host.`,
   answerAllQuestions: (count) => `Responde las ${count} preguntas.`,
   tabTerminalLimit: (count) => `Una pestaña admite como máximo ${count} terminales.`,
   roomMessageTooLong: (most) => `Un mensaje de sala admite como máximo ${most} caracteres.`,
@@ -293,6 +296,8 @@ export const problems: Messages["problems"] = {
   editorLauncherMissing: (editor, launcher) =>
     `No se encontró en el PATH del host el lanzador de línea de comandos de ${editor} (${launcher}). Configúralo, o elige otro editor en Configuración › Conversaciones.`,
   editorCommandNotFound: (program) => `Mirador no encuentra en el PATH del host ${program}, el editor que indica Configuración › Conversaciones.`,
+  editorCannotOpenRemote: (editor) =>
+    `${editor} no puede abrir archivos en otra máquina por SSH. Elige VS Code, Cursor, Zed o IDEA en Configuración › Conversaciones, o configura un comando personalizado para esta máquina.`,
   fileNameUnsafeThroughCmd: (path, program) =>
     `${program} se ejecuta a través de cmd.exe, que podría tomar parte del nombre de ${path} por un comando, así que Mirador no lo abre con él. Cambia el nombre del archivo, o indica el .exe de un editor en Configuración › Conversaciones, como Code.exe para VS Code.`,
   scriptProgramNotFound: (program) =>
