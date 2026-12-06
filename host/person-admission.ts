@@ -487,6 +487,10 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (typeof messageId !== "string" || !messageId || typeof shared !== "boolean") throw unreadable();
     if (!asksAgentsAs(roleOf(person, roomId))) throw new HostProblemError({ code: "room-guests-only-write" });
   },
+  "room.edit-message": ({ roomId, messageId, text }, person) => {
+    if (typeof messageId !== "string" || !messageId || typeof text !== "string") throw unreadable();
+    void roleOf(person, roomId);
+  },
   "room.writing": ({ roomId, threadId, writing }) => {
     if (typeof roomId !== "string" || !isIdOrNone(threadId) || typeof writing !== "boolean") throw unreadable();
   },

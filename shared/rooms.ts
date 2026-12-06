@@ -330,7 +330,21 @@ export interface RoomMessage {
   fromPlugin?: string;
   /** Emoji reactions added by people and agents in the room, omitted when empty. */
   reactions?: RoomReaction[];
+  /** Only on a message its author edited after sending: when it was last edited. */
+  editedAt?: number;
 }
+
+/** Whether `personId` wrote this room message and may edit its text in place (never agents, plugins or system events). */
+export const editableBy = (
+  message: Pick<RoomMessage, "author" | "workspaceEvent" | "agentEvent" | "fromPlugin">,
+  personId: string | null,
+): boolean =>
+  personId !== null &&
+  !writtenByAgent(message.author) &&
+  message.author.personId === personId &&
+  message.workspaceEvent === undefined &&
+  message.agentEvent === undefined &&
+  message.fromPlugin === undefined;
 
 /** A message's text with its GIF caption appended when it carries one, or placeholders for an image-only or GIF-only message. */
 export function roomMessageTextOrGif({ text, gif, imageIds }: Pick<RoomMessage, "text" | "gif" | "imageIds">, forAgents = false): string {
@@ -786,8 +800,9 @@ function framedReactions(reactions: readonly RoomReaction[] | undefined, reactor
 export function framedMessage(message: RoomMessage, authorOf: AuthorOf, reactorNameOf?: ReactorNameOf, threadContextOf?: ThreadContextOf) {
   const { seq, at } = message;
   const thread = framedThreadContext(threadContextOf?.(message));
+  const edited = message.editedAt !== undefined ? " (edited)" : "";
   const reactions = framedReactions(message.reactions, reactorNameOf);
-  return [`#${seq} ${authorLine(authorOf(message))}, ${roomUtcTime(at)}${thread}${reactions}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
+  return [`#${seq} ${authorLine(authorOf(message))}, ${roomUtcTime(at)}${thread}${edited}${reactions}:`, ...quotedLines(roomMessageTextOrGif(message, true))].join("\n");
 }
 
 /**

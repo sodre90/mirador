@@ -293,6 +293,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.images.discard": true,
   "room.react": true,
   "room.share-message": true,
+  "room.edit-message": true,
   "room.clear-agent-session": true,
   "room.writing": true,
   "room.usage.get": true,

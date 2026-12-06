@@ -493,6 +493,7 @@ export const hints: Messages["hints"] = {
   gifApiKey: "Tu clave API del proveedor de GIFs elegido. Se guarda en esta máquina y no se vuelve a mostrar; también puedes definir KLIPY_API_KEY o GIPHY_API_KEY en el entorno del host.",
   emojiPicker: "Insertar un emoji (o escribir :código:)",
   roomReact: "Añadir una reacción",
+  roomEditMessage: "Editar mensaje",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

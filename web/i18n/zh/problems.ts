@@ -166,6 +166,7 @@ export const problems: Messages["problems"] = {
     "spoken-replies-off": "语音回复已关闭。可以在设置 → 语音中打开。",
     "voice-model-profile-gone": "语音模型所用的配置已不存在。可以在设置 → 语音中另选一个。",
     "room-message-empty": "请输入消息或附加一个 GIF。",
+    "room-message-not-yours": "只能编辑你自己的消息。",
     "room-gif-unsupported": "房间 GIF 仅支持 GIF 和 WebP 图像。",
     "room-gif-missing": "这个 GIF 已不在该房间中。",
     "room-emoji-unsupported": "自定义表情仅支持上传 PNG、JPEG、GIF 和 WebP 图片。",

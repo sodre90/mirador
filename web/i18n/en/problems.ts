@@ -167,6 +167,7 @@ export const problems = {
     "spoken-replies-off": "Spoken replies are off. Settings → Voice can turn them on.",
     "voice-model-profile-gone": "The voice model's profile no longer exists. Settings → Voice can pick another.",
     "room-message-empty": "Write a message or attach a GIF.",
+    "room-message-not-yours": "You can only edit your own messages.",
     "room-gif-unsupported": "Only GIF and WebP images can be sent as room GIFs.",
     "room-gif-missing": "That GIF is no longer in this room.",
     "room-emoji-unsupported": "Only PNG, JPEG, GIF and WebP images can be uploaded as custom emojis.",

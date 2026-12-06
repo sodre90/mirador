@@ -495,6 +495,7 @@ export const hints: Messages["hints"] = {
   gifApiKey: "Dein API-Schlüssel für den gewählten GIF-Anbieter. Bleibt auf diesem Rechner und wird nicht wieder angezeigt; du kannst auch KLIPY_API_KEY oder GIPHY_API_KEY in der Host-Umgebung setzen.",
   emojiPicker: "Emoji einfügen (oder :shortcode: tippen)",
   roomReact: "Reaktion hinzufügen",
+  roomEditMessage: "Nachricht bearbeiten",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

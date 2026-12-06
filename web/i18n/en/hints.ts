@@ -458,6 +458,7 @@ export const hints = {
   gifApiKey: "Your API key for the chosen GIF provider. Kept on this machine and never shown again; you can also set KLIPY_API_KEY or GIPHY_API_KEY in the host's environment.",
   emojiPicker: "Insert an emoji (or type :shortcode:)",
   roomReact: "Add a reaction",
+  roomEditMessage: "Edit message",
 };
 
 export const waitingHints: Record<WaitingFor, string> = {

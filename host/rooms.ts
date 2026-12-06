@@ -64,6 +64,7 @@ import {
   BROUGHT_AGENT_ROLE,
   broughtAgentName,
   canvasItemsOfAnswers,
+  editableBy,
   isBroughtAnswerEnd,
   isHumanThread,
   MOST_AGENTS_BROUGHT,
@@ -2232,6 +2233,27 @@ export class RoomService implements RoomRules, TurnListener {
     if (Boolean(message.sharedInRoom) === shared) return;
     const updated = this.store.setRoomMessageShared(messageId, shared);
     if (updated) this.hub.publishToRoom(roomId, { type: "room.message", message: updated, threads: [] });
+  }
+
+  /** Edits the text of one of the caller's own room messages in place, syncing the update to everyone in the room. */
+  editMessage(roomId: string, personId: string, messageId: string, text: string): RoomMessage | undefined {
+    const room = this.existingRoom(roomId);
+    const role = this.memberRole(room, personId);
+    const message = this.store.findRoomMessage(messageId);
+    if (!message || message.roomId !== roomId) return undefined;
+    if (!editableBy(message, personId)) throw new HostProblemError({ code: "room-message-not-yours" });
+    const written = role === null ? text : shownAsWritten(text);
+    if (roomMessageLength(written) > ROOM_MESSAGE_MOST_CHARACTERS) throw new HostProblemError({ code: "room-message-too-long", most: ROOM_MESSAGE_MOST_CHARACTERS });
+    const trimmed = written.trim();
+    if (!trimmed && message.gif === undefined && (!message.imageIds || message.imageIds.length === 0)) throw new HostProblemError({ code: "room-message-empty" });
+    if (trimmed === message.text) return message;
+    if (role !== null && !this.writing.allows(personId)) throw new HostProblemError({ code: "room-writing-too-fast" });
+    const { mentions } = this.mentionsOf(room, written, { personId });
+    const updated = this.store.editRoomMessage(messageId, trimmed, mentions, Date.now());
+    if (!updated) return undefined;
+    this.hub.publishToRoom(roomId, { type: "room.message", message: updated, threads: [] });
+    if (updated.taskHeld === "waiting") this.waitingChanged(roomId);
+    return updated;
   }
 
   /** Toggles a person's emoji reaction on a message in the room. */

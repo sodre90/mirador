@@ -461,6 +461,7 @@ const addedColumns = [
   { table: "rooms", column: "started_from_title", definition: "TEXT" },
   { table: "rooms", column: "started_from_pages", definition: "TEXT" },
   { table: "conversations", column: "fork_of", definition: "TEXT" },
+  { table: "room_messages", column: "edited_at", definition: "INTEGER" },
 ];
 
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
@@ -853,6 +854,7 @@ interface RoomMessageRow {
   agent_event: string | null;
   shared_in_room: number;
   from_plugin: string | null;
+  edited_at: number | null;
 }
 
 interface RoomThreadRow {
@@ -884,6 +886,7 @@ const toRoomMessage = (row: RoomMessageRow): RoomMessage => ({
   ...(row.agent_event !== null && { agentEvent: JSON.parse(row.agent_event) as RoomAgentEvent }),
   ...(row.shared_in_room === 1 && { sharedInRoom: true }),
   ...(row.from_plugin !== null && { fromPlugin: row.from_plugin }),
+  ...(row.edited_at !== null && { editedAt: row.edited_at }),
 });
 
 const mentionsColumn = ({ mentions }: Pick<RoomMessage, "mentions">) => (mentions && mentions.length > 0 ? JSON.stringify(mentions) : null);
@@ -2554,6 +2557,12 @@ export class Store {
   /** Marks a thread message as explicitly shared into (or removed from) the main room timeline. */
   setRoomMessageShared(id: string, shared: boolean): RoomMessage | undefined {
     this.db.query("UPDATE room_messages SET shared_in_room = ? WHERE id = ?").run(shared ? 1 : 0, id);
+    return this.findRoomMessage(id);
+  }
+
+  /** Updates the text, resolved people mentions and edit time of an existing room message, keeping its number and attachments. */
+  editRoomMessage(id: string, text: string, mentions: RoomMention[] | undefined, editedAt: number): RoomMessage | undefined {
+    this.db.query("UPDATE room_messages SET text = ?, mentions = ?, edited_at = ? WHERE id = ?").run(text, mentionsColumn({ mentions }), editedAt, id);
     return this.findRoomMessage(id);
   }
 

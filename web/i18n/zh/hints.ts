@@ -452,6 +452,7 @@ export const hints: Messages["hints"] = {
   gifApiKey: "所选 GIF 服务的 API 密钥。保存在这台机器上且不会再次显示；也可以在 host 环境中设置 KLIPY_API_KEY 或 GIPHY_API_KEY。",
   emojiPicker: "插入表情（或输入 :短代码:）",
   roomReact: "添加回应",
+  roomEditMessage: "编辑消息",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

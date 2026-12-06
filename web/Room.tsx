@@ -19,6 +19,7 @@ import {
   broughtAgentName,
   broughtWorkspaceScope,
   canvasItemsOfAnswers,
+  editableBy,
   eventsAnswering,
   firstReachingTheAgent,
   isHumanThread,
@@ -121,7 +122,7 @@ import { JoinerAtTheDoor, RemovePerson, RoleSelect, WaitingToJoin } from "./Room
 import { RoomVote } from "./RoomVote.tsx";
 import { broughtScopeLabel, BroughtThreadActivity, WorkspaceAccessApproval, WorkspaceAccessLine, WorkspaceActivityLine, WorkspaceActivityPanel, WorkspaceCallApproval, WorkspaceScopePill } from "./RoomWorkspace.tsx";
 import { useSpellCheck } from "./spell-check.ts";
-import { formatDuration } from "./timestamps.ts";
+import { formatDuration, formatFullTime } from "./timestamps.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import type { WorkspacePluginTab } from "./WorkspaceTabView.tsx";
 
@@ -390,16 +391,109 @@ function shareInRoom(roomId: string, messageId: string, shared: boolean) {
   connection.send({ type: "room.share-message", roomId, messageId, shared });
 }
 
+function editMessageIn(roomId: string, messageId: string, text: string) {
+  connection.send({ type: "room.edit-message", roomId, messageId, text });
+}
+
+function RoomMessageEditor({
+  message,
+  onSave,
+  onCancel,
+}: {
+  message: RoomMessage;
+  onSave: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(message.text);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const typingAidAttributes = useTypingAidAttributes();
+  const { enabled: spellCheck } = useSpellCheck();
+  useEffect(() => {
+    const element = input.current;
+    if (!element) return;
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+    element.scrollIntoView({ block: "nearest" });
+  }, []);
+  const length = roomMessageLength(draft);
+  const tooLong = length > ROOM_MESSAGE_MOST_CHARACTERS;
+  const hasAttachment = message.gif !== undefined || Boolean(message.imageIds && message.imageIds.length > 0);
+  const canSave = (Boolean(draft.trim()) || hasAttachment) && !tooLong;
+  const save = () => {
+    if (!canSave) return;
+    if (draft.trim() === message.text) {
+      onCancel();
+      return;
+    }
+    onSave(draft);
+  };
+  const onContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCancel();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey && enterSends(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      save();
+    }
+  };
+  return (
+    <div className="room-message-editor" onKeyDown={onContainerKeyDown}>
+      <textarea
+        ref={input}
+        className="room-edit-input"
+        rows={Math.min(12, Math.max(2, draft.split("\n").length))}
+        aria-label={words.editMessage}
+        spellCheck={spellCheck}
+        {...typingAidAttributes}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      {tooLong && (
+        <div className="notice-line room-message-too-long" role="alert">
+          {words.messageTooLong(formatNumber(length), formatNumber(ROOM_MESSAGE_MOST_CHARACTERS))}
+        </div>
+      )}
+      <div className="room-edit-actions">
+        <span className="room-edit-hint">{words.editMessageHint}</span>
+        <div className="room-edit-buttons">
+          <button type="button" onClick={onCancel}>
+            {words.cancel}
+          </button>
+          <button type="button" className="primary" disabled={!canSave} onClick={save}>
+            {words.save}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function RoomEntry({
   message,
   answered,
   quoted,
   agentsById,
   highlighted = false,
+  editing = false,
   onInsertReference: insertReference,
   onJumpToMessage,
   onReplyInThread: replyInThread,
   onToggleShare: toggleShare,
+  onStartEdit: startEdit,
+  onSaveEdit,
+  onCancelEdit,
   sharedFromThreadSeq,
   onOpenSharedThread,
   children,
@@ -410,10 +504,14 @@ function RoomEntry({
   quoted?: RoomMessage;
   agentsById: Map<string, RoomAgentShown>;
   highlighted?: boolean;
+  editing?: boolean;
   onInsertReference?: (token: string) => void;
   onJumpToMessage?: (message: RoomMessage) => void;
   onReplyInThread?: () => void;
   onToggleShare?: () => void;
+  onStartEdit?: () => void;
+  onSaveEdit?: (text: string) => void;
+  onCancelEdit?: () => void;
   sharedFromThreadSeq?: number;
   onOpenSharedThread?: () => void;
   children?: ReactNode;
@@ -427,10 +525,12 @@ function RoomEntry({
   const onInsertReference = readsOnly ? undefined : insertReference;
   const onReplyInThread = readsOnly ? undefined : replyInThread;
   const onToggleShare = readsOnly ? undefined : toggleShare;
+  const onStartEdit = readsOnly ? undefined : startEdit;
+  const isEditing = !readsOnly && editing && onSaveEdit !== undefined && onCancelEdit !== undefined;
   const { open: reacting, pickerRef: reactPicker, close: closeReacting, toggleFrom: toggleReactingFrom, toggleReaction } = useRoomReactionPicker(message.roomId, message.id);
   const mentionsRead = useMentionsRead(message, agentsById, you);
   return (
-    <div className={entryClasses(message, answered, agentsById, you, highlighted)} data-room-message={message.id} data-room-seq={message.seq}>
+    <div className={`${entryClasses(message, answered, agentsById, you, highlighted)}${isEditing ? " is-editing" : ""}`} data-room-message={message.id} data-room-seq={message.seq}>
       <div className="gutter">
         <AuthorMark author={message.author} agentsById={agentsById} />
       </div>
@@ -445,6 +545,11 @@ function RoomEntry({
           {broughtAuthor && <WorkspaceScopePill scope={broughtWorkspaceScope(broughtAuthor)} label={broughtScopeLabel(broughtAuthor)} />}
           {message.authorRole && <span className="room-role-label">{words.roles[message.authorRole]}</span>}
           <Timestamp at={message.at} />
+          {message.editedAt !== undefined && (
+            <span className="room-message-edited" data-hint={words.editedAt(formatFullTime(message.editedAt))}>
+              {words.edited}
+            </span>
+          )}
           {onInsertReference ? (
             <button
               type="button"
@@ -470,6 +575,17 @@ function RoomEntry({
               onClick={(event) => toggleReactingFrom(event.currentTarget)}
             >
               <LineIcon shape="smilePlus" />
+            </button>
+          )}
+          {onStartEdit && (
+            <button
+              type="button"
+              className={`icon room-edit-button${isEditing ? " active" : ""}`}
+              aria-label={words.editMessage}
+              data-hint={hints.roomEditMessage}
+              onClick={onStartEdit}
+            >
+              <LineIcon shape="pencil" />
             </button>
           )}
           {onToggleShare && (
@@ -529,10 +645,14 @@ function RoomEntry({
               <span className="room-quote-text">{roomMessageTextOrGif(quoted)}</span>
             </blockquote>
           ))}
-        {message.text && (
-          <MentionsOfMessage.Provider value={mentionsRead}>
-            <div className={`message ${byAgent ? "agent" : "user"}`}>{byAgent ? <MarkdownText text={message.text} /> : <SlackMessageText text={message.text} />}</div>
-          </MentionsOfMessage.Provider>
+        {isEditing ? (
+          <RoomMessageEditor key={message.id} message={message} onSave={onSaveEdit} onCancel={onCancelEdit} />
+        ) : (
+          message.text && (
+            <MentionsOfMessage.Provider value={mentionsRead}>
+              <div className={`message ${byAgent ? "agent" : "user"}`}>{byAgent ? <MarkdownText text={message.text} /> : <SlackMessageText text={message.text} />}</div>
+            </MentionsOfMessage.Provider>
+          )
         )}
         {message.imageIds && message.imageIds.length > 0 && (
           <MessageImages imageIds={message.imageIds} srcOf={(imageId) => roomImageAddress(message.roomId, imageId)} />
@@ -563,7 +683,7 @@ function RoomEntry({
           />
         )}
         {children}
-        {onReplyInThread && (
+        {onReplyInThread && !isEditing && (
           <button type="button" className="link room-reply-in-thread" onClick={onReplyInThread}>
             {words.replyInThread}
           </button>
@@ -1113,6 +1233,8 @@ interface RoomComposerHandle {
   tag: (agent: RoomAgentShown) => void;
   /** Inserts a message or thread reference (such as `#118` or `thread #118`) where the caret is and focuses the box. */
   insertReference: (token: string) => void;
+  /** Returns focus to the message box. */
+  focus: () => void;
 }
 
 /** In the composer's place for one who only reads the room. */
@@ -1140,6 +1262,7 @@ function RoomComposer({
   people,
   referenceCandidates = [],
   onSend,
+  onEditLast,
   onOpenGifSettings,
   tellWriting,
   ref,
@@ -1154,6 +1277,8 @@ function RoomComposer({
   people: TaggablePerson[];
   referenceCandidates?: readonly RoomReferenceSuggestion[];
   onSend: (text: string, tags: string[], gif?: RoomGif, imageIds?: string[]) => void;
+  /** Called when ArrowUp is pressed in an empty composer; returns true if an editable message was opened. */
+  onEditLast?: () => boolean;
   onOpenGifSettings?: () => void;
   tellWriting: (writing: boolean) => void;
   ref?: Ref<RoomComposerHandle>;
@@ -1199,6 +1324,7 @@ function RoomComposer({
       const at = textarea.current?.selectionStart ?? caret;
       write(withReferenceAtCaret(text, at, token), null);
     },
+    focus: () => textarea.current?.focus(),
   }));
   const tagMenu = useTagMenu({ agents, people, text, caret, take });
   const referenceMenu = useRoomReferenceMenu({
@@ -1325,6 +1451,27 @@ function RoomComposer({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (tagMenu.onKeyDown(event) || referenceMenu.onKeyDown(event) || emojiMenu.onKeyDown(event) || movedCaretToLineEdge(event.nativeEvent)) return;
+    if (
+      onEditLast &&
+      event.key === "ArrowUp" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.nativeEvent.isComposing &&
+      pickerState === null &&
+      !emojiPickerOpen &&
+      text === "" &&
+      pendingGif === null &&
+      roomImages.referenced.length === 0 &&
+      !uploadingGif &&
+      !roomImages.uploading
+    ) {
+      if (onEditLast()) {
+        event.preventDefault();
+        return;
+      }
+    }
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !enterSends(event)) return;
     event.preventDefault();
     send();
@@ -1830,6 +1977,18 @@ function ThreadColumn({
   const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
   const readsOnly = useContext(RoomReadsOnly);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  useEffect(() => setEditingMessageId(null), [thread.id]);
+  const editLastInThread = () => {
+    const last = shownHere.findLast((message) => editableBy(message, you));
+    if (!last) return false;
+    setEditingMessageId(last.id);
+    return true;
+  };
+  const finishThreadEdit = () => {
+    setEditingMessageId(null);
+    requestAnimationFrame(() => threadComposer.current?.focus());
+  };
   const insertInThreadOrRoom = (token: string) => {
     if (followsUp && threadComposer.current) threadComposer.current.insertReference(token);
     else onInsertRoomReference(token);
@@ -2090,9 +2249,16 @@ function ThreadColumn({
                 answered={message.answers === undefined ? undefined : messagesById.get(message.answers)}
                 agentsById={agentsById}
                 highlighted={highlightedMessageId === message.id}
+                editing={editingMessageId === message.id}
                 onInsertReference={insertInThreadOrRoom}
                 onJumpToMessage={onJumpToMessage}
                 onToggleShare={followsUp && message.id !== thread.messageId && !standsForNoTurn(message) ? () => shareInRoom(thread.roomId, message.id, !message.sharedInRoom) : undefined}
+                onStartEdit={editableBy(message, you) ? () => setEditingMessageId(message.id) : undefined}
+                onSaveEdit={(next) => {
+                  editMessageIn(thread.roomId, message.id, next);
+                  finishThreadEdit();
+                }}
+                onCancelEdit={finishThreadEdit}
               />
               {renderAskedAgents(message, index, askedAgents)}
             </div>
@@ -2129,6 +2295,7 @@ function ThreadColumn({
               writeIn(thread.roomId, text, tags, thread.id, gif, undefined, imageIds);
               jumpToLatest();
             }}
+            onEditLast={editLastInThread}
             onOpenGifSettings={onOpenGifSettings}
             tellWriting={tellWritingIn(thread.roomId, thread.id)}
           />
@@ -2245,6 +2412,18 @@ function HumanThreadColumn({
   const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
   const threadComposer = useRef<RoomComposerHandle>(null);
   const readsOnly = useContext(RoomReadsOnly);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  useEffect(() => setEditingMessageId(null), [thread?.id, root?.id]);
+  const editLastInThread = () => {
+    const last = shownHere.findLast((message) => editableBy(message, you));
+    if (!last) return false;
+    setEditingMessageId(last.id);
+    return true;
+  };
+  const finishThreadEdit = () => {
+    setEditingMessageId(null);
+    requestAnimationFrame(() => threadComposer.current?.focus());
+  };
   const humanThreadDraftKey = thread ? threadDraftKey(roomId, thread.id) : `${roomDraftKey(roomId)}-reply-${root?.id}`;
   const insertInThreadOrRoom = (token: string) => {
     if (threadComposer.current) threadComposer.current.insertReference(token);
@@ -2434,9 +2613,16 @@ function HumanThreadColumn({
                 answered={message.answers === undefined ? undefined : messagesById.get(message.answers)}
                 agentsById={agentsById}
                 highlighted={highlightedMessageId === message.id}
+                editing={editingMessageId === message.id}
                 onInsertReference={insertInThreadOrRoom}
                 onJumpToMessage={onJumpToMessage}
                 onToggleShare={tagsAgents && thread && message.id !== thread.messageId && !standsForNoTurn(message) ? () => shareInRoom(roomId, message.id, !message.sharedInRoom) : undefined}
+                onStartEdit={editableBy(message, you) ? () => setEditingMessageId(message.id) : undefined}
+                onSaveEdit={(next) => {
+                  editMessageIn(roomId, message.id, next);
+                  finishThreadEdit();
+                }}
+                onCancelEdit={finishThreadEdit}
               />
               {renderTaggedAgents(message, index, taggedInThread)}
             </div>
@@ -2476,6 +2662,7 @@ function HumanThreadColumn({
               writeIn(roomId, text, tags, thread?.id ?? null, gif, thread ? undefined : root?.id, imageIds);
               jumpToLatest();
             }}
+            onEditLast={editLastInThread}
             onOpenGifSettings={onOpenGifSettings}
             tellWriting={thread ? tellWritingIn(roomId, thread.id) : () => {}}
           />
@@ -3217,6 +3404,8 @@ export function RoomView({
   const tagsAgents = !isGuestIn(room, you);
   const agentsToTag = tagsAgents ? agents.filter(isTaggable) : [];
   const composer = useRef<RoomComposerHandle>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  useEffect(() => setEditingMessageId(null), [room.id]);
   const peopleToTag = taggablePeople(room, ownerId, people, you);
   const waitingForYou = approvals.filter(({ approvers }) => you !== null && approvers.includes(you));
   const tasksWaitingForYou = tasks.filter(({ approvers }) => you !== null && approvers.includes(you));
@@ -3259,6 +3448,16 @@ export function RoomView({
   const messageWriters = useMemo(() => ({ people, ownerId, ownerPicture, you }), [people, ownerId, ownerPicture, you]);
   const messagesById = new Map(timeline?.messages.map((message) => [message.id, message]));
   const shown = timeline?.messages.filter(shownInRoom) ?? [];
+  const editLastInRoom = () => {
+    const last = shown.findLast((message) => editableBy(message, you));
+    if (!last) return false;
+    setEditingMessageId(last.id);
+    return true;
+  };
+  const finishRoomEdit = () => {
+    setEditingMessageId(null);
+    requestAnimationFrame(() => composer.current?.focus());
+  };
   const canvasOfAnswers = useMemo(
     () =>
       timeline
@@ -3609,9 +3808,16 @@ export function RoomView({
               quoted={quoted}
               agentsById={agentsById}
               highlighted={highlightedMessageId === message.id}
+              editing={editingMessageId === message.id}
               onInsertReference={insertRoomReference}
               onJumpToMessage={jumpToMessage}
               onReplyInThread={message.threadId === null && !humanThread ? () => startThreadOn(message.id) : undefined}
+              onStartEdit={editableBy(message, you) ? () => setEditingMessageId(message.id) : undefined}
+              onSaveEdit={(next) => {
+                editMessageIn(room.id, message.id, next);
+                finishRoomEdit();
+              }}
+              onCancelEdit={finishRoomEdit}
               sharedFromThreadSeq={sharedFromThreadSeq}
               onOpenSharedThread={message.threadId !== null && message.sharedInRoom ? () => openThread(message.threadId!) : undefined}
             >
@@ -3736,6 +3942,7 @@ export function RoomView({
             writeIn(room.id, text, tags, null, gif, undefined, imageIds);
             jumpToLatest();
           }}
+          onEditLast={editLastInRoom}
           onOpenGifSettings={onOpenGifSettings}
           tellWriting={tellWritingIn(room.id, null)}
         />

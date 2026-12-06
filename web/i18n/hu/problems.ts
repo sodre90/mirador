@@ -167,6 +167,7 @@ export const problems: Messages["problems"] = {
     "spoken-replies-off": "A felolvasott válaszok ki vannak kapcsolva. A Beállítások → Hang részben kapcsolhatod be őket.",
     "voice-model-profile-gone": "A hangmodell profilja már nem létezik. A Beállítások → Hang részben választhatsz másikat.",
     "room-message-empty": "Írj üzenetet vagy csatolj egy GIF-et.",
+    "room-message-not-yours": "Csak a saját üzeneteidet szerkesztheted.",
     "room-gif-unsupported": "Csak GIF és WebP kép küldhető szoba-GIF-ként.",
     "room-gif-missing": "Ez a GIF már nincs ebben a szobában.",
     "room-emoji-unsupported": "Egyéni emojiként csak PNG, JPEG, GIF és WebP kép tölthető fel.",

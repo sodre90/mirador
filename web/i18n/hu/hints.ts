@@ -482,6 +482,7 @@ export const hints: Messages["hints"] = {
   gifApiKey: "Az API-kulcsod a választott GIF-szolgáltatóhoz. Ezen a gépen marad, és többé nem látszik; a host környezetében a KLIPY_API_KEY vagy GIPHY_API_KEY változóval is megadható.",
   emojiPicker: "Emoji beszúrása (vagy írd be: :kod:)",
   roomReact: "Reakció hozzáadása",
+  roomEditMessage: "Üzenet szerkesztése",
 };
 
 export const waitingHints: Messages["waitingHints"] = {

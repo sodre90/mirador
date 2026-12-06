@@ -16164,7 +16164,8 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
   display: inline-block;
 }
 
-.room-react-button {
+.room-react-button,
+.room-edit-button {
   opacity: 0;
   transition: opacity 0.12s ease;
   display: inline-flex;
@@ -16177,6 +16178,7 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
 }
 
 .room-react-button .line-icon,
+.room-edit-button .line-icon,
 .room-reaction-add .line-icon {
   width: calc(14px * var(--font-scale));
   height: calc(14px * var(--font-scale));
@@ -16185,19 +16187,82 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
 
 .room-entry:hover .room-react-button,
 .room-entry:focus-within .room-react-button,
-.room-react-button.active {
+.room-react-button.active,
+.room-entry:hover .room-edit-button,
+.room-entry:focus-within .room-edit-button,
+.room-edit-button.active {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .room-react-button {
+  .room-react-button,
+  .room-edit-button {
     opacity: 1;
   }
 }
 
 .room-react-button:hover,
-.room-react-button.active {
+.room-react-button.active,
+.room-edit-button:hover,
+.room-edit-button.active {
   color: var(--accent);
+}
+
+.room-message-edited {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.room-entry.is-editing {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-radius: 8px;
+}
+
+.room-message-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.room-edit-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.45;
+}
+
+.room-edit-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.room-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.room-edit-hint {
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--muted);
+}
+
+.room-edit-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .room-reactions {
