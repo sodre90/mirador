@@ -228,6 +228,16 @@ function pointAt(written: WrittenBox, offset: number): { key: NodeKey; offset: n
   return nearestLine ? { key: nearestLine.key, offset: nearestLine.child, type: "element" } : { key: $getRoot().getKey(), offset: 0, type: "element" };
 }
 
+/** The markdown offset of the box's start, where the caret stands there: after any opening markers. */
+export function $startOffset(written: WrittenBox): number {
+  return offsetOf(written, pointAt(written, 0));
+}
+
+/** The markdown offset of the box's end, where the caret stands there: before any closing markers. */
+export function $endOffset(written: WrittenBox): number {
+  return offsetOf(written, pointAt(written, written.markdown.length));
+}
+
 /** The markdown offset of a point in the box. */
 export function offsetOf(written: WrittenBox, point: { key: NodeKey; offset: number; type: "text" | "element" }): number {
   if (point.type === "text") {
@@ -236,9 +246,11 @@ export function offsetOf(written: WrittenBox, point: { key: NodeKey; offset: num
   }
   const node = $getNodeByKey(point.key);
   if (point.type === "element" && $isElementNode(node)) {
-    const before = node.getChildAtIndex(point.offset - 1);
+    // A link's text stands in the link node, a level down from the line.
+    const beside = (child: LexicalNode | null, end: "first" | "last") => ($isLinkNode(child) ? (end === "first" ? child.getFirstChild() : child.getLastChild()) : child);
+    const before = beside(node.getChildAtIndex(point.offset - 1), "last");
     if ($isTextNode(before)) return offsetOf(written, { key: before.getKey(), offset: before.getTextContentSize(), type: "text" });
-    const after = node.getChildAtIndex(point.offset);
+    const after = beside(node.getChildAtIndex(point.offset), "first");
     if ($isTextNode(after)) return offsetOf(written, { key: after.getKey(), offset: 0, type: "text" });
     const line = written.lines.filter(({ key, child }) => key === point.key && child <= point.offset).at(-1);
     if (line) return line.at;
