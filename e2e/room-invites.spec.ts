@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomMenu, openRoomSettings, openSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomMenu, openRoomSettings, openSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn, untilFramePainted, untilPagePainted } from "./helpers.ts";
 import { machineAddress, roomInviteLink } from "../shared/machines.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -187,6 +187,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
   });
 
   await test.step("the room's people hold the person's own profile on the owner's machine, with no list of rooms there to hold it", async () => {
+    await untilFramePainted(visitor, visitor.locator('iframe[title="Ann\'s machine"]'));
     await frame.locator(".room-header .room-here-count").click();
     await frame.getByRole("dialog", { name: "People in the room" }).getByRole("button", { name: "Your profile" }).click();
     const profile = frame.getByRole("dialog", { name: "Your profile" });
@@ -232,15 +233,19 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     const link = frame.getByRole("link", { name: "the notes" });
     const prompt = visitor.getByRole("alertdialog", { name: "Open a link from Ann's machine?" });
     const openButton = prompt.getByRole("button", { name: "Open", exact: true });
+    await expect(link).toBeVisible();
+    await untilFramePainted(visitor, visitor.locator('iframe[title="Ann\'s machine"]'));
     await link.click();
     await expect(prompt.locator(".link-host")).toHaveText("example.com");
     await expect(prompt.locator(".link-address")).toHaveText(address);
     await expect(prompt.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await untilPagePainted(visitor);
     await prompt.getByRole("button", { name: "Cancel" }).click();
     await expect(prompt).toHaveCount(0);
 
     await link.click();
     await expect(openButton).toBeEnabled();
+    await untilPagePainted(visitor);
     const tabsBefore = visitor.context().pages().length;
     await openButton.dispatchEvent("click", { detail: 1 });
     await visitor.waitForTimeout(500);
@@ -269,6 +274,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     }
     await frame.getByRole("link", { name: "the notes again" }).click();
     await expect(prompt.locator(".link-address")).toHaveText("https://example.com/garden-notes");
+    await untilPagePainted(visitor);
     await prompt.getByRole("button", { name: "Cancel" }).click();
     await expect(prompt).toHaveCount(0);
   });
