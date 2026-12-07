@@ -4,13 +4,14 @@ import { MAX_REMINDER_NOTE_LENGTH, parseReminderTime, reminderPresets, type Remi
 import { shownTitle } from "./shown-title.ts";
 import { t } from "./i18n/index.ts";
 import { Modal } from "./Palette.tsx";
+import { ReminderCalendar } from "./ReminderCalendar.tsx";
 import { lastReminderMode, reminderTimeText, removeReminder, setReminder } from "./reminders.ts";
 import type { AppAction } from "./state.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 
 const MODES: ReminderMode[] = ["away", "keep"];
 
-/** `<input type="datetime-local">` speaks local time without a zone. */
+/** `YYYY-MM-DDTHH:MM`, local time without a zone, as `datetime-local` speaks it. */
 const localInputValue = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 /**
@@ -45,7 +46,8 @@ export function ReminderPicker({
   const parsed = text.trim() ? parseReminderTime(text, now, morning) : null;
   const noteFromText = parsed?.rest ?? "";
   const pickedDate = pickingDate && dateTime ? new Date(dateTime) : null;
-  const chosenAt = parsed?.at ?? (pickedDate && pickedDate > now ? pickedDate : null) ?? (!text.trim() && !pickingDate ? presets[highlighted]?.at : undefined);
+  const pickedTimePassed = pickedDate !== null && pickedDate <= now;
+  const chosenAt = pickingDate ? (pickedTimePassed ? undefined : (pickedDate ?? undefined)) : (parsed?.at ?? (!text.trim() ? presets[highlighted]?.at : undefined));
 
   const commit = (at: Date | undefined) => {
     if (!at) return;
@@ -59,7 +61,7 @@ export function ReminderPicker({
     if (step && !text.trim() && !pickingDate) {
       event.preventDefault();
       setHighlighted((index) => Math.min(Math.max(index + step, 0), presets.length - 1));
-    } else if (event.key === "Enter" && !event.shiftKey) {
+    } else if (event.key === "Enter" && !event.shiftKey && !(event.target as Element).closest("button")) {
       event.preventDefault();
       commit(chosenAt);
     } else if (event.key === "Escape") {
@@ -68,10 +70,26 @@ export function ReminderPicker({
     }
   };
 
-  const preview = text.trim() ? (parsed ? `→ ${reminderTimeText(parsed.at.getTime(), now)}` : words.notATime) : words.typeATime;
+  /** The calendar takes over from what was typed: its time to start on, and the words after it as the note. */
+  const openCalendar = () => {
+    if (parsed) setDateTime(localInputValue(parsed.at));
+    if (noteFromText && !note.trim()) setNote(noteFromText);
+    setText("");
+    setPickingDate(true);
+  };
+
+  const preview = pickedDate
+    ? pickedTimePassed
+      ? words.timePassed
+      : `→ ${reminderTimeText(pickedDate.getTime(), now)}`
+    : text.trim()
+      ? parsed
+        ? `→ ${reminderTimeText(parsed.at.getTime(), now)}`
+        : words.notATime
+      : words.typeATime;
 
   return (
-    <Modal label={words.pickerLabel} className="reminder-picker" onClose={onClose}>
+    <Modal label={words.pickerLabel} className="reminder-picker" onClose={onClose} closesOnEscape>
       <div onKeyDown={onKeyDown}>
         <h2>{words.pickerTitle(shownTitle(conversation))}</h2>
         <input
@@ -81,9 +99,12 @@ export function ReminderPicker({
           aria-label={words.when}
           placeholder={words.whenPlaceholder}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            if (event.target.value.trim()) setPickingDate(false);
+          }}
         />
-        <p className={`reminder-preview ${text.trim() && !parsed ? "invalid" : ""}`} aria-live="polite">
+        <p className={`reminder-preview ${(text.trim() && !parsed) || pickedTimePassed ? "invalid" : ""}`} aria-live="polite">
           {preview}
         </p>
         <ul role="listbox" aria-label={words.quickTimes} className={text.trim() || pickingDate ? "dimmed" : ""}>
@@ -100,14 +121,21 @@ export function ReminderPicker({
               <span className="entry-detail">{reminderTimeText(preset.at.getTime(), now)}</span>
             </li>
           ))}
-          <li role="option" aria-selected={pickingDate} className={pickingDate ? "highlighted" : ""} onClick={() => setPickingDate(true)}>
+          <li role="option" aria-selected={pickingDate} className={pickingDate ? "highlighted" : ""} onClick={openCalendar}>
             <span>{words.pickDateTime}</span>
           </li>
         </ul>
         {pickingDate && (
-          <div className="reminder-date">
-            <input type="datetime-local" aria-label={words.dateTime} value={dateTime} min={localInputValue(now)} onChange={(event) => setDateTime(event.target.value)} />
-          </div>
+          <ReminderCalendar
+            value={dateTime}
+            now={now}
+            onChange={setDateTime}
+            onEnter={(value) => {
+              setDateTime(value);
+              const at = new Date(value);
+              if (at > now) commit(at);
+            }}
+          />
         )}
         <div className="reminder-modes" role="radiogroup" aria-label={words.mode}>
           {MODES.map((each) => (
