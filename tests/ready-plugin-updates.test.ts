@@ -11,6 +11,7 @@ import { loadPlugins } from "../host/apps/plugins.ts";
 import {
   appliesAtThisStart,
   applyReadyUpdatesAtStart,
+  buildRetryWaitMs,
   heldBackBecause,
   mayUpdateByItself,
   miradorIdentity,
@@ -343,18 +344,69 @@ describe("ready plugin updates", () => {
     expect(afterRestart.marked(found), "what held it back is remembered across starts").toMatchObject([{ heldBack: "build-changed" }]);
   });
 
-  test("a release whose build fails waits for the user, and its build is tried again at the next look", async () => {
-    const { repo, pluginsFolder, plugins, ready } = await installedCounter("build-fails");
-    const online = join(root, "build-fails", "online");
-    release(repo, "1.0.1", {}, { "build.ts": `if (!(await Bun.file(${JSON.stringify(online)}).exists())) process.exit(1);\nawait Bun.write("view.js", Bun.file("src/view.js"));\n` });
-    const found = await plugins.updatesFound(null);
+  /** A counter plugin whose 1.0.1 builds only once `comeOnline` ran, and says in `builds` each time its build ran. */
+  async function counterBuildingOnlyOnline(name: string) {
+    const installed = await installedCounter(name);
+    const online = join(root, name, "online");
+    const buildLog = join(root, name, "builds");
+    const build = `(await import("node:fs")).appendFileSync(${JSON.stringify(buildLog)}, "built\\n");\nif (!(await Bun.file(${JSON.stringify(online)}).exists())) process.exit(1);\nawait Bun.write("view.js", Bun.file("src/view.js"));\n`;
+    release(installed.repo, "1.0.1", {}, { "build.ts": build });
+    let now = 1_000_000;
+    const ready = new ReadyPluginUpdates(installed.pluginsFolder, installed.plugins, installed.store, () => [], () => {}, () => now);
+    return {
+      ...installed,
+      ready,
+      found: await installed.plugins.updatesFound(null),
+      comeOnline: () => writeFileSync(online, ""),
+      builds: () => (existsSync(buildLog) ? readFileSync(buildLog, "utf8").trim().split("\n").length : 0),
+      timePasses: (ms: number) => (now += ms),
+    };
+  }
+
+  test("a release whose build fails waits for the user, and its build is tried again once an hour has passed, not at every look", async () => {
+    const { pluginsFolder, ready, found, comeOnline, builds, timePasses } = await counterBuildingOnlyOnline("build-fails");
     await ready.prepare(found);
     expect(ready.marked(found)).toMatchObject([{ ready: false, heldBack: "build-failed" }]);
     expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "plugin"))).toBe(false);
 
-    writeFileSync(online, "");
+    comeOnline();
     await ready.prepare(found);
+    await ready.prepare(found);
+    expect(builds(), "the looks an install, a removal or an undo start don't build again").toBe(1);
+    expect(ready.marked(found)).toMatchObject([{ ready: false, heldBack: "build-failed" }]);
+
+    timePasses(buildRetryWaitMs(1));
+    await ready.prepare(found);
+    expect(builds()).toBe(2);
     expect(ready.marked(found), "a build that failed for a passing reason, offline for one, goes in once it builds").toMatchObject([{ ready: true, heldBack: null }]);
+  });
+
+  test("a build that keeps failing waits twice as long before each new try, up to a day", async () => {
+    const { ready, found, builds, timePasses } = await counterBuildingOnlyOnline("build-keeps-failing");
+    await ready.prepare(found);
+    timePasses(buildRetryWaitMs(1));
+    await ready.prepare(found);
+    expect(builds()).toBe(2);
+
+    timePasses(buildRetryWaitMs(1));
+    await ready.prepare(found);
+    expect(builds(), "the second failure waits longer than the first").toBe(2);
+    timePasses(buildRetryWaitMs(1));
+    await ready.prepare(found);
+    expect(builds()).toBe(3);
+
+    expect([1, 2, 3, 20].map(buildRetryWaitMs)).toEqual([3_600_000, 7_200_000, 14_400_000, 86_400_000]);
+  });
+
+  test("a build an earlier host saw fail is tried again at the next host's first look", async () => {
+    const { pluginsFolder, store, ready, found, comeOnline } = await counterBuildingOnlyOnline("build-failed-before-restart");
+    await ready.prepare(found);
+    comeOnline();
+
+    const { ready: afterRestart } = await restarted(pluginsFolder, store);
+    expect(afterRestart.marked(found)).toMatchObject([{ ready: false, heldBack: "build-failed" }]);
+    await afterRestart.prepare(found);
+    expect(afterRestart.marked(found)).toMatchObject([{ ready: true, heldBack: null }]);
   });
 
   test("a plugin that follows a branch waits for the user; a third-party plugin not turned on, and every plugin while asking, aren't prepared", async () => {

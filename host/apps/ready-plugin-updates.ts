@@ -34,6 +34,18 @@ export interface ReadyNote {
   heldBack: PluginUpdateHeldBack | null;
 }
 
+const FIRST_BUILD_RETRY_AFTER_MS = 60 * 60_000;
+const BUILD_RETRIES_AT_LEAST_EVERY_MS = 24 * 60 * 60_000;
+
+/** How long a build that failed `failures` times in a row waits for its next try: twice as long after each failure. */
+export const buildRetryWaitMs = (failures: number) => Math.min(FIRST_BUILD_RETRY_AFTER_MS * 2 ** (failures - 1), BUILD_RETRIES_AT_LEAST_EVERY_MS);
+
+interface FailedBuild {
+  release: string;
+  failures: number;
+  retryAt: number;
+}
+
 const NOTE_FILE = "update.json";
 const CLONE_FOLDER = "plugin";
 
@@ -241,6 +253,8 @@ export class ReadyPluginUpdates {
   private readonly statuses = new Map<string, Status>();
   /** Counts the times each plugin's ready update was discarded, so a preparation under way meanwhile drops what it made. */
   private readonly discarded = new Map<string, number>();
+  /** The builds that failed since this host started; one an earlier host noted is tried again at the first look. */
+  private readonly failedBuilds = new Map<string, FailedBuild>();
   private preparing: Promise<void> = Promise.resolve();
   private applied: AppliedPluginUpdate[] = [];
 
@@ -250,6 +264,7 @@ export class ReadyPluginUpdates {
     private readonly store: Store,
     private readonly official: () => OfficialPlugin[],
     private readonly changed: () => void = () => {},
+    private readonly now: () => number = Date.now,
   ) {
     this.readyFolder = readyFolderOf(pluginsFolder);
     this.previousFolder = previousFolderOf(pluginsFolder);
@@ -325,7 +340,7 @@ export class ReadyPluginUpdates {
         continue;
       }
       const known = this.statuses.get(update.folder);
-      if (known && known.release === update.release && known.heldBack !== "build-failed") continue;
+      if (known && known.release === update.release && (known.heldBack !== "build-failed" || this.buildRetryStillWaits(update))) continue;
       const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote: remoteOf(plugin), official: this.official() };
       const heldBack = heldBackBecause(decided);
       if (heldBack || decided.release === null) {
@@ -355,6 +370,7 @@ export class ReadyPluginUpdates {
           console.warn(`building ${release} of the ${update.folder} plugin failed, so it waits for you: ${messageOf(error)}`);
           heldBack = "build-failed";
         });
+        this.noteBuildOutcome(update.folder, release, heldBack !== null);
       }
       if ((this.discarded.get(update.folder) ?? 0) !== discardsBefore || this.store.pluginUpdateMode() === "ask") return;
       const note: ReadyNote = { folder: update.folder, title: update.title, fromCommit: cloned.installedCommit, from: cloned.installed?.version ?? null, to: release, commit: cloned.commit, heldBack };
@@ -362,6 +378,18 @@ export class ReadyPluginUpdates {
     } finally {
       removeOrLog(cloned.staged);
     }
+  }
+
+  private buildRetryStillWaits({ folder, release }: PluginUpdate) {
+    const failed = this.failedBuilds.get(folder);
+    return failed !== undefined && failed.release === release && this.now() < failed.retryAt;
+  }
+
+  private noteBuildOutcome(folder: string, release: string, failed: boolean) {
+    if (!failed) return void this.failedBuilds.delete(folder);
+    const before = this.failedBuilds.get(folder);
+    const failures = before?.release === release ? before.failures + 1 : 1;
+    this.failedBuilds.set(folder, { release, failures, retryAt: this.now() + buildRetryWaitMs(failures) });
   }
 
   private async keep(note: ReadyNote, clone: string | null) {
