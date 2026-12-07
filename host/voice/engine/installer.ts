@@ -15,6 +15,8 @@ const SPARE_BYTES = 2e9;
 const INSTALLING_BYTES = ENGINE_PACKAGES_BYTES + 1.5e9;
 const PROGRESS_INTERVAL_MS = 250;
 const MACOS_14_DARWIN_MAJOR = 23;
+/** Kept in a model's folder: the revision its files are of. */
+const REVISION_MARKER = ".revision";
 
 interface SetupRecord {
   uvSha256: string;
@@ -191,6 +193,7 @@ export class VoiceEngineInstaller {
     this.downloading = models.map(({ id }) => id);
     this.progress("space", 0, 0);
     const downloads = (await Promise.all(models.map((model) => this.downloadsOf(model, signal)))).flat();
+    await Promise.all(models.map((model) => this.keepOnlyFilesOfItsRevision(model)));
     await this.checkSpace(downloads);
     if (!this.options.fakePython) {
       this.progress("uv", 0, 0);
@@ -219,6 +222,19 @@ export class VoiceEngineInstaller {
 
   private folderOf(model: EngineModel) {
     return join(this.options.voiceDir, "models", modelFolderName(model));
+  }
+
+  /**
+   * A model pinned anew downloads whole: a finished file is told by its size alone, so one the new revision changed
+   * without changing its size would stay, as would those it dropped, which mlx-lm loads with the rest.
+   */
+  private async keepOnlyFilesOfItsRevision(model: EngineModel) {
+    const folder = this.folderOf(model);
+    const marker = join(folder, REVISION_MARKER);
+    if ((await readFile(marker, "utf8").catch(() => null)) === model.revision) return;
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(folder, { recursive: true });
+    await writeFile(marker, model.revision);
   }
 
   private async downloadsOf(model: EngineModel, signal: AbortSignal): Promise<Download[]> {

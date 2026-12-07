@@ -24,7 +24,11 @@ const repos: Record<string, RepoFile[]> = {
   "mlx-community/gemma": [file("config.json", '{"model_type":"gemma4"}'), file("model.safetensors", Buffer.alloc(50_000, 9), true)],
   "mlx-community/gemma-small": [file("config.json", '{"model_type":"gemma4"}'), file("model.safetensors", Buffer.alloc(20_000, 5), true)],
   "mlx-community/evil": [file("config.json", "{}"), file("../escaped.bin", "escaped")],
+  "mlx-community/revised": [file("config.json", "{}"), file("model-00001.safetensors", Buffer.alloc(30_000, 1), true), file("model-00002.safetensors", Buffer.alloc(30_000, 2), true)],
+  "mlx-community/revised@rev2": [file("config.json", "{}"), file("model-00001.safetensors", Buffer.alloc(30_000, 6), true)],
 };
+
+const filesAt = (repo: string, revision: string) => repos[revision === "rev1" ? repo : `${repo}@${revision}`];
 
 const sha256 = (content: Buffer) => createHash("sha256").update(content).digest("hex");
 const gitBlobSha1 = (content: Buffer) => createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
@@ -61,14 +65,14 @@ const server = Bun.serve({
     requests.push({ path: pathname, range: request.headers.get("range") });
     if (failOnce.delete(pathname)) return new Response("busy", { status: 503 });
     if (pathname === "/uv.tar.gz") return new Response(new Uint8Array(uv));
-    const tree = pathname.match(/^\/api\/models\/(.+)\/tree\/rev1$/);
+    const tree = pathname.match(/^\/api\/models\/(.+)\/tree\/(rev\d)$/);
     if (tree) {
       return Response.json(
-        repos[tree[1]!]!.map(({ path, content, lfs }) => ({ type: "file", path, size: content.length, oid: gitBlobSha1(content), ...(lfs && { lfs: { oid: sha256(content) } }) })),
+        filesAt(tree[1]!, tree[2]!)!.map(({ path, content, lfs }) => ({ type: "file", path, size: content.length, oid: gitBlobSha1(content), ...(lfs && { lfs: { oid: sha256(content) } }) })),
       );
     }
-    const resolved = pathname.match(/^\/(.+?\/[^/]+)\/resolve\/rev1\/(.+)$/);
-    const repoFile = resolved && repos[resolved[1]!]?.find(({ path }) => path === decodeURIComponent(resolved[2]!));
+    const resolved = pathname.match(/^\/(.+?\/[^/]+)\/resolve\/(rev\d)\/(.+)$/);
+    const repoFile = resolved && filesAt(resolved[1]!, resolved[2]!)?.find(({ path }) => path === decodeURIComponent(resolved[3]!));
     if (!repoFile) return new Response("not found", { status: 404 });
     const content = corrupted.has(pathname) ? Buffer.alloc(repoFile.content.length, 1) : repoFile.content;
     const from = Number(request.headers.get("range")?.match(/bytes=(\d+)-/)?.[1] ?? 0);
@@ -210,6 +214,7 @@ describe.if(hasPosixTools)("setting up voice on this Mac", () => {
   test("picks up an interrupted download where it stopped, and asks again after a server's passing failure", async () => {
     const whole = repos["mlx-community/whisper"]![1]!.content;
     mkdirSync(join(voiceDir, "models", "whisper"), { recursive: true });
+    writeFileSync(modelFile("whisper", ".revision"), "rev1");
     writeFileSync(`${modelFile("whisper", "model.safetensors")}.part`, whole.subarray(0, 120_000));
     failOnce.add("/mlx-community/whisper/resolve/rev1/model.safetensors");
     const installer = installerWith();
@@ -347,6 +352,23 @@ describe.if(hasPosixTools)("setting up voice on this Mac", () => {
     const withoutTheSpokenVoice = installerWith();
     await withoutTheSpokenVoice.load();
     expect(withoutTheSpokenVoice.status()).toMatchObject({ setup: { state: "not-set-up" }, onDisk: [] });
+  });
+
+  test("a model pinned anew downloads whole, leaving none of the files of the revision it had", async () => {
+    const revised = model("revised", "voiceModel", "Revised", "mlx-community/revised");
+    const installer = installerWith({ sources: sources({ models: [revised] }) });
+    installer.setUp(["revised"]);
+    await settled(installer);
+    expect(readdirSync(join(voiceDir, "models", "revised")).filter((name) => name.endsWith(".safetensors"))).toEqual(["model-00001.safetensors", "model-00002.safetensors"]);
+
+    const pinnedAnew = installerWith({ sources: sources({ models: [{ ...revised, revision: "rev2" }] }) });
+    await pinnedAnew.load();
+    expect(pinnedAnew.status().onDisk).toEqual(["kokoro-82m"]);
+    pinnedAnew.setUp(["revised"]);
+    expect(await settled(pinnedAnew)).toMatchObject({ state: "set-up" });
+    expect(readdirSync(join(voiceDir, "models", "revised")).filter((name) => name.endsWith(".safetensors")), "a file the new revision dropped").toEqual(["model-00001.safetensors"]);
+    expect(readFileSync(modelFile("revised", "model-00001.safetensors")), "a file of the same size as before").toEqual(repos["mlx-community/revised@rev2"]![1]!.content);
+    expect(readFileSync(modelFile("Kokoro", "voices/am_fenrir.safetensors")), "a model at the revision it had stays").toEqual(repos["mlx-community/Kokoro"]![1]!.content);
   });
 
   test("tells this Mac's memory", () => {
