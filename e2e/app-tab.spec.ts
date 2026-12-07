@@ -185,6 +185,7 @@ test("the agent opens an app that its changes, your clicks and outside edits all
   });
 
   await test.step("a click in the view is your operation, and the file holds it", async () => {
+    await untilFramePainted(page, viewFrame(page));
     await view(page).getByRole("button", { name: "Add one" }).click();
     await expect(view(page).locator("#count")).toHaveText("3");
     await expect(view(page).locator("#last-change")).toHaveText("you: Added 1; the count is 3.");
@@ -263,6 +264,7 @@ test("the agent opens an app that its changes, your clicks and outside edits all
 
   await test.step("the view streams a video next to the document, and sends the user's words with a frame of it", async () => {
     cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "red-clip.webm"), join(host.projectDir, "clip.webm"));
+    await untilFramePainted(page, viewFrame(page));
     await trace.markVisibleView(page, "clicking Show the clip");
     await view(page).getByRole("button", { name: "Show the clip" }).click();
     await expect(view(page).locator("#clip-state")).toHaveText("showing 64×48");
@@ -425,6 +427,7 @@ test("the agent opens an app that its changes, your clicks and outside edits all
     const { hash } = new URL(page.url());
     const elsewhere = hash.endsWith(first) ? second : first;
     const loaded = (await view(page).locator("#page-load").textContent())!;
+    await untilFramePainted(page, viewFrame(page));
     await trace.markVisibleView(page, "clicking Show the clip");
     await view(page).getByRole("button", { name: "Show the clip" }).click();
     await expect(view(page).locator("#clip-state")).toHaveText("showing 64×48");
@@ -467,6 +470,7 @@ test("the agent opens an app that its changes, your clicks and outside edits all
 
   await test.step("hiding the canvas pane and showing it again finds the app's page as it was, its video paused while hidden", async () => {
     const loaded = (await view(page).locator("#page-load").textContent())!;
+    await untilFramePainted(page, viewFrame(page));
     await trace.markVisibleView(page, "clicking Show the clip");
     await view(page).getByRole("button", { name: "Show the clip" }).click();
     const clip = view(page).locator("#clip");
@@ -524,6 +528,7 @@ test("the agent opens an app that its changes, your clicks and outside edits all
     await expect(view(page).locator("#document-file")).toHaveText("week.json");
     mkdirSync(join(host.projectDir, "plans"), { recursive: true });
     writeFileSync(join(host.projectDir, "plans", "week.json"), '{ "count": 7 }\n');
+    await untilFramePainted(page, viewFrame(page));
     await view(page).getByRole("button", { name: "List files" }).click();
     await expect(view(page).locator("#file-list")).toContainText("plans/week.json");
     await expect(view(page).locator("#file-list")).toContainText("counter.json");
