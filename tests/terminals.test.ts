@@ -653,6 +653,61 @@ test.skipIf(process.platform === "win32")("a program that ignores the hangup is 
   expect(await eventually(() => isRunning(-group), (running) => !running)).toBe(false);
 }, 15_000);
 
+/** With job control, the command a shell runs in the foreground leads a process group of its own, which its `$$` names. */
+async function typingACommandThatIgnoresTheHangup(terminalId: string, received: ServerMessage[]) {
+  typing(terminalId, `sh -c 'trap "" HUP; echo job-$$; while :; do sleep 1000; done'`);
+  const group = Number((await eventually(() => outputOf(received).match(/job-(\d+)/)?.[1], (pid) => pid !== undefined))!);
+  await Bun.sleep(200);
+  return group;
+}
+
+function killGroup(group: number) {
+  try {
+    process.kill(-group, "SIGKILL");
+  } catch {}
+}
+
+test.skipIf(process.platform === "win32")("closing a terminal ends a foreground command that ignores the hangup, though its shell exits at once", async () => {
+  const browser = fakeBrowser();
+  terminals.attach(browser.socket, "c1");
+  const terminal = terminals.open("c1", 80, 24);
+  const jobGroup = await typingACommandThatIgnoresTheHangup(terminal.terminalId, browser.received);
+  try {
+    terminals.close(terminal.terminalId);
+    expect(await eventually(() => isRunning(-jobGroup), (running) => !running, 8_000)).toBe(false);
+  } finally {
+    killGroup(jobGroup);
+  }
+}, 15_000);
+
+test.skipIf(process.platform === "win32")("shutting down ends a foreground command that ignores the hangup before the host goes on", async () => {
+  const browser = fakeBrowser();
+  terminals.attach(browser.socket, "c1");
+  const terminal = terminals.open("c1", 80, 24);
+  const jobGroup = await typingACommandThatIgnoresTheHangup(terminal.terminalId, browser.received);
+  try {
+    await terminals.shutdown();
+    const untilTheKilledGroupIsReapedMs = 1_000;
+    expect(await eventually(() => isRunning(-jobGroup), (running) => !running, untilTheKilledGroupIsReapedMs)).toBe(false);
+  } finally {
+    killGroup(jobGroup);
+  }
+}, 15_000);
+
+test.skipIf(process.platform === "win32")("closing a terminal leaves a command its shell runs in the background running", async () => {
+  const browser = fakeBrowser();
+  terminals.attach(browser.socket, "c1");
+  const terminal = terminals.open("c1", 80, 24);
+  typing(terminal.terminalId, `sh -c 'trap "" HUP; echo job-$$; while :; do sleep 1000; done' &`);
+  const jobGroup = Number((await eventually(() => outputOf(browser.received).match(/job-(\d+)/)?.[1], (pid) => pid !== undefined))!);
+  try {
+    await terminals.close(terminal.terminalId);
+    expect(isRunning(-jobGroup)).toBe(true);
+  } finally {
+    killGroup(jobGroup);
+  }
+}, 15_000);
+
 test("closing a conversation's agent programs ends its sign-in and panel tabs, and leaves its shells and other programs running", async () => {
   const browser = fakeBrowser();
   terminals.attach(browser.socket, "c1");

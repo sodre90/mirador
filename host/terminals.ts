@@ -22,6 +22,7 @@ const RESTARTED_SIZE = { columns: 80, rows: 24 };
 /** Every listing of a conversation's terminals carries the titles, so a runaway one is cut short. */
 const TITLE_CHARACTERS = 200;
 const HANGUP_GRACE_MS = 3000;
+const HANGUP_CHECK_MS = 50;
 const MAX_DIMENSION = 1_000;
 
 const titleSequence = /\x1b\][02];([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
@@ -137,24 +138,42 @@ export function readTitle(carry: string, chunk: string): { title: string | undef
 
 const isRunning = (child: Subprocess) => child.exitCode === null && child.signalCode === null;
 
-/** The shell leads its terminal's session, so its process group is the one it started in; it may have exited just now. */
-function killGroupOf(child: Subprocess) {
+/** The group may have ended just now. */
+function killGroup(group: number) {
   try {
-    process.kill(-child.pid, "SIGKILL");
+    process.kill(-group, "SIGKILL");
   } catch {}
 }
 
+function groupIsRunning(group: number) {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * What runs in the foreground of the shell's terminal, or null while the shell itself waits at its prompt: the
- * terminal's foreground process group is then the shell's own. Windows has no such group, so there it is the first
- * program the shell started that still runs.
+ * The process group in the foreground of the shell's terminal, or null while the shell itself waits at its prompt: the
+ * terminal's foreground group is then the shell's own.
+ */
+async function foregroundGroupOf(shellPid: number): Promise<number | null> {
+  const groups = Bun.spawn(["ps", "-o", "tpgid=,pgid=", "-p", String(shellPid)], { stdout: "pipe", stderr: "ignore" });
+  const [foregroundGroup, shellGroup] = (await new Response(groups.stdout).text()).trim().split(/\s+/);
+  if (!foregroundGroup || foregroundGroup === shellGroup || !(Number(foregroundGroup) > 0)) return null;
+  return Number(foregroundGroup);
+}
+
+/**
+ * What runs in the foreground of the shell's terminal, or null while the shell itself waits at its prompt. Windows has
+ * no foreground group, so there it is the first program the shell started that still runs.
  */
 async function foregroundCommand(shellPid: number): Promise<string | null> {
   if (process.platform === "win32") return childProgramNames(shellPid)[0] ?? null;
-  const groups = Bun.spawn(["ps", "-o", "tpgid=,pgid=", "-p", String(shellPid)], { stdout: "pipe", stderr: "ignore" });
-  const [foregroundGroup, shellGroup] = (await new Response(groups.stdout).text()).trim().split(/\s+/);
-  if (!foregroundGroup || foregroundGroup === shellGroup || Number(foregroundGroup) <= 0) return null;
-  const command = Bun.spawn(["ps", "-o", "comm=", "-p", foregroundGroup], { stdout: "pipe", stderr: "ignore" });
+  const foregroundGroup = await foregroundGroupOf(shellPid);
+  if (foregroundGroup === null) return null;
+  const command = Bun.spawn(["ps", "-o", "comm=", "-p", String(foregroundGroup)], { stdout: "pipe", stderr: "ignore" });
   return basename((await new Response(command.stdout).text()).trim()) || "a command";
 }
 
@@ -284,16 +303,24 @@ export class TerminalService {
   }
 
   /**
-   * A shell that ignores the hangup is killed after a grace period, with its process group: what runs in it most likely
-   * ignores the hangup the kernel sends it once the shell is gone, too. Windows has neither, so there it is killed at
-   * once with everything it started.
+   * Resolves once nothing of the terminal's is left in its foreground. A shell that ignores the hangup is killed after
+   * a grace period, with its process group, which it leads as its terminal's session leader. So is the command in the
+   * terminal's foreground, in a group of its own under a shell with job control, when it ignores the hangup the kernel
+   * sends it once the shell is gone; what the shell runs in the background is meant to stay. The foreground group is
+   * read before the hangup, since a shell that has exited no longer tells it. Windows has neither, so there the shell
+   * is killed at once with everything it started.
    */
   async close(terminalId: string) {
     const child = this.shells.get(terminalId)?.child;
     if (!child) return;
     if (process.platform === "win32") return void (await killProcessTree(child.pid));
+    const foregroundGroup = await foregroundGroupOf(child.pid).catch(() => null);
     child.kill("SIGHUP");
-    setTimeout(() => isRunning(child) && killGroupOf(child), HANGUP_GRACE_MS).unref();
+    const ignoresTheHangup = () => isRunning(child) || (foregroundGroup !== null && groupIsRunning(foregroundGroup));
+    const graceEnds = Date.now() + HANGUP_GRACE_MS;
+    while (ignoresTheHangup() && Date.now() < graceEnds) await Bun.sleep(HANGUP_CHECK_MS);
+    if (isRunning(child)) killGroup(child.pid);
+    if (foregroundGroup !== null) killGroup(foregroundGroup);
   }
 
   /** Like iTerm2's ⌘W: a terminal at its shell's prompt closes, one running a command stays and the command is named. */
@@ -334,7 +361,8 @@ export class TerminalService {
 
   /**
    * Saves what every terminal shows, then waits for the shells to exit: one still running when the host re-executes
-   * itself would be left a zombie. Their tabs stay saved for the next run.
+   * itself would be left a zombie. Each close is waited for as well, so a foreground command that ignores the hangup
+   * does not outlive the host. Their tabs stay saved for the next run.
    */
   async shutdown() {
     this.stopping = true;
