@@ -18,6 +18,8 @@ import { TestHost } from "./test-host.ts";
  * `response.output_item.added` and `.done` with no `response.output_text.delta` between them, pi turns only those
  * deltas into the events pi-acp forwards, and the item's text goes by on `text_end`, which pi-acp answers with the
  * words no delta ever carried. Without that a conversation of this model shows no reply at all, however long it ran.
+ * Its reasoning comes the same way, as a finished reasoning item whose summary pi reports on `thinking_end`, and
+ * pi-acp answers that with the thinking no delta carried either.
  *
  * Both run the real pi, because it is pi's provider that turns a model's stream into the events pi-acp reads.
  */
@@ -35,7 +37,7 @@ class ModelServer {
       request.on("end", () => {
         if (request.method === "GET" && request.url?.endsWith("/models")) return void answerInOneDelta(response, "paced");
         const prompt = promptIn(JSON.parse(Buffer.concat(bodyParts).toString() || "{}"));
-        if (request.url?.endsWith("/responses")) answerInOneItem(response, `Answer: ${prompt}`);
+        if (request.url?.endsWith("/responses")) answerInOneItem(response, `Answer: ${prompt}`, `Reasoning about: ${prompt}`);
         else if (prompt.startsWith("STREAM")) void this.streamWords(response);
         else answerInOneDelta(response, `Answer: ${prompt}`);
       });
@@ -85,14 +87,17 @@ function answerInOneDelta(response: ServerResponse, text: string) {
   endStream(response);
 }
 
-/** The reply only when its item is finished, with no delta between its add and its done. */
-function answerInOneItem(response: ServerResponse, text: string) {
+/** The reasoning and the reply only when their items are finished, with no delta between an item's add and its done. */
+function answerInOneItem(response: ServerResponse, text: string, reasoning: string) {
+  const reasoned = (summary: object[]) => ({ type: "reasoning", id: "rs_paced", summary });
   const message = (content: object[]) => ({ type: "message", role: "assistant", id: "msg_paced", content });
   const usage = { input_tokens: 1_000, output_tokens: 8, total_tokens: 1_008 };
   const frames = [
     { type: "response.created", response: { id: "resp_paced" } },
-    { type: "response.output_item.added", output_index: 0, item: message([]) },
-    { type: "response.output_item.done", output_index: 0, item: message([{ type: "output_text", text }]) },
+    { type: "response.output_item.added", output_index: 0, item: reasoned([]) },
+    { type: "response.output_item.done", output_index: 0, item: reasoned([{ type: "summary_text", text: reasoning }]) },
+    { type: "response.output_item.added", output_index: 1, item: message([]) },
+    { type: "response.output_item.done", output_index: 1, item: message([{ type: "output_text", text }]) },
     { type: "response.completed", response: { id: "resp_paced", status: "completed", usage } },
   ];
   openStream(response);
@@ -203,9 +208,13 @@ test("a pi turn stopped in the middle of its streamed reply keeps the words that
   await expect(lastAgentMessage(page)).toContainText("Answer: After the stop");
 });
 
-test("a pi turn against a server that reports its reply only as a finished item shows that reply", async () => {
+test("a pi turn against a server that reports its reasoning and its reply only as finished items shows both", async () => {
   await startOn("whole item pi");
   await sendMessage(page, "Say it as one item");
   await waitForTurnToEnd(page);
   await expect(lastAgentMessage(page)).toContainText("Answer: Say it as one item");
+  const thinking = page.locator(".timeline:visible details.thought");
+  await expect(thinking).toHaveCount(1);
+  await thinking.locator("summary").click();
+  await expect(thinking).toContainText("Reasoning about: Say it as one item");
 });
