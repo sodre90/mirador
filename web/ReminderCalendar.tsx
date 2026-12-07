@@ -33,17 +33,17 @@ export function ReminderCalendar({ value, now, onChange, onEnter }: { value: str
   const tabbable = days.find((day) => pickable(day) && localDateKey(day) === dateKey) ?? days.find(pickable);
   const showsThisMonthOrEarlier = shown.year < today.getFullYear() || (shown.year === today.getFullYear() && shown.month <= today.getMonth());
   const grid = useRef<HTMLDivElement>(null);
-  const focusChosen = useRef(true);
+  const focusTabbableDay = useRef(true);
 
   useEffect(() => {
-    if (!focusChosen.current) return;
-    focusChosen.current = false;
-    grid.current?.querySelector<HTMLButtonElement>("[aria-pressed=true]")?.focus();
+    if (!focusTabbableDay.current) return;
+    focusTabbableDay.current = false;
+    grid.current?.querySelector<HTMLButtonElement>("[tabindex='0']")?.focus();
   });
 
   const pick = (day: Date, { focus = false } = {}) => {
     if (day < today) return;
-    focusChosen.current = focus;
+    focusTabbableDay.current = focus;
     onChange(`${localDateKey(day)}T${time}`);
     if (!inShownMonth(day)) setShown({ year: day.getFullYear(), month: day.getMonth() });
   };

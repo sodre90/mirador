@@ -48,6 +48,8 @@ export function ReminderPicker({
   const pickedDate = pickingDate && dateTime ? new Date(dateTime) : null;
   const pickedTimePassed = pickedDate !== null && pickedDate <= now;
   const chosenAt = pickingDate ? (pickedTimePassed ? undefined : (pickedDate ?? undefined)) : (parsed?.at ?? (!text.trim() ? presets[highlighted]?.at : undefined));
+  const pickDateIndex = presets.length;
+  const pickDateHighlighted = !text.trim() && !pickingDate && highlighted === pickDateIndex;
 
   const commit = (at: Date | undefined) => {
     if (!at) return;
@@ -60,10 +62,11 @@ export function ReminderPicker({
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step && !text.trim() && !pickingDate) {
       event.preventDefault();
-      setHighlighted((index) => Math.min(Math.max(index + step, 0), presets.length - 1));
+      setHighlighted((index) => Math.min(Math.max(index + step, 0), pickDateIndex));
     } else if (event.key === "Enter" && !event.shiftKey && !(event.target as Element).closest("button")) {
       event.preventDefault();
-      commit(chosenAt);
+      if (pickDateHighlighted) openCalendar();
+      else commit(chosenAt);
     } else if (event.key === "Escape") {
       event.preventDefault();
       onClose();
@@ -121,7 +124,13 @@ export function ReminderPicker({
               <span className="entry-detail">{reminderTimeText(preset.at.getTime(), now)}</span>
             </li>
           ))}
-          <li role="option" aria-selected={pickingDate} className={pickingDate ? "highlighted" : ""} onClick={openCalendar}>
+          <li
+            role="option"
+            aria-selected={pickingDate || pickDateHighlighted}
+            className={pickingDate || pickDateHighlighted ? "highlighted" : ""}
+            onMouseMove={() => setHighlighted(pickDateIndex)}
+            onClick={openCalendar}
+          >
             <span>{words.pickDateTime}</span>
           </li>
         </ul>

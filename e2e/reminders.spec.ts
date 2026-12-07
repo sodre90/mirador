@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { addWorkspace, chooseInSettings, createProfile, openSettings, primaryModifier, sendMessage, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const host = new TestHost({ fakePrograms: true });
 const agentLog = () => join(host.root, "agent.log");
 const agentLogLines = () => (existsSync(agentLog()) ? readFileSync(agentLog(), "utf8").split("\n").filter(Boolean) : []);
@@ -53,6 +54,8 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
   const picker = page.getByRole("dialog", { name: "Remind me about this conversation" });
   const toast = page.locator(".reminder-toast");
   const banner = page.locator(".reminder-banner:visible");
+  const calendar = picker.getByRole("group", { name: "Date and time" });
+  const dayName = (date: Date) => new Intl.DateTimeFormat("en-US", { dateStyle: "full" }).format(date);
   const modifier = await primaryModifier(page);
   let agentLogLinesBeforePuttingFirstAway = 0;
 
@@ -89,15 +92,17 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
   });
 
   await test.step("a day and time picked on the calendar set the reminder, taking over the typed one, and the picker grows with the text size", async () => {
-    const calendar = picker.getByRole("group", { name: "Date and time" });
-    const openCalendar = async () => {
+    const openCalendarFromTheKeyboard = async () => {
       await page.locator(".chat-header:visible .remind-conversation").click();
-      await picker.getByRole("option", { name: "Pick a date and time…" }).click();
+      const options = await picker.getByRole("option").count();
+      for (let press = 0; press < options; press++) await page.keyboard.press("ArrowDown");
+      await expect(picker.getByRole("option", { name: "Pick a date and time…" })).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("Enter");
       await expect(calendar.getByRole("button", { pressed: true })).toBeFocused();
     };
     const dayFontSize = () => calendar.getByRole("button", { pressed: true }).evaluate((day) => parseFloat(getComputedStyle(day).fontSize));
 
-    await openCalendar();
+    await openCalendarFromTheKeyboard();
     const fontSizeAtFullSize = await dayFontSize();
     const widthAtFullSize = (await picker.boundingBox())!.width;
     await page.keyboard.press("Escape");
@@ -112,7 +117,6 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
     expect((await picker.boundingBox())!.width).toBeGreaterThan(widthAtFullSize * 1.8);
 
     const now = new Date();
-    const dayName = (date: Date) => new Intl.DateTimeFormat("en-US", { dateStyle: "full" }).format(date);
     const fifteenth = new Date(now.getFullYear(), now.getMonth() + 1, 15);
     const sixteenth = new Date(now.getFullYear(), now.getMonth() + 1, 16);
     const previousMonth = calendar.getByRole("button", { name: "Previous month" });
@@ -223,5 +227,22 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
     await expect(picker.getByRole("option", { name: /Tomorrow morning/ })).toContainText(/0?7:30/);
     await page.keyboard.press("Escape");
     await expect(picker).toHaveCount(0);
+  });
+
+  await test.step("a reminder whose time went by before it came back opens the calendar on today, ready for the arrow keys", async () => {
+    await page.locator(".chat-header:visible .remind-conversation").click();
+    await picker.getByRole("radio", { name: "Keep in list" }).click();
+    await picker.getByRole("option", { name: /Tomorrow morning/ }).click();
+    await expect(banner).toContainText("Reminder for");
+    const twoDaysOn = new Date(Date.now() + 2 * DAY_MS);
+    await page.clock.setFixedTime(twoDaysOn);
+    await page.locator(".chat-header:visible .remind-conversation").click();
+    await picker.getByRole("option", { name: "Pick a date and time…" }).click();
+    await expect(picker.locator(".reminder-preview")).toHaveText("That time has passed. Pick a later one.");
+    await expect(calendar.getByRole("button", { name: dayName(twoDaysOn) })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    const dayAfter = new Date(twoDaysOn.getFullYear(), twoDaysOn.getMonth(), twoDaysOn.getDate() + 1);
+    await expect(calendar.getByRole("button", { pressed: true })).toHaveAccessibleName(dayName(dayAfter));
+    await expect(calendar.getByRole("button", { pressed: true })).toBeFocused();
   });
 });
