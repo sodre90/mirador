@@ -507,15 +507,40 @@ test("a change to an agent config file is put back at once and held in the room,
       await page.waitForTimeout(40);
       await page.mouse.click(x, y);
     };
+    // Record the button's disabled state synchronously when the next held card mounts so load can't outrun its 500 ms hold.
+    const watchNextDisabled = (nextTitle: string, buttonName: "Allow" | "Discard") =>
+      page.evaluate(
+        ({ nextTitle, buttonName }) => {
+          const holder = window as unknown as { __heldDisabled?: boolean; __heldObserver?: MutationObserver };
+          holder.__heldObserver?.disconnect();
+          holder.__heldDisabled = undefined;
+          const record = () => {
+            const section = document.querySelector(".room-held");
+            if (section?.querySelector(".room-held-title")?.textContent?.trim() !== nextTitle) return false;
+            const button = [...section.querySelectorAll("button")].find((each) => each.textContent?.trim() === buttonName);
+            holder.__heldDisabled = Boolean(button?.disabled);
+            return true;
+          };
+          if (record()) return;
+          const observer = new MutationObserver(() => {
+            if (record()) observer.disconnect();
+          });
+          holder.__heldObserver = observer;
+          observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+        },
+        { nextTitle, buttonName },
+      );
+    const wasNextDisabled = () => page.evaluate(() => (window as unknown as { __heldDisabled?: boolean }).__heldDisabled);
 
     writeFileSync(at("AGENTS.md"), "First held.\n");
     await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to add AGENTS.md");
     writeFileSync(at(".mcp.json"), "{}\n");
     await expect(card.locator(".room-approval-count")).toHaveText("1 of 2");
 
+    await watchNextDisabled("An agent of the room wants to change .mcp.json", "Discard");
     await doubleClick(card.getByRole("button", { name: "Discard" }));
     await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to change .mcp.json");
-    await expect(card.getByRole("button", { name: "Discard" })).toBeDisabled();
+    expect(await wasNextDisabled()).toBe(true);
     await page.waitForTimeout(150);
     await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to change .mcp.json");
     expect(existsSync(at("AGENTS.md"))).toBe(false);
@@ -523,10 +548,11 @@ test("a change to an agent config file is put back at once and held in the room,
     writeFileSync(at("AGENTS.md"), "Second held.\n");
     await expect(card.locator(".room-approval-count")).toHaveText("1 of 2");
 
+    await watchNextDisabled("An agent of the room wants to add AGENTS.md", "Allow");
     await doubleClick(card.getByRole("button", { name: "Allow" }));
     await expect.poll(() => readFileSync(at(".mcp.json"), "utf8")).toBe("{}\n");
     await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to add AGENTS.md");
-    await expect(card.getByRole("button", { name: "Allow" })).toBeDisabled();
+    expect(await wasNextDisabled()).toBe(true);
     await page.waitForTimeout(150);
     await expect(card.locator(".room-held-title")).toHaveText("An agent of the room wants to add AGENTS.md");
     expect(existsSync(at("AGENTS.md"))).toBe(false);
