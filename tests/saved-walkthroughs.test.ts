@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pluginItemOfSavedWalkthrough, type SavedReview, type SavedTour } from "../host/saved-walkthroughs.ts";
 import { Store } from "../host/store.ts";
 import type { CanvasItem, PluginCanvasItem } from "../shared/model.ts";
-import { postAsNeedsBody, verdictInBrief, type Review, type Tour } from "../shared/review.ts";
+import { carriesLineComments, postAsNeedsBody, verdictInBrief, type Review, type ReviewAnswer, type ReviewFinding, type Tour } from "../shared/review.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
 
 const savedTour: SavedTour = {
@@ -35,6 +35,36 @@ describe("whether posting a review needs a summary on GitHub", () => {
     expect(postAsNeedsBody("comment", true)).toBe(false);
     expect(postAsNeedsBody("approve", false)).toBe(false);
     expect(postAsNeedsBody("draft", false)).toBe(false);
+  });
+});
+
+const findingOnLine = (line: number, finding: Partial<ReviewFinding> = {}) =>
+  ({ id: `finding-${line}`, at: { path: "a.ts", line, endLine: line }, decision: "keep", ...finding }) as ReviewFinding;
+const keptAnswer = (answer: Partial<ReviewAnswer> = {}) => ({ id: "answer-1", threadId: "PRRT_1", decision: "keep", ...answer }) as ReviewAnswer;
+const reviewOfLineOne = (review: Partial<Review>) =>
+  ({
+    files: [{ path: "a.ts", hunks: [{ header: "@@ -0,0 +1 @@", newStart: 1, rows: [{ kind: "added", oldLine: null, newLine: 1, text: "x" }] }] }],
+    findings: [],
+    pendingReviewUrl: null,
+    ...review,
+  }) as Review;
+
+describe("whether the review a post submits carries line comments", () => {
+  test("it does with a kept finding on the diff's lines or a kept answer, not with a dropped one or one outside the diff", () => {
+    expect(carriesLineComments(reviewOfLineOne({ findings: [findingOnLine(1)] }))).toBe(true);
+    expect(carriesLineComments(reviewOfLineOne({ answers: [keptAnswer()] }))).toBe(true);
+    expect(carriesLineComments(reviewOfLineOne({ findings: [findingOnLine(5)] }))).toBe(false);
+    expect(carriesLineComments(reviewOfLineOne({ findings: [findingOnLine(1, { decision: "drop" })], answers: [keptAnswer({ decision: "drop" })] }))).toBe(false);
+  });
+
+  test("earlier posts count while their review is pending, not once it is submitted, nor when they came over from an earlier round", () => {
+    const postedFinding = findingOnLine(1, { postedAs: { threadId: "PRRT_9" } });
+    const postedAnswer = keptAnswer({ postedAs: { url: "https://github.com/team/shop/pull/7#discussion_r1" } });
+    const pendingUrl = "https://github.com/team/shop/pull/7#pullrequestreview-1";
+    expect(carriesLineComments(reviewOfLineOne({ findings: [postedFinding], pendingReviewUrl: pendingUrl }))).toBe(true);
+    expect(carriesLineComments(reviewOfLineOne({ answers: [postedAnswer], pendingReviewUrl: pendingUrl }))).toBe(true);
+    expect(carriesLineComments(reviewOfLineOne({ findings: [postedFinding], answers: [postedAnswer], pendingReviewUrl: pendingUrl, submittedAs: "comment" }))).toBe(false);
+    expect(carriesLineComments(reviewOfLineOne({ findings: [postedFinding], answers: [postedAnswer] }))).toBe(false);
   });
 });
 

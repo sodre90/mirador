@@ -252,6 +252,24 @@ export const postBodyOf = (review: Pick<Review, "postBody" | "verdict">) => revi
 export const postAsNeedsBody = (postAs: PostAs, carriesLineComments: boolean) =>
   (postAs === "comment" || postAs === "request-changes") && !carriesLineComments;
 
+const fileOf = (review: Review, path: string) => review.files.find((file) => file.path === path);
+
+/** Kept findings not posted yet, on lines GitHub accepts comments on. */
+export const findingsToPost = (review: Review) =>
+  review.findings.filter((finding) => finding.decision === "keep" && !finding.postedAs && isCommentable(fileOf(review, finding.at.path), finding.at));
+
+export const answersToPost = (review: Review) => answersOf(review).filter((answer) => answer.decision === "keep" && !answer.postedAs);
+
+/**
+ * Whether the review a post submits has line comments: the post's own, or earlier posts' while that review is still pending.
+ * Ones carried over from an earlier round are on that round's review, not on this one.
+ */
+export function carriesLineComments(review: Review) {
+  const isStillPending = Boolean(review.pendingReviewUrl) && !review.submittedAs;
+  const postedEarlier = [...review.findings, ...answersOf(review)].some((each) => each.postedAs);
+  return findingsToPost(review).length + answersToPost(review).length > 0 || (isStillPending && postedEarlier);
+}
+
 const shortCommit = (commit: string) => commit.slice(0, 10);
 
 /** Why the review cannot be posted once its pull request moved on to another head. */
