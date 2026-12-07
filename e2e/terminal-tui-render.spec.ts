@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { addWorkspace, signIn, startConversation } from "./helpers.ts";
+import { promptMark } from "./terminal-shell.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -35,6 +36,7 @@ test("a full-screen program keeps painting every row after the terminal grows an
   await addWorkspace(page, host.projectDir);
   await startConversation(page);
   await page.getByRole("button", { name: "Show terminal" }).click();
+  await expect(page.locator(".terminal-pane .xterm-rows")).toContainText(promptMark);
   await page.locator(".terminal-pane .xterm-screen").click();
 
   const rows = page.locator(".terminal-pane .xterm-rows > div");
@@ -43,26 +45,31 @@ test("a full-screen program keeps painting every row after the terminal grows an
     const blank = texts
       .map((text, index) => [index, text] as const)
       .filter(([, text]) => !text.trim());
-    return { rowCount: texts.length, blank };
+    return { rowCount: texts.length, blank, lastRow: texts.at(-1)?.trim() ?? "" };
   };
 
   await page.keyboard.type(`${process.platform === "win32" ? powershellTuiScript : posixTuiScript}\n`);
   await expect.poll(paintedEverywhere, { message: "the program paints every row to begin with" }).toEqual(
-    expect.objectContaining({ blank: [] }),
+    expect.objectContaining({ blank: [], lastRow: "STATUS" }),
   );
   const startRows = (await paintedEverywhere()).rowCount;
 
   const viewport = page.viewportSize()!;
-  const resizeTo = async (height: number) => {
+  const resizeTo = async (height: number, rowsMatch: (count: number) => boolean) => {
     await page.setViewportSize({ ...viewport, height });
-    await expect.poll(paintedEverywhere, { message: `painting is complete at height ${height}` }).toEqual(
-      expect.objectContaining({ blank: [] }),
-    );
+    await expect
+      .poll(
+        async () => {
+          const state = await paintedEverywhere();
+          return { ...state, resized: rowsMatch(state.rowCount) };
+        },
+        { message: `painting is complete at height ${height}` },
+      )
+      .toEqual(expect.objectContaining({ resized: true, blank: [], lastRow: "STATUS" }));
   };
 
-  await resizeTo(viewport.height + 300);
-  await resizeTo(viewport.height);
-  expect((await paintedEverywhere()).rowCount).toBe(startRows);
-  await resizeTo(viewport.height - 200);
-  await resizeTo(viewport.height + 150);
+  await resizeTo(viewport.height + 300, (count) => count > startRows);
+  await resizeTo(viewport.height, (count) => count === startRows);
+  await resizeTo(viewport.height - 200, (count) => count < startRows);
+  await resizeTo(viewport.height + 150, (count) => count > startRows);
 });
