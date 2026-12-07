@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, createRoom, openRoomSettings, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, createRoom, openRoomSettings, roomCard, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -26,9 +26,11 @@ test.afterAll(async () => {
 });
 
 const roomComposer = (page: Page) => page.getByRole("textbox", { name: "Write in Launch, @ tags an agent…" });
-const pageView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
+const pageFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
+const pageView = (page: Page) => pageFrame(page).contentFrame();
 const tabView = (page: Page) => page.frameLocator(".checklist:visible .canvas-frame.plugin iframe");
-const appView = (page: Page) => page.frameLocator(".canvas-panel:visible .app-view .canvas-frame.app iframe");
+const appFrame = (page: Page) => page.locator(".canvas-panel:visible .app-view .canvas-frame.app iframe");
+const appView = (page: Page) => appFrame(page).contentFrame();
 const roomMessages = (page: Page) => page.locator(".room-timeline .room-entry .message");
 const roomAnswer = (page: Page, text: string) => page.locator(".room-timeline .room-entry .room-thread-summary", { hasText: text });
 
@@ -130,6 +132,7 @@ test("owner opts a canvas plugin into a room, host agent publishes shared items,
       await viewer.locator(".canvas-panel:visible .page-tab").click();
       await expect(pageView(viewer).locator("#title")).toHaveText("Launch Card");
       await expect(pageView(viewer).locator("#text")).toHaveText("Shared status (pressed 0 times)");
+      await untilFramePainted(viewer, pageFrame(viewer));
     }
   });
 
@@ -208,6 +211,7 @@ test("owner opts an app plugin into a room, members edit and read workspace file
     for (const viewer of [page, noraSession.page, avaSession.page, ottoSession.page]) {
       await expect(viewer.locator(".canvas-panel:visible .app-toggle", { hasText: "Counter" })).toBeVisible();
       await expect(appView(viewer).locator("#count")).toHaveText("0");
+      await untilFramePainted(viewer, appFrame(viewer));
     }
   });
 
@@ -319,6 +323,8 @@ test("privileged agent app_run tasks and member plugin prompts wait in ApprovalS
   await test.step("member Lena's plugin prompt waits for approval when peoplesTasksWait is on", async () => {
     expect(await callCanvasTool(host, convId, "show_card", { title: "Review", text: "Needs ok" })).toMatch(/^Shown as /);
     await lenaSession.page.locator(".canvas-panel:visible .page-tab").click();
+    await expect(pageView(lenaSession.page).locator("#title")).toHaveText("Review");
+    await untilFramePainted(lenaSession.page, pageFrame(lenaSession.page));
     await pageView(lenaSession.page).getByLabel("Question").fill("SAY Approved plugin prompt");
     await pageView(lenaSession.page).getByRole("button", { name: "Ask the agent" }).click();
     await expect(pageView(lenaSession.page).locator("#asked")).toHaveText("Asked");
