@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pluginItemOfSavedWalkthrough, type SavedReview, type SavedTour } from "../host/saved-walkthroughs.ts";
 import { Store } from "../host/store.ts";
 import type { CanvasItem, PluginCanvasItem } from "../shared/model.ts";
-import { verdictInBrief, type Review, type Tour } from "../shared/review.ts";
+import { postAsNeedsBody, verdictInBrief, type Review, type Tour } from "../shared/review.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
 
 const savedTour: SavedTour = {
@@ -24,6 +24,17 @@ describe("a review's verdict in brief, as the canvas bar shows it", () => {
     expect(verdictInBrief("Approve — a small, correct CSS fix.")).toBe("Approve");
     expect(verdictInBrief("Approve.")).toBe("Approve.");
     expect(verdictInBrief(": nothing before the colon")).toBe(": nothing before the colon");
+  });
+});
+
+describe("whether posting a review needs a summary on GitHub", () => {
+  test("a comment or a request for changes does only without line comments, an approval or a draft never", () => {
+    expect(postAsNeedsBody("request-changes", false)).toBe(true);
+    expect(postAsNeedsBody("comment", false)).toBe(true);
+    expect(postAsNeedsBody("request-changes", true)).toBe(false);
+    expect(postAsNeedsBody("comment", true)).toBe(false);
+    expect(postAsNeedsBody("approve", false)).toBe(false);
+    expect(postAsNeedsBody("draft", false)).toBe(false);
   });
 });
 
