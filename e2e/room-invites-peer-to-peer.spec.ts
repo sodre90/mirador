@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { machineAddress, roomInviteLink } from "../shared/machines.ts";
-import { addWorkspace, copiedInvite, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, copiedInvite, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, sendMessage, signIn, startConversation, untilPagePainted, waitForTurnToEnd } from "./helpers.ts";
 import { freeUdpPort } from "./free-ports.ts";
 import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
@@ -221,6 +221,9 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await page.locator(".sidebar .conversation-title").first().click({ button: "right" });
     await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
     const sharing = page.getByRole("dialog", { name: "Share this conversation" });
+    await expect(sharing).toBeVisible();
+    // The dialog opens over the sandboxed canvas iframe in its own process; let the page paint it before clicking.
+    await untilPagePainted(page);
     await sharing.getByRole("button", { name: "Share & copy link" }).click();
     const shareLink = await copiedInvite(sharing);
     await sharing.getByRole("button", { name: "Close" }).click();
@@ -234,6 +237,8 @@ test("a room invite's one link, made before the owner's machine restarted and pa
 
     await page.locator(".chat-header:visible .shared-badge").click();
     const share = page.getByRole("dialog", { name: "Share this conversation" });
+    await expect(share).toBeVisible();
+    await untilPagePainted(page);
     await share.getByRole("button", { name: "Stop sharing" }).click();
     await share.locator(".share-stop-confirm").click();
     await expect(share).toBeHidden();
@@ -244,6 +249,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     const machines = visitor.getByRole("dialog", { name: "Machines" });
     const row = machines.locator(".machine-list li", { hasText: "Ann's Mac" });
     await expect(row.locator(".machine-origin")).toHaveText("peer to peer");
+    await untilPagePainted(visitor);
     const [dial] = visitorsDials();
     await row.getByRole("button", { name: "Remove Ann's Mac" }).click();
     const asked = row.getByRole("button", { name: "Confirm: Remove Ann's Mac" });

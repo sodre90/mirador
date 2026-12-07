@@ -713,6 +713,8 @@ export async function copiedInvite(dialog: Locator) {
   const miradorTab = dialog.getByRole("tab", { name: /^With Mirador/ });
   const copyButton = dialog.getByRole("button", { name: "Copy invite" });
   await expect(miradorTab.or(copyButton).first()).toBeVisible();
+  // The dialog can sit over a sandboxed canvas or remote-machine iframe in its own process.
+  await untilPagePainted(dialog.page());
   if ((await miradorTab.count()) > 0 && (await miradorTab.getAttribute("aria-selected")) !== "true") await miradorTab.click();
   await copyButton.click();
   await expect(dialog.getByText("They paste it in their Mirador under Rooms → Join a room.")).toBeVisible({ timeout: 60_000 });
@@ -728,6 +730,7 @@ export async function joinRoom(page: Page, invite: string, name?: string) {
   const dialog = page.getByRole("dialog", { name: "Join a room" });
   await dialog.getByLabel("Paste the invite").fill(invite);
   if (name) await dialog.getByLabel("Your name").fill(name);
+  await untilPagePainted(page);
   await dialog.getByRole("button", { name: "Join", exact: true }).click();
   return dialog;
 }
