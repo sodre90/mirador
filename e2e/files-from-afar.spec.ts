@@ -2,7 +2,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, r
 import { join } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type FrameLocator, type Page } from "@playwright/test";
 import { MAX_SHOWN_TEXT_BYTES } from "../shared/shown-file.ts";
-import { addWorkspace, callCanvasTool, chooseFromCanvasMore, createProfile, openSettings, primaryModifier, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseFromCanvasMore, createProfile, openSettings, primaryModifier, sendMessage, signIn, untilFramePainted, untilPagePainted, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram, writeCompiledBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -659,14 +659,20 @@ test("a side chat's link shows its file on the side chat's canvas, and the conve
 test("a plugin item in a window of its own shows the file its view opens there, and is back once it is closed", async () => {
   const page = await openConversation(phone);
   await callCanvasTool(host, conversationId, "show_card", { title: "Windowed", text: "Open one" });
-  await expect(page.locator(".canvas-panel:visible .page-tab")).toContainText("Windowed");
+  const panelFrame = page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
+  await expect(panelFrame.contentFrame().locator("#title")).toHaveText("Windowed");
+  await untilFramePainted(page, panelFrame);
   const opened = page.context().waitForEvent("page");
   await chooseFromCanvasMore(page, "Open in its own window");
   const itemWindow = await opened;
-  const openButton = itemWindow.frameLocator(".item-window .canvas-frame.plugin iframe").getByRole("button", { name: "Open src/app.ts" });
+  const itemFrame = itemWindow.locator(".item-window .canvas-frame.plugin iframe");
+  const openButton = itemFrame.contentFrame().getByRole("button", { name: "Open src/app.ts" });
+  await expect(openButton).toBeVisible();
+  await untilFramePainted(itemWindow, itemFrame);
   await openButton.click();
   await expect(itemWindow.locator(".shown-file pre")).toHaveText("from the plugin\n");
   await expect(openButton).toBeHidden();
+  await untilPagePainted(itemWindow);
   await itemWindow.locator(".shown-file").getByRole("button", { name: "Close" }).click();
   await expect(openButton).toBeVisible();
   await expect(itemWindow.locator(".shown-file")).toHaveCount(0);
@@ -674,16 +680,23 @@ test("a plugin item in a window of its own shows the file its view opens there, 
 
   await test.step("a checklist's scrollbar goes while a file covers it", async () => {
     await callCanvasTool(host, conversationId, "track_steps", { title: "Release", steps: ["Build"] });
-    await expect(page.locator(".checklist:visible .canvas-frame.plugin")).toHaveCount(1);
+    const checklistFrame = page.locator(".checklist:visible .canvas-frame.plugin iframe");
+    await expect(checklistFrame.contentFrame().locator("#text")).toHaveText("0 of 1 steps done");
+    await untilFramePainted(page, checklistFrame);
     const openedSteps = page.context().waitForEvent("page");
     await chooseFromCanvasMore(page, "Open in its own window");
     const stepsWindow = await openedSteps;
     const body = stepsWindow.locator(".canvas-body");
     await expect(body.locator(".checklist")).toBeVisible();
     await expect(body).toHaveCSS("overflow-y", "scroll");
-    await stepsWindow.frameLocator(".item-window .canvas-frame.plugin iframe").getByRole("button", { name: "Open src/app.ts" }).click();
+    const stepsFrame = stepsWindow.locator(".item-window .canvas-frame.plugin iframe");
+    const stepsOpenButton = stepsFrame.contentFrame().getByRole("button", { name: "Open src/app.ts" });
+    await expect(stepsOpenButton).toBeVisible();
+    await untilFramePainted(stepsWindow, stepsFrame);
+    await stepsOpenButton.click();
     await expect(stepsWindow.locator(".shown-file pre")).toHaveText("from the plugin\n");
     await expect(body).toHaveCSS("overflow-y", "auto");
+    await untilPagePainted(stepsWindow);
     await stepsWindow.locator(".shown-file").getByRole("button", { name: "Close" }).click();
     await expect(body).toHaveCSS("overflow-y", "scroll");
     await stepsWindow.close();
