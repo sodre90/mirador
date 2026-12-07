@@ -248,8 +248,9 @@ export const postAsOf = (review: Pick<Review, "postAs" | "verdict">) => review.p
 
 export const postBodyOf = (review: Pick<Review, "postBody" | "verdict">) => review.postBody ?? verdictReason(review.verdict);
 
-/** GitHub takes an approval without a summary, but not a comment or a request for changes. */
-export const postAsNeedsBody = (postAs: PostAs) => postAs === "comment" || postAs === "request-changes";
+/** GitHub takes an approval without a summary, and a comment or a request for changes only when it carries line comments. */
+export const postAsNeedsBody = (postAs: PostAs, carriesLineComments: boolean) =>
+  (postAs === "comment" || postAs === "request-changes") && !carriesLineComments;
 
 const shortCommit = (commit: string) => commit.slice(0, 10);
 
