@@ -52,6 +52,11 @@ export async function canvasToolNames(host: TestHost, conversationId: string) {
   return (message.result.tools as { name: string }[]).map(({ name }) => name);
 }
 
+/** Waits for the page to paint twice, e.g. after an overlay covers a sandboxed iframe in its own process. */
+export async function untilPagePainted(page: Page) {
+  await page.evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+}
+
 /**
  * Waits for a canvas frame and the page around it to paint twice. The sandboxed frame runs in a process of its own, and
  * the browser sends it a click by what it last painted: a click right after its content first draws can go nowhere.
@@ -60,33 +65,37 @@ export async function untilFramePainted(page: Page, iframe: Locator) {
   const twoFramesPainted = () => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
   const frame = await (await iframe.elementHandle())?.contentFrame();
   await frame?.evaluate(twoFramesPainted);
-  await page.evaluate(twoFramesPainted);
+  await untilPagePainted(page);
 }
 
-export async function signIn(page: Page, host: TestHost, triesLeft = 3) {
+export async function signIn(page: Page, host: TestHost, triesLeft = 8) {
   try {
     await page.goto(host.authUrl);
   } catch (error) {
     if (triesLeft === 1 || !RELOAD_CUT_SHORT.some((message) => String(error).includes(message))) throw error;
     test.info().annotations.push({ type: "sign-in cut short", description: "the page's own reload, on reaching the restarted host, cut the spec's short" });
+    await new Promise((done) => setTimeout(done, RELOAD_RETRY_MS));
     return signIn(page, host, triesLeft - 1);
   }
   await expect(page.getByText("No conversation selected").or(page.getByRole("heading", { name: "Set up a profile to start" }))).toBeVisible();
 }
 
 /** How Chromium fails a reload another one cut short: as an aborted load, or with the page it ran on already replaced. */
-const RELOAD_CUT_SHORT = ["net::ERR_ABORTED", "Not attached to an active page"];
+const RELOAD_CUT_SHORT = ["net::ERR_ABORTED", "Not attached to an active page", "interrupted by another navigation"];
+/** Pause between retries so Chromium finishes swapping the page's active target instead of exhausting every try in one swap. */
+const RELOAD_RETRY_MS = 250;
 
 /**
  * Loads the page again from a host the spec just restarted. The page also loads again by itself once it reaches a
  * restarted host, which may serve newer code, and that cuts a reload in flight short, at times the next one too.
  */
-export async function reloadFromRestartedHost(page: Page, triesLeft = 3) {
+export async function reloadFromRestartedHost(page: Page, triesLeft = 8) {
   try {
     await page.reload();
   } catch (error) {
     if (triesLeft === 1 || !RELOAD_CUT_SHORT.some((message) => String(error).includes(message))) throw error;
     test.info().annotations.push({ type: "reload cut short", description: "the page's own reload, on reaching the restarted host, cut the spec's short" });
+    await new Promise((done) => setTimeout(done, RELOAD_RETRY_MS));
     await reloadFromRestartedHost(page, triesLeft - 1);
   }
 }
@@ -434,7 +443,7 @@ export async function openCanvasMore(page: Page) {
   const menu = canvasMoreMenu(page);
   await expect(menu).toBeVisible();
   // The menu sits over a sandboxed iframe in its own process; let the page paint it before a click lands on it.
-  await page.evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+  await untilPagePainted(page);
   return menu;
 }
 
