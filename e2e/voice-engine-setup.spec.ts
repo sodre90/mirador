@@ -482,3 +482,42 @@ test("a 32 GB Mac says when the models in use together hold more than half its m
     await expect(holdTooMuch).toHaveCount(0);
   });
 });
+
+test("two changes the host refuses while both are on their way leave what was saved before, and the next change saves", async ({ page }) => {
+  let heldSaves: string[] | null = null;
+  let sendHeldSaves = () => {};
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (heldSaves && /"type":"voice\.set-settings"/.test(String(message))) heldSaves.push(String(message));
+      else server.send(message);
+    });
+    sendHeldSaves = () => {
+      heldSaves?.forEach((message) => server.send(message));
+      heldSaves = null;
+    };
+  });
+  await signIn(page, host);
+  const settings = await openSettings(page, "Voice");
+  const speaking = voiceSection(settings, "When you speak");
+  const models = voiceSection(settings, "Models on this Mac");
+  const unloadAfter = models.getByLabel("Unload after");
+  const sendRightAway = speaking.getByLabel("Send right away");
+  await expect(unloadAfter).toHaveValue("45");
+  await expect(sendRightAway).not.toBeChecked();
+
+  heldSaves = [];
+  await unloadAfter.fill("0");
+  await unloadAfter.blur();
+  await sendRightAway.check();
+  await expect.poll(() => heldSaves?.length).toBe(2);
+  sendHeldSaves();
+
+  await expect(speaking.getByRole("status")).toHaveText("Unloading takes a whole number of minutes from 1 to 1440.");
+  await expect(unloadAfter).toHaveValue("45");
+  await expect(sendRightAway).not.toBeChecked();
+
+  await sendRightAway.check();
+  await expect(speaking.getByRole("status")).toHaveText("Saved.");
+  await expect(sendRightAway).toBeChecked();
+});

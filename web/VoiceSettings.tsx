@@ -53,13 +53,16 @@ function SavedStatus({ section, outcome }: { section: Section; outcome: Outcome 
 }
 
 /**
- * Each change is saved at once and shows before the host answers, so that quick changes build on each other; one the
- * host refuses is undone. Typed fields show as saved only once the host takes them, so refused ones stay to be fixed.
+ * Each change is saved at once and shows before the host answers, so that quick changes build on each other; once the
+ * host refused one and no other is on its way, the page shows what the host holds, as changes made in between were
+ * built on the refused one. Typed fields show as saved only once the host takes them, so refused ones stay to be fixed.
  */
 function useSavedAtOnce(settings: Settings) {
   const [shown, setShown] = useState(settings);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const latest = useRef(settings);
+  const heldByHost = useRef(settings);
+  heldByHost.current = settings;
   const pending = useRef(0);
   useEffect(() => {
     if (pending.current > 0) return;
@@ -69,15 +72,14 @@ function useSavedAtOnce(settings: Settings) {
   const saveIn =
     (section: Section): Save =>
     async (change, { showOnceSaved = false } = {}) => {
-      const before = latest.current;
-      const next = { ...before, ...change };
+      const next = { ...latest.current, ...change };
       latest.current = next;
       if (!showOnceSaved) setShown(next);
       setOutcome(null);
       pending.current++;
       const problem = await saveSetting((requestId) => ({ type: "voice.set-settings", requestId, settings: next }));
       pending.current--;
-      if (problem) latest.current = before;
+      if (problem && pending.current === 0) latest.current = heldByHost.current;
       setShown(latest.current);
       setOutcome({ section, text: problem ?? words.saved });
     };
