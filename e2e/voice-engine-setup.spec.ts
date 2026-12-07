@@ -440,3 +440,45 @@ test("a Mac with less memory is offered only the voice models that fit it, and a
     await expect(replies.getByRole("button", { name: /^Download/ })).toHaveCount(0);
   });
 });
+
+test("a 32 GB Mac says when the models in use together hold more than half its memory, naming the total", async ({ page }) => {
+  test.setTimeout(120_000);
+  memoryGb = 32;
+  await host.restart();
+  await signIn(page, host);
+  const settings = await openSettings(page, "Voice");
+  const speaking = voiceSection(settings, "When you speak");
+  const voiceModel = voiceSection(settings, "Translating and summing up");
+  const replies = voiceSection(settings, "When the agent replies");
+  const models = voiceSection(settings, "Models on this Mac");
+  const holdTooMuch = models.locator(".voice-engine-memory");
+
+  await test.step("speech recognition alone, with replies off, holds little enough", async () => {
+    await replies.getByLabel("Read aloud").selectOption({ label: "Off" });
+    await speaking.getByLabel("Speech recognition").selectOption({ label: "On this Mac" });
+    await expect(speaking.getByRole("status")).toHaveText("Saved.");
+    await expect(models).toBeVisible();
+    await expect(holdTooMuch).toHaveCount(0);
+  });
+
+  await test.step("with the best voice model, which fits by itself, the two hold more than half", async () => {
+    await voiceModel.getByLabel("Voice model").selectOption({ label: "On this Mac" });
+    await modelChosenIn(voiceModel).selectOption("gemma-4-26b-a4b");
+    await expect(holdTooMuch).toHaveText(
+      "The models in use can hold 17.7 GB of memory together, more than half of this Mac's 32 GB. A smaller voice model, or a server of your own, would leave more for your other apps.",
+    );
+  });
+
+  await test.step("Hungarian replies add OmniVoice to the total", async () => {
+    await replies.getByLabel("Read aloud").selectOption({ label: "On this Mac" });
+    await replies.getByLabel("Language").selectOption({ label: "Hungarian" });
+    await expect(holdTooMuch).toContainText("can hold 26.6 GB of memory together");
+  });
+
+  await test.step("a smaller voice model with English replies holds little enough again", async () => {
+    await modelChosenIn(voiceModel).selectOption("gemma-4-e4b");
+    await expect(holdTooMuch).toContainText("can hold 16.5 GB of memory together");
+    await replies.getByLabel("Language").selectOption({ label: "English" });
+    await expect(holdTooMuch).toHaveCount(0);
+  });
+});

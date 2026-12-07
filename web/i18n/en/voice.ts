@@ -75,4 +75,6 @@ export const voice = {
   needsAMacWith: (gb: number) => `needs a Mac with ${gb} GB of memory`,
   tooLittleMemoryForVoiceModel: (gb: number) =>
     `This Mac's ${gb} GB of memory is too little for a voice model of its own. A profile's API or a server of your own can translate, set below.`,
+  modelsInUseHoldTooMuch: (total: string, gb: number) =>
+    `The models in use can hold ${total} of memory together, more than half of this Mac's ${gb} GB. A smaller voice model, or a server of your own, would leave more for your other apps.`,
 };

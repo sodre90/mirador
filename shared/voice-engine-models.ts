@@ -10,14 +10,14 @@ export interface EngineModel {
   revision: string;
   /** What it downloads. */
   bytes: number;
+  /** What its server held in memory while it worked, measured on a Mac. */
+  memoryBytes: number;
 }
 
 export interface ChoosableModel extends EngineModel {
   service: EngineService;
   /** How it did in Mirador's comparison on a Mac, against the others for its service; none until compared. */
   quality?: string;
-  /** What its server held in memory while it worked, measured on a Mac. */
-  memoryBytes: number;
   /** Speech recognition that names the language it heard. */
   tellsLanguage?: boolean;
   /** Its licence allows only non-commercial use. */
@@ -27,7 +27,14 @@ export interface ChoosableModel extends EngineModel {
 const mebibytes = (count: number) => count * 2 ** 20;
 const GIBIBYTE = 2 ** 30;
 
-export const SPOKEN_VOICE: EngineModel = { id: "kokoro-82m", name: "Kokoro", repo: "mlx-community/Kokoro-82M-bf16", revision: "a71e4d38b236d968966a2002c4c895dbd12b1c3c", bytes: 383_587_492 };
+export const SPOKEN_VOICE: EngineModel = {
+  id: "kokoro-82m",
+  name: "Kokoro",
+  repo: "mlx-community/Kokoro-82M-bf16",
+  revision: "a71e4d38b236d968966a2002c4c895dbd12b1c3c",
+  bytes: 383_587_492,
+  memoryBytes: mebibytes(3_420),
+};
 
 /**
  * Best first for each service, pinned so that every Mac gets the same models. Gemma 4 E4B, 12B and 26B-A4B made 2, 1
@@ -100,6 +107,14 @@ export const modelsFor = (service: EngineService) => choosableModels.filter((mod
 export const fitsMemory = (model: ChoosableModel, memoryBytes: number) => model.memoryBytes * 2 <= memoryBytes;
 
 export const bestFitting = (service: ThisMacService, memoryBytes: number) => modelsFor(service).find((model) => fitsMemory(model, memoryBytes)) ?? null;
+
+const engineModel = (id: string): EngineModel | undefined => (id === SPOKEN_VOICE.id ? SPOKEN_VOICE : choosableModel(id));
+
+/** What the models, by id, hold in memory when all of them are loaded at once. */
+export const memoryHeldBy = (models: string[]) => models.reduce((sum, id) => sum + (engineModel(id)?.memoryBytes ?? 0), 0);
+
+/** Each model fits by itself, yet together they may leave macOS and the user's apps less than half the memory. */
+export const holdOverHalfTheMemory = (models: string[], memoryBytes: number) => memoryHeldBy(models) * 2 > memoryBytes;
 
 const MAC_MEMORY_SIZES_GB = [8, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512];
 

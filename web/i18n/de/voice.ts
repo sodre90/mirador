@@ -74,4 +74,6 @@ export const voice: Messages["voice"] = {
   needsAMacWith: (gb) => `braucht einen Mac mit ${gb} GB Arbeitsspeicher`,
   tooLittleMemoryForVoiceModel: (gb) =>
     `Der Arbeitsspeicher dieses Macs (${gb} GB) reicht für kein eigenes Sprachmodell. Die API eines Profils oder ein eigener Server kann übersetzen; das stellst du unten ein.`,
+  modelsInUseHoldTooMuch: (total, gb) =>
+    `Die verwendeten Modelle können zusammen ${total} Arbeitsspeicher belegen, mehr als die Hälfte der ${gb} GB dieses Macs. Ein kleineres Sprachmodell oder ein eigener Server ließe mehr für deine anderen Apps.`,
 };

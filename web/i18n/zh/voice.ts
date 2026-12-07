@@ -73,4 +73,6 @@ export const voice: Messages["voice"] = {
   needsAMacWith: (gb) => `需要内存为 ${gb} GB 的 Mac`,
   tooLittleMemoryForVoiceModel: (gb) =>
     `这台 Mac 的 ${gb} GB 内存不足以运行自己的语音模型。可以用某个配置的 API 或你自己的服务器来翻译，在下面设置。`,
+  modelsInUseHoldTooMuch: (total, gb) =>
+    `使用中的模型加起来可能占用 ${total} 内存，超过这台 Mac ${gb} GB 内存的一半。换用更小的语音模型或你自己的服务器，可以给其他应用留出更多内存。`,
 };

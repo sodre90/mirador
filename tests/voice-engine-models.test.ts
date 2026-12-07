@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { VoiceEngineSetup, VoiceEngineStatus } from "../shared/voice-engine.ts";
-import { bestFitting, choosableModel, choosableModels, memoryNeededGb, modelsFor } from "../shared/voice-engine-models.ts";
-import { modelChoice, modelOffer, modelState, tooLittleMemoryForVoiceModel } from "../web/voice-models.ts";
+import { bestFitting, choosableModel, choosableModels, memoryHeldBy, memoryNeededGb, modelsFor } from "../shared/voice-engine-models.ts";
+import { defaultVoiceSettings, thisMacModelsInUse, type VoiceSettings } from "../shared/voice.ts";
+import { modelChoice, modelOffer, modelsInUseHoldTooMuch, modelState, tooLittleMemoryForVoiceModel } from "../web/voice-models.ts";
 
 const gigabytesOfMemory = (size: number) => size * 2 ** 30;
 
@@ -48,6 +49,28 @@ describe("the models of this Mac's engine", () => {
     expect(modelOffer(smallGemma, { onDisk: ["gemma-4-12b"], memoryBytes: gigabytesOfMemory(64) })).toBe("Gemma 4 12B · good");
     expect(modelOffer(smallGemma, { onDisk: [], memoryBytes: gigabytesOfMemory(64) })).toBe("Gemma 4 12B · good · 6.8 GB");
     expect(modelOffer(choosableModel("omnivoice")!, { onDisk: [], memoryBytes: gigabytesOfMemory(64) })).toBe("OmniVoice · non-commercial use only · 2.0 GB");
+  });
+});
+
+describe("the memory the models in use on this Mac hold together", () => {
+  const inUse = (change: Partial<VoiceSettings>) => thisMacModelsInUse({ ...defaultVoiceSettings, ...change });
+  const whisper: VoiceSettings["recognition"] = { kind: "this-mac", model: "whisper-large-v3-turbo" };
+  const bestGemma: VoiceSettings["voiceModel"] = { kind: "this-mac", model: "gemma-4-26b-a4b" };
+  const everything = inUse({ recognition: whisper, voiceModel: bestGemma, replyVoice: { kind: "this-mac" }, replyLanguage: "hu" });
+
+  test("adds up speech recognition, the voice model and the reply voice for the language, Kokoro too", () => {
+    expect(memoryHeldBy(everything)).toBe((2_784 + 15_360 + 9_050) * 2 ** 20);
+    expect(memoryHeldBy(inUse({ recognition: whisper, replyVoice: { kind: "this-mac" } }))).toBe((2_784 + 3_420) * 2 ** 20);
+    expect(memoryHeldBy(inUse({ recognition: { kind: "custom", endpoint: { url: "http://box/v1", apiKey: "", model: "whisper" } } }))).toBe(0);
+  });
+
+  test("more than half of this Mac's memory gets a line naming the total, and what would hold less", () => {
+    expect(modelsInUseHoldTooMuch(everything, gigabytesOfMemory(32))).toBe(
+      "The models in use can hold 26.6 GB of memory together, more than half of this Mac's 32 GB. A smaller voice model, or a server of your own, would leave more for your other apps.",
+    );
+    expect(modelsInUseHoldTooMuch(everything, gigabytesOfMemory(64))).toBeNull();
+    expect(modelsInUseHoldTooMuch(inUse({ recognition: whisper }), gigabytesOfMemory(8)), "each model that fits alone may be used alone").toBeNull();
+    expect(modelsInUseHoldTooMuch([], gigabytesOfMemory(8))).toBeNull();
   });
 });
 

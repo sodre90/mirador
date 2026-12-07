@@ -1,5 +1,5 @@
 import { SERVER_OF, type EngineServerState, type VoiceEngineSetup, type VoiceEngineStatus } from "../shared/voice-engine.ts";
-import { fitsMemory, memoryGb, memoryNeededGb, type ChoosableModel } from "../shared/voice-engine-models.ts";
+import { fitsMemory, holdOverHalfTheMemory, memoryGb, memoryHeldBy, memoryNeededGb, type ChoosableModel } from "../shared/voice-engine-models.ts";
 import { describedText } from "./host-error.ts";
 import { formatNumber, t } from "./i18n/index.ts";
 
@@ -20,6 +20,15 @@ export const modelOffer = (model: ChoosableModel, engine: Pick<VoiceEngineStatus
   engine.onDisk.includes(model.id) ? modelWithQuality(model) : modelChoice(model, engine.memoryBytes);
 
 export const tooLittleMemoryForVoiceModel = (memoryBytes: number) => words.tooLittleMemoryForVoiceModel(memoryGb(memoryBytes));
+
+const GIBIBYTE = 2 ** 30;
+
+/** Counted as a Mac's memory is, so that the total compares with it. */
+const memoryAmount = (bytes: number) => words.gigabytes(formatNumber(bytes / GIBIBYTE, { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+
+/** Nothing is blocked, as idle servers unload: the line only says what the models in use, by id, may hold at once. */
+export const modelsInUseHoldTooMuch = (inUse: string[], memoryBytes: number) =>
+  holdOverHalfTheMemory(inUse, memoryBytes) ? words.modelsInUseHoldTooMuch(memoryAmount(memoryHeldBy(inUse)), memoryGb(memoryBytes)) : null;
 
 /** What shows beside a model chosen for this Mac: whether its server has it loaded, its download, or why this Mac can't have it. */
 export type ModelState =

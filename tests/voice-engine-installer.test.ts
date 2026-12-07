@@ -114,7 +114,7 @@ const sources = (overrides: Partial<EngineSources> = {}): EngineSources => ({
   pythonVersion: "3.12.15",
   lockFile,
   modelsUrl: origin,
-  spokenVoice: { id: "kokoro-82m", name: "Kokoro", repo: "mlx-community/Kokoro", revision: "rev1", bytes: 2_000 },
+  spokenVoice: { id: "kokoro-82m", name: "Kokoro", repo: "mlx-community/Kokoro", revision: "rev1", bytes: 2_000, memoryBytes: 1 },
   models: [model(WHISPER, "recognition", "Whisper", "mlx-community/whisper"), model(GEMMA, "voiceModel", "Gemma", "mlx-community/gemma"), model(SMALL_GEMMA, "voiceModel", "Small Gemma", "mlx-community/gemma-small")],
   ...overrides,
 });

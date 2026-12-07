@@ -73,4 +73,6 @@ export const voice: Messages["voice"] = {
   needsAMacWith: (gb) => `${gb} GB memóriájú Mac kell hozzá`,
   tooLittleMemoryForVoiceModel: (gb) =>
     `A Mac memóriája (${gb} GB) túl kevés egy saját hangmodellhez. Fordíthat helyette egy profil API-ja vagy egy saját szerver; lent állíthatod be.`,
+  modelsInUseHoldTooMuch: (total, gb) =>
+    `A használatban lévő modellek együtt akár ${total} memóriát is lefoglalhatnak, ami több, mint a Mac memóriájának (${gb} GB) a fele. Egy kisebb hangmodell vagy egy saját szerver többet hagyna a többi alkalmazásodnak.`,
 };

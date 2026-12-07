@@ -7,7 +7,7 @@ import { hints } from "./hints.ts";
 import { describedText } from "./host-error.ts";
 import { useSettingRow } from "./SettingsSection.tsx";
 import { t } from "./i18n/index.ts";
-import { gigabytes, modelChoice, modelState, tooLittleMemoryForVoiceModel } from "./voice-models.ts";
+import { gigabytes, modelChoice, modelsInUseHoldTooMuch, modelState, tooLittleMemoryForVoiceModel } from "./voice-models.ts";
 
 const words = t.voice;
 
@@ -225,6 +225,7 @@ export function ModelsOnThisMac({
   const row = useSettingRow();
   if (setup.state === "unsupported" || engine.onDisk.length === 0) return null;
   const listed = choosableModels.filter(({ id }) => engine.onDisk.includes(id) || (setup.state === "setting-up" && setup.models.includes(id)));
+  const holdTooMuch = modelsInUseHoldTooMuch(inUse, engine.memoryBytes);
   return (
     <fieldset className="voice-service" {...row(words.modelsOnThisMac)}>
       <legend>{words.modelsOnThisMac}</legend>
@@ -249,6 +250,7 @@ export function ModelsOnThisMac({
           ))}
         </tbody>
       </table>
+      {holdTooMuch && <p className="hint voice-engine-memory">{holdTooMuch}</p>}
       <div className="sending-settings">
         <IdleMinutes saved={idleMinutes} onSave={onIdleMinutes} />
       </div>
