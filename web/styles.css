@@ -11347,7 +11347,7 @@ span.voice-engine-problem {
 }
 
 .modal.reminder-picker {
-  width: min(400px, 100%);
+  width: min(calc(400px * var(--font-scale)), 100%);
   padding: 14px 16px;
 }
 
@@ -11409,8 +11409,79 @@ span.voice-engine-problem {
   font-size: calc(12px * var(--font-scale));
 }
 
-.reminder-date {
+.reminder-calendar {
   margin-bottom: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.reminder-calendar-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 2px 4px;
+}
+
+.reminder-calendar-head span {
+  margin-right: auto;
+  font-weight: 600;
+}
+
+.reminder-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.reminder-weekday {
+  overflow: hidden;
+  text-align: center;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--font-scale));
+}
+
+.reminder-calendar-days button {
+  border: none;
+  background: none;
+  padding: 4px 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.reminder-calendar-days button:hover:not(:disabled, [aria-pressed="true"]) {
+  background: var(--panel-2);
+}
+
+.reminder-calendar-days button.other-month {
+  color: var(--muted);
+}
+
+.reminder-calendar-days button.today {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.reminder-calendar-days button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.reminder-calendar-days button:disabled {
+  opacity: 0.35;
+}
+
+.reminder-calendar-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 2px 0;
+  color: var(--muted);
+}
+
+.reminder-picker .reminder-calendar-time input {
+  width: auto;
+  color: var(--text);
 }
 
 .reminder-modes {

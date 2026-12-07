@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { addWorkspace, createProfile, openSettings, primaryModifier, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, chooseInSettings, createProfile, openSettings, primaryModifier, sendMessage, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -86,6 +86,65 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
     await banner.getByRole("button", { name: "Remove reminder" }).click();
     await expect(row(third).locator(".reminder-chip")).toHaveCount(0);
     await expect(banner).toHaveCount(0);
+  });
+
+  await test.step("a day and time picked on the calendar set the reminder, taking over the typed one, and the picker grows with the text size", async () => {
+    const calendar = picker.getByRole("group", { name: "Date and time" });
+    const openCalendar = async () => {
+      await page.locator(".chat-header:visible .remind-conversation").click();
+      await picker.getByRole("option", { name: "Pick a date and time…" }).click();
+      await expect(calendar.getByRole("button", { pressed: true })).toBeFocused();
+    };
+    const dayFontSize = () => calendar.getByRole("button", { pressed: true }).evaluate((day) => parseFloat(getComputedStyle(day).fontSize));
+
+    await openCalendar();
+    const fontSizeAtFullSize = await dayFontSize();
+    const widthAtFullSize = (await picker.boundingBox())!.width;
+    await page.keyboard.press("Escape");
+    await chooseInSettings(page, "Text size", "200%");
+    await page.locator(".chat-header:visible .remind-conversation").click();
+    await picker.getByLabel("When").fill("3h check CI");
+    await picker.getByRole("option", { name: "Pick a date and time…" }).click();
+    await expect(picker.getByLabel("When")).toHaveValue("");
+    await expect(picker.getByLabel("Note to self (optional)")).toHaveValue("check CI");
+    await expect(calendar.getByRole("button", { pressed: true })).toBeFocused();
+    expect(await dayFontSize()).toBeCloseTo(fontSizeAtFullSize * 2, 0);
+    expect((await picker.boundingBox())!.width).toBeGreaterThan(widthAtFullSize * 1.8);
+
+    const now = new Date();
+    const dayName = (date: Date) => new Intl.DateTimeFormat("en-US", { dateStyle: "full" }).format(date);
+    const fifteenth = new Date(now.getFullYear(), now.getMonth() + 1, 15);
+    const sixteenth = new Date(now.getFullYear(), now.getMonth() + 1, 16);
+    const previousMonth = calendar.getByRole("button", { name: "Previous month" });
+    // Three hours from now is next month late on a month's last day.
+    if (await previousMonth.isEnabled()) await previousMonth.click();
+    await expect(previousMonth).toBeDisabled();
+
+    const today = calendar.getByRole("button", { name: dayName(now) });
+    await today.click();
+    await today.press("ArrowLeft");
+    await expect(today).toHaveAttribute("aria-pressed", "true");
+    await calendar.getByLabel("Time").fill("00:00");
+    await expect(calendar.getByLabel("Time")).toBeFocused();
+    await expect(picker.locator(".reminder-preview")).toHaveText("That time has passed. Pick a later one.");
+    await expect(picker.getByRole("button", { name: "Set reminder" })).toBeDisabled();
+
+    await calendar.getByRole("button", { name: "Next month" }).press("Enter");
+    await expect(calendar).toContainText(new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(fifteenth));
+    await calendar.getByRole("button", { name: dayName(fifteenth) }).click();
+    await calendar.getByRole("button", { pressed: true }).press("ArrowRight");
+    await expect(calendar.getByRole("button", { pressed: true })).toHaveAccessibleName(dayName(sixteenth));
+    await expect(calendar.getByRole("button", { pressed: true })).toBeFocused();
+    await picker.getByRole("radio", { name: "Keep in list" }).click();
+    await calendar.getByLabel("Time").fill("16:45");
+    await calendar.getByLabel("Time").press("Enter");
+    await expect(picker).toHaveCount(0);
+    await expect(banner).toContainText(sixteenth.toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" }));
+    await expect(banner).toContainText(/16:45|4:45/);
+    await expect(banner).toContainText("“check CI”");
+    await banner.getByRole("button", { name: "Remove reminder" }).click();
+    await expect(banner).toHaveCount(0);
+    await chooseInSettings(page, "Text size", "100%");
   });
 
   await test.step("/later with a time puts the conversation away from the message box, and it stays away after a reload", async () => {
