@@ -293,7 +293,8 @@ export function formattedBoxTests() {
     await expect.poll(boxValue).toBe(linked);
     await expect(box().locator("a")).toHaveText("docs");
     await page.keyboard.press("ArrowLeft");
-    await pressUpTo("[".length);
+    // No wait between: the second ↑ comes before the box learns, at the selectionchange, that the first took the caret to the start.
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
     await expect.poll(boxValue).toBe("before the link");
     await page.keyboard.press("ArrowDown");

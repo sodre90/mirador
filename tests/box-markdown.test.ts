@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createHeadlessEditor } from "@lexical/headless";
-import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection, type TextFormatType } from "lexical";
+import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isElementNode, $isRangeSelection, type TextFormatType } from "lexical";
 import { QuoteNode } from "@lexical/rich-text";
 import { ListItemNode, ListNode } from "@lexical/list";
 import { CodeNode } from "@lexical/code";
-import { LinkNode } from "@lexical/link";
+import { $isLinkNode, LinkNode } from "@lexical/link";
 import { $endOffset, $readBox, $selectOffsets, $startOffset, $writeBox, offsetOf } from "../web/box-markdown.ts";
 import { inlinesOfLine, type Inline } from "../shared/slack-markdown.ts";
 
@@ -72,6 +72,23 @@ describe("the box's start and end are where the caret stands at them, past any m
     const [start, end] = editor.read(() => [$startOffset(box), $endOffset(box)]);
     expect([caretAfter(() => $getRoot().selectStart()), caretAfter(() => $selectOffsets(box, 0, 0))]).toEqual([start, start]);
     expect([caretAfter(() => $getRoot().selectEnd()), caretAfter(() => $selectOffsets(box, markdown.length, markdown.length))]).toEqual([end, end]);
+  });
+});
+
+describe("a point on a line just beside a link maps into the link's text", () => {
+  test.each([
+    ["last [docs](https://x.dev)", "after", "last [docs".length],
+    ["[docs](https://x.dev) first", "before", "[".length],
+  ] as const)("%j, %s the link", (markdown, side, expected) => {
+    update(() => $readBox(markdown));
+    const box = written();
+    const offset = editor.read(() => {
+      const line = $getRoot().getFirstChild();
+      if (!$isElementNode(line)) throw new Error("no line");
+      const linkIndex = line.getChildren().findIndex($isLinkNode);
+      return offsetOf(box, { key: line.getKey(), offset: side === "after" ? linkIndex + 1 : linkIndex, type: "element" });
+    });
+    expect(offset).toBe(expected);
   });
 });
 
