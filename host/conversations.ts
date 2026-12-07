@@ -351,6 +351,7 @@ interface TurnInProgress {
   /** Until the turn's end shows whether the agent answered them. */
   steered: SteeredMessages[];
   ended: boolean;
+  beganAt: number;
   /** The turn's own prompt, once handed to the agent, with the moment it went out. */
   promptSent?: { text: string; sentAt: number };
   /** When the turn's last model request started (prompt sent, or after the last main-thread tool call). */
@@ -2798,7 +2799,7 @@ export class ConversationService {
     this.endUsageLimitWait(runtime);
     let endTurn = () => {};
     runtime.turnEnded = new Promise((resolve) => (endTurn = resolve));
-    const turn: TurnInProgress = { steered: [], ended: false, lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(broughtTaskId && { broughtTaskId }) };
+    const turn: TurnInProgress = { steered: [], ended: false, beganAt: Date.now(), lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(broughtTaskId && { broughtTaskId }) };
     runtime.turn = turn;
     runtime.openToolCalls.clear();
     this.forgetUnseenTurnEnd(conversationId);
@@ -2880,6 +2881,7 @@ export class ConversationService {
         this.append(conversationId, { type: "turn-end", stopReason: "cancelled", ...this.measuredTurn(conversationId, turn) });
         this.notifyTurnEnded(conversationId, { stopReason: "cancelled" });
       } else {
+        if (this.agentProcessDiedWaitingOnAnswer(conversationId, runtime, turn)) this.withdrawQuestions(conversationId);
         this.notifyTurnEnded(conversationId, this.recordTurnFailure(conversationId, error, turn.promptSent !== undefined, this.measuredTurn(conversationId, turn)));
       }
     } finally {
@@ -4107,6 +4109,11 @@ export class ConversationService {
     this.deliverOwedReply(conversationId);
     this.broughtTasks.settleLost(conversationId);
     this.sendNextQueuedMessage(conversationId);
+  }
+
+  /** A question whose tool call died with the agent's process has no one left to hear its answer as that call's result. */
+  private agentProcessDiedWaitingOnAnswer(conversationId: string, runtime: Runtime, turn: TurnInProgress) {
+    return runtime.harness === undefined && turnWaitedOnAnswer({ askMode: this.get(conversationId).askMode, askedAt: this.waitingAskAt(conversationId), turnBeganAt: turn.beganAt });
   }
 
   private waitingAskAt(conversationId: string) {

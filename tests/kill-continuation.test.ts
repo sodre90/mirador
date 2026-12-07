@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { ConversationReply } from "../shared/canvas-plugins.ts";
 import { loadConfig } from "../host/config.ts";
+import { CanvasService } from "../host/canvas/service.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
 import { Store } from "../host/store.ts";
@@ -67,6 +68,7 @@ function setupSharedAgent(harness: HarnessId) {
     harnessFor: (conversation: { profileId: string | null }) => unknown;
     handleSessionUpdate: (notification: acp.SessionNotification) => void;
     forceCancel: (conversationId: string) => Promise<void>;
+    handleHarnessExit: (harness: unknown) => void;
   };
   internal.mcpServer = () => ({ type: "http", name: "canvas", url: "http://127.0.0.1:1/mcp", headers: [] });
 
@@ -358,4 +360,54 @@ test("force-stopping a delegated conversation itself still reports stopped to it
     conversationId: delegated.id,
     reply: { ended: "stopped" },
   });
+});
+
+/** A turn held in its prompt, with a canvas whose questions the conversations can withdraw, one of them left open by an earlier turn. */
+async function turnHeldBesideCanvas() {
+  const { store, conversations, internal, activePrompts, setHoldNextPrompt, currentProcess } = setupSharedAgent("opencode");
+  const canvas = new CanvasService(store, new Hub(), conversations, new SystemNotifications(store, new Hub()), []);
+  conversations.withdrawsQuestionsWith((conversationId) => canvas.withdrawWaitingAsks(conversationId));
+  const conversation = conversations.create("w1");
+  const ask = (question: string) => canvas.openAsk(conversation.id, { question, options: [{ label: "A" }, { label: "B" }] });
+  const leftByEarlierTurn = ask("Left by an earlier turn?");
+  await Bun.sleep(5);
+  setHoldNextPrompt(true);
+  const turn = conversations.prompt(conversation.id, "Long task");
+  const sessionId = await waitFor(() => conversations.get(conversation.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+  const statusOf = (item: { id: string }) => store.findCanvasItem(item.id)?.status;
+  const failThePrompt = async () => {
+    activePrompts.get(sessionId)!.reject(new Error("the agent is gone"));
+    await turn;
+  };
+  const agentProcessDies = () => {
+    internal.handleHarnessExit(currentProcess());
+    return failThePrompt();
+  };
+  return { ask, leftByEarlierTurn, statusOf, failThePrompt, agentProcessDies };
+}
+
+test("an agent process that dies mid-turn takes the question its turn waited on with it", async () => {
+  const { ask, statusOf, agentProcessDies } = await turnHeldBesideCanvas();
+  const askedInTurn = ask("Asked in this turn?");
+
+  await agentProcessDies();
+
+  expect(statusOf(askedInTurn)).toBe("cancelled");
+});
+
+test("an agent process that dies mid-turn leaves open a question only an earlier turn asked", async () => {
+  const { leftByEarlierTurn, statusOf, agentProcessDies } = await turnHeldBesideCanvas();
+
+  await agentProcessDies();
+
+  expect(statusOf(leftByEarlierTurn)).toBe("waiting");
+});
+
+test("a turn that fails while its agent process lives keeps its question open", async () => {
+  const { ask, statusOf, failThePrompt } = await turnHeldBesideCanvas();
+  const askedInTurn = ask("Asked in this turn?");
+
+  await failThePrompt();
+
+  expect(statusOf(askedInTurn)).toBe("waiting");
 });
