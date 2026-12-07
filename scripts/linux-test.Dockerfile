@@ -17,10 +17,14 @@ ARG COPILOT_VERSION=1.0.105
 # The Playwright build_image passes in, from package.json's "@playwright/test".
 ARG PLAYWRIGHT_VERSION
 
+# Prefer IPv4 when both families resolve, so a build machine whose IPv6 route blackholes traffic does not time out on
+# apt, npm, Bun, or Playwright downloads, while IPv6-only hosts still fall back to IPv6.
+RUN echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
+
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl fish git openssl unzip xz-utils && rm -rf /var/lib/apt/lists/*
 RUN arch=$(dpkg --print-architecture | sed 's/amd64/x64/') \
  && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz" | tar -xJ -C /usr/local --strip-components=1 \
- && npm install --global "@earendil-works/pi-coding-agent@${PI_VERSION}" "@openai/codex@${CODEX_VERSION}" "@github/copilot@${COPILOT_VERSION}" && npm cache clean --force
+ && NODE_OPTIONS=--dns-result-order=ipv4first npm install --global "@earendil-works/pi-coding-agent@${PI_VERSION}" "@openai/codex@${CODEX_VERSION}" "@github/copilot@${COPILOT_VERSION}" && npm cache clean --force
 
 USER ubuntu
 WORKDIR /home/ubuntu
@@ -32,10 +36,10 @@ RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}" \
  && mkdir -p .bun/install/cache
 
 USER root
-RUN /home/ubuntu/.bun/bin/bunx playwright@${PLAYWRIGHT_VERSION} install-deps chromium webkit && rm -rf /var/lib/apt/lists/*
+RUN NODE_OPTIONS=--dns-result-order=ipv4first /home/ubuntu/.bun/bin/bunx playwright@${PLAYWRIGHT_VERSION} install-deps chromium webkit && rm -rf /var/lib/apt/lists/*
 
 USER ubuntu
-RUN bunx playwright@${PLAYWRIGHT_VERSION} install chromium webkit
+RUN NODE_OPTIONS=--dns-result-order=ipv4first bunx playwright@${PLAYWRIGHT_VERSION} install chromium webkit
 
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth && rm -rf /var/lib/apt/lists/*
