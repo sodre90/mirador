@@ -602,6 +602,8 @@ export class ConversationService {
   private readonly waitingForProcess = new Map<HarnessProcess, Set<string>>();
   /** Each workspace's last save of where its new conversations work, which checks the repository first; settled, failed or not. */
   private readonly worktreeSettingsSaved = new Map<string, Promise<unknown>>();
+  /** Waits for any in-flight save of a workspace's sandbox setting before starting or adopting conversations there. */
+  private sandboxSettingsSaved: (workspaceId: string) => Promise<void> = () => Promise.resolve();
   private readonly planQuotas = new PlanQuotasByProfile();
   private readonly antigravityAccounts = new Map<string | null, string>();
   private readonly antigravityQuotas = new AntigravityQuotaReader((profileId, usage, conversationIds) => {
@@ -976,9 +978,13 @@ export class ConversationService {
 
   /** A new conversation's own worktree, where the workspace, its settings saved, starts it in one, or `startsIn` says so. */
   private async worktreeOfNewConversation(workspaceId: string, startsIn?: ConversationPlace) {
-    await this.worktreeSettingsSaved.get(workspaceId);
+    await Promise.all([this.worktreeSettingsSaved.get(workspaceId), this.sandboxSettingsSaved(workspaceId)]);
     const workspace = this.existingWorkspace(workspaceId);
     return placeOfNewConversation(workspace, startsIn) === "worktree" ? await this.worktrees.plan(workspace) : undefined;
+  }
+
+  waitsForWorkspaceSandboxWith(whenSaved: (workspaceId: string) => Promise<void>) {
+    this.sandboxSettingsSaved = whenSaved;
   }
 
   /**
@@ -1404,6 +1410,7 @@ export class ConversationService {
     outdated: AbortSignal | undefined,
     query: (launch: Launch) => Promise<Session[]>,
   ): Promise<{ sessions: Session[]; failedSources: SessionSourceFailure[] }> {
+    await this.sandboxSettingsSaved(workspaceId);
     this.refuseSessionsFromThisComputerIn(workspaceId);
     const workspace = this.existingWorkspace(workspaceId);
     const launches = distinctSessionLaunches(this.store.listProfiles(), workspace.defaultLaunch.profileId);
@@ -1432,6 +1439,7 @@ export class ConversationService {
    * both may name one folder under two spellings, and one an agent works on a room's tasks in is the room's.
    */
   private async harnessSessions(workspaceId: string, launch: Launch, { limit, outdated }: { limit?: number; outdated?: AbortSignal } = {}) {
+    await this.sandboxSettingsSaved(workspaceId);
     this.refuseSessionsFromThisComputerIn(workspaceId);
     const workspace = this.existingWorkspace(workspaceId);
     const [directory, worktreesDir] = await Promise.all([recordedDirectory(workspace), this.worktrees.directoryOf(workspace)]);
@@ -1482,6 +1490,7 @@ export class ConversationService {
    * computer.
    */
   async adopt(workspaceId: string, launch: Launch, session: Pick<ExternalSession, "sessionId" | "title" | "inWorktree">, mode: AdoptMode): Promise<Conversation> {
+    await this.sandboxSettingsSaved(workspaceId);
     this.refuseSessionsFromThisComputerIn(workspaceId);
     if (this.sessionHeldOutsideWorkspace(workspaceId, launch.harness, session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });

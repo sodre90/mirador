@@ -46,6 +46,8 @@ export interface AgentTerminals {
 export class WorkspaceSandboxes {
   private sandboxes: SandboxControl = NO_SANDBOX_CONTROL;
   private pluginsChangedListener: (workspaceId: string, removed: string[]) => void = () => {};
+  /** Each workspace's last sandbox change in flight, so saves go one after another and new conversations wait for them. */
+  private readonly settingsSaved = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly store: Store,
@@ -62,6 +64,31 @@ export class WorkspaceSandboxes {
     this.pluginsChangedListener = listener;
   }
 
+  /** Resolves once every sandbox change already asked for on `workspaceId` has settled. */
+  whenSaved(workspaceId: string): Promise<void> {
+    return (this.settingsSaved.get(workspaceId) ?? Promise.resolve()).then(() => undefined);
+  }
+
+  private serialize<T>(workspaceId: string, run: () => Promise<T> | T): Promise<T> {
+    const previous = this.settingsSaved.get(workspaceId) ?? Promise.resolve();
+    let settled!: Promise<unknown>;
+    const saved = previous.then(async () => {
+      try {
+        return await run();
+      } finally {
+        if (this.settingsSaved.get(workspaceId) === settled) this.settingsSaved.delete(workspaceId);
+      }
+    });
+    settled = saved.catch(() => {});
+    this.settingsSaved.set(workspaceId, settled);
+    return saved;
+  }
+
+  private afterSaved(workspaceId: string, run: () => void): Promise<void> | void {
+    if (this.settingsSaved.has(workspaceId)) return this.serialize(workspaceId, run);
+    run();
+  }
+
   /**
    * Whether the workspace's new conversations start in its sandbox, and how the sandbox works. Turned on, existing
    * conversations stay on this computer unless `bringConversationsIn` brings them in (worktrees always stay out); those
@@ -70,7 +97,11 @@ export class WorkspaceSandboxes {
    * and no conversation remains in it. A sandbox is turned on only where nothing stands in its way, and one that shares
    * this computer's kernel only where the owner allowed that.
    */
-  async setSandbox(workspaceId: string, given: unknown, bringConversationsIn: boolean, takeConversationsOut = false) {
+  setSandbox(workspaceId: string, given: unknown, bringConversationsIn: boolean, takeConversationsOut = false): Promise<void> {
+    return this.serialize(workspaceId, () => this.saveSandbox(workspaceId, given, bringConversationsIn, takeConversationsOut));
+  }
+
+  private async saveSandbox(workspaceId: string, given: unknown, bringConversationsIn: boolean, takeConversationsOut: boolean) {
     const workspace = this.existingWorkspace(workspaceId);
     const beforeInSandbox = this.conversationsInSandboxOf(workspaceId);
     const raw = keepingNetworkOf(workspace.sandbox, sandboxSettingIn(given, { keepsSharedKernelWhenOff: true }));
@@ -144,6 +175,12 @@ export class WorkspaceSandboxes {
   async setConversationSandboxed(conversationId: string, sandboxed: boolean, allowsSharedKernel?: boolean) {
     const conversation = this.store.findConversation(conversationId);
     if (!conversation) throw new HostProblemError({ code: "no-such-conversation", id: conversationId });
+    return this.serialize(conversation.workspaceId, () => this.saveConversationSandboxed(conversationId, sandboxed, allowsSharedKernel));
+  }
+
+  private async saveConversationSandboxed(conversationId: string, sandboxed: boolean, allowsSharedKernel?: boolean) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) throw new HostProblemError({ code: "no-such-conversation", id: conversationId });
     if (conversation.sideChatOf !== undefined || worksForARoom(conversation)) throw new HostProblemError({ code: "sandbox-follows-elsewhere" });
     const workspace = this.existingWorkspace(conversation.workspaceId);
     if (sandboxed && conversation.worktree) throw new HostProblemError({ code: "worktree-outside-sandbox" });
@@ -175,12 +212,12 @@ export class WorkspaceSandboxes {
 
   /** What the workspace's sandbox reaches besides the model and Mirador, while it is active: from now on, in sessions under way too. */
   setNetwork(workspaceId: string, network: SandboxNetwork) {
-    this.changeReach(workspaceId, { network });
+    return this.afterSaved(workspaceId, () => this.changeReach(workspaceId, { network }));
   }
 
   /** The places the workspace's sandbox also reaches, while it is active: from now on, in sessions under way too. */
   setAlsoReaches(workspaceId: string, given: string[]) {
-    this.changeReach(workspaceId, { alsoReaches: alsoReachesIn(given) });
+    return this.afterSaved(workspaceId, () => this.changeReach(workspaceId, { alsoReaches: alsoReachesIn(given) }));
   }
 
   /**
@@ -188,6 +225,10 @@ export class WorkspaceSandboxes {
    * and instructions stay in sync, stopping turns under way when a plugin turns off.
    */
   setPlugins(workspaceId: string, plugins: string[]) {
+    return this.afterSaved(workspaceId, () => this.savePlugins(workspaceId, plugins));
+  }
+
+  private savePlugins(workspaceId: string, plugins: string[]) {
     const workspace = this.existingWorkspace(workspaceId);
     const chosen = sandboxPluginsIn(plugins);
     if (chosen.length === workspace.sandboxPlugins.length && chosen.every((name, index) => name === workspace.sandboxPlugins[index])) return;

@@ -109,6 +109,7 @@ test("owner opts canvas and app plugins into a workspace sandbox, uses them on t
   });
 
   const conversationId = await startConversation(page);
+  await expect(page.locator(".chat-header:visible .conversation-sandboxed")).toHaveText("Sandboxed");
 
   await test.step("before opting in, the sandboxed conversation has only show and ask", async () => {
     await sendMessage(page, "SAY Sandboxed ready");

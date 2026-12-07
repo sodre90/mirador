@@ -127,6 +127,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
   const agentTabsClosed: string[] = [];
   const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversations, { closeAgentPrograms: (conversationId) => void agentTabsClosed.push(conversationId) });
   workspaceSandboxes.keepsSandboxesWith(control);
+  conversations.waitsForWorkspaceSandboxWith((workspaceId) => workspaceSandboxes.whenSaved(workspaceId));
   const turnFailure = (conversationId: string) => store.listEvents(conversationId).findLast(({ event }) => event.type === "error" && event.endsTurn)?.event as { problem?: HostProblem } | undefined;
   return { store, hub, config, conversations, conversationsOnThisHost, launcher, sandboxes, workspaceSandboxes, agentTabsClosed, claude, project, other, turnFailure, preparedFor, networkTold, leftBy, leftSandbox };
 }
@@ -1168,6 +1169,49 @@ test("a room agent's delegate follows the room's sandbox: unsandboxed rooms dele
   const fromLockedRoom = conversations.startBeside(lockedRoomCaller.id, "delegate", "Builder", "Check tests");
   expect(store.findConversation(fromLockedRoom.id)!.inSandbox).toBe(true);
   await expect(conversations.startInOwnWorktree(lockedRoomCaller.id, "race", "Builder", "Fix it")).rejects.toThrow("runs in a sandbox");
+
+  await conversations.shutdown();
+});
+
+test("starting a conversation or changing sandbox options while turning the sandbox on waits for the check to finish", async () => {
+  const { store, conversations, workspaceSandboxes, sandboxes } = sandboxedWorkspace(NO_SANDBOX);
+  let releaseCheck!: () => void;
+  let held = new Promise<void>((resolve) => {
+    releaseCheck = resolve;
+  });
+  workspaceSandboxes.keepsSandboxesWith({
+    ...NO_SANDBOX_CONTROL,
+    availability: () => sandboxes.availability(),
+    availabilityNow: async () => {
+      await held;
+      return sandboxes.availabilityNow();
+    },
+    workspaceRefusal: (workspace, turningOn) => sandboxes.workspaceRefusal(workspace, turningOn),
+  });
+
+  const turningOn = workspaceSandboxes.setSandbox("w1", SANDBOX_ON, false);
+  const started = conversations.start("w1", BUILDER);
+  const networkChanged = workspaceSandboxes.setNetwork("w1", "everything");
+  const pluginsChanged = workspaceSandboxes.setPlugins("w1", ["board"]);
+
+  releaseCheck();
+  await Promise.all([turningOn, networkChanged, pluginsChanged]);
+  const created = await started;
+
+  expect(created.inSandbox).toBe(true);
+  expect(store.findWorkspace("w1")!.sandbox).toMatchObject({ on: true, network: "everything" });
+  expect(store.findWorkspace("w1")!.sandboxPlugins).toEqual(["board"]);
+
+  held = new Promise<void>((resolve) => {
+    releaseCheck = resolve;
+  });
+  await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, false, true);
+  const turningOnAgain = workspaceSandboxes.setSandbox("w1", SANDBOX_ON, false);
+  const turningOffBeforeCheckDone = workspaceSandboxes.setSandbox("w1", NO_SANDBOX, false, true);
+  releaseCheck();
+  await Promise.all([turningOnAgain, turningOffBeforeCheckDone]);
+
+  expect(store.findWorkspace("w1")!.sandbox.on).toBe(false);
 
   await conversations.shutdown();
 });
