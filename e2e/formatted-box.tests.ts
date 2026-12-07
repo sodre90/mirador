@@ -81,6 +81,16 @@ export function formattedBoxTests() {
           return content.includes("counter(") ? "number" : content === '"•"' ? "bullet" : "none";
         }),
       );
+  const boxCaret = () => box().evaluate((element) => (element as unknown as HTMLTextAreaElement).selectionStart);
+  /** Presses ↑, as a person would to get to the top, until the caret reads `start`: each press has to move it, a few presses at most. */
+  async function pressUpTo(start: number) {
+    for (let press = 0; press < 4 && (await boxCaret()) !== start; press++) {
+      const before = await boxCaret();
+      await page.keyboard.press("ArrowUp");
+      await expect.poll(boxCaret).not.toBe(before);
+    }
+    await expect.poll(boxCaret).toBe(start);
+  }
   const boxSelected = () => box().evaluate((element) => {
     const { value, selectionStart, selectionEnd } = element as unknown as HTMLTextAreaElement;
     return value.slice(selectionStart, selectionEnd);
@@ -232,6 +242,63 @@ export function formattedBoxTests() {
     await expect(box().locator(".box-bold")).toHaveText("this");
     await expect.poll(boxValue).toBe("recall **this** one");
     await expectSent("recall **this** one");
+  });
+
+  test("from the end of a message brought back ↑ steps on, and once the caret moves ↑ takes it to the start, past opening markers, then steps on", async () => {
+    await page.keyboard.type("an older one");
+    await expectSent("an older one");
+    await page.keyboard.type("**first** line");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("ends **bold**");
+    const twoLines = await boxValue();
+    expect(twoLines).toMatch(/^\*\*first\*\* line\n+ends \*\*bold\*\*$/);
+    await expectSent(twoLines);
+
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(boxValue).toBe(twoLines);
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(boxValue).toBe("an older one");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(boxValue).toBe(twoLines);
+
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(boxCaret).toBeLessThanOrEqual("**first** line".length);
+    expect(await boxValue()).toBe(twoLines);
+    await pressUpTo("**".length);
+    expect(await boxValue()).toBe(twoLines);
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(boxValue).toBe("an older one");
+
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(boxValue).toBe("");
+    await page.keyboard.type("**draft** here");
+    await pressUpTo("**".length);
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(boxValue).toBe(twoLines);
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(boxValue).toBe("**draft** here");
+    await expectSent("**draft** here");
+  });
+
+  test("↑ steps on from the start of a message brought back that opens with a link", async () => {
+    const linked = "[docs](https://x.dev) first";
+    await page.keyboard.type("before the link");
+    await expectSent("before the link");
+    await page.keyboard.type(linked);
+    await expectSent(linked);
+
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(boxValue).toBe(linked);
+    await expect(box().locator("a")).toHaveText("docs");
+    await page.keyboard.press("ArrowLeft");
+    await pressUpTo("[".length);
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(boxValue).toBe("before the link");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(boxValue).toBe("");
   });
 
   test("a pasted image and a dropped file go in at the caret", async () => {
