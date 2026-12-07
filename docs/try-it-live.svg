@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="190" viewBox="0 0 880 190" role="img" aria-label="Try Mirador in your browser: interactive demo, nothing to install">
+  <defs>
+    <linearGradient id="banner-border" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7676f2"/><stop offset="1" stop-color="#ff8a6b"/></linearGradient>
+    <linearGradient id="banner-cta" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7676f2"/><stop offset="1" stop-color="#3836a3"/></linearGradient>
+    <radialGradient id="banner-glow-violet" cx="0.12" cy="0.1" r="0.6"><stop offset="0" stop-color="#7676f2" stop-opacity=".35"/><stop offset="1" stop-color="#7676f2" stop-opacity="0"/></radialGradient>
+    <radialGradient id="banner-glow-coral" cx="0.9" cy="0.95" r="0.5"><stop offset="0" stop-color="#ff8a6b" stop-opacity=".25"/><stop offset="1" stop-color="#ff8a6b" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="2" y="2" width="876" height="186" rx="18" fill="#0c0b16"/>
+  <rect x="2" y="2" width="876" height="186" rx="18" fill="url(#banner-glow-violet)"/>
+  <rect x="2" y="2" width="876" height="186" rx="18" fill="url(#banner-glow-coral)"/>
+  <rect x="2" y="2" width="876" height="186" rx="18" fill="none" stroke="url(#banner-border)" stroke-width="2.5"/>
+
+  <circle cx="42" cy="41" r="5" fill="#ff8a6b"><animate attributeName="fill-opacity" values="1;0.25;1" dur="1.6s" repeatCount="indefinite"/></circle>
+  <text x="56" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="2" fill="#ff8a6b">LIVE INTERACTIVE DEMO</text>
+  <text x="36" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="32" font-weight="800" fill="#f4f3ff">Try Mirador in your browser</text>
+  <text x="36" y="116" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" fill="#a9a6c9">Click the canvas, walk a review, take a tour. Nothing to install.</text>
+  <rect x="36" y="134" width="236" height="36" rx="18" fill="url(#banner-cta)"/>
+  <text x="154" y="158" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fff">Open the playground →</text>
+
+  <rect x="600" y="26" width="252" height="138" rx="10" fill="#15142a" stroke="#2b2945"/>
+  <circle cx="614" cy="39" r="3.5" fill="#ff5f57"/><circle cx="626" cy="39" r="3.5" fill="#febc2e"/><circle cx="638" cy="39" r="3.5" fill="#28c840"/>
+  <line x1="600" y1="51" x2="852" y2="51" stroke="#2b2945"/>
+  <line x1="684" y1="51" x2="684" y2="164" stroke="#2b2945"/>
+  <rect x="610" y="62" width="62" height="9" rx="4.5" fill="#2b2945"/>
+  <rect x="626" y="78" width="48" height="9" rx="4.5" fill="#7676f2" fill-opacity=".75"/>
+  <rect x="610" y="94" width="56" height="9" rx="4.5" fill="#2b2945"/>
+  <rect x="610" y="108" width="40" height="9" rx="4.5" fill="#2b2945"/>
+  <rect x="610" y="142" width="64" height="14" rx="7" fill="none" stroke="#2b2945"/>
+
+  <line x1="746" y1="75" x2="790" y2="75" stroke="#7676f2" stroke-width="1.5"/>
+  <line x1="724" y1="86" x2="760" y2="118" stroke="#7676f2" stroke-width="1.5"/>
+  <line x1="812" y1="86" x2="776" y2="118" stroke="#7676f2" stroke-width="1.5"/>
+  <rect x="702" y="64" width="44" height="22" rx="5" fill="#7676f2" fill-opacity=".15" stroke="#7676f2"/>
+  <rect x="790" y="64" width="44" height="22" rx="5" fill="#7676f2" fill-opacity=".15" stroke="#7676f2"/>
+  <rect x="746" y="118" width="44" height="22" rx="5" fill="#ff8a6b" fill-opacity=".12" stroke="#ff8a6b">
+    <animate attributeName="fill-opacity" values="0.12;0.12;0.5;0.5;0.12" keyTimes="0;0.4;0.45;0.9;1" dur="4s" repeatCount="indefinite"/>
+  </rect>
+  <rect x="710" y="73" width="28" height="4" rx="2" fill="#a9a6c9"/>
+  <rect x="798" y="73" width="28" height="4" rx="2" fill="#a9a6c9"/>
+  <rect x="754" y="127" width="28" height="4" rx="2" fill="#ffd2c4"/>
+  <circle cx="768" cy="130" r="0" fill="none" stroke="#ff8a6b" stroke-width="2">
+    <animate attributeName="r" values="0;0;18;18" keyTimes="0;0.4;0.6;1" dur="4s" repeatCount="indefinite"/>
+    <animate attributeName="stroke-opacity" values="0;0;1;0;0" keyTimes="0;0.39;0.4;0.6;1" dur="4s" repeatCount="indefinite"/>
+  </circle>
+  <path transform="translate(838 156)" d="M0 0 L0 17 L4.6 12.6 L7.8 19.6 L10.6 18.4 L7.4 11.6 L13.5 11.6 Z" fill="#fff" stroke="#0c0b16" stroke-width="1.2">
+    <animateTransform attributeName="transform" type="translate" values="838 156;766 128;766 128;838 156" keyTimes="0;0.35;0.85;1" dur="4s" repeatCount="indefinite"/>
+  </path>
+</svg>
