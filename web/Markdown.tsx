@@ -235,8 +235,8 @@ const remarkCustomEmojis =
     split(tree);
   };
 
-/** What a wrapped block keeps clear of its first line for the Copy button, whichever word the button says. */
-const widestCopyLabel = () => [t.chat.entry.copy, t.chat.entry.copied, t.chat.entry.copyFailed].reduce((widest, label) => (label.length > widest.length ? label : widest));
+/** What a wrapped block keeps clear of its first line for the Copy/Copied button, without sizing every block to the longer error label. */
+const widestCopyLabel = () => (t.chat.entry.copied.length > t.chat.entry.copy.length ? t.chat.entry.copied : t.chat.entry.copy);
 
 function CodeBlock({ node: _node, ...props }: ComponentProps<"pre"> & ExtraProps) {
   const block = useRef<HTMLPreElement>(null);

@@ -109,6 +109,7 @@ test("Wrap long lines in code blocks breaks a code block's long lines to fit, wh
       const button = (await copy.boundingBox())!;
       const [firstEnd, secondEnd] = await firstLinesEnds(pre);
       expect(firstEnd).toBeLessThanOrEqual(button.x);
+      expect(button.x - firstEnd, "room reserved matches Copy/Copied rather than the longer error label").toBeLessThan(button.width);
       expect(secondEnd, "the next line, below the button, runs on under its column").toBeGreaterThan(button.x + button.width / 2);
     }
   });
