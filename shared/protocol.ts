@@ -83,7 +83,7 @@ import type {
   ConversationPlace,
 } from "./model.ts";
 import type { AskPage } from "./ask.ts";
-import type { ChangeList, ChangeScope, Committable, FileChanges, Landable, Landed, MadeCommit, ProjectFiles } from "./changes.ts";
+import type { ChangeList, ChangeScope, Committable, FileChanges, Landable, Landed, MadeCommit, ProjectFileContent, ProjectFiles, ResolveSymbolResult } from "./changes.ts";
 import type { ConversationOrder } from "./conversation-order.ts";
 import type { ConfigFileStatus, SettingsImportReport, SettingsPlan } from "./settings-file.ts";
 import type { HostProblem } from "./host-problems.ts";
@@ -455,6 +455,8 @@ export type ClientMessage =
   | { type: "changes.list"; requestId: string; conversationId: string; scope: ChangeScope }
   | { type: "changes.diff"; requestId: string; conversationId: string; scope: ChangeScope; path: string }
   | { type: "changes.files"; requestId: string; conversationId: string }
+  | { type: "changes.read-file"; requestId: string; conversationId: string; path: string }
+  | { type: "changes.resolve-symbol"; requestId: string; conversationId: string; path: string; line: number; column: number; lineText?: string }
   | { type: "changes.committable"; requestId: string; conversationId: string }
   | { type: "changes.commit"; requestId: string; conversationId: string; paths: string[]; message: string }
   | { type: "changes.landable"; requestId: string; conversationId: string }
@@ -1066,6 +1068,8 @@ export type ServerMessage =
   | { type: "changes.listed"; requestId: string; list: ChangeList }
   | { type: "changes.diffed"; requestId: string; changes: FileChanges }
   | { type: "changes.files-listed"; requestId: string; files: ProjectFiles }
+  | { type: "changes.file-read"; requestId: string; file: ProjectFileContent }
+  | { type: "changes.symbol-resolved"; requestId: string; result: ResolveSymbolResult }
   | { type: "changes.committable-listed"; requestId: string; committable: Committable }
   | { type: "changes.committed"; requestId: string; commit: MadeCommit }
   | { type: "changes.landable-listed"; requestId: string; landable: Landable | null }

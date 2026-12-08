@@ -1,6 +1,7 @@
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, type MouseEvent } from "react";
 import type { PermissionOption } from "@agentclientprotocol/sdk/unstable";
 import type { DiffRow, EditDiff } from "../shared/review.ts";
+import { isJumpModifier, type CodeNavigationHandlers } from "./code-navigation.ts";
 import { connection } from "./connection.ts";
 import { splitRows, type EditRequest } from "./edit-approval.ts";
 import { highlightRows, type CodeSpan } from "./highlight.ts";
@@ -57,58 +58,119 @@ interface RowsProps {
   rows: DiffRow[];
   highlighted: CodeSpan[][] | null;
   wordChanges: (TextRange[] | null)[];
+  navigation?: CodeNavigationHandlers;
 }
 
-function UnifiedRows({ rows, highlighted, wordChanges }: RowsProps) {
+function symbolAtEvent(event: MouseEvent<HTMLElement>, rows: DiffRow[], navigation: CodeNavigationHandlers) {
+  const target = event.target instanceof Element ? event.target : null;
+  const sym = target?.closest<HTMLElement>(".code-sym[data-col]");
+  if (!sym) return null;
+  const rowEl = sym.closest<HTMLElement>("[data-row]");
+  if (!rowEl) return null;
+  const row = rows[Number(rowEl.dataset.row)];
+  if (!row) return null;
+  const side = rowEl.dataset.side;
+  const line = side === "left" ? (row.oldLine ?? row.newLine ?? 1) : (row.newLine ?? row.oldLine ?? 1);
+  return { sym, path: navigation.path, line, column: Number(sym.dataset.col), lineText: row.text };
+}
+
+function codeBlockEvents(rows: DiffRow[], navigation: CodeNavigationHandlers | undefined) {
+  if (!navigation) return {};
+  return {
+    onMouseDown: (event: MouseEvent<HTMLDivElement>) => {
+      if (isJumpModifier(event) && symbolAtEvent(event, rows, navigation)) event.preventDefault();
+    },
+    onClick: (event: MouseEvent<HTMLDivElement>) => {
+      if (!isJumpModifier(event)) return;
+      const hit = symbolAtEvent(event, rows, navigation);
+      if (!hit) return;
+      event.preventDefault();
+      event.stopPropagation();
+      navigation.onJumpSymbol({
+        path: hit.path,
+        line: hit.line,
+        column: hit.column,
+        lineText: hit.lineText,
+        anchorRect: hit.sym.getBoundingClientRect(),
+      });
+    },
+    onMouseMove: (event: MouseEvent<HTMLDivElement>) => {
+      const hit = symbolAtEvent(event, rows, navigation);
+      if (!hit) {
+        navigation.onHoverSymbol(null, false);
+        return;
+      }
+      navigation.onHoverSymbol(
+        { element: hit.sym, path: hit.path, line: hit.line, column: hit.column, lineText: hit.lineText },
+        isJumpModifier(event),
+      );
+    },
+    onMouseLeave: () => navigation.onHoverSymbol(null, false),
+  };
+}
+
+function UnifiedRows({ rows, highlighted, wordChanges, navigation }: RowsProps) {
+  const navigable = Boolean(navigation);
   return (
-    <div className="edit-code-block">
+    <div className="edit-code-block" {...codeBlockEvents(rows, navigation)}>
       {rows.map((row, index) => (
-        <div key={index} className={`code-row ${row.kind}`}>
+        <div key={index} className={`code-row ${row.kind}`} data-row={navigable ? index : undefined}>
           <span className="line-number">{row.newLine ?? row.oldLine}</span>
           <span className="diff-marker">{marker(row)}</span>
-          <CodeText text={row.text} spans={highlighted?.[index]} changes={wordChanges[index]} />
+          <CodeText text={row.text} spans={highlighted?.[index]} changes={wordChanges[index]} navigable={navigable} />
         </div>
       ))}
     </div>
   );
 }
 
-function SplitRows({ rows, highlighted, wordChanges }: RowsProps) {
+function SplitRows({ rows, highlighted, wordChanges, navigation }: RowsProps) {
+  const navigable = Boolean(navigation);
   const sides = useMemo(() => splitRows(rows), [rows]);
-  const side = (index: number | null, lineOf: (row: DiffRow) => number | null) => {
+  const side = (index: number | null, which: "left" | "right", lineOf: (row: DiffRow) => number | null) => {
     const row = index === null ? undefined : rows[index];
     return (
-      <div className={`split-side ${row?.kind ?? "blank"}`}>
+      <div className={`split-side ${row?.kind ?? "blank"}`} data-row={navigable && index !== null ? index : undefined} data-side={navigable ? which : undefined}>
         <span className="line-number">{row && lineOf(row)}</span>
-        {row && index !== null ? <CodeText text={row.text} spans={highlighted?.[index]} changes={wordChanges[index]} /> : <span />}
+        {row && index !== null ? <CodeText text={row.text} spans={highlighted?.[index]} changes={wordChanges[index]} navigable={navigable} /> : <span />}
       </div>
     );
   };
   return (
-    <div className="edit-code-block split">
+    <div className="edit-code-block split" {...codeBlockEvents(rows, navigation)}>
       {sides.map(({ left, right }, index) => (
         <div key={index} className="split-row">
-          {side(left, (row) => row.oldLine)}
-          {side(right, (row) => row.newLine)}
+          {side(left, "left", (row) => row.oldLine)}
+          {side(right, "right", (row) => row.newLine)}
         </div>
       ))}
     </div>
   );
 }
 
-function EditedRows({ path, rows, style }: { path: string; rows: DiffRow[]; style: DiffStyle }) {
+function EditedRows({ path, rows, style, navigation }: { path: string; rows: DiffRow[]; style: DiffStyle; navigation?: CodeNavigationHandlers }) {
   const highlighted = useMemo(() => highlightRows(path, rows), [path, rows]);
   const wordChanges = useMemo(() => rowWordChanges(rows), [rows]);
   return style === "split" ? (
-    <SplitRows rows={rows} highlighted={highlighted} wordChanges={wordChanges} />
+    <SplitRows rows={rows} highlighted={highlighted} wordChanges={wordChanges} navigation={navigation} />
   ) : (
-    <UnifiedRows rows={rows} highlighted={highlighted} wordChanges={wordChanges} />
+    <UnifiedRows rows={rows} highlighted={highlighted} wordChanges={wordChanges} navigation={navigation} />
   );
 }
 
 const UNLOCATED_EDIT = t.chat.edits.unlocated;
 
-export function EditedFile({ edit, style, unlocatedHint = UNLOCATED_EDIT }: { edit: EditDiff; style: DiffStyle; unlocatedHint?: string | null }) {
+export function EditedFile({
+  edit,
+  style,
+  unlocatedHint = UNLOCATED_EDIT,
+  navigation,
+}: {
+  edit: EditDiff;
+  style: DiffStyle;
+  unlocatedHint?: string | null;
+  navigation?: CodeNavigationHandlers;
+}) {
   const gaps = edit.located ? gapsOf(edit) : [];
   return (
     <section className="edited-file" aria-label={edit.path}>
@@ -124,7 +186,7 @@ export function EditedFile({ edit, style, unlocatedHint = UNLOCATED_EDIT }: { ed
       {edit.hunks.map((hunk, index) => (
         <Fragment key={index}>
           <GapLine gap={gaps[index]} lineCount={edit.lineCount} />
-          <EditedRows path={edit.path} rows={hunk.rows} style={style} />
+          <EditedRows path={edit.path} rows={hunk.rows} style={style} navigation={navigation} />
         </Fragment>
       ))}
       <GapLine gap={gaps[edit.hunks.length]} lineCount={edit.lineCount} />

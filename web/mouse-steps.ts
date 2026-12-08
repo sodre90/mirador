@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef } from "react";
 import type { Step } from "./visit-trail.ts";
 
-const MOUSE_STEP_EVENT = "mirador-mouse-step";
+export const MOUSE_STEP_EVENT = "mirador-mouse-step";
 const STEP_OF_BUTTON: Record<number, Step> = { 3: "back", 4: "forward" };
 
 export const stepOfMouseButton = (button: number): Step | undefined => STEP_OF_BUTTON[button];
@@ -50,6 +50,7 @@ export function useOwnMouseSteps(area: RefObject<HTMLElement | null>, onStep: (s
     const element = area.current;
     if (!element) return;
     const take = (event: Event) => {
+      if (event.defaultPrevented) return;
       event.preventDefault();
       onStepRef.current((event as CustomEvent<Step>).detail);
     };

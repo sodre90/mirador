@@ -902,6 +902,8 @@ export function personView(
     "changes.listed": HIDDEN,
     "changes.diffed": HIDDEN,
     "changes.files-listed": HIDDEN,
+    "changes.file-read": HIDDEN,
+    "changes.symbol-resolved": HIDDEN,
     "changes.committable-listed": HIDDEN,
     "changes.committed": HIDDEN,
     "changes.landable-listed": HIDDEN,

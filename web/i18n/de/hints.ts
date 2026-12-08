@@ -493,6 +493,10 @@ export const hints: Messages["hints"] = {
   commitConfirm: "Committet die angehakten Dateien ganz, so wie sie jetzt sind. Der Commit ist deiner: deine git-Identität, Signatur und Hooks gelten. ⌘Enter macht dasselbe.",
   changesByAgent: "Der Agent dieser Unterhaltung hat diese Datei mit seinen Bearbeitungs-Tools geändert.",
   changesOpenInEditor: "Öffne die Datei an ihrer ersten geänderten Zeile, in dem Editor, der unter Einstellungen › Dateien und Links gewählt ist.",
+  changesCodeBack: "Zurück dorthin, woher du gekommen bist (Zurück-Taste der Maus, ⌘[ oder Alt+←).",
+  changesCodeForward: "Vor zum nächsten besuchten Ort (Vorwärts-Taste der Maus, ⌘] oder Alt+→).",
+  changesCodeViewDiff: "Zurück zum Diff dieser Datei unter Änderungen.",
+  changesCodeClose: "Diese Datei schließen und zu Änderungen zurückkehren (Esc).",
   editDiffStyle:
     "Vereint zeigt die alten und neuen Zeilen in einer Spalte; Geteilt zeigt die alte Version links und die neue rechts. Wird in diesem Browser gespeichert.",
   roomGifPicker: "GIF auswählen, suchen, hochladen oder verlinken (oder /gif tippen)",

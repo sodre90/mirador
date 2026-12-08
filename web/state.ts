@@ -910,6 +910,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "changes.listed":
     case "changes.diffed":
     case "changes.files-listed":
+    case "changes.file-read":
+    case "changes.symbol-resolved":
     case "changes.committable-listed":
     case "changes.landable-listed":
     case "changes.landed":

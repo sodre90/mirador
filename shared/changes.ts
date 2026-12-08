@@ -1,3 +1,4 @@
+import type { HostProblem } from "./host-problems.ts";
 import type { EditDiff } from "./review.ts";
 
 /** This turn: since the files as they were when the turn began. Uncommitted: since the repository's HEAD. Session: the agent's edits since the conversation began, and the files written while its commands ran since its first message, its commits' included. */
@@ -100,4 +101,31 @@ export interface MadeCommit {
   /** The commit's abbreviated hash. */
   revision: string;
   subject: string;
+}
+
+/** A workspace text file read from disk for inline preview or code navigation. */
+export interface ProjectFileContent {
+  path: string;
+  lines: string[];
+  hiddenBecause: string | null;
+  hiddenBecauseAbout?: HostProblem;
+}
+
+/** A candidate definition or implementation a symbol in code resolves to. */
+export interface CodeSymbolTarget {
+  path: string;
+  line: number;
+  endLine?: number;
+  preview: string;
+  kind: string;
+}
+
+/** Where a symbol at a line and column in a workspace file leads. */
+export interface ResolveSymbolResult {
+  symbol: string;
+  targets: CodeSymbolTarget[];
+  /** Set when the symbol clearly comes from an external dependency or standard library rather than this workspace. */
+  external?: string;
+  /** Set when the cursor is already on the symbol's only declaration in this workspace. */
+  alreadyAtDeclaration?: boolean;
 }

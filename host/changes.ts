@@ -2,7 +2,8 @@ import { realpathSync } from "node:fs";
 import { lstat, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from "node:path";
 import type { ToolCallContent, ToolCallUpdate, ToolKind } from "@agentclientprotocol/sdk/unstable";
-import type { ChangedFile, ChangeList, ChangeScope, ChangesBase, Committable, FileChanges, MadeCommit, ProjectFiles } from "../shared/changes.ts";
+import type { ChangedFile, ChangeList, ChangeScope, ChangesBase, Committable, FileChanges, MadeCommit, ProjectFileContent, ProjectFiles, ResolveSymbolResult } from "../shared/changes.ts";
+import { readWorkspaceFile, resolveWorkspaceSymbol, type SymbolQuery } from "./code-navigation.ts";
 import type { StoredEvent, Workspace } from "../shared/model.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
 import type { Checkpoints } from "./checkpoints.ts";
@@ -357,6 +358,14 @@ export class Changes {
   async files(conversationId: string): Promise<ProjectFiles> {
     const { files, truncated } = await projectFiles(this.workspaceOf(conversationId).path);
     return { paths: files, ...(truncated && { filesListedAtMost: MAX_SCANNED_FILES }) };
+  }
+
+  async readFile(conversationId: string, path: string): Promise<ProjectFileContent> {
+    return readWorkspaceFile(this.workspaceOf(conversationId).path, path);
+  }
+
+  async resolveSymbol(conversationId: string, query: SymbolQuery): Promise<ResolveSymbolResult> {
+    return resolveWorkspaceSymbol(this.workspaceOf(conversationId).path, query);
   }
 
   async diff(conversationId: string, scope: ChangeScope, path: string): Promise<FileChanges> {

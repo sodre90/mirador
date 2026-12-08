@@ -200,6 +200,8 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "changes.list": true,
   "changes.diff": true,
   "changes.files": true,
+  "changes.read-file": true,
+  "changes.resolve-symbol": true,
   "changes.committable": true,
   "changes.commit": true,
   "changes.landable": true,

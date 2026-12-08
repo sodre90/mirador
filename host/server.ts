@@ -2843,6 +2843,18 @@ export function startServer(services: HostServices) {
           .then((files) => reply({ type: "changes.files-listed", requestId: message.requestId, files }))
           .catch((error) => reply({ type: "changes.failed", requestId: message.requestId, ...failure(error) }));
         return;
+      case "changes.read-file":
+        conversations.changes
+          .readFile(message.conversationId, message.path)
+          .then((file) => reply({ type: "changes.file-read", requestId: message.requestId, file }))
+          .catch((error) => reply({ type: "changes.failed", requestId: message.requestId, ...failure(error) }));
+        return;
+      case "changes.resolve-symbol":
+        conversations.changes
+          .resolveSymbol(message.conversationId, { path: message.path, line: message.line, column: message.column, lineText: message.lineText })
+          .then((result) => reply({ type: "changes.symbol-resolved", requestId: message.requestId, result }))
+          .catch((error) => reply({ type: "changes.failed", requestId: message.requestId, ...failure(error) }));
+        return;
       case "changes.committable":
         conversations.changes
           .committable(message.conversationId)

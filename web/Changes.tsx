@@ -1,20 +1,56 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { changeScopes, type ChangedFile, type ChangeList, type ChangeScope, type ChangesBase, type FileChanges, type Landable, type ProjectFiles } from "../shared/changes.ts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import {
+  changeScopes,
+  type ChangedFile,
+  type ChangeList,
+  type ChangeScope,
+  type ChangesBase,
+  type CodeSymbolTarget,
+  type FileChanges,
+  type Landable,
+  type ProjectFileContent,
+  type ProjectFiles,
+  type ResolveSymbolResult,
+} from "../shared/changes.ts";
 import { fileTree, type TreeFolder, type TreeNode } from "../shared/file-tree.ts";
 import { changesRequest } from "./changes-request.ts";
+import { ChangesCodeView, FileCodeBlock, SymbolHoverTip, SymbolJumpPopover } from "./ChangesCodeView.tsx";
 import { CommitChangesDialog } from "./CommitChanges.tsx";
 import { changedFiles, drawnPastFirstRows, firstChangedLine, holdsSelection, isBigFolder, projectFilesWithChanges, ROWS_AT_ONCE, startsFolded, type ListedFile } from "./changes.ts";
-import { connection } from "./connection.ts";
+import {
+  activeCodeOf,
+  canGoBack,
+  canGoForward,
+  EMPTY_HISTORY,
+  isJumpModifier,
+  jumpHistoryTo,
+  originOf,
+  pushCodeJump,
+  stepHistory,
+  summarizeHoverResult,
+  type ChangesOrigin,
+  type CodeNavigationHandlers,
+  type CodePlace,
+  type HoverTipSummary,
+  type JumpPopoverState,
+  type NavHistory,
+  type SymbolHoverTarget,
+  type SymbolJumpRequest,
+} from "./code-navigation.ts";
 import { DiffStyleChoice, diffStyle, EditedFile } from "./EditApproval.tsx";
 import { hints } from "./hints.ts";
+import { describedText } from "./host-error.ts";
 import { formatNumber, t } from "./i18n/index.ts";
 import { MergeIntoBranchDialog } from "./MergeIntoBranch.tsx";
+import { MOUSE_STEP_EVENT } from "./mouse-steps.ts";
 import { storedChoice } from "./stored-choice.ts";
+import type { Step } from "./visit-trail.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 import { openInEditor } from "./open-file.ts";
 import { openInLabel, useOpensIn } from "./opens-in.ts";
 
 const words = t.canvas.changes;
+const navWords = words.navigate;
 const scopeLabels: Record<ChangeScope, string> = words.scope;
 const changesScope = storedChoice<ChangeScope>("mirador-changes-scope", changeScopes, "turn");
 const ignoredFiles = storedChoice<"shown" | "hidden">("mirador-changes-ignored", ["shown", "hidden"] as const, "shown");
@@ -55,6 +91,58 @@ const listProjectFiles = (conversationId: string) =>
     (message) => (message.type === "changes.files-listed" ? message.files : undefined),
   );
 
+const readProjectFile = (conversationId: string, path: string) =>
+  changesRequest(
+    (requestId) => ({ type: "changes.read-file", requestId, conversationId, path }),
+    (message) => (message.type === "changes.file-read" ? message.file : undefined),
+  );
+
+const resolveProjectSymbol = (conversationId: string, query: { path: string; line: number; column: number; lineText: string }) =>
+  changesRequest(
+    (requestId) => ({
+      type: "changes.resolve-symbol",
+      requestId,
+      conversationId,
+      path: query.path,
+      line: query.line,
+      column: query.column,
+      lineText: query.lineText,
+    }),
+    (message) => (message.type === "changes.symbol-resolved" ? message.result : undefined),
+  );
+
+const SYMBOL_CACHE_LIMIT = 120;
+const HOVER_PROBE_DELAY_MS = 65;
+const resolvedSymbols = new Map<string, Promise<ResolveSymbolResult>>();
+
+const symbolCacheKey = (conversationId: string, reloadWhen: string, query: { path: string; line: number; column: number; lineText: string }) =>
+  `${conversationId}\0${reloadWhen}\0${query.path}\0${query.line}\0${query.column}\0${query.lineText}`;
+
+function resolveSymbolCached(
+  conversationId: string,
+  reloadWhen: string,
+  query: { path: string; line: number; column: number; lineText: string },
+): Promise<ResolveSymbolResult> {
+  const key = symbolCacheKey(conversationId, reloadWhen, query);
+  const existing = resolvedSymbols.get(key);
+  if (existing) {
+    resolvedSymbols.delete(key);
+    resolvedSymbols.set(key, existing);
+    return existing;
+  }
+  const pending = resolveProjectSymbol(conversationId, query).catch((error) => {
+    resolvedSymbols.delete(key);
+    throw error;
+  });
+  resolvedSymbols.set(key, pending);
+  if (resolvedSymbols.size > SYMBOL_CACHE_LIMIT) resolvedSymbols.delete(resolvedSymbols.keys().next().value!);
+  return pending;
+}
+
+const isAbsolutePath = (path: string) => path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(path);
+const isTextField = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.matches("input, textarea, select") || target.isContentEditable);
+
 type Loaded<T> = { value: T } | { error: string };
 
 const LOADS_KEPT = 100;
@@ -62,6 +150,7 @@ const keptLoads = new Map<string, Loaded<unknown>>();
 const keptLoadListeners = new Set<() => void>();
 const selectedPaths = new Map<string, string | null>();
 const foldOverrides = new Map<string, ReadonlyMap<string, boolean>>();
+const navHistories = new Map<string, NavHistory>();
 
 function keepLoad(key: string, loaded: Loaded<unknown>) {
   keptLoads.delete(key);
@@ -267,8 +356,26 @@ function FileSection({ title, hint, files, asTree, rows, folding }: { title: str
   );
 }
 
-function UnchangedFile({ conversationId, path }: { conversationId: string; path: string }) {
+function UnchangedFile({
+  conversationId,
+  path,
+  reloadWhen,
+  onJumpSymbol,
+  onHoverSymbol,
+}: {
+  conversationId: string;
+  path: string;
+  reloadWhen: string;
+  onJumpSymbol: (request: SymbolJumpRequest) => void;
+  onHoverSymbol: (target: SymbolHoverTarget | null, modifierHeld: boolean) => void;
+}) {
   const opensIn = useOpensIn();
+  const loaded = useKeptLoad<ProjectFileContent>(`file ${conversationId} ${path}`, () => readProjectFile(conversationId, path), reloadWhen);
+  const file = loaded && "value" in loaded && loaded.value.path === path ? loaded.value : null;
+  const rows = useMemo(
+    () => (file && !file.hiddenBecause ? file.lines.map((text, index) => ({ kind: "context" as const, oldLine: index + 1, newLine: index + 1, text })) : null),
+    [file],
+  );
   return (
     <div className="changes-diff">
       <div className="edit-approval-bar">
@@ -278,14 +385,42 @@ function UnchangedFile({ conversationId, path }: { conversationId: string; path:
           {openInLabel(opensIn)}
         </button>
       </div>
+      {loaded && "error" in loaded ? (
+        <p className="review-empty">{loaded.error}</p>
+      ) : file?.hiddenBecause ? (
+        <p className="review-empty">{t.chat.edits.notShown(describedText(file.hiddenBecause, file.hiddenBecauseAbout))}</p>
+      ) : rows ? (
+        rows.length === 0 ? (
+          <p className="review-empty">{navWords.emptyFile}</p>
+        ) : (
+          <FileCodeBlock path={path} rows={rows} className="unchanged-code-block" onJumpSymbol={onJumpSymbol} onHoverSymbol={onHoverSymbol} />
+        )
+      ) : (
+        <p className="review-empty">{navWords.loadingFile(path)}</p>
+      )}
     </div>
   );
 }
 
-function SelectedFile({ conversationId, file, loaded, homeDir }: { conversationId: string; file: ChangedFile; loaded: Loaded<FileChanges | null> | null; homeDir: string }) {
+function SelectedFile({
+  conversationId,
+  file,
+  loaded,
+  homeDir,
+  onJumpSymbol,
+  onHoverSymbol,
+}: {
+  conversationId: string;
+  file: ChangedFile;
+  loaded: Loaded<FileChanges | null> | null;
+  homeDir: string;
+  onJumpSymbol: (request: SymbolJumpRequest) => void;
+  onHoverSymbol: (target: SymbolHoverTarget | null, modifierHeld: boolean) => void;
+}) {
   const style = diffStyle.use();
   const opensIn = useOpensIn();
   const changes = loaded && "value" in loaded && loaded.value?.path === file.path ? loaded.value : null;
+  const navigation: CodeNavigationHandlers | undefined = isAbsolutePath(file.path) ? undefined : { path: file.path, onJumpSymbol, onHoverSymbol };
   return (
     <div className="changes-diff">
       <div className="edit-approval-bar">
@@ -306,7 +441,7 @@ function SelectedFile({ conversationId, file, loaded, homeDir }: { conversationI
       {changes?.source === "agent" && <p className="hint">{words.agentsOwnEdits}</p>}
       {changes && changes.diffs.length === 0 && <p className="review-empty">{words.noLineChanges}</p>}
       {changes?.diffs.map((diff, index) => (
-        <EditedFile key={index} edit={{ ...diff, path: withHomeAsTilde(diff.path, homeDir) }} style={style} unlocatedHint={null} />
+        <EditedFile key={index} edit={{ ...diff, path: withHomeAsTilde(diff.path, homeDir) }} style={style} unlocatedHint={null} navigation={navigation} />
       ))}
     </div>
   );
@@ -319,6 +454,7 @@ const hasCommitsToMerge = (landable: Landable | null): landable is LandableOnBra
 /** The files this turn, or the uncommitted work, changed; the agent's own edits are marked, and a file's line changes open under its row. */
 export function ChangesView({ conversationId, refreshPoint, homeDir }: { conversationId: string; refreshPoint: number; homeDir: string }) {
   const scope = changesScope.use();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [refreshes, setRefreshes] = useState(0);
   const [committing, setCommitting] = useState(false);
   const [madeCommit, setMadeCommit] = useState<string | null>(null);
@@ -326,6 +462,24 @@ export function ChangesView({ conversationId, refreshPoint, homeDir }: { convers
   const [mergeNote, setMergeNote] = useState<string | null>(null);
   const reloadWhen = `${refreshPoint} ${refreshes}`;
   const [selectedPath, setSelectedPath] = useState(selectedPaths.get(conversationId) ?? null);
+  const [navHistory, setNavHistoryState] = useState<NavHistory>(() => navHistories.get(conversationId) ?? EMPTY_HISTORY);
+  const setNavHistory = (next: NavHistory | ((current: NavHistory) => NavHistory)) => {
+    setNavHistoryState((current) => {
+      const resolved = typeof next === "function" ? next(current) : next;
+      navHistories.set(conversationId, resolved);
+      return resolved;
+    });
+  };
+  const [jumpPopover, setJumpPopover] = useState<JumpPopoverState | null>(null);
+  const [hoverTip, setHoverTip] = useState<{ summary: HoverTipSummary; x: number; y: number } | null>(null);
+  const jumpRequestId = useRef(0);
+  const hoveredSymRef = useRef<SymbolHoverTarget | null>(null);
+  const activeHoverElRef = useRef<HTMLElement | null>(null);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverProbeIdRef = useRef(0);
+  const savedScrollTopRef = useRef<number | null>(null);
+  const activeCode = activeCodeOf(navHistory);
+
   const loadedList = useKeptLoad(`list ${conversationId} ${scope}`, () => listChanges(conversationId, scope), reloadWhen);
   const list = loadedList && "value" in loadedList ? loadedList.value : null;
   const loadedLandable = useKeptLoad(`landable ${conversationId}`, () => landableOf(conversationId), reloadWhen);
@@ -340,6 +494,22 @@ export function ChangesView({ conversationId, refreshPoint, homeDir }: { convers
     () => (selected ? fileChanges(conversationId, scope, selected.path) : Promise.resolve(null)),
     reloadWhen,
   );
+  const activeCodeModified = activeCode ? (files.find(({ path }) => path === activeCode.path) ?? null) : null;
+  const loadedActiveFile = useKeptLoad<ProjectFileContent | null>(
+    `file ${conversationId} ${activeCode?.path ?? ""}`,
+    () => (activeCode ? readProjectFile(conversationId, activeCode.path) : Promise.resolve(null)),
+    reloadWhen,
+  );
+  const loadedActiveDiff = useKeptLoad<FileChanges | null>(
+    `diff ${conversationId} ${scope} ${activeCodeModified?.path ?? ""}`,
+    () => (activeCodeModified ? fileChanges(conversationId, scope, activeCodeModified.path) : Promise.resolve(null)),
+    reloadWhen,
+  );
+  const activeCodeDiff =
+    activeCodeModified && loadedActiveDiff && "value" in loadedActiveDiff && loadedActiveDiff.value?.path === activeCodeModified.path
+      ? loadedActiveDiff.value.diffs[0]
+      : undefined;
+
   const view = listView.use();
   const everyFile = view === "all";
   const loadedProjectFiles = useKeptLoad<ProjectFiles | null>(
@@ -362,15 +532,307 @@ export function ChangesView({ conversationId, refreshPoint, homeDir }: { convers
     };
   }, [visible, projectFiles]);
   const unchangedSelected = !selected && selectedPath !== null && Boolean(sections?.project.some(({ path, change }) => path === selectedPath && !change));
+
+  const isVisible = () => Boolean(rootRef.current && rootRef.current.isConnected && !rootRef.current.closest("[hidden]"));
+
+  const clearHoverVisual = () => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    hoverProbeIdRef.current += 1;
+    activeHoverElRef.current?.classList.remove("code-sym-pending", "code-sym-jumpable");
+    activeHoverElRef.current = null;
+    setHoverTip(null);
+  };
+
+  const boundsRect = () => {
+    const body = rootRef.current?.closest(".canvas-body")?.getBoundingClientRect() ?? rootRef.current?.getBoundingClientRect();
+    if (body && body.width > 0 && body.height > 0) return body;
+    return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth, height: window.innerHeight };
+  };
+
+  const probeHoveredSymbol = (target: SymbolHoverTarget) => {
+    if (jumpPopover) return;
+    if (activeHoverElRef.current === target.element) return;
+    clearHoverVisual();
+    activeHoverElRef.current = target.element;
+    const probeId = ++hoverProbeIdRef.current;
+    const key = symbolCacheKey(conversationId, reloadWhen, target);
+    const runProbe = () => {
+      resolveSymbolCached(conversationId, reloadWhen, target).then(
+        (result) => {
+          if (hoverProbeIdRef.current !== probeId || !target.element.isConnected) return;
+          target.element.classList.remove("code-sym-pending");
+          const summary = summarizeHoverResult(result);
+          if (summary?.jumpable) target.element.classList.add("code-sym-jumpable");
+          if (!summary) return;
+          const rect = target.element.getBoundingClientRect();
+          const container = boundsRect();
+          const tipWidth = Math.min(420, Math.max(220, container.width - 16));
+          const x = Math.max(container.left + 8, Math.min(rect.left, container.right - tipWidth - 8));
+          const tipHeight = summary.preview ? 54 : 30;
+          const above = rect.top - tipHeight - 6;
+          const below = rect.bottom + 6;
+          const y = above >= container.top + 8 ? above : Math.max(container.top + 8, Math.min(below, container.bottom - tipHeight - 8));
+          setHoverTip({ summary, x, y });
+        },
+        () => {
+          if (hoverProbeIdRef.current !== probeId) return;
+          target.element.classList.remove("code-sym-pending");
+        },
+      );
+    };
+    if (resolvedSymbols.has(key)) {
+      runProbe();
+    } else {
+      target.element.classList.add("code-sym-pending");
+      hoverTimerRef.current = setTimeout(runProbe, HOVER_PROBE_DELAY_MS);
+    }
+  };
+
+  const hoverActionsRef = useRef({ probe: probeHoveredSymbol, clear: clearHoverVisual, visible: isVisible });
+  hoverActionsRef.current = { probe: probeHoveredSymbol, clear: clearHoverVisual, visible: isVisible };
+
+  const handleHoverSymbol = (target: SymbolHoverTarget | null, modifierHeld: boolean) => {
+    hoveredSymRef.current = target;
+    if (modifierHeld && target) hoverActionsRef.current.probe(target);
+    else hoverActionsRef.current.clear();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!hoverActionsRef.current.visible()) return;
+      if (isJumpModifier(event) && hoveredSymRef.current?.element.isConnected) {
+        hoverActionsRef.current.probe(hoveredSymRef.current);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (!isJumpModifier(event)) hoverActionsRef.current.clear();
+    };
+    const onBlur = () => hoverActionsRef.current.clear();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      hoverActionsRef.current.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    const scroller = root?.closest(".canvas-body") ?? root;
+    const clearOnScroll = () => hoverActionsRef.current.clear();
+    scroller?.addEventListener("scroll", clearOnScroll, { capture: true, passive: true });
+    return () => scroller?.removeEventListener("scroll", clearOnScroll, { capture: true });
+  }, []);
+
+  const currentOrigin = (): ChangesOrigin => ({
+    kind: "changes",
+    selectedPath,
+    label: selectedPath ? (selectedPath.split("/").at(-1) ?? selectedPath) : t.canvas.bar.changes,
+  });
+
+  const applyHistory = (next: NavHistory) => {
+    clearHoverVisual();
+    setJumpPopover(null);
+    const leavingList = !activeCode && activeCodeOf(next) !== null;
+    if (leavingList) {
+      const scroller = rootRef.current?.closest(".canvas-body");
+      if (scroller) savedScrollTopRef.current = scroller.scrollTop;
+    }
+    setNavHistory(next);
+    const entry = next.index >= 0 ? next.entries[next.index] : undefined;
+    if (entry?.kind === "changes" && entry.selectedPath !== selectedPath) {
+      selectedPaths.set(conversationId, entry.selectedPath);
+      setSelectedPath(entry.selectedPath);
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (activeCode || savedScrollTopRef.current === null) return;
+    const scroller = rootRef.current?.closest(".canvas-body");
+    if (scroller) scroller.scrollTop = savedScrollTopRef.current;
+    savedScrollTopRef.current = null;
+  }, [activeCode !== null]);
+
+  const openCodePlace = (target: CodePlace) => {
+    clearHoverVisual();
+    setJumpPopover(null);
+    if (!activeCode) {
+      const scroller = rootRef.current?.closest(".canvas-body");
+      if (scroller) savedScrollTopRef.current = scroller.scrollTop;
+    }
+    setNavHistory((current) => pushCodeJump(current, currentOrigin(), target));
+  };
+
+  const closeCodeView = () => {
+    const origin = originOf(navHistory);
+    clearHoverVisual();
+    setJumpPopover(null);
+    setNavHistory(EMPTY_HISTORY);
+    if (origin && origin.selectedPath !== selectedPath) {
+      selectedPaths.set(conversationId, origin.selectedPath);
+      setSelectedPath(origin.selectedPath);
+    }
+  };
+
+  const popoverPosition = (anchorRect: DOMRect, estimatedHeight: number) => {
+    const container = boundsRect();
+    const popoverWidth = Math.min(440, Math.max(240, container.width - 16));
+    const x = Math.max(container.left + 8, Math.min(anchorRect.left, container.right - popoverWidth - 8));
+    const below = anchorRect.bottom + 6;
+    const fitsBelow = below + estimatedHeight <= container.bottom - 8;
+    const above = anchorRect.top - estimatedHeight - 6;
+    const y = fitsBelow || above < container.top + 8 ? Math.max(container.top + 8, Math.min(below, container.bottom - 80)) : above;
+    return { x, y };
+  };
+
+  const jumpToSymbol = async (request: SymbolJumpRequest) => {
+    const id = ++jumpRequestId.current;
+    clearHoverVisual();
+    setJumpPopover(null);
+    try {
+      const result = await resolveSymbolCached(conversationId, reloadWhen, request);
+      if (jumpRequestId.current !== id || !result.symbol) return;
+      if (result.targets.length === 1) {
+        const only = result.targets[0]!;
+        openCodePlace({ kind: "code", path: only.path, line: only.line, endLine: only.endLine, symbol: result.symbol });
+        return;
+      }
+      if (result.targets.length > 1) {
+        const estimatedHeight = Math.min(320, 44 + result.targets.length * 52);
+        const { x, y } = popoverPosition(request.anchorRect, estimatedHeight);
+        setJumpPopover({ kind: "choices", symbol: result.symbol, targets: result.targets, sourcePath: request.path, sourceLine: request.line, x, y });
+        return;
+      }
+      const { x, y } = popoverPosition(request.anchorRect, 80);
+      setJumpPopover({
+        kind: "empty",
+        symbol: result.symbol,
+        external: result.external,
+        alreadyAtDeclaration: result.alreadyAtDeclaration,
+        sourcePath: request.path,
+        sourceLine: request.line,
+        x,
+        y,
+      });
+    } catch (failure) {
+      if (jumpRequestId.current !== id) return;
+      const { x, y } = popoverPosition(request.anchorRect, 80);
+      setJumpPopover({
+        kind: "empty",
+        symbol: errorText(failure),
+        sourcePath: request.path,
+        sourceLine: request.line,
+        x,
+        y,
+      });
+    }
+  };
+
+  const navHistoryRef = useRef(navHistory);
+  navHistoryRef.current = navHistory;
+  const navActionsRef = useRef({
+    step: (delta: -1 | 1) => applyHistory(stepHistory(navHistoryRef.current, delta)),
+    closePopover: () => setJumpPopover(null),
+    closeCode: closeCodeView,
+    hasPopover: Boolean(jumpPopover),
+    hasCode: Boolean(activeCode),
+    hasDialog: committing || merging !== null,
+    visible: isVisible,
+  });
+  navActionsRef.current = {
+    step: (delta: -1 | 1) => applyHistory(stepHistory(navHistoryRef.current, delta)),
+    closePopover: () => setJumpPopover(null),
+    closeCode: closeCodeView,
+    hasPopover: Boolean(jumpPopover),
+    hasCode: Boolean(activeCode),
+    hasDialog: committing || merging !== null,
+    visible: isVisible,
+  };
+
+  useEffect(() => {
+    const element = rootRef.current;
+    if (!element) return;
+    const onMouseStep = (event: Event) => {
+      const step = (event as CustomEvent<Step>).detail;
+      if (step === "back" && canGoBack(navHistoryRef.current)) {
+        event.preventDefault();
+        event.stopPropagation();
+        navActionsRef.current.step(-1);
+      } else if (step === "forward" && canGoForward(navHistoryRef.current)) {
+        event.preventDefault();
+        event.stopPropagation();
+        navActionsRef.current.step(1);
+      }
+    };
+    element.addEventListener(MOUSE_STEP_EVENT, onMouseStep);
+    return () => element.removeEventListener(MOUSE_STEP_EVENT, onMouseStep);
+  }, []);
+
+  useEffect(() => {
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (!navActionsRef.current.visible() || event.defaultPrevented || isTextField(event.target)) return;
+      if (event.key === "Escape") {
+        if (navActionsRef.current.hasPopover) {
+          event.preventDefault();
+          navActionsRef.current.closePopover();
+        } else if (navActionsRef.current.hasCode && !navActionsRef.current.hasDialog) {
+          event.preventDefault();
+          navActionsRef.current.closeCode();
+        }
+        return;
+      }
+      const isBackShortcut =
+        event.key === "BrowserBack" ||
+        (event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.key === "[") ||
+        (event.metaKey && event.altKey && !event.ctrlKey && !event.shiftKey && event.key === "ArrowLeft") ||
+        (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.key === "ArrowLeft");
+      const isForwardShortcut =
+        event.key === "BrowserForward" ||
+        (event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.key === "]") ||
+        (event.metaKey && event.altKey && !event.ctrlKey && !event.shiftKey && event.key === "ArrowRight") ||
+        (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.key === "ArrowRight");
+      if (isBackShortcut && canGoBack(navHistoryRef.current)) {
+        event.preventDefault();
+        navActionsRef.current.step(-1);
+      } else if (isForwardShortcut && canGoForward(navHistoryRef.current)) {
+        event.preventDefault();
+        navActionsRef.current.step(1);
+      }
+    };
+    document.addEventListener("keydown", onDocumentKeyDown);
+    return () => document.removeEventListener("keydown", onDocumentKeyDown);
+  }, []);
+
   const toggle = (path: string) => {
     const next = path === selectedPath ? null : path;
     selectedPaths.set(conversationId, next);
     setSelectedPath(next);
   };
   const selectedFile = selected ? (
-    <SelectedFile conversationId={conversationId} file={selected} loaded={loadedDiff} homeDir={homeDir} />
+    <SelectedFile
+      conversationId={conversationId}
+      file={selected}
+      loaded={loadedDiff}
+      homeDir={homeDir}
+      onJumpSymbol={jumpToSymbol}
+      onHoverSymbol={handleHoverSymbol}
+    />
   ) : (
-    unchangedSelected && <UnchangedFile conversationId={conversationId} path={selectedPath!} />
+    unchangedSelected && (
+      <UnchangedFile
+        conversationId={conversationId}
+        path={selectedPath!}
+        reloadWhen={reloadWhen}
+        onJumpSymbol={jumpToSymbol}
+        onHoverSymbol={handleHoverSymbol}
+      />
+    )
   );
   const rows: RowContext = { selectedPath, onSelect: toggle, selectedFile, homeDir };
   const [overrides, setOverrides] = useState(foldOverrides.get(conversationId) ?? new Map<string, boolean>());
@@ -391,128 +853,176 @@ export function ChangesView({ conversationId, refreshPoint, homeDir }: { convers
     };
   };
 
+  const viewDiffOf = (path: string) => {
+    clearHoverVisual();
+    setJumpPopover(null);
+    savedScrollTopRef.current = null;
+    setNavHistory(EMPTY_HISTORY);
+    selectedPaths.set(conversationId, path);
+    setSelectedPath(path);
+    const cleaned = new Map([...overrides].filter(([key, folded]) => !folded || (key !== everyFolderFoldedKey && !path.startsWith(`${key.split(" ").slice(2).join(" ")}/`))));
+    if (cleaned.size !== overrides.size) keepOverrides(cleaned);
+    requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>(".changed-file.selected")?.scrollIntoView({ block: "nearest" }));
+  };
+
+  const loadedActiveFileForView =
+    loadedActiveFile && "error" in loadedActiveFile
+      ? loadedActiveFile
+      : loadedActiveFile && "value" in loadedActiveFile && loadedActiveFile.value
+        ? { value: loadedActiveFile.value }
+        : null;
+
   return (
-    <div className="changes">
-      <div className="changes-bar">
-        <div className="diff-style" role="group" aria-label={words.since}>
-          {changeScopes.map((each) => (
-            <button key={each} type="button" className={scope === each ? "on" : ""} aria-pressed={scope === each} data-hint={hints.changesScope[each]} onClick={() => changesScope.set(each)}>
-              {scopeLabels[each]}
-            </button>
-          ))}
-        </div>
-        {scope === "session" && (
-          <div className="diff-style" role="group" aria-label={words.ignoredFiles}>
-            <button
-              type="button"
-              className={showIgnored ? "on" : ""}
-              aria-pressed={showIgnored}
-              data-hint={hints.changesIgnored}
-              onClick={() => ignoredFiles.set(showIgnored ? "hidden" : "shown")}
-            >
-              {words.ignoredFiles}
-            </button>
-          </div>
-        )}
-        <span className="spacer" />
-        {view !== "list" && (
-          <button type="button" className="link" data-hint={hints.changesFoldAll} onClick={foldEveryFolder}>
-            {words.foldAll}
-          </button>
-        )}
-        <div className="diff-style" role="group" aria-label={words.showAs}>
-          {listViews.map((each) => (
-            <button key={each} type="button" className={view === each ? "on" : ""} aria-pressed={view === each} data-hint={hints.changesView[each]} onClick={() => listView.set(each)}>
-              {listViewLabels[each]}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="link" data-hint={hints.changesRefresh} onClick={() => setRefreshes((count) => count + 1)}>
-          {words.refresh}
-        </button>
-        {list?.inRepository && (
-          <button type="button" className="link" data-hint={hints.changesCommit} onClick={() => setCommitting(true)}>
-            {words.commitDialog.open}
-          </button>
-        )}
-        {hasCommitsToMerge(landable) && (
-          <button type="button" className="link" data-hint={hints.changesMerge} onClick={() => setMerging(landable)}>
-            {words.merge.open(landable.ahead, landable.branch)}
-          </button>
-        )}
-      </div>
-      {landable?.hooksOff && hasCommitsToMerge(landable) && <p className="hint merge-hooks-off">{words.hooksOffWhileSandboxed}</p>}
-      {merging && (
-        <MergeIntoBranchDialog
-          landable={merging}
+    <div ref={rootRef} className={`changes${activeCode ? " code-open" : ""}`}>
+      {activeCode ? (
+        <ChangesCodeView
           conversationId={conversationId}
-          onClose={() => setMerging(null)}
-          onChanged={() => setRefreshes((count) => count + 1)}
-          onDone={(note) => {
-            setMerging(null);
-            setMergeNote(note);
-            setRefreshes((count) => count + 1);
-          }}
+          place={activeCode}
+          history={navHistory}
+          loadedFile={loadedActiveFileForView}
+          modifiedFile={activeCodeModified}
+          modifiedDiff={activeCodeDiff}
+          onJumpSymbol={jumpToSymbol}
+          onHoverSymbol={handleHoverSymbol}
+          onBack={() => applyHistory(stepHistory(navHistory, -1))}
+          onForward={() => applyHistory(stepHistory(navHistory, 1))}
+          onBreadcrumb={(index) => applyHistory(jumpHistoryTo(navHistory, index))}
+          onViewDiff={viewDiffOf}
+          onClose={closeCodeView}
         />
-      )}
-      {committing && (
-        <CommitChangesDialog
-          conversationId={conversationId}
-          onClose={() => setCommitting(false)}
-          onCommitted={({ revision, subject }, fileCount) => {
-            setCommitting(false);
-            setMadeCommit(words.commitDialog.committed(fileCount, revision, subject));
-            setRefreshes((count) => count + 1);
-          }}
-        />
-      )}
-      {madeCommit && (
-        <p className="hint commit-made" role="status">
-          {madeCommit}
-        </p>
-      )}
-      {mergeNote && (
-        <p className="hint commit-made" role="status">
-          {mergeNote}
-        </p>
-      )}
-      {loadedList && "error" in loadedList ? <p className="review-empty">{loadedList.error}</p> : !visible && <p className="changes-none">{words.loading}</p>}
-      {visible && listNotes[visible.base] && <p className="hint">{listNotes[visible.base]}</p>}
-      {visible?.filesCheckedAtMost !== undefined && (
-        <p className="review-empty">{words.checkedAtMost(formatNumber(visible.filesCheckedAtMost))}</p>
-      )}
-      {hiddenIgnored.length > 0 && <p className="hint">{words.ignoredHidden(hiddenIgnored.length)}</p>}
-      {visible && files.length === 0 && hiddenIgnored.length === 0 && (
-        <p className="changes-none">
-          {nothingChanged(visible)}{" "}
-          {visible.base === "turn-not-kept" && (
-            <button type="button" className="link" data-hint={hints.changesScope.uncommitted} onClick={() => changesScope.set("uncommitted")}>
-              {words.showUncommitted}
-            </button>
-          )}
-        </p>
-      )}
-      {everyFile && loadedProjectFiles && "error" in loadedProjectFiles && <p className="review-empty">{loadedProjectFiles.error}</p>}
-      {projectFiles?.filesListedAtMost !== undefined && (
-        <p className="review-empty">{words.listedAtMost(formatNumber(projectFiles.filesListedAtMost))}</p>
-      )}
-      {sections && (
+      ) : (
         <>
-          <FileSection title={words.sections.project} files={sections.project} asTree={view !== "list"} rows={rows} folding={foldingOf("project")} />
-          <FileSection title={words.sections.editedByAgent} hint={hints.changesEditedByAgent} files={sections.editedByAgent} asTree={view !== "list"} rows={rows} folding={foldingOf("edited-by-agent")} />
-          <FileSection title={words.sections.changedOtherwise} hint={hints.changesChangedOtherwise} files={sections.changedOtherwise} asTree={view !== "list"} rows={rows} folding={foldingOf("changed-otherwise")} />
-          <FileSection
-            title={words.sections.othersMayHaveWritten}
-            hint={hints.changesOthersMayHaveWritten}
-            files={sections.othersMayHaveWritten}
-            asTree={view !== "list"}
-            rows={rows}
-            folding={foldingOf("others-may-have-written")}
-          />
-          <FileSection title={words.sections.committed} files={sections.committed} asTree={view !== "list"} rows={rows} folding={foldingOf("committed")} />
-          <FileSection title={words.sections.outside} files={sections.outside} asTree={view !== "list"} rows={rows} folding={foldingOf("outside")} />
+          <div className="changes-bar">
+            <div className="diff-style" role="group" aria-label={words.since}>
+              {changeScopes.map((each) => (
+                <button key={each} type="button" className={scope === each ? "on" : ""} aria-pressed={scope === each} data-hint={hints.changesScope[each]} onClick={() => changesScope.set(each)}>
+                  {scopeLabels[each]}
+                </button>
+              ))}
+            </div>
+            {scope === "session" && (
+              <div className="diff-style" role="group" aria-label={words.ignoredFiles}>
+                <button
+                  type="button"
+                  className={showIgnored ? "on" : ""}
+                  aria-pressed={showIgnored}
+                  data-hint={hints.changesIgnored}
+                  onClick={() => ignoredFiles.set(showIgnored ? "hidden" : "shown")}
+                >
+                  {words.ignoredFiles}
+                </button>
+              </div>
+            )}
+            <span className="spacer" />
+            {view !== "list" && (
+              <button type="button" className="link" data-hint={hints.changesFoldAll} onClick={foldEveryFolder}>
+                {words.foldAll}
+              </button>
+            )}
+            <div className="diff-style" role="group" aria-label={words.showAs}>
+              {listViews.map((each) => (
+                <button key={each} type="button" className={view === each ? "on" : ""} aria-pressed={view === each} data-hint={hints.changesView[each]} onClick={() => listView.set(each)}>
+                  {listViewLabels[each]}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="link" data-hint={hints.changesRefresh} onClick={() => setRefreshes((count) => count + 1)}>
+              {words.refresh}
+            </button>
+            {list?.inRepository && (
+              <button type="button" className="link" data-hint={hints.changesCommit} onClick={() => setCommitting(true)}>
+                {words.commitDialog.open}
+              </button>
+            )}
+            {hasCommitsToMerge(landable) && (
+              <button type="button" className="link" data-hint={hints.changesMerge} onClick={() => setMerging(landable)}>
+                {words.merge.open(landable.ahead, landable.branch)}
+              </button>
+            )}
+          </div>
+          {landable?.hooksOff && hasCommitsToMerge(landable) && <p className="hint merge-hooks-off">{words.hooksOffWhileSandboxed}</p>}
+          {merging && (
+            <MergeIntoBranchDialog
+              landable={merging}
+              conversationId={conversationId}
+              onClose={() => setMerging(null)}
+              onChanged={() => setRefreshes((count) => count + 1)}
+              onDone={(note) => {
+                setMerging(null);
+                setMergeNote(note);
+                setRefreshes((count) => count + 1);
+              }}
+            />
+          )}
+          {committing && (
+            <CommitChangesDialog
+              conversationId={conversationId}
+              onClose={() => setCommitting(false)}
+              onCommitted={({ revision, subject }, fileCount) => {
+                setCommitting(false);
+                setMadeCommit(words.commitDialog.committed(fileCount, revision, subject));
+                setRefreshes((count) => count + 1);
+              }}
+            />
+          )}
+          {madeCommit && (
+            <p className="hint commit-made" role="status">
+              {madeCommit}
+            </p>
+          )}
+          {mergeNote && (
+            <p className="hint commit-made" role="status">
+              {mergeNote}
+            </p>
+          )}
+          {loadedList && "error" in loadedList ? <p className="review-empty">{loadedList.error}</p> : !visible && <p className="changes-none">{words.loading}</p>}
+          {visible && listNotes[visible.base] && <p className="hint">{listNotes[visible.base]}</p>}
+          {visible?.filesCheckedAtMost !== undefined && (
+            <p className="review-empty">{words.checkedAtMost(formatNumber(visible.filesCheckedAtMost))}</p>
+          )}
+          {hiddenIgnored.length > 0 && <p className="hint">{words.ignoredHidden(hiddenIgnored.length)}</p>}
+          {visible && files.length === 0 && hiddenIgnored.length === 0 && (
+            <p className="changes-none">
+              {nothingChanged(visible)}{" "}
+              {visible.base === "turn-not-kept" && (
+                <button type="button" className="link" data-hint={hints.changesScope.uncommitted} onClick={() => changesScope.set("uncommitted")}>
+                  {words.showUncommitted}
+                </button>
+              )}
+            </p>
+          )}
+          {everyFile && loadedProjectFiles && "error" in loadedProjectFiles && <p className="review-empty">{loadedProjectFiles.error}</p>}
+          {projectFiles?.filesListedAtMost !== undefined && (
+            <p className="review-empty">{words.listedAtMost(formatNumber(projectFiles.filesListedAtMost))}</p>
+          )}
+          {sections && (
+            <>
+              <FileSection title={words.sections.project} files={sections.project} asTree={view !== "list"} rows={rows} folding={foldingOf("project")} />
+              <FileSection title={words.sections.editedByAgent} hint={hints.changesEditedByAgent} files={sections.editedByAgent} asTree={view !== "list"} rows={rows} folding={foldingOf("edited-by-agent")} />
+              <FileSection title={words.sections.changedOtherwise} hint={hints.changesChangedOtherwise} files={sections.changedOtherwise} asTree={view !== "list"} rows={rows} folding={foldingOf("changed-otherwise")} />
+              <FileSection
+                title={words.sections.othersMayHaveWritten}
+                hint={hints.changesOthersMayHaveWritten}
+                files={sections.othersMayHaveWritten}
+                asTree={view !== "list"}
+                rows={rows}
+                folding={foldingOf("others-may-have-written")}
+              />
+              <FileSection title={words.sections.committed} files={sections.committed} asTree={view !== "list"} rows={rows} folding={foldingOf("committed")} />
+              <FileSection title={words.sections.outside} files={sections.outside} asTree={view !== "list"} rows={rows} folding={foldingOf("outside")} />
+            </>
+          )}
         </>
       )}
+      {jumpPopover && (
+        <SymbolJumpPopover
+          conversationId={conversationId}
+          state={jumpPopover}
+          onPick={(target: CodeSymbolTarget) => openCodePlace({ kind: "code", path: target.path, line: target.line, endLine: target.endLine, symbol: jumpPopover.symbol })}
+          onClose={() => setJumpPopover(null)}
+        />
+      )}
+      {hoverTip && !jumpPopover && <SymbolHoverTip tip={hoverTip} />}
     </div>
   );
 }
