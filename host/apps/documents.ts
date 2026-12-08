@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
+import { closeSync, constants, copyFileSync, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   type AppAuthor,
@@ -160,6 +160,38 @@ function realPathOfExistingPart(path: string): string {
 /** Where a path really lies, the part not made yet kept under the name it will be made by. */
 function realPathOrItsFuture(path: string): string {
   return realPathOrNull(path) ?? join(realPathOrItsFuture(dirname(path)), basename(path));
+}
+
+/** The permission bits a file written again keeps; none on Windows, whose only bit, read-only, would refuse the write, nor through a link. */
+const modeToKeep = (path: string): number | null => {
+  if (process.platform === "win32") return null;
+  const stats = lstatSync(path, { throwIfNoEntry: false });
+  return stats && !stats.isSymbolicLink() ? stats.mode & 0o777 : null;
+};
+
+/**
+ * Gives a file written again the mode of the one it replaces, unless it has it already: a mount that makes its modes up
+ * (vfat, some CIFS and FUSE) shows every file with the same one, and may refuse to change it.
+ */
+function keepMode(descriptor: number, mode: number) {
+  if ((fstatSync(descriptor).mode & 0o777) === mode) return;
+  try {
+    fchmodSync(descriptor, mode);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error;
+  }
+}
+
+/** A workspace file's text, or null when it isn't there; named from the workspace when it can't be read, as the computer's path is no one else's business. */
+function textOrNull(path: string, file: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return null;
+    throw new AppProblem(`${file} can't be read${code ? ` (${code})` : ""}.`);
+  }
 }
 
 const isLinkToNothing = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true && !existsSync(path);
@@ -915,7 +947,7 @@ export class AppDocuments {
     filed: Filed,
     openedFile: string | undefined,
   ): Promise<AppDocument> {
-    const text = existsSync(filed.path) ? readFileSync(filed.path, "utf8") : null;
+    const text = textOrNull(filed.path, target.file);
     if (text === null && isLinkToNothing(filed.path)) throw new AppProblem(`${target.file} can't be made: it is a link to a file that doesn't exist.`);
     const document = text === null ? this.created(plugin, target.file, openedFile) : this.guarded(() => plugin.host.parse(text));
     const opened: AppDocument = {
@@ -961,8 +993,9 @@ export class AppDocuments {
   private refreshUnlessRead(opened: AppDocument): Promise<AppDocument> {
     if (!opened.problem || opened.running) return Promise.resolve(opened);
     return this.queued(opened, async () => {
-      if (!this.isStillOpen(opened) || !existsSync(opened.path)) return opened;
-      const text = readFileSync(opened.path, "utf8");
+      if (!this.isStillOpen(opened)) return opened;
+      const text = this.textOnDisk(opened);
+      if (text === null) return opened;
       const parsed = this.parses(opened.plugin, text);
       if (parsed === null) return opened;
       opened.document = parsed;
@@ -1061,6 +1094,7 @@ export class AppDocuments {
   private applyTo(opened: AppDocument, operation: unknown, author: AppAuthor): Promise<AppChange> {
     return this.queued(opened, async () => {
       if (!this.isStillOpen(opened)) throw new AppProblem(`${opened.plugin.manifest.title} closed on ${opened.file}.`);
+      this.takeOutsideEdit(opened);
       if (opened.problem) throw new AppProblem(`${opened.file} can't be read: ${opened.problem}. Fix the file, or open it again with app_open.`);
       const { host, manifest } = opened.plugin;
       const applied = this.guarded(() => host.apply(opened.document, operation, author));
@@ -1278,9 +1312,23 @@ export class AppDocuments {
     if (existing?.isSymbolicLink()) throw new AppProblem(`${opened.file} is a symbolic link and cannot be written.`);
   }
 
-  private async writeTemporaryWithoutFollowing(temporary: string, text: string) {
-    closeSync(openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600));
-    await Bun.write(temporary, text);
+  /**
+   * The temporary file takes the mode of the file it replaces, so a script stays executable and a private file stays
+   * private; a new file gets the usual 0666 less the umask.
+   */
+  private async writeTemporaryWithoutFollowing(temporary: string, text: string, replacedMode: number | null) {
+    const descriptor = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), replacedMode === null ? 0o666 : 0o600);
+    try {
+      try {
+        await Bun.write(Bun.file(descriptor), text);
+        if (replacedMode !== null) keepMode(descriptor, replacedMode);
+      } finally {
+        closeSync(descriptor);
+      }
+    } catch (error) {
+      rmSync(temporary, { force: true });
+      throw error;
+    }
   }
 
   /** Written whole and renamed into place, so neither a reader nor the watcher ever sees half a file. */
@@ -1289,7 +1337,7 @@ export class AppDocuments {
     mkdirSync(dirname(opened.path), { recursive: true });
     this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
-    await this.writeTemporaryWithoutFollowing(temporary, text);
+    await this.writeTemporaryWithoutFollowing(temporary, text, modeToKeep(opened.path));
     try {
       this.assertTargetInsideWorkspace(opened);
       await renameWhenFree(temporary, opened.path);
@@ -1306,7 +1354,7 @@ export class AppDocuments {
     mkdirSync(dirname(opened.path), { recursive: true });
     this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
-    await this.writeTemporaryWithoutFollowing(temporary, text);
+    await this.writeTemporaryWithoutFollowing(temporary, text, null);
     try {
       this.assertTargetInsideWorkspace(opened);
       copyFileSync(temporary, opened.path, constants.COPYFILE_EXCL);
@@ -1341,19 +1389,39 @@ export class AppDocuments {
 
   private readOutsideEdit(opened: AppDocument) {
     return this.queued(opened, async () => {
-      if (!this.isStillOpen(opened) || !existsSync(opened.path)) return;
-      const text = readFileSync(opened.path, "utf8");
-      const hash = hashOf(text);
-      if (hash === opened.knownHash) return;
-      opened.knownHash = hash;
+      if (!this.isStillOpen(opened)) return;
       try {
-        opened.document = opened.plugin.host.parse(text);
-        opened.problem = null;
-        this.logged(opened, { kind: "outside" }, "Edited outside Mirador", [], null, null);
+        this.takeOutsideEdit(opened);
       } catch (error) {
-        opened.problem = messageOf(error);
+        console.warn(`Can't read the edit made outside Mirador to ${opened.file}: ${messageOf(error)}`);
       }
-      this.publishWhileOpen(opened);
     });
+  }
+
+  /**
+   * Takes in what was written to the file since Mirador last read or wrote it, and publishes it.
+   * Run in the document's queue, before an operation too: the watcher hears an edit only once it settles, and an
+   * operation written over it meanwhile would lose it.
+   */
+  private takeOutsideEdit(opened: AppDocument) {
+    const text = this.textOnDisk(opened);
+    if (text === null) return;
+    const hash = hashOf(text);
+    if (hash === opened.knownHash) return;
+    opened.knownHash = hash;
+    try {
+      opened.document = opened.plugin.host.parse(text);
+      opened.problem = null;
+      this.logged(opened, { kind: "outside" }, "Edited outside Mirador", [], null, null);
+    } catch (error) {
+      opened.problem = messageOf(error);
+    }
+    this.publishWhileOpen(opened);
+  }
+
+  /** The file as it is now, or null when it isn't there; a file that became a link out of the workspace is refused unread. */
+  private textOnDisk(opened: AppDocument): string | null {
+    this.assertTargetInsideWorkspace(opened);
+    return textOrNull(opened.path, opened.file);
   }
 }
