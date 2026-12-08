@@ -130,9 +130,10 @@ export class HostRestart {
     private readonly relaunchHost: (() => void) | null,
   ) {}
 
-  hostCodeEdited() {
+  hostCodeEdited(edited?: string) {
     if (this.codeChanged) return;
     this.codeChanged = true;
+    if (edited) console.log(`${edited} changed, so the host runs older code`);
     this.hub.broadcast({ type: "host.code-changed" });
   }
 

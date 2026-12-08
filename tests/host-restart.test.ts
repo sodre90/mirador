@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../host/config.ts";
+import { loadConfig, shouldWatchSource } from "../host/config.ts";
 import { ConversationService, agentFinishedItsTurn, interruptedTurnCommands, lastTurnRequest, openTurnTheAgentWorkedOn, turnWaitedOnAnswer, unfinishedTurnRequest } from "../host/conversations.ts";
 import { OpenToolCalls } from "../host/activity.ts";
 import { newestWaitingAsk } from "../shared/ask.ts";
@@ -13,7 +13,7 @@ import { isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, wi
 import { buildTimeline } from "../shared/timeline.ts";
 import { Store } from "../host/store.ts";
 import type { AskMode, CanvasItem, ConversationEvent } from "../shared/model.ts";
-import { isEdit, namesTheFolderItself, newestChangeIn, SourceWatcher } from "../host/source-watcher.ts";
+import { isEdit, namesTheFolderItself, newestChangeIn, recordFileChange, snapshotFiles, SourceWatcher } from "../host/source-watcher.ts";
 
 describe("hostCommandLine", () => {
   /** The desktop app does not run on Windows yet, and knows its host by host/main.ts, which a restart there gives as host\main.ts. */
@@ -741,6 +741,47 @@ describe("SourceWatcher", () => {
     } finally {
       watcher.stop();
     }
+  });
+
+  test("a file event whose file did not change (as Windows sends on reads or metadata touches) is ignored, while edits, additions and removals count", () => {
+    const folder = mkdtempSync(join(tmpdir(), "mirador-stamps-"));
+    mkdirSync(join(folder, "acp"));
+    const mainFile = join(folder, "main.ts");
+    const harnessFile = join(folder, "acp", "harness.ts");
+    writeFileSync(mainFile, "export const v = 1;\n");
+    writeFileSync(harnessFile, "export {};\n");
+    const files = snapshotFiles(folder);
+
+    expect(recordFileChange(folder, "main.ts", files)).toBe(false);
+    expect(recordFileChange(folder, "acp", files)).toBe(false);
+    expect(recordFileChange(folder, "never-existed.ts", files)).toBe(false);
+
+    writeFileSync(mainFile, "export const v = 22;\n");
+    expect(recordFileChange(folder, "main.ts", files)).toBe(true);
+    expect(recordFileChange(folder, "main.ts", files)).toBe(false);
+
+    writeFileSync(join(folder, "added.ts"), "export {};\n");
+    expect(recordFileChange(folder, "added.ts", files)).toBe(true);
+    expect(recordFileChange(folder, "added.ts", files)).toBe(false);
+
+    rmSync(harnessFile);
+    expect(recordFileChange(folder, join("acp", "harness.ts"), files)).toBe(true);
+    expect(recordFileChange(folder, join("acp", "harness.ts"), files)).toBe(false);
+  });
+
+  test("only a git checkout watches its source by default; a release copy without .git watches only when explicitly turned on", () => {
+    const releaseCopy = mkdtempSync(join(tmpdir(), "mirador-release-"));
+    const checkout = mkdtempSync(join(tmpdir(), "mirador-checkout-"));
+    mkdirSync(join(checkout, ".git"));
+
+    expect(shouldWatchSource({}, releaseCopy)).toBe(false);
+    expect(shouldWatchSource({ MIRADOR_SOURCE_WATCH: "on" }, releaseCopy)).toBe(true);
+    expect(shouldWatchSource({}, checkout)).toBe(true);
+    expect(shouldWatchSource({ MIRADOR_SOURCE_WATCH: "off" }, checkout)).toBe(false);
+
+    const dataDir = mkdtempSync(join(tmpdir(), "mirador-config-data-"));
+    expect(loadConfig({ MIRADOR_DATA_DIR: dataDir }, releaseCopy).watchesSource).toBe(false);
+    expect(loadConfig({ MIRADOR_DATA_DIR: dataDir }, checkout).watchesSource).toBe(true);
   });
 });
 

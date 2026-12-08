@@ -613,8 +613,8 @@ const sourceWatcher = new SourceWatcher(sourceDir, {
     server.rebuildUi();
     newerVersion.recount();
   },
-  hostEdited: () => {
-    restart.hostCodeEdited();
+  hostEdited: (edited) => {
+    restart.hostCodeEdited(edited);
     newerVersion.recount();
   },
 });

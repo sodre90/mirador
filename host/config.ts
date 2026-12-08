@@ -85,7 +85,7 @@ export interface HostConfig {
   checksForNewerVersion: boolean;
   /** Test hosts turn it off with MIRADOR_PLUGIN_UPDATE_CHECK=off, so they fetch no plugin's repo unless a spec asks. */
   checksForPluginUpdates: boolean;
-  /** Test hosts that run from the shared checkout turn it off with MIRADOR_SOURCE_WATCH=off, as nobody edits it mid-run. */
+  /** Watches source in a checkout unless MIRADOR_SOURCE_WATCH=off; a release copy (no .git) watches only when MIRADOR_SOURCE_WATCH=on. */
   watchesSource: boolean;
   /** Where a release finds the latest published release; e2e points it at a fake. */
   latestReleaseUrl: string;
@@ -255,7 +255,17 @@ export function reachability(env: NodeJS.ProcessEnv, dataDir: string, port: numb
   };
 }
 
-export function loadConfig(env = process.env): HostConfig {
+/**
+ * A host with `.git` in its own source directory runs from a checkout and watches it unless turned off; a release's
+ * copy has no `.git` and only changes on an update that restarts the host, so it watches only when explicitly asked.
+ */
+export function shouldWatchSource(env: NodeJS.ProcessEnv, sourceDir: string) {
+  if (env.MIRADOR_SOURCE_WATCH === "off") return false;
+  if (env.MIRADOR_SOURCE_WATCH === "on") return true;
+  return existsSync(join(sourceDir, ".git"));
+}
+
+export function loadConfig(env = process.env, sourceDir = dirname(import.meta.dir)): HostConfig {
   const port = Number(env.MIRADOR_PORT ?? 4600);
   const canvasAssetsPort = Number(env.MIRADOR_CANVAS_PORT ?? port + 1);
   const dataDir = env.MIRADOR_DATA_DIR ?? join(homedir(), ".mirador");
@@ -291,7 +301,7 @@ export function loadConfig(env = process.env): HostConfig {
     kvmDevice: env.MIRADOR_KVM,
     checksForNewerVersion: env.MIRADOR_NEWER_VERSION_CHECK !== "off",
     checksForPluginUpdates: env.MIRADOR_PLUGIN_UPDATE_CHECK !== "off",
-    watchesSource: env.MIRADOR_SOURCE_WATCH !== "off",
+    watchesSource: shouldWatchSource(env, sourceDir),
     latestReleaseUrl: env.MIRADOR_LATEST_RELEASE_URL ?? `https://api.github.com/repos/${RELEASES_REPOSITORY}/releases/latest`,
     pluginCatalogUrl: env.MIRADOR_PLUGIN_CATALOG === "off" ? null : (env.MIRADOR_PLUGIN_CATALOG ?? PLUGIN_CATALOG_URL),
     piReleaseUrl: env.MIRADOR_PI_RELEASE_URL === "off" ? null : (env.MIRADOR_PI_RELEASE_URL ?? PI_RELEASE_URL),

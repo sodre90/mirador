@@ -18,6 +18,12 @@ export const isEdit = (directory: string, name: string | null | undefined) => !n
  */
 export const namesTheFolderItself = (directory: string, name: string | null | undefined) => name === basename(directory) && !existsSync(join(directory, name));
 
+export type FileStamp = { mtimeMs: number; size: number; ino: number };
+
+const normalizeKey = (name: string) => name.replaceAll("\\", "/");
+
+const sameStamp = (one: FileStamp, other: FileStamp) => one.mtimeMs === other.mtimeMs && one.size === other.size && one.ino === other.ino;
+
 const changedAt = (path: string) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
 /** When anything in the folder last changed, a file added, edited or removed; 0 for a folder that can't be read. */
@@ -28,6 +34,55 @@ export function newestChangeIn(directory: string) {
     return 0;
   }
 }
+
+/** What every file in `directory` looks like right now, so a read or metadata event that changed no file is ignored. */
+export function snapshotFiles(directory: string): Map<string, FileStamp> {
+  const files = new Map<string, FileStamp>();
+  try {
+    for (const entry of readdirSync(directory, { recursive: true })) {
+      const name = String(entry);
+      const stat = statSync(join(directory, name), { throwIfNoEntry: false });
+      if (stat && !stat.isDirectory()) files.set(normalizeKey(name), { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino });
+    }
+  } catch {}
+  return files;
+}
+
+/**
+ * Checks whether `name` under `directory` actually changed against `files` and updates `files` in place.
+ * Windows ReadDirectoryChangesW can fire for a file whose content never changed (access time, antivirus scan, or a
+ * lazy module load); ignoring unchanged stamps prevents false "code changed" banners.
+ */
+export function recordFileChange(directory: string, name: string, files: Map<string, FileStamp>): boolean {
+  const key = normalizeKey(name);
+  const stat = statSync(join(directory, name), { throwIfNoEntry: false });
+  if (stat?.isDirectory()) return false;
+  if (stat) {
+    const next: FileStamp = { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino };
+    const previous = files.get(key);
+    if (previous && sameStamp(previous, next)) return false;
+    files.set(key, next);
+    return true;
+  }
+  let removed = files.delete(key);
+  const prefix = `${key}/`;
+  for (const existing of [...files.keys()]) {
+    if (existing.startsWith(prefix)) {
+      files.delete(existing);
+      removed = true;
+    }
+  }
+  return removed;
+}
+
+const filesDiffer = (before: Map<string, FileStamp>, after: Map<string, FileStamp>) => {
+  if (before.size !== after.size) return true;
+  for (const [key, stamp] of after) {
+    const previous = before.get(key);
+    if (!previous || !sameStamp(previous, stamp)) return true;
+  }
+  return false;
+};
 
 const inodeOf = (path: string) => statSync(path, { throwIfNoEntry: false })?.ino;
 
@@ -42,7 +97,7 @@ function watchOrWarn(path: string, options: { recursive?: boolean }, listener: W
 }
 
 /** A deploy can move a watched folder away and put a new one in its place: Linux keeps watching the old folder, and Windows tells that watch nothing. */
-type FolderWatch = { watcher: FSWatcher; ino: number; newestChange: number };
+type FolderWatch = { watcher: FSWatcher; ino: number; newestChange: number; files: Map<string, FileStamp> };
 
 /** Watches Mirador's own source, so a page reload gets fresh UI code and the page can tell that the host runs old code. */
 export class SourceWatcher {
@@ -74,19 +129,26 @@ export class SourceWatcher {
     const path = join(this.sourceDir, directory);
     const ino = inodeOf(path);
     if (ino === undefined) return;
+    const files = snapshotFiles(path);
+    const newestChange = newestChangeIn(path);
     const watcher = watchOrWarn(path, { recursive: true }, (_event, name) => {
       if (namesTheFolderItself(path, name)) this.lookForChanges(directory);
-      else if (isEdit(path, name)) this.edited(directory, name ? join(directory, name) : directory);
+      else if (!name) this.edited(directory, directory);
+      else if (recordFileChange(path, name, files)) this.edited(directory, join(directory, name));
     });
-    if (watcher) this.folderWatches.set(directory, { watcher, ino, newestChange: newestChangeIn(path) });
+    if (watcher) this.folderWatches.set(directory, { watcher, ino, newestChange, files });
   }
 
   private lookForChanges(directory: string) {
     const folderWatch = this.folderWatches.get(directory);
     if (!folderWatch) return;
-    const newestChange = newestChangeIn(join(this.sourceDir, directory));
-    if (newestChange <= folderWatch.newestChange) return;
+    const path = join(this.sourceDir, directory);
+    const newestChange = newestChangeIn(path);
+    const current = snapshotFiles(path);
+    if (newestChange <= folderWatch.newestChange && !filesDiffer(folderWatch.files, current)) return;
     folderWatch.newestChange = newestChange;
+    folderWatch.files.clear();
+    current.forEach((stamp, key) => folderWatch.files.set(key, stamp));
     this.edited(directory, directory);
   }
 
