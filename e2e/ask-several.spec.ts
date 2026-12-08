@@ -386,7 +386,7 @@ test("a question that takes several tags every option the agent recommends, alon
 
   await test.step("a question on its own", async () => {
     const toolResult = callCanvasTool(host, conversationId, "ask", parts);
-    await expect(tagsOfOptions).toHaveText(["HostRecommended", "Phone", "WebsiteRecommended"]);
+    await expect(tagsOfOptions).toHaveText(["HostRecommended1", "Phone2", "WebsiteRecommended3"]);
     await expect(ask.getByRole("checkbox", { checked: true })).toHaveCount(0);
     await ask.getByRole("checkbox", { name: "Website", exact: true }).check();
     await ask.getByRole("button", { name: "Submit" }).click();
@@ -395,11 +395,11 @@ test("a question that takes several tags every option the agent recommends, alon
 
   await test.step("one of several questions", async () => {
     const toolResult = callCanvasTool(host, conversationId, "ask", { questions: [parts, { question: "When?", options: [{ label: "Today", recommended: true }, { label: "Tomorrow" }] }] });
-    await expect(tagsOfOptions).toHaveText(["HostRecommended", "Phone", "WebsiteRecommended"]);
+    await expect(tagsOfOptions).toHaveText(["HostRecommended1", "Phone2", "WebsiteRecommended3"]);
     await ask.getByRole("checkbox", { name: "Host", exact: true }).check();
     await ask.getByRole("checkbox", { name: "Website", exact: true }).check();
     await ask.getByRole("button", { name: "Next" }).click();
-    await expect(tagsOfOptions).toHaveText(["TodayRecommended", "Tomorrow"]);
+    await expect(tagsOfOptions).toHaveText(["TodayRecommended1", "Tomorrow2"]);
     await ask.getByRole("radio", { name: "Today", exact: true }).check();
     await ask.getByRole("button", { name: "Next" }).click();
     await ask.getByRole("button", { name: "Submit" }).click();
@@ -594,4 +594,54 @@ test("a question leaves focus in a message being typed, and takes it on the answ
   await expect(ask.getByRole("radio", { name: "No", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   expect(await toolResult).toBe("The user chose: No");
+});
+
+test("the number on each option is the key that picks or ticks it, anywhere in the question but a text field", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(host.origin);
+  const conversationId = await startConversation(page);
+  const ask = page.locator(".ask");
+  const toolResult = callCanvasTool(host, conversationId, "ask", {
+    questions: [
+      { question: "Which color?", options: [{ label: "Red" }, { label: "Blue", recommended: true }, { label: "Green" }] },
+      { question: "Which sizes?", options: [{ label: "Small" }, { label: "Medium" }, { label: "Large" }], multiple: true },
+    ],
+  });
+
+  await test.step("a number key picks its option, and one no option has does nothing", async () => {
+    await expect(ask.getByRole("radio", { name: "Blue", exact: true })).toBeFocused();
+    await expect(ask.locator(".ask-option-key")).toHaveText(["1", "2", "3"]);
+    await page.keyboard.press("3");
+    await expect(ask.getByRole("radio", { name: "Green", exact: true })).toBeChecked();
+    await expect(ask.getByRole("radio", { name: "Green", exact: true })).toBeFocused();
+    await page.keyboard.press("4");
+    await page.keyboard.press("1");
+    await expect(ask.getByRole("radio", { name: "Red", exact: true })).toBeChecked();
+  });
+
+  await test.step("in a text field the number is typed", async () => {
+    const note = ask.getByRole("textbox", { name: /note/i });
+    await note.focus();
+    await page.keyboard.type("2 coats");
+    await expect(note).toHaveValue("2 coats");
+    await expect(ask.getByRole("radio", { name: "Red", exact: true })).toBeChecked();
+    await page.keyboard.press("Enter");
+  });
+
+  await test.step("where several can be ticked, a number key ticks its option and unticks it again", async () => {
+    await expect(ask.getByRole("checkbox", { name: "Small", exact: true })).toBeFocused();
+    await page.keyboard.press("1");
+    await page.keyboard.press("3");
+    await page.keyboard.press("2");
+    await page.keyboard.press("1");
+    await expect(ask.getByRole("checkbox", { checked: true })).toHaveCount(2);
+    await page.keyboard.press("Enter");
+    await expect(ask.locator(".ask-review")).toContainText("Which sizes? Medium; Large");
+    await page.keyboard.press("Enter");
+  });
+
+  expect(await toolResult).toBe('The user answered 2 questions:\n1. Which color?\n   The user chose: Red\n   Their note: 2 coats\n2. Which sizes?\n   The user chose: "Medium", "Large"');
+  await openFromCanvasHistory(page, "2 questions: Which color?");
+  await expect(ask.getByRole("radio", { name: "Red", exact: true })).toBeChecked();
+  await expect(ask.locator(".ask-option-key"), "an answered question shows no keys").toHaveCount(0);
 });

@@ -422,11 +422,17 @@ function AskQuestionFields({
                 checked={isChosen(option.label)}
                 disabled={!waiting}
                 data-recommended={option.recommended ? "" : undefined}
+                aria-keyshortcuts={waiting ? String(index + 1) : undefined}
                 onChange={() => (multiple ? toggle(option.label) : onChange({ choice: option.label }))}
                 onKeyDown={answerOnEnter}
               />
               <span className="ask-option-label">{option.label}</span>
               {option.recommended && <span className="ask-option-recommended">{words.ask.recommended}</span>}
+              {waiting && (
+                <kbd className="ask-option-key" aria-hidden="true">
+                  {index + 1}
+                </kbd>
+              )}
             </span>
             {option.description && <span className="ask-option-description">{option.description}</span>}
             {option.html && (
@@ -495,6 +501,16 @@ function answerOnEnter(event: KeyboardEvent<HTMLTextAreaElement | HTMLInputEleme
   if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
   event.preventDefault();
   event.currentTarget.form?.requestSubmit();
+}
+
+/** The key of an option's number picks or ticks it from anywhere in the question but a text field, where it is typed. */
+function pickOptionByNumber(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.target instanceof HTMLTextAreaElement || event.metaKey || event.ctrlKey || event.altKey) return;
+  const option = event.currentTarget.querySelectorAll<HTMLInputElement>(".ask-options input:not(:disabled)")[Number(event.key) - 1];
+  if (!option) return;
+  event.preventDefault();
+  option.focus();
+  option.click();
 }
 
 const deliveredNote = (answer: NonNullable<AskItem["answer"]>) => (answer.deliveredAs === "tool-result" ? words.ask.returnedToAgent : words.ask.sentAsNextMessage);
@@ -575,7 +591,7 @@ function AskView({
   const whyItWaits = currentAnswer ? undefined : howToAnswerId;
 
   return (
-    <form className="ask" ref={formRef} onSubmit={submit}>
+    <form className="ask" ref={formRef} onSubmit={submit} onKeyDown={pickOptionByNumber}>
       {several && waiting && !onReviewPage && <p className="ask-progress">{words.ask.questionOf(page + 1, questions.length)}</p>}
       {several && waiting && onReviewPage && <p className="ask-progress">{words.ask.review}</p>}
       <h3>{several ? (waiting ? (onReviewPage ? words.ask.isThisRight : shownQuestion.question) : item.title) : item.question}</h3>
