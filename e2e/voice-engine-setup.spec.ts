@@ -214,7 +214,17 @@ test("Settings → Voice set up voice on this Mac: the download shows its progre
     await expect(thisMac.getByRole("alert")).toContainText("came in different from what was expected");
     await expect(thisMac.getByRole("button", { name: "Try again" })).toBeVisible();
     corrupted = false;
+  });
+
+  await test.step("cancelling the next try forgets the failure, and setup is on offer as at first", async () => {
+    slowly = true;
     await thisMac.getByRole("button", { name: "Try again" }).click();
+    await expect(progress).toBeVisible();
+    await thisMac.getByRole("button", { name: "Cancel" }).click();
+    await expect(setUpButton).toBeVisible();
+    await expect(thisMac.getByRole("alert")).toHaveCount(0);
+    releaseDownloads();
+    await setUpButton.click();
     await expect(models).toContainText("in all, with the speech engine.");
   });
 

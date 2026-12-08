@@ -63,6 +63,7 @@ const sha256Of = async (path: string) => createHash("sha256").update(await readF
 
 /** A setup run starts over from what was set up, forgetting why an earlier run failed. */
 function withoutProblem(setup: VoiceEngineSetup): VoiceEngineSetup {
+  if (setup.state === "failed") return { state: "not-set-up" };
   if (setup.state !== "set-up") return setup;
   const { notAdded: _, ...setUp } = setup;
   return setUp;

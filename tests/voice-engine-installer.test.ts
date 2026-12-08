@@ -311,6 +311,38 @@ describe.if(hasPosixTools)("setting up voice on this Mac", () => {
     expect(installer.status().setup).toEqual({ state: "not-set-up" });
   });
 
+  test("cancelling a try after a failed setup forgets the failure, as cancelling one after a failed adding does", async () => {
+    const slowWhisper = "/mlx-community/whisper/resolve/rev1/model.safetensors";
+    const downloadingSlowly = async (path: string) => {
+      slowly.add(path);
+      seen = [];
+      while (!seen.some((setup) => setup.state === "setting-up" && setup.step === "models" && setup.done > 0)) await Bun.sleep(10);
+    };
+    corrupted.add(slowWhisper);
+    const installer = installerWith();
+    installer.setUp([WHISPER]);
+    expect(await settled(installer)).toMatchObject({ state: "failed" });
+
+    corrupted = new Set();
+    installer.setUp([WHISPER]);
+    await downloadingSlowly(slowWhisper);
+    installer.cancel();
+    expect(await settled(installer)).toEqual({ state: "not-set-up" });
+
+    slowly = new Set();
+    installer.setUp([WHISPER]);
+    await settled(installer);
+    const slowGemma = "/mlx-community/gemma/resolve/rev1/model.safetensors";
+    corrupted.add(slowGemma);
+    installer.setUp([GEMMA]);
+    expect(await settled(installer)).toMatchObject({ state: "set-up", notAdded: { models: [GEMMA] } });
+    corrupted = new Set();
+    installer.setUp([GEMMA]);
+    await downloadingSlowly(slowGemma);
+    installer.cancel();
+    expect(await settled(installer)).toEqual({ state: "set-up", bytesOnDisk: expect.any(Number) });
+  });
+
   test("keeps several models, takes one away at a time but not the spoken voice, and a later host finds what is left", async () => {
     const installer = installerWith();
     installer.setUp([WHISPER, GEMMA]);
