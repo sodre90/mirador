@@ -221,6 +221,7 @@ export class CanvasService {
     return new Promise((resolve, reject) => {
       const stopWaiting = () => {
         this.answerWaiters.delete(item.id);
+        this.conversations.questionsChanged(item.conversationId);
         reject(signal.reason ?? new Error("aborted"));
       };
       if (signal.aborted) return stopWaiting();

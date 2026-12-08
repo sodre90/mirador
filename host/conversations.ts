@@ -619,7 +619,8 @@ export class ConversationService {
   });
   private readonly unseenTurnEnds: Map<string, UnseenTurnEnd>;
   private readonly lastWords = new Map<string, string>();
-  private readonly asksWaitedOn: Map<string, PendingAsk>;
+  /** Each conversation's newest open question while it holds the agent up, as `syncAskWaitedOn` keeps it. */
+  private readonly asksWaitedOn = new Map<string, PendingAsk>();
   private readonly commands = new UserCommandRunner();
   private readonly subagentUsageReader = new SubagentUsageReader();
   private readonly claudeRequestLog = new ClaudeRequestLog();
@@ -640,6 +641,7 @@ export class ConversationService {
   private restoreCanvas: RestoreCanvas = async () => {};
   private askForm: AskForm = async () => ({ action: "decline" });
   private withdrawQuestions: (conversationId: string) => void = () => {};
+  private answerAwaited: (itemId: string) => boolean = () => false;
   private toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void = () => {};
   private hearReply: HearReply = () => {};
   private pluginTellsItsCaller: (plugin: string) => boolean = () => false;
@@ -680,8 +682,7 @@ export class ConversationService {
     this.contextUsage = new Map(store.listContextUsages());
     this.unseenTurnEnds = new Map(store.listUnseenTurnEnds());
     this.unseenTurnEnds.forEach((_, conversationId) => this.keepLastWords(conversationId));
-    const waitingAsksNewestLast = store.listCanvasItemsWithStatus("waiting").filter((item) => item.kind === "ask").sort((a, b) => a.createdAt - b.createdAt);
-    this.asksWaitedOn = new Map(waitingAsksNewestLast.map((item) => [item.conversationId, pendingAsk(item)]));
+    new Set(store.listCanvasItemsWithStatus("waiting").flatMap((item) => (item.kind === "ask" ? [item.conversationId] : []))).forEach((conversationId) => this.syncAskWaitedOn(conversationId));
     this.jobWaits = new JobWaits(store, {
       changed: (conversationId) => {
         this.republish(conversationId);
@@ -3210,6 +3211,7 @@ export class ConversationService {
       const checkpoint = this.checkpointAt(conversationId, seq);
       if (!keepFiles && checkpoint && (await this.checkpoints.keeps(this.workspaceOf(conversationId), checkpoint))) await this.restoredWithNoVmAtWork(this.workspaceOf(conversationId), checkpoint);
       const throughSeq = this.store.deleteEventsFrom(conversationId, seq);
+      this.syncAskWaitedOn(conversationId);
       this.endBackgroundWorkKeptBy(conversationId, events.filter(({ seq: at }) => at < seq));
       // The old session answers for a moment while it closes: what it says then belongs to the log gone back over.
       this.sessions.forget(conversationId);
@@ -3481,12 +3483,24 @@ export class ConversationService {
     this.republish(conversationId);
   }
 
-  /** The canvas reports each question it opens, has answered or withdraws. */
+  /** The canvas reports each question it opens, has answered or withdraws, and each tool call that stops waiting on one. */
   questionsChanged(conversationId: string) {
-    const waiting = newestWaitingAsk(this.store.listCanvasItems(conversationId));
-    if (waiting) this.asksWaitedOn.set(conversationId, pendingAsk(waiting));
-    else this.asksWaitedOn.delete(conversationId);
+    this.syncAskWaitedOn(conversationId);
     if (this.store.hasConversation(conversationId)) this.publish(this.get(conversationId));
+  }
+
+  /**
+   * The newest open question holds the agent up until the user writes past it with no tool call waiting on its answer:
+   * then it stays open on the canvas but needs nothing. A room's agent hears every thread in one conversation, so a
+   * message in another thread doesn't pass a room's question.
+   */
+  private syncAskWaitedOn(conversationId: string) {
+    const waiting = newestWaitingAsk(this.store.listCanvasItems(conversationId));
+    const conversation = this.store.findConversation(conversationId);
+    if (!waiting || !conversation) return void this.asksWaitedOn.delete(conversationId);
+    const writtenPast = !worksForARoom(conversation) && (conversation.lastMessageAt ?? 0) > waiting.createdAt && !this.answerAwaited(waiting.id);
+    if (writtenPast) this.asksWaitedOn.delete(conversationId);
+    else this.asksWaitedOn.set(conversationId, pendingAsk(waiting));
   }
 
   /**
@@ -5396,6 +5410,11 @@ export class ConversationService {
     this.withdrawQuestions = withdrawQuestions;
   }
 
+  /** The canvas tells whether a tool call still waits on a question's answer. */
+  seesAnswersAwaitedWith(answerAwaited: (itemId: string) => boolean) {
+    this.answerAwaited = answerAwaited;
+  }
+
   /**
    * The canvas hears each tool call the agent reports finished, and whether the host's stop of its turn for a restart or a
    * profile switch cut it short; not those a dead agent's turn leaves for Mirador to fail.
@@ -5813,6 +5832,7 @@ export class ConversationService {
     const stored = this.store.appendEvent(conversationId, event);
     this.hub.publishEvent(conversationId, stored);
     this.turnsHeard.eventAppended?.(conversationId, event);
+    if (event.type === "user-message" && this.asksWaitedOn.has(conversationId)) this.syncAskWaitedOn(conversationId);
     if (event.type === "user-message" || event.type === "turn-end" || (event.type === "error" && event.endsTurn)) this.republish(conversationId);
     const activity = activityOf(event);
     if (activity) this.hearActivity(conversationId, activity);
