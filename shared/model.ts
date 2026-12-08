@@ -373,6 +373,8 @@ export interface ClaudeProgram {
   configured: string;
   found: string | null;
   version: string | null;
+  /** Set when a Windows .cmd or .bat was found that is not an npm JS shim, so Claude Code's SDK cannot start it. */
+  unsupportedBatchFile?: string;
   /** Where the host looks for claude after PATH, and the command that installs Claude Code, both for the host's platform. */
   installFolders: string;
   installCommand: string;

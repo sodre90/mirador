@@ -1,8 +1,17 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeProgramLookUps, claudeProgramMissing, claudeProgramReport, findClaudeProgram, versionOf } from "../host/acp/claude-program.ts";
+import {
+  claudeCommand,
+  claudeProgramLookUps,
+  claudeProgramMissing,
+  claudeProgramReport,
+  findClaudeProgram,
+  resolveClaudeProgram,
+  scriptInWindowsShim,
+  versionOf,
+} from "../host/acp/claude-program.ts";
 import { launchEnvironment } from "../host/acp/harnesses.ts";
 import { claudeConfigDir } from "../host/terminal-sessions.ts";
 import { englishProblem } from "../shared/host-problems.ts";
@@ -10,6 +19,8 @@ import type { ClaudeProgram, Profile } from "../shared/model.ts";
 import { fakeProgram } from "./fake-program.ts";
 
 const programIn = (directory: string, name: string, script = `console.log("9.9.9 (Claude Code)");`) => fakeProgram(directory, name, script);
+/** On Windows, fakeProgram writes name.cmd wrapping name.js, which resolveClaudeProgram unwraps to name.js for the SDK. */
+const resolvedFake = (program: string) => (process.platform === "win32" ? program.replace(/\.cmd$/i, ".js") : program);
 const hangs = (seconds: number) => `setTimeout(() => {}, ${seconds * 1000});`;
 
 const scratch = () => mkdtempSync(join(tmpdir(), "claude-program-"));
@@ -62,20 +73,21 @@ async function pidOfTimedOut(program: string, pidFile: string) {
 test("without a program set, claude is found on PATH; a program set in Settings is used only if it can run", () => {
   const onPath = scratch();
   const claude = programIn(onPath, "claude");
-  expect(findClaudeProgram("", onPath)).toBe(claude);
+  expect(findClaudeProgram("", onPath)).toBe(resolvedFake(claude));
 
   const elsewhere = programIn(scratch(), "claude-nightly");
-  expect(findClaudeProgram(elsewhere, onPath)).toBe(elsewhere);
+  expect(findClaudeProgram(elsewhere, onPath)).toBe(resolvedFake(elsewhere));
   expect(findClaudeProgram(join(scratch(), "missing"), onPath)).toBeNull();
 });
 
 test("Settings shows the program found and the version it reports", async () => {
   const program = programIn(scratch(), "claude");
+  const expected = resolvedFake(program);
   const reports: ClaudeProgram[] = [];
   await claudeProgramLookUps((reported) => reports.push(reported))(program);
   expect(reports).toEqual([
-    claudeProgramReport(program, program, null),
-    claudeProgramReport(program, program, "9.9.9 (Claude Code)"),
+    claudeProgramReport(program, expected, null),
+    claudeProgramReport(program, expected, "9.9.9 (Claude Code)"),
   ]);
 
   const missing = join(scratch(), "missing");
@@ -88,7 +100,7 @@ test("Settings shows the program found while its version is still unknown", asyn
   const program = programIn(scratch(), "claude", hangs(30));
   const reports: ClaudeProgram[] = [];
   const lookUp = claudeProgramLookUps((reported) => reports.push(reported), 1000)(program);
-  expect(reports).toEqual([claudeProgramReport(program, program, null)]);
+  expect(reports).toEqual([claudeProgramReport(program, resolvedFake(program), null)]);
   await lookUp;
 });
 
@@ -101,7 +113,7 @@ test("a lookup overtaken by a newer one does not report over it", async () => {
   const staleLookUp = lookUp(hanging);
   await lookUp(working);
   await staleLookUp;
-  expect(reports.at(-1)).toEqual(claudeProgramReport(working, working, "9.9.9 (Claude Code)"));
+  expect(reports.at(-1)).toEqual(claudeProgramReport(working, resolvedFake(working), "9.9.9 (Claude Code)"));
 }, 30_000);
 
 test("a claude that hangs on --version is given up on and killed, on Windows with what its claude.cmd runs, and left as found with no version", async () => {
@@ -135,7 +147,7 @@ test("a version check is given up on within its timeout when the program ignores
 
 test("Claude Code's agent is told which program to run, a profile may name its own, and a missing one says how to install it", () => {
   const program = programIn(scratch(), "claude");
-  expect(launchEnvironment("claude", null, program).CLAUDE_CODE_EXECUTABLE).toBe(program);
+  expect(launchEnvironment("claude", null, program).CLAUDE_CODE_EXECUTABLE).toBe(resolvedFake(program));
   expect(launchEnvironment("opencode", null, program).CLAUDE_CODE_EXECUTABLE).toBeUndefined();
 
   const profile = { name: "Work", environment: "CLAUDE_CODE_EXECUTABLE=/opt/work/claude" } as Profile;
@@ -143,6 +155,74 @@ test("Claude Code's agent is told which program to run, a profile may name its o
 
   const missing = join(scratch(), "missing");
   expect(() => launchEnvironment("claude", null, missing)).toThrow(`The Claude Code program set in Settings › Host, ${missing}, does not exist or cannot run.`);
+});
+
+test("Windows npm/pnpm .cmd shims unwrap to their .js entrypoint while custom .cmd wrappers are refused", async () => {
+  const directory = scratch();
+  const cli = join(directory, "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+  mkdirSync(join(directory, "node_modules", "@anthropic-ai", "claude-code"), { recursive: true });
+  writeFileSync(cli, `console.log("2.1.0 (Claude Code)");\n`);
+
+  const npmShim = join(directory, "claude-npm.cmd");
+  writeFileSync(
+    npmShim,
+    [
+      "@ECHO off",
+      "GOTO start",
+      ":find_dp0",
+      "SET dp0=%~dp0",
+      "EXIT /b",
+      ":start",
+      "SETLOCAL",
+      "CALL :find_dp0",
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ") ELSE (",
+      '  SET "_prog=node"',
+      "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+      ")",
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+    ].join("\r\n"),
+  );
+  expect(scriptInWindowsShim(npmShim)).toBe(cli);
+
+  const pnpmShim = join(directory, "claude-pnpm.cmd");
+  writeFileSync(
+    pnpmShim,
+    [
+      "@SETLOCAL",
+      '@IF EXIST "%~dp0\\node.exe" (',
+      '  "%~dp0\\node.exe" "%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+      ") ELSE (",
+      '  node "%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+      ")",
+    ].join("\r\n"),
+  );
+  expect(scriptInWindowsShim(pnpmShim)).toBe(cli);
+
+  const customWrapper = join(directory, "claude-wrapper.cmd");
+  writeFileSync(customWrapper, '@echo off\r\n"C:\\Users\\owner\\.local\\bin\\claude.exe" %*\r\n');
+  expect(scriptInWindowsShim(customWrapper)).toBeNull();
+
+  const customEnvWrapper = join(directory, "claude-env.cmd");
+  writeFileSync(customEnvWrapper, '@echo off\r\nset ANTHROPIC_FOO=1\r\nnode "%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n');
+  expect(scriptInWindowsShim(customEnvWrapper)).toBeNull();
+
+  expect(claudeCommand(cli, "--version")).toEqual([process.execPath, cli, "--version"]);
+  expect(claudeCommand("C:\\bin\\claude.exe", "--version")).toEqual(["C:\\bin\\claude.exe", "--version"]);
+  expect(await versionOf(cli)).toBe("2.1.0 (Claude Code)");
+  expect(englishProblem(claudeProgramMissing(customWrapper, "win32", customWrapper))).toBe(
+    `Claude Code cannot start from ${customWrapper}: Windows cannot run a .cmd or .bat wrapper here. Use claude.exe or a .js file in Settings › Host instead.`,
+  );
+
+  if (process.platform === "win32") {
+    expect(resolveClaudeProgram(npmShim)).toEqual({ program: cli });
+    expect(resolveClaudeProgram(customWrapper)).toEqual({ program: null, unsupportedBatchFile: customWrapper });
+    expect(() => launchEnvironment("claude", null, customWrapper)).toThrow(`Claude Code cannot start from ${customWrapper}`);
+    const reports: ClaudeProgram[] = [];
+    await claudeProgramLookUps((reported) => reports.push(reported))(customWrapper);
+    expect(reports).toEqual([claudeProgramReport(customWrapper, null, null, customWrapper)]);
+  }
 });
 
 test("without Claude Code, the host names the folders it looked in and the install command for its own platform", () => {

@@ -32,6 +32,7 @@ export type HostProblem =
   | { code: "agent-cannot-load-sessions"; agent: string }
   | { code: "agent-cannot-fork-sessions"; agent: string }
   | { code: "claude-program-missing"; program: string }
+  | { code: "claude-program-batch-file"; program: string }
   | { code: "claude-not-installed"; installFolders: string; installCommand: string }
   | { code: "profile-environment-invalid"; profile: string; errors: string }
   | { code: "environment-command-failed"; profile: string; variable: string; failure: PrelaunchFailure; output: string }

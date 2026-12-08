@@ -234,6 +234,8 @@ export const problems: Messages["problems"] = {
   agentCannotLoadSessions: (agent) => `Ez az ágens nem tud meglévő munkamenetet betölteni: ${agent}.`,
   agentCannotForkSessions: (agent) => `Ez az ágens nem tud munkamenetet elágaztatni: ${agent}.`,
   claudeProgramMissing: (program) => `A Beállítások › Host alatt megadott Claude Code program nem létezik, vagy nem indítható: ${program}`,
+  claudeProgramBatchFile: (program) =>
+    `A Claude Code nem indítható ebből: ${program} — Windows alatt itt nem futtatható .cmd vagy .bat fájl. A Beállítások › Host alatt adj meg helyette claude.exe-t vagy egy .js fájlt.`,
   claudeNotInstalled: (installFolders, installCommand) =>
     `A Claude Code nincs telepítve: nincs claude a PATH-on, sem itt: ${installFolders}. Telepítsd így: \`${installCommand}\`, vagy add meg az útvonalát a Beállítások › Host alatt.`,
   profileEnvironmentInvalid: (profile, errors) => `Hibás a profil környezete („${profile}”): ${errors}`,

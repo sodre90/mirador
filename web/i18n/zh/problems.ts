@@ -232,6 +232,8 @@ export const problems: Messages["problems"] = {
   agentCannotLoadSessions: (agent) => `${agent} 无法加载已有会话。`,
   agentCannotForkSessions: (agent) => `${agent} 不支持 fork 会话。`,
   claudeProgramMissing: (program) => `在“设置 › Host”中设置的 Claude Code 程序 ${program} 不存在或无法运行。`,
+  claudeProgramBatchFile: (program) =>
+    `无法从 ${program} 启动 Claude Code：Windows 在此处无法运行 .cmd 或 .bat 包装脚本。请在“设置 › Host”中改用 claude.exe 或 .js 文件。`,
   claudeNotInstalled: (installFolders, installCommand) =>
     `未安装 Claude Code：PATH 和 ${installFolders} 中都没有 claude。请用 \`${installCommand}\` 安装，或在“设置 › Host”中设置它的路径。`,
   profileEnvironmentInvalid: (profile, errors) => `配置“${profile}”的环境无效：${errors}`,

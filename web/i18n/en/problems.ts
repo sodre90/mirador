@@ -234,6 +234,8 @@ export const problems = {
   agentCannotLoadSessions: (agent: string) => `${agent} cannot load existing sessions.`,
   agentCannotForkSessions: (agent: string) => `${agent} cannot fork sessions.`,
   claudeProgramMissing: (program: string) => `The Claude Code program set in Settings › Host, ${program}, does not exist or cannot run.`,
+  claudeProgramBatchFile: (program: string) =>
+    `Claude Code cannot start from ${program}: Windows cannot run a .cmd or .bat wrapper here. Use claude.exe or a .js file in Settings › Host instead.`,
   claudeNotInstalled: (installFolders: string, installCommand: string) =>
     `Claude Code is not installed: no claude on PATH or in ${installFolders}. Install it with \`${installCommand}\`, or set its path in Settings › Host.`,
   profileEnvironmentInvalid: (profile: string, errors: string) => `Profile "${profile}" has an invalid environment: ${errors}`,

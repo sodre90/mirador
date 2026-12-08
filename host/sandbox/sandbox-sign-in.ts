@@ -1,3 +1,4 @@
+import { claudeCommand } from "../acp/claude-program.ts";
 import { signInKeptOpenOnFailure } from "../acp/harnesses.ts";
 import { commandShell } from "../command-shell.ts";
 import { MASKED_SECRET, type PrintedSecret } from "../terminals.ts";
@@ -93,4 +94,4 @@ export const SANDBOX_SIGN_IN_KEY = "sandbox sign-in";
 
 /** `claude setup-token` of the profile's Claude Code, its tab kept open where it fails. */
 export const sandboxSignInCommand = (environment: Record<string, string>) =>
-  signInKeptOpenOnFailure([environment.CLAUDE_CODE_EXECUTABLE!, "setup-token"], commandShell(() => "/bin/sh", environment));
+  signInKeptOpenOnFailure(claudeCommand(environment.CLAUDE_CODE_EXECUTABLE!, "setup-token"), commandShell(() => "/bin/sh", environment));

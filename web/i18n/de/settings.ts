@@ -98,6 +98,7 @@ export const settings: Messages["settings"] = {
     runs: (program) => `Führt aus: ${program}`,
     runsVersion: (program, version) => `Führt aus: ${program}, ${version}`,
     nothingRuns: "Unter diesem Pfad lässt sich nichts ausführen.",
+    unsupportedBatchFile: (program) => `Windows kann dies nicht als Claude Code ausführen: ${program}. Verwende stattdessen claude.exe oder eine .js-Datei.`,
     notInstalled: (installCommand) => `Claude Code ist nicht installiert. Installiere es mit: ${installCommand}, oder gib an, wo sein Programm claude liegt.`,
   },
   agents: {

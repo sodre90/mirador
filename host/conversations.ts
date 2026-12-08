@@ -115,6 +115,7 @@ import {
   withEnvironment,
   type EnvironmentGiven,
 } from "./acp/harnesses.ts";
+import { claudeCommand } from "./acp/claude-program.ts";
 import { NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
 import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, profileVariablesInRoom, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
@@ -3545,7 +3546,7 @@ export class ConversationService {
     this.refuseAgentHereFor(conversation);
     if (conversation.harness !== "claude") throw new HostProblemError({ code: "agent-has-no-such-command", agent: harnessLabels[conversation.harness], line });
     const environment = await this.programEnvironment(conversation);
-    return { tabName: command, command: [environment.CLAUDE_CODE_EXECUTABLE!, command], environment, key: `panel ${command}`, runsTheAgent: true };
+    return { tabName: command, command: claudeCommand(environment.CLAUDE_CODE_EXECUTABLE!, command), environment, key: `panel ${command}`, runsTheAgent: true };
   }
 
   /** Reading it may take a while, in which the conversation may have become a sandboxed one. */

@@ -96,6 +96,7 @@ export const settings: Messages["settings"] = {
     runs: (program) => `Ezt futtatja: ${program}`,
     runsVersion: (program, version) => `Ezt futtatja: ${program}, ${version}`,
     nothingRuns: "Ezen az útvonalon nincs futtatható program.",
+    unsupportedBatchFile: (program) => `Windows alatt ez nem futtatható Claude Code-ként: ${program}. Használj helyette claude.exe-t vagy egy .js fájlt.`,
     notInstalled: (installCommand) => `A Claude Code nincs telepítve. Telepítsd ezzel: ${installCommand}, vagy add meg, hol van a claude programja.`,
   },
   agents: {

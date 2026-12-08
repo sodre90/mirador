@@ -968,8 +968,9 @@ function AboutSettings({ version, newerVersion, claudeProgram }: { version: stri
   );
 }
 
-function foundClaudeProgram({ configured, found, version, installCommand }: ClaudeProgram) {
+function foundClaudeProgram({ configured, found, version, unsupportedBatchFile, installCommand }: ClaudeProgram) {
   if (found) return version ? text.about.runsVersion(found, version) : text.about.runs(found);
+  if (unsupportedBatchFile) return text.about.unsupportedBatchFile(unsupportedBatchFile);
   if (configured) return text.about.nothingRuns;
   return text.about.notInstalled(installCommand);
 }

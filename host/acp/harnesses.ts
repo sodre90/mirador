@@ -11,7 +11,7 @@ import { sessionProxyEnvironment } from "../sandbox/agent-environment.ts";
 import { applyEnvironment, parseEnvironment, type ProfileEnvironment } from "../../shared/profile-environment.ts";
 import { ALL_OF_CLAUDE_SETUP, NONE_OF_CLAUDE_SETUP, type ClaudeSetup } from "../../shared/room-agent-setup.ts";
 import { commandValues, readCommandValues, readMissingCommandValues } from "./environment-commands.ts";
-import { claudeProgramMissing, findClaudeProgram } from "./claude-program.ts";
+import { claudeCommand, claudeProgramMissing, findClaudeProgram, isClaudeScript, isWindowsBatchFile, resolveClaudeProgram, scriptInWindowsShim } from "./claude-program.ts";
 import { NO_PROTECTIONS, SETTING_SOURCES, type ClaudeProtections, type SettingSource } from "./claude-protections.ts";
 import { findAntigravity } from "./antigravity-program.ts";
 import { findCopilot } from "./copilot-program.ts";
@@ -94,7 +94,7 @@ export const isAuthRequiredError = (error: unknown) =>
  * a code instead.
  */
 const loginCommandFor: Record<HarnessId, (environment: Record<string, string>, pageOnHost: boolean) => string[]> = {
-  claude: (environment) => [environment.CLAUDE_CODE_EXECUTABLE!, "auth", "login"],
+  claude: (environment) => claudeCommand(environment.CLAUDE_CODE_EXECUTABLE!, "auth", "login"),
   opencode: () => [opencodeCommand()[0]!, "auth", "login"],
   pi: (environment) => [environment.PI_ACP_PI_COMMAND!],
   codex: (environment, pageOnHost) => [environment.CODEX_PATH!, "login", ...(pageOnHost ? [] : ["--device-auth"])],
@@ -194,6 +194,14 @@ function withCanvasToolsPlugin(environment: Record<string, string>): Record<stri
  */
 const GIT_STATUS_WITHOUT_LOCK = { GIT_OPTIONAL_LOCKS: "0" };
 
+/** When Claude Code runs as a .js script (as npm installs it on Windows), the SDK launches it with `bun` from PATH; ensure Mirador's own Bun is reachable even in a packaged app. */
+function withBunOnPath(environment: Record<string, string>): Record<string, string> {
+  if (Bun.which("bun", { PATH: environment.PATH })) return environment;
+  const bunDir = dirname(process.execPath);
+  const path = environment.PATH ? `${environment.PATH}${delimiter}${bunDir}` : bunDir;
+  return { ...environment, PATH: path };
+}
+
 /**
  * The agent's environment, with the profile's on top. claude-agent-acp runs the Claude Code in CLAUDE_CODE_EXECUTABLE
  * rather than the copy its SDK bundles; a profile may name its own.
@@ -205,10 +213,19 @@ export function launchEnvironment(harness: HarnessId, profile: Profile | null, c
   if (harness === "codex") return codexAcpEnvironment(environment);
   if (harness === "copilot") return copilotEnvironment(environment);
   if (harness === "antigravity") return antigravityEnvironment(environment);
-  if (environment.CLAUDE_CODE_EXECUTABLE) return environment;
-  const program = findClaudeProgram(claudeProgramSetting, environment.PATH);
-  if (!program) throw new HostProblemError(claudeProgramMissing(claudeProgramSetting));
-  return { ...environment, CLAUDE_CODE_EXECUTABLE: program };
+  if (environment.CLAUDE_CODE_EXECUTABLE) {
+    const executable = environment.CLAUDE_CODE_EXECUTABLE;
+    if (isWindowsBatchFile(executable)) {
+      const script = scriptInWindowsShim(executable);
+      if (!script) throw new HostProblemError({ code: "claude-program-batch-file", program: executable });
+      return withBunOnPath({ ...environment, CLAUDE_CODE_EXECUTABLE: script });
+    }
+    return isClaudeScript(executable) ? withBunOnPath(environment) : environment;
+  }
+  const { program, unsupportedBatchFile } = resolveClaudeProgram(claudeProgramSetting, environment.PATH);
+  if (!program) throw new HostProblemError(claudeProgramMissing(claudeProgramSetting, process.platform, unsupportedBatchFile));
+  const next = { ...environment, CLAUDE_CODE_EXECUTABLE: program };
+  return isClaudeScript(program) ? withBunOnPath(next) : next;
 }
 
 /**

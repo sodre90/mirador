@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { FakeClaudeApi } from "./fake-claude-api.ts";
-import { addWorkspace, literally, openSettings, sendMessage, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, lastAgentMessage, literally, openSettings, sendMessage, signIn, startConversation } from "./helpers.ts";
 import { programOnPath, scratchPath, TestHost, writeCompiledBunProgram } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
@@ -10,12 +10,42 @@ const scratch = scratchPath("claude-program");
 const installedClaude = programOnPath("claude");
 const wrapperLog = join(scratch, "wrapper.log");
 const wrapper = join(scratch, process.platform === "win32" ? "claude-wrapper.exe" : "claude-wrapper");
+const npmShim = join(scratch, "npm-global", "claude.cmd");
+const npmCli = join(scratch, "npm-global", "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+const npmLog = join(scratch, "npm-shim.log");
+const customBatch = join(scratch, "custom-wrapper.cmd");
 let host: TestHost;
 
 /** A claude that notes its arguments and runs the installed one. */
 function writeWrapper() {
   if (process.platform === "win32") {
     writeCompiledBunProgram(scratch, "claude-wrapper", join(import.meta.dirname, "fake-claude.ts"), { FAKE_CLAUDE_REAL: installedClaude, FAKE_CLAUDE_ARGUMENTS_LOG: wrapperLog });
+    mkdirSync(join(scratch, "npm-global", "node_modules", "@anthropic-ai", "claude-code"), { recursive: true });
+    writeFileSync(
+      npmCli,
+      `import { appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(${JSON.stringify(npmLog)}, args.join(" ") + "\\n");\nconst real = Bun.spawn([${JSON.stringify(installedClaude)}, ...args], { stdio: ["inherit", "inherit", "inherit"] });\nprocess.exit(await real.exited);\n`,
+    );
+    writeFileSync(
+      npmShim,
+      [
+        "@ECHO off",
+        "GOTO start",
+        ":find_dp0",
+        "SET dp0=%~dp0",
+        "EXIT /b",
+        ":start",
+        "SETLOCAL",
+        "CALL :find_dp0",
+        'IF EXIST "%dp0%\\node.exe" (',
+        '  SET "_prog=%dp0%\\node.exe"',
+        ") ELSE (",
+        '  SET "_prog=node"',
+        "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+        ")",
+        'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+      ].join("\r\n"),
+    );
+    writeFileSync(customBatch, `@echo off\r\n"${installedClaude}" %*\r\n`);
     return;
   }
   writeFileSync(wrapper, `#!/bin/sh\necho "$@" >> "${wrapperLog}"\nexec "${installedClaude}" "$@"\n`);
@@ -71,6 +101,30 @@ test("Mirador runs the Claude Code installed on the computer, or the program set
     await page.getByRole("button", { name: "+ New conversation" }).click();
     await expect(page.locator(".chat-header:visible .status-detail")).toContainText(`The Claude Code program set in Settings › Host, ${missing}, does not exist or cannot run.`, { timeout: 30_000 });
   });
+
+  if (process.platform === "win32") {
+    await test.step("on Windows, an npm claude.cmd shim unwraps to its cli.js and starts a conversation", async () => {
+      const reopened = await openSettings(page, "Host");
+      await reopened.getByLabel("Program").fill(npmShim);
+      await reopened.getByLabel("Program").press("Enter");
+      await expect(reopened.locator(".claude-program-found")).toHaveText(new RegExp(`^Runs ${literally(npmCli)}, \\d+\\.\\d+\\.\\d+ \\(Claude Code\\)$`));
+      await reopened.getByRole("button", { name: "Close" }).click();
+      await startConversation(page);
+      await sendMessage(page, "Say whether the npm shim ran you");
+      await expect(lastAgentMessage(page)).toHaveText("Answered: Say whether the npm shim ran you", { timeout: 60_000 });
+      expect(existsSync(npmLog) && readFileSync(npmLog, "utf8")).toContain("--output-format stream-json");
+    });
+
+    await test.step("on Windows, a custom .cmd wrapper is refused in Settings and when starting a conversation", async () => {
+      const reopened = await openSettings(page, "Host");
+      await reopened.getByLabel("Program").fill(customBatch);
+      await reopened.getByLabel("Program").press("Enter");
+      await expect(reopened.locator(".claude-program-found")).toHaveText(`Windows cannot run ${customBatch} as Claude Code. Use claude.exe or a .js file instead.`);
+      await reopened.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("button", { name: "+ New conversation" }).click();
+      await expect(page.locator(".chat-header:visible .status-detail")).toContainText(`Claude Code cannot start from ${customBatch}`, { timeout: 30_000 });
+    });
+  }
 
   await test.step("emptied, it finds claude on its own again", async () => {
     const reopened = await openSettings(page, "Host");

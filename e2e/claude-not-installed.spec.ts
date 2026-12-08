@@ -16,10 +16,14 @@ const host = new TestHost({
 });
 const installCommand = onWindows ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash";
 const installedLater = join(programs, onWindows ? "claude.cmd" : "claude");
+const installedLaterScript = join(programs, "claude.js");
 
-/** Windows runs no script without an extension, so there the claude installed later is a .cmd. */
+/** Windows runs no script without an extension, so there the claude installed later is an npm-style .cmd shim to claude.js. */
 function installClaudeLater() {
-  if (onWindows) return writeFileSync(installedLater, "@echo 9.9.9 (Claude Code)\r\n");
+  if (onWindows) {
+    writeFileSync(installedLaterScript, 'console.log("9.9.9 (Claude Code)");\n');
+    return writeFileSync(installedLater, `@"${process.execPath}" "%~dp0claude.js" %*\r\n`);
+  }
   writeFileSync(installedLater, '#!/bin/sh\necho "9.9.9 (Claude Code)"\n');
   chmodSync(installedLater, 0o755);
 }
@@ -51,6 +55,6 @@ test("Settings says how to install Claude Code, and finds it once it is installe
     installClaudeLater();
     await page.reload();
     const settings = await openSettings(page, "Host");
-    await expect(settings.locator(".claude-program-found")).toHaveText(`Runs ${installedLater}, 9.9.9 (Claude Code)`);
+    await expect(settings.locator(".claude-program-found")).toHaveText(`Runs ${onWindows ? installedLaterScript : installedLater}, 9.9.9 (Claude Code)`);
   });
 });

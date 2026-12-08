@@ -96,6 +96,7 @@ export const settings: Messages["settings"] = {
     runs: (program) => `运行 ${program}`,
     runsVersion: (program, version) => `运行 ${program}，${version}`,
     nothingRuns: "该路径下没有可运行的程序。",
+    unsupportedBatchFile: (program) => `Windows 无法将 ${program} 作为 Claude Code 运行。请改用 claude.exe 或 .js 文件。`,
     notInstalled: (installCommand) => `未安装 Claude Code。用 ${installCommand} 安装，或输入它的 claude 程序所在位置。`,
   },
   agents: {
