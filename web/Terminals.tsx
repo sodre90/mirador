@@ -41,7 +41,14 @@ const MIN_SPLIT_SIZE = { columns: 120, rows: 80 };
 
 interface FocusRequest {
   terminalId: string;
+  /** Set for a terminal nobody asked for, as one of a pane that just appeared: the keys stay where someone is typing. */
+  unlessTypingElsewhere?: boolean;
 }
+
+const typingOutsideTheTerminalPane = () => {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active.closest(".terminal-pane") === null && (active.isContentEditable || active.matches("input, textarea, select, iframe"));
+};
 
 /** ⌘W met a terminal running `command`; a new one for each time, so its close button asks again each time. */
 interface BusyClose {
@@ -88,16 +95,16 @@ function requestProgramTerminal(request: ProgramRequest) {
  */
 function useConversationTerminals(conversationId: string, status: ConnectionStatus) {
   const [tabs, setTabs] = useState<TerminalTab[] | null>(null);
-  const [opened, setOpened] = useState<{ tabId: string; terminalId: string } | null>(null);
+  const [opened, setOpened] = useState<{ tabId: string; terminalId: string; asked: boolean } | null>(null);
   const [busy, setBusy] = useState<BusyClose | null>(null);
-  const requests = useRef(new Set<string>());
-  const open = (split: TerminalSplit | null) => requests.current.add(requestTerminal(conversationId, split));
+  const requests = useRef(new Map<string, { asked: boolean }>());
+  const open = (split: TerminalSplit | null) => requests.current.set(requestTerminal(conversationId, split), { asked: true });
   const programRequest = useProgramRequest();
 
   useEffect(() => {
     if (status !== "open" || tabs === null || programRequest === null) return;
     const request = takeProgramRequest();
-    if (request) requests.current.add(requestProgramTerminal(request));
+    if (request) requests.current.set(requestProgramTerminal(request), { asked: true });
   }, [status, tabs, programRequest]);
 
   useEffect(() => {
@@ -105,10 +112,14 @@ function useConversationTerminals(conversationId: string, status: ConnectionStat
     let firstListing = true;
     let listed: TerminalTab[] = [];
     const stopListening = connection.onMessage((message) => {
-      if (message.type === "terminal.opened" && requests.current.delete(message.requestId)) setOpened({ tabId: message.tabId, terminalId: message.terminalId });
+      const request = message.type === "terminal.opened" && requests.current.get(message.requestId);
+      if (request) {
+        requests.current.delete(message.requestId);
+        setOpened({ tabId: message.tabId, terminalId: message.terminalId, asked: request.asked });
+      }
       if (message.type === "terminal.busy") setBusy({ terminalId: message.terminalId, command: message.command, tabId: message.tabId });
       if (message.type !== "terminals.listed" || message.conversationId !== conversationId) return;
-      if (firstListing && message.tabs.length === 0) requests.current.add(requestTerminal(conversationId, null));
+      if (firstListing && message.tabs.length === 0) requests.current.set(requestTerminal(conversationId, null), { asked: false });
       firstListing = false;
       forgetSharesOfEndedTerminals(listed, message.tabs);
       listed = message.tabs;
@@ -305,7 +316,7 @@ export function TerminalView({ terminalId, focus, events }: { terminalId: string
   }, [terminalId]);
 
   useEffect(() => {
-    if (focus) terminal.current?.focus();
+    if (focus && !(focus.unlessTypingElsewhere && typingOutsideTheTerminalPane())) terminal.current?.focus();
   }, [focus]);
 
   function openFind() {
@@ -489,13 +500,13 @@ export function TerminalPane({ conversationId, workspace, status, onHide }: Term
   }, [conversationId, activeTab?.id]);
 
   useEffect(() => {
-    if (activeTab && !terminalIds.includes(focus?.terminalId ?? "")) setFocus({ terminalId: lastFocusedIn(activeTab) });
+    if (activeTab && !terminalIds.includes(focus?.terminalId ?? "")) setFocus({ terminalId: lastFocusedIn(activeTab), unlessTypingElsewhere: true });
   }, [focus, activeTab]);
 
   useEffect(() => {
     if (!opened) return;
     setActiveTabId(opened.tabId);
-    setFocus({ terminalId: opened.terminalId });
+    setFocus({ terminalId: opened.terminalId, unlessTypingElsewhere: !opened.asked });
   }, [opened]);
 
   const show = (tab: TerminalTab) => {
@@ -555,7 +566,6 @@ export function TerminalPane({ conversationId, workspace, status, onHide }: Term
     }
   };
 
-  /** A pane shown onto no tabs is already starting a shell, which then takes the keys. */
   const answer = (request: TerminalPaneRequest) => {
     if (!activeTab) {
       if (request.type !== "focus" && !opening()) open(null);
@@ -567,8 +577,10 @@ export function TerminalPane({ conversationId, workspace, status, onHide }: Term
     setFocus({ terminalId: focused });
   };
   const paneRequest = useTerminalPaneRequest();
+  /** A pane shown onto no tabs is already starting a shell, which someone who asked for the terminal then gets the keys in. */
+  const waitsForTheShellBeingStarted = (request: TerminalPaneRequest) => request.type === "focus" && !activeTab && opening();
   useEffect(() => {
-    if (tabs === null || paneRequest === null) return;
+    if (tabs === null || paneRequest === null || waitsForTheShellBeingStarted(paneRequest)) return;
     const request = takeTerminalPaneRequest();
     if (request) answer(request);
   }, [tabs, paneRequest]);

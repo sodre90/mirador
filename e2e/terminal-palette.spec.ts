@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, primaryModifier, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, openSettings, primaryModifier, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -30,8 +30,10 @@ test("keys and the palette show, hide, open, split, focus and fullscreen the ter
   await startConversation(page);
   await expect(terminalPane(page)).toHaveCount(0);
 
+  await focusMessageBox(page);
   await page.keyboard.press("Control+Backquote");
   await expect(tabs(page)).toHaveCount(1);
+  await expect.poll(() => terminalHasFocus(page)).toBe(true);
   await expect(page.getByRole("button", { name: "Hide terminal" })).toHaveAttribute("data-shortcut", /`/);
   await page.keyboard.press("Control+Backquote");
   await expect(terminalPane(page)).toHaveCount(0);
@@ -94,4 +96,58 @@ test("a canvas page cannot open, show, hide or focus a terminal, by the websocke
     expect(await terminalHasFocus(page)).toBe(false);
     await expect(tabs(page)).toHaveCount(1);
   });
+});
+
+test("a terminal pane that appears unasked leaves the keys with the message box or the palette someone types in when its tabs arrive, and one asked for takes them", async ({ page }) => {
+  let holdsTabs = false;
+  const heldTabs: (() => void)[] = [];
+  const letTabsArrive = () => {
+    holdsTabs = false;
+    heldTabs.splice(0).forEach((arrive) => arrive());
+  };
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => {
+      const arrive = () => socket.send(message);
+      if (holdsTabs && /"type":"(terminals\.listed|terminal\.opened)"/.test(String(message))) heldTabs.push(arrive);
+      else arrive();
+    });
+  });
+  await signIn(page, host);
+  const settings = await openSettings(page, "Layout");
+  await settings.getByLabel("Terminals start hidden").uncheck();
+  await settings.getByRole("button", { name: "Close" }).click();
+  const messageBox = page.locator(".composer textarea:visible");
+  const shownTerminal = page.locator(".terminal-pane .terminal-splits.shown .xterm");
+
+  holdsTabs = true;
+  await startConversation(page);
+  await expect(terminalPane(page)).toBeVisible();
+  await focusMessageBox(page);
+  await page.keyboard.type("hel");
+  letTabsArrive();
+  await expect(shownTerminal).toBeVisible();
+  await expect(messageBox).toBeFocused();
+  await page.keyboard.type("lo");
+  await expect(messageBox).toHaveValue("hello");
+
+  holdsTabs = true;
+  await startConversation(page);
+  await expect(terminalPane(page)).toBeVisible();
+  await page.locator(".sidebar").getByRole("button", { name: /^Conversations and actions/ }).click();
+  const query = page.getByPlaceholder(/Go to a conversation/);
+  await query.fill("Reset lay");
+  letTabsArrive();
+  await expect(shownTerminal).toBeVisible();
+  await expect(query).toBeFocused();
+  await page.keyboard.type("out");
+  await expect(query).toHaveValue("Reset layout");
+  await page.keyboard.press("Escape");
+
+  await focusMessageBox(page);
+  await page.keyboard.press("Control+Backquote");
+  await expect(terminalPane(page)).toHaveCount(0);
+  await page.keyboard.press("Control+Backquote");
+  await expect.poll(() => terminalHasFocus(page)).toBe(true);
 });

@@ -767,7 +767,10 @@ export function App() {
   const latestToggleCanvas = useRef(toggleCanvas);
   latestToggleCanvas.current = toggleCanvas;
   const hideCanvas = useCallback(() => latestToggleCanvas.current(), []);
-  const toggleTerminal = () => changeLayout((current) => toggledInView(current, "terminals"));
+  const toggleTerminal = () => {
+    if (!terminalInView && conversation && workspace) requestOfTerminalPane({ type: "focus" });
+    changeLayout((current) => toggledInView(current, "terminals"));
+  };
   const askTerminals = (request: TerminalPaneRequest) => {
     changeLayout((current) => (inView(current, "terminals") ? current : toggledInView(current, "terminals")));
     requestOfTerminalPane(request);
