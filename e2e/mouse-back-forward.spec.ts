@@ -70,3 +70,39 @@ test("over the canvas, the mouse's back and forward buttons go through its pages
   await expect(canvasTitle(page)).toHaveText("Second page");
   await expect(page).toHaveURL(new RegExp(`#/c/${conversationId}$`));
 });
+
+test("a canvas view with its own back and forward history takes mouse back/forward while it can, then hands off to canvas pages", async ({ page }) => {
+  await signIn(page, host);
+  const conversationId = await startConversation(page);
+  await callCanvasTool(host, conversationId, "show", { title: "Older page", html: "<p>older</p>" });
+  await callCanvasTool(host, conversationId, "show", {
+    title: "Stateful view",
+    html: `<p id="state">step 2</p><script>
+      let step = 2;
+      const render = () => { document.getElementById("state").textContent = "step " + step; };
+      document.addEventListener("mouseup", (event) => {
+        if (event.button === 3 && step > 1) { event.preventDefault(); step -= 1; render(); }
+        else if (event.button === 4 && step < 2) { event.preventDefault(); step += 1; render(); }
+      });
+    </script>`,
+  });
+  await expect(canvasTitle(page)).toHaveText("Stateful view");
+  await expect(shownPage(page).contentFrame().locator("#state")).toHaveText("step 2");
+
+  // First back stays inside the view and steps its own state from 2 -> 1.
+  await pressMouseButton(page, shownPage(page), "back");
+  await expect(canvasTitle(page)).toHaveText("Stateful view");
+  await expect(shownPage(page).contentFrame().locator("#state")).toHaveText("step 1");
+
+  // Forward steps back to 2 inside the view.
+  await pressMouseButton(page, shownPage(page), "forward");
+  await expect(canvasTitle(page)).toHaveText("Stateful view");
+  await expect(shownPage(page).contentFrame().locator("#state")).toHaveText("step 2");
+
+  // Back to 1, then back once more hands off to Mirador's canvas history (Older page).
+  await pressMouseButton(page, shownPage(page), "back");
+  await expect(shownPage(page).contentFrame().locator("#state")).toHaveText("step 1");
+  await pressMouseButton(page, shownPage(page), "back");
+  await expect(canvasTitle(page)).toHaveText("Older page");
+  await expect(page).toHaveURL(new RegExp(`#/c/${conversationId}$`));
+});

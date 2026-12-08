@@ -1868,6 +1868,7 @@ ${HIDDEN_ERROR_SCRIPT}
     scrollWhereTheEngineDoesNot(node, event);
   }, { passive: false });
   // The browser's own step would move the window Mirador is in, or leave it.
+  // Listened to after the page's own handlers, so a view with its own back/forward history takes it first.
   const mouseSteps = { 3: "back", 4: "forward" };
   addEventListener("mousedown", (event) => {
     if (mouseSteps[event.button]) event.preventDefault();
@@ -1875,9 +1876,10 @@ ${HIDDEN_ERROR_SCRIPT}
   addEventListener("mouseup", (event) => {
     const step = mouseSteps[event.button];
     if (!step) return;
+    const taken = event.defaultPrevented;
     event.preventDefault();
-    if (event.isTrusted) post({ kind: "mouse-step", step });
-  }, true);
+    if (event.isTrusted && !taken) post({ kind: "mouse-step", step });
+  });
   const forwardKey = (event) => {
     const target = event.target;
     const typing = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
