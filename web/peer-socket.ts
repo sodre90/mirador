@@ -21,7 +21,11 @@ export const peerToPeerReading = readingNamedOnThePage();
 
 /** The browser sends its offer once it has gathered its candidates, or after this long with those it has. */
 const GATHERING_WAITS_MS = 3_000;
+/** Once STUN returns a server-reflexive candidate, send the offer after this grace rather than waiting out slow interfaces. */
+const GATHERING_GRACE_AFTER_SRFLX_MS = 300;
 const SIGNALING_WAITS_MS = 15_000;
+/** The sidecar gives an unconnected browser 15 s; stopping here lets the page report no-path and retry instead of waiting 30+ s. */
+const CONNECTING_WAITS_MS = 16_000;
 /** The close code of a connection that could not be made, as a WebSocket's. */
 const ABNORMAL_CLOSURE = 1006;
 /** Past these, a connection that fails failed on top of a path ICE found, as in DTLS, not for want of one. */
@@ -58,15 +62,29 @@ function answered(signal: string, offer: { to: string; nonce: string; sdp: strin
   });
 }
 
-function gathered(peer: RTCPeerConnection) {
+export function gathered(peer: RTCPeerConnection, waitsMs = GATHERING_WAITS_MS, graceAfterSrflxMs = GATHERING_GRACE_AFTER_SRFLX_MS) {
   return new Promise<void>((resolve) => {
     if (peer.iceGatheringState === "complete") return resolve();
-    const timer = setTimeout(resolve, GATHERING_WAITS_MS);
-    peer.addEventListener("icegatheringstatechange", () => {
-      if (peer.iceGatheringState !== "complete") return;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
       clearTimeout(timer);
+      if (graceTimer) clearTimeout(graceTimer);
+      peer.removeEventListener("icegatheringstatechange", onState);
+      peer.removeEventListener("icecandidate", onCandidate);
       resolve();
-    });
+    };
+    const onState = () => {
+      if (peer.iceGatheringState === "complete") finish();
+    };
+    const onCandidate = (event: RTCPeerConnectionIceEvent) => {
+      if (!event.candidate) return finish();
+      if (!graceTimer && (event.candidate.type === "srflx" || / typ srflx\b/.test(event.candidate.candidate))) {
+        graceTimer = setTimeout(finish, graceAfterSrflxMs);
+      }
+    };
+    const timer = setTimeout(finish, waitsMs);
+    peer.addEventListener("icegatheringstatechange", onState);
+    peer.addEventListener("icecandidate", onCandidate);
   });
 }
 
@@ -89,8 +107,9 @@ export class PeerSocket {
   private channel: RTCDataChannel | null = null;
   private readonly reassembly = new Reassembly();
   private closedWith: number | null = null;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(shareKey: string, reading: PeerToPeerReading) {
+  constructor(shareKey: string, reading: PeerToPeerReading, private readonly connectTimeoutMs = CONNECTING_WAITS_MS) {
     void this.connect(shareKey, reading).catch((problem) => {
       this.unreachable = problem instanceof ShareUnreachable;
       this.closed(ABNORMAL_CLOSURE);
@@ -114,6 +133,7 @@ export class PeerSocket {
     this.channel = channel;
     channel.onopen = () => {
       if (this.readyState !== WebSocket.CONNECTING) return;
+      this.clearConnectTimer();
       this.readyState = WebSocket.OPEN;
       this.onopen?.();
     };
@@ -135,6 +155,18 @@ export class PeerSocket {
     if (this.readyState === WebSocket.CLOSED) return;
     this.binding = dtlsBinding(sidecarFingerprint, browserFingerprint);
     await peer.setRemoteDescription({ type: "answer", sdp });
+    if (this.readyState !== WebSocket.CONNECTING) return;
+    this.connectTimer = setTimeout(() => {
+      if (this.readyState !== WebSocket.CONNECTING) return;
+      if (!ICE_FOUND_A_PATH.includes(peer.iceConnectionState)) this.noPath = true;
+      this.closed(this.closedWith ?? ABNORMAL_CLOSURE);
+    }, this.connectTimeoutMs);
+  }
+
+  private clearConnectTimer() {
+    if (!this.connectTimer) return;
+    clearTimeout(this.connectTimer);
+    this.connectTimer = null;
   }
 
   private heard(piece: Uint8Array) {
@@ -152,6 +184,7 @@ export class PeerSocket {
 
   private closed(code: number) {
     if (this.readyState === WebSocket.CLOSED) return;
+    this.clearConnectTimer();
     this.readyState = WebSocket.CLOSED;
     this.channel?.close();
     this.peer?.close();

@@ -172,7 +172,14 @@ test("browsers are offered this machine's network, Tailscale and global IPv6 add
     vmnet8: [on("172.16.25.1")],
     bridge100: [on("192.168.64.1")],
     br0: [on("192.168.1.20")],
-    en0: [on("fe80::4a1:2bff:fe3c:4d5e", "IPv6"), on("192.168.1.21"), on("2001:db8::21", "IPv6"), on("fd00::21", "IPv6")],
+    en0: [
+      on("fe80::4a1:2bff:fe3c:4d5e", "IPv6"),
+      on("192.168.1.21"),
+      on("2001:db8::21", "IPv6"),
+      on("2001:db8:0:0:1111:2222:3333:4444", "IPv6"),
+      on("2001:db8:0:0:5555:6666:7777:8888", "IPv6"),
+      on("fd00::21", "IPv6"),
+    ],
     utun4: [on("100.101.102.103"), on("fd7a:115c:a1e0::1", "IPv6")],
     tailscale0: [on("100.64.0.7")],
   };

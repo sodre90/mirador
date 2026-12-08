@@ -214,15 +214,38 @@ const realAddressesIn = (interfaces: ReturnType<typeof networkInterfaces>) =>
     .flatMap(([, addresses]) => addresses ?? [])
     .filter((address) => !address.internal);
 
+/** The first 64 bits of an IPv6 address, expanded, so rotated temporary addresses on one interface share a key. */
+function ipv6Prefix64(address: string) {
+  const [head, tail] = address.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const missing = tail !== undefined ? Math.max(0, 8 - left.length - right.length) : 0;
+  return [...left, ...Array<string>(missing).fill("0"), ...right]
+    .slice(0, 4)
+    .map((group) => group.padStart(4, "0"))
+    .join(":");
+}
+
 /**
- * This machine's addresses a browser may reach: IPv4 ones off loopback, and global IPv6 ones, not link-local or unique
- * local, on any interface but a virtual bridge. The sidecar's answer gives them to any browser that offers to read a
- * share, before it is let in.
+ * This machine's addresses a browser may reach: IPv4 ones off loopback, and one global IPv6 address per interface and
+ * /64 prefix (leaving out rotated and deprecated temporary duplicates that would crowd out real interfaces), on any
+ * interface but a virtual bridge. The sidecar conceals them behind ephemeral `.local` mDNS names in its answers.
  */
 export function browserAddresses(interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()) {
-  return realAddressesIn(interfaces)
-    .filter((address) => address.family === "IPv4" || !/^f[cde]/i.test(address.address))
-    .map(({ address }) => address)
+  const seenPrefixes = new Set<string>();
+  return Object.entries(interfaces)
+    .filter(([name]) => !VIRTUAL_BRIDGE.test(name))
+    .flatMap(([name, addresses]) => (addresses ?? []).map((info) => ({ name, info })))
+    .filter(({ info }) => !info.internal)
+    .filter(({ name, info }) => {
+      if (info.family === "IPv4") return true;
+      if (/^f[cde]/i.test(info.address)) return false;
+      const prefix = `${name}/${ipv6Prefix64(info.address)}`;
+      if (seenPrefixes.has(prefix)) return false;
+      seenPrefixes.add(prefix);
+      return true;
+    })
+    .map(({ info }) => info.address)
     .slice(0, MOST_LOCAL_ADDRESSES);
 }
 
