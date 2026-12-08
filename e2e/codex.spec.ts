@@ -129,6 +129,29 @@ test("in Plan mode Codex's questions show as a canvas question, and Codex hears 
   await expect(toolResult).toContainText('"finish":{"answers":["None of the above","user_note: Matte","user_note: for the kitchen"]}');
 });
 
+const SECRET = "codex-secret-token-5309";
+const SECRET_FIELD = "Your answer, which goes to the agent and stays out of the conversation";
+const tokenOptions = [{ label: "Use the saved one", description: "From last time" }, { label: "Skip it", description: "No token" }];
+/** Codex 0.170's request_user_input schema offers the model no isSecret, yet passes it on to codex-acp when given; it refuses a question without options. */
+const secretQuestion = { questions: [{ id: "token", header: "Token", question: "Your API token?", isSecret: true, options: tokenOptions }] };
+
+/** Where the host's database holds `text`: each row's table, and an event's ACP session update. */
+const storedPlacesHolding = (text: string) =>
+  JSON.parse(execFileSync("bun", [join(import.meta.dirname, "stored-rows-holding.ts"), join(host.dataDir, "state.sqlite"), text], { encoding: "utf8" })) as string[];
+
+test("in Plan mode a Codex question marked secret takes its answer out of sight, Codex hears it, and only Codex's own reply keeps it", async () => {
+  await sendMessage(page, `QUESTIONS ${JSON.stringify(secretQuestion)}`);
+  const ask = page.locator(".ask:visible");
+  await expect(ask.getByLabel(SECRET_FIELD)).toHaveAttribute("type", "password", { timeout: 60_000 });
+  await ask.getByLabel(SECRET_FIELD).fill(SECRET);
+  await expect(ask).not.toContainText(SECRET);
+  await ask.getByLabel(SECRET_FIELD).press("Enter");
+  await waitForTurnToEnd(page);
+  await expect(lastAgentMessage(page)).toContainText(SECRET);
+  const placesOtherThanCodexsReply = storedPlacesHolding(SECRET).filter((place) => place !== "events:agent_message_chunk");
+  expect(placesOtherThanCodexsReply).toEqual([]);
+});
+
 async function rewindTo(message: string) {
   const turn = page.locator(".timeline:visible .timeline-entry").filter({ has: page.locator(".message.user").getByText(message, { exact: true }) });
   await turn.hover();
