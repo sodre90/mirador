@@ -87,7 +87,8 @@ button:where(:hover:not(:disabled)) {
   background: var(--panel-2);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -6750,12 +6751,20 @@ button.jump-to-latest svg {
   white-space: nowrap;
 }
 
+.ask-selection.missing {
+  color: var(--danger);
+}
+
 .ask-selection strong {
   color: var(--text);
 }
 
 .ask-submit button {
   min-width: 96px;
+}
+
+.ask-submit button.primary[aria-disabled="true"]:hover {
+  background: var(--accent);
 }
 
 .ask-extras {

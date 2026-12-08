@@ -1,5 +1,5 @@
 import type { PlanEntry } from "@agentclientprotocol/sdk/unstable";
-import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasTextScaleMessage, canvasThemeMessage, isCanvasFrameMessage, type CanvasFrameMessage, type CanvasPagePolicy } from "../shared/canvas-document.ts";
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, type AskPage } from "../shared/ask.ts";
@@ -34,6 +34,7 @@ import { formatClockTime, formatFullTime } from "./timestamps.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { openWebAddress } from "./outside-links.ts";
 import { opensWithRoom, takeArrivedReview } from "./review-placement.ts";
+import { focusQuestionAnswer } from "./actions.ts";
 import { roomOf } from "./plugin-settings.ts";
 import { FullscreenToggle, PaneGrip, usePaneFullscreen } from "./Workspace.tsx";
 import { RoomTabView, WorkspaceTabView, type WorkspacePluginTab } from "./WorkspaceTabView.tsx";
@@ -420,7 +421,9 @@ function AskQuestionFields({
                 aria-label={option.label}
                 checked={isChosen(option.label)}
                 disabled={!waiting}
+                data-recommended={option.recommended ? "" : undefined}
                 onChange={() => (multiple ? toggle(option.label) : onChange({ choice: option.label }))}
+                onKeyDown={answerOnEnter}
               />
               <span className="ask-option-label">{option.label}</span>
               {option.recommended && <span className="ask-option-recommended">{words.ask.recommended}</span>}
@@ -461,6 +464,7 @@ function AskQuestionFields({
                 aria-label={words.ask.somethingElseLabel}
                 checked={otherChosen}
                 onChange={() => (multiple ? onChange({ otherTicked: !draft.otherTicked }) : onChange({ choice: SOMETHING_ELSE }))}
+                onKeyDown={answerOnEnter}
               />
               <textarea
                 {...typingAidAttributes}
@@ -487,7 +491,7 @@ function AskQuestionFields({
 }
 
 /** As in the message box: Enter answers, Shift+Enter starts a new line. */
-function answerOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+function answerOnEnter(event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) {
   if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
   event.preventDefault();
   event.currentTarget.form?.requestSubmit();
@@ -536,13 +540,16 @@ function AskView({
   const onReviewPage = several && waiting && page >= questions.length;
   const shownQuestion = questions[Math.min(page, questions.length - 1)];
   const questionIndex = several ? Math.min(page, questions.length - 1) : 0;
+  const [pageAskedToAnswer, setPageAskedToAnswer] = useState<number | null>(null);
+  const howToAnswerId = useId();
+  useEffect(() => {
+    if (waiting && formRef.current) focusQuestionAnswer(formRef.current);
+  }, [item.id, waiting, page, formRef]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!onReviewPage && !answers[questionIndex]) return setPageAskedToAnswer(page);
     if (several) {
-      if (!onReviewPage) {
-        if (answers[questionIndex]) setPage(page + 1);
-        return;
-      }
+      if (!onReviewPage) return setPage(page + 1);
       if (!answers.every(isGiven)) return;
       connection.send({ type: "ask.answer", itemId: item.id, label: answersSummary(answers), answers, note: note.trim() || undefined });
       return;
@@ -555,13 +562,17 @@ function AskView({
   const pagesBeforeShown = !several || page === 0 ? pagesBefore : [];
   const currentAnswer = answers[questionIndex];
   const howToAnswer = shownQuestion.multiple ? words.ask.tickOptions : words.ask.pickAnOption;
+  const askedToAnswer = !currentAnswer && pageAskedToAnswer === page;
   const answerSoFar = currentAnswer ? (
-    <>
+    <span className="ask-selection">
       {words.ask.yourAnswer} <strong>{currentAnswer.label}</strong>
-    </>
+    </span>
   ) : (
-    howToAnswer
+    <span key={askedToAnswer ? "asked" : "hint"} id={howToAnswerId} className={`ask-selection ${askedToAnswer ? "missing" : ""}`} role={askedToAnswer ? "alert" : undefined}>
+      {howToAnswer}
+    </span>
   );
+  const whyItWaits = currentAnswer ? undefined : howToAnswerId;
 
   return (
     <form className="ask" ref={formRef} onSubmit={submit}>
@@ -656,8 +667,8 @@ function AskView({
         })}
       {waiting && !several && (
         <div className="ask-submit">
-          <span className="ask-selection">{answerSoFar}</span>
-          <button type="submit" className="primary" disabled={!currentAnswer}>
+          {answerSoFar}
+          <button type="submit" className="primary" aria-disabled={!currentAnswer} aria-describedby={whyItWaits}>
             {words.ask.submit}
           </button>
         </div>
@@ -679,13 +690,13 @@ function AskView({
           <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
             {words.ask.back}
           </button>
-          <span className="ask-selection">{onReviewPage ? "" : answerSoFar}</span>
+          {onReviewPage ? <span className="ask-selection" /> : answerSoFar}
           {onReviewPage ? (
-            <button key="submit" type="submit" className="primary" disabled={!answers.every(isGiven)}>
+            <button key="submit" type="submit" className="primary" aria-disabled={!answers.every(isGiven)}>
               {words.ask.submit}
             </button>
           ) : (
-            <button key="next" type="button" className="primary" disabled={!currentAnswer} onClick={() => setPage(page + 1)}>
+            <button key="next" type="submit" className="primary" aria-disabled={!currentAnswer} aria-describedby={whyItWaits}>
               {words.ask.next}
             </button>
           )}

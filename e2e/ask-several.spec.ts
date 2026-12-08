@@ -1,5 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
-import { addWorkspace, answerCanvasQuestion, callCanvasTool, openFromCanvasHistory, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, callCanvasTool, openFromCanvasHistory, primaryModifier, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -510,4 +510,88 @@ test("of several questions one can take several, whose answer the review page an
   await expect(ask.getByRole("checkbox", { checked: true })).toHaveCount(2);
   await expect(ask.getByRole("checkbox", { name: "Blue", exact: true })).not.toBeChecked();
   await expect(ask.getByRole("radio", { name: "Large", exact: true })).toBeChecked();
+});
+
+test("several questions are answered from the keyboard alone: each takes focus, Enter goes on and submits, and Next stays in reach to say what is missing", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(host.origin);
+  const conversationId = await startConversation(page);
+  const ask = page.locator(".ask");
+  const next = ask.getByRole("button", { name: "Next" });
+  const toolResult = callCanvasTool(host, conversationId, "ask", {
+    questions: [
+      { question: "Which color?", options: [{ label: "Red" }, { label: "Blue", recommended: true }] },
+      { question: "Which sizes?", options: [{ label: "Small" }, { label: "Large" }], multiple: true },
+    ],
+  });
+
+  await test.step("the question takes focus on its recommended option, without picking it", async () => {
+    await expect(ask.getByRole("radio", { name: "Blue", exact: true })).toBeFocused();
+    await expect(ask.getByRole("radio", { name: "Blue", exact: true })).not.toBeChecked();
+  });
+
+  await test.step("Tab reaches Next while nothing is picked, and pressing it says what is missing", async () => {
+    const fieldsBeforeNext = ["Something else", "Your own answer", "Optional note for the agent (sent with your answer)"];
+    for (const field of fieldsBeforeNext) {
+      await page.keyboard.press("Tab");
+      await expect(ask.getByLabel(field, { exact: true }).or(ask.getByPlaceholder(field, { exact: true })).first()).toBeFocused();
+    }
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+    await expect(next).toHaveAccessibleDescription("Pick an option to answer");
+    await expect(ask.getByRole("alert")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(ask.getByRole("alert")).toHaveText("Pick an option to answer");
+    await expect(ask.getByRole("heading", { name: "Which color?" })).toBeVisible();
+  });
+
+  await test.step("the canvas shortcut comes back to the options, where an arrow key picks and Enter goes on", async () => {
+    await page.keyboard.press(`${await primaryModifier(page)}+Shift+ArrowRight`);
+    await expect(ask.getByRole("radio", { name: "Blue", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(ask.getByRole("radio", { name: "Red", exact: true })).toBeChecked();
+    await expect(ask.getByRole("alert")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(ask.getByRole("heading", { name: "Which sizes?" })).toBeVisible();
+  });
+
+  await test.step("the next question takes focus on its first option, Space ticks and Enter goes on to the review page", async () => {
+    await expect(ask.getByRole("checkbox", { name: "Small", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(ask.getByRole("alert")).toHaveText("Tick one or more options to answer");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    await expect(ask).toContainText("Review your answers");
+  });
+
+  await test.step("on the review page Submit has focus, so Enter sends the answers", async () => {
+    await expect(ask.getByRole("button", { name: "Submit" })).toBeFocused();
+    await page.keyboard.press("Enter");
+  });
+
+  expect(await toolResult).toBe('The user answered 2 questions:\n1. Which color?\n   The user chose: Red\n2. Which sizes?\n   The user chose: "Small", "Large"');
+});
+
+test("a question leaves focus in a message being typed, and takes it on the answer already chosen when the canvas is focused", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(host.origin);
+  const conversationId = await startConversation(page);
+  const ask = page.locator(".ask");
+  const draft = page.locator(".composer:visible textarea");
+  await draft.pressSequentially("half a thou");
+  const toolResult = callCanvasTool(host, conversationId, "ask", { question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] });
+
+  await expect(ask.getByRole("heading", { name: "Ship it?" })).toBeVisible();
+  await page.keyboard.type("ght");
+  await expect(draft).toHaveValue("half a thought");
+  await expect(draft).toBeFocused();
+
+  await ask.getByRole("radio", { name: "No", exact: true }).check();
+  await page.locator(".sidebar h1").click();
+  await page.keyboard.press(`${await primaryModifier(page)}+Shift+ArrowRight`);
+  await expect(ask.getByRole("radio", { name: "No", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await toolResult).toBe("The user chose: No");
 });

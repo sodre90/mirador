@@ -100,12 +100,37 @@ export function startRenamingOpenConversation() {
   onScreen<HTMLElement>('.chat-header [data-rename-trigger="click"]')?.click();
 }
 
+/** A waiting question takes focus on the answer already chosen, else the recommended one, else the first, and on its review page on Submit. */
+const QUESTION_FOCUS_ORDER = [
+  ".ask-options input:checked:not(:disabled)",
+  ".ask-other input:checked",
+  ".ask-options input[data-recommended]:not(:disabled)",
+  ".ask-options input:not(:disabled)",
+  '.ask-submit button[type="submit"]',
+];
+
+const firstVisible = (scope: ParentNode, selectors: string[]) => selectors.flatMap((selector) => [...scope.querySelectorAll<HTMLElement>(selector)]).find((element) => element.checkVisibility());
+
+const composerIsEmpty = (box: Element) => (box instanceof HTMLTextAreaElement ? box.value : (box.textContent ?? "")).trim() === "";
+
+/** Focus is free when it is nowhere, on a control of the canvas, or in a message box with nothing typed: a draft, a note being written, a dialog or a terminal keeps it. */
+function focusIsFreeForQuestion() {
+  const focused = document.activeElement;
+  if (!focused || focused === document.body) return true;
+  if (focused.closest(".canvas-panel")) return !(focused instanceof HTMLTextAreaElement);
+  return focused.closest(".composer") !== null && composerIsEmpty(focused);
+}
+
+export function focusQuestionAnswer(form: HTMLFormElement) {
+  if (focusIsFreeForQuestion()) firstVisible(form, QUESTION_FOCUS_ORDER)?.focus({ preventScroll: true });
+}
+
 /**
- * The canvas takes focus on the control the user most likely wants: an answer button, else the page itself, else the
- * bar's tab for what is in front, else the bar's ⋯ button, as when the bar has folded its tabs into it.
+ * The canvas takes focus on the control the user most likely wants: a waiting question's answer, else the page itself,
+ * else the bar's tab for what is in front, else the bar's ⋯ button, as when the bar has folded its tabs into it.
  */
 const CANVAS_FOCUS_ORDER = [
-  ".canvas-body .choose",
+  ...QUESTION_FOCUS_ORDER.map((selector) => `.canvas-body .ask ${selector}`),
   ".canvas-body iframe",
   '.canvas-header :is(.page-tab, .changes-toggle, .checklist-toggle, .app-toggle)[aria-pressed="true"]:not(:disabled)',
   ".canvas-header .canvas-more .bar-menu-toggle",
@@ -115,6 +140,5 @@ export function focusPane(pane: "chat" | "canvas") {
   if (pane === "chat") return onScreen<HTMLElement>(".composer textarea, .composer .formatted-box")?.focus();
   const panel = onScreen(".canvas-panel");
   if (!panel) return;
-  const target = CANVAS_FOCUS_ORDER.flatMap((selector) => [...panel.querySelectorAll<HTMLElement>(selector)]).find((element) => element.checkVisibility());
-  target?.focus();
+  firstVisible(panel, CANVAS_FOCUS_ORDER)?.focus();
 }
