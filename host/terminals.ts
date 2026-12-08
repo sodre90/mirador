@@ -14,7 +14,7 @@ import { sandboxOfConversation, type ConversationSandbox, type SandboxShell, typ
 import { SandboxNotReady } from "./sandbox/vm-launcher.ts";
 import type { Store } from "./store.ts";
 import { TrimmedOutput } from "./trimmed-output.ts";
-import { childProgramNames, killProcessTree } from "./windows-processes.ts";
+import { childProgramNames, createProcessJob, killProcessTree, type WindowsProcessJob } from "./windows-processes.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { workingCopyOf } from "./worktrees.ts";
 
@@ -87,6 +87,7 @@ interface Shell {
   ownerSocket: BrowserSocket | null;
   /** None for a shell in its conversation's sandbox while that starts, and for good where it couldn't: its terminal then says why. */
   child: Subprocess | null;
+  job: WindowsProcessJob | null;
   inSandbox: ShellInItsSandbox | null;
   scrollback: string[];
   scrollbackLength: number;
@@ -202,8 +203,8 @@ async function foregroundGroupOf(shellPid: number): Promise<number | null> {
  * What runs in the foreground of the shell's terminal, or null while the shell itself waits at its prompt. Windows has
  * no foreground group, so there it is the first program the shell started that still runs.
  */
-async function foregroundCommand(shellPid: number): Promise<string | null> {
-  if (process.platform === "win32") return childProgramNames(shellPid)[0] ?? null;
+async function foregroundCommand(shellPid: number, job: WindowsProcessJob | null): Promise<string | null> {
+  if (process.platform === "win32") return childProgramNames(shellPid, job)[0] ?? null;
   const foregroundGroup = await foregroundGroupOf(shellPid);
   if (foregroundGroup === null) return null;
   const command = Bun.spawn(["ps", "-o", "comm=", "-p", String(foregroundGroup)], { stdout: "pipe", stderr: "ignore" });
@@ -364,7 +365,13 @@ export class TerminalService {
     const { child, inSandbox } = shell;
     if (!child) return this.ended(shell, 0);
     void inSandbox?.carriedBy?.endInside().catch(() => {});
-    if (process.platform === "win32") return void (await killProcessTree(child.pid));
+    if (process.platform === "win32") {
+      shell.job?.terminate();
+      await killProcessTree(child.pid);
+      shell.job?.close();
+      shell.job = null;
+      return;
+    }
     const foregroundGroup = await foregroundGroupOf(child.pid).catch(() => null);
     child.kill("SIGHUP");
     const ignoresTheHangup = () => isRunning(child) || (foregroundGroup !== null && groupIsRunning(foregroundGroup));
@@ -449,9 +456,9 @@ export class TerminalService {
   }
 
   /** What runs in the foreground of the shell's terminal, asked in its sandbox for a shell there; null at its prompt. */
-  private foregroundCommandOf({ child, inSandbox }: Shell) {
+  private foregroundCommandOf({ child, job, inSandbox }: Shell) {
     if (!child) return Promise.resolve(null);
-    return inSandbox?.carriedBy ? inSandbox.carriedBy.foregroundCommand() : foregroundCommand(child.pid);
+    return inSandbox?.carriedBy ? inSandbox.carriedBy.foregroundCommand() : foregroundCommand(child.pid, job);
   }
 
   private existingFolderOf(conversationId: string) {
@@ -574,6 +581,7 @@ export class TerminalService {
       tabId: tab?.id ?? null,
       ownerSocket: ownerSocket ?? null,
       child: null,
+      job: null,
       inSandbox: null,
       scrollback: restarting ? linesOf(restarting.scrollback) : [],
       scrollbackLength: restarting?.scrollback.length ?? 0,
@@ -604,6 +612,7 @@ export class TerminalService {
       },
     });
     shell.child = child;
+    shell.job = process.platform === "win32" ? createProcessJob(child.pid) : null;
     child.exited.then((exitCode) => this.ended(shell, exitCode));
     return child;
   }
@@ -642,6 +651,8 @@ export class TerminalService {
   private ended(shell: Shell, exitCode: number) {
     if (shell.printsSecret) this.show(shell, shell.printsSecret.masked(shell.heldOutput, false).shown);
     shell.child?.terminal?.close();
+    shell.job?.close();
+    shell.job = null;
     this.shells.delete(shell.id);
     this.unsavedScrollback.delete(shell);
     this.removeFromTab(shell);

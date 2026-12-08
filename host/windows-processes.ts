@@ -5,12 +5,16 @@ export type WindowsProcess = { pid: number; parentPid: number; startedAt: number
 
 const TH32CS_SNAPPROCESS = 0x2;
 const INVALID_HANDLE_VALUE = 0xffffffffffffffffn;
+const PROCESS_TERMINATE = 0x0001;
+const PROCESS_SET_QUOTA = 0x0100;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+const JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3;
 /** PROCESSENTRY32W as 64-bit Windows lays it out. */
 const PROCESS_ENTRY = { size: 568, pid: 8, parentPid: 32, exeFile: 44, exeFileBytes: 520 } as const;
 /** A FILETIME counts 100 ns intervals since 1601. */
 const FILETIME_AT_1970 = 116444736000000000n;
 const UTF16 = new TextDecoder("utf-16le");
+const CONSOLE_HOSTS = new Set(["conhost", "openconsole"]);
 
 const openKernel32 = () =>
   dlopen("kernel32.dll", {
@@ -19,6 +23,10 @@ const openKernel32 = () =>
     Process32NextW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
     OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.u64 },
     GetProcessTimes: { args: [FFIType.u64, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    CreateJobObjectW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.u64 },
+    AssignProcessToJobObject: { args: [FFIType.u64, FFIType.u64], returns: FFIType.i32 },
+    TerminateJobObject: { args: [FFIType.u64, FFIType.u32], returns: FFIType.i32 },
+    QueryInformationJobObject: { args: [FFIType.u64, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
     CloseHandle: { args: [FFIType.u64], returns: FFIType.i32 },
     SetConsoleCtrlHandler: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
   }).symbols;
@@ -134,9 +142,82 @@ export async function killProcessTree(
   return { lateStartersKilled };
 }
 
-/** The programs `pid` started that still run, by name. */
-export function childProgramNames(pid: number): string[] {
-  const processes = processSnapshot();
+/**
+ * A Windows Job Object holding a spawned process and every descendant it starts — even through MSYS2/Git Bash
+ * fork+exec chains whose intermediate parent pid already exited, which a parent-pid walk cannot reach.
+ */
+export interface WindowsProcessJob {
+  assign(pid: number): boolean;
+  pids(): number[];
+  terminate(): boolean;
+  close(): void;
+}
+
+/**
+ * Creates a Windows Job Object and assigns `pid` (plus any already-running descendants) to it so every child inherits
+ * the job automatically and can be queried or terminated together. Returns null off Windows or if `pid` already exited.
+ */
+export function createProcessJob(pid: number): WindowsProcessJob | null {
+  if (process.platform !== "win32") return null;
+  const k32 = kernel32();
+  const handle = k32.CreateJobObjectW(null, null);
+  if (handle === 0n) return null;
+  let closed = false;
+  const assign = (targetPid: number) => {
+    if (closed) return false;
+    const processHandle = k32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, targetPid);
+    if (processHandle === 0n) return false;
+    try {
+      return k32.AssignProcessToJobObject(handle, processHandle) !== 0;
+    } finally {
+      k32.CloseHandle(processHandle);
+    }
+  };
+  const pids = (): number[] => {
+    if (closed) return [];
+    let capacity = 256;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const buffer = new Uint8Array(8 + capacity * 8);
+      const view = new DataView(buffer.buffer);
+      const ok = k32.QueryInformationJobObject(handle, JOB_OBJECT_BASIC_PROCESS_ID_LIST, buffer, buffer.byteLength, null);
+      const assigned = view.getUint32(0, true);
+      const count = view.getUint32(4, true);
+      if (ok !== 0 || (assigned <= capacity && count > 0)) {
+        const listed: number[] = [];
+        for (let i = 0; i < Math.min(count, capacity); i++) listed.push(Number(view.getBigUint64(8 + i * 8, true)));
+        return listed;
+      }
+      if (assigned > capacity) capacity = assigned + 32;
+      else return [];
+    }
+    return [];
+  };
+  const terminate = () => !closed && k32.TerminateJobObject(handle, 1) !== 0;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    k32.CloseHandle(handle);
+  };
+  if (!assign(pid)) {
+    close();
+    return null;
+  }
+  for (const child of descendantsOf(pid, processSnapshot())) assign(child.pid);
+  return { assign, pids, terminate, close };
+}
+
+/** The programs `pid` started that still run, by name; when a Job Object holds the tree, MSYS children with dead intermediate parents show too. */
+export function childProgramNames(pid: number, job?: WindowsProcessJob | null, processes = processSnapshot()): string[] {
   const parent = processes.find((process) => process.pid === pid);
-  return parent ? childrenOf(parent, processes).map(({ name }) => programName(name)) : [];
+  const direct = parent ? childrenOf(parent, processes) : [];
+  const inJob = job ? job.pids().filter((other) => other !== pid) : [];
+  const seen = new Set<number>(direct.map((process) => process.pid));
+  const extra = inJob.flatMap((jobPid) => {
+    if (seen.has(jobPid)) return [];
+    const found = processes.find((process) => process.pid === jobPid);
+    if (!found) return [];
+    seen.add(jobPid);
+    return [found];
+  });
+  return [...direct, ...extra].map(({ name }) => programName(name)).filter((name) => !CONSOLE_HOSTS.has(name.toLowerCase()));
 }

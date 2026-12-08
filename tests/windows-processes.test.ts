@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { childProgramNames, descendantsOf, killProcessTree, processSnapshot, type WindowsProcess } from "../host/windows-processes.ts";
+import { findGitBash } from "../host/command-shell.ts";
+import { childProgramNames, createProcessJob, descendantsOf, killProcessTree, processSnapshot, type WindowsProcess, type WindowsProcessJob } from "../host/windows-processes.ts";
 import { fakeProgram } from "./fake-program.ts";
 
 const started = (pid: number, parentPid: number, startedAt: number, name = `program-${pid}.exe`): WindowsProcess => ({ pid, parentPid, startedAt, name });
@@ -23,6 +24,14 @@ describe("a Windows process tree", () => {
 
   test("is empty for a pid no process has", () => {
     expect(descendantsOf(5, [started(10, 5, 100)])).toEqual([]);
+  });
+
+  test("childProgramNames includes MSYS children in a Job Object whose intermediate parent exited, and ignores console hosts", () => {
+    const shell = started(10, 1, 100, "bash.exe");
+    const conhost = started(11, 10, 150, "conhost.exe");
+    const orphanSleep = started(30, 9999, 200, "sleep.exe");
+    const fakeJob: WindowsProcessJob = { assign: () => true, pids: () => [10, 11, 30], terminate: () => true, close: () => {} };
+    expect(childProgramNames(10, fakeJob, [shell, conhost, orphanSleep])).toEqual(["sleep"]);
   });
 });
 
@@ -111,5 +120,40 @@ test.if(process.platform === "win32")("on Windows a cmd.exe's programs are named
   } finally {
     if (isRunning(grandchild)) process.kill(grandchild);
     rmSync(directory, { recursive: true, force: true });
+  }
+}, 20_000);
+
+test.if(process.platform === "win32")("on Windows a Job Object tracks and terminates Git Bash children whose MSYS parent exited", async () => {
+  const gitBash = findGitBash(process.env);
+  if (!gitBash) return;
+  const child = Bun.spawn([gitBash, "-lc", "sleep 30; echo never"], { detached: true, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const job = createProcessJob(child.pid);
+  expect(job).not.toBeNull();
+  let sleepPid: number | undefined;
+  try {
+    const foundBy = Date.now() + 10_000;
+    while (Date.now() < foundBy) {
+      const snapshot = processSnapshot();
+      const sleep = snapshot.find((entry) => entry.name.toLowerCase() === "sleep.exe" && job!.pids().includes(entry.pid));
+      if (sleep) {
+        sleepPid = sleep.pid;
+        break;
+      }
+      await Bun.sleep(50);
+    }
+    expect(sleepPid).toBeDefined();
+    expect(childProgramNames(child.pid, job)).toContain("sleep");
+    expect(job!.terminate()).toBe(true);
+    const deadBy = Date.now() + 5_000;
+    while (isRunning(sleepPid!) && Date.now() < deadBy) await Bun.sleep(20);
+    expect(isRunning(sleepPid!)).toBe(false);
+  } finally {
+    job?.terminate();
+    job?.close();
+    if (sleepPid && isRunning(sleepPid)) {
+      try {
+        process.kill(sleepPid);
+      } catch {}
+    }
   }
 }, 20_000);

@@ -2,10 +2,11 @@ import type { Subprocess } from "bun";
 import type { CommandStream, ConversationEvent } from "../shared/model.ts";
 import { loginShell } from "./acp/environment.ts";
 import { commandLine, commandShell } from "./command-shell.ts";
-import { killProcessTree } from "./windows-processes.ts";
+import { createProcessJob, killProcessTree, type WindowsProcessJob } from "./windows-processes.ts";
 
 const OUTPUT_BATCH_MS = 200;
 const MAX_KEPT_CHARACTERS = 1_000_000;
+const SHUTDOWN_WAIT_MS = 2_000;
 
 type Recorder = (event: ConversationEvent) => void;
 
@@ -40,10 +41,14 @@ class OutputBatcher {
 
 /**
  * The command runs in a process group of its own, so stopping it also stops whatever the shell started. Windows has no
- * process groups, so there the process tree is killed.
+ * process groups, so there the Job Object is terminated first and the process tree walk catches any stragglers.
  */
-function stopProcessGroup(child: Subprocess) {
-  if (process.platform === "win32") return void killProcessTree(child.pid);
+function stopProcessGroup(child: Subprocess, job: WindowsProcessJob | null) {
+  if (process.platform === "win32") {
+    job?.terminate();
+    void killProcessTree(child.pid);
+    return;
+  }
   try {
     process.kill(-child.pid, "SIGTERM");
   } catch {
@@ -51,15 +56,28 @@ function stopProcessGroup(child: Subprocess) {
   }
 }
 
-async function readInto(stream: ReadableStream<Uint8Array>, onText: (text: string) => void) {
+async function readInto(reader: ReadableStreamDefaultReader<Uint8Array>, onText: (text: string) => void) {
   const decoder = new TextDecoder();
-  for await (const bytes of stream) onText(decoder.decode(bytes, { stream: true }));
-  onText(decoder.decode());
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      onText(decoder.decode(value, { stream: true }));
+    }
+    onText(decoder.decode());
+  } catch {
+    // Stopping a command cancels its readers so an orphan holding a pipe open cannot hang the end event.
+  }
+}
+
+interface RunningCommand {
+  child: Subprocess;
+  stop: () => void;
 }
 
 /** Runs `!` commands from the message box with the user's login shell, without input, recording them as conversation events. */
 export class UserCommandRunner {
-  private readonly running = new Map<string, Subprocess>();
+  private readonly running = new Map<string, RunningCommand>();
   private readonly stopped = new Set<string>();
 
   isRunning(commandId: string) {
@@ -71,6 +89,11 @@ export class UserCommandRunner {
     record({ type: "user-command", commandId, command, ...(authorId && { authorId }) });
     const output = new OutputBatcher(commandId, record);
     let exitCode: number | null = null;
+    let job: WindowsProcessJob | null = null;
+    let finished = false;
+    const addOutput = (stream: CommandStream, text: string) => {
+      if (!finished) output.add(stream, text);
+    };
     try {
       const child = Bun.spawn(commandLine(commandShell(loginShell, environment), command, { login: true }), {
         cwd: directory,
@@ -80,31 +103,48 @@ export class UserCommandRunner {
         stdout: "pipe",
         stderr: "pipe",
       });
-      this.running.set(commandId, child);
-      await Promise.all([readInto(child.stdout, (text) => output.add("stdout", text)), readInto(child.stderr, (text) => output.add("stderr", text))]);
-      await child.exited;
+      job = process.platform === "win32" ? createProcessJob(child.pid) : null;
+      const stdoutReader = child.stdout.getReader();
+      const stderrReader = child.stderr.getReader();
+      let markStopped!: () => void;
+      const stopped = new Promise<void>((resolve) => (markStopped = resolve));
+      this.running.set(commandId, {
+        child,
+        stop: () => {
+          this.stopped.add(commandId);
+          stopProcessGroup(child, job);
+          void stdoutReader.cancel().catch(() => {});
+          void stderrReader.cancel().catch(() => {});
+          markStopped();
+        },
+      });
+      const reading = Promise.all([
+        readInto(stdoutReader, (text) => addOutput("stdout", text)),
+        readInto(stderrReader, (text) => addOutput("stderr", text)),
+        child.exited,
+      ]);
+      await Promise.race([reading, stopped]);
       exitCode = child.signalCode || this.stopped.has(commandId) ? null : child.exitCode;
     } catch (error) {
-      output.add("stderr", `${error instanceof Error ? error.message : String(error)}\n`);
+      addOutput("stderr", `${error instanceof Error ? error.message : String(error)}\n`);
     } finally {
+      finished = true;
       this.running.delete(commandId);
       this.stopped.delete(commandId);
+      job?.close();
       output.flush();
       record({ type: "user-command-ended", commandId, exitCode });
     }
   }
 
   stop(commandId: string) {
-    const child = this.running.get(commandId);
-    if (!child) return;
-    this.stopped.add(commandId);
-    stopProcessGroup(child);
+    this.running.get(commandId)?.stop();
   }
 
   /** Waits for the commands to exit, as the terminals' shutdown does for its shells. */
   async shutdown() {
-    const exits = [...this.running.values()].map(({ exited }) => exited);
+    const exits = [...this.running.values()].map(({ child }) => child.exited);
     [...this.running.keys()].forEach((commandId) => this.stop(commandId));
-    await Promise.all(exits);
+    await Promise.race([Promise.all(exits), Bun.sleep(SHUTDOWN_WAIT_MS)]);
   }
 }

@@ -103,3 +103,51 @@ test("the runner records a command's output by stream, its exit code, and can st
     await rm(directory, { recursive: true, force: true });
   }
 }, 15_000);
+
+test("stopping a command records it as stopped even if a detached child still holds stdout open", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "mirador-commands-orphan-")));
+  const runner = new UserCommandRunner();
+  const events: ConversationEvent[] = [];
+  let orphanPid = 0;
+  try {
+    const spawnDetachedHolder = `"${process.execPath}" -e "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }); require('node:fs').writeFileSync('orphan.pid', String(c.pid)); c.unref(); setTimeout(() => {}, 30000);"`;
+    const running = runner.run(spawnDetachedHolder, directory, { PATH: process.env.PATH!, HOME: directory }, (event) => events.push(event));
+    const startedWait = Date.now() + 10_000;
+    while (!existsSync(join(directory, "orphan.pid")) && Date.now() < startedWait) await Bun.sleep(20);
+    expect(existsSync(join(directory, "orphan.pid"))).toBe(true);
+    orphanPid = Number(readFileSync(join(directory, "orphan.pid"), "utf8"));
+    const commandId = (events[0] as { commandId: string }).commandId;
+    const stoppedAt = Date.now();
+    runner.stop(commandId);
+    await running;
+    expect(Date.now() - stoppedAt).toBeLessThan(2_000);
+    expect(userCommandsIn(stored(events))[0]).toMatchObject({ ended: true, exitCode: null });
+    expect(runner.isRunning(commandId)).toBe(false);
+  } finally {
+    if (orphanPid && isRunning(orphanPid)) {
+      try {
+        process.kill(orphanPid);
+      } catch {}
+    }
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 15_000);
+
+test.if(process.platform === "win32")("on Windows, stopping a Git Bash sleep command kills sleep.exe and ends the command promptly", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "mirador-commands-win-sleep-")));
+  const runner = new UserCommandRunner();
+  const events: ConversationEvent[] = [];
+  try {
+    const running = runner.run("sleep 30; echo never", directory, { PATH: process.env.PATH!, HOME: directory }, (event) => events.push(event));
+    await Bun.sleep(1_000);
+    const commandId = (events[0] as { commandId: string }).commandId;
+    expect(runner.isRunning(commandId)).toBe(true);
+    const stoppedAt = Date.now();
+    runner.stop(commandId);
+    await running;
+    expect(Date.now() - stoppedAt).toBeLessThan(2_000);
+    expect(userCommandsIn(stored(events))[0]).toMatchObject({ ended: true, exitCode: null, chunks: [] });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 15_000);
