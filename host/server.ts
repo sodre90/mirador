@@ -2856,8 +2856,14 @@ export function startServer(services: HostServices) {
         return;
       case "changes.land":
         conversations
-          .land(message.conversationId, { byAgent: false })
+          .land(message.conversationId, { byAgent: false, squashInto: message.squashInto })
           .then((landed) => reply({ type: "changes.landed", requestId: message.requestId, landed }))
+          .catch((error) => reply({ type: "changes.failed", requestId: message.requestId, ...failure(error) }));
+        return;
+      case "changes.remove-worktree":
+        conversations
+          .removeWorktreeOf(message.conversationId)
+          .then(() => reply({ type: "changes.worktree-removed", requestId: message.requestId }))
           .catch((error) => reply({ type: "changes.failed", requestId: message.requestId, ...failure(error) }));
         return;
       case "changes.open-in-editor": {

@@ -19,6 +19,17 @@ export function projectFilesWithChanges(list: ChangeList, projectPaths: readonly
   return [...changed, ...projectPaths.filter((path) => !changedPaths.has(path)).map((path) => ({ path, change: null, fromCommit: false }))];
 }
 
+/** What several commits squashed into one say to begin with: the first one's subject, then the others' as a list. */
+export const squashMessageOf = ([first = "", ...others]: readonly string[]) => (others.length === 0 ? first : [first, "", ...others.map((subject) => `- ${subject}`)].join("\n"));
+
+/** Asks the agent to rebase its worktree's commits and settle the conflicts that kept them from merging; the user merges afterwards, choosing again how. */
+export const resolveConflictsRequest = (branch: string, paths: readonly string[]) =>
+  [
+    `Merging this worktree's commits into ${branch} stopped: rebasing them onto ${branch} conflicts in these files:`,
+    ...paths.map((path) => `- ${path}`),
+    `Rebase your commits onto ${branch} and resolve the conflicts, keeping what both sides meant. Don't bring them onto ${branch} yourself: tell me when the rebase is done, and I merge them from Changes.`,
+  ].join("\n");
+
 /** A folder holding more changed files than this, such as a package install's, starts folded, and so does every folder in it. */
 export const BIG_FOLDER_CHANGES = 100;
 

@@ -2324,22 +2324,46 @@ export class ConversationService {
     const { workspaceId, worktree } = this.get(conversationId);
     if (!worktree || !(await this.worktrees.isMade(worktree))) return null;
     const workspace = this.existingWorkspace(workspaceId);
-    return this.worktrees.landable(workspace, worktree, this.hooksOffIn(workspace, worktree));
+    return this.worktrees.landable(workspace, worktree, { hooksOff: this.hooksOffIn(workspace, worktree), squashedLast: this.store.squashedLastLanding(workspaceId) });
   }
 
   /**
-   * Brings the worktree's commits onto the project folder's branch. A rebase rewrites the worktree's files, so it waits
-   * while any conversation working there, its forks included, is in a turn; the calling agent's own turn is the exception,
-   * as it waits for the answer.
+   * Brings the worktree's commits onto the project folder's branch, as one commit with the message `squashInto` when the
+   * user gave one. A rebase rewrites the worktree's files, so it waits while any conversation working there, its forks
+   * included, is in a turn; the calling agent's own turn is the exception, as it waits for the answer. The workspace
+   * remembers whether the user squashed, for the next time they are asked.
    */
-  async land(conversationId: string, { byAgent }: { byAgent: boolean }): Promise<Landed> {
+  async land(conversationId: string, { byAgent, squashInto }: { byAgent: boolean; squashInto?: string }): Promise<Landed> {
     const { workspaceId, worktree } = this.get(conversationId);
     if (!worktree) throw new HostProblemError({ code: "landing-needs-worktree" });
     const waitsForTheAnswer = (id: string) => byAgent && id === conversationId;
     const mayRebase = () => this.store.conversationsInWorktree(worktree.id).every((id) => waitsForTheAnswer(id) || !this.runtimes.get(id)?.running);
     const workspace = this.existingWorkspace(workspaceId);
     await this.sandboxes.stopSandboxesWorkingIn(workspace.path);
-    return this.worktrees.land(workspace, worktree, { mayRebase, ownersHooks: !this.hooksOffIn(workspace, worktree) });
+    const landed = await this.worktrees.land(workspace, worktree, { mayRebase, squashInto, ownersHooks: !this.hooksOffIn(workspace, worktree) });
+    const choseHow = squashInto !== undefined || landed.subjects.length > 1;
+    if (!byAgent && choseHow) this.store.setSquashedLastLanding(workspaceId, squashInto !== undefined);
+    return landed;
+  }
+
+  /**
+   * Removes the conversation's worktree, with the uncommitted files it holds, and its branch unless that holds commits
+   * the workspace's branch lacks. The conversations working there stay, with their agents' sessions closed: the next
+   * message to one makes the worktree again, from what the workspace has checked out then.
+   */
+  async removeWorktreeOf(conversationId: string) {
+    const { workspaceId, worktree } = this.get(conversationId);
+    if (!worktree) throw new HostProblemError({ code: "landing-needs-worktree" });
+    const workingThere = this.store.conversationsInWorktree(worktree.id);
+    if (workingThere.some((id) => this.runtimes.get(id)?.running)) throw new HostProblemError({ code: "worktree-removal-while-working" });
+    const workspace = this.existingWorkspace(workspaceId);
+    await Promise.all(
+      workingThere.map((id) => {
+        const runtime = this.runtimes.get(id);
+        return runtime && this.releaseSession(id, runtime, this.get(id).acpSessionId);
+      }),
+    );
+    await this.removeWorktree(workspace, worktree, false, true);
   }
 
   /** A worktree's repository is its workspace's, so its hooks are off where either folder lies where a sandbox works. */

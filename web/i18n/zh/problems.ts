@@ -219,6 +219,8 @@ export const problems: Messages["problems"] = {
     "canvas-need-check-profile-function": "checkProfile 只能是函数",
     "canvas-need-context-hint-function": "contextHint 只能是函数",
     "canvas-need-conversation-spend-function": "conversationSpend 只能是函数",
+    "landing-squash-while-working": "压缩会改写此工作树的提交，这要等到 Agent 的这一轮次结束。",
+    "worktree-removal-while-working": "有 Agent 正在此工作树中工作。等它的轮次结束后再移除。",
     "landing-needs-worktree": "只有在自己的工作树中的对话，才有可以合并到项目文件夹分支的提交。",
   },
   couldNotResume: (cause) => `无法恢复 Agent 之前的会话（${cause}），将开始一个新会话。`,

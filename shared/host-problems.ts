@@ -116,6 +116,8 @@ export type HostProblem =
   | { code: "nothing-to-land"; branch: string }
   | { code: "landing-overlaps-uncommitted"; branch: string; paths: string[] }
   | { code: "landing-rebase-while-working"; branch: string }
+  | { code: "landing-squash-while-working" }
+  | { code: "worktree-removal-while-working" }
   | { code: "landing-worktree-edits-clash"; branch: string; paths: string[] }
   | { code: "landing-conflicts"; branch: string; paths: string[] }
   | { code: "landing-mid-operation"; directory: string }

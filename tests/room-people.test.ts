@@ -198,6 +198,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "changes.commit": true,
   "changes.landable": true,
   "changes.land": true,
+  "changes.remove-worktree": true,
   "changes.open-in-editor": true,
   "files.open": true,
   "fs.complete": true,

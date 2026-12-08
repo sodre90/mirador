@@ -913,6 +913,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "changes.committable-listed":
     case "changes.landable-listed":
     case "changes.landed":
+    case "changes.worktree-removed":
     case "changes.committed":
     case "changes.failed":
     case "slash-commands.listed":

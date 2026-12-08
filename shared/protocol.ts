@@ -444,7 +444,8 @@ export type ClientMessage =
   | { type: "changes.committable"; requestId: string; conversationId: string }
   | { type: "changes.commit"; requestId: string; conversationId: string; paths: string[]; message: string }
   | { type: "changes.landable"; requestId: string; conversationId: string }
-  | { type: "changes.land"; requestId: string; conversationId: string }
+  | { type: "changes.land"; requestId: string; conversationId: string; squashInto?: string }
+  | { type: "changes.remove-worktree"; requestId: string; conversationId: string }
   | { type: "changes.open-in-editor"; conversationId: string; path: string; line: number; addressedElsewhere?: boolean }
   /**
    * Opens a file in the program the host's system uses for it, when it is in the workspace or the agent changed it, or
@@ -1053,6 +1054,7 @@ export type ServerMessage =
   | { type: "changes.committed"; requestId: string; commit: MadeCommit }
   | { type: "changes.landable-listed"; requestId: string; landable: Landable | null }
   | { type: "changes.landed"; requestId: string; landed: Landed }
+  | { type: "changes.worktree-removed"; requestId: string }
   | { type: "changes.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "terminals.listed"; conversationId: string; tabs: TerminalTab[] }
   | { type: "terminal.opened"; requestId: string; tabId: string; terminalId: string }

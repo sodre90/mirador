@@ -5,7 +5,7 @@ import { HostProblemError } from "../shared/host-problems.ts";
 import type { Landable, Landed } from "../shared/changes.ts";
 import type { Conversation, ConversationWorktree, Workspace } from "../shared/model.ts";
 import { git, mustGit, type GitCall } from "./git-command.ts";
-import { landableOnto, landOnto } from "./landing.ts";
+import { landableOnto, landOnto, type LandingOptions } from "./landing.ts";
 
 const SHORT_ID_LENGTH = 8;
 
@@ -132,12 +132,12 @@ export class Worktrees {
     return trackedChanges + Math.min(untracked, 1000);
   }
 
-  landable(workspace: Workspace, worktree: ConversationWorktree, hooksOff: boolean): Promise<Landable> {
-    return landableOnto(workspace.path, worktree.root, hooksOff);
+  landable(workspace: Workspace, worktree: ConversationWorktree, known: Pick<Landable, "hooksOff" | "squashedLast">): Promise<Landable> {
+    return landableOnto(workspace.path, worktree.root, known);
   }
 
   /** One landing at a time per repository, so a second one finds the branch the first moved and rebases onto it. */
-  land(workspace: Workspace, worktree: ConversationWorktree, options: { mayRebase: () => boolean } & GitCall): Promise<Landed> {
+  land(workspace: Workspace, worktree: ConversationWorktree, options: LandingOptions): Promise<Landed> {
     return this.queue(workspace.path, () => landOnto(workspace.path, worktree.root, options));
   }
 

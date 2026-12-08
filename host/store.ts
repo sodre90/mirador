@@ -387,6 +387,7 @@ const addedColumns = [
   { table: "workspaces", column: "new_conversations_in", definition: "TEXT NOT NULL DEFAULT 'folder'" },
   { table: "profiles", column: "plugins_off", definition: "TEXT NOT NULL DEFAULT '[]'" },
   { table: "workspaces", column: "worktree_setup", definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: "workspaces", column: "squashed_last_landing", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "conversations", column: "worktree", definition: "TEXT" },
   { table: "conversations", column: "side_chat_of", definition: "TEXT" },
   { table: "conversations", column: "room_id", definition: "TEXT" },
@@ -1376,6 +1377,16 @@ export class Store {
 
   setWorkspaceColor(workspaceId: string, color: Pastel | null) {
     this.db.query("UPDATE workspaces SET color = ? WHERE id = ?").run(color, workspaceId);
+  }
+
+  /** Whether the user's last landing of a worktree conversation's commits in the workspace squashed them into one. */
+  squashedLastLanding(workspaceId: string) {
+    const row = this.db.query("SELECT squashed_last_landing FROM workspaces WHERE id = ?").get(workspaceId) as { squashed_last_landing: number } | null;
+    return row?.squashed_last_landing === 1;
+  }
+
+  setSquashedLastLanding(workspaceId: string, squashed: boolean) {
+    this.db.query("UPDATE workspaces SET squashed_last_landing = ? WHERE id = ?").run(squashed ? 1 : 0, workspaceId);
   }
 
   setWorktreeSettings(workspaceId: string, newConversationsIn: ConversationPlace, worktreeSetup: string) {

@@ -658,6 +658,9 @@ test("in a sandboxed room's workspace a commit or merge runs none of the reposit
     await changes.getByRole("button", { name: "Refresh" }).click();
     await expect(changes.locator(".merge-hooks-off")).toHaveText("Hooks of this repository don't run here while it is sandboxed.");
     await changes.getByRole("button", { name: /^Merge 1 commit into / }).click();
+    const mergeDialog = page.getByRole("dialog", { name: /^Merge into / });
+    await mergeDialog.getByRole("button", { name: "Merge", exact: true }).click();
+    await mergeDialog.getByRole("button", { name: "Keep the worktree" }).click();
     await expect(changes.locator(".commit-made")).toHaveText(/^Merged 1 commit into \S+, now at [0-9a-f]+\.$/);
     expect(readFileSync(join(host.projectDir, "merged.txt"), "utf8")).toBe("from the worktree\n");
     expect(existsSync(hookRan)).toBe(false);

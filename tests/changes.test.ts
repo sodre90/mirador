@@ -11,7 +11,7 @@ import { sandboxLeft } from "../host/sandbox/hooks-off.ts";
 import { Store } from "../host/store.ts";
 import { createdSince, filesWrittenSince, ignoredFilesWritten, loggedCommitsIn, projectFiles, treeChangesIn, uncommittedChanges, writtenSince } from "../host/working-tree.ts";
 import type { StoredEvent } from "../shared/model.ts";
-import { changesRefreshPoint, firstChangedLine } from "../web/changes.ts";
+import { changesRefreshPoint, firstChangedLine, resolveConflictsRequest, squashMessageOf } from "../web/changes.ts";
 import { removeOnceFree } from "./remove-once-free.ts";
 
 let root: string;
@@ -1191,4 +1191,17 @@ test("committing no files, or with no message, is refused before git marks every
 
   expect(gitCalls).toEqual([]);
   expect(await git(projectDir, ["status", "--porcelain", "untouched.txt"])).toBe("?? untouched.txt");
+});
+
+test("squashed commits start with the first one's subject as their message, and the others listed below it", () => {
+  expect(squashMessageOf(["Add the form"])).toBe("Add the form");
+  expect(squashMessageOf(["Add the form", "Fix its label", "Test it"])).toBe("Add the form\n\n- Fix its label\n- Test it");
+  expect(squashMessageOf([])).toBe("");
+});
+
+test("the agent is asked to rebase and resolve the conflicted files, and to leave the merge to the user", () => {
+  const request = resolveConflictsRequest("main", ["src/app.ts", "README.md"]);
+
+  expect(request).toContain("rebasing them onto main conflicts in these files:\n- src/app.ts\n- README.md\n");
+  expect(request).toContain("Don't bring them onto main yourself");
 });

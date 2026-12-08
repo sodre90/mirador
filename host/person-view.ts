@@ -902,6 +902,7 @@ export function personView(
     "changes.committed": HIDDEN,
     "changes.landable-listed": HIDDEN,
     "changes.landed": HIDDEN,
+    "changes.worktree-removed": HIDDEN,
     "changes.failed": HIDDEN,
     "terminals.listed": HIDDEN,
     "terminal.opened": HIDDEN,

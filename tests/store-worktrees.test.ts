@@ -94,3 +94,14 @@ test("the other conversations whose tool calls may have written a conversation's
   expect(othersOf("own")).toEqual(["call-of-fork"]);
   expect(othersOf("elsewhere")).toEqual([]);
 });
+
+test("a workspace remembers whether its last landing squashed the commits, starting with not", () => {
+  const store = storeWithWorkspace();
+  expect(store.squashedLastLanding("w1")).toBe(false);
+
+  store.setSquashedLastLanding("w1", true);
+  expect(store.squashedLastLanding("w1")).toBe(true);
+
+  store.setSquashedLastLanding("w1", false);
+  expect(store.squashedLastLanding("w1")).toBe(false);
+});

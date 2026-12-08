@@ -220,6 +220,8 @@ export const problems: Messages["problems"] = {
     "canvas-need-check-profile-function": "checkProfile csak függvényként",
     "canvas-need-context-hint-function": "contextHint csak függvényként",
     "canvas-need-conversation-spend-function": "conversationSpend csak függvényként",
+    "landing-squash-while-working": "Az összevonás átírja a worktree commitjait, ami megvárja, hogy véget érjen az ágens köre.",
+    "worktree-removal-while-working": "Egy ágens épp dolgozik ebben a worktree-ben. Akkor távolítsd el, ha véget ért a köre.",
     "landing-needs-worktree": "Csak a saját worktree-jében futó beszélgetésnek vannak commitjai, amelyeket a projektmappa ágába lehet beolvasztani.",
   },
   couldNotResume: (cause) => `Az ágens előző munkamenetét nem sikerült folytatni (${cause}), ezért új indul.`,

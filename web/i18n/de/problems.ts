@@ -220,6 +220,8 @@ export const problems: Messages["problems"] = {
     "canvas-need-check-profile-function": "checkProfile nur als Funktion",
     "canvas-need-context-hint-function": "contextHint nur als Funktion",
     "canvas-need-conversation-spend-function": "conversationSpend nur als Funktion",
+    "landing-squash-while-working": "Das Zusammenfassen schreibt die Commits dieses Worktrees neu und wartet daher, bis die Runde des Agenten endet.",
+    "worktree-removal-while-working": "Ein Agent arbeitet gerade in diesem Worktree. Entferne ihn, wenn seine Runde endet.",
     "landing-needs-worktree": "Nur eine Unterhaltung in ihrem eigenen Worktree hat Commits, die in den Branch des Projektordners gemergt werden können.",
   },
   couldNotResume: (cause) => `Die vorherige Sitzung des Agenten ließ sich nicht fortsetzen (${cause}); eine neue wird gestartet.`,

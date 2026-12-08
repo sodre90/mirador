@@ -220,6 +220,8 @@ export const problems = {
     "canvas-need-check-profile-function": "checkProfile only as a function",
     "canvas-need-context-hint-function": "contextHint only as a function",
     "canvas-need-conversation-spend-function": "conversationSpend only as a function",
+    "landing-squash-while-working": "Squashing rewrites this worktree's commits, which waits until the agent's turn ends.",
+    "worktree-removal-while-working": "An agent is working in this worktree. Remove it once its turn ends.",
     "landing-needs-worktree": "Only a conversation in its own worktree has commits to merge into the project folder's branch.",
   },
   couldNotResume: (cause: string) => `Could not resume the previous agent session (${cause}); starting a fresh one.`,

@@ -61,6 +61,8 @@ async function expectNewConversationsIn(page: Page, directory: string, place: Re
 const selectedRow = (page: Page) => page.locator(".workspace li.selected");
 const deleteQuestion = (page: Page) => page.getByRole("alertdialog", { name: "Delete the conversation and its worktree?" });
 const commitDialog = (page: Page) => page.getByRole("dialog", { name: "Commit changes" });
+const mergeDialog = (page: Page) => page.getByRole("dialog", { name: "Merge into main" });
+const mergeButton = (dialog: Locator) => dialog.getByRole("button", { name: "Merge", exact: true });
 
 async function expectRightNextTo(prompt: Locator, sidebarEntry: Locator) {
   const [promptBox, entryBox] = await Promise.all([prompt.boundingBox(), sidebarEntry.boundingBox()]);
@@ -210,8 +212,16 @@ test("a worktree conversation's commits merge into the project folder's branch f
   await test.step("a commit made in the worktree merges into main from Changes, and the project folder's files move along", async () => {
     commitInWorktree("merged.txt", "from the worktree\n", "Add merged.txt");
     await refresh();
-    await changes.getByRole("button", { name: "Merge 1 commit into main" }).click();
+    await changes.getByRole("button", { name: "Merge 1 commit into main…" }).click();
+    const dialog = mergeDialog(page);
+    await expect(dialog.getByRole("listitem")).toHaveText(["Add merged.txt"]);
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
+    await mergeButton(dialog).click();
+    await expect(dialog.getByRole("status")).toHaveText(/^Merged 1 commit into main, now at [0-9a-f]+\.$/);
+    await dialog.getByRole("button", { name: "Keep the worktree" }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(changes.locator(".commit-made")).toHaveText(/^Merged 1 commit into main, now at [0-9a-f]+\.$/);
+    expect(existsSync(folder)).toBe(true);
     expect(projectFile("merged.txt")).toBe("from the worktree\n");
     expect(git("log", "-1", "--format=%s", "main")).toBe("Add merged.txt");
     expect(git("status", "--porcelain")).toBe(statusBefore);
@@ -222,10 +232,14 @@ test("a worktree conversation's commits merge into the project folder's branch f
     writeFileSync(join(host.projectDir, "merged.txt"), "edited in the project folder\n");
     commitInWorktree("merged.txt", "changed again in the worktree\n", "Change merged.txt");
     await refresh();
-    await changes.getByRole("button", { name: "Merge 1 commit into main" }).click();
-    await expect(changes.locator(".merge-failed")).toHaveText(
+    await changes.getByRole("button", { name: "Merge 1 commit into main…" }).click();
+    const dialog = mergeDialog(page);
+    await mergeButton(dialog).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
       "Nothing was merged: these commits change files with uncommitted edits in the project folder: merged.txt. Commit those edits or set them aside there, then merge into main again.",
     );
+    await expect(dialog.getByRole("button", { name: "Ask the agent to resolve them" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     expect(projectFile("merged.txt")).toBe("edited in the project folder\n");
     expect(git("log", "-1", "--format=%s", "main")).toBe("Add merged.txt");
     git("checkout", "--", "merged.txt");
@@ -250,6 +264,96 @@ test("a worktree conversation's commits merge into the project folder's branch f
     await refresh();
     await expect(changes.locator(".changes-none", { hasText: "Loading…" })).toHaveCount(0);
     await expect(changes.locator(".review-empty")).toHaveCount(0);
+  });
+});
+
+test("merging asks whether to keep the commits or squash them, as the workspace did last, hands conflicts to the agent, and offers to remove the worktree afterwards", async ({ page }) => {
+  await signIn(page, host);
+  await startNewConversation(page, host.projectDir);
+  const folder = await agentFolder(page);
+  const worktreeBranch = gitIn(folder, "branch", "--show-current");
+  const changes = page.locator(".canvas-panel:visible .changes");
+  const refresh = () => changes.getByRole("button", { name: "Refresh" }).click();
+  const dialog = mergeDialog(page);
+  const commitInWorktree = (path: string, content: string, subject: string) => {
+    writeFileSync(join(folder, path), content);
+    gitIn(folder, "add", path);
+    gitIn(folder, "commit", "-qm", subject);
+  };
+  const commitsOnMain = () => Number(git("rev-list", "--count", "main"));
+
+  await test.step("two commits squash into one with a message of the user's, started from their subjects", async () => {
+    commitInWorktree("squashed.txt", "a first try\n", "Add squashed.txt");
+    commitInWorktree("squashed.txt", "as it should be\n", "Fix squashed.txt");
+    const before = commitsOnMain();
+    await refresh();
+    await changes.getByRole("button", { name: "Merge 2 commits into main…" }).click();
+    await expect(dialog.getByRole("listitem")).toHaveText(["Add squashed.txt", "Fix squashed.txt"]);
+    await expect(dialog.getByRole("radio", { name: "The 2 commits as they are" })).toBeChecked();
+    await expect(dialog.getByLabel("Its message")).toHaveCount(0);
+
+    await dialog.getByRole("radio", { name: "One commit" }).check();
+    await expect(dialog.getByLabel("Its message")).toHaveValue("Add squashed.txt\n\n- Fix squashed.txt");
+    await dialog.getByLabel("Its message").fill("Add squashed.txt as it should be");
+    await mergeButton(dialog).click();
+
+    await expect(dialog.getByRole("status")).toHaveText(/^Merged 1 commit into main, now at [0-9a-f]+\.$/);
+    expect(commitsOnMain()).toBe(before + 1);
+    expect(git("log", "-1", "--format=%s", "main")).toBe("Add squashed.txt as it should be");
+    expect(checkedOutText(join(host.projectDir, "squashed.txt"))).toBe("as it should be\n");
+    await dialog.getByRole("button", { name: "Keep the worktree" }).click();
+  });
+
+  await test.step("the next merge starts on squashing, and a rebase that conflicts can go to the agent to resolve", async () => {
+    writeFileSync(join(host.projectDir, "squashed.txt"), "changed on main\n");
+    git("commit", "-qam", "Change squashed.txt on main");
+    commitInWorktree("squashed.txt", "changed in the worktree\n", "Change squashed.txt");
+    commitInWorktree("squashed.txt", "changed in the worktree again\n", "Change squashed.txt again");
+    const mainBefore = git("rev-parse", "main");
+    const worktreeBefore = gitIn(folder, "rev-parse", "HEAD");
+    await refresh();
+    await changes.getByRole("button", { name: "Merge 2 commits into main…" }).click();
+    await expect(dialog.getByRole("radio", { name: "One commit" })).toBeChecked();
+    await expect(dialog).toContainText("main gained 1 commit meanwhile, so they are rebased onto it first.");
+    await mergeButton(dialog).click();
+
+    await expect(dialog.getByRole("alert")).toHaveText("Nothing was merged: rebasing onto main conflicts in squashed.txt. The worktree is back as it was.");
+    expect(git("rev-parse", "main")).toBe(mainBefore);
+    expect(gitIn(folder, "rev-parse", "HEAD")).toBe(worktreeBefore);
+
+    await dialog.getByRole("button", { name: "Ask the agent to resolve them" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Rebase your commits onto main and resolve the conflicts");
+    await expect.poll(() => readFileSync(join(host.root, "prompts"), "utf8")).toContain("conflicts in these files:\n- squashed.txt\n");
+    await waitForTurnToEnd(page);
+  });
+
+  await test.step("once merged, the worktree and its branch go when asked, with the uncommitted file the offer warned of, and the conversation stays", async () => {
+    gitIn(folder, "reset", "-q", "--hard", "main");
+    commitInWorktree("squashed.txt", "settled\n", "Settle squashed.txt");
+    writeFileSync(join(folder, "scratch.txt"), "never committed\n");
+    await refresh();
+    await changes.getByRole("button", { name: "Merge 1 commit into main…" }).click();
+    await mergeButton(dialog).click();
+    await expect(dialog.getByRole("status")).toHaveText(/^Merged 1 commit into main, now at [0-9a-f]+\.$/);
+    await expect(dialog).toContainText("Remove this worktree and its branch? The conversation stays, and gets a new worktree from main when you go on with it. The worktree holds 1 uncommitted file, which is deleted with it.");
+    expect(branches()).toContain(worktreeBranch);
+
+    await dialog.getByRole("button", { name: "Remove worktree and branch" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(changes.locator(".commit-made")).toHaveText(/^Merged 1 commit into main, now at [0-9a-f]+\. The worktree and its branch were removed\.$/);
+    expect(existsSync(folder)).toBe(false);
+    expect(branches()).not.toContain(worktreeBranch);
+    expect(git("log", "-1", "--format=%s", "main")).toBe("Settle squashed.txt");
+    await expect(changes.locator(".review-empty")).toHaveCount(0);
+  });
+
+  await test.step("going on with the conversation gives it a new worktree from main", async () => {
+    expect(await agentFolder(page)).toBe(folder);
+    expect(checkedOutText(join(folder, "squashed.txt"))).toBe("settled\n");
+    expect(existsSync(join(folder, "scratch.txt"))).toBe(false);
+    expect(gitIn(folder, "rev-parse", "HEAD")).toBe(git("rev-parse", "main"));
   });
 });
 

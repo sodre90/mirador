@@ -327,6 +327,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "changes.commit": OWNER_ONLY,
   "changes.landable": OWNER_ONLY,
   "changes.land": OWNER_ONLY,
+  "changes.remove-worktree": OWNER_ONLY,
   "changes.open-in-editor": OWNER_ONLY,
   "files.open": OWNER_ONLY,
   "fs.complete": OWNER_ONLY,

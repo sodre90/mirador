@@ -77,6 +77,12 @@ export interface Landable {
   branch: string | null;
   ahead: number;
   behind: number;
+  /** The subjects of the commits that branch lacks, oldest first. */
+  subjects: string[];
+  /** The changed, staged or new files the worktree holds uncommitted: landing leaves them there, and removing the worktree deletes them. */
+  uncommittedFiles: number;
+  /** Whether the workspace's last landing from Changes squashed the commits into one. */
+  squashedLast: boolean;
   /** Whether landing runs without the repository's hooks, as a sandboxed room works there or did lately. */
   hooksOff: boolean;
 }

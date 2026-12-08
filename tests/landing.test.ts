@@ -45,6 +45,8 @@ const headOf = (folder: string) => git(folder, "rev-parse", "HEAD");
 const statusOf = (folder: string) => git(folder, "status", "--porcelain");
 
 const ANOTHER_SESSIONS_EDITS = " M edited-elsewhere\nM  staged-elsewhere";
+const NOTHING_KNOWN = { hooksOff: false, squashedLast: false };
+const messageOf = (folder: string, revision: string) => git(folder, "log", "-1", "--format=%B", revision);
 
 /** A project folder on main with someone's uncommitted edits in it, and a conversation's worktree branched off it. */
 function projectWithAWorktree() {
@@ -86,14 +88,14 @@ describe.skipIf(process.platform === "win32")("landing a worktree's commits", ()
     const { project, worktree } = projectWithAWorktree();
     commitIn(worktree, "mine", "mine from the conversation", "Change mine");
 
-    expect(await landableOnto(project, worktree, false)).toEqual({ branch: "main", ahead: 1, behind: 0, hooksOff: false });
+    expect(await landableOnto(project, worktree, NOTHING_KNOWN)).toEqual({ branch: "main", ahead: 1, behind: 0, subjects: ["Change mine"], uncommittedFiles: 0, hooksOff: false, squashedLast: false });
     const landed = await landOnto(project, worktree, { mayRebase: () => false, ownersHooks: true });
 
     expect(landed).toMatchObject({ branch: "main", subjects: ["Change mine"], rebased: false });
     expect(headOf(project)).toBe(headOf(worktree));
     expect(read(project, "mine")).toBe("mine from the conversation");
     expect(statusOf(project)).toBe(ANOTHER_SESSIONS_EDITS);
-    expect(await landableOnto(project, worktree, false)).toEqual({ branch: "main", ahead: 0, behind: 0, hooksOff: false });
+    expect(await landableOnto(project, worktree, NOTHING_KNOWN)).toEqual({ branch: "main", ahead: 0, behind: 0, subjects: [], uncommittedFiles: 0, hooksOff: false, squashedLast: false });
   });
 
   test("runs the repository's hooks only where the call says so: not while a sandboxed room works there, or did lately", async () => {
@@ -104,7 +106,7 @@ describe.skipIf(process.platform === "win32")("landing a worktree's commits", ()
     mainMovesOn(project, "sub/inside", "changed on main");
     rmSync(ran, { force: true });
 
-    expect(await landableOnto(project, worktree, true)).toMatchObject({ hooksOff: true });
+    expect(await landableOnto(project, worktree, { hooksOff: true, squashedLast: false })).toMatchObject({ hooksOff: true });
     await landOnto(project, worktree, { mayRebase: () => true, ownersHooks: false });
     expect(existsSync(ran)).toBe(false);
 
@@ -119,7 +121,7 @@ describe.skipIf(process.platform === "win32")("landing a worktree's commits", ()
     write(worktree, "shared", "being edited in the worktree");
     mainMovesOn(project, "sub/inside", "changed on main");
 
-    expect(await landableOnto(project, worktree, false)).toEqual({ branch: "main", ahead: 1, behind: 1, hooksOff: false });
+    expect(await landableOnto(project, worktree, NOTHING_KNOWN)).toEqual({ branch: "main", ahead: 1, behind: 1, subjects: ["Change mine"], uncommittedFiles: 1, hooksOff: false, squashedLast: false });
     const landed = await landOnto(project, worktree, { mayRebase: () => true, ownersHooks: true });
 
     expect(landed).toMatchObject({ subjects: ["Change mine"], rebased: true });
@@ -156,6 +158,73 @@ describe.skipIf(process.platform === "win32")("landing a worktree's commits", ()
     expect(git(project, "stash", "list")).toBe("");
   });
 
+  test("squashed, the commits land as one with the message given, and what is staged or edited in the worktree stays so", async () => {
+    const { project, worktree, start } = projectWithAWorktree();
+    commitIn(worktree, "mine", "a first try", "Try mine");
+    commitIn(worktree, "mine", "mine from the conversation", "Change mine");
+    commitIn(worktree, "sub/inside", "inside from the conversation", "Change inside");
+    write(worktree, "shared", "staged in the worktree");
+    git(worktree, "add", "shared");
+    write(worktree, "edited-elsewhere", "edited in the worktree");
+
+    expect(await landableOnto(project, worktree, { hooksOff: false, squashedLast: true })).toMatchObject({ ahead: 3, subjects: ["Try mine", "Change mine", "Change inside"], uncommittedFiles: 2, squashedLast: true });
+    const landed = await landOnto(project, worktree, { mayRebase: () => true, squashInto: "Change mine and inside\n\n- with a body", ownersHooks: true });
+
+    expect(landed).toMatchObject({ branch: "main", subjects: ["Change mine and inside"], rebased: false });
+    expect(headOf(project)).toBe(headOf(worktree));
+    expect(git(project, "rev-parse", "HEAD^")).toBe(start);
+    expect(messageOf(project, "HEAD")).toBe("Change mine and inside\n\n- with a body");
+    expect(read(project, "mine")).toBe("mine from the conversation");
+    expect(read(project, "sub/inside")).toBe("inside from the conversation");
+    expect(read(project, "shared")).toBe("shared at the start");
+    expect(statusOf(worktree)).toBe(" M edited-elsewhere\nM  shared");
+    expect(statusOf(project)).toBe(ANOTHER_SESSIONS_EDITS);
+  });
+
+  test("squashed commits are rebased as one when main moved on, past a conflict only a commit in between would have had", async () => {
+    const { project, worktree } = projectWithAWorktree();
+    commitIn(worktree, "shared", "a try the conversation took back", "Try shared");
+    commitIn(worktree, "shared", "shared at the start", "Take shared back");
+    commitIn(worktree, "mine", "mine from the conversation", "Change mine");
+    mainMovesOn(project, "shared", "main's take");
+    const moved = headOf(project);
+
+    const landed = await landOnto(project, worktree, { mayRebase: () => true, squashInto: "Change mine", ownersHooks: true });
+
+    expect(landed).toMatchObject({ subjects: ["Change mine"], rebased: true });
+    expect(git(project, "rev-parse", "HEAD^")).toBe(moved);
+    expect(headOf(project)).toBe(headOf(worktree));
+    expect(read(project, "shared")).toBe("main's take");
+    expect(read(project, "mine")).toBe("mine from the conversation");
+  });
+
+  test("a squash whose rebase conflicts leaves the worktree's commits as they were", async () => {
+    const { project, worktree } = projectWithAWorktree();
+    commitIn(worktree, "mine", "mine from the conversation", "Change mine");
+    commitIn(worktree, "shared", "the conversation's take", "Change shared");
+    write(worktree, "sub/inside", "being edited in the worktree");
+    mainMovesOn(project, "shared", "main's take");
+    const before = { project: headOf(project), worktree: headOf(worktree) };
+
+    await expect(landOnto(project, worktree, { mayRebase: () => true, squashInto: "Both", ownersHooks: true })).rejects.toMatchObject({ problem: { code: "landing-conflicts", paths: ["shared"] } });
+
+    expect({ project: headOf(project), worktree: headOf(worktree) }).toEqual(before);
+    expect(git(worktree, "log", "--format=%s", "main..HEAD")).toBe("Change shared\nChange mine");
+    expect(statusOf(worktree)).toBe(" M sub/inside");
+  });
+
+  test("a squash waits while the agent works in the worktree, and needs a message", async () => {
+    const { project, worktree } = projectWithAWorktree();
+    commitIn(worktree, "mine", "a first try", "Try mine");
+    commitIn(worktree, "mine", "mine from the conversation", "Change mine");
+    const before = { project: headOf(project), worktree: headOf(worktree) };
+
+    await expect(landOnto(project, worktree, { mayRebase: () => false, squashInto: "Change mine", ownersHooks: true })).rejects.toMatchObject({ problem: { code: "landing-squash-while-working" } });
+    await expect(landOnto(project, worktree, { mayRebase: () => true, squashInto: "  \n", ownersHooks: true })).rejects.toMatchObject({ problem: { code: "commit-needs-message" } });
+
+    expect({ project: headOf(project), worktree: headOf(worktree) }).toEqual(before);
+  });
+
   test("uncommitted worktree edits to files main changed are refused before any rebase", async () => {
     const { project, worktree } = projectWithAWorktree();
     commitIn(worktree, "mine", "mine from the conversation", "Change mine");
@@ -187,7 +256,7 @@ describe.skipIf(process.platform === "win32")("landing a worktree's commits", ()
 
     commitIn(worktree, "mine", "mine from the conversation", "Change mine");
     git(project, "checkout", "--quiet", "--detach");
-    expect(await landableOnto(project, worktree, false)).toEqual({ branch: null, ahead: 0, behind: 0, hooksOff: false });
+    expect(await landableOnto(project, worktree, NOTHING_KNOWN)).toEqual({ branch: null, ahead: 0, behind: 0, subjects: [], uncommittedFiles: 0, hooksOff: false, squashedLast: false });
     await expect(landOnto(project, worktree, { mayRebase: () => true, ownersHooks: true })).rejects.toMatchObject({ problem: { code: "landing-needs-branch", directory: project } });
   });
 

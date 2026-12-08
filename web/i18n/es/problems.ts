@@ -220,6 +220,8 @@ export const problems: Messages["problems"] = {
     "canvas-need-check-profile-function": "checkProfile solo como función",
     "canvas-need-context-hint-function": "contextHint solo como función",
     "canvas-need-conversation-spend-function": "conversationSpend solo como función",
+    "landing-squash-while-working": "Unir los commits en uno reescribe los commits de este worktree, lo que espera a que termine el turno del agente.",
+    "worktree-removal-while-working": "Un agente está trabajando en este worktree. Quítalo cuando termine su turno.",
     "landing-needs-worktree": "Solo una conversación en su propio worktree tiene commits para fusionar en la rama de la carpeta del proyecto.",
   },
   couldNotResume: (cause) => `No se pudo reanudar la sesión anterior del agente (${cause}); se empieza una nueva.`,
