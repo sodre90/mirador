@@ -143,9 +143,9 @@ export class VoiceEngineServers {
     return [...this.running.values()].map(({ model }) => model);
   }
 
-  /** For removing a model: no server reads its files any more. */
-  async stopServing(model: string) {
-    await Promise.all([...this.running].filter(([, running]) => running.model === model).map(([server]) => this.stop(server)));
+  /** For removing a model, after which no server reads its files any more, or for unloading one the settings no longer use. */
+  async stopServing(model: string, why: HostProblem) {
+    await Promise.all([...this.running].filter(([, running]) => running.model === model).map(([server]) => this.stop(server, why)));
   }
 
   /** Servers waiting to unload unload when the new idle time since their last use is up. */
@@ -155,11 +155,12 @@ export class VoiceEngineServers {
     });
   }
 
-  async stop(server: EngineServer) {
+  /** A use waiting for the server to load fails with `why`, as stopping it on purpose is no failure of the server. */
+  async stop(server: EngineServer, why?: HostProblem) {
     const running = this.running.get(server);
     if (!running) return;
     this.running.delete(server);
-    running.stopSignal.abort();
+    running.stopSignal.abort(why ? new VoiceUnavailable(why) : new HostProblemError({ code: STOPPED_STARTING[server], log: "" }));
     if (running.idleStop) clearTimeout(running.idleStop);
     this.killGroup(running.child, "SIGTERM");
     const forceKill = setTimeout(() => this.killGroup(running.child, "SIGKILL"), STOP_GRACE_MS);
@@ -168,8 +169,8 @@ export class VoiceEngineServers {
     await running.port.catch(() => {});
   }
 
-  async stopAll() {
-    await Promise.all(SERVERS.map((server) => this.stop(server)));
+  async stopAll(why?: HostProblem) {
+    await Promise.all(SERVERS.map((server) => this.stop(server, why)));
   }
 
   /** For the host's exit, which can't wait for the servers to stop. */
@@ -193,7 +194,7 @@ export class VoiceEngineServers {
   private async runningWith(server: EngineServer, model: string) {
     let running = this.running.get(server);
     while (running && running.model !== model) {
-      await this.stop(server);
+      await this.stop(server, { code: "voice-engine-model-changed" });
       running = this.running.get(server);
     }
     return running ?? this.start(server, model);
@@ -242,7 +243,7 @@ export class VoiceEngineServers {
   private async untilReady(server: EngineServer, child: Subprocess, port: number, model: string, signal: AbortSignal) {
     const deadline = Date.now() + (this.options.startTimeoutMs ?? START_TIMEOUT_MS);
     while (!(await this.answers(port, signal))) {
-      if (signal.aborted) throw new HostProblemError({ code: STOPPED_STARTING[server], log: "" });
+      if (signal.aborted) throw signal.reason;
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new HostProblemError({ code: STOPPED_STARTING[server], log: logTail(this.logPath(server)) });
       }
@@ -261,7 +262,7 @@ export class VoiceEngineServers {
         signal.addEventListener("abort", done, { once: true });
       });
     }
-    if (signal.aborted) throw new HostProblemError({ code: STOPPED_STARTING[server], log: "" });
+    if (signal.aborted) throw signal.reason;
     if (server === "speech") await this.warmUpRecognition(port, model);
     if (server === "speaking") await this.warmUpSpeaking(port, model);
     return port;

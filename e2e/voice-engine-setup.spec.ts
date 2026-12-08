@@ -385,6 +385,15 @@ test("Voice on this Mac downloads each model where it is chosen, loads them when
     await expect(voiceModelState).toHaveText("Unloaded");
   });
 
+  await test.step("choosing another voice model while a dictation waits for the one in use to load tells the dictation that the model changed", async () => {
+    const dictation = dictate(page, conversationId);
+    await expect(voiceModelState).toHaveText("Loading…");
+    await modelChosenIn(voiceModel).selectOption({ label: "Gemma 4 26B-A4B · best · 15.4 GB" });
+    expect(await dictation).toEqual({ status: 409, body: "This Mac's model changed while it was loading. Try again." });
+    await modelChosenIn(voiceModel).selectOption({ label: "Gemma 4 12B · good" });
+    await expect(voiceModel.getByRole("status")).toHaveText("Saved.");
+  });
+
   await test.step("Remove all unloads them before taking them away, and dictating then says to set voice up again", async () => {
     expect(JSON.parse((await dictate(page, conversationId)).body)).toMatchObject({ text: "Run the e2e tests." });
     await expect(voiceModelState).toHaveText("Loaded");

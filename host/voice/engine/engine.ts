@@ -31,7 +31,7 @@ export class VoiceEngine {
     if (this.installer.isSettingUp()) return;
     this.removing = true;
     try {
-      await this.servers.stopAll();
+      await this.servers.stopAll({ code: "voice-being-removed" });
       await this.installer.remove();
     } finally {
       this.removing = false;
@@ -43,7 +43,7 @@ export class VoiceEngine {
     if (this.installer.isSettingUp()) return;
     this.removingModels.add(model);
     try {
-      await this.servers.stopServing(model);
+      await this.servers.stopServing(model, { code: "voice-engine-model-being-removed", model: modelName(model) });
       await this.installer.removeModel(model);
     } finally {
       this.removingModels.delete(model);
@@ -52,7 +52,7 @@ export class VoiceEngine {
 
   /** A model the settings no longer use unloads at once, freeing its memory, as its server would start again for the new one anyway. */
   async unloadAllBut(models: string[]) {
-    await Promise.all(this.servers.servedModels().filter((model) => !models.includes(model)).map((model) => this.servers.stopServing(model)));
+    await Promise.all(this.servers.servedModels().filter((model) => !models.includes(model)).map((model) => this.servers.stopServing(model, { code: "voice-engine-model-changed" })));
   }
 
   use: ThisMac = (service, model, work) => {

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { HostProblem } from "../shared/host-problems.ts";
 import type { VoiceEngineSetup } from "../shared/voice-engine.ts";
 import { VoiceEngine } from "../host/voice/engine/engine.ts";
 import { VoiceUnavailable } from "../host/voice/voice.ts";
@@ -8,6 +9,7 @@ const setup: VoiceEngineSetup = { state: "set-up", bytesOnDisk: 1 };
 function engineWith({ remove = async () => {}, removeModel = async (_model: string) => {}, served = [] as string[], settingUp = false }) {
   const started: string[] = [];
   const stopped: string[] = [];
+  const stoppedBecause: (HostProblem | undefined)[] = [];
   const engine = new VoiceEngine(
     { status: () => ({ setup, onDisk: [], memoryBytes: 0 }), setUp: () => {}, cancel: () => {}, remove, removeModel, isSettingUp: () => settingUp },
     {
@@ -17,17 +19,19 @@ function engineWith({ remove = async () => {}, removeModel = async (_model: stri
         return work({ url: "http://127.0.0.1:1/v1", apiKey: "", model });
       },
       servedModels: () => served,
-      stopServing: async (model) => {
+      stopServing: async (model, why) => {
         stopped.push(model);
+        stoppedBecause.push(why);
       },
-      stopAll: async () => {
+      stopAll: async (why) => {
         stopped.push(...served);
+        stoppedBecause.push(why);
       },
       killAllNow: () => {},
       idleTimeChanged: () => {},
     },
   );
-  return { engine, started, stopped };
+  return { engine, started, stopped, stoppedBecause };
 }
 
 test("no server starts while voice is being removed from this Mac", async () => {
@@ -75,4 +79,13 @@ test("models the settings no longer use unload", async () => {
   const { engine, stopped } = engineWith({ served: ["whisper-large-v3-turbo", "gemma-4-26b-a4b"] });
   await engine.unloadAllBut(["whisper-large-v3-turbo", "gemma-4-12b"]);
   expect(stopped).toEqual(["gemma-4-26b-a4b"]);
+});
+
+test("a server stopped on purpose is told why, for a use that waits for it to load", async () => {
+  const { engine, stoppedBecause } = engineWith({ served: ["gemma-4-26b-a4b"] });
+  await engine.unloadAllBut([]);
+  await engine.removeModel("gemma-4-12b");
+  await engine.remove();
+  await engine.stop();
+  expect(stoppedBecause).toEqual([{ code: "voice-engine-model-changed" }, { code: "voice-engine-model-being-removed", model: "Gemma 4 12B" }, { code: "voice-being-removed" }, undefined]);
 });

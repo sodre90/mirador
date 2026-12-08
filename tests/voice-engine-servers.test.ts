@@ -148,7 +148,7 @@ describe.if(hasPosixShell)("the engine's servers", () => {
 
     await servers.use("recognition", WHISPER, async () => {});
     expect(servers.servedModels().sort()).toEqual([SMALL_GEMMA, WHISPER]);
-    await servers.stopServing(SMALL_GEMMA);
+    await servers.stopServing(SMALL_GEMMA, { code: "voice-engine-model-being-removed", model: "Gemma 4 12B" });
     expect(servers.states()).toEqual({ speech: "ready", voiceModel: "stopped", speaking: "stopped" });
     expect(servers.servedModels()).toEqual([WHISPER]);
   }, 30_000);
@@ -241,6 +241,31 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     await until(() => servers.states().speech === "stopped");
     fakePython();
     expect(await servers.use("recognition", WHISPER, async () => "heard")).toBe("heard");
+  }, 30_000);
+
+  test("a server stopped on purpose while it loads tells the use waiting for it why, instead of that it stopped while starting", async () => {
+    root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
+    const { servers } = engineServers({ python: fakePython(5_000) });
+    const waitingFor = (model: string) => {
+      const use = servers.use("voiceModel", model, async () => "translated");
+      use.catch(() => {});
+      return use;
+    };
+    const loading = () => until(() => servers.states().voiceModel === "loading");
+
+    const forGemma = waitingFor(GEMMA);
+    await loading();
+    const forSmallGemma = waitingFor(SMALL_GEMMA);
+    await expect(forGemma, "another model takes the server").rejects.toEqual(new VoiceUnavailable({ code: "voice-engine-model-changed" }));
+
+    await until(() => servers.servedModels().includes(SMALL_GEMMA));
+    await servers.stopServing(SMALL_GEMMA, { code: "voice-engine-model-being-removed", model: "Gemma 4 12B" });
+    await expect(forSmallGemma).rejects.toEqual(new VoiceUnavailable({ code: "voice-engine-model-being-removed", model: "Gemma 4 12B" }));
+
+    const forGemmaAgain = waitingFor(GEMMA);
+    await loading();
+    await servers.stopAll({ code: "voice-being-removed" });
+    await expect(forGemmaAgain).rejects.toEqual(new VoiceUnavailable({ code: "voice-being-removed" }));
   }, 30_000);
 
   test("give up on a server that doesn't answer in time", async () => {
