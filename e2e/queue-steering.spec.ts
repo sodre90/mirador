@@ -38,6 +38,9 @@ test("a message sent with Enter while Claude Code runs a tool joins the turn onc
   await turnOnYolo(page);
   await sendMessage(page, `RUN sh ${SLOW_SCRIPT}`);
   await expect(page.locator(".timeline").locator(".tool-pending, .tool-in_progress").filter({ has: page.locator(".shell-command", { hasText: SLOW_SCRIPT }) })).toBeVisible();
+  // Hold the post-tool completion briefly so FakeClaudeApi does not end the turn in <1 ms before the host finishes steering QUEUED into it.
+  api.hold();
+  try {
 
   const composer = page.locator(".composer textarea");
   await composer.fill("Also, which colour fills ");
@@ -73,6 +76,7 @@ test("a message sent with Enter while Claude Code runs a tool joins the turn onc
 
   const userMessages = page.locator(".message.user");
   await expect(userMessages.filter({ hasText: QUEUED })).toHaveCount(1, { timeout: 60_000 });
+  api.answerHeld();
   await expect(userMessages.last()).toHaveText(AFTER_TURN, { timeout: 120_000 });
   await expect(page.locator(".queue")).toHaveCount(0);
   await waitForTurnToEnd(page);
@@ -83,6 +87,9 @@ test("a message sent with Enter while Claude Code runs a tool joins the turn onc
   await expect(userMessages.filter({ hasText: QUEUED }).locator(".message-images img")).toHaveJSProperty("naturalWidth", 64);
   expect(eventsInOrder).toEqual([expect.stringContaining(SLOW_SCRIPT), QUEUED, "turn-end", AFTER_TURN, "turn-end"]);
   expect(keptOutLines(), "the message waiting for the turn to end is no stall to log").toHaveLength(1);
+  } finally {
+    api.answerHeld();
+  }
 });
 
 test("a message sent while Claude Code writes, with no tool running, joins the turn at once, and so does a waiting one switched to join it", async ({ page }) => {
