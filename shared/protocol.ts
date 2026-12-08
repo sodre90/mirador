@@ -424,6 +424,9 @@ export type ClientMessage =
    * conversation's agent reads it in app_state, and hears of it no other way.
    */
   | { type: "app.select"; conversationId: string; app: string; documentId: string; selection: string | null }
+  /** The user takes back the latest entry of an open document's history, or brings back the one taken back last. */
+  | { type: "app.undo"; workspaceId: string; app: string; documentId: string }
+  | { type: "app.redo"; workspaceId: string; app: string; documentId: string }
   /** The user stops the task an open document has under way. */
   | { type: "app.stop-task"; workspaceId: string; app: string; documentId?: string }
   /** What the user did in a plugin item's view, for the plugin's host code; answered with "canvas.item-acted". */

@@ -1314,6 +1314,7 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
         file: "docs/architecture.md",
         document: state.manuscriptDoc,
         lastChange: { seq: state.manuscriptSeq, author: { kind: "you" }, summary: "Updated manuscript", touched: ["docs/architecture.md"], at: Date.now() },
+        history: [],
         problem: null,
         task,
       },

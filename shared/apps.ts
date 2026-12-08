@@ -250,7 +250,39 @@ export interface AppChange {
   summary: string;
   touched: string[];
   at: number;
+  /** The user took it back with undo, and can redo it until the document changes again. */
+  undone?: true;
 }
+
+/** How many of a document's latest changes its state carries for the history. */
+export const APP_HISTORY_SHOWN = 50;
+
+/** One line of a document's history: a change, or the changes an agent made one after another in one turn. */
+export interface AppHistoryEntry<Change extends AppChange = AppChange> {
+  changes: Change[];
+  undone: boolean;
+}
+
+const madeInOneTurn = (one: AppAuthor, other: AppAuthor) =>
+  one.kind === "agent" && other.kind === "agent" && one.conversationId === other.conversationId && one.turnSeq === other.turnSeq;
+
+/** A document's changes as its history lists them, the oldest first. */
+export function appHistoryEntries<Change extends AppChange>(changes: readonly Change[]): AppHistoryEntry<Change>[] {
+  const entries: AppHistoryEntry<Change>[] = [];
+  for (const change of changes) {
+    const latest = entries.at(-1);
+    const undone = change.undone === true;
+    if (latest && latest.undone === undone && madeInOneTurn(latest.changes[0]!.author, change.author)) latest.changes.push(change);
+    else entries.push({ changes: [change], undone });
+  }
+  return entries;
+}
+
+/** The entry undo takes back: the latest one still in the document. */
+export const undoableEntry = <Change extends AppChange>(entries: readonly AppHistoryEntry<Change>[]) => entries.findLast(({ undone }) => !undone);
+
+/** The entry redo brings back: the one taken back last. */
+export const redoableEntry = <Change extends AppChange>(entries: readonly AppHistoryEntry<Change>[]) => entries.find(({ undone }) => undone);
 
 /** An app the owner installed, and where its view's code is served on the canvas assets origin. */
 export interface InstalledApp {
@@ -298,10 +330,12 @@ export interface AppDocumentState {
   gitChange?: number;
   document: unknown;
   /**
-   * The latest change. When an agent made it, a view highlights what its `touched` names, and Mirador says over the view
+   * The latest change that wasn't taken back. When an agent made it, a view highlights what its `touched` names, and Mirador says over the view
    * for a while what the agent did.
    */
   lastChange: AppChange | null;
+  /** The latest changes, the oldest first, with those the user took back, for the app tab's history. */
+  history: AppChange[];
   /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador. */
   problem: string | null;
   task: AppTaskState | null;

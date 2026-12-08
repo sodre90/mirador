@@ -96,6 +96,14 @@ function roleOf(person: PersonInRooms, roomId: unknown): RoomRole {
   return role;
 }
 
+/** Changing a room's app document, by an operation or through its history, is for those who may ask the room's agents. */
+const changesAppDocument = ({ workspaceId, app, documentId }: { workspaceId: string; app: string; documentId?: string }, person: PersonInRooms): void => {
+  if (typeof workspaceId !== "string" || typeof app !== "string" || typeof documentId !== "string") throw unreadable();
+  const role = roleOf(person, workspaceId);
+  if (!person.isAppDocumentInRoom?.(documentId, workspaceId, app)) throw new HostProblemError({ code: "only-the-owner" });
+  if (!asksAgentsAs(role)) throw new HostProblemError({ code: "room-guests-only-write" });
+};
+
 /**
  * Every message a page can send, and whether a person other than the owner may send it: a check that throws what refuses
  * it, or only the owner. A message type missing here does not compile.
@@ -264,12 +272,9 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (typeof workspaceId !== "string" || typeof app !== "string" || (documentId !== undefined && typeof documentId !== "string")) throw unreadable();
     if (!person.roleIn(workspaceId)) return IGNORED;
   },
-  "app.apply": ({ workspaceId, app, documentId }, person) => {
-    if (typeof workspaceId !== "string" || typeof app !== "string" || typeof documentId !== "string") throw unreadable();
-    const role = roleOf(person, workspaceId);
-    if (!person.isAppDocumentInRoom?.(documentId, workspaceId, app)) throw new HostProblemError({ code: "only-the-owner" });
-    if (!asksAgentsAs(role)) throw new HostProblemError({ code: "room-guests-only-write" });
-  },
+  "app.apply": changesAppDocument,
+  "app.undo": changesAppDocument,
+  "app.redo": changesAppDocument,
   "app.use-in": OWNER_ONLY,
   "app.storage-set": ({ workspaceId, app, key, value }, person) => {
     if (typeof workspaceId !== "string" || typeof app !== "string" || typeof key !== "string" || !(typeof value === "string" || value === null)) throw unreadable();

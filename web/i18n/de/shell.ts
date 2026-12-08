@@ -505,6 +505,16 @@ export const shell: Messages["shell"] = {
     cannotRead: (file, problem) => `Lesen fehlgeschlagen: ${file} (${problem}). Es bleibt, wie es vorher war.`,
     sent: "An den Agenten gesendet. Die Antwort kommt im Chat.",
     agentChanged: (summary) => `Agent: ${summary}`,
+    history: {
+      title: "Verlauf",
+      agent: "Agent",
+      you: "Du",
+      outside: "Außerhalb von Mirador bearbeitet",
+      changes: (count) => `${count} Änderungen`,
+      undone: "Rückgängig gemacht",
+      undo: "Rückgängig",
+      redo: "Wiederholen",
+    },
     showChat: "Chat anzeigen",
   },
   statusline: {

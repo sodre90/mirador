@@ -2726,6 +2726,11 @@ export function startServer(services: HostServices) {
             console.warn(`${message.app}'s view applied an operation that failed: ${messageOf(error)}`);
             hub.send(socket, { type: "error", ...appFailure(error) });
           });
+      case "app.undo":
+      case "app.redo":
+        return void Promise.resolve()
+          .then(() => (message.type === "app.undo" ? apps.undoFromView(documentOfView(socket, message)) : apps.redoFromView(documentOfView(socket, message))))
+          .catch((error) => hub.send(socket, { type: "error", ...appFailure(error) }));
       case "app.use-in":
         return void apps.useIn(message.conversationId, message.documentId).catch((error) => {
           hub.send(socket, { type: "error", ...appFailure(error) });

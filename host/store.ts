@@ -173,6 +173,12 @@ const schema = `
   CREATE TABLE IF NOT EXISTS app_recent_files (
     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, folder_id TEXT NOT NULL, app TEXT NOT NULL, file TEXT NOT NULL, opened_at INTEGER NOT NULL,
     PRIMARY KEY (folder_id, app, file));
+  CREATE TABLE IF NOT EXISTS app_changes (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, folder_id TEXT NOT NULL, app TEXT NOT NULL, file TEXT NOT NULL,
+    seq INTEGER NOT NULL, change TEXT NOT NULL, PRIMARY KEY (folder_id, app, file, seq));
+  CREATE TABLE IF NOT EXISTS app_change_logs (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, folder_id TEXT NOT NULL, app TEXT NOT NULL, file TEXT NOT NULL,
+    known_hash TEXT NOT NULL, next_seq INTEGER NOT NULL, PRIMARY KEY (folder_id, app, file));
   CREATE TABLE IF NOT EXISTS plugin_settings (plugin TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin, id));
   CREATE TABLE IF NOT EXISTS canvas_plugin_storage (plugin TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin, key));
   CREATE TABLE IF NOT EXISTS rooms (
@@ -1014,6 +1020,14 @@ const QUOTA_SAMPLE_MIN_INTERVAL_MS = 60_000;
 const QUOTA_SAMPLES_KEPT_MS = 8 * 24 * 60 * 60_000;
 const QUOTA_PRUNE_EVERY_MS = 60 * 60_000;
 
+/** The document a change log is of: a file an app opened in a folder, which a workspace owns. */
+export interface AppChangeLogOf {
+  workspaceId: string;
+  folderId: string;
+  app: string;
+  file: string;
+}
+
 export class Store {
   private readonly db: Database;
   private readonly nextSeq = new Map<string, number>();
@@ -1439,6 +1453,8 @@ export class Store {
   forgetOpenApps(app: string) {
     this.db.query("DELETE FROM open_apps WHERE app = ?").run(app);
     this.db.query("DELETE FROM app_recent_files WHERE app = ?").run(app);
+    this.db.query("DELETE FROM app_changes WHERE app = ?").run(app);
+    this.db.query("DELETE FROM app_change_logs WHERE app = ?").run(app);
   }
 
   /** Forgets one conversation's open app, as when it can't be opened again: its folder or file is gone. */
@@ -1451,6 +1467,8 @@ export class Store {
     this.db.query("DELETE FROM open_apps WHERE folder_id = ?").run(folderId);
     this.db.query("DELETE FROM app_storage WHERE folder_id = ?").run(folderId);
     this.db.query("DELETE FROM app_recent_files WHERE folder_id = ?").run(folderId);
+    this.db.query("DELETE FROM app_changes WHERE folder_id = ?").run(folderId);
+    this.db.query("DELETE FROM app_change_logs WHERE folder_id = ?").run(folderId);
   }
 
   /** The values the user chose, by plugin and setting. */
@@ -1568,6 +1586,39 @@ export class Store {
     return this.db
       .query("SELECT file, opened_at AS openedAt FROM app_recent_files WHERE folder_id = ? AND app = ? ORDER BY opened_at DESC, rowid DESC")
       .all(folderId, app) as AppRecentFile[];
+  }
+
+  /**
+   * A document's change log as it was last saved: its changes, the oldest first, the hash of the file's content the log
+   * ends on, and the number its next change gets. A document never changed has none.
+   */
+  appChangeLog<Change>({ folderId, app, file }: AppChangeLogOf): { changes: Change[]; knownHash: string | null; nextSeq: number } {
+    const rows = this.db.query("SELECT change FROM app_changes WHERE folder_id = ? AND app = ? AND file = ? ORDER BY seq").all(folderId, app, file) as { change: string }[];
+    const log = this.db.query("SELECT known_hash AS knownHash, next_seq AS nextSeq FROM app_change_logs WHERE folder_id = ? AND app = ? AND file = ?").get(folderId, app, file) as
+      | { knownHash: string; nextSeq: number }
+      | null;
+    return { changes: rows.map(({ change }) => JSON.parse(change) as Change), knownHash: log?.knownHash ?? null, nextSeq: log?.nextSeq ?? 1 };
+  }
+
+  /** Writes a document's new and changed log entries, takes the dropped ones out, and notes where the log ends. */
+  saveAppChanges({ workspaceId, folderId, app, file }: AppChangeLogOf, saved: readonly { seq: number }[], droppedSeqs: readonly number[], knownHash: string, nextSeq: number) {
+    this.db.transaction(() => {
+      for (const seq of droppedSeqs) this.db.query("DELETE FROM app_changes WHERE folder_id = ? AND app = ? AND file = ? AND seq = ?").run(folderId, app, file, seq);
+      for (const change of saved) {
+        this.db
+          .query("INSERT OR REPLACE INTO app_changes (workspace_id, folder_id, app, file, seq, change) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(workspaceId, folderId, app, file, change.seq, JSON.stringify(change));
+      }
+      this.db
+        .query("INSERT OR REPLACE INTO app_change_logs (workspace_id, folder_id, app, file, known_hash, next_seq) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(workspaceId, folderId, app, file, knownHash, nextSeq);
+    })();
+  }
+
+  /** Forgets a document's change log, as when its file is started anew. */
+  forgetAppChanges({ folderId, app, file }: AppChangeLogOf) {
+    this.db.query("DELETE FROM app_changes WHERE folder_id = ? AND app = ? AND file = ?").run(folderId, app, file);
+    this.db.query("DELETE FROM app_change_logs WHERE folder_id = ? AND app = ? AND file = ?").run(folderId, app, file);
   }
 
   appStorage(folderId: string, app: string): AppStorageItems {

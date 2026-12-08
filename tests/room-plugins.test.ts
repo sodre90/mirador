@@ -444,6 +444,11 @@ describe("room app plugins (slice 2)", () => {
     expect(admittedFromPerson({ type: "app.apply", workspaceId: "r1", app: "counter", documentId: "doc-room", op: { op: "add", by: 1 } }, personFor("member"))).toBeDefined();
     expect(() => admittedFromPerson({ type: "app.apply", workspaceId: "r1", app: "counter", documentId: "doc-room", op: { op: "add", by: 1 } }, personFor("guest"))).toThrow();
     expect(() => admittedFromPerson({ type: "app.apply", workspaceId: "r1", app: "counter", documentId: "doc-private", op: { op: "add", by: 1 } }, personFor("approver"))).toThrow();
+    for (const type of ["app.undo", "app.redo"] as const) {
+      expect(admittedFromPerson({ type, workspaceId: "r1", app: "counter", documentId: "doc-room" }, personFor("member"))).toBeDefined();
+      expect(() => admittedFromPerson({ type, workspaceId: "r1", app: "counter", documentId: "doc-room" }, personFor("guest"))).toThrow();
+      expect(() => admittedFromPerson({ type, workspaceId: "r1", app: "counter", documentId: "doc-private" }, personFor("approver"))).toThrow();
+    }
 
     expect(admittedFromPerson({ type: "app.run", workspaceId: "r1", app: "counter", documentId: "doc-room", task: "count-up" }, personFor("approver"))).toBeDefined();
     expect(admittedFromPerson({ type: "app.stop-task", workspaceId: "r1", app: "counter", documentId: "doc-room" }, personFor("approver"))).toBeDefined();

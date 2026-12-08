@@ -7,7 +7,7 @@ import { AppProblem, loadPlugins } from "../host/apps/plugins.ts";
 import { appFileResponse } from "../host/server.ts";
 import { Store } from "../host/store.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
-import { APP_MEDIA_PATH, APP_PLUGIN_API, APP_RECENT_FILES, MAX_APP_SELECTION, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
+import { APP_MEDIA_PATH, APP_PLUGIN_API, APP_RECENT_FILES, MAX_APP_SELECTION, appHistoryEntries, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
 
 setDefaultTimeout(30_000);
 
@@ -158,7 +158,7 @@ describe("AppDocuments", () => {
     });
     expect(JSON.parse(fileText())).toEqual({ count: 0 });
     expect(openAppLists.at(-1)).toHaveLength(1);
-    expect(states.at(-1)).toEqual({ documentId: opened.documentId, workspaceId: "w1", app: "counter", file: "counter.json", filesChange: 1, gitChange: 0, document: { count: 0 }, lastChange: null, problem: null, task: null, recentFiles: [{ file: "counter.json", openedAt: expect.any(Number) }] });
+    expect(states.at(-1)).toEqual({ documentId: opened.documentId, workspaceId: "w1", app: "counter", file: "counter.json", filesChange: 1, gitChange: 0, document: { count: 0 }, lastChange: null, history: [], problem: null, task: null, recentFiles: [{ file: "counter.json", openedAt: expect.any(Number) }] });
     apps.stop();
   });
 
@@ -372,7 +372,7 @@ describe("AppDocuments", () => {
   test("describes the document in the plugin's words, with the latest changes", async () => {
     const { apps } = await setUp();
     await apps.open("c1", "counter", "counter.json");
-    expect(apps.describe("c1", undefined)).toBe(`Counter on counter.json\n\nThe count is 0.\n\nNo changes yet since Mirador started.\n\n${COUNTER_TASKS}`);
+    expect(apps.describe("c1", undefined)).toBe(`Counter on counter.json\n\nThe count is 0.\n\nNo changes yet.\n\n${COUNTER_TASKS}`);
     await apps.apply("c1", undefined, { op: "add", by: 3 }, { kind: "agent", conversationId: "c1", turnSeq: null });
     expect(apps.describe("c1", "counter")).toBe(`Counter on counter.json\n\nThe count is 3.\n\nLatest changes:\n1. agent: Added 3; the count is 3.\n\n${COUNTER_TASKS}`);
     apps.stop();
@@ -386,7 +386,7 @@ describe("AppDocuments", () => {
     expect(apps.describe("c1", undefined)).not.toContain("The user has selected");
 
     apps.selectFromView("c1", "counter", documentOf(apps), "  group living\nshape s12 ");
-    expect(apps.describe("c1", undefined)).toBe(`Counter on counter.json\n\nThe count is 0.\n\n${selected}\n\nNo changes yet since Mirador started.\n\n${COUNTER_TASKS}`);
+    expect(apps.describe("c1", undefined)).toBe(`Counter on counter.json\n\nThe count is 0.\n\n${selected}\n\nNo changes yet.\n\n${COUNTER_TASKS}`);
     expect(apps.describe("c2", undefined), "another conversation's view has a selection of its own").not.toContain("The user has selected");
     await apps.open("c1", "counter", "counter.json");
     expect(apps.describe("c1", undefined), "kept when the agent opens the file already open").toContain(selected);
@@ -405,6 +405,112 @@ describe("AppDocuments", () => {
     await apps.open("c1", "counter", "other.json");
     expect(apps.describe("c1", undefined)).not.toContain("The user has selected");
     apps.stop();
+  });
+
+  test("undo takes back the latest entry of the history, an agent's turn at once, and redo brings it back", async () => {
+    const { apps, fileText, states } = await setUp();
+    const agentIn = (turnSeq: number): AppAuthor => ({ kind: "agent", conversationId: "c1", turnSeq });
+    await apps.open("c1", "counter", "counter.json");
+    const document = documentOf(apps);
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, agentIn(3));
+    await apps.apply("c1", undefined, { op: "add", by: 2 }, agentIn(4));
+    await apps.apply("c1", undefined, { op: "add", by: 3 }, agentIn(4));
+    await apps.applyFromView(document, { op: "add", by: 10 });
+    const historyShown = () => stateOf(apps).history.map(({ seq, undone }) => (undone ? `${seq} undone` : `${seq}`));
+    expect(appHistoryEntries(stateOf(apps).history).map(({ changes }) => changes.map(({ seq }) => seq))).toEqual([[1], [2, 3], [4]]);
+
+    await apps.undoFromView(document);
+    expect(JSON.parse(fileText())).toEqual({ count: 6 });
+    expect(historyShown()).toEqual(["1", "2", "3", "4 undone"]);
+    expect(states.at(-1)!.lastChange).toMatchObject({ seq: 3 });
+    await apps.undoFromView(document);
+    expect(JSON.parse(fileText()), "both changes of the agent's turn 4 go, the later one first").toEqual({ count: 1 });
+    expect(historyShown()).toEqual(["1", "2 undone", "3 undone", "4 undone"]);
+    expect(apps.describe("c1", undefined)).toContain("2. agent: Added 2; the count is 3. (the user undid it)");
+
+    await apps.redoFromView(document);
+    expect(JSON.parse(fileText()), "redo brings back the entry taken back last").toEqual({ count: 6 });
+    expect(historyShown()).toEqual(["1", "2", "3", "4 undone"]);
+    await apps.redoFromView(document);
+    expect(JSON.parse(fileText())).toEqual({ count: 16 });
+    await expect(apps.redoFromView(document)).rejects.toThrow("There is nothing to redo.");
+
+    await apps.undoFromView(document);
+    await apps.undoFromView(document);
+    await apps.applyFromView(document, { op: "add", by: 100 });
+    expect(historyShown(), "a new change takes the place of what was taken back").toEqual(["1", "5"]);
+    await expect(apps.redoFromView(document)).rejects.toThrow("There is nothing to redo.");
+    await apps.undoFromView(document);
+    await apps.undoFromView(document);
+    expect(JSON.parse(fileText())).toEqual({ count: 0 });
+    await expect(apps.undoFromView(document)).rejects.toThrow("There is nothing to undo.");
+    apps.stop();
+  });
+
+  test("an operation of the agent's that fails after the user's undo says so, until the agent reads the document again", async () => {
+    const { apps } = await setUp();
+    const agent: AppAuthor = { kind: "agent", conversationId: "c1", turnSeq: 1 };
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, agent);
+    await expect(apps.apply("c1", undefined, { op: "move" }, agent)).rejects.toThrow(/^Unknown operation; use \{ op: "add", by: <number> \}\.$/);
+
+    await apps.undoFromView(documentOf(apps));
+    await expect(apps.apply("c1", undefined, { op: "move" }, agent)).rejects.toThrow(
+      'Unknown operation; use { op: "add", by: <number> }. The user has undone or redone changes since you last read the document: call app_state.',
+    );
+    apps.describe("c1", undefined);
+    await expect(apps.apply("c1", undefined, { op: "move" }, agent)).rejects.toThrow(/^Unknown operation; use \{ op: "add", by: <number> \}\.$/);
+    apps.stop();
+  });
+
+  test("an edit made outside Mirador can be undone and redone", async () => {
+    const { apps, fileText, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.applyFromView(documentOf(apps), { op: "add", by: 2 });
+    writeFileSync(join(workspacePath, "counter.json"), JSON.stringify({ count: 50 }));
+    await eventually(() => expect(states.at(-1)!.lastChange).toMatchObject({ seq: 2, author: { kind: "outside" } }));
+
+    await apps.undoFromView(documentOf(apps));
+    expect(JSON.parse(fileText())).toEqual({ count: 2 });
+    await apps.redoFromView(documentOf(apps));
+    expect(JSON.parse(fileText())).toEqual({ count: 50 });
+    await Bun.sleep(400);
+    expect(stateOf(apps).history.map(({ author }) => author.kind), "Mirador's own writes of the undo and the redo are no outside edits").toEqual(["you", "outside"]);
+    apps.stop();
+  });
+
+  test("the history outlasts a restart, with its undo, and notes an edit made while the document was closed, which can't be undone", async () => {
+    const first = await setUp();
+    await first.apps.open("c1", "counter", "counter.json");
+    await first.apps.applyFromView(documentOf(first.apps), { op: "add", by: 2 });
+    await first.apps.applyFromView(documentOf(first.apps), { op: "add", by: 3 });
+    await first.apps.undoFromView(documentOf(first.apps));
+    first.apps.stop();
+
+    const second = await setUp(first.store, first.workspacePath);
+    await second.apps.open("c1", "counter", "counter.json");
+    expect(stateOf(second.apps).history).toMatchObject([{ seq: 1, summary: "Added 2; the count is 2." }, { seq: 2, summary: "Added 3; the count is 5.", undone: true }]);
+    await second.apps.redoFromView(documentOf(second.apps));
+    expect(JSON.parse(second.fileText())).toEqual({ count: 5 });
+    await second.apps.undoFromView(documentOf(second.apps));
+    await second.apps.undoFromView(documentOf(second.apps));
+    expect(JSON.parse(second.fileText())).toEqual({ count: 0 });
+    await second.apps.redoFromView(documentOf(second.apps));
+    second.apps.stop();
+
+    writeFileSync(join(first.workspacePath, "counter.json"), JSON.stringify({ count: 70 }));
+    const third = await setUp(first.store, first.workspacePath);
+    await third.apps.open("c1", "counter", "counter.json");
+    expect(stateOf(third.apps).history, "the change taken back went with the edit").toMatchObject([{ seq: 1 }, { seq: 3, author: { kind: "outside" } }]);
+    await expect(third.apps.undoFromView(documentOf(third.apps))).rejects.toThrow("What counter.json held before it was edited outside Mirador isn't known, so that edit can't be undone.");
+    expect(JSON.parse(third.fileText())).toEqual({ count: 70 });
+    third.apps.stop();
+
+    rmSync(join(first.workspacePath, "counter.json"));
+    const fourth = await setUp(first.store, first.workspacePath);
+    await fourth.apps.open("c1", "counter", "counter.json");
+    expect(stateOf(fourth.apps).history, "a file started anew has no history").toEqual([]);
+    fourth.apps.stop();
   });
 
   test("opens no file through a link that leads out of the workspace, nor makes one there", async () => {

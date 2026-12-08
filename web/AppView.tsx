@@ -29,6 +29,7 @@ import {
   appViewPage,
   type CanvasFrameMessage,
 } from "../shared/canvas-document.ts";
+import { AppHistory } from "./AppHistory.tsx";
 import { useEnterWhileBusy } from "./busy-sending.ts";
 import { CanvasFrame } from "./Canvas.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
@@ -299,6 +300,12 @@ export function AppView({
         </p>
       )}
       {page && <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="app" frameRef={frame} onMessage={received} />}
+      <AppHistory
+        changes={documentState?.history ?? []}
+        canAct={canAct}
+        onUndo={() => connection.send({ type: "app.undo", workspaceId, app, documentId })}
+        onRedo={() => connection.send({ type: "app.redo", workspaceId, app, documentId })}
+      />
       {agentChange && (
         <div className="app-agent-change" role="status">
           {t.shell.appView.agentChanged(agentChange.summary)}

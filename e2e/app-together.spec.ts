@@ -148,3 +148,44 @@ test("the view highlights what the agent's latest change touched, and the app's 
   await expect(view(page).locator("#count")).toHaveText("8");
   await expect(agentChange, "a change made before the page loaded is not news").toHaveCount(0);
 });
+
+test("the app's history lists who changed what, an agent's turn as one line, and undoes and redoes the latest", async ({ page }) => {
+  const conversation = await startConversation(page);
+  const history = page.locator(".app-view:visible .app-history");
+  const lines = history.locator("> ol > li");
+  await callCanvasTool(host, conversation, "app_open", { app: "counter", file: "undone.json" });
+  await untilFramePainted(page, viewFrame(page));
+  await expect(history, "a document nobody changed has no history").toHaveCount(0);
+
+  await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 4 } });
+  await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 2 } });
+  await view(page).getByRole("button", { name: "Add one" }).click();
+  await expect(view(page).locator("#count")).toHaveText("7");
+
+  await history.getByText("History").click();
+  await expect(lines).toHaveText(["YouAdded 1; the count is 7.Undo", /^Agent2 changes/]);
+  const changesOfTheTurn = lines.nth(1).locator("ol > li");
+  await expect(changesOfTheTurn.first()).toBeHidden();
+  await lines.nth(1).getByText("2 changes").click();
+  await expect(changesOfTheTurn.first()).toBeVisible();
+  await expect(changesOfTheTurn).toHaveText(["Added 4; the count is 4.", "Added 2; the count is 6."]);
+
+  await history.getByRole("button", { name: "Undo" }).click();
+  await expect(view(page).locator("#count")).toHaveText("6");
+  await expect(lines.first()).toHaveText("YouAdded 1; the count is 7.UndoneRedo");
+  await history.getByRole("button", { name: "Undo" }).click();
+  await expect(view(page).locator("#count"), "the agent's turn goes at once").toHaveText("0");
+  await expect(history.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  expect(await callCanvasTool(host, conversation, "app_state", {})).toContain("1. agent: Added 4; the count is 4. (the user undid it)");
+
+  await history.getByRole("button", { name: "Redo" }).click();
+  await expect(view(page).locator("#count")).toHaveText("6");
+  await history.getByRole("button", { name: "Redo" }).click();
+  await expect(view(page).locator("#count")).toHaveText("7");
+  await expect(history.getByRole("button", { name: "Redo" })).toHaveCount(0);
+
+  await page.reload();
+  await showApp(page);
+  await page.locator(".app-view:visible .app-history").getByText("History").click();
+  await expect(lines).toHaveCount(2);
+});

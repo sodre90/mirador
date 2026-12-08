@@ -10063,6 +10063,58 @@ button.icon.mark-batch-toggle svg {
   font-size: calc(12.5px * var(--font-scale));
 }
 
+.app-history {
+  border-top: 1px solid var(--border);
+  font-size: calc(12.5px * var(--font-scale));
+}
+
+.app-history > summary {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.app-history > ol {
+  max-height: 30vh;
+  margin: 0;
+  padding: 0 12px 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.app-history > ol > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.app-history > ol > li.undone :is(.app-history-summary, .app-history-turn) {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.app-history-author,
+.app-history-undone {
+  color: var(--muted);
+}
+
+.app-history-turn {
+  flex: 1;
+}
+
+.app-history-summary {
+  flex: 1;
+}
+
+.app-history-turn > ol {
+  margin: 2px 0 0;
+  padding-left: 20px;
+}
+
+.app-history button.link {
+  padding: 0;
+}
+
 .app-sent button.link,
 .page-mark-sent button.link {
   padding: 0;

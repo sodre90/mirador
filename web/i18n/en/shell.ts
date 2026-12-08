@@ -494,6 +494,16 @@ export const shell = {
     cannotRead: (file: string, problem: string) => `${file} can't be read: ${problem}. This is how it was before.`,
     sent: "Sent to the agent. The answer comes in the chat.",
     agentChanged: (summary: string) => `Agent: ${summary}`,
+    history: {
+      title: "History",
+      agent: "Agent",
+      you: "You",
+      outside: "Edited outside Mirador",
+      changes: (count: number) => `${count} changes`,
+      undone: "Undone",
+      undo: "Undo",
+      redo: "Redo",
+    },
     showChat: "Show the chat",
   },
   statusline: {

@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  APP_HISTORY_SHOWN,
+  appHistoryEntries,
   appSelectionFrom,
+  redoableEntry,
+  undoableEntry,
   type AppAuthor,
   type AppChange,
   type AppDocumentState,
@@ -23,7 +27,7 @@ import { PLUGIN_GUIDE_TOOL } from "../canvas/tool-names.ts";
 import { toPosix } from "../paths.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import { belongsToSandbox, sandboxOfConversation } from "../sandbox/sandboxes.ts";
-import type { Store } from "../store.ts";
+import type { AppChangeLogOf, Store } from "../store.ts";
 import { isProjectFile, isScannedPath, projectFiles } from "../working-tree.ts";
 import { workingCopyOf } from "../worktrees.ts";
 import { AppMediaGrants } from "./media.ts";
@@ -33,6 +37,7 @@ import { watchWorkspaceGit, workspaceChangedSince, workspaceFileAt, workspaceGit
 /** Editors save in several writes; an edit made outside Mirador is read once the file has been quiet this long. */
 const OUTSIDE_EDIT_SETTLE_MS = 150;
 const CHANGES_DESCRIBED = 10;
+const OUTSIDE_EDIT_SUMMARY = "Edited outside Mirador";
 const MAX_APP_FILE_BYTES = 10 * 1024 * 1024;
 /** A task reports its progress as often as it likes; the views hear of it this often at most. */
 const TASK_PROGRESS_INTERVAL_MS = 250;
@@ -64,11 +69,17 @@ export interface AppPublisher {
   stateChanged(state: AppDocumentState): void;
 }
 
-/** Kept with its operation and inverse, so undo can come without reshaping the log. */
+/**
+ * A change with what redoes it and what undoes it: the plugin's operation and its inverse, or for an edit made outside
+ * Mirador the file's text after it and before it, the latter null when Mirador didn't know it.
+ */
 interface LoggedChange extends AppChange {
   operation: unknown;
   inverse: unknown;
 }
+
+/** How many of a document's latest changes its log keeps. */
+const APP_CHANGES_KEPT = 200;
 
 /** A task under way, and how to stop it. */
 interface RunningTask {
@@ -98,8 +109,11 @@ interface AppDocument {
   key: string;
   document: unknown;
   problem: string | null;
-  /** Lives as long as this run of the host; the file is what lasts. */
+  /** The latest changes, the oldest first, which the store keeps too. */
   changes: LoggedChange[];
+  nextSeq: number;
+  /** Counts the user's undos and redos, which change the document under an agent that read it before. */
+  historyMoves: number;
   /** Of the content Mirador knows the file holds: its own last write, or the outside edit it last read. */
   knownHash: string | null;
   /** Operations and outside edits take turns on the document, one at a time. */
@@ -120,6 +134,8 @@ interface OpenedIn {
   openedInView: boolean;
   /** What the conversation's user has selected in the app's view, as the view said it; null for nothing. */
   selection: string | null;
+  /** The document's historyMoves when the conversation's agent last read it. */
+  historyMovesRead: number;
 }
 
 /** The document a conversation took up from another conversation of its workspace, in words for its agent's tools to say. */
@@ -131,7 +147,14 @@ const documentIdOf = (key: string) => hashOf(key).slice(0, 16);
 
 const pointerKeyOf = (conversationId: string, app: string) => `${conversationId}/${app}`;
 
+const changeLogOf = (opened: AppDocument): AppChangeLogOf => ({ workspaceId: opened.ownerId, folderId: opened.workspaceId, app: opened.plugin.manifest.name, file: opened.file });
+
 const publicChange = ({ operation: _, inverse: __, ...change }: LoggedChange): AppChange => change;
+
+function latestKept(changes: LoggedChange[]): AppChange | null {
+  const latest = changes.findLast(({ undone }) => !undone);
+  return latest ? publicChange(latest) : null;
+}
 
 const documentStateOf = (opened: AppDocument, filesChange: number, gitChange: number, recentFiles: AppRecentFile[]): AppDocumentState => ({
   documentId: opened.id,
@@ -141,7 +164,8 @@ const documentStateOf = (opened: AppDocument, filesChange: number, gitChange: nu
   filesChange,
   gitChange,
   document: opened.document,
-  lastChange: opened.changes.length > 0 ? publicChange(opened.changes.at(-1)!) : null,
+  lastChange: latestKept(opened.changes),
+  history: opened.changes.slice(-APP_HISTORY_SHOWN).map(publicChange),
   problem: opened.problem,
   task: opened.task,
   recentFiles,
@@ -577,7 +601,46 @@ export class AppDocuments {
   async apply(conversationId: string, appName: string | undefined, operation: unknown, author: AppAuthor): Promise<AppChange & { file: string; takenUp: TakenUp }> {
     const { opened, takenUp } = this.openFor(conversationId, appName);
     if (author.kind === "agent") this.noteOpenedIn(author.conversationId, opened, { kind: "quiet" });
-    return { ...(await this.applyTo(opened, operation, author)), file: opened.file, takenUp };
+    try {
+      return { ...(await this.applyTo(opened, operation, author)), file: opened.file, takenUp };
+    } catch (error) {
+      const pointer = this.openedIn.get(pointerKeyOf(conversationId, opened.plugin.manifest.name));
+      const movedSinceRead = pointer !== undefined && pointer.documentId === opened.id && opened.historyMoves > pointer.historyMovesRead;
+      if (!(error instanceof AppProblem) || !movedSinceRead) throw error;
+      throw new AppProblem(`${error.message} The user has undone or redone changes since you last read the document: call app_state.`);
+    }
+  }
+
+  /** The user takes back the latest entry of the document's history: one change, or all an agent made in one turn. */
+  undoFromView(documentId: string): Promise<void> {
+    const opened = this.documentOf(documentId);
+    return this.movedInHistory(opened, () => {
+      const entry = undoableEntry(appHistoryEntries(opened.changes));
+      if (!entry) throw new AppProblem("There is nothing to undo.");
+      const document = [...entry.changes].reverse().reduce((document, change) => this.withChangeUndone(opened, document, change), opened.document);
+      return { document, applied: () => entry.changes.forEach((change) => (change.undone = true)), changed: entry.changes };
+    });
+  }
+
+  /** The user brings back the entry taken back last, as whoever made its changes. */
+  redoFromView(documentId: string): Promise<void> {
+    const opened = this.documentOf(documentId);
+    return this.movedInHistory(opened, () => {
+      const entry = redoableEntry(appHistoryEntries(opened.changes));
+      if (!entry) throw new AppProblem("There is nothing to redo.");
+      let document = opened.document;
+      const inverses = entry.changes.map((change) => {
+        const redone = this.withChangeRedone(opened, document, change);
+        document = redone.document;
+        return redone.inverse;
+      });
+      const applied = () =>
+        entry.changes.forEach((change, index) => {
+          delete change.undone;
+          change.inverse = inverses[index];
+        });
+      return { document, applied, changed: entry.changes };
+    });
   }
 
   /** An operation the user made in an open document's view. */
@@ -592,8 +655,9 @@ export class AppDocuments {
    */
   describe(conversationId: string, appName: string | undefined, { namesGuide = false }: { namesGuide?: boolean } = {}): string {
     const { opened, takenUp } = this.openFor(conversationId, appName);
-    const selection = this.openedIn.get(pointerKeyOf(conversationId, opened.plugin.manifest.name))?.selection ?? null;
-    return takenUpWords(takenUp) + this.described(opened, namesGuide, selection);
+    const pointer = this.openedIn.get(pointerKeyOf(conversationId, opened.plugin.manifest.name));
+    if (pointer?.documentId === opened.id) pointer.historyMovesRead = opened.historyMoves;
+    return takenUpWords(takenUp) + this.described(opened, namesGuide, pointer?.selection ?? null);
   }
 
   /**
@@ -950,6 +1014,9 @@ export class AppDocuments {
     const text = existsSync(filed.path) ? readFileSync(filed.path, "utf8") : null;
     if (text === null && isLinkToNothing(filed.path)) throw new AppProblem(`${target.file} can't be made: it is a link to a file that doesn't exist.`);
     const document = text === null ? this.created(plugin, target.file, openedFile) : this.guarded(() => plugin.host.parse(text));
+    const logOf: AppChangeLogOf = { workspaceId: ownerId, folderId: workspace.id, app: plugin.manifest.name, file: target.file };
+    if (text === null) this.store.forgetAppChanges(logOf);
+    const log = this.store.appChangeLog<LoggedChange>(logOf);
     const opened: AppDocument = {
       id: documentIdOf(filed.key),
       plugin,
@@ -961,7 +1028,9 @@ export class AppDocuments {
       key: filed.key,
       document,
       problem: null,
-      changes: [],
+      changes: log.changes,
+      nextSeq: log.nextSeq,
+      historyMoves: 0,
       knownHash: text === null ? null : hashOf(text),
       queue: Promise.resolve(),
       watcher: null,
@@ -972,6 +1041,8 @@ export class AppDocuments {
     if (text === null && !(await this.madeFirst(opened, this.guarded(() => plugin.host.serialize(document))))) {
       return this.madeElsewhere(plugin, workspace, ownerId, target, filed, openedFile);
     }
+    const editedWhileClosed = text !== null && log.changes.length > 0 && log.knownHash !== opened.knownHash;
+    if (editedWhileClosed) this.logged(opened, { kind: "outside" }, OUTSIDE_EDIT_SUMMARY, [], text, null);
     this.documents.set(opened.id, opened);
     this.watch(opened);
     this.filesMayHaveChanged(opened.workspaceId);
@@ -1026,6 +1097,7 @@ export class AppDocuments {
       shownAt: opening.kind === "opened" ? Date.now() : null,
       openedInView: opening.kind === "in-view",
       selection: before?.documentId === opened.id ? before.selection : null,
+      historyMovesRead: before?.documentId === opened.id ? before.historyMovesRead : opened.historyMoves,
     };
     if (!this.broughtAgentRoom(conversationId)) this.store.saveOpenApp(conversationId, opened.ownerId, opened.workspaceId, pointer.app, opened.file);
     this.openedIn.set(key, pointer);
@@ -1107,18 +1179,47 @@ export class AppDocuments {
     });
   }
 
+  /** Works out the document an undo or a redo leaves, writes it, and only then marks the log: a step that fails changes nothing. */
+  private movedInHistory(opened: AppDocument, move: () => { document: unknown; applied: () => void; changed: LoggedChange[] }): Promise<void> {
+    return this.queued(opened, async () => {
+      if (!this.isStillOpen(opened)) throw new AppProblem(`${opened.plugin.manifest.title} closed on ${opened.file}.`);
+      if (opened.problem) throw new AppProblem(`${opened.file} can't be read: ${opened.problem}. Fix the file, or open it again with app_open.`);
+      const { document, applied, changed } = move();
+      await this.write(opened, this.guarded(() => opened.plugin.host.serialize(document)));
+      opened.document = document;
+      applied();
+      opened.historyMoves += 1;
+      this.store.saveAppChanges(changeLogOf(opened), changed, [], opened.knownHash!, opened.nextSeq);
+      this.publishWhileOpen(opened);
+    });
+  }
+
+  private withChangeUndone(opened: AppDocument, document: unknown, change: LoggedChange): unknown {
+    const { host } = opened.plugin;
+    if (change.author.kind !== "outside") return this.guarded(() => host.apply(document, change.inverse, { kind: "you" })).document;
+    const before = change.inverse;
+    if (typeof before !== "string") throw new AppProblem(`What ${opened.file} held before it was edited outside Mirador isn't known, so that edit can't be undone.`);
+    return this.guarded(() => host.parse(before));
+  }
+
+  private withChangeRedone(opened: AppDocument, document: unknown, change: LoggedChange): { document: unknown; inverse: unknown } {
+    const { host } = opened.plugin;
+    if (change.author.kind === "outside") return { document: this.guarded(() => host.parse(change.operation as string)), inverse: change.inverse };
+    return this.guarded(() => host.apply(document, change.operation, change.author));
+  }
+
   private described(opened: AppDocument, namesGuide: boolean, selection: string | null): string {
     const { name, title, guide } = opened.plugin.manifest;
     const guideLine = namesGuide && guide !== undefined ? `\n${title}'s guide says how to work in it and which operations it takes: read ${PLUGIN_GUIDE_TOOL}({ plugin: "${name}" }) once before you change the document.` : "";
     const heading = `${documentWords(opened)}${guideLine}`;
     if (opened.problem) return `${heading}\n\nThe file can't be read: ${opened.problem}`;
     const description = this.guarded(() => opened.plugin.host.describe(opened.document));
-    const recent = opened.changes.slice(-CHANGES_DESCRIBED).map(({ seq, author, summary }) => `${seq}. ${authorWords(author)}: ${summary}`);
+    const recent = opened.changes.slice(-CHANGES_DESCRIBED).map(({ seq, author, summary, undone }) => `${seq}. ${authorWords(author)}: ${summary}${undone ? " (the user undid it)" : ""}`);
     return [
       heading,
       description,
       ...(selection === null ? [] : [`The user has selected in the app:\n${quoted(selection)}`]),
-      recent.length > 0 ? `Latest changes:\n${recent.join("\n")}` : "No changes yet since Mirador started.",
+      recent.length > 0 ? `Latest changes:\n${recent.join("\n")}` : "No changes yet.",
       ...this.tasksDescribed(opened),
     ].join("\n\n");
   }
@@ -1310,9 +1411,13 @@ export class AppDocuments {
     return result;
   }
 
+  /** Adds a change to the document's log, where it takes the place of the changes the user took back, which can't be redone after it. */
   private logged(opened: AppDocument, author: AppAuthor, summary: string, touched: string[], operation: unknown, inverse: unknown) {
-    const change: LoggedChange = { seq: opened.changes.length + 1, author, summary, touched, at: Date.now(), operation, inverse };
-    opened.changes.push(change);
+    const change: LoggedChange = { seq: opened.nextSeq++, author, summary, touched, at: Date.now(), operation, inverse };
+    const kept = [...opened.changes.filter(({ undone }) => !undone), change].slice(-APP_CHANGES_KEPT);
+    const dropped = opened.changes.filter((before) => !kept.includes(before));
+    opened.changes = kept;
+    this.store.saveAppChanges(changeLogOf(opened), [change], dropped.map(({ seq }) => seq), opened.knownHash!, opened.nextSeq);
     return change;
   }
 
@@ -1388,6 +1493,16 @@ export class AppDocuments {
     }
   }
 
+  /** The document as Mirador would write it, for undoing the outside edit that replaces it; null for one that couldn't be read. */
+  private textKnownOf(opened: AppDocument): string | null {
+    if (opened.problem) return null;
+    try {
+      return opened.plugin.host.serialize(opened.document);
+    } catch {
+      return null;
+    }
+  }
+
   private readOutsideEdit(opened: AppDocument) {
     return this.queued(opened, async () => {
       if (!this.isStillOpen(opened) || !existsSync(opened.path)) return;
@@ -1396,9 +1511,10 @@ export class AppDocuments {
       if (hash === opened.knownHash) return;
       opened.knownHash = hash;
       try {
+        const before = this.textKnownOf(opened);
         opened.document = opened.plugin.host.parse(text);
         opened.problem = null;
-        this.logged(opened, { kind: "outside" }, "Edited outside Mirador", [], null, null);
+        this.logged(opened, { kind: "outside" }, OUTSIDE_EDIT_SUMMARY, [], text, before);
       } catch (error) {
         opened.problem = messageOf(error);
       }

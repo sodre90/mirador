@@ -447,6 +447,16 @@ export const shell: Messages["shell"] = {
     cannotRead: (file, problem) => `无法读取 ${file}：${problem}。内容仍和之前一样。`,
     sent: "已发送给 Agent。回答会出现在聊天里。",
     agentChanged: (summary) => `Agent：${summary}`,
+    history: {
+      title: "历史记录",
+      agent: "Agent",
+      you: "你",
+      outside: "在 Mirador 之外编辑",
+      changes: (count) => `${count} 处更改`,
+      undone: "已撤销",
+      undo: "撤销",
+      redo: "重做",
+    },
     showChat: "显示聊天",
   },
   statusline: {

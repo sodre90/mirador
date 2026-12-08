@@ -460,6 +460,16 @@ export const shell: Messages["shell"] = {
     cannotRead: (file, problem) => `Nem olvasható: ${file} (${problem}). Ez a korábbi állapota.`,
     sent: "Elküldve az ágensnek. A válasz a chatben érkezik.",
     agentChanged: (summary) => `Ágens: ${summary}`,
+    history: {
+      title: "Előzmények",
+      agent: "Ágens",
+      you: "Te",
+      outside: "A Miradoron kívül szerkesztve",
+      changes: (count) => `${count} módosítás`,
+      undone: "Visszavonva",
+      undo: "Visszavonás",
+      redo: "Újra",
+    },
     showChat: "A chat megjelenítése",
   },
   statusline: {

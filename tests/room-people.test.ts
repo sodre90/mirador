@@ -183,6 +183,8 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "app.open-file": true,
   "app.stop-task": true,
   "app.select": true,
+  "app.undo": true,
+  "app.redo": true,
   "canvas.item-action": true,
   "canvas.run-command": true,
   "plugin-window.subscribe": true,

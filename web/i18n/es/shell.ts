@@ -499,6 +499,16 @@ export const shell: Messages["shell"] = {
     cannotRead: (file, problem) => `No se puede leer ${file}: ${problem}. Está como estaba antes.`,
     sent: "Enviado al agente. La respuesta llega en el chat.",
     agentChanged: (summary) => `Agente: ${summary}`,
+    history: {
+      title: "Historial",
+      agent: "Agente",
+      you: "Tú",
+      outside: "Editado fuera de Mirador",
+      changes: (count) => `${count} cambios`,
+      undone: "Deshecho",
+      undo: "Deshacer",
+      redo: "Rehacer",
+    },
     showChat: "Mostrar el chat",
   },
   statusline: {
