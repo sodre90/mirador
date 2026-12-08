@@ -41,7 +41,10 @@ export const labels: Messages["labels"] = {
   settingsPage: {
     appearance: "Apariencia",
     conversations: "Conversaciones",
-    agents: "Agentes",
+    transcript: "Transcripción",
+    templates: "Plantillas",
+    files: "Archivos y enlaces",
+    host: "Host",
     voice: "Voz",
     terminal: "Terminal",
     canvas: "Lienzo",

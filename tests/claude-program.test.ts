@@ -142,15 +142,15 @@ test("Claude Code's agent is told which program to run, a profile may name its o
   expect(launchEnvironment("claude", profile, program).CLAUDE_CODE_EXECUTABLE).toBe("/opt/work/claude");
 
   const missing = join(scratch(), "missing");
-  expect(() => launchEnvironment("claude", null, missing)).toThrow(`The Claude Code program set in Settings › Agents, ${missing}, does not exist or cannot run.`);
+  expect(() => launchEnvironment("claude", null, missing)).toThrow(`The Claude Code program set in Settings › Host, ${missing}, does not exist or cannot run.`);
 });
 
 test("without Claude Code, the host names the folders it looked in and the install command for its own platform", () => {
   expect(englishProblem(claudeProgramMissing("", "darwin"))).toBe(
-    "Claude Code is not installed: no claude on PATH or in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin. Install it with `curl -fsSL https://claude.ai/install.sh | bash`, or set its path in Settings › Agents.",
+    "Claude Code is not installed: no claude on PATH or in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin. Install it with `curl -fsSL https://claude.ai/install.sh | bash`, or set its path in Settings › Host.",
   );
   expect(englishProblem(claudeProgramMissing("", "win32"))).toBe(
-    "Claude Code is not installed: no claude on PATH or in %USERPROFILE%\\.local\\bin. Install it with `irm https://claude.ai/install.ps1 | iex`, or set its path in Settings › Agents.",
+    "Claude Code is not installed: no claude on PATH or in %USERPROFILE%\\.local\\bin. Install it with `irm https://claude.ai/install.ps1 | iex`, or set its path in Settings › Host.",
   );
   expect(claudeProgramReport("", null, null)).toMatchObject({ installCommand: process.platform === "win32" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash" });
 });

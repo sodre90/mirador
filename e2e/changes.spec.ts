@@ -168,7 +168,7 @@ test("Open in uses the editor Settings choose: one Mirador knows, or a command l
   await page.goto(`${host.origin}/#/c/${conversationId}`);
 
   const chooseEditor = async (label: string, command?: string) => {
-    const settings = await openSettings(page, "Conversations");
+    const settings = await openSettings(page, "Files and links");
     await settings.getByLabel("Files open in").selectOption({ label });
     if (command !== undefined) {
       await settings.getByLabel("Command", { exact: true }).fill(command);
@@ -189,7 +189,7 @@ test("Open in uses the editor Settings choose: one Mirador knows, or a command l
     await chooseEditor("A command you give", "my-editor --line={line} {file}");
     await diff.getByRole("button", { name: "Open in my-editor" }).click();
     await expect.poll(openedSoFar).toEqual([`code --goto ${appFile}:15`, `my-editor --line=15 ${appFile}`]);
-    const settings = await openSettings(page, "Conversations");
+    const settings = await openSettings(page, "Files and links");
     await expect(settings.getByLabel("Command", { exact: true }), "the host kept it").toHaveValue("my-editor --line={line} {file}");
     await settings.getByRole("button", { name: "Close" }).click();
   });

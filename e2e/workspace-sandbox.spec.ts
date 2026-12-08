@@ -182,9 +182,9 @@ const setupRecipes = (): string[] => readFileSync(join(containerState(), "setup-
 
 const ONE_STARTS_AFRESH_ON_THE_DEFAULT = "1 conversation in a sandbox on the default base image starts afresh as it goes on: its agent won't remember what was said before.";
 
-/** Names the base image of every sandbox that names none of its own in Settings › Agents, confirming that it starts the conversation running on it afresh. */
+/** Names the base image of every sandbox that names none of its own in Settings › Host, confirming that it starts the conversation running on it afresh. */
 async function useDefaultBaseImage(page: Page, name: string) {
-  const settings = await openSettings(page, "Agents");
+  const settings = await openSettings(page, "Host");
   await settings.getByRole("textbox", { name: "Default base image" }).fill(name);
   await settings.getByRole("button", { name: "Use" }).click();
   const warning = settings.locator(".room-starts-afresh");
@@ -807,7 +807,7 @@ test("a base image named in Settings runs every sandbox that names none of its o
   };
 
   await test.step("Settings name Mirador's own until another is used, saying which sandboxes run on it", async () => {
-    const settings = await openSettings(page, "Agents");
+    const settings = await openSettings(page, "Host");
     const field = settings.getByRole("textbox", { name: "Default base image" });
     await expect(field).toHaveValue("");
     await expect(field).toHaveAttribute("placeholder", "Mirador's own: Debian with git");
@@ -821,7 +821,7 @@ test("a base image named in Settings runs every sandbox that names none of its o
   });
 
   await test.step("a new default that starts a conversation afresh asks first, and Cancel leaves the default as it was", async () => {
-    const settings = await openSettings(page, "Agents");
+    const settings = await openSettings(page, "Host");
     const field = settings.getByRole("textbox", { name: "Default base image" });
     await field.fill("team/dev:1");
     await settings.getByRole("button", { name: "Use" }).click();

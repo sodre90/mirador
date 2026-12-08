@@ -12,7 +12,12 @@ export const settings: Messages["settings"] = {
     results: "Gefundene Einstellungen",
     nothingFound: "Keine Einstellung passt dazu.",
   },
-  rememberedInBrowser: "Wird in diesem Browser gespeichert.",
+  scope: {
+    browser: "Dieser Browser",
+    host: "Host",
+    browserHint: "Wird in diesem Browser gespeichert.",
+    hostHint: "Vom Host für jeden Browser und jedes Gerät gespeichert.",
+  },
   fontRefused: "Ein Schriftname darf Buchstaben, Ziffern, Leerzeichen, Anführungszeichen, Kommas, Punkte und Bindestriche enthalten.",
   resetFont: "Schrift zurücksetzen",
   program: "Programm",
@@ -60,7 +65,7 @@ export const settings: Messages["settings"] = {
     box: "Feld",
     formattingButtons: "Formatierungsbuttons",
     whileAgentWorks: "Senden, während der Agent arbeitet",
-    whileAgentWorksHint: "⌥Enter (Alt+Enter) macht das andere; jede Nachricht in der Warteschlange zeigt, auf welchem Weg sie rausgeht. Wird in diesem Browser gespeichert.",
+    whileAgentWorksHint: "⌥Enter (Alt+Enter) macht das andere; jede Nachricht in der Warteschlange zeigt, auf welchem Weg sie rausgeht.",
     enter: "Enter",
     spellCheck: "Rechtschreibung prüfen",
     spellingLanguages: "Sprachen für die Rechtschreibung",
@@ -84,6 +89,7 @@ export const settings: Messages["settings"] = {
     scrollback: "Scrollback",
     scrollbackLines: (lines) => `${lines} Zeilen`,
     copyOnSelect: "Beim Auswählen kopieren",
+    advanced: "Erweitert",
     resetToDefaults: "Auf Standardwerte zurücksetzen",
   },
   about: {
@@ -166,18 +172,18 @@ export const settings: Messages["settings"] = {
   },
   canvas: {
     title: "Canvas",
-    hint: "Vom Host für jeden Browser gespeichert. Eine Unterhaltung übernimmt eine Änderung, wenn ihre Sitzung das nächste Mal startet: eine neue sofort, eine offene nach einem Neustart des Hosts. Gilt für Claude Code, pi, Codex, Copilot und Antigravity; opencode folgt den eigenen Anweisungen des Canvas.",
+    hint: "Eine Unterhaltung übernimmt eine Änderung, wenn ihre Sitzung das nächste Mal startet: eine neue sofort, eine offene nach einem Neustart des Hosts. Gilt für Claude Code, pi, Codex, Copilot und Antigravity; opencode folgt den eigenen Anweisungen des Canvas.",
     use: "Claude Code, pi, Codex, Copilot und Antigravity verwenden den Canvas",
     keepDeleted: "Canvas einer gelöschten Unterhaltung aufbewahren",
   },
   savedPages: {
     title: "Kopierte und gespeicherte Seiten",
-    hint: "Für eine Seite, die du aus dem Canvas kopierst, herunterlädst oder im Projekt speicherst. Wird in diesem Browser gespeichert.",
+    hint: "Für eine Seite, die du aus dem Canvas kopierst, herunterlädst oder im Projekt speicherst.",
     libraries: "Bibliotheken",
   },
   editApprovals: {
     title: "Genehmigung von Bearbeitungen",
-    hint: "Wenn der Agent darum bittet, eine Datei zu bearbeiten oder zu schreiben. Ist der Canvas-Bereich ausgeblendet, zeigt der Chat den Diff in jedem Fall. Wird in diesem Browser gespeichert.",
+    hint: "Wenn der Agent darum bittet, eine Datei zu bearbeiten oder zu schreiben. Ist der Canvas-Bereich ausgeblendet, zeigt der Chat den Diff in jedem Fall.",
     inCanvas: "Bearbeitungen, die auf Genehmigung warten, im Canvas zeigen",
   },
   notifications: {
@@ -192,14 +198,14 @@ export const settings: Messages["settings"] = {
   },
   externalImages: {
     title: "Bilder von anderen Websites",
-    hint: "Die Antwort eines Agenten kann ein Bild von jeder Website zeigen. Beim Laden erfährt diese Website die Adresse des Bildes, die ein Agent, der von Gelesenem in die Irre geführt wurde, mit dem Gelesenen füllen kann. Wird in diesem Browser gespeichert.",
+    hint: "Die Antwort eines Agenten kann ein Bild von jeder Website zeigen. Beim Laden erfährt diese Website die Adresse des Bildes, die ein Agent, der von Gelesenem in die Irre geführt wurde, mit dem Gelesenen füllen kann.",
     asLinks: "Bilder von anderen Websites als Links zeigen",
     loadAfterReload: "Sie werden nach einem Neuladen geladen.",
     reload: "Neu laden",
   },
   fileLinks: {
     title: "Dateilinks",
-    hint: "Ein Dateipfad in der Antwort eines Agenten oder auf einer Tool-Karte öffnet sich auf dem Computer des Hosts. Ein Skript öffnet sich als Text, da das Programm für seinen Typ es ausführen könnte. Vom Host für jeden Browser gespeichert.",
+    hint: "Ein Dateipfad in der Antwort eines Agenten oder auf einer Tool-Karte öffnet sich auf dem Computer des Hosts. Ein Skript öffnet sich als Text, da das Programm für seinen Typ es ausführen könnte.",
     scriptsOpenIn: "Skripte öffnen in",
     textEditor: "Dem Texteditor des Systems",
     programYouName: "Einem Programm deiner Wahl",
@@ -207,7 +213,7 @@ export const settings: Messages["settings"] = {
   },
   editor: {
     title: "Editor",
-    hint: "Wo „Öffnen in …“ eine Datei an ihrer Zeile öffnet: in Änderungen, Reviews und Rundgängen. Vom Host für jeden Browser gespeichert.",
+    hint: "Wo „Öffnen in …“ eine Datei an ihrer Zeile öffnet: in Änderungen, Reviews und Rundgängen.",
     opensIn: "Dateien öffnen in",
     firstFound: (editor) => `Dem ersten gefundenen (${editor})`,
     firstFoundNone: "Dem ersten gefundenen (noch keiner)",

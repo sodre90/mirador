@@ -296,7 +296,7 @@ test("a link to a script opens it as text in the system's text editor, which wou
 // The host keeps the program for the specs after this one.
 test("Settings can name the program scripts open in, which every window shows and a script link then opens in", async ({ page }) => {
   await signIn(page, host);
-  const settings = await openSettings(page, "Conversations");
+  const settings = await openSettings(page, "Files and links");
   const opener = settings.getByLabel("Scripts open in");
   await expect(opener).toHaveValue("text-editor");
   await opener.selectOption({ label: "A program you name" });
@@ -305,7 +305,7 @@ test("Settings can name the program scripts open in, which every window shows an
 
   const otherWindow = await page.context().newPage();
   await otherWindow.goto(page.url());
-  const otherSettings = await openSettings(otherWindow, "Conversations");
+  const otherSettings = await openSettings(otherWindow, "Files and links");
   await expect(otherSettings.getByLabel("Scripts open in")).toHaveValue("program");
   await expect(otherSettings.getByLabel("Program", { exact: true })).toHaveValue(SCRIPT_EDITOR);
   await otherWindow.close();

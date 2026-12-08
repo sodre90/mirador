@@ -50,7 +50,10 @@ export const labels: Messages["labels"] = {
   settingsPage: {
     appearance: "外观",
     conversations: "对话",
-    agents: "Agent",
+    transcript: "对话记录",
+    templates: "模板",
+    files: "文件和链接",
+    host: "Host",
     voice: "语音",
     terminal: "终端",
     canvas: "画布",

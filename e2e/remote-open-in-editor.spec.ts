@@ -87,7 +87,7 @@ test("Open in editor from another machine's conversation never runs on the remot
   const serverPage = await browser.newPage();
   await signIn(serverPage, server);
   await addWorkspace(serverPage, server.projectDir);
-  const serverSettings = await openSettings(serverPage, "Conversations");
+  const serverSettings = await openSettings(serverPage, "Files and links");
   await serverSettings.getByLabel("Files open in").selectOption({ label: "IDEA" });
   await serverSettings.getByRole("button", { name: "Close" }).click();
 
@@ -97,7 +97,7 @@ test("Open in editor from another machine's conversation never runs on the remot
   await devicesSettings.getByRole("button", { name: "Close" }).click();
 
   await signIn(page, laptop);
-  const laptopSettings = await openSettings(page, "Conversations");
+  const laptopSettings = await openSettings(page, "Files and links");
   await laptopSettings.getByLabel("Files open in").selectOption({ label: "VS Code" });
   await laptopSettings.getByRole("button", { name: "Close" }).click();
 

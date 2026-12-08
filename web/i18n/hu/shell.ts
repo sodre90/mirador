@@ -382,7 +382,7 @@ export const shell: Messages["shell"] = {
     editor: "Szerkesztő…",
     editorLabel: (machine) => `Szerkesztő: ${machine}`,
     editorAbout:
-      "Ennek a gépnek a fájljait ezen a számítógépen a Beállítások › Beszélgetések alatt választott szerkesztőben nyitja meg SSH-n keresztül (VS Code, Cursor, Zed vagy JetBrains Gateway). Ha mindkettőt üresen hagyod, a fájlok a vásznon jelennek meg.",
+      "Ennek a gépnek a fájljait ezen a számítógépen a Beállítások › Fájlok és linkek alatt választott szerkesztőben nyitja meg SSH-n keresztül (VS Code, Cursor, Zed vagy JetBrains Gateway). Ha mindkettőt üresen hagyod, a fájlok a vásznon jelennek meg.",
     editorSshHost: "SSH-host",
     editorSshHostPlaceholder: "devbox vagy user@host",
     editorCommand: "Saját parancs (nem kötelező)",

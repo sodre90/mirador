@@ -381,7 +381,7 @@ export const hints: Messages["hints"] = {
   enterWhileBusy:
     "Qué hace Enter con un mensaje mientras el agente trabaja; ⌥Enter (Alt+Enter) hace lo otro. Con opencode, los mensajes siempre esperan a que termine el turno.",
   openFile:
-    "Abre el archivo en el programa que el sistema del host usa para él, en la máquina en la que se ejecuta Mirador. Un script se abre como texto, en el programa que elige Configuración › Conversaciones. Un programa no se abre. En otro equipo o en un teléfono, el archivo se muestra allí en el lienzo, y se puede descargar.",
+    "Abre el archivo en el programa que el sistema del host usa para él, en la máquina en la que se ejecuta Mirador. Un script se abre como texto, en el programa que elige Configuración › Archivos y enlaces. Un programa no se abre. En otro equipo o en un teléfono, el archivo se muestra allí en el lienzo, y se puede descargar.",
   pushRelayChoice: "A dónde envía esta máquina las notificaciones push para tus teléfonos: al relé de Mirador, a uno propio o a ninguno.",
   pushRelayAddress: "La dirección de tu relé: a dónde envía esta máquina las notificaciones push para tus teléfonos. Los teléfonos reciben notificaciones push solo cuando se registran en esta máquina.",
   pushRelayToken: "El token que el dueño del relé creó para esta máquina. Mirador lo guarda y no lo vuelve a mostrar; déjalo vacío para conservar el que está definido.",
@@ -396,7 +396,7 @@ export const hints: Messages["hints"] = {
   profilePicture:
     "Tu foto, que se muestra junto a tus mensajes. Se recorta en cuadrado y aquí se dibuja a 128 píxeles; el host la guarda: todos los navegadores y dispositivos que abren este Mirador la ven.",
   blockedImage:
-    "Abre la imagen en tu navegador. Mirador no carga por sí mismo imágenes de otros sitios, para que un agente no pueda enviarles lo que leyó; Configuración → Conversaciones puede cambiarlo.",
+    "Abre la imagen en tu navegador. Mirador no carga por sí mismo imágenes de otros sitios, para que un agente no pueda enviarles lo que leyó; Configuración → Archivos y enlaces puede cambiarlo.",
   scriptMessage:
     "Un script que el agente inició envió esto como tu siguiente mensaje, para que el agente retome cuando el script termine. Los scripts envían con mirador message.",
   miradorMessage:
@@ -489,7 +489,7 @@ export const hints: Messages["hints"] = {
   commitOthers: "Los demás cambios sin commit de la carpeta: tuyos, de otra conversación, o un archivo que borró un comando de esta conversación y que nada vincula a ella. Marca los que este commit también debe llevar.",
   commitConfirm: "Hace commit de los archivos marcados tal como están ahora, enteros. El commit es tuyo: se aplican tu identidad de git, tu firma y tus hooks. ⌘Enter hace lo mismo.",
   changesByAgent: "El agente de esta conversación cambió este archivo con sus herramientas de edición.",
-  changesOpenInEditor: "Abre el archivo en su primera línea cambiada, en el editor que elijas en Configuración › Conversaciones.",
+  changesOpenInEditor: "Abre el archivo en su primera línea cambiada, en el editor que elijas en Configuración › Archivos y enlaces.",
   editDiffStyle:
     "Unificada muestra las líneas antiguas y nuevas en una sola columna; Dividida muestra la versión antigua a la izquierda y la nueva a la derecha. Se recuerda en este navegador.",
   roomGifPicker: "Elegir, buscar, subir o enlazar un GIF (o escribir /gif)",

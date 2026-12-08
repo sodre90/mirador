@@ -64,7 +64,7 @@ test("each author's name carries the time; later lines show theirs while pointed
   await expect(laterLineTime).toBeHidden();
 
   const toggle = page.getByLabel("Show timestamps");
-  await openSettings(page);
+  await openSettings(page, "Transcript");
   await expect(toggle).not.toBeChecked();
   await toggle.check();
   await page.keyboard.press("Escape");
@@ -72,7 +72,7 @@ test("each author's name carries the time; later lines show theirs while pointed
   expect(await indentOf()).toBe(indentWithTimeHidden);
   await page.reload();
   await expect(laterLineTime).toBeVisible();
-  await openSettings(page);
+  await openSettings(page, "Transcript");
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await page.keyboard.press("Escape");

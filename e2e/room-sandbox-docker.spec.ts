@@ -70,7 +70,7 @@ test.afterAll(async () => {
 const sandboxSwitch = (dialog: Locator) => dialog.getByRole("switch", { name: "Run the agents in a sandbox" });
 
 async function sandboxSettings(page: Page) {
-  const settings = await openSettings(page, "Agents");
+  const settings = await openSettings(page, "Host");
   return { settings, section: settings.locator(".sandbox-engine-settings"), engine: settings.getByRole("combobox", { name: "Run sandboxes with" }) };
 }
 

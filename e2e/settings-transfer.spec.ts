@@ -279,7 +279,7 @@ test.describe("the config file", () => {
     await profileList(profiles).filter({ hasText: "Claude Code" }).click();
     await expect(profiles.getByText(note)).toHaveCount(0);
     await profiles.getByRole("button", { name: "Close" }).click();
-    const conversations = await openSettings(page, "Conversations");
+    const conversations = await openSettings(page, "Templates");
     await conversations.locator(".profile-list li", { hasText: "Standup" }).click();
     await expect(conversations.getByText(note)).toBeVisible();
     await closeSettings(page, conversations);

@@ -116,7 +116,7 @@ export const problems = {
     "host-cannot-restart": "This host cannot restart itself here; restart it from the tray or the terminal instead.",
     "idea-launcher-missing-windows": "IntelliJ IDEA's command-line launcher (idea) was not found on PATH. Tick Add \"bin\" folder to the PATH in IDEA's installer, or install IDEA with the Toolbox App, then try again.",
     "idea-launcher-missing": "IntelliJ IDEA's command-line launcher (idea) was not found. In IDEA, choose Tools › Create Command Line Launcher…, then try again.",
-    "no-editor-found": "Mirador found no editor on the host: none of idea, code, cursor, zed or subl is on its PATH. Install one's command-line launcher, or name a command in Settings › Conversations.",
+    "no-editor-found": "Mirador found no editor on the host: none of idea, code, cursor, zed or subl is on its PATH. Install one's command-line launcher, or name a command in Settings › Files and links.",
     "unknown-editor": "That is not an editor Mirador knows.",
     "save-needs-name": "Name the file to save the page as.",
     "save-as-html": "Save the page as an .html file.",
@@ -233,9 +233,9 @@ export const problems = {
     `${option} is still ${current}: the agent has not answered the change to ${value} for ${seconds} seconds. It changes once the agent answers.`,
   agentCannotLoadSessions: (agent: string) => `${agent} cannot load existing sessions.`,
   agentCannotForkSessions: (agent: string) => `${agent} cannot fork sessions.`,
-  claudeProgramMissing: (program: string) => `The Claude Code program set in Settings › Agents, ${program}, does not exist or cannot run.`,
+  claudeProgramMissing: (program: string) => `The Claude Code program set in Settings › Host, ${program}, does not exist or cannot run.`,
   claudeNotInstalled: (installFolders: string, installCommand: string) =>
-    `Claude Code is not installed: no claude on PATH or in ${installFolders}. Install it with \`${installCommand}\`, or set its path in Settings › Agents.`,
+    `Claude Code is not installed: no claude on PATH or in ${installFolders}. Install it with \`${installCommand}\`, or set its path in Settings › Host.`,
   profileEnvironmentInvalid: (profile: string, errors: string) => `Profile "${profile}" has an invalid environment: ${errors}`,
   agentNotRunning: (agent: string) => `The ${agent} agent is not running`,
   noSuchConversation: (id: string) => `Unknown conversation ${id}`,
@@ -296,18 +296,18 @@ export const problems = {
   notARegularFile: (path: string) => `${path} is a folder or a special file, so Mirador cannot show it.`,
   fileCannotBeRead: (path: string) => `Mirador could not read ${path}.`,
   executableNotOpened: (file: string) =>
-    `${file} is executable, and xdg-open could run it, so Mirador does not open it. Settings › Conversations can name a program to open scripts in.`,
+    `${file} is executable, and xdg-open could run it, so Mirador does not open it. Settings › Files and links can name a program to open scripts in.`,
   editorLauncherMissing: (editor: string, launcher: string) =>
-    `${editor}'s command-line launcher (${launcher}) was not found on the host's PATH. Set it up, or pick another editor in Settings › Conversations.`,
-  editorCommandNotFound: (program: string) => `Mirador cannot find ${program}, the editor Settings › Conversations name, on the host's PATH.`,
+    `${editor}'s command-line launcher (${launcher}) was not found on the host's PATH. Set it up, or pick another editor in Settings › Files and links.`,
+  editorCommandNotFound: (program: string) => `Mirador cannot find ${program}, the editor Settings › Files and links name, on the host's PATH.`,
   editorCannotOpenRemote: (editor: string) =>
-    `${editor} cannot open files on another machine over SSH. Pick VS Code, Cursor, Zed or IDEA in Settings › Conversations, or set a custom command for this machine.`,
+    `${editor} cannot open files on another machine over SSH. Pick VS Code, Cursor, Zed or IDEA in Settings › Files and links, or set a custom command for this machine.`,
   fileNameUnsafeThroughCmd: (path: string, program: string) =>
-    `${program} runs through cmd.exe, which could take part of ${path}'s name for a command, so Mirador does not open it with it. Rename the file, or name an editor's .exe in Settings › Conversations, such as Code.exe for VS Code.`,
+    `${program} runs through cmd.exe, which could take part of ${path}'s name for a command, so Mirador does not open it with it. Rename the file, or name an editor's .exe in Settings › Files and links, such as Code.exe for VS Code.`,
   scriptProgramNotFound: (program: string) =>
-    `Mirador cannot find ${program}, the program Settings › Conversations name to open scripts in, on the host's PATH.`,
+    `Mirador cannot find ${program}, the program Settings › Files and links name to open scripts in, on the host's PATH.`,
   scriptProgramThroughCmd: (program: string) =>
-    `${program} runs through cmd.exe, which could take part of a file's name for a command, so Mirador does not open scripts with it. Name the program's .exe in Settings › Conversations instead, such as Code.exe for VS Code.`,
+    `${program} runs through cmd.exe, which could take part of a file's name for a command, so Mirador does not open scripts with it. Name the program's .exe in Settings › Files and links instead, such as Code.exe for VS Code.`,
   gitFailed: (command: string, directory: string, output: string) => `git ${command} failed in ${directory}: ${output}`,
   snapshotBlobUnreadable: (blob: string, directory: string) => `git can no longer read the snapshot's copy of ${blob} in ${directory}`,
   notInGitRepository: (directory: string) => `${directory} is not in a git repository`,

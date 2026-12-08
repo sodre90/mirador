@@ -91,7 +91,7 @@ export type Overlay =
   | { kind: "settings"; page?: SettingsPage };
 
 /** A part of Settings to open at, rather than at the top. */
-export type SettingsPage = "appearance" | "conversations" | "agents" | "voice" | "terminal" | "canvas" | "layout" | "devices" | "notifications" | "transfer" | "about";
+export type SettingsPage = "appearance" | "conversations" | "transcript" | "templates" | "files" | "host" | "voice" | "terminal" | "canvas" | "layout" | "devices" | "notifications" | "transfer" | "about";
 
 export type DevicesListed = Extract<ServerMessage, { type: "devices.listed" }>;
 

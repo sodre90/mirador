@@ -349,7 +349,7 @@ export const hints: Messages["hints"] = {
   formatCodeBlock: "代码块，或在行首输入 ```。按 Enter 添加一行，在末尾按 ↓ 跳出，⌘Enter（Ctrl+Enter）发送。",
   enterWhileBusy: "Agent 工作时，Enter 对消息的处理方式；⌥Enter（Alt+Enter）执行另一种。使用 opencode 时，消息始终等到轮次结束。",
   openFile:
-    "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 对话 中选定的程序。程序文件不会被打开。在另一台电脑或手机上，文件会改为显示在那里的画布上，并可下载。",
+    "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 文件和链接 中选定的程序。程序文件不会被打开。在另一台电脑或手机上，文件会改为显示在那里的画布上，并可下载。",
   pushRelayChoice: "这台机器把推送发往你手机的途径：Mirador 的中继、你自己运行的中继，或者不发送。",
   pushRelayAddress: "你自己中继的地址：这台机器把推送发往你手机的地址。手机只有在向这台机器注册后才会收到推送。",
   pushRelayToken: "中继的所有者为这台机器生成的令牌。Mirador 会保存它，之后不再显示；留空则保留已设置的那个。",
@@ -362,7 +362,7 @@ export const hints: Messages["hints"] = {
     "一个程序及其参数，不经 shell 运行。{file} 替换为文件路径，{line} 替换为行号；没有 {file} 时路径放在最后。程序路径含空格时请加引号。",
   profilePicture:
     "你的头像，显示在你的消息旁边。它会被裁成正方形并在这里以 128 像素绘制，由 host 保存：打开这个 Mirador 的每个浏览器和设备都会看到它。",
-  blockedImage: "在你的浏览器中打开这张图片。Mirador 自己不会从其他网站加载图片，所以 Agent 无法借此把它读到的内容发给对方；设置 → 对话 可以更改这一点。",
+  blockedImage: "在你的浏览器中打开这张图片。Mirador 自己不会从其他网站加载图片，所以 Agent 无法借此把它读到的内容发给对方；设置 → 文件和链接 可以更改这一点。",
   scriptMessage:
     "Agent 启动的某个脚本把这条作为你的下一条消息发出，所以 Agent 会在脚本完成时接着继续。脚本通过 mirador message 发送。",
   miradorMessage:
@@ -449,7 +449,7 @@ export const hints: Messages["hints"] = {
   commitOthers: "此文件夹其他未提交的更改：你自己的、另一个对话的，或被此对话的命令删除但无法归属于它的文件。勾选这次提交也要带上的文件。",
   commitConfirm: "按当前内容整文件提交勾选的文件。提交属于你：使用你的 git 身份、签名和钩子。⌘Enter 也可提交。",
   changesByAgent: "这个对话的 Agent 用编辑工具改动了这个文件。",
-  changesOpenInEditor: "在“设置 › 对话”中选择的编辑器里打开该文件，定位到第一处更改的行。",
+  changesOpenInEditor: "在“设置 › 文件和链接”中选择的编辑器里打开该文件，定位到第一处更改的行。",
   editDiffStyle: "“统一”把旧行和新行放在同一列；“并排”左边显示旧版本，右边显示新版本。保存在这个浏览器中。",
   roomGifPicker: "选择、搜索、上传或链接 GIF（或输入 /gif）",
   gifProvider: "打开 GIF 选择器或输入 /gif 时，房间搜索哪个 GIF 图库。",

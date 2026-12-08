@@ -10,7 +10,12 @@ export const settings: Messages["settings"] = {
     results: "Talált beállítások",
     nothingFound: "Egy beállítás sem illik rá.",
   },
-  rememberedInBrowser: "Ez a böngésző megjegyzi.",
+  scope: {
+    browser: "Ez a böngésző",
+    host: "Host",
+    browserHint: "Ez a böngésző megjegyzi.",
+    hostHint: "A host őrzi meg minden böngészőnek és készüléknek.",
+  },
   fontRefused: "Egy betűtípus neve betűkből, számjegyekből, szóközökből, idézőjelekből, vesszőkből, pontokból és kötőjelekből állhat.",
   resetFont: "Betűtípus visszaállítása",
   program: "Program",
@@ -58,7 +63,7 @@ export const settings: Messages["settings"] = {
     box: "Mező",
     formattingButtons: "Formázógombok",
     whileAgentWorks: "Küldés, amíg az ágens dolgozik",
-    whileAgentWorksHint: "Az ⌥Enter (Alt+Enter) a másikat teszi; minden sorba állított üzenetnél látszik, melyik módon megy ki. Ez a böngésző megjegyzi.",
+    whileAgentWorksHint: "Az ⌥Enter (Alt+Enter) a másikat teszi; minden sorba állított üzenetnél látszik, melyik módon megy ki.",
     enter: "Enter",
     spellCheck: "Helyesírás-ellenőrzés",
     spellingLanguages: "Helyesírási nyelvek",
@@ -82,6 +87,7 @@ export const settings: Messages["settings"] = {
     scrollback: "Visszagörgethető sorok",
     scrollbackLines: (lines) => `${lines} sor`,
     copyOnSelect: "Másolás kijelöléskor",
+    advanced: "Haladó",
     resetToDefaults: "Alapértékek visszaállítása",
   },
   about: {
@@ -160,18 +166,18 @@ export const settings: Messages["settings"] = {
   },
   canvas: {
     title: "Vászon",
-    hint: "A host őrzi meg minden böngészőnek. Egy beszélgetés akkor veszi át a változást, amikor legközelebb elindul a munkamenete: egy új azonnal, egy megnyitott a host újraindulása után. Claude Code, pi, Codex, Copilot és Antigravity esetén; az opencode a vászon saját utasításait követi.",
+    hint: "Egy beszélgetés akkor veszi át a változást, amikor legközelebb elindul a munkamenete: egy új azonnal, egy megnyitott a host újraindulása után. Claude Code, pi, Codex, Copilot és Antigravity esetén; az opencode a vászon saját utasításait követi.",
     use: "A Claude Code, a pi, a Codex, a Copilot és az Antigravity a vásznat használja",
     keepDeleted: "Törölt beszélgetés vásznának megőrzése",
   },
   savedPages: {
     title: "Másolt és mentett oldalak",
-    hint: "A vászonról másolt, letöltött vagy a projektbe mentett oldalakhoz. Ez a böngésző megjegyzi.",
+    hint: "A vászonról másolt, letöltött vagy a projektbe mentett oldalakhoz.",
     libraries: "Könyvtárak",
   },
   editApprovals: {
     title: "Szerkesztések jóváhagyása",
-    hint: "Amikor az ágens egy fájl szerkesztéséhez vagy írásához kér engedélyt. Ha a vászon panel rejtve van, a chat mindenképp mutatja a diffet. Ez a böngésző megjegyzi.",
+    hint: "Amikor az ágens egy fájl szerkesztéséhez vagy írásához kér engedélyt. Ha a vászon panel rejtve van, a chat mindenképp mutatja a diffet.",
     inCanvas: "A jóváhagyásra váró szerkesztések a vásznon jelenjenek meg",
   },
   notifications: {
@@ -186,14 +192,14 @@ export const settings: Messages["settings"] = {
   },
   externalImages: {
     title: "Képek más oldalakról",
-    hint: "Egy ágens válaszában bármely oldalról lehet kép. A betöltése elárulja az oldalnak a kép címét, és ebbe a címbe egy olvasmányai által félrevezetett ágens belepakolhatja azt, amit olvasott. Ez a böngésző megjegyzi.",
+    hint: "Egy ágens válaszában bármely oldalról lehet kép. A betöltése elárulja az oldalnak a kép címét, és ebbe a címbe egy olvasmányai által félrevezetett ágens belepakolhatja azt, amit olvasott.",
     asLinks: "Más oldalakról származó képek linkként jelenjenek meg",
     loadAfterReload: "Újratöltés után töltődnek be.",
     reload: "Újratöltés",
   },
   fileLinks: {
     title: "Fájllinkek",
-    hint: "Az ágens válaszában vagy eszközkártyáján lévő fájlútvonal a host gépén nyílik meg. Egy szkript szövegként nyílik meg, mert a típusához tartozó program le is futtathatná. A host őrzi meg minden böngészőnek.",
+    hint: "Az ágens válaszában vagy eszközkártyáján lévő fájlútvonal a host gépén nyílik meg. Egy szkript szövegként nyílik meg, mert a típusához tartozó program le is futtathatná.",
     scriptsOpenIn: "Szkriptek megnyitása ebben",
     textEditor: "A rendszer szövegszerkesztője",
     programYouName: "Egy általad megadott program",
@@ -201,7 +207,7 @@ export const settings: Messages["settings"] = {
   },
   editor: {
     title: "Szerkesztő",
-    hint: "Ahol a Megnyitás gomb a fájlt a soránál megnyitja: a Változásokban, az átnézésekben és a bejárásokban. A host tárolja minden böngészőnek.",
+    hint: "Ahol a Megnyitás gomb a fájlt a soránál megnyitja: a Változásokban, az átnézésekben és a bejárásokban.",
     opensIn: "Fájlok megnyitása ebben",
     firstFound: (editor) => `Az első megtalált (${editor})`,
     firstFoundNone: "Az első megtalált (még nincs)",

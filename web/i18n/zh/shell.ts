@@ -369,7 +369,7 @@ export const shell: Messages["shell"] = {
     editor: "编辑器…",
     editorLabel: (machine) => `${machine} 的编辑器`,
     editorAbout:
-      "通过 SSH 在这台电脑上用“设置 › 对话”中选择的编辑器打开这台机器的文件（支持 VS Code、Cursor、Zed 或 JetBrains Gateway）。两项都留空时，文件会直接在画布中显示。",
+      "通过 SSH 在这台电脑上用“设置 › 文件和链接”中选择的编辑器打开这台机器的文件（支持 VS Code、Cursor、Zed 或 JetBrains Gateway）。两项都留空时，文件会直接在画布中显示。",
     editorSshHost: "SSH 主机",
     editorSshHostPlaceholder: "devbox 或 user@host",
     editorCommand: "自定义命令（可选）",

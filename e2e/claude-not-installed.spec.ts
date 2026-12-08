@@ -41,7 +41,7 @@ test("Settings says how to install Claude Code, and finds it once it is installe
   await addWorkspace(page, host.projectDir);
 
   await test.step("with no claude anywhere, it gives this computer's install command", async () => {
-    const settings = await openSettings(page, "Agents");
+    const settings = await openSettings(page, "Host");
     await expect(settings.locator(".claude-program-found")).toHaveText(
       `Claude Code is not installed. Install it with ${installCommand}, or enter where its claude program is.`,
     );
@@ -50,7 +50,7 @@ test("Settings says how to install Claude Code, and finds it once it is installe
   await test.step("installed while the host runs, it is found when the page opens again", async () => {
     installClaudeLater();
     await page.reload();
-    const settings = await openSettings(page, "Agents");
+    const settings = await openSettings(page, "Host");
     await expect(settings.locator(".claude-program-found")).toHaveText(`Runs ${installedLater}, 9.9.9 (Claude Code)`);
   });
 });

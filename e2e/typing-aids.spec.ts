@@ -57,7 +57,7 @@ test.describe("elsewhere", () => {
   test("Settings offer no macOS typing switches", async ({ page }) => {
     await signIn(page, host);
     const settings = await openSettings(page, "Conversations");
-    await expect(settings.getByRole("heading", { name: "Prompt templates" })).toBeVisible();
+    await expect(settings.getByRole("heading", { name: "Message box" })).toBeVisible();
     await expect(settings.getByRole("heading", { name: "Typing" })).toHaveCount(0);
   });
 });

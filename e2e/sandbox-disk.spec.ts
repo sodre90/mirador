@@ -54,7 +54,7 @@ const pullsOf = (image: string) => loggedCalls("calls.log").filter((call) => cal
 const claudeCodeInstalls = () => loggedCalls("installs.log").filter((run) => run.some((argument) => argument.includes("@anthropic-ai/claude-code@")));
 
 async function keptForSandboxes(page: Page) {
-  const settings = await openSettings(page, "Agents");
+  const settings = await openSettings(page, "Host");
   const section = settings.locator(".sandbox-disk-settings");
   await expect(section.locator(".sandbox-disk-looking")).toHaveCount(0);
   return { settings, section };

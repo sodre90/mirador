@@ -1154,7 +1154,7 @@ export function App() {
           userPicture={state.avatar}
           people={state.people}
           ownerId={state.ownerId}
-          onManageTemplates={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
+          onManageTemplates={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "templates" } })}
           open={opened}
           canvasVisible={(canvasPoppedOut || canvasInView) && canvasInFrontId === sideChat.id}
           onFork={() => {}}
@@ -1198,7 +1198,7 @@ export function App() {
                           userPicture={state.avatar}
                           people={state.people}
                           ownerId={state.ownerId}
-                          onManageTemplates={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
+                          onManageTemplates={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "templates" } })}
                           open={kept}
                           canvasVisible={(canvasPoppedOut || canvasInView) && canvasInFrontId === keptConversation.id}
                           onFork={(throughTurnSeq) => askHowToFork(keptConversation, dispatch, throughTurnSeq)}

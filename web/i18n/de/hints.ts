@@ -383,7 +383,7 @@ export const hints: Messages["hints"] = {
   enterWhileBusy:
     "Was Enter mit einer Nachricht macht, während der Agent arbeitet; ⌥Enter (Alt+Enter) macht das andere. Mit opencode warten Nachrichten immer auf das Ende der Runde.",
   openFile:
-    "Öffnet die Datei in dem Programm, das das System des Hosts dafür nutzt, auf dem Rechner, auf dem Mirador läuft. Ein Skript öffnet sich als Text, in dem Programm, das unter Einstellungen › Unterhaltungen gewählt ist. Ein ausführbares Programm wird nicht geöffnet. Auf einem anderen Computer oder einem Handy zeigt sich die Datei stattdessen dort im Canvas und lässt sich herunterladen.",
+    "Öffnet die Datei in dem Programm, das das System des Hosts dafür nutzt, auf dem Rechner, auf dem Mirador läuft. Ein Skript öffnet sich als Text, in dem Programm, das unter Einstellungen › Dateien und Links gewählt ist. Ein ausführbares Programm wird nicht geöffnet. Auf einem anderen Computer oder einem Handy zeigt sich die Datei stattdessen dort im Canvas und lässt sich herunterladen.",
   pushRelayChoice: "Wohin dieser Rechner Pushes für deine Handys schickt: an Miradors Relay, an ein eigenes oder nirgendwohin.",
   pushRelayAddress: "Die Adresse deines Relays: wohin dieser Rechner Pushes für deine Handys schickt. Handys bekommen Pushes erst, wenn sie sich bei diesem Rechner registriert haben.",
   pushRelayToken: "Das Token, das der Betreiber des Relays für diesen Rechner erstellt hat. Mirador speichert es und zeigt es nie wieder; lass das Feld leer, um das gesetzte zu behalten.",
@@ -398,7 +398,7 @@ export const hints: Messages["hints"] = {
   profilePicture:
     "Dein Bild, neben deinen Nachrichten gezeigt. Es wird quadratisch zugeschnitten, hier mit 128 Pixeln gezeichnet und vom Host gespeichert: Jeder Browser und jedes Gerät, das dieses Mirador öffnet, sieht es.",
   blockedImage:
-    "Öffnet das Bild in deinem Browser. Mirador lädt selbst keine Bilder von anderen Seiten, damit ein Agent ihnen nicht schicken kann, was er gelesen hat; unter Einstellungen → Unterhaltungen lässt sich das ändern.",
+    "Öffnet das Bild in deinem Browser. Mirador lädt selbst keine Bilder von anderen Seiten, damit ein Agent ihnen nicht schicken kann, was er gelesen hat; unter Einstellungen → Dateien und Links lässt sich das ändern.",
   scriptMessage:
     "Ein Skript, das der Agent gestartet hat, hat das als deine nächste Nachricht gesendet, damit der Agent weitermacht, wenn das Skript fertig ist. Skripte senden mit mirador message.",
   miradorMessage:
@@ -491,7 +491,7 @@ export const hints: Messages["hints"] = {
   commitOthers: "Die übrigen nicht committeten Änderungen des Ordners: deine, die einer anderen Unterhaltung oder eine Datei, die ein Befehl dieser Unterhaltung gelöscht hat und die nichts mit ihr verbindet. Hake an, was dieser Commit auch mitnehmen soll.",
   commitConfirm: "Committet die angehakten Dateien ganz, so wie sie jetzt sind. Der Commit ist deiner: deine git-Identität, Signatur und Hooks gelten. ⌘Enter macht dasselbe.",
   changesByAgent: "Der Agent dieser Unterhaltung hat diese Datei mit seinen Bearbeitungs-Tools geändert.",
-  changesOpenInEditor: "Öffne die Datei an ihrer ersten geänderten Zeile, in dem Editor, der unter Einstellungen › Unterhaltungen gewählt ist.",
+  changesOpenInEditor: "Öffne die Datei an ihrer ersten geänderten Zeile, in dem Editor, der unter Einstellungen › Dateien und Links gewählt ist.",
   editDiffStyle:
     "Vereint zeigt die alten und neuen Zeilen in einer Spalte; Geteilt zeigt die alte Version links und die neue rechts. Wird in diesem Browser gespeichert.",
   roomGifPicker: "GIF auswählen, suchen, hochladen oder verlinken (oder /gif tippen)",

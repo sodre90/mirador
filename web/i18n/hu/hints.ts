@@ -372,7 +372,7 @@ export const hints: Messages["hints"] = {
   formatCodeBlock: "Kódblokk, vagy gépelj ```-t egy sor elején. Az Enter új sort ad hozzá, a végén a ↓ kilép belőle, a ⌘Enter (Ctrl+Enter) elküldi.",
   enterWhileBusy: "Mit tesz az Enter egy üzenettel, amíg az ágens dolgozik; az ⌥Enter (Alt+Enter) a másikat teszi. Az opencode-dal az üzenetek mindig a kör végéig várnak.",
   openFile:
-    "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Beszélgetések részben választasz. Egy programfájl nem nyílik meg. Másik számítógépen vagy telefonon a fájl ehelyett ott, a vásznon jelenik meg, és letölthető.",
+    "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Fájlok és linkek részben választasz. Egy programfájl nem nyílik meg. Másik számítógépen vagy telefonon a fájl ehelyett ott, a vásznon jelenik meg, és letölthető.",
   pushRelayChoice: "Ahová ez a gép a telefonjaidnak szóló push-értesítéseket küldi: a Mirador továbbítója, egy saját, vagy sehová.",
   pushRelayAddress: "A saját továbbítód címe: ahová ez a gép a telefonjaidnak szóló push-értesítéseket küldi. A telefonok csak akkor kapnak értesítést, ha regisztráltak ennél a gépnél.",
   pushRelayToken: "A token, amelyet a továbbító gazdája készített ennek a gépnek. A Mirador megőrzi, és többé nem mutatja; hagyd üresen, hogy a beállított megmaradjon.",
@@ -387,7 +387,7 @@ export const hints: Messages["hints"] = {
   profilePicture:
     "A képed, amely az üzeneteid mellett látszik. Négyzetre vágja, itt 128 pixelesen rajzolja ki, és a host őrzi meg: minden böngésző és készülék, amely megnyitja ezt a Miradort, látja.",
   blockedImage:
-    "Megnyitja a képet a böngésződben. A Mirador maga nem tölt be képeket más oldalakról, így egy ágens nem küldheti el nekik, amit olvasott; a Beállítások → Beszélgetések részben ezt módosíthatod.",
+    "Megnyitja a képet a böngésződben. A Mirador maga nem tölt be képeket más oldalakról, így egy ágens nem küldheti el nekik, amit olvasott; a Beállítások → Fájlok és linkek részben ezt módosíthatod.",
   scriptMessage:
     "Egy szkript, amelyet az ágens indított, ezt a következő üzenetedként küldte el, így az ágens ott folytatja, amikor a szkript elkészült. A szkriptek a mirador message paranccsal küldenek.",
   miradorMessage:
@@ -479,7 +479,7 @@ export const hints: Messages["hints"] = {
   commitOthers: "A mappa többi nem commitolt változása: a tiéd, egy másik beszélgetésé, vagy egy fájl, amelyet ennek a beszélgetésnek egy parancsa törölt, de semmi nem köti hozzá. Jelöld ki, amelyiket ez a commit is vigye.",
   commitConfirm: "A kijelölt fájlok commitolása egészben, ahogy most vannak. A commit a tiéd: a git-azonosítód, az aláírás és a hookok érvényesek. A ⌘Enter ugyanezt teszi.",
   changesByAgent: "Ennek a beszélgetésnek az ágense a szerkesztőeszközeivel módosította ezt a fájlt.",
-  changesOpenInEditor: "A fájl megnyitása az első módosított soránál, a Beállítások › Beszélgetések alatt választott szerkesztőben.",
+  changesOpenInEditor: "A fájl megnyitása az első módosított soránál, a Beállítások › Fájlok és linkek alatt választott szerkesztőben.",
   editDiffStyle: "Az Egyesített egy oszlopban mutatja a régi és az új sorokat; az Osztott bal oldalon a régi, jobb oldalon az új változatot. Ez a böngésző megjegyzi.",
   roomGifPicker: "GIF választása, keresése, feltöltése vagy linkelése (vagy írd be: /gif)",
   gifProvider: "Melyik GIF-könyvtárban keresnek a szobák, amikor megnyitod a GIF-választót vagy beírod a /gif parancsot.",

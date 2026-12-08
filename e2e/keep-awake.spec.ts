@@ -42,7 +42,7 @@ test.afterAll(async () => {
 test("Settings keep the computer awake: always for as long as the host runs, or while agents work until their turns end", async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page, host);
-  let settings = await openSettings(page, "Agents");
+  let settings = await openSettings(page, "Host");
   let keepAwake = settings.getByLabel("Keep the computer awake");
   await expect(keepAwake).toHaveValue("never");
   expect(heldAndReleased()).toEqual([]);
@@ -52,7 +52,7 @@ test("Settings keep the computer awake: always for as long as the host runs, or 
     await expect.poll(heldAndReleased).toEqual([expect.stringMatching(new RegExp(`^held .*(-w ${host.pid}|--pid=${host.pid})`))]);
     const otherWindow = await page.context().newPage();
     await otherWindow.goto(page.url());
-    await expect((await openSettings(otherWindow, "Agents")).getByLabel("Keep the computer awake")).toHaveValue("always");
+    await expect((await openSettings(otherWindow, "Host")).getByLabel("Keep the computer awake")).toHaveValue("always");
     await otherWindow.close();
   });
 
@@ -68,7 +68,7 @@ test("Settings keep the computer awake: always for as long as the host runs, or 
     await expect.poll(() => host.log.match(/Mirador is running/g)?.length, { timeout: 60_000 }).toBe(2);
     await expect.poll(heldAndReleased).toEqual([held, "released", held, "released", held]);
     await reloadFromRestartedHost(page);
-    settings = await openSettings(page, "Agents");
+    settings = await openSettings(page, "Host");
     keepAwake = settings.getByLabel("Keep the computer awake");
     await expect(keepAwake).toHaveValue("always");
   });

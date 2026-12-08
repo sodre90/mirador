@@ -116,7 +116,7 @@ export const problems: Messages["problems"] = {
     "host-cannot-restart": "Este host no puede reiniciarse solo aquí; reinícialo desde la bandeja o la terminal.",
     "idea-launcher-missing-windows": "No se encontró en el PATH el lanzador de línea de comandos de IntelliJ IDEA (idea). Marca Add \"bin\" folder to the PATH en el instalador de IDEA, o instala IDEA con la Toolbox App, y vuelve a intentarlo.",
     "idea-launcher-missing": "No se encontró el lanzador de línea de comandos de IntelliJ IDEA (idea). En IDEA, elige Tools › Create Command Line Launcher… y vuelve a intentarlo.",
-    "no-editor-found": "Mirador no encontró ningún editor en el host: ninguno de idea, code, cursor, zed o subl está en su PATH. Instala el lanzador de línea de comandos de alguno, o indica un comando en Configuración › Conversaciones.",
+    "no-editor-found": "Mirador no encontró ningún editor en el host: ninguno de idea, code, cursor, zed o subl está en su PATH. Instala el lanzador de línea de comandos de alguno, o indica un comando en Configuración › Archivos y enlaces.",
     "unknown-editor": "Mirador no conoce ese editor.",
     "save-needs-name": "Indica el nombre del archivo con el que guardar la página.",
     "save-as-html": "Guarda la página como archivo .html.",
@@ -233,9 +233,9 @@ export const problems: Messages["problems"] = {
     `${option} sigue en ${current}: el agente no respondió al cambio a ${value} en ${seconds} segundos. Cambiará cuando el agente responda.`,
   agentCannotLoadSessions: (agent) => `${agent} no puede cargar sesiones existentes.`,
   agentCannotForkSessions: (agent) => `${agent} no puede hacer fork de sesiones.`,
-  claudeProgramMissing: (program) => `El programa de Claude Code indicado en Configuración › Agentes no existe o no se puede ejecutar: ${program}`,
+  claudeProgramMissing: (program) => `El programa de Claude Code indicado en Configuración › Host no existe o no se puede ejecutar: ${program}`,
   claudeNotInstalled: (installFolders, installCommand) =>
-    `Claude Code no está instalado: no hay claude en el PATH ni en ${installFolders}. Instálalo con \`${installCommand}\`, o indica su ruta en Configuración › Agentes.`,
+    `Claude Code no está instalado: no hay claude en el PATH ni en ${installFolders}. Instálalo con \`${installCommand}\`, o indica su ruta en Configuración › Host.`,
   profileEnvironmentInvalid: (profile, errors) => `El perfil “${profile}” tiene un entorno no válido: ${errors}`,
   agentNotRunning: (agent) => `El agente no está en marcha: ${agent}`,
   noSuchConversation: (id) => `Conversación desconocida: ${id}`,
@@ -296,18 +296,18 @@ export const problems: Messages["problems"] = {
   notARegularFile: (path) => `${path} es una carpeta o un archivo especial, así que Mirador no puede mostrarlo.`,
   fileCannotBeRead: (path) => `Mirador no pudo leer ${path}.`,
   executableNotOpened: (file) =>
-    `${file} es ejecutable y xdg-open podría ejecutarlo, así que Mirador no lo abre. En Configuración › Conversaciones puedes indicar un programa para abrir scripts.`,
+    `${file} es ejecutable y xdg-open podría ejecutarlo, así que Mirador no lo abre. En Configuración › Archivos y enlaces puedes indicar un programa para abrir scripts.`,
   editorLauncherMissing: (editor, launcher) =>
-    `No se encontró en el PATH del host el lanzador de línea de comandos de ${editor} (${launcher}). Configúralo, o elige otro editor en Configuración › Conversaciones.`,
-  editorCommandNotFound: (program) => `Mirador no encuentra en el PATH del host ${program}, el editor que indica Configuración › Conversaciones.`,
+    `No se encontró en el PATH del host el lanzador de línea de comandos de ${editor} (${launcher}). Configúralo, o elige otro editor en Configuración › Archivos y enlaces.`,
+  editorCommandNotFound: (program) => `Mirador no encuentra en el PATH del host ${program}, el editor que indica Configuración › Archivos y enlaces.`,
   editorCannotOpenRemote: (editor) =>
-    `${editor} no puede abrir archivos en otra máquina por SSH. Elige VS Code, Cursor, Zed o IDEA en Configuración › Conversaciones, o configura un comando personalizado para esta máquina.`,
+    `${editor} no puede abrir archivos en otra máquina por SSH. Elige VS Code, Cursor, Zed o IDEA en Configuración › Archivos y enlaces, o configura un comando personalizado para esta máquina.`,
   fileNameUnsafeThroughCmd: (path, program) =>
-    `${program} se ejecuta a través de cmd.exe, que podría tomar parte del nombre de ${path} por un comando, así que Mirador no lo abre con él. Cambia el nombre del archivo, o indica el .exe de un editor en Configuración › Conversaciones, como Code.exe para VS Code.`,
+    `${program} se ejecuta a través de cmd.exe, que podría tomar parte del nombre de ${path} por un comando, así que Mirador no lo abre con él. Cambia el nombre del archivo, o indica el .exe de un editor en Configuración › Archivos y enlaces, como Code.exe para VS Code.`,
   scriptProgramNotFound: (program) =>
-    `Mirador no encuentra en el PATH del host ${program}, el programa que Configuración › Conversaciones indica para abrir scripts.`,
+    `Mirador no encuentra en el PATH del host ${program}, el programa que Configuración › Archivos y enlaces indica para abrir scripts.`,
   scriptProgramThroughCmd: (program) =>
-    `${program} se ejecuta a través de cmd.exe, que podría tomar parte del nombre de un archivo por un comando, así que Mirador no abre scripts con él. Indica en su lugar el .exe del programa en Configuración › Conversaciones, como Code.exe para VS Code.`,
+    `${program} se ejecuta a través de cmd.exe, que podría tomar parte del nombre de un archivo por un comando, así que Mirador no abre scripts con él. Indica en su lugar el .exe del programa en Configuración › Archivos y enlaces, como Code.exe para VS Code.`,
   gitFailed: (command, directory, output) => `git ${command} falló en ${directory}: ${output}`,
   snapshotBlobUnreadable: (blob, directory) => `git ya no puede leer la copia de ${blob} de la instantánea en ${directory}`,
   notInGitRepository: (directory) => `${directory} no está en un repositorio git`,

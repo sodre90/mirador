@@ -80,13 +80,13 @@ test("a shell command the agent ran shows what ran with its output a click away,
   });
 
   await test.step("output open when it failed opens the failed command", async () => {
-    await chooseInSettings(page, "Shell commands", "Command, output open when it failed");
+    await chooseInSettings(page, "Shell commands", "Command, output open when it failed", "Transcript");
     await expect(typeCheck.locator(".shell-output")).toHaveText("error TS2322");
     await expect(typeCheck.locator(".shell-output")).toBeVisible();
   });
 
   await test.step("one line keeps the command a click away too", async () => {
-    await chooseInSettings(page, "Shell commands", "One line");
+    await chooseInSettings(page, "Shell commands", "One line", "Transcript");
     await expect(typeCheck.locator(".shell-description")).toBeVisible();
     await expect(typeCheck.locator(".shell-typed")).toBeHidden();
     await typeCheck.locator("summary").click();
@@ -94,7 +94,7 @@ test("a shell command the agent ran shows what ran with its output a click away,
   });
 
   await test.step("command and output shows everything, as before", async () => {
-    await chooseInSettings(page, "Shell commands", "Command and output");
+    await chooseInSettings(page, "Shell commands", "Command and output", "Transcript");
     await page.reload();
     await expect(tests.locator(".shell-output")).toBeVisible();
     await expect(typeCheck.locator(".shell-output")).toBeVisible();
@@ -127,21 +127,21 @@ test("shell blocks follow the theme until Settings give them other colours, a fo
   });
 
   await test.step("a preset restyles the blocks already shown", async () => {
-    await chooseInSettings(page, "Shell colours", "Terminal dark");
+    await chooseInSettings(page, "Shell colours", "Terminal dark", "Transcript");
     await expect.poll(() => shown("backgroundColor")).toBe("rgb(22, 23, 28)");
     expect(await shown("color")).toBe("rgb(215, 217, 224)");
     expect(await quotedColour()).toBe(darkPagesString);
-    await chooseInSettings(page, "Shell colours", "Soft dark");
+    await chooseInSettings(page, "Shell colours", "Soft dark", "Transcript");
     await expect.poll(quotedColour).toBe(darkPagesString);
     await chooseInSettings(page, "Theme", "Dark");
-    await chooseInSettings(page, "Shell colours", "Paper");
+    await chooseInSettings(page, "Shell colours", "Paper", "Transcript");
     await expect.poll(() => shown("backgroundColor")).toBe("rgb(251, 248, 241)");
     expect(await quotedColour()).toBe(lightPagesString);
     await chooseInSettings(page, "Theme", "Light");
   });
 
   await test.step("Custom takes the colours picked, and Reset colours goes back to its starting ones", async () => {
-    const settings = await openSettings(page);
+    const settings = await openSettings(page, "Transcript");
     await expect(settings.getByLabel("Background")).toHaveCount(0);
     await settings.getByRole("radiogroup", { name: "Shell colours" }).getByRole("radio", { name: "Custom" }).click();
     await settings.getByLabel("Background").fill("#203040");
@@ -158,7 +158,7 @@ test("shell blocks follow the theme until Settings give them other colours, a fo
   });
 
   await test.step("a font named in Settings and a larger size show at once, and something that is no font name is refused", async () => {
-    const settings = await openSettings(page);
+    const settings = await openSettings(page, "Transcript");
     const font = settings.getByLabel("Shell font");
     await font.fill("Courier New");
     await expect.poll(() => shown("fontFamily")).toMatch(/^"Courier New", /);
@@ -176,7 +176,7 @@ test("shell blocks follow the theme until Settings give them other colours, a fo
     await expect.poll(() => shown("backgroundColor")).toBe("rgb(32, 48, 64)");
     expect(await shown("fontFamily")).toMatch(/^"Courier New", /);
     expect(await shown("fontSize")).toBe("15px");
-    const settings = await openSettings(page);
+    const settings = await openSettings(page, "Transcript");
     await expect(settings.getByLabel("Shell font")).toHaveValue("Courier New");
     await settings.getByRole("button", { name: "Reset font" }).click();
     await expect(settings.getByLabel("Shell font")).toHaveValue("");

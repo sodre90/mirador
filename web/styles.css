@@ -8882,6 +8882,41 @@ button.plugin-chip:focus-visible {
   gap: 12px;
 }
 
+.settings-scope {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  color: var(--muted);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 400;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+div.settings-section-heading > .settings-scope {
+  margin-left: 0;
+}
+
+.settings-advanced {
+  flex-basis: 100%;
+}
+
+.settings-advanced-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+
+.settings-advanced > summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.settings-advanced[open] > summary {
+  margin-bottom: 8px;
+}
+
 .settings-search {
   flex: 0 1 260px;
   min-width: 0;

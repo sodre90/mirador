@@ -116,7 +116,7 @@ export const problems: Messages["problems"] = {
     "host-cannot-restart": "Ez a host itt nem tudja újraindítani magát; indítsd újra a tálcáról vagy a terminálból.",
     "idea-launcher-missing-windows": "Az IntelliJ IDEA parancssori indítója (idea) nem található a PATH-on. Jelöld be az IDEA telepítőjében az Add \"bin\" folder to the PATH lehetőséget, vagy telepítsd az IDEA-t a Toolbox Appal, majd próbáld újra.",
     "idea-launcher-missing": "Az IntelliJ IDEA parancssori indítója (idea) nem található. Az IDEA-ban válaszd a Tools › Create Command Line Launcher… menüpontot, majd próbáld újra.",
-    "no-editor-found": "A Mirador nem talált szerkesztőt a hoston: az idea, code, cursor, zed és subl egyike sincs a PATH-ján. Telepítsd valamelyik parancssori indítóját, vagy adj meg egy parancsot a Beállítások › Beszélgetések alatt.",
+    "no-editor-found": "A Mirador nem talált szerkesztőt a hoston: az idea, code, cursor, zed és subl egyike sincs a PATH-ján. Telepítsd valamelyik parancssori indítóját, vagy adj meg egy parancsot a Beállítások › Fájlok és linkek alatt.",
     "unknown-editor": "Ezt a szerkesztőt a Mirador nem ismeri.",
     "save-needs-name": "Add meg, milyen nevű fájlba mentse az oldalt.",
     "save-as-html": "Az oldalt .html fájlként mentsd.",
@@ -233,9 +233,9 @@ export const problems: Messages["problems"] = {
     `${option}: még mindig ez az érték: ${current}. Az ágens ${seconds} másodperce nem válaszolt a változtatásra (${value}). Akkor változik, amikor az ágens válaszol.`,
   agentCannotLoadSessions: (agent) => `Ez az ágens nem tud meglévő munkamenetet betölteni: ${agent}.`,
   agentCannotForkSessions: (agent) => `Ez az ágens nem tud munkamenetet elágaztatni: ${agent}.`,
-  claudeProgramMissing: (program) => `A Beállítások › Ágensek alatt megadott Claude Code program nem létezik, vagy nem indítható: ${program}`,
+  claudeProgramMissing: (program) => `A Beállítások › Host alatt megadott Claude Code program nem létezik, vagy nem indítható: ${program}`,
   claudeNotInstalled: (installFolders, installCommand) =>
-    `A Claude Code nincs telepítve: nincs claude a PATH-on, sem itt: ${installFolders}. Telepítsd így: \`${installCommand}\`, vagy add meg az útvonalát a Beállítások › Ágensek alatt.`,
+    `A Claude Code nincs telepítve: nincs claude a PATH-on, sem itt: ${installFolders}. Telepítsd így: \`${installCommand}\`, vagy add meg az útvonalát a Beállítások › Host alatt.`,
   profileEnvironmentInvalid: (profile, errors) => `Hibás a profil környezete („${profile}”): ${errors}`,
   agentNotRunning: (agent) => `Az ágens nem fut: ${agent}`,
   noSuchConversation: (id) => `Ismeretlen beszélgetés: ${id}`,
@@ -296,18 +296,18 @@ export const problems: Messages["problems"] = {
   notARegularFile: (path) => `Ez mappa vagy különleges fájl, ezért a Mirador nem tudja megjeleníteni: ${path}`,
   fileCannotBeRead: (path) => `A Mirador nem tudta beolvasni: ${path}`,
   executableNotOpened: (file) =>
-    `Ez futtatható, és az xdg-open elindíthatná, ezért a Mirador nem nyitja meg: ${file}. A Beállítások › Beszélgetések alatt megadhatsz egy programot a szkriptek megnyitásához.`,
+    `Ez futtatható, és az xdg-open elindíthatná, ezért a Mirador nem nyitja meg: ${file}. A Beállítások › Fájlok és linkek alatt megadhatsz egy programot a szkriptek megnyitásához.`,
   editorLauncherMissing: (editor, launcher) =>
-    `A szerkesztő parancssori indítója (${launcher}) nem található a host PATH-ján: ${editor}. Állítsd be, vagy válassz másik szerkesztőt a Beállítások › Beszélgetések alatt.`,
-  editorCommandNotFound: (program) => `A Mirador nem találja a host PATH-ján a Beállítások › Beszélgetések alatt megadott szerkesztőt: ${program}`,
+    `A szerkesztő parancssori indítója (${launcher}) nem található a host PATH-ján: ${editor}. Állítsd be, vagy válassz másik szerkesztőt a Beállítások › Fájlok és linkek alatt.`,
+  editorCommandNotFound: (program) => `A Mirador nem találja a host PATH-ján a Beállítások › Fájlok és linkek alatt megadott szerkesztőt: ${program}`,
   editorCannotOpenRemote: (editor) =>
-    `Nem tud fájlokat megnyitni másik gépen SSH-n keresztül: ${editor}. Válassz VS Code, Cursor, Zed vagy IDEA szerkesztőt a Beállítások › Beszélgetések alatt, vagy adj meg saját parancsot ehhez a géphez.`,
+    `Nem tud fájlokat megnyitni másik gépen SSH-n keresztül: ${editor}. Válassz VS Code, Cursor, Zed vagy IDEA szerkesztőt a Beállítások › Fájlok és linkek alatt, vagy adj meg saját parancsot ehhez a géphez.`,
   fileNameUnsafeThroughCmd: (path, program) =>
-    `Ez a program a cmd.exe-n keresztül fut: ${program}. A cmd.exe a fájl nevének egy részét parancsnak vehetné (${path}), ezért a Mirador nem nyitja meg vele. Nevezd át a fájlt, vagy adj meg egy szerkesztő .exe fájlját a Beállítások › Beszélgetések alatt, például a VS Code-hoz a Code.exe-t.`,
+    `Ez a program a cmd.exe-n keresztül fut: ${program}. A cmd.exe a fájl nevének egy részét parancsnak vehetné (${path}), ezért a Mirador nem nyitja meg vele. Nevezd át a fájlt, vagy adj meg egy szerkesztő .exe fájlját a Beállítások › Fájlok és linkek alatt, például a VS Code-hoz a Code.exe-t.`,
   scriptProgramNotFound: (program) =>
-    `A Mirador nem találja a host PATH-ján a Beállítások › Beszélgetések alatt megadott, szkriptek megnyitására szolgáló programot: ${program}`,
+    `A Mirador nem találja a host PATH-ján a Beállítások › Fájlok és linkek alatt megadott, szkriptek megnyitására szolgáló programot: ${program}`,
   scriptProgramThroughCmd: (program) =>
-    `Ez a program a cmd.exe-n keresztül fut, amely egy fájl nevének egy részét parancsnak vehetné, ezért a Mirador nem nyit meg vele szkripteket: ${program}. Add meg inkább a program .exe fájlját a Beállítások › Beszélgetések alatt, például a Code.exe-t a VS Code-hoz.`,
+    `Ez a program a cmd.exe-n keresztül fut, amely egy fájl nevének egy részét parancsnak vehetné, ezért a Mirador nem nyit meg vele szkripteket: ${program}. Add meg inkább a program .exe fájlját a Beállítások › Fájlok és linkek alatt, például a Code.exe-t a VS Code-hoz.`,
   gitFailed: (command, directory, output) => `Nem sikerült a git ${command} parancs itt (${directory}): ${output}`,
   snapshotBlobUnreadable: (blob, directory) => `A git már nem tudja olvasni a pillanatkép másolatát (${blob}) itt: ${directory}`,
   notInGitRepository: (directory) => `Nincs git-tárolóban: ${directory}`,

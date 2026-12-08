@@ -80,7 +80,7 @@ import { sandboxUnavailableText } from "./problem-text.ts";
 import { BaseImageField } from "./Sandbox.tsx";
 import { StartsAfreshWarning } from "./RoomAgentSetup.tsx";
 import { useSentChoice } from "./sent-choice.ts";
-import { SettingsSearchScope, SettingsSection, useSettingRow } from "./SettingsSection.tsx";
+import { SettingsSearchScope, SettingsSection, useSearchingSettings, useSettingRow } from "./SettingsSection.tsx";
 import { setSpellCheck, useDesktopSpellCheckLanguages, useSpellCheck } from "./spell-check.ts";
 import { spellingLanguageChoices, spellingLanguageName } from "./spelling-languages.ts";
 import { useWaitingStyle, waitingStyleLabels } from "./waiting.ts";
@@ -214,11 +214,7 @@ export function SettingsDialog({
     conversations: () => (
       <>
         <SendingSettings />
-        <PromptTemplateSettings templates={promptTemplates} configFileTemplateIds={configFile?.promptTemplateIds ?? []} />
-        <ExternalImageSettings />
         <GifSearchSettings gifSearch={gifSearch} />
-        <FileLinkSettings scriptProgram={scriptProgram} />
-        <EditorSettings editor={editor} />
         {isMac && <TypingSettings />}
         <ReminderSettings morning={reminderMorning} />
         <ConversationsShownSettings shown={conversationsShown} />
@@ -227,7 +223,16 @@ export function SettingsDialog({
         <SideChatSettings access={sideChatAccess} />
       </>
     ),
-    agents: () => (
+    transcript: () => <TranscriptSettings />,
+    templates: () => <PromptTemplateSettings templates={promptTemplates} configFileTemplateIds={configFile?.promptTemplateIds ?? []} />,
+    files: () => (
+      <>
+        <FileLinkSettings scriptProgram={scriptProgram} />
+        <EditorSettings editor={editor} />
+        <ExternalImageSettings />
+      </>
+    ),
+    host: () => (
       <>
         <AgentSettings claudeProgram={claudeProgram} />
         <KeepAwakeSettings keepAwake={keepAwake} />
@@ -493,18 +498,15 @@ export function ProfilePictureSettings({
 
 function AppearanceSettings() {
   const [theme, setTheme] = useTheme();
-  const [timestampsShown, setTimestampsShown] = useTimestampsShown();
   const [pulsesOn, setPulsesOn] = usePulsesOn();
   const [fontScale, setFontScale] = useFontScale();
   const [canvasScale, setCanvasScale] = useCanvasScale();
   const [waitingStyle, setWaitingStyle] = useWaitingStyle();
   const workspaceColorStyle = useWorkspaceColorStyle();
   const machineColorStyle = useMachineColorStyle();
-  const shellOutputStyle = useShellOutputStyle();
-  const shellAppearance = useShellAppearance();
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.appearance.title} hint={text.rememberedInBrowser}>
+    <SettingsSection title={text.appearance.title} scope="browser">
       <LanguageSetting />
       <PictureChoice
         name={text.appearance.textSize}
@@ -550,6 +552,24 @@ function AppearanceSettings() {
         onChoose={setMachineColorStyle}
         preview={(option) => <MachineColorPreview style={option} />}
       />
+      <div className="appearance-settings">
+        <label {...row(text.appearance.pulseStatusDots, hints.pulses)}>
+          <input type="checkbox" checked={pulsesOn} onChange={(event) => setPulsesOn(event.target.checked)} />
+          {text.appearance.pulseStatusDots}
+        </label>
+      </div>
+    </SettingsSection>
+  );
+}
+
+/** How the messages of a conversation look: the shell commands in them, and their times. */
+function TranscriptSettings() {
+  const [timestampsShown, setTimestampsShown] = useTimestampsShown();
+  const shellOutputStyle = useShellOutputStyle();
+  const shellAppearance = useShellAppearance();
+  const row = useSettingRow();
+  return (
+    <SettingsSection title={t.labels.settingsPage.transcript} scope="browser">
       <PictureChoice
         name={text.appearance.shellCommands}
         hint={hints.shellOutputStyle}
@@ -572,10 +592,6 @@ function AppearanceSettings() {
         <label {...row(text.appearance.showTimestamps, hints.timestamps)}>
           <input type="checkbox" checked={timestampsShown} onChange={(event) => setTimestampsShown(event.target.checked)} />
           {text.appearance.showTimestamps}
-        </label>
-        <label {...row(text.appearance.pulseStatusDots, hints.pulses)}>
-          <input type="checkbox" checked={pulsesOn} onChange={(event) => setPulsesOn(event.target.checked)} />
-          {text.appearance.pulseStatusDots}
         </label>
       </div>
     </SettingsSection>
@@ -776,7 +792,7 @@ function SendingSettings() {
         </div>
         <SpellingLanguages />
       </SettingsSection>
-      <SettingsSection title={text.sending.whileAgentWorks} hint={text.sending.whileAgentWorksHint}>
+      <SettingsSection title={text.sending.whileAgentWorks} scope="browser" hint={text.sending.whileAgentWorksHint}>
         <div className="sending-settings">
           <label {...row(text.sending.enter, hints.enterWhileBusy)}>
             {text.sending.enter}
@@ -802,12 +818,14 @@ function TerminalSettings() {
   const [fontTyped, setFontTyped] = useState(settings.fontFamily);
   useEffect(() => setFontTyped(settings.fontFamily), [settings.fontFamily]);
   const fontRefused = fontTyped.trim() !== "" && !isFontFamily(fontTyped);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const searching = useSearchingSettings();
   const typeFont = (typed: string) => {
     setFontTyped(typed);
     if (typed.trim() === "" || isFontFamily(typed)) setTerminalSettings({ fontFamily: typed });
   };
   return (
-    <SettingsSection title={text.terminal.title} hint={text.rememberedInBrowser}>
+    <SettingsSection title={text.terminal.title} scope="browser">
       <div className="terminal-settings">
         <label {...row(text.terminal.colourPreset, hints.terminalPreset)}>
           {text.terminal.colourPreset}
@@ -856,64 +874,69 @@ function TerminalSettings() {
             ))}
           </select>
         </label>
-        <label {...row(text.terminal.lineHeight, hints.terminalLineHeight)}>
-          {text.terminal.lineHeight}
-          <input
-            type="range"
-            min={TERMINAL_LINE_HEIGHTS.min}
-            max={TERMINAL_LINE_HEIGHTS.max}
-            step={TERMINAL_LINE_HEIGHTS.step}
-            value={settings.lineHeight}
-            onChange={(event) => setTerminalSettings({ lineHeight: Number(event.target.value) })}
-          />
-          <span className="terminal-setting-value" aria-hidden="true">{trimmed(settings.lineHeight)}×</span>
-        </label>
-        <label {...row(text.terminal.letterSpacing, hints.terminalLetterSpacing)}>
-          {text.terminal.letterSpacing}
-          <input
-            type="range"
-            min={TERMINAL_LETTER_SPACINGS.min}
-            max={TERMINAL_LETTER_SPACINGS.max}
-            step={TERMINAL_LETTER_SPACINGS.step}
-            value={settings.letterSpacing}
-            onChange={(event) => setTerminalSettings({ letterSpacing: Number(event.target.value) })}
-          />
-          <span className="terminal-setting-value" aria-hidden="true">{trimmed(settings.letterSpacing)} px</span>
-        </label>
-        <label {...row(text.terminal.cursorStyle, hints.terminalCursorStyle)}>
-          {text.terminal.cursorStyle}
-          <select value={settings.cursorStyle} onChange={(event) => setTerminalSettings({ cursorStyle: event.target.value as TerminalCursorStyle })}>
-            {Object.entries(cursorStyleLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label {...row(text.terminal.cursorBlink, hints.terminalCursorBlink)}>
-          <input type="checkbox" checked={settings.cursorBlink} onChange={(event) => setTerminalSettings({ cursorBlink: event.target.checked })} />
-          {text.terminal.cursorBlink}
-        </label>
-        <label {...row(text.terminal.boldWeight, hints.terminalFontWeightBold)}>
-          {text.terminal.boldWeight}
-          <select value={settings.fontWeightBold} onChange={(event) => setTerminalSettings({ fontWeightBold: Number(event.target.value) })}>
-            {TERMINAL_FONT_WEIGHTS_BOLD.map((weight) => (
-              <option key={weight} value={weight}>
-                {weight}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label {...row(text.terminal.scrollback, hints.terminalScrollback)}>
-          {text.terminal.scrollback}
-          <select value={settings.scrollback} onChange={(event) => setTerminalSettings({ scrollback: Number(event.target.value) })}>
-            {TERMINAL_SCROLLBACKS.map((lines) => (
-              <option key={lines} value={lines}>
-                {text.terminal.scrollbackLines(formatNumber(lines))}
-              </option>
-            ))}
-          </select>
-        </label>
+        <details className="settings-advanced" open={advancedOpen || searching} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
+          <summary>{text.terminal.advanced}</summary>
+          <div className="settings-advanced-rows">
+            <label {...row(text.terminal.lineHeight, hints.terminalLineHeight)}>
+              {text.terminal.lineHeight}
+              <input
+                type="range"
+                min={TERMINAL_LINE_HEIGHTS.min}
+                max={TERMINAL_LINE_HEIGHTS.max}
+                step={TERMINAL_LINE_HEIGHTS.step}
+                value={settings.lineHeight}
+                onChange={(event) => setTerminalSettings({ lineHeight: Number(event.target.value) })}
+              />
+              <span className="terminal-setting-value" aria-hidden="true">{trimmed(settings.lineHeight)}×</span>
+            </label>
+            <label {...row(text.terminal.letterSpacing, hints.terminalLetterSpacing)}>
+              {text.terminal.letterSpacing}
+              <input
+                type="range"
+                min={TERMINAL_LETTER_SPACINGS.min}
+                max={TERMINAL_LETTER_SPACINGS.max}
+                step={TERMINAL_LETTER_SPACINGS.step}
+                value={settings.letterSpacing}
+                onChange={(event) => setTerminalSettings({ letterSpacing: Number(event.target.value) })}
+              />
+              <span className="terminal-setting-value" aria-hidden="true">{trimmed(settings.letterSpacing)} px</span>
+            </label>
+            <label {...row(text.terminal.cursorStyle, hints.terminalCursorStyle)}>
+              {text.terminal.cursorStyle}
+              <select value={settings.cursorStyle} onChange={(event) => setTerminalSettings({ cursorStyle: event.target.value as TerminalCursorStyle })}>
+                {Object.entries(cursorStyleLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label {...row(text.terminal.cursorBlink, hints.terminalCursorBlink)}>
+              <input type="checkbox" checked={settings.cursorBlink} onChange={(event) => setTerminalSettings({ cursorBlink: event.target.checked })} />
+              {text.terminal.cursorBlink}
+            </label>
+            <label {...row(text.terminal.boldWeight, hints.terminalFontWeightBold)}>
+              {text.terminal.boldWeight}
+              <select value={settings.fontWeightBold} onChange={(event) => setTerminalSettings({ fontWeightBold: Number(event.target.value) })}>
+                {TERMINAL_FONT_WEIGHTS_BOLD.map((weight) => (
+                  <option key={weight} value={weight}>
+                    {weight}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label {...row(text.terminal.scrollback, hints.terminalScrollback)}>
+              {text.terminal.scrollback}
+              <select value={settings.scrollback} onChange={(event) => setTerminalSettings({ scrollback: Number(event.target.value) })}>
+                {TERMINAL_SCROLLBACKS.map((lines) => (
+                  <option key={lines} value={lines}>
+                    {text.terminal.scrollbackLines(formatNumber(lines))}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </details>
         <label {...row(text.terminal.copyOnSelect, hints.copyOnSelect)}>
           <input type="checkbox" checked={settings.copyOnSelect} onChange={(event) => setCopyOnSelect(event.target.checked)} />
           {text.terminal.copyOnSelect}
@@ -1168,7 +1191,7 @@ function SandboxEngineSettings({ engines, baseImage, startsAfresh }: { engines: 
 function CanvasSettings({ canvasUse, keepDeletedCanvas }: { canvasUse: CanvasUse; keepDeletedCanvas: KeepDeletedCanvas }) {
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.canvas.title} hint={text.canvas.hint}>
+    <SettingsSection title={text.canvas.title} scope="host" hint={text.canvas.hint}>
       <div className="sending-settings">
         <label {...row(text.canvas.use, hints.canvasUse)}>
           {text.canvas.use}
@@ -1199,7 +1222,7 @@ function SavedPageSettings() {
   const row = useSettingRow();
   const libraries = usePageLibraries();
   return (
-    <SettingsSection title={text.savedPages.title} hint={text.savedPages.hint}>
+    <SettingsSection title={text.savedPages.title} scope="browser" hint={text.savedPages.hint}>
       <div className="sending-settings">
         <label {...row(text.savedPages.libraries, hints.pageLibrariesSetting)}>
           {text.savedPages.libraries}
@@ -1220,7 +1243,7 @@ function EditApprovalSettings() {
   const row = useSettingRow();
   const editsInCanvas = useEditsInCanvas();
   return (
-    <SettingsSection title={text.editApprovals.title} hint={text.editApprovals.hint}>
+    <SettingsSection title={text.editApprovals.title} scope="browser" hint={text.editApprovals.hint}>
       <div className="sending-settings">
         <label {...row(text.editApprovals.inCanvas, hints.editsInCanvasSetting)}>
           <input type="checkbox" checked={editsInCanvas} onChange={(event) => setEditsInCanvas(event.target.checked)} />
@@ -1266,7 +1289,7 @@ function ExternalImageSettings() {
   const choice = externalImages.use();
   const stillBlocked = useExternalImagesBlocked();
   return (
-    <SettingsSection title={text.externalImages.title} hint={text.externalImages.hint}>
+    <SettingsSection title={text.externalImages.title} scope="browser" hint={text.externalImages.hint}>
       <div className="external-images">
         <label {...row(text.externalImages.asLinks)}>
           <input type="checkbox" checked={choice === "blocked"} onChange={(event) => setExternalImages(event.target.checked ? "blocked" : "shown")} />
@@ -1305,7 +1328,7 @@ function FileLinkSettings({ scriptProgram }: { scriptProgram: string }) {
     if (chosen === "text-editor") save("");
   };
   return (
-    <SettingsSection title={text.fileLinks.title} hint={text.fileLinks.hint}>
+    <SettingsSection title={text.fileLinks.title} scope="host" hint={text.fileLinks.hint}>
       <div className="sending-settings">
         <label {...row(text.fileLinks.scriptsOpenIn, hints.scriptProgram)}>
           {text.fileLinks.scriptsOpenIn}
@@ -1362,7 +1385,7 @@ function EditorSettings({ editor }: { editor: EditorState }) {
     if (command.trim() !== savedCommand) connection.send({ type: "settings.set-editor", setting: { editor: "custom", command } });
   };
   return (
-    <SettingsSection title={text.editor.title} hint={text.editor.hint}>
+    <SettingsSection title={text.editor.title} scope="host" hint={text.editor.hint}>
       <div className="sending-settings">
         <label {...row(text.editor.opensIn, hints.editor)}>
           {text.editor.opensIn}

@@ -12,7 +12,12 @@ export const settings: Messages["settings"] = {
     results: "Ajustes encontrados",
     nothingFound: "Ningún ajuste coincide con eso.",
   },
-  rememberedInBrowser: "Se recuerda en este navegador.",
+  scope: {
+    browser: "Este navegador",
+    host: "Host",
+    browserHint: "Se recuerda en este navegador.",
+    hostHint: "Lo guarda el host para todos los navegadores y dispositivos.",
+  },
   fontRefused: "El nombre de una fuente admite letras, dígitos, espacios, comillas, comas, puntos y guiones.",
   resetFont: "Restablecer la fuente",
   program: "Programa",
@@ -60,7 +65,7 @@ export const settings: Messages["settings"] = {
     box: "Cuadro",
     formattingButtons: "Botones de formato",
     whileAgentWorks: "Envío mientras trabaja el agente",
-    whileAgentWorksHint: "⌥Enter (Alt+Enter) hace lo contrario; cada mensaje en cola muestra de qué manera saldrá. Se recuerda en este navegador.",
+    whileAgentWorksHint: "⌥Enter (Alt+Enter) hace lo contrario; cada mensaje en cola muestra de qué manera saldrá.",
     enter: "Enter",
     spellCheck: "Revisar la ortografía",
     spellingLanguages: "Idiomas de ortografía",
@@ -84,6 +89,7 @@ export const settings: Messages["settings"] = {
     scrollback: "Líneas de historial",
     scrollbackLines: (lines) => `${lines} líneas`,
     copyOnSelect: "Copiar al seleccionar",
+    advanced: "Avanzado",
     resetToDefaults: "Restablecer los valores predeterminados",
   },
   about: {
@@ -166,18 +172,18 @@ export const settings: Messages["settings"] = {
   },
   canvas: {
     title: "Lienzo",
-    hint: "Lo guarda el host para todos los navegadores. Una conversación recoge el cambio la próxima vez que empieza su sesión: una nueva, de inmediato; una abierta, tras reiniciar el host. Para Claude Code, pi, Codex, Copilot y Antigravity; opencode sigue las instrucciones propias del lienzo.",
+    hint: "Una conversación recoge el cambio la próxima vez que empieza su sesión: una nueva, de inmediato; una abierta, tras reiniciar el host. Para Claude Code, pi, Codex, Copilot y Antigravity; opencode sigue las instrucciones propias del lienzo.",
     use: "Claude Code, pi, Codex, Copilot y Antigravity usan el lienzo",
     keepDeleted: "Conservar el lienzo de una conversación eliminada",
   },
   savedPages: {
     title: "Páginas copiadas y guardadas",
-    hint: "Para una página que copias, descargas o guardas en el proyecto desde el lienzo. Se recuerda en este navegador.",
+    hint: "Para una página que copias, descargas o guardas en el proyecto desde el lienzo.",
     libraries: "Bibliotecas",
   },
   editApprovals: {
     title: "Aprobación de ediciones",
-    hint: "Cuando el agente pide permiso para editar o escribir un archivo. Con el panel del lienzo oculto, el chat muestra el diff de todos modos. Se recuerda en este navegador.",
+    hint: "Cuando el agente pide permiso para editar o escribir un archivo. Con el panel del lienzo oculto, el chat muestra el diff de todos modos.",
     inCanvas: "Mostrar en el lienzo las ediciones pendientes de aprobación",
   },
   notifications: {
@@ -192,14 +198,14 @@ export const settings: Messages["settings"] = {
   },
   externalImages: {
     title: "Imágenes de otros sitios",
-    hint: "La respuesta de un agente puede mostrar una imagen de cualquier sitio. Al cargarla, ese sitio recibe la dirección de la imagen, que un agente engañado por lo que leyó puede rellenar con ese contenido. Se recuerda en este navegador.",
+    hint: "La respuesta de un agente puede mostrar una imagen de cualquier sitio. Al cargarla, ese sitio recibe la dirección de la imagen, que un agente engañado por lo que leyó puede rellenar con ese contenido.",
     asLinks: "Mostrar como enlaces las imágenes de otros sitios",
     loadAfterReload: "Se cargan tras recargar.",
     reload: "Recargar",
   },
   fileLinks: {
     title: "Enlaces a archivos",
-    hint: "La ruta de un archivo en la respuesta de un agente o en una tarjeta de herramienta se abre en el equipo del host. Un script se abre como texto, ya que el programa de su tipo podría ejecutarlo. Lo guarda el host para todos los navegadores.",
+    hint: "La ruta de un archivo en la respuesta de un agente o en una tarjeta de herramienta se abre en el equipo del host. Un script se abre como texto, ya que el programa de su tipo podría ejecutarlo.",
     scriptsOpenIn: "Abrir los scripts en",
     textEditor: "El editor de texto del sistema",
     programYouName: "Un programa que indiques",
@@ -207,7 +213,7 @@ export const settings: Messages["settings"] = {
   },
   editor: {
     title: "Editor",
-    hint: "Dónde abre un archivo, en su línea, el botón Abrir en …: en Cambios, revisiones y recorridos. Lo guarda el host para todos los navegadores.",
+    hint: "Dónde abre un archivo, en su línea, el botón Abrir en …: en Cambios, revisiones y recorridos.",
     opensIn: "Abrir los archivos en",
     firstFound: (editor) => `El primero que se encuentre (${editor})`,
     firstFoundNone: "El primero que se encuentre (ninguno aún)",

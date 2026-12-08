@@ -41,7 +41,7 @@ test.afterAll(async () => {
 test("Mirador runs the Claude Code installed on the computer, or the program set in Settings, and says when there is none", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
-  const settings = await openSettings(page, "Agents");
+  const settings = await openSettings(page, "Host");
   const program = settings.getByLabel("Program");
   const found = settings.locator(".claude-program-found");
 
@@ -63,17 +63,17 @@ test("Mirador runs the Claude Code installed on the computer, or the program set
 
   await test.step("a program that is not there is reported in Settings and in the conversation", async () => {
     const missing = join(scratch, "no-such-claude");
-    const reopened = await openSettings(page, "Agents");
+    const reopened = await openSettings(page, "Host");
     await reopened.getByLabel("Program").fill(missing);
     await reopened.getByLabel("Program").press("Enter");
     await expect(reopened.locator(".claude-program-found")).toHaveText("Nothing at that path can run.");
     await reopened.getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "+ New conversation" }).click();
-    await expect(page.locator(".chat-header:visible .status-detail")).toContainText(`The Claude Code program set in Settings › Agents, ${missing}, does not exist or cannot run.`, { timeout: 30_000 });
+    await expect(page.locator(".chat-header:visible .status-detail")).toContainText(`The Claude Code program set in Settings › Host, ${missing}, does not exist or cannot run.`, { timeout: 30_000 });
   });
 
   await test.step("emptied, it finds claude on its own again", async () => {
-    const reopened = await openSettings(page, "Agents");
+    const reopened = await openSettings(page, "Host");
     await reopened.getByLabel("Program").fill("");
     await reopened.getByLabel("Program").press("Enter");
     await expect(reopened.locator(".claude-program-found")).toHaveText(new RegExp(`^Runs ${literally(installedClaude)}, `));

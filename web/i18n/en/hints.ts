@@ -352,7 +352,7 @@ export const hints = {
   formatCodeBlock: "Code block, or type ``` at the start of a line. Enter adds a line, ↓ at its end steps out, ⌘Enter (Ctrl+Enter) sends.",
   enterWhileBusy: "What Enter does with a message while the agent works; ⌥Enter (Alt+Enter) does the other. With opencode, messages always wait for the turn to end.",
   openFile:
-    "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Conversations choose. A program does not open. On another computer or a phone, the file shows on the canvas there instead, and can be downloaded.",
+    "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Files and links choose. A program does not open. On another computer or a phone, the file shows on the canvas there instead, and can be downloaded.",
   pushRelayChoice: "Where this machine sends pushes for your phones: Mirador's relay, one you run yourself, or none.",
   pushRelayAddress: "Your relay's address: where this machine sends pushes for your phones. Phones get pushes only once they register with this machine.",
   pushRelayToken: "The token the relay's owner made for this machine. Mirador keeps it and never shows it again; leave it empty to keep the one set.",
@@ -365,7 +365,7 @@ export const hints = {
     "A program and its arguments, run with no shell. {file} becomes the file's path and {line} its line; with no {file}, the path goes last. Quote a program's path that has spaces in it.",
   profilePicture:
     "Your picture, shown next to your messages. It is cut to a square and drawn at 128 pixels here, and kept by the host: every browser and device that opens this Mirador sees it.",
-  blockedImage: "Opens the image in your browser. Mirador does not load images from other sites itself, so an agent cannot send them what it read; Settings → Conversations can change that.",
+  blockedImage: "Opens the image in your browser. Mirador does not load images from other sites itself, so an agent cannot send them what it read; Settings → Files and links can change that.",
   scriptMessage:
     "A script the agent started sent this as your next message, so the agent picks up when the script is done. Scripts send with mirador message.",
   miradorMessage:
@@ -455,7 +455,7 @@ export const hints = {
   commitOthers: "The folder's other uncommitted changes: yours, another conversation's, or a file a command of this conversation deleted, which nothing ties to it. Tick the ones this commit should take too.",
   commitConfirm: "Commit the ticked files as they are now, whole. The commit is yours: your git identity, signing and hooks apply. ⌘Enter does the same.",
   changesByAgent: "This conversation's agent changed this file with its edit tools.",
-  changesOpenInEditor: "Open the file at its first changed line, in the editor Settings › Conversations choose.",
+  changesOpenInEditor: "Open the file at its first changed line, in the editor Settings › Files and links choose.",
   editDiffStyle: "Unified shows the old and new lines in one column; Split shows the old version on the left and the new one on the right. Remembered in this browser.",
   roomGifPicker: "Pick, search, upload or link a GIF (or type /gif)",
   gifProvider: "Which GIF library rooms search when you open the GIF picker or run /gif.",

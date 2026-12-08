@@ -421,7 +421,7 @@ export const shell: Messages["shell"] = {
     editor: "Editor…",
     editorLabel: (machine) => `Editor para ${machine}`,
     editorAbout:
-      "Abre los archivos de esta máquina en el editor elegido en Configuración › Conversaciones en este equipo por SSH (VS Code, Cursor, Zed o JetBrains Gateway). Deja ambos vacíos para mostrar los archivos en el lienzo.",
+      "Abre los archivos de esta máquina en el editor elegido en Configuración › Archivos y enlaces en este equipo por SSH (VS Code, Cursor, Zed o JetBrains Gateway). Deja ambos vacíos para mostrar los archivos en el lienzo.",
     editorSshHost: "Host SSH",
     editorSshHostPlaceholder: "devbox o user@host",
     editorCommand: "Comando personalizado (opcional)",

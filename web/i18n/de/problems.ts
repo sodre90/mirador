@@ -116,7 +116,7 @@ export const problems: Messages["problems"] = {
     "host-cannot-restart": "Dieser Host kann sich hier nicht selbst neu starten; starte ihn stattdessen über die Menüleiste oder im Terminal neu.",
     "idea-launcher-missing-windows": "Der Kommandozeilen-Launcher von IntelliJ IDEA (idea) wurde im PATH nicht gefunden. Setze im Installer von IDEA den Haken bei Add \"bin\" folder to the PATH, oder installiere IDEA mit der Toolbox App, und versuche es dann erneut.",
     "idea-launcher-missing": "Der Kommandozeilen-Launcher von IntelliJ IDEA (idea) wurde nicht gefunden. Wähle in IDEA Tools › Create Command Line Launcher… und versuche es dann erneut.",
-    "no-editor-found": "Mirador hat auf dem Host keinen Editor gefunden: Keiner von idea, code, cursor, zed oder subl ist in seinem PATH. Installiere den Kommandozeilen-Launcher von einem davon, oder gib unter Einstellungen › Unterhaltungen einen Befehl an.",
+    "no-editor-found": "Mirador hat auf dem Host keinen Editor gefunden: Keiner von idea, code, cursor, zed oder subl ist in seinem PATH. Installiere den Kommandozeilen-Launcher von einem davon, oder gib unter Einstellungen › Dateien und Links einen Befehl an.",
     "unknown-editor": "Diesen Editor kennt Mirador nicht.",
     "save-needs-name": "Gib den Namen der Datei an, unter dem die Seite gespeichert wird.",
     "save-as-html": "Speichere die Seite als .html-Datei.",
@@ -233,9 +233,9 @@ export const problems: Messages["problems"] = {
     `${option} steht noch auf ${current}: Der Agent hat seit ${seconds} Sekunden nicht auf die Änderung zu ${value} geantwortet. Es ändert sich, sobald der Agent antwortet.`,
   agentCannotLoadSessions: (agent) => `${agent} kann keine vorhandenen Sitzungen laden.`,
   agentCannotForkSessions: (agent) => `${agent} kann keine Sitzungen forken.`,
-  claudeProgramMissing: (program) => `Das unter Einstellungen › Agenten festgelegte Claude-Code-Programm existiert nicht oder lässt sich nicht ausführen: ${program}`,
+  claudeProgramMissing: (program) => `Das unter Einstellungen › Host festgelegte Claude-Code-Programm existiert nicht oder lässt sich nicht ausführen: ${program}`,
   claudeNotInstalled: (installFolders, installCommand) =>
-    `Claude Code ist nicht installiert: Es gibt kein claude im PATH oder in ${installFolders}. Installiere es mit \`${installCommand}\`, oder lege seinen Pfad unter Einstellungen › Agenten fest.`,
+    `Claude Code ist nicht installiert: Es gibt kein claude im PATH oder in ${installFolders}. Installiere es mit \`${installCommand}\`, oder lege seinen Pfad unter Einstellungen › Host fest.`,
   profileEnvironmentInvalid: (profile, errors) => `Das Profil „${profile}“ hat eine ungültige Umgebung: ${errors}`,
   agentNotRunning: (agent) => `Der Agent läuft nicht: ${agent}`,
   noSuchConversation: (id) => `Unbekannte Unterhaltung: ${id}`,
@@ -297,18 +297,18 @@ export const problems: Messages["problems"] = {
   notARegularFile: (path) => `${path} ist ein Ordner oder eine Spezialdatei, daher kann Mirador es nicht zeigen.`,
   fileCannotBeRead: (path) => `Mirador konnte ${path} nicht lesen.`,
   executableNotOpened: (file) =>
-    `${file} ist ausführbar, und xdg-open könnte es ausführen, daher öffnet Mirador es nicht. Unter Einstellungen › Unterhaltungen kannst du ein Programm angeben, in dem Skripte geöffnet werden.`,
+    `${file} ist ausführbar, und xdg-open könnte es ausführen, daher öffnet Mirador es nicht. Unter Einstellungen › Dateien und Links kannst du ein Programm angeben, in dem Skripte geöffnet werden.`,
   editorLauncherMissing: (editor, launcher) =>
-    `Der Kommandozeilen-Launcher von ${editor} (${launcher}) wurde im PATH des Hosts nicht gefunden. Richte ihn ein, oder wähle unter Einstellungen › Unterhaltungen einen anderen Editor.`,
-  editorCommandNotFound: (program) => `Mirador findet ${program}, den Editor aus Einstellungen › Unterhaltungen, nicht im PATH des Hosts.`,
+    `Der Kommandozeilen-Launcher von ${editor} (${launcher}) wurde im PATH des Hosts nicht gefunden. Richte ihn ein, oder wähle unter Einstellungen › Dateien und Links einen anderen Editor.`,
+  editorCommandNotFound: (program) => `Mirador findet ${program}, den Editor aus Einstellungen › Dateien und Links, nicht im PATH des Hosts.`,
   editorCannotOpenRemote: (editor) =>
-    `${editor} kann keine Dateien auf einem anderen Rechner über SSH öffnen. Wähle unter Einstellungen › Unterhaltungen VS Code, Cursor, Zed oder IDEA, oder lege für diesen Rechner einen eigenen Befehl fest.`,
+    `${editor} kann keine Dateien auf einem anderen Rechner über SSH öffnen. Wähle unter Einstellungen › Dateien und Links VS Code, Cursor, Zed oder IDEA, oder lege für diesen Rechner einen eigenen Befehl fest.`,
   fileNameUnsafeThroughCmd: (path, program) =>
-    `${program} läuft über cmd.exe, das einen Teil des Namens von ${path} als Befehl auffassen könnte, daher öffnet Mirador die Datei nicht damit. Benenne die Datei um, oder gib unter Einstellungen › Unterhaltungen die .exe eines Editors an, etwa Code.exe für VS Code.`,
+    `${program} läuft über cmd.exe, das einen Teil des Namens von ${path} als Befehl auffassen könnte, daher öffnet Mirador die Datei nicht damit. Benenne die Datei um, oder gib unter Einstellungen › Dateien und Links die .exe eines Editors an, etwa Code.exe für VS Code.`,
   scriptProgramNotFound: (program) =>
-    `Mirador findet ${program}, das Programm aus Einstellungen › Unterhaltungen zum Öffnen von Skripten, nicht im PATH des Hosts.`,
+    `Mirador findet ${program}, das Programm aus Einstellungen › Dateien und Links zum Öffnen von Skripten, nicht im PATH des Hosts.`,
   scriptProgramThroughCmd: (program) =>
-    `${program} läuft über cmd.exe, das einen Teil eines Dateinamens als Befehl auffassen könnte, daher öffnet Mirador keine Skripte damit. Gib stattdessen unter Einstellungen › Unterhaltungen die .exe des Programms an, etwa Code.exe für VS Code.`,
+    `${program} läuft über cmd.exe, das einen Teil eines Dateinamens als Befehl auffassen könnte, daher öffnet Mirador keine Skripte damit. Gib stattdessen unter Einstellungen › Dateien und Links die .exe des Programms an, etwa Code.exe für VS Code.`,
   gitFailed: (command, directory, output) => `git ${command} ist in ${directory} fehlgeschlagen: ${output}`,
   snapshotBlobUnreadable: (blob, directory) => `git kann die Kopie von ${blob} aus dem Snapshot in ${directory} nicht mehr lesen`,
   notInGitRepository: (directory) => `${directory} liegt in keinem git-Repository`,

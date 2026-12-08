@@ -41,7 +41,10 @@ export const labels: Messages["labels"] = {
   settingsPage: {
     appearance: "Megjelenés",
     conversations: "Beszélgetések",
-    agents: "Ágensek",
+    transcript: "Átirat",
+    templates: "Sablonok",
+    files: "Fájlok és linkek",
+    host: "Host",
     voice: "Hang",
     terminal: "Terminál",
     canvas: "Vászon",

@@ -62,7 +62,10 @@ export const labels = {
   settingsPage: {
     appearance: "Appearance",
     conversations: "Conversations",
-    agents: "Agents",
+    transcript: "Transcript",
+    templates: "Templates",
+    files: "Files and links",
+    host: "Host",
     voice: "Voice",
     terminal: "Terminal",
     canvas: "Canvas",

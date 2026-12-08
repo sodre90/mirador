@@ -12,7 +12,12 @@ export const settings = {
     results: "Settings found",
     nothingFound: "No setting matches that.",
   },
-  rememberedInBrowser: "Remembered in this browser.",
+  scope: {
+    browser: "This browser",
+    host: "Host",
+    browserHint: "Remembered in this browser.",
+    hostHint: "Kept by the host for every browser and device.",
+  },
   fontRefused: "A font name takes letters, digits, spaces, quotes, commas, dots and hyphens.",
   resetFont: "Reset font",
   program: "Program",
@@ -60,7 +65,7 @@ export const settings = {
     box: "Box",
     formattingButtons: "Formatting buttons",
     whileAgentWorks: "Sending while the agent works",
-    whileAgentWorksHint: "⌥Enter (Alt+Enter) does the other; each queued message shows which way it goes out. Remembered in this browser.",
+    whileAgentWorksHint: "⌥Enter (Alt+Enter) does the other; each queued message shows which way it goes out.",
     enter: "Enter",
     spellCheck: "Check spelling",
     spellingLanguages: "Spelling languages",
@@ -84,6 +89,7 @@ export const settings = {
     scrollback: "Scrollback",
     scrollbackLines: (lines: string) => `${lines} lines`,
     copyOnSelect: "Copy on select",
+    advanced: "Advanced",
     resetToDefaults: "Reset to defaults",
   },
   about: {
@@ -166,18 +172,18 @@ export const settings = {
   },
   canvas: {
     title: "Canvas",
-    hint: "Kept by the host for every browser. A conversation picks up a change when its session next starts: a new one at once, an open one after the host restarts. Claude Code, pi, Codex, Copilot and Antigravity; opencode follows the canvas's own instructions.",
+    hint: "A conversation picks up a change when its session next starts: a new one at once, an open one after the host restarts. Claude Code, pi, Codex, Copilot and Antigravity; opencode follows the canvas's own instructions.",
     use: "Claude Code, pi, Codex, Copilot and Antigravity use the canvas",
     keepDeleted: "Keep a deleted conversation's canvas",
   },
   savedPages: {
     title: "Copied and saved pages",
-    hint: "For a page you copy, download or save to the project from the canvas. Remembered in this browser.",
+    hint: "For a page you copy, download or save to the project from the canvas.",
     libraries: "Libraries",
   },
   editApprovals: {
     title: "Edit approvals",
-    hint: "When the agent asks to edit or write a file. With the canvas pane hidden, the chat shows the diff either way. Remembered in this browser.",
+    hint: "When the agent asks to edit or write a file. With the canvas pane hidden, the chat shows the diff either way.",
     inCanvas: "Show edits waiting for approval in the canvas",
   },
   notifications: {
@@ -192,14 +198,14 @@ export const settings = {
   },
   externalImages: {
     title: "Images from other sites",
-    hint: "An agent's reply can show an image from any site. Loading it tells that site the image's address, which an agent misled by what it read can fill with what it read. Remembered in this browser.",
+    hint: "An agent's reply can show an image from any site. Loading it tells that site the image's address, which an agent misled by what it read can fill with what it read.",
     asLinks: "Show images from other sites as links",
     loadAfterReload: "They load after a reload.",
     reload: "Reload",
   },
   fileLinks: {
     title: "File links",
-    hint: "A file path in an agent's reply or tool card opens on the host's computer. A script opens as text, since the program for its type could run it. Kept by the host for every browser.",
+    hint: "A file path in an agent's reply or tool card opens on the host's computer. A script opens as text, since the program for its type could run it.",
     scriptsOpenIn: "Scripts open in",
     textEditor: "The system's text editor",
     programYouName: "A program you name",
@@ -207,7 +213,7 @@ export const settings = {
   },
   editor: {
     title: "Editor",
-    hint: "Where Open in … opens a file at its line: in Changes, reviews and tours. Kept by the host for every browser.",
+    hint: "Where Open in … opens a file at its line: in Changes, reviews and tours.",
     opensIn: "Files open in",
     firstFound: (editor: string) => `The first one found (${editor})`,
     firstFoundNone: "The first one found (none yet)",

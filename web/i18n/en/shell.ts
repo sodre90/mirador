@@ -416,7 +416,7 @@ export const shell = {
     editor: "Editor…",
     editorLabel: (machine: string) => `Editor for ${machine}`,
     editorAbout:
-      "Opens files from this machine in the editor set in Settings › Conversations on this computer over SSH (VS Code, Cursor, Zed or JetBrains Gateway). Leave both empty to show files on the canvas instead.",
+      "Opens files from this machine in the editor set in Settings › Files and links on this computer over SSH (VS Code, Cursor, Zed or JetBrains Gateway). Leave both empty to show files on the canvas instead.",
     editorSshHost: "SSH host",
     editorSshHostPlaceholder: "devbox or user@host",
     editorCommand: "Custom command (optional)",

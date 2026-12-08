@@ -73,6 +73,7 @@ test("a prompt template asks for its parameters, then goes out or into the messa
   await test.step("Manage templates opens Settings at the templates, where a new one is made with its parameter", async () => {
     await templatesButton(page).click();
     await picker(page).getByRole("button", { name: "Manage templates…" }).click();
+    await expect(settings.getByRole("tab", { name: "Templates" })).toHaveAttribute("aria-selected", "true");
     await expect(settings.getByRole("heading", { name: "Prompt templates" })).toBeInViewport();
     await templateList.getByText("+ New template").click();
     await settings.getByLabel("Template name").fill("Explain a file");

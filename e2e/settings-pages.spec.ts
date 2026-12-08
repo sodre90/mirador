@@ -17,7 +17,7 @@ test("Settings shows one page at a time, chosen from the list on the left by cli
   const pages = settings.getByRole("tablist", { name: "Settings pages" });
   const tab = (name: string) => pages.getByRole("tab", { name });
 
-  await expect(pages.getByRole("tab")).toHaveText(["Appearance", "Conversations", "Agents", "Voice", "Terminal", "Canvas", "Layout", "Devices", "Notifications", "Export and import", "About"]);
+  await expect(pages.getByRole("tab")).toHaveText(["Appearance", "Conversations", "Transcript", "Templates", "Files and links", "Host", "Voice", "Terminal", "Canvas", "Layout", "Devices", "Notifications", "Export and import", "About"]);
   await expect(tab("Appearance")).toHaveAttribute("aria-selected", "true");
   await expect(settings.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
 
@@ -47,6 +47,71 @@ test("Settings shows one page at a time, chosen from the list on the left by cli
   await expect(settings).toHaveCount(0);
   await openSettings(page, "Layout");
   await expect(settings.getByRole("heading", { name: "Default layout" })).toBeVisible();
+});
+
+test("each kind of setting has its page, and a badge beside a heading says where its settings are kept", async ({ page }) => {
+  await signIn(page, host);
+  const settings = await openSettings(page);
+  const tab = (name: string) => settings.getByRole("tab", { name, exact: true });
+  const heading = (name: string) => settings.getByRole("heading", { name });
+  const scopeOf = (name: string) => heading(name).locator(".settings-scope");
+
+  await expect(scopeOf("Appearance")).toHaveText("This browser");
+  await expect(settings.getByRole("radiogroup", { name: "Shell commands" })).toHaveCount(0);
+  await expect(settings.getByLabel("Show timestamps")).toHaveCount(0);
+  await expect(settings.getByText("Remembered in this browser.")).toHaveCount(0);
+
+  await tab("Transcript").click();
+  await expect(scopeOf("Transcript")).toHaveText("This browser");
+  await expect(settings.getByRole("radiogroup", { name: "Shell commands" })).toBeVisible();
+  await expect(settings.getByRole("radiogroup", { name: "Shell colours" })).toBeVisible();
+  await expect(settings.getByLabel("Show timestamps")).toBeVisible();
+
+  await tab("Conversations").click();
+  await expect(heading("Message box")).toBeVisible();
+  await expect(heading("Long lists")).toBeVisible();
+  await expect(heading("Prompt templates")).toHaveCount(0);
+  await expect(heading("Editor")).toHaveCount(0);
+  await expect(heading("File links")).toHaveCount(0);
+  await expect(heading("Images from other sites")).toHaveCount(0);
+
+  await tab("Templates").click();
+  await expect(heading("Prompt templates")).toBeVisible();
+  await expect(settings.getByRole("list", { name: "Prompt templates" })).toBeVisible();
+
+  await tab("Files and links").click();
+  await expect(settings.getByRole("tabpanel").getByRole("heading")).toHaveText(["File links Host", "Editor Host", "Images from other sites This browser"]);
+  await expect(scopeOf("File links")).toHaveText("Host");
+  await expect(scopeOf("Editor")).toHaveText("Host");
+  await expect(scopeOf("Images from other sites")).toHaveText("This browser");
+  await expect(scopeOf("File links")).toHaveAttribute("data-hint", "Kept by the host for every browser and device.");
+  await expect(scopeOf("Images from other sites")).toHaveAttribute("data-hint", "Remembered in this browser.");
+  await expect(settings.getByText(/Kept by the host for every browser|Remembered in this browser/)).toHaveCount(0);
+
+  await tab("Host").click();
+  await expect(heading("Claude Code")).toBeVisible();
+  await expect(heading("Sleep")).toBeVisible();
+  await expect(settings.getByLabel("Keep the computer awake")).toBeVisible();
+});
+
+test("the terminal's finer settings are folded under Advanced, which a search that finds one opens", async ({ page }) => {
+  await signIn(page, host);
+  const settings = await openSettings(page, "Terminal");
+  const advanced = settings.locator("details.settings-advanced");
+
+  await expect(settings.getByRole("heading", { name: "Terminal" }).locator(".settings-scope")).toHaveText("This browser");
+  for (const shown of ["Colour preset", "Font size", "Copy on select"]) await expect(settings.getByLabel(shown)).toBeVisible();
+  for (const folded of ["Line height", "Letter spacing", "Cursor style", "Cursor blink", "Bold weight", "Scrollback"]) await expect(settings.getByLabel(folded)).toBeHidden();
+
+  await advanced.locator("summary").click();
+  for (const unfolded of ["Line height", "Letter spacing", "Cursor style", "Cursor blink", "Bold weight", "Scrollback"]) await expect(settings.getByLabel(unfolded)).toBeVisible();
+  await advanced.locator("summary").click();
+  await expect(settings.getByLabel("Scrollback")).toBeHidden();
+
+  await settings.getByRole("searchbox", { name: "Search settings" }).fill("scrollback");
+  const found = settings.getByRole("region", { name: "Settings found" });
+  await expect(found.getByLabel("Scrollback")).toBeVisible();
+  await expect(found.getByLabel("Line height")).toBeHidden();
 });
 
 test("searching Settings shows what it finds on every page under its headings, and Esc or a page clears the search", async ({ page }) => {

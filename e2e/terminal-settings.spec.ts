@@ -67,6 +67,10 @@ test("terminal settings change open terminals at once, survive a reload, and res
 
   await test.step("font, size, line height and letter spacing reach the open terminal at once", async () => {
     const settings = await openSettings(page, "Terminal");
+    await expect(settings.getByLabel("Font size")).toBeVisible();
+    await expect(settings.getByLabel("Line height")).toBeHidden();
+    await settings.getByText("Advanced", { exact: true }).click();
+    await expect(settings.getByLabel("Line height")).toBeVisible();
     const preview = settings.locator(".terminal-font-preview");
     await expect(preview).toHaveCSS("font-family", /MesloLGS NF/);
 
@@ -124,6 +128,7 @@ test("terminal settings change open terminals at once, survive a reload, and res
     await expect(page.locator(".terminal-pane .xterm-cursor.xterm-cursor-blink")).toHaveCount(1);
 
     const settings = await openSettings(page, "Terminal");
+    await settings.getByText("Advanced", { exact: true }).click();
     await settings.getByLabel("Cursor blink").uncheck();
     await settings.getByRole("button", { name: "Close" }).click();
 

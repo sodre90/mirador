@@ -50,7 +50,10 @@ export const labels: Messages["labels"] = {
   settingsPage: {
     appearance: "Darstellung",
     conversations: "Unterhaltungen",
-    agents: "Agenten",
+    transcript: "Verlauf",
+    templates: "Vorlagen",
+    files: "Dateien und Links",
+    host: "Host",
     voice: "Stimme",
     terminal: "Terminal",
     canvas: "Canvas",

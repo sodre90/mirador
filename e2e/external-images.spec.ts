@@ -80,7 +80,7 @@ test("images from other sites in an agent's Markdown show as links naming the si
   });
 
   await test.step("Settings lets them load from the next reload on", async () => {
-    const settings = await openSettings(page, "Conversations");
+    const settings = await openSettings(page, "Files and links");
     const asLinks = settings.getByRole("checkbox", { name: "Show images from other sites as links" });
     await expect(asLinks).toBeChecked();
     await asLinks.uncheck();
@@ -94,7 +94,7 @@ test("images from other sites in an agent's Markdown show as links naming the si
   });
 
   await test.step("turning it back on shows them as links again at once", async () => {
-    const settings = await openSettings(page, "Conversations");
+    const settings = await openSettings(page, "Files and links");
     await settings.getByRole("checkbox", { name: "Show images from other sites as links" }).check();
     await expect(settings.getByText("They load after a reload.")).toHaveCount(0);
     await settings.getByRole("button", { name: "Close" }).click();

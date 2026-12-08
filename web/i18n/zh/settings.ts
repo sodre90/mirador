@@ -10,7 +10,12 @@ export const settings: Messages["settings"] = {
     results: "找到的设置",
     nothingFound: "没有匹配的设置。",
   },
-  rememberedInBrowser: "保存在这个浏览器中。",
+  scope: {
+    browser: "此浏览器",
+    host: "Host",
+    browserHint: "保存在这个浏览器中。",
+    hostHint: "由 host 保存，对每个浏览器和设备生效。",
+  },
   fontRefused: "字体名称只能包含字母、数字、空格、引号、逗号、点和连字符。",
   resetFont: "重置字体",
   program: "程序",
@@ -58,7 +63,7 @@ export const settings: Messages["settings"] = {
     box: "消息框",
     formattingButtons: "格式按钮",
     whileAgentWorks: "Agent 工作时发送",
-    whileAgentWorksHint: "⌥Enter（Alt+Enter）执行另一种方式；每条已排队的消息都会显示它将以哪种方式发出。保存在这个浏览器中。",
+    whileAgentWorksHint: "⌥Enter（Alt+Enter）执行另一种方式；每条已排队的消息都会显示它将以哪种方式发出。",
     enter: "Enter",
     spellCheck: "检查拼写",
     spellingLanguages: "拼写检查语言",
@@ -82,6 +87,7 @@ export const settings: Messages["settings"] = {
     scrollback: "回滚缓冲区",
     scrollbackLines: (lines) => `${lines} 行`,
     copyOnSelect: "选中即复制",
+    advanced: "高级",
     resetToDefaults: "恢复默认设置",
   },
   about: {
@@ -159,18 +165,18 @@ export const settings: Messages["settings"] = {
   },
   canvas: {
     title: "画布",
-    hint: "由 host 保存，对每个浏览器生效。对话会在其会话下次启动时采用更改：新对话立即采用，已打开的在 host 重启后采用。适用于 Claude Code、pi、Codex、Copilot 和 Antigravity；opencode 遵循画布自己的说明。",
+    hint: "对话会在其会话下次启动时采用更改：新对话立即采用，已打开的在 host 重启后采用。适用于 Claude Code、pi、Codex、Copilot 和 Antigravity；opencode 遵循画布自己的说明。",
     use: "Claude Code、pi、Codex、Copilot 和 Antigravity 使用画布",
     keepDeleted: "保留已删除对话的画布",
   },
   savedPages: {
     title: "复制和保存的页面",
-    hint: "适用于你从画布复制、下载或保存到项目中的页面。保存在这个浏览器中。",
+    hint: "适用于你从画布复制、下载或保存到项目中的页面。",
     libraries: "库",
   },
   editApprovals: {
     title: "编辑批准",
-    hint: "Agent 请求编辑或写入文件时。画布窗格隐藏时，聊天里无论如何都会显示差异。保存在这个浏览器中。",
+    hint: "Agent 请求编辑或写入文件时。画布窗格隐藏时，聊天里无论如何都会显示差异。",
     inCanvas: "在画布中显示等待批准的编辑",
   },
   notifications: {
@@ -185,14 +191,14 @@ export const settings: Messages["settings"] = {
   },
   externalImages: {
     title: "来自其他网站的图片",
-    hint: "Agent 的回复可以显示任何网站的图片。加载图片会把图片地址告诉那个网站，而被所读内容误导的 Agent 可能把读到的内容填进这个地址。保存在这个浏览器中。",
+    hint: "Agent 的回复可以显示任何网站的图片。加载图片会把图片地址告诉那个网站，而被所读内容误导的 Agent 可能把读到的内容填进这个地址。",
     asLinks: "把来自其他网站的图片显示为链接",
     loadAfterReload: "重新加载后才会加载。",
     reload: "重新加载",
   },
   fileLinks: {
     title: "文件链接",
-    hint: "Agent 回复或工具卡片中的文件路径会在 host 所在的电脑上打开。脚本以文本方式打开，因为其类型对应的程序可能会运行它。由 host 保存，对每个浏览器生效。",
+    hint: "Agent 回复或工具卡片中的文件路径会在 host 所在的电脑上打开。脚本以文本方式打开，因为其类型对应的程序可能会运行它。",
     scriptsOpenIn: "脚本用以下方式打开",
     textEditor: "系统的文本编辑器",
     programYouName: "你指定的程序",
@@ -200,7 +206,7 @@ export const settings: Messages["settings"] = {
   },
   editor: {
     title: "编辑器",
-    hint: "“在 … 中打开”决定用哪个程序在对应行打开文件：用于更改、审查和导览。由 host 为所有浏览器保存。",
+    hint: "“在 … 中打开”决定用哪个程序在对应行打开文件：用于更改、审查和导览。",
     opensIn: "文件打开方式",
     firstFound: (editor) => `找到的第一个（${editor}）`,
     firstFoundNone: "找到的第一个（暂无）",
