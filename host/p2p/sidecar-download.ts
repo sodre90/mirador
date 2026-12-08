@@ -10,13 +10,13 @@ export interface SidecarDownload {
 }
 
 /** The sidecar the host downloads the first time it needs peer to peer, from a prerelease of the public repository. */
-export const SIDECAR_RELEASE = "p2p-sidecar-f9680e2";
+export const SIDECAR_RELEASE = "p2p-sidecar-151cde4";
 /** By `${process.platform}-${process.arch}`; scripts/publish-sidecar.ts writes them when it publishes a release. */
 export const SIDECAR_SHA256: Partial<Record<string, string>> = {
-  "darwin-arm64": "a13162fc96a33c587bee9faf4aee4975ae2853ebc509cf8352dea5cbedc7fb55",
-  "win32-x64": "7144e1212aeef4e30b3f47a9922e02e5066cf1c094e84a96e56d2a680938de5c",
-  "linux-x64": "2188f40bb6b25bd429207e44a431f1e0436303f203e2b26a233e466d370ae6a0",
-  "linux-arm64": "6952b55851da1a89a7e6b8bed294418cdca43017722fa0807dda746120b8ae8c",
+  "darwin-arm64": "48508f5df974e38f3fa541797a204f54e5d8a9fd846a5a200e4a3b8bc8c7c8f4",
+  "win32-x64": "008ab40c4ce1b2d086b677e80c5de74afa3d8511239c41aeec331b5531cb4680",
+  "linux-x64": "dfcff86df4aa91fe0103e7c00e21b4d251e4ae0fe1d7631a8b68b079df2f446d",
+  "linux-arm64": "00e30da3984e5810468f90e4d6efd3510ccd8d9a39ee4da0b584d4539d5e4648",
 };
 
 const sidecarAsset = (platformAndCpu: string) => `mirador-p2p-${platformAndCpu}${platformAndCpu.startsWith("win32") ? ".exe" : ""}`;
