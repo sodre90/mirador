@@ -112,7 +112,7 @@ async function workspaceSandboxHarness() {
     startAfreshUnderNewSetup: (ids, { stopsTurn }) => void restarts.push({ ids, stopsTurn }),
     republishAll: () => {},
   };
-  const terminalsStub: AgentTerminals = { closeAgentPrograms: () => {} };
+  const terminalsStub: AgentTerminals = { closeAgentPrograms: () => {}, conversationsLeftSandbox: () => {} };
   const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversationsStub, terminalsStub);
 
   const endpoints = new CanvasMcpEndpoints({

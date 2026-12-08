@@ -103,6 +103,8 @@ export interface AgentInVm {
   workingDirectory: string;
   environment: Record<string, string>;
   command: string[];
+  /** A shell someone types in: it runs on a terminal of the VM's, which the process on this computer carries on its own. */
+  onTerminal?: true;
 }
 
 /**

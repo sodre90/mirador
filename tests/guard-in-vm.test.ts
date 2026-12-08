@@ -112,6 +112,7 @@ function sandboxHere() {
     aside: join(scratch, "aside"),
     toldGuards: join(host.dataDir, "sandbox", "room-1", "guard"),
     launch,
+    shell: () => sandboxes.shell({ owner: roomSandbox("room-1"), allowsSharedKernel: true, conversationId: "conversation-1", workingDirectory: workspace }),
     asAgent,
     inWorkspace: (bash: string) => asAgent(["bash", "-c", `cd '${workspace}' && ${bash}`]),
     stop: () => sandboxes.stopAll(),
@@ -283,6 +284,36 @@ describe.skipIf(!optedIn)("a sandbox's guard, in a real VM", () => {
     expect(await runningOf(4102)).toEqual([]);
     [stopped, other].forEach(({ launched }) => launched.gone!());
   });
+
+  test("runs a shell someone types in on a terminal of the VM, as the agent user in the workspace, sized as its terminal here is, says what runs in its foreground, and ends it there", async () => {
+    const shell = await sandbox.shell();
+    const decoder = new TextDecoder();
+    let printed = "";
+    const carried = Bun.spawn(shell.command, { env: shell.environment, terminal: { cols: 100, rows: 30, data: (_terminal, bytes) => void (printed += decoder.decode(bytes, { stream: true })) } });
+    const within = async <T>(read: () => T | Promise<T>, isDone: (value: T) => boolean) => {
+      for (const giveUpAt = Date.now() + 2 * SHOWN_WITHIN_MS; Date.now() < giveUpAt && !isDone(await read()); ) await Bun.sleep(100);
+      return read();
+    };
+    const typing = (line: string) => carried.terminal!.write(`${line}\r`);
+
+    typing("echo at-$((6*7))-$(id -u)-$PWD-$(stty size | tr ' ' x)-$HOME");
+    const saidWhere = `at-42-1000-${sandbox.workspace}-30x100-/tmp/mirador-home`;
+    expect(await within(() => printed, (text) => text.includes(saidWhere))).toContain(saidWhere);
+    expect(await shell.foregroundCommand()).toBeNull();
+
+    carried.terminal!.resize(120, 40);
+    typing("echo now-$(stty size | tr ' ' x)");
+    expect(await within(() => printed, (text) => text.includes("now-40x120"))).toContain("now-40x120");
+
+    typing("sleep 4103");
+    expect(await within(() => shell.foregroundCommand(), (command) => command !== null)).toBe("sleep");
+
+    await shell.endInside();
+    expect(await Promise.race([carried.exited.then(() => "ended"), Bun.sleep(5_000).then(() => "still running")])).toBe("ended");
+    expect((await sandbox.asAgent(["bun", "-e", COMMANDS])).stdout).not.toContain("sleep 4103");
+    carried.terminal!.close();
+    shell.gone();
+  }, 60_000);
 
   test("leaves the owner's own work as it was: git there runs nothing an agent made, and nothing of the guard stays once the VM stopped", async () => {
     git(sandbox.workspace, "status", "--short");

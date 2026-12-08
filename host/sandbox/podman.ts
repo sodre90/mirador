@@ -121,9 +121,9 @@ export const runOnceArguments = ({ image, mounts, entrypoint, args, user, networ
 ];
 
 /** `podman exec` of an agent, as its user, in its folder, its values by name. */
-export const execArguments = ({ vm, user, workingDirectory, environment, command }: AgentInVm) => [
+export const execArguments = ({ vm, user, workingDirectory, environment, command, onTerminal }: AgentInVm) => [
   "exec",
-  "-i",
+  onTerminal ? "-it" : "-i",
   "--user",
   "0:0",
   "-w",

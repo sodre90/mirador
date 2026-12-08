@@ -362,6 +362,64 @@ describe("a room's sandbox", () => {
     await sandboxes.stopAll();
   });
 
+  test.skipIf(!RUNS_SANDBOXES)("starts a shell someone types in on a terminal of the VM, as the agent user, with no agent kind's tools, its requests going out as its conversation's, and runs the VM until the shell is gone", async () => {
+    const workspace = repository();
+    const launcher = new FakeVmLauncher();
+    const sandboxes = new Sandboxes(launcher, hostFor(workspace).host, IDLE_STOP_MS);
+
+    const shell = await sandboxes.shell({ owner: ROOM, allowsSharedKernel: false, conversationId: "conversation-1", workingDirectory: workspace });
+
+    expect(launcher.agents).toEqual([expect.objectContaining({ user: "1000:1000", workingDirectory: workspace, command: ["/bin/bash"], onTerminal: true })]);
+    expect(launcher.agents[0]!.environment).toMatchObject({
+      HOME: "/tmp/mirador-home",
+      TERM: "xterm-256color",
+      HTTPS_PROXY: "http://conversation-1:sandbox@127.0.0.1:7703",
+      [AGENT_RUN_VARIABLE]: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+    expect(launcher.installed()).toEqual(["guard", `bun@${Bun.version}`, "node"]);
+    await Bun.sleep(IDLE_STOP_MS * 4);
+    expect(launcher.running()).toHaveLength(1);
+
+    shell.gone();
+    await until(() => launcher.running().length === 0);
+    await sandboxes.stopAll();
+  });
+
+  test.skipIf(!RUNS_SANDBOXES)("asks in the VM what runs in a shell's terminal, by the mark of that shell, and ends it there by the same", async () => {
+    const workspace = repository();
+    const launcher = new FakeVmLauncher();
+    let foreground = "gradle\n";
+    launcher.ranAsAgentGives = () => ({ exitCode: 0, stdout: foreground });
+    const sandboxes = new Sandboxes(launcher, hostFor(workspace).host, IDLE_STOP_MS);
+    const shell = await sandboxes.shell({ owner: ROOM, allowsSharedKernel: false, conversationId: "conversation-1", workingDirectory: workspace });
+    const mark = launcher.agents[0]!.environment[AGENT_RUN_VARIABLE]!;
+
+    expect(await shell.foregroundCommand()).toBe("gradle");
+    expect(launcher.ranAsAgent.at(-1)).toEqual([BUN_IN_VM, "/mirador/sandbox/foreground-command.ts", mark]);
+    foreground = "";
+    expect(await shell.foregroundCommand()).toBeNull();
+    launcher.ranAsAgentGives = () => ({ exitCode: 1, stdout: "bun: not found" });
+    expect(await shell.foregroundCommand()).toBeNull();
+
+    await shell.endInside();
+    expect(launcher.ranAsAgent.at(-1)).toEqual([BUN_IN_VM, "/mirador/sandbox/end-run.ts", mark]);
+    shell.gone();
+    await sandboxes.stopAll();
+  });
+
+  test("starts no shell where the sandbox can't start, and none on this computer", async () => {
+    const workspace = repository();
+    const launcher = new FakeVmLauncher();
+    launcher.startFails = "the VM ran out of memory";
+    const sandboxes = new Sandboxes(launcher, hostFor(workspace).host, IDLE_STOP_MS);
+
+    await expect(sandboxes.shell({ owner: ROOM, allowsSharedKernel: false, conversationId: "conversation-1", workingDirectory: workspace })).rejects.toMatchObject(
+      notReady({ kind: "could-not-start", cause: "the VM ran out of memory" }),
+    );
+    expect(launcher.agents).toEqual([]);
+    await sandboxes.stopAll();
+  });
+
   test("says it is set up only once each agent kind it is set up for is, not as the first of them is", async () => {
     const { host, owned } = hostFor(repository());
     const launcher = new FakeVmLauncher();

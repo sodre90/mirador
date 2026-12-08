@@ -125,11 +125,15 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
     conversationsLeft: (conversationIds) => void leftSandbox.push(conversationIds),
   };
   const agentTabsClosed: string[] = [];
-  const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversations, { closeAgentPrograms: (conversationId) => void agentTabsClosed.push(conversationId) });
+  const sandboxShellsClosed: string[][] = [];
+  const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversations, {
+    closeAgentPrograms: (conversationId) => void agentTabsClosed.push(conversationId),
+    conversationsLeftSandbox: (conversationIds) => void sandboxShellsClosed.push(conversationIds),
+  });
   workspaceSandboxes.keepsSandboxesWith(control);
   conversations.waitsForWorkspaceSandboxWith((workspaceId) => workspaceSandboxes.whenSaved(workspaceId));
   const turnFailure = (conversationId: string) => store.listEvents(conversationId).findLast(({ event }) => event.type === "error" && event.endsTurn)?.event as { problem?: HostProblem } | undefined;
-  return { store, hub, config, conversations, conversationsOnThisHost, launcher, sandboxes, workspaceSandboxes, agentTabsClosed, claude, project, other, turnFailure, preparedFor, networkTold, leftBy, leftSandbox };
+  return { store, hub, config, conversations, conversationsOnThisHost, launcher, sandboxes, workspaceSandboxes, agentTabsClosed, sandboxShellsClosed, claude, project, other, turnFailure, preparedFor, networkTold, leftBy, leftSandbox };
 }
 
 type Inside = {
@@ -554,8 +558,8 @@ test("YOLO approves a sandboxed workspace's requests only while its agent runs i
   await conversations.shutdown();
 });
 
-test("turning a workspace's sandbox off stops its agents in the VM, starts its conversations afresh on this computer, and leaves the repository's hooks off for 7 days", async () => {
-  const { store, conversations, workspaceSandboxes, claude } = sandboxedWorkspace();
+test("turning a workspace's sandbox off stops its agents in the VM, closes its conversations' shells there, starts them afresh on this computer, and leaves the repository's hooks off for 7 days", async () => {
+  const { store, conversations, workspaceSandboxes, claude, sandboxShellsClosed } = sandboxedWorkspace();
   const conversation = conversations.create("w1", BUILDER);
   const { stops } = await onFakeAgentForItsVm(conversations, store, conversation.id);
   const library = repository();
@@ -563,6 +567,7 @@ test("turning a workspace's sandbox off stops its agents in the VM, starts its c
   const before = Date.now();
 
   await workspaceSandboxes.setSandbox("w1", NO_SANDBOX, true, true);
+  expect(sandboxShellsClosed).toEqual([[conversation.id]]);
   expect(repositoryHooksOff(store, [library], before + HOOKS_OFF_AFTER_SANDBOX_MS - 1)).toBe(true);
   expect(repositoryHooksOff(store, [library], Date.now() + HOOKS_OFF_AFTER_SANDBOX_MS)).toBe(false);
 
@@ -937,7 +942,7 @@ test("turned on bringing its conversations in, a workspace's sandbox takes each 
 });
 
 test("one conversation moves into its workspace's sandbox and out again, starting afresh each time, while the others go on in their sessions", async () => {
-  const { store, conversations, workspaceSandboxes, launcher, agentTabsClosed, leftSandbox } = sandboxedWorkspace(NO_SANDBOX);
+  const { store, conversations, workspaceSandboxes, launcher, agentTabsClosed, sandboxShellsClosed, leftSandbox } = sandboxedWorkspace(NO_SANDBOX);
   const shared = fakeAgent();
   inside(conversations).agentProcesses.set("builder", shared.agent);
   const moving = conversations.create("w1", BUILDER);
@@ -954,9 +959,11 @@ test("one conversation moves into its workspace's sandbox and out again, startin
   expect(store.listEventsOfTypes(moving.id, ["context-cleared"])).toHaveLength(1);
   expect(launcher.agents.length).toBeGreaterThan(0);
   expect(leftSandbox).toEqual([]);
+  expect(sandboxShellsClosed).toEqual([]);
 
   await workspaceSandboxes.setConversationSandboxed(moving.id, false);
   expect(leftSandbox).toEqual([[moving.id]]);
+  expect(sandboxShellsClosed).toEqual([[moving.id]]);
   const turnsBefore = shared.prompts();
   await conversations.send(moving.id, "back here");
   expect(shared.prompts()).toBe(turnsBefore + 1);

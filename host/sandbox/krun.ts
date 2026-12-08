@@ -257,6 +257,7 @@ export class PodmanKrun extends Podman {
   override agentProcess(agent: AgentInVm) {
     const cli = this.usable();
     runsAsTheAgentsUser(agent.user);
+    if (agent.onTerminal) throw new Error("a terminal can't open in a sandbox that runs on krun yet");
     const request = this.requestOf(agent.vm, agent.workingDirectory, agent.environment, agent.command);
     return { command: [cli.program, ...connectorArguments(agent.vm)], environment: { ...execProcessEnvironment({}, process.env, PODMAN_READS), [START_REQUEST_VARIABLE]: JSON.stringify(request) } };
   }

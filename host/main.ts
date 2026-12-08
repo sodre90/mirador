@@ -449,6 +449,7 @@ const sandboxControl: SandboxControl = {
   },
   ownerLeft: (owner) => {
     networkQuestions.reachChanged(owner, undefined);
+    if (owner.kind === "room") terminals.conversationsLeftSandbox(conversationIdsOfRoom(owner.id));
     return sandboxes.ownerLeft(owner);
   },
   conversationsLeft: (conversationIds) => networkQuestions.conversationsLeft(conversationIds),
@@ -461,6 +462,8 @@ const sandboxControl: SandboxControl = {
 };
 rooms.keepsSandboxesWith(sandboxControl);
 const terminals = new TerminalService(hub, store);
+terminals.startsSandboxShellsWith((shell) => sandboxes.shell(shell));
+const conversationIdsOfRoom = (roomId: string) => store.listConversations().flatMap((conversation) => (conversation.roomId === roomId ? [conversation.id] : []));
 const workspaceSandboxes = new WorkspaceSandboxes(store, hub, conversations, terminals);
 workspaceSandboxes.keepsSandboxesWith(sandboxControl);
 conversations.waitsForWorkspaceSandboxWith((workspaceId) => workspaceSandboxes.whenSaved(workspaceId));

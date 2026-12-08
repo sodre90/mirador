@@ -1,5 +1,5 @@
 import type { Subprocess } from "bun";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { MAX_TERMINALS_PER_TAB, type TerminalTab } from "../shared/model.ts";
@@ -9,6 +9,9 @@ import { agentEnvironment, loginShell } from "./acp/environment.ts";
 import { isConsoleTitleOf, programName, terminalShell } from "./command-shell.ts";
 import { hostEnvironment } from "./current-path.ts";
 import type { BrowserSocket, Hub } from "./hub.ts";
+import { SHELL_IN_VM } from "./sandbox/agent-environment.ts";
+import { sandboxOfConversation, type ConversationSandbox, type SandboxShell, type ShellInSandbox } from "./sandbox/sandboxes.ts";
+import { SandboxNotReady } from "./sandbox/vm-launcher.ts";
 import type { Store } from "./store.ts";
 import { TrimmedOutput } from "./trimmed-output.ts";
 import { childProgramNames, killProcessTree } from "./windows-processes.ts";
@@ -48,6 +51,31 @@ export const RESTARTED_NOTE = "A new shell: the one above ended when Mirador sto
 const restartedScrollback = (saved: string) =>
   `${saved}\x18${alternateScreenLeft(saved)}${LEFTOVER_MODES_RESET}\r\n\x1b[2m${RESTARTED_NOTE}\x1b[0m\r\n`;
 
+export const STARTING_SANDBOX_NOTE = "Starting the sandbox…";
+export const NO_SHELL_IN_SANDBOX_NOTE = "No shell could start in the sandbox";
+const startingSandbox = `\x1b[2m${STARTING_SANDBOX_NOTE}\x1b[0m`;
+const NOTE_LINE_ERASED = "\r\x1b[2K";
+const noShellInSandbox = (error: unknown) =>
+  `${NOTE_LINE_ERASED}\x1b[31m${NO_SHELL_IN_SANDBOX_NOTE}: ${error instanceof Error ? error.message : String(error)}\x1b[0m\r\n\x1b[2mThis conversation's terminals run in its sandbox, never on this computer.\x1b[0m\r\n`;
+
+/** Starts a shell in a sandbox's VM, the VM first where it isn't running: what carries it on this computer. */
+export type SandboxShells = (shell: ShellInSandbox) => Promise<SandboxShell>;
+
+/** Until the host gives its terminals the sandboxes, a sandboxed conversation's shell never starts. */
+const NO_SANDBOX_SHELLS: SandboxShells = () => Promise.reject(new SandboxNotReady({ kind: "unavailable", why: "turned-off" }));
+
+/**
+ * A shell in its conversation's sandbox: what carries it, once the sandbox started, the size its terminal is to have, and
+ * what was typed while the sandbox started, which the shell gets as it starts; nothing is kept once it couldn't.
+ */
+interface ShellInItsSandbox {
+  carriedBy: SandboxShell | null;
+  columns: number;
+  rows: number;
+  typedAhead: string;
+  couldNotStart: boolean;
+}
+
 /** Kept apart, so the oldest lines go first once new output fills the scrollback, as live output's chunks do. */
 const linesOf = (text: string) => text.split(/(?<=\n)/);
 
@@ -57,7 +85,9 @@ interface Shell {
   tabId: string | null;
   /** Set when running standalone outside any conversation's tabs; its output goes only to this socket. */
   ownerSocket: BrowserSocket | null;
-  child: Subprocess;
+  /** None for a shell in its conversation's sandbox while that starts, and for good where it couldn't: its terminal then says why. */
+  child: Subprocess | null;
+  inSandbox: ShellInItsSandbox | null;
   scrollback: string[];
   scrollbackLength: number;
   trimmed: TrimmedOutput;
@@ -117,6 +147,9 @@ interface ShellStart {
   /** A shell started again after the host stopped keeps the id its terminal has in the saved layout. */
   restarting?: { terminalId: string; scrollback: string };
 }
+
+/** A shell in a sandbox is always one of a conversation's tabs. */
+const tabConversationOf = ({ conversationId }: Shell) => conversationId!;
 
 const terminalIdsOf = (tab: Tab) => (tab.layout ? terminalsIn(tab.layout) : []);
 
@@ -183,6 +216,10 @@ async function foregroundCommand(shellPid: number): Promise<string | null> {
  * They live in the host, so every window shows the same tabs and reloading the page reattaches to them (the recent
  * output is replayed). Their output is never logged, but the store keeps it with the tabs and splits: shells end when
  * the host stops, and the next run starts new ones in their place, under what the old ones showed.
+ *
+ * The shells of a conversation whose agent works in a sandbox run in that sandbox's VM, as its agents' user, and never on
+ * this computer: not after a restart, and where the VM can't start the terminal says why instead. They close once the
+ * conversation works there no longer. A conversation in a worktree, which no sandbox sees, keeps its shells here.
  */
 export interface OpenedTerminal {
   tabId: string;
@@ -197,12 +234,17 @@ export class TerminalService {
   private readonly unsavedScrollback = new Set<Shell>();
   private scrollbackSave: ReturnType<typeof setTimeout> | undefined;
   private stopping = false;
+  private sandboxShell: SandboxShells = NO_SANDBOX_SHELLS;
 
   constructor(
     private readonly hub: Hub,
     private readonly store: Store,
     private readonly scrollbackSaveDelayMs = SCROLLBACK_SAVE_DELAY_MS,
   ) {}
+
+  startsSandboxShellsWith(sandboxShell: SandboxShells) {
+    this.sandboxShell = sandboxShell;
+  }
 
   attach(socket: BrowserSocket, conversationId: string | null) {
     socket.data.terminalConversationId = conversationId;
@@ -236,8 +278,9 @@ export class TerminalService {
   open(conversationId: string, columns: number, rows: number, split: TerminalSplit | null = null): OpenedTerminal {
     const cwd = this.existingFolderOf(conversationId);
     this.restartSavedTabs(conversationId);
-    const tab = split ? this.splittableTabOf(split.terminalId) : this.newTab(conversationId);
-    const shell = this.spawn(tab, cwd, columns, rows);
+    const sandbox = this.sandboxOf(conversationId);
+    const tab = split ? this.splittableTabOf(split.terminalId) : this.newTab(conversationId, programName(sandbox ? SHELL_IN_VM : terminalShell(loginShell, agentEnvironment(hostEnvironment()))[0]!), true);
+    const shell = sandbox ? this.startInSandbox(tab, sandbox, cwd, columns, rows) : this.spawn(tab, cwd, columns, rows);
     tab.layout = split && tab.layout ? splitTerminal(tab.layout, split.terminalId, shell.id, split.axis) : { terminalId: shell.id };
     this.tabs.set(tab.id, tab);
     if (tab.saved) this.saveOpened(tab, shell.id, split === null);
@@ -251,7 +294,7 @@ export class TerminalService {
     if (running && running.tabId !== null) return { tabId: running.tabId, terminalId: running.id };
     const cwd = this.existingFolderOf(conversationId);
     this.restartSavedTabs(conversationId);
-    const tab = this.newTab(conversationId, program);
+    const tab = this.newTab(conversationId, program.tabName, false);
     const shell = this.spawn(tab, cwd, columns, rows, { program });
     tab.layout = { terminalId: shell.id };
     this.tabs.set(tab.id, tab);
@@ -281,12 +324,16 @@ export class TerminalService {
   }
 
   input(terminalId: string, data: string) {
-    this.shells.get(terminalId)?.child.terminal?.write(data);
+    const shell = this.shells.get(terminalId);
+    if (shell?.child) shell.child.terminal?.write(data);
+    else if (shell?.inSandbox && !shell.inSandbox.couldNotStart) shell.inSandbox.typedAhead += data;
   }
 
   resize(terminalId: string, columns: number, rows: number) {
     const shell = this.shells.get(terminalId);
-    shell?.child.terminal?.resize(dimension(Math.max(columns, shell.leastColumns)), dimension(rows));
+    if (!shell) return;
+    if (shell.inSandbox) Object.assign(shell.inSandbox, { columns, rows });
+    shell.child?.terminal?.resize(dimension(Math.max(columns, shell.leastColumns)), dimension(rows));
   }
 
   /** Forgets the output above the cursor's line, in every window and in what a reload replays, like ⌘K in a macOS terminal. */
@@ -308,11 +355,15 @@ export class TerminalService {
    * terminal's foreground, in a group of its own under a shell with job control, when it ignores the hangup the kernel
    * sends it once the shell is gone; what the shell runs in the background is meant to stay. The foreground group is
    * read before the hangup, since a shell that has exited no longer tells it. Windows has neither, so there the shell
-   * is killed at once with everything it started.
+   * is killed at once with everything it started. A shell in a sandbox is ended there too, with all it started, as no signal to
+   * what carries it reaches it; one whose sandbox has not started, or couldn't, has nothing to end.
    */
   async close(terminalId: string) {
-    const child = this.shells.get(terminalId)?.child;
-    if (!child) return;
+    const shell = this.shells.get(terminalId);
+    if (!shell) return;
+    const { child, inSandbox } = shell;
+    if (!child) return this.ended(shell, 0);
+    void inSandbox?.carriedBy?.endInside().catch(() => {});
     if (process.platform === "win32") return void (await killProcessTree(child.pid));
     const foregroundGroup = await foregroundGroupOf(child.pid).catch(() => null);
     child.kill("SIGHUP");
@@ -327,7 +378,7 @@ export class TerminalService {
   async closeUnlessBusy(socket: BrowserSocket, terminalId: string) {
     const shell = this.shells.get(terminalId);
     if (!shell) return;
-    const command = await foregroundCommand(shell.child.pid);
+    const command = await this.foregroundCommandOf(shell);
     if (command === null) this.close(terminalId);
     else this.hub.send(socket, { type: "terminal.busy", terminalId, command });
   }
@@ -342,7 +393,7 @@ export class TerminalService {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
     const shells = terminalIdsOf(tab).flatMap((terminalId) => this.shells.get(terminalId) ?? []);
-    const commands = await Promise.all(shells.map(async (shell) => ({ shell, command: await foregroundCommand(shell.child.pid) })));
+    const commands = await Promise.all(shells.map(async (shell) => ({ shell, command: await this.foregroundCommandOf(shell) })));
     const [running] = commands.flatMap(({ shell, command }) => (command === null ? [] : [{ terminalId: shell.id, command }]));
     if (running) this.hub.send(socket, { type: "terminal.busy", ...running, tabId });
     else this.closeTab(tabId);
@@ -350,6 +401,19 @@ export class TerminalService {
 
   closeConversation(conversationId: string) {
     this.shellsIn(conversationId).forEach(({ id }) => this.close(id));
+  }
+
+  /**
+   * The conversations' agents work in a sandbox no longer: their shells there close, and the tabs the last run left
+   * them, which showed that sandbox's shells and got no new ones since, are forgotten.
+   */
+  conversationsLeftSandbox(conversationIds: string[]) {
+    conversationIds.forEach((conversationId) => {
+      if (!this.restartedConversations.has(conversationId)) this.store.listTerminalTabs(conversationId).forEach(({ id }) => this.store.deleteTerminalTab(id));
+      this.shellsIn(conversationId)
+        .filter(({ inSandbox }) => inSandbox !== null)
+        .forEach(({ id }) => this.close(id));
+    });
   }
 
   /** The tabs that run the conversation's agent on this computer close; its own shells stay. */
@@ -367,7 +431,7 @@ export class TerminalService {
   async shutdown() {
     this.stopping = true;
     this.saveScrollback();
-    const exits = [...this.shells.values()].map(({ child }) => child.exited);
+    const exits = [...this.shells.values()].flatMap(({ child }) => (child ? [child.exited] : []));
     const closes = [...this.shells.values()].map(({ id }) => this.close(id));
     await Promise.all([...exits, ...closes]);
   }
@@ -376,6 +440,18 @@ export class TerminalService {
     const conversation = this.store.findConversation(conversationId);
     const workspace = conversation && this.store.findWorkspace(conversation.workspaceId);
     return workspace && workingCopyOf(workspace, conversation).path;
+  }
+
+  /** The sandbox the conversation's shells run in, its agent's; none for a conversation in a worktree, which no sandbox sees. */
+  private sandboxOf(conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    return conversation && !conversation.worktree ? sandboxOfConversation(this.store, conversation) : null;
+  }
+
+  /** What runs in the foreground of the shell's terminal, asked in its sandbox for a shell there; null at its prompt. */
+  private foregroundCommandOf({ child, inSandbox }: Shell) {
+    if (!child) return Promise.resolve(null);
+    return inSandbox?.carriedBy ? inSandbox.carriedBy.foregroundCommand() : foregroundCommand(child.pid);
   }
 
   private existingFolderOf(conversationId: string) {
@@ -395,14 +471,15 @@ export class TerminalService {
     const cwd = this.folderOf(conversationId);
     if (!cwd || !existsSync(cwd)) return;
     this.restartedConversations.add(conversationId);
+    const sandbox = this.sandboxOf(conversationId);
     this.store.listTerminalTabs(conversationId).forEach(({ id, name, layout, scrollback }) => {
       const tab: Tab = { id, conversationId, name, layout, saved: true };
       this.tabs.set(id, tab);
-      terminalsIn(layout).forEach((terminalId) =>
-        this.spawn(tab, cwd, RESTARTED_SIZE.columns, RESTARTED_SIZE.rows, {
-          restarting: { terminalId, scrollback: restartedScrollback(scrollback.get(terminalId) ?? "") },
-        }),
-      );
+      terminalsIn(layout).forEach((terminalId) => {
+        const start: ShellStart = { restarting: { terminalId, scrollback: restartedScrollback(scrollback.get(terminalId) ?? "") } };
+        if (sandbox) this.startInSandbox(tab, sandbox, cwd, RESTARTED_SIZE.columns, RESTARTED_SIZE.rows, start);
+        else this.spawn(tab, cwd, RESTARTED_SIZE.columns, RESTARTED_SIZE.rows, start);
+      });
     });
   }
 
@@ -443,31 +520,67 @@ export class TerminalService {
   }
 
   /** Named after the shell (or the program), numbered from 2 with the lowest number no open tab uses: zsh, zsh 2, zsh 3… */
-  private newTab(conversationId: string, program?: TerminalProgram): Tab {
-    const baseName = program?.tabName ?? programName(terminalShell(loginShell, agentEnvironment(hostEnvironment()))[0]!);
+  private newTab(conversationId: string, baseName: string, saved: boolean): Tab {
     const taken = new Set(this.tabsIn(conversationId).map(({ name }) => name));
     const numbered = (number: number) => (number === 1 ? baseName : `${baseName} ${number}`);
     let number = 1;
     while (taken.has(numbered(number))) number++;
-    return { id: crypto.randomUUID(), conversationId, name: numbered(number), layout: null, saved: program === undefined };
+    return { id: crypto.randomUUID(), conversationId, name: numbered(number), layout: null, saved };
   }
 
-  private spawn(tab: Tab | null, cwd: string, columns: number, rows: number, { program, ownerSocket, restarting }: ShellStart = {}) {
-    const decoder = new TextDecoder();
-    const environment = program?.environment ?? agentEnvironment(hostEnvironment());
-    const command = program?.command ?? terminalShell(loginShell, environment);
+  private spawn(tab: Tab | null, cwd: string, columns: number, rows: number, start: ShellStart = {}) {
+    const environment = start.program?.environment ?? agentEnvironment(hostEnvironment());
+    const command = start.program?.command ?? terminalShell(loginShell, environment);
+    const shell = this.added(tab, command[0]!, start);
+    const child = this.runOnTerminal(shell, command, { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor" }, columns, rows, cwd);
+    return { id: shell.id, child };
+  }
+
+  /**
+   * A shell in the sandbox's VM, in a terminal that is there at once: the VM starts first where it isn't running, which
+   * the terminal says meanwhile, and where no shell can start there it says why and stays without one.
+   */
+  private startInSandbox(tab: Tab, sandbox: ConversationSandbox, cwd: string, columns: number, rows: number, start: ShellStart = {}) {
+    const shell = this.added(tab, SHELL_IN_VM, start);
+    const inSandbox: ShellInItsSandbox = { carriedBy: null, columns, rows, typedAhead: "", couldNotStart: false };
+    shell.inSandbox = inSandbox;
+    this.show(shell, startingSandbox);
+    void this.carriedFromSandbox(shell, inSandbox, sandbox, cwd).catch((error) => {
+      inSandbox.couldNotStart = true;
+      if (this.shells.get(shell.id) === shell) this.show(shell, noShellInSandbox(error));
+    });
+    return shell;
+  }
+
+  private async carriedFromSandbox(shell: Shell, inSandbox: ShellInItsSandbox, { owner, setting }: ConversationSandbox, cwd: string) {
+    const carriedBy = await this.sandboxShell({ owner, allowsSharedKernel: setting.allowsSharedKernel, conversationId: tabConversationOf(shell), workingDirectory: realpathSync(cwd) });
+    if (this.stopping || this.shells.get(shell.id) !== shell) return carriedBy.gone();
+    try {
+      const child = this.runOnTerminal(shell, carriedBy.command, carriedBy.environment, inSandbox.columns, inSandbox.rows);
+      void child.exited.then(() => carriedBy.gone());
+      child.terminal?.write(inSandbox.typedAhead);
+    } catch (error) {
+      carriedBy.gone();
+      throw error;
+    }
+    inSandbox.carriedBy = carriedBy;
+    this.show(shell, NOTE_LINE_ERASED);
+  }
+
+  private added(tab: Tab | null, programRun: string, { program, ownerSocket, restarting }: ShellStart): Shell {
     const shell: Shell = {
       id: restarting?.terminalId ?? crypto.randomUUID(),
       conversationId: tab?.conversationId ?? null,
       tabId: tab?.id ?? null,
       ownerSocket: ownerSocket ?? null,
-      child: undefined!,
+      child: null,
+      inSandbox: null,
       scrollback: restarting ? linesOf(restarting.scrollback) : [],
       scrollbackLength: restarting?.scrollback.length ?? 0,
       trimmed: new TrimmedOutput(),
       title: null,
       titleCarry: "",
-      program: command[0]!,
+      program: programRun,
       programKey: program?.key,
       runsTheAgent: program?.runsTheAgent === true,
       saved: tab?.saved === true,
@@ -475,18 +588,24 @@ export class TerminalService {
       heldOutput: "",
       leastColumns: program?.leastColumns ?? 0,
     };
-    shell.child = Bun.spawn(command, {
+    this.shells.set(shell.id, shell);
+    return shell;
+  }
+
+  private runOnTerminal(shell: Shell, command: string[], env: Record<string, string>, columns: number, rows: number, cwd?: string) {
+    const decoder = new TextDecoder();
+    const child = Bun.spawn(command, {
       cwd,
-      env: { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor" },
+      env,
       terminal: {
         cols: dimension(Math.max(columns, shell.leastColumns)),
         rows: dimension(rows),
         data: (_terminal, bytes) => this.received(shell, decoder.decode(bytes, { stream: true })),
       },
     });
-    this.shells.set(shell.id, shell);
-    shell.child.exited.then((exitCode) => this.ended(shell, exitCode));
-    return shell;
+    shell.child = child;
+    child.exited.then((exitCode) => this.ended(shell, exitCode));
+    return child;
   }
 
   private received(shell: Shell, printed: string) {
@@ -522,7 +641,7 @@ export class TerminalService {
 
   private ended(shell: Shell, exitCode: number) {
     if (shell.printsSecret) this.show(shell, shell.printsSecret.masked(shell.heldOutput, false).shown);
-    shell.child.terminal?.close();
+    shell.child?.terminal?.close();
     this.shells.delete(shell.id);
     this.unsavedScrollback.delete(shell);
     this.removeFromTab(shell);

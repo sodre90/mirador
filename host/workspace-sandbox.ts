@@ -33,9 +33,13 @@ export interface WorkspaceConversations {
   republishAll(conversationIds: string[]): void;
 }
 
-/** The conversations' terminal tabs that run their agent on this computer, its sign-in and Claude Code's own panels. */
+/**
+ * The conversations' terminal tabs that run their agent on this computer, its sign-in and Claude Code's own panels, and
+ * their shells in the sandbox.
+ */
 export interface AgentTerminals {
   closeAgentPrograms(conversationId: string): void;
+  conversationsLeftSandbox(conversationIds: string[]): void;
 }
 
 /**
@@ -94,7 +98,7 @@ export class WorkspaceSandboxes {
    * conversations stay on this computer unless `bringConversationsIn` brings them in (worktrees always stay out); those
    * brought in start afresh and close their host sign-in and panel tabs. Turned off, sandboxed conversations stay in the
    * sandbox unless `takeConversationsOut` moves them out; the sandbox VM leaves only once the workspace switch is off
-   * and no conversation remains in it. A sandbox is turned on only where nothing stands in its way, and one that shares
+   * and no conversation remains in it; those moved out close their shells in it. A sandbox is turned on only where nothing stands in its way, and one that shares
    * this computer's kernel only where the owner allowed that.
    */
   setSandbox(workspaceId: string, given: unknown, bringConversationsIn: boolean, takeConversationsOut = false): Promise<void> {
@@ -129,6 +133,7 @@ export class WorkspaceSandboxes {
 
     if (takingOut) {
       this.store.setInSandbox(beforeInSandbox, false);
+      this.terminals.conversationsLeftSandbox(beforeInSandbox);
       this.sandboxLeaves(workspace.id, workspace.path);
       this.storeSandbox(workspaceId, sandbox);
       this.conversations.startAfreshUnderNewSetup(beforeInSandbox, { stopsTurn: false });
@@ -201,6 +206,7 @@ export class WorkspaceSandboxes {
     this.store.setInSandbox([conversationId], false);
     const moving = [conversationId, ...this.store.sideChatsOf(conversationId)];
     this.conversations.startAfreshUnderNewSetup(moving, { stopsTurn: true });
+    this.terminals.conversationsLeftSandbox(moving);
     this.sandboxes.conversationsLeft(moving);
     this.leaveIfUnused(workspace.id);
   }

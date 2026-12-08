@@ -320,6 +320,9 @@ test("the agent's environment in the VM keeps the key, this Mac's own places and
   expect(Object.keys(inVm).filter((name) => name.startsWith("LD_") || name === "GCONV_PATH")).toEqual([]);
   const args = execArguments({ vm: "vm-1", user: "1000:1000", workingDirectory: "/work", environment: inVm, command: ["bun", "agent.js"] });
   expect(args.slice(0, 6)).toEqual(["exec", "-i", "--user", "0:0", "-w", "/work"]);
+  const onTerminal = execArguments({ vm: "vm-1", user: "1000:1000", workingDirectory: "/work", environment: inVm, command: ["/bin/bash"], onTerminal: true });
+  expect(onTerminal.slice(0, 6)).toEqual(["exec", "-it", "--user", "0:0", "-w", "/work"]);
+  expect(onTerminal.slice(onTerminal.indexOf("vm-1"))).toEqual(["vm-1", GUARD_IN_VM, "as", "1000:1000", "--", "/bin/bash"]);
   expect(args.slice(args.indexOf("vm-1"))).toEqual(["vm-1", GUARD_IN_VM, "as", "1000:1000", "--", "bun", "agent.js"]);
   expect(args).toContain("DEPLOY");
   expect(args).toContain("HOME=/tmp/mirador-home");

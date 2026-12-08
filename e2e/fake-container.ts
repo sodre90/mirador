@@ -14,9 +14,13 @@
  * all the agents need but in one whose name has lacks-git in it; with FAKE_CONTAINER_CHECK_HELD_BY, that of one whose
  * name has slow-check in it waits for that file. Every image is a 50 MB download, and `system status` names no storage
  * folder, so the room an image takes on disk is that download.
+ * `exec -it` runs the shell it names on this computer, on the terminal this program has, with only the values `-e`
+ * names, and notes its process under the mark of its run, by which the script that says what runs in a shell's
+ * terminal is answered here as `ps` tells it. While the file FAKE_CONTAINER_START_FAILS_BY names exists, no VM starts.
  */
+import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { mountsOfRun } from "../tests/guard-told.ts";
 
 interface State {
@@ -32,6 +36,9 @@ const AGENT = join(import.meta.dirname, "fake-acp-agent.ts");
 const DOWNLOAD_BYTES = 50_000_000;
 const HELD_PLACES_IN_VM = "/mirador/sandbox/held-places.ts";
 const HELD_PLACES_HERE = join(import.meta.dirname, "../host/sandbox/in-vm/held-places.ts");
+const FOREGROUND_COMMAND_IN_VM = "/mirador/sandbox/foreground-command.ts";
+const RUN_MARK = "MIRADOR_AGENT_RUN";
+const shellPidFile = (mark: string) => join(stateFolder, `shell-${mark}.pid`);
 
 const stateFolder = process.env.FAKE_CONTAINER_STATE!;
 const statePath = join(stateFolder, "state.json");
@@ -138,17 +145,27 @@ async function installTool() {
   if (args.some((arg) => arg.includes("@anthropic-ai/claude-code@"))) await waitForFile(process.env.FAKE_CONTAINER_INSTALL_HELD_BY);
 }
 
+const psOf = (pid: string, columns: string) => execFileSync("ps", ["-o", columns, "-p", pid], { encoding: "utf8" }).trim();
+
+/** What runs in the foreground of the terminal of the shell started under this mark, as host/sandbox/in-vm/foreground-command.ts says it in a VM. */
+function sayForegroundCommand(mark: string) {
+  const [foregroundGroup, shellGroup] = psOf(readFileSync(shellPidFile(mark), "utf8"), "tpgid=,pgid=").split(/\s+/);
+  if (foregroundGroup !== shellGroup && Number(foregroundGroup) > 0) process.stdout.write(basename(psOf(foregroundGroup!, "comm=")) || "a command");
+}
+
 /**
- * `exec [-i] [--user U] [-w DIR] [-e NAME[=VALUE]]… VM mirador-guard as U -- COMMAND…`: the fake agent, given what a VM's process
- * would get, and the FAKE_ACP_ values of this program's own for the fake agent itself; or the put-back of held files.
+ * `exec [-i|-it] [--user U] [-w DIR] [-e NAME[=VALUE]]… VM mirador-guard as U -- COMMAND…`: the fake agent, given what a VM's process
+ * would get, and the FAKE_ACP_ values of this program's own for the fake agent itself; the put-back of held files; with
+ * `-it`, the shell the command names; or what runs in such a shell's terminal.
  */
 async function exec() {
   const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[0].startsWith("FAKE_ACP_") && entry[1] !== undefined));
   let folder = process.cwd();
   let index = 1;
+  const onTerminal = args[1] === "-it";
   for (; index < args.length && args[index]!.startsWith("-"); index++) {
     const flag = args[index]!;
-    if (flag === "-i") continue;
+    if (flag === "-i" || flag === "-it") continue;
     const value = args[++index]!;
     if (flag === "-w") folder = value;
     if (flag === "-e") {
@@ -162,8 +179,11 @@ async function exec() {
     process.exit(1);
   }
   const command = args.slice(index + 1);
+  if (command.includes(FOREGROUND_COMMAND_IN_VM)) return sayForegroundCommand(command.at(-1)!);
   const program = command.includes(HELD_PLACES_IN_VM) ? HELD_PLACES_HERE : AGENT;
-  const ran = Bun.spawn([process.execPath, program], { cwd: folder, env: environment, stdio: ["inherit", "inherit", "inherit"] });
+  const inVm = onTerminal ? command.slice(command.indexOf("--") + 1) : [process.execPath, program];
+  const ran = Bun.spawn(inVm, { cwd: folder, env: environment, stdio: ["inherit", "inherit", "inherit"] });
+  if (onTerminal) writeFileSync(shellPidFile(environment[RUN_MARK]!), String(ran.pid));
   setInterval(() => read().vms[vm] || ran.kill("SIGKILL"), 100);
   process.exit(await ran.exited);
 }
@@ -196,6 +216,10 @@ switch (command) {
     if (isThrowaway) {
       await installTool();
       break;
+    }
+    if (existsSync(process.env.FAKE_CONTAINER_START_FAILS_BY ?? "")) {
+      console.error("Error: the VM could not start: no memory left for it");
+      process.exit(1);
     }
     change((state) => {
       state.vms[valueAfter("--name")] = Object.fromEntries(valuesAfter("--label").map((label) => label.split("=") as [string, string]));

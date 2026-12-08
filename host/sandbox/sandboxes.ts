@@ -42,7 +42,7 @@ import type { BusyWith, Conversation } from "../../shared/model.ts";
 import type { AgentLaunch } from "../acp/harness.ts";
 import type { Store } from "../store.ts";
 import { addedFolderRefusal, foldersMounted, repositoryRefusal, type FolderSurroundings, type FoldersMounted, type LeftOutFolder, type MountedFolder, type OtherSandboxes } from "./added-folders.ts";
-import { AGENT_USER, environmentInVm, NETWORK_RELAY_PORT, SCRIPTS_IN_VM, vmEnvironment, withAnyFolderSafe, type SandboxedKind } from "./agent-environment.ts";
+import { AGENT_USER, environmentInVm, NETWORK_RELAY_PORT, SCRIPTS_IN_VM, sessionProxyEnvironment, SHELL_IN_VM, vmEnvironment, withAnyFolderSafe, type SandboxedKind } from "./agent-environment.ts";
 import { startCanvasSocket, type SandboxCanvas } from "./canvas-socket.ts";
 import { guardMounts, MANIFEST_FOLDER_IN_VM, RAW_FOLDERS_IN_VM, SOCKETS_IN_VM, unprotected, type GuardedFolder } from "./guard.ts";
 import { guardPlanOf, partsNamedFrom, sandboxRefusalOf, withMoreParts, type GuardPlan, type MiradorPlaces, type NamedByGit } from "./guarded-workspace.ts";
@@ -71,6 +71,10 @@ export const MODEL_RELAY_PORT = 7702;
 
 const IN_VM_SCRIPTS = join(import.meta.dir, "in-vm");
 const PUT_BACK_WITHIN_MS = 30_000;
+/** How long a look at what runs in a shell's terminal in its VM may take. */
+const FOREGROUND_LOOK_WITHIN_MS = 5_000;
+/** What a shell someone types in is told of the terminal it runs on. */
+const ON_A_TERMINAL = { TERM: "xterm-256color", COLORTERM: "truecolor" } as const;
 /** How long ending an agent's run in its VM may take: what the harness waits for it, at most, before it kills the agent's process regardless. */
 const END_RUN_WITHIN_MS = 5_000;
 
@@ -199,6 +203,32 @@ export interface BroughtAgentInSandbox {
   allowsSharedKernel: boolean;
   workingDirectory: string;
   command: string[];
+}
+
+/**
+ * A shell someone types in, in a conversation's terminal: the room or workspace whose sandbox the conversation works in
+ * and whether that allows one that shares this computer's kernel, the conversation, as whose its requests go out, and
+ * the folder it starts in.
+ */
+export interface ShellInSandbox {
+  owner: SandboxOwner;
+  allowsSharedKernel: boolean;
+  conversationId: string;
+  workingDirectory: string;
+}
+
+/**
+ * The process on this computer that carries a shell in a sandbox's VM on its own terminal. The VM runs while the shell
+ * does, until it is told gone.
+ */
+export interface SandboxShell {
+  command: string[];
+  environment: Record<string, string>;
+  /** What runs in the foreground of the shell's terminal in the VM; null while the shell waits at its prompt, or can't be asked. */
+  foregroundCommand(): Promise<string | null>;
+  /** Ends the shell in the VM with all it started there. */
+  endInside(): Promise<void>;
+  gone(): void;
 }
 
 interface SandboxVm {
@@ -743,6 +773,26 @@ export class Sandboxes {
     return this.launchedIn(vm, { workingDirectory: agent.workingDirectory, environment: withAnyFolderSafe(vmEnvironment(vm.base, null)), command: agent.command });
   }
 
+  /**
+   * The command and environment that carry a shell in the sandbox's VM, as its agents' user, with their folders and their
+   * way out, the VM started first where it isn't running, as `launch` does it. Throws SandboxNotReady as `launch` does;
+   * nothing here ever runs the shell on this computer.
+   */
+  async shell({ owner, allowsSharedKernel, conversationId, workingDirectory }: ShellInSandbox): Promise<SandboxShell> {
+    if (!this.availability().available) await this.availabilityNow();
+    this.assertMayLaunch({ owner, allowsSharedKernel }, false);
+    const vm = await this.oneLaunchAtATime(owner, () => this.startedAgentsVm(owner, null, () => {}));
+    const environment = withAnyFolderSafe({ ...vmEnvironment(vm.base, null), ...sessionProxyEnvironment(conversationId), ...ON_A_TERMINAL });
+    const run = randomUUID();
+    const { command, environment: ofProcess, gone } = this.launchedIn(vm, { workingDirectory, environment, command: [SHELL_IN_VM], onTerminal: true }, run);
+    return { command, environment: ofProcess, gone, endInside: () => this.endRunInVm(vm, run), foregroundCommand: () => this.foregroundCommandIn(vm, run) };
+  }
+
+  private async foregroundCommandIn(vm: SandboxVm, run: string) {
+    const looked = await this.launcher.runAsAgent(vm.name, AGENT_USER, [BUN_IN_VM, `${SCRIPTS_IN_VM}/foreground-command.ts`, run], "", FOREGROUND_LOOK_WITHIN_MS).catch(() => null);
+    return looked?.exitCode === 0 ? looked.stdout.trim() || null : null;
+  }
+
   private assertMayLaunch({ owner, allowsSharedKernel }: Pick<AgentInSandbox, "owner" | "allowsSharedKernel">, brought: boolean) {
     const available = this.availability();
     if (!available.available) throw new SandboxNotReady({ kind: "unavailable", why: available.why });
@@ -751,8 +801,7 @@ export class Sandboxes {
   }
 
   /** Its run marked in its environment, so that it is ended in the VM with all it started there, alone of the VM's agents. */
-  private launchedIn(vm: SandboxVm, { environment, ...process }: Pick<AgentInVm, "workingDirectory" | "environment" | "command">): AgentLaunch {
-    const run = randomUUID();
+  private launchedIn(vm: SandboxVm, { environment, ...process }: Pick<AgentInVm, "workingDirectory" | "environment" | "command" | "onTerminal">, run: string = randomUUID()) {
     const started = this.launcher.agentProcess({ vm: vm.name, user: AGENT_USER, ...process, environment: { ...environment, [AGENT_RUN_VARIABLE]: run } });
     vm.agents += 1;
     clearTimeout(vm.stopTimer);
@@ -766,7 +815,7 @@ export class Sandboxes {
         this.agentGone(vm);
       },
       goneAs: () => vm.stoppedAs,
-    };
+    } satisfies AgentLaunch;
   }
 
   /** Ends the agent's run in its VM as the agents' user, the one user there allowed to signal them. */
@@ -1083,7 +1132,7 @@ export class Sandboxes {
    * one where there is none, where the workspace it works in changed, or where it runs on another base image or started
    * with other added folders and no agent of it is at work.
    */
-  private async startedAgentsVm(owner: SandboxOwner, agent: AgentTools, told: (step: SandboxStartStep) => void): Promise<SandboxVm> {
+  private async startedAgentsVm(owner: SandboxOwner, agent: AgentTools | null, told: (step: SandboxStartStep) => void): Promise<SandboxVm> {
     const base = await this.preparedFor(owner, agent);
     const folders = this.host.foldersOf(owner);
     const existing = this.agentsVm(owner);
