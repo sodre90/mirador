@@ -454,6 +454,7 @@ export const problems: Messages["problems"] = {
   pluginRequiredSettingNeedsNewerApi: (brought, named) => `a plugin.json kötelezővé tesz egy profilbeállítást, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
   pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
     `a plugin.json csoportosított profilbeállításokat, all-profiles, erőfeszítés-választást vagy legacyId-t használ, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
+  pluginGuideNeedsNewerApi: (brought, named) => `a plugin.json útmutatót nevez meg, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `a vászon host modulja elemeket rajzol az állapotsorba vagy profilt ellenőriz, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>

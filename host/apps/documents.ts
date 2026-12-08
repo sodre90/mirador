@@ -13,10 +13,11 @@ import {
   type AppWorkspaceFiles,
   type OpenApp,
 } from "../../shared/apps.ts";
-import { type Conversation, type Workspace, workingCopyIdOf } from "../../shared/model.ts";
+import { type Conversation, type Workspace, workingCopyIdOf, worksForARoom } from "../../shared/model.ts";
 import type { PermissionPreset } from "../../shared/room-permissions.ts";
 import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
 import { isHeldConfigPath, workspaceSandbox } from "../../shared/sandbox.ts";
+import { PLUGIN_GUIDE_TOOL } from "../canvas/tool-names.ts";
 import { toPosix } from "../paths.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import { belongsToSandbox, sandboxOfConversation } from "../sandbox/sandboxes.ts";
@@ -24,7 +25,7 @@ import type { Store } from "../store.ts";
 import { isProjectFile, isScannedPath, projectFiles } from "../working-tree.ts";
 import { workingCopyOf } from "../worktrees.ts";
 import { AppMediaGrants } from "./media.ts";
-import { AppProblem, appViewPath, installedApp, messageOf, type AppPlugin } from "./plugins.ts";
+import { AppProblem, appViewPath, guideOf, installedApp, messageOf, type AppPlugin, type PluginGuide } from "./plugins.ts";
 import { watchWorkspaceGit, workspaceChangedSince, workspaceFileAt, workspaceGitRefs } from "./workspace-git.ts";
 
 /** Editors save in several writes; an edit made outside Mirador is read once the file has been quiet this long. */
@@ -306,6 +307,21 @@ export class AppDocuments {
     return this.plugins.filter(({ manifest }) => allowed.has(manifest.name)).map(installedApp);
   }
 
+  /** The guides of every installed app. */
+  guides(): PluginGuide[] {
+    return this.plugins.flatMap(guideOf);
+  }
+
+  /** The guides of the apps a conversation's agent may open: all of them, or in a room or a workspace's sandbox, those enabled there. */
+  guidesFor(conversationId: string): PluginGuide[] {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) return [];
+    const room = typeof conversation.roomId === "string" ? this.store.findRoom(conversation.roomId) : undefined;
+    if (worksForARoom(conversation) && !room) return [];
+    const enabled = room ? room.plugins : this.workspaceSandboxPluginsOf(conversation);
+    return this.plugins.filter(({ manifest }) => enabled === null || enabled.includes(manifest.name)).flatMap(guideOf);
+  }
+
   /** The room a pointer's conversation belongs to (either a host agent's conversation or a brought agent's stand-in). */
   private roomIdOfPointer(conversationId: string): string | null {
     const convRoom = this.store.findConversation(conversationId)?.roomId;
@@ -570,9 +586,9 @@ export class AppDocuments {
    * The document in the plugin's words, and the latest changes, for the agent, saying first what it took up from
    * another conversation, since the agent asked for the app without opening a file of its own.
    */
-  describe(conversationId: string, appName: string | undefined): string {
+  describe(conversationId: string, appName: string | undefined, { namesGuide = false }: { namesGuide?: boolean } = {}): string {
     const { opened, takenUp } = this.openFor(conversationId, appName);
-    return takenUpWords(takenUp) + this.described(opened);
+    return takenUpWords(takenUp) + this.described(opened, namesGuide);
   }
 
   /**
@@ -1076,8 +1092,10 @@ export class AppDocuments {
     });
   }
 
-  private described(opened: AppDocument): string {
-    const heading = documentWords(opened);
+  private described(opened: AppDocument, namesGuide: boolean): string {
+    const { name, title, guide } = opened.plugin.manifest;
+    const guideLine = namesGuide && guide !== undefined ? `\n${title}'s guide says how to work in it and which operations it takes: read ${PLUGIN_GUIDE_TOOL}({ plugin: "${name}" }) once before you change the document.` : "";
+    const heading = `${documentWords(opened)}${guideLine}`;
     if (opened.problem) return `${heading}\n\nThe file can't be read: ${opened.problem}`;
     const description = this.guarded(() => opened.plugin.host.describe(opened.document));
     const recent = opened.changes.slice(-CHANGES_DESCRIBED).map(({ seq, author, summary }) => `${seq}. ${authorWords(author)}: ${summary}`);

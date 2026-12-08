@@ -11,7 +11,7 @@ import { CanvasMcpEndpoints, type CanvasRequestFrom } from "../host/canvas/mcp.t
 import { CanvasPlugins } from "../host/canvas/plugins.ts";
 import type { RoomTools } from "../host/canvas/room-tools.ts";
 import type { CanvasService } from "../host/canvas/service.ts";
-import { APP_TOOLS, PLUGIN_LOAD_TOOL, ROOM_CANVAS_TOOLS, USE_TOOL_TOOL } from "../host/canvas/tool-names.ts";
+import { APP_TOOLS, PLUGIN_GUIDE_TOOL, PLUGIN_LOAD_TOOL, ROOM_CANVAS_TOOLS, USE_TOOL_TOOL } from "../host/canvas/tool-names.ts";
 import type { ConversationService } from "../host/conversations.ts";
 import type { Hub, SocketData } from "../host/hub.ts";
 import { admittedFromPerson, type PersonInRooms } from "../host/person-admission.ts";
@@ -369,8 +369,9 @@ describe("room app plugins (slice 2)", () => {
 
       const privateOpen = await apps.open("c-private", "counter", "private.counter.json");
       store.setRoomPlugins("r1", ["counter"]);
-      expect(await toolNames("this-computer")).toEqual([...ROOM_CANVAS_TOOLS, ...APP_TOOLS].sort());
-      expect(await toolNames("sandbox")).toEqual([...ROOM_CANVAS_TOOLS, ...APP_TOOLS].sort());
+      expect(await toolNames("this-computer"), "with the guide of the app the room enabled").toEqual([...ROOM_CANVAS_TOOLS, ...APP_TOOLS, PLUGIN_GUIDE_TOOL].sort());
+      expect(apps.guidesFor("c-room").map(({ plugin }) => plugin)).toEqual(["counter"]);
+      expect(await toolNames("sandbox")).toEqual([...ROOM_CANVAS_TOOLS, ...APP_TOOLS, PLUGIN_GUIDE_TOOL].sort());
       expect(() => apps.describe("c-room", "counter")).toThrow(/No app is open/);
 
       const roomOpen = await apps.open("c-room", "counter", "room.counter.json");
@@ -418,6 +419,8 @@ describe("room app plugins (slice 2)", () => {
 
       apps.forgetRoomApps("r1", ["counter"]);
       store.setRoomPlugins("r1", []);
+      expect(apps.guidesFor("c-room"), "a room that doesn't enable the app gets no guide of it").toEqual([]);
+      expect(await toolNames("this-computer")).toEqual([...ROOM_CANVAS_TOOLS].sort());
       expect(apps.isOpenInRoom(roomOpen.documentId, "r1", "counter")).toBe(false);
       expect(apps.state(privateOpen.documentId)).not.toBeNull();
       expect(filter({ type: "apps.open", openApps: apps.openApps() }, socket)).toEqual([{ type: "apps.open", openApps: [] }]);

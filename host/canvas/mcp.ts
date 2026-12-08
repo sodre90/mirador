@@ -14,6 +14,8 @@ import {
   type CanvasPluginGuidance,
 } from "./guidance.ts";
 import { TITLE_CONVERSATION_TOOL } from "./tool-names.ts";
+import { registerPluginGuideTool } from "./plugin-guide-tool.ts";
+import type { PluginGuide } from "../apps/plugins.ts";
 import type { CanvasPlugins } from "./plugins.ts";
 import { readJobWaitRequest, waitSetUpReply } from "../../shared/job-waits.ts";
 import { errorList } from "./notes.ts";
@@ -164,6 +166,17 @@ const withAppTools = (guidance: CanvasPluginGuidance, apps: AppDocuments | null,
   hasApps(apps) && (!onlyNames || apps.installedFor(onlyNames).length > 0)
     ? { ...guidance, instructions: [...guidance.instructions, appToolsGuidance(apps, taglineIn(catalog), onlyNames)] }
     : guidance;
+
+/** A plugin with an app and canvas tools has one guide, whichever part brings it. */
+const onePerPlugin = (guides: PluginGuide[]) => [...new Map(guides.map((guide) => [guide.plugin, guide])).values()];
+
+const installedGuides = ({ apps = null, canvasPlugins = null }: CanvasServerParts) => onePerPlugin([...(apps?.guides() ?? []), ...(canvasPlugins?.guides() ?? [])]);
+
+/** The guides of the plugins a conversation gets, asked at each call: a profile, room or sandbox may have turned one off since. */
+const guidesOf =
+  ({ apps = null, canvasPlugins = null }: CanvasServerParts) =>
+  (conversationId: string) =>
+    onePerPlugin([...(apps?.guidesFor(conversationId) ?? []), ...(canvasPlugins?.guidesFor(conversationId) ?? [])]);
 
 const CLAUDE_CODE_KEEPS_OF_INSTRUCTIONS = 4096;
 
@@ -388,6 +401,7 @@ function registerOwnerTools(
 
   if (hasApps(apps)) registerAppTools(server, apps, conversations, callingConversation);
   registerPlugins();
+  if (installedGuides(parts).length > 0) registerPluginGuideTool(server, guidesOf(parts), callingConversation, { _meta: loadedUpFront, ...reviewFree });
   if (catalog && catalog.notInstalled().length > 0) registerPluginInstallTool(server, catalog, canvas, callingConversation);
   if (store) registerUsageStatsTool(server, store, callingConversation, () => canvasPlugins?.toolTitles() ?? {}, reviewFree);
   if (store) registerPlanUsageTool(server, store, conversations, callingConversation, reviewFree);
@@ -504,6 +518,7 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
     if (inHostRoom) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
     if (inWorkspaceSandbox && workspaceSandboxHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, workspaceSandboxPlugins);
     if (inWorkspaceSandbox && workspaceSandboxPlugins.length > 0) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
+    if ((inHostRoom || inWorkspaceSandbox) && guidesOf(parts)(conversationId).length > 0) registerPluginGuideTool(server, guidesOf(parts), callingConversation, { _meta: loadedUpFront, ...reviewFree });
     if (worksInRoomsWorkspace && roomsWorkspaces && from === "this-computer") registerRoomWorkspaceTools(server, roomsWorkspaces, callingConversation, { _meta: loadedUpFront });
     if (broughtIntoRoom === true && broughtPlugins && from === "this-computer") registerBroughtPluginTools(server, broughtPlugins, conversationId, callingConversation, { _meta: loadedUpFront });
     return server;

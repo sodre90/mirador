@@ -262,7 +262,7 @@ describe("CanvasPlugins", () => {
   });
 
   test("Claude Code gets the plugins' lines in its system prompt, however often Settings ask for the canvas, and not in the canvas server's instructions, which keep the app tools", async () => {
-    const apps = { installed: () => [{ name: "counter", title: "Counter" }] } as unknown as AppDocuments;
+    const apps = { installed: () => [{ name: "counter", title: "Counter" }], guides: () => [] } as unknown as AppDocuments;
     const store = storeWithConversation();
     const { plugins, mcpRequest } = await canvasPluginHost(FIXTURES, store, {}, { apps, readsTheStore: true });
     const instructionsOfServer = async () => (await mcpRequest("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } })).instructions as string;
@@ -286,7 +286,7 @@ describe("CanvasPlugins", () => {
 
   test("the host warns once when a Claude conversation's canvas server instructions grow past what Claude Code keeps", async () => {
     const manyApps = Array.from({ length: 120 }, (_, index) => ({ name: `app-${index}`, title: `An app with a long title, number ${index}` }));
-    const apps = { installed: () => manyApps } as unknown as AppDocuments;
+    const apps = { installed: () => manyApps, guides: () => [] } as unknown as AppDocuments;
     const { mcpRequest } = await canvasPluginHost(FIXTURES, storeWithConversation(), {}, { apps, readsTheStore: true });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -334,7 +334,7 @@ describe("CanvasPlugins", () => {
   });
 
   test("the app tools load on demand, and the instructions name the installed apps so the agent searches for them", async () => {
-    const apps = { installed: () => [{ name: "counter", title: "Counter" }] } as unknown as AppDocuments;
+    const apps = { installed: () => [{ name: "counter", title: "Counter" }], guides: () => [] } as unknown as AppDocuments;
     const { mcpRequest } = await canvasPluginHost(FIXTURES, undefined, {}, { apps });
     const { tools } = await mcpRequest("tools/list", {});
     const appTools = tools.filter(({ name }: { name: string }) => ["app_open", "apply", "app_run", "app_state"].includes(name));
@@ -345,7 +345,7 @@ describe("CanvasPlugins", () => {
   });
 
   test("the instructions say what each installed app does, as the official catalog says it", async () => {
-    const apps = { installed: () => [{ name: "counter", title: "Counter" }, { name: "private", title: "Private" }] } as unknown as AppDocuments;
+    const apps = { installed: () => [{ name: "counter", title: "Counter" }, { name: "private", title: "Private" }], guides: () => [] } as unknown as AppDocuments;
     const catalog = { all: [{ name: "counter", tagline: "Count things with the agent." }], notInstalled: () => [] } as unknown as PluginCatalog;
     const { mcpRequest } = await canvasPluginHost(FIXTURES, undefined, {}, { apps, catalog });
     const { instructions } = await mcpRequest("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
@@ -355,7 +355,7 @@ describe("CanvasPlugins", () => {
 
   test("app_open names only the file it opened when that is the one asked for, a file in a folder too, whatever the system's separator", async () => {
     const opened = { app: "counter", title: "Counter", file: "docs/notes.json" };
-    const apps = { installed: () => [{ name: "counter", title: "Counter" }], open: async () => opened, describe: () => "Its state is empty." } as unknown as AppDocuments;
+    const apps = { installed: () => [{ name: "counter", title: "Counter" }], open: async () => opened, describe: () => "Its state is empty.", guides: () => [] } as unknown as AppDocuments;
     const { callTool } = await canvasPluginHost(FIXTURES, undefined, {}, { apps });
     expect(await callTool("app_open", { app: "counter", file: "docs/notes.json" })).toEqual({
       text: "Counter is open on docs/notes.json; the user sees it in the canvas.\n\nIts state is empty.",

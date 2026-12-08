@@ -90,7 +90,7 @@ export function registerAppTools(
         const opened = await apps.open(conversationId, app, file);
         const asked = toPosix(normalize(file));
         const forFile = opened.file === asked ? "" : `, the document for ${asked}`;
-        return `${opened.title} is open on ${opened.file}${forFile}; the user sees it in the canvas.\n\n${apps.describe(conversationId, opened.app)}`;
+        return `${opened.title} is open on ${opened.file}${forFile}; the user sees it in the canvas.\n\n${apps.describe(conversationId, opened.app, { namesGuide: true })}`;
       }),
   );
 
@@ -146,7 +146,7 @@ export function registerAppTools(
       description: "The document of the app open in this conversation, in words, with its latest changes, the user's included. Read it before changing the document, and again when an operation names something that isn't there.",
       inputSchema: z.object({ app: appNameSchema }),
     },
-    ({ app }, ctx) => answered(ctx, (conversationId) => apps.describe(conversationId, app)),
+    ({ app }, ctx) => answered(ctx, (conversationId) => apps.describe(conversationId, app, { namesGuide: true })),
   );
 }
 

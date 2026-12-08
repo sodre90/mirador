@@ -454,6 +454,7 @@ export const problems = {
   pluginRequiredSettingNeedsNewerApi: (brought: number, named: number) => `plugin.json makes a profile setting required, which plugin API ${brought} brought; it names API ${named}`,
   pluginProfileSettingGroupsNeedNewerApi: (brought: number, named: number) =>
     `plugin.json uses grouped profile settings, all-profiles, effort choices or legacyId, which plugin API ${brought} brought; it names API ${named}`,
+  pluginGuideNeedsNewerApi: (brought: number, named: number) => `plugin.json names a guide, which plugin API ${brought} brought; it names API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought: number, named: number) =>
     `the canvas host module draws statusline chips or checks profiles, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginContextHintNeedsNewerApi: (brought: number, named: number) =>

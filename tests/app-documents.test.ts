@@ -130,7 +130,8 @@ describe("loadPlugins", () => {
     const folder = pluginFolder({});
     cpSync(join(FIXTURE_APPS, "counter"), join(folder, "counter"), { recursive: true });
     const manifest = join(folder, "counter", "plugin.json");
-    writeFileSync(manifest, readFileSync(manifest, "utf8").replace('"api": 2', '"api": 1'));
+    const { guide: _, ...withoutGuide } = JSON.parse(readFileSync(manifest, "utf8"));
+    writeFileSync(manifest, JSON.stringify({ ...withoutGuide, api: 1 }));
     const { apps: plugins, problems } = await loadPlugins(folder);
     expect(problems).toEqual([]);
     expect(plugins.map(({ manifest }) => manifest.api)).toEqual([1]);

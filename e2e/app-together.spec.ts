@@ -66,3 +66,16 @@ test("the app's view lists the documents opened before in the workspace, and ope
   await expect(view(page).locator("#count")).toHaveText("6");
   await expect(openedBefore).toHaveText(["Open third.json again"]);
 });
+
+test("the agent is pointed to an app's guide as it opens the app, and reads it with plugin_guide", async ({ page }) => {
+  const conversation = await startConversation(page);
+  const opened = await callCanvasTool(host, conversation, "app_open", { app: "counter", file: "guided.json" });
+  expect(opened).toContain('read plugin_guide({ plugin: "counter" }) once before you change the document.');
+
+  await sendMessage(page, `CANVAS plugin_guide ${JSON.stringify({ plugin: "counter" })}`);
+  const reply = page.locator(".message.agent").last();
+  await expect(reply).toContainText("Working in Counter", { timeout: 60_000 });
+  await expect(reply).toContainText("adds to the count");
+
+  expect(await callCanvasTool(host, conversation, "plugin_guide", { plugin: "kanban" })).toBe("No plugin called kanban has a guide in this conversation; those that do: counter.");
+});

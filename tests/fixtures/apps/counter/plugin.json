@@ -2,6 +2,7 @@
   "name": "counter",
   "title": "Counter",
   "version": "1.0.0",
-  "api": 2,
+  "api": 32,
+  "guide": "GUIDE.md",
   "app": { "host": "host.ts", "view": "view.js" }
 }

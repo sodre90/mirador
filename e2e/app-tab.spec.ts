@@ -240,7 +240,7 @@ test("the agent opens an app that its changes, your clicks and outside edits all
     await page.getByRole("menuitem", { name: "Show Counter on counter.json" }).click();
     await expect(appToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect(view(page).locator("#count")).toHaveText("40");
-    expect(await callCanvasTool(host, shownHere, "app_state", {})).toContain("Counter on counter.json\n\nThe count is 40.");
+    expect(await callCanvasTool(host, shownHere, "app_state", {})).toMatch(/^Counter on counter\.json\n.*\n\nThe count is 40\./);
     await page.evaluate((back) => (location.hash = back), hash);
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   });

@@ -428,6 +428,7 @@ export const problems: Messages["problems"] = {
   pluginRequiredSettingNeedsNewerApi: (brought, named) => `plugin.json 把一项配置设置设为必填，这是插件 API ${brought} 引入的；它写的是 API ${named}`,
   pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
     `plugin.json 使用了分组配置设置、all-profiles、思考强度选项或 legacyId，这是插件 API ${brought} 引入的；它写的是 API ${named}`,
+  pluginGuideNeedsNewerApi: (brought, named) => `plugin.json 指定了一份指南，这是插件 API ${brought} 引入的；它写的是 API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) => `画布 host 模块在状态栏中显示内容或检查配置，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) => `画布 host 模块对上下文给出建议，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) => `画布 host 模块报告对话费用，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,

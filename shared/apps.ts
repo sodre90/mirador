@@ -40,12 +40,16 @@ import { newestFirst } from "./newer-version.ts";
  * across profiles where the plugin is enabled; API 30 gives an app's view the documents the app opened before in its
  * workspace, as its state's `recentFiles`; API 31 adds `profileSettingGroups` (grouped profile settings with inline or
  * stacked layout), `choices: "all-profiles"` (including the current profile), `choices: { effortsOf }` for a profile's
- * effort levels, and `legacyId` for renaming profile settings without losing saved values.
+ * effort levels, and `legacyId` for renaming profile settings without losing saved values; API 32 lets a plugin.json
+ * name a guide, a markdown file the agent reads on demand with plugin_guide.
  */
-export const APP_PLUGIN_API = 31;
+export const APP_PLUGIN_API = 32;
 
 /** The first plugin API whose profile settings may declare groups, `"all-profiles"`, `{ effortsOf }`, or `legacyId`. */
 export const PROFILE_SETTING_GROUPS_API = 31;
+
+/** The first plugin API whose plugin.json may name a guide. */
+export const PLUGIN_GUIDE_API = 32;
 
 /** The first plugin API whose canvas host may report a conversation's real spend. */
 export const CONVERSATION_SPEND_API = 27;
@@ -141,6 +145,13 @@ export interface PluginManifest {
    * as a routine that runs on a schedule; without it, `postMessage` there throws. Plugin API 28 brought it.
    */
   postsInRooms?: boolean;
+  /**
+   * A markdown file, relative to the plugin's folder, on how to work with the plugin, at whatever length that takes: for
+   * an app, its working method, its document's format and the operations it takes. The agent reads it on demand with
+   * plugin_guide({ plugin }), so it costs nothing until then; an app's app_open and app_state point to it, and a canvas
+   * plugin's guidance line or tool descriptions should. Plugin API 32 brought it.
+   */
+  guide?: string;
   /** An SVG file, relative to the plugin's folder, that stands for the plugin in Plugins…; a bad one leaves its monogram. */
   icon?: string;
   /** What the plugin does, in a sentence or a few, for its page in Plugins…; it shows instead of the catalog's once installed. */
@@ -1042,7 +1053,7 @@ export const isPluginVersion = (version: unknown): version is string => typeof v
 
 export function isPluginManifest(value: unknown): value is PluginManifest {
   if (typeof value !== "object" || value === null) return false;
-  const { name, title, version, api, app, canvas, build, settings, profileSettings, profileSettingGroups, tellsCaller, startsConversations, postsInRooms } = value as Partial<PluginManifest>;
+  const { name, title, version, api, app, canvas, build, settings, profileSettings, profileSettingGroups, tellsCaller, startsConversations, postsInRooms, guide } = value as Partial<PluginManifest>;
   return (
     typeof name === "string" &&
     /^[a-z0-9][a-z0-9-]*$/.test(name) &&
@@ -1066,6 +1077,7 @@ export function isPluginManifest(value: unknown): value is PluginManifest {
         profileSettings.filter((setting) => setting.kind === "toggle" && setting.switchesPlugin === true).length <= 1)) &&
     (tellsCaller === undefined || typeof tellsCaller === "boolean") &&
     (startsConversations === undefined || typeof startsConversations === "boolean") &&
-    (postsInRooms === undefined || typeof postsInRooms === "boolean")
+    (postsInRooms === undefined || typeof postsInRooms === "boolean") &&
+    (guide === undefined || isText(guide))
   );
 }

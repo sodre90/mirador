@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, realpathSync, watch } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, watch } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTING_GROUPS_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesProfileSettingGroupsApi, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, PLUGIN_COMMAND_API, PLUGIN_GUIDE_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTING_GROUPS_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesProfileSettingGroupsApi, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
@@ -16,6 +16,19 @@ interface LoadedPlugin {
   manifest: PluginManifest;
   folder: string;
 }
+
+/** A plugin's guide for the agent, read from its file when asked for, so an edit of it needs no restart. */
+export interface PluginGuide {
+  plugin: string;
+  title: string;
+  read(): string;
+}
+
+/** The guide a plugin's plugin.json names, if it names one. */
+export const guideOf = ({ manifest, folder }: LoadedPlugin): PluginGuide[] => {
+  const { guide } = manifest;
+  return guide === undefined ? [] : [{ plugin: manifest.name, title: manifest.title, read: () => readFileSync(insideFolder(folder, guide), "utf8") }];
+};
 
 /** A plugin's app part. */
 export interface AppPlugin extends LoadedPlugin {
@@ -136,6 +149,9 @@ export async function readManifest(folder: string): Promise<PluginManifest> {
   if (usesProfileSettingGroupsApi(manifest) && manifest.api < PROFILE_SETTING_GROUPS_API) {
     throw new HostProblemError({ code: "plugin-profile-setting-groups-need-newer-api", brought: PROFILE_SETTING_GROUPS_API, named: manifest.api });
   }
+  if (manifest.guide !== undefined && manifest.api < PLUGIN_GUIDE_API) {
+    throw new HostProblemError({ code: "plugin-guide-needs-newer-api", brought: PLUGIN_GUIDE_API, named: manifest.api });
+  }
   return manifest;
 }
 
@@ -154,6 +170,7 @@ async function loadPlugin(folder: string): Promise<{ app: AppPlugin | null; canv
   const manifest = await readManifest(folder);
   refuseUnversioned(manifest);
   const files = pluginFiles(folder, manifest);
+  if (manifest.guide !== undefined) insideFolder(folder, manifest.guide);
   const loaded = { manifest, folder };
   return {
     app: files.app ? { ...loaded, host: hostFrom(await import(files.app.hostFile)), view: await viewCode(files.app.viewFile) } : null,

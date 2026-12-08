@@ -56,13 +56,13 @@ import { conversationUsageDetailOf, profileRequestsOf, usageHistoryOf, usageOver
 import type { SubagentUsage } from "../../shared/subagent-usage.ts";
 import { toolReportApart, usageReportApart } from "../usage-reports.ts";
 import { categoryChoices } from "../../shared/config-options.ts";
-import { canvasViewPath, messageOf, type CanvasPlugin } from "../apps/plugins.ts";
+import { canvasViewPath, guideOf, messageOf, type CanvasPlugin, type PluginGuide } from "../apps/plugins.ts";
 import type { Hub } from "../hub.ts";
 import { profileNamed } from "../profiles.ts";
 import type { Store } from "../store.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
 import { NO_CANVAS_PLUGINS, offeredPluginsGuidance, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance } from "./guidance.ts";
-import { PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
+import { PLUGIN_GUIDE_TOOL, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
 import type { CanvasNote } from "./notes.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { sandboxOfConversation } from "../sandbox/sandboxes.ts";
@@ -369,6 +369,7 @@ export class CanvasPlugins {
         ...plugins.flatMap(({ host }) => Object.keys(host.tools)),
         ...(useToolNames.length > 0 ? [USE_TOOL_TOOL] : []),
         ...(plugins.some(loadsOnRequest) ? [PLUGIN_LOAD_TOOL] : []),
+        ...(plugins.flatMap(guideOf).length > 0 ? [PLUGIN_GUIDE_TOOL] : []),
         ...(offered.length > 0 ? [PLUGIN_INSTALL_TOOL] : []),
       ],
       useToolNames,
@@ -379,6 +380,16 @@ export class CanvasPlugins {
       ],
       onRequest: waiting.map((plugin) => `- ${plugin.manifest.name}: ${summaryOf(plugin)}`),
     };
+  }
+
+  /** The guides of every installed canvas plugin. */
+  guides(): PluginGuide[] {
+    return this.plugins.flatMap(guideOf);
+  }
+
+  /** The guides of the plugins the conversation gets. */
+  guidesFor(conversationId: string): PluginGuide[] {
+    return this.pluginsOf(conversationId).flatMap(guideOf);
   }
 
   /** The plugins' tools that are not in the agent's tool list, each with its plugin, in the order the plugins name them. */

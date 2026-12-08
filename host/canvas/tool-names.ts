@@ -10,8 +10,11 @@ export const LAND_TOOL = "land";
 /** Brings a plugin that loads on request into the conversation: its instructions, and the names of its tools, which run through use_tool. */
 export const PLUGIN_LOAD_TOOL = "plugin_load";
 
+/** Answers with the guide a plugin's plugin.json names: how to work with the plugin, at more length than its line of the instructions. */
+export const PLUGIN_GUIDE_TOOL = "plugin_guide";
+
 /** None of them changes files or runs commands for the agent, so none is worth a permission prompt. */
-export const PRE_ALLOWED_CANVAS_TOOLS = ["show", "ask", "when_done", USAGE_STATS_TOOL, PLAN_USAGE_TOOL, TITLE_CONVERSATION_TOOL, USE_TOOL_TOOL, ROOM_HISTORY_TOOL, ROOM_CANVAS_TOOL, ROOM_TAG_TOOL, ROOM_REACT_TOOL];
+export const PRE_ALLOWED_CANVAS_TOOLS = ["show", "ask", "when_done", USAGE_STATS_TOOL, PLAN_USAGE_TOOL, TITLE_CONVERSATION_TOOL, USE_TOOL_TOOL, PLUGIN_GUIDE_TOOL, ROOM_HISTORY_TOOL, ROOM_CANVAS_TOOL, ROOM_TAG_TOOL, ROOM_REACT_TOOL];
 
 /** All of the canvas server a room's agent gets: what its pages, questions and room need, and nothing that reaches past the room. */
 export const ROOM_CANVAS_TOOLS = ["show", "ask", ROOM_HISTORY_TOOL, ROOM_CANVAS_TOOL, ROOM_TAG_TOOL, ROOM_REACT_TOOL];

@@ -7,7 +7,7 @@ import { loadPlugins } from "../host/apps/plugins.ts";
 import { CanvasMcpEndpoints, type CanvasRequestFrom } from "../host/canvas/mcp.ts";
 import { CanvasPlugins } from "../host/canvas/plugins.ts";
 import type { CanvasService } from "../host/canvas/service.ts";
-import { APP_TOOLS, USE_TOOL_TOOL } from "../host/canvas/tool-names.ts";
+import { APP_TOOLS, PLUGIN_GUIDE_TOOL, USE_TOOL_TOOL } from "../host/canvas/tool-names.ts";
 import type { ConversationService } from "../host/conversations.ts";
 import type { Hub } from "../host/hub.ts";
 import type { PluginCatalog } from "../host/plugin-catalog.ts";
@@ -247,7 +247,7 @@ describe("workspace sandbox plugin opt-in", () => {
       await h.apps.open("c-out", "counter", "count.counter");
 
       h.workspaceSandboxes.setPlugins("w1", ["counter"]);
-      expect(await h.toolNames("sandbox")).toEqual(["ask", "show", ...APP_TOOLS].sort());
+      expect(await h.toolNames("sandbox")).toEqual(["ask", "show", ...APP_TOOLS, PLUGIN_GUIDE_TOOL].sort());
 
       const opened = await h.callTool("app_open", { app: "counter", file: "count.counter" });
       expect(opened.isError).toBe(false);
