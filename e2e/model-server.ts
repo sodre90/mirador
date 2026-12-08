@@ -77,6 +77,58 @@ export async function answerSeconds(timeoutMs: number): Promise<number | null> {
   return status === 200 ? (performance.now() - started) / 1000 : null;
 }
 
+const PING_TOOL = {
+  name: "ping",
+  description: "Reply to a health check.",
+  input_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+};
+
+export type ToolCallCheckResult =
+  | { ok: true; seconds: number; model: string | null; tool: string }
+  | { ok: false; reason: "no-answer"; status: number }
+  | { ok: false; reason: "no-tool-call"; seconds: number; model: string | null; stopReason: string | null; content: string };
+
+interface AnthropicContentBlock {
+  type?: unknown;
+  name?: unknown;
+  text?: unknown;
+}
+
+/**
+ * Checks that the model server not only answers HTTP 200, but also emits a tool_use block when asked to call a tool
+ * (rather than answering in plain text, which would make real-model specs time out waiting for tools).
+ */
+export async function toolCallCheck(timeoutMs: number): Promise<ToolCallCheckResult> {
+  const { ANTHROPIC_BASE_URL: url = process.env.ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN: key = process.env.ANTHROPIC_AUTH_TOKEN } = ownersModelServer();
+  const started = performance.now();
+  const response = await fetch(`${url}/v1/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({
+      model: MODEL_SERVER_MODEL,
+      max_tokens: 128,
+      tools: [PING_TOOL],
+      messages: [{ role: "user", content: 'Call the ping tool with value "ok".' }],
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch(() => null);
+  const seconds = (performance.now() - started) / 1000;
+  if (!response || response.status !== 200) return { ok: false, reason: "no-answer", status: response?.status ?? 0 };
+  const body = (await response.json().catch(() => null)) as { model?: unknown; stop_reason?: unknown; content?: unknown } | null;
+  const model = typeof body?.model === "string" ? body.model : null;
+  const stopReason = typeof body?.stop_reason === "string" ? body.stop_reason : null;
+  const blocks: AnthropicContentBlock[] = Array.isArray(body?.content) ? body.content : [];
+  const toolUse = blocks.find((block) => block.type === "tool_use" && typeof block.name === "string");
+  if (toolUse) return { ok: true, seconds, model, tool: toolUse.name as string };
+  const text = blocks
+    .map((block) => (typeof block.text === "string" ? block.text : `[${String(block.type ?? "unknown")}]`))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+  return { ok: false, reason: "no-tool-call", seconds, model, stopReason, content: text || "(empty response)" };
+}
+
 /** Whether `status` comes back 200 before `withinMs` is up, asking again every `everyMs`: a model server busy with another's long prompt answers late. */
 export async function answersWithin(status: () => Promise<number>, withinMs: number, everyMs: number): Promise<boolean> {
   const deadline = Date.now() + withinMs;

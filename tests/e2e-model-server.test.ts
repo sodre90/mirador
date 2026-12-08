@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answersWithin, answerSeconds, modelServerEnvironment, NO_MODEL_SERVER, settingsIn } from "../e2e/model-server.ts";
+import { answersWithin, answerSeconds, modelServerEnvironment, NO_MODEL_SERVER, settingsIn, toolCallCheck } from "../e2e/model-server.ts";
 
 const SAVED = "# the owner's model server\nLLM_SERVER_URL=https://models.example:8443\nexport LLM_SERVER_KEY='saved-key'\n";
 
@@ -93,5 +93,34 @@ describe("answerSeconds", () => {
 
   test("is null when nothing answers", async () => {
     expect(await withFetchAnswering(async () => { throw new Error("unreachable"); }, () => answerSeconds(5_000))).toBeNull();
+  });
+});
+
+describe("toolCallCheck", () => {
+  const withFetchAnswering = async <T>(response: () => Promise<Response>, body: () => Promise<T>): Promise<T> => {
+    const original = globalThis.fetch;
+    globalThis.fetch = response as unknown as typeof fetch;
+    try {
+      return await body();
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  test("succeeds when the model emits a tool_use block", async () => {
+    const payload = { model: "radiance-qwen3.8-flash-next", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "ping", input: { value: "ok" } }] };
+    const result = await withFetchAnswering(async () => new Response(JSON.stringify(payload), { status: 200 }), () => toolCallCheck(5_000));
+    expect(result).toMatchObject({ ok: true, model: "radiance-qwen3.8-flash-next", tool: "ping" });
+  });
+
+  test("reports no-tool-call with what came back when the model answers in text instead", async () => {
+    const payload = { model: "radiance-qwen3.8-flash-next", stop_reason: "end_turn", content: [{ type: "text", text: "ok, pinged!" }] };
+    const result = await withFetchAnswering(async () => new Response(JSON.stringify(payload), { status: 200 }), () => toolCallCheck(5_000));
+    expect(result).toMatchObject({ ok: false, reason: "no-tool-call", model: "radiance-qwen3.8-flash-next", stopReason: "end_turn", content: "ok, pinged!" });
+  });
+
+  test("reports no-answer on non-200 status or network failure", async () => {
+    expect(await withFetchAnswering(async () => new Response("down", { status: 502 }), () => toolCallCheck(5_000))).toEqual({ ok: false, reason: "no-answer", status: 502 });
+    expect(await withFetchAnswering(async () => { throw new Error("unreachable"); }, () => toolCallCheck(5_000))).toEqual({ ok: false, reason: "no-answer", status: 0 });
   });
 });
