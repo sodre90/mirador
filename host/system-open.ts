@@ -94,21 +94,33 @@ function namedProgramCommand(file: string, scriptProgram: string, platform: Node
   return { command: [program, file], environment: {} };
 }
 
-/** Whether the file opened: macOS's open ends at once, failing when no app claims the file; xdg-open may wait for the program it started. */
-function opens({ command, environment }: OpeningCommand) {
+const STAYED_WITH_THE_FILE_MS = 1_000;
+
+/**
+ * Whether the file opened. An opener that hands the file over and ends says so by its exit. One that may stay until the
+ * file's window closes has opened it once it ran for `stayedWithTheFileMs`: how it exits then says nothing of the opening.
+ */
+export function opened({ command, environment }: OpeningCommand, stayedWithTheFileMs?: number) {
   const opener = Bun.spawn(command, { env: { ...process.env, ...environment }, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   opener.unref();
-  return opener.exited.then((exitCode) => exitCode === 0);
+  const endedWell = opener.exited.then((exitCode) => exitCode === 0);
+  if (stayedWithTheFileMs === undefined) return endedWell;
+  return Promise.race([endedWell, Bun.sleep(stayedWithTheFileMs).then(() => true)]);
 }
 
-export const openWithSystemDefault = (file: string) => opens(systemOpenCommand(file));
+/** macOS's open and Windows' Invoke-Item end at once, failing when no app claims the file; xdg-open may wait for the program it started. */
+const systemOpenerHandsOverAndEnds = process.platform === "darwin" || process.platform === "win32";
+
+export const openWithSystemDefault = (file: string) => opened(systemOpenCommand(file), systemOpenerHandsOverAndEnds ? undefined : STAYED_WITH_THE_FILE_MS);
 
 export function launchUrlWithSystemDefault(url: string) {
   const { command, environment } = systemOpenUrlCommand(url);
   Bun.spawn(command, { env: { ...process.env, ...environment }, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
 }
 
-export const openAsText = (file: string, scriptProgram: string) => opens(scriptOpeningCommand(file, scriptProgram));
+/** Only macOS's own `open -t` hands the script over and ends: a program Settings name, Notepad and xdg-open may stay with it. */
+export const openAsText = (file: string, scriptProgram: string) =>
+  opened(scriptOpeningCommand(file, scriptProgram), !scriptProgram && process.platform === "darwin" ? undefined : STAYED_WITH_THE_FILE_MS);
 
 export const TEXT_SNIFF_BYTES = 8192;
 

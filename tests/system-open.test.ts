@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isProgram, looksLikeText, openingOf, scriptOpeningCommand, systemOpenCommand } from "../host/system-open.ts";
+import { isProgram, looksLikeText, opened, openingOf, scriptOpeningCommand, systemOpenCommand } from "../host/system-open.ts";
 
 let directory: string;
 beforeEach(async () => {
@@ -126,4 +126,26 @@ test("a file looks like text when its start has no zero byte, as nearly every ot
   expect(await looksLikeText(await fileOf("empty.log", ""))).toBe(true);
   expect(await looksLikeText(await fileOf("photo.raw", new Uint8Array([0x49, 0x49, 0x2a, 0x00, 0x08])))).toBe(false);
   expect(await looksLikeText(await fileOf("long.log", `${"x".repeat(9000)}\0`))).toBe(true);
+});
+
+const programExitingWith = (exitCode: number, afterMs: number): Parameters<typeof opened>[0] => ({
+  command: [process.execPath, "-e", `setTimeout(() => process.exit(${exitCode}), ${afterMs})`],
+  environment: {},
+});
+
+test("an opener that ends at once opened the file when it exits with zero", async () => {
+  expect(await opened(programExitingWith(0, 0))).toBe(true);
+  expect(await opened(programExitingWith(1, 0))).toBe(false);
+  expect(await opened(programExitingWith(0, 0), 5_000)).toBe(true);
+  expect(await opened(programExitingWith(1, 0), 5_000)).toBe(false);
+});
+
+test("an opener that may stay with the file has opened it once it has run for a while, however it exits later", async () => {
+  const startedAt = Date.now();
+  expect(await opened(programExitingWith(1, 5_000), 300)).toBe(true);
+  expect(Date.now() - startedAt).toBeLessThan(4_000);
+});
+
+test("an opener that hands the file over and ends is waited for, however long it takes to fail", async () => {
+  expect(await opened(programExitingWith(1, 600))).toBe(false);
 });

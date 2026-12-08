@@ -10,6 +10,10 @@ const appFile = join(host.projectDir, "src", "app.ts");
 const outsideFile = join(host.root, "elsewhere", "notes.md");
 const openedLog = join(host.root, "opened.log");
 const SCRIPT_EDITOR = "script-editor";
+/** The script editor stays with a file so named until its window closes, as gedit or subl -w does, and fails then. */
+const STAYS_OPEN = "stays-open";
+const EDITOR_STAYS_MS = 3_000;
+const EDITOR_CLOSED = "script-editor closed";
 
 const openedSoFar = () => (existsSync(openedLog) ? readFileSync(openedLog, "utf8") : "");
 
@@ -21,7 +25,8 @@ function fakeAgentAndOpeners() {
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: join(host.root, "prompts") });
   for (const opener of ["open", "xdg-open", ...(process.platform === "win32" ? [] : [SCRIPT_EDITOR])]) {
     const failsForUnclaimed = opener === SCRIPT_EDITOR ? "" : `case "$*" in *.unclaimed) exit 1 ;; esac\n`;
-    writeFileSync(join(host.fakeProgramsDir, opener), `#!/bin/sh\necho "${opener} $*" >> '${openedLog}'\n${failsForUnclaimed}`);
+    const staysThenFails = opener === SCRIPT_EDITOR ? `case "$*" in *${STAYS_OPEN}*) sleep ${EDITOR_STAYS_MS / 1000}; echo "${EDITOR_CLOSED}" >> '${openedLog}'; exit 1 ;; esac\n` : "";
+    writeFileSync(join(host.fakeProgramsDir, opener), `#!/bin/sh\necho "${opener} $*" >> '${openedLog}'\n${failsForUnclaimed}${staysThenFails}`);
     chmodSync(join(host.fakeProgramsDir, opener), 0o755);
   }
   // Windows opens a file by running Invoke-Item on powershell.exe, so a stand-in powershell notes the opening there.
@@ -29,7 +34,13 @@ function fakeAgentAndOpeners() {
   // Windows opens a script in Notepad, and runs no .cmd as the program Settings name, so both of those stand-ins are compiled.
   if (process.platform === "win32") {
     for (const editor of ["notepad", SCRIPT_EDITOR]) {
-      writeCompiledBunProgram(host.fakeProgramsDir, editor, join(import.meta.dirname, "fake-text-editor.ts"), { MIRADOR_OPENED_LOG: openedLog, MIRADOR_EDITOR_NAME: editor });
+      writeCompiledBunProgram(host.fakeProgramsDir, editor, join(import.meta.dirname, "fake-text-editor.ts"), {
+        MIRADOR_OPENED_LOG: openedLog,
+        MIRADOR_EDITOR_NAME: editor,
+        MIRADOR_EDITOR_STAYS_WITH: STAYS_OPEN,
+        MIRADOR_EDITOR_STAYS_MS: String(EDITOR_STAYS_MS),
+        MIRADOR_EDITOR_CLOSED: EDITOR_CLOSED,
+      });
     }
   }
 }
@@ -342,4 +353,26 @@ test("a link to a file no program is set to open opens it as text in the program
     await expect(page.locator(".notices .notice", { hasText: `No program is set to open ${binary}, and it is not text, so Mirador cannot open it.` })).toBeVisible();
     expect(openedSoFar().slice(before.length)).not.toContain(SCRIPT_EDITOR);
   });
+});
+
+test("a script whose editor stays until its window closes, and fails then, has opened: no notice says it could not", async ({ page }) => {
+  const [staying, other] = [`scripts/${STAYS_OPEN}.sh`, SCRIPTS[0]!];
+  writeFileSync(join(host.projectDir, staying), "echo hi\n");
+  await signIn(page, host);
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "open-files · opencode" });
+  await page.getByRole("button", { name: "+ New conversation" }).click();
+  await sendMessage(page, `SAY Run \`${staying}\` and \`${other}\`.`);
+  await waitForTurnToEnd(page);
+  const link = (script: string) => page.locator(".message.agent .markdown").getByRole("button", { name: script, exact: true });
+  const openedSince = (before: string) => openedSoFar().slice(before.length);
+
+  const before = openedSoFar();
+  await link(staying).click();
+  await expect.poll(() => openedSince(before)).toContain(`${SCRIPT_EDITOR} ${realpathSync.native(join(host.projectDir, staying))}`);
+  await expect.poll(() => openedSince(before), { timeout: EDITOR_STAYS_MS + 20_000 }).toContain(EDITOR_CLOSED);
+
+  const afterClosing = openedSoFar();
+  await link(other).click();
+  await expect.poll(() => openedSince(afterClosing)).toContain(`${SCRIPT_EDITOR} ${realpathSync.native(join(host.projectDir, other))}`);
+  await expect(page.locator(".notices .notice", { hasText: "as text" })).toHaveCount(0);
 });
