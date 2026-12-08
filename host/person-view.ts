@@ -1,4 +1,4 @@
-import type { InstalledApp, OpenApp } from "../shared/apps.ts";
+import type { AppDocumentState, InstalledApp, OpenApp } from "../shared/apps.ts";
 import { englishProblem, type HostProblem } from "../shared/host-problems.ts";
 import type { CanvasItem, Conversation, ConversationEvent, Profile, ShownProfile, StoredEvent } from "../shared/model.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS } from "../shared/model.ts";
@@ -332,6 +332,9 @@ export interface PersonViewApps {
   installed(): InstalledApp[];
   roomsHoldingDocument(documentId: string): string[];
 }
+
+/** The documents an app opened before name files of the workspace, which a room's people aren't all shown, and only its owner opens another. */
+const withoutRecentFiles = ({ recentFiles: _, ...state }: AppDocumentState): AppDocumentState => state;
 
 const NO_APPS_VIEW: PersonViewApps = { installed: () => [], roomsHoldingDocument: () => [] };
 
@@ -695,7 +698,7 @@ export function personView(
       apps
         .roomsHoldingDocument(state.documentId)
         .filter((roomId) => isIn(socket, roomId))
-        .map((roomId): ServerMessage => ({ type: "app.state", state: { ...state, workspaceId: roomId } })),
+        .map((roomId): ServerMessage => ({ type: "app.state", state: { ...withoutRecentFiles(state), workspaceId: roomId } })),
     "app.storage": (message, socket) => shownIf(isIn(socket, message.workspaceId), message),
     "profile.upserted": ({ profile }, socket) => shownIf(isAgentOfTheirRooms(profile.id, socket), { type: "profile.upserted", profile: agentSeen(profile) }),
     "profile.deleted": HIDDEN,

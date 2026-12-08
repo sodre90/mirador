@@ -37,9 +37,10 @@ import { newestFirst } from "./newer-version.ts";
  * its agents, and tells it when a room agent's answer posts; API 29 adds recorded plan-limit samples and conversation
  * usage details to `usageHistory`, adds `keepCacheWarm` and `freeModel` to profiles and conversation kinds to turn
  * samples, and lets a plugin's window read usage overviews, profile requests, conversation details and usage stats
- * across profiles where the plugin is enabled.
+ * across profiles where the plugin is enabled; API 30 gives an app's view the documents the app opened before in its
+ * workspace, as its state's `recentFiles`.
  */
-export const APP_PLUGIN_API = 29;
+export const APP_PLUGIN_API = 30;
 
 /** The first plugin API whose canvas host may report a conversation's real spend. */
 export const CONVERSATION_SPEND_API = 27;
@@ -280,7 +281,21 @@ export interface AppDocumentState {
   /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador. */
   problem: string | null;
   task: AppTaskState | null;
+  /**
+   * The documents the app opened in this workspace that are still there, the one opened last first, this one among them:
+   * a view offers them to open again with `mirador.open`. Missing from hosts before plugin API 30.
+   */
+  recentFiles?: AppRecentFile[];
 }
+
+/** A document an app opened in a workspace, by its file, relative to the workspace, and when it was last opened. */
+export interface AppRecentFile {
+  file: string;
+  openedAt: number;
+}
+
+/** How many of the documents an app opened in a workspace Mirador remembers. */
+export const APP_RECENT_FILES = 20;
 
 /**
  * Where a plugin's folder came from: a git clone (its remote shown without credentials), a

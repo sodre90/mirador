@@ -3,7 +3,7 @@ import { CUSTOM_ORDER, isConversationOrder, type ConversationOrder } from "../sh
 import { isEditorSetting, isMachineEditorSetting, normalizeMachineEditor, type EditorSetting, type MachineEditorSetting } from "../shared/editors.ts";
 import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
-import { isPluginUpdateMode, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
+import { APP_RECENT_FILES, isPluginUpdateMode, type AppRecentFile, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
 import type { AvailableCommand, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { ConversationKind, PlanQuotaSample, PlanQuotaWindowKind } from "../shared/canvas-plugins.ts";
 import type { AntigravityQuotaGroup } from "./antigravity-quotas.ts";
@@ -170,6 +170,9 @@ const schema = `
   CREATE TABLE IF NOT EXISTS app_storage (
     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, folder_id TEXT NOT NULL, app TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
     PRIMARY KEY (folder_id, app, key));
+  CREATE TABLE IF NOT EXISTS app_recent_files (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, folder_id TEXT NOT NULL, app TEXT NOT NULL, file TEXT NOT NULL, opened_at INTEGER NOT NULL,
+    PRIMARY KEY (folder_id, app, file));
   CREATE TABLE IF NOT EXISTS plugin_settings (plugin TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin, id));
   CREATE TABLE IF NOT EXISTS canvas_plugin_storage (plugin TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin, key));
   CREATE TABLE IF NOT EXISTS rooms (
@@ -1435,6 +1438,7 @@ export class Store {
 
   forgetOpenApps(app: string) {
     this.db.query("DELETE FROM open_apps WHERE app = ?").run(app);
+    this.db.query("DELETE FROM app_recent_files WHERE app = ?").run(app);
   }
 
   /** Forgets one conversation's open app, as when it can't be opened again: its folder or file is gone. */
@@ -1446,6 +1450,7 @@ export class Store {
   forgetFolder(folderId: string) {
     this.db.query("DELETE FROM open_apps WHERE folder_id = ?").run(folderId);
     this.db.query("DELETE FROM app_storage WHERE folder_id = ?").run(folderId);
+    this.db.query("DELETE FROM app_recent_files WHERE folder_id = ?").run(folderId);
   }
 
   /** The values the user chose, by plugin and setting. */
@@ -1546,6 +1551,23 @@ export class Store {
     this.db
       .query("INSERT INTO open_apps (conversation_id, workspace_id, folder_id, app, file) VALUES (?, ?, ?, ?, ?) ON CONFLICT (conversation_id, app) DO UPDATE SET file = excluded.file, folder_id = excluded.folder_id, workspace_id = excluded.workspace_id")
       .run(conversationId, workspaceId, folderId, app, file);
+  }
+
+  /** Remembers that an app opened a document in a folder, and forgets the ones opened longest ago beyond those it keeps. */
+  saveRecentAppFile(workspaceId: string, folderId: string, app: string, file: string, openedAt: number) {
+    this.db
+      .query("INSERT OR REPLACE INTO app_recent_files (workspace_id, folder_id, app, file, opened_at) VALUES (?, ?, ?, ?, ?)")
+      .run(workspaceId, folderId, app, file, openedAt);
+    this.db
+      .query("DELETE FROM app_recent_files WHERE folder_id = ?1 AND app = ?2 AND file NOT IN (SELECT file FROM app_recent_files WHERE folder_id = ?1 AND app = ?2 ORDER BY opened_at DESC, rowid DESC LIMIT ?3)")
+      .run(folderId, app, APP_RECENT_FILES);
+  }
+
+  /** The documents an app opened in a folder, the one opened last first. */
+  recentAppFiles(folderId: string, app: string): AppRecentFile[] {
+    return this.db
+      .query("SELECT file, opened_at AS openedAt FROM app_recent_files WHERE folder_id = ? AND app = ? ORDER BY opened_at DESC, rowid DESC")
+      .all(folderId, app) as AppRecentFile[];
   }
 
   appStorage(folderId: string, app: string): AppStorageItems {

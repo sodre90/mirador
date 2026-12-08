@@ -7,6 +7,7 @@ import {
   type AppDocumentState,
   type AppGitRefs,
   type AppMediaGrant,
+  type AppRecentFile,
   type AppTaskContext,
   type AppTaskState,
   type AppWorkspaceFiles,
@@ -127,7 +128,7 @@ const pointerKeyOf = (conversationId: string, app: string) => `${conversationId}
 
 const publicChange = ({ operation: _, inverse: __, ...change }: LoggedChange): AppChange => change;
 
-const documentStateOf = (opened: AppDocument, filesChange: number, gitChange: number): AppDocumentState => ({
+const documentStateOf = (opened: AppDocument, filesChange: number, gitChange: number, recentFiles: AppRecentFile[]): AppDocumentState => ({
   documentId: opened.id,
   workspaceId: opened.workspaceId,
   app: opened.plugin.manifest.name,
@@ -138,6 +139,7 @@ const documentStateOf = (opened: AppDocument, filesChange: number, gitChange: nu
   lastChange: opened.changes.length > 0 ? publicChange(opened.changes.at(-1)!) : null,
   problem: opened.problem,
   task: opened.task,
+  recentFiles,
 });
 
 const authorWords = (author: AppAuthor) => ({ agent: "agent", you: "user", outside: "edited outside Mirador" })[author.kind];
@@ -996,6 +998,7 @@ export class AppDocuments {
     };
     if (!this.broughtAgentRoom(conversationId)) this.store.saveOpenApp(conversationId, opened.ownerId, opened.workspaceId, pointer.app, opened.file);
     this.openedIn.set(key, pointer);
+    if (opening.kind !== "quiet") this.noteRecent(opened);
     if (before && before.documentId !== opened.id) this.closeUnlessHeld(before.documentId);
     this.publishOpenApps();
     return pointer;
@@ -1174,7 +1177,19 @@ export class AppDocuments {
   }
 
   private stateOf(opened: AppDocument) {
-    return documentStateOf(opened, this.filesChanges.get(opened.workspaceId) ?? 0, this.gitChanges.get(opened.workspaceId) ?? 0);
+    return documentStateOf(opened, this.filesChanges.get(opened.workspaceId) ?? 0, this.gitChanges.get(opened.workspaceId) ?? 0, this.recentFilesStillThere(opened));
+  }
+
+  /** The documents the app opened in the document's folder, the one opened last first, without those whose file is gone since. */
+  private recentFilesStillThere(opened: AppDocument): AppRecentFile[] {
+    return this.store.recentAppFiles(opened.workspaceId, opened.plugin.manifest.name).filter(({ file }) => existsSync(join(opened.workspacePath, file)));
+  }
+
+  /** Remembers the document as the one its app opened last in its folder, and tells the views of the app's other documents there. */
+  private noteRecent(opened: AppDocument) {
+    const app = opened.plugin.manifest.name;
+    this.store.saveRecentAppFile(opened.ownerId, opened.workspaceId, app, opened.file, Date.now());
+    for (const each of this.documents.values()) if (each.workspaceId === opened.workspaceId && each.plugin === opened.plugin) this.publishWhileOpen(each);
   }
 
   /** Whether a conversation holds the document, or an open of it is under way that is about to. */

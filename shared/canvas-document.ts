@@ -257,7 +257,8 @@ export const APP_ANSWER_MS = 30_000;
  * leads up to the workspace, not out of it), as a Blob; `mediaUrl` resolves with an address a video, audio or img element
  * streams such a file from, which changes when the file does. `listFiles` resolves with the workspace's files, named from
  * it, and `open` opens the app on another existing one, as app_open does, and is refused while a task runs; the new
- * document and its `file` then arrive through `onState`. `onFiles` calls its listener when the workspace's files may
+ * document and its `file` then arrive through `onState`, whose `recentFiles` are the documents the app opened before in
+ * the workspace, for the view to offer again. `onFiles` calls its listener when the workspace's files may
  * have changed: after a task ends, after an agent's turn, and after an open. `gitRefs` resolves with the workspace's HEAD
  * and tags, or null outside a repository; `readFileAt` with a file of the workspace, named from it, as it is at a ref, or
  * null when it isn't there; `changedSince` with the workspace's files that differ from a ref; and `onGitChange` calls its

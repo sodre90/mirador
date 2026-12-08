@@ -1,5 +1,5 @@
 const page = document.createElement("main");
-page.innerHTML = '<p>Count: <output id="count">…</output></p><p id="last-change"></p><p id="problem"></p><button id="add">Add one</button><button id="ask">Ask about the count</button><button id="read-note">Read the note</button><button id="read-outside">Read the file outside</button><p id="file-text"></p><p id="page-load"></p><button id="remember">Remember the count</button><p id="remembered"></p><p id="same-storage"></p><button id="show-clip">Show the clip</button><video id="clip" crossorigin="anonymous" muted preload="auto"></video><p id="clip-state"></p><button id="ask-frame">Ask about the frame</button><p id="prompt-state"></p><button id="count-up">Count up</button><button id="wait">Wait</button><button id="stop">Stop the task</button><p id="task"></p><p>File: <output id="document-file"></output></p><button id="list-files">List files</button><p id="file-list"></p><input id="open-name" aria-label="File to open"><button id="open-file">Open</button><p id="open-result"></p><button id="read-up">Read up from the document</button><p>Files changed: <output id="files-heard">0</output></p><button id="read-refs">Read git refs</button><p id="git-refs"></p><input id="git-ref" aria-label="Git ref"><input id="git-path" aria-label="Path at the ref"><button id="read-at">Read at the ref</button><p id="file-at"></p><button id="changed-since">Changed since the ref</button><p id="changed"></p><p>Git moved: <output id="git-heard">0</output></p>';
+page.innerHTML = '<p>Count: <output id="count">…</output></p><p id="last-change"></p><p id="problem"></p><button id="add">Add one</button><button id="ask">Ask about the count</button><button id="read-note">Read the note</button><button id="read-outside">Read the file outside</button><p id="file-text"></p><p id="page-load"></p><button id="remember">Remember the count</button><p id="remembered"></p><p id="same-storage"></p><button id="show-clip">Show the clip</button><video id="clip" crossorigin="anonymous" muted preload="auto"></video><p id="clip-state"></p><button id="ask-frame">Ask about the frame</button><p id="prompt-state"></p><button id="count-up">Count up</button><button id="wait">Wait</button><button id="stop">Stop the task</button><p id="task"></p><p>File: <output id="document-file"></output></p><button id="list-files">List files</button><p id="file-list"></p><input id="open-name" aria-label="File to open"><button id="open-file">Open</button><p id="open-result"></p><button id="read-up">Read up from the document</button><p>Files changed: <output id="files-heard">0</output></p><button id="read-refs">Read git refs</button><p id="git-refs"></p><input id="git-ref" aria-label="Git ref"><input id="git-path" aria-label="Path at the ref"><button id="read-at">Read at the ref</button><p id="file-at"></p><button id="changed-since">Changed since the ref</button><p id="changed"></p><p>Git moved: <output id="git-heard">0</output></p><ul id="recent-files" aria-label="Opened before"></ul>';
 document.body.append(page);
 document.getElementById("page-load").textContent = crypto.randomUUID();
 const taskText = (task) => {
@@ -7,12 +7,20 @@ const taskText = (task) => {
   const done = task.done === null ? "" : ` ${Math.round(task.done * 100)}%`;
   return `${task.name} ${task.state}${done}${task.text ? ` (${task.text})` : ""}${task.summary ? `: ${task.summary}` : ""}${task.problem ? `: ${task.problem}` : ""}`;
 };
+const recentFileItem = ({ file }) => {
+  const item = document.createElement("li");
+  const open = Object.assign(document.createElement("button"), { textContent: `Open ${file} again` });
+  open.addEventListener("click", () => window.mirador.open(file));
+  item.append(open);
+  return item;
+};
 window.mirador.onState((state) => {
   document.getElementById("count").textContent = String(state.document.count);
   document.getElementById("last-change").textContent = state.lastChange ? `${state.lastChange.author.kind}: ${state.lastChange.summary}` : "";
   document.getElementById("problem").textContent = state.problem ?? "";
   document.getElementById("task").textContent = taskText(state.task);
   document.getElementById("document-file").textContent = state.file;
+  document.getElementById("recent-files").replaceChildren(...(state.recentFiles ?? []).filter(({ file }) => file !== state.file).map(recentFileItem));
 });
 document.getElementById("add").addEventListener("click", () => window.mirador.apply({ op: "add", by: 1 }));
 document.getElementById("ask").addEventListener("click", () => window.mirador.prompt(`Is ${document.getElementById("count").textContent} a good count?`));

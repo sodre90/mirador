@@ -7,7 +7,7 @@ import { AppProblem, loadPlugins } from "../host/apps/plugins.ts";
 import { appFileResponse } from "../host/server.ts";
 import { Store } from "../host/store.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
-import { APP_MEDIA_PATH, APP_PLUGIN_API, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
+import { APP_MEDIA_PATH, APP_PLUGIN_API, APP_RECENT_FILES, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
 
 setDefaultTimeout(30_000);
 
@@ -157,7 +157,7 @@ describe("AppDocuments", () => {
     });
     expect(JSON.parse(fileText())).toEqual({ count: 0 });
     expect(openAppLists.at(-1)).toHaveLength(1);
-    expect(states.at(-1)).toEqual({ documentId: opened.documentId, workspaceId: "w1", app: "counter", file: "counter.json", filesChange: 1, gitChange: 0, document: { count: 0 }, lastChange: null, problem: null, task: null });
+    expect(states.at(-1)).toEqual({ documentId: opened.documentId, workspaceId: "w1", app: "counter", file: "counter.json", filesChange: 1, gitChange: 0, document: { count: 0 }, lastChange: null, problem: null, task: null, recentFiles: [{ file: "counter.json", openedAt: expect.any(Number) }] });
     apps.stop();
   });
 
@@ -255,6 +255,46 @@ describe("AppDocuments", () => {
     expect(second.apps.openApps()).toEqual([{ conversationId: "c1", documentId: expect.stringMatching(/^[0-9a-f]{16}$/), workspaceId: "w1", app: "counter", title: "Counter", file: "counter.json" }]);
     expect(stateOf(second.apps).document).toEqual({ count: 4 });
     second.apps.stop();
+  });
+
+  test("remembers the documents an app opened in the workspace, the one opened last first, through a restart, and leaves out one whose file is gone", async () => {
+    const first = await setUp();
+    const filesOf = (apps: AppDocuments, conversationId = "c1") => stateOf(apps, conversationId).recentFiles!.map(({ file }) => file);
+    await first.apps.open("c1", "counter", "one.json");
+    await first.apps.open("c2", "counter", "two.json");
+    expect(filesOf(first.apps)).toEqual(["two.json", "one.json"]);
+    expect(first.states).toContainEqual(expect.objectContaining({ file: "one.json", recentFiles: [expect.objectContaining({ file: "two.json" }), expect.objectContaining({ file: "one.json" })] }));
+    await first.apps.openFromView("c1", "counter", "two.json");
+    await first.apps.open("c1", "counter", "three.json");
+    await first.apps.open("c1", "counter", "one.json");
+    expect(filesOf(first.apps)).toEqual(["one.json", "three.json", "two.json"]);
+    expect(stateOf(first.apps).recentFiles![0]!.openedAt).toBeGreaterThan(0);
+    first.apps.stop();
+
+    const second = await setUp(first.store, first.workspacePath);
+    await second.apps.reopenAll();
+    expect(filesOf(second.apps)).toEqual(["one.json", "three.json", "two.json"]);
+    await second.apps.describe("c2", undefined);
+    expect(filesOf(second.apps)).toEqual(["one.json", "three.json", "two.json"]);
+    rmSync(join(first.workspacePath, "three.json"));
+    expect(filesOf(second.apps)).toEqual(["one.json", "two.json"]);
+    second.apps.stop();
+  });
+
+  test("remembers only the documents opened last, and those of a worktree apart from its workspace's", async () => {
+    const { apps, store, worktreeFolder } = await setUpWithWorktree();
+    for (const number of Array.from({ length: APP_RECENT_FILES + 2 }, (_, index) => index)) await apps.open("c2", "counter", `c${number}.json`);
+    const remembered = stateOf(apps, "c2").recentFiles!.map(({ file }) => file);
+    expect(remembered).toHaveLength(APP_RECENT_FILES);
+    expect(remembered[0]).toBe(`c${APP_RECENT_FILES + 1}.json`);
+    expect(remembered).not.toContain("c1.json");
+    await apps.open("c1", "counter", "in-worktree.json");
+    expect(existsSync(join(worktreeFolder, "in-worktree.json"))).toBe(true);
+    expect(stateOf(apps, "c1").recentFiles!.map(({ file }) => file)).toEqual(["in-worktree.json"]);
+    store.forgetFolder("wt1");
+    expect(store.recentAppFiles("wt1", "counter")).toEqual([]);
+    expect(store.recentAppFiles("w1", "counter")).toHaveLength(APP_RECENT_FILES);
+    apps.stop();
   });
 
   test("an app open in a conversation that was deleted reopens nowhere, and nothing is warned of it", async () => {

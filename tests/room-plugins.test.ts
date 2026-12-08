@@ -410,9 +410,11 @@ describe("room app plugins (slice 2)", () => {
       ]);
 
       expect(filter({ type: "app.state", state: apps.state(privateOpen.documentId)! }, socket)).toEqual([]);
+      expect(apps.state(roomOpen.documentId)!.recentFiles).toEqual([expect.objectContaining({ file: "room.counter.json" }), expect.objectContaining({ file: "private.counter.json" })]);
       expect(filter({ type: "app.state", state: apps.state(roomOpen.documentId)! }, socket)).toEqual([
         { type: "app.state", state: expect.objectContaining({ documentId: roomOpen.documentId, workspaceId: "r1", app: "counter" }) },
       ]);
+      expect(filter({ type: "app.state", state: apps.state(roomOpen.documentId)! }, socket)[0]).not.toHaveProperty("state.recentFiles");
 
       apps.forgetRoomApps("r1", ["counter"]);
       store.setRoomPlugins("r1", []);
