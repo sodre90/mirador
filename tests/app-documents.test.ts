@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppDocuments, AppFileRefused, takenUpWords, type AppPublisher, type AppViewAsk } from "../host/apps/documents.ts";
@@ -230,6 +230,114 @@ describe("AppDocuments", () => {
     await eventually(() => expect(states.at(-1)!.lastChange).toMatchObject({ seq: 2, author: { kind: "outside" }, summary: "Edited outside Mirador" }));
     expect(states.at(-1)!.document).toEqual({ count: 10 });
     expect(apps.describe("c1", undefined)).toContain("2. edited outside Mirador: Edited outside Mirador");
+    apps.stop();
+  });
+
+  test("takes in an edit made outside just before an operation, rather than writing over it before the watcher hears it", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    writeFileSync(join(workspacePath, "counter.json"), '{ "count": 10 }');
+    const change = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    expect(change).toMatchObject({ seq: 3, summary: "Added 1; the count is 11." });
+    expect(JSON.parse(fileText())).toEqual({ count: 11 });
+    await watcherHadItsChance();
+    expect(states.at(-1)!.lastChange).toMatchObject({ seq: 3, author: { kind: "you" } });
+    expect(apps.describe("c1", undefined)).toContain("2. edited outside Mirador: Edited outside Mirador");
+    apps.stop();
+  });
+
+  test("refuses an operation, and leaves the file as it is, when an edit made outside just before it doesn't parse", async () => {
+    const { apps, workspacePath, fileText } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    writeFileSync(join(workspacePath, "counter.json"), '{ "count": ');
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("counter.json can't be read");
+    await watcherHadItsChance();
+    expect(fileText()).toBe('{ "count": ');
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32")("reads nothing through a link out of the workspace put in place of the file just before an operation", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    const outside = mkdtempSync(join(tmpdir(), "outside-"));
+    writeFileSync(join(outside, "secret.json"), JSON.stringify({ count: 41 }));
+    rmSync(join(workspacePath, "counter.json"));
+    symlinkSync(join(outside, "secret.json"), join(workspacePath, "counter.json"));
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("counter.json is outside the workspace");
+    await watcherHadItsChance();
+    expect(states.some(({ document }) => JSON.stringify(document).includes("41"))).toBe(false);
+    expect(readFileSync(join(outside, "secret.json"), "utf8")).toBe(JSON.stringify({ count: 41 }));
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("refuses an operation on a file it can't read, naming the file from the workspace and not the computer's path", async () => {
+    const { apps, workspacePath } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    writeFileSync(join(workspacePath, "counter.json"), '{ "count": 3 }');
+    chmodSync(join(workspacePath, "counter.json"), 0o000);
+    try {
+      const refusal = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }).catch((error: Error) => error);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).toBe("counter.json can't be read (EACCES).");
+    } finally {
+      chmodSync(join(workspacePath, "counter.json"), 0o644);
+      apps.stop();
+    }
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("refuses to open a file it can't read, naming the file from the workspace and not the computer's path", async () => {
+    const { apps, workspacePath } = await setUp();
+    writeFileSync(join(workspacePath, "locked.json"), '{ "count": 3 }');
+    chmodSync(join(workspacePath, "locked.json"), 0o000);
+    try {
+      const refusal = await apps.open("c1", "counter", "locked.json").catch((error: Error) => error);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).toBe("locked.json can't be read (EACCES).");
+    } finally {
+      chmodSync(join(workspacePath, "locked.json"), 0o644);
+      apps.stop();
+    }
+  });
+
+  test("leaves no temporary file behind when writing it fails", async () => {
+    const { apps, workspacePath, fileText } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    const before = fileText();
+    const failingWrite = spyOn(Bun, "write").mockImplementationOnce((async () => {
+      throw new Error("disk full");
+    }) as typeof Bun.write);
+    try {
+      await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("disk full");
+    } finally {
+      failingWrite.mockRestore();
+    }
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    expect(fileText()).toBe(before);
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32")("writes a file again with the mode it had, so a script stays executable and a private file private", async () => {
+    const { apps, workspacePath } = await setUp();
+    const modeAfterAnEdit = async (file: string, mode: number) => {
+      writeFileSync(join(workspacePath, file), '{ "count": 1 }');
+      chmodSync(join(workspacePath, file), mode);
+      await apps.open("c1", "counter", file);
+      await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+      return statSync(join(workspacePath, file)).mode & 0o777;
+    };
+    expect(await modeAfterAnEdit("script.json", 0o755)).toBe(0o755);
+    expect(await modeAfterAnEdit("private.json", 0o600)).toBe(0o600);
+    expect(await modeAfterAnEdit("shared.json", 0o664)).toBe(0o664);
+    expect(await modeAfterAnEdit("read-only.json", 0o444)).toBe(0o444);
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32")("makes a new file with the mode a program's new file gets, not one only its owner can read", async () => {
+    const { apps, workspacePath } = await setUp();
+    await apps.open("c1", "counter", "new.json");
+    expect(statSync(join(workspacePath, "new.json")).mode & 0o777).toBe(0o666 & ~process.umask());
     apps.stop();
   });
 
