@@ -190,10 +190,12 @@ function historyReplayer(view: Terminal) {
   };
 }
 
-export function TerminalView({ terminalId, focus, events }: { terminalId: string; focus: FocusRequest | undefined; events: RefObject<TerminalEvents> }) {
+export function TerminalView({ terminalId, program, focus, events }: { terminalId: string; program?: string; focus: FocusRequest | undefined; events: RefObject<TerminalEvents> }) {
   const viewElement = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
+  const programRef = useRef(program);
+  programRef.current = program;
   const [search, setSearch] = useState<SearchAddon | null>(null);
   const [finding, setFinding] = useState(false);
   const findInput = useRef<HTMLInputElement>(null);
@@ -259,7 +261,7 @@ export function TerminalView({ terminalId, focus, events }: { terminalId: string
     setSearch(searcher);
     view.attachCustomKeyEventHandler((event) => {
       if (event.defaultPrevented) return false;
-      const action = terminalKeyAction(event);
+      const action = terminalKeyAction(event, undefined, programRef.current);
       if (!action) return true;
       if (action.type === "browser-paste") return false;
       if (event.type === "keydown") {
@@ -425,7 +427,7 @@ function TabLayout({
             </ConfirmButton>
           </div>
         )}
-        <TerminalView terminalId={terminalId} focus={focus?.terminalId === terminalId ? focus : undefined} events={events} />
+        <TerminalView terminalId={terminalId} program={tab.terminals[index]?.program} focus={focus?.terminalId === terminalId ? focus : undefined} events={events} />
       </div>
     );
   };

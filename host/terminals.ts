@@ -669,7 +669,17 @@ export class TerminalService {
   private listing(conversationId: string): ServerMessage {
     const tabs: TerminalTab[] = this.tabsIn(conversationId).flatMap((tab) =>
       tab.layout
-        ? [{ id: tab.id, name: tab.name, layout: tab.layout, terminals: terminalIdsOf(tab).map((terminalId) => ({ id: terminalId, title: this.shells.get(terminalId)?.title ?? null })) }]
+        ? [
+            {
+              id: tab.id,
+              name: tab.name,
+              layout: tab.layout,
+              terminals: terminalIdsOf(tab).map((terminalId) => {
+                const shell = this.shells.get(terminalId);
+                return { id: terminalId, title: shell?.title ?? null, ...(shell && { program: programName(shell.program) }) };
+              }),
+            },
+          ]
         : [],
     );
     return { type: "terminals.listed", conversationId, tabs };

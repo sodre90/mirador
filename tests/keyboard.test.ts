@@ -211,6 +211,20 @@ describe("terminalKeyAction", () => {
     expect(terminalKeyAction(press("ArrowRight", { altKey: true }), true)).toEqual({ type: "send", data: "\x1bf" });
   });
 
+  test("sends PowerShell PSReadLine line-editing keys from a macOS browser when the tab runs PowerShell", () => {
+    for (const shell of ["pwsh", "powershell", "PWSH"]) {
+      expect(terminalKeyAction(press("ArrowLeft", { metaKey: true }), true, shell)).toEqual({ type: "send", data: "\x1b[H" });
+      expect(terminalKeyAction(press("ArrowRight", { metaKey: true }), true, shell)).toEqual({ type: "send", data: "\x1b[F" });
+      expect(terminalKeyAction(press("Backspace", { metaKey: true }), true, shell)).toEqual({ type: "send", data: "\x1b[1;5H" });
+      expect(terminalKeyAction(press("ArrowLeft", { altKey: true }), true, shell)).toEqual({ type: "send", data: "\x1b[1;5D" });
+      expect(terminalKeyAction(press("ArrowRight", { altKey: true }), true, shell)).toEqual({ type: "send", data: "\x1b[1;5C" });
+      expect(terminalKeyAction(press("KeyK", { metaKey: true }), true, shell)).toEqual({ type: "clear" });
+      expect(terminalKeyAction(press("KeyD", { metaKey: true }), true, shell)).toEqual({ type: "pane", command: { type: "split", axis: "columns" } });
+    }
+    expect(terminalKeyAction(press("ArrowLeft", { metaKey: true }), true, "zsh")).toEqual({ type: "send", data: "\x01" });
+    expect(terminalKeyAction(press("ArrowLeft", { metaKey: true }), false, "pwsh")).toBeNull();
+  });
+
   test("takes the pane keys cmux and iTerm2 share on macOS", () => {
     const paneCommand = (code: string, modifiers: Partial<KeyPress>) => {
       const action = terminalKeyAction(press(code, modifiers), true);

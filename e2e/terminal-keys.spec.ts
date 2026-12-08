@@ -38,28 +38,29 @@ test.describe("on macOS", () => {
     await expect(screen).not.toContainText("cleared-2");
     await expect(palette).toHaveCount(0);
 
-    await test.step("⌘←, ⌘→, ⌘⌫, ⌥← and ⌥→ edit the line as in Terminal.app", async (step) => {
-      step.skip(process.platform === "win32", "They send readline's keys, which PowerShell's PSReadLine reads otherwise (vcs-pgm.42)");
-      await page.keyboard.type("cho line-$((2+3))");
+    await test.step("⌘←, ⌘→, ⌘⌫, ⌥← and ⌥→ edit the line as in Terminal.app", async () => {
+      const onWindows = process.platform === "win32";
+      await page.keyboard.type(onWindows ? "rite-Host line-$(2+3)" : "cho line-$((2+3))");
       await page.keyboard.press("Meta+ArrowLeft");
-      await page.keyboard.type("e");
+      await page.keyboard.type(onWindows ? "W" : "e");
       await page.keyboard.press("Meta+ArrowRight");
       await page.keyboard.type(" end\n");
       await expect(screen).toContainText("line-5 end");
 
       await page.keyboard.type("not a command");
       await page.keyboard.press("Meta+Backspace");
-      await page.keyboard.type("echo wiped-$((3+3))\n");
+      await page.keyboard.type(onWindows ? "Write-Host wiped-$(3+3)\n" : "echo wiped-$((3+3))\n");
       await expect(screen).toContainText("wiped-6");
       await expect(screen).not.toContainText("not: command not found");
+      await expect(screen).not.toContainText("is not recognized");
 
-      await page.keyboard.type("echo $((4+4)) beta gamma");
+      await page.keyboard.type(onWindows ? "Write-Host $(4+4) beta gamma" : "echo $((4+4)) beta gamma");
       await page.keyboard.press("Alt+ArrowLeft");
       await page.keyboard.press("Alt+ArrowLeft");
       await page.keyboard.type("X");
       await page.keyboard.press("Alt+ArrowRight");
       await page.keyboard.type("Y\n");
-      await expect(screen).toContainText("8 XbetaY gamma");
+      await expect(screen).toContainText(onWindows ? "8 Xbeta Ygamma" : "8 XbetaY gamma");
     });
 
     await test.step("the clear lasts through a reload", async (step) => {

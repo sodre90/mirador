@@ -545,7 +545,8 @@ test("after a restart, a conversation's tabs and splits come back with new shell
   await restartHost();
   const after = fakeBrowser();
   terminals.attach(after.socket, "c1");
-  expect(lastTabs(after.received)).toEqual(tabsBefore.map((tab) => ({ ...tab, terminals: tab.terminals.map(({ id }) => ({ id, title: null })) })));
+  expect(lastTabs(after.received)).toEqual(tabsBefore.map((tab) => ({ ...tab, terminals: tab.terminals.map(({ id, program }) => ({ id, title: null, program })) })));
+  expect(lastTabs(after.received)![0]!.terminals[0]!.program).toBeTruthy();
   expect(lastTabs(after.received)!.map(({ id }) => id)).toEqual([first.tabId, second.tabId]);
 
   terminals.replay(after.socket, first.terminalId);
@@ -591,7 +592,7 @@ test("a program's tab, a closed tab and a closed split are not there after a res
   await restartHost();
   const after = fakeBrowser();
   terminals.attach(after.socket, "c1");
-  expect(lastTabs(after.received)).toEqual([{ id: kept.tabId, name: shell.name, layout: { terminalId: kept.terminalId }, terminals: [{ id: kept.terminalId, title: null }] }]);
+  expect(lastTabs(after.received)).toEqual([{ id: kept.tabId, name: shell.name, layout: { terminalId: kept.terminalId }, terminals: [{ id: kept.terminalId, title: null, program: shell.name }] }]);
 });
 
 test("a terminal's output is not saved before the save delay, and is saved when the host stops", async () => {

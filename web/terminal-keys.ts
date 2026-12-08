@@ -56,6 +56,21 @@ const withOption: Record<string, TerminalKeyAction> = {
   ArrowRight: send("\x1bf"),
 };
 
+/** PowerShell's PSReadLine (Windows edit mode) edits lines with Home, End, Ctrl+Home, Ctrl+Left and Ctrl+Right rather than readline's keys. */
+const withCommandPowerShell: Record<string, TerminalKeyAction> = {
+  ...withCommand,
+  ArrowLeft: send("\x1b[H"),
+  ArrowRight: send("\x1b[F"),
+  Backspace: send("\x1b[1;5H"),
+};
+
+const withOptionPowerShell: Record<string, TerminalKeyAction> = {
+  ArrowLeft: send("\x1b[1;5D"),
+  ArrowRight: send("\x1b[1;5C"),
+};
+
+const isPowerShell = (program?: string | null) => program !== undefined && program !== null && /^(pwsh|powershell)$/i.test(program);
+
 const withControlShift: Record<string, TerminalKeyAction> = {
   KeyC: { type: "copy" },
   KeyV: { type: "browser-paste" },
@@ -83,12 +98,12 @@ function tabNumberAction({ code, metaKey, ctrlKey, altKey, shiftKey }: KeyPress)
 
 /**
  * The macOS terminal keys xterm.js leaves out, as Terminal.app, iTerm2 and VS Code have them: ⌘K clears, ⌘F finds,
- * ⌘←/⌘→ go to the start/end of the line (^A/^E), ⌘⌫ deletes to its start (^U), ⌥←/⌥→ move by word (Esc b/Esc f, as
- * readline and zsh bind them; xterm.js would send Esc[1;3D, which they don't). And the pane keys cmux and iTerm2 share:
- * ⌘D and ⌘⇧D split, ⌥⌘arrows and ⌘[ ⌘] move between splits, ⌘T and ⌘W open and close, ⌘⇧[ ⌘⇧] and ⌘1…9 switch tabs,
- * ⌘⇧↩ zooms.
+ * ⌘←/⌘→ go to the start/end of the line (^A/^E, or Home/End in PowerShell), ⌘⌫ deletes to its start (^U, or Ctrl+Home
+ * in PowerShell), ⌥←/⌥→ move by word (Esc b/Esc f for readline and zsh, or Ctrl+Left/Ctrl+Right in PowerShell; xterm.js
+ * would send Esc[1;3D, which none of them bind). And the pane keys cmux and iTerm2 share: ⌘D and ⌘⇧D split, ⌥⌘arrows
+ * and ⌘[ ⌘] move between splits, ⌘T and ⌘W open and close, ⌘⇧[ ⌘⇧] and ⌘1…9 switch tabs, ⌘⇧↩ zooms.
  */
-export function terminalKeyAction(press: KeyPress, mac = isMac): TerminalKeyAction | null {
+export function terminalKeyAction(press: KeyPress, mac = isMac, program?: string | null): TerminalKeyAction | null {
   if (!mac) return linuxTerminalKeyAction(press);
   const tabNumber = tabNumberAction(press);
   if (tabNumber) return tabNumber;
@@ -96,7 +111,7 @@ export function terminalKeyAction(press: KeyPress, mac = isMac): TerminalKeyActi
   if (control) return null;
   if (command && option && !shift) return withCommandOption[press.code] ?? null;
   if (command && shift && !option) return withCommandShift[press.code] ?? null;
-  if (command && !option && !shift) return withCommand[press.code] ?? null;
-  if (option && !command && !shift) return withOption[press.code] ?? null;
+  if (command && !option && !shift) return (isPowerShell(program) ? withCommandPowerShell : withCommand)[press.code] ?? null;
+  if (option && !command && !shift) return (isPowerShell(program) ? withOptionPowerShell : withOption)[press.code] ?? null;
   return null;
 }

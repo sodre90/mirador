@@ -882,6 +882,8 @@ export const MAX_TERMINALS_PER_TAB = 4;
 export interface TabTerminal {
   id: string;
   title: string | null;
+  /** The program the terminal runs, by its base name without `.exe` (e.g. `zsh`, `pwsh`, `powershell`, `claude`). */
+  program?: string;
 }
 
 export interface TerminalTab {
