@@ -16,6 +16,10 @@ const SUMMARY = ["The agent ran the end to end tests.", "All of them passed."];
 const summed: string[] = [];
 const spoken: { input: string; voice: string; format: string }[] = [];
 let speechFails = false;
+/** While set, the voice model takes its time over a summary and never answers. */
+let summariesHeld = false;
+let summariesAsked = 0;
+let summariesGivenUpOn = 0;
 let nextTranscription = `SAY ${REPLY}`;
 
 /** Speech recognition, a voice model and a reply voice, as OpenAI-style servers of the user's own would answer. */
@@ -27,6 +31,11 @@ const voiceServer = createServer((request, response) => {
     if (request.url!.endsWith("/audio/transcriptions")) {
       response.setHeader("content-type", "application/json");
       return response.end(JSON.stringify({ text: nextTranscription, language: "en" }));
+    }
+    if (request.url!.endsWith("/chat/completions") && summariesHeld) {
+      summariesAsked++;
+      response.on("close", () => summariesGivenUpOn++);
+      return;
     }
     if (request.url!.endsWith("/chat/completions")) {
       const { messages } = JSON.parse(body) as { messages: { content: string }[] };
@@ -147,6 +156,19 @@ test("a reply to a dictated message is summed up and read aloud as the turn ends
     await expect(reply.getByRole("alert")).toHaveText("The reply voice server answered 500: voice not loaded");
     await expect(readAloud).toBeVisible();
     speechFails = false;
+  });
+
+  await test.step("stopping a reading while the voice model still sums the reply up gives up on the voice model's answer", async () => {
+    await sendMessage(page, "SAY Stopped before its summary.");
+    await waitForTurnToEnd(page);
+    summariesHeld = true;
+    await readAloud.click();
+    await expect.poll(() => summariesAsked).toBe(1);
+    expect(summariesGivenUpOn).toBe(0);
+    await stopReading.click();
+    await expect(readAloud).toBeVisible();
+    await expect.poll(() => summariesGivenUpOn).toBe(1);
+    summariesHeld = false;
   });
 
   await test.step("another reply voice saved makes a summary and sound of its own", async () => {

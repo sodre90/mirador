@@ -1267,7 +1267,7 @@ export function startServer(services: HostServices) {
     if (Number(request.headers.get("content-length") ?? 0) > MAX_SPOKEN_CLIP_BYTES) return problemResponse({ code: "spoken-clip-too-long" }, 413);
     const clip = await request.blob();
     if (clip.size > MAX_SPOKEN_CLIP_BYTES) return problemResponse({ code: "spoken-clip-too-long" }, 413);
-    return voiceAnswer(async () => Response.json(await voice.dictation(clip)));
+    return voiceAnswer(async () => Response.json(await voice.dictation(clip, request.signal)));
   }
 
   /** A reply of the agent, sent as text, summed up for reading aloud a sentence at a time. */
@@ -1276,7 +1276,7 @@ export function startServer(services: HostServices) {
     if (refused) return refused;
     const reply = await textWithin(request, MAX_REPLY_BYTES);
     if (reply === null) return problemResponse({ code: "reply-too-long-to-sum-up" }, 413);
-    return voiceAnswer(async () => Response.json({ sentences: await voice.replySummary(reply) }));
+    return voiceAnswer(async () => Response.json({ sentences: await voice.replySummary(reply, request.signal) }));
   }
 
   /** A sentence of a reply's summary, sent as text, spoken as MP3. */
@@ -1285,7 +1285,7 @@ export function startServer(services: HostServices) {
     if (refused) return refused;
     const sentence = await textWithin(request, MAX_SPOKEN_SENTENCE_BYTES);
     if (sentence === null) return problemResponse({ code: "sentence-too-long-to-speak" }, 413);
-    return voiceAnswer(async () => new Response(await voice.spoken(sentence), { headers: { "Content-Type": "audio/mpeg" } }));
+    return voiceAnswer(async () => new Response(await voice.spoken(sentence, request.signal), { headers: { "Content-Type": "audio/mpeg" } }));
   }
 
   /** 409 when Settings → Voice can change what failed. */

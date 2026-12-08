@@ -20,8 +20,8 @@ function instructions(language: ReplyLanguage) {
 const withoutReplyTags = (answer: string) => answer.replace(new RegExp(`</?${REPLY_TAG}>`, "g"), "");
 
 /** The reply summed up for reading aloud, a sentence each, so the first can be spoken while the others are made. */
-export async function spokenSummary(voiceModel: ChatEndpoint, reply: string, language: ReplyLanguage) {
-  const answer = await complete(voiceModel, instructions(language), `<${REPLY_TAG}>${reply}</${REPLY_TAG}>`);
+export async function spokenSummary(voiceModel: ChatEndpoint, reply: string, language: ReplyLanguage, askerGone?: AbortSignal) {
+  const answer = await complete(voiceModel, instructions(language), `<${REPLY_TAG}>${reply}</${REPLY_TAG}>`, askerGone);
   return withoutReplyTags(answer)
     .split("\n")
     .map((sentence) => sentence.trim())

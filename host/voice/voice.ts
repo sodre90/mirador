@@ -68,16 +68,16 @@ export class Voice {
     }
   }
 
-  /** What a clip of 16 kHz mono WAV says, in English when the user has translation on. */
-  async dictation(clip: Blob): Promise<Dictation> {
+  /** What a clip of 16 kHz mono WAV says, in English when the user has translation on. askerGone, here and below, aborts once nobody waits for the answer. */
+  async dictation(clip: Blob, askerGone?: AbortSignal): Promise<Dictation> {
     const settings = this.settings();
     const clipLength = seconds((clip.size / WAV_BYTES_PER_SECOND) * 1000);
-    const heard = await this.timed(`hearing ${clipLength} of speech`, () => this.heardIn(settings.recognition, clip, settings.language === AUTO_LANGUAGE ? null : settings.language));
+    const heard = await this.timed(`hearing ${clipLength} of speech`, () => this.heardIn(settings.recognition, clip, settings.language === AUTO_LANGUAGE ? null : settings.language, askerGone));
     const { language } = heard;
     const untranslated = { text: heard.text, original: null, language };
     const { voiceModel } = settings;
     if (!settings.translateToEnglish || heard.text === "" || (language && isEnglish(language)) || voiceModel.kind === "off") return untranslated;
-    const english = await this.timed("translating into English", () => this.inEnglish(voiceModel, heard.text));
+    const english = await this.timed("translating into English", () => this.inEnglish(voiceModel, heard.text, askerGone));
     return english === heard.text ? untranslated : { text: english, original: heard.text, language };
   }
 
@@ -86,47 +86,47 @@ export class Voice {
    * to a recognizer that tells the language it heard: it hears the clip as it is first, and again in the chosen language
    * when it names another one than these two, as on short clips it may.
    */
-  private async heardIn(source: VoiceSource, clip: Blob, chosenLanguage: string | null): Promise<Transcript> {
+  private async heardIn(source: VoiceSource, clip: Blob, chosenLanguage: string | null, askerGone?: AbortSignal): Promise<Transcript> {
     if (chosenLanguage !== null && !isEnglish(chosenLanguage) && tellsLanguage(source)) {
-      const told = await this.heard(source, clip, null);
+      const told = await this.heard(source, clip, null, askerGone);
       if (told.language && (isEnglish(told.language) || sameLanguage(told.language, chosenLanguage))) return told;
     }
-    const heard = await this.heard(source, clip, chosenLanguage);
+    const heard = await this.heard(source, clip, chosenLanguage, askerGone);
     return { ...heard, language: chosenLanguage ?? heard.language };
   }
 
   /** This Mac's engine tells the language it heard only in its detailed answer. */
-  private heard(source: VoiceSource, clip: Blob, language: string | null) {
+  private heard(source: VoiceSource, clip: Blob, language: string | null, askerGone?: AbortSignal) {
     if (source.kind === "off") throw new VoiceUnavailable({ code: "voice-off" });
-    if (source.kind === "this-mac") return this.thisMac("recognition", source.model, (endpoint) => transcribe(endpoint, clip, language, { detailed: true }));
-    return transcribe(source.endpoint, clip, language);
+    if (source.kind === "this-mac") return this.thisMac("recognition", source.model, (endpoint) => transcribe(endpoint, clip, language, { detailed: true, askerGone }));
+    return transcribe(source.endpoint, clip, language, { askerGone });
   }
 
   /** A reply of the agent summed up for reading aloud, a sentence each, in the language replies are spoken in. */
-  async replySummary(reply: string) {
+  async replySummary(reply: string, askerGone?: AbortSignal) {
     const { voiceModel, replyLanguage } = this.settings();
     if (voiceModel.kind === "off") throw new VoiceUnavailable({ code: "spoken-replies-need-voice-model" });
-    return this.timed("summing up a reply", () => this.withVoiceModel(voiceModel, (endpoint) => spokenSummary(endpoint, reply, replyLanguage)));
+    return this.timed("summing up a reply", () => this.withVoiceModel(voiceModel, (endpoint) => spokenSummary(endpoint, reply, replyLanguage, askerGone)));
   }
 
   /** A sentence of a reply's summary, spoken as MP3. */
-  async spoken(sentence: string) {
+  async spoken(sentence: string, askerGone?: AbortSignal) {
     return this.timed("speaking a sentence", async () => {
-      const wav = await this.spokenAsWav(sentence);
+      const wav = await this.spokenAsWav(sentence, askerGone);
       return new Blob([await mp3Of(new Uint8Array(await wav.arrayBuffer()))], { type: "audio/mpeg" });
     });
   }
 
-  private async spokenAsWav(sentence: string) {
+  private async spokenAsWav(sentence: string, askerGone?: AbortSignal) {
     const { replyVoice, replyLanguage } = this.settings();
     if (replyVoice.kind === "off") throw new VoiceUnavailable({ code: "spoken-replies-off" });
-    if (replyVoice.kind === "custom") return speak(replyVoice.endpoint, sentence, { voice: replyVoice.voice });
+    if (replyVoice.kind === "custom") return speak(replyVoice.endpoint, sentence, { voice: replyVoice.voice }, askerGone);
     const model = thisMacReplyVoice(replyLanguage);
-    return this.thisMac("speaking", model, (endpoint) => speak(endpoint, sentence, speakingVoice(model, endpoint.model)));
+    return this.thisMac("speaking", model, (endpoint) => speak(endpoint, sentence, speakingVoice(model, endpoint.model), askerGone));
   }
 
-  private inEnglish(source: Exclude<VoiceModelSource, { kind: "off" }>, text: string) {
-    return this.withVoiceModel(source, (endpoint) => translated(endpoint, text, { spoken: true }));
+  private inEnglish(source: Exclude<VoiceModelSource, { kind: "off" }>, text: string, askerGone?: AbortSignal) {
+    return this.withVoiceModel(source, (endpoint) => translated(endpoint, text, { spoken: true, askerGone }));
   }
 
   /** This Mac's voice model is asked not to think first, which only slows it down for translating and summing up. */

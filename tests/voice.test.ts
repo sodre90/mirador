@@ -27,6 +27,9 @@ let chatChoice: Record<string, unknown> | null = null;
 let anthropicStopReason = "end_turn";
 const sentenceOfSound = () => new Uint8Array(toneWav(0.1));
 let sound = sentenceOfSound();
+/** Set, the server keeps each request waiting for it, as a model that takes its time does. */
+let answering: PromiseWithResolvers<void> | null = null;
+let givenUpOn: string[] = [];
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -37,6 +40,8 @@ const server = Bun.serve({
     const formFields = form && Object.fromEntries([...form.entries()].map(([name, value]) => [name, described(value)]));
     const json = form ? null : ((await request.json()) as Record<string, unknown>);
     heard.push({ path, authorization: request.headers.get("authorization"), apiKey: request.headers.get("x-api-key"), form: formFields, json });
+    request.signal.addEventListener("abort", () => givenUpOn.push(path));
+    await answering?.promise;
     if (failure) return new Response(failure.text, { status: failure.status });
     if (path.endsWith("/audio/transcriptions")) return Response.json(typeof transcript === "function" ? transcript(formFields?.language) : transcript);
     if (path.endsWith("/audio/speech")) return new Response(sound, { headers: { "Content-Type": "audio/wav" } });
@@ -58,6 +63,8 @@ const server = Bun.serve({
 afterAll(() => server.stop(true));
 beforeEach(() => {
   heard = [];
+  answering = null;
+  givenUpOn = [];
   failure = null;
   chatChoice = null;
   anthropicStopReason = "end_turn";
@@ -282,6 +289,29 @@ describe("spoken replies", () => {
     expect(asked.voice).toBeUndefined();
     expect(existsSync(asked.ref_audio)).toBe(true);
     expect(asked.ref_text).toStartWith("Lefuttattam");
+  });
+
+  test("a reading stopped while the voice model or the reply voice works gives up on their answer, so the model is free for the next one", async () => {
+    const anthropic = [profile(`ANTHROPIC_BASE_URL=${origin}\nANTHROPIC_AUTH_TOKEN=profile-token`)];
+    const throughProfile = voiceWith({ ...speaking, voiceModel: { kind: "profile", profileId: "p1", model: "claude-opus-5-5" } }, anthropic);
+    const stoppedWhile = async (path: string, work: (signal: AbortSignal) => Promise<unknown>) => {
+      heard = [];
+      givenUpOn = [];
+      answering = Promise.withResolvers();
+      const stop = new AbortController();
+      const working = work(stop.signal);
+      working.catch(() => {});
+      while (heard.length === 0) await Bun.sleep(5);
+      stop.abort();
+      await expect(working).rejects.toThrow();
+      while (givenUpOn.length === 0) await Bun.sleep(5);
+      expect(givenUpOn).toEqual([path]);
+      answering.resolve();
+    };
+    await stoppedWhile("/v1/chat/completions", (signal) => voiceWith(speaking).replySummary("Fixed the test.", signal));
+    await stoppedWhile("/v1/messages", (signal) => throughProfile.replySummary("Fixed the test.", signal));
+    await stoppedWhile("/v1/audio/speech", (signal) => voiceWith(speaking).spoken("The tests passed.", signal));
+    await stoppedWhile("/v1/audio/transcriptions", (signal) => voiceWith(speaking).dictation(clip, signal));
   });
 
   test("without a voice model, or with the reply voice off, each says what to change", async () => {

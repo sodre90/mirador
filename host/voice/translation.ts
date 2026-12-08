@@ -19,7 +19,7 @@ function instructions(targetLanguage: string, spoken: boolean) {
 const withoutMessageTags = (answer: string) => answer.replace(new RegExp(`^\\s*<${MESSAGE_TAG}>|</${MESSAGE_TAG}>\\s*$`, "g"), "").trim();
 
 /** The message in the target language; the model leaves it as it is when it already is in that language. */
-export async function translated(voiceModel: ChatEndpoint, message: string, { targetLanguage = "English", spoken = false } = {}) {
-  const answer = await complete(voiceModel, instructions(targetLanguage, spoken), `<${MESSAGE_TAG}>${message}</${MESSAGE_TAG}>`);
+export async function translated(voiceModel: ChatEndpoint, message: string, { targetLanguage = "English", spoken = false, askerGone }: { targetLanguage?: string; spoken?: boolean; askerGone?: AbortSignal } = {}) {
+  const answer = await complete(voiceModel, instructions(targetLanguage, spoken), `<${MESSAGE_TAG}>${message}</${MESSAGE_TAG}>`, askerGone);
   return withoutMessageTags(answer);
 }

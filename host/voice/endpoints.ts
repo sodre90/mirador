@@ -31,9 +31,11 @@ const timedOut = (service: Service, minutes: number, askNotToThink: boolean): Ho
 
 const ANSWERED = { speech: "speech-server-answered", voiceModel: "voice-model-answered", replyVoice: "reply-voice-server-answered" } as const;
 
-async function postTo(service: Service, url: string, request: { headers: Record<string, string>; body: BodyInit }, suggestsNotThinking = false) {
+/** Given up on when whoever asked no longer waits, so a stopped reading doesn't keep a model busy that the next one needs. */
+async function postTo(service: Service, url: string, request: { headers: Record<string, string>; body: BodyInit }, askerGone: AbortSignal | undefined, suggestsNotThinking = false) {
+  const timeout = AbortSignal.timeout(ENDPOINT_TIMEOUT_MS);
   try {
-    return await fetch(url, { method: "POST", ...request, signal: AbortSignal.timeout(ENDPOINT_TIMEOUT_MS) });
+    return await fetch(url, { method: "POST", ...request, signal: askerGone ? AbortSignal.any([askerGone, timeout]) : timeout });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
       throw new HostProblemError(timedOut(service, ENDPOINT_TIMEOUT_MS / 60_000, suggestsNotThinking));
@@ -49,19 +51,19 @@ async function answerOf(response: Response, service: Service) {
 }
 
 /** detailed asks for verbose_json, in which mlx-audio tells the language it heard; OpenAI's newer speech models don't take it. */
-export async function transcribe(endpoint: CustomEndpoint, clip: Blob, language: string | null, { detailed = false } = {}): Promise<Transcript> {
+export async function transcribe(endpoint: CustomEndpoint, clip: Blob, language: string | null, { detailed = false, askerGone }: { detailed?: boolean; askerGone?: AbortSignal } = {}): Promise<Transcript> {
   const form = new FormData();
   form.append("file", clip, "speech.wav");
   form.append("model", endpoint.model);
   form.append("response_format", detailed ? "verbose_json" : "json");
   if (language) form.append("language", language);
-  const response = await postTo("speech", joined(endpoint.url, "/audio/transcriptions"), { headers: bearer(endpoint.apiKey), body: form });
+  const response = await postTo("speech", joined(endpoint.url, "/audio/transcriptions"), { headers: bearer(endpoint.apiKey), body: form }, askerGone);
   const answer = (await answerOf(response, "speech")) as { text?: unknown; language?: unknown };
   if (typeof answer.text !== "string") throw new HostProblemError({ code: "speech-server-answered-without-text" });
   return { text: answer.text.trim(), language: typeof answer.language === "string" && answer.language ? answer.language : null };
 }
 
-async function completeWithOpenAi(endpoint: Extract<ChatEndpoint, { api: "openai" }>, instructions: string, text: string) {
+async function completeWithOpenAi(endpoint: Extract<ChatEndpoint, { api: "openai" }>, instructions: string, text: string, askerGone?: AbortSignal) {
   const response = await postTo("voiceModel", joined(endpoint.url, "/chat/completions"), {
     headers: { "Content-Type": "application/json", ...bearer(endpoint.apiKey) },
     body: JSON.stringify({
@@ -73,29 +75,32 @@ async function completeWithOpenAi(endpoint: Extract<ChatEndpoint, { api: "openai
       ],
       ...(endpoint.turnsThinkingOff && { chat_template_kwargs: { enable_thinking: false } }),
     }),
-  }, endpoint.suggestsNotThinking);
+  }, askerGone, endpoint.suggestsNotThinking);
   const answer = (await answerOf(response, "voiceModel")) as { choices?: { message?: { content?: unknown }; finish_reason?: unknown }[] };
   const [choice] = answer.choices ?? [];
   if (choice?.finish_reason === "length") throw new HostProblemError({ code: "voice-model-ran-out-of-room", askNotToThink: endpoint.suggestsNotThinking ?? false });
   return typeof choice?.message?.content === "string" ? choice.message.content : "";
 }
 
-async function completeWithAnthropic(endpoint: Extract<ChatEndpoint, { api: "anthropic" }>, instructions: string, text: string) {
+async function completeWithAnthropic(endpoint: Extract<ChatEndpoint, { api: "anthropic" }>, instructions: string, text: string, askerGone?: AbortSignal) {
   const client = new Anthropic({ baseURL: endpoint.baseUrl, apiKey: endpoint.apiKey, authToken: endpoint.authToken, timeout: ENDPOINT_TIMEOUT_MS });
-  const message = await client.messages.create({
-    model: endpoint.model,
-    max_tokens: MAX_REPLY_TOKENS,
-    system: instructions,
-    messages: [{ role: "user", content: text }],
-  });
+  const message = await client.messages.create(
+    {
+      model: endpoint.model,
+      max_tokens: MAX_REPLY_TOKENS,
+      system: instructions,
+      messages: [{ role: "user", content: text }],
+    },
+    { signal: askerGone },
+  );
   if (message.stop_reason === "refusal") throw new HostProblemError({ code: "voice-model-declined" });
   if (message.stop_reason === "max_tokens") throw new HostProblemError({ code: "voice-model-ran-out-of-room", askNotToThink: false });
   return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 }
 
 /** A cut-off or empty answer is a failure, never text to put in place of what the user said. */
-export async function complete(endpoint: ChatEndpoint, instructions: string, text: string) {
-  const answer = endpoint.api === "openai" ? await completeWithOpenAi(endpoint, instructions, text) : await completeWithAnthropic(endpoint, instructions, text);
+export async function complete(endpoint: ChatEndpoint, instructions: string, text: string, askerGone?: AbortSignal) {
+  const answer = endpoint.api === "openai" ? await completeWithOpenAi(endpoint, instructions, text, askerGone) : await completeWithAnthropic(endpoint, instructions, text, askerGone);
   if (answer.trim() === "") throw new HostProblemError({ code: "voice-model-answered-without-text" });
   return answer.trim();
 }
@@ -104,11 +109,11 @@ export async function complete(endpoint: ChatEndpoint, instructions: string, tex
 export type SpeakingVoice = { voice: string } | { lang_code: string; ref_audio: string; ref_text: string };
 
 /** The text spoken in the voice, as WAV, which every speech server writes, this Mac's without ffmpeg too; OpenAI's API answers mp3 unless asked. */
-export async function speak(endpoint: CustomEndpoint, text: string, voice: SpeakingVoice) {
+export async function speak(endpoint: CustomEndpoint, text: string, voice: SpeakingVoice, askerGone?: AbortSignal) {
   const response = await postTo("replyVoice", joined(endpoint.url, "/audio/speech"), {
     headers: { "Content-Type": "application/json", ...bearer(endpoint.apiKey) },
     body: JSON.stringify({ model: endpoint.model, input: text, ...voice, response_format: "wav" }),
-  });
+  }, askerGone);
   if (!response.ok) await answerOf(response, "replyVoice");
   const audio = await response.arrayBuffer();
   if (audio.byteLength === 0) throw new HostProblemError({ code: "reply-voice-answered-without-sound" });
