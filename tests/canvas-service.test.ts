@@ -7,7 +7,7 @@ import { answerAsToolResult, CanvasService, severalQuestionsRequest, withSomethi
 import { Hub } from "../host/hub.ts";
 import { Store } from "../host/store.ts";
 import type { SystemNotifications } from "../host/system-notifications.ts";
-import { questionsOf } from "../shared/ask.ts";
+import { questionsOf, SECRET_ANSWER_SHOWN } from "../shared/ask.ts";
 import type { AskItem, AskQuestion, CanvasItem } from "../shared/model.ts";
 import type { NotificationReason } from "../shared/system-notifications.ts";
 import { completeDirectories } from "../host/paths.ts";
@@ -82,6 +82,41 @@ describe("CanvasService", () => {
     const roomy = canvas.openAsk("c1", { question: "Which fix?", options: [{ label: "Fix" }, { label: "Leave" }], optionWidth: 480 });
     expect(asAsk(store.findCanvasItem(roomy.id))?.optionWidth).toBe(480);
     expect(asAsk(store.findCanvasItem(ask().id))).not.toHaveProperty("optionWidth");
+  });
+
+  test("a secret question's answer reaches the call that waits for it, and neither the store nor the pages get it", async () => {
+    const hub = new Hub();
+    const published: string[] = [];
+    const publish = hub.publishToConversation.bind(hub);
+    hub.publishToConversation = (conversationId, message) => {
+      published.push(JSON.stringify(message));
+      publish(conversationId, message);
+    };
+    const { store, canvas } = setUp(hub);
+    const secret = canvas.openAsk("c1", { question: "Your token", options: [], allowOther: true, secret: true }, { answerFillsForm: true });
+    const heard = canvas.waitForAnswer(secret, new AbortController().signal);
+    canvas.answer(secret.id, { label: "s3cret-token", note: "also s3cret" });
+    expect(await heard).toMatchObject({ label: "s3cret-token" });
+    expect(asAsk(store.findCanvasItem(secret.id))).toMatchObject({ status: "answered", secret: true, answer: { label: SECRET_ANSWER_SHOWN, deliveredAs: "tool-result" } });
+    expect(JSON.stringify(store.findCanvasItem(secret.id))).not.toContain("s3cret");
+    expect(published.join()).not.toContain("s3cret");
+
+    const several = canvas.openAsk("c1", { questions: [{ question: "Which host?", options: [{ label: "eu" }, { label: "us" }] }, { question: "Your token", options: [], allowOther: true, secret: true }] }, { answerFillsForm: true });
+    const heardSeveral = canvas.waitForAnswer(several, new AbortController().signal);
+    canvas.answer(several.id, { label: "" }, [{ label: "eu" }, { label: "s3cret-token" }]);
+    expect((await heardSeveral).answers?.map(({ label }) => label)).toEqual(["eu", "s3cret-token"]);
+    expect(asAsk(store.findCanvasItem(several.id))?.answer).toMatchObject({ label: `eu · ${SECRET_ANSWER_SHOWN}`, answers: [{ label: "eu" }, { label: SECRET_ANSWER_SHOWN }] });
+    expect(JSON.stringify(store.findCanvasItem(several.id))).not.toContain("s3cret");
+  });
+
+  test("a secret answer no call waits for is not sent as a message: its question is withdrawn instead", () => {
+    const { store, canvas, nextMessages } = setUp();
+    const secret = canvas.openAsk("c1", { question: "Your token", options: [], allowOther: true, secret: true }, { answerFillsForm: true });
+    expect(() => canvas.answer(secret.id, { label: "s3cret-token" })).toThrow();
+    expect(store.findCanvasItem(secret.id)?.status).toBe("cancelled");
+    const again = canvas.openAsk("c1", { question: "Your token", options: [], allowOther: true, secret: true }, { answerFillsForm: true });
+    expect(() => canvas.recordAnswer(again.id, { label: "s3cret-token" })).toThrow();
+    expect(JSON.stringify([store.listCanvasItems("c1"), nextMessages])).not.toContain("s3cret");
   });
 
   test("the conversation hears when its question opens, is answered and is withdrawn, but not about pages shown", async () => {

@@ -435,6 +435,7 @@ const ASK_FIELDS: { [K in keyof Required<AskItem>]: FieldChoice } = {
   allowOther: "shown",
   multiple: "shown",
   optionWidth: "shown",
+  secret: "shown",
   questions: "shown",
   answer: "shown",
   shownBefore: "shown",

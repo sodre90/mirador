@@ -88,10 +88,23 @@ test("a form's choices offer Something else on the canvas only with a note field
   ]);
 });
 
-test("forms the canvas can't ask are declined: a secret, a number or yes-or-no field, a URL", () => {
-  const secret = codexQuestion("token", "Your token", []);
-  secret.token!._meta.codex.isSecret = true;
-  expect(askOfElicitation(form(secret))).toBeNull();
+const secretQuestion = (id: string, question: string) => ({ [id]: { type: "string", title: question, _meta: { codex: { isOther: false, isSecret: true } } } });
+
+test("a secret field is asked as a secret question, which takes the user's own words alone", () => {
+  expect(askOfElicitation(form(secretQuestion("token", "Your token")))?.ask).toEqual({ question: "Your token", options: [], allowOther: true, secret: true });
+  const mixed = askOfElicitation(form({ ...codexQuestion("color", "Pick a color", ["Red", "Blue"]), ...secretQuestion("token", "Your token") }))!;
+  expect("questions" in mixed.ask && mixed.ask.questions.map(({ secret }) => secret === true)).toEqual([false, true]);
+});
+
+test("a form with a secret field is declined where the canvas can't keep its answer out of sight, as in a room", async () => {
+  expect(askOfElicitation(form(secretQuestion("token", "Your token")), { asksSecrets: false })).toBeNull();
+  const { canvas } = canvasAnswering(async () => ({ label: "s3cret" }));
+  const request = form(secretQuestion("token", "Your token"));
+  expect(await askFormOnCanvas(canvas, "c1", request, new AbortController().signal, { asksSecrets: false })).toEqual({ action: "decline" });
+  expect(await askFormOnCanvas(canvas, "c1", request, new AbortController().signal)).toEqual({ action: "accept", content: { token: "s3cret" } });
+});
+
+test("forms the canvas can't ask are declined: a number or yes-or-no field, a URL", () => {
   expect(askOfElicitation(form({ count: { type: "number", title: "How many" } }))).toBeNull();
   expect(askOfElicitation(form({ sure: { type: "boolean", title: "Sure?" } }))).toBeNull();
   expect(askOfElicitation({ sessionId: "s1", mode: "url", elicitationId: "e1", url: "https://example.com", message: "Sign in" } as acp.CreateElicitationRequest)).toBeNull();

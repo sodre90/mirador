@@ -6,6 +6,7 @@ export const canvas: Messages["canvas"] = {
     somethingElseLabel: "其他",
     somethingElse: "其他…",
     ownAnswer: "你自己的回答",
+    secretAnswer: "你的回答，会发给 Agent，但不会留在对话中",
     note: "给 Agent 的备注（可选，随你的回答一起发送）",
     noteOnAll: "给 Agent 的备注，针对所有回答",
     noteOnAllPlaceholder: "给 Agent 的备注（可选，随你的所有回答一起发送）",

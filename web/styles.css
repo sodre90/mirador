@@ -6742,7 +6742,7 @@ button.jump-to-latest svg {
   align-items: center;
 }
 
-.ask-other.chosen textarea {
+.ask-other.chosen :is(textarea, input[type="password"]) {
   border-color: var(--accent);
 }
 
@@ -6793,7 +6793,7 @@ button.jump-to-latest svg {
   gap: 8px;
 }
 
-.ask-other textarea {
+.ask-other :is(textarea, input[type="password"]) {
   flex: 1;
   resize: none;
 }

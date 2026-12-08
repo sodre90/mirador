@@ -1,4 +1,4 @@
-import { answersSummary, askPageName, NONE_OF_THE_OPTIONS, pagesOnOpening, pickedIn, pickedOnOneLine, questionsOf, type AskPage } from "../../shared/ask.ts";
+import { answersSummary, askPageName, asksSecret, withoutSecretAnswers, NONE_OF_THE_OPTIONS, pagesOnOpening, pickedIn, pickedOnOneLine, questionsOf, type AskPage } from "../../shared/ask.ts";
 import type { PluginOffer } from "../../shared/apps.ts";
 import type {
   AskAnswerEntry,
@@ -351,6 +351,7 @@ export class CanvasService {
     if (item.status !== "waiting") throw new HostProblemError({ code: "question-already-answered" });
     const chosen = answersFor(item, answer, answers);
     const given: GivenAnswer = answerer ? { ...chosen, answerer } : chosen;
+    this.takeBackSecretUnlessAwaitedBy(undefined, item);
     this.answerWaiters.delete(itemId);
     this.save({ ...item, status: "answered", answer: { ...chosen, deliveredAs: "next-message" } });
     return answerAsMessage(item, given);
@@ -368,8 +369,9 @@ export class CanvasService {
     const chosen = answersFor(item, answer, answers);
     const given: GivenAnswer = answerer ? { ...chosen, answerer } : chosen;
     const waiter = this.answerWaiters.get(itemId);
+    this.takeBackSecretUnlessAwaitedBy(waiter, item);
     this.answerWaiters.delete(itemId);
-    this.save({ ...item, status: "answered", answer: { ...chosen, deliveredAs: waiter ? "tool-result" : "next-message", ...(authorId && { answeredBy: authorId }) } });
+    this.save({ ...item, status: "answered", answer: { ...withoutSecretAnswers(item, chosen), deliveredAs: waiter ? "tool-result" : "next-message", ...(authorId && { answeredBy: authorId }) } });
     if (waiter) waiter.answered(given);
     else if (item.installsPluginOffer) void this.installThenTell(item, item.installsPluginOffer, given, authorId);
     else
@@ -380,6 +382,13 @@ export class CanvasService {
           ...(broughtTaskId && { fromScript: true as const, fromMirador: true as const, afterTurn: true as const, broughtTaskId }),
         })
         .catch(() => {});
+  }
+
+  /** A secret answer goes to the agent only as its form's result: as a message it would be kept and shown in the conversation. */
+  private takeBackSecretUnlessAwaitedBy(waiter: AnswerWaiter | undefined, item: AskItem) {
+    if (waiter || !asksSecret(item)) return;
+    this.cancelAsk(item.id);
+    throw new HostProblemError({ code: "question-already-answered" });
   }
 
   private roomMessageAsking({ madeInRoom }: AskItem) {
@@ -566,7 +575,7 @@ export class CanvasService {
 
 type AskedFields = Pick<CanvasItemBase, "title"> & Partial<Omit<AskItem, keyof CanvasItemBase | "answer" | "shownBefore">>;
 
-const singleQuestionAsked = ({ question, html, options, allowOther, multiple, optionWidth }: AskQuestion): AskedFields => ({
+const singleQuestionAsked = ({ question, html, options, allowOther, multiple, optionWidth, secret }: AskQuestion): AskedFields => ({
   title: question,
   question,
   html,
@@ -574,6 +583,7 @@ const singleQuestionAsked = ({ question, html, options, allowOther, multiple, op
   allowOther: allowOther ?? false,
   ...(multiple && { multiple }),
   ...(optionWidth && { optionWidth }),
+  ...(secret && { secret }),
 });
 
 const severalQuestionsAsked = (questions: AskQuestion[]): AskedFields => ({

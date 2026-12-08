@@ -1034,6 +1034,8 @@ export interface AskQuestion {
   multiple?: boolean;
   /** The least width, in CSS pixels, the agent asked for each answer box. */
   optionWidth?: number;
+  /** The answer is typed out of sight and goes to the agent alone: Mirador neither keeps nor shows it. */
+  secret?: boolean;
 }
 
 /** What the user answered to a question that takes several: the options they ticked, and their own words beside them. */
@@ -1113,6 +1115,8 @@ export interface AskItem extends CanvasItemBase {
   multiple?: boolean;
   /** The least width, in CSS pixels, the agent asked for each answer box. */
   optionWidth?: number;
+  /** The answer is typed out of sight and goes to the agent alone: Mirador neither keeps nor shows it. */
+  secret?: boolean;
   /** An ask of several questions, one page each; then `title` and `question` say so and name the first, for readers that know one question. */
   questions?: AskQuestion[];
   answer?: CanvasAnswer;

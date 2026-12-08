@@ -64,6 +64,8 @@ import { END_OF_OTHERS_WORDS, ROOM_MESSAGES_HEADING } from "../shared/rooms.ts";
  * to your question`, or a room person's `[member] Name answered your question`, is answered with "Going with " and the
  * answer, once no file is at `FAKE_ACP_ANSWERS_HELD_BY`.
  * Prompts are appended to the file in `FAKE_ACP_PROMPTS`, so a test can see a turn was sent again after the kill.
+ * `ASK FORM ` and a form's fields there asks them as Codex asks its questions, writes what came back to the file in
+ * `FAKE_ACP_FORM_ANSWERS` and says only whether the form was accepted, so a secret answer shows nowhere through it.
  *
  * Its profile can give it more: `FAKE_ACP_MODES=1` offers Mode and Effort options and lets sessions be closed, with
  * `FAKE_ACP_MODELS=1` a Model option before them too, whose Haiku has no Effort option, as Claude Code's hasn't, and
@@ -270,6 +272,14 @@ const permissionOptions: acp.PermissionOption[] = [
   { optionId: "always", name: "Always allow", kind: "allow_always" },
   { optionId: "reject", name: "Reject", kind: "reject_once" },
 ];
+
+async function askForm(client: acp.AgentContext, sessionId: string, properties: object) {
+  const request = { sessionId, toolCallId: "form-1", mode: "form", message: "The agent needs your input to continue.", requestedSchema: { type: "object", properties } };
+  const response = await client.request(acp.methods.client.elicitation.create, request as acp.CreateElicitationRequest);
+  if (process.env.FAKE_ACP_FORM_ANSWERS) writeFileSync(process.env.FAKE_ACP_FORM_ANSWERS, JSON.stringify(response));
+  await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `Form: ${response.action}` } } });
+  return { stopReason: "end_turn" as const };
+}
 
 /** Asks permission for every tool call at once, and ends the turn with what the user answered to each. */
 async function askPermissions(client: acp.AgentContext, sessionId: string, toolCalls: (acp.ToolCallUpdate & { title: string })[]) {
@@ -756,6 +766,7 @@ const agentConnection = acp
       blocks.map((block) => (block.type === "text" ? block.text : block.type === "image" ? `\n[image:${block.mimeType}:${block.data.length}]` : "")).join("");
     appendFileSync(promptsFile!, `${loggedOf(ctx.params.prompt)}\n`);
     if (startsWith(prompt, "EDIT ")) return askToEdit(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("EDIT ".length)));
+    if (startsWith(prompt, "ASK FORM ")) return askForm(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("ASK FORM ".length)));
     if (startsWith(prompt, "RUN TOOLS ")) return runTools(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("RUN TOOLS ".length)));
     if (startsWith(prompt, "TOOLS ")) return askToUseTools(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("TOOLS ".length)));
     if (startsWith(prompt, "WRITE ")) return writeFiles(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("WRITE ".length)));

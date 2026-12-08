@@ -8,6 +8,7 @@ export const canvas: Messages["canvas"] = {
     somethingElseLabel: "Otra cosa",
     somethingElse: "Otra cosa…",
     ownAnswer: "Tu propia respuesta",
+    secretAnswer: "Tu respuesta, que llega al agente y no queda en la conversación",
     note: "Nota opcional para el agente (se envía con tu respuesta)",
     noteOnAll: "Nota para el agente sobre todas las respuestas",
     noteOnAllPlaceholder: "Nota opcional para el agente (se envía con todas tus respuestas)",

@@ -193,7 +193,7 @@ const canvasAssetsOrigins = [
   ]),
 ];
 const canvas = new CanvasService(store, hub, conversations, notifications, canvasAssetsOrigins);
-conversations.askFormsWith((conversationId, request, signal) => askFormOnCanvas(canvas, conversationId, request, signal));
+conversations.askFormsWith((conversationId, request, signal) => askFormOnCanvas(canvas, conversationId, request, signal, { asksSecrets: !store.findConversation(conversationId)?.roomId }));
 conversations.withdrawsQuestionsWith((conversationId) => canvas.withdrawWaitingAsks(conversationId));
 conversations.hearFinishedToolCallsWith((conversationId, toolCallId, ending) => canvas.toolCallFinished(conversationId, toolCallId, ending));
 conversations.restoresCanvasWith((conversationId, source, readHistory) => restoreCanvas(conversationId, source, readHistory, store, canvas, canvasPlugins));

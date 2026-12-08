@@ -30,6 +30,7 @@ export interface ElicitationAsk {
 }
 
 const isNoteField = (schema: FieldSchema) => schema._meta?.codex?.role === "user_note";
+const isSecretField = (schema: FieldSchema) => schema._meta?.codex?.isSecret === true;
 
 function choicesOf(schema: FieldSchema) {
   if (schema.oneOf) return schema.oneOf.map(({ const: label, description }) => ({ label, ...(description && { description }) }));
@@ -39,20 +40,21 @@ function choicesOf(schema: FieldSchema) {
 /**
  * A form the canvas can ask: text fields, each with choices or free text. A Codex question that takes an answer of the
  * user's own comes with a note field beside it, which the canvas offers as "something else" rather than as a question.
- * A form with a secret field is declined on purpose, as a canvas answer is kept and shown in the conversation.
+ * A secret field is asked as a secret question, whose answer the canvas neither keeps nor shows; where the canvas can't
+ * keep it so, as in a room, whose people see the question and its answer, a form with one is declined.
  */
-export function askOfElicitation(request: acp.CreateElicitationRequest): ElicitationAsk | null {
+export function askOfElicitation(request: acp.CreateElicitationRequest, { asksSecrets = true }: { asksSecrets?: boolean } = {}): ElicitationAsk | null {
   if (request.mode !== "form") return null;
   const { requestedSchema } = request as { requestedSchema?: { properties?: Record<string, FieldSchema> } };
   const properties = Object.entries(requestedSchema?.properties ?? {});
-  if (properties.length === 0 || properties.some(([, schema]) => schema.type !== "string" || schema._meta?.codex?.isSecret)) return null;
+  if (properties.length === 0 || properties.some(([, schema]) => schema.type !== "string" || (!asksSecrets && isSecretField(schema)))) return null;
   const noteFieldOf = (fieldId: string) => properties.find(([, schema]) => isNoteField(schema) && schema._meta?.codex?.questionId === fieldId)?.[0];
   const fields = properties
     .filter(([, schema]) => !isNoteField(schema))
     .map(([fieldId, schema]): AskedField => {
       const options = choicesOf(schema);
       const noteField = noteFieldOf(fieldId);
-      const question = { question: schema.title || schema.description || fieldId, options, ...((noteField || options.length === 0) && { allowOther: true }) };
+      const question = { question: schema.title || schema.description || fieldId, options, ...((noteField || options.length === 0) && { allowOther: true }), ...(isSecretField(schema) && { secret: true }) };
       return { question, answerField: fieldId, ...(noteField && { noteField }) };
     });
   const questions = fields.map(({ question }) => question);
@@ -84,8 +86,9 @@ export async function askFormOnCanvas(
   conversationId: string,
   request: acp.CreateElicitationRequest,
   signal: AbortSignal,
+  { asksSecrets = true }: { asksSecrets?: boolean } = {},
 ): Promise<acp.CreateElicitationResponse> {
-  const asked = askOfElicitation(request);
+  const asked = askOfElicitation(request, { asksSecrets });
   if (!asked) return { action: "decline" };
   const item = canvas.openAsk(conversationId, asked.ask, { answerFillsForm: true });
   try {

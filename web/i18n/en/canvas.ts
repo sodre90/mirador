@@ -9,6 +9,7 @@ export const canvas = {
     somethingElseLabel: "Something else",
     somethingElse: "Something else…",
     ownAnswer: "Your own answer",
+    secretAnswer: "Your answer, which goes to the agent and stays out of the conversation",
     note: "Optional note for the agent (sent with your answer)",
     noteOnAll: "Note for the agent on all the answers",
     noteOnAllPlaceholder: "Optional note for the agent (sent with all your answers)",

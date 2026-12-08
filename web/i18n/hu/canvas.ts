@@ -6,6 +6,7 @@ export const canvas: Messages["canvas"] = {
     somethingElseLabel: "Valami más",
     somethingElse: "Valami más…",
     ownAnswer: "Saját válasz",
+    secretAnswer: "A válaszod, amit az ágens megkap, de a beszélgetésbe nem kerül be",
     note: "Megjegyzés az ágensnek, ha akarsz (a válaszoddal megy)",
     noteOnAll: "Megjegyzés az ágensnek az összes válaszhoz",
     noteOnAllPlaceholder: "Megjegyzés az ágensnek, ha akarsz (az összes válaszoddal megy)",

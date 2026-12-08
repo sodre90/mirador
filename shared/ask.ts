@@ -4,7 +4,24 @@ import type { AskAnswerEntry, AskItem, AskQuestion, CanvasAnswer, CanvasItem, Pi
 export function questionsOf(item: AskItem): AskQuestion[] {
   if (item.questions) return item.questions;
   if (!item.question || !item.options) return [];
-  return [{ question: item.question, html: item.html, options: item.options, allowOther: item.allowOther, multiple: item.multiple, optionWidth: item.optionWidth }];
+  return [{ question: item.question, html: item.html, options: item.options, allowOther: item.allowOther, multiple: item.multiple, optionWidth: item.optionWidth, ...(item.secret && { secret: true }) }];
+}
+
+/** What is kept and shown in place of the answer to a secret question. */
+export const SECRET_ANSWER_SHOWN = "••••••";
+
+export const asksSecret = (item: AskItem) => questionsOf(item).some(({ secret }) => secret);
+
+/** The answer as Mirador keeps and shows it: what was typed for a secret question, and any note beside it, stays out. */
+export function withoutSecretAnswers<Answer extends Pick<CanvasAnswer, "label" | "picked" | "note" | "answers">>(item: AskItem, answer: Answer): Answer {
+  const questions = questionsOf(item);
+  if (!questions.some(({ secret }) => secret)) return answer;
+  if (!answer.answers) {
+    const { picked: _picked, note: _note, ...kept } = answer;
+    return { ...kept, label: SECRET_ANSWER_SHOWN } as Answer;
+  }
+  const answers = answer.answers.map((entry, index) => (questions[index]?.secret ? { question: entry.question, label: SECRET_ANSWER_SHOWN } : entry));
+  return { ...answer, label: answersSummary(answers), answers };
 }
 
 /** What the user answered to the question at `index` of an answered ask: their answer to one of several, or the one answer of a single question. */

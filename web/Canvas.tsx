@@ -2,7 +2,7 @@ import type { PlanEntry } from "@agentclientprotocol/sdk/unstable";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasTextScaleMessage, canvasThemeMessage, isCanvasFrameMessage, type CanvasFrameMessage, type CanvasPagePolicy } from "../shared/canvas-document.ts";
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
-import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, type AskPage } from "../shared/ask.ts";
+import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, SECRET_ANSWER_SHOWN, type AskPage } from "../shared/ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, CanvasItem, PluginCanvasItem, ShowItem } from "../shared/model.ts";
 import type { ShareCounts } from "../shared/shares.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
@@ -338,20 +338,27 @@ function draftAnswer(draft: AskDraft, question: AskQuestion): AskAnswerEntry | n
 
 const isGiven = (answer: AskAnswerEntry | null): answer is AskAnswerEntry => answer !== null;
 
+/** A draft answer as the page shows it back while it is being given: what was typed for a secret question stays out of sight. */
+const draftShown = (question: AskQuestion, answer: AskAnswerEntry | null | undefined) => (answer && question.secret ? SECRET_ANSWER_SHOWN : answer?.label);
+
 interface AskProgress {
   drafts: AskDraft[];
   page: number;
   note: string;
 }
 
-/** What the user has answered so far and which question they are on, kept for as long as the page lives, so leaving the conversation and coming back loses nothing. */
+/**
+ * What the user has answered so far and which question they are on, kept while the question is open, so leaving the
+ * conversation and coming back loses nothing. It goes once the question is closed: a draft may hold a secret answer.
+ */
 const askProgressByItem = new Map<string, AskProgress>();
 
-function useAskProgress(itemId: string, questionCount: number) {
+function useAskProgress(itemId: string, questionCount: number, open: boolean) {
   const [progress, setProgress] = useState<AskProgress>(() => askProgressByItem.get(itemId) ?? { drafts: Array.from({ length: questionCount }, emptyDraft), page: 0, note: "" });
   useEffect(() => {
-    askProgressByItem.set(itemId, progress);
-  }, [itemId, progress]);
+    if (open) askProgressByItem.set(itemId, progress);
+    else askProgressByItem.delete(itemId);
+  }, [itemId, progress, open]);
   return {
     drafts: progress.drafts,
     page: progress.page,
@@ -472,24 +479,37 @@ function AskQuestionFields({
                 onChange={() => (multiple ? onChange({ otherTicked: !draft.otherTicked }) : onChange({ choice: SOMETHING_ELSE }))}
                 onKeyDown={answerOnEnter}
               />
-              <textarea
-                {...typingAidAttributes}
-                rows={Math.min(6, draft.other.split("\n").length)}
-                value={draft.other}
-                placeholder={words.ask.somethingElse}
-                aria-label={words.ask.ownAnswer}
-                onChange={(event) => onChange(typingOwnWords(event.target.value))}
-                onKeyDown={answerOnEnter}
-              />
+              {question.secret ? (
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={draft.other}
+                  placeholder={words.ask.secretAnswer}
+                  aria-label={words.ask.secretAnswer}
+                  onChange={(event) => onChange(typingOwnWords(event.target.value))}
+                />
+              ) : (
+                <textarea
+                  {...typingAidAttributes}
+                  rows={Math.min(6, draft.other.split("\n").length)}
+                  value={draft.other}
+                  placeholder={words.ask.somethingElse}
+                  aria-label={words.ask.ownAnswer}
+                  onChange={(event) => onChange(typingOwnWords(event.target.value))}
+                  onKeyDown={answerOnEnter}
+                />
+              )}
             </label>
           )}
-          <textarea
-            {...typingAidAttributes}
-            value={draft.note}
-            placeholder={words.ask.note}
-            onChange={(event) => onChange({ note: event.target.value })}
-            onKeyDown={answerOnEnter}
-          />
+          {!question.secret && (
+            <textarea
+              {...typingAidAttributes}
+              value={draft.note}
+              placeholder={words.ask.note}
+              onChange={(event) => onChange({ note: event.target.value })}
+              onKeyDown={answerOnEnter}
+            />
+          )}
         </div>
       )}
     </>
@@ -551,7 +571,7 @@ function AskView({
   const several = item.questions !== undefined;
   const waiting = item.status === "waiting" && answerable;
   const typingAidAttributes = useTypingAidAttributes();
-  const { drafts, page, setPage, changeDraft, note, setNote } = useAskProgress(item.id, questions.length);
+  const { drafts, page, setPage, changeDraft, note, setNote } = useAskProgress(item.id, questions.length, item.status === "waiting");
   const answers = drafts.map((draft, index) => draftAnswer(draft, questions[index]!));
   const onReviewPage = several && waiting && page >= questions.length;
   const shownQuestion = questions[Math.min(page, questions.length - 1)];
@@ -581,7 +601,7 @@ function AskView({
   const askedToAnswer = !currentAnswer && pageAskedToAnswer === page;
   const answerSoFar = currentAnswer ? (
     <span className="ask-selection">
-      {words.ask.yourAnswer} <strong>{currentAnswer.label}</strong>
+      {words.ask.yourAnswer} <strong>{draftShown(shownQuestion, currentAnswer)}</strong>
     </span>
   ) : (
     <span key={askedToAnswer ? "asked" : "hint"} id={howToAnswerId} className={`ask-selection ${askedToAnswer ? "missing" : ""}`} role={askedToAnswer ? "alert" : undefined}>
@@ -636,7 +656,7 @@ function AskView({
         <ol className="ask-review">
           {questions.map((question, index) => (
             <li key={index}>
-              {question.question} <strong>{answers[index]?.label}</strong>
+              {question.question} <strong>{draftShown(question, answers[index])}</strong>
               {drafts[index]!.note.trim() && <> — “{drafts[index]!.note.trim()}”</>}{" "}
               <button type="button" className="link" onClick={() => setPage(index)}>
                 {words.ask.change}
