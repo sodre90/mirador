@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { openedPushBlob, type ClearMessage, type PushKey, type PushRequest } from "../shared/push.ts";
 import { traceEachTest, type DescribeMessage } from "./app-trace.ts";
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
-import { answerCanvasQuestion, callCanvasTool, openSettings, sendMessage, signInWithWorkspace, startConversation, workspaceCard } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, callCanvasTool, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openSettings, reachedAtOwnPort, roomCard, sendMessage, signIn, signInWithWorkspace, startConversation, workspaceCard } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const networkOriginAt = (port: number) => `https://127.0.0.1:${port + 2}`;
@@ -80,13 +80,13 @@ const pushKey: PushKey = { keyId: Buffer.alloc(16, 4).toString("base64url"), key
 const grant = `1795000000.${"g".repeat(43)}`;
 
 /** What the phone app does on its own connection: registers for pushes, and says it showed a notification only when told to. */
-async function registerForPushes(phone: Page, { answerShown, grant = null }: { answerShown: boolean; grant?: string | null }) {
+async function registerForPushes(phone: Page, { answerShown, grant = null, deviceToken = "cd".repeat(32) }: { answerShown: boolean; grant?: string | null; deviceToken?: string }) {
   await phone.evaluate(
-    ({ pushKey, answerShown, grant }) =>
+    ({ pushKey, answerShown, grant, deviceToken }) =>
       new Promise<void>((resolve) => {
         const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws`);
         socket.onopen = () => {
-          socket.send(JSON.stringify({ type: "push.register", platform: "ios", deviceToken: "cd".repeat(32), sandbox: true, ...pushKey, kinds: ["question", "finished"], grant }));
+          socket.send(JSON.stringify({ type: "push.register", platform: "ios", deviceToken, sandbox: true, ...pushKey, kinds: ["question", "finished"], grant }));
           resolve();
         };
         socket.onmessage = async ({ data }) => {
@@ -94,13 +94,15 @@ async function registerForPushes(phone: Page, { answerShown, grant = null }: { a
           const message = JSON.parse(text);
           if (message.type !== "system-notification") return;
           (window as unknown as { notificationsHeard: string[] }).notificationsHeard.push(message.notification.body);
+          (window as unknown as { notificationsRaw: unknown[] }).notificationsRaw.push(message.notification);
           if (answerShown) socket.send(JSON.stringify({ type: "notification.shown", notificationId: message.notification.id }));
         };
         (window as unknown as { notificationsHeard: string[] }).notificationsHeard = [];
+        (window as unknown as { notificationsRaw: unknown[] }).notificationsRaw = [];
         (window as unknown as { pushSocket: WebSocket }).pushSocket?.close();
         (window as unknown as { pushSocket: WebSocket }).pushSocket = socket;
       }),
-    { pushKey, answerShown, grant },
+    { pushKey, answerShown, grant, deviceToken },
   );
 }
 
@@ -309,4 +311,86 @@ test("with pushes off the Mac pushes nothing, so a phone hears only over its con
   await expect.poll(pushedAbout, { timeout: 15_000 }).toContain(askedWhileOn);
   expect(await pushedAbout(), "the question asked while pushes were off, which would have been pushed first, never went").not.toContain(askedWhileOff);
   await phone.close();
+});
+
+test("a mention in a room the Mac joined on someone else's Mirador reaches a connected phone and pushes with machineId and roomId when the phone is away, then clears when opened", async ({ page, browser }) => {
+  const owners = new TestHost({ environment: reachedAtOwnPort });
+  await owners.start();
+  const ownerPage = await browser.newPage();
+  let phone: Page | null = null;
+  try {
+    await signIn(ownerPage, owners);
+    await nameOwnProfile(ownerPage, "Ann");
+    await addWorkspace(ownerPage, owners.projectDir);
+    await nameMachine(ownerPage, "Ann's machine");
+    await createRoom(ownerPage, "Garden", []);
+    const invite = await inviteIntoRoom(ownerPage, "Garden", { role: "Member" });
+    const composer = ownerPage.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
+    const tagDora = async (rest: string) => {
+      await composer.fill("@Do");
+      await ownerPage.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Dora" }).click();
+      await composer.pressSequentially(rest);
+      await composer.press("Enter");
+    };
+
+    await signInWithWorkspace(page, host);
+    await nameOwnProfile(page, "Dora");
+    await createRoom(page, "Own room", []);
+    await expect(await joinRoom(page, invite)).toHaveCount(0);
+    const frame = page.frameLocator('iframe[title="Ann\'s machine"]');
+    await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
+    await roomCard(page, "Own room").click();
+    await expect(page.getByRole("heading", { name: "# Own room" })).toBeVisible();
+
+    const phoneToken = "ef".repeat(32);
+    const pushesForPhone = (since: number, kind: PushRequest["kind"]) =>
+      relayed.slice(since).filter(({ push }) => push.deviceToken === phoneToken && push.kind === kind);
+    phone = await joinedPhone(page, browser);
+    await registerForPushes(phone, { answerShown: true, grant, deviceToken: phoneToken });
+    const beforeShown = relayed.length;
+
+    await tagDora("are you connected?");
+    type RawNotification = { machineId?: string; roomId?: string; title: string; workspace: string; body: string };
+    await expect
+      .poll(() => phone!.evaluate(() => (window as unknown as { notificationsRaw: RawNotification[] }).notificationsRaw))
+      .toEqual([expect.objectContaining({ title: "Garden", workspace: "Ann's machine", body: "Ann tagged you: @Dora are you connected?" })]);
+    const [liveNotification] = await phone.evaluate(() => (window as unknown as { notificationsRaw: RawNotification[] }).notificationsRaw);
+    expect(liveNotification!.machineId).toBeTruthy();
+    expect(liveNotification!.roomId).toBeTruthy();
+    await phone.waitForTimeout(7_000);
+    expect(pushesForPhone(beforeShown, "alert")).toHaveLength(0);
+
+    // Opening Garden resets MachineWatch's once-per-open guard before testing the background push.
+    await roomCard(page, "Garden").and(page.locator(".joined-room")).click();
+    await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
+    await roomCard(page, "Own room").click();
+    await expect(page.getByRole("heading", { name: "# Own room" })).toBeVisible();
+
+    await registerForPushes(phone, { answerShown: false, grant, deviceToken: phoneToken });
+    const beforePush = relayed.length;
+    await tagDora("pushed while away?");
+    await expect.poll(() => pushesForPhone(beforePush, "alert"), { timeout: 15_000 }).toHaveLength(1);
+    const { push } = pushesForPhone(beforePush, "alert")[0]!;
+    const opened = await openedPushBlob(pushKey, push.blob!);
+    expect(opened.notification).toEqual({
+      kind: "question",
+      machineId: liveNotification!.machineId,
+      roomId: liveNotification!.roomId,
+      title: "Garden",
+      workspace: "Ann's machine",
+      body: "Ann tagged you: @Dora pushed while away?",
+    });
+
+    const beforeClear = relayed.length;
+    await roomCard(page, "Garden").and(page.locator(".joined-room")).click();
+    await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
+    await expect.poll(() => pushesForPhone(beforeClear, "clear"), { timeout: 15_000 }).toHaveLength(1);
+    const clear = await openedPushBlob<ClearMessage>(pushKey, pushesForPhone(beforeClear, "clear")[0]!.push.blob!);
+    expect(clear.cleared).toEqual({ machineId: liveNotification!.machineId, roomId: liveNotification!.roomId });
+  } finally {
+    await phone?.close();
+    await ownerPage.close();
+    await owners.stop();
+    await owners.cleanUp();
+  }
 });

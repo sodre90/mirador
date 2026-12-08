@@ -3,7 +3,7 @@ import type { RoomAlert } from "../shared/room-reading.ts";
 import type { Room } from "../shared/rooms.ts";
 import { pluginNotification, roomNotification, roomWaitingNotification, systemNotification, type NotificationReason, type SystemNotification } from "../shared/system-notifications.ts";
 import type { Hub } from "./hub.ts";
-import { roomPushTarget, type PushNotifications } from "./push-notifications.ts";
+import { joinedRoomPushTarget, roomPushTarget, type PushNotifications } from "./push-notifications.ts";
 import type { Store } from "./store.ts";
 
 const TOLD_OF_IN_ROOMS = new Set<NotificationReason["kind"]>(["permission", "question", "finished"]);
@@ -61,9 +61,7 @@ export class SystemNotifications {
 
   /** A room this computer's owner joined on someone else's machine calls them: phones get it too, as they never join that machine. */
   passOnFromJoinedRoom(notification: SystemNotification) {
-    this.hub.notifyThisComputer(notification);
-    const { machineId: _joinedOn, ...pushed } = notification;
-    void this.pushes?.notify(pushed);
+    this.tell(notification);
   }
 
   private tell(notification: SystemNotification) {
@@ -82,5 +80,10 @@ export class SystemNotifications {
   roomRead(roomId: string) {
     const agentsConversations = this.store.findRoom(roomId)?.agents.flatMap(({ conversationId }) => conversationId ?? []) ?? [];
     void this.pushes?.read([...agentsConversations, roomPushTarget(roomId)]);
+  }
+
+  /** A room on a machine joined as a person was opened on this computer or on a phone: clear what phones were told of for it. */
+  joinedRoomRead(machineId: string, roomId: string) {
+    void this.pushes?.read([joinedRoomPushTarget(machineId, roomId)]);
   }
 }

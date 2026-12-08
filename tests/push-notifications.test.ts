@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../host/config.ts";
-import { pushRegistrationProblem, PushNotifications, roomPushTarget } from "../host/push-notifications.ts";
+import { joinedRoomPushTarget, pushRegistrationProblem, PushNotifications, roomPushTarget } from "../host/push-notifications.ts";
 import { Store } from "../host/store.ts";
 import { DEFAULT_PUSH_RELAY, openedPushBlob, PUSH_BLOB_BYTES, pushRelayAddressProblem, pushRelayChoiceOf, pushRelayHost, sealedPushBlob, type ClearMessage, type PushKey, type PushMessage, type PushRegistration, type PushRelayRequest, type PushRequest } from "../shared/push.ts";
 import { pluginNotification, type SystemNotification } from "../shared/system-notifications.ts";
@@ -117,11 +117,48 @@ describe("pushing notifications", () => {
     expect(posted).toHaveLength(0);
   });
 
-  test("another machine's notification passed on through this one is not pushed", async () => {
-    const { pushes, posted } = pushingHost();
+  test("another of the owner's machines' notification passed on through this one is not pushed, while one from a machine joined as a person is pushed with its machineId and roomId and cleared when read", async () => {
+    const { store, pushes, posted } = pushingHost();
     pushes.register("phone", registration());
+    store.insertMachine({ id: "other-mac", name: "Studio", origin: "https://studio.example", createdAt: 1 });
+    store.setMachineJoinedAs("other-mac", { asPerson: false });
     await pushes.notify({ ...notification, machineId: "other-mac" });
+    await pushes.notify({ ...notification, machineId: "unknown-mac" });
     expect(posted).toHaveLength(0);
+
+    store.insertMachine({ id: "adas-mac", name: "Ada's Mac", origin: "https://ada.example", createdAt: 2 });
+    store.setMachineJoinedAs("adas-mac", { asPerson: true, relayKey: "rk" });
+    const joinedCall: SystemNotification = {
+      id: "n-joined-1",
+      kind: "question",
+      machineId: "adas-mac",
+      roomId: "r-workshop",
+      title: "Workshop",
+      workspace: "Ada's Mac",
+      body: "Ada tagged you: @Tomi look",
+    };
+    await pushes.notify(joinedCall);
+    expect(posted).toHaveLength(1);
+    const alert = (await openedPushBlob(pushKey, posted[0]!.request.blob!)) as PushMessage;
+    expect(alert.notification).toEqual({
+      kind: "question",
+      machineId: "adas-mac",
+      roomId: "r-workshop",
+      title: "Workshop",
+      workspace: "Ada's Mac",
+      body: "Ada tagged you: @Tomi look",
+    });
+
+    await pushes.read([joinedRoomPushTarget("adas-mac", "r-workshop")]);
+    expect(posted.map(({ request }) => request.kind)).toEqual(["alert", "clear"]);
+    const clear = (await openedPushBlob<ClearMessage>(pushKey, posted[1]!.request.blob!));
+    expect(clear.cleared).toEqual({ machineId: "adas-mac", roomId: "r-workshop" });
+
+    // Reading the joined room before the delayed push fires cancels it completely.
+    const pending = pushes.notify({ ...joinedCall, id: "n-joined-2" });
+    await pushes.read([joinedRoomPushTarget("adas-mac", "r-workshop")]);
+    await pending;
+    expect(posted).toHaveLength(2);
   });
 
   test("with no relay of its own, the Mac pushes through the grant relay with the phone's grant instead of a token", async () => {

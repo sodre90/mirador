@@ -13,7 +13,7 @@ import { admittedFromPerson, type PersonInRooms } from "../host/person-admission
 import { personView } from "../host/person-view.ts";
 import { SenderLimit } from "../host/join-requests.ts";
 import { absolutePathNamed, MOST_ROOM_MESSAGES_A_MINUTE, RoomService, type HostsHome, type RoomSessions } from "../host/rooms.ts";
-import { roomPushTarget } from "../host/push-notifications.ts";
+import { joinedRoomPushTarget, roomPushTarget } from "../host/push-notifications.ts";
 import { HOOKS_OFF_AFTER_SANDBOX_MS, repositoryHooksOff } from "../host/sandbox/hooks-off.ts";
 import { Store } from "../host/store.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
@@ -1762,15 +1762,25 @@ describe("telling the owner of a room's answers", () => {
     expect([told(), pushed].map((sent) => sent.length)).toEqual([1, 1]);
   });
 
-  test("a room joined on someone else's machine calls this computer's owner on this computer, and on their phones, which never join that machine", () => {
-    const { store, hub, received } = machineWithRooms();
+  test("a room joined on someone else's machine calls this computer's owner on this computer and their connected and backgrounded phones, keeping machineId and clearing when opened", () => {
+    const { store, hub, ownerId, received } = machineWithRooms();
+    const phoneReceived: ServerMessage[] = [];
+    const phoneSocket = { data: socketData("page", { deviceId: "phone-1", personId: ownerId, isOwner: true }), send: (payload: string) => phoneReceived.push(JSON.parse(payload)) };
+    hub.add(phoneSocket as unknown as BrowserSocket);
     const pushed: SystemNotification[] = [];
-    const notifications = new SystemNotifications(store, hub, { notify: async (notification: SystemNotification) => void pushed.push(notification) } as never);
+    const read: string[][] = [];
+    const notifications = new SystemNotifications(store, hub, {
+      notify: async (notification: SystemNotification) => void pushed.push(notification),
+      read: async (targets: string[]) => void read.push(targets),
+    } as never);
     const call: SystemNotification = { id: "n1", kind: "question", machineId: "m1", roomId: "r9", title: "Garden", workspace: "Bob's Mac", body: "Waits for you to confirm the answer: Which?" };
     notifications.passOnFromJoinedRoom(call);
     expect(received.filter(({ type }) => type === "system-notification")).toEqual([{ type: "system-notification", notification: call }]);
-    const { machineId: _machine, ...withoutMachine } = call;
-    expect(pushed).toEqual([withoutMachine]);
+    expect(phoneReceived.filter(({ type }) => type === "system-notification")).toEqual([{ type: "system-notification", notification: call }]);
+    expect(pushed).toEqual([call]);
+
+    notifications.joinedRoomRead("m1", "r9");
+    expect(read).toEqual([[joinedRoomPushTarget("m1", "r9")]]);
   });
 
   test("a person other than the owner looking at the room keeps none of its agents' news from the owner", () => {

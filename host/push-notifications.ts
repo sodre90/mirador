@@ -24,8 +24,13 @@ const RELAY_TIMEOUT_MS = 20_000;
 export const NOTIFICATION_KINDS = new Set<NotificationKind>(["question", "permission", "finished", "error", "job-ended", "join-request", "reminder", "plugin"]);
 /** Prefix under which room-level notifications are tracked in `toldOf` / `push_told` beside conversation ids. */
 const ROOM_PUSH_PREFIX = "room:";
+const JOINED_ROOM_PUSH_PREFIX = "joined-room:";
 
 export const roomPushTarget = (roomId: string) => `${ROOM_PUSH_PREFIX}${roomId}`;
+
+export const joinedRoomPushTarget = (machineId: string, roomId: string) => `${JOINED_ROOM_PUSH_PREFIX}${machineId}/${roomId}`;
+
+const isRoomPushTarget = (target: string) => target.startsWith(ROOM_PUSH_PREFIX) || target.startsWith(JOINED_ROOM_PUSH_PREFIX);
 
 /** The kinds whose conversation waits for you until it's read or answered, which takes their notification away. */
 const WAITING_KINDS = new Set<NotificationKind>(["question", "permission", "finished", "error", "reminder"]);
@@ -132,12 +137,16 @@ export class PushNotifications {
     this.shownOn.get(notificationId)?.add(deviceId);
   }
 
-  /** Another machine's notifications reach phones from that machine, which they join themselves. */
+  /** Another of the owner's machines pushes to phones itself, as phones join it; a machine joined as a person reaches phones only through this one. */
+  private isFromAnotherOfOwnersMachines(machineId: string | undefined) {
+    return machineId !== undefined && !this.store.findMachine(machineId)?.asPerson;
+  }
+
   notify(notification: SystemNotification): Promise<void> {
-    const { id, kind, conversationId, roomId, title, workspace, body } = notification;
-    if (!id || notification.machineId || !this.store.pushRegistrations().some(({ registration }) => this.routeTo(registration))) return Promise.resolve();
+    const { id, kind, machineId, conversationId, roomId, title, workspace, body } = notification;
+    if (!id || this.isFromAnotherOfOwnersMachines(machineId) || !this.store.pushRegistrations().some(({ registration }) => this.routeTo(registration))) return Promise.resolve();
     this.shownOn.set(id, new Set());
-    const target = conversationId ?? (roomId ? roomPushTarget(roomId) : undefined);
+    const target = conversationId ?? (roomId ? (machineId ? joinedRoomPushTarget(machineId, roomId) : roomPushTarget(roomId)) : undefined);
     const told = target && WAITING_KINDS.has(kind) ? this.toldOfWaiting(target) : null;
     return new Promise((resolve) =>
       setTimeout(() => {
@@ -148,7 +157,11 @@ export class PushNotifications {
         const unshown = this.store.pushRegistrations().filter(({ deviceId, registration }) => !shownOn.has(deviceId) && registration.kinds.includes(kind));
         unshown.forEach(({ deviceId }) => told?.devices.add(deviceId));
         if (told) this.rememberToldDevices(target!, told);
-        const message: PushMessage = { id, sentAt: Date.now(), notification: { kind, conversationId, ...(roomId && { roomId }), title, workspace, body } };
+        const message: PushMessage = {
+          id,
+          sentAt: Date.now(),
+          notification: { kind, ...(machineId && { machineId }), ...(conversationId && { conversationId }), ...(roomId && { roomId }), title, workspace, body },
+        };
         void Promise.all(unshown.map(({ deviceId, registration }) => this.push(deviceId, registration, "alert", message))).then(() => resolve());
       }, this.shownWaitMs),
     );
@@ -172,7 +185,7 @@ export class PushNotifications {
     const settled = conversationIds.map((conversationId) => [conversationId, this.toldOf.get(conversationId)!] as const);
     settled.forEach(([conversationId]) => {
       this.toldOf.delete(conversationId);
-      if (!conversationId.startsWith(ROOM_PUSH_PREFIX)) this.store.forgetPushTold(conversationId);
+      if (!isRoomPushTarget(conversationId)) this.store.forgetPushTold(conversationId);
     });
     return Promise.all(settled.map(([conversationId, { devices }]) => this.clear(conversationId, devices))).then(() => {});
   }
@@ -188,17 +201,25 @@ export class PushNotifications {
   private markSeenWaiting(conversationId: string, told: ToldOfWaiting) {
     if (told.seenWaiting) return;
     told.seenWaiting = true;
-    if (!conversationId.startsWith(ROOM_PUSH_PREFIX)) this.store.markPushToldSeenWaiting(conversationId);
+    if (!isRoomPushTarget(conversationId)) this.store.markPushToldSeenWaiting(conversationId);
   }
 
   private rememberToldDevices(conversationId: string, told: ToldOfWaiting) {
-    if (conversationId.startsWith(ROOM_PUSH_PREFIX)) return;
+    if (isRoomPushTarget(conversationId)) return;
     told.devices.forEach((deviceId) => this.store.addPushToldDevice(conversationId, deviceId));
     if (told.seenWaiting) this.store.markPushToldSeenWaiting(conversationId);
   }
 
   private async clear(target: string, devices: Set<string>) {
-    const cleared = target.startsWith(ROOM_PUSH_PREFIX) ? { roomId: target.slice(ROOM_PUSH_PREFIX.length) } : { conversationId: target };
+    const cleared = target.startsWith(JOINED_ROOM_PUSH_PREFIX)
+      ? (() => {
+          const rest = target.slice(JOINED_ROOM_PUSH_PREFIX.length);
+          const slash = rest.indexOf("/");
+          return { machineId: rest.slice(0, slash), roomId: rest.slice(slash + 1) };
+        })()
+      : target.startsWith(ROOM_PUSH_PREFIX)
+        ? { roomId: target.slice(ROOM_PUSH_PREFIX.length) }
+        : { conversationId: target };
     const message: ClearMessage = { id: crypto.randomUUID(), sentAt: Date.now(), cleared };
     const told = this.store.pushRegistrations().filter(({ deviceId }) => devices.has(deviceId));
     await Promise.all(told.map(({ deviceId, registration }) => this.push(deviceId, registration, "clear", message)));

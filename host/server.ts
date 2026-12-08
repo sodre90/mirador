@@ -3101,7 +3101,10 @@ export function startServer(services: HostServices) {
       case "machine.show-again":
         return showMachineAgain(message.machine);
       case "machine.room-opened":
-        if (isRoomId(message.roomId)) watch.roomOpened(message.machineId, message.roomId);
+        if (isRoomId(message.roomId)) {
+          watch.roomOpened(message.machineId, message.roomId);
+          notifications.joinedRoomRead(message.machineId, message.roomId);
+        }
         return;
       case "machine.mute-room":
         if (isRoomId(message.roomId) && typeof message.muted === "boolean") watch.muteRoomHere(message.machineId, message.roomId, message.muted);
