@@ -218,6 +218,7 @@ export const hints: Messages["hints"] = {
   shellFont: "Jede auf diesem Rechner installierte Schrift, mit Namen, z. B. JetBrains Mono. Leer, oder eine Schrift, die dieser Rechner nicht hat, zeigt die Monospace-Schrift der App.",
   shellFontSize: "Die Textgröße in Shell-Blöcken, im Verhältnis zur Textgröße der App.",
   timestamps: "Aus: Die Uhrzeit steht neben dem Namen jedes Autors und in einer späteren Zeile, solange du darauf zeigst.\nAn: Jede Zeile zeigt ihre Uhrzeit.",
+  codeWrap: "Aus: Lange Zeilen eines Codeblocks scrollen seitlich.\nAn: Sie werden umbrochen, damit sie in die Breite passen. Kopieren und das Kopieren einer Auswahl übernehmen jede Zeile weiterhin so, wie sie geschrieben ist.",
   pulses:
     "Die Punkte arbeitender Unterhaltungen und solcher, die auf einen Job warten, pulsieren. Unter Linux ändern sie sich einige Male pro Sekunde, da jede Änderung das Fenster neu zeichnen lässt.\nAus: Sie bleiben still. Sie bleiben auch still, wenn in deinem System „Bewegung reduzieren“ an ist.",
   textSize: "Textgröße in der ganzen App: 50 %, 70 %, 100 %, 140 % oder 200 %. ⌘+ und ⌘− ändern sie schrittweise, ⌘0 setzt sie zurück; auf einer Canvas-Seite ändern sie nur den Canvas.",

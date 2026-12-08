@@ -52,6 +52,7 @@ export const settings: Messages["settings"] = {
     shellCommands: "Shell 命令",
     shellColours: "Shell 颜色",
     showTimestamps: "显示时间戳",
+    wrapCodeLines: "代码块中的长行自动换行",
     pulseStatusDots: "状态点闪动",
     resetColours: "重置颜色",
     shellFont: "Shell 字体",

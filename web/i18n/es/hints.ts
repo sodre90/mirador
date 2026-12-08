@@ -218,6 +218,7 @@ export const hints: Messages["hints"] = {
   shellFont: "Cualquier fuente instalada en esta máquina, por su nombre, p. ej. JetBrains Mono. Vacío, o con una fuente que esta máquina no tiene, se muestra la fuente monoespaciada de la aplicación.",
   shellFontSize: "El tamaño del texto de los bloques de shell, respecto al tamaño del texto de la aplicación.",
   timestamps: "Desactivado: la hora se muestra junto al nombre de cada autor, y en una línea posterior mientras la señalas.\nActivado: cada línea muestra su hora.",
+  codeWrap: "Desactivado: las líneas largas de un bloque de código se desplazan horizontalmente.\nActivado: se ajustan al ancho disponible. Copiar, y copiar una selección, siguen tomando cada línea tal como está escrita.",
   pulses:
     "Los puntos de las conversaciones que trabajan, y de las que esperan un trabajo, pulsan. En Linux cambian varias veces por segundo, ya que cada cambio hace que la ventana se vuelva a dibujar.\nDesactivado: se quedan quietos. También se quedan quietos cuando tu sistema pide menos movimiento.",
   textSize: "Tamaño del texto en toda la aplicación: 50 %, 70 %, 100 %, 140 % o 200 %. ⌘+ y ⌘− lo cambian paso a paso, ⌘0 lo restablece; en una página del lienzo solo cambian el lienzo.",

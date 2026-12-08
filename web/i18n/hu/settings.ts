@@ -52,6 +52,7 @@ export const settings: Messages["settings"] = {
     shellCommands: "Shell-parancsok",
     shellColours: "Shell-színek",
     showTimestamps: "Időbélyegek mutatása",
+    wrapCodeLines: "Hosszú sorok tördelése a kódblokkokban",
     pulseStatusDots: "Lüktető állapotpöttyök",
     resetColours: "Színek visszaállítása",
     shellFont: "Shell betűtípusa",
