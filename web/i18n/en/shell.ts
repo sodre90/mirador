@@ -493,6 +493,7 @@ export const shell = {
   appView: {
     cannotRead: (file: string, problem: string) => `${file} can't be read: ${problem}. This is how it was before.`,
     sent: "Sent to the agent. The answer comes in the chat.",
+    agentChanged: (summary: string) => `Agent: ${summary}`,
     showChat: "Show the chat",
   },
   statusline: {

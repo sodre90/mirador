@@ -10017,6 +10017,7 @@ button.icon.mark-batch-toggle svg {
 }
 
 .app-sent,
+.app-agent-change,
 .page-mark-sent {
   display: flex;
   align-items: center;

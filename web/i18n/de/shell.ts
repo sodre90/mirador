@@ -504,6 +504,7 @@ export const shell: Messages["shell"] = {
   appView: {
     cannotRead: (file, problem) => `Lesen fehlgeschlagen: ${file} (${problem}). Es bleibt, wie es vorher war.`,
     sent: "An den Agenten gesendet. Die Antwort kommt im Chat.",
+    agentChanged: (summary) => `Agent: ${summary}`,
     showChat: "Chat anzeigen",
   },
   statusline: {

@@ -297,6 +297,10 @@ export interface AppDocumentState {
   /** Counts, per workspace, the times HEAD or its tags may have moved, once a view asked for its refs. A view's onGitChange fires when it moves. Missing from hosts before plugin API 21. */
   gitChange?: number;
   document: unknown;
+  /**
+   * The latest change. When an agent made it, a view highlights what its `touched` names, and Mirador says over the view
+   * for a while what the agent did.
+   */
   lastChange: AppChange | null;
   /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador. */
   problem: string | null;

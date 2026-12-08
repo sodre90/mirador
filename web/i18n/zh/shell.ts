@@ -446,6 +446,7 @@ export const shell: Messages["shell"] = {
   appView: {
     cannotRead: (file, problem) => `无法读取 ${file}：${problem}。内容仍和之前一样。`,
     sent: "已发送给 Agent。回答会出现在聊天里。",
+    agentChanged: (summary) => `Agent：${summary}`,
     showChat: "显示聊天",
   },
   statusline: {

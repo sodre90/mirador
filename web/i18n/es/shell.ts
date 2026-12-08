@@ -498,6 +498,7 @@ export const shell: Messages["shell"] = {
   appView: {
     cannotRead: (file, problem) => `No se puede leer ${file}: ${problem}. Está como estaba antes.`,
     sent: "Enviado al agente. La respuesta llega en el chat.",
+    agentChanged: (summary) => `Agente: ${summary}`,
     showChat: "Mostrar el chat",
   },
   statusline: {

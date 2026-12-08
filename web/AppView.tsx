@@ -11,6 +11,7 @@ import {
   appPromptText,
   appSelectionFrom,
   MAX_APP_PROMPT_IMAGES,
+  type AppChange,
   type AppDocumentState,
   type AppGitRefs,
   type AppMediaGrant,
@@ -36,6 +37,7 @@ import { uploadImage } from "./pasted-images.ts";
 import { usePaneFullscreen } from "./Workspace.tsx";
 
 const SENT_NOTE_MS = 8000;
+const AGENT_CHANGE_NOTE_MS = 6000;
 
 /** How many views of each open document the page shows, kept conversations' hidden canvases included. */
 const viewsShowing = new Map<string, number>();
@@ -110,6 +112,29 @@ function useAppPrompt(openApp: OpenApp, conversationId: string, selected: () => 
   return { prompt, sent: sentAt !== null };
 }
 
+/**
+ * The change an agent has just made to the document, for a while after it reaches this view: the change a document
+ * arrives with was made before anyone looked, and a change of the user's own ends the note.
+ */
+function useAgentChangeJustMade(documentState: AppDocumentState | undefined) {
+  const [justMade, setJustMade] = useState<AppChange | null>(null);
+  const seen = useRef<{ documentId: string; seq: number } | null>(null);
+  useEffect(() => {
+    if (!documentState) return;
+    const { documentId, lastChange } = documentState;
+    const before = seen.current;
+    seen.current = { documentId, seq: lastChange?.seq ?? 0 };
+    if (before?.documentId !== documentId) return setJustMade(null);
+    if (before.seq !== seen.current.seq) setJustMade(lastChange?.author.kind === "agent" ? lastChange : null);
+  }, [documentState]);
+  useEffect(() => {
+    if (justMade === null) return;
+    const timer = setTimeout(() => setJustMade(null), AGENT_CHANGE_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [justMade]);
+  return justMade;
+}
+
 /** The host's answer, or its reason for refusing. */
 async function answered(response: Response) {
   if (!response.ok) throw new Error((await response.text()) || `Mirador answered ${response.status}.`);
@@ -177,6 +202,7 @@ export function AppView({
   useAppSubscribed(openApp);
   const selection = useRef<string | null>(null);
   const { prompt, sent } = useAppPrompt(openApp, conversationId, () => selection.current, onPrompt);
+  const agentChange = useAgentChangeJustMade(documentState);
   const fullscreen = usePaneFullscreen("canvas");
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(documentState);
@@ -273,6 +299,11 @@ export function AppView({
         </p>
       )}
       {page && <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="app" frameRef={frame} onMessage={received} />}
+      {agentChange && (
+        <div className="app-agent-change" role="status">
+          {t.shell.appView.agentChanged(agentChange.summary)}
+        </div>
+      )}
       {sent && (
         <div className="app-sent" role="status">
           {t.shell.appView.sent}

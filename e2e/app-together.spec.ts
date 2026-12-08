@@ -118,3 +118,33 @@ test("the agent reads what the user has selected in the app from app_state, and 
   await expect(view(page).locator("#count")).toHaveText("4");
   await expect.poll(() => callCanvasTool(host, conversation, "app_state", {}), { message: "a page loaded again has nothing selected" }).not.toContain("The user has selected");
 });
+
+test("the view highlights what the agent's latest change touched, and the app's tab says for a while what the agent did", async ({ page }) => {
+  const conversation = await startConversation(page);
+  const agentChange = page.locator(".app-view:visible .app-agent-change");
+  await callCanvasTool(host, conversation, "app_open", { app: "counter", file: "watched.json" });
+  await untilFramePainted(page, viewFrame(page));
+  await expect(view(page).locator("#count")).toHaveText("0");
+  await expect(agentChange).toHaveCount(0);
+
+  await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 4 } });
+  await expect(agentChange).toHaveText("Agent: Added 4; the count is 4.");
+  await expect(view(page).locator("#count")).toHaveAttribute("data-agent-changed", "");
+  await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 2 } });
+  await expect(agentChange).toHaveText("Agent: Added 2; the count is 6.");
+
+  await view(page).getByRole("button", { name: "Add one" }).click();
+  await expect(view(page).locator("#count")).toHaveText("7");
+  await expect(agentChange, "the user's own change ends the note").toHaveCount(0);
+  await expect(view(page).locator("#count")).not.toHaveAttribute("data-agent-changed");
+
+  await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 1 } });
+  await expect(agentChange).toHaveText("Agent: Added 1; the count is 8.");
+  await expect(agentChange, "the note goes by itself").toHaveCount(0, { timeout: 15_000 });
+  await expect(view(page).locator("#count"), "the highlight is the view's to keep").toHaveAttribute("data-agent-changed", "");
+
+  await page.reload();
+  await showApp(page);
+  await expect(view(page).locator("#count")).toHaveText("8");
+  await expect(agentChange, "a change made before the page loaded is not news").toHaveCount(0);
+});

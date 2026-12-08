@@ -16,6 +16,7 @@ const recentFileItem = ({ file }) => {
 };
 window.mirador.onState((state) => {
   document.getElementById("count").textContent = String(state.document.count);
+  document.getElementById("count").toggleAttribute("data-agent-changed", state.lastChange?.author.kind === "agent" && state.lastChange.touched.includes("count"));
   document.getElementById("last-change").textContent = state.lastChange ? `${state.lastChange.author.kind}: ${state.lastChange.summary}` : "";
   document.getElementById("problem").textContent = state.problem ?? "";
   document.getElementById("task").textContent = taskText(state.task);
