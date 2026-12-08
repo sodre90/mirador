@@ -256,7 +256,11 @@ export function AppView({
     <div className="app-view">
       {documentState?.problem && (
         <p className="app-problem">
-          {t.shell.appView.cannotRead(openApp.file, documentState.problem)}
+          {documentState.fileProblem === "gone"
+            ? t.shell.appView.fileGone(openApp.file)
+            : documentState.fileProblem === "unreadable"
+              ? t.shell.appView.fileUnreadable(openApp.file)
+              : t.shell.appView.cannotRead(openApp.file, documentState.problem)}
         </p>
       )}
       {page && <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="app" frameRef={frame} onMessage={received} />}

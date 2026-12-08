@@ -474,6 +474,8 @@ export const shell = {
   },
   appView: {
     cannotRead: (file: string, problem: string) => `${file} can't be read: ${problem}. This is how it was before.`,
+    fileGone: (file: string) => `${file} was deleted or moved outside Mirador. This is how it was. Restore the file, or open it again to save this back to it.`,
+    fileUnreadable: (file: string) => `${file} can't be read anymore. This is how it was before.`,
     sent: "Sent to the agent. The answer comes in the chat.",
     showChat: "Show the chat",
   },

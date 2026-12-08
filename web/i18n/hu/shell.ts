@@ -440,6 +440,8 @@ export const shell: Messages["shell"] = {
   },
   appView: {
     cannotRead: (file, problem) => `Nem olvasható: ${file} (${problem}). Ez a korábbi állapota.`,
+    fileGone: (file) => `${file} törlődött vagy máshová került a Miradoron kívül. Így nézett ki. Állítsd vissza a fájlt, vagy nyisd meg újra, és ez visszakerül bele.`,
+    fileUnreadable: (file) => `${file} már nem olvasható. Ez a korábbi állapota.`,
     sent: "Elküldve az ágensnek. A válasz a chatben érkezik.",
     showChat: "A chat megjelenítése",
   },
