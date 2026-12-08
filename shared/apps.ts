@@ -1,5 +1,6 @@
 import type { HostProblem } from "./host-problems.ts";
 import { newestFirst } from "./newer-version.ts";
+import { quoted } from "./quoted.ts";
 /**
  * The plugin API version this Mirador speaks; a plugin.json names the one it was written for, and Mirador loads every
  * version up to its own. API 2 brought host tasks, streamed files and images in a view's message; API 3 brought canvas
@@ -41,9 +42,10 @@ import { newestFirst } from "./newer-version.ts";
  * workspace, as its state's `recentFiles`; API 31 adds `profileSettingGroups` (grouped profile settings with inline or
  * stacked layout), `choices: "all-profiles"` (including the current profile), `choices: { effortsOf }` for a profile's
  * effort levels, and `legacyId` for renaming profile settings without losing saved values; API 32 lets a plugin.json
- * name a guide, a markdown file the agent reads on demand with plugin_guide.
+ * name a guide, a markdown file the agent reads on demand with plugin_guide; API 33 lets an app's view say what the
+ * user has selected in it, with `mirador.select`, for app_state and the messages the view sends to tell the agent.
  */
-export const APP_PLUGIN_API = 32;
+export const APP_PLUGIN_API = 33;
 
 /** The first plugin API whose profile settings may declare groups, `"all-profiles"`, `{ effortsOf }`, or `legacyId`. */
 export const PROFILE_SETTING_GROUPS_API = 31;
@@ -650,9 +652,27 @@ export interface AppMediaGrant {
 /** How many images one message from an app's view may carry. */
 export const MAX_APP_PROMPT_IMAGES = 4;
 
-/** The user's message from an app's view: it names the app and its file, so the agent knows what it is about. */
-export function appPromptText({ title, file }: OpenApp, text: string) {
-  return `About ${file}, open in ${title} (app_state reads it, apply changes it):\n\n${text.trim()}`;
+/** The most of a selection, in characters, that reaches the agent. */
+export const MAX_APP_SELECTION = 4000;
+
+/**
+ * What the user has selected in an app's view, in the app's own words for the agent, such as "group living and shape
+ * s12", as the view reported it: null for nothing selected, and for anything that isn't text.
+ */
+export function appSelectionFrom(reported: unknown): string | null {
+  if (typeof reported !== "string" || !reported.trim()) return null;
+  const selection = reported.trim();
+  return selection.length > MAX_APP_SELECTION ? `${selection.slice(0, MAX_APP_SELECTION - 1)}…` : selection;
+}
+
+/**
+ * The user's message from an app's view: it names the app and its file, and quotes what the user has selected there, so
+ * the agent knows what it is about. A selection reads as a mark on a canvas page does (shared/page-marks.ts).
+ */
+export function appPromptText({ title, file }: OpenApp, text: string, selection: string | null = null) {
+  const tools = "(app_state reads it, apply changes it)";
+  if (selection === null) return `About ${file}, open in ${title} ${tools}:\n\n${text.trim()}`;
+  return `About this selection in ${file}, open in ${title} ${tools}:\n\n${quoted(selection)}\n\n${text.trim()}`;
 }
 
 const isHostAndView = (part: unknown) =>

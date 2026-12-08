@@ -284,6 +284,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     if (!approvesAs(role)) throw new HostProblemError({ code: "room-approval-not-yours" });
   },
   "app.open-file": OWNER_ONLY,
+  "app.select": OWNER_ONLY,
   "app.stop-task": ({ workspaceId, app, documentId }, person) => {
     if (typeof workspaceId !== "string" || typeof app !== "string" || typeof documentId !== "string") throw unreadable();
     const role = roleOf(person, workspaceId);

@@ -2743,6 +2743,8 @@ export function startServer(services: HostServices) {
             () => reply({ type: "app.file-opened", requestId: message.requestId, problem: null }),
             (error) => reply({ type: "app.file-opened", requestId: message.requestId, ...problemFieldsOf(error, messageOf(error)) }),
           );
+      case "app.select":
+        return apps.selectFromView(message.conversationId, message.app, message.documentId, message.selection);
       case "app.stop-task":
         try {
           return apps.stopTask(documentOfView(socket, message));

@@ -1,4 +1,5 @@
 import { fenced } from "./fenced.ts";
+import { quoted } from "./quoted.ts";
 
 /** An element of a canvas page, as the page describes it: where it sits and its HTML, cut short. */
 export interface MarkedElement {
@@ -55,8 +56,6 @@ const LABEL_CHARACTERS = 60;
 const CHANGE_REQUEST = "Show the page again with this changed, under the same title, and leave the rest of it as it is.";
 
 const clipped = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
-
-const quoted = (text: string) => text.split("\n").map((line) => `> ${line}`).join("\n");
 
 function elementFrom(value: unknown): MarkedElement | null {
   if (typeof value !== "object" || value === null) return null;

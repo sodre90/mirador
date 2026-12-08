@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  appSelectionFrom,
   type AppAuthor,
   type AppChange,
   type AppDocumentState,
@@ -16,6 +17,7 @@ import {
 import { type Conversation, type Workspace, workingCopyIdOf, worksForARoom } from "../../shared/model.ts";
 import type { PermissionPreset } from "../../shared/room-permissions.ts";
 import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
+import { quoted } from "../../shared/quoted.ts";
 import { isHeldConfigPath, workspaceSandbox } from "../../shared/sandbox.ts";
 import { PLUGIN_GUIDE_TOOL } from "../canvas/tool-names.ts";
 import { toPosix } from "../paths.ts";
@@ -116,6 +118,8 @@ interface OpenedIn {
   documentId: string;
   shownAt: number | null;
   openedInView: boolean;
+  /** What the conversation's user has selected in the app's view, as the view said it; null for nothing. */
+  selection: string | null;
 }
 
 /** The document a conversation took up from another conversation of its workspace, in words for its agent's tools to say. */
@@ -588,7 +592,17 @@ export class AppDocuments {
    */
   describe(conversationId: string, appName: string | undefined, { namesGuide = false }: { namesGuide?: boolean } = {}): string {
     const { opened, takenUp } = this.openFor(conversationId, appName);
-    return takenUpWords(takenUp) + this.described(opened, namesGuide);
+    const selection = this.openedIn.get(pointerKeyOf(conversationId, opened.plugin.manifest.name))?.selection ?? null;
+    return takenUpWords(takenUp) + this.described(opened, namesGuide, selection);
+  }
+
+  /**
+   * Keeps what a conversation's user has selected in its app's view, for app_state to tell its agent; nothing is sent to
+   * the agent. A view still showing a document the conversation has left says nothing of the one it holds now.
+   */
+  selectFromView(conversationId: string, appName: string, documentId: string, reported: unknown) {
+    const pointer = this.openedIn.get(pointerKeyOf(conversationId, appName));
+    if (pointer?.documentId === documentId) pointer.selection = appSelectionFrom(reported);
   }
 
   /**
@@ -1011,6 +1025,7 @@ export class AppDocuments {
       documentId: opened.id,
       shownAt: opening.kind === "opened" ? Date.now() : null,
       openedInView: opening.kind === "in-view",
+      selection: before?.documentId === opened.id ? before.selection : null,
     };
     if (!this.broughtAgentRoom(conversationId)) this.store.saveOpenApp(conversationId, opened.ownerId, opened.workspaceId, pointer.app, opened.file);
     this.openedIn.set(key, pointer);
@@ -1092,7 +1107,7 @@ export class AppDocuments {
     });
   }
 
-  private described(opened: AppDocument, namesGuide: boolean): string {
+  private described(opened: AppDocument, namesGuide: boolean, selection: string | null): string {
     const { name, title, guide } = opened.plugin.manifest;
     const guideLine = namesGuide && guide !== undefined ? `\n${title}'s guide says how to work in it and which operations it takes: read ${PLUGIN_GUIDE_TOOL}({ plugin: "${name}" }) once before you change the document.` : "";
     const heading = `${documentWords(opened)}${guideLine}`;
@@ -1102,6 +1117,7 @@ export class AppDocuments {
     return [
       heading,
       description,
+      ...(selection === null ? [] : [`The user has selected in the app:\n${quoted(selection)}`]),
       recent.length > 0 ? `Latest changes:\n${recent.join("\n")}` : "No changes yet since Mirador started.",
       ...this.tasksDescribed(opened),
     ].join("\n\n");

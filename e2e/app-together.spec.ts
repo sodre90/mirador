@@ -1,4 +1,4 @@
-import { cpSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
@@ -20,6 +20,13 @@ test.afterAll(async () => {
 
 const viewFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-frame.app iframe");
 const view = (page: Page) => viewFrame(page).contentFrame();
+
+/** Brings the app's tab forward where a page that has just loaded shows another. */
+async function showApp(page: Page) {
+  const appToggle = page.locator(".canvas-header:visible .app-toggle");
+  await expect(appToggle).toBeVisible({ timeout: 30_000 });
+  if ((await appToggle.getAttribute("aria-pressed")) !== "true") await appToggle.click();
+}
 
 let workspaceAdded = false;
 
@@ -78,4 +85,36 @@ test("the agent is pointed to an app's guide as it opens the app, and reads it w
   await expect(reply).toContainText("adds to the count");
 
   expect(await callCanvasTool(host, conversation, "plugin_guide", { plugin: "kanban" })).toBe("No plugin called kanban has a guide in this conversation; those that do: counter.");
+});
+
+test("the agent reads what the user has selected in the app from app_state, and a message from the app quotes it", async ({ page }) => {
+  const conversation = await startConversation(page);
+  const promptsSent = () => readFileSync(join(host.root, "prompts"), "utf8");
+  await callCanvasTool(host, conversation, "app_open", { app: "counter", file: "selected.json" });
+  await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 4 } });
+  await expect(view(page).locator("#count")).toHaveText("4");
+  expect(await callCanvasTool(host, conversation, "app_state", {})).not.toContain("The user has selected");
+  const promptsBefore = promptsSent();
+
+  await untilFramePainted(page, viewFrame(page));
+  await view(page).getByRole("button", { name: "Select the count" }).click();
+  await expect.poll(() => callCanvasTool(host, conversation, "app_state", {})).toContain("The user has selected in the app:\n> the count, which is 4");
+  expect(promptsSent(), "selecting sends the agent nothing").toBe(promptsBefore);
+
+  await view(page).getByRole("button", { name: "Ask about the count" }).click();
+  await expect(page.locator(".message.user").last()).toContainText("About this selection in selected.json, open in Counter");
+  await expect.poll(promptsSent).toContain("About this selection in selected.json, open in Counter (app_state reads it, apply changes it):\n\n> the count, which is 4\n\nIs 4 a good count?");
+  await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle", { timeout: 60_000 });
+
+  await view(page).getByRole("button", { name: "Select nothing" }).click();
+  await expect.poll(() => callCanvasTool(host, conversation, "app_state", {})).not.toContain("The user has selected");
+  await view(page).getByRole("button", { name: "Ask about the count" }).click();
+  await expect.poll(promptsSent).toContain("About selected.json, open in Counter (app_state reads it, apply changes it):\n\nIs 4 a good count?");
+
+  await view(page).getByRole("button", { name: "Select the count" }).click();
+  await expect.poll(() => callCanvasTool(host, conversation, "app_state", {})).toContain("> the count, which is 4");
+  await page.reload();
+  await showApp(page);
+  await expect(view(page).locator("#count")).toHaveText("4");
+  await expect.poll(() => callCanvasTool(host, conversation, "app_state", {}), { message: "a page loaded again has nothing selected" }).not.toContain("The user has selected");
 });

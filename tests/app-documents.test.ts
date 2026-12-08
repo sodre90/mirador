@@ -7,7 +7,7 @@ import { AppProblem, loadPlugins } from "../host/apps/plugins.ts";
 import { appFileResponse } from "../host/server.ts";
 import { Store } from "../host/store.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
-import { APP_MEDIA_PATH, APP_PLUGIN_API, APP_RECENT_FILES, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
+import { APP_MEDIA_PATH, APP_PLUGIN_API, APP_RECENT_FILES, MAX_APP_SELECTION, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
 
 setDefaultTimeout(30_000);
 
@@ -375,6 +375,35 @@ describe("AppDocuments", () => {
     expect(apps.describe("c1", undefined)).toBe(`Counter on counter.json\n\nThe count is 0.\n\nNo changes yet since Mirador started.\n\n${COUNTER_TASKS}`);
     await apps.apply("c1", undefined, { op: "add", by: 3 }, { kind: "agent", conversationId: "c1", turnSeq: null });
     expect(apps.describe("c1", "counter")).toBe(`Counter on counter.json\n\nThe count is 3.\n\nLatest changes:\n1. agent: Added 3; the count is 3.\n\n${COUNTER_TASKS}`);
+    apps.stop();
+  });
+
+  test("app_state says what the conversation's user has selected in the view, until they select nothing or the app moves to another file", async () => {
+    const { apps } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.open("c2", "counter", "counter.json");
+    const selected = "The user has selected in the app:\n> group living\n> shape s12";
+    expect(apps.describe("c1", undefined)).not.toContain("The user has selected");
+
+    apps.selectFromView("c1", "counter", documentOf(apps), "  group living\nshape s12 ");
+    expect(apps.describe("c1", undefined)).toBe(`Counter on counter.json\n\nThe count is 0.\n\n${selected}\n\nNo changes yet since Mirador started.\n\n${COUNTER_TASKS}`);
+    expect(apps.describe("c2", undefined), "another conversation's view has a selection of its own").not.toContain("The user has selected");
+    await apps.open("c1", "counter", "counter.json");
+    expect(apps.describe("c1", undefined), "kept when the agent opens the file already open").toContain(selected);
+
+    apps.selectFromView("c1", "counter", "another-document", "shape s13");
+    expect(apps.describe("c1", undefined), "a view of a document the conversation left changes nothing").toContain(selected);
+    apps.selectFromView("c1", "counter", documentOf(apps), "x".repeat(MAX_APP_SELECTION + 10));
+    expect(apps.describe("c1", undefined)).toContain(`> ${"x".repeat(MAX_APP_SELECTION - 1)}…\n`);
+    for (const nothing of [null, "  ", 7, { ids: ["s12"] }]) {
+      apps.selectFromView("c1", "counter", documentOf(apps), "shape s12");
+      apps.selectFromView("c1", "counter", documentOf(apps), nothing);
+      expect(apps.describe("c1", undefined)).not.toContain("The user has selected");
+    }
+
+    apps.selectFromView("c1", "counter", documentOf(apps), "shape s12");
+    await apps.open("c1", "counter", "other.json");
+    expect(apps.describe("c1", undefined)).not.toContain("The user has selected");
     apps.stop();
   });
 
@@ -1551,6 +1580,13 @@ describe("appPromptText", () => {
   test("names the app and its file before the user's words, so the agent knows what they are about", () => {
     const counter: OpenApp = { conversationId: "c1", documentId: "d1", workspaceId: "w1", app: "counter", title: "Counter", file: "notes/counter.json" };
     expect(appPromptText(counter, "  Make it 10\n")).toBe("About notes/counter.json, open in Counter (app_state reads it, apply changes it):\n\nMake it 10");
+  });
+
+  test("quotes what the user has selected in the app, as a mark on a canvas page is quoted", () => {
+    const counter: OpenApp = { conversationId: "c1", documentId: "d1", workspaceId: "w1", app: "counter", title: "Counter", file: "notes/counter.json" };
+    expect(appPromptText(counter, "Move it left", "group living\nshape s12")).toBe(
+      "About this selection in notes/counter.json, open in Counter (app_state reads it, apply changes it):\n\n> group living\n> shape s12\n\nMove it left",
+    );
   });
 });
 

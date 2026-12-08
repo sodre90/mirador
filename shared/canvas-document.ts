@@ -60,6 +60,8 @@ export type CanvasFrameMessage =
   /** One of the app's tasks the user runs from its view; its progress and end come in the app's state. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "app-run"; task: unknown }
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "app-stop-task" }
+  /** What the user has selected in an app's view, in the app's words for the agent, or null for nothing. */
+  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "app-select"; selection: unknown }
   /** An item the view set in its storage, for the host to keep in the workspace; a null value removes it. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "app-storage-set"; key: unknown; value: unknown }
   /** The page that draws a PDF is ready for its bytes, which the panel hands it with a "pdf-bytes" message. */
@@ -262,7 +264,9 @@ export const APP_ANSWER_MS = 30_000;
  * have changed: after a task ends, after an agent's turn, and after an open. `gitRefs` resolves with the workspace's HEAD
  * and tags, or null outside a repository; `readFileAt` with a file of the workspace, named from it, as it is at a ref, or
  * null when it isn't there; `changedSince` with the workspace's files that differ from a ref; and `onGitChange` calls its
- * listener when HEAD or the tags may have moved, once the view asked for the refs. `run` starts one of the app's tasks and `stopTask` stops it. `storage` is a Storage the host keeps for the app in the workspace,
+ * listener when HEAD or the tags may have moved, once the view asked for the refs. `select` says what the user has
+ * selected in the view, in words for the agent such as "group living and shape s12", or null for nothing: app_state tells
+ * the agent, a message sent with `prompt` quotes it, and selecting sends the agent nothing by itself. `run` starts one of the app's tasks and `stopTask` stops it. `storage` is a Storage the host keeps for the app in the workspace,
  * starting as it was when the page loaded; it is the view's localStorage too, in place of the page's own: a sandboxed
  * frame's throws, and a WebView's is the device's rather than the workspace's.
  */
@@ -394,6 +398,9 @@ function appBridge(frameId: string, storage: AppStorageItems) {
     },
     open(file) {
       return ask({ kind: "app-open", file }, "the request to open " + file).then(() => undefined);
+    },
+    select(selection) {
+      parent.postMessage({ source, itemId, kind: "app-select", selection }, "*");
     },
     run(task) {
       parent.postMessage({ source, itemId, kind: "app-run", task }, "*");

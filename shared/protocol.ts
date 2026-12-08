@@ -419,6 +419,11 @@ export type ClientMessage =
   | { type: "app.run"; workspaceId: string; app: string; documentId?: string; task: string }
   /** The user opens an app on a file of the conversation's workspace, shown in that conversation, with /<app>:open; answered with "app.file-opened". */
   | { type: "app.open-file"; requestId: string; conversationId: string; app: string; file: string }
+  /**
+   * What the user has selected in the app's view of a conversation, in the app's words, or null for nothing: the
+   * conversation's agent reads it in app_state, and hears of it no other way.
+   */
+  | { type: "app.select"; conversationId: string; app: string; documentId: string; selection: string | null }
   /** The user stops the task an open document has under way. */
   | { type: "app.stop-task"; workspaceId: string; app: string; documentId?: string }
   /** What the user did in a plugin item's view, for the plugin's host code; answered with "canvas.item-acted". */

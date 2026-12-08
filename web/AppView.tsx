@@ -9,6 +9,7 @@ import {
   appMediaGrantUrl,
   appOpenUrl,
   appPromptText,
+  appSelectionFrom,
   MAX_APP_PROMPT_IMAGES,
   type AppDocumentState,
   type AppGitRefs,
@@ -86,7 +87,7 @@ function picturesFrom(images: unknown): Blob[] {
 }
 
 /** Sends what the user wrote in the view, with its pictures, to the conversation's agent (or the room when `onPrompt` is given), and says for a while that it went. */
-function useAppPrompt(openApp: OpenApp, conversationId: string, onPrompt?: (text: string, images: unknown) => void) {
+function useAppPrompt(openApp: OpenApp, conversationId: string, selected: () => string | null, onPrompt?: (text: string, images: unknown) => void) {
   const enterWhileBusy = useEnterWhileBusy();
   const [sentAt, setSentAt] = useState<number | null>(null);
   useEffect(() => {
@@ -102,7 +103,7 @@ function useAppPrompt(openApp: OpenApp, conversationId: string, onPrompt?: (text
       return;
     }
     const imageIds = await Promise.all(picturesFrom(images).map((picture) => uploadImage(conversationId, picture)));
-    const message = { type: "conversation.prompt", conversationId, text: appPromptText(openApp, text), imageIds, afterTurn: enterWhileBusy === "after-turn" } as const;
+    const message = { type: "conversation.prompt", conversationId, text: appPromptText(openApp, text, selected()), imageIds, afterTurn: enterWhileBusy === "after-turn" } as const;
     if (!connection.send(message)) throw new Error("Mirador is not connected.");
     setSentAt(Date.now());
   };
@@ -174,7 +175,8 @@ export function AppView({
 }) {
   const storageAtLoad = useStorageAtLoad(openApp);
   useAppSubscribed(openApp);
-  const { prompt, sent } = useAppPrompt(openApp, conversationId, onPrompt);
+  const selection = useRef<string | null>(null);
+  const { prompt, sent } = useAppPrompt(openApp, conversationId, () => selection.current, onPrompt);
   const fullscreen = usePaneFullscreen("canvas");
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(documentState);
@@ -217,8 +219,19 @@ export function AppView({
   };
 
   const { workspaceId, app, documentId } = openApp;
+  const tellsAgentTheSelection = canAct && !onPrompt;
+  const select = (reported: unknown) => {
+    selection.current = appSelectionFrom(reported);
+    if (tellsAgentTheSelection) connection.send({ type: "app.select", conversationId: openApp.conversationId, app, documentId, selection: selection.current });
+  };
+  useEffect(() => () => select(null), [openApp.conversationId, app, documentId]);
   const received = (message: CanvasFrameMessage) => {
-    if (message.kind === "app-ready") postState();
+    if (message.kind === "app-ready") {
+      // A page that has just loaded has nothing selected until it says so.
+      select(null);
+      postState();
+    }
+    if (message.kind === "app-select") select(message.selection);
     if (message.kind === "app-apply" && canAct) connection.send({ type: "app.apply", workspaceId, app, documentId, op: message.op });
     if (message.kind === "app-prompt" && typeof message.requestId === "string") {
       void answer(message.requestId, async () => {

@@ -450,6 +450,7 @@ interface FrameWindow {
     onGitChange(listener: () => void): () => void;
     open(file: string): Promise<void>;
     prompt(text: string, options?: { images?: Blob[] }): Promise<void>;
+    select(selection: string | null): void;
     run(task: string): void;
     stopTask(): void;
     storage: Storage;
@@ -732,6 +733,18 @@ describe("an app view's window.mirador.run and stopTask", () => {
     expect(posted.filter(({ kind }) => kind === "app-run" || kind === "app-stop-task")).toEqual([
       { source: CANVAS_MESSAGE_SOURCE, itemId: "app:w1/counter", kind: "app-run", task: "render" },
       { source: CANVAS_MESSAGE_SOURCE, itemId: "app:w1/counter", kind: "app-stop-task" },
+    ]);
+  });
+});
+
+describe("an app view's window.mirador.select", () => {
+  test("posts what the user has selected, and nothing selected, for the panel to keep for the agent", () => {
+    const { mirador, posted } = runAppBridge();
+    mirador.select("group living and shape s12");
+    mirador.select(null);
+    expect(posted.filter(({ kind }) => kind === "app-select")).toEqual([
+      { source: CANVAS_MESSAGE_SOURCE, itemId: "app:w1/counter", kind: "app-select", selection: "group living and shape s12" },
+      { source: CANVAS_MESSAGE_SOURCE, itemId: "app:w1/counter", kind: "app-select", selection: null },
     ]);
   });
 });
