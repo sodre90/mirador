@@ -90,8 +90,8 @@ test("grouped profile settings support all-profiles, effort choices, progressive
   const rolesRow = await openPluginRow(main, "Roles");
 
   await test.step("unconfigured groups show only Profile until a profile is chosen, and all-profiles includes this profile", async () => {
-    const scoutGroup = rolesRow.locator('fieldset.plugin-setting-group[data-group="scout"]');
-    const advisorGroup = rolesRow.locator('fieldset.plugin-setting-group[data-group="advisor"]');
+    const scoutGroup = rolesRow.locator('.plugin-setting-group[data-group="scout"]');
+    const advisorGroup = rolesRow.locator('.plugin-setting-group[data-group="advisor"]');
     await expect(scoutGroup.getByLabel("Profile Scout · Profile")).toBeVisible();
     await expect(scoutGroup.getByLabel("Profile Scout · Model")).toHaveCount(0);
     await expect(scoutGroup.getByLabel("Profile Scout · Effort")).toHaveCount(0);

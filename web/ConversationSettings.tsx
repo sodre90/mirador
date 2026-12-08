@@ -1,5 +1,5 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { staysOnItsAgent } from "../shared/agent-moves.ts";
 import {
   conversationSettingValue,
@@ -333,6 +333,25 @@ function PluginSettingMenu({
   );
 }
 
+function ConversationPluginGroup({
+  group,
+  children,
+}: {
+  group: PluginProfileSettingGroup;
+  children: ReactNode;
+}) {
+  const headId = useId();
+  return (
+    <section className="conversation-plugin-group" role="group" aria-labelledby={headId} data-group={group.id}>
+      <div className="conversation-plugin-group-head" id={headId}>
+        {group.label}
+      </div>
+      {group.hint && <p className="conversation-plugin-group-hint">{group.hint}</p>}
+      <div className="controls">{children}</div>
+    </section>
+  );
+}
+
 function ConversationPluginPanel({
   conversation,
   profiles,
@@ -392,11 +411,9 @@ function ConversationPluginPanel({
           if (block.kind !== "group") return null;
           const visible = visibleGroupSettings(block.settings, entry.allSettings, convValueOf);
           return (
-            <fieldset key={block.group.id} className="conversation-plugin-group" data-group={block.group.id}>
-              <legend>{block.group.label}</legend>
-              {block.group.hint && <p className="conversation-plugin-group-hint">{block.group.hint}</p>}
-              <div className="controls">{visible.map(renderMenu)}</div>
-            </fieldset>
+            <ConversationPluginGroup key={block.group.id} group={block.group}>
+              {visible.map(renderMenu)}
+            </ConversationPluginGroup>
           );
         })}
         {ungrouped.length > 0 && <div className="controls">{ungrouped.map(renderMenu)}</div>}

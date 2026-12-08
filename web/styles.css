@@ -2413,7 +2413,6 @@ label.plugin-switch:has(input:disabled),
 }
 
 .plugin-setting-group-head {
-  padding: 0 2px;
   font-size: calc(12.5px * var(--font-scale));
   font-weight: 600;
   color: var(--text);
@@ -2955,7 +2954,7 @@ button.icon.header-icon svg {
 }
 
 .conversation-settings.has-open-plugin {
-  width: min(740px, calc(100vw - 24px));
+  width: min(780px, calc(100vw - 24px));
 }
 
 .conversation-settings.side-left {
@@ -3091,8 +3090,8 @@ button.icon.header-icon svg {
 }
 
 .conversation-settings-plugin-panel {
-  flex: 1 1 320px;
-  min-width: 260px;
+  flex: 1 1 360px;
+  min-width: 280px;
   overflow-y: auto;
   padding: 12px;
   border-left: 1px solid var(--border);
@@ -3159,7 +3158,7 @@ button.icon.header-icon svg {
 
 .conversation-plugin-group {
   margin: 0;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--panel-2);
@@ -3169,9 +3168,8 @@ button.icon.header-icon svg {
   min-width: 0;
 }
 
-.conversation-plugin-group legend {
-  padding: 0 2px;
-  font-size: calc(12px * var(--font-scale));
+.conversation-plugin-group-head {
+  font-size: calc(12.5px * var(--font-scale));
   font-weight: 600;
   color: var(--text);
 }
@@ -3180,6 +3178,16 @@ button.icon.header-icon svg {
   margin: 0;
   color: var(--muted);
   font-size: calc(11.5px * var(--font-scale));
+}
+
+.conversation-settings-plugin-panel .config {
+  max-width: 100%;
+}
+
+.conversation-settings-plugin-panel .config select {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .config.overridden {

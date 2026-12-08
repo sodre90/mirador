@@ -324,11 +324,9 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
                 if (block.kind === "group") {
                   const visible = visibleGroupSettings(block.settings, row.settings, valueOf);
                   return (
-                    <fieldset key={block.group.id} className={`plugin-setting-group${block.group.layout === "inline" ? " inline" : ""}`} data-group={block.group.id}>
-                      <legend className="plugin-setting-group-head">{block.group.label}</legend>
-                      {block.group.hint && <p className="plugin-hint">{block.group.hint}</p>}
-                      <div className="plugin-setting-group-fields">{visible.map(fieldOf)}</div>
-                    </fieldset>
+                    <ProfileSettingGroup key={block.group.id} group={block.group}>
+                      {visible.map(fieldOf)}
+                    </ProfileSettingGroup>
                   );
                 }
                 if (block.kind === "toggles") {
@@ -353,6 +351,19 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+function ProfileSettingGroup({ group, children }: { group: PluginProfileSettingGroup; children: ReactNode }) {
+  const headId = useId();
+  return (
+    <section className={`plugin-setting-group${group.layout === "inline" ? " inline" : ""}`} role="group" aria-labelledby={headId} data-group={group.id}>
+      <div className="plugin-setting-group-head" id={headId}>
+        {group.label}
+      </div>
+      {group.hint && <p className="plugin-hint">{group.hint}</p>}
+      <div className="plugin-setting-group-fields">{children}</div>
     </section>
   );
 }
