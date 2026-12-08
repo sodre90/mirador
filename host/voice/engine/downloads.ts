@@ -42,6 +42,12 @@ const expectedChecksum = (checksum: Checksum) => ("sha256" in checksum ? checksu
 /** A server's failure worth asking again: it may answer the next time. */
 class Transient extends HostProblemError {}
 
+export const isWorthAskingAgain = (error: unknown) => error instanceof Transient;
+
+/** Why a download stopped part way: a full disk stays full however often the file is asked for, while a connection that broke off may hold the next time. */
+export const downloadStopped = (error: unknown, url: string) =>
+  (error as NodeJS.ErrnoException).code === "ENOSPC" ? new HostProblemError({ code: "engine-disk-full" }) : new Transient({ code: "engine-download-broke-off", url });
+
 async function fetchRest(download: Download, from: number, signal: AbortSignal) {
   let response: Response;
   try {
@@ -72,7 +78,7 @@ async function downloadOnce(download: Download, signal: AbortSignal, onProgress:
       }
     } catch (error) {
       if (signal.aborted) throw error;
-      throw new Transient({ code: "engine-download-broke-off", url: download.url });
+      throw downloadStopped(error, download.url);
     } finally {
       await file.close();
     }
@@ -96,7 +102,7 @@ export async function downloadFile(download: Download, signal: AbortSignal, onPr
   try {
     await downloadOnce(download, signal, onProgress);
   } catch (error) {
-    if (!(error instanceof Transient) || attempt === ATTEMPTS) throw error;
+    if (!isWorthAskingAgain(error) || attempt === ATTEMPTS) throw error;
     await Bun.sleep(RETRY_DELAYS_MS[attempt - 1]!);
     await downloadFile(download, signal, onProgress, attempt + 1);
   }

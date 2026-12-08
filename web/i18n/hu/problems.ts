@@ -162,6 +162,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "A hang még nincs beállítva ezen a Macen. A Beállítások → Hang részben állíthatod be.",
     "voice-being-removed": "A hang eltávolítása folyamatban van erről a Macről.",
     "voice-engine-model-changed": "A Mac modellje betöltés közben megváltozott. Próbáld újra.",
+    "engine-disk-full": "Megtelt a Mac lemeze, ezért a letöltés leállt. Szabadíts fel helyet, és próbáld újra.",
     "voice-off": "A hang ki van kapcsolva. A Beállítások → Hang részben kapcsolhatod be.",
     "settings-file-not-json": "A beállításfájl nem JSON.",
     "settings-file-not-settings": "Ez nem Mirador-beállításfájl: nincs benne schemaVersion.",

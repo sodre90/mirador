@@ -162,6 +162,7 @@ export const problems = {
     "voice-not-set-up-here": "Voice isn't set up on this Mac yet. Settings → Voice can set it up.",
     "voice-being-removed": "Voice is being removed from this Mac.",
     "voice-engine-model-changed": "This Mac's model changed while it was loading. Try again.",
+    "engine-disk-full": "This Mac's disk is full, so the download stopped. Free up space and try again.",
     "voice-off": "Voice is off. Settings → Voice can turn it on.",
     "settings-file-not-json": "The settings file is not JSON.",
     "settings-file-not-settings": "That is not a Mirador settings file: it has no schemaVersion.",

@@ -161,6 +161,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "这台 Mac 上还没有设置语音。可以在设置 → 语音中设置。",
     "voice-being-removed": "正在从这台 Mac 上移除语音。",
     "voice-engine-model-changed": "这台 Mac 上的模型在加载时更换了。请重试。",
+    "engine-disk-full": "这台 Mac 的磁盘已满，下载已停止。请腾出空间后重试。",
     "voice-off": "语音已关闭。可以在设置 → 语音中打开。",
     "settings-file-not-json": "设置文件不是 JSON。",
     "settings-file-not-settings": "这不是 Mirador 的设置文件：其中没有 schemaVersion。",

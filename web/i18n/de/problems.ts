@@ -162,6 +162,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "Die Sprachfunktionen sind auf diesem Mac noch nicht eingerichtet. Unter Einstellungen → Stimme lassen sie sich einrichten.",
     "voice-being-removed": "Die Sprachfunktionen werden gerade von diesem Mac entfernt.",
     "voice-engine-model-changed": "Das Modell auf diesem Mac wurde gewechselt, während es geladen wurde. Versuch es noch einmal.",
+    "engine-disk-full": "Die Festplatte dieses Macs ist voll, deshalb wurde der Download angehalten. Schaff Platz und versuch es noch einmal.",
     "voice-off": "Die Sprachfunktionen sind aus. Unter Einstellungen → Stimme lassen sie sich einschalten.",
     "settings-file-not-json": "Die Einstellungsdatei ist kein JSON.",
     "settings-file-not-settings": "Das ist keine Einstellungsdatei von Mirador: Ihr fehlt die schemaVersion.",

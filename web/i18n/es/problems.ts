@@ -162,6 +162,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "La voz aún no está configurada en este Mac. Puedes configurarla en Configuración → Voz.",
     "voice-being-removed": "Se está quitando la voz de este Mac.",
     "voice-engine-model-changed": "El modelo de este Mac cambió mientras se cargaba. Inténtalo de nuevo.",
+    "engine-disk-full": "El disco de este Mac está lleno, así que la descarga se detuvo. Libera espacio e inténtalo de nuevo.",
     "voice-off": "La voz está desactivada. Puedes activarla en Configuración → Voz.",
     "settings-file-not-json": "El archivo de configuración no es JSON.",
     "settings-file-not-settings": "Eso no es un archivo de configuración de Mirador: no tiene schemaVersion.",
