@@ -13,7 +13,7 @@ import { NO_SHELL_IN_SANDBOX_NOTE, RESTARTED_NOTE, STARTING_SANDBOX_NOTE, Termin
 import { removeOnceFree } from "./remove-once-free.ts";
 
 const onWindows = process.platform === "win32";
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 const originalShell = process.env.SHELL;
 const originalHome = process.env.HOME;
 

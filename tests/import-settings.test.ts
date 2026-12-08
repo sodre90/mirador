@@ -38,7 +38,7 @@ describe("importing settings", () => {
     from.setWorktreeSettings(grouped.id, "worktree", "bun install");
     from.setWorkspaceColor(grouped.id, "teal");
     from.setWorkspaceSideChatAccess(grouped.id, "can-change-files");
-    from.setWorkspaceSandbox(grouped.id, { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} });
+    from.setWorkspaceSandbox(grouped.id, { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true });
     from.setSidebarOrder([group.id, grouped.id, apart.id]);
     from.setOlderAfter("1-week");
     from.setConversationsShown("12");
@@ -285,7 +285,7 @@ describe("importing settings", () => {
 
     await bringInAll(importInto(store), text);
 
-    expect(store.listWorkspaces()[0]!.sandbox).toEqual({ on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} });
+    expect(store.listWorkspaces()[0]!.sandbox).toEqual({ on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true });
     expect((await importInto(store).plan(text)).items.map(({ state }) => state)).toEqual(["same"]);
   });
 

@@ -12,7 +12,7 @@ import { BASE_RECIPE, baseImageOf, BaseNotPulled, buildOutputLine, buildProgress
 import { GUARD_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { ownBaseIn as podmansOwnBaseIn, PODMAN_READS } from "../host/sandbox/podman.ts";
 import { guardPlanOf, sandboxRefusalOf, type MiradorPlaces, type ProtectedParts } from "../host/sandbox/guarded-workspace.ts";
-import { fullImageName, imageSandboxRunsOn, isImageName, keepingNetworkOf, modelKeyVariableOf, narrowsSandbox, NO_REACH, NO_SANDBOX, reachesMoreThan, reachWhileOn, SANDBOX_NETWORKS, sandboxSettingIn, sameSandbox, sharesKernel, signInElsewhere, type SandboxNetwork, type SandboxSetting } from "../shared/sandbox.ts";
+import { fullImageName, imageSandboxRunsOn, isImageName, keepingSetByItselfOf, modelKeyVariableOf, narrowsSandbox, NO_REACH, NO_SANDBOX, reachesMoreThan, reachWhileOn, SANDBOX_NETWORKS, sandboxSettingIn, sameSandbox, sharesKernel, signInElsewhere, type SandboxNetwork, type SandboxSetting } from "../shared/sandbox.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-parts-")));
@@ -196,9 +196,12 @@ test("what a sandbox reaches is a network it knows, else closed, and the places 
   ["", "all", "Internet", "constructor", 1, null, undefined, ["internet"], { internet: true }].forEach((network) => expect(sandboxSettingIn({ on: true, network }).network).toBe("closed"));
   expect(sandboxSettingIn({ on: false, network: "everything", alsoReaches: ["GitHub.com", "nope nope"] })).toMatchObject({ network: "everything", alsoReaches: ["github.com"] });
   expect(sandboxSettingIn({ on: true }).alsoReaches).toEqual([]);
-  expect(keepingNetworkOf(on("internet", ["a.test"]), { ...on("everything"), workFreely: false })).toEqual({ ...on("internet", ["a.test"]), workFreely: false });
-  expect(keepingNetworkOf(on("everything", ["a.test"]), NO_SANDBOX)).toMatchObject({ on: false, network: "everything", alsoReaches: ["a.test"] });
-  expect(keepingNetworkOf({ ...NO_SANDBOX, network: "everything", alsoReaches: ["a.test"] }, on("closed"))).toEqual(on("everything", ["a.test"]));
+  expect([{}, { keepsCaches: true }, { keepsCaches: "no" }, { keepsCaches: false }].map((stored) => sandboxSettingIn({ on: true, ...stored }).keepsCaches)).toEqual([true, true, true, false]);
+  expect(keepingSetByItselfOf({ ...on("closed"), keepsCaches: false }, { ...on("closed"), workFreely: false })).toEqual({ ...on("closed"), workFreely: false, keepsCaches: false });
+  expect(sameSandbox(on("closed"), { ...on("closed"), keepsCaches: false })).toBe(false);
+  expect(keepingSetByItselfOf(on("internet", ["a.test"]), { ...on("everything"), workFreely: false })).toEqual({ ...on("internet", ["a.test"]), workFreely: false });
+  expect(keepingSetByItselfOf(on("everything", ["a.test"]), NO_SANDBOX)).toMatchObject({ on: false, network: "everything", alsoReaches: ["a.test"] });
+  expect(keepingSetByItselfOf({ ...NO_SANDBOX, network: "everything", alsoReaches: ["a.test"] }, on("closed"))).toEqual(on("everything", ["a.test"]));
   expect([reachWhileOn(on("internet", ["a.test"])), reachWhileOn({ ...on("internet", ["a.test"]), on: false }), reachWhileOn(undefined)]).toEqual([
     { network: "internet", alsoReaches: ["a.test"] },
     NO_REACH,

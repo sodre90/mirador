@@ -367,6 +367,39 @@ test("what the sandbox reaches is the owner's choice, places they list among it,
   });
 });
 
+test("a room's sandbox keeps its download caches as a workspace's does: its VM mounts their folder, and its settings show the room they take, clear them, and turn them off", async ({ page }) => {
+  test.skip(!sandboxesRunHere, "Sandboxes run on macOS 26 on Apple silicon only.");
+  await signIn(page, host);
+  await roomCard(page, "Sandboxed").click();
+  const lastVmStart = containerCalls().findLast(([command, ...rest]) => command === "run" && rest.includes("--detach"))!;
+  const keptFolder = mountsOfRun(lastVmStart).find(({ source }) => source.endsWith("/caches"))!.source;
+  expect(keptFolder).toContain(join(host.dataDir, "sandbox"));
+  const download = () => writeFileSync(join(keptFolder, "maven-repository", "junit.jar"), Buffer.alloc(5_000_000, 1));
+  download();
+
+  const dialog = await openRoomSettings(page, "Sandboxed", "Sandbox");
+  await sandboxSubTab(dialog, "Folders").click();
+  const caches = dialog.getByRole("region", { name: "Download caches" });
+  const keep = caches.getByRole("switch", { name: "Keep download caches" });
+  const size = caches.locator(".sandbox-caches-size");
+  await expect(keep).toBeChecked();
+  await expect(size).toHaveText("5 MB kept");
+  await keepScreenshot(dialog, "download-caches");
+  await caches.getByRole("button", { name: "Clear" }).click();
+  await expect(size).toHaveText("0 MB kept");
+  expect(existsSync(join(keptFolder, "maven-repository", "junit.jar"))).toBe(false);
+
+  download();
+  await keep.uncheck();
+  await expect(keep).not.toBeChecked();
+  await expect(size).toHaveCount(0);
+  await expect.poll(() => existsSync(join(keptFolder, "maven-repository", "junit.jar"))).toBe(false);
+  await expect(dialog.getByRole("button", { name: "Change" })).toHaveCount(0);
+  await keep.check();
+  await expect(size).toHaveText("0 MB kept");
+  await dialog.getByRole("button", { name: "Close" }).click();
+});
+
 /** The conversation the room's agent works in now, as the room's agent there names itself in its proxy address. */
 const roomAgentConversation = (room: string) =>
   execFileSync(

@@ -50,6 +50,7 @@ function hostFor(workspaces: { current: string }) {
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => folders,
     reachOf: () => ({ network: reached.now, alsoReaches: [] }),
+    keepsCachesOf: () => false,
     networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},

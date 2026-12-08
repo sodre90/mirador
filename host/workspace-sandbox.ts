@@ -3,7 +3,7 @@ import { worksForARoom, type Conversation, type Profile } from "../shared/model.
 import { NO_ENVIRONMENT_CHOICES } from "../shared/room-agent-setup.ts";
 import {
   isHeldChangeAnswer,
-  keepingNetworkOf,
+  keepingSetByItselfOf,
   narrowsSandbox,
   sameSandbox,
   sandboxPluginsIn,
@@ -11,7 +11,7 @@ import {
   workspaceSandbox,
   type HeldChangeAnswer,
   type SandboxNetwork,
-  type SandboxReach,
+  type SetByItself,
   type SandboxSetting,
   type WorkspaceSandboxCheck,
 } from "../shared/sandbox.ts";
@@ -108,7 +108,7 @@ export class WorkspaceSandboxes {
   private async saveSandbox(workspaceId: string, given: unknown, bringConversationsIn: boolean, takeConversationsOut: boolean) {
     const workspace = this.existingWorkspace(workspaceId);
     const beforeInSandbox = this.conversationsInSandboxOf(workspaceId);
-    const raw = keepingNetworkOf(workspace.sandbox, sandboxSettingIn(given, { keepsSharedKernelWhenOff: true }));
+    const raw = keepingSetByItselfOf(workspace.sandbox, sandboxSettingIn(given, { keepsSharedKernelWhenOff: true }));
     const turnsOn = raw.on && !workspace.sandbox.on;
     const turnsOff = workspace.sandbox.on && !raw.on;
     const takingOut = !raw.on && takeConversationsOut && beforeInSandbox.length > 0;
@@ -218,12 +218,12 @@ export class WorkspaceSandboxes {
 
   /** What the workspace's sandbox reaches besides the model and Mirador, while it is active: from now on, in sessions under way too. */
   setNetwork(workspaceId: string, network: SandboxNetwork) {
-    return this.afterSaved(workspaceId, () => this.changeReach(workspaceId, { network }));
+    return this.afterSaved(workspaceId, () => this.changeSetByItself(workspaceId, { network }));
   }
 
   /** The places the workspace's sandbox also reaches, while it is active: from now on, in sessions under way too. */
   setAlsoReaches(workspaceId: string, given: string[]) {
-    return this.afterSaved(workspaceId, () => this.changeReach(workspaceId, { alsoReaches: alsoReachesIn(given) }));
+    return this.afterSaved(workspaceId, () => this.changeSetByItself(workspaceId, { alsoReaches: alsoReachesIn(given) }));
   }
 
   /**
@@ -248,7 +248,12 @@ export class WorkspaceSandboxes {
     }
   }
 
-  private changeReach(workspaceId: string, change: Partial<SandboxReach>) {
+  /** Whether what the package managers download in the workspace's sandbox is kept, from its VM's next start on; what was kept goes once it no longer is. */
+  setKeepsCaches(workspaceId: string, keepsCaches: boolean) {
+    return this.afterSaved(workspaceId, () => this.changeSetByItself(workspaceId, { keepsCaches }));
+  }
+
+  private changeSetByItself(workspaceId: string, change: Partial<SetByItself>) {
     const { sandbox } = this.existingWorkspace(workspaceId);
     const changed = { ...sandbox, ...change };
     if (this.isActive(workspaceId) && !sameSandbox(changed, sandbox)) this.storeSandbox(workspaceId, changed);

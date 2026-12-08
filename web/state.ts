@@ -1112,6 +1112,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "workspace.sandbox-checked":
     case "sandbox.held-change-text":
     case "sandbox.kept":
+    case "sandbox.caches":
     case "sandbox.network-listed":
     case "sandbox.turn-network":
     case "sandbox.network-written":

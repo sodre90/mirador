@@ -34,7 +34,7 @@ const kindOf = (harness: HarnessId): RoomAgentKind => ({ harness, keyValues: [] 
 
 const BOARD_FIXTURES = join(import.meta.dir, "fixtures", "canvas-plugins");
 const APP_FIXTURES = join(import.meta.dir, "fixtures", "apps");
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 
 const profile: Profile = {
   id: "p1",

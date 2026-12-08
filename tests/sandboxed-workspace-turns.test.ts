@@ -38,7 +38,7 @@ afterAll(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 const BUILDER = { harness: "claude" as const, profileId: "builder" };
 
 /** Claude Code as this computer runs it. */
@@ -99,6 +99,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
     heldChanged: () => {},
     foldersOf: () => [],
     reachOf: () => NO_REACH,
+    keepsCachesOf: () => false,
     networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
@@ -462,6 +463,26 @@ test("what a workspace's sandbox reaches changes by itself, its conversations go
   await workspaceSandboxes.setSandbox("w1", { ...SANDBOX_ON, network: "everything" }, true);
   expect(store.findWorkspace("w1")!.sandbox).toEqual({ ...SANDBOX_ON, network: "internet", alsoReaches: ["github.com"] });
   expect(networkTold).toEqual(["workspace:w1 internet", "workspace:w1 internet", "workspace:w1 internet", "workspace:w1 internet", "workspace:w1 internet"]);
+  await conversations.shutdown();
+});
+
+test("whether a workspace's sandbox keeps its download caches changes by itself, its conversations going on in their sessions, and stays as it is however else the sandbox is set", async () => {
+  const { store, conversations, workspaceSandboxes } = sandboxedWorkspace();
+  const shared = fakeAgent();
+  const conversation = conversations.create("w1", BUILDER);
+  const processKey = agentProcessKey(store.findProfile("builder")!, conversation, true);
+  inside(conversations).agentProcesses.set(processKey, shared.agent);
+  inside(conversations).sandboxStarts.set(shared.agent, {});
+  await conversations.send(conversation.id, "go");
+
+  workspaceSandboxes.setKeepsCaches("w1", false);
+  expect(store.findWorkspace("w1")!.sandbox).toEqual({ ...SANDBOX_ON, keepsCaches: false });
+  await conversations.send(conversation.id, "go on");
+  expect(store.listEventsOfTypes(conversation.id, ["context-cleared"])).toEqual([]);
+  expect(shared.prompts()).toBe(2);
+
+  await workspaceSandboxes.setSandbox("w1", { ...SANDBOX_ON, workFreely: false }, true);
+  expect(store.findWorkspace("w1")!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false, keepsCaches: false });
   await conversations.shutdown();
 });
 

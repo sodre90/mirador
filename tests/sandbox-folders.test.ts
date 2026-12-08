@@ -247,6 +247,7 @@ describe("the sandbox's VM", () => {
       heldChanged: (_, changes) => void held.push(changes),
       foldersOf: () => folders,
       reachOf: () => NO_REACH,
+      keepsCachesOf: () => false,
       networkWatchOf: () => UNWATCHED,
       otherSandboxes: () => others,
       agentsVmChanged: (owner) => void started.push(owner),
@@ -439,7 +440,7 @@ describe("the sandbox's VM", () => {
   });
 });
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 const BUILDER = { harness: "claude" as const, profileId: "builder" };
 
 const builder: Profile = {

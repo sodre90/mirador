@@ -508,6 +508,15 @@ export const rooms: Messages["rooms"] = {
       foldersIssue: (count) => (count === 1 ? "1 Ordner fehlt oder wurde ausgelassen." : `${count} Ordner fehlen oder wurden ausgelassen.`),
       openPage: (page) => `${page} öffnen`,
     },
+    caches: {
+      legend: "Download-Caches",
+      lead: "Was Gradle, Maven, npm, Bun und pip in der Sandbox herunterladen, bleibt auf diesem Rechner, damit sie es nicht bei jedem Start der Sandbox erneut herunterladen müssen. Sonst wird nichts aus dem Home-Ordner der Agenten dort aufbewahrt. Eine Änderung gilt ab dem nächsten Start der Sandbox, und das Ausschalten löscht, was aufbewahrt wurde.",
+      keep: "Download-Caches aufbewahren",
+      measuring: "Wird gemessen…",
+      size: (size: string) => `${size} aufbewahrt`,
+      clear: "Leeren",
+      clearing: "Wird geleert…",
+    },
     folders: {
       legend: "Ordner von diesem Rechner",
       lead: "Die Agenten sehen jeden unter demselben Pfad, schreibgeschützt oder les- und schreibbar, wie du wählst. Nach dem Hinzufügen, Ändern oder Entfernen eines Ordners startet die Sandbox neu, sobald die Agenten ihre Runden beendet haben, und sie behalten ihren Kontext.",

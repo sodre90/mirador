@@ -509,6 +509,15 @@ export const rooms: Messages["rooms"] = {
       foldersIssue: (count) => (count === 1 ? "1 carpeta falta o quedó fuera." : `${count} carpetas faltan o quedaron fuera.`),
       openPage: (page) => `Abrir: ${page}`,
     },
+    caches: {
+      legend: "Cachés de descargas",
+      lead: "Lo que Gradle, Maven, npm, Bun y pip descargan en el sandbox se queda en este equipo, así no tienen que descargarlo de nuevo cada vez que el sandbox se inicia. No se guarda nada más de la carpeta personal de los agentes allí. El cambio se aplica la próxima vez que se inicie el sandbox, y al desactivarlo se borra lo guardado.",
+      keep: "Guardar las cachés de descargas",
+      measuring: "Midiendo…",
+      size: (size: string) => `${size} guardados`,
+      clear: "Vaciar",
+      clearing: "Vaciando…",
+    },
     folders: {
       legend: "Carpetas de este equipo",
       lead: "Los agentes ven cada una en la misma ruta, en solo lectura o en lectura y escritura, como elijas. Añadir, cambiar o quitar una reinicia el sandbox cuando terminan sus turnos, y conservan su contexto.",

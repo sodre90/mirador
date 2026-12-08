@@ -60,6 +60,7 @@ function computer({ planLookedAtMs = 60_000 } = {}) {
     heldChanged: (owner, changes, full) => void told.set(ownerKey(owner), { changes, full }),
     foldersOf: (owner) => of(folders, owner, []),
     reachOf: () => NO_REACH,
+    keepsCachesOf: () => false,
     networkWatchOf: () => UNWATCHED,
     otherSandboxes: (owner) => of(others, owner, NO_OTHERS),
     agentsVmChanged: () => {},

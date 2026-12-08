@@ -196,6 +196,12 @@ export type ClientMessage =
   | { type: "sandbox.apply-folders-now"; owner: SandboxOwner }
   /** What the sandbox reaches besides the model and Mirador, at once: nothing starts afresh, and what it may reach no longer is cut off. */
   | { type: "sandbox.set-network"; owner: SandboxOwner; network: SandboxNetwork }
+  /** Whether what the package managers download in a room's or a workspace's sandbox is kept between its VM's starts; what was kept is deleted once it no longer is. */
+  | { type: "sandbox.set-keeps-caches"; owner: SandboxOwner; keepsCaches: boolean }
+  /** Asks the room a sandbox's kept download caches take; answered with `sandbox.caches`. */
+  | { type: "sandbox.measure-caches"; requestId: string; owner: SandboxOwner }
+  /** Deletes a sandbox's kept download caches; answered with `sandbox.caches`. */
+  | { type: "sandbox.clear-caches"; requestId: string; owner: SandboxOwner }
   /** The places the sandbox also reaches, as the owner wrote them, at once: nothing starts afresh, and what it may reach no longer is cut off. */
   | { type: "sandbox.set-also-reaches"; owner: SandboxOwner; alsoReaches: string[] }
   | { type: "sandbox.list-network"; requestId: string; owner: SandboxOwner; conversationId: string | null }
@@ -950,6 +956,8 @@ export type ServerMessage =
   | { type: "sandbox.held-change-text"; requestId: string; text: HeldChangeText | null }
   /** What Mirador keeps for sandboxes, to the page that asked: null where sandboxes don't run here; what went wrong where what it asked removed didn't go, or nothing could be listed. */
   | { type: "sandbox.kept"; requestId: string; disk: SandboxDisk | null; problem: string | null }
+  /** The room a sandbox's kept download caches take on the host's computer, in bytes. */
+  | { type: "sandbox.caches"; requestId: string; bytes: number }
   | { type: "sandbox.network-listed"; requestId: string; connections: SandboxConnection[] }
   | { type: "sandbox.turn-network"; requestId: string; turns: TurnNetwork[] }
   /** To the owner's pages, once connections a sandbox's proxy told of are written: whose sandbox, and which of its conversations they were of. */

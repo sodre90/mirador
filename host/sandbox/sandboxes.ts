@@ -42,13 +42,14 @@ import type { BusyWith, Conversation } from "../../shared/model.ts";
 import type { AgentLaunch } from "../acp/harness.ts";
 import type { Store } from "../store.ts";
 import { addedFolderRefusal, foldersMounted, repositoryRefusal, type FolderSurroundings, type FoldersMounted, type LeftOutFolder, type MountedFolder, type OtherSandboxes } from "./added-folders.ts";
-import { AGENT_USER, environmentInVm, NETWORK_RELAY_PORT, SCRIPTS_IN_VM, sessionProxyEnvironment, SHELL_IN_VM, vmEnvironment, withAnyFolderSafe, type SandboxedKind } from "./agent-environment.ts";
+import { AGENT_USER, environmentInVm, HOME_IN_VM, NETWORK_RELAY_PORT, SCRIPTS_IN_VM, sessionProxyEnvironment, SHELL_IN_VM, vmEnvironment, withAnyFolderSafe, type SandboxedKind } from "./agent-environment.ts";
 import { startCanvasSocket, type SandboxCanvas } from "./canvas-socket.ts";
 import { guardMounts, MANIFEST_FOLDER_IN_VM, RAW_FOLDERS_IN_VM, SOCKETS_IN_VM, unprotected, type GuardedFolder } from "./guard.ts";
 import { guardPlanOf, partsNamedFrom, sandboxRefusalOf, withMoreParts, type GuardPlan, type MiradorPlaces, type NamedByGit } from "./guarded-workspace.ts";
 import { HeldFiles, HeldFilesRefused, type HeldSandbox } from "./held-files.ts";
 import { AGENT_RUN_VARIABLE } from "./in-vm/end-run.ts";
 import type { PlacesPutBack, PlacesRequest } from "./in-vm/held-places.ts";
+import { emptyKeptCaches, keptCachesSize, madeKeptCaches, removeKeptCaches } from "./kept-caches.ts";
 import { agentCheck, agentVerdictIn, baseCheck, CHECK_TIMEOUT_MS, verdictIn } from "./base-check.ts";
 import { lastLineOf } from "./container-cli.ts";
 import { BaseNotPulled, defaultBaseTag, isMiradorsBase, SetupBuildFailed, SetupFailed } from "./image.ts";
@@ -78,6 +79,9 @@ const ON_A_TERMINAL = { TERM: "xterm-256color", COLORTERM: "truecolor" } as cons
 /** How long ending an agent's run in its VM may take: what the harness waits for it, at most, before it kills the agent's process regardless. */
 const END_RUN_WITHIN_MS = 5_000;
 
+/** How long linking the kept download caches into a VM's home may take. */
+const LINK_CACHES_WITHIN_MS = 10_000;
+
 /** Claude Code took about 600 MiB after a short turn; two agents at once fit in this. */
 const VM_MEMORY = "3G";
 
@@ -94,6 +98,9 @@ export const sandboxConfigFolder = (dataDir: string, owner: SandboxOwner, harnes
 const manifestFolder = (dataDir: string, { owner, name }: Pick<SandboxVm, "owner" | "name">) => join(sandboxFolder(dataDir, owner), "guard", name);
 
 const sandboxConfigFolders = (dataDir: string, owner: SandboxOwner) => SANDBOXED_HARNESSES.map((harness) => sandboxConfigFolder(dataDir, owner, harness));
+
+/** Where what a sandbox's package managers downloaded is kept between its VM's starts: in Mirador's data, and at the same path in the VM. */
+export const keptCachesFolder = (dataDir: string, owner: SandboxOwner) => join(sandboxFolder(dataDir, owner), "caches");
 
 /** The canvas of a conversation, as its agent reaches it in its sandbox's VM. */
 export const sandboxCanvasAddress = (conversationId: string) => `http://127.0.0.1:${CANVAS_RELAY_PORT}/mcp/${conversationId}`;
@@ -165,6 +172,8 @@ export interface SandboxHost {
   foldersOf(owner: SandboxOwner): SandboxFolder[];
   /** What the sandbox reaches now besides the model and Mirador; nothing while it is off or gone. */
   reachOf(owner: SandboxOwner): SandboxReach;
+  /** Whether what the sandbox's package managers download is kept between its VM's starts. */
+  keepsCachesOf(owner: SandboxOwner): boolean;
   /** What is told of each connection the web proxy of a VM of the sandbox refuses or lets through: one for its own agents, or for an agent brought into its room. */
   networkWatchOf(owner: SandboxOwner, broughtAgent: string | null): NetworkWatch;
   /** What the other rooms' and workspaces' sandboxes work in. */
@@ -246,6 +255,8 @@ interface SandboxVm {
   helds: HeldFiles[];
   /** The folders the owner had added as the VM started. */
   folders: SandboxFolder[];
+  /** Whether the VM started with the sandbox's kept download caches. */
+  keepsCaches: boolean;
   started: Promise<void>;
   /** Over once its start is, however that came out. */
   startOver: Promise<unknown>;
@@ -563,7 +574,7 @@ export class Sandboxes {
     return {
       places: this.host.places,
       workspace: workspace && (await realpath(workspace).catch(() => null)),
-      sandboxOwn: [...sandboxConfigFolders(this.host.dataDir, owner), agentPackages(), IN_VM_SCRIPTS, SCRIPTS_IN_VM, SOCKETS_IN_VM, RAW_FOLDERS_IN_VM, MANIFEST_FOLDER_IN_VM],
+      sandboxOwn: [...sandboxConfigFolders(this.host.dataDir, owner), keptCachesFolder(this.host.dataDir, owner), agentPackages(), IN_VM_SCRIPTS, SCRIPTS_IN_VM, SOCKETS_IN_VM, RAW_FOLDERS_IN_VM, MANIFEST_FOLDER_IN_VM],
       socketsParent: this.socketsParent,
       otherSandboxes: { workspaces: await real(workspaces), writableFolders: await real(writableFolders), writableFoldersOn: await real(writableFoldersOn), foldersLeft: await real(foldersLeft) },
     };
@@ -943,8 +954,20 @@ export class Sandboxes {
     this.folderStarts.delete(ownerKey(owner));
     this.setups.delete(ownerKey(owner));
     this.setupImageKept.delete(ownerKey(owner));
+    await removeKeptCaches(keptCachesFolder(this.host.dataDir, owner));
     this.launcher.removeSetupImages(owner, null).catch(() => {});
     this.host.heldChanged(owner, [], false);
+  }
+
+  /** The room the sandbox's kept download caches take on this computer, in bytes. */
+  keptCachesSize(owner: SandboxOwner) {
+    return keptCachesSize(keptCachesFolder(this.host.dataDir, owner));
+  }
+
+  /** Deletes the sandbox's kept download caches, and tells the room they take after: a VM that runs goes on with them empty. */
+  async clearKeptCaches(owner: SandboxOwner) {
+    await emptyKeptCaches(keptCachesFolder(this.host.dataDir, owner));
+    return this.keptCachesSize(owner);
   }
 
   async stopAll() {
@@ -1129,14 +1152,15 @@ export class Sandboxes {
 
   /**
    * The VM of the sandbox's own agents, running, whatever kinds of agent are at work in it: the one there is, or a new
-   * one where there is none, where the workspace it works in changed, or where it runs on another base image or started
-   * with other added folders and no agent of it is at work.
+   * one where there is none, where the workspace it works in changed, or where it runs on another base image, started
+   * with other added folders, or with or without its kept download caches otherwise than chosen now, and no agent of it is at work.
    */
   private async startedAgentsVm(owner: SandboxOwner, agent: AgentTools | null, told: (step: SandboxStartStep) => void): Promise<SandboxVm> {
     const base = await this.preparedFor(owner, agent);
     const folders = this.host.foldersOf(owner);
+    const keepsCaches = this.host.keepsCachesOf(owner);
     const existing = this.agentsVm(owner);
-    const outdatedWhileIdle = (vm: SandboxVm) => vm.agents === 0 && (vm.base.image !== base.image || !sameFolders(vm.folders, folders));
+    const outdatedWhileIdle = (vm: SandboxVm) => vm.agents === 0 && (vm.base.image !== base.image || !sameFolders(vm.folders, folders) || vm.keepsCaches !== keepsCaches);
     const outdated = existing && !existing.stopping && (existing.workspace !== this.host.workspaceOf(owner) || outdatedWhileIdle(existing));
     const reused = existing && !existing.stopping && !outdated;
     if (!reused || !existing.running) told("starting-sandbox");
@@ -1145,7 +1169,7 @@ export class Sandboxes {
       await existing.started;
       return existing;
     }
-    return this.startedNew({ key: agentsVmKey(owner), owner, broughtAgent: null, base, folders });
+    return this.startedNew({ key: agentsVmKey(owner), owner, broughtAgent: null, base, folders, keepsCaches });
   }
 
   /** The VM of an agent someone brought, running: the one there is, where it works in the workspace as it now is, or a new one. */
@@ -1157,10 +1181,10 @@ export class Sandboxes {
       return existing;
     }
     if (existing) await this.stopVm(existing);
-    return this.startedNew({ key, owner, broughtAgent: agentId, base: await this.preparedFor(owner, null), folders: [] });
+    return this.startedNew({ key, owner, broughtAgent: agentId, base: await this.preparedFor(owner, null), folders: [], keepsCaches: false });
   }
 
-  private async startedNew(given: Pick<SandboxVm, "key" | "owner" | "broughtAgent" | "base" | "folders">): Promise<SandboxVm> {
+  private async startedNew(given: Pick<SandboxVm, "key" | "owner" | "broughtAgent" | "base" | "folders" | "keepsCaches">): Promise<SandboxVm> {
     await this.untilNoneStops(given.owner);
     await this.removedLeftovers();
     const vm: SandboxVm = {
@@ -1231,6 +1255,7 @@ export class Sandboxes {
     });
     await vm.launching;
     this.assertNotStopped(vm);
+    if (vm.keepsCaches) await this.linkKeptCachesIn(vm);
     vm.running = true;
     if (!folders) return;
     this.folderStarts.set(ownerKey(vm.owner), { ...folders.started, startedWith: vm.folders.map(({ path, writable }) => ({ path, writable })) });
@@ -1254,20 +1279,40 @@ export class Sandboxes {
     return [...mounted.map(({ folder, named }) => ({ folder, named })), ...planned.flat()];
   }
 
+  /** The agent user's home in the VM keeps its package managers' downloads in the folder kept for them, from before any agent runs. */
+  private async linkKeptCachesIn(vm: SandboxVm) {
+    const link = [BUN_IN_VM, `${SCRIPTS_IN_VM}/link-kept-caches.ts`, HOME_IN_VM, keptCachesFolder(this.host.dataDir, vm.owner)];
+    const linked = await this.launcher.runAsAgent(vm.name, AGENT_USER, link, "", LINK_CACHES_WITHIN_MS);
+    if (linked.exitCode !== 0) throw new Error("its kept download caches could not be linked into it");
+  }
+
+  /** The folder of the sandbox's kept download caches, where the VM starts with them; one that starts without leaves none behind. */
+  private async keptCachesOf(vm: SandboxVm): Promise<string[]> {
+    const folder = keptCachesFolder(this.host.dataDir, vm.owner);
+    if (!vm.keepsCaches) {
+      await removeKeptCaches(folder);
+      return [];
+    }
+    await madeKeptCaches(folder);
+    return [folder];
+  }
+
   /**
-   * What the sandbox's own agents have in their VM: their kinds' folders, which they write, through the guard where the
-   * runtime shows this computer's files as another's than theirs; the packages they run; and the canvas and model sockets.
+   * What the sandbox's own agents have in their VM: their kinds' folders and their kept download caches, which they
+   * write, through the guard where the runtime shows this computer's files as another's than theirs; the packages they
+   * run; and the canvas and model sockets.
    */
   private async agentsOwn(vm: SandboxVm, socketsFolder: string): Promise<SeenInVm> {
     const configFolders = sandboxConfigFolders(this.host.dataDir, vm.owner);
     await Promise.all(configFolders.map((folder) => mkdir(folder, { recursive: true, mode: 0o700 })));
+    const written = [...configFolders, ...(await this.keptCachesOf(vm))];
     const [canvas, model] = [join(socketsFolder, "canvas.sock"), join(socketsFolder, "model.sock")];
     vm.sockets.push(await startCanvasSocket(canvas, CANVAS_RELAY_PORT, this.host.canvasOf(vm.owner)));
     vm.sockets.push(await startModelProxy(model, MODEL_RELAY_PORT, (routeKey) => routeByKey(vm.routes, routeKey), () => this.host.reachOf(vm.owner).network));
     const writtenThroughGuard = this.launcher.filesOwner !== AGENT_USER;
     return {
-      mounts: [...(writtenThroughGuard ? [] : configFolders.map((folder) => atItsOwnPath(folder, false))), atItsOwnPath(agentPackages(), true)],
-      guarded: writtenThroughGuard ? configFolders.map(unprotected) : [],
+      mounts: [...(writtenThroughGuard ? [] : written.map((folder) => atItsOwnPath(folder, false))), atItsOwnPath(agentPackages(), true)],
+      guarded: writtenThroughGuard ? written.map(unprotected) : [],
       relays: [
         { port: CANVAS_RELAY_PORT, socket: canvas },
         { port: MODEL_RELAY_PORT, socket: model },

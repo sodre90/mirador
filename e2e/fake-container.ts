@@ -37,6 +37,8 @@ const DOWNLOAD_BYTES = 50_000_000;
 const HELD_PLACES_IN_VM = "/mirador/sandbox/held-places.ts";
 const HELD_PLACES_HERE = join(import.meta.dirname, "../host/sandbox/in-vm/held-places.ts");
 const FOREGROUND_COMMAND_IN_VM = "/mirador/sandbox/foreground-command.ts";
+/** Links a VM's home to its kept download caches, which this computer's own /tmp is not for: the call is noted, and nothing linked. */
+const LINK_KEPT_CACHES_IN_VM = "/mirador/sandbox/link-kept-caches.ts";
 const RUN_MARK = "MIRADOR_AGENT_RUN";
 const shellPidFile = (mark: string) => join(stateFolder, `shell-${mark}.pid`);
 
@@ -180,6 +182,7 @@ async function exec() {
   }
   const command = args.slice(index + 1);
   if (command.includes(FOREGROUND_COMMAND_IN_VM)) return sayForegroundCommand(command.at(-1)!);
+  if (command.includes(LINK_KEPT_CACHES_IN_VM)) return;
   const program = command.includes(HELD_PLACES_IN_VM) ? HELD_PLACES_HERE : AGENT;
   const inVm = onTerminal ? command.slice(command.indexOf("--") + 1) : [process.execPath, program];
   const ran = Bun.spawn(inVm, { cwd: folder, env: environment, stdio: ["inherit", "inherit", "inherit"] });

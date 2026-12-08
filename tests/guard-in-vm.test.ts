@@ -6,7 +6,7 @@ import { isSandboxKind, NO_REACH, roomSandbox, type SandboxFolder } from "../sha
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { linuxEnginesHere } from "../host/sandbox/engines.ts";
-import { Sandboxes, type SandboxHost } from "../host/sandbox/sandboxes.ts";
+import { keptCachesFolder, Sandboxes, type SandboxHost } from "../host/sandbox/sandboxes.ts";
 import { agentProgramsInVm, GUARD_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { UNWATCHED } from "./unwatched-network.ts";
 
@@ -79,6 +79,7 @@ function sandboxHere() {
     heldChanged: () => {},
     foldersOf: () => folders,
     reachOf: () => NO_REACH,
+    keepsCachesOf: () => true,
     networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
@@ -111,6 +112,7 @@ function sandboxHere() {
     at: (inWorkspace: string) => join(workspace, inWorkspace),
     aside: join(scratch, "aside"),
     toldGuards: join(host.dataDir, "sandbox", "room-1", "guard"),
+    keptCaches: keptCachesFolder(host.dataDir, roomSandbox("room-1")),
     launch,
     shell: () => sandboxes.shell({ owner: roomSandbox("room-1"), allowsSharedKernel: true, conversationId: "conversation-1", workingDirectory: workspace }),
     asAgent,
@@ -285,6 +287,16 @@ describe.skipIf(!optedIn)("a sandbox's guard, in a real VM", () => {
     [stopped, other].forEach(({ launched }) => launched.gone!());
   });
 
+  test("keeps what a package manager downloads into the agent user's home in the sandbox's folder on this computer, and nothing else of that home", async () => {
+    const downloaded = await sandbox.asAgent(["bash", "-c", "echo left-pad > ~/.npm/left-pad.tgz && mkdir -p ~/.gradle/init.d ~/.m2/repository/junit && echo planted > ~/.gradle/init.d/planted.gradle && echo jar > ~/.m2/repository/junit/junit.jar && readlink ~/.cache && stat -c %a ~"]);
+
+    expect(downloaded).toMatchObject({ exitCode: 0, stdout: `${join(sandbox.keptCaches, "cache")}\n700\n` });
+    expect(readFileSync(join(sandbox.keptCaches, "npm", "left-pad.tgz"), "utf8")).toBe("left-pad\n");
+    expect(readFileSync(join(sandbox.keptCaches, "maven-repository", "junit", "junit.jar"), "utf8")).toBe("jar\n");
+    expect(readdirSync(sandbox.keptCaches).sort()).toEqual(["bun-install-cache", "cache", "gradle-caches", "gradle-wrapper-dists", "maven-repository", "npm"]);
+    expect(readdirSync(join(sandbox.keptCaches, "gradle-caches"))).toEqual([]);
+  }, 60_000);
+
   test("runs a shell someone types in on a terminal of the VM, as the agent user in the workspace, sized as its terminal here is, says what runs in its foreground, and ends it there", async () => {
     const shell = await sandbox.shell();
     const decoder = new TextDecoder();
@@ -295,15 +307,21 @@ describe.skipIf(!optedIn)("a sandbox's guard, in a real VM", () => {
       return read();
     };
     const typing = (line: string) => carried.terminal!.write(`${line}\r`);
+    /** What the terminal printed once the line typed says this, typed again meanwhile: the terminal's size reaches the VM a moment after it has it. */
+    const printedOnceSaid = async (line: string, said: string) => {
+      for (const giveUpAt = Date.now() + 4 * SHOWN_WITHIN_MS; Date.now() < giveUpAt && !printed.includes(said); ) {
+        typing(line);
+        for (const typeAgainAt = Date.now() + 3_000; Date.now() < typeAgainAt && !printed.includes(said); ) await Bun.sleep(100);
+      }
+      return printed;
+    };
 
-    typing("echo at-$((6*7))-$(id -u)-$PWD-$(stty size | tr ' ' x)-$HOME");
     const saidWhere = `at-42-1000-${sandbox.workspace}-30x100-/tmp/mirador-home`;
-    expect(await within(() => printed, (text) => text.includes(saidWhere))).toContain(saidWhere);
+    expect(await printedOnceSaid("echo at-$((6*7))-$(id -u)-$PWD-$(stty size | tr ' ' x)-$HOME", saidWhere)).toContain(saidWhere);
     expect(await shell.foregroundCommand()).toBeNull();
 
     carried.terminal!.resize(120, 40);
-    typing("echo now-$(stty size | tr ' ' x)");
-    expect(await within(() => printed, (text) => text.includes("now-40x120"))).toContain("now-40x120");
+    expect(await printedOnceSaid("echo now-$(stty size | tr ' ' x)", "now-40x120")).toContain("now-40x120");
 
     typing("sleep 4103");
     expect(await within(() => shell.foregroundCommand(), (command) => command !== null)).toBe("sleep");

@@ -31,7 +31,8 @@ export const reachesMoreThan = (network: SandboxNetwork, other: SandboxNetwork) 
 /**
  * Whether a room's or a workspace's agents run in a sandbox of their own rather than on this computer, whether they work
  * there without asking or under the room's permission preset, or their profile's permission mode, still, what it
- * reaches, the places it also reaches, and the image its VM runs on. Where this computer's sandbox shares its kernel, the owner allowed that for the
+ * reaches, the places it also reaches, the image its VM runs on, and whether what its package managers download is
+ * kept between its VM's starts. Where this computer's sandbox shares its kernel, the owner allowed that for the
  * room or workspace: it is never chosen for them.
  */
 export interface SandboxSetting {
@@ -47,9 +48,11 @@ export interface SandboxSetting {
   setup: string[];
   /** What the image made by the setup sets for every command in the VM, as the owner gave it. */
   env: Record<string, string>;
+  /** Whether what Gradle, Maven, npm, Bun and pip download in it stays on this computer between its VM's starts. */
+  keepsCaches: boolean;
 }
 
-export const NO_SANDBOX: SandboxSetting = { on: false, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+export const NO_SANDBOX: SandboxSetting = { on: false, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 
 /** Cleans a workspace sandbox's list of opted-in plugin names: distinct, non-empty, sorted. */
 export const sandboxPluginsIn = (value: unknown): string[] =>
@@ -72,6 +75,7 @@ export function sandboxSettingIn(value: unknown, { keepsSharedKernelWhenOff = fa
     baseImage: isImageName(named.baseImage) ? named.baseImage : null,
     setup: setupIn(named.setup),
     env: envIn(named.env),
+    keepsCaches: named.keepsCaches !== false,
   };
 }
 
@@ -223,11 +227,19 @@ export function fullImageName(name: string) {
 /** The image a sandbox's VM runs on, as the owner named it: its own, else the one Settings give every sandbox without one; null for Mirador's base. */
 export const imageSandboxRunsOn = (image: Pick<SandboxSetting, "baseImage"> | undefined, settingsDefault: string | null) => image?.baseImage ?? settingsDefault;
 
-/** The sandbox as it is to be, what it reaches left as it is: that is set by itself, as a change of it starts nothing afresh. */
-export const keepingNetworkOf = (before: SandboxSetting, after: SandboxSetting): SandboxSetting => ({ ...after, network: before.network, alsoReaches: before.alsoReaches });
+/** What of a sandbox is set by itself, as a change of it starts nothing afresh: what it reaches, and whether its download caches are kept. */
+export type SetByItself = Pick<SandboxSetting, "network" | "alsoReaches" | "keepsCaches">;
+
+/** The sandbox as it is to be, what is set by itself left as it is. */
+export const keepingSetByItselfOf = (before: SandboxSetting, after: SandboxSetting): SandboxSetting => ({
+  ...after,
+  network: before.network,
+  alsoReaches: before.alsoReaches,
+  keepsCaches: before.keepsCaches,
+});
 
 export const sameSandbox = (a: SandboxSetting, b: SandboxSetting) =>
-  a.on === b.on && a.workFreely === b.workFreely && a.allowsSharedKernel === b.allowsSharedKernel && a.network === b.network && a.alsoReaches.join("\n") === b.alsoReaches.join("\n") && a.baseImage === b.baseImage && sameImageSetup(a, b);
+  a.on === b.on && a.workFreely === b.workFreely && a.allowsSharedKernel === b.allowsSharedKernel && a.network === b.network && a.alsoReaches.join("\n") === b.alsoReaches.join("\n") && a.baseImage === b.baseImage && sameImageSetup(a, b) && a.keepsCaches === b.keepsCaches;
 
 /** Turning the sandbox on, "work freely" off in it, or a shared kernel no longer allowed leaves an agent with less: its turn under way stops at once. */
 export const narrowsSandbox = (before: SandboxSetting, after: SandboxSetting) =>

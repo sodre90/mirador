@@ -15306,6 +15306,17 @@ select.sandbox-folder-access:focus-visible {
   align-self: flex-start;
 }
 
+.sandbox-caches-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.sandbox-caches-size {
+  margin-left: auto;
+}
+
 .sandbox-folder-add-row {
   display: flex;
   gap: 6px;

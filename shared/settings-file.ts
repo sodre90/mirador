@@ -59,10 +59,10 @@ export interface FileWorkspace {
 }
 
 /**
- * Without whether it may share the computer's kernel and what it reaches, which are the owner's to allow on each computer;
- * its setup and variables only where its image has a setup.
+ * Without whether it may share the computer's kernel, what it reaches and whether its download caches are kept, which
+ * are the owner's to choose on each computer; its setup and variables only where its image has a setup.
  */
-export type FileSandbox = Omit<SandboxSetting, "allowsSharedKernel" | "network" | "alsoReaches" | "setup" | "env"> & Partial<Pick<SandboxSetting, "setup" | "env">>;
+export type FileSandbox = Omit<SandboxSetting, "allowsSharedKernel" | "network" | "alsoReaches" | "setup" | "env" | "keepsCaches"> & Partial<Pick<SandboxSetting, "setup" | "env">>;
 
 export interface FileWorkspaceGroup {
   group: string;

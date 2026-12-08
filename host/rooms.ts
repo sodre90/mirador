@@ -110,7 +110,7 @@ import {
   type RoomWorkspaceDecision,
 } from "../shared/rooms.ts";
 import {
-  keepingNetworkOf,
+  keepingSetByItselfOf,
   narrowsSandbox,
   NO_SANDBOX,
   roomSandbox,
@@ -121,7 +121,7 @@ import {
   type SandboxBlocker,
   type SandboxCheck,
   type SandboxNetwork,
-  type SandboxReach,
+  type SetByItself,
   type SandboxSetting,
 } from "../shared/sandbox.ts";
 import { alsoReachesIn } from "../shared/sandbox-places.ts";
@@ -847,7 +847,7 @@ export class RoomService implements RoomRules, TurnListener {
    */
   async setSandbox(roomId: string, given: SandboxSetting) {
     const room = this.existingRoom(roomId);
-    const sandbox = keepingNetworkOf(room.sandbox, sandboxSettingIn(given));
+    const sandbox = keepingSetByItselfOf(room.sandbox, sandboxSettingIn(given));
     if (sameSandbox(sandbox, room.sandbox)) return;
     if (sandbox.on && !room.sandbox.on) assertSandboxCanRun(await this.sandboxCheck(roomId), sandbox);
     const now = this.existingRoom(roomId);
@@ -875,15 +875,20 @@ export class RoomService implements RoomRules, TurnListener {
 
   /** What the room's sandbox reaches besides the model and Mirador, while it is on: from now on, in sessions under way too. */
   setSandboxNetwork(roomId: string, network: SandboxNetwork) {
-    this.changeSandboxReach(roomId, { network });
+    this.changeSandboxSetByItself(roomId, { network });
   }
 
   /** The places the room's sandbox also reaches, while it is on: from now on, in sessions under way too. */
   setSandboxAlsoReaches(roomId: string, given: string[]) {
-    this.changeSandboxReach(roomId, { alsoReaches: alsoReachesIn(given) });
+    this.changeSandboxSetByItself(roomId, { alsoReaches: alsoReachesIn(given) });
   }
 
-  private changeSandboxReach(roomId: string, change: Partial<SandboxReach>) {
+  /** Whether what the package managers download in the room's sandbox is kept, from its VM's next start on. */
+  setSandboxKeepsCaches(roomId: string, keepsCaches: boolean) {
+    this.changeSandboxSetByItself(roomId, { keepsCaches });
+  }
+
+  private changeSandboxSetByItself(roomId: string, change: Partial<SetByItself>) {
     const room = this.existingRoom(roomId);
     const sandbox = { ...room.sandbox, ...change };
     if (!room.sandbox.on || sameSandbox(sandbox, room.sandbox)) return;

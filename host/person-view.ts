@@ -810,6 +810,7 @@ export function personView(
     "sandbox.held-changes": HIDDEN,
     "sandbox.held-change-text": HIDDEN,
     "sandbox.kept": HIDDEN,
+    "sandbox.caches": HIDDEN,
     "sandbox.network-listed": HIDDEN,
     "sandbox.turn-network": HIDDEN,
     "sandbox.network-written": HIDDEN,

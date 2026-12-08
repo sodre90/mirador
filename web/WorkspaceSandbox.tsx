@@ -17,6 +17,7 @@ import { conversationPlugins, looksOfPlugins } from "./plugin-settings.ts";
 import { sandboxBlockerText } from "./problem-text.ts";
 import { RoomSection, WhatItMeans } from "./RoomSection.tsx";
 import { HeldChangeCard, NetworkChoice, SandboxImageField, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
+import { KeptCachesField } from "./SandboxCaches.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
 import { SandboxSignInPanel } from "./SandboxSignInPanel.tsx";
 import { sandboxPageBadges, sandboxPendingBanners } from "./sandbox-badges.ts";
@@ -364,7 +365,12 @@ export function WorkspaceSandboxDialog({
         confirmation={pendingOrigin === "image" ? warning : null}
       />
     )),
-    folders: () => <SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />,
+    folders: () => (
+      <>
+        <SandboxFolderList folders={sandboxFolders} homeDir={homeDir} />
+        <KeptCachesField owner={workspaceSandbox(workspace.id)} setting={workspace.sandbox} active={sandboxActive} />
+      </>
+    ),
     plugins: () => (
       <WorkspaceSandboxPlugins
         shown={pluginsControl.shown}

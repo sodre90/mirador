@@ -13,7 +13,7 @@ import { NO_SANDBOX, ownerKey, roomSandbox, SANDBOX_FILE, sandboxFileText, works
 import { SANDBOX_FILE_MOST, type SandboxImage } from "../shared/sandbox-file.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
-const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 const jdk: SandboxImage = { baseImage: null, setup: ["apt-get install -y openjdk-17-jdk"], env: { JAVA_HOME: "/usr/lib/jvm/java-17" } };
 const gradle: SandboxImage = { baseImage: "eclipse-temurin:17", setup: ["apt-get install -y gradle"], env: {} };
 const OWN: SandboxImage = { baseImage: null, setup: [], env: {} };

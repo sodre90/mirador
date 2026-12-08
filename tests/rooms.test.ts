@@ -2458,7 +2458,7 @@ describe("what a room's agents are given of the owner's setup", () => {
 });
 
 describe("what a room's sandbox reaches", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
   const networkOf = (store: Store, roomId: string) => store.findRoom(roomId)!.sandbox.network;
 
   test("changes by itself, with nothing started afresh, and is told once stored", async () => {
@@ -2479,6 +2479,24 @@ describe("what a room's sandbox reaches", () => {
     expect(store.findRoom(room.id)!.sandbox).toEqual({ ...SANDBOX_ON, network: "everything" });
     expect(received.flatMap((message) => (message.type === "room.upserted" ? [message.room.sandbox.network] : []))).toEqual(["internet", "everything"]);
     expect(startedAfresh).toEqual([]);
+  });
+
+  test("whether it keeps its download caches changes by itself too, with nothing started afresh, and stays as it is however else the sandbox is set", async () => {
+    const { store, rooms, room, startedAfresh, received } = machineWithRooms();
+    store.setRoomSandbox(room.id, SANDBOX_ON);
+    rooms.keepsSandboxesWith({ ...NO_SANDBOX_CONTROL, availability: () => ({ available: true, kind: "apple-container" }) });
+    received.splice(0);
+
+    rooms.setSandboxKeepsCaches(room.id, false);
+    rooms.setSandboxKeepsCaches(room.id, false);
+
+    expect(store.findRoom(room.id)!.sandbox).toEqual({ ...SANDBOX_ON, keepsCaches: false });
+    expect(received.flatMap((message) => (message.type === "room.upserted" ? [message.room.sandbox.keepsCaches] : []))).toEqual([false]);
+    expect(startedAfresh).toEqual([]);
+    await rooms.setSandbox(room.id, { ...SANDBOX_ON, workFreely: false });
+    expect(store.findRoom(room.id)!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false, keepsCaches: false });
+    rooms.setSandboxKeepsCaches(room.id, true);
+    expect(store.findRoom(room.id)!.sandbox).toEqual({ ...SANDBOX_ON, workFreely: false });
   });
 
   test("stays as it is however else the sandbox is set, turned off and on again too, and is changed only while it is on", async () => {
@@ -2521,7 +2539,7 @@ describe("what a room's sandbox reaches", () => {
 });
 
 describe("the image a room's sandbox runs on", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 
   test("changed, starts the room's agents afresh without stopping their turns and prepares its sandbox, where the sandbox is on", () => {
     const { store, rooms, room, ownerId, startedAfresh } = machineWithRooms();
@@ -2540,7 +2558,7 @@ describe("the image a room's sandbox runs on", () => {
 });
 
 describe("a room's sandbox setup", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 
   test("is kept with the sandbox, and changed, starts its agents at work afresh without stopping their turns, and prepares its sandbox again", async () => {
     const { store, rooms, room, ownerId, startedAfresh } = machineWithRooms();
@@ -2561,7 +2579,7 @@ describe("a room's sandbox setup", () => {
 });
 
 describe("a room's sandbox leaving its workspace", () => {
-  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+  const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 
   test("turned off, or gone with its room, it leaves the repositories' hooks off in the workspace's folder and its folders read and write for 7 days", async () => {
     const { store, rooms, room } = machineWithRooms();

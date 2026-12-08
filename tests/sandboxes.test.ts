@@ -10,7 +10,7 @@ import { BASE_IMAGE_NAME, BASE_RECIPE, defaultBaseTag } from "../host/sandbox/im
 import { BUN_IN_VM, GUARD_IN_VM, NODE_FOLDER_IN_VM, toolsFolderOf } from "../host/sandbox/tools-folder.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
-import { Sandboxes, type AgentInSandbox, type SandboxHost } from "../host/sandbox/sandboxes.ts";
+import { keptCachesFolder, Sandboxes, type AgentInSandbox, type SandboxHost } from "../host/sandbox/sandboxes.ts";
 import { agentCheckFinding, checkFinding, FakeContainerCli, imageOfRun, isAgentCheck, isBaseCheck } from "./fake-container-cli.ts";
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
@@ -58,6 +58,7 @@ function hostFor(workspace: string, baseImageOf: (owner: SandboxOwner) => string
     heldChanged: (_, changes) => held.push(changes),
     foldersOf: () => [],
     reachOf: () => ({ network, alsoReaches: [] }),
+    keepsCachesOf: () => false,
     networkWatchOf: () => UNWATCHED,
     otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
     agentsVmChanged: () => {},
@@ -1010,6 +1011,94 @@ describe("a sandbox with a setup", () => {
     await sandboxes.ownerGone(ROOM);
 
     expect(launcher.setupImagesRemoved).toEqual([{ owner: ROOM, kept: null }]);
+  });
+});
+
+describe("a sandbox's download caches", () => {
+  const keptFor = (host: SandboxHost) => keptCachesFolder(host.dataDir, ROOM);
+  const linkOf = (host: SandboxHost) => [BUN_IN_VM, "/mirador/sandbox/link-kept-caches.ts", "/tmp/mirador-home", keptFor(host)];
+  const mountedBy = (launcher: FakeVmLauncher, start: number) => launcher.started[start]!.mounts.map(({ source }) => source);
+
+  function keeping(keepsNow: { caches: boolean }) {
+    const workspace = repository();
+    const { host } = hostFor(workspace);
+    host.keepsCachesOf = () => keepsNow.caches;
+    const launcher = new FakeVmLauncher();
+    return { workspace, host, launcher, sandboxes: new Sandboxes(launcher, host, 60_000) };
+  }
+
+  test("are kept in a folder of its own, which its VM mounts and its agents' home links to before any agent runs, and measured and cleared there", async () => {
+    const { workspace, host, launcher, sandboxes } = keeping({ caches: true });
+
+    const agent = await sandboxes.launch(agentIn(workspace));
+
+    expect(launcher.started[0]!.mounts).toContainEqual({ source: keptFor(host), target: keptFor(host), readOnly: false });
+    expect(launcher.ranAsAgent).toEqual([linkOf(host)]);
+    expect(readdirSync(keptFor(host)).sort()).toEqual(["bun-install-cache", "cache", "gradle-caches", "gradle-wrapper-dists", "maven-repository", "npm"]);
+    writeFileSync(join(keptFor(host), "npm", "left-pad.tgz"), Buffer.alloc(300_000, 1));
+    expect(await sandboxes.keptCachesSize(ROOM)).toBeGreaterThanOrEqual(300_000);
+    expect(await sandboxes.clearKeptCaches(ROOM)).toBeLessThan(100_000);
+    expect(readdirSync(join(keptFor(host), "npm"))).toEqual([]);
+    expect(launcher.stopped).toEqual([]);
+    agent.gone!();
+    await sandboxes.stopAll();
+  });
+
+  test("go through the guard where the runtime shows this computer's files as another's than the agents'", async () => {
+    const { workspace, host, launcher, sandboxes } = keeping({ caches: true });
+    launcher.filesOwner = "0:0";
+
+    const agent = await sandboxes.launch(agentIn(workspace));
+
+    const kept = launcher.started[0]!.mounts.filter(({ source }) => source === keptFor(host));
+    expect(kept.map(({ target, readOnly }) => [target.startsWith("/mirador/raw/"), readOnly])).toEqual([[true, false]]);
+    expect(guardedIn(launcher.started[0]!.mounts).map(({ folder }) => folder)).toContain(keptFor(host));
+    agent.gone!();
+    await sandboxes.stopAll();
+  });
+
+  test("turned off take effect once no agent is at work in the VM, which then starts anew without them, and none stay behind", async () => {
+    const keepsNow = { caches: true };
+    const { workspace, host, launcher, sandboxes } = keeping(keepsNow);
+    const first = await sandboxes.launch(agentIn(workspace));
+    writeFileSync(join(keptFor(host), "npm", "left-pad.tgz"), "downloaded");
+
+    keepsNow.caches = false;
+    const beside = await sandboxes.launch(agentIn(workspace, { profileId: "reviewer" }));
+    expect(launcher.started).toHaveLength(1);
+    first.gone!();
+    beside.gone!();
+    const without = await sandboxes.launch(agentIn(workspace));
+
+    expect(launcher.started).toHaveLength(2);
+    expect(mountedBy(launcher, 1)).not.toContain(keptFor(host));
+    expect(existsSync(keptFor(host))).toBe(false);
+    expect(launcher.ranAsAgent.filter((command) => command.includes("/mirador/sandbox/link-kept-caches.ts"))).toHaveLength(1);
+    without.gone!();
+    await sandboxes.stopAll();
+  });
+
+  test("that can't be linked into the VM's home fail its start, saying so, rather than leave a build to download everything unseen", async () => {
+    const { workspace, launcher, sandboxes } = keeping({ caches: true });
+    launcher.linkingCachesFails = true;
+
+    await expect(sandboxes.launch(agentIn(workspace))).rejects.toMatchObject(notReady({ kind: "could-not-start", cause: "its kept download caches could not be linked into it" }));
+    expect(launcher.agents).toEqual([]);
+    await sandboxes.stopAll();
+  });
+
+  test("are no business of the VM of an agent someone brought, and go with their room or workspace", async () => {
+    const { workspace, host, launcher, sandboxes } = keeping({ caches: true });
+    const agent = await sandboxes.launch(agentIn(workspace));
+    const brought = await sandboxes.launchForBrought({ owner: ROOM, agentId: "guest-agent", allowsSharedKernel: false, workingDirectory: workspace, command: ["git", "status"] });
+
+    expect(mountedBy(launcher, 1)).not.toContain(keptFor(host));
+    expect(existsSync(keptFor(host))).toBe(true);
+    agent.gone!();
+    brought.gone!();
+    await sandboxes.ownerGone(ROOM);
+
+    expect(existsSync(keptFor(host))).toBe(false);
   });
 });
 

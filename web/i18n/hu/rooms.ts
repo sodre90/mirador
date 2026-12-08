@@ -507,6 +507,15 @@ export const rooms: Messages["rooms"] = {
       foldersIssue: (count) => `${count} mappa hiányzik vagy kimaradt.`,
       openPage: (page) => `Megnyitás: ${page}`,
     },
+    caches: {
+      legend: "Letöltési gyorsítótárak",
+      lead: "Amit a Gradle, a Maven, az npm, a Bun és a pip a sandboxban letölt, az ezen a gépen marad, így nem kell újra letölteniük a sandbox minden indulásakor. Az ágensek ottani saját mappájából semmi más nem marad meg. A változás a sandbox következő indulásakor lép életbe, a kikapcsolás pedig törli, ami megmaradt.",
+      keep: "Letöltési gyorsítótárak megőrzése",
+      measuring: "Mérés…",
+      size: (size: string) => `${size} megőrizve`,
+      clear: "Ürítés",
+      clearing: "Ürítés…",
+    },
     folders: {
       legend: "Mappák erről a gépről",
       lead: "Az ágensek mindegyiket ugyanazon az útvonalon látják, csak olvashatóan vagy olvashatóan és írhatóan, ahogy választod. Egy mappa hozzáadása, módosítása vagy eltávolítása után a sandbox újraindul, amint az ágensek befejezik a körüket, és a kontextusuk megmarad.",

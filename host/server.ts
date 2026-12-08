@@ -162,7 +162,7 @@ export interface HostServices {
   store: Store;
   hub: Hub;
   conversations: ConversationService;
-  sandboxes: Pick<Sandboxes, "setupStates" | "heldChanges" | "holdingTooMany" | "heldChangeText" | "keptOnDisk" | "removeKept">;
+  sandboxes: Pick<Sandboxes, "setupStates" | "heldChanges" | "holdingTooMany" | "heldChangeText" | "keptOnDisk" | "removeKept" | "keptCachesSize" | "clearKeptCaches">;
   /** The engines of sandboxes Mirador found as it started, each as it says now, the one it uses since, and the one chosen. */
   sandboxEngines: { now(): SandboxEngines; askAgain(): Promise<boolean> };
   canvas: CanvasService;
@@ -3255,6 +3255,18 @@ export function startServer(services: HostServices) {
       case "sandbox.set-network":
         if (!isSandboxOwner(message.owner) || !isSandboxNetwork(message.network)) throw new Error("A room's or a workspace's sandbox reaches only the model and Mirador, the internet too, or everything.");
         return message.owner.kind === "room" ? rooms.setSandboxNetwork(message.owner.id, message.network) : workspaceSandboxes.setNetwork(message.owner.id, message.network);
+      case "sandbox.set-keeps-caches":
+        if (!isSandboxOwner(message.owner) || typeof message.keepsCaches !== "boolean") throw new Error("A room's or a workspace's sandbox keeps its download caches or doesn't.");
+        if (message.owner.kind === "room") rooms.setSandboxKeepsCaches(message.owner.id, message.keepsCaches);
+        else await workspaceSandboxes.setKeepsCaches(message.owner.id, message.keepsCaches);
+        if (!message.keepsCaches) await sandboxes.clearKeptCaches(message.owner);
+        return;
+      case "sandbox.measure-caches":
+        if (!isSandboxOwner(message.owner)) throw new Error("Download caches are kept for a room's or a workspace's sandbox.");
+        return reply({ type: "sandbox.caches", requestId: message.requestId, bytes: await sandboxes.keptCachesSize(message.owner) });
+      case "sandbox.clear-caches":
+        if (!isSandboxOwner(message.owner)) throw new Error("Download caches are kept for a room's or a workspace's sandbox.");
+        return reply({ type: "sandbox.caches", requestId: message.requestId, bytes: await sandboxes.clearKeptCaches(message.owner) });
       case "sandbox.set-also-reaches":
         if (!isSandboxOwner(message.owner) || !Array.isArray(message.alsoReaches)) throw new Error("A room's or a workspace's sandbox also reaches a list of places.");
         return message.owner.kind === "room" ? rooms.setSandboxAlsoReaches(message.owner.id, message.alsoReaches) : workspaceSandboxes.setAlsoReaches(message.owner.id, message.alsoReaches);

@@ -519,6 +519,15 @@ export const rooms = {
       foldersIssue: (count: number) => (count === 1 ? "1 folder is missing or left out." : `${count} folders are missing or left out.`),
       openPage: (page: string) => `Open ${page}`,
     },
+    caches: {
+      legend: "Download caches",
+      lead: "What Gradle, Maven, npm, Bun and pip download in the sandbox stays on this computer, so they need not download it again each time the sandbox starts. Nothing else of the agents' home folder there is kept. A change takes effect the next time the sandbox starts, and turning it off deletes what was kept.",
+      keep: "Keep download caches",
+      measuring: "Measuring…",
+      size: (size: string) => `${size} kept`,
+      clear: "Clear",
+      clearing: "Clearing…",
+    },
     folders: {
       legend: "Folders from this computer",
       lead: "The agents see each one at the same path, read only or read and write as you choose. Adding, changing or removing one restarts the sandbox once they finish their turns, and they keep their context.",

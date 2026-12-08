@@ -423,6 +423,7 @@ const sandboxes = new Sandboxes(enginesHere.launcher, {
   heldChanged: (owner, changes, full) => hub.broadcast({ type: "sandbox.held-changes", owner, changes, full }),
   foldersOf: (owner) => store.sandboxFoldersOf(owner),
   reachOf: (owner) => reachWhenActive(sandboxSettingOf(owner), sandboxActive(store, owner)),
+  keepsCachesOf: (owner) => sandboxSettingOf(owner)?.keepsCaches === true,
   networkWatchOf: (owner, broughtAgent) => ({
     ...sandboxNetworkLog.watchOf(owner, broughtAgent),
     held: (asked, refusal, place) => heldForSandbox(networkQuestions, owner, broughtAgent, asked, refusal, place, sandboxMembers),

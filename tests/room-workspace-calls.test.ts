@@ -228,8 +228,8 @@ describe("letting a brought agent into the room's workspace", () => {
 });
 
 describe("a brought agent in a sandboxed room", () => {
-  const freely: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
-  const asking: SandboxSetting = { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {} };
+  const freely: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
+  const asking: SandboxSetting = { on: true, workFreely: false, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
 
   /** The room's sandbox does its calls on this computer; what it was asked to start and stop. */
   async function sandboxedRoom(sandbox: SandboxSetting, vmStarts = Promise.resolve()) {

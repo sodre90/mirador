@@ -41,6 +41,7 @@ import {
   sandboxBlockerText,
   sandboxUnavailableText,
 } from "./problem-text.ts";
+import { KeptCachesField } from "./SandboxCaches.tsx";
 import { SandboxFolderList } from "./SandboxFolders.tsx";
 import { sandboxPageBadges, sandboxPendingBanners } from "./sandbox-badges.ts";
 import { roomAskerOf } from "./sandbox-connection-text.ts";
@@ -801,7 +802,12 @@ export function SandboxField({
           confirmation={pendingOrigin === "image" ? warning : null}
         />
       ),
-    folders: () => <SandboxFolderList folders={folders} homeDir={homeDir} />,
+    folders: () => (
+      <>
+        <SandboxFolderList folders={folders} homeDir={homeDir} />
+        <KeptCachesField owner={owner} setting={room.sandbox} />
+      </>
+    ),
   };
 
   return (

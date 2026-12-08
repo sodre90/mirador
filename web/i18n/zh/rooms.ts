@@ -496,6 +496,15 @@ export const rooms: Messages["rooms"] = {
       foldersIssue: (count) => `${count} 个文件夹缺失或未挂载。`,
       openPage: (page) => `打开${page}`,
     },
+    caches: {
+      legend: "下载缓存",
+      lead: "Gradle、Maven、npm、Bun 和 pip 在沙箱中下载的内容会留在这台电脑上，沙箱每次启动时不必重新下载。Agent 在沙箱中的主文件夹里的其他内容都不会保留。更改会在沙箱下次启动时生效，关闭后会删除已保留的内容。",
+      keep: "保留下载缓存",
+      measuring: "正在计算…",
+      size: (size: string) => `已保留 ${size}`,
+      clear: "清空",
+      clearing: "正在清空…",
+    },
     folders: {
       legend: "这台电脑上的文件夹",
       lead: "Agent 在相同的路径下看到每个文件夹，按你的选择只读或读写。添加、更改或移除文件夹后，沙箱会在 Agent 完成各自的轮次后重启，Agent 的上下文会保留。",

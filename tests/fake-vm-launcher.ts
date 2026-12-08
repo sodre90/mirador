@@ -5,6 +5,9 @@ import type { SetupBuild } from "../host/sandbox/image-setup.ts";
 import { SandboxNotReady, type AgentInVm, type ThrowawayRun, type VmPlan, type VmLauncher } from "../host/sandbox/vm-launcher.ts";
 import { runHere } from "./in-vm-here.ts";
 
+/** The link of a VM's home to its kept download caches, which this computer's own /tmp is not for. */
+export const linksKeptCaches = (command: string[]) => command.some((arg) => arg.endsWith("/link-kept-caches.ts"));
+
 /** A launcher of rooms' VMs that starts nothing: it notes what it was asked, and fails where a test says. */
 export class FakeVmLauncher implements VmLauncher {
   readonly started: VmPlan[] = [];
@@ -179,9 +182,13 @@ export class FakeVmLauncher implements VmLauncher {
     return { command: ["/fake/launcher/runs/nothing"], environment: {} };
   }
 
+  /** Whether linking the kept download caches into a VM's home fails. */
+  linkingCachesFails = false;
+
   async runAsAgent(vm: string, _user: string, command: string[], input: string) {
     this.ranAsAgent.push(command);
     if (!this.started.some(({ name }) => name === vm) || this.stopped.includes(vm)) return { exitCode: 1, stdout: "" };
+    if (linksKeptCaches(command)) return { exitCode: this.linkingCachesFails ? 1 : 0, stdout: "" };
     return this.ranAsAgentGives?.(command) ?? (await runHere(command, input));
   }
 
