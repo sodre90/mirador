@@ -1946,7 +1946,7 @@ describe("a room conversation's canvas tools", () => {
   test("leave a conversation in no room its own tools", async () => {
     const { store, toolNames } = machineWithRooms();
     const own = store.insertConversation(conversationIn(undefined, "w1", { harness: "opencode", profileId: "p1" }, "Mine"));
-    expect(await toolNames(own.id)).toEqual(["show", "ask", "when_done", "title_conversation", "usage_stats", "plan_usage"]);
+    expect(await toolNames(own.id)).toEqual(["show", "ask", "when_done", "title_conversation", "usage_stats", "plan_usage", "profiles"]);
   });
 
   test("serve only calls they can tell come from their own conversation, a room's or the owner's, whichever server opencode sends them to", async () => {
@@ -1961,7 +1961,7 @@ describe("a room conversation's canvas tools", () => {
     const from = (sessionId: string) => ({ "ai.opencode/sessionID": sessionId });
     const unknownCaller = { text: "Mirador knows no conversation of the session this call came from, so the canvas ran nothing.", isError: true };
     const callerElsewhere = { text: "This canvas server serves only its own conversation, and this call came from another, so the canvas ran nothing.", isError: true };
-    const validCalls = { when_done: { pid: 1 }, title_conversation: { title: "Renamed by a room" }, usage_stats: {}, plan_usage: {} };
+    const validCalls = { when_done: { pid: 1 }, title_conversation: { title: "Renamed by a room" }, usage_stats: {}, plan_usage: {}, profiles: {} };
     for (const [tool, args] of Object.entries(validCalls)) expect(await callTool(own.id, tool, args, from("room-session"))).toEqual(callerElsewhere);
     expect(await callTool(builder, ROOM_HISTORY_TOOL, {}, from("own-session"))).toEqual(callerElsewhere);
     expect(await callTool(builder, ROOM_HISTORY_TOOL, {}, from("unknown-session"))).toEqual(unknownCaller);
@@ -2057,7 +2057,7 @@ describe("the conversation of an agent you brought into a room elsewhere", () =>
     opencodeSessions.set("own-session", own.id);
     const from = (sessionId: string) => ({ "ai.opencode/sessionID": sessionId });
     const callerElsewhere = { text: "This canvas server serves only its own conversation, and this call came from another, so the canvas ran nothing.", isError: true };
-    const validCalls = { when_done: { pid: 1 }, title_conversation: { title: "Renamed by a room" }, usage_stats: {}, plan_usage: {} };
+    const validCalls = { when_done: { pid: 1 }, title_conversation: { title: "Renamed by a room" }, usage_stats: {}, plan_usage: {}, profiles: {} };
     for (const [tool, args] of Object.entries(validCalls)) expect(await callTool(own.id, tool, args, from("brought-session"))).toEqual(callerElsewhere);
     expect(await callTool(brought.id, "ask", { question: "Which?", options: [{ label: "A" }, { label: "B" }] }, from("own-session"))).toEqual(callerElsewhere);
     expect(store.findConversation(own.id)!.title).toBe("Mine");
