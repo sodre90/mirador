@@ -473,7 +473,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 - **Appearance**: your profile (name, colour and picture), language, text size, canvas text size, theme (Light, Dark, Match system), *Waiting for you* style, workspace colours, machine colours, and pulsing status dots. Many choices come with pictures.
 - **Conversations**: *Sending while the agent works* (Enter or ⌥Enter to steer), message box style and formatting buttons, room GIF search, reminders (morning time), long lists (conversations per workspace) and older conversations fold, how long shared conversations last, side chat access (read-only vs write), check spelling (and spelling languages on Linux), and macOS typing aids.
-- **Transcript**: how shell commands show (style, colours, font and text size), and timestamps.
+- **Transcript**: how shell commands show (style, colours, font and text size), timestamps, and whether long lines in code blocks wrap.
 - **Templates**: your prompt templates.
 - **Files and links**: the program scripts open in from file links, your editor (for *Open in…* links), and images from other sites.
 - **Host**: which Claude Code program the host runs when not the one it finds, keeping the computer awake while agents work, which sandbox engine to use, the default base image of sandboxes, and disk space kept for sandboxes (with removal of unused images and tools).

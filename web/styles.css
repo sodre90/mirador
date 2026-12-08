@@ -4507,6 +4507,23 @@ button.waiting-pill.workspace-held {
   padding: 0;
 }
 
+/* Breaks only where the line is drawn: the text, and so what Copy or a selection takes, keeps its lines as written. */
+:root[data-code-wrap="wrap"] .markdown pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A wrapped first line can't scroll out from under the Copy button, so it ends before the button; generated text is neither copied nor selected. */
+:root[data-code-wrap="wrap"] .copyable-code > pre::before {
+  content: attr(data-copy-room);
+  float: right;
+  visibility: hidden;
+  padding: 1px 8px;
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .code-copy {
   position: absolute;
   top: 5px;
@@ -9068,6 +9085,16 @@ button.arrangement.chosen {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
+}
+
+/* Longer translations of a checkbox's words wrap rather than run past a narrow Settings page. */
+.appearance-settings label:has(> input[type="checkbox"]) {
+  align-items: baseline;
+  white-space: normal;
+}
+
+.appearance-settings label > input[type="checkbox"] {
+  flex: none;
 }
 
 .spell-check-languages {

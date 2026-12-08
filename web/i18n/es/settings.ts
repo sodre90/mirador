@@ -54,6 +54,7 @@ export const settings: Messages["settings"] = {
     shellCommands: "Comandos de shell",
     shellColours: "Colores del shell",
     showTimestamps: "Mostrar marcas de tiempo",
+    wrapCodeLines: "Ajustar las líneas largas en los bloques de código",
     pulseStatusDots: "Animar los puntos de estado",
     resetColours: "Restablecer los colores",
     shellFont: "Fuente del shell",

@@ -235,6 +235,9 @@ const remarkCustomEmojis =
     split(tree);
   };
 
+/** What a wrapped block keeps clear of its first line for the Copy button, whichever word the button says. */
+const widestCopyLabel = () => [t.chat.entry.copy, t.chat.entry.copied, t.chat.entry.copyFailed].reduce((widest, label) => (label.length > widest.length ? label : widest));
+
 function CodeBlock({ node: _node, ...props }: ComponentProps<"pre"> & ExtraProps) {
   const block = useRef<HTMLPreElement>(null);
   const [outcome, setOutcome] = useState<"copied" | "failed" | null>(null);
@@ -254,7 +257,7 @@ function CodeBlock({ node: _node, ...props }: ComponentProps<"pre"> & ExtraProps
   const label = outcome === "copied" ? t.chat.entry.copied : outcome === "failed" ? t.chat.entry.copyFailed : t.chat.entry.copy;
   return (
     <div className="copyable-code">
-      <pre ref={block} {...props}>
+      <pre ref={block} {...props} data-copy-room={widestCopyLabel()}>
         <InsideCodeBlock.Provider value={true}>{props.children}</InsideCodeBlock.Provider>
       </pre>
       <button type="button" className={`code-copy ${outcome ? "shown" : ""}`} onClick={copy}>

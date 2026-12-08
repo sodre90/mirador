@@ -74,6 +74,7 @@ import { themeLabels, useTheme } from "./theme.ts";
 import { usePulsesOn } from "./pulses.ts";
 import { VoiceSettings } from "./VoiceSettings.tsx";
 import { useTimestampsShown } from "./timestamps.ts";
+import { setCodeWrap, useCodeWrap } from "./code-wrap.ts";
 import { NAME_FIELD_ATTRIBUTES, setTypingAids, useTypingAids, type TypingAids } from "./typing-aids.ts";
 import { SettingsPageList, settingsPanel } from "./SettingsPages.tsx";
 import { sandboxUnavailableText } from "./problem-text.ts";
@@ -562,9 +563,10 @@ function AppearanceSettings() {
   );
 }
 
-/** How the messages of a conversation look: the shell commands in them, and their times. */
+/** How the messages of a conversation look: the shell commands in them, their times, and their code blocks' long lines. */
 function TranscriptSettings() {
   const [timestampsShown, setTimestampsShown] = useTimestampsShown();
+  const codeWrap = useCodeWrap();
   const shellOutputStyle = useShellOutputStyle();
   const shellAppearance = useShellAppearance();
   const row = useSettingRow();
@@ -592,6 +594,10 @@ function TranscriptSettings() {
         <label {...row(text.appearance.showTimestamps, hints.timestamps)}>
           <input type="checkbox" checked={timestampsShown} onChange={(event) => setTimestampsShown(event.target.checked)} />
           {text.appearance.showTimestamps}
+        </label>
+        <label {...row(text.appearance.wrapCodeLines, hints.codeWrap)}>
+          <input type="checkbox" checked={codeWrap === "wrap"} onChange={(event) => setCodeWrap(event.target.checked ? "wrap" : "scroll")} />
+          {text.appearance.wrapCodeLines}
         </label>
       </div>
     </SettingsSection>

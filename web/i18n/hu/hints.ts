@@ -209,6 +209,7 @@ export const hints: Messages["hints"] = {
   shellFont: "Bármely ezen a gépen telepített betűtípus a neve alapján, például JetBrains Mono. Ha üres, vagy a gépen nincs ilyen betűtípus, az alkalmazás monospace betűtípusa látszik.",
   shellFontSize: "A shell-blokkok szövegének mérete az alkalmazás szövegméretéhez képest.",
   timestamps: "Kikapcsolva: az idő minden szerző neve mellett látszik, egy későbbi soron pedig akkor, ha fölé viszed az egeret.\nBekapcsolva: minden sor mutatja az idejét.",
+  codeWrap: "Kikapcsolva: a kódblokk hosszú sorai oldalra görgethetők.\nBekapcsolva: a sorok tördelődnek, hogy elférjenek. A Másolás és a kijelölt szöveg másolása továbbra is az eredeti sorokat viszi.",
   pulses:
     "A dolgozó és egy feladatra váró beszélgetések pöttyei lüktetnek. Linuxon másodpercenként néhányszor változnak, mert minden változás újrarajzoltatja az ablakot.\nKikapcsolva: mozdulatlanok maradnak. Akkor is mozdulatlanok, ha a rendszered csökkentett mozgást kér.",
   textSize: "Szövegméret az egész alkalmazásban: 50%, 70%, 100%, 140% vagy 200%. A ⌘+ és a ⌘− lépteti, a ⌘0 visszaállítja; vászonoldalon csak a vásznat méretezik.",
