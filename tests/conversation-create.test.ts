@@ -133,13 +133,20 @@ test("conversations deleted together lose a worktree only they work in once, whi
   expect(await conversations.uncommittedFilesLostWith(first.id, fork.id, own.id)).toBe(5);
 });
 
+/** A new conversation is starting until its agent session opens, which none does here: this one counts as opened. */
+function createdAndOpened(conversations: ConversationService) {
+  const conversation = conversations.create("w1");
+  (conversations as any).statusOverrides.set(conversation.id, { status: "idle" });
+  return conversation;
+}
+
 test("conversations deleted together leave out those gone, at work, waiting for the user or with a reminder, and take failed ones", () => {
   const { conversations } = hostWithAWorkspaceOnClaude();
-  const resting = conversations.create("w1");
-  const failed = conversations.create("w1");
-  const working = conversations.create("w1");
-  const finished = conversations.create("w1");
-  const reminded = conversations.create("w1");
+  const resting = createdAndOpened(conversations);
+  const failed = createdAndOpened(conversations);
+  const working = createdAndOpened(conversations);
+  const finished = createdAndOpened(conversations);
+  const reminded = createdAndOpened(conversations);
   (conversations as any).statusOverrides.set(failed.id, { status: "error" });
   (conversations as any).statusOverrides.set(working.id, { status: "running" });
   (conversations as any).unseenTurnEnds.set(finished.id, "finished");
@@ -150,8 +157,8 @@ test("conversations deleted together leave out those gone, at work, waiting for 
 
 test("conversations deleted together leave out one whose agent's background task still runs, which deleting it would stop, but not one whose task ended", () => {
   const { conversations } = hostWithAWorkspaceOnClaude();
-  const withTaskRunning = conversations.create("w1");
-  const withTaskEnded = conversations.create("w1");
+  const withTaskRunning = createdAndOpened(conversations);
+  const withTaskEnded = createdAndOpened(conversations);
   const asyncTasks = (conversations as any).asyncTasks;
   const spawned = (asyncTaskId: string) => ({ sessionUpdate: "async_task_spawned", asyncTaskId, name: "sleep", taskType: "shell", description: "sleep 30", showInTranscript: false, canStop: true });
   asyncTasks.apply(withTaskRunning.id, spawned("running"));
@@ -163,10 +170,10 @@ test("conversations deleted together leave out one whose agent's background task
 
 test("conversations deleted together leave out a favourite, which the user marked to keep, and one whose task is a favourite", () => {
   const { conversations } = hostWithAWorkspaceOnClaude();
-  const resting = conversations.create("w1");
-  const favourite = conversations.create("w1");
-  const delegating = conversations.create("w1");
-  const favouriteTask = conversations.create("w1");
+  const resting = createdAndOpened(conversations);
+  const favourite = createdAndOpened(conversations);
+  const delegating = createdAndOpened(conversations);
+  const favouriteTask = createdAndOpened(conversations);
   (conversations as any).store.recordStartedBy(favouriteTask.id, { conversationId: delegating.id, plugin: "delegate" });
   conversations.setFavourite(favourite.id, true);
   conversations.setFavourite(favouriteTask.id, true);
@@ -176,11 +183,11 @@ test("conversations deleted together leave out a favourite, which the user marke
 
 test("conversations deleted together leave out one whose task works, or that waits on a job or runs in a terminal, as deleting it would stop them", () => {
   const { conversations } = hostWithAWorkspaceOnClaude();
-  const delegating = conversations.create("w1");
-  const task = conversations.create("w1");
-  const restingCaller = conversations.create("w1");
-  const restingTask = conversations.create("w1");
-  const inTerminal = conversations.create("w1");
+  const delegating = createdAndOpened(conversations);
+  const task = createdAndOpened(conversations);
+  const restingCaller = createdAndOpened(conversations);
+  const restingTask = createdAndOpened(conversations);
+  const inTerminal = createdAndOpened(conversations);
   const store = (conversations as any).store;
   store.recordStartedBy(task.id, { conversationId: delegating.id, plugin: "delegate" });
   store.recordStartedBy(restingTask.id, { conversationId: restingCaller.id, plugin: "delegate" });

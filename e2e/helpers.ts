@@ -345,6 +345,15 @@ export async function sendMessage(page: Page, text: string) {
   await expect.poll(() => taken.count()).toBeGreaterThan(takenBefore);
 }
 
+/** A new conversation is starting while its agent session opens and shows no Send button, which `sendMessage` waits for: Enter sends. */
+export async function sendWhileSessionOpens(page: Page, text: string) {
+  await expect(page.locator(".chat-header:visible .badge")).toHaveText("starting");
+  const composer = page.locator(".composer:visible textarea");
+  await composer.fill(text);
+  await composer.press("Enter");
+  await expect(page.locator(".timeline:visible .message.user", { hasText: text })).toHaveCount(1);
+}
+
 /** The user messages and turn ends the page hears about, in the order they come. */
 export function eventsInOrderOn(page: Page) {
   const events: string[] = [];

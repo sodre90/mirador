@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn, startDesktopNotifier } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, sendMessage, sendWhileSessionOpens, signIn, startDesktopNotifier } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -143,4 +143,31 @@ test("a message sent while a queued /clear opens the fresh session goes out afte
 
   const inOrderSent = ["first behind the clear", "second behind the clear", "sent while the context clears"];
   await expect.poll(() => prompts().filter((prompt) => inOrderSent.includes(prompt)), { timeout: 30_000 }).toEqual(inOrderSent);
+});
+
+const SLOW_OPEN_SECONDS = 3;
+
+/** The pre-launch command runs when the profile's agent first starts, so each new profile opens its first session slowly. */
+async function startConversationOpeningSlowly(page: Page, profile: string) {
+  const profiles = await createProfile(page, profile, "", `sleep ${SLOW_OPEN_SECONDS}`, "opencode");
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${profile} · opencode` });
+  const previousUrl = page.url();
+  await page.getByRole("button", { name: "+ New conversation" }).click();
+  await expect(page).not.toHaveURL(previousUrl);
+}
+
+test("a new conversation shows starting until its agent session is open, and a message sent meanwhile starts its turn", async ({ page }) => {
+  await signIn(page, host);
+  await page.locator(".workspace li").first().click();
+
+  await startConversationOpeningSlowly(page, "slow open");
+  await expect(status(page)).toHaveText("starting");
+  await expect(status(page)).toHaveText("idle", { timeout: 30_000 });
+
+  await startConversationOpeningSlowly(page, "slow open again");
+  await sendWhileSessionOpens(page, "sent while the session opens");
+  await expect.poll(() => prompts(), { timeout: 30_000 }).toContain("sent while the session opens");
+  await expect(page.locator(".queue:visible .queued-text")).toHaveCount(0);
+  await expect(status(page)).toHaveText("idle", { timeout: 30_000 });
 });

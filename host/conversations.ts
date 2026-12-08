@@ -959,7 +959,9 @@ export class ConversationService {
     const sandboxed = !worktree && (inSandbox ?? this.existingWorkspace(workspaceId).sandbox.on) ? ({ inSandbox: true } as const) : {};
     const conversation = this.insertConversation(workspaceId, launch, givenTitle || UNTITLED, givenTitle !== "", worktree, undefined, sandboxed);
     if (choices.model || choices.effort) this.runtime(conversation.id).startChoices = choices;
+    this.setStatus(conversation.id, "starting");
     const opened = this.ensureSession(conversation.id);
+    opened.then(() => this.idleUnlessBusyByNow(conversation.id)).catch(() => {});
     if (prompt?.trim()) {
       const startTurn = () => this.prompt(conversation.id, prompt, { startsTurn: true, ...writtenBy });
       if (worktree) opened.then(startTurn).catch(() => {});
@@ -969,6 +971,13 @@ export class ConversationService {
       }
     } else opened.catch(() => {});
     return conversation;
+  }
+
+  /** A new conversation whose session opened goes idle, unless a turn or other work that says so itself began meanwhile. */
+  private idleUnlessBusyByNow(conversationId: string) {
+    if (!this.store.hasConversation(conversationId) || this.runtime(conversationId).running) return;
+    const shown = this.statusOverrides.get(conversationId);
+    if (shown?.status === "starting" && !shown.busyWith) this.setStatus(conversationId, "idle");
   }
 
   /** Like `create`, where the workspace starts its conversations unless `startsIn` names the other place. */

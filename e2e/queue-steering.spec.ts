@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, eventsInOrderOn, lastAgentMessage, openSettings, pasteImage, sendMessage, signIn, startConversation, waitForTurnToEnd, turnOnYolo } from "./helpers.ts";
+import { addWorkspace, createProfile, eventsInOrderOn, lastAgentMessage, openSettings, pasteImage, sendMessage, sendWhileSessionOpens, signIn, startConversation, waitForTurnToEnd, turnOnYolo } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
@@ -137,7 +137,7 @@ test("a message sent to join the turn before the agent has taken it joins once t
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: "starts slowly · Claude Code" });
   await startConversation(page, { withModels: false });
 
-  await sendMessage(page, writing);
+  await sendWhileSessionOpens(page, writing);
   const composer = page.locator(".composer:visible textarea");
   await composer.fill(joining);
   await composer.press("Enter");

@@ -327,6 +327,7 @@ describe("ConversationService keep-alive eligibility", () => {
     const openSession = (conversationId: string, agent: object = {}) => {
       internals.sessions.bind(conversationId, "ses_1");
       Object.assign(internals.runtime(conversationId), { harness: agent, sessionId: Promise.resolve("ses_1") });
+      (conversations as unknown as { statusOverrides: Map<string, { status: string }> }).statusOverrides.set(conversationId, { status: "idle" });
     };
     return { store, conversations, internals, openSession };
   }

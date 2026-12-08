@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { addWorkspace, createProfile, primaryModifier, reloadFromRestartedHost, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, primaryModifier, reloadFromRestartedHost, sendMessage, sendWhileSessionOpens, signIn, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -128,7 +128,7 @@ test("a message sent while the next host reopens a stopped turn's session waits 
   const previousUrl = page.url();
   await page.getByRole("button", { name: "+ New conversation" }).click();
   await expect(page).not.toHaveURL(previousUrl);
-  await sendMessage(page, "stopped while starting");
+  await sendWhileSessionOpens(page, "stopped while starting");
   await expect(page.locator(".chat-header:visible .badge")).toHaveText("starting");
 
   const startsBefore = hostStarts();
