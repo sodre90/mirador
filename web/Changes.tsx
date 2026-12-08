@@ -25,8 +25,11 @@ const listViewLabels: Record<ListView, string> = words.view;
 const listView = storedChoice<ListView>("mirador-changes-view", listViews, "all");
 
 const listNotes: Partial<Record<ChangesBase, string>> = words.notes;
-const nothingChanged = (list: ChangeList) =>
-  list.base === "no-turn" ? words.noTurnYet : list.scope === "turn" ? words.nothingThisTurn : list.scope === "session" ? words.nothingThisSession : words.nothingUncommitted;
+const nothingChanged = (list: ChangeList) => {
+  if (list.base === "no-turn") return words.noTurnYet;
+  if (list.base === "turn-not-kept") return words.agentEditedNothingThisTurn;
+  return list.scope === "turn" ? words.nothingThisTurn : list.scope === "session" ? words.nothingThisSession : words.nothingUncommitted;
+};
 
 const listChanges = (conversationId: string, scope: ChangeScope) =>
   changesRequest(
@@ -479,7 +482,16 @@ export function ChangesView({ conversationId, refreshPoint, homeDir }: { convers
         <p className="review-empty">{words.checkedAtMost(formatNumber(visible.filesCheckedAtMost))}</p>
       )}
       {hiddenIgnored.length > 0 && <p className="hint">{words.ignoredHidden(hiddenIgnored.length)}</p>}
-      {visible && files.length === 0 && hiddenIgnored.length === 0 && <p className="changes-none">{nothingChanged(visible)}</p>}
+      {visible && files.length === 0 && hiddenIgnored.length === 0 && (
+        <p className="changes-none">
+          {nothingChanged(visible)}{" "}
+          {visible.base === "turn-not-kept" && (
+            <button type="button" className="link" data-hint={hints.changesScope.uncommitted} onClick={() => changesScope.set("uncommitted")}>
+              {words.showUncommitted}
+            </button>
+          )}
+        </p>
+      )}
       {everyFile && loadedProjectFiles && "error" in loadedProjectFiles && <p className="review-empty">{loadedProjectFiles.error}</p>}
       {projectFiles?.filesListedAtMost !== undefined && (
         <p className="review-empty">{words.listedAtMost(formatNumber(projectFiles.filesListedAtMost))}</p>

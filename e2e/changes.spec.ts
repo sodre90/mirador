@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, callCanvasTool, createProfile, literally, openSettings, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
@@ -728,4 +728,36 @@ test("This session leaves out a file another conversation's command named as it 
   await waitForTurnToEnd(page);
   await expectListed(page, "Maybe written by another conversation", ["src/both.txt"]);
   await expect(fileRow(page, "src/theirs.txt"), "the other conversation's command named it").toHaveCount(0);
+});
+
+function dropEveryTurnsFiles() {
+  const checkpointsDir = join(host.dataDir, "checkpoints");
+  for (const store of readdirSync(checkpointsDir).filter((name) => name.endsWith(".git")).map((name) => join(checkpointsDir, name))) {
+    const env = { ...process.env, GIT_OBJECT_DIRECTORY: join(store, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(host.projectDir, ".git", "objects") };
+    const refs = execFileSync("git", ["--git-dir", store, "for-each-ref", "--format=delete %(refname)", "refs/mirador/"], { encoding: "utf8", env }).trim();
+    if (refs) execFileSync("git", ["--git-dir", store, "update-ref", "--stdin"], { input: `${refs}\n`, env });
+    execFileSync("git", ["--git-dir", store, "gc", "--quiet", "--prune=now"], { env });
+  }
+}
+
+/** Kept last: Mirador's own checkpoint index still names the objects this drops, so a later snapshot here could fail. */
+test("a turn whose snapshot is gone says the agent edited no file and offers the uncommitted changes", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${conversationId}`);
+  await startConversation(page);
+  await sendMessage(page, "nothing to change");
+  await waitForTurnToEnd(page);
+  await changes(page).getByRole("button", { name: "This turn" }).click();
+  await expect(changes(page)).toContainText("No file changed in this turn.");
+  await expect(changes(page)).not.toContainText("no longer kept");
+
+  dropEveryTurnsFiles();
+  await changes(page).getByRole("button", { name: "Refresh" }).click();
+  await expect(changes(page)).toContainText("The files from this turn's start are no longer kept");
+  await expect(changes(page)).toContainText("The agent edited no file in this turn.");
+  await expect(changes(page)).not.toContainText("No file changed in this turn.");
+
+  await changes(page).getByRole("button", { name: "Show uncommitted changes" }).click();
+  await expect(changes(page).getByRole("button", { name: "Uncommitted" })).toHaveAttribute("aria-pressed", "true");
+  await expect(fileRow(page, "src/app.ts")).toBeVisible();
 });

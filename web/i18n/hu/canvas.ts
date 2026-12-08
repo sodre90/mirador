@@ -101,6 +101,8 @@ export const canvas: Messages["canvas"] = {
     nothingThisTurn: "Ebben a körben nem változott fájl.",
     nothingThisSession: "Az ágens még nem módosított fájlt ebben a beszélgetésben.",
     nothingUncommitted: "Nincs nem commitolt változás.",
+    agentEditedNothingThisTurn: "Az ágens ebben a körben nem szerkesztett fájlt.",
+    showUncommitted: "Nem commitolt változások megjelenítése",
     status: { added: "új", modified: "módosítva", deleted: "törölve" },
     changedByAgent: "Az ágens módosította",
     commit: "commit",

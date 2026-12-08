@@ -64,12 +64,13 @@ export function drawnPastFirstRows(nodes: readonly TreeNode<ListedFile>[], selec
 
 /**
  * The newest event after which the files may differ: a finished tool call, the user's own command ending, a turn
- * starting or ending, or an undo. The Changes view loads again whenever it moves.
+ * starting or ending, or an undo; or after which the list compares against something else: the files a turn keeps
+ * as it starts, which a list loaded at its message does not have yet. The Changes view loads again whenever it moves.
  */
 export function changesRefreshPoint(events: StoredEvent[]): number {
   return events.findLast(({ event }) => {
     if (event.type === "acp") return event.update.sessionUpdate === "tool_call_update" && (event.update.status === "completed" || event.update.status === "failed");
-    return event.type === "user-message" || event.type === "turn-end" || event.type === "user-command-ended" || event.type === "revert";
+    return event.type === "user-message" || event.type === "files-kept" || event.type === "turn-end" || event.type === "user-command-ended" || event.type === "revert";
   })?.seq ?? 0;
 }
 

@@ -103,6 +103,8 @@ export const canvas = {
     nothingThisTurn: "No file changed in this turn.",
     nothingThisSession: "The agent has not changed a file in this conversation.",
     nothingUncommitted: "No uncommitted changes.",
+    agentEditedNothingThisTurn: "The agent edited no file in this turn.",
+    showUncommitted: "Show uncommitted changes",
     status: { added: "added", modified: "modified", deleted: "deleted" } satisfies Record<ChangedFile["status"], string>,
     changedByAgent: "Changed by the agent",
     commit: "commit",

@@ -99,6 +99,8 @@ export const canvas: Messages["canvas"] = {
     nothingThisTurn: "本轮次没有改动文件。",
     nothingThisSession: "Agent 在这个对话中还没有改动文件。",
     nothingUncommitted: "没有未提交的更改。",
+    agentEditedNothingThisTurn: "Agent 在本轮次没有编辑文件。",
+    showUncommitted: "显示未提交的更改",
     status: { added: "新增", modified: "已修改", deleted: "已删除" },
     changedByAgent: "由 Agent 改动",
     commit: "提交",

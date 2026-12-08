@@ -418,7 +418,7 @@ test("outside a git repository, a turn lists the files written since it began, a
   expect((await changes.diff("c1", "turn", "doomed.txt")).diffs[0]).toMatchObject({ hiddenBecause: expect.stringContaining("no earlier version") });
 });
 
-test("the Changes view loads again after finished tool calls, turns, the user's commands and undos, and not on streamed text", () => {
+test("the Changes view loads again after finished tool calls, turns, the snapshot a turn keeps of the files, the user's commands and undos, and not on streamed text", () => {
   const events = (...each: StoredEvent["event"][]): StoredEvent[] => each.map((event, index) => ({ seq: index + 1, at: 0, event }));
   const chunk: StoredEvent["event"] = { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } } };
   const finished: StoredEvent["event"] = { type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId: "t", status: "completed" } };
@@ -427,6 +427,7 @@ test("the Changes view loads again after finished tool calls, turns, the user's 
   expect(changesRefreshPoint(events({ type: "user-message", text: "go" }, chunk, running))).toBe(1);
   expect(changesRefreshPoint(events({ type: "user-message", text: "go" }, finished, chunk))).toBe(2);
   expect(changesRefreshPoint(events(chunk, { type: "turn-end", stopReason: "end_turn" }))).toBe(2);
+  expect(changesRefreshPoint(events({ type: "user-message", text: "go" }, { type: "files-kept", turnSeq: 1, checkpoint: "c0ffee" }, chunk))).toBe(2);
   expect(changesRefreshPoint(events(chunk))).toBe(0);
 });
 

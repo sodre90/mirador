@@ -103,6 +103,8 @@ export const canvas: Messages["canvas"] = {
     nothingThisTurn: "In dieser Runde hat sich keine Datei geändert.",
     nothingThisSession: "Der Agent hat in dieser Unterhaltung noch keine Datei geändert.",
     nothingUncommitted: "Keine nicht committeten Änderungen.",
+    agentEditedNothingThisTurn: "Der Agent hat in dieser Runde keine Datei bearbeitet.",
+    showUncommitted: "Nicht committete Änderungen anzeigen",
     status: { added: "hinzugefügt", modified: "geändert", deleted: "gelöscht" },
     changedByAgent: "Vom Agenten geändert",
     commit: "Commit",
