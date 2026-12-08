@@ -286,6 +286,17 @@ export async function conversationSettings(page: Page) {
   return settings;
 }
 
+/** A plugin's side panel inside the open conversation's settings, opened from its plugin row unless already open. */
+export async function conversationPluginSettings(page: Page, pluginTitle: string) {
+  const settings = await conversationSettings(page);
+  const panel = settings.getByRole("region", { name: `${pluginTitle} settings` });
+  if (!(await panel.isVisible())) {
+    await settings.locator(".conversation-plugin-row", { has: page.locator(".conversation-plugin-title", { hasText: pluginTitle }) }).click();
+    await expect(panel).toBeVisible();
+  }
+  return panel;
+}
+
 /** Turns YOLO on in the open conversation and closes its settings again, for the bar to show it. */
 export async function turnOnYolo(page: Page) {
   const yolo = (await conversationSettings(page)).getByLabel("YOLO", { exact: true });

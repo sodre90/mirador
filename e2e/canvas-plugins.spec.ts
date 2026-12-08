@@ -1,7 +1,7 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, chooseInSettings, createProfile, openPluginRow, openProfiles, primaryModifier, reloadFromRestartedHost, sendMessage, signIn, conversationSettings, openProfileTab, untilFramePainted } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseInSettings, conversationPluginSettings, createProfile, openPluginRow, openProfiles, primaryModifier, reloadFromRestartedHost, sendMessage, signIn, conversationSettings, openProfileTab, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 import type { DesktopMenuMessage } from "../shared/desktop-menu.ts";
 
@@ -442,7 +442,7 @@ test("a plugin's tools show its items on the canvas and in the tab, its view tak
 
   await test.step("the conversation's top bar picks its own choice for a plugin's profile setting, which its tool takes and its agent hears of; Profile's follows the profile again", async () => {
     await backToTheMessageBox(page);
-    const handOverTo = async () => (await conversationSettings(page)).getByLabel("Hand over to", { exact: true });
+    const handOverTo = async () => (await conversationPluginSettings(page, "Board")).getByLabel("Hand over to", { exact: true });
     await expect((await handOverTo()).locator("option:checked")).toHaveText("Profile's (Local)");
     await (await handOverTo()).selectOption({ label: "None" });
     await expect.poll(() => callCanvasTool(host, conversationId, "hand_over", { task: "SAY Not handed over." })).toBe("Name a profile; this one hands over to none.");

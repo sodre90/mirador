@@ -1,5 +1,16 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { isTextSetting, modelSettingsOf, profileSettingValue, withPluginTurned, type PluginChoiceProfileSetting, type PluginProfileSetting, type PluginTextProfileSetting } from "../shared/apps.ts";
+import {
+  dependentSettingsOf,
+  isTextSetting,
+  profileSettingValue,
+  profileSettingWhoseEffortsItLists,
+  settingLabelWithGroup,
+  withPluginTurned,
+  type PluginChoiceProfileSetting,
+  type PluginProfileSetting,
+  type PluginProfileSettingGroup,
+  type PluginTextProfileSetting,
+} from "../shared/apps.ts";
 import type { Profile } from "../shared/model.ts";
 import type { ProfileDraft } from "../shared/protocol.ts";
 import { connection } from "./connection.ts";
@@ -7,7 +18,6 @@ import { hints } from "./hints.ts";
 import { formatList, t } from "./i18n/index.ts";
 import { conversationPlugins, looksOfPlugins, titlesOfPlugins, useChoicesOf, usePluginSettings } from "./plugin-settings.ts";
 import {
-  groupedToggles,
   hasOwnSettings,
   isOn,
   launchVariableOf,
@@ -18,9 +28,11 @@ import {
   pluginRows,
   readsEmpty,
   rowDiffers,
+  settingBlocks,
   shownSettings,
   showsEverySetting,
   summaryOf,
+  visibleGroupSettings,
   type LaunchVariable,
   type PluginRow,
   type ProfilePlugins,
@@ -93,6 +105,7 @@ function PluginProfileCheck({ plugin, missing, draft }: { plugin: string; missin
 interface PluginProfileFieldProps {
   setting: PluginProfileSetting;
   settingsOfPlugin: PluginProfileSetting[];
+  groups: PluginProfileSettingGroup[];
   profileId: string | undefined;
   profiles: Profile[];
   environment: string;
@@ -101,12 +114,13 @@ interface PluginProfileFieldProps {
 }
 
 function PluginProfileField(props: PluginProfileFieldProps) {
-  const { setting, valueOf, onChoose, environment } = props;
-  if (isTextSetting(setting)) return <PluginTextField setting={setting} value={valueOf(setting)} environment={environment} onChoose={onChoose} />;
+  const { setting, groups, valueOf, onChoose, environment } = props;
+  const fullLabel = settingLabelWithGroup(setting, groups);
+  if (isTextSetting(setting)) return <PluginTextField setting={setting} fullLabel={fullLabel} value={valueOf(setting)} environment={environment} onChoose={onChoose} />;
   if (setting.kind === "toggle") {
     return (
       <label className="plugin-toggle">
-        <input type="checkbox" aria-label={words.pluginSetting(setting.label)} checked={valueOf(setting) === "on"} onChange={(event) => onChoose(event.target.checked ? "on" : "off")} />
+        <input type="checkbox" aria-label={words.pluginSetting(fullLabel)} checked={valueOf(setting) === "on"} onChange={(event) => onChoose(event.target.checked ? "on" : "off")} />
         <span>
           <span className="plugin-field-label">{setting.label}</span>
           {setting.hint && <span className="plugin-hint">{setting.hint}</span>}
@@ -114,7 +128,7 @@ function PluginProfileField(props: PluginProfileFieldProps) {
       </label>
     );
   }
-  return <PluginChoiceField {...props} setting={setting} />;
+  return <PluginChoiceField {...props} setting={setting} fullLabel={fullLabel} />;
 }
 
 function launchVariableHint(variable: LaunchVariable, empty: boolean) {
@@ -123,7 +137,7 @@ function launchVariableHint(variable: LaunchVariable, empty: boolean) {
   return empty ? tabWords.emptyUsesLaunch(variable.name) : tabWords.readsLaunch(variable.name);
 }
 
-function PluginTextField({ setting, value, environment, onChoose }: { setting: PluginTextProfileSetting; value: string; environment: string; onChoose: (value: string) => void }) {
+function PluginTextField({ setting, fullLabel, value, environment, onChoose }: { setting: PluginTextProfileSetting; fullLabel: string; value: string; environment: string; onChoose: (value: string) => void }) {
   const [revealed, setRevealed] = useState(false);
   const inputId = useId();
   const secret = setting.kind === "secret";
@@ -142,7 +156,7 @@ function PluginTextField({ setting, value, environment, onChoose }: { setting: P
         <input
           id={inputId}
           type={secret && !revealed ? "password" : "text"}
-          aria-label={words.pluginSetting(setting.label)}
+          aria-label={words.pluginSetting(fullLabel)}
           aria-required={required}
           data-missing={(required && readsEmpty(setting, value, environment)) || undefined}
           value={value}
@@ -172,16 +186,17 @@ function PluginTextField({ setting, value, environment, onChoose }: { setting: P
   );
 }
 
-function PluginChoiceField({ setting, settingsOfPlugin, profileId, profiles, valueOf, onChoose }: PluginProfileFieldProps & { setting: PluginChoiceProfileSetting }) {
+function PluginChoiceField({ setting, fullLabel, settingsOfPlugin, profileId, profiles, valueOf, onChoose }: PluginProfileFieldProps & { setting: PluginChoiceProfileSetting; fullLabel: string }) {
   const value = valueOf(setting);
   const choices = useChoicesOf(setting, settingsOfPlugin, profiles, profileId, valueOf, value);
   const selectId = useId();
+  if (profileSettingWhoseEffortsItLists(setting) !== null && choices.length <= 1) return null;
   return (
     <div className="plugin-field">
       <label className="plugin-field-label" htmlFor={selectId}>
         {setting.label}
       </label>
-      <select id={selectId} aria-label={words.pluginSetting(setting.label)} value={value} onChange={(event) => onChoose(event.target.value)}>
+      <select id={selectId} aria-label={words.pluginSetting(fullLabel)} value={value} onChange={(event) => onChoose(event.target.value)}>
         {choices.map((choice) => (
           <option key={choice.value} value={choice.value}>
             {choice.label}
@@ -224,7 +239,7 @@ interface PluginRowViewProps {
   saved: ProfilePlugins;
   profileId: string | undefined;
   profiles: Profile[];
-  onChooseSetting: (plugin: string, settingId: string, value: string) => void;
+  onChooseSetting: (plugin: string, settingId: string, value: string, legacyId?: string) => void;
   onTurn: (on: boolean) => void;
   draft: () => ProfileDraft;
 }
@@ -242,8 +257,8 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
   const valueOf = (setting: PluginProfileSetting) => profileSettingValue(form.pluginSettings, row.plugin, setting);
   const shown = shownSettings(row.settings, valueOf);
   const chooseSetting = (setting: PluginProfileSetting) => (value: string) => {
-    onChooseSetting(row.plugin, setting.id, value);
-    modelSettingsOf(row.settings, setting.id).forEach((modelSetting) => onChooseSetting(row.plugin, modelSetting.id, modelSetting.default));
+    onChooseSetting(row.plugin, setting.id, value, setting.legacyId);
+    dependentSettingsOf(row.settings, setting.id).forEach((dependent) => onChooseSetting(row.plugin, dependent.id, dependent.default, dependent.legacyId));
   };
   const label = (
     <>
@@ -292,26 +307,40 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
           {on ? (
             <>
               {shown.length === 0 && row.tools.length === 0 && <p className="plugin-hint">{tabWords.nothingToSet}</p>}
-              {groupedToggles(shown).map((group) => {
-                const fields = group.map((setting) => (
+              {settingBlocks(shown, row.groups).map((block) => {
+                const fieldOf = (setting: PluginProfileSetting) => (
                   <PluginProfileField
                     key={setting.id}
                     setting={setting}
                     settingsOfPlugin={row.settings}
+                    groups={row.groups}
                     profileId={profileId}
                     profiles={profiles}
                     environment={form.environment}
                     valueOf={valueOf}
                     onChoose={chooseSetting(setting)}
                   />
-                ));
-                return group.length > 1 ? (
-                  <div key={group[0]!.id} className="plugin-toggles">
-                    {fields}
-                  </div>
-                ) : (
-                  fields
                 );
+                if (block.kind === "group") {
+                  const visible = visibleGroupSettings(block.settings, row.settings, valueOf);
+                  return (
+                    <fieldset key={block.group.id} className={`plugin-setting-group${block.group.layout === "inline" ? " inline" : ""}`} data-group={block.group.id}>
+                      <legend className="plugin-setting-group-head">{block.group.label}</legend>
+                      {block.group.hint && <p className="plugin-hint">{block.group.hint}</p>}
+                      <div className="plugin-setting-group-fields">{visible.map(fieldOf)}</div>
+                    </fieldset>
+                  );
+                }
+                if (block.kind === "toggles") {
+                  return block.settings.length > 1 ? (
+                    <div key={block.settings[0]!.id} className="plugin-toggles">
+                      {block.settings.map(fieldOf)}
+                    </div>
+                  ) : (
+                    block.settings.map(fieldOf)
+                  );
+                }
+                return fieldOf(block.setting);
               })}
               {row.checksProfile && showsEverySetting(row.settings, valueOf) && <PluginProfileCheck plugin={row.plugin} missing={missing} draft={draft} />}
               {row.tools.length > 0 && <ToolList heading={tabWords.toolsItGives} tools={row.tools} />}
@@ -364,7 +393,7 @@ export function ProfilePluginsTab({
   profiles: Profile[];
   form: ProfileForm;
   saved: ProfilePlugins;
-  onChooseSetting: (plugin: string, settingId: string, value: string) => void;
+  onChooseSetting: (plugin: string, settingId: string, value: string, legacyId?: string) => void;
   onPluginsTurned: (plugins: ProfilePlugins) => void;
   initiallyOpen?: string;
   draft: () => ProfileDraft;

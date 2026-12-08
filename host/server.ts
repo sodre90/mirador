@@ -2679,11 +2679,11 @@ export function startServer(services: HostServices) {
         return conversations.setAskMode(message.conversationId, message.askMode);
       case "conversation.set-plugin-setting":
         pluginSettings.assertChosenPerConversation(message.plugin, message.setting);
-        conversations.setPluginSetting(message.conversationId, message.plugin, message.setting, message.value);
+        conversations.setPluginSetting(message.conversationId, message.plugin, message.setting, message.value, canvasPlugins.legacyIdOf(message.plugin, message.setting));
         canvasPlugins.settingChanged(message.conversationId, message.plugin, message.setting);
-        for (const modelSetting of canvasPlugins.modelSettingsOf(message.plugin, message.setting)) {
-          conversations.setPluginSetting(message.conversationId, message.plugin, modelSetting, null);
-          canvasPlugins.settingChanged(message.conversationId, message.plugin, modelSetting);
+        for (const dependent of canvasPlugins.dependentSettingsOf(message.plugin, message.setting)) {
+          conversations.setPluginSetting(message.conversationId, message.plugin, dependent, null, canvasPlugins.legacyIdOf(message.plugin, dependent));
+          canvasPlugins.settingChanged(message.conversationId, message.plugin, dependent);
         }
         return;
       case "conversation.set-bypass-permissions":

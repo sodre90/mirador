@@ -30,6 +30,13 @@ export const chat: Messages["chat"] = {
     questions: "Preguntas",
     settingsTitle: "Configuración de esta conversación",
     settingsNote: "El perfil solo les da sus valores iniciales: lo que cambies aquí vale solo para esta conversación.",
+    plugins: "Plugins",
+    backToSettings: "Volver a la configuración",
+    resetToProfile: "Restablecer al perfil",
+    overriddenCount: (count) => plural(count, "1 modificado", `${count} modificados`),
+    closePluginSettings: "Cerrar configuración del plugin",
+    pluginSettingsOf: (plugin) => `Configuración de ${plugin}`,
+    nothingConfigured: "Nada configurado",
   },
   tool: {
     input: "entrada",

@@ -457,6 +457,8 @@ export const problems: Messages["problems"] = {
   pluginSwitchNeedsNewerApi: (brought, named) =>
     `plugin.json macht eine Umschaltung zum Schalter des Plugins für ein Profil, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginRequiredSettingNeedsNewerApi: (brought, named) => `plugin.json macht eine Profileinstellung zur Pflicht, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
+  pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
+    `plugin.json nutzt gruppierte Profileinstellungen, all-profiles, Denkaufwand-Optionen oder legacyId, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul zeigt Werte in der Statuszeile oder prüft Profile, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>

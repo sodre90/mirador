@@ -38,9 +38,14 @@ import { newestFirst } from "./newer-version.ts";
  * usage details to `usageHistory`, adds `keepCacheWarm` and `freeModel` to profiles and conversation kinds to turn
  * samples, and lets a plugin's window read usage overviews, profile requests, conversation details and usage stats
  * across profiles where the plugin is enabled; API 30 gives an app's view the documents the app opened before in its
- * workspace, as its state's `recentFiles`.
+ * workspace, as its state's `recentFiles`; API 31 adds `profileSettingGroups` (grouped profile settings with inline or
+ * stacked layout), `choices: "all-profiles"` (including the current profile), `choices: { effortsOf }` for a profile's
+ * effort levels, and `legacyId` for renaming profile settings without losing saved values.
  */
-export const APP_PLUGIN_API = 30;
+export const APP_PLUGIN_API = 31;
+
+/** The first plugin API whose profile settings may declare groups, `"all-profiles"`, `{ effortsOf }`, or `legacyId`. */
+export const PROFILE_SETTING_GROUPS_API = 31;
 
 /** The first plugin API whose canvas host may report a conversation's real spend. */
 export const CONVERSATION_SPEND_API = 27;
@@ -118,6 +123,8 @@ export interface PluginManifest {
   settings?: PluginSetting[];
   /** What the user can set for the plugin per profile, in the Profiles dialog; plugin API 5 brought them. */
   profileSettings?: PluginProfileSetting[];
+  /** Named groups for organizing a plugin's `profileSettings`, e.g. delegation roles; plugin API 31 brought them. */
+  profileSettingGroups?: PluginProfileSettingGroup[];
   /**
    * The plugin tells the conversation whose tool started a conversation how that conversation's first turn ended, with
    * `replied`'s `prompt`, so Mirador doesn't notify the user of that turn's end. Any api may name it: an older Mirador
@@ -650,9 +657,26 @@ export interface PluginSetting {
   default: string;
 }
 
-/** The models the agent of a profile offers: the profile chosen in the plugin's profile setting of this id, whose choices are the profiles. */
+/** The models the agent of a profile offers: the profile chosen in the plugin's profile setting of this id, whose choices are profiles. */
 export interface ModelsOfProfileSetting {
   modelsOf: string;
+}
+
+/** The effort levels the agent of a profile offers: the profile chosen in the plugin's profile setting of this id. Plugin API 31 brought them. */
+export interface EffortsOfProfileSetting {
+  effortsOf: string;
+  /** Optional sibling model setting id whose profile matches `effortsOf`. */
+  modelOf?: string;
+}
+
+export type PluginProfileSettingGroupLayout = "stack" | "inline";
+
+/** A named section of a plugin's profile settings, shown together in Profiles and a conversation's settings. Plugin API 31 brought them. */
+export interface PluginProfileSettingGroup {
+  id: string;
+  label: string;
+  hint?: string;
+  layout?: PluginProfileSettingGroupLayout;
 }
 
 interface ProfileSettingBasics {
@@ -662,17 +686,23 @@ interface ProfileSettingBasics {
   hint?: string;
   /** The id of one of the plugin's toggles: the Profiles dialog shows this setting only while that toggle is on. Plugin API 14 brought it. */
   shownWhen?: string;
+  /** The id of one of the plugin's `profileSettingGroups`: settings sharing a group render together. Plugin API 31 brought it. */
+  group?: string;
+  /** An earlier setting id this setting replaced: saved values under `legacyId` still read until overwritten. Plugin API 31 brought it. */
+  legacyId?: string;
 }
 
 /**
  * What a profile can set for a plugin: one of its choices; with `choices: "profiles"`, another profile by its id, or
- * none as ""; or, with `choices: { modelsOf }`, a model of the profile another setting chose, by the id its agent gives
- * it, or the agent's own as "". Profiles and models have "" as their default. Plugin API 9 brought the models. A
- * conversation can choose these for itself in its header, over its profile's.
+ * none as ""; with `choices: "all-profiles"`, any profile including the current one; with `choices: { modelsOf }`, a
+ * model of the profile another setting chose, by the id its agent gives it, or the agent's own as ""; or with
+ * `choices: { effortsOf }`, an effort level of that profile's agent. Profiles, models and efforts have "" as their
+ * default. Plugin API 9 brought the models; API 31 brought `"all-profiles"` and `{ effortsOf }`. A conversation can
+ * choose these for itself in its header, over its profile's.
  */
 export interface PluginChoiceProfileSetting extends ProfileSettingBasics {
   kind?: undefined;
-  choices: { value: string; label: string }[] | "profiles" | ModelsOfProfileSetting;
+  choices: { value: string; label: string }[] | "profiles" | "all-profiles" | ModelsOfProfileSetting | EffortsOfProfileSetting;
   default: string;
 }
 
@@ -746,13 +776,43 @@ export function readTextSetting(setting: PluginTextProfileSetting, value: string
   return variable === undefined ? value.trim() : (environment[variable] ?? "");
 }
 
+/** Whether a choice setting picks a profile (either other profiles only, or all profiles including self). */
+export const isProfileChoices = (choices: PluginChoiceProfileSetting["choices"]): choices is "profiles" | "all-profiles" =>
+  choices === "profiles" || choices === "all-profiles";
+
+/** Whether a profile setting chooses another (or any) Mirador profile by id. */
+export const isProfileSetting = (setting: PluginProfileSetting): setting is PluginChoiceProfileSetting & { choices: "profiles" | "all-profiles" } =>
+  isChoiceSetting(setting) && isProfileChoices(setting.choices);
+
 /** The id of the setting whose profile's models are this setting's choices; null for a setting with other choices. */
 export const profileSettingWhoseModelsItLists = (setting: PluginProfileSetting) =>
-  isChoiceSetting(setting) && typeof setting.choices === "object" && !Array.isArray(setting.choices) ? setting.choices.modelsOf : null;
+  isChoiceSetting(setting) && typeof setting.choices === "object" && !Array.isArray(setting.choices) && "modelsOf" in setting.choices ? setting.choices.modelsOf : null;
+
+/** The id of the setting whose profile's effort levels are this setting's choices; null for a setting with other choices. */
+export const profileSettingWhoseEffortsItLists = (setting: PluginProfileSetting) =>
+  isChoiceSetting(setting) && typeof setting.choices === "object" && !Array.isArray(setting.choices) && "effortsOf" in setting.choices ? setting.choices.effortsOf : null;
+
+/** The id of the sibling model setting paired with an `{ effortsOf }` setting, if declared. */
+export const modelSettingWhoseEffortsItFollows = (setting: PluginProfileSetting) =>
+  isChoiceSetting(setting) && typeof setting.choices === "object" && !Array.isArray(setting.choices) && "effortsOf" in setting.choices ? (setting.choices.modelOf ?? null) : null;
+
+/** The profile setting id a `{ modelsOf }` or `{ effortsOf }` setting depends on; null for any other setting. */
+export const parentProfileSettingOf = (setting: PluginProfileSetting) => profileSettingWhoseModelsItLists(setting) ?? profileSettingWhoseEffortsItLists(setting);
 
 /** The settings whose choices are the models of the profile this setting chose: a choice of theirs holds only for that profile. */
 export const modelSettingsOf = (settings: PluginProfileSetting[], profileSettingId: string) =>
   settings.filter((setting): setting is PluginChoiceProfileSetting => profileSettingWhoseModelsItLists(setting) === profileSettingId);
+
+/** The settings whose choices (models or efforts) belong to the profile this setting chose: a choice of theirs holds only for that profile. */
+export const dependentSettingsOf = (settings: PluginProfileSetting[], profileSettingId: string) =>
+  settings.filter((setting): setting is PluginChoiceProfileSetting => parentProfileSettingOf(setting) === profileSettingId);
+
+/** Full human-readable label for a setting when shown outside its group card (aria labels, summaries, mid-conversation notes). */
+export function settingLabelWithGroup(setting: Pick<PluginProfileSetting, "label" | "group">, groups: readonly PluginProfileSettingGroup[] = []): string {
+  if (!setting.group) return setting.label;
+  const group = groups.find(({ id }) => id === setting.group);
+  return group ? `${group.label} · ${setting.label}` : setting.label;
+}
 
 /** A loaded plugin's settings, with the values the user chose; a setting not chosen yet has its default. */
 export interface PluginSettings {
@@ -761,6 +821,8 @@ export interface PluginSettings {
   chosen: Record<string, string>;
   /** Kept with each profile, as its `pluginSettings`. */
   profileSettings?: PluginProfileSetting[];
+  /** Named sections for `profileSettings`, from plugin.json. */
+  profileSettingGroups?: PluginProfileSettingGroup[];
   /** Its host code checks a profile's settings, from the Profiles dialog's Test connection button. */
   checksProfile?: true;
 }
@@ -781,9 +843,13 @@ export interface ConversationPlugin {
 
 const defaultOf = (setting: PluginProfileSetting) => setting.default ?? "";
 
+/** Reads a stored setting value from a plugin's key-value map, falling back to `legacyId` when the new id isn't stored yet. */
+export const storedSettingValue = (values: Record<string, string> | undefined, setting: Pick<PluginProfileSetting, "id" | "legacyId">) =>
+  values?.[setting.id] ?? (setting.legacyId ? values?.[setting.legacyId] : undefined);
+
 /** What a profile set for a plugin's profile setting, else the setting's default. */
 export const profileSettingValue = (profilePluginSettings: Record<string, Record<string, string>> | undefined, plugin: string, setting: PluginProfileSetting) =>
-  profilePluginSettings?.[plugin]?.[setting.id] ?? defaultOf(setting);
+  storedSettingValue(profilePluginSettings?.[plugin], setting) ?? defaultOf(setting);
 
 /** The toggle that is the plugin's switch for a profile, if it has one. */
 export const switchOf = (settings: PluginProfileSetting[] = []) =>
@@ -822,17 +888,33 @@ type WithPluginSettings = { pluginSettings?: Record<string, Record<string, strin
 
 /**
  * What the setting is for a conversation that didn't choose it itself: what its profile set, else the default. A model
- * the profile set is of the profile it set too, so a conversation that chose another profile has the default.
+ * or effort the profile set belongs to the profile it set too, so a conversation that chose another profile has the default.
  */
-export function settingValueFollowingProfile(conversation: WithPluginSettings, profile: WithPluginSettings, plugin: string, setting: PluginProfileSetting) {
-  const modelsOf = profileSettingWhoseModelsItLists(setting);
-  const choseAnotherProfile = modelsOf !== null && conversation?.pluginSettings?.[plugin]?.[modelsOf] !== undefined;
-  return choseAnotherProfile ? defaultOf(setting) : profileSettingValue(profile?.pluginSettings, plugin, setting);
+export function settingValueFollowingProfile(
+  conversation: WithPluginSettings,
+  profile: WithPluginSettings,
+  plugin: string,
+  setting: PluginProfileSetting,
+  settingsOfPlugin?: readonly PluginProfileSetting[],
+) {
+  const parentId = parentProfileSettingOf(setting);
+  const parentSetting = parentId !== null ? settingsOfPlugin?.find(({ id }) => id === parentId) : undefined;
+  const parentChosen =
+    parentId !== null &&
+    (parentSetting ? storedSettingValue(conversation?.pluginSettings?.[plugin], parentSetting) : conversation?.pluginSettings?.[plugin]?.[parentId]) !== undefined;
+  return parentChosen ? defaultOf(setting) : profileSettingValue(profile?.pluginSettings, plugin, setting);
 }
 
 /** What the conversation chose for the setting, else what its profile set, else the default; only a setting with choices is the conversation's to choose. */
-export const conversationSettingValue = (conversation: WithPluginSettings, profile: WithPluginSettings, plugin: string, setting: PluginProfileSetting) =>
-  (isChoiceSetting(setting) ? conversation?.pluginSettings?.[plugin]?.[setting.id] : undefined) ?? settingValueFollowingProfile(conversation, profile, plugin, setting);
+export const conversationSettingValue = (
+  conversation: WithPluginSettings,
+  profile: WithPluginSettings,
+  plugin: string,
+  setting: PluginProfileSetting,
+  settingsOfPlugin?: readonly PluginProfileSetting[],
+) =>
+  (isChoiceSetting(setting) ? storedSettingValue(conversation?.pluginSettings?.[plugin], setting) : undefined) ??
+  settingValueFollowingProfile(conversation, profile, plugin, setting, settingsOfPlugin);
 
 export const settingValue = (settings: PluginSettings | undefined, id: string): string | undefined =>
   settings?.chosen[id] ?? settings?.settings.find((setting) => setting.id === id)?.default;
@@ -855,8 +937,32 @@ function isPluginSetting(value: unknown): value is PluginSetting {
   );
 }
 
+const SLUG = /^[a-z0-9][a-z0-9-]*$/;
+
 const isModelsOfProfileSetting = (choices: unknown): choices is ModelsOfProfileSetting =>
-  typeof choices === "object" && choices !== null && !Array.isArray(choices) && isText((choices as Partial<ModelsOfProfileSetting>).modelsOf);
+  typeof choices === "object" &&
+  choices !== null &&
+  !Array.isArray(choices) &&
+  isText((choices as Partial<ModelsOfProfileSetting>).modelsOf) &&
+  !("effortsOf" in choices);
+
+const isEffortsOfProfileSetting = (choices: unknown): choices is EffortsOfProfileSetting => {
+  if (typeof choices !== "object" || choices === null || Array.isArray(choices) || "modelsOf" in choices) return false;
+  const { effortsOf, modelOf } = choices as Partial<EffortsOfProfileSetting>;
+  return isText(effortsOf) && (modelOf === undefined || isText(modelOf));
+};
+
+function isPluginProfileSettingGroup(value: unknown): value is PluginProfileSettingGroup {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, label, hint, layout } = value as Partial<PluginProfileSettingGroup>;
+  return (
+    isText(id) &&
+    SLUG.test(id) &&
+    isText(label) &&
+    (hint === undefined || typeof hint === "string") &&
+    (layout === undefined || layout === "stack" || layout === "inline")
+  );
+}
 
 const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -868,8 +974,10 @@ const asChoiceSetting = (value: object, fallback = "") => ({ ...value, choices: 
 function isPluginProfileSetting(value: unknown): value is PluginProfileSetting {
   if (typeof value !== "object" || value === null) return false;
   const setting = value as Partial<Record<keyof PluginTextProfileSetting | keyof PluginChoiceProfileSetting, unknown>>;
-  const { kind, choices, default: fallback, shownWhen } = setting;
+  const { kind, choices, default: fallback, shownWhen, group, legacyId } = setting;
   if (shownWhen !== undefined && !isText(shownWhen)) return false;
+  if (group !== undefined && !isText(group)) return false;
+  if (legacyId !== undefined && !(isText(legacyId) && SLUG.test(legacyId))) return false;
   const { switchesPlugin } = value as Partial<PluginToggleProfileSetting>;
   if (switchesPlugin !== undefined && (kind !== "toggle" || switchesPlugin !== true || shownWhen !== undefined)) return false;
   const { required } = value as Partial<PluginTextProfileSetting>;
@@ -885,26 +993,47 @@ function isPluginProfileSetting(value: unknown): value is PluginProfileSetting {
   }
   if (kind === "toggle") return isPluginSetting(asChoiceSetting(value)) && toggleValues.includes(fallback);
   if (kind !== undefined) return false;
-  if (choices === "profiles" || isModelsOfProfileSetting(choices)) {
+  if (choices === "profiles" || choices === "all-profiles" || isModelsOfProfileSetting(choices) || isEffortsOfProfileSetting(choices)) {
     return isPluginSetting(asChoiceSetting(value)) && (fallback ?? "") === "";
   }
   return isPluginSetting(value);
 }
 
-const modelSettingsNameProfileSettings = (settings: PluginProfileSetting[]) =>
+const dependentSettingsNameProfileSettings = (settings: PluginProfileSetting[]) =>
   settings.every((setting) => {
-    const modelsOf = profileSettingWhoseModelsItLists(setting);
-    return modelsOf === null || settings.some((each) => each.id === modelsOf && isChoiceSetting(each) && each.choices === "profiles");
+    const parentId = parentProfileSettingOf(setting);
+    if (parentId !== null && !settings.some((each) => each.id === parentId && isProfileSetting(each))) return false;
+    const modelOf = modelSettingWhoseEffortsItFollows(setting);
+    return modelOf === null || settings.some((each) => each.id === modelOf && profileSettingWhoseModelsItLists(each) === parentId);
   });
 
 const shownWhenNamesToggles = (settings: PluginProfileSetting[]) =>
   settings.every(({ shownWhen }) => shownWhen === undefined || settings.some(({ id, kind }) => id === shownWhen && kind === "toggle"));
+
+const groupsMatchDeclared = (settings: PluginProfileSetting[], groups: PluginProfileSettingGroup[] = []) =>
+  settings.every(({ group }) => group === undefined || groups.some(({ id }) => id === group));
+
+const legacyIdsAreDistinct = (settings: PluginProfileSetting[]) => {
+  const ids = new Set(settings.map(({ id }) => id));
+  const legacyIds = settings.flatMap(({ legacyId }) => (legacyId === undefined ? [] : [legacyId]));
+  return new Set(legacyIds).size === legacyIds.length && legacyIds.every((id) => !ids.has(id));
+};
 
 /** Whether one of the plugin's profile settings is required, which plugin API 20 brought. */
 export const hasRequiredSetting = (settings: PluginProfileSetting[] = []) => settings.some((setting) => isTextSetting(setting) && setting.required === true);
 
 /** Whether the plugin's profile settings use what plugin API 14 brought: typed and toggled settings, or settings shown by a toggle. */
 export const usesTypedProfileSettings = (settings: PluginProfileSetting[] = []) => settings.some(({ kind, shownWhen }) => kind !== undefined || shownWhen !== undefined);
+
+/** Whether the manifest uses what plugin API 31 brought: profile setting groups, `"all-profiles"`, `{ effortsOf }`, or `legacyId`. */
+export const usesProfileSettingGroupsApi = ({ profileSettingGroups, profileSettings = [] }: Pick<PluginManifest, "profileSettingGroups" | "profileSettings">) =>
+  profileSettingGroups !== undefined ||
+  profileSettings.some(
+    (setting) =>
+      setting.group !== undefined ||
+      setting.legacyId !== undefined ||
+      (isChoiceSetting(setting) && (setting.choices === "all-profiles" || profileSettingWhoseEffortsItLists(setting) !== null)),
+  );
 
 const haveDistinctIds = (settings: { id: string }[]) => new Set(settings.map(({ id }) => id)).size === settings.length;
 
@@ -913,7 +1042,7 @@ export const isPluginVersion = (version: unknown): version is string => typeof v
 
 export function isPluginManifest(value: unknown): value is PluginManifest {
   if (typeof value !== "object" || value === null) return false;
-  const { name, title, version, api, app, canvas, build, settings, profileSettings, tellsCaller, startsConversations, postsInRooms } = value as Partial<PluginManifest>;
+  const { name, title, version, api, app, canvas, build, settings, profileSettings, profileSettingGroups, tellsCaller, startsConversations, postsInRooms } = value as Partial<PluginManifest>;
   return (
     typeof name === "string" &&
     /^[a-z0-9][a-z0-9-]*$/.test(name) &&
@@ -925,12 +1054,15 @@ export function isPluginManifest(value: unknown): value is PluginManifest {
     (canvas === undefined || isHostAndView(canvas)) &&
     (build === undefined || typeof build === "string") &&
     (settings === undefined || (Array.isArray(settings) && settings.every(isPluginSetting) && haveDistinctIds(settings))) &&
+    (profileSettingGroups === undefined || (Array.isArray(profileSettingGroups) && profileSettingGroups.every(isPluginProfileSettingGroup) && haveDistinctIds(profileSettingGroups))) &&
     (profileSettings === undefined ||
       (Array.isArray(profileSettings) &&
         profileSettings.every(isPluginProfileSetting) &&
         haveDistinctIds(profileSettings) &&
-        modelSettingsNameProfileSettings(profileSettings) &&
+        legacyIdsAreDistinct(profileSettings) &&
+        dependentSettingsNameProfileSettings(profileSettings) &&
         shownWhenNamesToggles(profileSettings) &&
+        groupsMatchDeclared(profileSettings, profileSettingGroups) &&
         profileSettings.filter((setting) => setting.kind === "toggle" && setting.switchesPlugin === true).length <= 1)) &&
     (tellsCaller === undefined || typeof tellsCaller === "boolean") &&
     (startsConversations === undefined || typeof startsConversations === "boolean") &&

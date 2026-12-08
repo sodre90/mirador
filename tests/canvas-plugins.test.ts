@@ -784,9 +784,9 @@ describe("CanvasPlugins", () => {
     choose({ board: { "hand-over-to": "big", "hand-over-model": "sonnet" } });
     expect(await handsOverOn()).toEqual({ profileName: "Qwen 122b", model: "sonnet" });
 
-    expect(plugins.modelSettingsOf("board", "hand-over-to")).toEqual(["hand-over-model"]);
-    expect(plugins.modelSettingsOf("board", "hand-over-model")).toEqual([]);
-    expect(plugins.modelSettingsOf("nope", "hand-over-to")).toEqual([]);
+    expect(plugins.dependentSettingsOf("board", "hand-over-to")).toEqual(["hand-over-model"]);
+    expect(plugins.dependentSettingsOf("board", "hand-over-model")).toEqual([]);
+    expect(plugins.dependentSettingsOf("nope", "hand-over-to")).toEqual([]);
   });
 
   test("what the user chose in a conversation's top bar wins over its profile, and the agent hears of each change once", async () => {
@@ -1111,6 +1111,42 @@ describe("loading canvas plugins", () => {
     expect((await loadPlugins(boardCopy((manifest) => ({ ...manifest, profileSettings: [handOverTo, handOverModel] })))).problems).toEqual([]);
     const tooOld = await loadPlugins(boardCopy((manifest) => ({ ...manifest, api: 4, profileSettings: [handOverTo] })));
     expect(tooOld.problems[0]!.message).toBe("plugin.json has profile settings, which plugin API 5 brought; it names API 4");
+
+    const groupedManifest = (manifest: Record<string, unknown>, api = 31) => ({
+      ...manifest,
+      api,
+      profileSettingGroups: [{ id: "scout", label: "Scout", layout: "inline" }],
+      profileSettings: [
+        { id: "scout-profile", legacyId: "delegate-to", group: "scout", label: "Profile", choices: "all-profiles", default: "" },
+        { id: "scout-model", group: "scout", label: "Model", choices: { modelsOf: "scout-profile" }, default: "" },
+        { id: "scout-effort", group: "scout", label: "Effort", choices: { effortsOf: "scout-profile", modelOf: "scout-model" }, default: "" },
+      ],
+    });
+    expect((await loadPlugins(boardCopy((manifest) => groupedManifest(manifest, 31)))).problems).toEqual([]);
+    const api30 = await loadPlugins(boardCopy((manifest) => groupedManifest(manifest, 30)));
+    expect(api30.problems[0]!.message).toContain("which plugin API 31 brought; it names API 30");
+    const unknownGroup = await loadPlugins(boardCopy((manifest) => ({ ...groupedManifest(manifest, 31), profileSettingGroups: [] })));
+    expect(unknownGroup.problems).toHaveLength(1);
+    const badModelOf = await loadPlugins(
+      boardCopy((manifest) => ({
+        ...groupedManifest(manifest, 31),
+        profileSettings: [
+          { id: "scout-profile", group: "scout", label: "Profile", choices: "all-profiles", default: "" },
+          { id: "scout-effort", group: "scout", label: "Effort", choices: { effortsOf: "scout-profile", modelOf: "missing" }, default: "" },
+        ],
+      })),
+    );
+    expect(badModelOf.problems).toHaveLength(1);
+    const collidingLegacy = await loadPlugins(
+      boardCopy((manifest) => ({
+        ...groupedManifest(manifest, 31),
+        profileSettings: [
+          { id: "scout-profile", legacyId: "scout-model", group: "scout", label: "Profile", choices: "all-profiles", default: "" },
+          { id: "scout-model", group: "scout", label: "Model", choices: { modelsOf: "scout-profile" }, default: "" },
+        ],
+      })),
+    );
+    expect(collidingLegacy.problems).toHaveLength(1);
   });
 
   test("an item opens with the room a setting of its plugin says only if that setting's choices are the rooms", async () => {

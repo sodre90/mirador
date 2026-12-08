@@ -518,6 +518,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.pluginSwitchNeedsNewerApi(problem.brought, problem.named);
     case "plugin-required-setting-needs-newer-api":
       return words.pluginRequiredSettingNeedsNewerApi(problem.brought, problem.named);
+    case "plugin-profile-setting-groups-need-newer-api":
+      return words.pluginProfileSettingGroupsNeedNewerApi(problem.brought, problem.named);
     case "plugin-statusline-needs-newer-api":
       return words.pluginStatuslineNeedsNewerApi(problem.brought, problem.named);
     case "plugin-context-hint-needs-newer-api":

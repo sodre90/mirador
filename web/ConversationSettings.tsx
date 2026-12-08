@@ -1,19 +1,33 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { staysOnItsAgent } from "../shared/agent-moves.ts";
-import { conversationSettingValue, isChoiceSetting, profileSettingWhoseModelsItLists, settingValueFollowingProfile, type PluginChoiceProfileSetting, type PluginProfileSetting } from "../shared/apps.ts";
+import {
+  conversationSettingValue,
+  isChoiceSetting,
+  parentProfileSettingOf,
+  profileSettingValue,
+  profileSettingWhoseEffortsItLists,
+  settingLabelWithGroup,
+  settingValueFollowingProfile,
+  storedSettingValue,
+  type PluginChoiceProfileSetting,
+  type PluginProfileSetting,
+  type PluginProfileSettingGroup,
+} from "../shared/apps.ts";
 import { chosenModel, flatSelectOptions } from "../shared/config-options.ts";
 import { nameWithPrice } from "./model-names.ts";
 import { harnessLabels, worksForARoom, type AskMode, type Conversation, type Profile } from "../shared/model.ts";
 import { agentBesideProfile } from "../shared/profile-label.ts";
 import { offeredConfigOption, permissionsRuledByRoom } from "../shared/room-permissions.ts";
 import { sharesKernel, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
-import { placedBelowOnItsSide, useClosing } from "./BarMenu.tsx";
+import { placedBelowOnItsSide, useClosing, useKeptInWindow } from "./BarMenu.tsx";
 import { choiceGroups } from "./choices.ts";
 import { connection } from "./connection.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
-import { useChoicesOf, usePluginSettings, usePluginsOff } from "./plugin-settings.ts";
+import { conversationPluginOverrideCount, conversationPluginSummary, settingBlocks, shownSettings, visibleGroupSettings } from "./plugin-rows.ts";
+import { looksOfPlugins, titlesOfPlugins, useChoicesOf, usePluginSettings, usePluginsOff } from "./plugin-settings.ts";
+import { PluginIcon } from "./PluginIcon.tsx";
 import { ProfileDot } from "./ProfileDot.tsx";
 import { kindOf, outsideSelinux, reasonsOf } from "./Sandbox.tsx";
 import { SearchableSelect } from "./SearchableSelect.tsx";
@@ -218,16 +232,49 @@ function ConversationSandboxSwitch({ conversation, sandbox }: { conversation: Co
 
 const FOLLOWS_PROFILE = "\u0000profile";
 
-/** Each plugin's profile settings with choices, chosen for this conversation over what its profile sets; a conversation a plugin's tool started has none, nor one whose profile or sandbox goes without the plugin. */
-function PluginSettingMenus({ conversation, profiles, sandboxAllowed = null }: { conversation: Conversation; profiles: Profile[]; sandboxAllowed?: readonly string[] | null }) {
+interface ConversationPluginEntry {
+  plugin: string;
+  title: string;
+  icon: string | null;
+  choiceSettings: PluginChoiceProfileSetting[];
+  allSettings: PluginProfileSetting[];
+  groups: PluginProfileSettingGroup[];
+}
+
+function Chevron() {
+  return (
+    <svg className="conversation-plugin-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m9 5 7 7-7 7" />
+    </svg>
+  );
+}
+
+/** Active plugins with choice profile settings this conversation can override over its profile. */
+function useConversationPluginEntries(conversation: Conversation, profiles: Profile[], sandboxAllowed: readonly string[] | null): ConversationPluginEntry[] {
   const turnedOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed);
-  const withProfileSettings = usePluginSettings()
+  const allPluginSettings = usePluginSettings();
+  if (worksForARoom(conversation) || conversation.startedBy) return [];
+  const profile = profiles.find(({ id }) => id === conversation.profileId);
+  const titles = titlesOfPlugins();
+  const looks = looksOfPlugins();
+  return allPluginSettings
     .filter(({ plugin }) => !turnedOff.includes(plugin))
-    .flatMap(({ plugin, profileSettings = [] }) => profileSettings.filter(isChoiceSetting).map((setting) => ({ plugin, setting, settingsOfPlugin: profileSettings })));
-  if (conversation.startedBy) return null;
-  return withProfileSettings.map(({ plugin, setting, settingsOfPlugin }) => (
-    <PluginSettingMenu key={`${plugin}/${setting.id}`} conversation={conversation} profiles={profiles} plugin={plugin} setting={setting} settingsOfPlugin={settingsOfPlugin} />
-  ));
+    .flatMap(({ plugin, profileSettings = [], profileSettingGroups = [] }) => {
+      const shown = shownSettings(profileSettings, (setting) => profileSettingValue(profile?.pluginSettings, plugin, setting));
+      const choiceSettings = shown.filter(isChoiceSetting);
+      if (choiceSettings.length === 0) return [];
+      return [
+        {
+          plugin,
+          title: titles[plugin] ?? plugin,
+          icon: looks[plugin]?.icon ?? null,
+          choiceSettings,
+          allSettings: profileSettings,
+          groups: profileSettingGroups,
+        },
+      ];
+    })
+    .sort((one, other) => one.title.localeCompare(other.title));
 }
 
 function PluginSettingMenu({
@@ -236,23 +283,34 @@ function PluginSettingMenu({
   plugin,
   setting,
   settingsOfPlugin,
+  groups,
 }: {
   conversation: Conversation;
   profiles: Profile[];
   plugin: string;
   setting: PluginChoiceProfileSetting;
   settingsOfPlugin: PluginProfileSetting[];
+  groups: PluginProfileSettingGroup[];
 }) {
   const profile = profiles.find(({ id }) => id === conversation.profileId);
-  const ownChoice = conversation.pluginSettings?.[plugin]?.[setting.id];
-  const choices = useChoicesOf(setting, settingsOfPlugin, profiles, conversation.profileId, (each) => conversationSettingValue(conversation, profile, plugin, each), ownChoice ?? "");
-  const profilesValue = settingValueFollowingProfile(conversation, profile, plugin, setting);
-  const profilesLabel = choices.find(({ value }) => value === profilesValue)?.label ?? (profileSettingWhoseModelsItLists(setting) ? profilesValue : words.header.none);
+  const ownChoice = storedSettingValue(conversation.pluginSettings?.[plugin], setting);
+  const choices = useChoicesOf(
+    setting,
+    settingsOfPlugin,
+    profiles,
+    conversation.profileId,
+    (each) => conversationSettingValue(conversation, profile, plugin, each, settingsOfPlugin),
+    ownChoice ?? "",
+  );
+  if (profileSettingWhoseEffortsItLists(setting) !== null && choices.length <= 1) return null;
+  const profilesValue = settingValueFollowingProfile(conversation, profile, plugin, setting, settingsOfPlugin);
+  const profilesLabel = choices.find(({ value }) => value === profilesValue)?.label ?? (parentProfileSettingOf(setting) ? profilesValue : words.header.none);
+  const fullLabel = settingLabelWithGroup(setting, groups);
   return (
-    <label className="config" data-hint={[setting.hint, hints.conversationPluginSetting].filter(Boolean).join("\n\n")}>
+    <label className={`config${ownChoice !== undefined ? " overridden" : ""}`} data-hint={[setting.hint, hints.conversationPluginSetting].filter(Boolean).join("\n\n")}>
       <span>{setting.label}</span>
       <select
-        aria-label={setting.label}
+        aria-label={fullLabel}
         value={ownChoice ?? FOLLOWS_PROFILE}
         onChange={(event) =>
           connection.send({
@@ -272,6 +330,78 @@ function PluginSettingMenu({
         ))}
       </select>
     </label>
+  );
+}
+
+function ConversationPluginPanel({
+  conversation,
+  profiles,
+  entry,
+  onClose,
+}: {
+  conversation: Conversation;
+  profiles: Profile[];
+  entry: ConversationPluginEntry;
+  onClose: () => void;
+}) {
+  const profile = profiles.find(({ id }) => id === conversation.profileId);
+  const overrideCount = conversationPluginOverrideCount(entry.choiceSettings, conversation, entry.plugin);
+  const convValueOf = (setting: PluginProfileSetting) => conversationSettingValue(conversation, profile, entry.plugin, setting, entry.allSettings);
+  const blocks = settingBlocks(entry.choiceSettings, entry.groups);
+  const ungrouped = blocks.filter((block): block is Extract<typeof block, { kind: "setting" }> => block.kind === "setting").map(({ setting }) => setting);
+  const resetPlugin = () => {
+    const values = conversation.pluginSettings?.[entry.plugin];
+    const overriddenIds = new Set(entry.choiceSettings.filter((setting) => storedSettingValue(values, setting) !== undefined).map(({ id }) => id));
+    for (const setting of entry.choiceSettings) {
+      if (!overriddenIds.has(setting.id)) continue;
+      const parentId = parentProfileSettingOf(setting);
+      if (parentId !== null && overriddenIds.has(parentId)) continue;
+      connection.send({ type: "conversation.set-plugin-setting", conversationId: conversation.id, plugin: entry.plugin, setting: setting.id, value: null });
+    }
+  };
+  const renderMenu = (setting: PluginChoiceProfileSetting) => (
+    <PluginSettingMenu
+      key={setting.id}
+      conversation={conversation}
+      profiles={profiles}
+      plugin={entry.plugin}
+      setting={setting}
+      settingsOfPlugin={entry.allSettings}
+      groups={entry.groups}
+    />
+  );
+  return (
+    <section className="conversation-settings-plugin-panel" aria-label={words.header.pluginSettingsOf(entry.title)} data-plugin={entry.plugin}>
+      <button type="button" className="link conversation-plugin-back" onClick={onClose}>
+        ‹ {words.header.backToSettings}
+      </button>
+      <div className="conversation-plugin-panel-head">
+        <PluginIcon name={entry.plugin} title={entry.title} icon={entry.icon} />
+        <h4>{entry.title}</h4>
+        {overrideCount > 0 && (
+          <button type="button" className="link conversation-plugin-reset" onClick={resetPlugin}>
+            {words.header.resetToProfile}
+          </button>
+        )}
+        <button type="button" className="icon conversation-plugin-close" aria-label={words.header.closePluginSettings} onClick={onClose}>
+          ×
+        </button>
+      </div>
+      <div className="conversation-plugin-panel-body">
+        {blocks.map((block) => {
+          if (block.kind !== "group") return null;
+          const visible = visibleGroupSettings(block.settings, entry.allSettings, convValueOf);
+          return (
+            <fieldset key={block.group.id} className="conversation-plugin-group" data-group={block.group.id}>
+              <legend>{block.group.label}</legend>
+              {block.group.hint && <p className="conversation-plugin-group-hint">{block.group.hint}</p>}
+              <div className="controls">{visible.map(renderMenu)}</div>
+            </fieldset>
+          );
+        })}
+        {ungrouped.length > 0 && <div className="controls">{ungrouped.map(renderMenu)}</div>}
+      </div>
+    </section>
   );
 }
 
@@ -388,30 +518,82 @@ export function ConversationSettingsPopover({
   /** Additional controls shown below the conversation's own controls, e.g. step sharing for a brought agent. */
   extra?: ReactNode;
 }) {
+  const [openPlugin, setOpenPlugin] = useState<string | null>(null);
+  const pluginEntries = useConversationPluginEntries(conversation, profiles, sandboxAllowed);
+  useEffect(() => {
+    if (!settings.placement) setOpenPlugin(null);
+  }, [settings.placement]);
+  useEffect(() => {
+    setOpenPlugin(null);
+  }, [conversation.id]);
+  useKeptInWindow(settings.popover, settings.placement);
   if (!settings.placement) return null;
+  const activePlugin = pluginEntries.find(({ plugin }) => plugin === openPlugin) ?? null;
+  const sideLeft = "right" in settings.placement;
+  const profile = profiles.find(({ id }) => id === conversation.profileId);
   return (
-    <div ref={settings.popover as RefObject<HTMLDivElement>} className="conversation-settings" role="dialog" aria-label={title} style={settings.placement}>
-      <h3>{title}</h3>
-      <p className="conversation-settings-note">{note}</p>
-      <div className="controls">
-        {worksForARoom(conversation) ? (
-          <>
-            <ConfigControls conversation={conversation} />
-            {!permissionsRuledByRoom(conversation) && <YoloSwitch conversation={conversation} />}
-            {extra}
-          </>
-        ) : (
-          <>
-            <ProfilePicker conversation={conversation} profiles={profiles} begun={begun} />
-            <ConfigControls conversation={conversation} />
-            <YoloSwitch conversation={conversation} />
-            <PluginSettingMenus conversation={conversation} profiles={profiles} sandboxAllowed={sandboxAllowed} />
-            <QuestionsMenu conversation={conversation} />
-            {sandbox && <ConversationSandboxSwitch conversation={conversation} sandbox={sandbox} />}
-            {extra}
-          </>
+    <div
+      ref={settings.popover as RefObject<HTMLDivElement>}
+      className={`conversation-settings${activePlugin ? " has-open-plugin" : ""}${sideLeft ? " side-left" : ""}`}
+      role="dialog"
+      aria-label={title}
+      style={settings.placement}
+    >
+      <div className="conversation-settings-main">
+        <h3>{title}</h3>
+        <p className="conversation-settings-note">{note}</p>
+        <div className="controls">
+          {worksForARoom(conversation) ? (
+            <>
+              <ConfigControls conversation={conversation} />
+              {!permissionsRuledByRoom(conversation) && <YoloSwitch conversation={conversation} />}
+              {extra}
+            </>
+          ) : (
+            <>
+              <ProfilePicker conversation={conversation} profiles={profiles} begun={begun} />
+              <ConfigControls conversation={conversation} />
+              <YoloSwitch conversation={conversation} />
+              <QuestionsMenu conversation={conversation} />
+              {sandbox && <ConversationSandboxSwitch conversation={conversation} sandbox={sandbox} />}
+              {extra}
+            </>
+          )}
+        </div>
+        {pluginEntries.length > 0 && (
+          <div className="conversation-settings-plugins">
+            <div className="conversation-settings-plugins-head">{words.header.plugins}</div>
+            <div className="conversation-plugin-list">
+              {pluginEntries.map((entry) => {
+                const active = activePlugin?.plugin === entry.plugin;
+                const overrideCount = conversationPluginOverrideCount(entry.choiceSettings, conversation, entry.plugin);
+                const summary = conversationPluginSummary(entry.choiceSettings, entry.allSettings, entry.groups, conversation, profile, entry.plugin, profiles);
+                return (
+                  <button
+                    key={entry.plugin}
+                    type="button"
+                    className={`conversation-plugin-row${active ? " active" : ""}`}
+                    aria-expanded={active}
+                    data-plugin={entry.plugin}
+                    onClick={() => setOpenPlugin(active ? null : entry.plugin)}
+                  >
+                    <PluginIcon name={entry.plugin} title={entry.title} icon={entry.icon} />
+                    <span className="conversation-plugin-text">
+                      <span className="conversation-plugin-title-row">
+                        <span className="conversation-plugin-title">{entry.title}</span>
+                        {overrideCount > 0 && <span className="conversation-plugin-override-badge">{words.header.overriddenCount(overrideCount)}</span>}
+                      </span>
+                      {summary && <span className="conversation-plugin-summary">{summary}</span>}
+                    </span>
+                    <Chevron />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
+      {activePlugin && <ConversationPluginPanel conversation={conversation} profiles={profiles} entry={activePlugin} onClose={() => setOpenPlugin(null)} />}
     </div>
   );
 }

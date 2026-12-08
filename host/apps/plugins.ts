@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, watch } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, PLUGIN_COMMAND_API, PLUGIN_SWITCH_API, PLUGIN_WINDOW_API, PROFILE_SETTING_GROUPS_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, switchOf, usesProfileSettingGroupsApi, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
@@ -132,6 +132,9 @@ export async function readManifest(folder: string): Promise<PluginManifest> {
   }
   if (hasRequiredSetting(manifest.profileSettings) && manifest.api < REQUIRED_SETTING_API) {
     throw new HostProblemError({ code: "plugin-required-setting-needs-newer-api", brought: REQUIRED_SETTING_API, named: manifest.api });
+  }
+  if (usesProfileSettingGroupsApi(manifest) && manifest.api < PROFILE_SETTING_GROUPS_API) {
+    throw new HostProblemError({ code: "plugin-profile-setting-groups-need-newer-api", brought: PROFILE_SETTING_GROUPS_API, named: manifest.api });
   }
   return manifest;
 }

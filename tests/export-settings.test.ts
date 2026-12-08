@@ -60,6 +60,24 @@ describe("an export of the settings", () => {
     expect(file.profiles!.find(({ name }) => name === "other")!.pluginSettings).toEqual({ delegate: { to: { profile: { name: "work", harness: "codex" } } } });
   });
 
+  test("exports all-profiles choices and legacyId values under the current setting id", () => {
+    const store = aStore();
+    const self = aProfile({ name: "personal" });
+    store.saveProfile({ ...self, pluginSettings: { delegate: { "delegate-to": self.id, "advisor-profile": self.id } } });
+    const rolesDelegate = {
+      name: "delegate",
+      profileSettings: [
+        { id: "scout-profile", legacyId: "delegate-to", label: "Profile", choices: "all-profiles", default: "" },
+        { id: "advisor-profile", label: "Profile", choices: "all-profiles", default: "" },
+      ],
+    } as unknown as PluginManifest;
+
+    const file = exportOf(store, { plugins: [onDisk(rolesDelegate)] });
+    expect(file.profiles![0]!.pluginSettings).toEqual({
+      delegate: { "scout-profile": { profile: "personal" }, "advisor-profile": { profile: "personal" } },
+    });
+  });
+
   test("leaves out voice's API keys, and what a server's address holds to sign in with", () => {
     const store = aStore();
     const endpoint = { url: "https://me:pw@voice.test/v1", model: "m", apiKey: "sk-voice" };

@@ -49,7 +49,7 @@ import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
 import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
 import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
-import { conversationSettingValue, type ConversationPlugin, isChoiceSetting, pluginsOffFor, isTextSetting, modelSettingsOf, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, type PluginProfileSetting } from "../../shared/apps.ts";
+import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, isProfileSetting, isTextSetting, pluginsOffFor, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
 import { conversationUsageDetailOf, profileRequestsOf, usageHistoryOf, usageOverviewOf, type ModelRequestsOf, type UsageHistoryExtras } from "../turn-samples.ts";
@@ -535,13 +535,13 @@ export class CanvasPlugins {
     const setting = this.profileSettingNamed(plugin, id);
     const conversation = this.store.findConversation(conversationId);
     const profile = conversation?.profileId ? this.store.findProfile(conversation.profileId) : undefined;
-    return this.readSetting(setting, conversationSettingValue(conversation, profile, plugin.manifest.name, setting), profile ?? null);
+    return this.readSetting(setting, conversationSettingValue(conversation, profile, plugin.manifest.name, setting, plugin.manifest.profileSettings), profile ?? null);
   }
 
   /** A profile by its name as it is now, and typed text with the variables of the profile's environment it names read. */
   private readSetting(setting: PluginProfileSetting, value: string, profile: Profile | null): string | null {
     if (isTextSetting(setting)) return readTextSetting(setting, value, environmentOf(profile)) || null;
-    if (isChoiceSetting(setting) && setting.choices === "profiles") return (value && this.store.findProfile(value)?.name) || null;
+    if (isProfileSetting(setting)) return (value && this.store.findProfile(value)?.name) || null;
     return value || null;
   }
 
@@ -705,17 +705,23 @@ export class CanvasPlugins {
     this.changedSettings.set(conversationId, changed.set(`${pluginName}/${id}`, { plugin, id }));
   }
 
-  /** The plugin's settings whose choice of a model no longer holds once the conversation chooses another profile in this one. */
-  modelSettingsOf(pluginName: string, profileSettingId: string): string[] {
+  /** The plugin's settings whose choice of a model or effort no longer holds once the conversation chooses another profile in this one. */
+  dependentSettingsOf(pluginName: string, profileSettingId: string): string[] {
     const settings = this.plugins.find(({ manifest }) => manifest.name === pluginName)?.manifest.profileSettings ?? [];
-    return modelSettingsOf(settings, profileSettingId).map(({ id }) => id);
+    return dependentSettingsOf(settings, profileSettingId).map(({ id }) => id);
+  }
+
+  /** Legacy key a profile setting replaced, if any, so clearing or writing the setting removes stale legacy overrides too. */
+  legacyIdOf(pluginName: string, settingId: string): string | undefined {
+    return this.plugins.find(({ manifest }) => manifest.name === pluginName)?.manifest.profileSettings?.find(({ id }) => id === settingId)?.legacyId;
   }
 
   /** As the setting is now, so a profile switch since the change, which clears the conversation's choice, is told right. */
   private settingNoteText(plugin: CanvasPlugin, conversationId: string, id: string) {
-    const { label } = this.profileSettingNamed(plugin, id);
+    const setting = this.profileSettingNamed(plugin, id);
+    const label = settingLabelWithGroup(setting, plugin.manifest.profileSettingGroups);
     const value = this.settingFor(plugin, conversationId, id) ?? "none";
-    const chosen = this.store.findConversation(conversationId)?.pluginSettings?.[plugin.manifest.name]?.[id] !== undefined;
+    const chosen = storedSettingValue(this.store.findConversation(conversationId)?.pluginSettings?.[plugin.manifest.name], setting) !== undefined;
     return chosen
       ? `${label} for this conversation is now ${value}: the user chose it, in place of what your instructions say of it.`
       : `${label} for this conversation is back to its profile's: ${value}.`;

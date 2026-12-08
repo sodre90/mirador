@@ -2673,10 +2673,12 @@ export class ConversationService {
   }
 
   /** Null follows the profile again. */
-  setPluginSetting(conversationId: string, plugin: string, setting: string, value: string | null) {
+  setPluginSetting(conversationId: string, plugin: string, setting: string, value: string | null, legacyId?: string) {
     const conversation = this.get(conversationId);
-    const { [setting]: _replaced, ...othersOfPlugin } = conversation.pluginSettings?.[plugin] ?? {};
-    const ofPlugin = value === null ? othersOfPlugin : { ...othersOfPlugin, [setting]: value };
+    const current = { ...(conversation.pluginSettings?.[plugin] ?? {}) };
+    delete current[setting];
+    if (legacyId) delete current[legacyId];
+    const ofPlugin = value === null ? current : { ...current, [setting]: value };
     const { [plugin]: _plugin, ...otherPlugins } = conversation.pluginSettings ?? {};
     const pluginSettings = Object.keys(ofPlugin).length > 0 ? { ...otherPlugins, [plugin]: ofPlugin } : otherPlugins;
     this.save({ ...conversation, pluginSettings: Object.keys(pluginSettings).length > 0 ? pluginSettings : undefined });

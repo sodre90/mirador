@@ -452,6 +452,8 @@ export const problems: Messages["problems"] = {
   pluginSwitchNeedsNewerApi: (brought, named) =>
     `plugin.json hace de un ajuste activable el interruptor del plugin para un perfil, que llegó con la API de plugins ${brought}; indica la API ${named}`,
   pluginRequiredSettingNeedsNewerApi: (brought, named) => `plugin.json hace obligatorio un ajuste de perfil, que llegó con la API de plugins ${brought}; indica la API ${named}`,
+  pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
+    `plugin.json usa ajustes de perfil agrupados, all-profiles, opciones de esfuerzo o legacyId, que llegaron con la API de plugins ${brought}; indica la API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `el módulo del host del lienzo dibuja datos en la línea de estado o comprueba perfiles, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>

@@ -281,8 +281,12 @@ function ProfileEditor({
 }) {
   const { name, harness, environment, prelaunch, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, color, pluginSettings, pluginsOff } = form;
   const set = (fields: Partial<ProfileForm>) => onChange((current) => ({ ...current, ...fields }));
-  const choosePluginSetting = (plugin: string, settingId: string, value: string) =>
-    onChange((current) => ({ ...current, pluginSettings: { ...current.pluginSettings, [plugin]: { ...current.pluginSettings[plugin], [settingId]: value } } }));
+  const choosePluginSetting = (plugin: string, settingId: string, value: string, legacyId?: string) =>
+    onChange((current) => {
+      const next = { ...current.pluginSettings[plugin], [settingId]: value };
+      if (legacyId) delete next[legacyId];
+      return { ...current, pluginSettings: { ...current.pluginSettings, [plugin]: next } };
+    });
   const [savedOnce, setSavedOnce] = useState(false);
   const agentChoices = useAgentChoices(profile);
   const typingAidAttributes = useTypingAidAttributes();

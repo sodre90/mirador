@@ -1,7 +1,7 @@
 import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, conversationSettings, createProfile, openPluginRow, openProfiles, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, conversationPluginSettings, conversationSettings, createProfile, openPluginRow, openProfiles, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -80,11 +80,13 @@ test("a plugin's profile settings are typed, toggled and checked under its title
   const statusline = page.getByRole("region", { name: "Statusline" });
   const meterChips = statusline.getByRole("group", { name: "Meter" });
 
-  await test.step("the conversation's header offers only the setting with choices for this conversation alone", async () => {
+  await test.step("the conversation's header offers only the setting with choices for this conversation alone, inside the plugin's side panel", async () => {
     const settings = await conversationSettings(page);
-    await expect(settings.getByLabel("Meter tier", { exact: true })).toBeVisible();
-    await expect(settings.getByLabel("Uses the meter", { exact: true })).toHaveCount(0);
-    await expect(settings.getByLabel("Meter URL", { exact: true })).toHaveCount(0);
+    await expect(settings.getByLabel("Meter tier", { exact: true }), "plugin settings stay out of the main panel until the plugin is clicked").toHaveCount(0);
+    const meterPanel = await conversationPluginSettings(page, "Meter");
+    await expect(meterPanel.getByLabel("Meter tier", { exact: true })).toBeVisible();
+    await expect(meterPanel.getByLabel("Uses the meter", { exact: true })).toHaveCount(0);
+    await expect(meterPanel.getByLabel("Meter URL", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
   });
 

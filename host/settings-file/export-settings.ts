@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { isTextSetting, variableReadBy, type PluginManifest, type PluginProfileSetting, type PluginSource } from "../../shared/apps.ts";
+import { isProfileSetting, isTextSetting, variableReadBy, type PluginManifest, type PluginProfileSetting, type PluginSource } from "../../shared/apps.ts";
 import type { Profile, Workspace } from "../../shared/model.ts";
 import { parseEnvironment } from "../../shared/profile-environment.ts";
 import { imageSetupOf } from "../../shared/sandbox.ts";
@@ -107,14 +107,18 @@ class SettingsExport {
   private pluginSettings(chosen: Record<string, Record<string, string>>): Record<string, Record<string, FilePluginSettingValue>> {
     const ofPlugin = (plugin: string, values: Record<string, string>) => {
       const settings = this.plugins.find(({ manifest }) => manifest.name === plugin)?.manifest.profileSettings;
-      return Object.entries(values).map(([id, value]) => [id, this.pluginSetting(settings?.find((setting) => setting.id === id), value)]);
+      return Object.entries(values).flatMap(([id, value]) => {
+        const setting = settings?.find((each) => each.id === id || each.legacyId === id);
+        if (setting && setting.legacyId === id && Object.hasOwn(values, setting.id)) return [];
+        return [[setting?.id ?? id, this.pluginSetting(setting, value)] as const];
+      });
     };
     return Object.fromEntries(Object.entries(chosen).map(([plugin, values]) => [plugin, Object.fromEntries(ofPlugin(plugin, values))]));
   }
 
   private pluginSetting(setting: PluginProfileSetting | undefined, value: string): FilePluginSettingValue {
     if (!setting) return this.unlessSecret(value);
-    if (setting.kind === undefined && setting.choices === "profiles") return this.reference(value) ?? "";
+    if (isProfileSetting(setting)) return this.reference(value) ?? "";
     const typedSecret = setting.kind === "secret" && isTextSetting(setting) && variableReadBy(setting, value) === undefined;
     return typedSecret ? this.unlessSecret(value) : value;
   }

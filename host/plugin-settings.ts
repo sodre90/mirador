@@ -13,18 +13,24 @@ export class PluginSettingsStore {
 
   all(): PluginSettings[] {
     const chosen = this.store.listPluginSettings();
-    return this.withSettings().map(({ name, settings, profileSettings }) => ({
+    return this.withSettings().map(({ name, settings, profileSettings, profileSettingGroups }) => ({
       plugin: name,
       settings: settings ?? [],
       chosen: chosen[name] ?? {},
       ...(profileSettings && profileSettings.length > 0 && { profileSettings }),
+      ...(profileSettingGroups && profileSettingGroups.length > 0 && { profileSettingGroups }),
       ...(this.checkingProfiles.has(name) && { checksProfile: true as const }),
     }));
   }
 
   /** Each loaded plugin's profile settings that aren't secret, all that the pages that don't edit profiles see of them. */
   shownProfileSettings(): ShownProfileSettings {
-    return Object.fromEntries(this.withSettings().map(({ name, profileSettings = [] }) => [name, profileSettings.filter(({ kind }) => kind !== "secret").map(({ id }) => id)]));
+    return Object.fromEntries(
+      this.withSettings().map(({ name, profileSettings = [] }) => [
+        name,
+        profileSettings.filter(({ kind }) => kind !== "secret").flatMap(({ id, legacyId }) => (legacyId ? [id, legacyId] : [id])),
+      ]),
+    );
   }
 
   /** Only a profile setting with choices can be chosen for one conversation; throws for any other. */

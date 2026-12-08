@@ -34,6 +34,13 @@ export const chat = {
     questions: "Questions",
     settingsTitle: "This conversation's settings",
     settingsNote: "The profile only gives them their first values: changes here are for this conversation alone.",
+    plugins: "Plugins",
+    backToSettings: "Back to settings",
+    resetToProfile: "Reset to profile",
+    overriddenCount: (count: number) => plural(count, "1 overridden", `${count} overridden`),
+    closePluginSettings: "Close plugin settings",
+    pluginSettingsOf: (plugin: string) => `${plugin} settings`,
+    nothingConfigured: "None configured",
   },
   tool: {
     input: "input",

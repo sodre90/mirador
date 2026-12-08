@@ -28,6 +28,13 @@ export const chat: Messages["chat"] = {
     questions: "问题",
     settingsTitle: "此对话的设置",
     settingsNote: "配置只提供它们的初始值：在这里的更改只对此对话有效。",
+    plugins: "插件",
+    backToSettings: "返回设置",
+    resetToProfile: "恢复为配置默认值",
+    overriddenCount: (count) => `已覆盖 ${count} 项`,
+    closePluginSettings: "关闭插件设置",
+    pluginSettingsOf: (plugin) => `${plugin} 设置`,
+    nothingConfigured: "未配置",
   },
   tool: {
     input: "输入",

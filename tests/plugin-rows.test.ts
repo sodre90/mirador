@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { withPluginTurned, type ConversationPlugin, type PluginProfileSetting, type PluginSettings } from "../shared/apps.ts";
 import type { Profile } from "../shared/model.ts";
 import {
+  conversationPluginOverrideCount,
+  conversationPluginSummary,
   groupedToggles,
   hasOwnSettings,
   isOn,
@@ -15,9 +17,11 @@ import {
   pluginRows,
   pluginSettingsDiffer,
   rowDiffers,
+  settingBlocks,
   shownSettings,
   showsEverySetting,
   summaryOf,
+  visibleGroupSettings,
   type PluginRow,
 } from "../web/plugin-rows.ts";
 
@@ -44,14 +48,15 @@ const meter: PluginRow = {
   tools: ["meter_read"],
   switchable: true,
   settings: [gatewayUrl, gatewayKey, showSpend, showBudget, period],
+  groups: [],
   pluginSwitch: null,
   checksProfile: true,
 };
-const board: PluginRow = { plugin: "board", title: "Board", icon: null, tagline: null, tools: ["board_post", "board_read"], switchable: true, settings: [], pluginSwitch: null, checksProfile: false };
+const board: PluginRow = { plugin: "board", title: "Board", icon: null, tagline: null, tools: ["board_post", "board_read"], switchable: true, settings: [], groups: [], pluginSwitch: null, checksProfile: false };
 
 const usesGateway: PluginProfileSetting = { id: "gateway", kind: "toggle", label: "Uses a gateway", default: "off", switchesPlugin: true };
 const gatewayUrlOfSwitch: PluginProfileSetting = { ...gatewayUrl, shownWhen: "gateway" };
-const spend: PluginRow = { plugin: "spend", title: "Spend", icon: null, tagline: null, tools: [], switchable: true, settings: [usesGateway, gatewayUrlOfSwitch, showSpend], pluginSwitch: usesGateway, checksProfile: true };
+const spend: PluginRow = { plugin: "spend", title: "Spend", icon: null, tagline: null, tools: [], switchable: true, settings: [usesGateway, gatewayUrlOfSwitch, showSpend], groups: [], pluginSwitch: usesGateway, checksProfile: true };
 
 const profile = (changes: Partial<{ pluginSettings: Record<string, Record<string, string>>; pluginsOff: string[]; environment: string }> = {}) => ({
   pluginSettings: {},
@@ -272,5 +277,90 @@ describe("the plugin page's collapsed Profiles summary", () => {
     expect(pluginProfilesSummaryText(meter, 2, 4)).toBe("On for 2 of 4 profiles");
     expect(pluginProfilesSummaryText(nonSwitchable, 1, 1)).toBe("1 profile");
     expect(pluginProfilesSummaryText(nonSwitchable, 4, 4)).toBe("4 profiles");
+  });
+});
+
+describe("grouped profile settings (API 31)", () => {
+  const scoutProfile: PluginProfileSetting = { id: "scout-profile", legacyId: "delegate-to", group: "scout", label: "Profile", choices: "all-profiles", default: "" };
+  const scoutModel: PluginProfileSetting = { id: "scout-model", legacyId: "delegate-model", group: "scout", label: "Model", choices: { modelsOf: "scout-profile" }, default: "" };
+  const scoutEffort: PluginProfileSetting = { id: "scout-effort", group: "scout", label: "Effort", choices: { effortsOf: "scout-profile", modelOf: "scout-model" }, default: "" };
+  const advisorProfile: PluginProfileSetting = { id: "advisor-profile", group: "advisor", label: "Profile", choices: "all-profiles", default: "" };
+  const advisorModel: PluginProfileSetting = { id: "advisor-model", group: "advisor", label: "Model", choices: { modelsOf: "advisor-profile" }, default: "" };
+  const advisorEffort: PluginProfileSetting = { id: "advisor-effort", group: "advisor", label: "Effort", choices: { effortsOf: "advisor-profile", modelOf: "advisor-model" }, default: "" };
+  const groups = [
+    { id: "scout", label: "Scout", layout: "inline" as const, hint: "Cheap exploration" },
+    { id: "advisor", label: "Advisor", layout: "inline" as const, hint: "Second opinion" },
+  ];
+  const delegateRow: PluginRow = {
+    plugin: "delegate",
+    title: "Delegate",
+    icon: null,
+    tagline: null,
+    tools: ["delegate"],
+    switchable: true,
+    settings: [scoutProfile, scoutModel, scoutEffort, advisorProfile, advisorModel, advisorEffort],
+    groups,
+    pluginSwitch: null,
+    checksProfile: false,
+  };
+  const deepseek = { id: "p-deep", name: "Local DeepSeek" } as Profile;
+  const codex = { id: "p-codex", name: "Codex" } as Profile;
+
+  test("groups settings into ordered blocks and matches group labels in search", () => {
+    const blocks = settingBlocks(delegateRow.settings, delegateRow.groups);
+    expect(blocks.map((block) => (block.kind === "group" ? [block.group.id, block.settings.length] : block.kind))).toEqual([
+      ["scout", 3],
+      ["advisor", 3],
+    ]);
+    expect(matchesSearch(delegateRow, "advisor")).toBe(true);
+    expect(matchesSearch(delegateRow, "reviewer")).toBe(false);
+  });
+
+  test("hides modelsOf and effortsOf inside a group while its parent profile is None", () => {
+    const empty = visibleGroupSettings([scoutProfile, scoutModel, scoutEffort], delegateRow.settings, () => "");
+    expect(empty.map(({ id }) => id)).toEqual(["scout-profile"]);
+
+    const chosen = visibleGroupSettings([scoutProfile, scoutModel, scoutEffort], delegateRow.settings, (setting) => (setting.id === "scout-profile" ? deepseek.id : ""));
+    expect(chosen.map(({ id }) => id)).toEqual(["scout-profile", "scout-model", "scout-effort"]);
+  });
+
+  test("summarizes configured groups concisely, reads legacyId values, and reports None configured when all are empty", () => {
+    expect(summaryOf(delegateRow, profile(), [deepseek, codex])).toBe("None configured");
+    expect(
+      summaryOf(
+        delegateRow,
+        profile({ pluginSettings: { delegate: { "delegate-to": deepseek.id, "delegate-model": "haiku" } } }),
+        [deepseek, codex],
+      ),
+    ).toBe("Scout: Local DeepSeek (haiku)");
+    expect(
+      summaryOf(
+        delegateRow,
+        profile({
+          pluginSettings: {
+            delegate: {
+              "scout-profile": deepseek.id,
+              "advisor-profile": codex.id,
+              "advisor-model": "gpt-5.4",
+              "advisor-effort": "xhigh",
+            },
+          },
+        }),
+        [deepseek, codex],
+      ),
+    ).toBe("Scout: Local DeepSeek · Advisor: Codex (gpt-5.4 · xhigh)");
+  });
+
+  test("summarizes conversation overrides and counts overridden settings accurately", () => {
+    const choiceSettings = [scoutProfile, scoutModel, scoutEffort, advisorProfile, advisorModel, advisorEffort];
+    const baseProfile = { pluginSettings: { delegate: { "scout-profile": deepseek.id } } };
+    expect(conversationPluginOverrideCount(choiceSettings, {}, "delegate")).toBe(0);
+    expect(conversationPluginSummary(choiceSettings, delegateRow.settings, groups, {}, baseProfile, "delegate", [deepseek, codex])).toBe("Scout: Local DeepSeek");
+
+    const overridden = { pluginSettings: { delegate: { "advisor-profile": codex.id, "advisor-effort": "high" } } };
+    expect(conversationPluginOverrideCount(choiceSettings, overridden, "delegate")).toBe(2);
+    expect(conversationPluginSummary(choiceSettings, delegateRow.settings, groups, overridden, baseProfile, "delegate", [deepseek, codex])).toBe(
+      "Scout: Local DeepSeek · Advisor: Codex (high)",
+    );
   });
 });

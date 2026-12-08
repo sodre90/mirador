@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { pluginsOffFor, profileSettingWhoseModelsItLists, settingValue, type ConversationPlugin, type PluginChoiceProfileSetting, type PluginLook, type PluginProfileSetting, type PluginSettings } from "../shared/apps.ts";
+import { parentProfileSettingOf, pluginsOffFor, profileSettingWhoseEffortsItLists, settingValue, type ConversationPlugin, type PluginChoiceProfileSetting, type PluginLook, type PluginProfileSetting, type PluginSettings } from "../shared/apps.ts";
 import { categoryChoices } from "../shared/config-options.ts";
 import { nameWithPrice } from "./model-names.ts";
 import type { CanvasItem, Profile } from "../shared/model.ts";
@@ -75,27 +75,39 @@ interface SettingChoice {
   label: string;
 }
 
-/** What the profile's agent says its models are, asked each time another profile is named; none while it answers, when it did not, and without a profile. */
-function useModelsOfProfile(profileId: string | null): SettingChoice[] {
-  const [models, setModels] = useState<SettingChoice[]>([]);
+interface ProfileAgentChoices {
+  models: SettingChoice[];
+  efforts: SettingChoice[];
+}
+
+const NO_AGENT_CHOICES: ProfileAgentChoices = { models: [], efforts: [] };
+
+/** What the profile's agent says its models and efforts are, asked each time another profile is named; empty while it answers, when it did not, and without a profile. */
+function useAgentChoicesOfProfile(profileId: string | null): ProfileAgentChoices {
+  const [choices, setChoices] = useState<ProfileAgentChoices>(NO_AGENT_CHOICES);
   useEffect(() => {
-    setModels([]);
+    setChoices(NO_AGENT_CHOICES);
     if (!profileId) return;
     const requestId = randomId();
     const stopListening = connection.onMessage((message) => {
       if (message.type !== "profile.choices.got" || message.requestId !== requestId) return;
-      setModels(categoryChoices(message.configOptions ?? [], "model").map((choice) => ({ value: choice.value, label: nameWithPrice(choice) })));
+      const options = message.configOptions ?? [];
+      setChoices({
+        models: categoryChoices(options, "model").map((choice) => ({ value: choice.value, label: nameWithPrice(choice) })),
+        efforts: categoryChoices(options, "thought_level").map((choice) => ({ value: choice.value, label: choice.name })),
+      });
     });
     connection.send({ type: "profile.choices.get", requestId, profileId });
     return stopListening;
   }, [profileId]);
-  return models;
+  return choices;
 }
 
 /**
- * What a profile setting offers. One whose choices are the profiles offers the others, never the profile itself, and
- * none. One whose choices are a profile's models offers the agent's own and those of the profile `valueOf` its other
- * setting, and `chosen` even while that profile's agent hasn't listed it.
+ * What a profile setting offers. One whose choices are `"profiles"` offers the others, never the profile itself, and
+ * none; `"all-profiles"` includes the profile itself too. One whose choices are a profile's models or efforts offers
+ * the agent's own and those of the profile `valueOf` its parent setting, and `chosen` even while that profile's agent
+ * hasn't listed it.
  */
 export function useChoicesOf(
   setting: PluginChoiceProfileSetting,
@@ -105,12 +117,20 @@ export function useChoicesOf(
   valueOf: (setting: PluginProfileSetting) => string,
   chosen: string,
 ): SettingChoice[] {
-  const profileSetting = settingsOfPlugin.find(({ id }) => id === profileSettingWhoseModelsItLists(setting));
-  const models = useModelsOfProfile(profileSetting ? valueOf(profileSetting) || null : null);
+  const parentId = parentProfileSettingOf(setting);
+  const profileSetting = parentId !== null ? settingsOfPlugin.find(({ id }) => id === parentId) : undefined;
+  const { models, efforts } = useAgentChoicesOfProfile(profileSetting ? valueOf(profileSetting) || null : null);
   if (setting.choices === "profiles") return [{ value: "", label: t.plugins.none }, ...profiles.filter(({ id }) => id !== ownId).map(({ id, name }) => ({ value: id, label: name }))];
+  if (setting.choices === "all-profiles") {
+    return [
+      { value: "", label: t.plugins.none },
+      ...profiles.map(({ id, name }) => ({ value: id, label: id === ownId ? t.profiles.thisProfile(name) : name })),
+    ];
+  }
   if (Array.isArray(setting.choices)) return setting.choices;
-  const chosenButUnlisted = chosen !== "" && !models.some(({ value }) => value === chosen) ? [{ value: chosen, label: chosen }] : [];
-  return [{ value: "", label: t.profiles.agentsDefault }, ...models, ...chosenButUnlisted];
+  const listed = profileSettingWhoseEffortsItLists(setting) !== null ? efforts : models;
+  const chosenButUnlisted = chosen !== "" && !listed.some(({ value }) => value === chosen) ? [{ value: chosen, label: chosen }] : [];
+  return [{ value: "", label: t.profiles.agentsDefault }, ...listed, ...chosenButUnlisted];
 }
 
 export const choosePluginSetting = (plugin: string, setting: string, value: string) => connection.send({ type: "plugins.choose-setting", plugin, setting, value });

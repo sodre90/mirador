@@ -28,6 +28,13 @@ export const chat: Messages["chat"] = {
     questions: "Kérdések",
     settingsTitle: "A beszélgetés beállításai",
     settingsNote: "A profil csak a kezdőértékeiket adja meg: amit itt változtatsz, csak erre a beszélgetésre vonatkozik.",
+    plugins: "Bővítmények",
+    backToSettings: "Vissza a beállításokhoz",
+    resetToProfile: "Vissza a profilra",
+    overriddenCount: (count) => `${count} felülírva`,
+    closePluginSettings: "Bővítmény beállításainak bezárása",
+    pluginSettingsOf: (plugin) => `Bővítmény beállításai: ${plugin}`,
+    nothingConfigured: "Nincs beállítva",
   },
   tool: {
     input: "bemenet",

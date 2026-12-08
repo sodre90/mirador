@@ -1,7 +1,7 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, conversationSettings, createProfile, openPluginRow, signIn, startConversation, openProfileTab } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, conversationPluginSettings, createProfile, openPluginRow, signIn, startConversation, openProfileTab } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -27,7 +27,7 @@ async function handOverChoices(callerId: string, heard: string) {
   await expect.poll(agentSaw).toContain(`The handed-over task finished: ${heard}\n`);
 }
 
-const settingInHeader = async (page: Page, label: string) => (await conversationSettings(page)).getByLabel(label, { exact: true });
+const settingInHeader = async (page: Page, label: string) => (await conversationPluginSettings(page, "Board")).getByLabel(label, { exact: true });
 
 test("a plugin's profile setting lists the models of the profile another of its settings chose, in Profiles and in a conversation's header, and the plugin's tool starts conversations on the one chosen", async ({ page }) => {
   await signIn(page, host);

@@ -2400,6 +2400,48 @@ label.plugin-switch:has(input:disabled),
   min-width: 0;
 }
 
+.plugin-setting-group {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.plugin-setting-group-head {
+  padding: 0 2px;
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 600;
+  color: var(--text);
+}
+
+.plugin-setting-group-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.plugin-setting-group.inline .plugin-setting-group-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.plugin-setting-group.inline .plugin-field-label {
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--muted);
+}
+
+.plugin-setting-group.inline select {
+  width: 100%;
+  min-width: 0;
+}
+
 .plugin-field-label {
   display: block;
   font-weight: 600;
@@ -2901,14 +2943,34 @@ button.icon.header-icon svg {
 .conversation-settings {
   position: fixed;
   z-index: 40;
+  display: flex;
+  align-items: stretch;
   width: min(420px, calc(100vw - 24px));
   max-height: calc(100vh - 120px);
-  overflow-y: auto;
-  padding: 12px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.conversation-settings.has-open-plugin {
+  width: min(740px, calc(100vw - 24px));
+}
+
+.conversation-settings.side-left {
+  flex-direction: row-reverse;
+}
+
+.conversation-settings-main {
+  flex: 1 1 380px;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+.conversation-settings.has-open-plugin .conversation-settings-main {
+  flex: 0 0 min(380px, 52%);
 }
 
 .conversation-settings h3 {
@@ -2921,6 +2983,234 @@ button.icon.header-icon svg {
   margin: 4px 0 10px;
   color: var(--muted);
   font-size: calc(12px * var(--font-scale));
+}
+
+.conversation-settings-plugins {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+
+.conversation-settings-plugins-head {
+  margin: 0 0 6px 2px;
+  color: var(--muted);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.conversation-plugin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.conversation-plugin-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  font-weight: normal;
+}
+
+.conversation-plugin-row:where(:hover:not(:disabled)) {
+  background: var(--row-hover);
+}
+
+.conversation-plugin-row.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.conversation-plugin-row :is(.plugin-icon, .plugin-monogram),
+.conversation-plugin-panel-head :is(.plugin-icon, .plugin-monogram) {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  font-size: calc(11px * var(--font-scale));
+}
+
+.conversation-plugin-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.conversation-plugin-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.conversation-plugin-title {
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-plugin-override-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  font-size: calc(10.5px * var(--font-scale));
+  font-weight: 600;
+}
+
+.conversation-plugin-row.active .conversation-plugin-override-badge {
+  background: var(--panel);
+}
+
+.conversation-plugin-summary {
+  color: var(--muted);
+  font-size: calc(11.5px * var(--font-scale));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-plugin-chevron {
+  flex: none;
+  color: var(--muted);
+}
+
+.conversation-settings.side-left .conversation-plugin-chevron {
+  transform: rotate(180deg);
+}
+
+.conversation-settings-plugin-panel {
+  flex: 1 1 320px;
+  min-width: 260px;
+  overflow-y: auto;
+  padding: 12px;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.conversation-settings.side-left .conversation-settings-plugin-panel {
+  border-left: none;
+  border-right: 1px solid var(--border);
+}
+
+.conversation-plugin-back {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  margin: -2px 0 8px -4px;
+  padding: 2px 4px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+}
+
+.conversation-plugin-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.conversation-plugin-panel-head h4 {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-plugin-reset {
+  flex: none;
+  font-size: calc(11.5px * var(--font-scale));
+}
+
+.conversation-plugin-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  border-radius: 5px;
+}
+
+.conversation-plugin-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.conversation-plugin-group {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.conversation-plugin-group legend {
+  padding: 0 2px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  color: var(--text);
+}
+
+.conversation-plugin-group-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--font-scale));
+}
+
+.config.overridden {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+@media (max-width: 740px) {
+  .conversation-settings.has-open-plugin {
+    width: min(420px, calc(100vw - 24px));
+  }
+
+  .conversation-settings.has-open-plugin .conversation-settings-main {
+    display: none;
+  }
+
+  .conversation-settings-plugin-panel,
+  .conversation-settings.side-left .conversation-settings-plugin-panel {
+    flex: 1 1 auto;
+    min-width: 0;
+    border-left: none;
+    border-right: none;
+  }
+
+  .conversation-plugin-back {
+    display: inline-flex;
+  }
+
+  .conversation-plugin-close {
+    display: none;
+  }
 }
 
 .badge {
