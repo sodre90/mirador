@@ -144,13 +144,39 @@ export function formattedBoxTests() {
     await page.keyboard.type("ls");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.type(" now, `pwd`");
-    // Back into the code and out to its end, where WebKit writes code again.
+    // Back into the code and out to its end, where code turns back on.
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.type(" then");
     await expect(box().locator(".box-code")).toHaveText(["ls", "pwd"]);
     await expectSent("run `ls` now, `pwd` then");
+
+    // With text after inline code, Shift+→ still selects, a first → stays put to leave code, and a second → moves past the space.
+    await page.keyboard.type("run `ls` now");
+    for (let step = 0; step < " now".length + 1; step++) await page.keyboard.press("ArrowLeft");
+    await expect.poll(boxCaret).toBe("run `l".length);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(" ");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(boxCaret).toBe("run `l".length);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(boxCaret).toBe("run `ls".length);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("and ");
+    await expectSent("run `ls` and now");
+
+    // Inside a code block, → still moves on even after pasted inline <code> HTML.
+    await page.keyboard.type("```");
+    await pasteHtml(box(), '<code data-stringify-type="code">x()</code><span> z</span>', "x() z");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("!");
+    await expectSent("```\nx() !z\n```", "ControlOrMeta+Enter");
   });
 
   test("Shift+Enter starts a new line, and Enter sends", async () => {

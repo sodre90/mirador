@@ -116,7 +116,8 @@ function $caretAtEndOfInlineCode() {
   if (!$isRangeSelection(selection) || !selection.isCollapsed() || !selection.hasFormat("code")) return null;
   const { anchor } = selection;
   const node = anchor.getNode();
-  return anchor.type === "text" && $isTextNode(node) && node.hasFormat("code") && anchor.offset === node.getTextContentSize() ? selection : null;
+  if (anchor.type !== "text" || !$isTextNode(node) || !node.hasFormat("code") || anchor.offset !== node.getTextContentSize()) return null;
+  return $isCodeNode(topBlockOfSelection()) ? null : selection;
 }
 
 /** Shift+Enter: a new paragraph or list item; in a quote, a new line, and on an empty last line, out of the quote. */
