@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { KEEP_WARM_PROMPT } from "../host/prompt-cache-keep-alive.ts";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, openProfiles, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, conversationSettings, createProfile, openProfiles, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const KEEP_WARM_EVERY_MS = 3_000;
@@ -130,6 +130,40 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
     await question.getByRole("button", { name: "Submit" }).click();
     await waitForTurnToEnd(page);
     await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Alpha");
+  });
+
+  await test.step("changing model or effort while idle disarms keep-alive, while changing mode keeps it armed", async () => {
+    await expect(page.locator(".statusline:visible .chip.kept-warm.armed")).toBeVisible();
+
+    const pickOther = async (select: ReturnType<Page["getByLabel"]>) => {
+      const current = await select.inputValue();
+      const other = await select
+        .locator("option")
+        .evaluateAll((options, value) => options.map((option) => (option as HTMLOptionElement).value).find((candidate) => candidate !== value), current);
+      expect(other).toBeTruthy();
+      await select.selectOption(other!);
+    };
+
+    const settings = await conversationSettings(page);
+    await pickOther(settings.getByLabel("Mode", { exact: true }));
+    await expect(page.locator(".statusline:visible .chip.kept-warm.armed")).toBeVisible();
+
+    await pickOther(settings.getByLabel("Effort", { exact: true }));
+    await expect(page.locator(".statusline:visible .chip.kept-warm")).toHaveCount(0);
+    const afterEffort = keepAlivesSent();
+    await page.waitForTimeout(2 * KEEP_WARM_EVERY_MS);
+    expect(keepAlivesSent()).toBe(afterEffort);
+
+    await sendMessage(page, "after effort change");
+    await waitForTurnToEnd(page);
+    await expect(page.locator(".statusline:visible .chip.kept-warm.armed")).toBeVisible();
+
+    const reopened = await conversationSettings(page);
+    await pickOther(reopened.getByLabel("Model", { exact: true }));
+    await expect(page.locator(".statusline:visible .chip.kept-warm")).toHaveCount(0);
+    const afterModel = keepAlivesSent();
+    await page.waitForTimeout(2 * KEEP_WARM_EVERY_MS);
+    expect(keepAlivesSent()).toBe(afterModel);
   });
 
   await test.step("a message that joins the turn once its ask stops waiting takes Needs you off the question, which stays open", async () => {

@@ -318,6 +318,7 @@ describe("ConversationService keep-alive eligibility", () => {
       keepsCacheWarm(conversationId: string): boolean;
       mayKeepCacheWarmNow(conversationId: string): boolean;
       keepAliveHost(): KeepAliveHost;
+      promptCacheKeepAlive: PromptCacheKeepAlive;
       sessions: { bind(conversationId: string, sessionId: string): void };
       handleSessionUpdate(notification: unknown): void;
       terminalActivity: Map<string, TerminalActivity>;
@@ -431,5 +432,97 @@ describe("ConversationService keep-alive eligibility", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: "ask", status: "waiting" });
     expect(keepWarmAskWaitMs()).toBeLessThan(KEEP_WARM_EVERY_MS);
+  });
+
+  test("disarms keep-alive when model or effort changes while idle, via setConfigOption or config_option_update, but keeps it armed on mode changes", async () => {
+    const { store, conversations, internals, openSession } = serviceWithWarmProfile("pi");
+    const conversation = conversations.create("w1", { harness: "pi", profileId: "p1" });
+    const optionsWith = ({ model = "gateway/gpt-6.2-sol", effort = "medium", mode = "default" } = {}) => [
+      {
+        type: "select" as const,
+        id: "model",
+        category: "model" as const,
+        name: "Model",
+        currentValue: model,
+        options: [
+          { value: "gateway/gpt-6.2-sol", name: "gateway/gpt-6.2-sol" },
+          { value: "gateway/gpt-6.1-sol", name: "gateway/gpt-6.1-sol" },
+        ],
+      },
+      {
+        type: "select" as const,
+        id: "thought_level",
+        category: "thought_level" as const,
+        name: "Thinking",
+        currentValue: effort,
+        options: [
+          { value: "medium", name: "Thinking: medium" },
+          { value: "high", name: "Thinking: high" },
+        ],
+      },
+      {
+        type: "select" as const,
+        id: "mode",
+        category: "mode" as const,
+        name: "Mode",
+        currentValue: mode,
+        options: [
+          { value: "default", name: "Default" },
+          { value: "acceptEdits", name: "Accept edits" },
+        ],
+      },
+    ];
+    let state = { model: "gateway/gpt-6.2-sol", effort: "medium", mode: "default" };
+    let emitBeforeReturn = false;
+    store.updateConversation({ ...conversations.get(conversation.id), configOptions: optionsWith(state) });
+    const fakeAgent = {
+      setConfigOption: async (_sessionId: string, configId: string, value: string) => {
+        if (configId === "model") state = { ...state, model: value };
+        if (configId === "thought_level") state = { ...state, effort: value };
+        if (configId === "mode") state = { ...state, mode: value };
+        const configOptions = optionsWith(state);
+        if (emitBeforeReturn) {
+          internals.handleSessionUpdate({ sessionId: "ses_1", update: { sessionUpdate: "config_option_update", configOptions } });
+        }
+        return { configOptions };
+      },
+    };
+    (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set("p1", fakeAgent);
+    openSession(conversation.id, fakeAgent);
+    const arm = () =>
+      internals.promptCacheKeepAlive.armAfterTurn(conversation.id, {
+        lastRequestAt: Date.now(),
+        model: state.model,
+        contextTokens: 165 * K,
+        reportsUsage: true,
+        wroteCache: true,
+      });
+
+    await arm();
+    expect(conversations.keptWarmOf(conversation.id)?.state).toBe("armed");
+
+    // Mode change and no-op effort selection leave keep-alive armed.
+    await conversations.setConfigOption(conversation.id, "mode", "acceptEdits");
+    expect(conversations.keptWarmOf(conversation.id)?.state).toBe("armed");
+    await conversations.setConfigOption(conversation.id, "thought_level", "medium");
+    expect(conversations.keptWarmOf(conversation.id)?.state).toBe("armed");
+
+    // Effort change via setConfigOption disarms keep-alive.
+    await conversations.setConfigOption(conversation.id, "thought_level", "high");
+    expect(conversations.keptWarmOf(conversation.id)).toBeNull();
+
+    // Effort change when the agent pushes config_option_update before returning (as pi-acp does) also disarms.
+    emitBeforeReturn = true;
+    await arm();
+    expect(conversations.keptWarmOf(conversation.id)?.state).toBe("armed");
+    await conversations.setConfigOption(conversation.id, "thought_level", "medium");
+    expect(conversations.keptWarmOf(conversation.id)).toBeNull();
+
+    // Model change disarms keep-alive.
+    emitBeforeReturn = false;
+    await arm();
+    expect(conversations.keptWarmOf(conversation.id)?.state).toBe("armed");
+    await conversations.setConfigOption(conversation.id, "model", "gateway/gpt-6.1-sol");
+    expect(conversations.keptWarmOf(conversation.id)).toBeNull();
   });
 });

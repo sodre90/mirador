@@ -57,7 +57,7 @@ import {
   type WaitingFor,
   type Workspace,
 } from "../shared/model.ts";
-import { chosenModel, flatSelectOptions, offersValue, ranOnOf } from "../shared/config-options.ts";
+import { chosenEffort, chosenModel, flatSelectOptions, offersValue, ranOnOf } from "../shared/config-options.ts";
 import { MIN_SEARCH_LENGTH } from "../shared/find.ts";
 import { causeOf, englishProblem, HostProblemError, problemOf, type AgentGone, type HostProblem } from "../shared/host-problems.ts";
 import { messageAtEnd, type JobWaitRequest } from "../shared/job-waits.ts";
@@ -2700,7 +2700,16 @@ export class ConversationService {
     const conversation = this.get(conversationId);
     this.assertModeAllowed(conversation, configId, value);
     const response = await this.harnessFor(conversation).setConfigOption(sessionId, configId, value);
-    this.save({ ...this.get(conversationId), configOptions: response.configOptions });
+    this.saveConfigOptions(conversationId, response.configOptions);
+  }
+
+  /** Disarms keep-alive when a session's model or effort changes so an idle ping doesn't pay for a full cache rewrite. */
+  private saveConfigOptions(conversationId: string, configOptions: acp.SessionConfigOption[]) {
+    const conversation = this.get(conversationId);
+    if (cacheChoiceChanged(conversation.configOptions, configOptions)) {
+      this.promptCacheKeepAlive.disarm(conversationId);
+    }
+    this.save({ ...conversation, configOptions });
   }
 
   private assertModeAllowed(conversation: Conversation, configId: string, value: ConfigValue) {
@@ -4703,7 +4712,7 @@ export class ConversationService {
     const answered = harness.setConfigOption(sessionId, configId, value).then(
       (response) => {
         this.sessionsSlowToAnswer.delete(sessionId);
-        if (this.isOnSession(conversationId, sessionId)) this.save({ ...this.get(conversationId), configOptions: response.configOptions });
+        if (this.isOnSession(conversationId, sessionId)) this.saveConfigOptions(conversationId, response.configOptions);
       },
       (error) => {
         if (this.isOnSession(conversationId, sessionId)) this.append(conversationId, problemEvent({ code: "could-not-set-option", option: current.name, value: String(value), ...causeOf(error, errorMessage(error)) }));
@@ -4988,7 +4997,7 @@ export class ConversationService {
       return;
     }
     if (update.sessionUpdate === "config_option_update") {
-      this.save({ ...this.get(conversationId), configOptions: update.configOptions });
+      this.saveConfigOptions(conversationId, update.configOptions);
     }
     if (update.sessionUpdate === "current_mode_update") {
       const conversation = this.get(conversationId);
@@ -6211,6 +6220,15 @@ export const queuedBeforeSessionChange = (queue: QueuedMessage[]) => {
 };
 
 const modeOptionOf = ({ configOptions }: Pick<Conversation, "configOptions">) => configOptions.find(({ category }) => category === "mode");
+
+function cacheChoiceChanged(previous: acp.SessionConfigOption[], next: acp.SessionConfigOption[]): boolean {
+  const prevModel = chosenModel(previous)?.id ?? null;
+  const nextModel = chosenModel(next)?.id ?? null;
+  if (prevModel !== null && prevModel !== nextModel) return true;
+  const prevEffort = chosenEffort(previous);
+  const nextEffort = chosenEffort(next);
+  return prevEffort !== null && prevEffort !== nextEffort;
+}
 
 const textBlock = (text: string): acp.ContentBlock => ({ type: "text", text });
 
