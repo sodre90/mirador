@@ -1,20 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freePorts } from "../e2e/free-ports.ts";
 import { DeviceService } from "../host/devices.ts";
 import { Store } from "../host/store.ts";
 import { joinedMachinePath } from "../shared/machines.ts";
 import { TOKEN_COOKIE, TOKEN_HEADER } from "../shared/protocol.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
+import { startUnitTestHost, type RunningUnitTestHost } from "./unit-test-host.ts";
 
 /**
  * A real host whose owner joined someone else's machine as a person, and a machine of their own as its device, reached
  * by the owner's phone and by Mia, a person of one of the host's own rooms, each on a device of their own.
  */
 
-const repoRoot = join(import.meta.dirname, "..");
 const root = mkdtempSync(join(tmpdir(), "mirador-joined-machine-relay-"));
 const dataDir = join(root, "data");
 const PERSON_TOKEN_THERE = "person-device-token";
@@ -27,8 +26,7 @@ interface Asked {
   method: string;
 }
 
-let host: ChildProcess;
-let hostOutput = "";
+let host: RunningUnitTestHost | undefined;
 let port = 0;
 let origin = "";
 let phoneToken = "";
@@ -85,43 +83,10 @@ function seed() {
   store.close();
 }
 
-function hostEnvironment() {
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("MIRADOR_")));
-  return {
-    ...inherited,
-    CLAUDE_CONFIG_DIR: join(root, "claude-config"),
-    MIRADOR_PORT: String(port),
-    MIRADOR_DATA_DIR: dataDir,
-    MIRADOR_NETWORK: "off",
-    MIRADOR_TAILSCALE: join(root, "no-tailscale-on-this-machine"),
-    MIRADOR_NOTIFIER_DIR: join(root, "notifier"),
-    MIRADOR_TEST_SKIP_USER_SETTINGS: "1",
-    MIRADOR_STATUSLINE: "off",
-    MIRADOR_NEWER_VERSION_CHECK: "off",
-    MIRADOR_PLUGIN_UPDATE_CHECK: "off",
-    MIRADOR_SOURCE_WATCH: "off",
-    MIRADOR_PLUGIN_CATALOG: "off",
-    MIRADOR_PI_RELEASE_URL: "off",
-    MIRADOR_DEFAULT_PLUGINS: "off",
-    MIRADOR_PUSH_RELAY: "off",
-    MIRADOR_P2P: "off",
-    MIRADOR_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
-    MIRADOR_PUBLIC_CANVAS_ORIGIN: `http://127.0.0.1:${port + 1}`,
-  };
-}
-
 async function startHost() {
-  port = await freePorts(4);
+  host = await startUnitTestHost({ root, dataDir });
+  port = host.port;
   origin = `http://127.0.0.1:${port}`;
-  host = spawn("bun", ["host/main.ts"], { cwd: repoRoot, env: hostEnvironment(), stdio: ["ignore", "pipe", "pipe"] });
-  const capture = (chunk: Buffer) => void (hostOutput += chunk);
-  host.stdout!.on("data", capture);
-  host.stderr!.on("data", capture);
-  const deadline = Date.now() + 20_000;
-  while (!hostOutput.includes("Mirador is running")) {
-    if (Date.now() > deadline || host.exitCode !== null) throw new Error(`The host did not start:\n${hostOutput.split("\n").filter((line) => !line.includes("auth?token")).join("\n")}`);
-    await Bun.sleep(100);
-  }
 }
 
 const signedInBy = (token: string) => ({ [TOKEN_HEADER]: token, Origin: origin });
@@ -175,17 +140,12 @@ beforeAll(async () => {
   seed();
   await startHost();
   browserToken = readFileSync(join(dataDir, "browser-token"), "utf8").trim();
-}, 30_000);
+}, 60_000);
 
 afterAll(async () => {
-  if (host && host.exitCode === null) {
-    const exited = new Promise((resolve) => host.once("exit", resolve));
-    host.kill("SIGTERM");
-    await Promise.race([exited, Bun.sleep(8_000)]);
-    if (host.exitCode === null) host.kill("SIGKILL");
-  }
+  await host?.stop();
   theirMachine.stop(true);
-  rmSync(root, { recursive: true, force: true });
+  await removeOnceFree(root);
 }, 20_000);
 
 describe("a machine this computer joined as a person, reached by one of the owner's devices through the host", () => {

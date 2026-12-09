@@ -1,10 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawn, type ChildProcess } from "node:child_process";
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { freePorts } from "../e2e/free-ports.ts";
 import { DeviceService, inviteKey } from "../host/devices.ts";
 import { conversationStandIn } from "../host/person-view.ts";
 import { NO_AUTHORITY, roomJoinStatement } from "../host/person-keys.ts";
@@ -19,6 +17,8 @@ import { ALL_OF_CLAUDE_SETUP, type ClaudeSetup } from "../shared/room-agent-setu
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { type Room, type RoomInviteLetsIn, type RoomInviteSeats, type RoomRole, type RoomThread } from "../shared/rooms.ts";
 import { fakeProgram } from "./fake-program.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
+import { startUnitTestHost, type RunningUnitTestHost } from "./unit-test-host.ts";
 
 /**
  * A real host, with the owner and three other people of the machine, each signed in on a device of their own: Mia and
@@ -420,8 +420,7 @@ const isType =
   (message: ServerMessage): message is Extract<ServerMessage, { type: K }> =>
     message.type === type && matches(message as Extract<ServerMessage, { type: K }>);
 
-let host: ChildProcess;
-let hostOutput = "";
+let host: RunningUnitTestHost | undefined;
 let port = 0;
 let profile: Profile;
 let workspace: Workspace;
@@ -461,45 +460,16 @@ function seed() {
   store.close();
 }
 
-/** The host's own environment, none of the MIRADOR_ settings of the one running the tests. */
-function hostEnvironment() {
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("MIRADOR_") && name.toUpperCase() !== "PATH"));
-  return {
-    ...inherited,
-    PATH: [fakePrograms, process.env.PATH].join(delimiter),
-    CLAUDE_CONFIG_DIR: join(root, "claude-config"),
-    SHELL: "/bin/sh",
-    MIRADOR_PORT: String(port),
-    MIRADOR_DATA_DIR: dataDir,
-    MIRADOR_NETWORK: "off",
-    MIRADOR_TAILSCALE: join(root, "no-tailscale-on-this-machine"),
-    MIRADOR_NOTIFIER_DIR: join(root, "notifier"),
-    MIRADOR_TEST_SKIP_USER_SETTINGS: "1",
-    MIRADOR_STATUSLINE: "off",
-    MIRADOR_NEWER_VERSION_CHECK: "off",
-    MIRADOR_PLUGIN_UPDATE_CHECK: "off",
-    MIRADOR_SOURCE_WATCH: "off",
-    MIRADOR_PLUGIN_CATALOG: "off",
-    MIRADOR_PI_RELEASE_URL: "off",
-    MIRADOR_DEFAULT_PLUGINS: "off",
-    MIRADOR_PUSH_RELAY: "off",
-    MIRADOR_P2P: "off",
-    MIRADOR_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
-    MIRADOR_PUBLIC_CANVAS_ORIGIN: `http://127.0.0.1:${port + 1}`,
-  };
-}
-
 async function startHost() {
-  port = await freePorts(4);
-  host = spawn("bun", ["host/main.ts"], { cwd: repoRoot, env: hostEnvironment(), stdio: ["ignore", "pipe", "pipe"] });
-  const capture = (chunk: Buffer) => void (hostOutput += chunk);
-  host.stdout!.on("data", capture);
-  host.stderr!.on("data", capture);
-  const deadline = Date.now() + 20_000;
-  while (!hostOutput.includes("Mirador is running")) {
-    if (Date.now() > deadline || host.exitCode !== null) throw new Error(`The host did not start:\n${hostOutput.split("\n").filter((line) => !line.includes("auth?token")).join("\n")}`);
-    await Bun.sleep(100);
-  }
+  host = await startUnitTestHost({
+    root,
+    dataDir,
+    env: {
+      PATH: [fakePrograms, process.env.PATH].join(delimiter),
+      SHELL: "/bin/sh",
+    },
+  });
+  port = host.port;
 }
 
 async function ownerCreatesRoom(name: string) {
@@ -618,13 +588,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   [owner, miaPage, gusPage, stanPage].forEach((page) => page?.close());
-  if (host && host.exitCode === null) {
-    const exited = new Promise((resolve) => host.once("exit", resolve));
-    host.kill("SIGTERM");
-    await Promise.race([exited, Bun.sleep(8_000)]);
-    if (host.exitCode === null) host.kill("SIGKILL");
-  }
-  rmSync(root, { recursive: true, force: true });
+  await host?.stop();
+  await removeOnceFree(root);
 }, 20_000);
 
 describe("a person other than the owner", () => {

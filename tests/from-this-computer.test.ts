@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freePorts } from "../e2e/free-ports.ts";
 import { SignInCodes } from "../host/sign-in-codes.ts";
 import { Store } from "../host/store.ts";
 import { conversationCanvasToken, opencodeProfileCanvasToken } from "../host/canvas-token.ts";
 import { AGENT_TOKENS_ONLY_HERE, BROWSER_TOKEN_ONLY_HERE, fromThisComputer } from "../host/from-this-computer.ts";
 import { englishProblem } from "../shared/host-problems.ts";
 import { TOKEN_COOKIE } from "../shared/protocol.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
+import { startUnitTestHost, type RunningUnitTestHost } from "./unit-test-host.ts";
 
 const PORT = 4600;
 const requestWith = (headers: Record<string, string>) => new Request(`http://127.0.0.1:${PORT}/`, { headers });
@@ -60,61 +60,31 @@ describe("a request from this computer itself", () => {
  * `tailscale serve`, a forward or a relay passes them on.
  */
 describe("the host's own token", () => {
-  const repoRoot = join(import.meta.dirname, "..");
   const root = mkdtempSync(join(tmpdir(), "mirador-this-computer-"));
   const dataDir = join(root, "data");
   const PUBLIC_HOST = "box.example.ts.net";
   const MCP_TOKEN = "the-canvas-tokens-key";
-  let host: ChildProcess;
-  let hostOutput = "";
+  let host: RunningUnitTestHost | undefined;
   let port = 0;
   let browserToken = "";
 
-  const hostEnvironment = () => ({
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("MIRADOR_"))),
-    CLAUDE_CONFIG_DIR: join(root, "claude-config"),
-    MIRADOR_PORT: String(port),
-    MIRADOR_DATA_DIR: dataDir,
-    MIRADOR_MCP_TOKEN: MCP_TOKEN,
-    MIRADOR_NETWORK: "off",
-    MIRADOR_TAILSCALE: join(root, "no-tailscale-on-this-machine"),
-    MIRADOR_NOTIFIER_DIR: join(root, "notifier"),
-    MIRADOR_TEST_SKIP_USER_SETTINGS: "1",
-    MIRADOR_STATUSLINE: "off",
-    MIRADOR_NEWER_VERSION_CHECK: "off",
-    MIRADOR_PLUGIN_UPDATE_CHECK: "off",
-    MIRADOR_SOURCE_WATCH: "off",
-    MIRADOR_PLUGIN_CATALOG: "off",
-    MIRADOR_PI_RELEASE_URL: "off",
-    MIRADOR_DEFAULT_PLUGINS: "off",
-    MIRADOR_PUSH_RELAY: "off",
-    MIRADOR_P2P: "off",
-    MIRADOR_PUBLIC_ORIGIN: `https://${PUBLIC_HOST}`,
-    MIRADOR_PUBLIC_CANVAS_ORIGIN: `https://${PUBLIC_HOST}:8443`,
-  });
-
   beforeAll(async () => {
-    port = await freePorts(4);
-    host = spawn("bun", ["host/main.ts"], { cwd: repoRoot, env: hostEnvironment(), stdio: ["ignore", "pipe", "pipe"] });
-    const capture = (chunk: Buffer) => void (hostOutput += chunk);
-    host.stdout!.on("data", capture);
-    host.stderr!.on("data", capture);
-    const deadline = Date.now() + 20_000;
-    while (!hostOutput.includes("Mirador is running")) {
-      if (Date.now() > deadline || host.exitCode !== null) throw new Error(`The host did not start:\n${hostOutput.split("\n").filter((line) => !line.includes("auth?")).join("\n")}`);
-      await Bun.sleep(100);
-    }
+    host = await startUnitTestHost({
+      root,
+      dataDir,
+      env: {
+        MIRADOR_MCP_TOKEN: MCP_TOKEN,
+        MIRADOR_PUBLIC_ORIGIN: `https://${PUBLIC_HOST}`,
+        MIRADOR_PUBLIC_CANVAS_ORIGIN: `https://${PUBLIC_HOST}:8443`,
+      },
+    });
+    port = host.port;
     browserToken = readFileSync(join(dataDir, "browser-token"), "utf8").trim();
-  }, 30_000);
+  }, 60_000);
 
   afterAll(async () => {
-    if (host && host.exitCode === null) {
-      const exited = new Promise((resolve) => host.once("exit", resolve));
-      host.kill("SIGTERM");
-      await Promise.race([exited, Bun.sleep(8_000)]);
-      if (host.exitCode === null) host.kill("SIGKILL");
-    }
-    rmSync(root, { recursive: true, force: true });
+    await host?.stop();
+    await removeOnceFree(root);
   }, 20_000);
 
   /** The answer once its whole body came, as long as its Content-Length says; null while more is to come. */
