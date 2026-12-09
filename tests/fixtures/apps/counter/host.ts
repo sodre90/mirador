@@ -24,7 +24,8 @@ const host: AppHost<Counter> = {
   },
   serialize: (counter) => `${JSON.stringify(counter, null, 2)}\n`,
   apply(counter, operation, author) {
-    const { op, by } = operation as { op?: unknown; by?: unknown };
+    const { op, by, expect } = operation as { op?: unknown; by?: unknown; expect?: unknown };
+    if (typeof expect === "number" && counter.count !== expect) throw new Error(`The count is ${counter.count}, not ${expect}; read it again.`);
     if (op === "add" && typeof by === "number") return added(counter, by);
     if (op === "sign") return { document: { ...counter, signedBy: author.kind }, inverse: { op: "sign" }, summary: `Signed by ${author.kind}.` };
     if (op === "crash") return (undefined as unknown as { boom: () => never }).boom();
