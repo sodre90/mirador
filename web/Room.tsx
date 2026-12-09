@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { createContext, Fragment, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { appPromptText, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import type { AskItem, CanvasItem, Conversation, HarnessId, Person, PluginCanvasItem, Profile, StoredEvent } from "../shared/model.ts";
@@ -81,6 +81,7 @@ import { connection } from "./connection.ts";
 import { BroughtAgentName, HintedWhenCutShort } from "./cut-short.tsx";
 import { useEarlierHistory } from "./earlier-history.ts";
 import type { EditRequest } from "./edit-approval.ts";
+import { FindBar, MatchesFind } from "./FindBar.tsx";
 import { FormatBarToggle } from "./FormatBar.tsx";
 import { enterSends, FormattedBox } from "./FormattedBox.tsx";
 import { hints } from "./hints.ts";
@@ -107,7 +108,9 @@ import { roomEmojiAddress } from "./room-emojis.ts";
 import { useMessageBox } from "./message-box.ts";
 import { imageFilesIn, imagesToPaste, roomImageAddress } from "./pasted-images.ts";
 import { toolTitlesOfPlugins } from "./plugin-settings.ts";
+import { useRoomFind, type ThreadTimelineHandle } from "./room-find.ts";
 import { writersIn, writingLine, WritingSignals } from "./room-writing.ts";
+import { shortcutKeys } from "./shortcuts.ts";
 import { gifFilesIn, roomGifAddress, uploadRoomGif } from "./room-gifs.ts";
 import { RoomGifPicker } from "./RoomGifPicker.tsx";
 import { ConversationWithSide } from "./SideChat.tsx";
@@ -1899,6 +1902,7 @@ function ThreadColumn({
   onInsertRoomReference,
   onJumpToMessage,
   stopForWork,
+  onRegisterTimeline,
   onClose,
 }: {
   thread: RoomThread;
@@ -1938,6 +1942,7 @@ function ThreadColumn({
   onInsertRoomReference: (token: string) => void;
   onJumpToMessage: (message: RoomMessage) => void;
   stopForWork: (work: WorkUnderWayItem | null | undefined) => RoomStopControl | undefined;
+  onRegisterTimeline?: (handle: ThreadTimelineHandle | null) => void;
   onClose: () => void;
 }) {
   const shownHere = messagesOfThread(timeline, thread);
@@ -1974,7 +1979,13 @@ function ThreadColumn({
   const callsHere = workspaceCalls.filter(({ threadId }) => threadId === thread.id);
   const stepsHere = broughtSteps.filter(({ threadId }) => threadId === thread.id);
   const access = agent?.brought?.workspace;
-  const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
+  const { ref: threadTimeline, onScroll, rememberPlace, unpin, jumpToLatest } = useScrollAnchor();
+  const rememberThreadPlace = useRef(rememberPlace);
+  rememberThreadPlace.current = rememberPlace;
+  useLayoutEffect(() => {
+    onRegisterTimeline?.({ threadId: thread.id, element: threadTimeline.current, rememberPlace: () => rememberThreadPlace.current() });
+    return () => onRegisterTimeline?.(null);
+  }, [thread.id, onRegisterTimeline]);
   const threadComposer = useRef<RoomComposerHandle>(null);
   const readsOnly = useContext(RoomReadsOnly);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -2033,6 +2044,7 @@ function ThreadColumn({
         const ownAnswer = shownHere.find(
           (entry) => entry.answers === message.id && writtenByAgent(entry.author) && entry.author.profileId === profileId && !standsForNoTurn(entry),
         );
+        const answeredHere = ownAnswer && matched && reachedAmong(matched.opened.events, message.id) ? ownAnswer : null;
         return (
           <Fragment key={`${message.id}-${profileId}`}>
             {matched && (
@@ -2045,15 +2057,17 @@ function ThreadColumn({
                   turnBegunBefore={turnOnMessageBegunAt(matched.opened.events, message.id)}
                   inSandbox={inSandbox}
                   profileSandboxSignedIn={Boolean(target.profile?.sandboxSignedIn)}
+                  roomAnswerId={answeredHere?.id}
+                  roomPendingTurn={!ownAnswer && reachedAmong(matched.opened.events, message.id) ? `${message.id}:${profileId}` : undefined}
                 />
               </TurnsReachedOfTimeline.Provider>
             )}
-            {ownAnswer && matched && reachedAmong(matched.opened.events, message.id) && (
+            {answeredHere && (
               <RoomThreadAnswerActions
-                message={ownAnswer}
+                message={answeredHere}
                 agentsById={agentsById}
                 you={you}
-                onToggleShare={followsUp ? () => shareInRoom(thread.roomId, ownAnswer.id, !ownAnswer.sharedInRoom) : undefined}
+                onToggleShare={followsUp ? () => shareInRoom(thread.roomId, answeredHere.id, !answeredHere.sharedInRoom) : undefined}
               />
             )}
             {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAtFor(workForTurn)} stop={stopForWork(workForTurn)} />}
@@ -2355,6 +2369,7 @@ function HumanThreadColumn({
   onInsertRoomReference,
   onJumpToMessage,
   stopForWork,
+  onRegisterTimeline,
   onClose,
 }: {
   roomId: string;
@@ -2386,6 +2401,7 @@ function HumanThreadColumn({
   onInsertRoomReference: (token: string) => void;
   onJumpToMessage: (message: RoomMessage) => void;
   stopForWork: (work: WorkUnderWayItem | null | undefined) => RoomStopControl | undefined;
+  onRegisterTimeline?: (handle: ThreadTimelineHandle | null) => void;
   onClose: () => void;
 }) {
   const messagesById = useMemo(() => new Map(timeline.messages.map((message) => [message.id, message])), [timeline.messages]);
@@ -2409,7 +2425,13 @@ function HumanThreadColumn({
       .map((profileId) => agentsToTag.find((candidate) => candidate.profileId === profileId))
       .filter((candidate): candidate is RoomAgentToTag => candidate !== undefined);
   }, [tagsAgents, shownHere, agentsToTag]);
-  const { ref: threadTimeline, onScroll, unpin, jumpToLatest } = useScrollAnchor();
+  const { ref: threadTimeline, onScroll, rememberPlace, unpin, jumpToLatest } = useScrollAnchor();
+  const rememberThreadPlace = useRef(rememberPlace);
+  rememberThreadPlace.current = rememberPlace;
+  useLayoutEffect(() => {
+    onRegisterTimeline?.({ threadId: thread?.id ?? null, element: threadTimeline.current, rememberPlace: () => rememberThreadPlace.current() });
+    return () => onRegisterTimeline?.(null);
+  }, [thread?.id, onRegisterTimeline]);
   const threadComposer = useRef<RoomComposerHandle>(null);
   const readsOnly = useContext(RoomReadsOnly);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -2481,6 +2503,7 @@ function HumanThreadColumn({
         const ownAnswer = shownHere.find(
           (entry) => entry.answers === message.id && writtenByAgent(entry.author) && entry.author.profileId === profileId && !standsForNoTurn(entry),
         );
+        const answeredHere = ownAnswer && matched && reachedAmong(matched.opened.events, message.id) ? ownAnswer : null;
         return (
           <Fragment key={`${message.id}-${profileId}`}>
             {matched && (
@@ -2492,14 +2515,16 @@ function HumanThreadColumn({
                 turnBegunBefore={turnOnMessageBegunAt(matched.opened.events, message.id)}
                 inSandbox={inSandbox}
                 profileSandboxSignedIn={Boolean(agent.profile?.sandboxSignedIn)}
+                roomAnswerId={answeredHere?.id}
+                roomPendingTurn={!ownAnswer && reachedAmong(matched.opened.events, message.id) ? `${message.id}:${profileId}` : undefined}
               />
             )}
-            {ownAnswer && matched && reachedAmong(matched.opened.events, message.id) && (
+            {answeredHere && (
               <RoomThreadAnswerActions
-                message={ownAnswer}
+                message={answeredHere}
                 agentsById={agentsById}
                 you={you}
-                onToggleShare={tagsAgents ? () => shareInRoom(roomId, ownAnswer.id, !ownAnswer.sharedInRoom) : undefined}
+                onToggleShare={tagsAgents ? () => shareInRoom(roomId, answeredHere.id, !answeredHere.sharedInRoom) : undefined}
               />
             )}
             {workForTurn && <ThreadWorkingLine work={workForTurn} startedAt={startedAt} stop={stopForWork(workForTurn)} />}
@@ -3661,7 +3686,25 @@ export function RoomView({
     };
   }, [referenceIndex, peopleById, agentNameById]);
   const writing = presence?.writing ?? [];
-  const { ref: roomTimeline, onScroll, unpin: unpinRoom, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const { ref: roomTimeline, onScroll, rememberPlace: rememberRoomPlace, unpin: unpinRoom, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const threadTimelineHandle = useRef<ThreadTimelineHandle>({ threadId: null, element: null, rememberPlace: () => {} });
+  const [threadTimelineVersion, bumpThreadTimeline] = useReducer((count: number) => count + 1, 0);
+  const registerThreadTimeline = useCallback((handle: ThreadTimelineHandle | null) => {
+    threadTimelineHandle.current = handle ?? { threadId: null, element: null, rememberPlace: () => {} };
+    bumpThreadTimeline();
+  }, []);
+  const threadConversationsRevision = threadConversations.map(({ conversationId, loaded, events }) => `${conversationId}:${loaded ? 1 : 0}:${events.length}`).join("|");
+  const find = useRoomFind({
+    timeline,
+    roomTimelineRef: roomTimeline,
+    rememberRoomPlace,
+    openThreadId: threadId,
+    openThread,
+    threadTimelineHandle,
+    threadTimelineVersion,
+    threadConversationsRevision,
+    endingOf: answerEnding,
+  });
   useEffect(() => {
     if (!jumpTarget || jumpTarget.location !== "room") return;
     const { messageId, nonce } = jumpTarget;
@@ -3746,6 +3789,16 @@ export function RoomView({
           {presence && (
             <RoomPeople room={room} agents={agents} here={presence.here} joiners={joiners} ownerId={ownerId} owns={owns} shown={peopleShown} onShownChange={setPeopleShown} onOwnProfile={onOwnProfile} />
           )}
+          <button
+            type="button"
+            className="icon room-find-button find-trigger"
+            aria-label={t.chat.header.find}
+            data-hint={hints.findInRoom}
+            data-shortcut={shortcutKeys().find}
+            onClick={find.open}
+          >
+            <LineIcon shape="find" />
+          </button>
           {offersMute && <MuteToggle roomId={room.id} muted={muted} />}
           {owns && (
             <button type="button" className="room-invite-button" onClick={invite}>
@@ -3759,6 +3812,7 @@ export function RoomView({
           )}
         </div>
       </header>
+      {find.query !== null && <FindBar find={find} placeholder={words.findPlaceholder} />}
       {owns && <DoorBanner joiners={joiners} onShowAll={presence ? () => setPeopleShown(true) : null} />}
       {room.startedFrom && onOpenStartedFrom && (
         <p className="room-started-from" data-hint={t.shares.startedFromHint}>
@@ -4004,6 +4058,7 @@ export function RoomView({
         onInsertRoomReference={insertRoomReference}
         onJumpToMessage={jumpToMessage}
         stopForWork={stopForWork}
+        onRegisterTimeline={registerThreadTimeline}
         onClose={closeSidePanel}
       />
     ) : thread && timeline ? (
@@ -4046,6 +4101,7 @@ export function RoomView({
         onInsertRoomReference={insertRoomReference}
         onJumpToMessage={jumpToMessage}
         stopForWork={stopForWork}
+        onRegisterTimeline={registerThreadTimeline}
         onClose={closeSidePanel}
       />
     ) : null;
@@ -4063,7 +4119,9 @@ export function RoomView({
       <RoomCustomEmojisContext.Provider value={roomCustomEmojis}>
         <RoomReferencesContext.Provider value={roomReferences}>
           <RoomReadsOnly.Provider value={readsOnly}>
-            <ConversationWithSide main={main} side={side} />
+            <MatchesFind.Provider value={find.matches}>
+              <ConversationWithSide main={main} side={side} />
+            </MatchesFind.Provider>
           </RoomReadsOnly.Provider>
         </RoomReferencesContext.Provider>
       </RoomCustomEmojisContext.Provider>

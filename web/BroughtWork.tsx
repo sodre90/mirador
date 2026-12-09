@@ -8,10 +8,13 @@ import { BroughtTaskCard, isBusy, JumpToLatest, PendingApprovals, QueuedMessages
 import { connection } from "./connection.ts";
 import { ConversationSettingsPopover, ConversationSettingsToggle, useConversationSettings } from "./ConversationSettings.tsx";
 import { useEarlierHistory } from "./earlier-history.ts";
+import { FindBar, MatchesFind, useRenderedFind } from "./FindBar.tsx";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
+import { LineIcon } from "./LineIcon.tsx";
 import { asksYou } from "./brought-waiting.ts";
 import { WorkspaceScopePill } from "./RoomWorkspace.tsx";
+import { shortcutKeys } from "./shortcuts.ts";
 import type { AppAction, OpenConversation } from "./state.ts";
 
 const words = t.rooms;
@@ -274,7 +277,12 @@ export function BroughtWorkPanel({
 }) {
   const { conversation, name, opened } = agent;
   const panelRef = useRef<HTMLElement>(null);
-  const { ref, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const { ref, onScroll, rememberPlace, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const find = useRenderedFind({ timelineRef: ref, revision: opened?.events, rememberPlace });
+  const closeFind = () => {
+    find.close();
+    panelRef.current?.focus({ preventScroll: true });
+  };
   useEffect(() => {
     connection.send({ type: "conversation.set-unread", conversationId: conversation.id, unread: false });
   }, [conversation.id]);
@@ -312,13 +320,26 @@ export function BroughtWorkPanel({
         >
           {words.agentCard.clearAgentContext}
         </button>
+        <button
+          type="button"
+          className="icon header-icon find-trigger"
+          aria-label={t.chat.header.find}
+          data-hint={hints.find}
+          data-shortcut={shortcutKeys().find}
+          onClick={find.open}
+        >
+          <LineIcon shape="find" />
+        </button>
         <button type="button" className="icon" aria-label={words.closeWork} onClick={onClose}>
           ×
         </button>
       </header>
-      <div className="timeline" ref={ref} onScroll={onScroll}>
-        {opened?.loaded ? <WorkSoFar conversation={conversation} name={name} opened={opened} jumpTo={jumpTo} container={ref} /> : <div className="notice-line">{words.loading}</div>}
-      </div>
+      {find.query !== null && <FindBar find={{ ...find, close: closeFind }} />}
+      <MatchesFind.Provider value={find.matches}>
+        <div className="timeline" ref={ref} onScroll={onScroll}>
+          {opened?.loaded ? <WorkSoFar conversation={conversation} name={name} opened={opened} jumpTo={jumpTo} container={ref} /> : <div className="notice-line">{words.loading}</div>}
+        </div>
+      </MatchesFind.Provider>
       {awayFromLatest && <JumpToLatest onJump={jumpToLatest} />}
       {conversation.queuedMessages.length > 0 && (
         <QueuedMessages

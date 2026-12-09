@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { openedInEditorIn, openInEditorIn, placeIn } from "../web/machine-place.ts";
+import { isFindMessage, openedInEditorIn, openInEditorIn, placeIn } from "../web/machine-place.ts";
 
 const placeMessage = (hash: unknown) => ({ type: "mirador:machine-place", hash });
 
@@ -47,4 +47,11 @@ test("openInEditorIn and openedInEditorIn accept valid rail editor messages and 
     problemAbout: { code: "no-editor-found" },
   });
   expect(openedInEditorIn({ type: "mirador:opened-in-editor", requestId: "r1", opened: "yes" })).toBeNull();
+});
+
+test("isFindMessage accepts only mirador:find messages", () => {
+  expect(isFindMessage({ type: "mirador:find" })).toBe(true);
+  for (const bad of [null, undefined, "mirador:find", { type: "mirador:other" }, {}]) {
+    expect(isFindMessage(bad)).toBe(false);
+  }
 });

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, type Dispatch } from "react";
+import { useContext, useEffect, useMemo, useRef, type Dispatch } from "react";
 import { harnessLabels, type Conversation, type Person, type ShowItem } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import { nameSaysSomething } from "../shared/shares.ts";
@@ -6,8 +6,13 @@ import { CanvasFrame } from "./Canvas.tsx";
 import { JumpToLatest, MessageWriters, TimelineOfEvents, useScrollAnchor } from "./Chat.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
 import { useEarlierHistory, type EarlierAsked } from "./earlier-history.ts";
+import { FindBar, MatchesFind, useRenderedFind } from "./FindBar.tsx";
+import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { LayoutToggles, LayoutToggleState, SidebarToggle } from "./LayoutToggles.tsx";
+import { LineIcon } from "./LineIcon.tsx";
+import { useFindOnPageRequests, usePageFind } from "./PageFind.tsx";
+import { shortcutKeys } from "./shortcuts.ts";
 import type { AppAction, OpenConversation, StartedFromOpen } from "./state.ts";
 import { randomId } from "../shared/random-id.ts";
 
@@ -95,12 +100,16 @@ export function SharedPageView({
   assetsOrigin: string;
 }) {
   const sidebar = useContext(LayoutToggleState)?.sidebar ?? null;
+  const panel = useRef<HTMLElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     if (status === "open") connection.send({ type: "room.shared-page.load", requestId: randomId(), roomId: room.id });
   }, [room.id, status]);
   const shown = sharedPage?.roomId === room.id ? sharedPage : null;
+  const pageFind = usePageFind(shown?.item ? { kind: "page", id: shown.item.id, frame } : undefined);
+  useFindOnPageRequests(panel, pageFind.openFind);
   return (
-    <section className="shared-conversation shared-page" aria-label={room.name} data-shared-page={room.id}>
+    <section ref={panel} className="shared-conversation shared-page" aria-label={room.name} data-shared-page={room.id} data-findable={shown?.item ? "" : undefined}>
       <header className="chat-header" data-pane-bar>
         <div className="title-row">
           <div className="title-line">
@@ -112,11 +121,37 @@ export function SharedPageView({
             <span className="badge shared-read-only" data-hint={words.pageSharedWithYou}>
               {words.readOnly}
             </span>
+            {shown?.item && (
+              <span className="header-actions">
+                <button
+                  type="button"
+                  className="icon header-icon find-trigger"
+                  aria-label={t.canvas.bar.findOnPage}
+                  data-hint={t.canvas.bar.findOnPage}
+                  data-shortcut={shortcutKeys().find}
+                  onClick={pageFind.openFind}
+                >
+                  <LineIcon shape="find" />
+                </button>
+              </span>
+            )}
           </div>
         </div>
       </header>
+      {pageFind.opened}
       {shown?.item ? (
-        <CanvasFrame key={shown.item.id} frameId={shown.item.id} html={shown.item.html ?? ""} assetsOrigin={assetsOrigin} className="show" followsTextSize listsErrors={false} />
+        <CanvasFrame
+          key={shown.item.id}
+          frameId={shown.item.id}
+          html={shown.item.html ?? ""}
+          assetsOrigin={assetsOrigin}
+          className="show"
+          panelFinds
+          followsTextSize
+          listsErrors={false}
+          frameRef={frame}
+          onMessage={pageFind.received}
+        />
       ) : (
         <div className="notice-line">{shown ? words.pageGone : words.loading}</div>
       )}
@@ -144,7 +179,8 @@ function ReadOnlyConversation({
   onBack?: () => void;
   data: Record<`data-${string}`, string>;
 }) {
-  const { ref, onScroll, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const { ref, onScroll, rememberPlace, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const find = useRenderedFind({ timelineRef: ref, revision: opened?.events, rememberPlace });
   const messageWriters = useMemo(() => ({ people, ownerId, ownerPicture: null, you }), [people, ownerId, you]);
   return (
     <section className="shared-conversation" aria-label={title} {...data}>
@@ -161,14 +197,29 @@ function ReadOnlyConversation({
             <span className="badge shared-read-only" data-hint={readOnlyHint}>
               {words.readOnly}
             </span>
+            <span className="header-actions">
+              <button
+                type="button"
+                className="icon header-icon find-trigger"
+                aria-label={t.chat.header.find}
+                data-hint={hints.find}
+                data-shortcut={shortcutKeys().find}
+                onClick={find.open}
+              >
+                <LineIcon shape="find" />
+              </button>
+            </span>
           </div>
         </div>
       </header>
-      <div className="timeline" ref={ref} onScroll={onScroll}>
-        <MessageWriters.Provider value={messageWriters}>
-          {conversation && opened?.loaded ? <SharedSoFar conversation={conversation} opened={opened} askEarlier={askEarlier} /> : <div className="notice-line">{words.loading}</div>}
-        </MessageWriters.Provider>
-      </div>
+      {find.query !== null && <FindBar find={find} />}
+      <MatchesFind.Provider value={find.matches}>
+        <div className="timeline" ref={ref} onScroll={onScroll}>
+          <MessageWriters.Provider value={messageWriters}>
+            {conversation && opened?.loaded ? <SharedSoFar conversation={conversation} opened={opened} askEarlier={askEarlier} /> : <div className="notice-line">{words.loading}</div>}
+          </MessageWriters.Provider>
+        </div>
+      </MatchesFind.Provider>
       {awayFromLatest && <JumpToLatest onJump={jumpToLatest} />}
     </section>
   );

@@ -174,6 +174,7 @@ export const hints: Messages["hints"] = {
   subagentsRunning:
     "Az ágens által indított, még dolgozó alágensek, amelyek az üzenetmező fölött is szerepelnek; kattints az első megnyitásához. A háttérben indított alágens addig számít, amíg az őt indító kör véget nem ér, mert addig semmi sem jelzi, hogy befejeződött.",
   find: "Szöveg keresése bárhol ebben a beszélgetésben: a még be nem töltött korábbi bejegyzésekben és az összecsukott kártyákban is, amelyek ott nyílnak ki, ahol találat van.",
+  findInRoom: "Szöveg keresése bárhol ebben a szobában, a témáiban is, amelyek ott nyílnak ki, ahol találat van.",
   fork: "Ennek a beszélgetésnek a másolata egy új beszélgetésbe, ugyanazon a profilon; ez a beszélgetés változatlan marad. Az itt futó kör folytatódik, a másolatban az lesz, amit az ágens eddig elmentett belőle. Akkor lehetséges, ha az ágens már dolgozott egy üzeneten itt.",
   forkThroughTurn: "Ezt a beszélgetést e körig, a válaszával együtt, egy új beszélgetésbe másolja ugyanazon a profilon, azzal együtt, amit a vászon addig mutatott; ez a beszélgetés változatlan marad. A másolat ugyanazokon a fájlokon dolgozik, úgy, ahogy most vannak.",
   forkFromSummary:

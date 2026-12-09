@@ -34,6 +34,7 @@ export const rooms: Messages["rooms"] = {
   effortOf: (agent) => `Esfuerzo de ${agent}`,
   asItsProfile: "Como su perfil",
   modelFromNextSession: "Este agente cambia de modelo desde su próxima sesión.",
+  findPlaceholder: "Buscar en esta sala",
   moreOptions: "Más opciones",
   tabs: { general: "General", people: "Personas", agents: "Agentes", plugins: "Plugins", permissions: "Permisos", sandbox: "Sandbox", usage: "Uso" },
   plugins: "Plugins",

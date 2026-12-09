@@ -350,7 +350,7 @@ export const shell: Messages["shell"] = {
       ownMessages: "Tu mensaje anterior / siguiente en esta conversación, incluidos los más antiguos; después del último, la respuesta más reciente (no mientras editas texto)",
       markUnread:
         "Marcar esta conversación como no leída y volver a la que estaba abierta antes (haz clic derecho en una conversación de la barra lateral para marcar cualquiera)",
-      find: "Buscar en esta conversación, incluidas las entradas anteriores y las tarjetas contraídas; Aa distingue mayúsculas y minúsculas (Enter: coincidencia anterior, Shift+Enter: siguiente)",
+      find: "Buscar en esta conversación o sala, incluidas las entradas anteriores, los hilos y las tarjetas contraídas; Aa distingue mayúsculas y minúsculas (Enter: coincidencia anterior, Shift+Enter: siguiente)",
       findInReview:
         "En una revisión o recorrido: buscar en el código de sus archivos modificados, con opciones para distinguir mayúsculas, palabra completa y expresión regular (Enter: siguiente coincidencia, Shift+Enter: anterior)",
       findInCanvas: "En una página del lienzo: buscar en su texto; Aa distingue mayúsculas y minúsculas (Enter: siguiente coincidencia, Shift+Enter: anterior)",

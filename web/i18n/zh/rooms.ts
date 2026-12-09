@@ -33,6 +33,7 @@ export const rooms: Messages["rooms"] = {
   effortOf: (agent) => `${agent} 的思考强度`,
   asItsProfile: "按其配置",
   modelFromNextSession: "这个 Agent 从下一个会话起换用新模型。",
+  findPlaceholder: "在此房间中查找",
   moreOptions: "更多选项",
   tabs: { general: "常规", people: "人员", agents: "Agent", plugins: "插件", permissions: "权限", sandbox: "沙箱", usage: "用量" },
   plugins: "插件",

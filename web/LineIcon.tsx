@@ -151,6 +151,7 @@ const lineIconShapes = {
       <path d="M5.5 6.5h5M5.5 9h3.25" />
     </>
   ),
+  find: <path d="M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9ZM10.3 10.3L13.5 13.5" />,
 };
 
 export type LineIconShape = keyof typeof lineIconShapes;

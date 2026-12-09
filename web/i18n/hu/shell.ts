@@ -315,7 +315,7 @@ export const shell: Messages["shell"] = {
       ownMessages: "Az előző / következő üzeneted ebben a beszélgetésben, a korábbiakkal együtt; az utolsó után a legfrissebb válasz (szöveg szerkesztése közben nem)",
       markUnread:
         "Ennek a beszélgetésnek a megjelölése olvasatlanként, és vissza az előtte nyitotthoz (bármelyiket megjelölheted, ha jobb gombbal kattintasz rá az oldalsávon)",
-      find: "Keresés ebben a beszélgetésben, a korábbi bejegyzésekkel és az összecsukott kártyákkal együtt; az Aa megkülönbözteti a kis- és nagybetűt (Enter: régebbi találat, Shift+Enter: újabb)",
+      find: "Keresés ebben a beszélgetésben vagy szobában, a korábbi bejegyzésekkel, a témákkal és az összecsukott kártyákkal együtt; az Aa megkülönbözteti a kis- és nagybetűt (Enter: régebbi találat, Shift+Enter: újabb)",
       findInReview:
         "Átnézésben vagy bejárásban: keresés a módosított fájlok kódjában, kis- és nagybetű, egész szó és reguláris kifejezés kapcsolóval (Enter: következő találat, Shift+Enter: előző)",
       findInCanvas: "A vászon oldalán: keresés a szövegében; az Aa a kis- és nagybetűkre is figyel (Enter: következő találat, Shift+Enter: előző)",

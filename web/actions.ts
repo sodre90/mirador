@@ -3,6 +3,7 @@ import { sessionHasRecord } from "../shared/conversation-begun.ts";
 import type { ForkChoices } from "../shared/forks.ts";
 import type { Conversation, ConversationPlace, Launch, StoredEvent, Workspace } from "../shared/model.ts";
 import { connection } from "./connection.ts";
+import { tellTheMachineToFind } from "./machine-place.ts";
 import { askToFindOnPage } from "./PageFind.tsx";
 import type { AppAction } from "./state.ts";
 import { checkWorkspaceSandboxFresh } from "./workspace-sandbox-check.ts";
@@ -75,15 +76,20 @@ export const openShareDialog = (conversationId: string, dispatch: Dispatch<AppAc
 /** Who reads the page and until when, or sharing it with people the owner invites. */
 export const openPageShareDialog = (conversationId: string, itemId: string, dispatch: Dispatch<AppAction>) => dispatch({ type: "open-overlay", overlay: { kind: "share-page", conversationId, itemId } });
 
-/** Hidden conversations kept in the page have the same elements as the one on screen. */
-const onScreen = <T extends Element>(selector: string) => [...document.querySelectorAll<T>(selector)].find((element) => element.checkVisibility());
+/** Hidden conversations, covered workspaces and hidden machine frames stay in the DOM with display: none or visibility: hidden. */
+const isOnScreen = (element: Element) => element.checkVisibility({ visibilityProperty: true }) && getComputedStyle(element).visibility !== "hidden";
+
+const onScreen = <T extends Element>(selector: string) => [...document.querySelectorAll<T>(selector)].find(isOnScreen);
 
 export function findInOpenConversation() {
-  onScreen<HTMLButtonElement>(".chat-header .find-trigger")?.click();
+  const trigger = onScreen<HTMLButtonElement>(".brought-work .find-trigger") ?? onScreen<HTMLButtonElement>(".chat-header .find-trigger");
+  if (trigger) return trigger.click();
+  const frame = onScreen<HTMLIFrameElement>("iframe.machine-frame.shown");
+  if (frame) tellTheMachineToFind(frame);
 }
 
-/** The canvas panel showing a page or a question, which its find bar finds in. */
-const canvasPanelShowingPage = () => onScreen<HTMLElement>(".canvas-panel[data-findable]");
+/** The canvas panel or shared page showing a page or a question, which its find bar finds in. */
+const canvasPanelShowingPage = () => onScreen<HTMLElement>("[data-findable]");
 
 export function findInCanvasPage() {
   const panel = canvasPanelShowingPage();
@@ -109,7 +115,7 @@ const QUESTION_FOCUS_ORDER = [
   '.ask-submit button[type="submit"]',
 ];
 
-const firstVisible = (scope: ParentNode, selectors: string[]) => selectors.flatMap((selector) => [...scope.querySelectorAll<HTMLElement>(selector)]).find((element) => element.checkVisibility());
+const firstVisible = (scope: ParentNode, selectors: string[]) => selectors.flatMap((selector) => [...scope.querySelectorAll<HTMLElement>(selector)]).find(isOnScreen);
 
 const composerIsEmpty = (box: Element) => (box instanceof HTMLTextAreaElement ? box.value : (box.textContent ?? "")).trim() === "";
 

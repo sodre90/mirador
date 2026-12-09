@@ -1,6 +1,7 @@
 import { createContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
 import { focusPane } from "./actions.ts";
 import { ignoringCase, matchCount, occurrencesIn, type MatchOptions } from "../shared/find.ts";
+import { placeInEntries, positionInEntries, steppedInEntries, totalMatchCount, type OrderedFindEntry, type OrderedFindPlace } from "../shared/room-find.ts";
 import type { EntryMatchCount } from "../shared/model.ts";
 import { connection } from "./connection.ts";
 import type { EarlierHistory } from "./earlier-history.ts";
@@ -62,11 +63,11 @@ interface EntryMatches {
 const ASK_HOST_AFTER_MS = 150;
 
 /** Highlighting creates a range per match, and every range slows each later change of the page. */
-const MAX_HIGHLIGHTED = 1_000;
+export const MAX_HIGHLIGHTED = 1_000;
 
-function textNodesOf(entry: Element) {
+export function textNodesOf(entry: Element, skip = ".author, .code-copy") {
   const walker = document.createTreeWalker(entry.querySelector(".entry-body") ?? entry, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.parentElement?.closest(".author, .code-copy") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (node) => (node.parentElement?.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
@@ -74,13 +75,16 @@ function textNodesOf(entry: Element) {
 }
 
 /** An entry in the page shows a tool call's raw input as JSON, while its stored text, which the host searches, holds the input's words. */
-const asRendered = (options: MatchOptions): MatchOptions => ({ ...options, alsoAsInJson: true });
+export const asRendered = (options: MatchOptions): MatchOptions => ({ ...options, alsoAsInJson: true });
 
-const rangesIn = (entry: Element, query: string, options: MatchOptions, limit: number) => rangesOver(textNodesOf(entry), query, asRendered(options), limit);
+export const rangesIn = (entry: Element, query: string, options: MatchOptions, limit: number, skip?: string) =>
+  rangesOver(textNodesOf(entry, skip), query, asRendered(options), limit);
 
-const renderedCount = (entry: Element, query: string, options: MatchOptions) => matchCount(joinedText(textNodesOf(entry)).text, query, asRendered(options));
+export const renderedCount = (entry: Element, query: string, options: MatchOptions, skip?: string) =>
+  matchCount(joinedText(textNodesOf(entry, skip)).text, query, asRendered(options));
 
-const rangeAt = (entry: Element, query: string, options: MatchOptions, occurrence: number) => rangesIn(entry, query, options, occurrence + 1)[occurrence] ?? null;
+export const rangeAt = (entry: Element, query: string, options: MatchOptions, occurrence: number, skip?: string) =>
+  rangesIn(entry, query, options, occurrence + 1, skip)[occurrence] ?? null;
 
 const loadedEntries = (timeline: HTMLElement) => [...timeline.querySelectorAll(":scope > .timeline-entry")];
 
@@ -96,7 +100,7 @@ function visibleMatches(timeline: HTMLElement, query: string, options: MatchOpti
 }
 
 /** Opens the folded cards a match is in, but not a card whose title it is in. */
-function unfoldAround(range: Range) {
+export function unfoldAround(range: Range) {
   const node = range.startContainer;
   for (let details = node.parentElement?.closest("details"); details; details = details.parentElement?.closest("details")) {
     if (!details.querySelector(":scope > summary")?.contains(node)) details.open = true;
@@ -105,15 +109,16 @@ function unfoldAround(range: Range) {
 
 const canHighlight = typeof CSS !== "undefined" && "highlights" in CSS;
 
-function highlight(ranges: Range[], current: Range) {
+export function highlight(ranges: Range[], current: Range | null) {
   if (!canHighlight) return;
   const matches = new Highlight();
   ranges.forEach((range) => matches.add(range));
   CSS.highlights.set("find-match", matches);
-  CSS.highlights.set("find-current", new Highlight(current));
+  if (current) CSS.highlights.set("find-current", new Highlight(current));
+  else CSS.highlights.delete("find-current");
 }
 
-function clearHighlights() {
+export function clearHighlights() {
   if (!canHighlight) return;
   CSS.highlights.delete("find-match");
   CSS.highlights.delete("find-current");
@@ -324,7 +329,125 @@ export function useFind({
 
 export type Find = ReturnType<typeof useFind>;
 
-export function FindBar({ find: { query, options, tally, search, toggleCase, step, close, inputRef } }: { find: Find }) {
+export interface FindControls {
+  query: string | null;
+  options: MatchOptions;
+  tally: { position: number; total: number };
+  search: (text: string) => void;
+  toggleCase: () => void;
+  step: (direction: 1 | -1) => void;
+  close: () => void;
+  inputRef: RefObject<HTMLInputElement | null>;
+}
+
+/** Finds text across the rendered entries of a read-only conversation timeline, unfolding folded cards where a match sits. */
+export function useRenderedFind({
+  timelineRef,
+  revision,
+  rememberPlace,
+}: {
+  timelineRef: RefObject<HTMLDivElement | null>;
+  revision: unknown;
+  rememberPlace: () => void;
+}): FindControls & { matches: ((text: string) => boolean) | null; open: () => void } {
+  const [query, setQuery] = useState<string | null>(null);
+  const [options, setOptions] = useState(ignoringCase);
+  const [tally, setTally] = useState({ position: 0, total: 0 });
+  const [placeChanges, showPlace] = useReducer((count: number) => count + 1, 0);
+  const place = useRef<OrderedFindPlace | null>(null);
+  const placeShown = useRef<{ key: string; occurrence: number; element: Element } | null>(null);
+  const withMatches = useRef<(OrderedFindEntry & { element: Element })[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const element = timelineRef.current;
+    if (!query || !element) {
+      withMatches.current = [];
+      setTally((shown) => (shown.position === 0 && shown.total === 0 ? shown : { position: 0, total: 0 }));
+      return;
+    }
+    const entries = loadedEntries(element)
+      .map((entryElement, index) => ({
+        key: String(index),
+        order: index,
+        count: renderedCount(entryElement, query, options),
+        element: entryElement,
+      }))
+      .filter(({ count }) => count > 0);
+    withMatches.current = entries;
+    const current = placeInEntries(entries, place.current);
+    const total = totalMatchCount(entries);
+    const position = current ? positionInEntries(entries, current) : 0;
+    setTally((shown) => (shown.position === position && shown.total === total ? shown : { position, total }));
+    if (!current) return;
+    place.current = current;
+    const holder = entries.find(({ key }) => key === current.key)!;
+    const currentRange = rangeAt(holder.element, query, options, current.occurrence);
+    if (!currentRange) return;
+    const shown = placeShown.current;
+    if (!shown || shown.key !== current.key || shown.occurrence !== current.occurrence || shown.element !== holder.element) {
+      placeShown.current = { key: current.key, occurrence: current.occurrence, element: holder.element };
+      unfoldAround(currentRange);
+      scrollToMiddle(element, currentRange.getBoundingClientRect());
+      rememberPlace();
+    }
+    const highlightVisible = () => highlight(visibleMatches(element, query, options), currentRange);
+    highlightVisible();
+    let frame = 0;
+    const highlightOnScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(highlightVisible);
+    };
+    element.addEventListener("scroll", highlightOnScroll, { passive: true });
+    return () => {
+      element.removeEventListener("scroll", highlightOnScroll);
+      cancelAnimationFrame(frame);
+      clearHighlights();
+    };
+  }, [query, options, revision, placeChanges]);
+
+  const searchAgain = () => {
+    place.current = null;
+    placeShown.current = null;
+  };
+  const search = (text: string) => {
+    searchAgain();
+    setQuery(text);
+  };
+  const toggleCase = () => {
+    searchAgain();
+    setOptions(({ caseSensitive }) => ({ caseSensitive: !caseSensitive }));
+  };
+  const matches = useMemo(() => (query ? (text: string) => matchCount(text, query, options) > 0 : null), [query, options]);
+  const step = (direction: 1 | -1) => {
+    const entries = withMatches.current;
+    const current = placeInEntries(entries, place.current);
+    if (!current) return;
+    place.current = steppedInEntries(entries, current, direction);
+    showPlace();
+  };
+  const open = () => {
+    const openQuery = inputRef.current;
+    if (openQuery) {
+      openQuery.focus();
+      openQuery.select();
+    } else setQuery("");
+  };
+  const close = () => {
+    searchAgain();
+    setQuery(null);
+    setOptions(ignoringCase);
+  };
+  return { query, options, tally, search, toggleCase, matches, step, open, close, inputRef };
+}
+
+export function FindBar({
+  find: { query, options, tally, search, toggleCase, step, close, inputRef },
+  placeholder = words.placeholder,
+}: {
+  find: FindControls;
+  placeholder?: string;
+}) {
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -342,8 +465,8 @@ export function FindBar({ find: { query, options, tally, search, toggleCase, ste
         value={query ?? ""}
         onChange={(event) => search(event.target.value)}
         onKeyDown={onKeyDown}
-        placeholder={words.placeholder}
-        aria-label={words.placeholder}
+        placeholder={placeholder}
+        aria-label={placeholder}
         spellCheck={false}
         autoComplete="off"
       />

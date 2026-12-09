@@ -5,6 +5,7 @@ const PLACE_MESSAGE = "mirador:machine-place";
 const SHOWN_MESSAGE = "mirador:machine-shown";
 const BROUGHT_WORK_MESSAGE = "mirador:open-brought-work";
 const JUMP_TO_ROOM_MESSAGE = "mirador:jump-to-room-message";
+const FIND_MESSAGE = "mirador:find";
 const EDITOR_MESSAGE = "mirador:machine-editor";
 const OPEN_IN_EDITOR_MESSAGE = "mirador:open-in-editor";
 const OPENED_IN_EDITOR_MESSAGE = "mirador:opened-in-editor";
@@ -46,6 +47,28 @@ export function onParentRoomJump(listener: (request: JumpToRoomMessageRequest) =
     if (event.source !== window.parent) return;
     const request = jumpToRoomMessageIn(event.data);
     if (request) listener(request);
+  };
+  window.addEventListener("message", hear);
+  return () => window.removeEventListener("message", hear);
+}
+
+/** Focuses a shown machine or invited-room frame and asks it to open find. */
+export function tellTheMachineToFind(frame: HTMLIFrameElement | null) {
+  if (!frame) return;
+  frame.focus();
+  frame.contentWindow?.postMessage({ type: FIND_MESSAGE }, "*");
+}
+
+/** Whether a message from the outer Mirador asks this frame to open find. */
+export const isFindMessage = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && (data as { type?: unknown }).type === FIND_MESSAGE;
+
+/** Subscribes a machine or invited-room frame to find requests forwarded from the outer Mirador. */
+export function onParentFind(listener: () => void) {
+  if (typeof window === "undefined" || window.parent === window) return () => {};
+  const hear = (event: MessageEvent) => {
+    if (event.source !== window.parent) return;
+    if (isFindMessage(event.data)) listener();
   };
   window.addEventListener("message", hear);
   return () => window.removeEventListener("message", hear);

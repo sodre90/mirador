@@ -475,7 +475,7 @@ export const authorRoleOf = ({ author, authorRole, broughtBy }: RoomMessage, own
 export const agentStandIn = (roomId: string, profileId: string) => `${roomId}/${profileId}`;
 
 /** The messages the room shows in its main timeline: top-level messages and thread messages explicitly shared to the room. */
-export const shownInRoom = (message: RoomMessage) => message.threadId === null || message.sharedInRoom === true;
+export const shownInRoom = (message: Pick<RoomMessage, "threadId" | "sharedInRoom">) => message.threadId === null || message.sharedInRoom === true;
 
 /** The message an answer quotes in the room timeline, omitted when that message already sits directly above it. */
 export function quotedInRoom(message: RoomMessage, previous: RoomMessage | undefined, messagesById: ReadonlyMap<string, RoomMessage>): RoomMessage | undefined {

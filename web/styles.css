@@ -13559,11 +13559,13 @@ button.link.more-rows {
 
 .room-sandboxed .line-icon,
 .sandboxed-mark .line-icon,
+.room-find-button .line-icon,
 .room-settings-button .line-icon {
   width: calc(14px * var(--font-scale));
   height: calc(14px * var(--font-scale));
 }
 
+.room-find-button,
 .room-settings-button {
   display: inline-flex;
   align-items: center;

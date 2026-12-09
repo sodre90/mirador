@@ -41,7 +41,7 @@ import { KeptCanvases } from "./KeptCanvases.tsx";
 import { KnownConversations } from "./known-conversations.ts";
 import { FileToOpenPrompt } from "./FileToOpenPrompt.tsx";
 import { DeleteTogetherPrompt, WorkspaceDeletePrompt, WorktreeDeletePrompt, WorktreesDialog } from "./Worktrees.tsx";
-import { shownInAnotherMirador, tellTheRailThePlace } from "./machine-place.ts";
+import { onParentFind, shownInAnotherMirador, tellTheRailThePlace } from "./machine-place.ts";
 import { LinkFromMachinePrompt } from "./LinkFromMachinePrompt.tsx";
 import { MachineFrames, MachineRail, reachedAt, showsMachinesHere, useShownMachine } from "./MachineRail.tsx";
 import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-editor.ts";
@@ -924,6 +924,14 @@ export function App() {
   );
   const latestState = useRef(state);
   latestState.current = state;
+  useEffect(
+    () =>
+      onParentFind(() => {
+        if (!seesOnlyTheirRooms(latestState.current) && isModal(latestState.current)) return;
+        findInOpenConversation();
+      }),
+    [],
+  );
   const openRoom = useCallback(
     (roomId: string, machineId?: string) => {
       if (machineId) return openJoinedRoom(machineId, roomId);

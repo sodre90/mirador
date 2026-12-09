@@ -355,7 +355,7 @@ export const shell: Messages["shell"] = {
       ownMessages: "Deine vorherige / nächste Nachricht in dieser Unterhaltung, auch frühere; nach der letzten die neueste Antwort (nicht beim Bearbeiten von Text)",
       markUnread:
         "Diese Unterhaltung als ungelesen markieren und zur vorher offenen zurückgehen (Rechtsklick auf eine Unterhaltung in der Seitenleiste markiert eine beliebige)",
-      find: "In dieser Unterhaltung suchen, auch in früheren Einträgen und eingeklappten Karten; Aa beachtet Groß- und Kleinschreibung (Enter: älterer Treffer, Shift+Enter: neuerer)",
+      find: "In dieser Unterhaltung oder diesem Raum suchen, auch in früheren Einträgen, Threads und eingeklappten Karten; Aa beachtet Groß- und Kleinschreibung (Enter: älterer Treffer, Shift+Enter: neuerer)",
       findInReview:
         "In einem Review oder Rundgang: im Code der geänderten Dateien suchen, mit Schaltern für Groß- und Kleinschreibung, ganzes Wort und regulären Ausdruck (Enter: nächster Treffer, Shift+Enter: vorheriger)",
       findInCanvas: "Auf einer Canvas-Seite: in ihrem Text suchen; Aa beachtet Groß-/Kleinschreibung (Enter: nächster Treffer, Shift+Enter: vorheriger)",

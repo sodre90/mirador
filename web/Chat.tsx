@@ -1115,6 +1115,8 @@ const TimestampedEntry = memo(function TimestampedEntry({
   conversationId,
   endsReply,
   endsTurnBegunAt,
+  roomAnswerId,
+  roomPendingTurn,
 }: {
   block: TimelineBlock;
   startsGroup: boolean;
@@ -1126,10 +1128,16 @@ const TimestampedEntry = memo(function TimestampedEntry({
   endsReply: ReplyEnd | undefined;
   /** When the turn began, on its last block, under which what it reached through its sandbox is shown. */
   endsTurnBegunAt: number | undefined;
+  roomAnswerId?: string;
+  roomPendingTurn?: string;
 }) {
   const author = authorOf(block);
   return (
-    <div className={`timeline-entry ${startsGroup ? "group-start" : ""} ${author ? "" : "notice-entry"}`}>
+    <div
+      className={`timeline-entry ${startsGroup ? "group-start" : ""} ${author ? "" : "notice-entry"}`}
+      data-room-answer={roomAnswerId}
+      data-room-pending-turn={roomPendingTurn}
+    >
       <div className="gutter">{startsGroup && author ? <Avatar author={author} harness={harness} /> : <Timestamp at={block.at} />}</div>
       <div className="entry-body">
         {startsGroup && author && (
@@ -1179,6 +1187,8 @@ export function TimelineOfEvents({
   turnBegunBefore,
   inSandbox = false,
   profileSandboxSignedIn = false,
+  roomAnswerId,
+  roomPendingTurn,
 }: {
   conversation: Conversation;
   events: StoredEvent[];
@@ -1188,6 +1198,8 @@ export function TimelineOfEvents({
   turnBegunBefore?: number;
   inSandbox?: boolean;
   profileSandboxSignedIn?: boolean;
+  roomAnswerId?: string;
+  roomPendingTurn?: string;
 }) {
   const built = useTimeline(events);
   const timeline = useMemo(() => built.filter((block) => !tellsOfMode(block)).map((block) => (block.kind === "user" ? { ...block, turnSeq: undefined } : block)), [built]);
@@ -1218,6 +1230,8 @@ export function TimelineOfEvents({
                       conversationId={conversation.id}
                       endsReply={endsOfReplies.get(block.key)}
                       endsTurnBegunAt={endsOfTurns.get(block.key)}
+                      roomAnswerId={roomAnswerId}
+                      roomPendingTurn={roomPendingTurn}
                     />
                   ))}
                 </TimelineNow.Provider>

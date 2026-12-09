@@ -33,6 +33,7 @@ export const rooms: Messages["rooms"] = {
   effortOf: (agent) => `${agent} erőfeszítése`,
   asItsProfile: "Ahogy a profilja",
   modelFromNextSession: "Ez az ágens a következő munkamenetétől vált modellt.",
+  findPlaceholder: "Keresés ebben a szobában",
   moreOptions: "További beállítások",
   tabs: { general: "Általános", people: "Emberek", agents: "Ágensek", plugins: "Bővítmények", permissions: "Engedélyek", sandbox: "Sandbox", usage: "Használat" },
   plugins: "Bővítmények",

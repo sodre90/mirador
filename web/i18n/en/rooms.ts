@@ -45,6 +45,7 @@ export const rooms = {
   effortOf: (agent: string) => `Effort of ${agent}`,
   asItsProfile: "As its profile",
   modelFromNextSession: "This agent takes a new model from its next session.",
+  findPlaceholder: "Find in this room",
   moreOptions: "More options",
   tabs: { general: "General", people: "People", agents: "Agents", plugins: "Plugins", permissions: "Permissions", sandbox: "Sandbox", usage: "Usage" } satisfies Record<RoomSettingsTab, string>,
   plugins: "Plugins",
