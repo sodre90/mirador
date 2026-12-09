@@ -427,6 +427,8 @@ export const shell: Messages["shell"] = {
   },
   appView: {
     cannotRead: (file, problem) => `无法读取 ${file}：${problem}。内容仍和之前一样。`,
+    fileGone: (file) => `${file} 已在 Mirador 之外被删除或移动。这是它之前的样子。请恢复该文件，或再次打开它，把这些内容写回去。`,
+    fileUnreadable: (file) => `${file} 已无法读取。内容仍和之前一样。`,
     sent: "已发送给 Agent。回答会出现在聊天里。",
     showChat: "显示聊天",
   },

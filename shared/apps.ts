@@ -274,10 +274,15 @@ export interface AppDocumentState {
   gitChange?: number;
   document: unknown;
   lastChange: AppChange | null;
-  /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador. */
+  /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador, or the file can't be reached. */
   problem: string | null;
+  /** Set when the problem is with reaching the file rather than with what it holds; its content is then the last read. */
+  fileProblem?: FileProblem;
   task: AppTaskState | null;
 }
+
+/** A document's file deleted or moved outside Mirador, or one it can't read anymore. */
+export type FileProblem = "gone" | "unreadable";
 
 /**
  * Where a plugin's folder came from: a git clone (its remote shown without credentials), a

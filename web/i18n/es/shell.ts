@@ -479,6 +479,8 @@ export const shell: Messages["shell"] = {
   },
   appView: {
     cannotRead: (file, problem) => `No se puede leer ${file}: ${problem}. Está como estaba antes.`,
+    fileGone: (file) => `${file} se eliminó o se movió fuera de Mirador. Así estaba. Restaura el archivo o vuelve a abrirlo para guardar esto en él.`,
+    fileUnreadable: (file) => `Ya no se puede leer ${file}. Está como estaba antes.`,
     sent: "Enviado al agente. La respuesta llega en el chat.",
     showChat: "Mostrar el chat",
   },

@@ -485,6 +485,8 @@ export const shell: Messages["shell"] = {
   },
   appView: {
     cannotRead: (file, problem) => `Lesen fehlgeschlagen: ${file} (${problem}). Es bleibt, wie es vorher war.`,
+    fileGone: (file) => `${file} wurde außerhalb von Mirador gelöscht oder verschoben. So sah es aus. Stelle die Datei wieder her oder öffne sie erneut, um dies hineinzuschreiben.`,
+    fileUnreadable: (file) => `${file} lässt sich nicht mehr lesen. Es bleibt, wie es vorher war.`,
     sent: "An den Agenten gesendet. Die Antwort kommt im Chat.",
     showChat: "Chat anzeigen",
   },
