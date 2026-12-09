@@ -18,7 +18,7 @@ import type { PermissionPreset } from "../../shared/room-permissions.ts";
 import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
 import { isHeldConfigPath, workspaceSandbox } from "../../shared/sandbox.ts";
 import { toPosix } from "../paths.ts";
-import { renameWhenFree } from "../rename-when-free.ts";
+import { isHeld, renameWhenFree } from "../rename-when-free.ts";
 import { belongsToSandbox, sandboxOfConversation } from "../sandbox/sandboxes.ts";
 import type { Store } from "../store.ts";
 import { isProjectFile, isScannedPath, projectFiles } from "../working-tree.ts";
@@ -412,6 +412,8 @@ export class AppDocuments {
   private writes = 0;
   /** Set only by tests: runs after an operation's text is in its temporary file, to save the file outside Mirador just then. */
   afterTemporaryWrite: ((path: string) => void) | null = null;
+  /** Set only by tests: stands in for renameSync, to make a first rename fail as held and save the file before the retry. */
+  renameFile: (from: string, to: string) => void = renameSync;
   /** By workspace: see AppDocumentState.filesChange. */
   private readonly filesChanges = new Map<string, number>();
   /** By workspace: see AppDocumentState.gitChange. */
@@ -1449,7 +1451,7 @@ export class AppDocuments {
         closeSync(descriptor);
       }
     } catch (error) {
-      rmSync(temporary, { force: true });
+      removeLeavingErrorAlone(temporary);
       throw error;
     }
   }
@@ -1462,17 +1464,20 @@ export class AppDocuments {
    * the other program honours could prevent.
    */
   private async write(opened: AppDocument, text: string) {
-    this.assertTargetInsideWorkspace(opened);
-    folderMadeFor(opened);
-    this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
-    await this.writeTemporaryWithoutFollowing(temporary, text, modeToKeep(opened.path));
+    try {
+      this.assertTargetInsideWorkspace(opened);
+      await this.writeTemporaryWithoutFollowing(temporary, text, modeToKeep(opened.path));
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ENOENT" || code === "ENOTDIR") throw new ChangedWhileWriting(opened.file);
+      throw error;
+    }
     try {
       this.afterTemporaryWrite?.(opened.path);
-      this.assertTargetInsideWorkspace(opened);
       await renameWhenFree(temporary, opened.path, (from, to) => {
         if (!this.isAsLastKnown(opened)) throw new ChangedWhileWriting(opened.file);
-        renameSync(from, to);
+        this.renameFile(from, to);
       });
     } catch (error) {
       removeLeavingErrorAlone(temporary);
@@ -1482,19 +1487,20 @@ export class AppDocuments {
   }
 
   /**
-   * Whether the file is as Mirador last read or wrote it. A read that fails throws as it is, so one held open on Windows
-   * is tried again with the rename.
+   * Whether the file is as Mirador last read or wrote it. On Windows, a read error from a file another process holds open
+   * throws as it is so renameWhenFree retries it; any other read failure counts as changed so applyTo re-reads and reports
+   * the file problem without leaking the computer's path.
    */
   private isAsLastKnown(opened: AppDocument): boolean {
-    this.assertTargetInsideWorkspace(opened);
-    let text: string | null;
     try {
-      text = readFileSync(opened.path, "utf8");
+      this.assertTargetInsideWorkspace(opened);
+      if (!lstatSync(opened.path, { throwIfNoEntry: false })?.isFile()) return false;
+      return hashOf(readFileSync(opened.path, "utf8")) === opened.knownHash;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      text = null;
+      if (error instanceof AppProblem) throw error;
+      if (process.platform === "win32" && isHeld(error)) throw error;
+      return false;
     }
-    return (text === null ? null : hashOf(text)) === opened.knownHash;
   }
 
   /** Makes the document's new file unless one is there by then, made by another conversation or program meanwhile: false then, and nothing is written. */
@@ -1511,7 +1517,7 @@ export class AppDocuments {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
       throw error;
     } finally {
-      rmSync(temporary, { force: true });
+      removeLeavingErrorAlone(temporary);
     }
     opened.knownHash = hashOf(text);
     return true;

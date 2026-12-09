@@ -377,6 +377,110 @@ describe("AppDocuments", () => {
     apps.stop();
   });
 
+  test("re-checks the file before each renameWhenFree retry, and applies on top of an edit saved before the retry", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    let renames = 0;
+    apps.renameFile = (from, to) => {
+      if (renames++ === 0) {
+        writeFileSync(to, '{ "count": 10 }');
+        throw Object.assign(new Error("busy"), { code: "EBUSY" });
+      }
+      renameSync(from, to);
+    };
+    expect(await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).toMatchObject({ seq: 3, summary: "Added 1; the count is 11." });
+    expect(renames).toBe(2);
+    expect(JSON.parse(fileText())).toEqual({ count: 11 });
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([
+      [2, "outside", { count: 10 }],
+      [3, "you", { count: 11 }],
+    ]);
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("refuses cleanly without stalling when the file becomes unreadable while being written", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    apps.afterTemporaryWrite = (path) => chmodSync(path, 0o000);
+    const startedAt = Date.now();
+    try {
+      const refusal = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }).catch((error: Error) => error);
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).toBe("counter.json can't be read (EACCES).");
+      expect(states.at(-1)).toMatchObject({ problem: "counter.json can't be read (EACCES).", fileProblem: "unreadable" });
+      expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    } finally {
+      chmodSync(join(workspacePath, "counter.json"), 0o644);
+      apps.stop();
+    }
+  });
+
+  test("refuses cleanly when the file becomes a directory or its folder becomes a file while being written", async () => {
+    {
+      const { apps, workspacePath, states } = await setUp();
+      await apps.open("c1", "counter", "counter.json");
+      await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+      apps.afterTemporaryWrite = (path) => {
+        rmSync(path);
+        mkdirSync(path);
+      };
+      const refusal = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }).catch((error: Error) => error);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).not.toContain(workspacePath);
+      expect(states.at(-1)?.fileProblem).toBe("unreadable");
+      expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+      apps.stop();
+    }
+    {
+      const { apps, workspacePath, states } = await setUp();
+      mkdirSync(join(workspacePath, "sub"));
+      await apps.open("c1", "counter", "sub/counter.json");
+      await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+      apps.afterTemporaryWrite = () => {
+        rmSync(join(workspacePath, "sub"), { recursive: true });
+        writeFileSync(join(workspacePath, "sub"), "not a folder");
+      };
+      const refusal = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }).catch((error: Error) => error);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).not.toContain(workspacePath);
+      expect(states.at(-1)?.fileProblem).toMatch(/^(gone|unreadable)$/);
+      expect(readFileSync(join(workspacePath, "sub"), "utf8")).toBe("not a folder");
+      apps.stop();
+    }
+  });
+
+  test("doesn't make a deleted folder again when it goes between checking the file and writing it", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "sub"));
+    await apps.open("c1", "counter", "sub/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const { apps: plugins } = await loadPlugins(FIXTURE_APPS);
+    const originalSerialize = plugins[0]!.host.serialize;
+    let deleted = false;
+    const serializeSpy = spyOn(plugins[0]!.host, "serialize").mockImplementation((document) => {
+      if (!deleted) {
+        deleted = true;
+        rmSync(join(workspacePath, "sub"), { recursive: true });
+      }
+      return originalSerialize(document);
+    });
+    try {
+      await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("sub/counter.json was deleted or moved outside Mirador");
+      expect(deleted).toBe(true);
+      expect(states.at(-1)?.fileProblem).toBe("gone");
+      expect(existsSync(join(workspacePath, "sub"))).toBe(false);
+    } finally {
+      serializeSpy.mockRestore();
+      apps.stop();
+    }
+  });
+
   test("opening a file again after it was deleted outside Mirador writes the document back to it", async () => {
     const { apps, workspacePath, fileText, states } = await setUp();
     await apps.open("c1", "counter", "counter.json");
