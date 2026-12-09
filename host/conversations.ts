@@ -4172,7 +4172,8 @@ export class ConversationService {
 
   /** A question whose tool call died with the agent's process has no one left to hear its answer as that call's result. */
   private agentProcessDiedWaitingOnAnswer(conversationId: string, runtime: Runtime, turn: TurnInProgress) {
-    return runtime.harness === undefined && turnWaitedOnAnswer({ askMode: this.get(conversationId).askMode, askedAt: this.waitingAskAt(conversationId), turnBeganAt: turn.beganAt });
+    const conversation = this.store.findConversation(conversationId);
+    return conversation !== undefined && runtime.harness === undefined && turnWaitedOnAnswer({ askMode: conversation.askMode, askedAt: this.waitingAskAt(conversationId), turnBeganAt: turn.beganAt });
   }
 
   private waitingAskAt(conversationId: string) {
