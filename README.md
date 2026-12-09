@@ -525,10 +525,10 @@ A native window around Mirador, for macOS, Linux and Windows ([full details](des
 
 ### Working on Mirador in Mirador
 
-- **The host watches its own source.** `⌘R` reloads the page with the UI code as it is now (the bundle rebuilds when `web/` or `shared/` changes), also in the desktop window.
+- **The host watches its own source.** `⌘R` reloads the page with the UI code as it is now (the bundle rebuilds a moment after `web/` or `shared/` stops changing), also in the desktop window. Once the host's own code changed too, as after a `git pull`, the page stays the one the running host goes with until it restarts.
 - **Restart in place**: when `host/`, `shared/` or `plugins/` changed, a banner offers a restart (also `⌘⇧R`, or *Restart the host* in the palette). The host stops working agents' turns the way Stop does, re-executes itself in the same process (so the desktop app, launchd or your terminal keeps seeing the same host), and then asks those agents to continue. Terminal shells start again, under the output they had. Queued messages and waiting marks survive any restart, and open pages reload by themselves.
 - **A desktop app older than its checkout** shows a banner until it quits, so you know to rebuild it: `bun run app` in the checkout, then quit the app, and it opens again with the new build.
-- **`bun run dev`** hot-reloads the UI, for working on `web/`.
+- **`bun run dev`** hot-reloads the UI, for working on `web/`. It rebuilds the page from every edit, a pull's half-written files and code newer than the host among them, so leave `MIRADOR_DEV` off for a host that runs a checkout you pull.
 
 ### Security
 

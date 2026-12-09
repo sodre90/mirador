@@ -8,7 +8,8 @@ import { addWorkspace, answerCanvasQuestion, sendMessage, signIn, startConversat
 import { TestHost } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
-const host = new TestHost({ copiesSource: true, environment: () => fakeClaudeEnvironment(api) });
+// Off whatever the owner's shell exports: Bun's development server rebuilds the page by itself on every edit.
+const host = new TestHost({ copiesSource: true, environment: () => ({ ...fakeClaudeEnvironment(api), MIRADOR_DEV: "0" }) });
 // Claude Code refuses a foreground `sleep` in the command itself, so the long tool call runs a script that waits.
 const SLOW_SCRIPT = "wait-then-print.sh";
 
@@ -147,5 +148,31 @@ test("a turn waiting on a question when the host restarts keeps the question ope
     await expect(page.locator(".timeline:visible .message.agent").last()).toHaveText(`Answered: ${ANSWER}`);
     expect(api.userMessages.get(ANSWER)).not.toContain("<mirador-restart>");
     await expect(page.locator(".timeline:visible .message.user", { hasText: "Continue where you left off." })).toHaveCount(0);
+  });
+});
+
+test("a pull that changes the host's code leaves the page the running host goes with, until the host restarts", async ({ page }) => {
+  await signIn(page, host);
+  const workspacesHeading = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
+  await expect(workspacesHeading("Workspaces")).toBeVisible();
+  const hostStarts = () => host.log.match(/Mirador is running/g)?.length ?? 0;
+  const startsBefore = hostStarts();
+
+  await test.step("the pull writes the UI's files before the host's, and the page is not built from them", async () => {
+    editSource("web/i18n/en/shell.ts", `workspaces: "Workspaces",`, `workspaces: "Workspaces, pulled",`);
+    appendFileSync(join(host.sourceDir, "host/main.ts"), "\n// pulled by the e2e test\n");
+    await expect(page.locator(".banner.host-code-changed")).toContainText("The host's code changed since it started.");
+    await expect.poll(() => host.log, { timeout: 30_000 }).toContain("the page waits for the host to restart");
+    await page.reload();
+    await expect(workspacesHeading("Workspaces")).toBeVisible();
+  });
+
+  await test.step("the restarted host serves the page from the pulled code", async () => {
+    await page.keyboard.press(`${await primaryModifier(page)}+Shift+R`);
+    await expect.poll(hostStarts, { timeout: 60_000 }).toBe(startsBefore + 1);
+    await expect(async () => {
+      await page.reload();
+      await expect(workspacesHeading("Workspaces, pulled")).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 60_000 });
   });
 });
