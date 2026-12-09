@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { PageRebuilds } from "../host/page-rebuilds.ts";
 
-const SETTLE_MS = 30;
+const SETTLE_MS = 1_000;
 
 function rebuildsWith(hostRunsOlderCode: () => boolean) {
   let rebuilt = 0;
@@ -10,34 +10,38 @@ function rebuildsWith(hostRunsOlderCode: () => boolean) {
 }
 
 describe("PageRebuilds", () => {
-  test("a run of edits, as a pull writes its files one by one, builds the page once, after the last of them", async () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test("a run of edits, as a pull writes its files one by one, builds the page once, after the last of them", () => {
     const { rebuilds, rebuilt } = rebuildsWith(() => false);
     rebuilds.edited("web/CodeText.tsx");
-    await Bun.sleep(SETTLE_MS / 2);
+    jest.advanceTimersByTime(SETTLE_MS / 2);
     rebuilds.edited("web/code-navigation.ts");
-    await Bun.sleep(SETTLE_MS / 2);
+    jest.advanceTimersByTime(SETTLE_MS - 1);
     expect(rebuilt()).toBe(0);
-    await Bun.sleep(SETTLE_MS * 2);
+    jest.advanceTimersByTime(1);
     expect(rebuilt()).toBe(1);
   });
 
-  test("once the host's own code changed in the same run, the page the running host goes with stays", async () => {
+  test("once the host's own code changed in the same run, the page the running host goes with stays", () => {
     let hostRunsOlderCode = false;
     const { rebuilds, rebuilt } = rebuildsWith(() => hostRunsOlderCode);
     rebuilds.edited("web/Changes.tsx");
     hostRunsOlderCode = true;
-    await Bun.sleep(SETTLE_MS * 2);
+    jest.advanceTimersByTime(SETTLE_MS);
     expect(rebuilt()).toBe(0);
     rebuilds.edited("web/App.tsx");
-    await Bun.sleep(SETTLE_MS * 2);
+    jest.advanceTimersByTime(SETTLE_MS);
     expect(rebuilt()).toBe(0);
   });
 
-  test("a stopped host builds no page", async () => {
+  test("a stopped host builds no page, even if a late watch event arrives afterwards", () => {
     const { rebuilds, rebuilt } = rebuildsWith(() => false);
     rebuilds.edited("web/App.tsx");
     rebuilds.stop();
-    await Bun.sleep(SETTLE_MS * 2);
+    rebuilds.edited("web/Changes.tsx");
+    jest.advanceTimersByTime(SETTLE_MS * 2);
     expect(rebuilt()).toBe(0);
   });
 });

@@ -611,7 +611,8 @@ const server = startServer({ config, store, hub, conversations, sandboxes, sandb
 const pageRebuilds = new PageRebuilds({ rebuild: server.rebuildUi, hostRunsOlderCode: () => restart.codeChanged });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
-    pageRebuilds.edited(edited);
+    // Bun's development server watches and rebuilds web/ and shared/ itself, so PageRebuilds only drives WebBundle.
+    if (!config.developmentMode) pageRebuilds.edited(edited);
     newerVersion.recount();
   },
   hostEdited: (edited) => {

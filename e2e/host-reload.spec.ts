@@ -8,8 +8,7 @@ import { addWorkspace, answerCanvasQuestion, sendMessage, signIn, startConversat
 import { TestHost } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
-// Off whatever the owner's shell exports: Bun's development server rebuilds the page by itself on every edit.
-const host = new TestHost({ copiesSource: true, environment: () => ({ ...fakeClaudeEnvironment(api), MIRADOR_DEV: "0" }) });
+const host = new TestHost({ copiesSource: true, environment: () => fakeClaudeEnvironment(api) });
 // Claude Code refuses a foreground `sleep` in the command itself, so the long tool call runs a script that waits.
 const SLOW_SCRIPT = "wait-then-print.sh";
 

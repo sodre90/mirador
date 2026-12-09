@@ -9,6 +9,7 @@ const SETTLE_MS = 1_000;
 export class PageRebuilds {
   private readonly edits = new Set<string>();
   private settling: ReturnType<typeof setTimeout> | undefined;
+  private stopped = false;
 
   constructor(
     private readonly on: { rebuild: () => void; hostRunsOlderCode: () => boolean },
@@ -16,13 +17,17 @@ export class PageRebuilds {
   ) {}
 
   edited(path: string) {
+    if (this.stopped) return;
     this.edits.add(path);
     clearTimeout(this.settling);
     this.settling = setTimeout(() => this.settled(), this.settleMs);
   }
 
   stop() {
+    this.stopped = true;
     clearTimeout(this.settling);
+    this.settling = undefined;
+    this.edits.clear();
   }
 
   private settled() {
