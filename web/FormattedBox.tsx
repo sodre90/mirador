@@ -23,6 +23,7 @@ import {
   INSERT_LINE_BREAK_COMMAND,
   INSERT_PARAGRAPH_COMMAND,
   KEY_ARROW_DOWN_COMMAND,
+  KEY_ARROW_RIGHT_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   PASTE_COMMAND,
@@ -107,6 +108,15 @@ function $codeBlockWithCaretAtItsEnd() {
     (anchor.type === "element" && anchor.key === block.getKey() && anchor.offset === block.getChildrenSize()) ||
     (anchor.type === "text" && anchor.key === last?.getKey() && anchor.offset === last.getTextContentSize());
   return atEnd ? block : null;
+}
+
+/** The caret at the end of inline code, still writing code: → there turns code off before it moves on, as in Slack. */
+function $caretAtEndOfInlineCode() {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection) || !selection.isCollapsed() || !selection.hasFormat("code")) return null;
+  const { anchor } = selection;
+  const node = anchor.getNode();
+  return anchor.type === "text" && $isTextNode(node) && node.hasFormat("code") && anchor.offset === node.getTextContentSize() ? selection : null;
 }
 
 /** Shift+Enter: a new paragraph or list item; in a quote, a new line, and on an empty last line, out of the quote. */
@@ -286,6 +296,17 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
             const paragraph = $createParagraphNode();
             code.insertAfter(paragraph);
             paragraph.select();
+            return true;
+          },
+          COMMAND_PRIORITY_HIGH,
+        ),
+        editor.registerCommand(
+          KEY_ARROW_RIGHT_COMMAND,
+          (event) => {
+            const selection = $caretAtEndOfInlineCode();
+            if (!selection || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
+            event.preventDefault();
+            selection.toggleFormat("code");
             return true;
           },
           COMMAND_PRIORITY_HIGH,

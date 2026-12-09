@@ -138,6 +138,21 @@ export function formattedBoxTests() {
     await expectSent("make this **loud** and `ls`");
   });
 
+  test("→ at the end of inline code steps out of it, so what is typed next is plain", async () => {
+    await page.keyboard.type("run ");
+    await page.keyboard.press("ControlOrMeta+e");
+    await page.keyboard.type("ls");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(" now, `pwd`");
+    // Back into the code and out to its end, where WebKit writes code again.
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(" then");
+    await expect(box().locator(".box-code")).toHaveText(["ls", "pwd"]);
+    await expectSent("run `ls` now, `pwd` then");
+  });
+
   test("Shift+Enter starts a new line, and Enter sends", async () => {
     await page.keyboard.type("first");
     await page.keyboard.press("Shift+Enter");
