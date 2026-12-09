@@ -407,9 +407,9 @@ describe("AppDocuments", () => {
     mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
     await apps.open("c1", "counter", "docs/plans/counter.json");
     await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    await watcherHadItsChance();
     renameSync(join(workspacePath, "docs"), join(workspacePath, "docs2"));
     await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("was deleted or moved outside Mirador");
-    await watcherHadItsChance();
     renameSync(join(workspacePath, "docs2"), join(workspacePath, "docs"));
     await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 1 } }));
     writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), '{ "count": 9 }');
@@ -651,12 +651,32 @@ describe("AppDocuments", () => {
     const { apps, workspacePath } = await setUp();
     mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
     await apps.open("c1", "counter", "docs/plans/counter.json");
-    const internals = apps as unknown as { documents: Map<string, { watchers: unknown[] }> };
-    const watchersAtFirst = [...[...internals.documents.values()][0]!.watchers];
+    const internals = apps as unknown as { documents: Map<string, { watchers: { folder: string; watcher: unknown }[] }> };
+    const watchersAtFirst = [...internals.documents.values()][0]!.watchers.map(({ watcher }) => watcher);
     for (const by of [1, 2, 3]) await apps.apply("c1", undefined, { op: "add", by }, { kind: "you" });
     writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), '{ "count": 9 }');
     await watcherHadItsChance();
-    expect([...internals.documents.values()][0]!.watchers).toEqual(watchersAtFirst);
+    expect([...internals.documents.values()][0]!.watchers.map(({ watcher }) => watcher)).toEqual(watchersAtFirst);
+    apps.stop();
+  });
+
+  test("reuses the workspace watcher when a subfolder goes and returns", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    await apps.open("c1", "counter", "docs/plans/counter.json");
+    const internals = apps as unknown as { documents: Map<string, { watchers: { folder: string; watcher: unknown }[] }> };
+    const rootFolder = realpathSync.native(workspacePath);
+    const rootWatcher = () => [...internals.documents.values()][0]!.watchers.find(({ folder }) => folder === rootFolder)?.watcher;
+    const atFirst = rootWatcher();
+    expect(atFirst).toBeDefined();
+    const before = readFileSync(join(workspacePath, "docs", "plans", "counter.json"), "utf8");
+    rmSync(join(workspacePath, "docs"), { recursive: true });
+    await eventually(() => expect(states.at(-1)!.fileProblem).toBe("gone"));
+    expect(rootWatcher()).toBe(atFirst);
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), before);
+    await eventually(() => expect(states.at(-1)!.problem).toBeNull());
+    expect(rootWatcher()).toBe(atFirst);
     apps.stop();
   });
 

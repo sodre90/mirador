@@ -74,6 +74,15 @@ interface RunningTask {
   progressFlush: ReturnType<typeof setTimeout> | undefined;
 }
 
+/** One watched folder on the way to a document's file, kept across re-arms while it stays the same live folder. */
+interface FolderWatch {
+  folder: string;
+  watcher: FSWatcher;
+  identity: string | null;
+  stale: boolean;
+  heard: (changed: string | null) => void;
+}
+
 /**
  * One file one or more conversations have open in one app: parsed once, watched once, changed in turn and stored in the
  * file. Its change log and its one task at a time are the file's, shared by whoever holds it.
@@ -106,7 +115,7 @@ interface AppDocument {
   knownHash: string | null;
   /** Operations and outside edits take turns on the document, one at a time. */
   queue: Promise<unknown>;
-  watchers: FSWatcher[];
+  watchers: FolderWatch[];
   /** The folder the watcher listens in: the file's own, or while that is gone, the nearest one above it that is there. */
   watchedFolder: string | null;
   /** The folder whose watcher couldn't start, tried again only once something is heard of it from the folder above. */
@@ -1317,7 +1326,8 @@ export class AppDocuments {
     const opened = this.documents.get(documentId);
     if (!opened) return;
     for (const [key, pointer] of [...this.openedIn]) if (pointer.documentId === documentId) this.openedIn.delete(key);
-    for (const watcher of opened.watchers) watcher.close();
+    for (const { watcher } of opened.watchers) watcher.close();
+    opened.watchers = [];
     clearTimeout(opened.settling);
     opened.running?.aborts.abort();
     this.media.revoke(documentId);
@@ -1466,8 +1476,8 @@ export class AppDocuments {
    * save under it. While the file's folder is gone it listens in the nearest one above that is there, for it to come back.
    */
   private watch(opened: AppDocument) {
-    for (const watcher of opened.watchers) watcher.close();
-    opened.watchers = [];
+    const previous = new Map(opened.watchers.map((entry) => [entry.folder, entry]));
+    const next: FolderWatch[] = [];
     opened.watchedFolder = null;
     opened.unwatchableFolder = null;
     const root = realRootOf(opened);
@@ -1481,11 +1491,36 @@ export class AppDocuments {
       opened.unwatchableFolder = null;
       settleThenRead();
     };
+    const staleFrom = (path: string) => {
+      for (const entry of opened.watchers) {
+        if (entry.folder === path || isInside(path, entry.folder)) entry.stale = true;
+      }
+    };
     const listen = (inFolder: string, heard: (changed: string | null) => void): boolean => {
+      const identity = folderIdentity(inFolder);
+      const kept = previous.get(inFolder);
+      if (kept) {
+        previous.delete(inFolder);
+        if (!kept.stale && identity !== null && kept.identity === identity) {
+          kept.heard = heard;
+          next.push(kept);
+          return true;
+        }
+        kept.watcher.close();
+      }
       try {
-        const watcher = watch(inFolder, (_event, changed) => heard(changed === null ? null : foldedName(changed)));
-        watcher.on("error", folderMayHaveGone);
-        opened.watchers.push(watcher);
+        const entry: FolderWatch = {
+          folder: inFolder,
+          identity,
+          stale: false,
+          heard,
+          watcher: watch(inFolder, (_event, changed) => entry.heard(changed === null ? null : foldedName(changed))),
+        };
+        entry.watcher.on("error", () => {
+          entry.stale = true;
+          folderMayHaveGone();
+        });
+        next.push(entry);
         return true;
       } catch (error) {
         console.warn(`Can't watch ${opened.file} for edits made outside Mirador: ${messageOf(error)}`);
@@ -1494,8 +1529,12 @@ export class AppDocuments {
     };
     const folderName = foldedName(basename(folder));
     const listening = listen(folder, (changed) => {
-      if (changed === null || changed === folderName) folderMayHaveGone();
-      else if (changed === name) settleThenRead();
+      if (changed === null || changed === folderName) {
+        staleFrom(folder);
+        folderMayHaveGone();
+      } else if (changed === name) {
+        settleThenRead();
+      }
     });
     if (listening) opened.watchedFolder = folder;
     else opened.unwatchableFolder = folder;
@@ -1504,9 +1543,14 @@ export class AppDocuments {
       const identity = folderIdentity(below);
       listen(dirname(below), (changed) => {
         if (changed !== null && changed !== leadsOn) return;
-        if (!listening || folderIdentity(below) !== identity) folderMayHaveGone();
+        if (!listening || folderIdentity(below) !== identity) {
+          staleFrom(below);
+          folderMayHaveGone();
+        }
       });
     }
+    for (const { watcher } of previous.values()) watcher.close();
+    opened.watchers = next;
   }
 
   private readOutsideEdit(opened: AppDocument) {
