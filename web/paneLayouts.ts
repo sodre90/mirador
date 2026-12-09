@@ -16,6 +16,8 @@ const WORKSPACE_LAYOUTS_KEY = "mirador-layouts";
 const DEFAULT_KEY = "mirador-default-layout";
 const SIDEBAR_WIDTH_KEY = "mirador-sidebar-width";
 const SETTINGS_SIZE_KEY = "mirador-settings-size";
+const PROFILES_SIZE_KEY = "mirador-profiles-size";
+const PLUGINS_SIZE_KEY = "mirador-plugins-size";
 const SIDEBAR_HIDDEN_KEY = "mirador-sidebar-hidden";
 const SIDE_CHAT_SIZE_KEY = "mirador-side-chat-size";
 const BROUGHT_WORK_WIDTH_KEY = "mirador-brought-work-width";
@@ -159,23 +161,21 @@ const isDialogSize = (value: unknown): value is DialogSize =>
 const sizeOf = (dialog: HTMLElement): DialogSize => ({ width: dialog.offsetWidth, height: dialog.offsetHeight });
 
 /**
- * A ref for the Settings dialog: it opens at the size the user last dragged it to, kept per browser. Only a drag of its
- * corner is kept, not a squeeze by a small window.
+ * A ref for a resizable dialog: it opens at the size the user last dragged it to, kept per browser. Only a drag of its
+ * corner writes the dialog's style, so a squeeze by a small window isn't kept.
  */
-export function rememberSettingsSize(dialog: HTMLElement | null) {
+const rememberDialogSize = (key: string) => (dialog: HTMLElement | null) => {
   if (!dialog) return;
-  const stored = readJson(SETTINGS_SIZE_KEY);
+  const stored = readJson(key);
   if (isDialogSize(stored)) {
     dialog.style.width = `${stored.width}px`;
     dialog.style.height = `${stored.height}px`;
   }
-  let sizeBefore = sizeOf(dialog);
-  const keepDraggedSize = () => {
-    const size = sizeOf(dialog);
-    if (size.width === sizeBefore.width && size.height === sizeBefore.height) return;
-    sizeBefore = size;
-    writeJson(SETTINGS_SIZE_KEY, size);
-  };
-  dialog.addEventListener("pointerup", keepDraggedSize);
-  return () => dialog.removeEventListener("pointerup", keepDraggedSize);
-}
+  const keepDraggedSize = new MutationObserver(() => writeJson(key, sizeOf(dialog)));
+  keepDraggedSize.observe(dialog, { attributes: true, attributeFilter: ["style"] });
+  return () => keepDraggedSize.disconnect();
+};
+
+export const rememberSettingsSize = rememberDialogSize(SETTINGS_SIZE_KEY);
+export const rememberProfilesSize = rememberDialogSize(PROFILES_SIZE_KEY);
+export const rememberPluginsSize = rememberDialogSize(PLUGINS_SIZE_KEY);
