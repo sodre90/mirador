@@ -10,12 +10,21 @@ export function codexMcpToolName(update: { _meta?: { [key: string]: unknown } | 
   return typeof server === "string" && typeof tool === "string" ? `mcp__${server}__${tool}` : null;
 }
 
+const ANTIGRAVITY_LAZY_MCP_TOOL = "call_mcp_tool";
+
+/** Antigravity 1.5.27 offers an MCP server's lazy tools only through `call_mcp_tool`, which names the server and tool in its input. */
+function lazyMcpToolName(rawInput: unknown) {
+  const { ServerName, ToolName } = (rawInput ?? {}) as { ServerName?: unknown; ToolName?: unknown };
+  return typeof ServerName === "string" && typeof ToolName === "string" && ServerName !== "" && ToolName !== "" ? `mcp__${ServerName}__${ToolName}` : null;
+}
+
 /**
  * Antigravity names an MCP tool `mcp_<server>_<tool>` and titles its call "Run mcp_<server>_<tool>"; it goes by Claude
  * Code's name, `mcp__<server>__<tool>`. The server's name ends at the first underscore, as the canvas server's does.
  */
-export function antigravityMcpToolName(update: { name?: unknown; title?: string | null }) {
+export function antigravityMcpToolName(update: { name?: unknown; title?: string | null; rawInput?: unknown }) {
   const { name, title } = update;
+  if (name === ANTIGRAVITY_LAZY_MCP_TOOL) return lazyMcpToolName(update.rawInput);
   if (typeof name !== "string" || title !== `Run ${name}`) return null;
   const [, server, tool] = /^mcp_([^_]+)_(.+)$/.exec(name) ?? [];
   return server && tool ? `mcp__${server}__${tool}` : null;

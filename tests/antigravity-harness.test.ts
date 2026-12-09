@@ -111,6 +111,9 @@ test("Antigravity's MCP calls, titled Run mcp_<server>_<tool>, go by Claude Code
   expect(antigravityMcpToolName({ name: "mcp_github_list_issues", title: "Run mcp_github_list_issues" })).toBe("mcp__github__list_issues");
   expect(antigravityMcpToolName({ name: "run_command", title: "echo hi" })).toBeNull();
   expect(antigravityMcpToolName({ name: "mcp_canvas_show", title: "Something else" })).toBeNull();
+  const lazyCall = { name: "call_mcp_tool", title: "MCP Tool show", rawInput: { ServerName: "canvas", ToolName: "show", Arguments: {} } };
+  expect(antigravityMcpToolName(lazyCall)).toBe("mcp__canvas__show");
+  expect(antigravityMcpToolName({ ...lazyCall, rawInput: {} })).toBeNull();
 });
 
 test("an Antigravity canvas call reads as canvas · show in the timeline", () => {

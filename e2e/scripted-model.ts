@@ -87,7 +87,7 @@ const isAntigravityNotice = (message: ChatMessage) =>
 /** Antigravity refuses a run_command or MCP tool call without `toolSummary`; its own subagent tools don't take it. */
 function withAntigravityToolSummary(request: ChatRequest, reply: Reply): Reply {
   const offersRunCommand = (request.tools ?? []).some(({ function: { name } }) => name === "run_command");
-  if (!offersRunCommand || !("call" in reply) || reply.call.name === "invoke_subagent" || reply.call.name === "send_message") return reply;
+  if (!offersRunCommand || !("call" in reply) || ["invoke_subagent", "send_message", "call_mcp_tool"].includes(reply.call.name)) return reply;
   return { call: { ...reply.call, arguments: { toolSummary: "Scripted call", ...reply.call.arguments } } };
 }
 
@@ -239,7 +239,10 @@ export class ScriptedModel {
     const subagentReply = !isAntigravitySubagent ? antigravitySubagentMessage(last) : null;
     if (subagentReply) return { text: `Subagent replied: ${subagentReply.content}` };
     const text = (firstSubagentMessage ? firstSubagentMessage.content : withoutAntigravityWrapping(textOf(last))).trim();
-    const canvasTool = (action: string) => tools.find((name) => name.includes("canvas") && name.endsWith(action))!;
+    const canvasCall = (action: string, args: Record<string, unknown>): { call: ToolCall } => {
+      const direct = tools.find((name) => name.includes("canvas") && name.endsWith(action));
+      return { call: direct ? { name: direct, arguments: args } : { name: "call_mcp_tool", arguments: { ServerName: "canvas", ToolName: action, Arguments: args } } };
+    };
     const script = text.split("\n").at(-1)!.trim().replace(/^(?:> ?)+/, ""); // opencode 2 puts its own lines before a subagent's prompt; a room and a brought task each quote each line of their messages
 
     const [directive, ...rest] = script.split(" ");
@@ -254,13 +257,13 @@ export class ScriptedModel {
     }
     if (directive === "CALL") {
       const [tool, ...json] = rest;
-      return { call: { name: canvasTool(tool!), arguments: JSON.parse(json.join(" ")) } };
+      return canvasCall(tool!, JSON.parse(json.join(" ")));
     }
-    if (directive === "SHOW") return { call: { name: canvasTool("show"), arguments: { title: argument, html: `<h1>${argument}</h1>` } } };
+    if (directive === "SHOW") return canvasCall("show", { title: argument, html: `<h1>${argument}</h1>` });
     if (directive === "ASK") {
       const context = `<h2>Why this matters</h2><div style="height:600px">Taller than the frame's starting height</div>`;
       const options = [{ label: "Red", html: `<div style="height:100px">Red swatch</div>` }, { label: "Blue" }];
-      return { call: { name: canvasTool("ask"), arguments: { question: argument, html: context, options } } };
+      return canvasCall("ask", { question: argument, html: context, options });
     }
     return { text: `Echo: ${text}` };
   }
