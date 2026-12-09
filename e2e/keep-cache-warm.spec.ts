@@ -131,4 +131,26 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
     await waitForTurnToEnd(page);
     await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Alpha");
   });
+
+  await test.step("a message that joins the turn once its ask stops waiting takes Needs you off the question, which stays open", async () => {
+    await chooseProfile(page, "warm");
+    const asking = await startConversation(page);
+    const pill = row(page, asking).locator(".waiting-pill");
+    await sendMessage(page, 'CALL mcp__canvas__ask {"question":"Which branch?","options":[{"label":"Main"},{"label":"Release"}]}');
+    const question = page.locator(".canvas-panel:visible .ask");
+    await expect(question.getByRole("heading", { name: "Which branch?" })).toBeVisible({ timeout: 30_000 });
+    // Holds the reply to the ask's result, so the turn runs on with the joined message in it.
+    api.hold();
+    await expect(pill).toHaveText("Needs you");
+    const composer = page.locator(".composer:visible textarea");
+    await composer.fill("Use the main branch.");
+    await composer.press("Enter");
+    await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Use the main branch.", { timeout: 30_000 });
+    await expect(page.locator(".chat-header:visible .badge")).toHaveText("running");
+    await expect(pill).toHaveCount(0);
+    api.answerHeld();
+    await waitForTurnToEnd(page);
+    await expect(pill).toHaveCount(0);
+    await expect(question.getByRole("heading", { name: "Which branch?" })).toBeVisible();
+  });
 });

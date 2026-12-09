@@ -7,6 +7,7 @@ import { ConversationService, agentFinishedItsTurn, interruptedTurnCommands, las
 import { OpenToolCalls } from "../host/activity.ts";
 import { newestWaitingAsk } from "../shared/ask.ts";
 import { Hub } from "../host/hub.ts";
+import { CanvasService } from "../host/canvas/service.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
 import { HostRestart, hostCommandLine, relaunchOf, stoppedWithinTimeout, takeRelaunchEnvironment, takeRestartBackgroundTasks, takeTurnsStoppedForRestart, writeRestartBackgroundTasks } from "../host/restart.ts";
 import { isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, withoutRestartNote, type RestartBackgroundContext } from "../shared/restart-note.ts";
@@ -281,14 +282,15 @@ describe("tasks of a room elsewhere queued in a brought agent's conversation", (
 });
 
 describe("questions still waiting when a new host starts", () => {
-  function hostWithWaitingAsks() {
+  function hostWithWaitingAsks(beforeStart: (store: Store) => void = () => {}) {
     const scratch = mkdtempSync(join(tmpdir(), "mirador-restart-asks-"));
     const workspacePath = join(scratch, "project");
     mkdirSync(workspacePath);
     const store = new Store(":memory:");
     store.insertWorkspace({ id: "w1", name: "project", path: workspacePath, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
-    const conversation = (id: string, askMode: AskMode) =>
+    const conversation = (id: string, askMode: AskMode, roomId?: string) =>
       store.insertConversation({
+        ...(roomId && { roomId }),
         id,
         workspaceId: "w1",
         harness: "claude",
@@ -316,6 +318,7 @@ describe("questions still waiting when a new host starts", () => {
       });
     conversation("blocked-turn", "wait");
     conversation("next-message-turn", "next-message");
+    conversation("room-agent", "next-message", "room");
     const waitingAsk = (id: string, conversationId: string, question = "Which fix?", createdAt = 1) => ({
       id,
       conversationId,
@@ -329,6 +332,8 @@ describe("questions still waiting when a new host starts", () => {
     store.saveCanvasItem(waitingAsk("ask-on-waiting-turn", "blocked-turn"));
     store.saveCanvasItem(waitingAsk("ask-for-next-message", "next-message-turn"));
     store.saveCanvasItem(waitingAsk("later-ask-for-next-message", "next-message-turn", "Which test?", 2));
+    store.saveCanvasItem(waitingAsk("ask-in-room", "room-agent"));
+    beforeStart(store);
     const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, "data") });
     return { store, waitingAsk, conversations: new ConversationService(store, new Hub(), config, {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub())) };
   }
@@ -358,6 +363,40 @@ describe("questions still waiting when a new host starts", () => {
     store.saveCanvasItem(waitingAsk("newest-ask", "next-message-turn", "Which branch?", 3));
     conversations.questionsChanged("next-message-turn");
     expect(conversations.get("next-message-turn").pendingRequest).toMatchObject({ itemId: "newest-ask", question: "Which branch?" });
+    void conversations.shutdown();
+  });
+
+  test("a question the user wrote past stays open but needs nothing, also to a new host; a script's message doesn't pass it", () => {
+    const { store, conversations } = hostWithWaitingAsks((store) => {
+      store.appendEvent("blocked-turn", { type: "user-message", text: "The tests finished.", fromScript: true });
+      store.appendEvent("next-message-turn", { type: "user-message", text: "Use the other branch." });
+    });
+    expect(conversations.get("blocked-turn").waitingFor).toBe("question");
+    expect(conversations.get("next-message-turn").waitingFor).toBeNull();
+    expect(conversations.get("next-message-turn").pendingRequest).toBeNull();
+    expect(store.findCanvasItem("later-ask-for-next-message")?.status).toBe("waiting");
+    void conversations.shutdown();
+  });
+
+  test("a room agent's question goes on needing an answer after a message in another of the room's threads", () => {
+    const { conversations } = hostWithWaitingAsks((store) => store.appendEvent("room-agent", { type: "user-message", text: "What about the docs?" }));
+    expect(conversations.get("room-agent").waitingFor).toBe("question");
+    void conversations.shutdown();
+  });
+
+  test("written past while a tool call still waits on its answer, the question needs the user until that call stops waiting", async () => {
+    const { store, conversations } = hostWithWaitingAsks((store) => store.appendEvent("next-message-turn", { type: "user-message", text: "Also check the docs." }));
+    const canvas = new CanvasService(store, new Hub(), conversations, new SystemNotifications(store, new Hub()), ["http://127.0.0.1:4601"]);
+    conversations.seesAnswersAwaitedWith((itemId) => canvas.hasWaiter(itemId));
+    const toolCall = new AbortController();
+    const outcome = canvas.waitForAnswer(store.findCanvasItem("later-ask-for-next-message")!, toolCall.signal).catch(() => "stopped waiting");
+    conversations.questionsChanged("next-message-turn");
+    expect(conversations.get("next-message-turn").waitingFor).toBe("question");
+
+    toolCall.abort();
+    expect(await outcome).toBe("stopped waiting");
+    expect(conversations.get("next-message-turn").waitingFor).toBeNull();
+    expect(store.findCanvasItem("later-ask-for-next-message")?.status).toBe("waiting");
     void conversations.shutdown();
   });
 
