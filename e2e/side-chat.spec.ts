@@ -76,12 +76,11 @@ async function askWithBtw(question: string) {
   await expect(mainComposer()).toHaveValue("");
 }
 
-/** Selects the words in the shown conversation's timeline, as dragging over them would, which takes focus from the message box. */
-async function selectInConversation(words: string) {
-  await page.evaluate((wanted) => {
+/** Selects `words` inside `within`, blurring the composer as dragging over text in the timeline would. */
+async function selectIn(within: Locator, words: string) {
+  await within.evaluate((root, wanted) => {
     (document.activeElement as HTMLElement | null)?.blur();
-    const timeline = [...document.querySelectorAll(".main-chat .timeline")].find((element) => element.checkVisibility())!;
-    const walker = document.createTreeWalker(timeline, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const at = node.textContent!.indexOf(wanted);
       if (at === -1) continue;
@@ -92,8 +91,13 @@ async function selectInConversation(words: string) {
       getSelection()!.addRange(range);
       return;
     }
-    throw new Error(`"${wanted}" is not in the conversation`);
+    throw new Error(`"${wanted}" is not in the container`);
   }, words);
+}
+
+/** Selects the words in the shown conversation's timeline, as dragging over them would, which takes focus from the message box. */
+async function selectInConversation(words: string) {
+  await selectIn(mainChat().locator(".timeline"), words);
 }
 
 /** How many times the page reads the text of a selection while `act` runs, two frames after it included. */
@@ -225,6 +229,91 @@ test("text selected in the conversation is quoted into a new side chat, or into 
   await expect(sideChat().locator(".side-chat-heading h2")).toHaveText("New question");
   await page.keyboard.press("Alt+KeyB");
   await expect(sideChat()).toHaveCount(0);
+});
+
+test("the selection toolbar hides when selected text scrolls out of a nested scroll box, comes back on scroll back, and never covers the header", async () => {
+  await startOn("Fresh");
+  const toolbar = page.locator(".selection-actions");
+  const header = mainChat().locator(".chat-header");
+
+  await sendMessage(page, "SAY opening-top-needle");
+  await waitForTurnToEnd(page);
+
+  const lines = ["line 01 top needle", ...Array.from({ length: 58 }, (_, i) => `line ${String(i + 2).padStart(2, "0")} filler`), "line 60 bottom needle"].join("\n");
+  await sendMessage(page, `WRITE ${JSON.stringify([{ edit: "{{folder}}/long.txt", content: lines }])}`);
+  await waitForTurnToEnd(page);
+
+  await test.step("hides when scrolled above or below a nested vertical scroll box, and reappears when scrolled back", async () => {
+    await mainChat().locator(".tool summary").click();
+    const diffBox = mainChat().locator(".diff pre");
+    await expect(diffBox).toBeVisible();
+    await expect.poll(() => diffBox.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await mainChat()
+      .locator(".timeline")
+      .evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+
+    await selectIn(diffBox, "top needle");
+    await expect(toolbar).toBeVisible();
+
+    await diffBox.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(toolbar).toHaveCount(0);
+
+    await diffBox.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(toolbar).toBeVisible();
+
+    await diffBox.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await selectIn(diffBox, "bottom needle");
+    await expect(toolbar).toBeVisible();
+
+    await diffBox.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(toolbar).toHaveCount(0);
+  });
+
+  await test.step("hides when scrolled off a nested horizontal code block, and reappears when scrolled back", async () => {
+    await sendMessage(page, `SAY \`\`\`\nleft-needle ${"x".repeat(300)} right-needle\n\`\`\``);
+    await waitForTurnToEnd(page);
+
+    const codeBox = mainChat().locator(".markdown pre").last();
+    await expect(codeBox).toBeVisible();
+    await expect.poll(() => codeBox.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+
+    await selectIn(codeBox, "left-needle");
+    await expect(toolbar).toBeVisible();
+
+    await codeBox.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect(toolbar).toHaveCount(0);
+
+    await codeBox.evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+    await expect(toolbar).toBeVisible();
+  });
+
+  await test.step("flips below a visible selection at the very top of the timeline instead of covering the conversation header", async () => {
+    await mainChat()
+      .locator(".timeline")
+      .evaluate((el) => {
+        el.scrollTop = 0;
+      });
+    await selectIn(mainChat().locator(".message.user").first(), "opening-top-needle");
+    await expect(toolbar).toBeVisible();
+
+    const headerBox = (await header.boundingBox())!;
+    const toolbarBox = (await toolbar.boundingBox())!;
+    expect(toolbarBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
+  });
 });
 
 test("an agent that can't copy its session hears the conversation as text with the first question", async () => {

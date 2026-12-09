@@ -16553,8 +16553,9 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
 
 .selection-actions {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 45;
-  transform: translate(-50%, -100%);
   display: flex;
   gap: 2px;
   padding: 3px;

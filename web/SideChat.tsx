@@ -12,6 +12,7 @@ import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { MIN_MAIN_CHAT_WIDTH, MIN_SIDE_CHAT_WIDTH, MIN_STACKED_CHAT_HEIGHT, sideChatHeightIn, sideChatWidthIn } from "./layout.ts";
 import { setSideChatSize, useSideChatSize } from "./paneLayouts.ts";
+import { clippedView, placeSelectionToolbar, visibleBox, type Box, type ClipRect } from "./selection-toolbar.ts";
 import { shortcutKeys } from "./shortcuts.ts";
 import { shownTitle } from "./shown-title.ts";
 import { addToComposer, askInSideChat, clearSideChatStartError, closeSideChat, dropQuote, firstMessage, setSideChatStartError, startSideChat, useSideChatStartError } from "./side-chats.ts";
@@ -304,6 +305,15 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
 /** What selected text in the conversation can be turned into: a side chat question, a quote in the reply, or a copy. */
 export function SelectionActions({ conversationId, onAsk }: { conversationId: string; onAsk: (text: string) => void }) {
   const [selection, setSelection] = useTimelineSelection();
+  const toolbar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = toolbar.current;
+    if (!element || !selection) return;
+    const { width, height } = element.getBoundingClientRect();
+    const { top, left } = placeSelectionToolbar(selection.visible, selection.timeline, { width, height }, { width: window.innerWidth, height: window.innerHeight });
+    element.style.top = `${top}px`;
+    element.style.left = `${left}px`;
+  }, [selection]);
   if (!selection) return null;
   const act = (action: () => void) => () => {
     action();
@@ -311,7 +321,7 @@ export function SelectionActions({ conversationId, onAsk }: { conversationId: st
     window.getSelection()?.removeAllRanges();
   };
   return (
-    <div className="selection-actions" role="toolbar" aria-label={words.selectionActions} style={{ left: selection.x, top: selection.y }} onPointerDown={(event) => event.preventDefault()}>
+    <div ref={toolbar} className="selection-actions" role="toolbar" aria-label={words.selectionActions} onPointerDown={(event) => event.preventDefault()}>
       <button type="button" className="primary" data-hint={hints.askInSideChat} data-shortcut={shortcutKeys().sideChat} onClick={act(() => onAsk(selection.text))}>
         {words.askInSideChat}
       </button>
@@ -327,28 +337,28 @@ export function SelectionActions({ conversationId, onAsk }: { conversationId: st
 
 interface TimelineSelection {
   text: string;
-  x: number;
-  y: number;
+  visible: Box;
+  timeline: Box;
 }
 
-const TOOLBAR_GAP = 8;
-
 /**
- * Text selected in the shown conversation's timeline, not in a side chat, and where above it a toolbar goes; null for
- * none, or once the text is scrolled out of the timeline's view.
+ * Text selected in the shown conversation's timeline, not in a side chat, and the part of it still visible through the
+ * timeline and any scrollable or clipping boxes around it; null for none, or once scrolled wholly out of view.
  */
 export function timelineSelection(): TimelineSelection | null {
   const current = window.getSelection();
   // Reading the text of a selection lays the page out, also when nothing is selected, and this runs on every scroll.
-  if (!current || current.isCollapsed) return null;
+  if (!current || current.isCollapsed || current.rangeCount === 0) return null;
   const text = current.toString().trim();
   const range = current.getRangeAt(0);
-  const timeline = elementOf(range.commonAncestorContainer)?.closest(".timeline");
-  if (!text || !timeline || timeline.closest(".side-chat") || !isShown(timeline)) return null;
-  const box = range.getBoundingClientRect();
-  const view = timeline.getBoundingClientRect();
-  if (box.bottom < view.top || box.top > view.bottom) return null;
-  return { text, x: box.left + box.width / 2, y: Math.max(box.top, view.top) - TOOLBAR_GAP };
+  const container = selectionContainer(range);
+  const timeline = container?.closest(".timeline");
+  if (!text || !container || !timeline || timeline.closest(".side-chat") || !isShown(timeline)) return null;
+  const timelineBox = timeline.getBoundingClientRect();
+  const view = clippedView(timelineBox, clippingAncestors(container, timeline));
+  const visible = visibleBox(range.getBoundingClientRect(), view);
+  if (!visible) return null;
+  return { text, visible, timeline: timelineBox };
 }
 
 function useTimelineSelection() {
@@ -370,14 +380,58 @@ function useTimelineSelection() {
     document.addEventListener("pointerup", onPointerUp, true);
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("scroll", onSelectionChange, true);
+    window.addEventListener("resize", onSelectionChange);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("pointerup", onPointerUp, true);
       document.removeEventListener("selectionchange", onSelectionChange);
       document.removeEventListener("scroll", onSelectionChange, true);
+      window.removeEventListener("resize", onSelectionChange);
     };
   }, []);
   return [selection, setSelection] as const;
+}
+
+function clippingAncestors(start: Element, timeline: Element): ClipRect[] {
+  const clips: ClipRect[] = [];
+  for (let element: Element | null = start; element && element !== timeline; element = element.parentElement) {
+    const style = getComputedStyle(element);
+    if (style.display === "contents") continue;
+    const clipX = style.overflowX !== "visible";
+    const clipY = style.overflowY !== "visible";
+    if (clipX || clipY) clips.push({ box: element.getBoundingClientRect(), clipX, clipY });
+  }
+  return clips;
+}
+
+function firstNodeInRange(range: Range): Node {
+  const node = range.startContainer;
+  if (node instanceof Element && range.startOffset < node.childNodes.length) return node.childNodes[range.startOffset] ?? node;
+  return node;
+}
+
+/** Last node inside the range when its end sits at a boundary (offset 0, or between children), as triple-clicking leaves it. */
+function lastNodeInRange(range: Range): Node {
+  let node: Node = range.endContainer;
+  if (node instanceof Element && range.endOffset > 0) return node.childNodes[range.endOffset - 1] ?? node;
+  if (range.endOffset > 0 || node === range.startContainer) return node;
+  while (node && node !== range.commonAncestorContainer) {
+    if (node.previousSibling) return node.previousSibling;
+    if (!node.parentNode) break;
+    node = node.parentNode;
+  }
+  return range.endContainer;
+}
+
+/** Tightest element holding the range's actual content, not an ancestor pulled in by a boundary-offset endpoint. */
+function selectionContainer(range: Range): Element | null {
+  const first = elementOf(firstNodeInRange(range));
+  const last = elementOf(lastNodeInRange(range));
+  if (!first || !last) return elementOf(range.commonAncestorContainer);
+  for (let element: Element | null = first; element; element = element.parentElement) {
+    if (element.contains(last)) return element;
+  }
+  return elementOf(range.commonAncestorContainer);
 }
 
 const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
