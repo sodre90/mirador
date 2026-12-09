@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -196,6 +196,20 @@ test("the agent opens an app that its changes, your clicks and outside edits all
     writeFileSync(counterFile(), '{ "count": 40 }\n');
     await expect(view(page).locator("#count")).toHaveText("40");
     await expect(view(page).locator("#last-change")).toHaveText("outside: Edited outside Mirador");
+    await expect(view(page).locator("#page-load")).toHaveText(pageLoad);
+  });
+
+  await test.step("a file deleted outside Mirador says so above the view, refuses operations, and comes back when it's put back", async () => {
+    const kept = readFileSync(counterFile(), "utf8");
+    rmSync(counterFile());
+    const problem = page.locator(".canvas-panel:visible .app-problem");
+    await expect(problem).toHaveText("counter.json was deleted or moved outside Mirador. This is how it was. Restore the file, or open it again to save this back to it.");
+    await expect(view(page).locator("#count")).toHaveText("40");
+    expect(await callCanvasTool(host, first, "apply", { op: { op: "add", by: 1 } })).toContain("counter.json was deleted or moved outside Mirador.");
+    expect(existsSync(counterFile())).toBe(false);
+    writeFileSync(counterFile(), kept);
+    await expect(problem).toHaveCount(0);
+    await expect(view(page).locator("#count")).toHaveText("40");
     await expect(view(page).locator("#page-load")).toHaveText(pageLoad);
   });
 

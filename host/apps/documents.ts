@@ -16,6 +16,7 @@ import {
   type AppTaskContext,
   type AppTaskState,
   type AppWorkspaceFiles,
+  type FileProblem,
   type OpenApp,
 } from "../../shared/apps.ts";
 import { type Conversation, type Workspace, workingCopyIdOf, worksForARoom } from "../../shared/model.ts";
@@ -88,6 +89,15 @@ interface RunningTask {
   progressFlush: ReturnType<typeof setTimeout> | undefined;
 }
 
+/** One watched folder on the way to a document's file, kept across re-arms while it stays the same live folder. */
+interface FolderWatch {
+  folder: string;
+  watcher: FSWatcher;
+  identity: string | null;
+  stale: boolean;
+  heard: (changed: string | null) => void;
+}
+
 /**
  * One file one or more conversations have open in one app: parsed once, watched once, changed in turn and stored in the
  * file. Its change log and its one task at a time are the file's, shared by whoever holds it.
@@ -109,6 +119,11 @@ interface AppDocument {
   key: string;
   document: unknown;
   problem: string | null;
+  /**
+   * When the problem is with reaching the file, not with what it holds: gone (deleted or moved), or unreadable (or
+   * become a link out of the workspace). Its words then stand on their own, and knownHash still names the content last read.
+   */
+  fileProblem: FileProblem | null;
   /** The latest changes, the oldest first, which the store keeps too. */
   changes: LoggedChange[];
   nextSeq: number;
@@ -118,7 +133,11 @@ interface AppDocument {
   knownHash: string | null;
   /** Operations and outside edits take turns on the document, one at a time. */
   queue: Promise<unknown>;
-  watcher: FSWatcher | null;
+  watchers: FolderWatch[];
+  /** The folder the watcher listens in: the file's own, or while that is gone, the nearest one above it that is there. */
+  watchedFolder: string | null;
+  /** The folder whose watcher couldn't start, tried again only once something is heard of it from the folder above. */
+  unwatchableFolder: string | null;
   settling: ReturnType<typeof setTimeout> | undefined;
   running: RunningTask | null;
   /** The latest task run on it, under way or ended. */
@@ -167,6 +186,7 @@ const documentStateOf = (opened: AppDocument, filesChange: number, gitChange: nu
   lastChange: latestKept(opened.changes),
   history: opened.changes.slice(-APP_HISTORY_SHOWN).map(publicChange),
   problem: opened.problem,
+  ...(opened.fileProblem && { fileProblem: opened.fileProblem }),
   task: opened.task,
   recentFiles,
 });
@@ -200,6 +220,60 @@ const modeToKeep = (path: string): number | null => {
   return stats && !stats.isSymbolicLink() ? stats.mode & 0o777 : null;
 };
 
+const fileGoneProblem = (file: string) =>
+  `${file} was deleted or moved outside Mirador. If it was moved, open it where it is now with app_open; app_open on ${file} writes this document back to it.`;
+
+/** Makes the document's folder where it's missing, refusing, named from the workspace, where it can't be: a file in its place. */
+function folderMadeFor(opened: AppDocument) {
+  try {
+    mkdirSync(dirname(opened.path), { recursive: true });
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    throw new AppProblem(`${opened.file} can't be made: its folder can't be${code ? ` (${code})` : ""}.`);
+  }
+}
+
+/** Which folder is at that path, by device and number, so a folder put back in its place is told apart from it; null when none is. */
+function folderIdentity(path: string): string | null {
+  try {
+    const found = statSync(path, { throwIfNoEntry: false });
+    return found?.isDirectory() ? `${found.dev}:${found.ino}` : null;
+  } catch {
+    return null;
+  }
+}
+
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The folder to watch for a file, and the name in it that leads to the file: the file's own, or of the folder above it
+ * that's gone. It climbs no higher than the workspace's folder.
+ */
+function watchedFor(path: string, root: string): { folder: string; name: string } {
+  let leadsTo = path;
+  let folder = dirname(path);
+  while (!isFolder(folder) && folder !== root && isInside(root, folder)) {
+    leadsTo = folder;
+    folder = dirname(folder);
+  }
+  return { folder, name: foldedName(basename(leadsTo)) };
+}
+
+/** A file the store kept open that went while Mirador was off: opening it again would make it anew, empty. */
+class GoneWhileAway extends AppProblem {}
+
+/** The workspace's folder as links lead to it, which is how the document's own path is named. */
+const realRootOf = (opened: AppDocument) => realPathOrNull(opened.workspacePath) ?? resolve(opened.workspacePath);
+
+const refusalOf = (opened: AppDocument) =>
+  new AppProblem(opened.fileProblem ? opened.problem! : `${opened.file} can't be read: ${opened.problem}. Fix the file, or open it again with app_open.`);
+
 /**
  * Gives a file written again the mode of the one it replaces, unless it has it already: a mount that makes its modes up
  * (vfat, some CIFS and FUSE) shows every file with the same one, and may refuse to change it.
@@ -225,7 +299,13 @@ function textOrNull(path: string, file: string): string | null {
   }
 }
 
-const isLinkToNothing = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true && !existsSync(path);
+function isLinkToNothing(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true && !existsSync(path);
+  } catch {
+    return false;
+  }
+}
 
 const foldedName = (name: string) => name.normalize("NFC").toLowerCase();
 
@@ -515,6 +595,7 @@ export class AppDocuments {
       try {
         await this.open(conversationId, app, file, { kind: "quiet" });
       } catch (error) {
+        if (error instanceof GoneWhileAway) this.store.forgetOpenApp(conversationId, app);
         console.warn(`Couldn't open ${app} on ${file} again for ${conversationId}: ${messageOf(error)}`);
       }
     }
@@ -615,7 +696,7 @@ export class AppDocuments {
       throw new AppProblem(`${manifest.title} has no task called ${name}; ${names.length > 0 ? `its tasks: ${names.join(", ")}` : "it has no tasks"}.`);
     }
     if (opened.running) throw new AppProblem(`${opened.running.state.title} is still running; wait for it to end, or stop it in the app.`);
-    if (opened.problem) throw new AppProblem(`${opened.file} can't be read: ${opened.problem}. Fix the file, or open it again with app_open.`);
+    if (opened.problem) throw refusalOf(opened);
     return { app: manifest.name, appTitle: manifest.title, taskTitle: task.title, file: opened.file };
   }
 
@@ -957,7 +1038,7 @@ export class AppDocuments {
     this.opensUnderWay.set(filed.key, (this.opensUnderWay.get(filed.key) ?? 0) + 1);
     let opened: AppDocument;
     try {
-      opened = await this.documentOpening(plugin, workspace, ownerId, target, filed, openedFile);
+      opened = await this.documentOpening(plugin, workspace, ownerId, target, filed, openedFile, opening);
     } finally {
       this.oneOpenLessOf(filed.key);
     }
@@ -1000,12 +1081,13 @@ export class AppDocuments {
     target: { path: string; file: string },
     filed: Filed,
     openedFile: string | undefined,
+    opening: AppOpening,
   ): Promise<AppDocument> {
     const already = this.documents.get(documentIdOf(filed.key)) ?? this.openUnderAnotherSpelling(workspace, plugin, filed);
-    if (already) return this.refreshUnlessRead(already);
+    if (already) return this.refreshUnlessRead(already, opening);
     const making = this.making.get(filed.key);
     if (making) return making;
-    const made = this.readDocument(plugin, workspace, ownerId, target, filed, openedFile);
+    const made = this.readDocument(plugin, workspace, ownerId, target, filed, openedFile, opening);
     this.making.set(filed.key, made);
     try {
       return await made;
@@ -1042,9 +1124,11 @@ export class AppDocuments {
     target: { path: string; file: string },
     filed: Filed,
     openedFile: string | undefined,
+    opening: AppOpening,
   ): Promise<AppDocument> {
     const text = textOrNull(filed.path, target.file);
     if (text === null && isLinkToNothing(filed.path)) throw new AppProblem(`${target.file} can't be made: it is a link to a file that doesn't exist.`);
+    if (text === null && opening.kind === "quiet") throw new GoneWhileAway(`${target.file} was deleted or moved while Mirador was off.`);
     const document = text === null ? this.created(plugin, target.file, openedFile) : this.guarded(() => plugin.host.parse(text));
     const logOf: AppChangeLogOf = { workspaceId: ownerId, folderId: workspace.id, app: plugin.manifest.name, file: target.file };
     if (text === null) this.store.forgetAppChanges(logOf);
@@ -1060,18 +1144,21 @@ export class AppDocuments {
       key: filed.key,
       document,
       problem: null,
+      fileProblem: null,
       changes: log.changes,
       nextSeq: log.nextSeq,
       historyMoves: 0,
       knownHash: text === null ? null : hashOf(text),
       queue: Promise.resolve(),
-      watcher: null,
+      watchers: [],
+      watchedFolder: null,
+      unwatchableFolder: null,
       settling: undefined,
       running: null,
       task: null,
     };
     if (text === null && !(await this.madeFirst(opened, this.guarded(() => plugin.host.serialize(document))))) {
-      return this.madeElsewhere(plugin, workspace, ownerId, target, filed, openedFile);
+      return this.madeElsewhere(plugin, workspace, ownerId, target, filed, openedFile, opening);
     }
     const editedWhileClosed = text !== null && log.changes.length > 0 && log.knownHash !== opened.knownHash;
     if (editedWhileClosed) this.logged(opened, { kind: "outside" }, OUTSIDE_EDIT_SUMMARY, [], text, null);
@@ -1085,37 +1172,44 @@ export class AppDocuments {
    * The document of a new file someone else made first, between this open looking for it and making it: another
    * conversation, perhaps under another spelling of its name on a folder that ignores case, or another program.
    */
-  private madeElsewhere(plugin: AppPlugin, workspace: Workspace, ownerId: string, target: { path: string; file: string }, filed: Filed, openedFile: string | undefined) {
+  private madeElsewhere(
+    plugin: AppPlugin,
+    workspace: Workspace,
+    ownerId: string,
+    target: { path: string; file: string },
+    filed: Filed,
+    openedFile: string | undefined,
+    opening: AppOpening,
+  ) {
     const existing = filedAs(workspace, plugin, filed.path);
-    if (existing.key === filed.key) return this.readDocument(plugin, workspace, ownerId, target, filed, openedFile);
+    if (existing.key === filed.key) return this.readDocument(plugin, workspace, ownerId, target, filed, openedFile, opening);
     const named = { path: existing.path, file: toPosix(join(dirname(target.file), basename(existing.path))) };
-    return this.documentOpening(plugin, workspace, ownerId, named, existing, undefined);
+    return this.documentOpening(plugin, workspace, ownerId, named, existing, undefined, opening);
   }
 
-  /** Reads a file that stopped parsing again, as whoever opens it now may have fixed it; a task under way is left to write it. */
-  private refreshUnlessRead(opened: AppDocument): Promise<AppDocument> {
-    if (!opened.problem || opened.running) return Promise.resolve(opened);
+  /**
+   * Reads the file again, as whoever opens it now may have fixed it, and writes the document back to it when it is gone and
+   * they asked for it there by name; a task under way is left to write it.
+   */
+  private refreshUnlessRead(opened: AppDocument, opening: AppOpening): Promise<AppDocument> {
+    if (opened.running) return Promise.resolve(opened);
     return this.queued(opened, async () => {
       if (!this.isStillOpen(opened)) return opened;
-      const text = this.textOnDisk(opened);
-      if (text === null) return opened;
-      const parsed = this.parses(opened.plugin, text);
-      if (parsed === null) return opened;
-      opened.document = parsed;
-      opened.knownHash = hashOf(text);
-      opened.problem = null;
-      this.publishWhileOpen(opened);
+      this.takeInWhatChanged(opened);
+      if (opened.fileProblem === "gone" && opening.kind === "opened") await this.makeAgain(opened);
       return opened;
     });
   }
 
-  /** The file as the plugin reads it, or null when it still can't be read: leaving the document a problem for its app to show. */
-  private parses(plugin: AppPlugin, text: string): unknown {
-    try {
-      return plugin.host.parse(text);
-    } catch {
-      return null;
-    }
+  /** Writes the document back to its file, gone from under it, as whoever opens the file asks for it there again. */
+  private async makeAgain(opened: AppDocument) {
+    const made = await this.madeFirst(opened, this.guarded(() => opened.plugin.host.serialize(opened.document)));
+    if (!this.isStillOpen(opened)) return;
+    this.watch(opened);
+    if (!made) return this.takeOutsideEdit(opened);
+    opened.problem = null;
+    opened.fileProblem = null;
+    this.filesMayHaveChanged(opened.workspaceId);
   }
 
   /** Gives this conversation the document, bringing its tab forward when its agent opened it, and closing the one it leaves that nobody else holds. */
@@ -1200,8 +1294,8 @@ export class AppDocuments {
   private applyTo(opened: AppDocument, operation: unknown, author: AppAuthor): Promise<AppChange> {
     return this.queued(opened, async () => {
       if (!this.isStillOpen(opened)) throw new AppProblem(`${opened.plugin.manifest.title} closed on ${opened.file}.`);
-      this.takeOutsideEdit(opened);
-      if (opened.problem) throw new AppProblem(`${opened.file} can't be read: ${opened.problem}. Fix the file, or open it again with app_open.`);
+      this.takeInWhatChanged(opened);
+      if (opened.problem) throw refusalOf(opened);
       const { host, manifest } = opened.plugin;
       const applied = this.guarded(() => host.apply(opened.document, operation, author));
       if (typeof applied?.summary !== "string") throw new AppProblem(`${manifest.title} gave no summary of that operation, which is a bug in the plugin.`);
@@ -1217,7 +1311,8 @@ export class AppDocuments {
   private movedInHistory(opened: AppDocument, move: () => { document: unknown; applied: () => void; changed: LoggedChange[] }): Promise<void> {
     return this.queued(opened, async () => {
       if (!this.isStillOpen(opened)) throw new AppProblem(`${opened.plugin.manifest.title} closed on ${opened.file}.`);
-      if (opened.problem) throw new AppProblem(`${opened.file} can't be read: ${opened.problem}. Fix the file, or open it again with app_open.`);
+      this.takeInWhatChanged(opened);
+      if (opened.problem) throw refusalOf(opened);
       const { document, applied, changed } = move();
       await this.write(opened, this.guarded(() => opened.plugin.host.serialize(document)));
       opened.document = document;
@@ -1246,7 +1341,7 @@ export class AppDocuments {
     const { name, title, guide } = opened.plugin.manifest;
     const guideLine = namesGuide && guide !== undefined ? `\n${title}'s guide says how to work in it and which operations it takes: read ${PLUGIN_GUIDE_TOOL}({ plugin: "${name}" }) once before you change the document.` : "";
     const heading = `${documentWords(opened)}${guideLine}`;
-    if (opened.problem) return `${heading}\n\nThe file can't be read: ${opened.problem}`;
+    if (opened.problem) return `${heading}\n\n${opened.fileProblem ? opened.problem : `The file can't be read: ${opened.problem}`}`;
     const description = this.guarded(() => opened.plugin.host.describe(opened.document));
     const recent = opened.changes.slice(-CHANGES_DESCRIBED).map(({ seq, author, summary, undone }) => `${seq}. ${authorWords(author)}: ${summary}${undone ? " (the user undid it)" : ""}`);
     return [
@@ -1276,7 +1371,7 @@ export class AppDocuments {
       throw new AppProblem(`${manifest.title} has no task called ${name}; ${names.length > 0 ? `its tasks: ${names.join(", ")}` : "it has no tasks"}.`);
     }
     if (opened.running) throw new AppProblem(`${opened.running.state.title} is still running; wait for it to end, or stop it in the app.`);
-    if (opened.problem) throw new AppProblem(`${opened.file} can't be read: ${opened.problem}. Fix the file, or open it again with app_open.`);
+    if (opened.problem) throw refusalOf(opened);
     const running: RunningTask = {
       state: { name, title: task.title, runId: ++this.taskRuns, state: "running", author, done: null, text: null, summary: null, problem: null, startedAt: Date.now(), endedAt: null },
       aborts: new AbortController(),
@@ -1382,7 +1477,8 @@ export class AppDocuments {
     const opened = this.documents.get(documentId);
     if (!opened) return;
     for (const [key, pointer] of [...this.openedIn]) if (pointer.documentId === documentId) this.openedIn.delete(key);
-    opened.watcher?.close();
+    for (const { watcher } of opened.watchers) watcher.close();
+    opened.watchers = [];
     clearTimeout(opened.settling);
     opened.running?.aborts.abort();
     this.media.revoke(documentId);
@@ -1457,7 +1553,7 @@ export class AppDocuments {
 
   /** Ensures neither the document path nor any existing parent folder became a symlink escaping the workspace. */
   private assertTargetInsideWorkspace(opened: AppDocument) {
-    const realRoot = realPathOrNull(opened.workspacePath) ?? resolve(opened.workspacePath);
+    const realRoot = realRootOf(opened);
     const leadsTo = realPathOfExistingPart(opened.path);
     if (leadsTo !== realRoot && !isInside(realRoot, leadsTo)) {
       throw new AppProblem(`${opened.file} is outside the workspace.`);
@@ -1488,7 +1584,7 @@ export class AppDocuments {
   /** Written whole and renamed into place, so neither a reader nor the watcher ever sees half a file. */
   private async write(opened: AppDocument, text: string) {
     this.assertTargetInsideWorkspace(opened);
-    mkdirSync(dirname(opened.path), { recursive: true });
+    folderMadeFor(opened);
     this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
     await this.writeTemporaryWithoutFollowing(temporary, text, modeToKeep(opened.path));
@@ -1505,7 +1601,7 @@ export class AppDocuments {
   /** Makes the document's new file unless one is there by then, made by another conversation or program meanwhile: false then, and nothing is written. */
   private async madeFirst(opened: AppDocument, text: string): Promise<boolean> {
     this.assertTargetInsideWorkspace(opened);
-    mkdirSync(dirname(opened.path), { recursive: true });
+    folderMadeFor(opened);
     this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
     await this.writeTemporaryWithoutFollowing(temporary, text, null);
@@ -1527,18 +1623,89 @@ export class AppDocuments {
     return join(dirname(opened.path), `.${basename(opened.path)}.mirador-${process.pid}-${++this.writes}`);
   }
 
-  /** Hears every change to the document's file, under any spelling of its name: on a folder that ignores case that is the same file, and elsewhere a needless look finds it unchanged. */
+  /**
+   * Hears every change to the document's file, under any spelling of its name: on a folder that ignores case that is the
+   * same file, and elsewhere a needless look finds it unchanged. It hears a folder on the way to it go too, in each
+   * folder up to the workspace's, as macOS and Windows don't tell a watcher of its own folder going, and Linux doesn't of
+   * one above it moving; those act only once the folder on the way is another than it was, as macOS tells them of every
+   * save under it. While the file's folder is gone it listens in the nearest one above that is there, for it to come back.
+   */
   private watch(opened: AppDocument) {
-    const name = foldedName(basename(opened.path));
-    try {
-      opened.watcher = watch(dirname(opened.path), (_event, changed) => {
-        if (changed !== null && foldedName(changed) !== name) return;
-        clearTimeout(opened.settling);
-        opened.settling = setTimeout(() => void this.readOutsideEdit(opened), OUTSIDE_EDIT_SETTLE_MS);
+    const previous = new Map(opened.watchers.map((entry) => [entry.folder, entry]));
+    const next: FolderWatch[] = [];
+    opened.watchedFolder = null;
+    opened.unwatchableFolder = null;
+    const root = realRootOf(opened);
+    const { folder, name } = watchedFor(opened.path, root);
+    const settleThenRead = () => {
+      clearTimeout(opened.settling);
+      opened.settling = setTimeout(() => void this.readOutsideEdit(opened), OUTSIDE_EDIT_SETTLE_MS);
+    };
+    const folderMayHaveGone = () => {
+      opened.watchedFolder = null;
+      opened.unwatchableFolder = null;
+      settleThenRead();
+    };
+    const staleFrom = (path: string) => {
+      for (const entry of opened.watchers) {
+        if (entry.folder === path || isInside(path, entry.folder)) entry.stale = true;
+      }
+    };
+    const listen = (inFolder: string, heard: (changed: string | null) => void): boolean => {
+      const identity = folderIdentity(inFolder);
+      const kept = previous.get(inFolder);
+      if (kept) {
+        previous.delete(inFolder);
+        if (!kept.stale && identity !== null && kept.identity === identity) {
+          kept.heard = heard;
+          next.push(kept);
+          return true;
+        }
+        kept.watcher.close();
+      }
+      try {
+        const entry: FolderWatch = {
+          folder: inFolder,
+          identity,
+          stale: false,
+          heard,
+          watcher: watch(inFolder, (_event, changed) => entry.heard(changed === null ? null : foldedName(changed))),
+        };
+        entry.watcher.on("error", () => {
+          entry.stale = true;
+          folderMayHaveGone();
+        });
+        next.push(entry);
+        return true;
+      } catch (error) {
+        console.warn(`Can't watch ${opened.file} for edits made outside Mirador: ${messageOf(error)}`);
+        return false;
+      }
+    };
+    const folderName = foldedName(basename(folder));
+    const listening = listen(folder, (changed) => {
+      if (changed === null || changed === folderName) {
+        staleFrom(folder);
+        folderMayHaveGone();
+      } else if (changed === name) {
+        settleThenRead();
+      }
+    });
+    if (listening) opened.watchedFolder = folder;
+    else opened.unwatchableFolder = folder;
+    for (let below = folder; below !== root && isInside(root, below); below = dirname(below)) {
+      const leadsOn = foldedName(basename(below));
+      const identity = folderIdentity(below);
+      listen(dirname(below), (changed) => {
+        if (changed !== null && changed !== leadsOn) return;
+        if (!listening || folderIdentity(below) !== identity) {
+          staleFrom(below);
+          folderMayHaveGone();
+        }
       });
-    } catch (error) {
-      console.warn(`Can't watch ${opened.file} for edits made outside Mirador: ${messageOf(error)}`);
     }
+    for (const { watcher } of previous.values()) watcher.close();
+    opened.watchers = next;
   }
 
   /** The document as Mirador would write it, for undoing the outside edit that replaces it; null for one that couldn't be read. */
@@ -1554,33 +1721,64 @@ export class AppDocuments {
   private readOutsideEdit(opened: AppDocument) {
     return this.queued(opened, async () => {
       if (!this.isStillOpen(opened)) return;
-      try {
-        this.takeOutsideEdit(opened);
-      } catch (error) {
-        console.warn(`Can't read the edit made outside Mirador to ${opened.file}: ${messageOf(error)}`);
-      }
-    });
+      this.takeInWhatChanged(opened);
+    }).catch((error) => console.warn(`Can't take in what was done to ${opened.file} outside Mirador: ${messageOf(error)}`));
+  }
+
+  /** Takes in what was done to the file, and again after moving the watchers, for what was done before they listened. */
+  private takeInWhatChanged(opened: AppDocument) {
+    this.takeOutsideEdit(opened);
+    if (this.watchAgainIfMoved(opened)) this.takeOutsideEdit(opened);
+  }
+
+  /** Moves the watcher to the folder it should listen in, its file's or the nearest one above it that is there, when that changed; true then. */
+  private watchAgainIfMoved(opened: AppDocument): boolean {
+    const folder = watchedFor(opened.path, realRootOf(opened)).folder;
+    if (folder === opened.watchedFolder || folder === opened.unwatchableFolder) return false;
+    this.watch(opened);
+    return true;
   }
 
   /**
-   * Takes in what was written to the file since Mirador last read or wrote it, and publishes it.
-   * Run in the document's queue, before an operation too: the watcher hears an edit only once it settles, and an
+   * Takes in what was done to the file since Mirador last read or wrote it, and publishes it: an edit, or the file going
+   * or becoming unreadable, which leaves the document a problem that refuses operations, so none makes the file again.
+   * Run in the document's queue, before an operation too: the watcher hears a change only once it settles, and an
    * operation written over it meanwhile would lose it.
    */
   private takeOutsideEdit(opened: AppDocument) {
-    const text = this.textOnDisk(opened);
-    if (text === null) return;
-    const hash = hashOf(text);
-    if (hash === opened.knownHash) return;
-    opened.knownHash = hash;
+    let text: string | null;
     try {
-      const before = this.textKnownOf(opened);
+      text = this.textOnDisk(opened);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      return this.hasFileProblem(opened, "unreadable", error instanceof AppProblem ? error.message : `${opened.file} can't be read${code ? ` (${code})` : ""}.`);
+    }
+    if (text === null) return this.hasFileProblem(opened, "gone", fileGoneProblem(opened.file));
+    const hash = hashOf(text);
+    if (hash === opened.knownHash && !opened.problem) return;
+    const edited = hash !== opened.knownHash;
+    const problemBefore = opened.problem;
+    opened.knownHash = hash;
+    opened.fileProblem = null;
+    try {
+      const before = edited ? this.textKnownOf(opened) : null;
       opened.document = opened.plugin.host.parse(text);
       opened.problem = null;
-      this.logged(opened, { kind: "outside" }, OUTSIDE_EDIT_SUMMARY, [], text, before);
+      if (edited) this.logged(opened, { kind: "outside" }, OUTSIDE_EDIT_SUMMARY, [], text, before);
     } catch (error) {
       opened.problem = messageOf(error);
     }
+    if (edited || opened.problem !== problemBefore) this.publishWhileOpen(opened);
+  }
+
+  private hasFileProblem(opened: AppDocument, kind: FileProblem, problem: string) {
+    if (opened.fileProblem === kind && opened.problem === problem) return;
+    if (kind === "gone") {
+      opened.watchedFolder = null;
+      opened.unwatchableFolder = null;
+    }
+    opened.problem = problem;
+    opened.fileProblem = kind;
     this.publishWhileOpen(opened);
   }
 

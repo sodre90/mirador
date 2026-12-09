@@ -237,13 +237,252 @@ describe("AppDocuments", () => {
     const { apps, workspacePath, fileText, states } = await setUp();
     await apps.open("c1", "counter", "counter.json");
     await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
     writeFileSync(join(workspacePath, "counter.json"), '{ "count": 10 }');
     const change = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
     expect(change).toMatchObject({ seq: 3, summary: "Added 1; the count is 11." });
     expect(JSON.parse(fileText())).toEqual({ count: 11 });
     await watcherHadItsChance();
-    expect(states.at(-1)!.lastChange).toMatchObject({ seq: 3, author: { kind: "you" } });
+    expect(states.slice(statesBefore).map(({ lastChange, document }) => [lastChange!.seq, lastChange!.author.kind, document])).toEqual([
+      [2, "outside", { count: 10 }],
+      [3, "you", { count: 11 }],
+    ]);
     expect(apps.describe("c1", undefined)).toContain("2. edited outside Mirador: Edited outside Mirador");
+    apps.stop();
+  });
+
+  const GONE = "counter.json was deleted or moved outside Mirador. If it was moved, open it where it is now with app_open; app_open on counter.json writes this document back to it.";
+
+  test("a file deleted outside Mirador leaves the document a problem that refuses operations, and isn't made again", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    rmSync(join(workspacePath, "counter.json"));
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: GONE, fileProblem: "gone", document: { count: 1 }, lastChange: { seq: 1 } }));
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow(GONE);
+    expect(apps.describe("c1", undefined)).toContain(GONE);
+    await watcherHadItsChance();
+    expect(existsSync(join(workspacePath, "counter.json"))).toBe(false);
+    apps.stop();
+  });
+
+  test("a file moved away outside Mirador is not followed, nor made again where it was", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    renameSync(join(workspacePath, "counter.json"), join(workspacePath, "moved.json"));
+    await eventually(() => expect(states.at(-1)!.problem).toBe(GONE));
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow(GONE);
+    await watcherHadItsChance();
+    expect(readdirSync(workspacePath)).toEqual(["moved.json"]);
+    expect(JSON.parse(readFileSync(join(workspacePath, "moved.json"), "utf8"))).toEqual({ count: 1 });
+    apps.stop();
+  });
+
+  test("a deleted file put back as it was clears the problem, and operations go on", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const before = fileText();
+    rmSync(join(workspacePath, "counter.json"));
+    await eventually(() => expect(states.at(-1)!.problem).toBe(GONE));
+    writeFileSync(join(workspacePath, "counter.json"), before);
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 1 }, lastChange: { seq: 1 } }));
+    expect(states.at(-1)!.fileProblem).toBeUndefined();
+    expect(await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).toMatchObject({ seq: 2, summary: "Added 1; the count is 2." });
+    expect(JSON.parse(fileText())).toEqual({ count: 2 });
+    apps.stop();
+  });
+
+  test("a file deleted just before an operation, before the watcher hears it, refuses the operation and isn't made again", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    rmSync(join(workspacePath, "counter.json"));
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow(GONE);
+    expect(states.at(-1)!.problem).toBe(GONE);
+    await watcherHadItsChance();
+    expect(existsSync(join(workspacePath, "counter.json"))).toBe(false);
+    apps.stop();
+  });
+
+  test("opening a file again after it was deleted outside Mirador writes the document back to it", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 2 }, { kind: "you" });
+    rmSync(join(workspacePath, "counter.json"));
+    await eventually(() => expect(states.at(-1)!.problem).toBe(GONE));
+    await apps.open("c1", "counter", "counter.json");
+    expect(JSON.parse(fileText())).toEqual({ count: 2 });
+    expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 2 } });
+    expect(await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).toMatchObject({ summary: "Added 1; the count is 3." });
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("tells the view when the watcher can't read the file, rather than only the log", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const readable = fileText();
+    const putInPlace = (mode: number) => {
+      writeFileSync(join(workspacePath, "next.tmp"), readable);
+      chmodSync(join(workspacePath, "next.tmp"), mode);
+      renameSync(join(workspacePath, "next.tmp"), join(workspacePath, "counter.json"));
+    };
+    putInPlace(0o000);
+    try {
+      await eventually(() => expect(states.at(-1)).toMatchObject({ problem: "counter.json can't be read (EACCES).", fileProblem: "unreadable" }));
+    } finally {
+      putInPlace(0o644);
+    }
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 1 } }));
+    apps.stop();
+  });
+
+  test("refuses an operation right after the file's folder was deleted outside Mirador, and doesn't make the folder again", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "sub"));
+    await apps.open("c1", "counter", "sub/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    rmSync(join(workspacePath, "sub"), { recursive: true });
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("sub/counter.json was deleted or moved outside Mirador");
+    expect(states.at(-1)!.fileProblem).toBe("gone");
+    expect(existsSync(join(workspacePath, "sub"))).toBe(false);
+    apps.stop();
+  });
+
+  test("hears the file come back with its folder, after the folder was deleted outside Mirador", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "sub"));
+    await apps.open("c1", "counter", "sub/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const before = readFileSync(join(workspacePath, "sub", "counter.json"), "utf8");
+    rmSync(join(workspacePath, "sub"), { recursive: true });
+    await eventually(() => expect(states.at(-1)!.fileProblem).toBe("gone"));
+    await watcherHadItsChance();
+    mkdirSync(join(workspacePath, "sub"));
+    writeFileSync(join(workspacePath, "sub", "counter.json"), before);
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 1 } }));
+    writeFileSync(join(workspacePath, "sub", "counter.json"), '{ "count": 9 }');
+    await eventually(() => expect(states.at(-1)).toMatchObject({ document: { count: 9 }, lastChange: { author: { kind: "outside" } } }));
+    apps.stop();
+  });
+
+  test("opening a file again whose folder was deleted makes the folder and the file, and goes on hearing edits made outside", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "sub"));
+    await apps.open("c1", "counter", "sub/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 2 }, { kind: "you" });
+    rmSync(join(workspacePath, "sub"), { recursive: true });
+    await apps.open("c1", "counter", "sub/counter.json");
+    expect(JSON.parse(readFileSync(join(workspacePath, "sub", "counter.json"), "utf8"))).toEqual({ count: 2 });
+    writeFileSync(join(workspacePath, "sub", "counter.json"), '{ "count": 9 }');
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 9 }, lastChange: { author: { kind: "outside" } } }));
+    apps.stop();
+  });
+
+  test("hears a folder two levels up go and come back, deleted or moved", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    await apps.open("c1", "counter", "docs/plans/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    if (process.platform !== "win32") {
+      renameSync(join(workspacePath, "docs"), join(workspacePath, "docs2"));
+      await eventually(() => expect(states.at(-1)!.fileProblem).toBe("gone"));
+      renameSync(join(workspacePath, "docs2"), join(workspacePath, "docs"));
+      await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 1 } }));
+    }
+    const before = readFileSync(join(workspacePath, "docs", "plans", "counter.json"), "utf8");
+    rmSync(join(workspacePath, "docs"), { recursive: true });
+    await eventually(() => expect(states.at(-1)!.fileProblem).toBe("gone"));
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), before);
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 1 } }));
+    writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), '{ "count": 9 }');
+    await eventually(() => expect(states.at(-1)).toMatchObject({ document: { count: 9 }, lastChange: { author: { kind: "outside" } } }));
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32")("hears the file come back after an operation found a folder above it moved away, and the folder moved back", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    await apps.open("c1", "counter", "docs/plans/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    await watcherHadItsChance();
+    renameSync(join(workspacePath, "docs"), join(workspacePath, "docs2"));
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("was deleted or moved outside Mirador");
+    renameSync(join(workspacePath, "docs2"), join(workspacePath, "docs"));
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 1 } }));
+    writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), '{ "count": 9 }');
+    await eventually(() => expect(states.at(-1)).toMatchObject({ document: { count: 9 }, lastChange: { author: { kind: "outside" } } }));
+    apps.stop();
+  });
+
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("hears edits again once a folder it couldn't watch can be looked in again", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    const sub = join(workspacePath, "sub");
+    mkdirSync(sub);
+    await apps.open("c1", "counter", "sub/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const before = readFileSync(join(sub, "counter.json"), "utf8");
+    rmSync(sub, { recursive: true });
+    mkdirSync(sub);
+    writeFileSync(join(sub, "counter.json"), before);
+    chmodSync(sub, 0o000);
+    try {
+      await watcherHadItsChance();
+    } finally {
+      chmodSync(sub, 0o755);
+    }
+    await watcherHadItsChance();
+    writeFileSync(join(sub, "counter.json"), '{ "count": 9 }');
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 9 }, lastChange: { author: { kind: "outside" } } }));
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32")("watches nothing above a workspace reached through a link", async () => {
+    const real = mkdtempSync(join(tmpdir(), "app-workspace-real-"));
+    const linked = `${real}-link`;
+    symlinkSync(real, linked);
+    try {
+      const { apps } = await setUp(new Store(":memory:"), linked);
+      await apps.open("c1", "counter", "counter.json");
+      const internals = apps as unknown as { documents: Map<string, { watchers: unknown[] }> };
+      expect([...internals.documents.values()][0]!.watchers).toHaveLength(1);
+      apps.stop();
+    } finally {
+      rmSync(linked);
+    }
+  });
+
+  test("goes on hearing edits made outside after a folder named like its file was deleted and made again at once", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "counter.json"));
+    await apps.open("c1", "counter", "counter.json/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const file = join(workspacePath, "counter.json", "counter.json");
+    const before = readFileSync(file, "utf8");
+    rmSync(join(workspacePath, "counter.json"), { recursive: true });
+    mkdirSync(join(workspacePath, "counter.json"));
+    writeFileSync(file, before);
+    await watcherHadItsChance();
+    writeFileSync(file, '{ "count": 9 }');
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 9 }, lastChange: { author: { kind: "outside" } } }));
+    apps.stop();
+  });
+
+  test("goes on hearing edits made outside after the folder was deleted and made again faster than the watcher settles", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "sub"));
+    await apps.open("c1", "counter", "sub/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const before = readFileSync(join(workspacePath, "sub", "counter.json"), "utf8");
+    rmSync(join(workspacePath, "sub"), { recursive: true });
+    mkdirSync(join(workspacePath, "sub"));
+    writeFileSync(join(workspacePath, "sub", "counter.json"), before);
+    await watcherHadItsChance();
+    writeFileSync(join(workspacePath, "sub", "counter.json"), '{ "count": 9 }');
+    await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 9 }, lastChange: { author: { kind: "outside" } } }));
     apps.stop();
   });
 
@@ -404,6 +643,119 @@ describe("AppDocuments", () => {
     expect(store.recentAppFiles("wt1", "counter")).toEqual([]);
     expect(store.recentAppFiles("w1", "counter")).toHaveLength(APP_RECENT_FILES);
     apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("an app whose folder can't be looked in when the host starts again is kept for later", async () => {
+    const first = await setUp();
+    mkdirSync(join(first.workspacePath, "sub"));
+    await first.apps.open("c1", "counter", "sub/counter.json");
+    first.apps.stop();
+    chmodSync(join(first.workspacePath, "sub"), 0o000);
+    try {
+      const second = await setUp(first.store, first.workspacePath);
+      await second.apps.reopenAll();
+      expect(second.apps.openApps()).toEqual([]);
+      expect(first.store.listOpenApps()).toHaveLength(1);
+      second.apps.stop();
+    } finally {
+      chmodSync(join(first.workspacePath, "sub"), 0o755);
+    }
+  });
+
+  test("a quiet open of a file deleted since another conversation opened it again doesn't make it again", async () => {
+    const first = await setUp();
+    await first.apps.open("c1", "counter", "counter.json");
+    first.apps.stop();
+    const second = await setUp(first.store, first.workspacePath);
+    await second.apps.open("c1", "counter", "counter.json", { kind: "quiet" });
+    rmSync(join(first.workspacePath, "counter.json"));
+    await second.apps.open("c2", "counter", "counter.json", { kind: "quiet" });
+    expect(existsSync(join(first.workspacePath, "counter.json"))).toBe(false);
+    expect(second.states.at(-1)!.fileProblem).toBe("gone");
+    second.apps.stop();
+  });
+
+  test("refuses to open a file whose folder is a file, without naming the computer's path", async () => {
+    const { apps, workspacePath } = await setUp();
+    writeFileSync(join(workspacePath, "sub"), "not a folder");
+    const refused = await apps.open("c1", "counter", "sub/counter.json").then(
+      () => null,
+      (error: Error) => error,
+    );
+    expect(refused).toBeInstanceOf(AppProblem);
+    expect(refused!.message).not.toContain(workspacePath);
+    expect(readFileSync(join(workspacePath, "sub"), "utf8")).toBe("not a folder");
+    apps.stop();
+  });
+
+  test("keeps its watchers through saves in a folder two levels down", async () => {
+    const { apps, workspacePath } = await setUp();
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    await apps.open("c1", "counter", "docs/plans/counter.json");
+    const internals = apps as unknown as { documents: Map<string, { watchers: { folder: string; watcher: unknown }[] }> };
+    const watchersAtFirst = [...internals.documents.values()][0]!.watchers.map(({ watcher }) => watcher);
+    for (const by of [1, 2, 3]) await apps.apply("c1", undefined, { op: "add", by }, { kind: "you" });
+    writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), '{ "count": 9 }');
+    await watcherHadItsChance();
+    expect([...internals.documents.values()][0]!.watchers.map(({ watcher }) => watcher)).toEqual(watchersAtFirst);
+    apps.stop();
+  });
+
+  test("reuses the workspace watcher when a subfolder goes and returns", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    await apps.open("c1", "counter", "docs/plans/counter.json");
+    const internals = apps as unknown as { documents: Map<string, { watchers: { folder: string; watcher: unknown }[] }> };
+    const rootFolder = realpathSync.native(workspacePath);
+    const rootWatcher = () => [...internals.documents.values()][0]!.watchers.find(({ folder }) => folder === rootFolder)?.watcher;
+    const atFirst = rootWatcher();
+    expect(atFirst).toBeDefined();
+    const before = readFileSync(join(workspacePath, "docs", "plans", "counter.json"), "utf8");
+    rmSync(join(workspacePath, "docs"), { recursive: true });
+    await eventually(() => expect(states.at(-1)!.fileProblem).toBe("gone"));
+    expect(rootWatcher()).toBe(atFirst);
+    mkdirSync(join(workspacePath, "docs", "plans"), { recursive: true });
+    writeFileSync(join(workspacePath, "docs", "plans", "counter.json"), before);
+    await eventually(() => expect(states.at(-1)!.problem).toBeNull());
+    expect(rootWatcher()).toBe(atFirst);
+    apps.stop();
+  });
+
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("doesn't warn of a folder it can't watch at every operation", async () => {
+    const { apps, workspacePath } = await setUp();
+    const sub = join(workspacePath, "sub");
+    mkdirSync(sub);
+    await apps.open("c1", "counter", "sub/counter.json");
+    const before = readFileSync(join(sub, "counter.json"), "utf8");
+    rmSync(sub, { recursive: true });
+    mkdirSync(sub);
+    writeFileSync(join(sub, "counter.json"), before);
+    chmodSync(sub, 0o300);
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await watcherHadItsChance();
+      const warnedOnce = warned.mock.calls.length;
+      for (const by of [1, 2, 3]) await apps.apply("c1", undefined, { op: "add", by }, { kind: "you" });
+      expect(warned.mock.calls.length).toBe(warnedOnce);
+    } finally {
+      warned.mockRestore();
+      chmodSync(sub, 0o755);
+    }
+    apps.stop();
+  });
+
+  test("a file deleted while the host was off isn't made again when the host starts again, and its app is forgotten", async () => {
+    const first = await setUp();
+    await first.apps.open("c1", "counter", "counter.json");
+    await first.apps.apply("c1", undefined, { op: "add", by: 4 }, { kind: "you" });
+    first.apps.stop();
+    rmSync(join(first.workspacePath, "counter.json"));
+    const second = await setUp(first.store, first.workspacePath);
+    await second.apps.reopenAll();
+    expect(existsSync(join(first.workspacePath, "counter.json"))).toBe(false);
+    expect(second.apps.openApps()).toEqual([]);
+    expect(first.store.listOpenApps()).toEqual([]);
+    second.apps.stop();
   });
 
   test("an app open in a conversation that was deleted reopens nowhere, and nothing is warned of it", async () => {

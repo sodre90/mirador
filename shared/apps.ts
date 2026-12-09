@@ -336,8 +336,10 @@ export interface AppDocumentState {
   lastChange: AppChange | null;
   /** The latest changes, the oldest first, with those the user took back, for the app tab's history. */
   history: AppChange[];
-  /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador. */
+  /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador, or the file can't be reached. */
   problem: string | null;
+  /** Set when the problem is with reaching the file rather than with what it holds; its content is then the last read. */
+  fileProblem?: FileProblem;
   task: AppTaskState | null;
   /**
    * The documents the app opened in this workspace that are still there, the one opened last first, this one among them:
@@ -345,6 +347,9 @@ export interface AppDocumentState {
    */
   recentFiles?: AppRecentFile[];
 }
+
+/** A document's file deleted or moved outside Mirador, or one it can't read anymore. */
+export type FileProblem = "gone" | "unreadable";
 
 /** A document an app opened in a workspace, by its file, relative to the workspace, and when it was last opened. */
 export interface AppRecentFile {
