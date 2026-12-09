@@ -8401,6 +8401,283 @@ button.plugin-chip:focus-visible {
   font-size: calc(11.5px * var(--font-scale));
 }
 
+button.statusline-mobile-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel-2) 70%, var(--panel));
+  color: var(--muted);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.statusline-mobile-bar:hover,
+button.statusline-mobile-bar:focus-visible {
+  background: var(--panel-2);
+}
+
+.statusline-mobile-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.statusline-mobile-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.statusline-mobile-bar .profile-dot {
+  width: 7px;
+  height: 7px;
+  margin-right: 0;
+}
+
+.statusline-mobile-bar .usage-bar {
+  width: 28px;
+}
+
+.statusline-mobile-bar .context-meter.has-advice .usage-percent {
+  color: var(--accent);
+}
+
+.statusline-mobile-spend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.statusline-mobile-spend.level-warn {
+  color: var(--warn-on-soft);
+}
+
+.statusline-mobile-spend.level-danger {
+  color: var(--danger);
+}
+
+.statusline-mobile-spend.stale {
+  opacity: 0.55;
+}
+
+.statusline-mobile-extra {
+  color: var(--faint);
+  font-weight: 400;
+  font-size: calc(10.5px * var(--font-scale));
+}
+
+.statusline-mobile-chevron {
+  color: var(--faint);
+  font-size: calc(14px * var(--font-scale));
+  line-height: 1;
+}
+
+.statusline-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.42);
+}
+
+.statusline-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 -8px 28px rgb(0 0 0 / 0.24);
+  font-size: calc(13px * var(--font-scale));
+}
+
+.statusline-sheet-grabber {
+  width: 34px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  margin: 0 auto 8px;
+  flex: none;
+}
+
+.statusline-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.statusline-sheet-header h3 {
+  margin: 0;
+  font-size: calc(15px * var(--font-scale));
+  font-weight: 600;
+}
+
+.statusline-sheet-close {
+  font-size: calc(14px * var(--font-scale));
+  line-height: 1;
+  padding: 4px 6px;
+}
+
+.statusline-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.statusline-sheet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.statusline-sheet-section h4 {
+  margin: 0;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.statusline-sheet-advice {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+
+.statusline-sheet-advice h4 {
+  color: var(--accent-on-soft);
+}
+
+.statusline-sheet-advice p {
+  margin: 0;
+  font-size: calc(12.5px * var(--font-scale));
+  line-height: 1.45;
+}
+
+.statusline-sheet-compact {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.statusline-sheet-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.45;
+}
+
+.statusline-sheet-pill-row {
+  display: flex;
+  align-items: center;
+}
+
+.statusline-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.statusline-sheet-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: calc(12.5px * var(--font-scale));
+}
+
+.statusline-sheet-k {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.statusline-sheet-v {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.statusline-sheet-v .profile-dot {
+  margin-right: 0;
+}
+
+.statusline-sheet-branch {
+  align-items: center;
+}
+
+.statusline-sheet-plugin {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.statusline-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--panel-2) 65%, var(--panel));
+}
+
+.statusline-sheet-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 7px 6px;
+  text-align: center;
+  line-height: 1.3;
+  box-shadow: -1px 0 0 var(--border), 0 -1px 0 var(--border);
+}
+
+.statusline-sheet-cell + .statusline-sheet-cell {
+  border-left: 0;
+}
+
+.statusline-sheet-cell-label {
+  font-size: calc(10.5px * var(--font-scale));
+  margin-right: 0;
+}
+
+.statusline-sheet-cell-value {
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 600;
+}
+
 .usage-limit-line {
   color: var(--warn);
   background: var(--warn-soft);

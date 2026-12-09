@@ -23,16 +23,21 @@ import { hints } from "./hints.ts";
 import { usePluginsOff } from "./plugin-settings.ts";
 import { describedText } from "./host-error.ts";
 import { canOpenItemWindows, openPluginWindow } from "./item-window.ts";
-import { t } from "./i18n/index.ts";
+import { t, formatNumber } from "./i18n/index.ts";
 import { readableOn } from "./readable-color.ts";
 import { ProfileDot } from "./ProfileDot.tsx";
 import {
+  featuredMobileQuota,
   hasPromptCachePill,
+  primaryPluginSummary,
   promptCachePill,
+  showsBranchOnMobileBar,
   showsModelInStatusline,
   splitChipText,
+  STATUSLINE_MOBILE_VIEWPORT_PX,
   usesTwoRowStatusline,
   type PromptCacheCopy,
+  type PromptCachePillModel,
 } from "./statusline-format.ts";
 import { drawsShapesOnly, statuslineLooks, type StatuslineLook } from "./terminal-look.ts";
 import { terminalFontList, useTerminalSettings } from "./terminal-settings.ts";
@@ -191,15 +196,29 @@ function QuotaMeter({ name, window }: { name: QuotaName; window: QuotaWindow }) 
 
 const CACHE_CLOCK_MS = 10_000;
 
-/** Prompt cache TTL (or hit rate and age) merged with Mirador's keep-alive status in one pill, ticking between host readings. */
-function PromptCacheChip({ cache, stats, keptWarm }: { cache: PromptCache | null; stats: PromptCacheStats | null; keptWarm: KeptWarm | null }) {
+function useCachePill(cache: PromptCache | null, stats: PromptCacheStats | null, keptWarm: KeptWarm | null): PromptCachePillModel | null {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
     const clock = setInterval(() => setNow(Date.now()), CACHE_CLOCK_MS);
     return () => clearInterval(clock);
   }, [cache?.expiresAt, stats?.lastRequestAt, keptWarm?.lastAt, keptWarm?.nextAt, keptWarm?.state, keptWarm?.count]);
-  const pill = promptCachePill(cache, stats, keptWarm, now, cacheCopy);
+  return promptCachePill(cache, stats, keptWarm, now, cacheCopy);
+}
+
+/** Prompt cache TTL (or hit rate and age) merged with Mirador's keep-alive status in one pill, ticking between host readings. */
+function PromptCacheChip({
+  cache,
+  stats,
+  keptWarm,
+  compact = false,
+}: {
+  cache: PromptCache | null;
+  stats: PromptCacheStats | null;
+  keptWarm: KeptWarm | null;
+  compact?: boolean;
+}) {
+  const pill = useCachePill(cache, stats, keptWarm);
   if (!pill) return null;
   const className = ["chip", "prompt-cache", pill.hasStats && "cache-stats", pill.cold && "cold", pill.warmState && `kept-warm ${pill.warmState}`]
     .filter(Boolean)
@@ -208,7 +227,7 @@ function PromptCacheChip({ cache, stats, keptWarm }: { cache: PromptCache | null
     <span className={className} data-hint={pill.hint}>
       {pill.warmingActive && <span className="kept-warm-dot" aria-hidden="true" />}
       <span className="prompt-cache-text">
-        {pill.primary}
+        {compact ? pill.compact : pill.primary}
         {pill.meta && <span className="cache-meta">{` · ${pill.meta}`}</span>}
       </span>
     </span>
@@ -274,6 +293,19 @@ function useElementWidth(element: RefObject<HTMLElement | null>) {
     return () => observer.disconnect();
   }, []);
   return width;
+}
+
+function useIsMobileViewport() {
+  const query = `(max-width: ${STATUSLINE_MOBILE_VIEWPORT_PX}px)`;
+  const [mobile, setMobile] = useState(() => (typeof window !== "undefined" ? window.matchMedia(query).matches : false));
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    setMobile(media.matches);
+    const update = (event: MediaQueryListEvent) => setMobile(event.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [query]);
+  return mobile;
 }
 
 /** Asks the host again whenever the conversation or the plugins its profile has on change, and now and then for clocks and quotas the command may show. */
@@ -388,6 +420,395 @@ function PluginChips({ groups }: { groups: PluginStatuslineChips[] }) {
 }
 
 const showsCost = (groups: PluginStatuslineChips[]) => groups.some(({ chips }) => chips.some(({ cost }) => cost));
+
+function MobileStatuslineSheet({
+  conversationId,
+  model,
+  profile,
+  gitBranch,
+  quotas,
+  account,
+  meterUsage,
+  usage,
+  hideAgentCost,
+  cachePill,
+  pluginChips,
+  contextHints,
+  onClose,
+}: {
+  conversationId: string;
+  model: ReturnType<typeof chosenModel>;
+  profile: Profile | undefined;
+  gitBranch: string | null;
+  quotas: PlanQuotas | null;
+  account: string | null;
+  meterUsage: ContextUsage | null;
+  usage: ContextUsage | null;
+  hideAgentCost: boolean;
+  cachePill: PromptCachePillModel | null;
+  pluginChips: PluginStatuslineChips[];
+  contextHints: PluginContextHint[];
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const hasContext = Boolean(meterUsage && meterUsage.size > 0);
+  const quotaList = knownWindows(quotas);
+  const nonEmptyPlugins = pluginChips.filter(({ chips }) => chips.length > 0);
+  const showAgentCost = Boolean(usage?.cost && !hideAgentCost && !showsCost(pluginChips));
+  const showCredits = usage?.credits !== undefined;
+  const hasSpend = nonEmptyPlugins.length > 0 || showAgentCost || showCredits;
+  const hasSession = Boolean(gitBranch || model || profile || account);
+  const offersCompact = contextHints.some(({ action }) => action === "compact");
+  const compactNow = () => {
+    connection.send({ type: "conversation.prompt", conversationId, text: `/${COMPACT_COMMAND}`, imageIds: [], afterTurn: true });
+    onClose();
+  };
+
+  return (
+    <div
+      className="statusline-sheet-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="statusline-sheet" role="dialog" aria-modal="true" aria-label={contextHints.length > 0 ? words.contextAdvice : words.details}>
+        <div className="statusline-sheet-grabber" aria-hidden="true" />
+        <div className="statusline-sheet-header">
+          <h3>{words.details}</h3>
+          <button type="button" className="icon statusline-sheet-close" aria-label={t.shell.close} onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className="statusline-sheet-body">
+          {contextHints.length > 0 && (
+            <section className="statusline-sheet-section statusline-sheet-advice">
+              <h4>{words.contextAdvice}</h4>
+              {contextHints.map(({ plugin, title, text }) => (
+                <p key={plugin}>
+                  <strong>{title}</strong> {text}
+                </p>
+              ))}
+              {offersCompact && (
+                <button type="button" className="primary statusline-sheet-compact" onClick={compactNow}>
+                  {words.compactNow}
+                </button>
+              )}
+            </section>
+          )}
+          {hasContext && meterUsage && (
+            <section className="statusline-sheet-section">
+              <h4>{words.sectionContext}</h4>
+              <div className={`usage-meter context-meter level-${contextLevel(usedShare(meterUsage))}`}>
+                <span className="usage-bar" aria-hidden="true">
+                  <span style={{ width: `${usedShare(meterUsage) * 100}%` }} />
+                </span>
+                <span className="usage-text">
+                  <span className="usage-percent">{usedPercentLabel(meterUsage)}</span>{" "}
+                  <span className="usage-tokens">
+                    {compactTokenCount(meterUsage.used)} / {compactTokenCount(meterUsage.size)}
+                  </span>
+                </span>
+              </div>
+              <p className="statusline-sheet-note">
+                {words.contextInUse(formatNumber(meterUsage.used), formatNumber(meterUsage.size), usedPercentLabel(meterUsage))}
+              </p>
+            </section>
+          )}
+          {cachePill && (
+            <section className="statusline-sheet-section">
+              <h4>{words.sectionCache}</h4>
+              <div className="statusline-sheet-pill-row">
+                <span
+                  className={[
+                    "chip",
+                    "prompt-cache",
+                    cachePill.hasStats && "cache-stats",
+                    cachePill.cold && "cold",
+                    cachePill.warmState && `kept-warm ${cachePill.warmState}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {cachePill.warmingActive && <span className="kept-warm-dot" aria-hidden="true" />}
+                  <span className="prompt-cache-text">
+                    {cachePill.primary}
+                    {cachePill.meta && <span className="cache-meta">{` · ${cachePill.meta}`}</span>}
+                  </span>
+                </span>
+              </div>
+              {cachePill.hint.split("\n\n").map((paragraph, index) => (
+                <p key={index} className="statusline-sheet-note">
+                  {paragraph}
+                </p>
+              ))}
+            </section>
+          )}
+          {quotaList.length > 0 && (
+            <section className="statusline-sheet-section">
+              <h4>{words.sectionQuotas}</h4>
+              <div className="statusline-sheet-list">
+                {quotaList.map(({ name, window }) => {
+                  const share = quotaShare(window);
+                  const percent = quotaPercentLabel(window);
+                  const resetsIn = window.resetsAt === null ? null : timeUntil(window.resetsAt, Date.now());
+                  return (
+                    <div key={name} className="statusline-sheet-kv">
+                      <span className="statusline-sheet-k">{words.quotaLimitNames[name]}</span>
+                      <span className={`usage-meter quota-meter level-${contextLevel(share)}`}>
+                        <span className="usage-bar" aria-hidden="true">
+                          <span style={{ width: `${share * 100}%` }} />
+                        </span>
+                        <span className="quota-text">
+                          <span className="usage-percent">{percent}</span>
+                          {resetsIn !== null && <span className="usage-detail">{` · ${resetsIn}`}</span>}
+                        </span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+          {hasSpend && (
+            <section className="statusline-sheet-section">
+              <h4>{words.sectionSpend}</h4>
+              {nonEmptyPlugins.map(({ plugin, title, chips, hasWindow }) => (
+                <div key={plugin} className="statusline-sheet-plugin" role="group" aria-label={title}>
+                  <div className="statusline-sheet-grid">
+                    {chips.map((chip, index) => {
+                      const parts = splitChipText(chip.text);
+                      const cellClass = ["statusline-sheet-cell", "plugin-chip", chip.level && `level-${chip.level}`, chip.stale && "stale"]
+                        .filter(Boolean)
+                        .join(" ");
+                      const body = parts ? (
+                        <>
+                          <span className="statusline-sheet-cell-label plugin-chip-label">{parts.label}</span>{" "}
+                          <span className="statusline-sheet-cell-value plugin-chip-value">{parts.value}</span>
+                        </>
+                      ) : (
+                        <span className="statusline-sheet-cell-value">{chip.text}</span>
+                      );
+                      const opens = hasWindow && canOpenItemWindows() ? chip.opensWindow : undefined;
+                      return opens ? (
+                        <button
+                          key={index}
+                          type="button"
+                          className={cellClass}
+                          data-hint={chip.hint}
+                          onClick={() => {
+                            openFromChip(plugin, opens);
+                            onClose();
+                          }}
+                        >
+                          {body}
+                        </button>
+                      ) : (
+                        <span key={index} className={cellClass} data-hint={chip.hint}>
+                          {body}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              {showAgentCost && usage?.cost && (
+                <div className="statusline-sheet-kv">
+                  <span className="statusline-sheet-k">{words.costLabel}</span>
+                  <span className="statusline-sheet-v">{formatCost(usage.cost)}</span>
+                </div>
+              )}
+              {showCredits && usage?.credits !== undefined && (
+                <div className="statusline-sheet-kv">
+                  <span className="statusline-sheet-k">{words.creditsLabel}</span>
+                  <span className="statusline-sheet-v">{formatCredits(usage.credits)}</span>
+                </div>
+              )}
+            </section>
+          )}
+          {hasSession && (
+            <section className="statusline-sheet-section">
+              <h4>{words.sectionSession}</h4>
+              <div className="statusline-sheet-list">
+                {gitBranch && (
+                  <div className="statusline-sheet-kv">
+                    <span className="statusline-sheet-k">{words.branchLabel}</span>
+                    <span className="statusline-sheet-v statusline-sheet-branch">
+                      <BranchIcon />
+                      <span>{gitBranch}</span>
+                    </span>
+                  </div>
+                )}
+                {model && (
+                  <div className="statusline-sheet-kv">
+                    <span className="statusline-sheet-k">{words.modelLabel}</span>
+                    <span className="statusline-sheet-v model-chip">{withPrice(model.name, model.price)}</span>
+                  </div>
+                )}
+                {profile && (
+                  <div className="statusline-sheet-kv">
+                    <span className="statusline-sheet-k">{words.profileLabel}</span>
+                    <span className="statusline-sheet-v profile-chip">
+                      <ProfileDot profile={profile} />
+                      <span>{profile.name}</span>
+                    </span>
+                  </div>
+                )}
+                {account && (
+                  <div className="statusline-sheet-kv">
+                    <span className="statusline-sheet-k">{words.accountLabel}</span>
+                    <span className="statusline-sheet-v account-chip">{account}</span>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MobileStatusline({
+  conversation,
+  profiles,
+  gitBranch,
+  quotas,
+  account,
+  promptCache,
+  promptCacheStats,
+  keptWarm,
+  pluginChips,
+  contextHints,
+}: {
+  conversation: Conversation;
+  profiles: Profile[];
+  gitBranch: string | null;
+  quotas: PlanQuotas | null;
+  account: string | null;
+  promptCache: PromptCache | null;
+  promptCacheStats: PromptCacheStats | null;
+  keptWarm: KeptWarm | null;
+  pluginChips: PluginStatuslineChips[];
+  contextHints: PluginContextHint[];
+}) {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const model = chosenModel(conversation.configOptions);
+  const profile = profiles.find(({ id }) => id === conversation.profileId);
+  const usage = conversation.contextUsage;
+  const hideAgentCost = profile?.freeModel === true;
+  const meterUsage = usage && hideAgentCost ? { ...usage, cost: null } : usage;
+  const cachePill = useCachePill(promptCache, promptCacheStats, keptWarm);
+
+  const hasContext = Boolean(meterUsage && meterUsage.size > 0);
+  const hasCache = cachePill !== null;
+  const pluginSummary = primaryPluginSummary(pluginChips);
+  const showAgentCost = Boolean(usage?.cost && !hideAgentCost && !showsCost(pluginChips));
+  const showCredits = usage?.credits !== undefined;
+  const quota = featuredMobileQuota(quotas, hasCache || pluginSummary !== null);
+  const showBranch = Boolean(gitBranch && showsBranchOnMobileBar({ hasCache, hasPluginChips: pluginSummary !== null, hasUrgentQuota: Boolean(quota?.urgent) }));
+  const hasAdvice = contextHints.length > 0;
+
+  return (
+    <>
+      <button
+        type="button"
+        className="statusline-chips statusline-mobile-bar"
+        aria-label={words.showDetails}
+        aria-haspopup="dialog"
+        aria-expanded={sheetOpen}
+        onClick={() => setSheetOpen(true)}
+      >
+        <span className="statusline-mobile-left">
+          {profile?.color && <ProfileDot profile={profile} />}
+          {hasContext && meterUsage && (
+            <span
+              className={`usage-meter context-meter level-${contextLevel(usedShare(meterUsage))}${hasAdvice ? " has-advice" : ""}`}
+              aria-label={words.context(usedPercentLabel(meterUsage))}
+            >
+              <span className="usage-bar" aria-hidden="true">
+                <span style={{ width: `${usedShare(meterUsage) * 100}%` }} />
+              </span>
+              <span className="usage-percent">{usedPercentLabel(meterUsage)}</span>
+            </span>
+          )}
+          {cachePill && (
+            <span
+              className={[
+                "chip",
+                "prompt-cache",
+                cachePill.hasStats && "cache-stats",
+                cachePill.cold && "cold",
+                cachePill.warmState && `kept-warm ${cachePill.warmState}`,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              {cachePill.warmingActive && <span className="kept-warm-dot" aria-hidden="true" />}
+              <span className="prompt-cache-text">
+                {cachePill.compact}
+                {cachePill.meta && <span className="cache-meta">{` · ${cachePill.meta}`}</span>}
+              </span>
+            </span>
+          )}
+          {showBranch && gitBranch && (
+            <span className="chip branch-chip">
+              <BranchIcon />
+              <span className="branch-name">{gitBranch}</span>
+            </span>
+          )}
+          {!hasContext && !hasCache && !showBranch && profile && <span className="chip profile-chip">{profile.name}</span>}
+        </span>
+        <span className="statusline-mobile-right">
+          {quota && (
+            <span className={`usage-meter quota-meter level-${quota.level}`}>
+              <span className="quota-window">{quotaLabels[quota.name]}</span>{" "}
+              <span className="usage-percent">{quotaPercentLabel(quota.window)}</span>
+            </span>
+          )}
+          {pluginSummary ? (
+            <span className={["statusline-mobile-spend", pluginSummary.chip.level && `level-${pluginSummary.chip.level}`, pluginSummary.chip.stale && "stale"].filter(Boolean).join(" ")}>
+              <span className="statusline-mobile-spend-main">{pluginSummary.shortText}</span>
+              {pluginSummary.extraCount > 0 && <span className="statusline-mobile-extra">{`+${pluginSummary.extraCount}`}</span>}
+            </span>
+          ) : showAgentCost && usage?.cost ? (
+            <span className="chip cost-chip">{formatCost(usage.cost)}</span>
+          ) : showCredits && usage?.credits !== undefined ? (
+            <span className="chip credits-chip">{formatCredits(usage.credits)}</span>
+          ) : !hasContext && !hasCache && showBranch && profile ? (
+            <span className="chip profile-chip">{profile.name}</span>
+          ) : null}
+          <span className="statusline-mobile-chevron" aria-hidden="true">
+            ›
+          </span>
+        </span>
+      </button>
+      {sheetOpen && (
+        <MobileStatuslineSheet
+          conversationId={conversation.id}
+          model={model}
+          profile={profile}
+          gitBranch={gitBranch}
+          quotas={quotas}
+          account={account}
+          meterUsage={meterUsage}
+          usage={usage}
+          hideAgentCost={hideAgentCost}
+          cachePill={cachePill}
+          pluginChips={pluginChips}
+          contextHints={contextHints}
+          onClose={() => setSheetOpen(false)}
+        />
+      )}
+    </>
+  );
+}
 
 function BuiltInStatusline({
   conversation,
@@ -559,6 +980,7 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
   const strip = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const containerWidth = useElementWidth(strip);
+  const isMobileViewport = useIsMobileViewport();
   const columns = useColumns(content, terminalFont);
   const pluginsOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed);
   const render = useStatuslineRender(conversation, pluginsOff, columns, prefersCommand);
@@ -577,6 +999,19 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
       <div className="statusline-content" ref={content}>
         {commandOutput !== null ? (
           <TerminalText text={commandOutput} fontFamily={terminalFont} />
+        ) : isMobileViewport ? (
+          <MobileStatusline
+            conversation={conversation}
+            profiles={profiles}
+            gitBranch={render?.gitBranch ?? null}
+            quotas={render?.quotas ?? null}
+            account={render?.account ?? null}
+            promptCache={promptCache}
+            promptCacheStats={promptCacheStats}
+            keptWarm={keptWarm}
+            pluginChips={pluginChips}
+            contextHints={contextHints}
+          />
         ) : (
           <BuiltInStatusline
             conversation={conversation}

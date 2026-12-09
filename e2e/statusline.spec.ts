@@ -166,9 +166,17 @@ test("an opencode conversation keeps the built-in statusline, with its context o
   await expect(statusline.getByRole("button", { name: "Built-in" })).toHaveCount(0);
 
   const viewport = page.viewportSize()!;
-  await page.setViewportSize({ width: 420, height: viewport.height });
-  await expect(statusline.locator(".statusline-two-rows")).toBeVisible();
-  await expect(statusline.locator(".model-chip"), "model reappears once the header collapses").toBeVisible();
+  await page.setViewportSize({ width: 390, height: viewport.height });
+  const mobileBar = statusline.locator(".statusline-mobile-bar");
+  await expect(mobileBar).toBeVisible();
+  await mobileBar.click();
+  const sheet = page.getByRole("dialog", { name: "Session status" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator(".model-chip")).toContainText("Scripted");
+  await expect(sheet.locator(".profile-chip")).toContainText("statusline opencode");
+  await expect(sheet.locator(".context-meter")).toContainText("/ 100k");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
   await page.setViewportSize(viewport);
 });
 

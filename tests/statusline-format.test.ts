@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { ChosenModel } from "../shared/config-options.ts";
-import type { KeptWarm, PromptCache, PromptCacheStats } from "../shared/model.ts";
+import type { KeptWarm, PlanQuotas, PluginStatuslineChips, PromptCache, PromptCacheStats } from "../shared/model.ts";
 import {
+  featuredMobileQuota,
   hasPromptCachePill,
+  primaryPluginSummary,
   promptCachePill,
+  showsBranchOnMobileBar,
   showsModelInStatusline,
   splitChipText,
   STATUSLINE_NARROW_PX,
@@ -94,6 +97,7 @@ describe("promptCachePill", () => {
     const armed: KeptWarm = { state: "armed", count: 1, lastAt: NOW - MINUTE, nextAt: NOW + MINUTE };
     expect(promptCachePill(freshCache, null, armed, NOW, copy)).toEqual({
       primary: "Cache 2m",
+      compact: "2m",
       meta: "1×",
       hint: "Cache lasts 5m.\n\nKept warm 1x, last 1m ago. Next in 1m.",
       warmState: "armed",
@@ -107,6 +111,7 @@ describe("promptCachePill", () => {
     const firstArmed: KeptWarm = { state: "armed", count: 0, lastAt: null, nextAt: NOW + 3 * MINUTE };
     expect(promptCachePill(freshCache, null, firstArmed, NOW, copy)).toEqual({
       primary: "Cache 2m",
+      compact: "2m",
       meta: null,
       hint: "Cache lasts 5m.\n\nFirst keep-alive in 3m.",
       warmState: "armed",
@@ -120,6 +125,7 @@ describe("promptCachePill", () => {
     const pinging: KeptWarm = { state: "pinging", count: 2, lastAt: NOW - 2 * MINUTE, nextAt: null };
     expect(promptCachePill(freshCache, null, pinging, NOW, copy)).toMatchObject({
       primary: "Cache 2m",
+      compact: "2m",
       meta: "warming…",
       warmState: "pinging",
       warmingActive: true,
@@ -128,6 +134,7 @@ describe("promptCachePill", () => {
     const stopped: KeptWarm = { state: "stopped", count: 3, lastAt: NOW - 5 * MINUTE, nextAt: null, stoppedReason: "compacted" };
     expect(promptCachePill(coldCache, null, stopped, NOW, copy)).toEqual({
       primary: "Cache cold",
+      compact: "Cache cold",
       meta: "3×",
       hint: "Cache ran out.\n\nStopped after 3x (5m ago: compacted).",
       warmState: "stopped",
@@ -138,6 +145,7 @@ describe("promptCachePill", () => {
 
     expect(promptCachePill(null, stats, stopped, NOW, copy)).toEqual({
       primary: "Cache 78% · 12m ago",
+      compact: "78%",
       meta: "3×",
       hint: "Hit rate 78% (78k/100k), 12m ago.\n\nStopped after 3x (5m ago: compacted).",
       warmState: "stopped",
@@ -145,12 +153,18 @@ describe("promptCachePill", () => {
       hasStats: true,
       warmingActive: false,
     });
+
+    expect(promptCachePill(null, stats, null, NOW, copy)).toMatchObject({
+      primary: "Cache 78% · 12m ago",
+      compact: "Cache 78%",
+    });
   });
 
   test("renders standalone keep-alive wording when the harness provides neither TTL nor cache stats", () => {
     const armedFirst: KeptWarm = { state: "armed", count: 0, lastAt: null, nextAt: NOW + 4 * MINUTE };
     expect(promptCachePill(null, null, armedFirst, NOW, copy)).toMatchObject({
       primary: "Warming in 4m",
+      compact: "Warming in 4m",
       meta: null,
       warmState: "armed",
       warmingActive: true,
@@ -159,10 +173,75 @@ describe("promptCachePill", () => {
     const armedRepeat: KeptWarm = { state: "armed", count: 2, lastAt: NOW - MINUTE, nextAt: NOW + 3 * MINUTE };
     expect(promptCachePill(null, null, armedRepeat, NOW, copy)).toMatchObject({
       primary: "Kept warm · 2×",
+      compact: "Kept warm · 2×",
       meta: null,
       hint: "Kept warm 2x, last 1m ago. Next in 3m.",
       warmState: "armed",
       warmingActive: true,
     });
+  });
+});
+
+describe("mobile summary helpers", () => {
+  test("primaryPluginSummary prioritizes danger, then warn, then cost, then last chip, shortening multi-chip cost text", () => {
+    expect(primaryPluginSummary([])).toBeNull();
+    const litellm: PluginStatuslineChips[] = [
+      {
+        plugin: "litellm",
+        title: "LiteLLM",
+        hasWindow: true,
+        chips: [
+          { text: "Today $25.79" },
+          { text: "Week $58.59" },
+          { text: "Month $294" },
+          { text: "Session $8.97", cost: { amount: 8.97, currency: "USD" } },
+        ],
+      },
+    ];
+    expect(primaryPluginSummary(litellm)).toMatchObject({
+      plugin: "litellm",
+      shortText: "$8.97",
+      extraCount: 3,
+      totalCount: 4,
+    });
+
+    const warned: PluginStatuslineChips[] = [
+      {
+        plugin: "meter",
+        title: "Meter",
+        hasWindow: false,
+        chips: [{ text: "⏱" }, { text: "Total basic", level: "warn" }, { text: "Session $1.25", cost: { amount: 1.25, currency: "USD" } }],
+      },
+    ];
+    expect(primaryPluginSummary(warned)).toMatchObject({ shortText: "Total basic", extraCount: 2 });
+
+    const danger: PluginStatuslineChips[] = [
+      {
+        plugin: "meter",
+        title: "Meter",
+        hasWindow: false,
+        chips: [{ text: "Warned", level: "warn" }, { text: "Over limit", level: "danger" }],
+      },
+    ];
+    expect(primaryPluginSummary(danger)).toMatchObject({ shortText: "Over limit", extraCount: 1 });
+
+    const single: PluginStatuslineChips[] = [{ plugin: "board", title: "Board", hasWindow: false, chips: [{ text: "3 cards" }] }];
+    expect(primaryPluginSummary(single)).toMatchObject({ shortText: "3 cards", extraCount: 0, totalCount: 1 });
+  });
+
+  test("featuredMobileQuota surfaces high/full quotas even on busy bars, and calm quotas only when there is room", () => {
+    const calm: PlanQuotas = { fiveHour: { usedPercent: 30, resetsAt: null }, sevenDay: { usedPercent: 50, resetsAt: null } };
+    const high: PlanQuotas = { fiveHour: { usedPercent: 30, resetsAt: null }, sevenDay: { usedPercent: 88, resetsAt: null } };
+    expect(featuredMobileQuota(null, false)).toBeNull();
+    expect(featuredMobileQuota(calm, true)).toBeNull();
+    expect(featuredMobileQuota(calm, false)).toMatchObject({ name: "sevenDay", level: "ok", urgent: false });
+    expect(featuredMobileQuota(high, true)).toMatchObject({ name: "sevenDay", level: "high", urgent: true });
+  });
+
+  test("showsBranchOnMobileBar keeps the branch inline only when the bar is not crowded", () => {
+    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: false, hasUrgentQuota: false })).toBe(true);
+    expect(showsBranchOnMobileBar({ hasCache: true, hasPluginChips: false, hasUrgentQuota: false })).toBe(false);
+    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: true, hasUrgentQuota: false })).toBe(false);
+    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: false, hasUrgentQuota: true })).toBe(false);
   });
 });

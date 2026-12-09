@@ -116,6 +116,21 @@ test("a plugin's profile settings are typed, toggled and checked under its title
     await meterWindow.close();
   });
 
+  await test.step("on a phone viewport, the statusline collapses into one bar whose sheet lists every plugin chip", async () => {
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: viewport.height });
+    const mobileBar = statusline.locator(".statusline-mobile-bar");
+    await expect(mobileBar).toBeVisible();
+    await expect(mobileBar.locator(".statusline-mobile-spend")).toContainText("Total basic");
+    await expect(mobileBar.locator(".statusline-mobile-extra")).toHaveText("+2");
+    await mobileBar.click();
+    const sheet = page.getByRole("dialog", { name: "Session status" });
+    await expect(sheet.getByRole("group", { name: "Meter" }).locator(".plugin-chip")).toHaveText(["⏱", "Total basic", "Session $1.25"]);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await page.setViewportSize(viewport);
+  });
+
   await test.step("with the meter off, the plugin shows nothing and the agent's cost comes back", async () => {
     const profiles = await openProfiles(page);
     await profiles.locator(".profile-list li", { hasText: PROFILE }).click();
