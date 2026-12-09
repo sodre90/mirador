@@ -306,6 +306,182 @@ describe("AppDocuments", () => {
     apps.stop();
   });
 
+  const historyOf = (states: AppDocumentState[]) => states.map(({ lastChange, document }) => [lastChange!.seq, lastChange!.author.kind, document]);
+
+  test("keeps an edit saved outside while an operation is being written, and applies the operation on top of it", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    let writes = 0;
+    apps.afterTemporaryWrite = (path) => {
+      if (writes++ === 0) writeFileSync(path, '{ "count": 10, "startedFor": "an editor" }');
+    };
+    expect(await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).toMatchObject({ seq: 3, summary: "Added 1; the count is 11." });
+    expect(writes).toBe(2);
+    expect(JSON.parse(fileText())).toEqual({ count: 11, startedFor: "an editor" });
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([
+      [2, "outside", { count: 10, startedFor: "an editor" }],
+      [3, "you", { count: 11, startedFor: "an editor" }],
+    ]);
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
+  test("refuses an operation that no longer applies to an edit saved outside while it was being written, and keeps that edit", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    apps.afterTemporaryWrite = (path) => writeFileSync(path, '{ "count": 10 }');
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1, expect: 1 }, { kind: "you" })).rejects.toThrow("The count is 10, not 1; read it again.");
+    expect(fileText()).toBe('{ "count": 10 }');
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([[2, "outside", { count: 10 }]]);
+    expect(stateOf(apps)).toMatchObject({ problem: null, document: { count: 10 } });
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
+  test("a file deleted outside while an operation is being written isn't made again, and leaves the document a problem", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    apps.afterTemporaryWrite = (path) => rmSync(path);
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow(GONE);
+    expect(states.at(-1)).toMatchObject({ problem: GONE, fileProblem: "gone", document: { count: 1 }, lastChange: { seq: 1 } });
+    await watcherHadItsChance();
+    expect(readdirSync(workspacePath)).toEqual([]);
+    apps.stop();
+  });
+
+  test("refuses an operation, writing nothing, when the file is saved outside each of three times it is about to be written", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    let writes = 0;
+    apps.afterTemporaryWrite = (path) => writeFileSync(path, JSON.stringify({ count: 10 + ++writes }));
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow(
+      "counter.json kept changing outside Mirador while the operation was being written; try it again.",
+    );
+    expect(writes).toBe(3);
+    expect(fileText()).toBe('{"count":13}');
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([
+      [2, "outside", { count: 11 }],
+      [3, "outside", { count: 12 }],
+      [4, "outside", { count: 13 }],
+    ]);
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
+  test("re-checks the file before each renameWhenFree retry, and applies on top of an edit saved before the retry", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    let renames = 0;
+    apps.renameFile = (from, to) => {
+      if (renames++ === 0) {
+        writeFileSync(to, '{ "count": 10 }');
+        throw Object.assign(new Error("busy"), { code: "EBUSY" });
+      }
+      renameSync(from, to);
+    };
+    expect(await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).toMatchObject({ seq: 3, summary: "Added 1; the count is 11." });
+    expect(renames).toBe(2);
+    expect(JSON.parse(fileText())).toEqual({ count: 11 });
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([
+      [2, "outside", { count: 10 }],
+      [3, "you", { count: 11 }],
+    ]);
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("refuses cleanly without stalling when the file becomes unreadable while being written", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    apps.afterTemporaryWrite = (path) => chmodSync(path, 0o000);
+    const startedAt = Date.now();
+    try {
+      const refusal = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }).catch((error: Error) => error);
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).toBe("counter.json can't be read (EACCES).");
+      expect(states.at(-1)).toMatchObject({ problem: "counter.json can't be read (EACCES).", fileProblem: "unreadable" });
+      expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    } finally {
+      chmodSync(join(workspacePath, "counter.json"), 0o644);
+      apps.stop();
+    }
+  });
+
+  test("refuses cleanly when the file becomes a directory or its folder becomes a file while being written", async () => {
+    {
+      const { apps, workspacePath, states } = await setUp();
+      await apps.open("c1", "counter", "counter.json");
+      await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+      apps.afterTemporaryWrite = (path) => {
+        rmSync(path);
+        mkdirSync(path);
+      };
+      const refusal = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }).catch((error: Error) => error);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).not.toContain(workspacePath);
+      expect(states.at(-1)?.fileProblem).toBe("unreadable");
+      expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+      apps.stop();
+    }
+    {
+      const { apps, workspacePath, states } = await setUp();
+      mkdirSync(join(workspacePath, "sub"));
+      await apps.open("c1", "counter", "sub/counter.json");
+      await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+      apps.afterTemporaryWrite = () => {
+        rmSync(join(workspacePath, "sub"), { recursive: true });
+        writeFileSync(join(workspacePath, "sub"), "not a folder");
+      };
+      const refusal = await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }).catch((error: Error) => error);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).not.toContain(workspacePath);
+      expect(states.at(-1)?.fileProblem).toMatch(/^(gone|unreadable)$/);
+      expect(readFileSync(join(workspacePath, "sub"), "utf8")).toBe("not a folder");
+      apps.stop();
+    }
+  });
+
+  test("doesn't make a deleted folder again when it goes between checking the file and writing it", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    mkdirSync(join(workspacePath, "sub"));
+    await apps.open("c1", "counter", "sub/counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const { apps: plugins } = await loadPlugins(FIXTURE_APPS);
+    const originalSerialize = plugins[0]!.host.serialize;
+    let deleted = false;
+    const serializeSpy = spyOn(plugins[0]!.host, "serialize").mockImplementation((document) => {
+      if (!deleted) {
+        deleted = true;
+        rmSync(join(workspacePath, "sub"), { recursive: true });
+      }
+      return originalSerialize(document);
+    });
+    try {
+      await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("sub/counter.json was deleted or moved outside Mirador");
+      expect(deleted).toBe(true);
+      expect(states.at(-1)?.fileProblem).toBe("gone");
+      expect(existsSync(join(workspacePath, "sub"))).toBe(false);
+    } finally {
+      serializeSpy.mockRestore();
+      apps.stop();
+    }
+  });
+
   test("opening a file again after it was deleted outside Mirador writes the document back to it", async () => {
     const { apps, workspacePath, fileText, states } = await setUp();
     await apps.open("c1", "counter", "counter.json");
@@ -937,6 +1113,36 @@ describe("AppDocuments", () => {
     await Bun.sleep(400);
     expect(stateOf(apps).history.map(({ author }) => author.kind), "Mirador's own writes of the undo and the redo are no outside edits").toEqual(["you", "outside"]);
     apps.stop();
+  });
+
+  test("undo refuses without overwriting when the file is saved or deleted outside while being written", async () => {
+    {
+      const { apps, fileText, workspacePath, states } = await setUp();
+      await apps.open("c1", "counter", "counter.json");
+      await apps.applyFromView(documentOf(apps), { op: "add", by: 2 });
+      const statesBefore = states.length;
+      apps.afterTemporaryWrite = (path) => writeFileSync(path, '{ "count": 50 }');
+      await expect(apps.undoFromView(documentOf(apps))).rejects.toThrow(
+        "counter.json changed outside Mirador while it was being written, so nothing was written; try it again.",
+      );
+      expect(fileText()).toBe('{ "count": 50 }');
+      await watcherHadItsChance();
+      expect(historyOf(states.slice(statesBefore))).toEqual([[2, "outside", { count: 50 }]]);
+      expect(stateOf(apps).history).toMatchObject([{ seq: 1, author: { kind: "you" } }, { seq: 2, author: { kind: "outside" } }]);
+      expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+      apps.stop();
+    }
+    {
+      const { apps, workspacePath, states } = await setUp();
+      await apps.open("c1", "counter", "counter.json");
+      await apps.applyFromView(documentOf(apps), { op: "add", by: 2 });
+      apps.afterTemporaryWrite = (path) => rmSync(path);
+      await expect(apps.undoFromView(documentOf(apps))).rejects.toThrow(GONE);
+      expect(states.at(-1)).toMatchObject({ problem: GONE, fileProblem: "gone", document: { count: 2 }, lastChange: { seq: 1 } });
+      await watcherHadItsChance();
+      expect(readdirSync(workspacePath)).toEqual([]);
+      apps.stop();
+    }
   });
 
   test("the history outlasts a restart, with its undo, and notes an edit made while the document was closed, which can't be undone", async () => {
