@@ -14,7 +14,7 @@ import { pauseWatch, type PauseWatch, type SpeechSpan } from "./pause-watch.ts";
 import { startRecording, type Recording } from "./recorder.ts";
 import { allowReplyAudio, chime, quietWhileListening, stopReading } from "./reply-player.ts";
 import { dictates, shortcutKeys } from "./shortcuts.ts";
-import { endSpokenConversation, lendMicrophone, spokenConversationIn } from "./spoken-conversation.ts";
+import { lendMicrophone, spokenConversationIn } from "./spoken-conversation.ts";
 
 const words = t.dictation;
 const RECOGNITION_OFF = words.recognitionOff;
@@ -145,7 +145,6 @@ export function useDictation({
 
   /** The microphone would hear a reply being read aloud. */
   const begin = ({ listeningAgain = false } = {}) => {
-    if (!listeningAgain) endSpokenConversation(conversationId);
     sendsWhatIsHeard.current = listeningAgain;
     setListeningFor(listeningAgain ? whatIsHeardNextIn(conversationId) : "message");
     const releaseQuiet = quietWhileListening();
