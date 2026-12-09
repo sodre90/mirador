@@ -9,6 +9,7 @@ import { systemProcesses } from "../desktop/src/core/processes.ts";
 import { parentOf } from "../desktop/src/core/windows-processes.ts";
 import { authUrl, dataPaths, hostEnvironmentOverrides, resolveRuntime } from "../desktop/src/core/runtime.ts";
 import { relayPorts } from "../shared/relay-ports.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const home = "/Users/someone";
 
@@ -199,12 +200,18 @@ describe("owned host", () => {
     const logPath = join(hostDirectory, "logs", "host.log");
     mkdirSync(join(hostDirectory, "host"));
     writeFileSync(join(hostDirectory, "host", "main.ts"), "console.log(JSON.stringify({ directory: process.cwd(), port: process.env.MIRADOR_PORT }));\n");
+    let failed = false;
     try {
       const pid = spawnOwnedHost({ bun: process.execPath, hostDirectory }, { shell: "/bin/sh", overrides: { MIRADOR_PORT: "4790" }, logPath }, () => {}, "win32");
       expect(pid).toBeGreaterThan(0);
       expect(JSON.parse(await lineWrittenTo(logPath))).toEqual({ directory: realpathSync(hostDirectory), port: "4790" });
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
-      rmSync(hostDirectory, { recursive: true, force: true });
+      await removeOnceFree(hostDirectory).catch((error) => {
+        if (!failed) throw error;
+      });
     }
   });
 
@@ -212,12 +219,18 @@ describe("owned host", () => {
     const hostDirectory = mkdtempSync(join(tmpdir(), "mirador-app-"));
     mkdirSync(join(hostDirectory, "host"));
     writeFileSync(join(hostDirectory, "host", "main.ts"), "process.exit(Number(process.env.MIRADOR_RESTART_EXIT_CODE));\n");
+    let failed = false;
     try {
       const { promise: restartRequested, resolve } = Promise.withResolvers<void>();
       spawnOwnedHost({ bun: process.execPath, hostDirectory }, { shell: "/bin/sh", overrides: {}, logPath: join(hostDirectory, "host.log") }, resolve, "win32");
       await restartRequested;
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
-      rmSync(hostDirectory, { recursive: true, force: true });
+      await removeOnceFree(hostDirectory).catch((error) => {
+        if (!failed) throw error;
+      });
     }
   });
 
@@ -226,18 +239,30 @@ describe("owned host", () => {
     mkdirSync(join(hostDirectory, "host"));
     writeFileSync(join(hostDirectory, "host", "main.ts"), "await Bun.sleep(60_000);\n");
     const pid = spawnOwnedHost({ bun: process.execPath, hostDirectory }, { shell: "/bin/sh", overrides: {}, logPath: join(hostDirectory, "host.log") }, () => {}, "win32");
+    let terminated = false;
+    let failed = false;
     try {
       expect(parentOf(pid)).toBe(process.pid);
       const commandLine = await commandLineOnceReadable(pid);
       expect(commandLine).toEndWith(" host/main.ts");
       expect(isHostCommandLine(commandLine!)).toBe(true);
+      terminated = true;
       systemProcesses.terminate(pid);
       const deadline = Date.now() + 5_000;
       while (systemProcesses.commandLine(pid) !== null && Date.now() < deadline) await Bun.sleep(50);
       expect(systemProcesses.commandLine(pid)).toBeNull();
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
-      if (systemProcesses.commandLine(pid) !== null) systemProcesses.terminate(pid);
-      rmSync(hostDirectory, { recursive: true, force: true, maxRetries: 10 });
+      if (!terminated) {
+        try {
+          systemProcesses.terminate(pid);
+        } catch {}
+      }
+      await removeOnceFree(hostDirectory).catch((error) => {
+        if (!failed) throw error;
+      });
     }
   });
 });
@@ -245,6 +270,10 @@ describe("owned host", () => {
 /** Windows reads a process's command line from the process itself, which a process started a moment ago may not have set up yet. */
 async function commandLineOnceReadable(pid: number) {
   const deadline = Date.now() + 5_000;
-  while (systemProcesses.commandLine(pid) === null && Date.now() < deadline) await Bun.sleep(20);
-  return systemProcesses.commandLine(pid);
+  let commandLine = systemProcesses.commandLine(pid);
+  while (!commandLine && Date.now() < deadline) {
+    await Bun.sleep(20);
+    commandLine = systemProcesses.commandLine(pid);
+  }
+  return commandLine;
 }
