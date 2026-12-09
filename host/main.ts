@@ -70,6 +70,7 @@ import { startServer } from "./server.ts";
 import { BUILT_IN_BROKER, BUILT_IN_BROWSERS, PeerToPeer, peerToPeerSettings, peerToPeerUnlessBuiltInFails } from "./p2p/service.ts";
 import { dialProgram } from "./p2p/dial.ts";
 import { downloadedSidecar } from "./p2p/sidecar-download.ts";
+import { PageRebuilds } from "./page-rebuilds.ts";
 import { SourceWatcher } from "./source-watcher.ts";
 import { StatuslineService } from "./statusline.ts";
 import { SystemNotifications } from "./system-notifications.ts";
@@ -607,10 +608,10 @@ const settingsImport = new SettingsImport({ dataDir: config.dataDir, store, hub,
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
 const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });
+const pageRebuilds = new PageRebuilds({ rebuild: server.rebuildUi, hostRunsOlderCode: () => restart.codeChanged });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
-    console.log(`${edited} changed, so the page is built again`);
-    server.rebuildUi();
+    pageRebuilds.edited(edited);
     newerVersion.recount();
   },
   hostEdited: (edited) => {
@@ -660,6 +661,7 @@ async function stopServices() {
   const voiceEngineStopped = voiceEngine.stop();
   terminalSessions.stop();
   sourceWatcher.stop();
+  pageRebuilds.stop();
   newerVersion.stop();
   pluginUpdates.stop();
   const childrenExited = Promise.all([terminals.shutdown(), conversations.shutdown()]);
