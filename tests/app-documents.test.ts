@@ -305,6 +305,78 @@ describe("AppDocuments", () => {
     apps.stop();
   });
 
+  const historyOf = (states: AppDocumentState[]) => states.map(({ lastChange, document }) => [lastChange!.seq, lastChange!.author.kind, document]);
+
+  test("keeps an edit saved outside while an operation is being written, and applies the operation on top of it", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    let writes = 0;
+    apps.afterTemporaryWrite = (path) => {
+      if (writes++ === 0) writeFileSync(path, '{ "count": 10, "startedFor": "an editor" }');
+    };
+    expect(await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).toMatchObject({ seq: 3, summary: "Added 1; the count is 11." });
+    expect(writes).toBe(2);
+    expect(JSON.parse(fileText())).toEqual({ count: 11, startedFor: "an editor" });
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([
+      [2, "outside", { count: 10, startedFor: "an editor" }],
+      [3, "you", { count: 11, startedFor: "an editor" }],
+    ]);
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
+  test("refuses an operation that no longer applies to an edit saved outside while it was being written, and keeps that edit", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    apps.afterTemporaryWrite = (path) => writeFileSync(path, '{ "count": 10 }');
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1, expect: 1 }, { kind: "you" })).rejects.toThrow("The count is 10, not 1; read it again.");
+    expect(fileText()).toBe('{ "count": 10 }');
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([[2, "outside", { count: 10 }]]);
+    expect(stateOf(apps)).toMatchObject({ problem: null, document: { count: 10 } });
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
+  test("a file deleted outside while an operation is being written isn't made again, and leaves the document a problem", async () => {
+    const { apps, workspacePath, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    apps.afterTemporaryWrite = (path) => rmSync(path);
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow(GONE);
+    expect(states.at(-1)).toMatchObject({ problem: GONE, fileProblem: "gone", document: { count: 1 }, lastChange: { seq: 1 } });
+    await watcherHadItsChance();
+    expect(readdirSync(workspacePath)).toEqual([]);
+    apps.stop();
+  });
+
+  test("refuses an operation, writing nothing, when the file is saved outside each of three times it is about to be written", async () => {
+    const { apps, workspacePath, fileText, states } = await setUp();
+    await apps.open("c1", "counter", "counter.json");
+    await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+    const statesBefore = states.length;
+    let writes = 0;
+    apps.afterTemporaryWrite = (path) => writeFileSync(path, JSON.stringify({ count: 10 + ++writes }));
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow(
+      "counter.json kept changing outside Mirador while the operation was being written; try it again.",
+    );
+    expect(writes).toBe(3);
+    expect(fileText()).toBe('{"count":13}');
+    await watcherHadItsChance();
+    expect(historyOf(states.slice(statesBefore))).toEqual([
+      [2, "outside", { count: 11 }],
+      [3, "outside", { count: 12 }],
+      [4, "outside", { count: 13 }],
+    ]);
+    expect(readdirSync(workspacePath)).toEqual(["counter.json"]);
+    apps.stop();
+  });
+
   test("opening a file again after it was deleted outside Mirador writes the document back to it", async () => {
     const { apps, workspacePath, fileText, states } = await setUp();
     await apps.open("c1", "counter", "counter.json");

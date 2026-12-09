@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, copyFileSync, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
+import { closeSync, constants, copyFileSync, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   type AppAuthor,
@@ -33,6 +33,8 @@ const CHANGES_DESCRIBED = 10;
 const MAX_APP_FILE_BYTES = 10 * 1024 * 1024;
 /** A task reports its progress as often as it likes; the views hear of it this often at most. */
 const TASK_PROGRESS_INTERVAL_MS = 250;
+/** How many times an operation is tried on a file that another program keeps saving just as Mirador writes it. */
+const WRITE_TRIES = 3;
 
 /** How a conversation comes to hold an app's document, which says whether its tab comes forward by itself. */
 export type AppOpening =
@@ -237,6 +239,13 @@ function watchedFor(path: string, root: string): { folder: string; name: string 
 /** A file the store kept open that went while Mirador was off: opening it again would make it anew, empty. */
 class GoneWhileAway extends AppProblem {}
 
+/** The file was saved outside Mirador while an operation was being written to it, which then wrote nothing. */
+class ChangedWhileWriting extends AppProblem {
+  constructor(file: string) {
+    super(`${file} changed outside Mirador while it was being written, so nothing was written; try it again.`);
+  }
+}
+
 /** The workspace's folder as links lead to it, which is how the document's own path is named. */
 const realRootOf = (opened: AppDocument) => realPathOrNull(opened.workspacePath) ?? resolve(opened.workspacePath);
 
@@ -265,6 +274,15 @@ function textOrNull(path: string, file: string): string | null {
     const { code } = error as NodeJS.ErrnoException;
     if (code === "ENOENT") return null;
     throw new AppProblem(`${file} can't be read${code ? ` (${code})` : ""}.`);
+  }
+}
+
+/** Removes a temporary file after a write failed, without its own failure, such as Windows holding the file, hiding why. */
+function removeLeavingErrorAlone(temporary: string) {
+  try {
+    rmSync(temporary, { force: true });
+  } catch (error) {
+    console.warn(`Can't remove ${basename(temporary)}: ${messageOf(error)}`);
   }
 }
 
@@ -392,6 +410,8 @@ export class AppDocuments {
   private readonly opensUnderWay = new Map<string, number>();
   private taskRuns = 0;
   private writes = 0;
+  /** Set only by tests: runs after an operation's text is in its temporary file, to save the file outside Mirador just then. */
+  afterTemporaryWrite: ((path: string) => void) | null = null;
   /** By workspace: see AppDocumentState.filesChange. */
   private readonly filesChanges = new Map<string, number>();
   /** By workspace: see AppDocumentState.gitChange. */
@@ -1187,17 +1207,25 @@ export class AppDocuments {
 
   private applyTo(opened: AppDocument, operation: unknown, author: AppAuthor): Promise<AppChange> {
     return this.queued(opened, async () => {
-      if (!this.isStillOpen(opened)) throw new AppProblem(`${opened.plugin.manifest.title} closed on ${opened.file}.`);
-      this.takeInWhatChanged(opened);
-      if (opened.problem) throw refusalOf(opened);
       const { host, manifest } = opened.plugin;
-      const applied = this.guarded(() => host.apply(opened.document, operation, author));
-      if (typeof applied?.summary !== "string") throw new AppProblem(`${manifest.title} gave no summary of that operation, which is a bug in the plugin.`);
-      await this.write(opened, this.guarded(() => host.serialize(applied.document)));
-      opened.document = applied.document;
-      const change = this.logged(opened, author, applied.summary, applied.touched ?? [], operation, applied.inverse);
-      this.publishWhileOpen(opened);
-      return publicChange(change);
+      for (let tries = 1; ; tries++) {
+        if (!this.isStillOpen(opened)) throw new AppProblem(`${manifest.title} closed on ${opened.file}.`);
+        this.takeInWhatChanged(opened);
+        if (opened.problem) throw refusalOf(opened);
+        if (tries > WRITE_TRIES) throw new AppProblem(`${opened.file} kept changing outside Mirador while the operation was being written; try it again.`);
+        const applied = this.guarded(() => host.apply(opened.document, operation, author));
+        if (typeof applied?.summary !== "string") throw new AppProblem(`${manifest.title} gave no summary of that operation, which is a bug in the plugin.`);
+        try {
+          await this.write(opened, this.guarded(() => host.serialize(applied.document)));
+        } catch (error) {
+          if (error instanceof ChangedWhileWriting) continue;
+          throw error;
+        }
+        opened.document = applied.document;
+        const change = this.logged(opened, author, applied.summary, applied.touched ?? [], operation, applied.inverse);
+        this.publishWhileOpen(opened);
+        return publicChange(change);
+      }
     });
   }
 
@@ -1426,7 +1454,13 @@ export class AppDocuments {
     }
   }
 
-  /** Written whole and renamed into place, so neither a reader nor the watcher ever sees half a file. */
+  /**
+   * Written whole and renamed into place, so neither a reader nor the watcher ever sees half a file. When the file is no
+   * longer as Mirador last read or wrote it, as another program saved or deleted it while the text was being written,
+   * nothing is written and ChangedWhileWriting is thrown. That is checked again right before each try at the rename, with
+   * nothing awaited between the two; a save in the few microseconds left between them is still lost, which only a lock
+   * the other program honours could prevent.
+   */
   private async write(opened: AppDocument, text: string) {
     this.assertTargetInsideWorkspace(opened);
     folderMadeFor(opened);
@@ -1434,13 +1468,33 @@ export class AppDocuments {
     const temporary = this.temporaryOf(opened);
     await this.writeTemporaryWithoutFollowing(temporary, text, modeToKeep(opened.path));
     try {
+      this.afterTemporaryWrite?.(opened.path);
       this.assertTargetInsideWorkspace(opened);
-      await renameWhenFree(temporary, opened.path);
+      await renameWhenFree(temporary, opened.path, (from, to) => {
+        if (!this.isAsLastKnown(opened)) throw new ChangedWhileWriting(opened.file);
+        renameSync(from, to);
+      });
     } catch (error) {
-      rmSync(temporary, { force: true });
+      removeLeavingErrorAlone(temporary);
       throw error;
     }
     opened.knownHash = hashOf(text);
+  }
+
+  /**
+   * Whether the file is as Mirador last read or wrote it. A read that fails throws as it is, so one held open on Windows
+   * is tried again with the rename.
+   */
+  private isAsLastKnown(opened: AppDocument): boolean {
+    this.assertTargetInsideWorkspace(opened);
+    let text: string | null;
+    try {
+      text = readFileSync(opened.path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      text = null;
+    }
+    return (text === null ? null : hashOf(text)) === opened.knownHash;
   }
 
   /** Makes the document's new file unless one is there by then, made by another conversation or program meanwhile: false then, and nothing is written. */
