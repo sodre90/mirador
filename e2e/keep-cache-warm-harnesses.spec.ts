@@ -74,12 +74,16 @@ test("a non-Claude profile (Antigravity) keeps its prompt cache warm with hidden
     await expect(page.locator(".timeline:visible")).not.toContainText(KEEP_WARM_PROMPT);
 
     const statusline = page.locator(".statusline:visible");
-    await expect(statusline.locator(".chip.kept-warm.armed")).toHaveText(/^kept warm · \d+× · next \dm$/);
-    await expect(statusline.locator(".chip.prompt-cache.cache-stats")).toHaveText(/^cache 0% · \dm ago$/);
+    const armed = statusline.locator(".chip.prompt-cache.cache-stats.kept-warm.armed");
+    await expect(armed).toHaveText(/^Cache 0% · \dm ago · \d+×$/);
+    await expect(armed).toHaveAttribute("data-hint", /Next in \dm\./);
 
     await expect(page.locator(".timeline:visible")).toContainText("Compacted conversation.", { timeout: KEEP_WARM_FOR_MS + 15_000 });
-    await expect(statusline.locator(".chip.kept-warm.stopped")).toHaveText(/^kept warm \dm ago · \d+×$/);
-    await expect(statusline.locator(".chip.kept-warm.stopped")).toHaveAttribute("data-hint", /Compacted the conversation once keeping it warm ended\./);
+    await expect(statusline.locator(".chip.prompt-cache.cache-stats.kept-warm.stopped")).toHaveText(/^Cache 0% · \dm ago · \d+×$/);
+    await expect(statusline.locator(".chip.prompt-cache.cache-stats.kept-warm.stopped")).toHaveAttribute(
+      "data-hint",
+      /Compacted the conversation once keeping it warm ended\./,
+    );
     const sentAtCompact = keepAlivesSent();
     await page.waitForTimeout(2 * KEEP_WARM_EVERY_MS);
     expect(keepAlivesSent()).toBe(sentAtCompact);
@@ -91,8 +95,8 @@ test("a non-Claude profile (Antigravity) keeps its prompt cache warm with hidden
     await sendMessage(page, "second turn");
     await waitForTurnToEnd(page);
     await expect.poll(keepAlivesSent, { timeout: 10_000 }).toBe(before + 1);
-    const stopped = page.locator(".statusline:visible .chip.kept-warm.stopped");
-    await expect(stopped).toHaveText(/^kept warm \dm ago · 1×$/);
+    const stopped = page.locator(".statusline:visible .chip.prompt-cache.cache-stats.kept-warm.stopped");
+    await expect(stopped).toHaveText(/^Cache 0% · \dm ago · 1×$/);
     await expect(stopped).toHaveAttribute("data-hint", /Stopped because the last keep-alive missed the cache\./);
     await page.waitForTimeout(2 * KEEP_WARM_EVERY_MS);
     expect(keepAlivesSent()).toBe(before + 1);
@@ -118,16 +122,16 @@ test("an Antigravity conversation's statusline shows the whole-conversation cach
 
   await sendMessage(page, "cold turn");
   await waitForTurnToEnd(page);
-  await expect(cache).toHaveText(/^cache 0% · 0m ago$/);
+  await expect(cache).toHaveText(/^Cache 0% · 0m ago$/);
 
   await sendMessage(page, "cached turn");
   await waitForTurnToEnd(page);
-  await expect(cache).toHaveText(/^cache 78% · 0m ago$/);
+  await expect(cache).toHaveText(/^Cache 78% · 0m ago$/);
   await expect(cache).toHaveAttribute("data-hint", /78% \(78k of 100k input tokens read from cache\).*no fixed expiry time/);
 
   await page.clock.fastForward("00:12:00");
-  await expect(cache).toHaveText("cache 78% · 12m ago");
+  await expect(cache).toHaveText("Cache 78% · 12m ago");
 
   await page.clock.fastForward("01:05:00");
-  await expect(cache).toHaveText("cache 78% · 1h 17m ago");
+  await expect(cache).toHaveText("Cache 78% · 1h 17m ago");
 });

@@ -94,7 +94,11 @@ test("a plugin's profile settings are typed, toggled and checked under its title
     await sendMessage(page, "USAGE 100 1000 3.5");
     await waitForTurnToEnd(page);
     await expect(page.locator(".context-meter")).toHaveText(/10%/);
+    await expect(statusline.locator(".statusline-two-rows")).toBeVisible();
     await expect(meterChips.locator(".plugin-chip")).toHaveText(["⏱", "Total basic", "Session $1.25"]);
+    await expect(meterChips.getByRole("button", { name: "Session $1.25" })).toHaveCSS("border-radius", "0px");
+    await expect(meterChips.getByRole("button", { name: "Session $1.25" }).locator(".plugin-chip-label")).toHaveText("Session");
+    await expect(meterChips.getByRole("button", { name: "Session $1.25" }).locator(".plugin-chip-value")).toHaveText("$1.25");
     await expect(meterChips.getByText("⏱")).toHaveAttribute("data-hint", "Meter at https://meter.test");
     await expect(meterChips.getByText("Total basic")).toHaveClass(/level-warn/);
     await expect(meterChips.getByText("Total basic")).toHaveClass(/stale/);
@@ -124,6 +128,7 @@ test("a plugin's profile settings are typed, toggled and checked under its title
     await waitForTurnToEnd(page);
     await expect(page.locator(".context-meter")).toHaveText(/20%/);
     await expect(meterChips).toHaveCount(0);
+    await expect(statusline.locator(".statusline-single-row")).toBeVisible();
     await expect(statusline.getByText("$3.50")).toBeVisible();
   });
 });

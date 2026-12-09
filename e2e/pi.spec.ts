@@ -288,7 +288,7 @@ test("a pi conversation moves to another pi profile, even one with its own PI_CO
   await waitForTurnToEnd(page);
   await expect(lastAgentMessage(page)).toContainText("Echo: After the switch");
   expect(model.requests.at(-1)!.model).toBe("scripted");
-  await expect(page.getByRole("region", { name: "Statusline" }).filter({ visible: true })).toContainText("e2e/Scripted");
+  await expect(page.locator(".chat-header:visible .conversation-settings-toggle")).toContainText("e2e/Scripted");
   expect(model.userMessagesInContext()).toEqual(expect.arrayContaining(["Hello pi", "SHOW After going back", "After the switch"]));
   expect(model.systemPromptInContext()).not.toContain(OWN_APPENDED_INSTRUCTIONS);
   expect(model.systemPromptInContext()).toContain(CANVAS_RENDERING_RULES);

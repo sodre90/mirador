@@ -132,16 +132,16 @@ test("a Claude Code conversation's statusline counts down its prompt cache, besi
 
   await sendMessage(page, "hello");
   await waitForTurnToEnd(page);
-  await expect(statusline.locator(".statusline-plugins .prompt-cache")).toHaveText(/^cache (1h 0m|59m)$/);
+  await expect(statusline.locator(".statusline-plugins .prompt-cache")).toHaveText(/^Cache (1h 0m|59m)$/);
   await expect(cache).toHaveAttribute("data-hint", /keeps this conversation so far for 1h after each request/);
 
   await statusline.getByRole("button", { name: "Built-in" }).click();
-  await expect(statusline.locator(".statusline-chips .prompt-cache")).toHaveText(/^cache (1h 0m|59m)$/);
+  await expect(statusline.locator(".statusline-chips .prompt-cache")).toHaveText(/^Cache (1h 0m|59m)$/);
 
   await page.clock.fastForward("00:20:00");
-  await expect(cache).toHaveText(/^cache (40m|39m)$/);
+  await expect(cache).toHaveText(/^Cache (40m|39m)$/);
   await page.clock.fastForward("00:41:00");
-  await expect(cache).toHaveText("cache cold");
+  await expect(cache).toHaveText("Cache cold");
   await expect(cache).toHaveAttribute("data-hint", /^The prompt cache ran out/);
   await statusline.getByRole("button", { name: "Your statusline" }).click();
   api.cacheWritten = null;
@@ -158,9 +158,18 @@ test("an opencode conversation keeps the built-in statusline, with its context o
   await sendMessage(page, "hello");
   await waitForTurnToEnd(page);
   await expect(statusline.locator(".context-meter")).toContainText("/ 100k");
+  await expect(statusline.locator(".statusline-single-row")).toBeVisible();
+  await expect(statusline.locator(".profile-chip")).toContainText("statusline opencode");
+  await expect(statusline.locator(".model-chip"), "model already shows in the header above").toHaveCount(0);
   await expect(statusline.locator(".statusline-terminal")).toHaveCount(0);
   await expect(statusline.getByRole("button", { name: "Your statusline" })).toHaveCount(0);
   await expect(statusline.getByRole("button", { name: "Built-in" })).toHaveCount(0);
+
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 420, height: viewport.height });
+  await expect(statusline.locator(".statusline-two-rows")).toBeVisible();
+  await expect(statusline.locator(".model-chip"), "model reappears once the header collapses").toBeVisible();
+  await page.setViewportSize(viewport);
 });
 
 test("a status line asked for just after its conversation was deleted brings no error", async ({ page }) => {

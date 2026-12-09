@@ -5,7 +5,7 @@ import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
 const PROFILE = "resume fails";
-const USAGE = "43% · 42.5k / 100k";
+const USAGE = "43% 42.5k / 100k";
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {

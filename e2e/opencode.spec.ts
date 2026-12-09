@@ -92,7 +92,7 @@ test("an opencode conversation asks for permission in the browser and uses the c
   await expect(shell.locator(".shell-output")).toHaveText("e2e-bash-output");
   await expect(shell.locator(".shell-exit")).toHaveCount(0);
   const meter = page.locator(".context-meter");
-  await expect(meter).toHaveText("43% · 42.5k / 100k");
+  await expect(meter).toHaveText("43% 42.5k / 100k");
   await meter.hover();
   await expect(page.getByRole("tooltip")).toContainText("Context window: 42,500 of 100,000 tokens in use (43%).");
 

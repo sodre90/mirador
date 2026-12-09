@@ -82,9 +82,9 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
     await expect(page.locator(".timeline:visible")).not.toContainText(KEEP_WARM_PROMPT);
   });
 
-  await test.step("the status line shows the active warming chip with count and next ping", async () => {
-    const keptWarm = page.locator(".statusline:visible .chip.kept-warm.armed");
-    await expect(keptWarm).toHaveText(/^kept warm · \d+× · next \dm$/);
+  await test.step("the status line merges the prompt cache countdown and active warming count into one pill, with the next ping in the tooltip", async () => {
+    const keptWarm = page.locator(".statusline:visible .chip.prompt-cache.kept-warm.armed");
+    await expect(keptWarm).toHaveText(/^Cache \dm · \d+×$/);
     await expect(keptWarm).toHaveAttribute(
       "data-hint",
       /Mirador kept the prompt cache warm while you were away, with \d+ short messages the conversation doesn't show.*Next in \dm\./,
@@ -94,20 +94,23 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
   await test.step("a message sent while a keep-alive is being answered shows warming… and waits for it, then goes", async () => {
     api.hold();
     await expect.poll(() => api.held, { timeout: 30_000 }).toContain(KEEP_WARM_PROMPT);
-    await expect(page.locator(".statusline:visible .chip.kept-warm.pinging")).toHaveText("warming…");
+    await expect(page.locator(".statusline:visible .chip.prompt-cache.kept-warm.pinging")).toHaveText(/^Cache \dm · warming…$/);
     await sendMessage(page, "back again");
     await expect(page.locator(".queue:visible .queued-text")).toHaveText(["back again"]);
     api.answerHeld();
     await waitForTurnToEnd(page);
     await expect(page.locator(".timeline:visible .message.user")).toHaveText(["hello warm", "back again"]);
     await expect(page.locator(".timeline:visible .message.agent")).toHaveCount(2);
-    await expect(page.locator(".statusline:visible .chip.kept-warm.armed")).toHaveText(/^warming in \dm$/);
+    const armed = page.locator(".statusline:visible .chip.prompt-cache.kept-warm.armed");
+    await expect(armed).toHaveText(/^Cache \dm$/);
+    await expect(armed.locator(".kept-warm-dot")).toBeVisible();
+    await expect(armed).toHaveAttribute("data-hint", /First keep-alive in \dm\./);
   });
 
   await test.step("after keeping the cache warm for as long as it may, Mirador compacts the long conversation, shows stopped state, and sends no keep-alive after", async () => {
     await expect(page.locator(".timeline:visible")).toContainText("Compact conversation", { timeout: KEEP_WARM_FOR_MS + 60_000 });
-    const stopped = page.locator(".statusline:visible .chip.kept-warm.stopped");
-    await expect(stopped).toHaveText(/^kept warm \dm ago · \d+×$/);
+    const stopped = page.locator(".statusline:visible .chip.prompt-cache.kept-warm.stopped");
+    await expect(stopped).toHaveText(/^Cache \dm · \d+×$/);
     await expect(stopped).toHaveAttribute("data-hint", /Compacted the conversation once keeping it warm ended\./);
     const sentByThen = keepAlivesSent();
     await page.waitForTimeout(3 * KEEP_WARM_EVERY_MS);
@@ -125,7 +128,7 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
     await waitForTurnToEnd(page);
     await expect(question.getByRole("heading", { name: "Pick one" })).toBeVisible();
     await expect.poll(keepAlivesSent, { timeout: 30_000 }).toBeGreaterThanOrEqual(beforeAsk + 1);
-    await expect(page.locator(".statusline:visible .chip.kept-warm.armed")).toHaveText(/^kept warm · \d+× · next \dm$/);
+    await expect(page.locator(".statusline:visible .chip.prompt-cache.kept-warm.armed")).toHaveText(/^Cache \dm · \d+×$/);
     await question.getByRole("radio", { name: "Alpha", exact: true }).check();
     await question.getByRole("button", { name: "Submit" }).click();
     await waitForTurnToEnd(page);

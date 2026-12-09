@@ -7972,13 +7972,27 @@ button.shell-more:hover {
   white-space: nowrap;
 }
 
+.usage-meter .usage-percent {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.usage-meter .usage-tokens {
+  margin-left: 2px;
+  color: var(--faint);
+}
+
+.usage-meter .usage-detail {
+  color: var(--faint);
+}
+
 .usage-bar {
   position: relative;
-  width: 44px;
+  width: 42px;
   height: 5px;
   border-radius: 3px;
   background: var(--panel-2);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 85%, transparent);
   overflow: hidden;
 }
 
@@ -8005,16 +8019,29 @@ button.shell-more:hover {
   color: var(--danger);
 }
 
+.usage-meter.level-high .usage-percent,
+.usage-meter.level-high .usage-tokens,
+.usage-meter.level-high .usage-detail,
+.usage-meter.level-full .usage-percent,
+.usage-meter.level-full .usage-tokens,
+.usage-meter.level-full .usage-detail {
+  color: inherit;
+}
+
 button.usage-meter {
-  padding: 0;
+  padding: 1px 5px;
+  margin: -1px -5px;
   border: 0;
+  border-radius: 5px;
   background: none;
   font-family: inherit;
+  font-weight: 400;
   cursor: pointer;
 }
 
 button.usage-meter:hover,
 button.usage-meter:focus-visible {
+  background: var(--panel-2);
   color: var(--text);
 }
 
@@ -8034,10 +8061,6 @@ button.usage-meter:focus-visible {
   color: var(--text);
   font-size: calc(12.5px * var(--font-scale));
   white-space: normal;
-}
-
-.statusline-chips > .context-advice::before {
-  content: none;
 }
 
 .context-advice p {
@@ -8085,7 +8108,7 @@ button.usage-meter:focus-visible {
   align-items: center;
   gap: 10px;
   min-height: 20px;
-  margin: -8px 16px 8px;
+  margin: -7px 18px 8px;
   font-size: calc(11.5px * var(--font-scale));
   color: var(--muted);
 }
@@ -8093,45 +8116,164 @@ button.usage-meter:focus-visible {
 .statusline-content {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
 }
 
 .statusline-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 4px;
+  padding: 1px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusline-row {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.statusline-row-telemetry {
+  flex-wrap: wrap;
+}
+
+.statusline-row-meta {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--faint);
+}
+
+.statusline-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.statusline-telemetry {
+  flex-wrap: wrap;
+}
+
+.statusline-spend {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-left: auto;
+  max-width: 100%;
+}
+
+.statusline-identity {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 2px 8px;
+  margin-left: auto;
+}
+
+.statusline-single-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.statusline-single-right {
+  flex-shrink: 0;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.statusline-divider {
+  width: 1px;
+  height: 10px;
+  background: var(--border);
+  flex: none;
+}
+
+.statusline .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.statusline .branch-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.statusline .branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chip.prompt-cache {
+.statusline-branch-icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  opacity: 0.75;
+}
+
+.statusline .profile-chip {
+  color: var(--muted);
+}
+
+.statusline .profile-chip .profile-dot {
+  width: 7px;
+  height: 7px;
+  margin-right: 0;
+}
+
+.statusline .cost-chip,
+.statusline .credits-chip {
+  color: var(--text);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.chip.prompt-cache {
+  gap: 5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.prompt-cache .cache-meta {
+  opacity: 0.72;
+}
+
+.chip.prompt-cache.kept-warm {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
 }
 
 .chip.prompt-cache.cold {
-  color: var(--warn);
-}
-
-.chip.kept-warm {
-  font-variant-numeric: tabular-nums;
-}
-
-.chip.kept-warm.armed,
-.chip.kept-warm.pinging {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  border: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
   color: var(--warn-on-soft);
 }
 
-.chip.kept-warm .kept-warm-dot {
+.chip.prompt-cache.kept-warm.armed,
+.chip.prompt-cache.kept-warm.pinging {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  color: var(--warn-on-soft);
+}
+
+.chip.prompt-cache .kept-warm-dot {
   display: inline-block;
   width: 6px;
   height: 6px;
   border-radius: 999px;
   background: var(--warn);
-  margin-right: 5px;
-  vertical-align: 1px;
+  flex: none;
 }
 
-.chip.kept-warm.pinging .kept-warm-dot {
+.chip.prompt-cache.pinging .kept-warm-dot {
   animation: kept-warm-pulse 1.2s ease-in-out infinite;
 }
 
@@ -8149,38 +8291,49 @@ button.usage-meter:focus-visible {
   width: 28px;
 }
 
-.statusline-chips > * + *::before {
-  content: "·";
-  margin-right: 8px;
-  color: var(--faint);
-}
-
-/* The group's own border sets it apart, and a separator would draw inside it. */
-.statusline-chips > .plugin-chips::before {
-  content: none;
-}
-
 .plugin-chips {
   display: inline-flex;
-  align-items: center;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  max-width: 100%;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel-2) 65%, var(--panel));
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.plugin-chips::-webkit-scrollbar {
+  display: none;
 }
 
 .plugin-chip {
-  padding: 0 7px;
+  padding: 1px 7px;
   border: 0;
+  border-radius: 0;
   background: none;
-  color: inherit;
+  color: var(--muted);
   font: inherit;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .plugin-chip + .plugin-chip {
   border-left: 1px solid var(--border);
+}
+
+.plugin-chip-label {
+  color: var(--faint);
+  margin-right: 1px;
+}
+
+.plugin-chip-value {
+  color: var(--text);
+  font-weight: 500;
 }
 
 button.plugin-chip {
@@ -8189,16 +8342,28 @@ button.plugin-chip {
 
 button.plugin-chip:hover,
 button.plugin-chip:focus-visible {
-  background: var(--panel-2);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
 
+button.plugin-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .plugin-chip.level-warn {
-  color: var(--warn);
+  color: var(--warn-on-soft);
 }
 
 .plugin-chip.level-danger {
   color: var(--danger);
+}
+
+.plugin-chip.level-warn .plugin-chip-label,
+.plugin-chip.level-warn .plugin-chip-value,
+.plugin-chip.level-danger .plugin-chip-label,
+.plugin-chip.level-danger .plugin-chip-value {
+  color: inherit;
 }
 
 .plugin-chip.stale {
@@ -8220,6 +8385,7 @@ button.plugin-chip:focus-visible {
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  overflow: hidden;
 }
 
 .statusline-line {

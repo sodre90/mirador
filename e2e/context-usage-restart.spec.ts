@@ -6,7 +6,7 @@ import { TestHost } from "./test-host.ts";
 const host = new TestHost();
 const model = new ScriptedModel();
 const PROFILE = "scripted opencode";
-const USAGE = "43% · 42.5k / 100k";
+const USAGE = "43% 42.5k / 100k";
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {

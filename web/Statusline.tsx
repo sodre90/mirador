@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { chosenModel } from "../shared/config-options.ts";
 import { withPrice } from "./model-names.ts";
 import type { StatuslineChip } from "../shared/canvas-plugins.ts";
@@ -26,11 +26,18 @@ import { canOpenItemWindows, openPluginWindow } from "./item-window.ts";
 import { t } from "./i18n/index.ts";
 import { readableOn } from "./readable-color.ts";
 import { ProfileDot } from "./ProfileDot.tsx";
+import {
+  hasPromptCachePill,
+  promptCachePill,
+  showsModelInStatusline,
+  splitChipText,
+  usesTwoRowStatusline,
+  type PromptCacheCopy,
+} from "./statusline-format.ts";
 import { drawsShapesOnly, statuslineLooks, type StatuslineLook } from "./terminal-look.ts";
 import { terminalFontList, useTerminalSettings } from "./terminal-settings.ts";
 import { useShownTheme } from "./theme.ts";
 import {
-  cacheLifetimeLabel,
   compactTokenCount,
   contextHint,
   contextLevel,
@@ -40,7 +47,6 @@ import {
   quotaLabels,
   quotaPercentLabel,
   quotaShare,
-  timeSince,
   timeUntil,
   usedPercentLabel,
   usedShare,
@@ -56,8 +62,46 @@ const REQUEST_DELAY_MS = 300;
 const REFRESH_MS = 30_000;
 const PREFERENCE_KEY = "mirador-statusline";
 
+const cacheCopy: PromptCacheCopy = {
+  cacheLeft: words.cacheLeft,
+  cacheCold: words.cacheCold,
+  cacheStats: words.cacheStats,
+  warmingIn: words.warmingIn,
+  warmingNow: words.warmingNow,
+  warmingShort: words.warmingShort,
+  keptWarmActive: words.keptWarmActive,
+  keptWarmStopped: words.keptWarmStopped,
+  hintCache: hints.promptCache,
+  hintCacheCold: hints.promptCacheCold,
+  hintCacheStats: hints.promptCacheStats,
+  hintWarmingArmed: hints.promptCacheWarmingArmed,
+  hintWarmingNow: hints.promptCacheWarmingNow,
+  hintKeptWarmActive: hints.promptCacheKeptWarmActive,
+  hintKeptWarmStopped: hints.promptCacheKeptWarmStopped,
+};
+
 /** Shown again at once when the user comes back to a conversation, while a fresh render is made. */
 const lastRenders = new Map<string, StatuslineRender>();
+
+function BranchIcon() {
+  return (
+    <svg className="statusline-branch-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <circle cx="4.5" cy="3.5" r="1.8" />
+      <circle cx="11.5" cy="5.5" r="1.8" />
+      <circle cx="4.5" cy="12.5" r="1.8" />
+      <path d="M4.5 5.3v5.4M11.5 7.3c0 2.4-2.3 3-7 3.2" />
+    </svg>
+  );
+}
+
+function joinWithDividers(items: { key: string; node: ReactNode }[]) {
+  return items.map(({ key, node }, index) => (
+    <Fragment key={key}>
+      {index > 0 && <span className="statusline-divider" aria-hidden="true" />}
+      {node}
+    </Fragment>
+  ));
+}
 
 /** How full the context is, with the plugins' advice on it in its hint; a hint that offers to compact makes it open that advice with Compact now. */
 export function ContextMeter({ conversationId, usage, advice }: { conversationId: string; usage: ContextUsage; advice: PluginContextHint[] }) {
@@ -74,7 +118,12 @@ export function ContextMeter({ conversationId, usage, advice }: { conversationId
       <span className="usage-bar" aria-hidden="true">
         <span style={{ width: `${share * 100}%` }} />
       </span>
-      {usedPercentLabel(usage)} · {compactTokenCount(usage.used)} / {compactTokenCount(usage.size)}
+      <span className="usage-text">
+        <span className="usage-percent">{usedPercentLabel(usage)}</span>{" "}
+        <span className="usage-tokens">
+          {compactTokenCount(usage.used)} / {compactTokenCount(usage.size)}
+        </span>
+      </span>
     </>
   );
   if (!advice.some(({ action }) => action === "compact")) {
@@ -131,34 +180,18 @@ function QuotaMeter({ name, window }: { name: QuotaName; window: QuotaWindow }) 
       <span className="usage-bar" aria-hidden="true">
         <span style={{ width: `${share * 100}%` }} />
       </span>
-      {quotaLabels[name]} {percent}
-      {resetsIn !== null && ` · ${resetsIn}`}
+      <span className="quota-text">
+        <span className="quota-window">{quotaLabels[name]}</span>{" "}
+        <span className="usage-percent">{percent}</span>
+        {resetsIn !== null && <span className="usage-detail">{` · ${resetsIn}`}</span>}
+      </span>
     </span>
   );
 }
 
 const CACHE_CLOCK_MS = 10_000;
 
-function keptWarmDisplay(keptWarm: KeptWarm, now: number): { label: string; hint: string; state: KeptWarm["state"]; active: boolean } | null {
-  if (keptWarm.state === "pinging") {
-    return { label: words.warmingNow, hint: hints.promptCacheWarmingNow(keptWarm.count), state: "pinging", active: true };
-  }
-  if (keptWarm.state === "armed" && keptWarm.nextAt !== null) {
-    const next = timeUntil(keptWarm.nextAt, now);
-    if (keptWarm.count === 0) {
-      return { label: words.warmingIn(next), hint: hints.promptCacheWarmingArmed(next), state: "armed", active: true };
-    }
-    const ago = timeSince(keptWarm.lastAt ?? now, now);
-    return { label: words.keptWarmActive(keptWarm.count, next), hint: hints.promptCacheKeptWarmActive(keptWarm.count, ago, next), state: "armed", active: true };
-  }
-  if (keptWarm.count > 0 && keptWarm.lastAt !== null) {
-    const ago = timeSince(keptWarm.lastAt, now);
-    return { label: words.keptWarmStopped(keptWarm.count, ago), hint: hints.promptCacheKeptWarmStopped(keptWarm.count, ago, keptWarm.stoppedReason), state: "stopped", active: false };
-  }
-  return null;
-}
-
-/** How long the conversation's prompt cache still lasts (or its hit rate and age when there is no fixed TTL), ticking between host readings, and Mirador's keep-alive status. */
+/** Prompt cache TTL (or hit rate and age) merged with Mirador's keep-alive status in one pill, ticking between host readings. */
 function PromptCacheChip({ cache, stats, keptWarm }: { cache: PromptCache | null; stats: PromptCacheStats | null; keptWarm: KeptWarm | null }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -166,32 +199,19 @@ function PromptCacheChip({ cache, stats, keptWarm }: { cache: PromptCache | null
     const clock = setInterval(() => setNow(Date.now()), CACHE_CLOCK_MS);
     return () => clearInterval(clock);
   }, [cache?.expiresAt, stats?.lastRequestAt, keptWarm?.lastAt, keptWarm?.nextAt, keptWarm?.state, keptWarm?.count]);
-  const cold = cache !== null && cache.expiresAt <= now;
-  const statsAgo = stats && timeSince(stats.lastRequestAt, now);
-  const statsPercent = stats ? `${stats.hitPercent}%` : "";
-  const keptWarmView = keptWarm ? keptWarmDisplay(keptWarm, now) : null;
+  const pill = promptCachePill(cache, stats, keptWarm, now, cacheCopy);
+  if (!pill) return null;
+  const className = ["chip", "prompt-cache", pill.hasStats && "cache-stats", pill.cold && "cold", pill.warmState && `kept-warm ${pill.warmState}`]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <>
-      {cache && (
-        <span className={`chip prompt-cache ${cold ? "cold" : ""}`} data-hint={cold ? hints.promptCacheCold : hints.promptCache(cacheLifetimeLabel(cache.lifetimeMs))}>
-          {cold ? words.cacheCold : words.cacheLeft(timeUntil(cache.expiresAt, now))}
-        </span>
-      )}
-      {!cache && stats && statsAgo && (
-        <span
-          className="chip prompt-cache cache-stats"
-          data-hint={hints.promptCacheStats(statsPercent, compactTokenCount(stats.cachedReadTokens), compactTokenCount(stats.totalInputTokens), statsAgo)}
-        >
-          {words.cacheStats(statsPercent, statsAgo)}
-        </span>
-      )}
-      {keptWarmView && (
-        <span className={`chip kept-warm ${keptWarmView.state}`} data-hint={keptWarmView.hint}>
-          {keptWarmView.active && <span className="kept-warm-dot" aria-hidden="true" />}
-          {keptWarmView.label}
-        </span>
-      )}
-    </>
+    <span className={className} data-hint={pill.hint}>
+      {pill.warmingActive && <span className="kept-warm-dot" aria-hidden="true" />}
+      <span className="prompt-cache-text">
+        {pill.primary}
+        {pill.meta && <span className="cache-meta">{` · ${pill.meta}`}</span>}
+      </span>
+    </span>
   );
 }
 
@@ -239,6 +259,21 @@ function useColumns(element: RefObject<HTMLElement | null>, fontFamily: string) 
     return () => observer.disconnect();
   }, [fontFamily]);
   return columns;
+}
+
+/** Measures the statusline strip's width without CSS container containment, which would trap fixed popovers inside it. */
+function useElementWidth(element: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const target = element.current;
+    if (!target) return;
+    const measure = () => setWidth(target.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+  return width;
 }
 
 /** Asks the host again whenever the conversation or the plugins its profile has on change, and now and then for clocks and quotas the command may show. */
@@ -314,29 +349,42 @@ function openFromChip(plugin: string, opens: NonNullable<StatuslineChip["opensWi
   openPluginWindow(plugin);
 }
 
+function PluginChipContent({ text }: { text: string }) {
+  const parts = splitChipText(text);
+  if (!parts) return text;
+  return (
+    <>
+      <span className="plugin-chip-label">{parts.label}</span>{" "}
+      <span className="plugin-chip-value">{parts.value}</span>
+    </>
+  );
+}
+
 function PluginChip({ plugin, chip, opensWindow }: { plugin: string; chip: StatuslineChip; opensWindow: boolean }) {
   const className = ["plugin-chip", chip.level && `level-${chip.level}`, chip.stale && "stale"].filter(Boolean).join(" ");
   const opens = opensWindow && canOpenItemWindows() ? chip.opensWindow : undefined;
   return opens ? (
     <button type="button" className={className} data-hint={chip.hint} onClick={() => openFromChip(plugin, opens)}>
-      {chip.text}
+      <PluginChipContent text={chip.text} />
     </button>
   ) : (
     <span className={className} data-hint={chip.hint}>
-      {chip.text}
+      <PluginChipContent text={chip.text} />
     </span>
   );
 }
 
-/** Each plugin's chips, drawn together. */
+/** Each plugin's chips, drawn together as one segmented strip. */
 function PluginChips({ groups }: { groups: PluginStatuslineChips[] }) {
-  return groups.map(({ plugin, title, chips, hasWindow }) => (
-    <span key={plugin} className="plugin-chips" role="group" aria-label={title}>
-      {chips.map((chip, index) => (
-        <PluginChip key={index} plugin={plugin} chip={chip} opensWindow={hasWindow} />
-      ))}
-    </span>
-  ));
+  return groups
+    .filter(({ chips }) => chips.length > 0)
+    .map(({ plugin, title, chips, hasWindow }) => (
+      <span key={plugin} className="plugin-chips" role="group" aria-label={title}>
+        {chips.map((chip, index) => (
+          <PluginChip key={index} plugin={plugin} chip={chip} opensWindow={hasWindow} />
+        ))}
+      </span>
+    ));
 }
 
 const showsCost = (groups: PluginStatuslineChips[]) => groups.some(({ chips }) => chips.some(({ cost }) => cost));
@@ -352,6 +400,7 @@ function BuiltInStatusline({
   keptWarm,
   pluginChips,
   contextHints,
+  containerWidth,
 }: {
   conversation: Conversation;
   profiles: Profile[];
@@ -363,51 +412,142 @@ function BuiltInStatusline({
   keptWarm: KeptWarm | null;
   pluginChips: PluginStatuslineChips[];
   contextHints: PluginContextHint[];
+  containerWidth: number | null;
 }) {
   const model = chosenModel(conversation.configOptions);
   const profile = profiles.find(({ id }) => id === conversation.profileId);
   const usage = conversation.contextUsage;
   const hideAgentCost = profile?.freeModel === true;
   const meterUsage = usage && hideAgentCost ? { ...usage, cost: null } : usage;
-  return (
-    <div className="statusline-chips">
-      {gitBranch && (
-        <span className="chip" data-hint={hints.gitBranch}>
-          ⎇ {gitBranch}
-        </span>
-      )}
-      {model && (
-        <span className="chip" data-hint={hints.model}>
-          {withPrice(model.name, model.price)}
-        </span>
-      )}
-      {meterUsage && meterUsage.size > 0 && <ContextMeter conversationId={conversation.id} usage={meterUsage} advice={contextHints} />}
-      {(promptCache || promptCacheStats || keptWarm) && <PromptCacheChip cache={promptCache} stats={promptCacheStats} keptWarm={keptWarm} />}
-      {knownWindows(quotas).map(({ name, window }) => (
+
+  const hasContext = Boolean(meterUsage && meterUsage.size > 0);
+  const hasCache = hasPromptCachePill(promptCache, promptCacheStats, keptWarm);
+  const quotaList = knownWindows(quotas);
+  const hasTelemetry = hasContext || hasCache || quotaList.length > 0;
+
+  const hasPluginChips = pluginChips.some(({ chips }) => chips.length > 0);
+  const showAgentCost = Boolean(usage?.cost && !hideAgentCost && !showsCost(pluginChips));
+  const showCredits = usage?.credits !== undefined;
+  const hasSpend = hasPluginChips || showAgentCost || showCredits;
+
+  const showModel = showsModelInStatusline(model, containerWidth);
+  const identityItems = [
+    ...(showModel && model
+      ? [
+          {
+            key: "model",
+            node: (
+              <span className="chip model-chip" data-hint={hints.model}>
+                {withPrice(model.name, model.price)}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(profile
+      ? [
+          {
+            key: "profile",
+            node: (
+              <span className="chip profile-chip" data-hint={hints.profileChip}>
+                <ProfileDot profile={profile} />
+                {profile.name}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(account
+      ? [
+          {
+            key: "account",
+            node: (
+              <span className="chip account-chip" data-hint={hints.accountChip}>
+                {account}
+              </span>
+            ),
+          },
+        ]
+      : []),
+  ];
+  const hasIdentity = identityItems.length > 0;
+  const hasMeta = Boolean(gitBranch || hasIdentity);
+
+  const twoRows = usesTwoRowStatusline({
+    hasTelemetry,
+    hasSpend,
+    hasMeta,
+    hasPluginChips,
+    hasQuotas: quotaList.length > 0,
+    containerWidth,
+  });
+
+  const telemetry = (
+    <>
+      {hasContext && meterUsage && <ContextMeter conversationId={conversation.id} usage={meterUsage} advice={contextHints} />}
+      {hasCache && <PromptCacheChip cache={promptCache} stats={promptCacheStats} keptWarm={keptWarm} />}
+      {quotaList.map(({ name, window }) => (
         <QuotaMeter key={name} name={name} window={window} />
       ))}
+    </>
+  );
+
+  const spend = (
+    <>
       <PluginChips groups={pluginChips} />
-      {usage?.cost && !hideAgentCost && !showsCost(pluginChips) && (
-        <span className="chip" data-hint={hints.cost}>
+      {showAgentCost && usage?.cost && (
+        <span className="chip cost-chip" data-hint={hints.cost}>
           {formatCost(usage.cost)}
         </span>
       )}
-      {usage?.credits !== undefined && (
-        <span className="chip" data-hint={hints.credits}>
+      {showCredits && usage?.credits !== undefined && (
+        <span className="chip credits-chip" data-hint={hints.credits}>
           {formatCredits(usage.credits)}
         </span>
       )}
-      {profile && (
-        <span className="chip" data-hint={hints.profileChip}>
-          <ProfileDot profile={profile} />
-          {profile.name}
-        </span>
-      )}
-      {account && (
-        <span className="chip account-chip" data-hint={hints.accountChip}>
-          {account}
-        </span>
-      )}
+    </>
+  );
+
+  const branchChip = gitBranch && (
+    <span className="chip branch-chip" data-hint={`${gitBranch}\n\n${hints.gitBranch}`}>
+      <BranchIcon />
+      <span className="branch-name">{gitBranch}</span>
+    </span>
+  );
+
+  if (twoRows) {
+    return (
+      <div className="statusline-chips statusline-two-rows">
+        <div className="statusline-row statusline-row-telemetry">
+          {hasTelemetry && <div className="statusline-group statusline-telemetry">{telemetry}</div>}
+          {hasSpend && <div className="statusline-group statusline-spend">{spend}</div>}
+        </div>
+        <div className="statusline-row statusline-row-meta">
+          {branchChip}
+          {hasIdentity && <div className="statusline-group statusline-identity">{joinWithDividers(identityItems)}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="statusline-chips statusline-single-row">
+      <div className="statusline-row statusline-row-single">
+        {(gitBranch || hasTelemetry) && (
+          <div className="statusline-group statusline-single-left">
+            {branchChip}
+            {gitBranch && hasTelemetry && <span className="statusline-divider" aria-hidden="true" />}
+            {telemetry}
+          </div>
+        )}
+        {(hasSpend || hasIdentity) && (
+          <div className="statusline-group statusline-single-right">
+            {spend}
+            {hasSpend && hasIdentity && <span className="statusline-divider" aria-hidden="true" />}
+            {joinWithDividers(identityItems)}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -416,7 +556,9 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
   const [prefersCommand, setPrefersCommand] = usePrefersCommand();
   const { fontFamily } = useTerminalSettings();
   const terminalFont = terminalFontList(fontFamily);
+  const strip = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const containerWidth = useElementWidth(strip);
   const columns = useColumns(content, terminalFont);
   const pluginsOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed);
   const render = useStatuslineRender(conversation, pluginsOff, columns, prefersCommand);
@@ -428,9 +570,10 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
   const keptWarm = render?.keptWarm ?? null;
   const usage = conversation.contextUsage;
   const advisedUsage = contextHints.length > 0 && usage && usage.size > 0 ? usage : null;
+  const hasCache = hasPromptCachePill(promptCache, promptCacheStats, keptWarm);
 
   return (
-    <section className="statusline" aria-label={words.label}>
+    <section className="statusline" aria-label={words.label} ref={strip}>
       <div className="statusline-content" ref={content}>
         {commandOutput !== null ? (
           <TerminalText text={commandOutput} fontFamily={terminalFont} />
@@ -446,13 +589,14 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
             keptWarm={keptWarm}
             pluginChips={pluginChips}
             contextHints={contextHints}
+            containerWidth={containerWidth}
           />
         )}
       </div>
-      {commandOutput !== null && (pluginChips.length > 0 || advisedUsage || promptCache || promptCacheStats || keptWarm) && (
+      {commandOutput !== null && (pluginChips.length > 0 || advisedUsage || hasCache) && (
         <div className="statusline-plugins">
           {advisedUsage && <ContextMeter conversationId={conversation.id} usage={advisedUsage} advice={contextHints} />}
-          {(promptCache || promptCacheStats || keptWarm) && <PromptCacheChip cache={promptCache} stats={promptCacheStats} keptWarm={keptWarm} />}
+          {hasCache && <PromptCacheChip cache={promptCache} stats={promptCacheStats} keptWarm={keptWarm} />}
           <PluginChips groups={pluginChips} />
         </div>
       )}
