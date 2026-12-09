@@ -27,8 +27,8 @@ import { t, formatNumber } from "./i18n/index.ts";
 import { readableOn } from "./readable-color.ts";
 import { ProfileDot } from "./ProfileDot.tsx";
 import {
-  featuredMobileQuota,
   hasPromptCachePill,
+  mobileQuotaWindows,
   primaryPluginSummary,
   promptCachePill,
   showsBranchOnMobileBar,
@@ -711,8 +711,8 @@ function MobileStatusline({
   const pluginSummary = primaryPluginSummary(pluginChips);
   const showAgentCost = Boolean(usage?.cost && !hideAgentCost && !showsCost(pluginChips));
   const showCredits = usage?.credits !== undefined;
-  const quota = featuredMobileQuota(quotas, hasCache || pluginSummary !== null);
-  const showBranch = Boolean(gitBranch && showsBranchOnMobileBar({ hasCache, hasPluginChips: pluginSummary !== null, hasUrgentQuota: Boolean(quota?.urgent) }));
+  const quotaItems = mobileQuotaWindows(quotas);
+  const showBranch = Boolean(gitBranch && showsBranchOnMobileBar({ hasCache, hasPluginChips: pluginSummary !== null, hasQuotas: quotaItems.length > 0 }));
   const hasAdvice = contextHints.length > 0;
 
   return (
@@ -766,12 +766,17 @@ function MobileStatusline({
           {!hasContext && !hasCache && !showBranch && profile && <span className="chip profile-chip">{profile.name}</span>}
         </span>
         <span className="statusline-mobile-right">
-          {quota && (
-            <span className={`usage-meter quota-meter level-${quota.level}`}>
-              <span className="quota-window">{quotaLabels[quota.name]}</span>{" "}
-              <span className="usage-percent">{quotaPercentLabel(quota.window)}</span>
-            </span>
-          )}
+          {quotaItems.map(({ name, window, level }) => {
+            const percent = quotaPercentLabel(window);
+            return (
+              <span key={name} className={`usage-meter quota-meter level-${level}`} aria-label={words.quota(words.quotaLimitNames[name], percent, null)}>
+                <span className="quota-text">
+                  <span className="quota-window">{quotaLabels[name]}</span>{" "}
+                  <span className="usage-percent">{percent}</span>
+                </span>
+              </span>
+            );
+          })}
           {pluginSummary ? (
             <span className={["statusline-mobile-spend", pluginSummary.chip.level && `level-${pluginSummary.chip.level}`, pluginSummary.chip.stale && "stale"].filter(Boolean).join(" ")}>
               <span className="statusline-mobile-spend-main">{pluginSummary.shortText}</span>

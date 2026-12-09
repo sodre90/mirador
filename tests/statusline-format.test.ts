@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { ChosenModel } from "../shared/config-options.ts";
 import type { KeptWarm, PlanQuotas, PluginStatuslineChips, PromptCache, PromptCacheStats } from "../shared/model.ts";
 import {
-  featuredMobileQuota,
   hasPromptCachePill,
+  mobileQuotaWindows,
   primaryPluginSummary,
   promptCachePill,
   showsBranchOnMobileBar,
@@ -229,19 +229,24 @@ describe("mobile summary helpers", () => {
     expect(primaryPluginSummary(single)).toMatchObject({ shortText: "3 cards", extraCount: 0, totalCount: 1 });
   });
 
-  test("featuredMobileQuota surfaces high/full quotas even on busy bars, and calm quotas only when there is room", () => {
+  test("mobileQuotaWindows keeps all known plan limits on the one-line bar regardless of level", () => {
     const calm: PlanQuotas = { fiveHour: { usedPercent: 30, resetsAt: null }, sevenDay: { usedPercent: 50, resetsAt: null } };
-    const high: PlanQuotas = { fiveHour: { usedPercent: 30, resetsAt: null }, sevenDay: { usedPercent: 88, resetsAt: null } };
-    expect(featuredMobileQuota(null, false)).toBeNull();
-    expect(featuredMobileQuota(calm, true)).toBeNull();
-    expect(featuredMobileQuota(calm, false)).toMatchObject({ name: "sevenDay", level: "ok", urgent: false });
-    expect(featuredMobileQuota(high, true)).toMatchObject({ name: "sevenDay", level: "high", urgent: true });
+    const mixed: PlanQuotas = { fiveHour: { usedPercent: 30, resetsAt: null }, sevenDay: { usedPercent: 88, resetsAt: null } };
+    expect(mobileQuotaWindows(null)).toEqual([]);
+    expect(mobileQuotaWindows(calm).map(({ name, level }) => ({ name, level }))).toEqual([
+      { name: "fiveHour", level: "ok" },
+      { name: "sevenDay", level: "ok" },
+    ]);
+    expect(mobileQuotaWindows(mixed).map(({ name, level }) => ({ name, level }))).toEqual([
+      { name: "fiveHour", level: "ok" },
+      { name: "sevenDay", level: "high" },
+    ]);
   });
 
   test("showsBranchOnMobileBar keeps the branch inline only when the bar is not crowded", () => {
-    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: false, hasUrgentQuota: false })).toBe(true);
-    expect(showsBranchOnMobileBar({ hasCache: true, hasPluginChips: false, hasUrgentQuota: false })).toBe(false);
-    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: true, hasUrgentQuota: false })).toBe(false);
-    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: false, hasUrgentQuota: true })).toBe(false);
+    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: false, hasQuotas: false })).toBe(true);
+    expect(showsBranchOnMobileBar({ hasCache: true, hasPluginChips: false, hasQuotas: false })).toBe(false);
+    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: true, hasQuotas: false })).toBe(false);
+    expect(showsBranchOnMobileBar({ hasCache: false, hasPluginChips: false, hasQuotas: true })).toBe(false);
   });
 });

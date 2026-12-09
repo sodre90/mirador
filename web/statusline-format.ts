@@ -80,40 +80,30 @@ export function primaryPluginSummary(groups: PluginStatuslineChips[]): PrimaryPl
   };
 }
 
-export interface FeaturedQuota {
+export interface MobileQuotaItem {
   name: QuotaName;
   window: QuotaWindow;
   level: ContextLevel;
-  urgent: boolean;
 }
 
-/**
- * Picks the quota window to surface on a 1-line phone bar: the most used high/full window first; otherwise the most
- * used window only when the bar has room (neither plugin spend nor prompt cache is occupying it).
- */
-export function featuredMobileQuota(quotas: PlanQuotas | null, barHasOtherTelemetry: boolean): FeaturedQuota | null {
-  const entries = QUOTA_NAMES.flatMap((name) => {
+/** All known plan quota windows in display order, shown directly on the 1-line mobile bar without opening the sheet. */
+export function mobileQuotaWindows(quotas: PlanQuotas | null): MobileQuotaItem[] {
+  return QUOTA_NAMES.flatMap((name) => {
     const window = quotas?.[name];
-    return window ? [{ name, window, share: quotaShare(window), level: contextLevel(quotaShare(window)) }] : [];
+    return window ? [{ name, window, level: contextLevel(quotaShare(window)) }] : [];
   });
-  if (entries.length === 0) return null;
-  entries.sort((a, b) => b.share - a.share);
-  const top = entries[0]!;
-  const urgent = top.level !== "ok";
-  if (!urgent && barHasOtherTelemetry) return null;
-  return { name: top.name, window: top.window, level: top.level, urgent };
 }
 
-/** Shows the truncated branch on the 1-line phone bar when the bar isn't already packed with cache, plugin chips, or urgent quotas. */
+/** Shows the truncated branch on the 1-line phone bar when the bar isn't already holding cache, plugin chips, or plan limits. */
 export const showsBranchOnMobileBar = ({
   hasCache,
   hasPluginChips,
-  hasUrgentQuota,
+  hasQuotas,
 }: {
   hasCache: boolean;
   hasPluginChips: boolean;
-  hasUrgentQuota: boolean;
-}) => !hasCache && !hasPluginChips && !hasUrgentQuota;
+  hasQuotas: boolean;
+}) => !hasCache && !hasPluginChips && !hasQuotas;
 
 export interface PromptCacheCopy {
   cacheLeft: (time: string) => string;

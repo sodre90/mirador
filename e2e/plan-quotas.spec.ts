@@ -89,6 +89,14 @@ test("the plan's five-hour and weekly usage show after the context meter once th
     await expect(statusline.locator(".quota-meter")).toHaveText([/^5h 37% · 2h 2[89]m$/, /^7d 88% · 2d 1[45]h$/]);
   });
 
+  await test.step("on a phone viewport, both plan limits stay visible on the one-line bar without opening the sheet", async () => {
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: viewport.height });
+    const mobileBar = statusline.locator(".statusline-mobile-bar");
+    await expect(mobileBar.locator(".quota-meter")).toHaveText(["5h 37%", "7d 88%"]);
+    await page.setViewportSize(viewport);
+  });
+
   await test.step("its agent reads them with the plan_usage tool, its own profile's or one it names, with when each was reported", async () => {
     await sendMessage(page, ["CALL mcp__canvas__plan_usage {}", `CALL mcp__canvas__plan_usage {"profile": "${PROFILE.toUpperCase()}"}`, 'CALL mcp__canvas__plan_usage {"profile": "nobody"}'].join("\n"));
     await waitForTurnToEnd(page);
