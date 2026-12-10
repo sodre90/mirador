@@ -1,4 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { backgroundTasksDisabledInSettings, envValueInSettings } from "../host/acp/claude-protections.ts";
 import { stopsSubagentsWhenSteered } from "../host/acp/harness.ts";
 import { whatKeepsQueuedMessagesOut } from "../host/conversations.ts";
 
@@ -41,5 +45,44 @@ describe("stopsSubagentsWhenSteered", () => {
 
   test("the switch means nothing to another agent", () => {
     expect(stopsSubagentsWhenSteered("pi", { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" })).toBe(false);
+  });
+});
+
+describe("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS in Claude settings files", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "steering-wait-settings-"));
+  afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+  test("follows Claude Code's source precedence (user < project < local < managed) and ignores unloaded sources", () => {
+    const off = { env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "0" } };
+    const on = { env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } };
+
+    expect(envValueInSettings("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", ["user", "project", "local"], { user: on })).toBe("1");
+    expect(envValueInSettings("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", ["user", "project", "local"], { user: on, project: off })).toBe("0");
+    expect(envValueInSettings("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", ["user", "project", "local"], { user: off, project: on, local: off })).toBe("0");
+    expect(envValueInSettings("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", ["user", "project", "local"], { local: off, managed: on })).toBe("1");
+    expect(envValueInSettings("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", ["project", "local"], { user: on })).toBeUndefined();
+    expect(envValueInSettings("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", ["user"], { user: { env: "not-an-object" } })).toBeUndefined();
+  });
+
+  test("reads user, project, local and managed settings files on disk", async () => {
+    const dir = mkdtempSync(join(scratch, "case-"));
+    const configDir = join(dir, "config");
+    const workspace = join(dir, "workspace");
+    const managed = join(dir, "managed-settings.json");
+    mkdirSync(configDir, { recursive: true });
+    mkdirSync(join(workspace, ".claude"), { recursive: true });
+
+    expect(await backgroundTasksDisabledInSettings(configDir, workspace, ["user", "project", "local"], managed)).toBe(false);
+
+    writeFileSync(join(configDir, "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } }));
+    expect(await backgroundTasksDisabledInSettings(configDir, workspace, ["user", "project", "local"], managed)).toBe(true);
+    expect(await backgroundTasksDisabledInSettings(configDir, workspace, ["project", "local"], managed)).toBe(false);
+
+    writeFileSync(join(workspace, ".claude", "settings.local.json"), JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "0" } }));
+    expect(await backgroundTasksDisabledInSettings(configDir, workspace, ["user", "project", "local"], managed)).toBe(false);
+
+    writeFileSync(managed, JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "true" } }));
+    expect(await backgroundTasksDisabledInSettings(configDir, workspace, ["user", "project", "local"], managed)).toBe(true);
+    expect(await backgroundTasksDisabledInSettings(configDir, workspace, ["user", "project", "local"], null)).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
@@ -15,6 +15,8 @@ const STEERED = "How is it going?";
 const WHILE_WAITING = "Anything I can do meanwhile?";
 const WHILE_IN_FOREGROUND = "Can I ask you something meanwhile?";
 const NO_BACKGROUND_TASKS_PROFILE = "no background tasks";
+const NO_BACKGROUND_TASKS_SETTINGS_PROFILE = "no background tasks settings";
+const settingsNoBackgroundDir = join(host.root, "claude-config-no-bg");
 const SUBAGENTS_TASK = "Tell me what the repo holds.";
 const WHILE_SUBAGENT_WRITES = "Is it done yet?";
 const LONG_ENOUGH_TO_SCROLL = Array.from({ length: 30 }, (_, line) => `Detail ${line + 1} of what I want to know.`).join("\n\n");
@@ -26,6 +28,8 @@ test.beforeAll(async () => {
   api.limited = false;
   await api.start();
   mkdirSync(claudeConfigDir, { recursive: true });
+  mkdirSync(settingsNoBackgroundDir, { recursive: true });
+  writeFileSync(join(settingsNoBackgroundDir, "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } }));
   await host.start();
 });
 test.afterAll(async () => {
@@ -143,6 +147,46 @@ test("with Claude Code's background tasks off, a message sent while a subagent w
   await startInManualMode(dialog);
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${NO_BACKGROUND_TASKS_PROFILE} · Claude Code` });
+  await startConversation(page);
+  await turnOnYolo(page);
+
+  const card = page.locator(".timeline .tool.subagent");
+  const queue = page.locator(".queue");
+  await tellingTheStoredAgentUpdates(async () => {
+    try {
+      api.hold();
+      await sendMessage(page, `FOREGROUND SUBAGENT ${SUBAGENTS_TASK}`);
+      await expect.poll(() => api.held, { timeout: 60_000 }).toContain(`FOREGROUND SUBAGENT ${SUBAGENTS_TASK}`);
+      api.answerHeld();
+      api.hold();
+      await expect.poll(() => api.held, { timeout: 60_000 }).toContain(SUBAGENTS_TASK);
+      await expect(card).toHaveClass(/subagent-running/);
+
+      const composer = page.locator(".composer textarea");
+      await composer.fill(WHILE_SUBAGENT_WRITES);
+      await composer.press("Enter");
+      await expect(queue, "the message waits for the subagent").toContainText(WHILE_SUBAGENT_WRITES);
+      await page.waitForTimeout(3_000);
+      await expect(card, "a message steered in would have stopped the subagent within half a second").toHaveClass(/subagent-running/);
+      await expect(queue).toContainText(WHILE_SUBAGENT_WRITES);
+    } finally {
+      api.answerHeld();
+    }
+    await expect(card).toHaveClass(/subagent-done/, { timeout: 30_000 });
+    await expect(page.locator(".timeline .message.agent", { hasText: WHILE_SUBAGENT_WRITES })).toBeVisible({ timeout: 30_000 });
+    await waitForTurnToEnd(page);
+    await expect(queue).toHaveCount(0);
+    await expect(card).toHaveClass(/subagent-done/);
+  });
+});
+
+test("with Claude Code's background tasks turned off in settings.json, a message sent while a subagent works in the foreground also waits for it", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(host.origin);
+  const dialog = await createProfile(page, NO_BACKGROUND_TASKS_SETTINGS_PROFILE, `${subscriptionEnvironment(api)}\nCLAUDE_CONFIG_DIR=${settingsNoBackgroundDir}`);
+  await startInManualMode(dialog);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${NO_BACKGROUND_TASKS_SETTINGS_PROFILE} · Claude Code` });
   await startConversation(page);
   await turnOnYolo(page);
 

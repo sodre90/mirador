@@ -1,5 +1,6 @@
-import { textOfRegularFile } from "../capped-file.ts";
 import { join } from "node:path";
+import { switchedOn } from "../../shared/room-agent-setup.ts";
+import { textOfRegularFile } from "../capped-file.ts";
 
 /** Claude Code's sources of settings that a room's owner can leave out: the owner's own, and the workspace's shared and local ones. */
 export const SETTING_SOURCES = ["user", "project", "local"] as const;
@@ -78,4 +79,40 @@ async function settingsFile(path: string): Promise<unknown> {
 export async function settingsFiles(configDir: string, workspace: string): Promise<Partial<Record<SettingSource, unknown>>> {
   const read = await Promise.all(SETTING_SOURCES.map(async (source) => [source, await settingsFile(settingsFileOf(source, configDir, workspace))] as const));
   return Object.fromEntries(read);
+}
+
+/** Claude Code's machine-wide managed settings file, matching `@agentclientprotocol/claude-agent-acp`. */
+export function managedSettingsPath(platform: NodeJS.Platform = process.platform): string {
+  if (platform === "darwin") return "/Library/Application Support/ClaudeCode/managed-settings.json";
+  if (platform === "win32") return "C:\\Program Files\\ClaudeCode\\managed-settings.json";
+  return "/etc/claude-code/managed-settings.json";
+}
+
+/** The effective string value of `env[name]` across loaded settings sources in Claude Code's precedence order (`user < project < local < managed`). */
+export function envValueInSettings(
+  name: string,
+  loaded: readonly SettingSource[],
+  settingsOf: Partial<Record<SettingSource | "managed", unknown>>,
+): string | undefined {
+  let value: string | undefined;
+  for (const source of [...SETTING_SOURCES.filter((candidate) => loaded.includes(candidate)), "managed" as const]) {
+    const env = settingsIn(settingsIn(settingsOf[source])?.env);
+    if (typeof env?.[name] === "string") value = env[name];
+  }
+  return value;
+}
+
+/** Whether Claude Code's loaded settings files turn off background tasks via `env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`. */
+export async function backgroundTasksDisabledInSettings(
+  configDir: string,
+  workspace: string,
+  loaded: readonly SettingSource[],
+  managedPath: string | null = managedSettingsPath(),
+): Promise<boolean> {
+  const sources = SETTING_SOURCES.filter((source) => loaded.includes(source));
+  const entries = await Promise.all([
+    ...sources.map(async (source) => [source, await settingsFile(settingsFileOf(source, configDir, workspace))] as const),
+    ...(managedPath ? [settingsFile(managedPath).then((data) => ["managed", data] as const)] : []),
+  ]);
+  return switchedOn(envValueInSettings("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", sources, Object.fromEntries(entries)));
 }

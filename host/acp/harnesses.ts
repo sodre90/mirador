@@ -476,7 +476,7 @@ export function claudeRoomsWorkspaceSessionMeta(canvasUse: CanvasUse, idleCompac
 }
 
 /** Claude Code loads every source of settings unless told which: the owner's own, and the workspace's shared and local ones. */
-const settingSourcesLoaded = ({ ownSettings, workspaceSettings }: ClaudeSetup, withoutUserSettings: boolean): SettingSource[] =>
+export const settingSourcesLoaded = ({ ownSettings, workspaceSettings }: ClaudeSetup, withoutUserSettings: boolean): SettingSource[] =>
   SETTING_SOURCES.filter((source) => (source === "user" ? ownSettings && !withoutUserSettings : workspaceSettings));
 
 /** The sources of settings a room's owner leaves out, whose protections its Claude Code sessions keep; a test host's skip the user's own altogether. */

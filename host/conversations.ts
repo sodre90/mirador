@@ -112,11 +112,12 @@ import {
   sessionMeta,
   sessionSystemPrompt,
   settingSourcesLeftOut,
+  settingSourcesLoaded,
   withEnvironment,
   type EnvironmentGiven,
 } from "./acp/harnesses.ts";
 import { claudeCommand } from "./acp/claude-program.ts";
-import { NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
+import { backgroundTasksDisabledInSettings, NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
 import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, profileVariablesInRoom, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
 import { HarnessProcess, type AgentLaunch, type ConfigValue } from "./acp/harness.ts";
@@ -462,6 +463,8 @@ interface Runtime {
   restartContext?: RestartBackgroundContext;
   /** The latest permission request still reading the files it would edit; the next one shows after it. */
   permissionArriving?: Promise<unknown>;
+  /** Whether the session's loaded Claude Code settings files turn off background tasks via `env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`. */
+  settingsDisableBackgroundTasks?: boolean;
   queuedMessages: QueuedMessage[];
   /** The latest steer still on its way to the agent; the next one goes after it, so messages join the turn in the order they were sent. */
   steering?: Promise<void>;
@@ -4487,6 +4490,15 @@ export class ConversationService {
     const folders = sandbox?.folders ?? [];
     const additionalDirectories = folders.length > 0 && (await this.currentProcessOf(conversation)?.takesAdditionalDirectories()) ? folders.map(({ path }) => path) : [];
     const kept = await this.claudeSettingsKept(conversation, settingSourcesLeftOut(claudeSetup, withoutUserSettings), cwd);
+    this.runtime(conversationId).settingsDisableBackgroundTasks =
+      conversation.harness === "claude"
+        ? await backgroundTasksDisabledInSettings(
+            this.claudeConfigDirOf(conversation),
+            cwd,
+            settingSourcesLoaded(claudeSetup, withoutUserSettings),
+            this.runsInSandbox(conversation) ? null : undefined,
+          )
+        : false;
     return {
       cwd,
       mcpServers: [this.runsInSandbox(conversation) ? this.canvasServerFor(conversationId, sandboxCanvasAddress(conversationId)) : this.canvasServerFor(conversationId)],
@@ -5396,8 +5408,9 @@ export class ConversationService {
     this.sendNextQueuedMessage(conversationId);
   }
 
-  private oldestOwnToolCall({ openToolCalls, harness }: Runtime) {
-    const toolCallId = harness?.stopsSubagentsWhenSteered() ? openToolCalls.oldestOfMainAgent() : openToolCalls.oldestOfMainAgentStartingNoSubagent();
+  private oldestOwnToolCall({ openToolCalls, harness, settingsDisableBackgroundTasks }: Runtime) {
+    const stopsSubagents = Boolean(harness?.stopsSubagentsWhenSteered() || settingsDisableBackgroundTasks);
+    const toolCallId = stopsSubagents ? openToolCalls.oldestOfMainAgent() : openToolCalls.oldestOfMainAgentStartingNoSubagent();
     return toolCallId === null ? null : { toolCallId, kind: openToolCalls.kindOf(toolCallId) };
   }
 
