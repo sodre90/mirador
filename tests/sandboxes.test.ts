@@ -1027,7 +1027,7 @@ describe("a sandbox's download caches", () => {
     return { workspace, host, launcher, sandboxes: new Sandboxes(launcher, host, 60_000) };
   }
 
-  test("are kept in a folder of its own, which its VM mounts and its agents' home links to before any agent runs, and measured and cleared there", async () => {
+  test.skipIf(!RUNS_SANDBOXES)("are kept in a folder of its own, which its VM mounts and its agents' home links to before any agent runs, and measured and cleared there", async () => {
     const { workspace, host, launcher, sandboxes } = keeping({ caches: true });
 
     const agent = await sandboxes.launch(agentIn(workspace));

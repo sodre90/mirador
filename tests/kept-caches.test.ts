@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KEPT_CACHES, linkKeptCaches } from "../host/sandbox/in-vm/link-kept-caches.ts";
 import { emptyKeptCaches, keptCachesSize, madeKeptCaches, removeKeptCaches } from "../host/sandbox/kept-caches.ts";
+import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "kept-caches-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -11,7 +12,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const KEPT_NAMES = ["bun-install-cache", "cache", "gradle-caches", "gradle-wrapper-dists", "maven-repository", "npm"];
 const newFolder = (name: string) => join(scratch, `${name}-${crypto.randomUUID()}`);
 
-test("the agent user's home links each package manager's downloads to the folder kept for it, and nothing else of the home is kept", () => {
+test.skipIf(!RUNS_SANDBOXES)("the agent user's home links each package manager's downloads to the folder kept for it, and nothing else of the home is kept", () => {
   const [home, kept] = [newFolder("home"), newFolder("kept")];
 
   linkKeptCaches(home, kept);
@@ -30,7 +31,7 @@ test("the agent user's home links each package manager's downloads to the folder
   expect(lstatSync(join(home, ".gradle")).isDirectory()).toBe(true);
 });
 
-test("run in a VM, the script links the home it is given to the kept folder it is given, and says how it is used otherwise", async () => {
+test.skipIf(!RUNS_SANDBOXES)("run in a VM, the script links the home it is given to the kept folder it is given, and says how it is used otherwise", async () => {
   const [home, kept] = [newFolder("home"), newFolder("kept")];
   const script = join(import.meta.dir, "../host/sandbox/in-vm/link-kept-caches.ts");
 
@@ -43,7 +44,7 @@ test("run in a VM, the script links the home it is given to the kept folder it i
   expect(misused.stderr.toString()).toContain("usage: bun link-kept-caches.ts <home> <kept folder>");
 });
 
-test("the kept folder has a folder for each package manager, measured as it takes room on disk, and none where nothing is kept", async () => {
+test.skipIf(!RUNS_SANDBOXES)("the kept folder has a folder for each package manager, measured as it takes room on disk, and none where nothing is kept", async () => {
   const kept = newFolder("kept");
   expect(await keptCachesSize(kept)).toBe(0);
 
@@ -57,7 +58,7 @@ test("the kept folder has a folder for each package manager, measured as it take
   expect(await keptCachesSize(kept)).toBeLessThan(400_000);
 });
 
-test("emptying deletes what was downloaded and leaves each package manager's folder, following no link the agents planted to this computer's files", async () => {
+test.skipIf(!RUNS_SANDBOXES)("emptying deletes what was downloaded and leaves each package manager's folder, following no link the agents planted to this computer's files", async () => {
   const [kept, owners] = [newFolder("kept"), newFolder("owners-documents")];
   mkdirSync(join(owners, "taxes"), { recursive: true });
   writeFileSync(join(owners, "taxes", "2026.txt"), "the owner's own");
