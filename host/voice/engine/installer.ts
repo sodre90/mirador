@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, rm, statfs, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, statfs, writeFile } from "node:fs/promises";
 import { homedir, platform, arch, release, tmpdir, totalmem } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { gigabytes, type VoiceEngineSetup, type VoiceEngineStatus, type VoiceEngineStep } from "../../../shared/voice-engine.ts";
@@ -41,6 +41,7 @@ export interface VoiceEngineInstallerOptions {
   /** e2e's stand-in for the engine's Python where there is no MLX: setup then only downloads the models. */
   fakePython: string | null;
   freeBytes?: (path: string) => Promise<number>;
+  bytesOnDisk?: (path: string) => Promise<number>;
   platform?: { os: string; cpu: string; darwinMajor: number };
   memoryBytes?: number;
   onChange: () => void;
@@ -52,6 +53,23 @@ const freeBytesOf = async (path: string) => {
   const { bavail, bsize } = await statfs(path);
   return bavail * bsize;
 };
+
+/** Total bytes under `folder`, measured in JS so platforms or environments without `du` never fail setup. */
+export async function folderBytesOnDisk(folder: string): Promise<number> {
+  let entries;
+  try {
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let total = 0;
+  for (const entry of entries) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) total += await folderBytesOnDisk(path);
+    else if (entry.isFile() || entry.isSymbolicLink()) total += (await lstat(path).catch(() => null))?.size ?? 0;
+  }
+  return total;
+}
 
 function unsupportedReason({ os, cpu, darwinMajor }: { os: string; cpu: string; darwinMajor: number }) {
   if (os !== "darwin" || cpu !== "arm64") return "Voice on this Mac needs a Mac with Apple silicon.";
@@ -91,10 +109,12 @@ export class VoiceEngineInstaller {
   private run: AbortController | null = null;
   private progressFlush: Timer | null = null;
   private readonly freeBytes: (path: string) => Promise<number>;
+  private readonly measureBytes: (path: string) => Promise<number>;
   private readonly memoryBytes: number;
 
   constructor(private readonly options: VoiceEngineInstallerOptions) {
     this.freeBytes = options.freeBytes ?? freeBytesOf;
+    this.measureBytes = options.bytesOnDisk ?? folderBytesOnDisk;
     this.memoryBytes = options.memoryBytes ?? totalmem();
     const reason = options.fakePython ? null : unsupportedReason(options.platform ?? thisMachine());
     this.setup = reason ? { state: "unsupported", reason } : { state: "not-set-up" };
@@ -375,9 +395,8 @@ export class VoiceEngineInstaller {
   }
 
   private async bytesOnDisk() {
-    const child = Bun.spawn(["du", "-sk", this.options.voiceDir], { stdout: "pipe", stderr: "ignore" });
-    const kilobytes = Number((await new Response(child.stdout).text()).split(/\s/)[0]);
-    return Number.isFinite(kilobytes) ? kilobytes * 1024 : 0;
+    const measured = await this.measureBytes(this.options.voiceDir).catch(() => 0);
+    return Number.isFinite(measured) && measured > 0 ? measured : 0;
   }
 
   /** Sent at most every quarter second, as a download reports every chunk. */

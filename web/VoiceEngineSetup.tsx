@@ -264,6 +264,11 @@ export function ModelsOnThisMac({
           </ConfirmButton>
         )}
       </div>
+      {setup.state === "failed" && (
+        <p className="voice-engine-problem" role="alert">
+          {describedText(setup.problem, setup.problemAbout)}
+        </p>
+      )}
       {status}
     </fieldset>
   );

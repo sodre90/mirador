@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { VoiceEngineSetup } from "../shared/voice-engine.ts";
 import type { ChoosableModel } from "../shared/voice-engine-models.ts";
 import type { EngineSources } from "../host/voice/engine/catalog.ts";
-import { VoiceEngineInstaller, type VoiceEngineInstallerOptions } from "../host/voice/engine/installer.ts";
+import { folderBytesOnDisk, VoiceEngineInstaller, type VoiceEngineInstallerOptions } from "../host/voice/engine/installer.ts";
 
 const root = mkdtempSync(join(tmpdir(), "mirador-voice-installer-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -411,5 +411,23 @@ describe.if(hasPosixTools)("setting up voice on this Mac", () => {
     expect(installerWith({ platform: { os: "darwin", cpu: "x64", darwinMajor: 25 } }).status().setup).toEqual({ state: "unsupported", reason: "Voice on this Mac needs a Mac with Apple silicon." });
     expect(installerWith({ platform: { os: "darwin", cpu: "arm64", darwinMajor: 22 } }).status().setup).toEqual({ state: "unsupported", reason: "Voice on this Mac needs macOS 14 or newer." });
     expect(installerWith({ platform: { os: "linux", cpu: "x64", darwinMajor: 6 }, fakePython: "/bin/true" }).status().setup).toEqual({ state: "not-set-up" });
+  });
+
+  test("measures voice folder bytes in JS without du and keeps a finished setup set-up even if measuring throws", async () => {
+    const sample = join(voiceDir, "measured");
+    mkdirSync(join(sample, "nested"), { recursive: true });
+    writeFileSync(join(sample, "a.bin"), Buffer.alloc(1200));
+    writeFileSync(join(sample, "nested", "b.bin"), Buffer.alloc(345));
+    expect(await folderBytesOnDisk(sample)).toBe(1545);
+    expect(await folderBytesOnDisk(join(sample, "missing"))).toBe(0);
+
+    const installer = installerWith({
+      bytesOnDisk: async () => {
+        throw new Error("stat failed");
+      },
+    });
+    installer.setUp([WHISPER]);
+    expect(await settled(installer)).toEqual({ state: "set-up", bytesOnDisk: 0 });
+    expect(installer.status().onDisk).toEqual(["kokoro-82m", WHISPER]);
   });
 });
