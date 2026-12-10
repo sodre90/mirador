@@ -7,6 +7,7 @@ import type { UsageReport } from "../host/usage-stats.ts";
 import { applyEnvironment, parseEnvironment } from "../shared/profile-environment.ts";
 import { addWorkspace, answerCanvasQuestion, clickWorkspaceButton, conversationSettings, createProfile, eventsInOrderOn, lastAgentMessage, pasteImage, reloadFromRestartedHost, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { SCRIPTED_COMPLETION_TOKENS, SCRIPTED_PROMPT_TOKENS, ScriptedModel, forgetPiAcpSessionsUnder, piProgram, piSessionIdsUnder, scriptedPiEnvironment } from "./scripted-model.ts";
+import { PS_MAX_BUFFER } from "./process-tree.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -46,7 +47,7 @@ const OWN_APPENDED_INSTRUCTIONS = "Instructions from the user's own APPEND_SYSTE
 /** On Windows pi keeps its command line, with each argument quoted, and a pi whose cmd.exe ended is still counted. */
 function windowsPiProcesses() {
   const query = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object CommandLine -match '--mode\\W+rpc' | ForEach-Object ProcessId";
-  return execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" }).split(/\s+/).filter(Boolean);
+  return execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8", maxBuffer: PS_MAX_BUFFER }).split(/\s+/).filter(Boolean);
 }
 
 /**
@@ -62,7 +63,7 @@ async function runPiInTerminal(prompt: string) {
 /** Each profile has its pi-acp, which runs one pi for each session it has open; pi renames its process, so they are told by their parent. */
 function piSessionProcesses() {
   if (process.platform === "win32") return windowsPiProcesses();
-  const processes = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" })
+  const processes = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: PS_MAX_BUFFER })
     .trim()
     .split("\n")
     .map((line) => line.trim().split(/\s+/))

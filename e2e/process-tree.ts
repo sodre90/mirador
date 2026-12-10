@@ -4,6 +4,8 @@ import type { WindowsProcess } from "../host/windows-processes.ts";
 
 const POLL_INTERVAL_MS = 100;
 const KILLED_PROCESSES_EXIT_MS = 2_000;
+/** Node's default 1 MiB execFileSync buffer overflows with ENOBUFS on busy hosts when listing every process. */
+export const PS_MAX_BUFFER = 2 ** 26;
 
 export interface RunningProcess {
   pid: number;
@@ -16,14 +18,14 @@ export type ProcessTree = ReadonlyMap<number, string>;
 
 /** Windows has no ps; the host's own snapshot of its processes is read on Bun, as the specs run in Node. */
 function runningWindowsProcesses(): RunningProcess[] {
-  const processes: WindowsProcess[] = JSON.parse(execFileSync("bun", [join(import.meta.dirname, "windows-process-list.ts")], { encoding: "utf8" }));
+  const processes: WindowsProcess[] = JSON.parse(execFileSync("bun", [join(import.meta.dirname, "windows-process-list.ts")], { encoding: "utf8", maxBuffer: PS_MAX_BUFFER }));
   return processes.map(({ pid, parentPid, startedAt }) => ({ pid, parentPid, startedAt: String(startedAt) }));
 }
 
 /** Every process on this computer that still runs; zombies are left out, as they have ended and only wait to be reaped. */
 function runningProcesses(): RunningProcess[] {
   if (process.platform === "win32") return runningWindowsProcesses();
-  return execFileSync("ps", ["-A", "-o", "pid=,ppid=,stat=,lstart="], { encoding: "utf8" })
+  return execFileSync("ps", ["-A", "-o", "pid=,ppid=,stat=,lstart="], { encoding: "utf8", maxBuffer: PS_MAX_BUFFER })
     .trim()
     .split("\n")
     .map((line) => line.trim().split(/\s+/))
