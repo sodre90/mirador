@@ -111,9 +111,9 @@ export const settings: Messages["settings"] = {
     programPlaceholder: "Se detecta solo",
   },
   olderConversations: {
-    title: "Conversaciones antiguas",
-    hint: "Las conversaciones en las que nadie escribe desde hace este tiempo se pliegan bajo Antiguas en su espacio de trabajo, aquí y en tus teléfonos. Las favoritas, las que te esperan, las que tienen un recordatorio y las que siguen trabajando se quedan en la lista.",
-    after: "Plegar bajo Antiguas después de",
+    title: "Conversaciones anteriores",
+    hint: "Las conversaciones en las que nadie escribe desde hace este tiempo se pliegan bajo Anteriores en su espacio de trabajo, aquí y en tus teléfonos. Las favoritas, las que te esperan, las que tienen un recordatorio y las que siguen trabajando se quedan en la lista.",
+    after: "Plegar bajo Anteriores después de",
   },
   shares: {
     title: "Compartir conversaciones",

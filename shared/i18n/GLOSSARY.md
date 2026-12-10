@@ -45,6 +45,8 @@ These terms stay the same everywhere:
 | reminder | emlékeztető | recordatorio | 提醒 | Erinnerung |
 | put away (a conversation, until a reminder) | félretesz | apartar | 放一边 | beiseitelegen |
 | Later (the sidebar group of put-away conversations) | Később | Más tarde | 稍后 | Später |
+| Older (fold, untouched conversations in the sidebar) | Régebbi | Anteriores | 更早 | Ältere |
+| More (fold, extra conversations in a long sidebar list) | Továbbiak | Más | 更多 | Weitere |
 | queue / queued | sor / sorba állított | cola / en cola | 队列 / 已排队 | Warteschlange / in der Warteschlange |
 | device | készülék | dispositivo | 设备 | Gerät |
 | machine | gép | máquina | 机器 | Rechner |

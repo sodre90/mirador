@@ -38,7 +38,7 @@ export const canvas: Messages["canvas"] = {
   },
   bar: {
     history: "画布历史",
-    older: "较早",
+    older: "更早",
     newer: "较新",
     changes: "更改",
     checklist: (count) => `清单 ${count}`,

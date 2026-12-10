@@ -110,8 +110,8 @@ export const settings: Messages["settings"] = {
   },
   olderConversations: {
     title: "Régebbi beszélgetések",
-    hint: "Azok a beszélgetések, amelyekbe ennyi ideje senki sem írt, a munkaterületükön a Régebbiek alá kerülnek, itt és a telefonjaidon is. A kedvencek, a rád várók, az emlékeztetővel ellátottak és a még dolgozók a listában maradnak.",
-    after: "Régebbiek alá kerül ennyi idő után",
+    hint: "Azok a beszélgetések, amelyekbe ennyi ideje senki sem írt, a munkaterületükön a Régebbi alá kerülnek, itt és a telefonjaidon is. A kedvencek, a rád várók, az emlékeztetővel ellátottak és a még dolgozók a listában maradnak.",
+    after: "Régebbi alá kerül ennyi idő után",
   },
   shares: {
     title: "Beszélgetések megosztása",

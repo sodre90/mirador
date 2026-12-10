@@ -251,7 +251,7 @@ export const hints: Messages["hints"] = {
   foldWorkspace: "Contrae este espacio de trabajo hasta su encabezado. Abrir una de sus conversaciones lo expande.",
   unfoldWorkspace: "Vuelve a mostrar las conversaciones de este espacio de trabajo.",
   olderConversations: (after) =>
-    `Conversaciones en las que nadie escribe desde hace ${after}; Ajustes fija cuánto tiempo. Las favoritas, las que te esperan, las que tienen un recordatorio y las que siguen trabajando se quedan en la lista. Escribir en una la trae de vuelta.`,
+    `Conversaciones en las que nadie escribe desde hace ${after}; Configuración fija cuánto tiempo. Las favoritas, las que te esperan, las que tienen un recordatorio y las que siguen trabajando se quedan en la lista. Escribir en una la trae de vuelta.`,
   moreConversations: (atMost) =>
     `Más conversaciones de este espacio de trabajo: su lista muestra las ${atMost} con actividad más reciente; Configuración fija cuántas. Las favoritas, las que te esperan, las que tienen un recordatorio y las que siguen trabajando siempre se quedan en la lista. Escribir en una la trae de vuelta.`,
   workspaceGroupCount: "Espacios de trabajo de este grupo, también los de los grupos que contiene.",

@@ -79,7 +79,7 @@ export const shares: Messages["shares"] = {
   },
   rotateBrowserLink: "Restablecer enlace",
   rotateBrowserLinkHint: "Generar un enlace nuevo e invalidar el anterior",
-  browsersNeedAddress: "Los navegadores leen lo compartido en la dirección de este Mirador en la red, y aún no tiene ninguna. Elige una en Ajustes → Dispositivos.",
+  browsersNeedAddress: "Los navegadores leen lo compartido en la dirección de este Mirador en la red, y aún no tiene ninguna. Elige una en Configuración → Dispositivos.",
   copyBrowserLink: "Copiar enlace",
   browserLinkPeerToPeer: "Cifrada de extremo a extremo, de este Mirador directamente al navegador.",
   browserLinkPeerToPeerHint: "La página de lectura viene de share.getmirador.app; lo que muestra va directamente de este Mirador al navegador.",

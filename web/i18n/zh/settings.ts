@@ -109,9 +109,9 @@ export const settings: Messages["settings"] = {
     programPlaceholder: "自动查找",
   },
   olderConversations: {
-    title: "较早的对话",
-    hint: "这么久没有人写过消息的对话会折叠到其工作区的“较早”下，在这里和你的手机上都是如此。收藏的、等你处理的、设了提醒的和仍在工作的对话留在列表里。",
-    after: "多久之后折叠到“较早”下",
+    title: "更早的对话",
+    hint: "这么久没有人写过消息的对话会折叠到其工作区的“更早”下，在这里和你的手机上都是如此。收藏的、等你处理的、设了提醒的和仍在工作的对话留在列表里。",
+    after: "多久之后折叠到“更早”下",
   },
   shares: {
     title: "共享对话",
