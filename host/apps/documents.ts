@@ -37,6 +37,8 @@ import { watchWorkspaceGit, workspaceChangedSince, workspaceFileAt, workspaceGit
 
 /** Editors save in several writes; an edit made outside Mirador is read once the file has been quiet this long. */
 const OUTSIDE_EDIT_SETTLE_MS = 150;
+/** On macOS, opening or closing an fs.watch restarts FSEvents asynchronously and can drop saves made in that window. */
+const MACOS_WATCH_ARM_RECHECKS_MS = [250, 1_000];
 const CHANGES_DESCRIBED = 10;
 const OUTSIDE_EDIT_SUMMARY = "Edited outside Mirador";
 const MAX_APP_FILE_BYTES = 10 * 1024 * 1024;
@@ -141,6 +143,7 @@ interface AppDocument {
   /** The folder whose watcher couldn't start, tried again only once something is heard of it from the folder above. */
   unwatchableFolder: string | null;
   settling: ReturnType<typeof setTimeout> | undefined;
+  armChecks: ReturnType<typeof setTimeout>[];
   running: RunningTask | null;
   /** The latest task run on it, under way or ended. */
   task: AppTaskState | null;
@@ -1176,6 +1179,7 @@ export class AppDocuments {
       watchedFolder: null,
       unwatchableFolder: null,
       settling: undefined,
+      armChecks: [],
       running: null,
       task: null,
     };
@@ -1518,6 +1522,7 @@ export class AppDocuments {
     for (const { watcher } of opened.watchers) watcher.close();
     opened.watchers = [];
     clearTimeout(opened.settling);
+    this.clearArmChecks(opened);
     opened.running?.aborts.abort();
     this.media.revoke(documentId);
     this.documents.delete(documentId);
@@ -1691,6 +1696,11 @@ export class AppDocuments {
     return join(dirname(opened.path), `.${basename(opened.path)}.mirador-${process.pid}-${++this.writes}`);
   }
 
+  private clearArmChecks(opened: AppDocument) {
+    for (const timer of opened.armChecks) clearTimeout(timer);
+    opened.armChecks = [];
+  }
+
   /**
    * Hears every change to the document's file, under any spelling of its name: on a folder that ignores case that is the
    * same file, and elsewhere a needless look finds it unchanged. It hears a folder on the way to it go too, in each
@@ -1699,8 +1709,10 @@ export class AppDocuments {
    * save under it. While the file's folder is gone it listens in the nearest one above that is there, for it to come back.
    */
   private watch(opened: AppDocument) {
+    this.clearArmChecks(opened);
     const previous = new Map(opened.watchers.map((entry) => [entry.folder, entry]));
     const next: FolderWatch[] = [];
+    let watchersChanged = false;
     opened.watchedFolder = null;
     opened.unwatchableFolder = null;
     const root = realRootOf(opened);
@@ -1730,6 +1742,7 @@ export class AppDocuments {
           return true;
         }
         kept.watcher.close();
+        watchersChanged = true;
       }
       try {
         const entry: FolderWatch = {
@@ -1739,6 +1752,7 @@ export class AppDocuments {
           heard,
           watcher: watch(inFolder, (_event, changed) => entry.heard(changed === null ? null : foldedName(changed))),
         };
+        watchersChanged = true;
         entry.watcher.on("error", () => {
           entry.stale = true;
           folderMayHaveGone();
@@ -1772,8 +1786,12 @@ export class AppDocuments {
         }
       });
     }
+    if (previous.size > 0) watchersChanged = true;
     for (const { watcher } of previous.values()) watcher.close();
     opened.watchers = next;
+    if (process.platform === "darwin" && watchersChanged) {
+      opened.armChecks = MACOS_WATCH_ARM_RECHECKS_MS.map((delay) => setTimeout(() => void this.readOutsideEdit(opened), delay));
+    }
   }
 
   /** The document as Mirador would write it, for undoing the outside edit that replaces it; null for one that couldn't be read. */

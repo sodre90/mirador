@@ -62,7 +62,7 @@ const outputOf = (received: ServerMessage[]) =>
 const lastTabs = (received: ServerMessage[]): TerminalTab[] | undefined =>
   received.findLast((message) => message.type === "terminals.listed")?.tabs;
 
-async function eventually<T>(read: () => T, isDone: (value: T) => boolean, timeoutMs = 5_000): Promise<T> {
+async function eventually<T>(read: () => T, isDone: (value: T) => boolean, timeoutMs = process.platform === "win32" ? 15_000 : 5_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   while (!isDone(read()) && Date.now() < deadline) await Bun.sleep(20);
   return read();

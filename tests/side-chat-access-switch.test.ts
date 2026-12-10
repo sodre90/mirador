@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContentBlock, RequestPermissionRequest, SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
@@ -10,9 +10,10 @@ import { Hub } from "../host/hub.ts";
 import { Store } from "../host/store.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
 import type { HarnessId } from "../shared/model.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "side-chat-access-switch-"));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+afterAll(() => removeOnceFree(scratch));
 
 interface Inside {
   agentProcesses: Map<string, unknown>;

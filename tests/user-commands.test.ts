@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UserCommandRunner } from "../host/user-commands.ts";
@@ -101,7 +101,7 @@ test("the runner records a command's output by stream, its exit code, and can st
     while (isRunning(program) && Date.now() < deadline) await Bun.sleep(20);
     expect(isRunning(program)).toBe(false);
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await removeOnceFree(directory);
   }
 }, 15_000);
 
@@ -149,6 +149,6 @@ test.if(process.platform === "win32")("on Windows, stopping a Git Bash sleep com
     expect(Date.now() - stoppedAt).toBeLessThan(2_000);
     expect(userCommandsIn(stored(events))[0]).toMatchObject({ ended: true, exitCode: null, chunks: [] });
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await removeOnceFree(directory);
   }
 }, 15_000);

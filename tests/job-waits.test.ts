@@ -360,9 +360,21 @@ describe.if(process.platform === "win32")("job waits on Windows", () => {
   });
 
   /** Run as the terminal tab would, with Enter pressed at the end. */
-  const follow = async (wait: Pick<JobWait, "job" | "sshHost">, bin: string) => {
+  const follow = async (wait: Pick<JobWait, "job" | "sshHost">, bin: string, onOutput?: (output: string) => void) => {
     const following = Bun.spawn(followJobProgram(wait).command, { env: environmentWithFirstOnPath(bin), stdin: new Blob(["\n"]), stdout: "pipe", stderr: "pipe" });
-    const [output, errors] = await Promise.all([new Response(following.stdout).text(), new Response(following.stderr).text()]);
+    const readOutput = async () => {
+      const reader = following.stdout.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+        onOutput?.(text);
+      }
+      return text + decoder.decode();
+    };
+    const [output, errors] = await Promise.all([readOutput(), new Response(following.stderr).text()]);
     return `${output}${errors}`.replaceAll("\r\n", "\n");
   };
 
@@ -376,15 +388,26 @@ describe.if(process.platform === "win32")("job waits on Windows", () => {
 
   test("a process's tab shows its command line and how long it has run, says its output cannot be followed, and waits for its end", async () => {
     const bin = dockerBin();
-    const job = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 6000)"]);
-    const output = await follow({ job: { kind: "process", pid: job.pid }, sshHost: null }, bin);
-    expect(output).toContain(`Following process ${job.pid}...\nCommand: `);
-    expect(output).toMatch(/^Command: .*setTimeout\(\(\) => \{\}, 6000\)/m);
-    expect(output).toMatch(/\nRunning for: \d\d:\d\d:\d\d\n/);
-    expect(output).toContain("On Windows this tab cannot find the file its output goes to");
-    expect(output).toEndWith(`\nProcess ${job.pid} ended.\nPress Enter to close this tab.`);
+    const job = Bun.spawn([process.execPath, "-e", "process.stdin.once('data', () => process.exit(0)); setTimeout(() => {}, 15000)"], { stdin: "pipe" });
+    let endedJob = false;
+    try {
+      const output = await follow({ job: { kind: "process", pid: job.pid }, sshHost: null }, bin, (text) => {
+        if (!endedJob && text.includes("On Windows this tab cannot find")) {
+          endedJob = true;
+          job.stdin.write("\n");
+          job.stdin.end();
+        }
+      });
+      expect(output).toContain(`Following process ${job.pid}...\nCommand: `);
+      expect(output).toMatch(/^Command: .*setTimeout\(\(\) => \{\}, 15000\)/m);
+      expect(output).toMatch(/\nRunning for: \d\d:\d\d:\d\d\n/);
+      expect(output).toContain("On Windows this tab cannot find the file its output goes to");
+      expect(output).toEndWith(`\nProcess ${job.pid} ended.\nPress Enter to close this tab.`);
+    } finally {
+      job.kill();
+    }
     expect(await follow({ job: { kind: "process", pid: PID_OF_NO_PROCESS }, sshHost: null }, bin)).toEndWith(`Process ${PID_OF_NO_PROCESS} is not running.\nPress Enter to close this tab.`);
-  }, 20_000);
+  }, 30_000);
 });
 
 describe("waitingOnJobsHint", () => {

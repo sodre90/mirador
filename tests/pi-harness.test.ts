@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,21 @@ import { fakeProgram } from "./fake-program.ts";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "pi-harness-"));
 const profileWith = (environment: string) => ({ name: "pi", environment }) as Profile;
+
+const inheritedPiCommand = process.env.PI_ACP_PI_COMMAND;
+const inheritedQuietStartup = process.env.PI_ACP_QUIET_STARTUP;
+
+beforeEach(() => {
+  delete process.env.PI_ACP_PI_COMMAND;
+  delete process.env.PI_ACP_QUIET_STARTUP;
+});
+
+afterEach(() => {
+  if (inheritedPiCommand === undefined) delete process.env.PI_ACP_PI_COMMAND;
+  else process.env.PI_ACP_PI_COMMAND = inheritedPiCommand;
+  if (inheritedQuietStartup === undefined) delete process.env.PI_ACP_QUIET_STARTUP;
+  else process.env.PI_ACP_QUIET_STARTUP = inheritedQuietStartup;
+});
 
 test("pi-acp is told which pi to run: the one on the profile's PATH, or the profile's own", () => {
   const directory = scratch();

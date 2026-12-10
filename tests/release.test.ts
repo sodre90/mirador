@@ -401,6 +401,9 @@ test("updateTapCask pulls remote commits first so pushing a new cask succeeds, a
   try {
     gitIn(scratch, "init", "--bare", "-b", "main", remote);
     gitIn(scratch, "clone", remote, tapDir);
+    for (const [key, value] of [["user.name", "Release test"], ["user.email", "release-test@example.com"], ["commit.gpgsign", "false"]]) {
+      gitIn(tapDir, "config", key!, value!);
+    }
     mkdirSync(join(tapDir, "Casks"), { recursive: true });
     writeFileSync(join(tapDir, "Casks", "mirador.rb"), 'cask "mirador" do\n  version "0.18.0"\nend\n');
     gitIn(tapDir, "add", ".");
