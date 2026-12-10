@@ -406,6 +406,8 @@ function AskQuestionFields({
   const chosenLabels = waiting ? chosenInDraft : (given?.options ?? []);
   const isChosen = (label: string) => chosenLabels.includes(label);
   const otherChosen = multiple ? draft.otherTicked : draft.choice === SOMETHING_ELSE;
+  const optionPicked = multiple ? draft.ticked.length > 0 : typeof draft.choice === "string" && draft.choice !== "";
+  const showNote = !question.secret && (!question.allowOther || optionPicked || draft.note !== "");
   const toggle = (label: string) => onChange({ ticked: draft.ticked.includes(label) ? draft.ticked.filter((each) => each !== label) : [...draft.ticked, label] });
   /** Typing in the field chooses Something else, not moving into it, so Tab passes it on to the note without dropping a pick. */
   const typingOwnWords = (other: string): Partial<AskDraft> => {
@@ -503,7 +505,7 @@ function AskQuestionFields({
               )}
             </label>
           )}
-          {!question.secret && (
+          {showNote && (
             <textarea
               {...typingAidAttributes}
               value={draft.note}

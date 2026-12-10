@@ -116,17 +116,17 @@ test("in Plan mode Codex's questions show as a canvas question, and Codex hears 
   await sendMessage(page, `QUESTIONS ${JSON.stringify(codexQuestions)}`);
   const ask = page.locator(".ask");
   await ask.getByRole("radio", { name: "Red", exact: true }).check({ timeout: 60_000 });
+  await ask.getByRole("textbox", { name: /note/i }).fill("for the kitchen");
   await ask.getByRole("button", { name: "Next" }).click();
   await expect(ask.getByRole("heading", { name: "Which finish?" })).toBeVisible();
-  await ask.getByRole("textbox", { name: /note/i }).fill("for the kitchen");
   const ownAnswer = ask.getByRole("textbox", { name: "Your own answer" });
   await ownAnswer.fill("Matte");
   await ownAnswer.press("Enter");
   await ask.getByRole("button", { name: "Submit" }).click();
   await waitForTurnToEnd(page);
   const toolResult = lastAgentMessage(page);
-  await expect(toolResult).toContainText('"color":{"answers":["Red"]}');
-  await expect(toolResult).toContainText('"finish":{"answers":["None of the above","user_note: Matte","user_note: for the kitchen"]}');
+  await expect(toolResult).toContainText('"color":{"answers":["Red","user_note: for the kitchen"]}');
+  await expect(toolResult).toContainText('"finish":{"answers":["None of the above","user_note: Matte"]}');
 });
 
 const SECRET = "codex-secret-token-5309";

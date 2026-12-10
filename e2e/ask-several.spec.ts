@@ -47,7 +47,7 @@ test("several questions come one page at a time, can be changed on a review page
 
   await test.step("Shift+Enter starts a new line of your own answer, and Enter goes on to the next page", async () => {
     const ownAnswer = ask.getByRole("textbox", { name: "Your own answer" });
-    await ask.getByRole("textbox", { name: /note/i }).fill("fits the wall");
+    await expect(ask.getByRole("textbox", { name: /note/i }), "no second free-text box while no listed option is picked").toHaveCount(0);
     await ownAnswer.pressSequentially("Huge");
     await ownAnswer.press("Shift+Enter");
     await ownAnswer.pressSequentially("and round");
@@ -58,13 +58,14 @@ test("several questions come one page at a time, can be changed on a review page
 
   await test.step("the review page lists every answer, and Change goes back to its question", async () => {
     await expect(ask).toContainText("Review your answers");
-    await expect(ask.locator(".ask-review li")).toHaveText([/Which color\?\s*Red/, /Which size\?\s*Huge\s*and round\s*— “fits the wall”/]);
+    await expect(ask.locator(".ask-review li")).toHaveText([/Which color\?\s*Red/, /Which size\?\s*Huge\s*and round/]);
     expect(await ask.locator(".ask-review strong").last().innerText()).toBe("Huge\nand round");
     await ask.locator(".ask-review li").first().getByRole("button", { name: "Change" }).click();
     await ask.getByRole("radio", { name: "Blue", exact: true }).check();
+    await ask.getByRole("textbox", { name: /note/i }).fill("fits the wall");
     await next.click();
     await next.click();
-    await expect(ask.locator(".ask-review li").first()).toContainText("Blue");
+    await expect(ask.locator(".ask-review li").first()).toContainText("Blue — “fits the wall”");
   });
 
   await test.step("a note for all the answers is written on the review page and stays there", async () => {
@@ -82,9 +83,9 @@ test("several questions come one page at a time, can be changed on a review page
       "The user answered 2 questions:",
       "1. Which color?",
       "   The user chose: Blue",
+      "   Their note: fits the wall",
       "2. Which size?",
       "   The user chose: Huge\nand round",
-      "   Their note: fits the wall",
       "Their note on all the answers: Keep it short",
     ].join("\n"),
   );
@@ -102,13 +103,13 @@ test("several questions come one page at a time, can be changed on a review page
     await expect(color.getByRole("radio", { name: "Blue", exact: true })).toBeChecked();
     await expect(color.getByRole("radio", { name: "Blue", exact: true })).toBeDisabled();
     await expect(color.getByRole("radio", { name: "Red", exact: true })).not.toBeChecked();
-    await expect(color.locator(".ask-question-note")).toHaveCount(0);
+    await expect(color.locator(".ask-question-note")).toHaveText("Your note: “fits the wall”");
     await expect(size).toContainText("Question 2 of 2");
     await expect(size.getByRole("heading", { name: "Which size?" })).toBeVisible();
     await expect(size.getByRole("radio", { name: "Large" })).not.toBeChecked();
     await expect(size.getByRole("radio", { name: "Your own answer" })).toBeChecked();
     expect(await size.locator(".ask-own-answer-text").innerText()).toBe("Huge\nand round");
-    await expect(size.locator(".ask-question-note")).toHaveText("Your note: “fits the wall”");
+    await expect(size.locator(".ask-question-note")).toHaveCount(0);
   });
 });
 
@@ -164,16 +165,15 @@ test("Enter in the note sends the answer with it, and with nothing picked it nei
   const toolResult = callCanvasTool(host, conversationId, "ask", { question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] });
   const note = ask.getByRole("textbox", { name: /note/i });
 
-  await test.step("with no option picked, Enter does nothing to the note and sends nothing", async () => {
-    await note.pressSequentially("after the weekend");
-    await note.press("Enter");
-    await expect(note).toHaveValue("after the weekend");
-    await expect(ask.locator(".ask-answer")).toHaveCount(0);
-    await expect(page.locator(".ask-submit")).toBeVisible();
+  await test.step("with no option picked, the optional note stays hidden so only Something else shows", async () => {
+    await expect(note).toHaveCount(0);
+    await expect(ask.getByRole("textbox", { name: "Your own answer" })).toBeVisible();
   });
 
-  await test.step("Shift+Enter adds a line of the note, and Enter sends the answer with it", async () => {
+  await test.step("picking an option reveals the note, where Shift+Enter adds a line and Enter sends the answer with it", async () => {
     await ask.getByRole("radio", { name: "Yes" }).check();
+    await expect(note).toBeVisible();
+    await note.pressSequentially("after the weekend");
     await note.press("Shift+Enter");
     await note.pressSequentially("with the docs");
     await expect(note).toHaveValue("after the weekend\nwith the docs");
@@ -565,7 +565,7 @@ test("several questions are answered from the keyboard alone: each takes focus, 
       await page.keyboard.press("Tab");
       if (await somethingElseRadio.evaluate((radio) => radio === document.activeElement)) await page.keyboard.press("Tab");
     };
-    const fieldsBeforeNext = ["Your own answer", "Optional note for the agent (sent with your answer)"];
+    const fieldsBeforeNext = ["Your own answer"];
     for (const field of fieldsBeforeNext) {
       await tabPastSomethingElseRadio();
       await expect(ask.getByLabel(field, { exact: true }).or(ask.getByPlaceholder(field, { exact: true })).first()).toBeFocused();
