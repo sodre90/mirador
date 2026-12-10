@@ -445,6 +445,7 @@ export function ConnectionSettings({
       className="connection-settings"
       aria-label={words.reach.title}
       title={words.reach.title}
+      scope="host"
       foundAlsoBy={[words.reach.peerToPeer, words.reach.peerToPeerAbout, words.reach.addressAbout, words.roomInvites.title, words.roomInvites.about, words.browserLinks.title, words.browserLinks.about]}
     >
       <ul className="settings-rows">

@@ -134,7 +134,7 @@ function SettingsExport() {
     }
   };
   return (
-    <SettingsSection title={words.exportTitle} hint={words.exportHint} foundAlsoBy={[words.includeSecrets, words.export, words.secretsLeftOut.before, words.secretsLeftOut.after]}>
+    <SettingsSection title={words.exportTitle} scope="host" hint={words.exportHint} foundAlsoBy={[words.includeSecrets, words.export, words.secretsLeftOut.before, words.secretsLeftOut.after]}>
       <div className="sending-settings">
         <label>
           <input
@@ -260,7 +260,7 @@ function SettingsImport({ defaultBaseImageStartsAfresh }: { defaultBaseImageStar
     setReading(false);
   };
   return (
-    <SettingsSection title={words.importTitle} hint={words.importHint} foundAlsoBy={[words.file, words.import]}>
+    <SettingsSection title={words.importTitle} scope="host" hint={words.importHint} foundAlsoBy={[words.file, words.import]}>
       <div className="transfer-file">
         <input
           type="file"
@@ -478,7 +478,7 @@ function MissingPlugin({ plugin: { name, repository, branch, commit } }: { plugi
 
 function ConfigFile({ status }: { status: ConfigFileStatus | null }) {
   return (
-    <SettingsSection title={words.configTitle} hint={words.configHint} aria-label={words.configTitle}>
+    <SettingsSection title={words.configTitle} scope="host" hint={words.configHint} aria-label={words.configTitle}>
       {status === null ? (
         <p>{words.configOff}</p>
       ) : (

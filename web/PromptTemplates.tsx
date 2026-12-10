@@ -258,6 +258,7 @@ export function PromptTemplateSettings({ templates, configFileTemplateIds }: { t
   return (
     <SettingsSection
       title={t.chat.templates.title}
+      scope="host"
       hint={
         <>
           {t.chat.templates.hintBefore} <code>{t.chat.templates.example}</code> {t.chat.templates.hintAfter}

@@ -400,7 +400,7 @@ export function VoiceSettings({ settings, engine, profiles }: { settings: Settin
   const speaking = saveIn("speaking");
   const row = useSettingRow();
   return (
-    <SettingsSection title={t.labels.settingsPage.voice} hint={words.intro}>
+    <SettingsSection title={t.labels.settingsPage.voice} scope="host" hint={words.intro}>
       <VoiceEngineSetupPanel engine={engine} />
       <fieldset className="voice-service" {...row(words.whenYouSpeak, undefined, words.youSpeak, words.translateIntoEnglish, words.speechRecognition, words.sendRightAway)}>
         <legend>{words.whenYouSpeak}</legend>

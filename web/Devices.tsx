@@ -16,7 +16,7 @@ import { locale, t } from "./i18n/index.ts";
 import type { InviteJoins } from "./invite-link.ts";
 import { shownInAnotherMirador } from "./machine-place.ts";
 import { ConnectionSettings } from "./Reachability.tsx";
-import { SettingsSection, useSettingRow } from "./SettingsSection.tsx";
+import { ScopeBadge, SettingsSection, useSettingRow } from "./SettingsSection.tsx";
 import type { DevicesListed } from "./state.ts";
 
 const words = t.devices;
@@ -209,11 +209,14 @@ export function DeviceSettings({ listed, people, ownerId }: { listed: DevicesLis
     <>
       <SettingsSection
         title={words.list.title}
+        scope="host"
         hint={words.list.intro}
         foundAlsoBy={[words.invite.button, hints.inviteDevice]}
         heading={
           <div className="devices-heading">
-            <h3>{words.list.title}</h3>
+            <h3>
+              {words.list.title} <ScopeBadge scope="host" />
+            </h3>
             <button type="button" className="primary" disabled={!listed || making} onClick={() => void make()} data-hint={hints.inviteDevice}>
               {words.invite.button}
             </button>

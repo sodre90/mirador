@@ -80,7 +80,7 @@ export function SandboxDiskSettings({ workspaces, rooms, profiles }: { workspace
     askForKept(each, answered);
   };
   return (
-    <SettingsSection title={words.title} hint={words.hint} className="sandbox-disk-settings">
+    <SettingsSection title={words.title} scope="host" hint={words.hint} className="sandbox-disk-settings">
       {kept === null && <p className="hint sandbox-disk-looking">{words.looking}</p>}
       {kept?.problem && (
         <p className="hint sandbox-disk-problem" role="alert">

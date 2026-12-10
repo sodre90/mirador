@@ -337,6 +337,7 @@ function LayoutSettings({ layoutDefault, onChange }: { layoutDefault: LayoutDefa
   return (
     <SettingsSection
       title={text.layout.title}
+      scope="browser"
       hint={
         <>
           {text.layout.hintStart} <em>{text.layout.resetCommand}</em> {text.layout.hintEnd}
@@ -436,7 +437,7 @@ export function OwnProfileSettings({ person, nameless }: { person: Person; namel
   };
   const row = useSettingRow();
   return (
-    <SettingsSection className="own-profile" title={text.ownProfile.title} hint={text.ownProfile.hint(nameless)}>
+    <SettingsSection className="own-profile" title={text.ownProfile.title} scope="host" hint={text.ownProfile.hint(nameless)}>
       <div className="sending-settings">
         <label {...row(text.ownProfile.name)}>
           {text.ownProfile.name}
@@ -482,7 +483,7 @@ export function ProfilePictureSettings({
     }
   };
   return (
-    <SettingsSection data-hint={hints.profilePicture} title={text.profilePicture.title} hint={text.profilePicture.hint} foundAlsoBy={[hints.profilePicture]}>
+    <SettingsSection data-hint={hints.profilePicture} title={text.profilePicture.title} scope="host" hint={text.profilePicture.hint} foundAlsoBy={[hints.profilePicture]}>
       <div className="profile-picture">
         {picture && <img className="profile-picture-preview" src={picture} alt="" />}
         <input
@@ -775,7 +776,7 @@ function SendingSettings() {
   const row = useSettingRow();
   return (
     <>
-      <SettingsSection title={text.sending.messageBox}>
+      <SettingsSection title={text.sending.messageBox} scope="browser">
         <div className="sending-settings">
           <label {...row(text.sending.box, hints.messageBox)}>
             {text.sending.box}
@@ -992,7 +993,7 @@ function TerminalSettings() {
 function AboutSettings({ version, newerVersion, claudeProgram }: { version: string; newerVersion: NewerVersion | null; claudeProgram: ClaudeProgram }) {
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.about.title} hint={`Mirador ${version}`}>
+    <SettingsSection title={text.about.title} scope="host" hint={`Mirador ${version}`}>
       <div {...row(t.shell.newerVersion.checkForUpdates, undefined, hints.checkForUpdates)}>
         <NewerVersionNote newerVersion={newerVersion} />
         <UpdateCheckButton version={version} newerVersion={newerVersion} />
@@ -1017,7 +1018,7 @@ function AgentSettings({ claudeProgram }: { claudeProgram: ClaudeProgram }) {
     if (path.trim() !== claudeProgram.configured) connection.send({ type: "settings.set-claude-program", path: path.trim() });
   };
   return (
-    <SettingsSection title="Claude Code" hint={text.agents.hint}>
+    <SettingsSection title="Claude Code" scope="host" hint={text.agents.hint}>
       <div className="sending-settings">
         <label {...row(text.program, hints.claudeProgram(claudeProgram.installFolders))}>
           {text.program}
@@ -1049,7 +1050,7 @@ function ReminderSettings({ morning }: { morning: number }) {
     if (hours !== undefined && minutes !== undefined) connection.send({ type: "settings.set-reminder-morning", minutes: hours * 60 + minutes });
   };
   return (
-    <SettingsSection title={t.reminders.settingsTitle} hint={t.reminders.morningHint}>
+    <SettingsSection title={t.reminders.settingsTitle} scope="host" hint={t.reminders.morningHint}>
       <div className="sending-settings">
         <label {...row(t.reminders.morning)}>
           {t.reminders.morning}
@@ -1063,7 +1064,7 @@ function ReminderSettings({ morning }: { morning: number }) {
 function ConversationsShownSettings({ shown }: { shown: ConversationsShown }) {
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.conversationsShown.title} hint={text.conversationsShown.hint}>
+    <SettingsSection title={text.conversationsShown.title} scope="host" hint={text.conversationsShown.hint}>
       <div className="sending-settings">
         <label {...row(text.conversationsShown.atMost)}>
           {text.conversationsShown.atMost}
@@ -1083,7 +1084,7 @@ function ConversationsShownSettings({ shown }: { shown: ConversationsShown }) {
 function SideChatSettings({ access }: { access: SideChatAccess }) {
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.sideChats.title} hint={text.sideChats.hint}>
+    <SettingsSection title={text.sideChats.title} scope="host" hint={text.sideChats.hint}>
       <div className="sending-settings">
         <label {...row(text.sideChats.access, hints.sideChatAccess)}>
           {text.sideChats.access}
@@ -1107,7 +1108,7 @@ function SideChatSettings({ access }: { access: SideChatAccess }) {
 function ShareSettings({ lasting }: { lasting: ShareLasting }) {
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.shares.title} hint={text.shares.hint}>
+    <SettingsSection title={text.shares.title} scope="host" hint={text.shares.hint}>
       <div className="sending-settings">
         <label {...row(text.shares.lasting)}>
           {text.shares.lasting}
@@ -1127,7 +1128,7 @@ function ShareSettings({ lasting }: { lasting: ShareLasting }) {
 function OlderConversationSettings({ olderAfter }: { olderAfter: OlderAfter }) {
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.olderConversations.title} hint={text.olderConversations.hint}>
+    <SettingsSection title={text.olderConversations.title} scope="host" hint={text.olderConversations.hint}>
       <div className="sending-settings">
         <label {...row(text.olderConversations.after)}>
           {text.olderConversations.after}
@@ -1147,7 +1148,7 @@ function OlderConversationSettings({ olderAfter }: { olderAfter: OlderAfter }) {
 function KeepAwakeSettings({ keepAwake }: { keepAwake: KeepAwake }) {
   const row = useSettingRow();
   return (
-    <SettingsSection title={text.sleep.title} hint={text.sleep.hint}>
+    <SettingsSection title={text.sleep.title} scope="host" hint={text.sleep.hint}>
       <div className="sending-settings">
         <label {...row(text.sleep.keepAwake, hints.keepAwake)}>
           {text.sleep.keepAwake}
@@ -1179,7 +1180,7 @@ function SandboxEngineSettings({ engines, baseImage, startsAfresh }: { engines: 
   const nextFound = found.find(({ kind }) => kind === next);
   const whyNot = nextFound && !nextFound.availability.available ? sandboxUnavailableText(nextFound.availability.why, t.problems) : null;
   return (
-    <SettingsSection title={words.title} hint={words.hint} className="sandbox-engine-settings">
+    <SettingsSection title={words.title} scope="host" hint={words.hint} className="sandbox-engine-settings">
       <div className="sending-settings">
         {found.length === 0 ? (
           !setByEnvironment && <p className="hint sandbox-engine-none">{words.noEngine}</p>
@@ -1304,11 +1305,11 @@ function NotificationSettings() {
   const row = useSettingRow();
   const setting = useNotificationSetting();
   if (inDesktopApp()) {
-    return <SettingsSection title={text.notifications.title} hint={text.notifications.desktopApp} />;
+    return <SettingsSection title={text.notifications.title} scope="browser" hint={text.notifications.desktopApp} />;
   }
   const notice = blockedNotice[setting.permission];
   return (
-    <SettingsSection title={text.notifications.title} hint={text.notifications.browser}>
+    <SettingsSection title={text.notifications.title} scope="browser" hint={text.notifications.browser}>
       <div className="notification-settings">
         <label {...row(text.notifications.notifyInBrowser)}>
           <input
@@ -1466,7 +1467,7 @@ function MachineNameSettings({ machineName, computerName }: { machineName: strin
     if (name.trim() !== (machineName ?? "")) connection.send({ type: "settings.set-machine-name", machineName: name });
   };
   return (
-    <SettingsSection title={text.machine.title}>
+    <SettingsSection title={text.machine.title} scope="host">
       <div className="sending-settings">
         <label {...row(text.machine.name, hints.machineName)}>
           {text.machine.name}
@@ -1512,7 +1513,7 @@ function PushRelaySettings({ pushRelay }: { pushRelay: PushRelaySetting }) {
   };
   const labelOf = (option: PushRelayChoice) => (option === "mirador" ? text.pushRelay.choices.mirador(miradorRelay ?? "") : text.pushRelay.choices[option]);
   return (
-    <SettingsSection title={text.pushRelay.title} hint={text.pushRelay.hint}>
+    <SettingsSection title={text.pushRelay.title} scope="host" hint={text.pushRelay.hint}>
       <div className="sending-settings push-relay">
         <label {...row(text.pushRelay.relay, hints.pushRelayChoice)}>
           {text.pushRelay.relay}
@@ -1558,7 +1559,7 @@ function TypingSettings() {
   const row = useSettingRow();
   const typingAids = useTypingAids();
   return (
-    <SettingsSection title={text.typing.title} hint={text.typing.hint}>
+    <SettingsSection title={text.typing.title} scope="browser" hint={text.typing.hint}>
       <div className="typing-aids">
         {(["autocorrect", "predictions"] as const).map((aid) => (
           <label key={aid} {...row(typingAidLabels[aid])}>
@@ -1616,7 +1617,7 @@ function GifSearchSettings({ gifSearch }: { gifSearch: GifSearchSetting }) {
     );
 
   return (
-    <SettingsSection title={gifText.title} hint={gifText.hint}>
+    <SettingsSection title={gifText.title} scope="host" hint={gifText.hint}>
       <div className="sending-settings gif-search-settings">
         <label {...row(gifText.provider, hints.gifProvider)}>
           {gifText.provider}

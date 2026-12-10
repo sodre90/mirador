@@ -26,7 +26,7 @@ export const useSearchingSettings = () => useContext(SettingsSearchContext).quer
 /** Where a section's settings are kept: in this browser alone, or by the host for every browser and device. */
 export type SettingsScope = "browser" | "host";
 
-function ScopeBadge({ scope }: { scope: SettingsScope }) {
+export function ScopeBadge({ scope }: { scope: SettingsScope }) {
   return (
     <span className="settings-scope" data-scope={scope} data-hint={t.settings.scope[`${scope}Hint`]}>
       {t.settings.scope[scope]}
@@ -56,7 +56,7 @@ export function useSettingRow() {
 interface SettingsSectionProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
   title: string;
   /** Shown beside the title, in place of saying it in the hint. */
-  scope?: SettingsScope;
+  scope: SettingsScope;
   /** Under the title, and searched where it is text. */
   hint?: ReactNode;
   /** More of what finds the whole section, such as the words of a hint that isn't plain text. */

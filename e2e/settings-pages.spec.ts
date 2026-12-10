@@ -92,6 +92,20 @@ test("each kind of setting has its page, and a badge beside a heading says where
   await expect(heading("Claude Code")).toBeVisible();
   await expect(heading("Sleep")).toBeVisible();
   await expect(settings.getByLabel("Keep the computer awake")).toBeVisible();
+
+  await test.step("every section on every page shows a This browser or Host scope badge", async () => {
+    const pageTabs = settings.getByRole("tablist", { name: "Settings pages" }).getByRole("tab");
+    const count = await pageTabs.count();
+    for (let index = 0; index < count; index++) {
+      await pageTabs.nth(index).click();
+      const sections = settings.getByRole("tabpanel").locator(".settings-section");
+      const sectionCount = await sections.count();
+      expect(sectionCount).toBeGreaterThan(0);
+      for (let section = 0; section < sectionCount; section++) {
+        await expect(sections.nth(section).locator(".settings-scope")).toHaveText(/^(This browser|Host)$/);
+      }
+    }
+  });
 });
 
 test("the terminal's finer settings are folded under Advanced, which a search that finds one opens", async ({ page }) => {
@@ -119,7 +133,7 @@ test("searching Settings shows what it finds on every page under its headings, a
   const settings = await openSettings(page);
   const search = settings.getByRole("searchbox", { name: "Search settings" });
   const found = settings.getByRole("region", { name: "Settings found" });
-  const heading = (name: string) => found.getByRole("heading", { name, exact: true });
+  const heading = (name: string) => found.locator("h3.settings-section-heading").filter({ hasText: new RegExp(`^${name} (Host|This browser)$`) });
   const pageName = (name: string) => found.locator(".settings-search-page-name", { hasText: name });
 
   await search.pressSequentially("side chat");
