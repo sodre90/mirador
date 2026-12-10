@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type MutableRefObject } from "react";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { categoryChoices, flatSelectOptions, knownChoices } from "../shared/config-options.ts";
 import { nameWithPrice } from "./model-names.ts";
@@ -675,6 +675,7 @@ export function ProfilesDialog({
   installedAgents,
   configFileProfileIds,
   pluginRow: openedAt,
+  guardLeave,
   onClose,
 }: {
   profiles: Profile[];
@@ -683,13 +684,15 @@ export function ProfilesDialog({
   configFileProfileIds: string[];
   /** The plugin row to open on the profile's Plugins tab, until another profile is picked. */
   pluginRow?: { profileId: string; plugin: string };
+  /** Set while there are unsaved edits so another overlay opening asks before dropping them. */
+  guardLeave?: MutableRefObject<((leave: () => void) => void) | null>;
   onClose: () => void;
 }) {
   const [pluginRow, setPluginRow] = useState(openedAt);
   const [selectedId, setSelectedId] = useState(openedAt?.profileId ?? profiles[0]?.id ?? NEW_PROFILE);
   const [tab, setTab] = useState<EditorTab>(openedAt ? "plugins" : "launch");
   const [drafts, setDrafts] = useState<Record<string, ProfileForm>>({});
-  const [askedBeforeClosing, setAskedBeforeClosing] = useState(false);
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const selected = profiles.find(({ id }) => id === selectedId);
   const selectedKey = selected?.id ?? NEW_PROFILE;
 
@@ -717,21 +720,45 @@ export function ProfilesDialog({
   }, [selectedId, selected, profiles]);
 
   useEffect(() => {
-    if (!hasEdits) setAskedBeforeClosing(false);
+    if (!hasEdits) setPendingLeave(null);
   }, [hasEdits]);
 
-  const close = () => (hasEdits ? setAskedBeforeClosing(true) : onClose());
+  useEffect(() => {
+    if (!guardLeave) return;
+    guardLeave.current = hasEdits ? (leave) => setPendingLeave(() => leave) : null;
+    return () => {
+      guardLeave.current = null;
+    };
+  }, [guardLeave, hasEdits]);
+
+  useEffect(() => {
+    if (!hasEdits) return;
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [hasEdits]);
+
+  const close = () => (hasEdits ? setPendingLeave(() => onClose) : onClose());
+  const discardAndLeave = () => {
+    const leave = pendingLeave ?? onClose;
+    if (guardLeave) guardLeave.current = null;
+    setPendingLeave(null);
+    leave();
+  };
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (askedBeforeClosing) setAskedBeforeClosing(false);
-      else if (hasEdits) setAskedBeforeClosing(true);
+      if (pendingLeave !== null) setPendingLeave(null);
+      else if (hasEdits) setPendingLeave(() => onClose);
       else onClose();
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose, hasEdits, askedBeforeClosing]);
+  }, [onClose, hasEdits, pendingLeave]);
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
@@ -743,13 +770,13 @@ export function ProfilesDialog({
           </button>
         </header>
         <p className="hint">{words.dialogHint}</p>
-        {askedBeforeClosing && (
+        {pendingLeave !== null && (
           <div className="warning unsaved-on-close" role="alertdialog" aria-label={words.unsaved}>
             <span>{words.unsavedOnClose(editedProfileNames)}</span>
-            <button autoFocus onClick={() => setAskedBeforeClosing(false)}>
+            <button autoFocus onClick={() => setPendingLeave(null)}>
               {words.keepEditing}
             </button>
-            <button className="danger" onClick={onClose}>
+            <button className="danger" onClick={discardAndLeave}>
               {words.discardAndClose}
             </button>
           </div>

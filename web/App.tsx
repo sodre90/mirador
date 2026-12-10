@@ -502,8 +502,13 @@ export function App() {
   const machines = useShownMachine(ownMachines, state.hostRunId !== null);
   const conversationsNow = useRef(state.conversations);
   conversationsNow.current = state.conversations;
+  const guardLeavingProfiles = useRef<((leave: () => void) => void) | null>(null);
   /** Whatever selects a conversation here, from the palette to a notification, brings this computer's own view back. */
   const dispatch = useCallback((action: AppAction) => {
+    if (action.type === "open-overlay" && action.overlay.kind !== "profiles" && guardLeavingProfiles.current) {
+      guardLeavingProfiles.current(() => dispatchToState(action));
+      return;
+    }
     if (SELECTIONS.includes(action.type)) machines.show(null);
     dispatchToState(selectingBeside(action, conversationsNow.current));
   }, []);
@@ -1437,6 +1442,7 @@ export function App() {
           installedAgents={state.installedAgents}
           configFileProfileIds={state.configFile?.profileIds ?? []}
           pluginRow={overlay.pluginRow}
+          guardLeave={guardLeavingProfiles}
           onClose={closeOverlay}
         />
       )}

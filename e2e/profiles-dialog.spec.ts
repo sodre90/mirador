@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { encodedInviteTunnel } from "../shared/tunnel.ts";
 import { openProfiles, openProfileTab, signIn } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -171,5 +172,52 @@ test("unsaved edits mark their tab and their profile, stay while another profile
     await expect(unsavedMarkOn(reopened)).toHaveCount(0);
     await reopened.getByRole("button", { name: "Close" }).click();
     await expect(reopened).toHaveCount(0);
+  });
+
+  await test.step("opening another overlay or reloading warns while unsaved drafts exist, and Discard and close proceeds", async () => {
+    const reopened = await openProfiles(page);
+    const unsavedDialog = reopened.getByRole("alertdialog", { name: "Unsaved changes" });
+    const beforeUnloadPrevented = () =>
+      page.evaluate(() => {
+        const event = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+
+    expect(await beforeUnloadPrevented(), "clean dialog does not block reload").toBe(false);
+    await reopened.getByLabel("Profile name").fill("Edited draft");
+    expect(await beforeUnloadPrevented(), "unsaved draft warns on reload").toBe(true);
+
+    // Trigger another overlay opening (as clicking a mirador:// room invite link does) while Profiles has unsaved edits.
+    const key = Buffer.alloc(32, 1).toString("base64");
+    const inviteHash = `#/room-invite/ROOM-1234?tunnel=${encodedInviteTunnel({
+      hostKey: key,
+      hostAddress: "fd00::1",
+      port: 4600,
+      broker: { address: "broker.example:4000", key },
+      joinKey: key,
+      joinAddress: "fd00::2",
+    })}`;
+    await page.evaluate((hash) => {
+      location.hash = hash;
+    }, inviteHash);
+    await expect(unsavedDialog).toBeVisible();
+    await expect(reopened).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Join a room" })).toHaveCount(0);
+
+    await unsavedDialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(unsavedDialog).toHaveCount(0);
+    await expect(reopened.getByLabel("Profile name")).toHaveValue("Edited draft");
+
+    await page.evaluate((hash) => {
+      location.hash = "";
+      location.hash = hash;
+    }, inviteHash);
+    await expect(unsavedDialog).toBeVisible();
+    await unsavedDialog.getByRole("button", { name: "Discard and close" }).click();
+    await expect(reopened).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Join a room" })).toBeVisible();
+    expect(await beforeUnloadPrevented(), "once left, reload is no longer blocked").toBe(false);
+    await page.keyboard.press("Escape");
   });
 });
