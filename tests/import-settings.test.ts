@@ -395,6 +395,54 @@ describe("importing settings", () => {
     expect(installed.listPluginSettings()).toEqual({});
   });
 
+  test("an imported workspace whose sandbox settings differ warns how many sandboxed conversations start afresh, and whether turns stop", async () => {
+    const store = aStore();
+    const folder = folderIn(aFolder(), "sandboxed-import");
+    store.insertWorkspace({ id: "w1", name: "app", path: folder, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    store.setWorkspaceSandbox("w1", { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true });
+    const conv = (id: string, inSandbox: boolean, acpSessionId: string | null) =>
+      store.insertConversation({
+        id,
+        workspaceId: "w1",
+        harness: "claude",
+        profileId: null,
+        acpSessionId,
+        title: id,
+        titleSetByUser: false,
+        status: "idle",
+        statusDetail: null,
+        openInTerminal: null,
+        contextUsage: null,
+        usageLimit: null,
+        jobWaits: [],
+        asyncTasks: [],
+        waitingFor: null,
+        pendingRequest: null,
+        lastWords: null,
+        activity: null,
+        configOptions: [],
+        queuedMessages: [],
+        bypassPermissions: false,
+        askMode: "wait",
+        ...(inSandbox && { inSandbox: true as const }),
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    conv("c-active-1", true, "s-1");
+    conv("c-active-2", true, "s-2");
+    conv("c-no-session", true, null);
+    conv("c-outside", false, "s-3");
+
+    const imageChange = await importInto(store).plan(textOf({ workspaces: [{ path: folder, sandbox: { on: true, workFreely: true, baseImage: "team/dev:1" } }] }));
+    expect(imageChange.items[0]!.cautions).toContainEqual({ kind: "sandbox-starts-afresh", count: 2, stopsTurn: false });
+
+    const narrowed = await importInto(store).plan(textOf({ workspaces: [{ path: folder, sandbox: { on: true, workFreely: false, baseImage: null } }] }));
+    expect(narrowed.items[0]!.cautions).toContainEqual({ kind: "sandbox-starts-afresh", count: 2, stopsTurn: true });
+
+    const onlyTurnedOff = await importInto(store).plan(textOf({ workspaces: [{ path: folder, sandbox: { on: false, workFreely: true, baseImage: null } }] }));
+    expect(onlyTurnedOff.items[0]!.cautions?.some(({ kind }) => kind === "sandbox-starts-afresh")).toBe(false);
+  });
+
   test("an item that fails leaves the others be", async () => {
     const meter = { name: "meter", settings: [{ id: "unit", label: "Unit", choices: [] }] } as unknown as PluginManifest;
     const store = aStore();

@@ -850,6 +850,18 @@ test("a base image named in Settings runs every sandbox that names none of its o
     await settings.getByRole("button", { name: "Close" }).click();
   });
 
+  await test.step("a settings file overwriting a workspace's sandbox says how many conversations here start afresh", async () => {
+    const settings = await openSettings(page, "Export and import");
+    const file = {
+      schemaVersion: 1,
+      workspaces: [{ path: host.projectDir, sandbox: { on: true, workFreely: true, baseImage: "team/dev:1" } }],
+    };
+    await settings.getByLabel("Settings file").setInputFiles({ name: "settings.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
+    await expect(settings.getByText("1 conversation here starts afresh as it goes on: its agent won't remember what was said before.")).toBeVisible();
+    await settings.getByRole("button", { name: "Don't import" }).click();
+    await settings.getByRole("button", { name: "Close" }).click();
+  });
+
   await test.step("the workspace's sandbox, naming none, says it follows Settings, and its conversation runs on that image", async () => {
     await (await useDefaultBaseImage(page, "team/dev:1")).getByRole("button", { name: "Close" }).click();
     const dialog = await openSandboxOf(page, projectCard(page), "project");

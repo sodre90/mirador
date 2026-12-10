@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ConversationPlace, Launch, SideChatAccess, Workspace } from "../../shared/model.ts";
-import { sameImageSetup, sandboxSettingIn, type SandboxSetting } from "../../shared/sandbox.ts";
+import { narrowsSandbox, sameImageSetup, sameSandbox, sandboxSettingIn, workspaceSandbox, type SandboxSetting } from "../../shared/sandbox.ts";
 import { isFileGroup, type FileProfileReference, type FileSandbox, type FileSidebarEntry, type FileWorkspace, type FileWorkspaceGroup, type SettingsCaution } from "../../shared/settings-file.ts";
 import { groupsWithPaths, itemsIn, shownGroupOf, sidebarIds, sidebarItems } from "../../shared/sidebar-order.ts";
 import { insertWorkspaceOf } from "../new-workspace.ts";
 import { existingDirectory, onSameFolder } from "../paths.ts";
+import { belongsToSandbox } from "../sandbox/sandboxes.ts";
 import type { Store } from "../store.ts";
 import { homePath } from "./home-path.ts";
 import { profileReferredTo, referredName, type ImportContext, type ImportStep } from "./import-step.ts";
@@ -149,6 +150,23 @@ class FileSidebar {
       }
       if (entry.sandbox.on && entry.sandbox.workFreely && (!existing || !existing.sandbox.on || !existing.sandbox.workFreely)) {
         cautions.push({ kind: "sandbox-work-freely" });
+      }
+      if (existing && !matchesSandbox(entry.sandbox, existing.sandbox)) {
+        const { allowsSharedKernel, network, alsoReaches, keepsCaches } = existing.sandbox;
+        const nextSandbox: SandboxSetting = { ...entry.sandbox, setup: read.setup, env: read.env, allowsSharedKernel, network, alsoReaches, keepsCaches };
+        const settingsChanged = !sameSandbox({ ...nextSandbox, on: existing.sandbox.on }, existing.sandbox);
+        if (settingsChanged) {
+          const count = this.store
+            .listConversations()
+            .filter((conversation) => belongsToSandbox(conversation, workspaceSandbox(existing.id)) && conversation.acpSessionId !== null).length;
+          if (count > 0) {
+            cautions.push({
+              kind: "sandbox-starts-afresh",
+              count,
+              stopsTurn: narrowsSandbox({ ...existing.sandbox, on: nextSandbox.on }, nextSandbox),
+            });
+          }
+        }
       }
     }
     return cautions;

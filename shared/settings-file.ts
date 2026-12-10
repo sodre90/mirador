@@ -143,6 +143,7 @@ export type SettingsCaution =
   | { kind: "sandbox-off" }
   | { kind: "sandbox-work-freely" }
   | { kind: "sandbox-base-image"; image: string }
+  | { kind: "sandbox-starts-afresh"; count: number; stopsTurn: boolean }
   | { kind: "plugin-auto-update"; mode: PluginUpdateMode }
   | { kind: "plugin-updates-by-itself" };
 

@@ -413,6 +413,12 @@ function CautionLine({ caution }: { caution: SettingsCaution }) {
           {words.cautions.sandboxBaseImage} <code>{caution.image}</code>
         </span>
       );
+    case "sandbox-starts-afresh":
+      return (
+        <span className="transfer-caution">
+          {caution.stopsTurn ? t.shell.workspaceSandbox.stopsAndStartsAfresh(caution.count) : t.shell.workspaceSandbox.startsAfresh(caution.count)}
+        </span>
+      );
     case "plugin-auto-update":
       return <span className="transfer-caution">{words.cautions.pluginAutoUpdate}</span>;
     case "plugin-updates-by-itself":
