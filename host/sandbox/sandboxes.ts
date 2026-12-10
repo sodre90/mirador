@@ -88,7 +88,7 @@ const VM_MEMORY = "3G";
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** A sandbox's own folder in Mirador's data: a room's by its id, as it always was, and a workspace's apart from them. */
-const sandboxFolder = (dataDir: string, { kind, id }: SandboxOwner) => (kind === "room" ? join(dataDir, "sandbox", id) : join(dataDir, "sandbox", "workspaces", id));
+export const sandboxFolder = (dataDir: string, { kind, id }: SandboxOwner) => (kind === "room" ? join(dataDir, "sandbox", id) : join(dataDir, "sandbox", "workspaces", id));
 
 /** Where a sandbox's agents of a kind keep their config and sessions: in Mirador's data, and at the same path in the VM. */
 export const sandboxConfigFolder = (dataDir: string, owner: SandboxOwner, harness: SandboxedHarness, profileId?: string) =>
@@ -946,7 +946,7 @@ export class Sandboxes {
     this.heldChanged(owner);
   }
 
-  /** A deleted room's or workspace's VMs stop, and what they held goes unanswered, where no other sandbox works among it: the files are as they were. */
+  /** A deleted room's or workspace's VMs stop, its sandbox folder goes (unless a VM lingered), and what its VMs held goes unanswered where no other sandbox works among it: the files are as they were. */
   async ownerGone(owner: SandboxOwner) {
     await Promise.all(this.vmsOf(owner).map((vm) => this.stopVm(vm)));
     this.allHelds().forEach((held) => held.worksThereNoLonger(owner));
@@ -954,7 +954,8 @@ export class Sandboxes {
     this.folderStarts.delete(ownerKey(owner));
     this.setups.delete(ownerKey(owner));
     this.setupImageKept.delete(ownerKey(owner));
-    await removeKeptCaches(keptCachesFolder(this.host.dataDir, owner));
+    if ([...this.lingering].some((vm) => sameOwner(vm.owner, owner))) await removeKeptCaches(keptCachesFolder(this.host.dataDir, owner));
+    else await rm(sandboxFolder(this.host.dataDir, owner), { recursive: true, force: true }).catch(() => {});
     this.launcher.removeSetupImages(owner, null).catch(() => {});
     this.host.heldChanged(owner, [], false);
   }

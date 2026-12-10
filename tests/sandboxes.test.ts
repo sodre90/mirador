@@ -10,7 +10,7 @@ import { BASE_IMAGE_NAME, BASE_RECIPE, defaultBaseTag } from "../host/sandbox/im
 import { BUN_IN_VM, GUARD_IN_VM, NODE_FOLDER_IN_VM, toolsFolderOf } from "../host/sandbox/tools-folder.ts";
 import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { AppleContainer } from "../host/sandbox/apple-container.ts";
-import { keptCachesFolder, Sandboxes, type AgentInSandbox, type SandboxHost } from "../host/sandbox/sandboxes.ts";
+import { keptCachesFolder, Sandboxes, sandboxConfigFolder, sandboxFolder, type AgentInSandbox, type SandboxHost } from "../host/sandbox/sandboxes.ts";
 import { agentCheckFinding, checkFinding, FakeContainerCli, imageOfRun, isAgentCheck, isBaseCheck } from "./fake-container-cli.ts";
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
@@ -1099,6 +1099,42 @@ describe("a sandbox's download caches", () => {
     await sandboxes.ownerGone(ROOM);
 
     expect(existsSync(keptFor(host))).toBe(false);
+    expect(existsSync(sandboxFolder(host.dataDir, ROOM))).toBe(false);
+  });
+
+  test("deleting a room or workspace removes its sandbox folder and harness configs, leaving other owners' folders and any lingering VM's folder untouched", async () => {
+    const workspace = repository();
+    const { host } = hostFor(workspace);
+    const launcher = new FakeVmLauncher();
+    const sandboxes = new Sandboxes(launcher, host, 60_000);
+    const otherRoom = roomSandbox("room-other");
+    const wsOwner = workspaceSandbox("ws-1");
+    const otherWs = workspaceSandbox("ws-2");
+
+    const agent = await sandboxes.launch(agentIn(workspace));
+    writeFileSync(join(sandboxConfigFolder(host.dataDir, ROOM, "claude"), "credentials.json"), "secret");
+    mkdirSync(sandboxConfigFolder(host.dataDir, otherRoom, "claude"), { recursive: true });
+    mkdirSync(sandboxConfigFolder(host.dataDir, wsOwner, "pi", "p1"), { recursive: true });
+    writeFileSync(join(sandboxConfigFolder(host.dataDir, wsOwner, "pi", "p1"), "auth.json"), "token");
+    mkdirSync(sandboxConfigFolder(host.dataDir, otherWs, "claude"), { recursive: true });
+
+    agent.gone!();
+    await sandboxes.ownerGone(ROOM);
+    expect(existsSync(sandboxFolder(host.dataDir, ROOM))).toBe(false);
+    expect(existsSync(sandboxFolder(host.dataDir, otherRoom))).toBe(true);
+
+    await sandboxes.ownerGone(wsOwner);
+    expect(existsSync(sandboxFolder(host.dataDir, wsOwner))).toBe(false);
+    expect(existsSync(sandboxFolder(host.dataDir, otherWs))).toBe(true);
+
+    // A VM that fails to halt lingers with the config folder mounted, so ownerGone keeps the folder until stopped.
+    const lingeringAgent = await sandboxes.launch(agentIn(workspace, { owner: otherRoom }));
+    launcher.stop = async () => {
+      throw new Error("VM refused to stop");
+    };
+    lingeringAgent.gone!();
+    await sandboxes.ownerGone(otherRoom);
+    expect(existsSync(sandboxFolder(host.dataDir, otherRoom))).toBe(true);
   });
 });
 
