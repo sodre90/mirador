@@ -433,8 +433,10 @@ function AskQuestionFields({
                 onChange={() => (multiple ? toggle(option.label) : onChange({ choice: option.label }))}
                 onKeyDown={answerOnEnter}
               />
-              <span className="ask-option-label">{option.label}</span>
-              {option.recommended && <span className="ask-option-recommended">{words.ask.recommended}</span>}
+              <span className="ask-option-title">
+                <span className="ask-option-label">{option.label}</span>
+                {option.recommended && <span className="ask-option-recommended">{words.ask.recommended}</span>}
+              </span>
               {waiting && (
                 <kbd className="ask-option-key" aria-hidden="true">
                   {index + 1}

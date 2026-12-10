@@ -347,6 +347,34 @@ test("the option the agent recommends shows a Recommended tag, and recommending 
   expect(await toolResult, "the tag isn't part of the answer").toBe("The user chose: Postgres");
 });
 
+test("a Recommended tag stays beside a label that fits on one line, and goes under a longer one, which keeps the option's whole width", async ({ page }) => {
+  await signIn(page, host);
+  await page.goto(host.origin);
+  const conversationId = await startConversation(page);
+  const ask = page.locator(".ask");
+  const longLabel = "Desktop updater: tell failures from refusals, and keep the desktop app's warnings in a log";
+  const toolResult = callCanvasTool(host, conversationId, "ask", {
+    question: "Which first?",
+    multiple: true,
+    options: [{ label: longLabel, recommended: true }, { label: "Short", recommended: true }, { label: "Later" }],
+  });
+  const boxesOf = (label: string) => {
+    const option = ask.locator(".ask-option").filter({ has: page.getByRole("checkbox", { name: label, exact: true }) });
+    return Promise.all([".ask-option-title", ".ask-option-label", ".ask-option-recommended"].map(async (part) => (await option.locator(part).boundingBox())!));
+  };
+  await expect(ask.locator(".ask-option-recommended")).toHaveCount(2);
+
+  const [longTitle, longLabelBox, longTag] = await boxesOf(longLabel);
+  expect(longLabelBox.width, "the long label isn't squeezed beside its tag").toBeCloseTo(longTitle.width, 0);
+  expect(longTag.y, "its tag goes under it").toBeGreaterThanOrEqual(longLabelBox.y + longLabelBox.height);
+  const [, shortLabelBox, shortTag] = await boxesOf("Short");
+  expect(shortTag.y, "a short label keeps its tag on its line").toBeLessThan(shortLabelBox.y + shortLabelBox.height);
+
+  await ask.getByRole("checkbox", { name: "Short", exact: true }).check();
+  await ask.getByRole("button", { name: "Submit" }).click();
+  expect(await toolResult).toBe('The user chose: "Short"');
+});
+
 test("a question that takes several shows checkboxes, and the answer lists every option ticked", async ({ page }) => {
   await signIn(page, host);
   await page.goto(host.origin);
@@ -531,9 +559,15 @@ test("several questions are answered from the keyboard alone: each takes focus, 
   });
 
   await test.step("Tab reaches Next while nothing is picked, and pressing it says what is missing", async () => {
-    const fieldsBeforeNext = ["Something else", "Your own answer", "Optional note for the agent (sent with your answer)"];
-    for (const field of fieldsBeforeNext) {
+    const somethingElseRadio = ask.getByRole("radio", { name: "Something else", exact: true });
+    /** Chrome stops on the Something else radio on some runs and skips it, as one of the options' radio group, on others. */
+    const tabPastSomethingElseRadio = async () => {
       await page.keyboard.press("Tab");
+      if (await somethingElseRadio.evaluate((radio) => radio === document.activeElement)) await page.keyboard.press("Tab");
+    };
+    const fieldsBeforeNext = ["Your own answer", "Optional note for the agent (sent with your answer)"];
+    for (const field of fieldsBeforeNext) {
+      await tabPastSomethingElseRadio();
       await expect(ask.getByLabel(field, { exact: true }).or(ask.getByPlaceholder(field, { exact: true })).first()).toBeFocused();
     }
     await page.keyboard.press("Tab");

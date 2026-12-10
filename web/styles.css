@@ -7395,6 +7395,7 @@ button.jump-to-latest svg {
 }
 
 .ask-option-label {
+  flex: 1 1 auto;
   font-weight: 600;
 }
 
@@ -7413,6 +7414,15 @@ button.jump-to-latest svg {
   gap: 8px;
 }
 
+/* The Recommended tag stays beside a label that fits on one line, and goes under one that doesn't */
+.ask-option-title {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .ask-option-recommended {
   flex: none;
   margin-left: auto;
@@ -7429,10 +7439,6 @@ button.jump-to-latest svg {
 .ask-option-key {
   flex: none;
   margin-left: auto;
-}
-
-.ask-option-recommended + .ask-option-key {
-  margin-left: 0;
 }
 
 @media (hover: none) {
