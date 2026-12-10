@@ -260,8 +260,8 @@ export function localCandidates(udpPort: number, interfaces: ReturnType<typeof n
 /**
  * Devices reach this host peer to peer through the sidecar: each paired device's tunnel connections arrive on a Unix
  * socket of its own, so the socket says which device it is, and an invite's one-time key reaches only a socket of that
- * invite's own, which serves joining with that invite alone. Every key, a one-time key too, also reaches the canvas
- * server, which serves no one's data.
+ * invite's own, which serves joining with that invite alone. Paired devices' keys also reach the canvas server, which
+ * serves no one's data; invite keys, admitted joiners and keys that are over are pinned `socket_only`.
  *
  * A key that is over, a revoked device's or an ended invite's, is let in a while longer, to a socket of its own that
  * answers nothing but that it is over, so the Mirador holding it learns so instead of hearing nothing; at most
@@ -568,8 +568,8 @@ export class PeerToPeer {
   }
 
   /**
-   * A one-time key for the invite with `code`, which reaches only a joining socket of the invite's own and the canvas
-   * server, and only until the invite expires; null when the sidecar can't run or the broker doesn't answer, as devices
+   * A one-time key for the invite with `code`, which reaches only a joining socket of the invite's own (pinned
+   * `socket_only`), and only until the invite expires; null when the sidecar can't run or the broker doesn't answer, as devices
    * would then find no way in, so the invite offers no tunnel that goes nowhere. A room invite's key also admits each
    * joiner's own key on a session of its own, so several people pasting one link at once never collide.
    */

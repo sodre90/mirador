@@ -1,76 +1,33 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { NO_REACH, roomSandbox, type SandboxAvailability, type SandboxNotReadyWhy } from "../shared/sandbox.ts";
+import type { SandboxAvailability } from "../shared/sandbox.ts";
 import { KEY_PLACEHOLDER } from "../host/sandbox/agent-environment.ts";
 import { defaultBaseTag } from "../host/sandbox/image.ts";
 import { START_REQUEST_VARIABLE, type StartRequest } from "../host/sandbox/in-vm/start-frames.ts";
 import { connectorArguments, imageEnvironmentIn, krunAvailability, mebibytesOf, opensReadWrite, PodmanKrun, podsLabelled } from "../host/sandbox/krun.ts";
-import { ANTHROPIC_API, CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { containersLabelled } from "../host/sandbox/podman.ts";
-import { Sandboxes, type AgentInSandbox, type SandboxHost } from "../host/sandbox/sandboxes.ts";
+import { Sandboxes, type AgentInSandbox } from "../host/sandbox/sandboxes.ts";
 import { BUN_IN_VM, GUARD_IN_VM, toolsFolderOf } from "../host/sandbox/tools-folder.ts";
 import type { VmPlan } from "../host/sandbox/vm-launcher.ts";
 import { FakeKrunCli } from "./fake-krun-cli.ts";
 import { guardedIn, mountsOfRun } from "./guard-told.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
-import { UNWATCHED } from "./unwatched-network.ts";
+import { notReady, SANDBOX_TEST_KEY as KEY, sandboxAgentIn, sandboxHostFor, sandboxRepository, valueAfter, valuesAfter } from "./sandbox-launcher-helpers.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "krun-sandbox-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-const KEY = "sk-ant-the-profiles-own-key-5678";
 const KRUN: SandboxAvailability = { available: true, kind: "podman-krun", selinuxEnforcing: false };
 const IDLE_STOP_MS = 30;
 const IN_VM_SCRIPTS = join(import.meta.dir, "../host/sandbox/in-vm");
 
-function repository() {
-  const folder = join(scratch, `workspace-${crypto.randomUUID()}`);
-  mkdirSync(folder);
-  Bun.spawnSync(["git", "init", "-q", folder]);
-  return realpathSync.native(folder);
-}
+const repository = () => sandboxRepository(scratch);
+const hostFor = (workspace: string) => sandboxHostFor(scratch, workspace).host;
+const agentIn = (workspace: string, changes: Partial<AgentInSandbox> = {}) =>
+  sandboxAgentIn(workspace, { allowsSharedKernel: false, given: { ANTHROPIC_API_KEY: KEY, DEPLOY_TARGET: "staging", XDG_RUNTIME_DIR: "/run/user/given" }, ...changes });
 
-function hostFor(workspace: string) {
-  const host: SandboxHost = {
-    dataDir: join(scratch, `data-${crypto.randomUUID()}`),
-    workspaceOf: () => workspace,
-    canvasOf: () => ({ belongs: () => true, tokenOf: () => "token", handle: () => new Response("canvas") }),
-    atWork: () => ({ agents: ["builder"], conversationIds: [] }),
-    setupChanged: () => {},
-    baseImageOf: () => null,
-    imageSetupOf: () => null,
-    lookAtImageFile: () => {},
-    heldChanged: () => {},
-    foldersOf: () => [],
-    reachOf: () => NO_REACH,
-    keepsCachesOf: () => false,
-    networkWatchOf: () => UNWATCHED,
-    otherSandboxes: () => ({ workspaces: [], writableFolders: [], writableFoldersOn: [], foldersLeft: [] }),
-    agentsVmChanged: () => {},
-    runtimeChanged: () => {},
-    places: { home: "/nonexistent-home", dataDir: join(scratch, "mirador-data"), checkout: "/nonexistent-checkout", computersOwn: [] },
-  };
-  return host;
-}
-
-const agentIn = (workspace: string, changes: Partial<AgentInSandbox> = {}): AgentInSandbox => ({
-  owner: roomSandbox("room-1"),
-  allowsSharedKernel: false,
-  profileId: "builder",
-  kind: { harness: "claude", keyVariable: "ANTHROPIC_API_KEY" },
-  version: "2.1.330",
-  workingDirectory: workspace,
-  given: { ANTHROPIC_API_KEY: KEY, DEPLOY_TARGET: "staging", XDG_RUNTIME_DIR: "/run/user/given" },
-  routes: [{ upstream: ANTHROPIC_API, api: "anthropic-messages", key: KEY, keyHeader: "x-api-key", headers: [], models: { families: CLAUDE_FAMILIES, ids: [] } }],
-  agent: ["/usr/local/bin/bun", "/checkout/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"],
-  ...changes,
-});
-
-const notReady = (why: Partial<SandboxNotReadyWhy>) => ({ problem: { code: "sandbox-not-ready", why } });
-const valueAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
-const valuesAfter = (args: string[], flag: string) => args.flatMap((arg, index) => (args[index - 1] === flag ? [arg] : []));
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const runOf = (cli: FakeKrunCli, named: (name: string) => boolean) => cli.callsOf("run").find((run) => named(valueAfter(run, "--name")!))!;
 const isRelay = (name: string) => name.endsWith("-relay");
