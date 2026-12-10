@@ -24,6 +24,7 @@ import { t } from "./i18n/index.ts";
 import { choosePluginSetting, usePluginSettings } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { PluginProfiles } from "./PluginProfiles.tsx";
+import { rememberPluginsSize } from "./paneLayouts.ts";
 
 const words = t.plugins;
 
@@ -873,7 +874,7 @@ export function PluginsDialog({
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="modal plugins" role="dialog" aria-label={words.title}>
+      <div className="modal plugins" role="dialog" aria-label={words.title} ref={rememberPluginsSize}>
         <header>
           <h2>{words.title}</h2>
           <button className="icon" title={t.shell.close} aria-label={t.shell.close} onClick={onClose}>

@@ -16,6 +16,7 @@ import { pluginSettingsDiffer, type ProfilePluginSettings } from "./plugin-rows.
 import { ProfilePluginsTab, usePluginsTabHasRows } from "./ProfilePluginsTab.tsx";
 import { UnsavedMark } from "./UnsavedMark.tsx";
 import { ProfileDot } from "./ProfileDot.tsx";
+import { rememberProfilesSize } from "./paneLayouts.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { randomId } from "../shared/random-id.ts";
 
@@ -734,7 +735,7 @@ export function ProfilesDialog({
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <div className="modal profiles" role="dialog" aria-label={words.title}>
+      <div className="modal profiles" role="dialog" aria-label={words.title} ref={rememberProfilesSize}>
         <header>
           <h2>{words.title}</h2>
           <button className="icon" title={words.close} aria-label={words.close} onClick={close}>
