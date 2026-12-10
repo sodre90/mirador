@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { UserCommandRunner } from "../host/user-commands.ts";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
 import { awaitingDelivery, outputOf, userCommandsIn, withCommandOutputs } from "../shared/user-commands.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const stored = (events: ConversationEvent[]): StoredEvent[] => events.map((event, index) => ({ seq: index + 1, at: index, event }));
 
@@ -129,7 +130,7 @@ test("stopping a command records it as stopped even if a detached child still ho
         process.kill(orphanPid);
       } catch {}
     }
-    await rm(directory, { recursive: true, force: true });
+    await removeOnceFree(directory);
   }
 }, 15_000);
 
