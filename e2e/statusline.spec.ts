@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { contrastRatio } from "../web/readable-color.ts";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -226,4 +226,42 @@ test("subagent usage asked for just after its conversation was deleted brings no
     return received;
   }, deletedConversationId);
   expect(replies).not.toContain("error");
+});
+
+test("when the user's statusline command fails, the built-in bar takes over with the warning mark beside the switch at its end", async ({ page }) => {
+  const failingConfigDir = join(host.root, "claude-config-failing-statusline");
+  mkdirSync(failingConfigDir, { recursive: true });
+  writeFileSync(
+    join(failingConfigDir, "settings.json"),
+    JSON.stringify({ statusLine: { type: "command", command: `bun -e 'console.error("broken statusline"); process.exit(1)'` } }),
+  );
+  await signInWithWorkspace(page, host);
+  const dialog = await createProfile(page, "broken statusline claude", `${subscriptionEnvironment(api)}\nCLAUDE_CONFIG_DIR=${failingConfigDir}`);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await startConversationOn(page, "broken statusline claude", "Claude Code");
+
+  const statusline = page.getByRole("region", { name: "Statusline" });
+  const chips = statusline.locator(".statusline-chips");
+  const switchSlot = chips.locator(".statusline-switch");
+  const warning = switchSlot.getByRole("img", { name: "Statusline command failed" });
+
+  await expect(statusline.locator(".statusline-terminal")).toHaveCount(0);
+  await expect(chips).toBeVisible();
+  await expect(warning, "the warning sits with the switch inside the built-in bar").toBeVisible();
+  await expect(warning).toHaveText("⚠");
+  await expect(warning).toHaveAttribute("data-hint", /broken statusline/);
+  await expect(switchSlot.getByRole("button", { name: "Built-in" })).toBeVisible();
+  await expect(statusline.locator(":scope > .statusline-switch"), "not standing outside the built-in bar").toHaveCount(0);
+  const lastInBar = await chips.evaluate((node) => {
+    const switchEl = node.querySelector(".statusline-switch");
+    return Boolean(switchEl && switchEl === switchEl.parentElement?.lastElementChild);
+  });
+  expect(lastInBar, "the switch + warning sits at the end of the built-in bar's closing group").toBe(true);
+
+  await switchSlot.getByRole("button", { name: "Built-in" }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(switchSlot.getByRole("button", { name: "Your statusline" })).toBeVisible();
+
+  await switchSlot.getByRole("button", { name: "Your statusline" }).click();
+  await expect(warning).toBeVisible();
 });
