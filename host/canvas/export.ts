@@ -1,4 +1,4 @@
-import { canvasImportMap } from "../../shared/canvas-document.ts";
+import { canvasImportMap, DIAGRAM_SOURCE_HIDDEN_STYLE } from "../../shared/canvas-document.ts";
 import type { PageLibraries } from "../../shared/canvas-export.ts";
 import { assetPackageVersion, resolveAsset } from "./assets.ts";
 
@@ -61,6 +61,7 @@ export async function standalonePage(page: { title: string; html: string }, asse
     `<title>${escapeText(page.title)}</title>`,
     `<script type="importmap">${JSON.stringify(cdnImportMap(assetsOrigins[0]!, rewrites))}</script>`,
     PAGE_STYLE,
+    DIAGRAM_SOURCE_HIDDEN_STYLE,
     rewriteToCdn(inlined, rewrites),
   ].join("\n");
 }

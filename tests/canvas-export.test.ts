@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { DIAGRAM_SOURCE_HIDDEN_STYLE } from "../shared/canvas-document.ts";
 import { assetPackageVersion, resolveAsset } from "../host/canvas/assets.ts";
 import { inlineScript, standalonePage } from "../host/canvas/export.ts";
 import { MAX_SENT_IMAGE_BYTES, refuseOversizedImage, writeImageToClipboard } from "../web/canvas-export.ts";
@@ -11,10 +12,10 @@ const page = (html: string, title = "Page") => ({ title, html });
 
 const readLibrary = (pathname: string) => Bun.file(resolveAsset(pathname)!).text();
 
-const headLines = (output: string) => output.split("\n").slice(0, 6);
+const headLines = (output: string) => output.split("\n").slice(0, 7);
 
 describe("standalonePage", () => {
-  test("starts with one doctype, the charset, the colour scheme, the escaped title, the import map on the CDN and the page's style", async () => {
+  test("starts with one doctype, the charset, the colour scheme, the escaped title, the import map on the CDN, the page's style and the undrawn-diagram hide style", async () => {
     const output = await standalonePage(page("<p>hi</p>", 'Tom & Jerry <3 > "x"'), [ORIGIN], "cdn");
     const threeCdn = `${CDN}/three@${assetPackageVersion("three")}`;
     const importMap = {
@@ -32,6 +33,7 @@ describe("standalonePage", () => {
       '<title>Tom &amp; Jerry &lt;3 &gt; "x"</title>',
       `<script type="importmap">${JSON.stringify(importMap)}</script>`,
       "<style>html{background:light-dark(#fff,#111);color:light-dark(#171717,#ececec);font-family:system-ui,sans-serif;overflow-wrap:break-word}</style>",
+      DIAGRAM_SOURCE_HIDDEN_STYLE,
     ]);
     expect(output.split("\n").at(-1)).toBe("<p>hi</p>");
   });
