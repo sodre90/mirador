@@ -8396,9 +8396,22 @@ button.plugin-chip:focus-visible {
   color: var(--warn);
 }
 
-.statusline button.statusline-source {
+.statusline-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
-  font-size: calc(11.5px * var(--font-scale));
+}
+
+.statusline button.statusline-source {
+  padding: 0;
+  font-size: inherit;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.statusline button.statusline-source:hover:not(:disabled) {
+  color: var(--accent);
 }
 
 button.statusline-mobile-bar {

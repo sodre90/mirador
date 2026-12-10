@@ -93,9 +93,11 @@ test("in a Claude Code conversation, the statusline command from the profile's C
     await page.keyboard.press("Escape");
   });
 
+  await expect(statusline.locator(".statusline-content").getByRole("button", { name: "Built-in" }), "beside the printed strip, not in it").toHaveCount(0);
   await statusline.getByRole("button", { name: "Built-in" }).click();
   await expect(printed).toHaveCount(0);
   await expect(statusline.locator(".context-meter")).toBeVisible();
+  await expect(statusline.locator(".statusline-chips").getByRole("button", { name: "Your statusline" }), "the switch back is the bar's last item").toBeVisible();
   await page.reload();
   await expect(statusline.locator(".context-meter")).toBeVisible();
   await statusline.getByRole("button", { name: "Your statusline" }).click();

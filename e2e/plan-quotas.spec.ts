@@ -84,6 +84,11 @@ test("the plan's five-hour and weekly usage show after the context meter once th
     await expect(statusline.getByLabel("Weekly limit 88% used")).toHaveAttribute("data-hint", /starts over in 2d 1[45]h/);
   });
 
+  await test.step("the switch back to the command ends the built-in bar's second row, rather than standing beside both rows", async () => {
+    await expect(statusline.locator(".statusline-two-rows")).toBeVisible();
+    await expect(statusline.locator(".statusline-row-meta").getByRole("button", { name: "Your statusline" })).toBeVisible();
+  });
+
   await test.step("another conversation of the same profile shows them before its first answer", async () => {
     await startConversation(page);
     await expect(statusline.locator(".quota-meter")).toHaveText([/^5h 37% · 2h 2[89]m$/, /^7d 88% · 2d 1[45]h$/]);

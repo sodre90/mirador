@@ -827,6 +827,7 @@ function BuiltInStatusline({
   pluginChips,
   contextHints,
   containerWidth,
+  commandSwitch,
 }: {
   conversation: Conversation;
   profiles: Profile[];
@@ -839,6 +840,7 @@ function BuiltInStatusline({
   pluginChips: PluginStatuslineChips[];
   contextHints: PluginContextHint[];
   containerWidth: number | null;
+  commandSwitch: ReactNode;
 }) {
   const model = chosenModel(conversation.configOptions);
   const profile = profiles.find(({ id }) => id === conversation.profileId);
@@ -898,6 +900,8 @@ function BuiltInStatusline({
   ];
   const hasIdentity = identityItems.length > 0;
   const hasMeta = Boolean(gitBranch || hasIdentity);
+  const closingItems = commandSwitch ? [...identityItems, { key: "command-switch", node: commandSwitch }] : identityItems;
+  const hasClosingItems = closingItems.length > 0;
 
   const twoRows = usesTwoRowStatusline({
     hasTelemetry,
@@ -950,7 +954,7 @@ function BuiltInStatusline({
         </div>
         <div className="statusline-row statusline-row-meta">
           {branchChip}
-          {hasIdentity && <div className="statusline-group statusline-identity">{joinWithDividers(identityItems)}</div>}
+          {hasClosingItems && <div className="statusline-group statusline-identity">{joinWithDividers(closingItems)}</div>}
         </div>
       </div>
     );
@@ -966,11 +970,11 @@ function BuiltInStatusline({
             {telemetry}
           </div>
         )}
-        {(hasSpend || hasIdentity) && (
+        {(hasSpend || hasClosingItems) && (
           <div className="statusline-group statusline-single-right">
             {spend}
-            {hasSpend && hasIdentity && <span className="statusline-divider" aria-hidden="true" />}
-            {joinWithDividers(identityItems)}
+            {hasSpend && hasClosingItems && <span className="statusline-divider" aria-hidden="true" />}
+            {joinWithDividers(closingItems)}
           </div>
         )}
       </div>
@@ -998,6 +1002,28 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
   const usage = conversation.contextUsage;
   const advisedUsage = contextHints.length > 0 && usage && usage.size > 0 ? usage : null;
   const hasCache = hasPromptCachePill(promptCache, promptCacheStats, keptWarm);
+  const showsBuiltInBar = commandOutput === null && !isMobileViewport;
+  const commandFailed = prefersCommand && render?.error && (
+    <span className="statusline-error" role="img" aria-label={words.commandFailed} data-hint={describedText(render.error, render.errorAbout)}>
+      ⚠
+    </span>
+  );
+  const sourceToggle = render?.command && (
+    <button
+      type="button"
+      className="link statusline-source"
+      data-hint={prefersCommand ? hints.statuslineCommand(render.command) : hints.statuslineBuiltIn(render.command)}
+      onClick={() => setPrefersCommand(!prefersCommand)}
+    >
+      {prefersCommand ? words.builtIn : words.yours}
+    </button>
+  );
+  const commandSwitch = (commandFailed || sourceToggle) && (
+    <span className="statusline-switch">
+      {commandFailed}
+      {sourceToggle}
+    </span>
+  );
 
   return (
     <section className="statusline" aria-label={words.label} ref={strip}>
@@ -1030,6 +1056,7 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
             pluginChips={pluginChips}
             contextHints={contextHints}
             containerWidth={containerWidth}
+            commandSwitch={commandSwitch}
           />
         )}
       </div>
@@ -1040,21 +1067,7 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
           <PluginChips groups={pluginChips} />
         </div>
       )}
-      {prefersCommand && render?.error && (
-        <span className="statusline-error" role="img" aria-label={words.commandFailed} data-hint={describedText(render.error, render.errorAbout)}>
-          ⚠
-        </span>
-      )}
-      {render?.command && (
-        <button
-          type="button"
-          className="link statusline-source"
-          data-hint={prefersCommand ? hints.statuslineCommand(render.command) : hints.statuslineBuiltIn(render.command)}
-          onClick={() => setPrefersCommand(!prefersCommand)}
-        >
-          {prefersCommand ? words.builtIn : words.yours}
-        </button>
-      )}
+      {!showsBuiltInBar && commandSwitch}
     </section>
   );
 }
