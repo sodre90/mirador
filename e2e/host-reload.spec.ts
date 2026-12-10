@@ -45,6 +45,8 @@ const commandLineOf = (pid: number) =>
 const restartKeepsThePid = process.platform !== "win32";
 
 test("Cmd+R serves the UI as it is now; Cmd+Shift+R restarts the host in place, and a working agent continues afterwards", async ({ page }) => {
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
   const hostCodeChanged = page.locator(".banner.host-code-changed");
@@ -96,6 +98,8 @@ test("Cmd+R serves the UI as it is now; Cmd+Shift+R restarts the host in place, 
     await expect(page.locator(".timeline .notice-line", { hasText: "Turn ended:" })).toHaveText(["Turn ended: cancelled"]);
     await expect(page.locator(".timeline .error-line")).toHaveCount(0);
     await expect(page.locator(".timeline")).not.toContainText("Could not resume");
+    expect(pageErrors).toEqual([]);
+    expect(host.log).not.toContain("page error:");
   });
 });
 

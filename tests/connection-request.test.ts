@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { Connection } from "../web/connection.ts";
+import { initialStateFor, reducer } from "../web/state.ts";
 
 /** The first of what the host sends on a connection, as far as who the page signed in as goes. */
 const snapshotFor = (you: string): ServerMessage => ({ type: "snapshot", you, ownerId: "owner" }) as Extract<ServerMessage, { type: "snapshot" }>;
@@ -64,11 +65,76 @@ describe("a snapshot of a restarted host", () => {
       expect(reloads).toHaveLength(0);
 
       connection.dispatchMessage(ofRun("second"));
-      expect(read, "the page never reads the newer host's snapshot").toHaveLength(2);
+      connection.dispatchMessage({ type: "machines.changed", machines: [] });
+      expect(read, "the page never reads the newer host's snapshot or messages arriving while reloading").toHaveLength(2);
       expect(reloads).toHaveLength(1);
     } finally {
       globalThis.location = pageLocation;
     }
+  });
+});
+
+describe("state resilience across host restarts and protocol skew", () => {
+  test("a snapshot or machines.changed missing machines keeps machines as an empty list, and unknown messages leave state intact", () => {
+    const start = initialStateFor(null);
+    const snapshot = {
+      type: "snapshot",
+      workspaces: [],
+      workspaceGroups: [],
+      conversations: [],
+      rooms: [],
+      roomApprovals: [],
+      roomTasksWaiting: [],
+      roomWorkspaceWaiting: [],
+      roomInvites: [],
+      roomJoiners: [],
+      heldChanges: [],
+      networkQuestions: [],
+      sandboxesHoldingTooMany: [],
+      sandboxFolders: [],
+      sandboxImageFiles: [],
+      broughtAgents: [],
+      broughtTasks: [],
+      profiles: [],
+      promptTemplates: [],
+      canvasUse: "as-needed",
+      olderAfter: "7-days",
+      shareLasting: "30-days",
+      conversationsShown: 8,
+      sideChatAccess: "read",
+      claudeProgram: { configured: "", found: null, version: null, installFolders: "", installCommand: "" },
+      scriptProgram: "",
+      sandboxEngines: { platform: "darwin", chosen: null, engines: [] },
+      sandboxBaseImage: null,
+      pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },
+      avatar: null,
+      people: [],
+      ownerId: "owner",
+      you: "owner",
+      installedAgents: [],
+      version: "0.19.0",
+      canvasAssetsOrigin: "",
+      agentsCanvasAssetsOrigin: "",
+      homeDir: "",
+      hostRunId: "run-1",
+      hostCodeChanged: false,
+      desktopAppOutdated: false,
+      newerVersion: null,
+      installedApps: [],
+      openApps: [],
+      canvasViews: {},
+    } as unknown as ServerMessage;
+
+    const afterSnapshot = reducer(start, { type: "server", message: snapshot });
+    expect(afterSnapshot.machines).toEqual([]);
+    expect(afterSnapshot.machineStatuses).toEqual([]);
+    expect(afterSnapshot.hiddenMachines).toEqual([]);
+
+    const afterChanged = reducer(afterSnapshot, { type: "server", message: { type: "machines.changed" } as unknown as ServerMessage });
+    expect(afterChanged.machines).toEqual([]);
+
+    const afterUnknown = reducer(afterChanged, { type: "server", message: { type: "future.message.kind" } as unknown as ServerMessage });
+    expect(afterUnknown).toBe(afterChanged);
   });
 });
 

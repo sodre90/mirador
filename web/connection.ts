@@ -41,6 +41,7 @@ export class Connection {
   private sendsAsPerson = false;
   /** The run of the host the page was loaded from: a restarted host may speak a newer protocol and serves newer UI code. */
   private loadedFromHostRun: string | null = null;
+  private reloading = false;
   private restarting = false;
   private started = false;
   status: ConnectionStatus = "connecting";
@@ -51,6 +52,7 @@ export class Connection {
     this.started = false;
     this.snapshotCame = false;
     this.loadedFromHostRun = null;
+    this.reloading = false;
   }
 
   connect() {
@@ -88,6 +90,7 @@ export class Connection {
       this.dispatchMessage(said as ServerMessage);
     };
     socket.onclose = async ({ code }) => {
+      if (this.reloading) return;
       if (code === OUT_OF_ROOMS_CLOSE_CODE && readsAShare) shareReader.ended();
       if (peerSocket?.unreachable) shareReader.unreachable();
       if (peerSocket?.noPath) shareReader.noPath();
@@ -187,13 +190,18 @@ export class Connection {
 
   /** A snapshot of a restarted host loads the page again from it before any of the page reads that snapshot, which its older code may not be able to. */
   dispatchMessage(message: ServerMessage) {
+    if (this.reloading) return;
     if (message.type === "host.restarting") {
       this.restarting = true;
       this.retryDelay = RESTART_RETRY_DELAY_MS;
     }
     if (message.type === "snapshot") {
       this.sendWaitingAs(message);
-      if (this.isOfAnotherHostRun(message.hostRunId)) return location.reload();
+      if (this.isOfAnotherHostRun(message.hostRunId)) {
+        this.reloading = true;
+        location.reload();
+        return;
+      }
     }
     this.messageListeners.forEach((listener) => listener(message));
   }

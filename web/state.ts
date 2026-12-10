@@ -682,9 +682,9 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         version: message.version,
         canvasAssetsOrigin: message.canvasAssetsOrigin,
         agentsCanvasAssetsOrigin: message.agentsCanvasAssetsOrigin,
-        machines: message.machines,
-        machineStatuses: message.machineStatuses,
-        hiddenMachines: message.hiddenMachines,
+        machines: message.machines ?? [],
+        machineStatuses: message.machineStatuses ?? [],
+        hiddenMachines: message.hiddenMachines ?? [],
         homeDir: message.homeDir,
         hostRunId: message.hostRunId,
         hostCodeChanged: message.hostCodeChanged,
@@ -987,9 +987,9 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "devices.listed":
       return { ...state, devices: message };
     case "machines.changed":
-      return withoutJoinedRoomOfNoMachine({ ...state, machines: message.machines });
+      return withoutJoinedRoomOfNoMachine({ ...state, machines: message.machines ?? [] });
     case "machines.hidden":
-      return { ...state, hiddenMachines: message.machines };
+      return { ...state, hiddenMachines: message.machines ?? [] };
     case "machine.status":
       return withMachineStatus(state, message.status);
     case "host.code-changed":
@@ -1134,6 +1134,11 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return state;
     case "brought-agents.listed":
       return { ...state, broughtAgents: message.agents, broughtTasks: message.tasks };
+    default: {
+      const unknown: never = message;
+      void unknown;
+      return state;
+    }
   }
 }
 
