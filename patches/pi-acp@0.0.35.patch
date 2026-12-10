@@ -1,6 +1,6 @@
 diff --git a/dist/fork-point.js b/dist/fork-point.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..a077840b116493e38f412b3a8572502bffa78434
+index 0000000..a077840
 --- /dev/null
 +++ b/dist/fork-point.js
 @@ -0,0 +1,43 @@
@@ -48,7 +48,7 @@ index 0000000000000000000000000000000000000000..a077840b116493e38f412b3a8572502b
 +  return entry.type === "message" && entry.message?.role === role;
 +}
 diff --git a/dist/index.js b/dist/index.js
-index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df06597ef45b32 100755
+index 313203f..e892f50 100755
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -71,6 +71,12 @@ function shouldUseShellForPiCommand(cmd) {
@@ -602,7 +602,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
          if (ame?.type === "toolcall_start" || ame?.type === "toolcall_delta" || ame?.type === "toolcall_end") {
            const toolCall = (
              // pi sometimes includes the tool call directly on the event
-@@ -1292,17 +1560,11 @@ var PiAcpSession = class {
+@@ -1292,37 +1560,21 @@ var PiAcpSession = class {
          break;
        }
        case "auto_retry_start": {
@@ -621,8 +621,34 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
 +        if (ev.success === false && !this.cancelRequested) this.emit(gaveUpNotice(ev));
          break;
        }
-       case "auto_compaction_start": {
-@@ -1455,17 +1717,6 @@ function optionIndex(optionId) {
+-      case "auto_compaction_start": {
+-        this.emit({
+-          sessionUpdate: "agent_message_chunk",
+-          content: {
+-            type: "text",
+-            text: "Context nearing limit, running automatic compaction..."
+-          }
+-        });
++      case "auto_compaction_start":
++      case "compaction_start": {
++        this.emit(compactionStartNotice(ev));
+         break;
+       }
+-      case "auto_compaction_end": {
+-        this.emit({
+-          sessionUpdate: "agent_message_chunk",
+-          content: {
+-            type: "text",
+-            text: "Automatic compaction finished; context was summarized to continue the session."
+-          }
+-        });
++      case "auto_compaction_end":
++      case "compaction_end": {
++        this.emit(compactionEndNotice(ev));
+         break;
+       }
+       case "agent_start": {
+@@ -1455,17 +1707,6 @@ function optionIndex(optionId) {
    const index = Number(rawIndex);
    return Number.isSafeInteger(index) && index >= 0 && String(index) === rawIndex ? index : null;
  }
@@ -640,7 +666,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
  function toToolKind(toolName) {
    switch (toolName) {
      case "read":
-@@ -1487,9 +1738,7 @@ import { join as join3, resolve as resolve2, isAbsolute as isAbsolute2 } from "p
+@@ -1487,9 +1728,7 @@ import { join as join3, resolve as resolve2, isAbsolute as isAbsolute2 } from "p
  
  // src/acp/translate/prompt.ts
  function promptToSessionTitle(blocks) {
@@ -651,7 +677,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
  }
  function promptToPiMessage(blocks) {
    let message = "";
-@@ -1750,7 +1999,7 @@ function pickFallbackTitleFromHead(path) {
+@@ -1750,7 +1989,7 @@ function pickFallbackTitleFromHead(path) {
  }
  function readPiSessionTitle(path, tail) {
    try {
@@ -660,7 +686,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
      return name || pickFallbackTitleFromHead(path);
    } catch {
      return null;
-@@ -1849,6 +2098,7 @@ function getAgentDir() {
+@@ -1849,6 +2088,7 @@ function getAgentDir() {
    return process.env.PI_CODING_AGENT_DIR ? resolve3(process.env.PI_CODING_AGENT_DIR) : join4(homedir4(), ".pi", "agent");
  }
  function getEnableSkillCommands(cwd) {
@@ -668,7 +694,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
    const merged = getMergedSettings(cwd);
    const direct = merged.enableSkillCommands;
    if (typeof direct === "boolean") return direct;
-@@ -1857,6 +2107,7 @@ function getEnableSkillCommands(cwd) {
+@@ -1857,6 +2097,7 @@ function getEnableSkillCommands(cwd) {
    return true;
  }
  function getQuietStartup(cwd) {
@@ -676,17 +702,17 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
    const merged = getMergedSettings(cwd);
    const direct = merged.quietStartup;
    if (typeof direct === "boolean") return direct;
-@@ -1901,6 +2152,9 @@ import { existsSync as existsSync4, readFileSync as readFileSync6, realpathSync,
+@@ -1901,6 +2142,9 @@ import { existsSync as existsSync4, readFileSync as readFileSync6, realpathSync,
  import { join as join5, dirname as dirname2, basename } from "path";
  import { spawnSync } from "child_process";
  import { fileURLToPath } from "url";
 +import { forkCommandAt, piMessageId } from "./fork-point.js";
-+import { gaveUpNotice, retryNotice } from "./retry-notices.js";
++import { compactionEndNotice, compactionStartNotice, gaveUpNotice, retryNotice } from "./retry-notices.js";
 +import { cleanPiSessionName, promptBlocksToSessionTitle } from "./session-title.js";
  var MODEL_CONFIG_ID = "model";
  var THOUGHT_LEVEL_CONFIG_ID = "thought_level";
  function builtinAvailableCommands() {
-@@ -1955,6 +2209,29 @@ function mergeCommands(a, b) {
+@@ -1955,6 +2199,29 @@ function mergeCommands(a, b) {
    return out;
  }
  var pkg = readNearestPackageJson(import.meta.url);
@@ -716,7 +742,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
  var PiAcpAgent = class {
    conn;
    sessions = new SessionManager();
-@@ -2007,12 +2284,16 @@ var PiAcpAgent = class {
+@@ -2007,12 +2274,16 @@ var PiAcpAgent = class {
        if (!stored) {
          throw RequestError3.invalidParams(`Unknown sessionId: ${sessionId}`);
        }
@@ -733,7 +759,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
            piCommand: process.env.PI_ACP_PI_COMMAND
          });
        } catch (e) {
-@@ -2025,6 +2306,8 @@ var PiAcpAgent = class {
+@@ -2025,6 +2296,8 @@ var PiAcpAgent = class {
        const session = this.sessions.getOrCreate(sessionId, {
          cwd,
          mcpServers: opts?.mcpServers ?? [],
@@ -742,7 +768,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
          conn: this.conn,
          proc,
          fileCommands
-@@ -2059,7 +2342,7 @@ var PiAcpAgent = class {
+@@ -2059,7 +2332,7 @@ var PiAcpAgent = class {
        }),
        agentCapabilities: {
          loadSession: true,
@@ -751,7 +777,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
          promptCapabilities: {
            image: true,
            audio: false,
-@@ -2069,11 +2352,33 @@ var PiAcpAgent = class {
+@@ -2069,11 +2342,33 @@ var PiAcpAgent = class {
            // **UNSTABLE** ACP capability used by Zed's codex-acp adapter.
            // Enables a native session picker in clients that support it.
            list: {},
@@ -787,7 +813,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
    async newSession(params) {
      if (!isAbsolute3(params.cwd)) {
        throw RequestError3.invalidParams(`cwd must be an absolute path: ${params.cwd}`);
-@@ -2084,6 +2389,8 @@ var PiAcpAgent = class {
+@@ -2084,6 +2379,8 @@ var PiAcpAgent = class {
      const session = await this.sessions.create({
        cwd: params.cwd,
        mcpServers: params.mcpServers,
@@ -796,7 +822,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
        conn: this.conn,
        fileCommands,
        piCommand: process.env.PI_ACP_PI_COMMAND
-@@ -2134,13 +2441,14 @@ var PiAcpAgent = class {
+@@ -2134,13 +2431,14 @@ var PiAcpAgent = class {
      try {
        if (stateErr) throw stateErr;
        configuration = await getSessionConfiguration(session.proc, { state, availableModels });
@@ -812,7 +838,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
      const preludeText = quietStartup ? updateNotice ? updateNotice + "\n" : "" : buildStartupInfo({
        cwd: params.cwd,
        fileCommands,
-@@ -2148,7 +2456,6 @@ var PiAcpAgent = class {
+@@ -2148,7 +2446,6 @@ var PiAcpAgent = class {
      });
      if (preludeText)
        session.setStartupInfo(preludeText);
@@ -820,7 +846,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
      const response = {
        sessionId: session.sessionId,
        configOptions,
-@@ -2557,7 +2864,9 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2557,7 +2854,9 @@ ${JSON.stringify(stats, null, 2)}`;
      }
      const result = await session.prompt(message, images, promptToSessionTitle(params.prompt) ?? void 0);
      const stopReason = result === "error" ? session.wasCancelRequested() ? "cancelled" : "end_turn" : result;
@@ -831,7 +857,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
    }
    async cancel(params) {
      const session = this.sessions.maybeGet(params.sessionId);
-@@ -2566,7 +2875,7 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2566,7 +2865,7 @@ ${JSON.stringify(stats, null, 2)}`;
    }
    async listSessions(params) {
      const all = listPiSessions();
@@ -840,7 +866,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
      const filtered = effectiveCwd ? all.filter((s) => s.cwd === effectiveCwd) : all;
      const offset = params.cursor ? Number.parseInt(params.cursor, 10) : 0;
      const start = Number.isFinite(offset) && offset > 0 ? offset : 0;
-@@ -2582,6 +2891,12 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2582,6 +2881,12 @@ ${JSON.stringify(stats, null, 2)}`;
      return { sessions, nextCursor, _meta: {} };
    }
    async loadSession(params) {
@@ -853,7 +879,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
      if (!isAbsolute3(params.cwd)) {
        throw RequestError3.invalidParams(`cwd must be an absolute path: ${params.cwd}`);
      }
-@@ -2594,25 +2909,27 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2594,25 +2899,27 @@ ${JSON.stringify(stats, null, 2)}`;
      const enableSkillCommands = getEnableSkillCommands(params.cwd);
      const session = await this.restoreSession(params.sessionId, {
        cwd: params.cwd,
@@ -884,7 +910,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
      const messages = Array.isArray(data?.messages) ? data.messages : [];
      for (const m of messages) {
        const role = String(m?.role ?? "");
-@@ -2630,12 +2947,14 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2630,12 +2937,14 @@ ${JSON.stringify(stats, null, 2)}`;
        }
        if (role === "assistant") {
          const text = normalizePiAssistantText(m?.content);
@@ -900,7 +926,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
              }
            });
          }
-@@ -2738,6 +3057,48 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2738,6 +3047,48 @@ ${JSON.stringify(stats, null, 2)}`;
      }, 0);
      return response;
    }
@@ -949,7 +975,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
    async deleteSession(params) {
      const stored = this.store.get(params.sessionId);
      const piSession = findPiSession(params.sessionId);
-@@ -2851,6 +3212,18 @@ function buildConfigOptions(state) {
+@@ -2851,6 +3202,18 @@ function buildConfigOptions(state) {
    }
    return configOptions;
  }
@@ -970,14 +996,14 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df0659
    const data = pre?.availableModels ?? await (async () => {
 diff --git a/dist/retry-notices.js b/dist/retry-notices.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..c4306d0e36ba2fd75786c378a621e7c63105b956
+index 0000000..6c4054c
 --- /dev/null
 +++ b/dist/retry-notices.js
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,39 @@
 +/**
-+ * pi's automatic retries as ACP notices: each attempt a line of its own that says why it failed, and a last line when pi
-+ * gave up, rather than text run into the agent's reply. Mirador, this patch's only client, always takes notices; the
-+ * SDK pi-acp bundles drops the `session.notices` capability that would say so.
++ * pi's automatic retries and context compactions as ACP notices: each attempt or compaction a line of its own rather
++ * than text run into the agent's reply. Mirador, this patch's only client, always takes notices; the SDK pi-acp bundles
++ * drops the `session.notices` capability that would say so.
 + */
 +export function retryNotice(event) {
 +  return {
@@ -994,6 +1020,17 @@ index 0000000000000000000000000000000000000000..c4306d0e36ba2fd75786c378a621e7c6
 +  return { sessionUpdate: "notice", severity: "warning", title };
 +}
 +
++export function compactionStartNotice(event = {}) {
++  const title = event?.reason === "overflow" ? "Context limit reached; compacting…" : "Compacting context…";
++  return { sessionUpdate: "notice", severity: "info", title };
++}
++
++export function compactionEndNotice(event = {}) {
++  if (event?.aborted) return { sessionUpdate: "notice", severity: "warning", title: "Compaction cancelled" };
++  if (event?.errorMessage) return { sessionUpdate: "notice", severity: "warning", title: "Compaction failed", description: String(event.errorMessage) };
++  return { sessionUpdate: "notice", severity: "info", title: "Context compacted" };
++}
++
 +function retryTitle(event) {
 +  const attempt = Number(event.attempt);
 +  const maxAttempts = Number(event.maxAttempts);
@@ -1004,7 +1041,7 @@ index 0000000000000000000000000000000000000000..c4306d0e36ba2fd75786c378a621e7c6
 +}
 diff --git a/dist/session-extension.js b/dist/session-extension.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..c38f29223985e5cd21d5aa14aed87a7fcf92fb29
+index 0000000..c38f292
 --- /dev/null
 +++ b/dist/session-extension.js
 @@ -0,0 +1,86 @@
@@ -1096,7 +1133,7 @@ index 0000000000000000000000000000000000000000..c38f29223985e5cd21d5aa14aed87a7f
 +}
 diff --git a/dist/session-title.js b/dist/session-title.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..6f2ca9007d36a58a56bd430eadd4b03a5d5a97ee
+index 0000000..6f2ca90
 --- /dev/null
 +++ b/dist/session-title.js
 @@ -0,0 +1,36 @@
