@@ -1284,6 +1284,11 @@ export class ConversationService {
     this.republish(conversationId);
   }
 
+  /** Sending a message to a dismissed delegated task puts it back on its caller's list and sidebar so its next turn and Done mark stay visible. */
+  private restoreDelegation(conversationId: string) {
+    if (this.store.restoreDelegation(conversationId)) this.republish(conversationId);
+  }
+
   /** The user dismisses finished delegated tasks of this caller; with `plugin`, only that plugin's. */
   clearFinishedDelegations(callerId: string, plugin?: string) {
     for (const id of this.store.dismissFinishedDelegations(callerId, plugin)) {
@@ -3149,6 +3154,7 @@ export class ConversationService {
     const fromUser = !fromScript && !fromMirador && !fromPlugin;
     if (fromUser && this.tookReminderCommand(conversationId, text)) return;
     if (fromUser && this.get(conversationId).reminder) this.setReminder(conversationId, null);
+    if (fromUser && this.get(conversationId).startedBy?.dismissed) this.restoreDelegation(conversationId);
     const runtime = this.runtime(conversationId);
     const sendsAtOnce = !runtime.running && !this.holdsQueue(runtime) && runtime.queuedMessages.length === 0;
     if (sendsAtOnce) return this.prompt(conversationId, text, { imageIds, authorId, fromScript, fromMirador, fromPlugin, roomMessageId, broughtTaskId, startsTurn: true });

@@ -107,3 +107,26 @@ test("dismissing a conversation no plugin started leaves its mark and its questi
   expect(waitingIds()).toEqual([callerId]);
   expect(store.findCanvasItem(question.id)?.status).toBe("waiting");
 });
+
+test("continuing a dismissed delegated task with a user message un-dismisses it so its Done mark stays listed", async () => {
+  const { conversations, store, startFinished, waitingIds } = callerBesideHelper();
+  const taskId = await startFinished("Review the change");
+  conversations.dismissDelegation(taskId);
+  expect(store.findConversation(taskId)?.startedBy?.dismissed).toBe(true);
+  expect(waitingIds()).toEqual([]);
+
+  await conversations.send(taskId, "Look closer at the edge cases");
+
+  expect(store.findConversation(taskId)?.startedBy?.dismissed).toBe(false);
+  expect(waitingIds()).toEqual([taskId]);
+});
+
+test("an automated message to a dismissed delegated task leaves it dismissed", async () => {
+  const { conversations, store, startFinished } = callerBesideHelper();
+  const taskId = await startFinished("Review the change");
+  conversations.dismissDelegation(taskId);
+
+  await conversations.send(taskId, "Background ping", [], { fromScript: true });
+
+  expect(store.findConversation(taskId)?.startedBy?.dismissed).toBe(true);
+});

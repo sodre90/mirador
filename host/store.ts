@@ -1784,6 +1784,10 @@ export class Store {
     return this.db.query("UPDATE conversations SET delegation_dismissed = 1 WHERE id = ? AND started_by IS NOT NULL").run(conversationId).changes > 0;
   }
 
+  restoreDelegation(conversationId: string): boolean {
+    return this.db.query("UPDATE conversations SET delegation_dismissed = 0 WHERE id = ? AND delegation_dismissed = 1").run(conversationId).changes > 0;
+  }
+
   dismissFinishedDelegations(callerId: string, plugin?: string): string[] {
     const query = plugin
       ? "SELECT id FROM conversations WHERE started_by = ? AND started_by_plugin = ? AND delegated_reply IS NOT NULL AND delegation_dismissed = 0"
