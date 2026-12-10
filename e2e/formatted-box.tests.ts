@@ -91,6 +91,12 @@ export function formattedBoxTests() {
     }
     await expect.poll(boxCaret).toBe(start);
   }
+  /** Lexical keeps the format it gave the caret for 200 ms; this keeps it until the box lets go of it, as if every key that follows came at once. */
+  const keepCaretFormatAsIfKeysCameAtOnce = () =>
+    box().evaluate((element) => {
+      const editor = (element as unknown as { __lexicalEditor: { _inputState: { collapsedSelectionFormat: { timeStamp: number } } } }).__lexicalEditor;
+      editor._inputState.collapsedSelectionFormat.timeStamp = Infinity;
+    });
   const boxSelected = () => box().evaluate((element) => {
     const { value, selectionStart, selectionEnd } = element as unknown as HTMLTextAreaElement;
     return value.slice(selectionStart, selectionEnd);
@@ -177,6 +183,19 @@ export function formattedBoxTests() {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.type("!");
     await expectSent("```\nx() !z\n```", "ControlOrMeta+Enter");
+  });
+
+  test("a caret brought back to the end of inline code from inside it writes code, however soon after the closing backtick", async () => {
+    await page.keyboard.type("run `ls`");
+    await keepCaretFormatAsIfKeysCameAtOnce();
+    await page.keyboard.type(" now");
+    for (let step = 0; step < " now".length + 1; step++) await page.keyboard.press("ArrowLeft");
+    await expect.poll(boxCaret).toBe("run `l".length);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(boxCaret).toBe("run `ls".length);
+    await page.keyboard.type("x");
+    await expect(box().locator(".box-code")).toHaveText("lsx");
+    await expectSent("run `lsx` now");
   });
 
   test("Shift+Enter starts a new line, and Enter sends", async () => {

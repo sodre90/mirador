@@ -28,6 +28,7 @@ import {
   KEY_ENTER_COMMAND,
   PASTE_COMMAND,
   PASTE_TAG,
+  type EditorState,
   type ElementNode,
   type LexicalEditor,
   type TextFormatType,
@@ -108,6 +109,21 @@ function $codeBlockWithCaretAtItsEnd() {
     (anchor.type === "element" && anchor.key === block.getKey() && anchor.offset === block.getChildrenSize()) ||
     (anchor.type === "text" && anchor.key === last?.getKey() && anchor.offset === last.getTextContentSize());
   return atEnd ? block : null;
+}
+
+/**
+ * Lexical keeps the format it gave a caret for 200 ms, so the selectionchange echoing the caret back keeps it too, as the plain
+ * caret after a closing backtick. A caret landing on that point again within that time also takes it and keeps it 200 ms more,
+ * so fast keys carry a stale format forward; once the caret is anywhere else, the kept format is let go.
+ */
+function letGoOfCaretFormatLeftBehind(editor: LexicalEditor, state: EditorState) {
+  const kept = editor._inputState?.collapsedSelectionFormat;
+  if (!kept) return;
+  const caretStillThere = state.read(() => {
+    const selection = $getSelection();
+    return $isRangeSelection(selection) && selection.isCollapsed() && selection.anchor.key === kept.key && selection.anchor.offset === kept.offset;
+  });
+  if (!caretStillThere) kept.timeStamp = -Infinity;
 }
 
 /** The caret at the end of inline code, still writing code: → there turns code off before it moves on, as in Slack. */
@@ -246,6 +262,7 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
     () =>
       mergeRegister(
         editor.registerUpdateListener(({ editorState, tags }) => {
+          letGoOfCaretFormatLeftBehind(editor, editorState);
           const { written, selection } = editorState.read(() => {
             const written = $writeBox();
             const current = $getSelection();
