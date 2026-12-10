@@ -189,6 +189,51 @@ describe("a machine's canvas assets", () => {
     expect(await canvasAssetsOriginTold(relaysFor(machineThatSays("nothing about it")))).toBe("http://127.0.0.1:4601");
   });
 
+  test("keeps the last known canvas origin when asking again fails transiently, and clears it only when answered without one", async () => {
+    const canvas = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ ok: true }) });
+    let hereMode: "unavailable" | "with-origin" | "without-origin" = "unavailable";
+    const web = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request, server) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/ws" && server.upgrade(request)) return undefined;
+        if (pathname === "/mirador-here") {
+          if (hereMode === "unavailable") return new Response("unavailable", { status: 503 });
+          return Response.json(hereMode === "with-origin" ? { mirador: true, canvasOrigin: canvas.url.origin } : { mirador: true });
+        }
+        return Response.json({ canvasAssetsOrigin: request.headers.get("mirador-canvas-assets-origin") });
+      },
+      websocket: { message: () => {} },
+    });
+    servers.push(canvas, web);
+    const pageRelay = relaysFor(web.url.origin);
+    const openAndCloseSocket = () =>
+      new Promise<void>((resolve, reject) => {
+        const socket = new WebSocket(`${pageRelay.replace("http://", "ws://")}/ws`);
+        socket.onopen = () => socket.close();
+        socket.onclose = () => resolve();
+        socket.onerror = reject;
+      });
+
+    // Initial transient failure is not cached as "too old".
+    expect(await canvasAssetsOriginTold(pageRelay)).toBe("http://127.0.0.1:4601");
+    hereMode = "with-origin";
+    const canvasRelay = await canvasAssetsOriginTold(pageRelay);
+    expect(canvasRelay).not.toBe("http://127.0.0.1:4601");
+
+    // A later transient failure on socket open keeps the last known canvas origin.
+    hereMode = "unavailable";
+    await openAndCloseSocket();
+    expect(await canvasAssetsOriginTold(pageRelay)).toBe(canvasRelay);
+    expect((await fetch(`${canvasRelay}/d3.min.js`)).status).toBe(200);
+
+    // Answering explicitly without canvasOrigin falls back to this computer's canvas server.
+    hereMode = "without-origin";
+    await openAndCloseSocket();
+    expect(await canvasAssetsOriginTold(pageRelay)).toBe("http://127.0.0.1:4601");
+  });
+
   test("only relay GET, HEAD, and OPTIONS requests on the canvas relay", async () => {
     const canvasRelay = await canvasAssetsOriginTold(relaysFor(machineThatSays("its canvas origin")));
     expect((await fetch(`${canvasRelay}/d3.min.js`, { method: "POST", body: "x" })).status).toBe(405);

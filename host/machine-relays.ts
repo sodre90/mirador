@@ -387,11 +387,15 @@ export function allowedCanvasOrigin(machine: Pick<Machine, "origin" | "asPerson"
   return url.origin;
 }
 
-/** The machine's canvas origin, as it answers at its address; null from a machine too old to say or pointing elsewhere. */
-async function canvasOriginOf(machine: Machine, authority: string | null) {
+type CanvasOriginAnswer = { answered: true; origin: string | null } | { answered: false };
+
+/** The machine's canvas origin, as it answers at its address; `{ answered: false }` when the ask fails transiently. */
+async function canvasOriginOf(machine: Machine, authority: string | null): Promise<CanvasOriginAnswer> {
   const response = await fetch(`${machine.origin}${HERE_PATH}`, { signal: AbortSignal.timeout(CANVAS_ORIGIN_ASK_TIMEOUT_MS), ...trusting(authority) }).catch(() => null);
-  const { canvasOrigin } = ((await response?.json().catch(() => null)) ?? {}) as { canvasOrigin?: unknown };
-  return allowedCanvasOrigin(machine, canvasOrigin);
+  if (!response?.ok) return { answered: false };
+  const body = (await response.json().catch(() => null)) as { canvasOrigin?: unknown } | null;
+  if (!body || typeof body !== "object") return { answered: false };
+  return { answered: true, origin: allowedCanvasOrigin(machine, body.canvasOrigin) };
 }
 
 /** Strips upstream `frame-ancestors` directives so this host's own `framedOnlyBy` governs framing of relayed pages. */
@@ -453,6 +457,7 @@ export class MachineRelays {
   private readonly servers = new Map<string, Bun.Server<RelayedSocket>>();
   private readonly canvasServers = new Map<string, Bun.Server<undefined>>();
   private readonly machineCanvasOrigins = new Map<string, Promise<string | null>>();
+  private readonly lastCanvasOrigins = new Map<string, string>();
   private readonly assetCache: RelayAssetCache;
   /** Sockets the owner's devices opened through this host's own listeners, so revoking the device or forgetting the machine closes them. */
   private readonly devicesSockets = new Map<RelayedSocket, DeviceReaching>();
@@ -527,6 +532,7 @@ export class MachineRelays {
     this.canvasServers.get(machineId)?.stop(true);
     this.canvasServers.delete(machineId);
     this.machineCanvasOrigins.delete(machineId);
+    this.lastCanvasOrigins.delete(machineId);
   }
 
   /** Fetches a GET path on a machine this computer joined as a person, signed in as them (e.g. a room image for a brought agent). */
@@ -792,11 +798,20 @@ export class MachineRelays {
     return origin === null ? null : atAddress(origin);
   }
 
-  /** Asked again each time a page's socket opens, so an updated or moved machine is followed. */
+  /** Asked again each time a page's socket opens, so an updated or moved machine is followed; a failed ask keeps the last origin. */
   private machineCanvasOrigin(machine: Machine, askAgain: boolean) {
     const known = this.machineCanvasOrigins.get(machine.id);
     if (known && !askAgain) return known;
-    const asked = canvasOriginOf(machine, this.store.machineAuthority(machine.id));
+    const asked = canvasOriginOf(machine, this.store.machineAuthority(machine.id)).then((answer) => {
+      if (answer.answered) {
+        if (answer.origin) this.lastCanvasOrigins.set(machine.id, answer.origin);
+        else this.lastCanvasOrigins.delete(machine.id);
+        return answer.origin;
+      }
+      const fallback = this.lastCanvasOrigins.get(machine.id) ?? null;
+      if (!fallback && this.machineCanvasOrigins.get(machine.id) === asked) this.machineCanvasOrigins.delete(machine.id);
+      return fallback;
+    });
     this.machineCanvasOrigins.set(machine.id, asked);
     return asked;
   }
