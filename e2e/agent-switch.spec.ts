@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
+import { addWorkspace, clickWorkspaceButton, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
 import { forgetPiAcpSessionsUnder, piProgram, ScriptedModel, scriptedOpencodeEnvironment, scriptedPiEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -97,5 +97,14 @@ test("a begun conversation moves to another agent, whose first message carries t
     expect(model.userMessagesInContext().at(-1)).toContain("thanks");
     expect(handovers()).toHaveLength(1);
     await expect(title).toHaveText("remember the word heliotrope");
+  });
+
+  await test.step("pi named its own session after the user's words, not the handover brief", async () => {
+    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Pebble · pi" });
+    await clickWorkspaceButton(page.locator(".workspace"), "Continue a session…");
+    const sessions = page.getByRole("dialog", { name: "Continue a session" }).locator(".session-list");
+    await expect(sessions).toContainText("which word was it", { timeout: 30_000 });
+    await expect(sessions).not.toContainText("<mirador-handover>");
+    await page.keyboard.press("Escape");
   });
 });

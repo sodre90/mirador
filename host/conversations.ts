@@ -5031,8 +5031,12 @@ export class ConversationService {
         this.save({ ...conversation, configOptions });
       }
     }
-    if (update.sessionUpdate === "session_info_update" && update.title && !isNamedAfterMiradorsBrief(update.title) && !this.get(conversationId).titleSetByUser) {
-      this.save({ ...this.get(conversationId), title: shownSessionTitle(this.get(conversationId).title, update.title) });
+    if (update.sessionUpdate === "session_info_update" && update.title && !isNamedAfterMiradorsBrief(update.title)) {
+      const conversation = this.get(conversationId);
+      const keepMovedTitle = !isUntitled(conversation) && this.store.listEventsOfTypes(conversationId, ["profile-changed"]).some(({ event }) => event.type === "profile-changed" && event.handsOver);
+      if (!conversation.titleSetByUser && !keepMovedTitle) {
+        this.save({ ...conversation, title: shownSessionTitle(conversation.title, update.title) });
+      }
     }
     const outsideTurn = this.runtimes.get(conversationId)?.outsideTurn;
     if (outsideTurn?.shown === false && !SESSION_STATE_UPDATES.has(update.sessionUpdate)) {

@@ -48,7 +48,7 @@ index 0000000000000000000000000000000000000000..a077840b116493e38f412b3a8572502b
 +  return entry.type === "message" && entry.message?.role === role;
 +}
 diff --git a/dist/index.js b/dist/index.js
-index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e592c5c89ae 100755
+index 313203f22025d320f4bcc23803a1bd2302b4aba0..c2191c69bd3d27c62148b93379df06597ef45b32 100755
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -71,6 +71,12 @@ function shouldUseShellForPiCommand(cmd) {
@@ -640,7 +640,27 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
  function toToolKind(toolName) {
    switch (toolName) {
      case "read":
-@@ -1849,6 +2100,7 @@ function getAgentDir() {
+@@ -1487,9 +1738,7 @@ import { join as join3, resolve as resolve2, isAbsolute as isAbsolute2 } from "p
+ 
+ // src/acp/translate/prompt.ts
+ function promptToSessionTitle(blocks) {
+-  const normalized = blocks.filter((block) => block.type === "text").map((block) => block.text).join(" ").replace(/\s+/gu, " ").trim();
+-  if (!normalized) return null;
+-  return Array.from(normalized).slice(0, 80).join("");
++  return promptBlocksToSessionTitle(blocks);
+ }
+ function promptToPiMessage(blocks) {
+   let message = "";
+@@ -1750,7 +1999,7 @@ function pickFallbackTitleFromHead(path) {
+ }
+ function readPiSessionTitle(path, tail) {
+   try {
+-    const name = pickTitleFromTail(tail ?? readTail(path)) ?? scanSessionInfoNameFromFile(path);
++    const name = cleanPiSessionName(pickTitleFromTail(tail ?? readTail(path)) ?? scanSessionInfoNameFromFile(path));
+     return name || pickFallbackTitleFromHead(path);
+   } catch {
+     return null;
+@@ -1849,6 +2098,7 @@ function getAgentDir() {
    return process.env.PI_CODING_AGENT_DIR ? resolve3(process.env.PI_CODING_AGENT_DIR) : join4(homedir4(), ".pi", "agent");
  }
  function getEnableSkillCommands(cwd) {
@@ -648,7 +668,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
    const merged = getMergedSettings(cwd);
    const direct = merged.enableSkillCommands;
    if (typeof direct === "boolean") return direct;
-@@ -1857,6 +2109,7 @@ function getEnableSkillCommands(cwd) {
+@@ -1857,6 +2107,7 @@ function getEnableSkillCommands(cwd) {
    return true;
  }
  function getQuietStartup(cwd) {
@@ -656,16 +676,17 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
    const merged = getMergedSettings(cwd);
    const direct = merged.quietStartup;
    if (typeof direct === "boolean") return direct;
-@@ -1901,6 +2154,8 @@ import { existsSync as existsSync4, readFileSync as readFileSync6, realpathSync,
+@@ -1901,6 +2152,9 @@ import { existsSync as existsSync4, readFileSync as readFileSync6, realpathSync,
  import { join as join5, dirname as dirname2, basename } from "path";
  import { spawnSync } from "child_process";
  import { fileURLToPath } from "url";
 +import { forkCommandAt, piMessageId } from "./fork-point.js";
 +import { gaveUpNotice, retryNotice } from "./retry-notices.js";
++import { cleanPiSessionName, promptBlocksToSessionTitle } from "./session-title.js";
  var MODEL_CONFIG_ID = "model";
  var THOUGHT_LEVEL_CONFIG_ID = "thought_level";
  function builtinAvailableCommands() {
-@@ -1955,6 +2210,29 @@ function mergeCommands(a, b) {
+@@ -1955,6 +2209,29 @@ function mergeCommands(a, b) {
    return out;
  }
  var pkg = readNearestPackageJson(import.meta.url);
@@ -695,7 +716,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
  var PiAcpAgent = class {
    conn;
    sessions = new SessionManager();
-@@ -2007,12 +2285,16 @@ var PiAcpAgent = class {
+@@ -2007,12 +2284,16 @@ var PiAcpAgent = class {
        if (!stored) {
          throw RequestError3.invalidParams(`Unknown sessionId: ${sessionId}`);
        }
@@ -712,7 +733,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
            piCommand: process.env.PI_ACP_PI_COMMAND
          });
        } catch (e) {
-@@ -2025,6 +2307,8 @@ var PiAcpAgent = class {
+@@ -2025,6 +2306,8 @@ var PiAcpAgent = class {
        const session = this.sessions.getOrCreate(sessionId, {
          cwd,
          mcpServers: opts?.mcpServers ?? [],
@@ -721,7 +742,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
          conn: this.conn,
          proc,
          fileCommands
-@@ -2059,7 +2343,7 @@ var PiAcpAgent = class {
+@@ -2059,7 +2342,7 @@ var PiAcpAgent = class {
        }),
        agentCapabilities: {
          loadSession: true,
@@ -730,7 +751,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
          promptCapabilities: {
            image: true,
            audio: false,
-@@ -2069,11 +2353,33 @@ var PiAcpAgent = class {
+@@ -2069,11 +2352,33 @@ var PiAcpAgent = class {
            // **UNSTABLE** ACP capability used by Zed's codex-acp adapter.
            // Enables a native session picker in clients that support it.
            list: {},
@@ -766,7 +787,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
    async newSession(params) {
      if (!isAbsolute3(params.cwd)) {
        throw RequestError3.invalidParams(`cwd must be an absolute path: ${params.cwd}`);
-@@ -2084,6 +2390,8 @@ var PiAcpAgent = class {
+@@ -2084,6 +2389,8 @@ var PiAcpAgent = class {
      const session = await this.sessions.create({
        cwd: params.cwd,
        mcpServers: params.mcpServers,
@@ -775,7 +796,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
        conn: this.conn,
        fileCommands,
        piCommand: process.env.PI_ACP_PI_COMMAND
-@@ -2134,13 +2442,14 @@ var PiAcpAgent = class {
+@@ -2134,13 +2441,14 @@ var PiAcpAgent = class {
      try {
        if (stateErr) throw stateErr;
        configuration = await getSessionConfiguration(session.proc, { state, availableModels });
@@ -791,7 +812,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
      const preludeText = quietStartup ? updateNotice ? updateNotice + "\n" : "" : buildStartupInfo({
        cwd: params.cwd,
        fileCommands,
-@@ -2148,7 +2457,6 @@ var PiAcpAgent = class {
+@@ -2148,7 +2456,6 @@ var PiAcpAgent = class {
      });
      if (preludeText)
        session.setStartupInfo(preludeText);
@@ -799,7 +820,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
      const response = {
        sessionId: session.sessionId,
        configOptions,
-@@ -2557,7 +2865,9 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2557,7 +2864,9 @@ ${JSON.stringify(stats, null, 2)}`;
      }
      const result = await session.prompt(message, images, promptToSessionTitle(params.prompt) ?? void 0);
      const stopReason = result === "error" ? session.wasCancelRequested() ? "cancelled" : "end_turn" : result;
@@ -810,7 +831,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
    }
    async cancel(params) {
      const session = this.sessions.maybeGet(params.sessionId);
-@@ -2566,7 +2876,7 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2566,7 +2875,7 @@ ${JSON.stringify(stats, null, 2)}`;
    }
    async listSessions(params) {
      const all = listPiSessions();
@@ -819,7 +840,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
      const filtered = effectiveCwd ? all.filter((s) => s.cwd === effectiveCwd) : all;
      const offset = params.cursor ? Number.parseInt(params.cursor, 10) : 0;
      const start = Number.isFinite(offset) && offset > 0 ? offset : 0;
-@@ -2582,6 +2892,12 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2582,6 +2891,12 @@ ${JSON.stringify(stats, null, 2)}`;
      return { sessions, nextCursor, _meta: {} };
    }
    async loadSession(params) {
@@ -832,7 +853,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
      if (!isAbsolute3(params.cwd)) {
        throw RequestError3.invalidParams(`cwd must be an absolute path: ${params.cwd}`);
      }
-@@ -2594,25 +2910,27 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2594,25 +2909,27 @@ ${JSON.stringify(stats, null, 2)}`;
      const enableSkillCommands = getEnableSkillCommands(params.cwd);
      const session = await this.restoreSession(params.sessionId, {
        cwd: params.cwd,
@@ -863,7 +884,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
      const messages = Array.isArray(data?.messages) ? data.messages : [];
      for (const m of messages) {
        const role = String(m?.role ?? "");
-@@ -2630,12 +2948,14 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2630,12 +2947,14 @@ ${JSON.stringify(stats, null, 2)}`;
        }
        if (role === "assistant") {
          const text = normalizePiAssistantText(m?.content);
@@ -879,7 +900,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
              }
            });
          }
-@@ -2738,6 +3058,48 @@ ${JSON.stringify(stats, null, 2)}`;
+@@ -2738,6 +3057,48 @@ ${JSON.stringify(stats, null, 2)}`;
      }, 0);
      return response;
    }
@@ -928,7 +949,7 @@ index 313203f22025d320f4bcc23803a1bd2302b4aba0..c1df6146977b53d4833e4fed53b48e59
    async deleteSession(params) {
      const stored = this.store.get(params.sessionId);
      const piSession = findPiSession(params.sessionId);
-@@ -2851,6 +3213,18 @@ function buildConfigOptions(state) {
+@@ -2851,6 +3212,18 @@ function buildConfigOptions(state) {
    }
    return configOptions;
  }
@@ -1072,4 +1093,46 @@ index 0000000000000000000000000000000000000000..c38f29223985e5cd21d5aa14aed87a7f
 +  }
 +  markSteeredMessages(pi);
 +  nameSessionInModelRequests(pi);
++}
+diff --git a/dist/session-title.js b/dist/session-title.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f2ca9007d36a58a56bd430eadd4b03a5d5a97ee
+--- /dev/null
++++ b/dist/session-title.js
+@@ -0,0 +1,36 @@
++/**
++ * Strips leading `<mirador-...>...</mirador-...>` context briefs Mirador puts ahead of a prompt
++ * (such as `<mirador-handover>`, `<mirador-side-chat>`, and `<mirador-restart>`), so pi names
++ * the session after the user's own words rather than the brief.
++ */
++export function stripMiradorBriefs(text) {
++  let rest = text.trimStart();
++  while (true) {
++    const match = rest.match(/^<(mirador-[a-z0-9-]+)>/u);
++    if (!match) return rest;
++    const close = `</${match[1]}>`;
++    if (rest.trimEnd().endsWith(close)) return "";
++    const end = rest.indexOf(close);
++    if (end === -1) return "";
++    rest = rest.slice(end + close.length).trimStart();
++  }
++}
++
++export function promptBlocksToSessionTitle(blocks) {
++  const parts = [];
++  for (const block of blocks) {
++    if (block.type !== "text") continue;
++    const cleaned = stripMiradorBriefs(block.text);
++    if (cleaned) parts.push(cleaned);
++  }
++  const normalized = parts.join(" ").replace(/\s+/gu, " ").trim();
++  if (!normalized) return null;
++  return Array.from(normalized).slice(0, 80).join("");
++}
++
++/** Drops a stored session name that begins with a Mirador brief (e.g. from before this fix) so fallback naming runs. */
++export function cleanPiSessionName(name) {
++  if (typeof name !== "string") return null;
++  const cleaned = stripMiradorBriefs(name).trim();
++  return cleaned || null;
 +}
