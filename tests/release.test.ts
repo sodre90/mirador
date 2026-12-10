@@ -421,7 +421,7 @@ test("updateTapCask pulls remote commits first so pushing a new cask succeeds, a
     writeFileSync(nextCask, 'cask "mirador" do\n  version "0.19.0"\nend\n');
     updateTapCask(tapDir, nextCask, "0.19.0");
 
-    expect(readFileSync(join(tapDir, "README.md"), "utf8")).toBe("Updated homepage\n");
+    expect(readFileSync(join(tapDir, "README.md"), "utf8").replaceAll("\r\n", "\n")).toBe("Updated homepage\n");
     expect(readFileSync(join(tapDir, "Casks", "mirador.rb"), "utf8")).toContain('version "0.19.0"');
     expect(gitIn(remote, "log", "-2", "--format=%s").split("\n")).toEqual(["Mirador 0.19.0", "Move homepage"]);
 
