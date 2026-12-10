@@ -108,17 +108,19 @@ test("people paste and drop images in rooms and threads, agents receive them, an
     const prompt = recordedPrompts();
     expect(prompt.match(/\[image:image\/png:\d+\]/g)).toHaveLength(2);
 
-    // Paste an image inside the agent's thread as well.
+    // Paste an image inside the agent's thread as well (the thread already shows its root message's image).
     await answer.getByRole("button", { name: "Open thread" }).click();
     const thread = page.getByRole("complementary", { name: "Thread of Builder" });
+    await expect(thread.locator(".message-images img")).toHaveCount(1);
     const threadComposer = thread.getByRole("textbox");
     await pastePng(threadComposer, { color: "#9b5bd6" });
     await expect(thread.locator(".pasted-images .thumbnail")).toHaveCount(1);
     await thread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
     await threadComposer.pressSequentially("SAY Saw thread image");
     await threadComposer.press("Enter");
-    await expect(thread.locator(".message-images img")).toHaveCount(1);
+    await expect(thread.locator(".message-images img")).toHaveCount(2);
     await expect(thread.locator(".message.agent", { hasText: "Saw thread image" })).toBeVisible();
+    await expect(thread.locator(".room-thread-turn", { hasText: "Saw thread image" }).locator(".message-images img")).toHaveCount(1);
 
     await page.reload();
     await expect(page.getByRole("heading", { name: "# Studio" })).toBeVisible();
