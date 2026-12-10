@@ -2319,24 +2319,26 @@ function Composer({
     revealPlainBox();
     closeTemplates();
   };
-  const select = (range: TextRange) =>
-    requestAnimationFrame(() => {
-      textarea.current?.focus();
-      textarea.current?.setSelectionRange(range.start, range.end);
-    });
+  const select = (range: TextRange) => {
+    textarea.current?.focus();
+    textarea.current?.setSelectionRange(range.start, range.end);
+  };
   const closeTemplateFinder = () => {
-    setFindingTemplate(false);
-    select({ start: textarea.current?.selectionStart ?? text.length, end: textarea.current?.selectionEnd ?? text.length });
+    const range = { start: textarea.current?.selectionStart ?? text.length, end: textarea.current?.selectionEnd ?? text.length };
+    flushSync(() => setFindingTemplate(false));
+    select(range);
   };
   /** Code-completion style: the template goes in at the caret with its first value to fill in selected, and Tab goes on to the next. */
   const insertTemplateAtCaret = (template: string) => {
     const start = textarea.current?.selectionStart ?? text.length;
     const end = textarea.current?.selectionEnd ?? text.length;
     const next = text.slice(0, start) + template + text.slice(end);
-    setText(next);
-    setFindingTemplate(false);
-    setFillingTemplate(true);
     const caretAfter = { start: start + template.length, end: start + template.length };
+    flushSync(() => {
+      setText(next);
+      setFindingTemplate(false);
+      setFillingTemplate(true);
+    });
     select(placeholdersIn(next).find((placeholder) => placeholder.start >= start) ?? caretAfter);
   };
   const goToPlaceholder = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -2621,12 +2623,10 @@ function useWordsFromTabs(conversationId: string, setText: Dispatch<SetStateActi
     () =>
       onWordsForComposer((words) => {
         if (words.conversationId !== conversationId) return false;
-        setText((current) => joinDrafts(current, words.text));
-        requestAnimationFrame(() => {
-          const box = textarea.current;
-          box?.focus();
-          box?.setSelectionRange(box.value.length, box.value.length);
-        });
+        flushSync(() => setText((current) => joinDrafts(current, words.text)));
+        const box = textarea.current;
+        box?.focus();
+        box?.setSelectionRange(box.value.length, box.value.length);
         return true;
       }),
     [conversationId],
