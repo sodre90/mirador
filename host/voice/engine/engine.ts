@@ -55,10 +55,10 @@ export class VoiceEngine {
     await Promise.all(this.servers.servedModels().filter((model) => !models.includes(model)).map((model) => this.servers.stopServing(model, { code: "voice-engine-model-changed" })));
   }
 
-  use: ThisMac = (service, model, work) => {
+  use: ThisMac = (service, model, work, askerGone) => {
     if (this.removing) return Promise.reject(new VoiceUnavailable({ code: "voice-being-removed" }));
     if (this.removingModels.has(model)) return Promise.reject(new VoiceUnavailable({ code: "voice-engine-model-being-removed", model: modelName(model) }));
-    return this.servers.use(service, model, work);
+    return this.servers.use(service, model, work, askerGone);
   };
 
   idleTimeChanged() {

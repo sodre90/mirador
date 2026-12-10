@@ -20,7 +20,7 @@ import { translated } from "./translation.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 
 /** Lends work the endpoint of a service of Mirador's own engine on this Mac with the model, by id, starting it first when it isn't running. */
-export type ThisMac = <T>(service: EngineService, model: string, work: (endpoint: CustomEndpoint) => Promise<T>) => Promise<T>;
+export type ThisMac = <T>(service: EngineService, model: string, work: (endpoint: CustomEndpoint) => Promise<T>, askerGone?: AbortSignal) => Promise<T>;
 
 /** Voice can't do what was asked as it is set up; Settings → Voice can change that. */
 export class VoiceUnavailable extends HostProblemError {}
@@ -98,7 +98,7 @@ export class Voice {
   /** This Mac's engine tells the language it heard only in its detailed answer. */
   private heard(source: VoiceSource, clip: Blob, language: string | null, askerGone?: AbortSignal) {
     if (source.kind === "off") throw new VoiceUnavailable({ code: "voice-off" });
-    if (source.kind === "this-mac") return this.thisMac("recognition", source.model, (endpoint) => transcribe(endpoint, clip, language, { detailed: true, askerGone }));
+    if (source.kind === "this-mac") return this.thisMac("recognition", source.model, (endpoint) => transcribe(endpoint, clip, language, { detailed: true, askerGone }), askerGone);
     return transcribe(source.endpoint, clip, language, { askerGone });
   }
 
@@ -106,7 +106,7 @@ export class Voice {
   async replySummary(reply: string, askerGone?: AbortSignal) {
     const { voiceModel, replyLanguage } = this.settings();
     if (voiceModel.kind === "off") throw new VoiceUnavailable({ code: "spoken-replies-need-voice-model" });
-    return this.timed("summing up a reply", () => this.withVoiceModel(voiceModel, (endpoint) => spokenSummary(endpoint, reply, replyLanguage, askerGone)));
+    return this.timed("summing up a reply", () => this.withVoiceModel(voiceModel, (endpoint) => spokenSummary(endpoint, reply, replyLanguage, askerGone), askerGone));
   }
 
   /** A sentence of a reply's summary, spoken as MP3. */
@@ -122,16 +122,16 @@ export class Voice {
     if (replyVoice.kind === "off") throw new VoiceUnavailable({ code: "spoken-replies-off" });
     if (replyVoice.kind === "custom") return speak(replyVoice.endpoint, sentence, { voice: replyVoice.voice }, askerGone);
     const model = thisMacReplyVoice(replyLanguage);
-    return this.thisMac("speaking", model, (endpoint) => speak(endpoint, sentence, speakingVoice(model, endpoint.model), askerGone));
+    return this.thisMac("speaking", model, (endpoint) => speak(endpoint, sentence, speakingVoice(model, endpoint.model), askerGone), askerGone);
   }
 
   private inEnglish(source: Exclude<VoiceModelSource, { kind: "off" }>, text: string, askerGone?: AbortSignal) {
-    return this.withVoiceModel(source, (endpoint) => translated(endpoint, text, { spoken: true, askerGone }));
+    return this.withVoiceModel(source, (endpoint) => translated(endpoint, text, { spoken: true, askerGone }), askerGone);
   }
 
   /** This Mac's voice model is asked not to think first, which only slows it down for translating and summing up. */
-  private async withVoiceModel<T>(source: Exclude<VoiceModelSource, { kind: "off" }>, work: (endpoint: ChatEndpoint) => Promise<T>) {
-    if (source.kind === "this-mac") return this.thisMac("voiceModel", source.model, (endpoint) => work({ api: "openai", ...endpoint, turnsThinkingOff: true }));
+  private async withVoiceModel<T>(source: Exclude<VoiceModelSource, { kind: "off" }>, work: (endpoint: ChatEndpoint) => Promise<T>, askerGone?: AbortSignal) {
+    if (source.kind === "this-mac") return this.thisMac("voiceModel", source.model, (endpoint) => work({ api: "openai", ...endpoint, turnsThinkingOff: true }), askerGone);
     return work(await this.voiceModelEndpoint(source));
   }
 

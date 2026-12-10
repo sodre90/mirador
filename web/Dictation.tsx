@@ -31,11 +31,12 @@ function whatIsHeardNextIn(conversationId: string): ListeningFor {
   return takesSeveralAnswers ? "severalAnswers" : "answer";
 }
 
-async function transcribed(conversationId: string, clip: Blob): Promise<Dictated> {
+async function transcribed(conversationId: string, clip: Blob, signal: AbortSignal): Promise<Dictated> {
   let response: Response;
   try {
-    response = await fetch(`/conversations/${conversationId}/speech`, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: clip });
+    response = await fetch(`/conversations/${conversationId}/speech`, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: clip, signal });
   } catch (error) {
+    if (signal.aborted) throw error;
     throw new Error(words.didNotReachMirador(problemOf(error)));
   }
   if (!response.ok) throw new Error(await refusalText(response, words.recognitionFailed(String(response.status))));
@@ -79,6 +80,7 @@ export function useDictation({
   const [listeningFor, setListeningFor] = useState<ListeningFor>("message");
   const press = useRef<Press>({ kind: "up" });
   const listening = useRef<Listening | null>(null);
+  const transcribing = useRef<AbortController | null>(null);
   const latestSendNow = useRef(sendNow);
   latestSendNow.current = sendNow;
   const dictatedIntoDraft = useRef(false);
@@ -110,6 +112,7 @@ export function useDictation({
     press.current = { kind: "up" };
     const nextDictationBegan = () => listening.current !== null;
     const keepsTalking = sendsWhatIsHeard.current;
+    let transcribingController: AbortController | null = null;
     try {
       const recording = await ending.recording;
       if (!ending.heardSpeech()) {
@@ -126,13 +129,22 @@ export function useDictation({
       const clip = await recording.finish(keepsTalking ? ending.speechSpan() : null);
       ending.releaseQuiet();
       if (settings.keepTalking && speaksReplies(settings)) void chime("heard");
-      const dictated = await transcribed(conversationId, clip);
+      transcribingController = new AbortController();
+      transcribing.current = transcribingController;
+      const dictated = await transcribed(conversationId, clip, transcribingController.signal);
+      if (transcribingController.signal.aborted) return;
       put(dictated);
     } catch (error) {
       ending.releaseQuiet();
       if (nextDictationBegan()) return;
+      if (transcribingController?.signal.aborted) {
+        setPhase("idle");
+        return;
+      }
       setProblem(problemOf(error));
       if (keepsTalking) spokenConversationIn(conversationId).listeningFailed(problemOf(error));
+    } finally {
+      if (transcribingController && transcribing.current === transcribingController) transcribing.current = null;
     }
     /** What was heard may have been noise, and listening for what is said next has begun meanwhile. */
     if (!nextDictationBegan()) setPhase("idle");
@@ -180,6 +192,11 @@ export function useDictation({
   };
 
   const cancel = () => {
+    if (transcribing.current) {
+      transcribing.current.abort();
+      transcribing.current = null;
+      setPhase("idle");
+    }
     const cancelled = listening.current;
     if (!cancelled) return;
     listening.current = null;
@@ -264,7 +281,7 @@ export function useDictation({
       latest.current.onRelease(at);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && listening.current) {
+      if (event.key === "Escape" && (listening.current || transcribing.current)) {
         event.preventDefault();
         event.stopPropagation();
         return latest.current.escape();

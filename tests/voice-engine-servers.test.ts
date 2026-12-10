@@ -268,6 +268,46 @@ describe.if(hasPosixShell)("the engine's servers", () => {
     await expect(forGemmaAgain).rejects.toEqual(new VoiceUnavailable({ code: "voice-being-removed" }));
   }, 30_000);
 
+  test("aborting the only request waiting for a model to load gives up right away and stops the loading server, while a second waiter keeps it loading", async () => {
+    root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
+    const { servers } = engineServers({ python: fakePython(5_000) });
+
+    const solo = new AbortController();
+    const soloUse = servers.use("voiceModel", GEMMA, async () => "never", solo.signal);
+    soloUse.catch(() => {});
+    await until(() => servers.states().voiceModel === "loading");
+    const startedAt = Date.now();
+    solo.abort(new DOMException("cancelled", "AbortError"));
+    await expect(soloUse).rejects.toThrow("cancelled");
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    await until(() => servers.states().voiceModel === "stopped");
+
+    // Two callers wait on a faster load: aborting one lets the other finish.
+    const { servers: shared } = engineServers({ python: fakePython(400) });
+    const first = new AbortController();
+    const firstUse = shared.use("voiceModel", GEMMA, async () => "first", first.signal);
+    firstUse.catch(() => {});
+    const secondUse = shared.use("voiceModel", GEMMA, async () => "second");
+    await until(() => shared.states().voiceModel === "loading");
+    first.abort(new DOMException("cancelled", "AbortError"));
+    await expect(firstUse).rejects.toThrow("cancelled");
+    expect(await secondUse).toBe("second");
+    expect(shared.states().voiceModel).toBe("ready");
+    await shared.stopAll();
+    expect(shared.states().voiceModel).toBe("stopped");
+  }, 30_000);
+
+  test("stopping a server while it warms up never flips its state back to ready afterward", async () => {
+    root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
+    const { servers } = engineServers({ python: fakePython(150) });
+    const pending = servers.use("speaking", KOKORO, async () => "spoken");
+    pending.catch(() => {});
+    await until(() => servers.states().speaking === "loading");
+    await servers.stopAll();
+    await Bun.sleep(100);
+    expect(servers.states().speaking).toBe("stopped");
+  }, 30_000);
+
   test("give up on a server that doesn't answer in time", async () => {
     root = mkdtempSync(join(tmpdir(), "mirador-voice-servers-"));
     const { servers } = engineServers({ python: fakePython(10_000), startTimeoutMs: 1_500 });

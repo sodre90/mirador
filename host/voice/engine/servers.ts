@@ -108,6 +108,27 @@ const logTail = (path: string) => {
   }
 };
 
+const abortReasonOf = (signal: AbortSignal) => signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+
+function untilReadyOrAborted(port: Promise<number>, signal?: AbortSignal): Promise<number> {
+  if (!signal) return port;
+  if (signal.aborted) return Promise.reject(abortReasonOf(signal));
+  return new Promise<number>((resolve, reject) => {
+    const onAbort = () => reject(abortReasonOf(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    port.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** Runs the engine's servers: each starts when first used, stops when unused for a while, and stops with the host. */
 export class VoiceEngineServers {
   private readonly running = new Map<EngineServer, Running>();
@@ -122,20 +143,24 @@ export class VoiceEngineServers {
   }
 
   /** Lends a service's endpoint to `work`, starting its server with the model first; the server doesn't stop for being idle while work goes on. */
-  async use<T>(service: EngineService, model: string, work: (endpoint: CustomEndpoint) => Promise<T>): Promise<T> {
+  async use<T>(service: EngineService, model: string, work: (endpoint: CustomEndpoint) => Promise<T>, askerGone?: AbortSignal): Promise<T> {
+    if (askerGone?.aborted) throw abortReasonOf(askerGone);
     this.checkInstalled(model);
     const server = SERVER_OF[service];
-    const running = await this.runningWith(server, model);
+    const running = await this.runningWith(server, model, askerGone);
     running.inFlight++;
     if (running.idleStop) clearTimeout(running.idleStop);
     running.idleStop = null;
     try {
-      const port = await running.port;
+      const port = await untilReadyOrAborted(running.port, askerGone);
       return await work({ url: `http://${HOST}:${port}/v1`, apiKey: "", model: this.options.installer.modelDir(model) });
     } finally {
       running.inFlight--;
       running.lastUsedAt = Date.now();
-      if (running.inFlight === 0 && this.running.get(server) === running) this.stopWhenIdle(server, running);
+      if (running.inFlight === 0 && this.running.get(server) === running) {
+        if (this.state[server] === "loading") void this.stop(server);
+        else this.stopWhenIdle(server, running);
+      }
     }
   }
 
@@ -167,6 +192,7 @@ export class VoiceEngineServers {
     await running.child.exited;
     clearTimeout(forceKill);
     await running.port.catch(() => {});
+    this.forget(server, running);
   }
 
   async stopAll(why?: HostProblem) {
@@ -191,10 +217,11 @@ export class VoiceEngineServers {
     throw new VoiceUnavailable({ code: "voice-engine-model-not-on-mac", model: modelName(model) });
   }
 
-  private async runningWith(server: EngineServer, model: string) {
+  private async runningWith(server: EngineServer, model: string, askerGone?: AbortSignal) {
     let running = this.running.get(server);
     while (running && running.model !== model) {
       await this.stop(server, { code: "voice-engine-model-changed" });
+      if (askerGone?.aborted) throw abortReasonOf(askerGone);
       running = this.running.get(server);
     }
     return running ?? this.start(server, model);
@@ -208,7 +235,9 @@ export class VoiceEngineServers {
     this.running.set(server, running);
     this.setState(server, "loading");
     running.port.then(
-      () => this.setState(server, "ready"),
+      () => {
+        if (this.running.get(server) === running) this.setState(server, "ready");
+      },
       () => this.forget(server, running),
     );
     child.exited.then(() => this.forget(server, running));
@@ -263,8 +292,9 @@ export class VoiceEngineServers {
       });
     }
     if (signal.aborted) throw signal.reason;
-    if (server === "speech") await this.warmUpRecognition(port, model);
-    if (server === "speaking") await this.warmUpSpeaking(port, model);
+    if (server === "speech") await this.warmUpRecognition(port, model, signal);
+    if (server === "speaking") await this.warmUpSpeaking(port, model, signal);
+    if (signal.aborted) throw signal.reason;
     return port;
   }
 
@@ -275,21 +305,22 @@ export class VoiceEngineServers {
     );
   }
 
-  private async warmUpRecognition(port: number, model: string) {
+  private async warmUpRecognition(port: number, model: string, signal: AbortSignal) {
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array(WARM_UP_CLIP)], { type: "audio/wav" }), "silence.wav");
     form.append("model", this.options.installer.modelDir(model));
     form.append("response_format", "json");
-    await fetch(`http://${HOST}:${port}/v1/audio/transcriptions`, { method: "POST", body: form }).catch(() => {});
+    await fetch(`http://${HOST}:${port}/v1/audio/transcriptions`, { method: "POST", body: form, signal }).catch(() => {});
   }
 
   /** A word spoken: mlx-audio loads the voice at the first request, and OmniVoice reads the clip it copies, which would otherwise hold up the first reply. */
-  private async warmUpSpeaking(port: number, model: string) {
+  private async warmUpSpeaking(port: number, model: string, signal: AbortSignal) {
     const modelDir = this.options.installer.modelDir(model);
     await fetch(`http://${HOST}:${port}/v1/audio/speech`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: modelDir, input: "Ready.", ...speakingVoice(model, modelDir), response_format: "wav" }),
+      signal,
     }).catch(() => {});
   }
 

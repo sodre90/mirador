@@ -44,6 +44,9 @@ class Transient extends HostProblemError {}
 
 export const isWorthAskingAgain = (error: unknown) => error instanceof Transient;
 
+/** A full disk stays full on mkdir, open, write and rename alike. */
+export const diskFullOr = (error: unknown) => ((error as NodeJS.ErrnoException).code === "ENOSPC" ? new HostProblemError({ code: "engine-disk-full" }) : error);
+
 /** Why a download stopped part way: a full disk stays full however often the file is asked for, while a connection that broke off may hold the next time. */
 export const downloadStopped = (error: unknown, url: string) =>
   (error as NodeJS.ErrnoException).code === "ENOSPC" ? new HostProblemError({ code: "engine-disk-full" }) : new Transient({ code: "engine-download-broke-off", url });
@@ -61,15 +64,32 @@ async function fetchRest(download: Download, from: number, signal: AbortSignal) 
   return response;
 }
 
-async function downloadOnce(download: Download, signal: AbortSignal, onProgress: (bytesOnDisk: number) => void) {
+export interface DownloadFileSystem {
+  mkdir: typeof mkdir;
+  open: typeof open;
+  rename: typeof rename;
+}
+
+const defaultFs: DownloadFileSystem = { mkdir, open, rename };
+
+async function downloadOnce(download: Download, signal: AbortSignal, onProgress: (bytesOnDisk: number) => void, fs = defaultFs) {
   const part = partOf(download);
-  await mkdir(dirname(part), { recursive: true });
+  try {
+    await fs.mkdir(dirname(part), { recursive: true });
+  } catch (error) {
+    throw diskFullOr(error);
+  }
   let from = await bytesOnDisk(download);
   if (from < download.size) {
     const response = await fetchRest(download, from, signal);
     if (response.status !== 206) from = 0;
     onProgress(from);
-    const file = await open(part, from > 0 ? "a" : "w");
+    let file: Awaited<ReturnType<typeof open>>;
+    try {
+      file = await fs.open(part, from > 0 ? "a" : "w");
+    } catch (error) {
+      throw diskFullOr(error);
+    }
     try {
       for await (const chunk of response.body!) {
         await file.write(chunk);
@@ -93,17 +113,21 @@ async function downloadOnce(download: Download, signal: AbortSignal, onProgress:
     onProgress(0);
     throw new HostProblemError({ code: "engine-download-differs", url: download.url });
   }
-  await rename(part, download.destination);
+  try {
+    await fs.rename(part, download.destination);
+  } catch (error) {
+    throw diskFullOr(error);
+  }
 }
 
 /** Downloads where an interrupted download left off, asking again after a server's passing failure, and keeps a file only once it checks out. */
-export async function downloadFile(download: Download, signal: AbortSignal, onProgress: (bytesOnDisk: number) => void, attempt = 1): Promise<void> {
+export async function downloadFile(download: Download, signal: AbortSignal, onProgress: (bytesOnDisk: number) => void, attempt = 1, fs = defaultFs): Promise<void> {
   if (await isDownloaded(download)) return;
   try {
-    await downloadOnce(download, signal, onProgress);
+    await downloadOnce(download, signal, onProgress, fs);
   } catch (error) {
     if (!isWorthAskingAgain(error) || attempt === ATTEMPTS) throw error;
     await Bun.sleep(RETRY_DELAYS_MS[attempt - 1]!);
-    await downloadFile(download, signal, onProgress, attempt + 1);
+    await downloadFile(download, signal, onProgress, attempt + 1, fs);
   }
 }
