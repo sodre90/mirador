@@ -175,21 +175,42 @@ async function stillAt(plugin: string, commit: string | null) {
   }
 }
 
+async function currentPinOf(pluginFolder: string, official: OfficialPlugin[]): Promise<PluginPin | null> {
+  if (official.length === 0) return null;
+  const [manifest, remote] = await Promise.all([
+    readManifest(pluginFolder).catch(() => null),
+    gitOutput(pluginFolder, ["remote", "get-url", "origin"]),
+  ]);
+  return pinOf({ name: manifest?.name ?? null, remote }, official);
+}
+
 /**
  * Swaps each ready update in for its plugin, keeping the plugin it replaces in the previous folder, the latest one only.
- * An update that no longer fits its plugin, that the catalog revoked since it was ready, or that fails to swap in, goes,
- * and leaves the plugin as it was; one that fails never stops the others.
+ * An update that no longer fits its plugin, that the catalog revoked or moved its pin away from since it was ready, or
+ * that fails to swap in, goes, and leaves the plugin as it was; one that fails never stops the others.
  */
-export async function applyReadyUpdates(pluginsFolder: string, revocations: Revocations, rename = renameWhenFree): Promise<AppliedPluginUpdate[]> {
+export async function applyReadyUpdates(
+  pluginsFolder: string,
+  revocations: Revocations,
+  official: OfficialPlugin[] = [],
+  rename = renameWhenFree,
+): Promise<AppliedPluginUpdate[]> {
   const [readyFolder, previousFolder] = [readyFolderOf(pluginsFolder), previousFolderOf(pluginsFolder)];
   const applied: AppliedPluginUpdate[] = [];
   for (const note of readNotes(readyFolder).filter(({ heldBack }) => heldBack === null)) {
     try {
       const clone = join(readyFolder, note.folder, CLONE_FOLDER);
-      if (!existsSync(clone) || !(await stillAt(join(pluginsFolder, note.folder), note.fromCommit))) continue;
-      const revoked = revocations.revocationOf(await gitOutput(clone, ["rev-parse", "HEAD"]));
+      const installed = join(pluginsFolder, note.folder);
+      if (!existsSync(clone) || !(await stillAt(installed, note.fromCommit))) continue;
+      const head = await gitOutput(clone, ["rev-parse", "HEAD"]);
+      const revoked = revocations.revocationOf(head);
       if (revoked !== null) {
         console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as the catalog revoked it: ${revoked}`);
+        continue;
+      }
+      const pin = await currentPinOf(installed, official);
+      if (pin !== null && (head !== pin.commit || note.to !== pin.release)) {
+        console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as the catalog pins ${pin.release}`);
         continue;
       }
       const previous = join(previousFolder, note.folder);
@@ -216,6 +237,7 @@ export async function applyReadyUpdatesAtStart(
   store: Store,
   sourceDir: string,
   revocations: Revocations,
+  official: OfficialPlugin[] = [],
   rename = renameWhenFree,
 ): Promise<AppliedPluginUpdate[]> {
   let applied: AppliedPluginUpdate[] = [];
@@ -225,7 +247,7 @@ export async function applyReadyUpdatesAtStart(
     const now = await miradorIdentity(sourceDir);
     const mode = store.pluginUpdateMode();
     if (mode === "ask") removeOrLog(readyFolderOf(pluginsFolder));
-    if (appliesAtThisStart(mode, store.miradorStartedAs(), now)) applied = await applyReadyUpdates(pluginsFolder, revocations, rename);
+    if (appliesAtThisStart(mode, store.miradorStartedAs(), now)) applied = await applyReadyUpdates(pluginsFolder, revocations, official, rename);
     store.rememberMiradorStartedAs(now);
   } catch (error) {
     console.warn(`putting the ready plugin updates in failed, so the plugins not updated yet stay as they were: ${messageOf(error)}`);
@@ -257,6 +279,7 @@ export class ReadyPluginUpdates {
   private readonly failedBuilds = new Map<string, FailedBuild>();
   private preparing: Promise<void> = Promise.resolve();
   private applied: AppliedPluginUpdate[] = [];
+  private revocations: Revocations = { revocationOf: () => null };
 
   constructor(
     private readonly pluginsFolder: string,
@@ -269,6 +292,11 @@ export class ReadyPluginUpdates {
     this.readyFolder = readyFolderOf(pluginsFolder);
     this.previousFolder = previousFolderOf(pluginsFolder);
     for (const note of readNotes(this.readyFolder)) this.statuses.set(note.folder, { release: note.to, heldBack: note.heldBack });
+  }
+
+  /** Refuses to undo back into a release the catalog has revoked since the update went in. */
+  refusesRevokedFrom(revocations: Revocations) {
+    this.revocations = revocations;
   }
 
   /** What installs and updates of an official plugin take: its pin, and nothing newer. */
@@ -404,8 +432,12 @@ export class ReadyPluginUpdates {
 
   private async discardWhenStale(folder: string) {
     const note = readNote(this.readyFolder, folder);
-    if (note && (await stillAt(join(this.pluginsFolder, folder), note.fromCommit))) return;
-    if (note || !existsSync(join(this.pluginsFolder, folder))) this.discard(folder);
+    const installed = join(this.pluginsFolder, folder);
+    if (note && (await stillAt(installed, note.fromCommit))) {
+      const pin = await currentPinOf(installed, this.official());
+      if (pin === null || (note.to === pin.release && note.commit === pin.commit)) return;
+    }
+    if (note || !existsSync(installed)) this.discard(folder);
   }
 
   private setStatus(folder: string, status: Status) {
@@ -456,6 +488,8 @@ export class ReadyPluginUpdates {
     const previous = join(this.previousFolder, folder);
     const version = update && (await readManifest(join(this.pluginsFolder, folder)).catch(() => null))?.version;
     if (!update || version !== update.to || !existsSync(previous)) throw new HostProblemError({ code: "plugin-update-not-undoable" });
+    const revoked = this.revocations.revocationOf(await gitOutput(previous, ["rev-parse", "HEAD"]));
+    if (revoked !== null) throw new HostProblemError({ code: "plugin-release-revoked", reason: revoked });
     await this.plugins.putBack(folder, previous, update.to);
     this.store.rememberPluginUpdateUndone(folder, update.to);
     this.applied = this.applied.map((applied) => (applied === update ? { ...applied, undone: true } : applied));

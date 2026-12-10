@@ -100,11 +100,12 @@ async function installedCounter(name: string, official: OfficialPlugin[] = []) {
 }
 
 /** As the host starts again: the ready updates go in, the plugins load, and the plugins folder is listed anew. */
-async function restarted(pluginsFolder: string, store: Store, revocations: Revocations = NONE_REVOKED) {
-  const applied = await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, revocations);
+async function restarted(pluginsFolder: string, store: Store, revocations: Revocations = NONE_REVOKED, official: OfficialPlugin[] = []) {
+  const applied = await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, revocations, official);
   const loaded = await loadPlugins(pluginsFolder);
   const plugins = new InstalledPlugins(pluginsFolder, loaded.problems);
-  const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => []);
+  const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+  ready.refusesRevokedFrom(revocations);
   plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
   await ready.started(applied, loaded.problems);
   return { applied, loaded, plugins, ready };
@@ -552,6 +553,45 @@ describe("ready plugin updates", () => {
     expect(readdirSync(readyFolderOf(pluginsFolder))).toEqual([]);
   });
 
+  test("a ready update doesn't go in at restart once the catalog moved the plugin's pin back, even when nothing was revoked", async () => {
+    const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("pin-moved-back");
+    const commit100 = git(repo, "rev-parse", "v1.0.0^{commit}");
+    release(repo, "1.0.1");
+    await ready.prepare(await plugins.updatesFound(null));
+    const pinnedBack: OfficialPlugin[] = [{ name: "counter", repo, release: "1.0.0", commit: commit100 }];
+
+    expect((await restarted(pluginsFolder, store, NONE_REVOKED, pinnedBack)).applied).toEqual([]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
+    expect(readdirSync(readyFolderOf(pluginsFolder))).toEqual([]);
+  });
+
+  test("a ready update is discarded while running once the catalog moves the plugin's pin back to what is installed", async () => {
+    let official: OfficialPlugin[] = [];
+    const repo = counterRepo("pin-moved-back-live");
+    const commit100 = git(repo, "rev-parse", "v1.0.0^{commit}");
+    release(repo, "1.0.1");
+    const commit101 = git(repo, "rev-parse", "v1.0.1^{commit}");
+    official = [{ name: "counter", repo, release: "1.0.1", commit: commit101 }];
+    const pluginsFolder = join(root, "pin-moved-back-live", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("any-restart");
+    const plugins = new InstalledPlugins(pluginsFolder, []);
+    const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+    plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+    plugins.followsPinsWith(ready.pins);
+    await plugins.add(repo, "v1.0.0");
+
+    await ready.prepare(await plugins.updatesFound(null));
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter"))).toBe(true);
+
+    official = [{ name: "counter", repo, release: "1.0.0", commit: commit100 }];
+    const found = await plugins.updatesFound(null);
+    expect(found).toEqual([]);
+    await ready.prepare(found);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter"))).toBe(false);
+  });
+
   test("a ready update no longer fits a plugin the user updated by hand meanwhile, and goes", async () => {
     const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("updated-by-hand");
     release(repo, "1.0.1");
@@ -598,6 +638,22 @@ describe("ready plugin updates", () => {
     expect(readyAfterRestart.appliedAtStart).toMatchObject([{ folder: "counter", undone: true }]);
     await expect(readyAfterRestart.undo("counter")).rejects.toThrow("can't be undone");
     await expect(readyAfterRestart.undo("other")).rejects.toThrow("other");
+  });
+
+  test("undo refuses to put back a previous release the catalog revoked since the update went in", async () => {
+    const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("undo-revoked");
+    const commit100 = git(repo, "rev-parse", "v1.0.0^{commit}");
+    release(repo, "1.0.1");
+    await ready.prepare(await plugins.updatesFound(null));
+    const revocations: Revocations = { revocationOf: (commit) => (commit === commit100 ? "It leaks your keys." : null) };
+    const { plugins: afterRestart, ready: readyAfterRestart } = await restarted(pluginsFolder, store, revocations);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.1");
+
+    await expect(readyAfterRestart.undo("counter")).rejects.toMatchObject({ problem: { code: "plugin-release-revoked", reason: "It leaks your keys." } });
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.1");
+    expect(afterRestart.restartNeeded).toBe(false);
+    expect(store.pluginUpdatesUndone()).toEqual({});
+    expect(readyAfterRestart.appliedAtStart[0]?.undone).toBeUndefined();
   });
 
   test("a folder name from the page is refused unless it is an installed plugin's, and nothing outside the ready folder goes", async () => {
@@ -688,7 +744,7 @@ describe("ready plugin updates", () => {
     const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("swap-fails");
     release(repo, "1.0.1");
     await ready.prepare(await plugins.updatesFound(null));
-    expect(await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, NONE_REVOKED, renameOnlyOnce())).toEqual([]);
+    expect(await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, NONE_REVOKED, [], renameOnlyOnce())).toEqual([]);
     await restarted(pluginsFolder, store);
     expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
   });

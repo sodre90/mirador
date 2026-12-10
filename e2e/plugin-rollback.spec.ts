@@ -68,12 +68,20 @@ test("a plugin at a revoked release is offered the release the catalog pins inst
     await expect(revokedBanner(page).locator("li")).toHaveText(`The list of official plugins revoked the Counter release you run: ${KEYSTROKES} Update it to 1.2.0 in Plugins, or restart Mirador to stop it.`);
   });
 
-  await test.step("once the catalog revokes that one too and pins an older one, the tile and the banner offer to roll back to it", async () => {
-    publishCatalog("1.0.0", [
+  await test.step("once the catalog revokes that one too, and then moves only its pin to an older release without revoking anything new, Plugins offers to roll back to it right away", async () => {
+    const bothRevoked = [
       { commit: commitOf("1.1.0"), reason: KEYSTROKES },
       { commit: commitOf("1.2.0"), reason: KEYSTROKES },
-    ]);
+    ];
+    publishCatalog("1.2.0", bothRevoked);
     await revokedBanner(page).getByRole("button", { name: "Open Plugins" }).click();
+    await expect(tile.getByRole("button", { name: "Update Counter" })).toHaveCount(0);
+    await expect(tile.getByRole("button", { name: "Roll back Counter" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Pin-only change: revocations stay identical, only the pin moves to 1.0.0.
+    publishCatalog("1.0.0", bothRevoked);
+    await openPlugins(page);
     await expect(tile.getByRole("button", { name: "Roll back Counter" })).toBeVisible();
     await expect(tile, "a rollback is no update").not.toContainText("Update available");
     await expect(plugins.getByRole("button", { name: /^Update all/ })).toHaveCount(0);

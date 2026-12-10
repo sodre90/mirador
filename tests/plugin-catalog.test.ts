@@ -151,6 +151,29 @@ test("tells why a release is revoked, from the last catalog fetched and across r
   expect(told).toBe(2);
 });
 
+test("tells change listeners when a plugin's pin moves, even when revocations stay the same, and stays quiet on description-only edits", async () => {
+  const store = new Store(":memory:");
+  const catalog = new PluginCatalog(store, url, () => false);
+  let revocationsTold = 0;
+  let changesTold = 0;
+  catalog.tellsRevocationsTo(() => revocationsTold++);
+  catalog.tellsChangesTo(() => changesTold++);
+
+  served = { plugins: [media, checklist] };
+  await catalog.refresh();
+  expect(revocationsTold).toBe(0);
+  expect(changesTold).toBe(1);
+
+  served = { plugins: [{ ...media, description: "Updated wording only." }, checklist] };
+  await catalog.refresh();
+  expect(changesTold, "wording changes don't move pins or revocations").toBe(1);
+
+  served = { plugins: [{ ...media, release: "0.3.0", commit: "c".repeat(40) }, checklist] };
+  await catalog.refresh();
+  expect(revocationsTold, "a pin-only change doesn't fire revocation listeners").toBe(0);
+  expect(changesTold, "a pin-only change fires change listeners").toBe(2);
+});
+
 test("a plugin running since the start at a release revoked since is named once, with why; one at a commit that's fine, or not in git, isn't", () => {
   const running = [
     { folder: "/plugins/media", manifest: { title: "Media" } },

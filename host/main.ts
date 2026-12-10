@@ -137,7 +137,8 @@ if (defaultPlugins.length > 0) {
   defaultsInstaller.refusesRevokedFrom(catalog);
   await installDefaultPlugins(defaultPlugins, defaultsInstaller, store);
 }
-const pluginsUpdatedAtStart = await applyReadyUpdatesAtStart(pluginsFolder, store, sourceDir, catalog);
+const officialPlugins = () => [...catalog.all, ...defaultPlugins.map(({ name, repo, tag, commit }) => ({ name, repo, release: tag.replace(/^v/, ""), commit }))];
+const pluginsUpdatedAtStart = await applyReadyUpdatesAtStart(pluginsFolder, store, sourceDir, catalog, officialPlugins());
 const pluginCommitsAtStart = await commitsOf(pluginFolders(pluginsFolder));
 const loadedPlugins = await loadPlugins(pluginsFolder, (folder) => catalog.revocationOf(pluginCommitsAtStart.get(folder) ?? null));
 for (const { folder, message } of loadedPlugins.problems) console.warn(`The plugin in ${folder} didn't load: ${message}`);
@@ -206,9 +207,10 @@ const readyPluginUpdates = new ReadyPluginUpdates(
   pluginsFolder,
   plugins,
   store,
-  () => [...catalog.all, ...defaultPlugins.map(({ name, repo, tag, commit }) => ({ name, repo, release: tag.replace(/^v/, ""), commit }))],
+  officialPlugins,
   () => hub.announcePluginUpdates(readyPluginUpdates.marked(pluginUpdates.current ?? [])),
 );
+readyPluginUpdates.refusesRevokedFrom(catalog);
 plugins.decidesUpdatesByItselfWith(readyPluginUpdates.updatesByItself);
 plugins.followsPinsWith(readyPluginUpdates.pins);
 plugins.refusesRevokedFrom(catalog);
@@ -513,7 +515,7 @@ const pluginUpdates = new Lookout(
   },
   (found) => hub.announcePluginUpdates(readyPluginUpdates.marked(found ?? [])),
 );
-catalog.tellsRevocationsTo(() => pluginUpdates.recount());
+catalog.tellsChangesTo(() => pluginUpdates.recount());
 const devices = new DeviceService(store);
 const ownersKey = ownerKey(config.dataDir);
 const joinRequests = new JoinRequestService(store, devices, ownAuthorityFingerprint);

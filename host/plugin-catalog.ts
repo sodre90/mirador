@@ -20,6 +20,7 @@ export class PluginCatalog implements Revocations {
   private plugins: CatalogPlugin[];
   private revoked: RevokedRelease[];
   private readonly revocationListeners: (() => void)[] = [];
+  private readonly changeListeners: (() => void)[] = [];
   /** Pictures fetched once and kept while the host runs, so the page loads them from the host however it blocks other sites' images. */
   private readonly screenshots = new Map<string, Promise<PluginScreenshotImage | null>>();
 
@@ -40,6 +41,11 @@ export class PluginCatalog implements Revocations {
   /** Tells each listener after each fetch that revokes other releases than the catalog did before. */
   tellsRevocationsTo(listener: () => void) {
     this.revocationListeners.push(listener);
+  }
+
+  /** Tells each listener after each fetch that changes the releases pinned or revoked by the catalog. */
+  tellsChangesTo(listener: () => void) {
+    this.changeListeners.push(listener);
   }
 
   /** Every official plugin, those that need a newer Mirador too, as their pins hold for the ones installed. */
@@ -92,15 +98,19 @@ export class PluginCatalog implements Revocations {
       if (!plugins) throw new Error("it lists no plugins");
       const revoked = revokedReleasesOf(catalog);
       const revocationsChanged = JSON.stringify(revoked) !== JSON.stringify(this.revoked);
+      const pinsChanged = JSON.stringify(pinsOf(plugins)) !== JSON.stringify(pinsOf(this.plugins));
       this.plugins = plugins;
       this.revoked = revoked;
       this.store.savePluginCatalog(catalog);
       if (revocationsChanged) for (const listener of this.revocationListeners) listener();
+      if (revocationsChanged || pinsChanged) for (const listener of this.changeListeners) listener();
     } catch (error) {
       console.warn(`the catalog of official plugins at ${this.url} couldn't be fetched: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }
+
+const pinsOf = (plugins: CatalogPlugin[]) => plugins.map(({ name, repo, release, commit }) => [name, repo, release, commit]);
 
 async function fetchImage(url: string): Promise<PluginScreenshotImage | null> {
   try {
