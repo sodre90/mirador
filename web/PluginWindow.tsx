@@ -14,6 +14,9 @@ import { JoinMachine } from "./Devices.tsx";
 import { HintLayer, showFramedHint } from "./Hint.tsx";
 import { t } from "./i18n/index.ts";
 import { followTitleInDesktopApp, showPluginWindowTitle } from "./item-window.ts";
+import { LayoutToggles } from "./LayoutToggles.tsx";
+import { looksOfPlugins } from "./plugin-settings.ts";
+import { PluginIcon } from "./PluginIcon.tsx";
 import { onPage, themeVariables } from "./PluginItemView.tsx";
 import { useFontScale } from "./font-scale.ts";
 import { initialStateFor, reducer } from "./state.ts";
@@ -25,7 +28,7 @@ interface WindowState {
 }
 
 /** The window's state from the plugin's host code: now, once connected and after each reconnect, and on every change. */
-function useWindowState(status: ConnectionStatus, plugin: string) {
+export function useWindowState(status: ConnectionStatus, plugin: string) {
   const [windowState, setWindowState] = useState<WindowState>();
   useEffect(
     () =>
@@ -50,7 +53,7 @@ async function actInWindow(plugin: string, action: unknown): Promise<unknown> {
 }
 
 /** The plugin's canvas view, drawing its window: the window's state reaches it, and its actions reach the plugin. */
-function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plugin: string; state: unknown; viewUrl: string; assetsOrigin: string }) {
+export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plugin: string; state: unknown; viewUrl: string; assetsOrigin: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(state);
   latest.current = state;
@@ -88,6 +91,56 @@ function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plugin: st
   };
   return (
     <CanvasFrame frameId={plugin} html={page} assetsOrigin={assetsOrigin} className="plugin" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
+  );
+}
+
+/** A workspace-less plugin tool rendered inline in Mirador's main pane, with a header bar and optional pop-out button. */
+export function PluginToolPane({
+  plugin,
+  title,
+  viewPath,
+  assetsOrigin,
+  status,
+  onPopOut,
+}: {
+  plugin: string;
+  title: string;
+  viewPath: string | undefined;
+  assetsOrigin: string;
+  status: ConnectionStatus;
+  onPopOut?: () => void;
+}) {
+  const windowState = useWindowState(status, plugin);
+  const icon = looksOfPlugins()[plugin]?.icon;
+  return (
+    <div className="plugin-tool-pane" data-tool-plugin={plugin}>
+      <header className="tool-pane-bar" data-pane-bar>
+        <LayoutToggles />
+        <span className="tool-pane-heading">
+          <PluginIcon name={plugin} title={title} icon={icon} />
+          <h2>{title}</h2>
+        </span>
+        {onPopOut && (
+          <button
+            type="button"
+            className="icon tool-pane-popout"
+            aria-label={t.shell.sidebar.popOutTool(title)}
+            data-hint={t.shell.sidebar.popOutTool(title)}
+            onClick={onPopOut}
+          >
+            ↗
+          </button>
+        )}
+      </header>
+      <div className="tool-pane-body">
+        {viewPath === undefined && <div className="empty-state plugin-window-missing">{t.canvas.pluginWindow.missing(plugin)}</div>}
+        {viewPath !== undefined && windowState === undefined && <div className="empty-state">{t.canvas.itemWindow.loading}</div>}
+        {viewPath !== undefined && windowState?.problem && <div className="empty-state plugin-window-problem">{windowState.problem}</div>}
+        {viewPath !== undefined && windowState && !windowState.problem && (
+          <PluginWindowView plugin={plugin} state={windowState.state} viewUrl={`${assetsOrigin}${viewPath}`} assetsOrigin={assetsOrigin} />
+        )}
+      </div>
+    </div>
   );
 }
 

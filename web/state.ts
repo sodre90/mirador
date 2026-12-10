@@ -196,6 +196,8 @@ export interface AppState {
   selectedKnock: { machineId: string; roomId: string } | null;
   /** The room of someone else's machine shown in the main pane instead; with no room, the first that machine lists, or what it needs to be joined. */
   selectedJoinedRoom: { machineId: string; roomId: string | null } | null;
+  /** The workspace-less plugin tool shown inline in the main pane instead of a conversation or room. */
+  selectedToolPlugin: string | null;
   /** The shown room's messages and threads, and the pages and questions of its canvas, once the host sent them. */
   roomTimeline: (RoomTimelineWithCanvas & { roomId: string }) | null;
   /** Who is in the shown room now, and who of them writes there, once the host said. */
@@ -323,6 +325,7 @@ export type AppAction =
   | { type: "leave-conversation"; conversationId: string }
   | { type: "keep-side-chats"; conversationIds: string[] }
   | { type: "select-room"; roomId: string }
+  | { type: "select-tool"; plugin: string }
   | { type: "select-knock"; machineId: string; roomId: string }
   | { type: "select-joined-room"; machineId: string; roomId: string | null }
   | { type: "leave-joined-room"; machineId: string; roomId: string }
@@ -347,8 +350,8 @@ export type AppAction =
   | { type: "reminder-set"; undo: ReminderUndo }
   | { type: "dismiss-reminder-undo" };
 
-/** Nothing of someone else's machine is shown in the main pane. */
-const NOTHING_ELSEWHERE = { selectedKnock: null, selectedJoinedRoom: null, broughtWorkShown: null } satisfies Partial<AppState>;
+/** Nothing of someone else's machine or a global plugin tool is shown in the main pane. */
+const NOTHING_ELSEWHERE = { selectedKnock: null, selectedJoinedRoom: null, broughtWorkShown: null, selectedToolPlugin: null } satisfies Partial<AppState>;
 
 export const initialState: AppState = {
   workspaces: [],
@@ -459,9 +462,16 @@ export const initialState: AppState = {
   deletingTogether: null,
 };
 
-export function initialStateFor(conversationId: string | null, roomId: string | null = null, joinedRoom: AppState["selectedJoinedRoom"] = null, broughtShownInRooms = false): AppState {
+export function initialStateFor(
+  conversationId: string | null,
+  roomId: string | null = null,
+  joinedRoom: AppState["selectedJoinedRoom"] = null,
+  broughtShownInRooms = false,
+  toolPlugin: string | null = null,
+): AppState {
   const start = { ...initialState, broughtShownInRooms };
   if (joinedRoom) return selectJoinedRoom(start, joinedRoom);
+  if (toolPlugin) return selectTool(start, toolPlugin);
   return roomId ? selectRoom(start, roomId) : select(start, conversationId);
 }
 
@@ -499,6 +509,13 @@ function select(state: AppState, conversationId: string | null): AppState {
   const others = state.kept.filter((open) => open !== opened);
   return { ...leavingRoom(state), ...NOTHING_ELSEWHERE, selectedConversationId: conversationId, kept: [opened, ...others].slice(0, KEPT_CONVERSATIONS) };
 }
+
+const selectTool = (state: AppState, plugin: string): AppState => ({
+  ...leavingRoom(state),
+  ...NOTHING_ELSEWHERE,
+  selectedConversationId: null,
+  selectedToolPlugin: plugin,
+});
 
 const selectKnock = (state: AppState, machineId: string, roomId: string): AppState => ({ ...leavingRoom(state), ...NOTHING_ELSEWHERE, selectedConversationId: null, selectedKnock: { machineId, roomId } });
 
@@ -711,7 +728,13 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         broughtWork: state.broughtWork.filter(({ conversationId }) => exists(conversationId)),
       };
       const roomStays = message.rooms.some(({ id }) => id === state.selectedRoomId);
-      const withRoom = withoutJoinedRoomGone(withoutJoinedRoomOfNoMachine(roomStays ? next : leavingRoom(next)));
+      const toolStays = state.selectedToolPlugin !== null && state.selectedToolPlugin in next.pluginWindows;
+      const withRoom = withoutJoinedRoomGone(
+        withoutJoinedRoomOfNoMachine({
+          ...(roomStays ? next : leavingRoom(next)),
+          selectedToolPlugin: toolStays ? state.selectedToolPlugin : null,
+        }),
+      );
       const shownElsewhere = [...next.roomConversations, ...next.broughtConversations].some(({ id }) => id === state.selectedConversationId);
       if (shownElsewhere) {
         const leaving = { ...withRoom, kept: withRoom.kept.filter(({ conversationId }) => conversationId !== state.selectedConversationId) };
@@ -1163,7 +1186,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return { ...state, heldTurnTimes: action.held ? turnTimesOf(state.conversations) : null };
     case "select":
       return {
-        ...(action.conversationId === state.selectedConversationId && state.selectedKnock === null && state.selectedJoinedRoom === null ? state : selectShowing(state, action.conversationId)),
+        ...(action.conversationId === state.selectedConversationId && state.selectedKnock === null && state.selectedJoinedRoom === null && state.selectedToolPlugin === null
+          ? state
+          : selectShowing(state, action.conversationId)),
         conversationsPicked: state.conversationsPicked + 1,
       };
     case "leave-conversation":
@@ -1172,6 +1197,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return keepingSideChats(state, action.conversationIds);
     case "select-room":
       return selectRoom(state, action.roomId);
+    case "select-tool":
+      return selectTool(state, action.plugin);
     case "select-knock":
       return selectKnock(state, action.machineId, action.roomId);
     case "select-joined-room":

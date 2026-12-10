@@ -16,6 +16,7 @@ import { ConfirmButton } from "./ConfirmButton.tsx";
 import { ContextMenu, useClosingWhenFocusLeavesPage, type AnyMenuEntry, type ContextMenuEntry } from "./ContextMenu.tsx";
 import { broughtWaitingOnYou, roomsYourAgentsWaitIn } from "./brought-waiting.ts";
 import { invitedOf, RoomsSection } from "./RoomsSidebar.tsx";
+import { ToolsSection } from "./ToolsSidebar.tsx";
 import { LineIcon, type LineIconShape } from "./LineIcon.tsx";
 import { connectedDevicesLabel, useConnectedDevicesInSidebar } from "./connected-devices.ts";
 import { connection } from "./connection.ts";
@@ -1222,6 +1223,7 @@ export function Sidebar({
         onPointerLeave={() => dispatch({ type: "hold-turn-times", held: false })}
       >
         <WaitingEdge side="above" hidden={outOfView.above} onClick={() => scrollToWaiting("above")} />
+        <ToolsSection pluginWindows={state.pluginWindows} selectedToolPlugin={state.selectedToolPlugin} dispatch={dispatch} />
         <RoomsSection
           rooms={state.rooms.filter((room) => !isShareRoom(room))}
           profiles={state.profiles}

@@ -47,6 +47,7 @@ import { MachineFrames, MachineRail, reachedAt, showsMachinesHere, useShownMachi
 import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-editor.ts";
 import { MachinesDialog, openMachine } from "./Machines.tsx";
 import { PluginsDialog } from "./Plugins.tsx";
+import { PluginToolPane } from "./PluginWindow.tsx";
 import { NewerVersionBanner } from "./NewerVersion.tsx";
 import { PluginsUpdatedBanner } from "./PluginsUpdated.tsx";
 import { HintLayer } from "./Hint.tsx";
@@ -107,6 +108,7 @@ import { foldersOfSandbox } from "./SandboxFolders.tsx";
 
 const conversationFromHash = (hash = location.hash) => hash.match(/^#\/c\/(.+)$/)?.[1] ?? null;
 const roomFromHash = (hash = location.hash) => hash.match(/^#\/r\/(.+)$/)?.[1] ?? null;
+const toolFromHash = (hash = location.hash) => hash.match(/^#\/t\/([a-z0-9][a-z0-9-]*)$/)?.[1] ?? null;
 
 function joinedRoomFromHash(hash = location.hash) {
   const [, machineId, roomId = null] = hash.match(/^#\/j\/([\w-]+)(?:\/([\w-]+))?$/) ?? [];
@@ -116,7 +118,7 @@ function joinedRoomFromHash(hash = location.hash) {
 const joinedRoomHash = ({ machineId, roomId }: NonNullable<AppState["selectedJoinedRoom"]>) => (roomId ? `#/j/${machineId}/${roomId}` : `#/j/${machineId}`);
 
 /** What shows something else in this computer's own panes. */
-const SELECTIONS: readonly AppAction["type"][] = ["select", "select-room", "select-knock", "select-joined-room"];
+const SELECTIONS: readonly AppAction["type"][] = ["select", "select-room", "select-tool", "select-knock", "select-joined-room"];
 
 export function useConnectionStatus() {
   const [status, setStatus] = useState<ConnectionStatus>(connection.status);
@@ -496,7 +498,7 @@ function useJoinedRoomOpenedTold(status: ConnectionStatus, { selectedJoinedRoom,
 
 export function App() {
   const [hashAtFirstRender] = useState(() => location.hash);
-  const [state, dispatchToState] = useReducer(reducer, null, () => initialStateFor(conversationFromHash(), roomFromHash(), joinedRoomFromHash(), showsMachinesHere()));
+  const [state, dispatchToState] = useReducer(reducer, null, () => initialStateFor(conversationFromHash(), roomFromHash(), joinedRoomFromHash(), showsMachinesHere(), toolFromHash()));
   /** Someone else's machines show in this computer's own panes instead, room by room. */
   const ownMachines = state.machines.filter(({ asPerson }) => !asPerson);
   const machines = useShownMachine(ownMachines, state.hostRunId !== null);
@@ -977,9 +979,11 @@ export function App() {
       if (openInviteFromHash(hash)) return;
       const conversationId = conversationFromHash(hash);
       const roomId = roomFromHash(hash);
+      const toolPlugin = toolFromHash(hash);
       const joinedRoom = joinedRoomFromHash(hash);
       if (conversationId) dispatch({ type: "select", conversationId });
       else if (roomId) openRoom(roomId);
+      else if (toolPlugin) dispatch({ type: "select-tool", plugin: toolPlugin });
       else if (joinedRoom) dispatch({ type: "select-joined-room", ...joinedRoom });
     };
     // A page holding this one in a frame can move its hash before this listens, and the hash effect below can write over
@@ -1025,12 +1029,14 @@ export function App() {
         ? `#/c/${state.selectedConversationId}`
         : state.selectedRoomId
           ? `#/r/${state.selectedRoomId}`
-          : state.selectedJoinedRoom
-            ? joinedRoomHash(state.selectedJoinedRoom)
-            : "";
+          : state.selectedToolPlugin
+            ? `#/t/${state.selectedToolPlugin}`
+            : state.selectedJoinedRoom
+              ? joinedRoomHash(state.selectedJoinedRoom)
+              : "";
     if (location.hash !== hash) history.replaceState(null, "", hash || location.pathname);
     tellTheRailThePlace(hash);
-  }, [state.selectedConversationId, state.selectedRoomId, state.selectedJoinedRoom, state.conversationsPicked, state.overlay, machines.shownId]);
+  }, [state.selectedConversationId, state.selectedRoomId, state.selectedToolPlugin, state.selectedJoinedRoom, state.conversationsPicked, state.overlay, machines.shownId]);
 
   if (readsAShare && readerPhase.at !== "reading") return <ShareReaderGate phase={readerPhase} />;
   if (status === "unauthorized") return <JoinMachine />;
@@ -1056,6 +1062,12 @@ export function App() {
 
   const conversation = state.conversations.find(({ id }) => id === state.selectedConversationId) ?? null;
   const shownRoom = shownMachine || conversation ? null : (state.rooms.find((room) => room.id === state.selectedRoomId && !isShareRoom(room)) ?? null);
+  const shownTool =
+    shownMachine || conversation || shownRoom
+      ? null
+      : state.selectedToolPlugin !== null && state.selectedToolPlugin in state.pluginWindows
+        ? state.selectedToolPlugin
+        : null;
   const joinedRoomIsOpen = showsMachinesHere() && state.machines.some(({ id, asPerson }) => asPerson && id === state.selectedJoinedRoom?.machineId);
   const shownKnock = knocksOf(state.machines).find(({ machine, knock }) => machine.id === state.selectedKnock?.machineId && knock.roomId === state.selectedKnock.roomId);
   const showCanvas = !canvasPoppedOut && canvasVisible && conversation !== null && open !== null;
@@ -1263,8 +1275,20 @@ export function App() {
             messageToShow={roomMessageToShow?.roomId === shownRoom.id ? roomMessageToShow : null}
           />
         )}
+        {shownTool && (
+          <PluginToolPane
+            key={shownTool}
+            plugin={shownTool}
+            title={state.pluginWindows[shownTool]!}
+            viewPath={state.canvasViews[shownTool]}
+            assetsOrigin={state.canvasAssetsOrigin}
+            status={status}
+            onPopOut={canOpenItemWindows() ? () => openPluginWindow(shownTool) : undefined}
+          />
+        )}
         {!(conversation && open) &&
           !shownRoom &&
+          !shownTool &&
           (shownKnock ? (
             <KnockView {...shownKnock} />
           ) : state.profiles.length === 0 ? (
