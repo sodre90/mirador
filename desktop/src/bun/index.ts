@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { accountShell } from "../../../shared/login-shell.ts";
 import { installedAppPath } from "../core/app-bundle.ts";
+import { copyWarningsAndErrorsTo } from "../core/desktop-log.ts";
 import { loginShell } from "../core/host-command.ts";
 import { dataPaths, resolveRuntime } from "../core/runtime.ts";
 import { desktopWords } from "../core/desktop-words.ts";
@@ -17,6 +18,7 @@ const APP_NAME = "Mirador";
 const home = homedir();
 const runtime = resolveRuntime(process.env, home);
 const paths = dataPaths(runtime.dataDir, runtime.port);
+copyWarningsAndErrorsTo(paths.desktopLog);
 
 const miradorInsideApp = { hostDirectory: join(PATHS.RESOURCES_FOLDER, "app", "mirador"), bun: process.execPath };
 

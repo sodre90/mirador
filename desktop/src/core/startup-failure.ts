@@ -1,5 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { appended } from "./desktop-log.ts";
 import { desktopWords } from "./desktop-words.ts";
 
 export interface StartupFailureNotice {
@@ -10,16 +9,6 @@ export interface StartupFailureNotice {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const detailsOf = (error: unknown) => (error instanceof Error && error.stack ? error.stack : String(error));
-
-function appended(logPath: string, line: string) {
-  try {
-    mkdirSync(dirname(logPath), { recursive: true });
-    appendFileSync(logPath, line);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Electrobun ends the app without a word when its main script throws, so a start that fails is written to the log and
