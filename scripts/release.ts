@@ -357,6 +357,13 @@ function nameTheRelease(release: Release, current: string) {
 
 const modelServerAnswers = () => answersWithin(modelServerStatus, 3 * 60_000, 5_000);
 
+/** Matches phone e2e runs launched from mirador-mobile itself or any worktree beside it (e.g. mirador-mobile-ask-several). */
+export const PHONE_E2E_PATTERN = "mirador-mobile[^/]*/e2e/run.ts";
+
+export function requireNoPhoneE2eRunning(isRunning = () => Bun.spawnSync(["pgrep", "-f", PHONE_E2E_PATTERN]).exitCode === 0) {
+  if (isRunning()) throw new Error("A mirador-mobile e2e run is going on; wait for it to end");
+}
+
 /**
  * Restart specs flake under load, so the gate waits for a mirador-mobile e2e run another session started. The specs
  * that wait for a real reply fail while the owner's model server doesn't answer, so the gate needs it to start, and
@@ -365,7 +372,7 @@ const modelServerAnswers = () => answersWithin(modelServerStatus, 3 * 60_000, 5_
  * goes on and their beads say so, rather than holding the release for a whole run again. Unit tests go the same way.
  */
 async function gate(release: Release) {
-  if (Bun.spawnSync(["pgrep", "-f", "mirador-mobile/e2e/run.ts"]).exitCode === 0) throw new Error("A mirador-mobile e2e run is going on; wait for it to end");
+  requireNoPhoneE2eRunning();
   if (!(await modelServerAnswers())) throw new Error("The e2e model server doesn't answer, so the specs that wait for a real reply would fail; run the gate once it does");
   requireDefinedBun(buildMachineBun(), definedBunVersion(release.worktree));
   if (release.windows) startWindowsRunAtTheGate(release);
@@ -373,6 +380,7 @@ async function gate(release: Release) {
   // Not in release.dist, whose every file the draft takes for an asset.
   const results = mkdtempSync(join(tmpdir(), "mirador-gate-"));
   unitTests(release, results);
+  requireNoPhoneE2eRunning();
   const wholeRun = join(results, "e2e-results.json");
   try {
     run(["scripts/e2e.sh"], release.worktree, { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: wholeRun });
@@ -386,6 +394,7 @@ async function gate(release: Release) {
       console.error(report ? `No test failed on its own, so no bead was filed. The run's own errors:\n${errorsOutsideTests(report)}` : `No results at ${wholeRun}, so no beads for the failed tests`);
       throw failed;
     }
+    requireNoPhoneE2eRunning();
     const alone = runAlone(failedInTheRun, release, join(results, "e2e-alone-results.json"));
     if ((!alone || alone.failed.length > 0) && !(await modelServerAnswers())) throw outage();
     const tests = alone ? withRunAlone(failedInTheRun, alone.failed) : failedInTheRun;
@@ -751,6 +760,15 @@ function publish(release: Release) {
   console.log(`Mirador ${release.version} is out. The cask goes to the tap with: make tap VERSION=${release.version}`);
 }
 
+/** Pulls the tap checkout up to date before writing, committing and pushing the new cask. */
+export function updateTapCask(tapFolder: string, caskPath: string, version: string) {
+  if (read(["git", "status", "--porcelain"], tapFolder) !== "") throw new Error(`${tapFolder} has uncommitted changes`);
+  run(["git", "pull", "--ff-only", "-q"], tapFolder);
+  copyFileSync(caskPath, join(tapFolder, "Casks", "mirador.rb"));
+  run(["git", "commit", "-q", "-m", `Mirador ${version}`, "--", join("Casks", "mirador.rb")], tapFolder);
+  run(["git", "push", "-q"], tapFolder);
+}
+
 /** The cask names the published assets by their SHA-256, so each must be one GitHub holds. */
 function tap(release: Release) {
   const tapFolder = process.env.TAP_DIR || join(homedir(), "prj", "homebrew-tap");
@@ -758,10 +776,7 @@ function tap(release: Release) {
   const cask = join(release.dist, "mirador.rb");
   const mismatches = caskMismatches(readFileSync(cask, "utf8"), uploadedDigests(release));
   if (mismatches.length > 0) throw new Error(`The cask does not name the published SHA-256 of ${mismatches.join(", ")}`);
-  if (read(["git", "status", "--porcelain"], tapFolder) !== "") throw new Error(`${tapFolder} has uncommitted changes`);
-  copyFileSync(cask, join(tapFolder, "Casks", "mirador.rb"));
-  run(["git", "commit", "-q", "-m", `Mirador ${release.version}`, "--", join("Casks", "mirador.rb")], tapFolder);
-  run(["git", "push", "-q"], tapFolder);
+  updateTapCask(tapFolder, cask, release.version);
   removeWorktree(release);
   console.log("The tap has the new cask, and the release worktree is removed. Audit and test it in the Homebrew kit on the Linux machine (run-real.sh).");
 }

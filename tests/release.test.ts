@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,16 +11,19 @@ import {
   linesOf,
   missingAssets,
   notesWithChecksums,
+  PHONE_E2E_PATTERN,
   planFrom,
   releaseAssets,
   releaseOf,
   releaseSteps,
+  requireNoPhoneE2eRunning,
   requireReadableNotaryProfile,
   runIdIn,
   runPlan,
   shellOf,
   Stopped,
   stepsFrom,
+  updateTapCask,
   windowsRunStep,
   type Plan,
   type Step,
@@ -383,4 +386,54 @@ test("a notary profile missing from the login keychain stops the release with ho
 test("a notary profile that can be read lets the release go on", () => {
   const workingXcrun = fakeProgram(mkdtempSync(join(tmpdir(), "release-notary-")), "xcrun", "process.exit(0);");
   expect(() => requireReadableNotaryProfile([workingXcrun, "notarytool"])).not.toThrow();
+});
+
+test("updateTapCask pulls remote commits first so pushing a new cask succeeds, and refuses a dirty tap checkout", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "release-tap-"));
+  const remote = join(scratch, "remote.git");
+  const tapDir = join(scratch, "tap");
+  const other = join(scratch, "other");
+  const gitIn = (cwd: string, ...args: string[]) => {
+    const result = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" } });
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    return result.stdout.toString().trim();
+  };
+  try {
+    gitIn(scratch, "init", "--bare", "-b", "main", remote);
+    gitIn(scratch, "clone", remote, tapDir);
+    mkdirSync(join(tapDir, "Casks"), { recursive: true });
+    writeFileSync(join(tapDir, "Casks", "mirador.rb"), 'cask "mirador" do\n  version "0.18.0"\nend\n');
+    gitIn(tapDir, "add", ".");
+    gitIn(tapDir, "commit", "-m", "Mirador 0.18.0");
+    gitIn(tapDir, "push", "-u", "origin", "main");
+
+    // Another clone pushes an unrelated commit to the remote tap while the local checkout stays behind.
+    gitIn(scratch, "clone", remote, other);
+    writeFileSync(join(other, "README.md"), "Updated homepage\n");
+    gitIn(other, "add", "README.md");
+    gitIn(other, "commit", "-m", "Move homepage");
+    gitIn(other, "push");
+
+    const nextCask = join(scratch, "mirador.rb");
+    writeFileSync(nextCask, 'cask "mirador" do\n  version "0.19.0"\nend\n');
+    updateTapCask(tapDir, nextCask, "0.19.0");
+
+    expect(readFileSync(join(tapDir, "README.md"), "utf8")).toBe("Updated homepage\n");
+    expect(readFileSync(join(tapDir, "Casks", "mirador.rb"), "utf8")).toContain('version "0.19.0"');
+    expect(gitIn(remote, "log", "-2", "--format=%s").split("\n")).toEqual(["Mirador 0.19.0", "Move homepage"]);
+
+    writeFileSync(join(tapDir, "dirty.txt"), "uncommitted");
+    expect(() => updateTapCask(tapDir, nextCask, "0.19.1")).toThrow("has uncommitted changes");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("phone e2e check matches both mirador-mobile and worktrees beside it, and stops the gate when running", () => {
+  const regex = new RegExp(PHONE_E2E_PATTERN);
+  expect(regex.test("bun /Users/perdos/prj/mirador-mobile/e2e/run.ts")).toBe(true);
+  expect(regex.test("bun /Users/perdos/prj/mirador-mobile-ask-several/e2e/run.ts")).toBe(true);
+  expect(regex.test("bun /Users/perdos/prj/mirador/scripts/e2e.sh")).toBe(false);
+  expect(() => requireNoPhoneE2eRunning(() => true)).toThrow("A mirador-mobile e2e run is going on");
+  expect(() => requireNoPhoneE2eRunning(() => false)).not.toThrow();
 });
