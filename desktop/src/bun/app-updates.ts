@@ -1,7 +1,7 @@
 import { Updater } from "electrobun/main";
 import { MIRADOR_VERSION } from "../../../shared/version.ts";
 import { SelfUpdate, type UpdateOffer } from "../core/self-update.ts";
-import { discardDownload, downloadedArchive, followStatuses, repairInstallRecord, replacedFolder, signedBySameTeam, skippedBuilds, teamIdentifierOf, updateBlockedBy } from "../core/update-checks.ts";
+import { discardDownload, downloadedArchive, followStatuses, repairInstallRecord, replacedFolder, skippedBuilds, teamIdentifierOf, updateBlockedBy, verifyDownloadedApp } from "../core/update-checks.ts";
 
 const FAILED_INSTALL = /^Update to .+ failed during /;
 
@@ -34,10 +34,11 @@ export async function selfUpdateFromReleases(appPath: string | null, events: Upd
         if (!updateReady) throw new Error(error || "The update did not download.");
       },
       /** Only macOS signs apps, so only there is there a signature to hold the download to; on Linux it rests on HTTPS from the release address. */
-      trusted: async ({ version, hash }) => process.platform !== "darwin" || signedBySameTeam(downloadedArchive(channelFolder, hash), appPath, version),
+      verify: async ({ version, hash }) => (process.platform === "darwin" ? verifyDownloadedApp(downloadedArchive(channelFolder, hash), appPath, version) : { kind: "trusted" }),
       discard: (hash) => discardDownload(channelFolder, hash),
       skipped: skippedBuilds(channelFolder),
       install: () => Updater.applyUpdate(),
+      note: (message) => console.warn(message),
     },
     events.offered,
   );

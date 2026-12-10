@@ -9,6 +9,12 @@ export interface PublishedBuild {
   hash: string;
 }
 
+/**
+ * What checking a downloaded build found. Only a build at fault is refused, and never offered again; a check that could
+ * not finish, as tar or codesign failed or the disk was full, says nothing about the build and runs again at the next look.
+ */
+export type Verdict = { kind: "trusted" } | { kind: "refused"; why: string } | { kind: "unchecked"; why: string };
+
 /** A newer Mirador the app is downloading, can restart into, or found but cannot install, and why. */
 export type UpdateOffer = PublishedBuild & ({ stage: "downloading" } | { stage: "ready" } | { stage: "blocked"; blockedBy: string });
 
@@ -21,12 +27,14 @@ export interface SelfUpdatePorts {
   /** Downloads it next to the running build's archive, from which a patch makes it when the release has one. */
   download(build: PublishedBuild): Promise<void>;
   /** Whether the downloaded app is signed as this one is; the app's maker vouches for nothing more than that. */
-  trusted(build: PublishedBuild): Promise<boolean>;
+  verify(build: PublishedBuild): Promise<Verdict>;
   /** Deletes the download, but not the running build's archive: later patches apply to that. */
   discard(hash: string): void;
   /** Builds never to offer again, as they were refused or failed to install. */
   skipped: { has(hash: string): boolean; add(hash: string): void };
   install(): Promise<void>;
+  /** Why a build was refused, or could not be fetched or checked, for the desktop log; the page only says it can't install it. */
+  note(message: string): void;
 }
 
 /** Looks for a newer release at start and every few hours, downloads it quietly and offers it once it is trusted. */
@@ -71,13 +79,7 @@ export class SelfUpdate {
   async install() {
     if (this.offer?.stage !== "ready") return;
     const offer = this.offer;
-    if (!(await this.ports.trusted(offer).catch(() => false))) {
-      this.ports.discard(offer.hash);
-      this.ports.skipped.add(offer.hash);
-      this.show(refused(offer));
-      return;
-    }
-    await this.ports.install();
+    if (await this.passesItsCheck(offer)) await this.ports.install();
   }
 
   private async lookOnce() {
@@ -92,19 +94,33 @@ export class SelfUpdate {
     if (blockedBy) return this.show({ ...build, stage: "blocked", blockedBy });
     this.show({ ...build, stage: "downloading" });
     if (!(await this.downloaded(build))) return this.show(null);
-    if (!(await ports.trusted(build).catch(() => false))) {
-      ports.discard(build.hash);
-      ports.skipped.add(build.hash);
-      return this.show(refused(build));
-    }
-    this.show({ ...build, stage: "ready" });
+    if (await this.passesItsCheck(build)) this.show({ ...build, stage: "ready" });
   }
 
   private downloaded(build: PublishedBuild) {
     return this.ports.download(build).then(
       () => true,
-      () => false,
+      (error) => {
+        this.ports.note(`Mirador could not download the update to ${build.version}: ${messageOf(error)}`);
+        return false;
+      },
     );
+  }
+
+  /** A refused build is never offered again; one whose check could not finish is fetched and checked again at the next look. */
+  private async passesItsCheck(build: PublishedBuild) {
+    const verdict = await this.ports.verify(build).catch((error): Verdict => ({ kind: "unchecked", why: messageOf(error) }));
+    if (verdict.kind === "trusted") return true;
+    this.ports.discard(build.hash);
+    if (verdict.kind === "refused") {
+      this.ports.skipped.add(build.hash);
+      this.ports.note(`Mirador refused the update to ${build.version} (${build.hash}): ${verdict.why}`);
+      this.show(refused(build));
+    } else {
+      this.ports.note(`Mirador could not check the update to ${build.version} (${build.hash}), and checks it again at the next look: ${verdict.why}`);
+      this.show(null);
+    }
+    return false;
   }
 
   private show(offer: UpdateOffer | null) {
@@ -113,5 +129,7 @@ export class SelfUpdate {
     this.changed(offer);
   }
 }
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const refused = ({ version, hash }: PublishedBuild): UpdateOffer => ({ version, hash, stage: "blocked", blockedBy: REFUSED });

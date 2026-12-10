@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autostartEntry, execArgument } from "../desktop/src/core/autostart.ts";
 import { hostTaskArguments } from "../desktop/src/core/scheduled-task.ts";
-import { SelfUpdate } from "../desktop/src/core/self-update.ts";
+import { SelfUpdate, type Verdict } from "../desktop/src/core/self-update.ts";
 import { execStartArgument, hostServiceUnit } from "../desktop/src/core/systemd.ts";
 import { bundleIdentifierIn } from "../desktop/src/core/update-checks.ts";
 import { AppDocuments } from "../host/apps/documents.ts";
@@ -439,7 +439,7 @@ describe("File access, plugin symlinks, storage permissions & desktop hardening 
   });
 
   test("SelfUpdate re-verifies trust immediately before install (TOCTOU protection)", async () => {
-    let trusted = true;
+    let verdict: Verdict = { kind: "trusted" };
     let installed = 0;
     const skipped = new Set<string>();
     const updater = new SelfUpdate(
@@ -448,15 +448,16 @@ describe("File access, plugin symlinks, storage permissions & desktop hardening 
         published: async () => ({ version: "0.17.0", hash: "abc" }),
         blockedBy: () => null,
         download: async () => {},
-        trusted: async () => trusted,
+        verify: async () => verdict,
         discard: () => {},
         skipped: { has: (h) => skipped.has(h), add: (h) => void skipped.add(h) },
         install: async () => void (installed += 1),
+        note: () => {},
       },
       () => {},
     );
     await updater.look();
-    trusted = false;
+    verdict = { kind: "refused", why: "it is signed by another team" };
     await updater.install();
     expect(installed).toBe(0);
     expect(skipped.has("abc")).toBe(true);

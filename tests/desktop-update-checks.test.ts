@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  archiveHoldsOnlyApp,
   discardDownload,
   followStatuses,
   hostRunsReplacedFiles,
@@ -11,12 +10,13 @@ import {
   markUpdatePending,
   repairInstallRecord,
   replacedFolder,
-  signedBySameTeam,
   skippedBuilds,
   takePendingUpdate,
   teamIdentifierIn,
   updateBlockedBy,
   updateRestartStopsTheHost,
+  verifyArchive,
+  verifyDownloadedApp,
 } from "../desktop/src/core/update-checks.ts";
 
 let channel: string;
@@ -31,8 +31,8 @@ test("the team comes from codesign's details, and an app signed ad hoc or not at
   expect(teamIdentifierIn("code object is not signed at all\n")).toBeNull();
 });
 
-test("an app whose own team is unknown lets no update in", async () => {
-  expect(await signedBySameTeam(join(channel, "missing.tar"), join(channel, "Missing.app"))).toBe(false);
+test("an app whose own team is unknown lets no update in, and checks again later rather than refusing the build", async () => {
+  expect((await verifyDownloadedApp(join(channel, "missing.tar"), join(channel, "Missing.app"))).kind).toBe("unchecked");
 });
 
 const EXEC_FILE_DEFAULT_BUFFER = 1024 * 1024;
@@ -56,20 +56,27 @@ function bigAppArchive(...otherFolders: string[]) {
 }
 
 test.if(checksUpdateArchives)("an update's archive holding only the app passes however long its listing", async () => {
-  expect(await archiveHoldsOnlyApp(bigAppArchive(), "Mirador.app")).toBe(true);
+  expect(await verifyArchive(bigAppArchive(), "Mirador.app")).toEqual({ kind: "trusted" });
 });
 
 test.if(checksUpdateArchives)("an update's archive with another folder listed after its first MiB is refused", async () => {
-  expect(await archiveHoldsOnlyApp(bigAppArchive("Other.app"), "Mirador.app")).toBe(false);
+  expect(await verifyArchive(bigAppArchive("Other.app"), "Mirador.app")).toEqual({ kind: "refused", why: "its archive holds Mirador.app, Other.app where only Mirador.app belongs" });
 });
 
-test("an update's archive that cannot be listed is refused, with a warning saying so", async () => {
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
+test("an update's archive that cannot be listed is not refused but checked again later, saying why", async () => {
+  const verdict = await verifyArchive(join(channel, "missing.tar"), "Mirador.app");
 
-  expect(await archiveHoldsOnlyApp(join(channel, "missing.tar"), "Mirador.app")).toBe(false);
+  expect(verdict.kind).toBe("unchecked");
+  expect(verdict.kind === "unchecked" && verdict.why).toStartWith("tar could not list its files: ");
+});
 
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining("Mirador could not list the files of the update it downloaded"));
-  warn.mockRestore();
+test.if(checksUpdateArchives)("an update's archive with an entry outside the app is refused, naming it", async () => {
+  const archive = join(channel, "escape.tar");
+  mkdirSync(join(channel, "inner", "Mirador.app"), { recursive: true });
+  writeFileSync(join(channel, "outside.txt"), "");
+  Bun.spawnSync(["tar", "-cPf", archive, "-C", join(channel, "inner"), "Mirador.app", "../outside.txt"], { env: tarWithoutMacMetadata });
+
+  expect(await verifyArchive(archive, "Mirador.app")).toEqual({ kind: "refused", why: "its archive holds ../outside.txt, outside the app" });
 });
 
 test("an update replaces the app bundle on macOS, and the folder holding the launcher on Linux", () => {
@@ -194,4 +201,52 @@ test("statuses the updater gave out before the app listened reach it first, then
   notify("Update downloaded");
 
   expect(heard).toEqual(["Update to 0.4.2 failed during validating", "Update downloaded"]);
+});
+
+const SIGNED_AS_MIRADOR = "Identifier=com.sodre90.mirador\nTeamIdentifier=P8NM5HKXRJ";
+
+/** A codesign first on PATH that names Mirador's team for any app, and answers --verify with the given exit code. */
+function fakeCodesign(verifyExitCode: number) {
+  const bin = join(channel, "bin");
+  mkdirSync(bin, { recursive: true });
+  const script = `#!/bin/sh\nif [ "$1" = "--verify" ]; then echo "verify said ${verifyExitCode}" >&2; exit ${verifyExitCode}; fi\nprintf '${SIGNED_AS_MIRADOR.replace("\n", "\\n")}\\n' >&2\n`;
+  writeFileSync(join(bin, "codesign"), script, { mode: 0o755 });
+  process.env.PATH = `${bin}:${originalPath}`;
+}
+
+const originalPath = process.env.PATH;
+afterEach(() => {
+  process.env.PATH = originalPath;
+});
+
+/** A downloaded build's archive holding just Mirador.app at the given version. */
+function buildArchive(version: string) {
+  const contents = join(channel, "build", "Mirador.app", "Contents");
+  mkdirSync(contents, { recursive: true });
+  writeFileSync(join(contents, "Info.plist"), `<plist><dict><key>CFBundleShortVersionString</key>\n<string>${version}</string></dict></plist>`);
+  const archive = join(channel, "build.tar");
+  Bun.spawnSync(["tar", "-cf", archive, "-C", join(channel, "build"), "Mirador.app"], { env: tarWithoutMacMetadata });
+  return archive;
+}
+
+const RUNNING_APP = "/Applications/Mirador.app";
+
+test.if(hasPosixShell)("a download signed by the same team, with the same identifier and the version published, is trusted", async () => {
+  fakeCodesign(0);
+
+  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "trusted" });
+});
+
+test.if(hasPosixShell)("a download of another version than the one published is refused, saying which", async () => {
+  fakeCodesign(0);
+
+  expect(await verifyDownloadedApp(buildArchive("0.5.9"), RUNNING_APP, "0.6.0")).toEqual({ kind: "refused", why: "it is version 0.5.9, not 0.6.0" });
+});
+
+test.if(hasPosixShell)("a download whose signature codesign finds invalid is refused, and one codesign could not check is checked again later", async () => {
+  fakeCodesign(1);
+  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "refused", why: "codesign --verify says: verify said 1" });
+
+  fakeCodesign(2);
+  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "unchecked", why: "codesign --verify says: verify said 2" });
 });

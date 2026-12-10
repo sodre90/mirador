@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { SelfUpdate, type PublishedBuild, type SelfUpdatePorts, type UpdateOffer } from "../desktop/src/core/self-update.ts";
+import { SelfUpdate, type PublishedBuild, type SelfUpdatePorts, type UpdateOffer, type Verdict } from "../desktop/src/core/self-update.ts";
 
 const RUNNING = "0.5.0";
 const RELEASE_060 = { kind: "release", version: "0.6.0", url: "https://github.com/sodre90/mirador/releases/tag/v0.6.0" } as const;
@@ -7,13 +7,14 @@ const RELEASE_060 = { kind: "release", version: "0.6.0", url: "https://github.co
 class World {
   published: PublishedBuild | null = { version: "0.6.0", hash: "hash060" };
   blockedBy: string | null = null;
-  trusted = true;
+  verdict: Verdict | Error = { kind: "trusted" };
   downloadFails = false;
   lookupFails = false;
   skipped = new Set<string>();
   lookups = 0;
   events: string[] = [];
   offers: (UpdateOffer | null)[] = [];
+  notes: string[] = [];
 
   selfUpdate() {
     const world = this;
@@ -29,13 +30,15 @@ class World {
         world.events.push(`download ${hash}`);
         if (world.downloadFails) throw new Error("offline");
       },
-      trusted: async ({ hash }) => {
+      verify: async ({ hash }) => {
         world.events.push(`check ${hash}`);
-        return world.trusted;
+        if (world.verdict instanceof Error) throw world.verdict;
+        return world.verdict;
       },
       discard: (hash) => world.events.push(`discard ${hash}`),
       skipped: { has: (hash) => world.skipped.has(hash), add: (hash) => void world.skipped.add(hash) },
       install: async () => void world.events.push("install"),
+      note: (message) => void world.notes.push(message),
     };
     return new SelfUpdate(ports, (offer) => world.offers.push(offer));
   }
@@ -81,9 +84,9 @@ test("only a newer version is offered: the latest release may be older, or this 
   }
 });
 
-test("a download whose signature fails is deleted, never fetched again, and told as one the app cannot install", async () => {
+test("a download whose signature fails is deleted, never fetched again, told as one the app cannot install, and logged with why", async () => {
   const world = new World();
-  world.trusted = false;
+  world.verdict = { kind: "refused", why: "it is signed by team OTHER, not P8NM5HKXRJ" };
   const selfUpdate = world.selfUpdate();
 
   await selfUpdate.look();
@@ -92,6 +95,41 @@ test("a download whose signature fails is deleted, never fetched again, and told
   expect(world.events).toEqual(["download hash060", "check hash060", "discard hash060"]);
   expect(world.skipped.has("hash060")).toBe(true);
   expect(selfUpdate.offer).toEqual({ version: "0.6.0", hash: "hash060", stage: "blocked", blockedBy: "Mirador could not install it" });
+  expect(world.notes).toEqual(["Mirador refused the update to 0.6.0 (hash060): it is signed by team OTHER, not P8NM5HKXRJ"]);
+});
+
+test("a check that could not finish skips nothing, offers nothing, logs why, and the next look fetches and checks it again", async () => {
+  for (const failure of [{ kind: "unchecked", why: "tar could not list its files: stdout maxBuffer length exceeded" } as const, new Error("ENOSPC: no space left on device")]) {
+    const world = new World();
+    world.verdict = failure;
+    const selfUpdate = world.selfUpdate();
+
+    await selfUpdate.look();
+
+    expect(world.events).toEqual(["download hash060", "check hash060", "discard hash060"]);
+    expect(world.skipped.size).toBe(0);
+    expect(selfUpdate.offer).toBeNull();
+    expect(world.notes).toEqual([`Mirador could not check the update to 0.6.0 (hash060), and checks it again at the next look: ${failure instanceof Error ? failure.message : failure.why}`]);
+
+    world.verdict = { kind: "trusted" };
+    await selfUpdate.look();
+
+    expect(world.events.slice(3)).toEqual(["download hash060", "check hash060"]);
+    expect(selfUpdate.offer).toEqual({ version: "0.6.0", hash: "hash060", stage: "ready" });
+  }
+});
+
+test("a check that could not finish right before installing installs nothing and skips nothing", async () => {
+  const world = new World();
+  const selfUpdate = world.selfUpdate();
+  await selfUpdate.look();
+
+  world.verdict = { kind: "unchecked", why: "the download is gone" };
+  await selfUpdate.install();
+
+  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060", "discard hash060"]);
+  expect(world.skipped.size).toBe(0);
+  expect(selfUpdate.offer).toBeNull();
 });
 
 test("where the app cannot replace itself, it says why and downloads nothing", async () => {
@@ -130,12 +168,13 @@ test("an update already offered is not downloaded again at the next look", async
   expect(world.offers).toHaveLength(2);
 });
 
-test("a failed download offers nothing, no longer says it downloads, and the next look tries again", async () => {
+test("a failed download offers nothing, no longer says it downloads, logs why, and the next look tries again", async () => {
   const world = new World();
   world.downloadFails = true;
   const selfUpdate = world.selfUpdate();
   await selfUpdate.look();
   expect(world.offers).toEqual([{ version: "0.6.0", hash: "hash060", stage: "downloading" }, null]);
+  expect(world.notes).toEqual(["Mirador could not download the update to 0.6.0: offline"]);
 
   world.downloadFails = false;
   await selfUpdate.look();
