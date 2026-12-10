@@ -9,9 +9,18 @@ const host = new TestHost({ fakePrograms: true });
 const fakeOpencode = () =>
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: join(host.root, "prompts") });
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ browser }) => {
   fakeOpencode();
   await host.start();
+  const setup = await browser.newPage();
+  try {
+    await signIn(setup, host);
+    await addWorkspace(setup, host.projectDir);
+    const profiles = await createProfile(setup, "stream", "", "", "opencode");
+    await profiles.getByRole("button", { name: "Close" }).click();
+  } finally {
+    await setup.close();
+  }
 });
 test.afterAll(async () => {
   await host.stop();
@@ -37,9 +46,6 @@ async function countAgentMessageUpdates(page: Page) {
 
 test("a reply that streams in word by word shows all of its text once the turn ends, re-rendered a few times a second rather than per word", async ({ page }) => {
   await signIn(page, host);
-  await addWorkspace(page, host.projectDir);
-  const profiles = await createProfile(page, "stream", "", "", "opencode");
-  await profiles.getByRole("button", { name: "Close" }).click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: "stream · opencode" });
   await page.getByRole("button", { name: "+ New conversation" }).click();
   await expect(page.locator(".chat-header:visible h2")).toHaveText("New conversation");
