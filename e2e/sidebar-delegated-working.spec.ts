@@ -8,11 +8,20 @@ import { TestHost, writeBunProgram } from "./test-host.ts";
 const host = new TestHost({ fakePrograms: true });
 const promptsFile = join(host.root, "prompts");
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ browser }) => {
   cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "canvas-plugins", "board"), join(host.dataDir, "plugins", "board"), { recursive: true });
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile });
   writeFileSync(promptsFile, "");
   await host.start();
+  const page = await browser.newPage();
+  try {
+    await signIn(page, host);
+    await addWorkspace(page, host.projectDir);
+    const profiles = await createProfile(page, "Local", "", "", "opencode");
+    await profiles.getByRole("button", { name: "Close" }).click();
+  } finally {
+    await page.close();
+  }
 });
 test.afterAll(async () => {
   await host.stop();
@@ -27,18 +36,20 @@ async function startConversation(page: Page) {
   return page.url().match(/#\/c\/(.+)$/)![1]!;
 }
 
+function handedOverConversationId(answer: string) {
+  expect(answer).toMatch(/^Handed over to [0-9a-f-]+\.$/);
+  return answer.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+}
+
 test("a conversation shows the working dot while a task it handed over works, and idle again once it stops", async ({ page }) => {
   await signIn(page, host);
-  await addWorkspace(page, host.projectDir);
-  const profiles = await createProfile(page, "Local", "", "", "opencode");
-  await profiles.getByRole("button", { name: "Close" }).click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Local · opencode" });
   const conversationId = await startConversation(page);
   await sendMessage(page, "Start");
   await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle");
 
   const taskTitle = "STOPPED QUIET Look for the callers";
-  expect(await callCanvasTool(host, conversationId, "hand_over", { profile: "Local", task: taskTitle })).toMatch(/^Handed over to [0-9a-f-]+\.$/);
+  handedOverConversationId(await callCanvasTool(host, conversationId, "hand_over", { profile: "Local", task: taskTitle }));
 
   const callerRow = page.locator(`.sidebar li[data-reorder-id="${conversationId}"]`);
   await expect(callerRow.locator(".dot"), "the caller shows working while its task works").toHaveClass(/status-running/);
@@ -49,15 +60,13 @@ test("a conversation shows the working dot while a task it handed over works, an
 
 test("deleting a conversation closes the tasks it handed over, instead of leaving them as conversations of their own", async ({ page }) => {
   await signIn(page, host);
-  await page.locator(".workspace li").first().click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Local · opencode" });
   const conversationId = await startConversation(page);
   await sendMessage(page, "Start");
   await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle");
 
   const taskTitle = "STOPPED QUIET Close with the caller";
-  const handedOver = await callCanvasTool(host, conversationId, "hand_over", { profile: "Local", task: taskTitle });
-  const taskId = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+  const taskId = handedOverConversationId(await callCanvasTool(host, conversationId, "hand_over", { profile: "Local", task: taskTitle }));
   const callerRow = page.locator(`.sidebar li[data-reorder-id="${conversationId}"]`);
   await callerRow.getByRole("button", { name: "1 delegated" }).click();
   const taskRow = page.locator(`.sidebar li[data-reorder-id="${taskId}"]`);
@@ -76,15 +85,13 @@ test("deleting a conversation closes the tasks it handed over, instead of leavin
 
 test("a task that waits for you shows under its caller though folded, dismissing it takes back its question, and a dismissed one that asks again comes back", async ({ page }) => {
   await signIn(page, host);
-  await page.locator(".workspace li").first().click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Local · opencode" });
   const conversationId = await startConversation(page);
   await sendMessage(page, "Start");
   await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle");
 
   const taskTitle = "STOPPED QUIET Check the volumes";
-  const handedOver = await callCanvasTool(host, conversationId, "hand_over", { profile: "Local", task: taskTitle });
-  const taskId = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+  const taskId = handedOverConversationId(await callCanvasTool(host, conversationId, "hand_over", { profile: "Local", task: taskTitle }));
   const task = page.locator(".delegated-tasks:visible li", { hasText: taskTitle });
   await task.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(task.getByRole("button", { name: "Dismiss" })).toBeVisible();
@@ -140,8 +147,7 @@ test("a task delegated by a room's agent folds under the room instead of showing
   const taskTitle = "STOPPED QUIET Audit workshop docs";
   const handingOver = callCanvasTool(host, roomConversationId, "hand_over", { profile: "Local", task: taskTitle });
   await page.locator(".room-approvals").getByRole("button", { name: "Allow", exact: true }).click();
-  const handedOver = await handingOver;
-  const taskId = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+  const taskId = handedOverConversationId(await handingOver);
 
   const card = roomCard(page, "Workshop");
   const toggle = card.getByRole("button", { name: "1 delegated" });
