@@ -28,6 +28,7 @@ import {
   KEY_ENTER_COMMAND,
   PASTE_COMMAND,
   PASTE_TAG,
+  TextNode,
   type EditorState,
   type ElementNode,
   type LexicalEditor,
@@ -195,6 +196,7 @@ interface Props {
 function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: Props & { element: RefObject<HTMLDivElement | null> }) {
   const [editor] = useLexicalComposerContext();
   const box = useRef<BoxState>({ written: { markdown: "", texts: [], lines: [] }, selection: { start: 0, end: 0 } });
+  const pastingHtml = useRef(false);
   const handlers = useRef({ onText, onCaret, onKeyDown, onPaste });
   handlers.current = { onText, onCaret, onKeyDown, onPaste };
 
@@ -262,6 +264,7 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
     () =>
       mergeRegister(
         editor.registerUpdateListener(({ editorState, tags }) => {
+          if (tags.has(PASTE_TAG)) pastingHtml.current = false;
           letGoOfCaretFormatLeftBehind(editor, editorState);
           const { written, selection } = editorState.read(() => {
             const written = $writeBox();
@@ -341,19 +344,31 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
             handlers.current.onPaste?.(event as unknown as ClipboardEvent<HTMLTextAreaElement>);
             if (event.defaultPrevented) return true;
             const plain = event.clipboardData?.getData("text/plain");
-            if (!plain || !clipboardIsUnformatted(event)) return false;
-            event.preventDefault();
-            editor.update(
-              () => {
-                const selection = $getSelection();
-                if ($isRangeSelection(selection)) selection.insertRawText(plain);
-              },
-              { tag: PASTE_TAG },
-            );
-            return true;
+            const html = event.clipboardData?.getData("text/html");
+            if (plain && clipboardIsUnformatted(html)) {
+              event.preventDefault();
+              editor.update(
+                () => {
+                  const selection = $getSelection();
+                  if ($isRangeSelection(selection)) selection.insertRawText(plain);
+                },
+                { tag: PASTE_TAG },
+              );
+              return true;
+            }
+            if (html) {
+              pastingHtml.current = true;
+              queueMicrotask(() => (pastingHtml.current = false));
+            }
+            return false;
           },
           COMMAND_PRIORITY_CRITICAL,
         ),
+        editor.registerNodeTransform(TextNode, (node) => {
+          if (!pastingHtml.current) return;
+          const text = node.getTextContent();
+          if (text.includes("\u00A0")) node.setTextContent(text.replaceAll("\u00A0", " "));
+        }),
         editor.registerCommand(DROP_COMMAND, (event) => carriesFiles(event), COMMAND_PRIORITY_CRITICAL),
         editor.registerCommand(DRAGOVER_COMMAND, (event) => carriesFiles(event), COMMAND_PRIORITY_CRITICAL),
       ),
@@ -365,8 +380,7 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
 const SLACK_FORMATS = "b, strong, i, em, s, del, strike, code, pre, a[href], blockquote, ul, ol";
 
 /** Clipboard HTML with none of Slack's formats, as code copied from an editor: its plain text is the code exactly, its HTML spaces and lines need not be. */
-function clipboardIsUnformatted(event: globalThis.ClipboardEvent) {
-  const html = event.clipboardData?.getData("text/html");
+function clipboardIsUnformatted(html: string | undefined) {
   return !!html && !new DOMParser().parseFromString(html, "text/html").body.querySelector(SLACK_FORMATS);
 }
 

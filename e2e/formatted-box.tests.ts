@@ -442,6 +442,17 @@ export function formattedBoxTests() {
     await expectSent(`Look: ${code}`);
   });
 
+  test("formatted HTML pasted from a docs page turns &nbsp; into ordinary spaces instead of U+00A0", async () => {
+    const html = "<p>See <code>a&nbsp;&nbsp;b</code> and <b>bold&nbsp;text</b></p><pre><code>function f() {\n&nbsp;&nbsp;return&nbsp;1;\n}</code></pre>";
+    await pasteHtml(box(), html, "See a  b and bold text\nfunction f() {\n  return 1;\n}");
+    await expect.poll(boxValue).not.toContain("\u00A0");
+    const sent = await boxValue();
+    expect(sent).toContain("`a  b`");
+    expect(sent).toContain("**bold text**");
+    expect(sent).toContain("  return 1;");
+    await expectSent(sent, "ControlOrMeta+Enter");
+  });
+
   test("Enter pressed before the page shows a paste still sends what was pasted", async () => {
     await page.keyboard.type("Look: ");
     const before = promptsSoFar().length;
