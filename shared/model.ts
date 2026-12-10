@@ -289,6 +289,8 @@ export interface Profile {
 export interface ProviderKeyValues {
   byProvider: Record<string, string[]>;
   profilesProvider: string | null;
+  /** Key-value names present in the host's environment (so room Agents settings list host-only keys too and let the owner hold them back). */
+  inHostEnvironment?: string[];
 }
 
 /** A profile as a page gets it: for a page that reads its launch, with its agent's key values, which a host older than the page leaves out. */

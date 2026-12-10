@@ -432,11 +432,17 @@ function piProviderOf({ models, settings }: PiAgentFiles, profileModel: string |
 }
 
 /** The values a profile's agent takes its models' keys from by its own config: pi's, from its agent folder; none for any other agent. */
-export function keyValuesOf(profile: Profile): ProviderKeyValues {
+export function keyValuesOf(profile: Profile, hostEnvironment: Record<string, string | undefined> = process.env): ProviderKeyValues {
   if (profile.harness !== "pi") return NO_PROVIDER_KEY_VALUES;
   try {
     const files = piAgentFilesIn(piAgentFolderOf(profileEnvironmentToCome(profile)));
-    return { byProvider: piKeyValuesByProvider(files), profilesProvider: piProviderOf(files, profile.model) };
+    const byProvider = piKeyValuesByProvider(files);
+    const inHostEnvironment = [...new Set(Object.values(byProvider).flat())].filter((name) => typeof hostEnvironment[name] === "string");
+    return {
+      byProvider,
+      profilesProvider: piProviderOf(files, profile.model),
+      ...(inHostEnvironment.length > 0 && { inHostEnvironment }),
+    };
   } catch {
     return NO_PROVIDER_KEY_VALUES;
   }

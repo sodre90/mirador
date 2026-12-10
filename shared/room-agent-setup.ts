@@ -117,6 +117,8 @@ export const alwaysGiven = (name: string) => LOCATIONS.includes(name);
 export interface RoomAgentKind {
   harness: HarnessId;
   keyValues: readonly string[];
+  /** Key-value names of `keyValues` that exist in the host's environment, so Agents settings list them even when absent from the profile. */
+  hostKeyValues?: readonly string[];
 }
 
 export const NO_PROVIDER_KEY_VALUES: ProviderKeyValues = { byProvider: {}, profilesProvider: null };
@@ -132,9 +134,11 @@ export function providerOfModel(model: string | null) {
  * its own config reads, it gets by default only the key values of that model's provider; none where its host named
  * none, as a host older than the page doesn't.
  */
-export function roomAgentKind(harness: HarnessId, roomModel: string | null, { byProvider, profilesProvider }: ProviderKeyValues = NO_PROVIDER_KEY_VALUES): RoomAgentKind {
+export function roomAgentKind(harness: HarnessId, roomModel: string | null, { byProvider, profilesProvider, inHostEnvironment }: ProviderKeyValues = NO_PROVIDER_KEY_VALUES): RoomAgentKind {
   const provider = providerOfModel(roomModel) ?? profilesProvider;
-  return { harness, keyValues: provider !== null && Object.hasOwn(byProvider, provider) ? byProvider[provider]! : [] };
+  const keyValues = provider !== null && Object.hasOwn(byProvider, provider) ? byProvider[provider]! : [];
+  const hostKeyValues = inHostEnvironment ? keyValues.filter((name) => inHostEnvironment.includes(name)) : [];
+  return hostKeyValues.length > 0 ? { harness, keyValues, hostKeyValues } : { harness, keyValues };
 }
 
 /** Whether a room's agent gets one of its profile's values unless the owner chooses otherwise: the basics, what its kind reads to run, and its models' keys. */
@@ -152,10 +156,12 @@ export interface ProfileVariable {
   fixed: boolean;
 }
 
-/** The values the profile's environment sets, and after them those a command prints, by name in its order, each with whether the room's agent gets it. */
+/** The values the profile's environment sets, after them those a command prints, and any host-only key values the agent's model reads, each with whether the room's agent gets it. */
 export function profileVariablesInRoom(kind: RoomAgentKind, environmentText: string, chosen: VariablesChosen): ProfileVariable[] {
   const environment = parseEnvironment(environmentText);
-  return Object.keys({ ...environment.set, ...environment.commands }).map((name) => ({ name, given: givenInRoom(kind, name, environment, chosen), fixed: alwaysGiven(name) }));
+  const fromProfile = Object.keys({ ...environment.set, ...environment.commands });
+  const fromHost = (kind.hostKeyValues ?? []).filter((name) => !fromProfile.includes(name) && !environment.unset.includes(name));
+  return [...fromProfile, ...fromHost].map((name) => ({ name, given: givenInRoom(kind, name, environment, chosen), fixed: alwaysGiven(name) }));
 }
 
 const givenNames = (kind: RoomAgentKind, environmentText: string, chosen: VariablesChosen) =>
@@ -187,12 +193,18 @@ const without = (environment: Record<string, string>, withheld: string[]) => {
  * every program expects and what its kind reads to run, or, where the owner turned that on, all of it.
  */
 export function environmentInRoom(kind: RoomAgentKind, host: Record<string, string>, profile: ProfileEnvironment, { variables, wholeHostEnvironment }: EnvironmentChoices): Record<string, string> {
-  const { harness } = kind;
+  const { harness, keyValues } = kind;
   const given = Object.fromEntries(Object.entries(profile.set).filter(([name]) => givenInRoom(kind, name, profile, variables)));
-  const withheld = [...profile.unset, ...Object.keys({ ...profile.set, ...profile.commands }).filter((name) => !Object.hasOwn(given, name))];
+  const withheld = [
+    ...profile.unset,
+    ...Object.keys({ ...profile.set, ...profile.commands }).filter((name) => !Object.hasOwn(given, name)),
+    ...keyValues.filter((name) => chosenFor(variables, name) === false),
+  ];
   const hostLeft = without(host, withheld);
   const reaching = { ...hostLeft, ...given };
-  const fromHost = wholeHostEnvironment ? hostLeft : Object.fromEntries(Object.entries(hostLeft).filter(([name]) => basicOfThisComputer(name) || readByItsKind(harness, name, reaching)));
+  const fromHost = wholeHostEnvironment
+    ? hostLeft
+    : Object.fromEntries(Object.entries(hostLeft).filter(([name]) => basicOfThisComputer(name) || readByItsKind(harness, name, reaching) || keyValues.includes(name)));
   return { ...fromHost, ...given };
 }
 

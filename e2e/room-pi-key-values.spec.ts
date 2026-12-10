@@ -5,10 +5,13 @@ import { addWorkspace, createProfile, createRoom, openRoomAgent, openRoomSetting
 import { ScriptedModel, forgetPiAcpSessionsUnder, piProgram } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
-const host = new TestHost();
+const HOST_KEY = "key-from-the-hosts-environment";
+const host = new TestHost({ environment: { HOST_GATEWAY_KEY: HOST_KEY } });
 const model = new ScriptedModel();
 const AGENT = "Gateway pi";
+const HOST_AGENT = "Host-keyed pi";
 const ROOM = "Gateway";
+const HOST_ROOM = "Host gateway";
 const GATEWAY_KEY = "key-of-the-gateway-account";
 const FALLBACK_KEY = "key-of-another-account";
 
@@ -31,11 +34,11 @@ test.afterAll(async () => {
  * account's model, keyed in the file itself, is what pi falls back to where that value is missing, and a spare
  * account's model takes its key from another value of the profile.
  */
-function gatewayPiFolder() {
-  const folder = join(host.root, "pi-agent");
+function gatewayPiFolder(name = "pi-agent", gatewayKeyVariable = "GATEWAY_KEY") {
+  const folder = join(host.root, name);
   mkdirSync(folder, { recursive: true });
   const provider = (apiKey: string, ...ids: string[]) => ({ baseUrl: model.url, api: "openai-completions", apiKey, models: ids.map((id) => ({ id, name: id, input: ["text"] })) });
-  const providers = { gateway: provider("${GATEWAY_KEY}", "gateway-model", "gateway-mini"), fallback: provider(FALLBACK_KEY, "fallback-model"), spare: provider("${SPARE_KEY}", "spare-model") };
+  const providers = { gateway: provider(`\${${gatewayKeyVariable}}`, "gateway-model", "gateway-mini"), fallback: provider(FALLBACK_KEY, "fallback-model"), spare: provider("${SPARE_KEY}", "spare-model") };
   writeFileSync(join(folder, "models.json"), JSON.stringify({ providers }));
   writeFileSync(join(folder, "settings.json"), JSON.stringify({ defaultProvider: "gateway", defaultModel: "gateway-model", retry: { baseDelayMs: 100 } }));
   return folder;
@@ -43,11 +46,11 @@ function gatewayPiFolder() {
 
 const valueSwitch = (values: Locator, name: string) => values.getByRole("switch", { name });
 
-async function tagAgent(page: Page, line: string) {
-  const composer = page.getByRole("textbox", { name: `Write in ${ROOM}, @ tags an agent…` });
-  await composer.fill(`@${AGENT.slice(0, 2)}`);
-  await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: `@${AGENT}` }).click();
-  await composer.fill(`@${AGENT}\n${line}`);
+async function tagAgent(page: Page, line: string, room = ROOM, agent = AGENT) {
+  const composer = page.getByRole("textbox", { name: `Write in ${room}, @ tags an agent…` });
+  await composer.fill(`@${agent.slice(0, 2)}`);
+  await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: `@${agent}` }).click();
+  await composer.fill(`@${agent}\n${line}`);
   await composer.press("Enter");
   return page.locator(".room-timeline .room-entry", { hasText: line }).last().locator(".room-thread-summary");
 }
@@ -104,4 +107,32 @@ test("the owner who moves the room's pi agent to another provider's model is tol
     await expect(await tagAgent(page, "hello fallback")).toContainText("Echo:", { timeout: 60_000 });
     expect(model.headerValues("authorization").at(-1)).toBe(`Bearer ${FALLBACK_KEY}`);
   });
+});
+
+test("a room's pi agent also gets a key value that models.json reads from the host's environment, lists it in Agents settings, and respects holding it back", async ({ page }) => {
+  await signIn(page, host);
+  const environment = `PI_CODING_AGENT_DIR=${gatewayPiFolder("pi-agent-host-key", "HOST_GATEWAY_KEY")}\nPI_OFFLINE=1`;
+  const profiles = await createProfile(page, HOST_AGENT, environment, "", "pi");
+  await profiles.getByRole("button", { name: "Close" }).click();
+  await createRoom(page, HOST_ROOM, [HOST_AGENT]);
+
+  const settings = await openRoomSettings(page, HOST_ROOM, "Agents");
+  await openRoomAgent(settings, HOST_AGENT);
+  await settings.getByText(/^Given \(\d+\)$/).click();
+  const givenList = settings.getByRole("list", { name: `Values ${HOST_AGENT} gets from its profile` });
+  await expect(valueSwitch(givenList, "HOST_GATEWAY_KEY")).toBeChecked();
+  await settings.getByRole("button", { name: "Close" }).click();
+
+  await expect(await tagAgent(page, "hello host key", HOST_ROOM, HOST_AGENT)).toContainText("Echo:", { timeout: 60_000 });
+  expect(model.headerValues("authorization").at(-1)).toBe(`Bearer ${HOST_KEY}`);
+
+  // Holding the host-only key back stops the agent from receiving it on the next session.
+  const holdBack = await openRoomSettings(page, HOST_ROOM, "Agents");
+  await openRoomAgent(holdBack, HOST_AGENT);
+  await holdBack.getByText(/^Given \(\d+\)$/).click();
+  const keySwitch = valueSwitch(holdBack.getByRole("list", { name: `Values ${HOST_AGENT} gets from its profile` }), "HOST_GATEWAY_KEY");
+  await keySwitch.uncheck();
+  await holdBack.locator(".room-starts-afresh").getByRole("button", { name: "Change" }).click();
+  await expect(keySwitch).not.toBeChecked();
+  await holdBack.getByRole("button", { name: "Close" }).click();
 });

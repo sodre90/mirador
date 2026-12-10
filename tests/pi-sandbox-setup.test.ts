@@ -104,7 +104,12 @@ describe("the values pi's config takes its models' keys and headers from", () =>
     try {
       writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { gateway: { apiKey: "${LLM_GATEWAY_KEY}", models: [gatewayModel] } } }));
       const profile = (harness: Profile["harness"], environment: string): Profile => ({ ...PI_PROFILE, harness, environment });
-      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${dir}`))).toEqual({ byProvider: { gateway: ["LLM_GATEWAY_KEY"] }, profilesProvider: "sandbox" });
+      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${dir}`), {})).toEqual({ byProvider: { gateway: ["LLM_GATEWAY_KEY"] }, profilesProvider: "sandbox" });
+      expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${dir}`), { LLM_GATEWAY_KEY: "from-host" })).toEqual({
+        byProvider: { gateway: ["LLM_GATEWAY_KEY"] },
+        profilesProvider: "sandbox",
+        inHostEnvironment: ["LLM_GATEWAY_KEY"],
+      });
       expect(keyValuesOf(profile("opencode", `PI_CODING_AGENT_DIR=${dir}`))).toEqual(NO_PROVIDER_KEY_VALUES);
       expect(keyValuesOf(profile("pi", `PI_CODING_AGENT_DIR=${join(dir, "missing")}`)).byProvider).toEqual({});
       expect(keyValuesOf(profile("pi", "not an environment line"))).toEqual(NO_PROVIDER_KEY_VALUES);

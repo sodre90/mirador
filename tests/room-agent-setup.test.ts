@@ -184,6 +184,34 @@ describe("which of its profile's environment values a room's agent gets", () => 
     expect(givenTo("pi", profile)).toEqual(["PI_CODING_AGENT_DIR"]);
   });
 
+  test("a pi agent gets key values set only in the host's environment, lists them in room settings, and withholds them when turned off or unset", () => {
+    const providerKeyValues = { byProvider: { gateway: ["LLM_GATEWAY_KEY"], other: ["OTHER_KEY"] }, profilesProvider: "gateway", inHostEnvironment: ["LLM_GATEWAY_KEY", "OTHER_KEY"] };
+    const gatewayKind = roomAgentKind("pi", null, providerKeyValues);
+    const hostWithKey = { ...HOST, LLM_GATEWAY_KEY: "from-host", OTHER_KEY: "other-host" };
+    const profile = "PI_CODING_AGENT_DIR=/pi\nDEPLOY_TOKEN=x";
+
+    expect(profileVariablesInRoom(gatewayKind, profile, {})).toEqual([
+      { name: "PI_CODING_AGENT_DIR", given: true, fixed: true },
+      { name: "DEPLOY_TOKEN", given: false, fixed: false },
+      { name: "LLM_GATEWAY_KEY", given: true, fixed: false },
+    ]);
+    expect(profileVariablesInRoom(gatewayKind, profile, { LLM_GATEWAY_KEY: false })).toEqual([
+      { name: "PI_CODING_AGENT_DIR", given: true, fixed: true },
+      { name: "DEPLOY_TOKEN", given: false, fixed: false },
+      { name: "LLM_GATEWAY_KEY", given: false, fixed: false },
+    ]);
+
+    expect(environmentInRoom(gatewayKind, hostWithKey, parseEnvironment(profile), NOTHING_CHOSEN)).toMatchObject({
+      PI_CODING_AGENT_DIR: "/pi",
+      LLM_GATEWAY_KEY: "from-host",
+    });
+    expect(environmentInRoom(gatewayKind, hostWithKey, parseEnvironment(profile), NOTHING_CHOSEN)).not.toHaveProperty("OTHER_KEY");
+    expect(environmentInRoom(gatewayKind, hostWithKey, parseEnvironment(profile), { variables: { LLM_GATEWAY_KEY: false }, wholeHostEnvironment: false })).not.toHaveProperty("LLM_GATEWAY_KEY");
+    expect(environmentInRoom(gatewayKind, hostWithKey, parseEnvironment(profile), { variables: { LLM_GATEWAY_KEY: false }, wholeHostEnvironment: true })).not.toHaveProperty("LLM_GATEWAY_KEY");
+    expect(environmentInRoom(gatewayKind, hostWithKey, parseEnvironment(`${profile}\n-u LLM_GATEWAY_KEY`), NOTHING_CHOSEN)).not.toHaveProperty("LLM_GATEWAY_KEY");
+    expect(modelChangeChangesValuesGiven({ harness: "pi", environment: profile, providerKeyValues }, {}, null, "other/other-model")).toBe(true);
+  });
+
   test("a pi agent gets by default only the key values of its own model's provider: the room's choice of model, else its profile's", () => {
     const keyValues = { byProvider: { gateway: ["LLM_GATEWAY_KEY"], other: ["OTHER_KEY"] }, profilesProvider: "gateway" };
     const profile = "PI_CODING_AGENT_DIR=/pi\nLLM_GATEWAY_KEY=k\nOTHER_KEY=o\nDEPLOY_TOKEN=x";
