@@ -391,7 +391,7 @@ describe.if(hasPosixTools)("setting up voice on this Mac", () => {
     const installer = installerWith({ sources: sources({ models: [revised] }) });
     installer.setUp(["revised"]);
     await settled(installer);
-    expect(readdirSync(join(voiceDir, "models", "revised")).filter((name) => name.endsWith(".safetensors"))).toEqual(["model-00001.safetensors", "model-00002.safetensors"]);
+    expect(readdirSync(join(voiceDir, "models", "revised")).filter((name) => name.endsWith(".safetensors")).sort()).toEqual(["model-00001.safetensors", "model-00002.safetensors"]);
 
     const pinnedAnew = installerWith({ sources: sources({ models: [{ ...revised, revision: "rev2" }] }) });
     await pinnedAnew.load();
