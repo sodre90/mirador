@@ -289,6 +289,7 @@ export class Changes {
     private readonly launchEditor: (file: string, line: number) => void,
     private readonly openWithDefault: (file: string) => Promise<boolean>,
     private readonly openAsText: (file: string) => Promise<boolean>,
+    private readonly turnSnapshotReady: (conversationId: string) => Promise<void> = async () => {},
   ) {}
 
   async list(conversationId: string, scope: ChangeScope): Promise<ChangeList> {
@@ -508,6 +509,7 @@ export class Changes {
     if (scope === "uncommitted") {
       return (await isRepository(workspace.path)) ? { fromSeq: 0, revision: await headOrEmptyTree(workspace.path), base: "head" } : { fromSeq: 0, revision: null, base: "not-a-repository" };
     }
+    await this.turnSnapshotReady(conversationId);
     const turn = this.store.latestTurnStart(conversationId);
     if (!turn) return { fromSeq: 0, revision: null, base: "no-turn" };
     if (!(await isRepository(workspace.path))) return { fromSeq: turn.seq, revision: null, since: turn.at, base: "turn-file-times" };

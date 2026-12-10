@@ -632,6 +632,7 @@ export class ConversationService {
   private readonly worktreesBeingMade = new Map<string, Promise<void>>();
   private readonly worktreeSetupCommands = new Map<string, string>();
   readonly changes: Changes;
+  private readonly keepingFilesOfTurn = new Map<string, Promise<void>>();
   /** While the host stops or restarts, messages wait in the queue for the next host, and turns it ends are not the agent's failures. */
   private stopping = false;
   /** Ensures shutdown() does not overwrite the pre-stop restart snapshot already persisted by prepareForRestart(). */
@@ -674,8 +675,14 @@ export class ConversationService {
   ) {
     this.checkpoints = new Checkpoints(config.dataDir);
     this.worktrees = new Worktrees(config.dataDir);
-    this.changes = new Changes(store, this.checkpoints, (conversationId) => this.workspaceOf(conversationId), (file, line) => launchEditor(store.editorSetting(), file, line), openWithSystemDefault, (file) =>
-      openAsText(file, store.scriptProgramSetting()),
+    this.changes = new Changes(
+      store,
+      this.checkpoints,
+      (conversationId) => this.workspaceOf(conversationId),
+      (file, line) => launchEditor(store.editorSetting(), file, line),
+      openWithSystemDefault,
+      (file) => openAsText(file, store.scriptProgramSetting()),
+      (conversationId) => this.keepingFilesOfTurn.get(conversationId) ?? Promise.resolve(),
     );
     this.settleWhatAKilledHostLeftOpen();
     this.turnsCutShortByCrash = new Set(this.endTurnsOrphanedByRestart());
@@ -3282,9 +3289,16 @@ export class ConversationService {
   }
 
   /** After the turn's message shows, as it takes seconds in a large repository, but before the agent starts on the turn. */
-  private async keepFilesOfTurn(conversationId: string, turnSeq: number) {
-    const checkpoint = await this.snapshotFiles(conversationId);
-    if (checkpoint) this.append(conversationId, { type: "files-kept", turnSeq, checkpoint });
+  private keepFilesOfTurn(conversationId: string, turnSeq: number) {
+    const work = (async () => {
+      const checkpoint = await this.snapshotFiles(conversationId);
+      if (checkpoint) this.append(conversationId, { type: "files-kept", turnSeq, checkpoint });
+    })();
+    this.keepingFilesOfTurn.set(conversationId, work);
+    void work.finally(() => {
+      if (this.keepingFilesOfTurn.get(conversationId) === work) this.keepingFilesOfTurn.delete(conversationId);
+    });
+    return work;
   }
 
   /** The folder the conversation works in, as a workspace: its own worktree if it has one. */

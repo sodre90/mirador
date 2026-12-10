@@ -7,8 +7,12 @@ import type { ToolKind } from "@agentclientprotocol/sdk/unstable";
 import { agentEditsIn, Changes, COMMAND_WINDOW_SLACK_MS, commandWindows, OutsideWorkspace, toolCallWindows, writerOf } from "../host/changes.ts";
 import { Checkpoints } from "../host/checkpoints.ts";
 import { commitFiles } from "../host/commit-files.ts";
+import { loadConfig } from "../host/config.ts";
+import { ConversationService } from "../host/conversations.ts";
+import { Hub } from "../host/hub.ts";
 import { sandboxLeft } from "../host/sandbox/hooks-off.ts";
 import { Store } from "../host/store.ts";
+import { SystemNotifications } from "../host/system-notifications.ts";
 import { createdSince, filesWrittenSince, ignoredFilesWritten, loggedCommitsIn, projectFiles, treeChangesIn, uncommittedChanges, writtenSince } from "../host/working-tree.ts";
 import type { StoredEvent } from "../shared/model.ts";
 import { changesRefreshPoint, firstChangedLine, resolveConflictsRequest, squashMessageOf } from "../web/changes.ts";
@@ -1205,4 +1209,76 @@ test("the agent is asked to rebase and resolve the conflicted files, and to leav
 
   expect(request).toContain("rebasing them onto main conflicts in these files:\n- src/app.ts\n- README.md\n");
   expect(request).toContain("Don't bring them onto main yourself");
+});
+
+test("listing this turn waits for a turn snapshot in flight instead of reporting turn-not-kept", async () => {
+  const turn = store.appendEvent("c1", { type: "user-message", text: "Fix it" });
+  let snapshotDone!: () => void;
+  const snapshotInFlight = new Promise<void>((resolve) => {
+    snapshotDone = resolve;
+  });
+  const waiting = new Changes(store, checkpoints, () => workspace(), () => {}, async () => true, async () => true, () => snapshotInFlight);
+
+  let listed: Awaited<ReturnType<Changes["list"]>> | undefined;
+  const pending = waiting.list("c1", "turn").then((result) => {
+    listed = result;
+    return result;
+  });
+
+  // Uncommitted does not wait for a turn snapshot in flight.
+  expect((await waiting.list("c1", "uncommitted")).base).toBe("head");
+  expect(listed).toBeUndefined();
+
+  const checkpoint = (await checkpoints.snapshot(workspace()))!;
+  store.appendEvent("c1", { type: "files-kept", turnSeq: turn.seq, checkpoint });
+  snapshotDone();
+
+  expect((await pending).base).toBe("turn-start");
+});
+
+test("listing this turn reports turn-not-kept when a turn snapshot in flight finishes without keeping files", async () => {
+  store.appendEvent("c1", { type: "user-message", text: "Fix it" });
+  const waiting = new Changes(store, checkpoints, () => workspace(), () => {}, async () => true, async () => true, async () => {});
+
+  expect((await waiting.list("c1", "turn")).base).toBe("turn-not-kept");
+});
+
+test("ConversationService keeps Changes waiting while keepFilesOfTurn is still taking the snapshot", async () => {
+  const conversations = new ConversationService(
+    store,
+    new Hub(),
+    loadConfig({ MIRADOR_DATA_DIR: root }),
+    { mute: () => {}, unmute: () => {} } as never,
+    { deleteConversation: () => {} } as never,
+    { deleteConversation: () => {} } as never,
+    new SystemNotifications(store, new Hub()),
+  );
+  const internal = conversations as unknown as {
+    checkpoints: Checkpoints;
+    keepFilesOfTurn: (conversationId: string, turnSeq: number) => Promise<void>;
+  };
+  let releaseSnapshot!: () => void;
+  const holdSnapshot = new Promise<void>((resolve) => {
+    releaseSnapshot = resolve;
+  });
+  const realSnapshot = internal.checkpoints.snapshot.bind(internal.checkpoints);
+  internal.checkpoints.snapshot = async (ws) => {
+    await holdSnapshot;
+    return realSnapshot(ws);
+  };
+
+  const turn = store.appendEvent("c1", { type: "user-message", text: "Go" });
+  const keeping = internal.keepFilesOfTurn("c1", turn.seq);
+  let resolved = false;
+  const listing = conversations.changes.list("c1", "turn").then((result) => {
+    resolved = true;
+    return result;
+  });
+
+  await Bun.sleep(20);
+  expect(resolved).toBe(false);
+
+  releaseSnapshot();
+  await keeping;
+  expect((await listing).base).toBe("turn-start");
 });
