@@ -173,7 +173,6 @@ export const es: SiteWords = {
         { title: "Lo cambiado puede ejecutarse después", note: "tests, scripts, Makefiles: revísalos antes" },
         { title: "Los enlaces apuntan a cualquier parte", note: "inofensivos dentro; en tu equipo, pueden salir" },
         { title: "Los contenedores comparten el kernel", note: "en Linux sin krun aíslan peor a los agentes" },
-        { title: "La pestaña Terminal está en tu equipo", note: "una shell ahí, no en el sandbox, por ahora" },
         { title: "Experimental", note: "macOS 26 en Apple silicon, o Linux" },
       ],
     },

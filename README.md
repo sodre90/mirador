@@ -449,7 +449,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sandbox-security-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/sandbox-security.svg">
-  <img alt="Six layers: a VM of its own, no network of its own, keys stay out, the workspace alone through a guard, agent config held for you, and a VM that stops when what git reads or runs changes. What it doesn't stop: an agent can spend your key, the internet lets files leave, changed files may run later, links can point anywhere, containers without krun share the kernel, and the Terminal tab is on your computer" src="docs/diagrams/sandbox-security.svg">
+  <img alt="Six layers: a VM of its own, no network of its own, keys stay out, the workspace alone through a guard, agent config held for you, and a VM that stops when what git reads or runs changes. What it doesn't stop: an agent can spend your key, the internet lets files leave, changed files may run later, links can point anywhere, and containers without krun share the kernel" src="docs/diagrams/sandbox-security.svg">
 </picture>
 
 - **Good for** letting an agent work without approving each command, on code you'd rather it couldn't reach past, with a key it can use but never read.

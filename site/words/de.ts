@@ -173,7 +173,6 @@ export const de: SiteWords = {
         { title: "Geänderte Dateien laufen evtl. später", note: "Tests, Skripte, Makefiles: erst prüfen" },
         { title: "Links können überallhin zeigen", note: "drinnen harmlos, draußen nicht unbedingt" },
         { title: "Container teilen den Kernel", note: "unter Linux ohne krun schwächer abgeschottet" },
-        { title: "Der Terminal-Tab läuft auf dem Rechner", note: "eine Shell dort, nicht in der Sandbox, vorerst" },
         { title: "Experimentell", note: "macOS 26 auf Apple Silicon, oder Linux" },
       ],
     },

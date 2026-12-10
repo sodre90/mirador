@@ -173,7 +173,6 @@ export const zh: SiteWords = {
         { title: "改过的文件之后可能被运行", note: "测试、脚本、Makefile：先检查" },
         { title: "链接可以指向任何地方", note: "在里面无害；在你的电脑上可能指向外面" },
         { title: "容器共用内核", note: "Linux 上不用 krun 时隔离得没那么好" },
-        { title: "终端标签页在你的电脑上", note: "那里的 shell 不在沙箱里，暂时如此" },
         { title: "实验性功能", note: "Apple 芯片上的 macOS 26，或 Linux" },
       ],
     },

@@ -173,7 +173,6 @@ export const hu: SiteWords = {
         { title: "A módosított fájlok később lefuthatnak", note: "tesztek, scriptek, Makefile-ok: előbb nézd át" },
         { title: "A linkek bárhová mutathatnak", note: "bent ártalmatlanok; a gépeden kivezethetnek" },
         { title: "A konténer osztozik a kernelen", note: "Linuxon krun nélkül gyengébben zár el" },
-        { title: "A Terminál fül a gépeden fut", note: "ott egy shell, nem a sandboxban, egyelőre" },
         { title: "Kísérleti", note: "macOS 26 Apple Siliconon, vagy Linux" },
       ],
     },

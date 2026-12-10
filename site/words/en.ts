@@ -177,7 +177,6 @@ export const en = {
         { title: "Changed files may run later", note: "tests, scripts, Makefiles: review them first" },
         { title: "Links can point anywhere", note: "harmless inside; on the host they may lead out" },
         { title: "Containers share the kernel", note: "without krun, Linux keeps agents in less well" },
-        { title: "The Terminal tab is on your computer", note: "a shell there, not in the sandbox, for now" },
         { title: "Experimental", note: "macOS 26 on Apple silicon, or Linux" },
       ],
     },
