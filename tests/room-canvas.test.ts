@@ -53,14 +53,14 @@ describe("room canvas concurrent questions", () => {
     expect(nextSelectionOnArrival("a1", [a1, a2], "a2", false)).toBe("a2");
   });
 
-  test("nextSelectionAfterSettle auto-advances to the next waiting question in a room", () => {
+  test("nextSelectionAfterSettle auto-advances to the next waiting question, in and outside rooms", () => {
     const settled = askItem("a1", "c1", 100, "answered");
     const waiting1 = askItem("a2", "c2", 200, "waiting");
     const waiting2 = askItem("a3", "c3", 300, "waiting");
 
-    expect(nextSelectionAfterSettle("a1", [settled, waiting1, waiting2], true)).toBe("a2");
-    expect(nextSelectionAfterSettle("a1", [settled], true)).toBeNull();
-    expect(nextSelectionAfterSettle("a1", [settled, waiting1], false)).toBeNull();
+    expect(nextSelectionAfterSettle("a1", [settled, waiting1, waiting2])).toBe("a2");
+    expect(nextSelectionAfterSettle("a1", [settled])).toBeNull();
+    expect(nextSelectionAfterSettle("a2", [settled, waiting1, waiting2])).toBe("a3");
   });
 
   test("roomCanvasAuthorOf resolves both room agents and brought agents", () => {

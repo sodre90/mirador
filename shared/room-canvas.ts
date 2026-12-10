@@ -28,11 +28,10 @@ export function nextSelectionOnArrival(selectedId: string | null, items: CanvasI
 }
 
 /**
- * Which item the canvas shows once `settledId` is answered or withdrawn: in a room, the next waiting question if any
- * remain, rather than clearing to an empty canvas.
+ * Which item the canvas shows once `settledId` is answered or withdrawn: the next waiting question if any
+ * remain, rather than clearing the canvas.
  */
-export function nextSelectionAfterSettle(settledId: string, items: CanvasItem[], inRoom: boolean): string | null {
-  if (!inRoom) return null;
+export function nextSelectionAfterSettle(settledId: string, items: CanvasItem[]): string | null {
   return waitingRoomAsks(items).find(({ id }) => id !== settledId)?.id ?? null;
 }
 

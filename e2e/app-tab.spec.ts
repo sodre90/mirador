@@ -463,6 +463,29 @@ test("the agent opens an app that its changes, your clicks and outside edits all
     await expect(view(page).locator("#count")).toHaveText("0");
   });
 
+  await test.step("when two questions wait at once outside a room, answering the one in front moves to the other before returning to the app", async () => {
+    const changesTab = page.locator(".canvas-header:visible").getByRole("button", { name: "Changes", exact: true });
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "true");
+    const firstAsk = callCanvasTool(host, current(page), "ask", { question: "First parallel question?", options: [{ label: "One" }, { label: "Two" }] });
+    const question = page.locator(".canvas-panel:visible .ask");
+    await expect(question).toContainText("First parallel question?");
+    const secondAsk = callCanvasTool(host, current(page), "ask", { question: "Second parallel question?", options: [{ label: "Alpha" }, { label: "Beta" }] });
+    await expect(question).toContainText("Second parallel question?");
+
+    await question.getByRole("radio", { name: "Alpha" }).check();
+    await question.getByRole("button", { name: "Submit" }).click();
+    expect(await secondAsk).toBe("The user chose: Alpha");
+    await expect(question, "the remaining waiting question takes the canvas instead of clearing to Changes").toContainText("First parallel question?");
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(changesTab).toHaveAttribute("aria-pressed", "false");
+
+    await question.getByRole("radio", { name: "One" }).check();
+    await question.getByRole("button", { name: "Submit" }).click();
+    expect(await firstAsk).toBe("The user chose: One");
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(changesTab).toHaveAttribute("aria-pressed", "false");
+  });
+
   await test.step("going to another conversation and back finds the app's page as it was, its video paused while out of sight", async () => {
     const { hash } = new URL(page.url());
     const elsewhere = hash.endsWith(first) ? second : first;

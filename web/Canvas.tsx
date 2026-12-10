@@ -1109,7 +1109,16 @@ export function CanvasPanel({
   const [selectedId, setSelectedId] = useState<string | null>(left && nothingNewSinceLeft ? left.selectedId : onCanvasByDefault);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tabLeftOn, setTab] = useState<CoveringTab>(left && nothingNewSinceLeft ? left.tab : tabByDefault);
-  const tab = tabInFront(tabLeftOn, shownFile);
+  const tabsThere: TabsThere = {
+    apps: apps.open.map(({ app }) => app),
+    pluginTabs: workspaceTabs.map(({ plugin }) => plugin),
+    checklist: Boolean(tabItem || plan),
+    file: Boolean(shownFile),
+  };
+  const tab = tabInFront(tabLeftOn, tabsThere);
+  useEffect(() => {
+    if (tabLeftOn !== tab) setTab(tab);
+  }, [tabLeftOn, tab]);
   const [tabBeforeQuestions, setTabBeforeQuestions] = useState<CoveringTab>(left?.tabBeforeQuestions ?? null);
   const changesOpen = tab === "changes";
   const checklistOpen = tab === "checklist";
@@ -1150,12 +1159,6 @@ export function CanvasPanel({
   useEffect(() => {
     leftViews.set(conversationId, { latestId, selectedId, tab, tabBeforeQuestions, seenEdit: seenEdit.current });
   }, [conversationId, latestId, selectedId, tab, tabBeforeQuestions, tabItem?.id, editAt]);
-  const tabsThere: TabsThere = {
-    apps: apps.open.map(({ app }) => app),
-    pluginTabs: workspaceTabs.map(({ plugin }) => plugin),
-    checklist: Boolean(tabItem || plan),
-    file: Boolean(shownFile),
-  };
   const restoreTabBefore = () => setTab((current) => tabAfterQuestions(current, tabBeforeQuestions, tabsThere));
   const edit = useEditsOnCanvas(edits, (moreWaiting) => {
     setSelectedId(null);
@@ -1175,7 +1178,7 @@ export function CanvasPanel({
   const changesShown = !inRoom && nothingCovers;
   const outcome = selected && outcomeOf(selected);
   const questionNote = useClearWhenSettled(selected, (settledId) => {
-    setSelectedId((current) => (current === settledId ? nextSelectionAfterSettle(settledId, pages, inRoom) : current));
+    setSelectedId((current) => (current === settledId ? nextSelectionAfterSettle(settledId, pages) : current));
     if (openQuestions.some(({ id }) => id !== settledId) || edit.waiting > 0) return;
     restoreTabBefore();
   });

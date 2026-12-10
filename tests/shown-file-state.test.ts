@@ -59,8 +59,10 @@ describe("a file a room agent's link leads to", () => {
 });
 
 test("a canvas left on a file that is gone meanwhile shows what is under it", () => {
-  expect(tabInFront("file", undefined)).toBeNull();
-  expect(tabInFront("file", file("a", "one"))).toBe("file");
-  expect(tabInFront("changes", undefined)).toBe("changes");
-  expect(tabInFront(null, file("a", "one"))).toBeNull();
+  const withFile = { apps: [], pluginTabs: [], checklist: false, file: true };
+  const withoutFile = { apps: [], pluginTabs: [], checklist: false, file: false };
+  expect(tabInFront("file", withoutFile)).toBeNull();
+  expect(tabInFront("file", withFile)).toBe("file");
+  expect(tabInFront("changes", withoutFile)).toBe("changes");
+  expect(tabInFront(null, withFile)).toBeNull();
 });
