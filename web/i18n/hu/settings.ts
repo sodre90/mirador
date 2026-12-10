@@ -75,6 +75,11 @@ export const settings: Messages["settings"] = {
   },
   terminal: {
     title: "Terminál",
+    shellSection: "Shell",
+    shell: "Alapértelmezett shell",
+    shellHint: "Az új terminállapok ezt a shellt indítják el a hoston. A nyitott lapok megtartják azt a shellt, amellyel elindultak.",
+    shellDefault: (name) => (name ? `Alapértelmezett (${name})` : "Alapértelmezett"),
+    shellNotFound: (name) => `${name} (nem található)`,
     colourPreset: "Színséma",
     font: "Betűtípus",
     fontPlaceholder: "A szokásos Nerd Fontok",

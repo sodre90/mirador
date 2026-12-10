@@ -11,6 +11,8 @@ export const terminals: Messages["terminals"] = {
   paneLabel: (workspace) => `Terminales en ${workspace}`,
   tabs: "Pestañas de terminal",
   newTab: "Nueva pestaña de terminal",
+  newTabWithShell: "Nueva pestaña con otro shell",
+  newTabWith: (shell) => `Nueva pestaña con ${shell}`,
   splitRight: "Dividir a la derecha",
   splitDown: "Dividir hacia abajo",
   hide: "Ocultar",

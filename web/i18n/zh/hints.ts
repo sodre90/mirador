@@ -149,6 +149,8 @@ export const hints: Messages["hints"] = {
   terminalToggle: "隐藏或显示这个对话的终端，它们在其工作区的文件夹中运行。窗格隐藏或显示其他对话时，它们的 shell 会继续运行，重新加载页面会重新连接到它们。",
   terminalHide: "隐藏终端。它们的 shell 会继续运行；之后可从对话标题栏或命令面板再次显示。",
   terminalNewTab: "在这个对话终端的新标签页中打开一个 shell，位于其工作区的文件夹。每个窗口显示的这个对话的标签页都相同。",
+  terminalNewTabWithShell: "使用这台电脑上找到的其他 shell 打开新的终端标签页，不更改设置。",
+  terminalShell: "新建终端标签页在这台电脑上启动的 shell。已打开的标签页保留原来的。",
   terminalSplit: "在同一个标签页中，在获得焦点的 shell 旁边再打开一个 shell（最多 4 个）。",
   terminalSplitDown: "在同一个标签页中，在获得焦点的 shell 下方再打开一个 shell（最多 4 个）。",
   terminalFindWholeWord: "全词匹配：只匹配独立成词的文本，不匹配较长单词的一部分。",

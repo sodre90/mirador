@@ -75,6 +75,11 @@ export const settings: Messages["settings"] = {
   },
   terminal: {
     title: "终端",
+    shellSection: "Shell",
+    shell: "默认 shell",
+    shellHint: "新建的终端标签页会在 host 上启动这个 shell。已打开的标签页保留启动时的 shell。",
+    shellDefault: (name) => (name ? `默认（${name}）` : "默认"),
+    shellNotFound: (name) => `${name}（未找到）`,
     colourPreset: "配色预设",
     font: "字体",
     fontPlaceholder: "常见的 Nerd Fonts",

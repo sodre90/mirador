@@ -6,6 +6,8 @@ import { Fragment, useEffect, useReducer, useRef, useState, type CSSProperties, 
 import { MAX_TERMINALS_PER_TAB, type TabTerminal, type TerminalTab, type Workspace } from "../shared/model.ts";
 import type { TerminalSplit } from "../shared/protocol.ts";
 import { isTerminal, layoutKey, terminalsIn, type TerminalLayout } from "../shared/terminal-layout.ts";
+import { UNKNOWN_TERMINAL_SHELLS, type KnownTerminalShellId, type TerminalShellState } from "../shared/terminal-shells.ts";
+import { BarMenu } from "./BarMenu.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
 import { hints } from "./hints.ts";
@@ -77,9 +79,9 @@ const tabLabel = (tab: TerminalTab) => tab.terminals[0]?.title ?? tab.name;
 const splitLabel = (terminal: TabTerminal, index: number) => terminal.title ?? words.terminalNumber(index + 1);
 
 /** The host answers this window alone with terminal.opened. */
-function requestTerminal(conversationId: string, split: TerminalSplit | null) {
+function requestTerminal(conversationId: string, split: TerminalSplit | null, shell: KnownTerminalShellId | null = null) {
   const requestId = randomId();
-  connection.send({ type: "terminal.open", requestId, conversationId, split, columns: INITIAL_COLUMNS, rows: INITIAL_ROWS });
+  connection.send({ type: "terminal.open", requestId, conversationId, split, columns: INITIAL_COLUMNS, rows: INITIAL_ROWS, ...(shell && { shell }) });
   return requestId;
 }
 
@@ -98,7 +100,7 @@ function useConversationTerminals(conversationId: string, status: ConnectionStat
   const [opened, setOpened] = useState<{ tabId: string; terminalId: string; asked: boolean } | null>(null);
   const [busy, setBusy] = useState<BusyClose | null>(null);
   const requests = useRef(new Map<string, { asked: boolean }>());
-  const open = (split: TerminalSplit | null) => requests.current.set(requestTerminal(conversationId, split), { asked: true });
+  const open = (split: TerminalSplit | null, shell: KnownTerminalShellId | null = null) => requests.current.set(requestTerminal(conversationId, split, shell), { asked: true });
   const programRequest = useProgramRequest();
 
   useEffect(() => {
@@ -472,10 +474,12 @@ interface TerminalPaneProps {
   conversationId: string;
   workspace: Workspace;
   status: ConnectionStatus;
+  shells?: TerminalShellState;
+  sandboxed?: boolean;
   onHide: () => void;
 }
 
-export function TerminalPane({ conversationId, workspace, status, onHide }: TerminalPaneProps) {
+export function TerminalPane({ conversationId, workspace, status, shells = UNKNOWN_TERMINAL_SHELLS, sandboxed = false, onHide }: TerminalPaneProps) {
   const { preset } = useTerminalSettings();
   const theme = terminalPresetTheme(preset);
   const { tabs, opened, open, busy, opening } = useConversationTerminals(conversationId, status);
@@ -632,9 +636,25 @@ export function TerminalPane({ conversationId, workspace, status, onHide }: Term
             );
           })}
           {tabs && (
-            <button type="button" className="icon new-tab" aria-label={words.newTab} data-hint={hints.terminalNewTab} data-shortcut={keys?.newTab} onClick={() => open(null)}>
-              +
-            </button>
+            <span className="new-tab-group">
+              <button type="button" className="icon new-tab" aria-label={words.newTab} data-hint={hints.terminalNewTab} data-shortcut={keys?.newTab} onClick={() => open(null)}>
+                +
+              </button>
+              {!sandboxed && shells.found.length > 1 && (
+                <BarMenu
+                  className="new-tab-shell-menu"
+                  label="▾"
+                  buttonName={words.newTabWithShell}
+                  menuName={words.newTabWithShell}
+                  hint={hints.terminalNewTabWithShell}
+                  align="side"
+                  entries={shells.found.map(({ id, label }) => ({
+                    label: words.newTabWith(label),
+                    onChoose: () => open(null, id),
+                  }))}
+                />
+              )}
+            </span>
           )}
         </div>
         <button

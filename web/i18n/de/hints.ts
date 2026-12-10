@@ -166,6 +166,8 @@ export const hints: Messages["hints"] = {
   terminalHide: "Blendet die Terminals aus. Ihre Shells laufen weiter; zeige sie wieder über die Kopfzeile der Unterhaltung oder die Befehlspalette.",
   terminalNewTab:
     "Öffnet eine Shell in einem neuen Tab der Terminals dieser Unterhaltung, im Ordner ihres Arbeitsbereichs. Jedes Fenster zeigt für diese Unterhaltung dieselben Tabs.",
+  terminalNewTabWithShell: "Öffnet einen neuen Terminal-Tab mit einer anderen auf diesem Computer gefundenen Shell, ohne die Einstellungen zu ändern.",
+  terminalShell: "Die Shell, die neue Terminal-Tabs auf diesem Computer starten. Offene Tabs behalten ihre.",
   terminalSplit: "Öffnet eine weitere Shell neben der fokussierten, im selben Tab (bis zu 4).",
   terminalSplitDown: "Öffnet eine weitere Shell unter der fokussierten, im selben Tab (bis zu 4).",
   terminalFindWholeWord: "Ganzes Wort: nur dort, wo der Text für sich steht, nicht innerhalb eines längeren Wortes.",

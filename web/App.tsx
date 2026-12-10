@@ -1321,7 +1321,15 @@ export function App() {
             conversation: conversationPane,
             canvas: showCanvas || showRoomCanvas ? keptCanvases : null,
             terminals: showTerminals ? (
-              <TerminalPane key={conversation!.id} conversationId={conversation!.id} workspace={workspace!} status={status} onHide={toggleTerminal} />
+              <TerminalPane
+                key={conversation!.id}
+                conversationId={conversation!.id}
+                workspace={workspace!}
+                status={status}
+                shells={state.terminalShells}
+                sandboxed={Boolean(!conversation!.worktree && conversation!.inSandbox)}
+                onHide={toggleTerminal}
+              />
             ) : null,
           }}
         />
@@ -1475,6 +1483,7 @@ export function App() {
           sandboxBaseImage={state.sandboxBaseImage}
           sandboxStartsAfresh={startingAfreshOnDefaultBaseImage(state)}
           editor={state.editor}
+          terminalShells={state.terminalShells}
           machineName={state.machineName}
           computerName={state.computerName}
           pushRelay={state.pushRelay}

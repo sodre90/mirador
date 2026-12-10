@@ -1243,6 +1243,7 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
       sandboxEngines: NO_SANDBOX_ENGINES,
       sandboxBaseImage: null,
       editor: { setting: { editor: "code" }, found: ["code", "idea"], opensIn: "VS Code" },
+      terminalShells: { setting: null, defaultLabel: "zsh", found: [{ id: "zsh", label: "zsh" }, { id: "bash", label: "bash" }] },
       machineName: "Mirador Demo",
       computerName: "mirador-demo",
       pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },

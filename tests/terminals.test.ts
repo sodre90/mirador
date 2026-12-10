@@ -793,3 +793,27 @@ test("openStandaloneProgram runs without a conversation, masks secrets, sends ou
   await started.exited;
   expect(store.listTerminalTabs("c1")).toEqual([]);
 });
+
+test.skipIf(process.platform === "win32")("terminal tabs use the shell stored in Settings, and a one-off tab can open with another shell without changing open tabs", () => {
+  const browser = fakeBrowser();
+  terminals.attach(browser.socket, "c1");
+  expect(store.terminalShellSetting()).toBeNull();
+
+  const first = terminals.open("c1", 80, 24);
+  const firstTabName = lastTabs(browser.received)![0]!.name;
+
+  store.setTerminalShellSetting("bash");
+  expect(store.terminalShellSetting()).toBe("bash");
+  const second = terminals.open("c1", 80, 24);
+  expect(lastTabs(browser.received)!.map(({ name }) => name)).toEqual([firstTabName, "bash"]);
+
+  const oneOff = terminals.open("c1", 80, 24, null, "sh");
+  expect(lastTabs(browser.received)!.map(({ name }) => name)).toEqual([firstTabName, "bash", firstTabName === "sh" ? "sh 2" : "sh"]);
+  expect(store.terminalShellSetting()).toBe("bash");
+
+  terminals.close(first.terminalId);
+  terminals.close(second.terminalId);
+  terminals.close(oneOff.terminalId);
+  store.setTerminalShellSetting(null);
+  expect(store.terminalShellSetting()).toBeNull();
+});

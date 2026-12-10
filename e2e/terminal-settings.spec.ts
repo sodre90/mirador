@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, openSettings, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, openSettings, signIn, signInWithWorkspace, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -34,7 +34,7 @@ const terminalBackgroundOf = async (page: Page) =>
 const showTerminal = async (page: Page) => {
   const toggle = page.locator(".layout-toggles:visible").getByRole("button", { name: "Show terminal" });
   if (await toggle.count()) await toggle.click();
-  await expect(page.locator(".terminal-pane .xterm-rows")).toBeVisible();
+  await expect(page.locator(".terminal-pane .terminal-splits.shown .xterm-rows")).toBeVisible();
 };
 
 const DEFAULTS = {
@@ -195,4 +195,52 @@ test("the terminal font size and copy on select set in 0.5.0 carry over to the t
   await expect(settings.getByLabel("Font size")).toHaveValue("16");
   await expect(settings.getByLabel("Copy on select")).toBeChecked();
   await expect(settings.getByLabel("Cursor style")).toHaveValue("block");
+});
+
+test("Settings chooses the default terminal shell for new tabs, and the + menu opens a one-off tab with another shell", async ({ page }) => {
+  await signInWithWorkspace(page, host);
+  await startConversation(page);
+  await showTerminal(page);
+
+  const terminalTabs = page.locator(".terminal-pane").getByRole("tab");
+  await expect(terminalTabs).toHaveCount(1);
+  const initialTab = (await terminalTabs.first().textContent())!;
+
+  const settings = await openSettings(page, "Terminal");
+  const shellSelect = settings.getByLabel("Default shell");
+  await expect(shellSelect).toHaveValue("");
+  const shellOptions = await shellSelect.locator("option").evaluateAll((options) =>
+    options.map((option) => ({ value: (option as HTMLOptionElement).value, label: option.textContent ?? "" })).filter(({ value }) => value !== ""),
+  );
+  expect(shellOptions.length).toBeGreaterThanOrEqual(1);
+
+  const chosen = shellOptions.find(({ value }) => value !== initialTab) ?? shellOptions[0]!;
+  await shellSelect.selectOption(chosen.value);
+  await expect(shellSelect).toHaveValue(chosen.value);
+  await settings.getByRole("button", { name: "Close" }).click();
+
+  await test.step("an open tab keeps its shell while a new + tab starts the shell chosen in Settings", async () => {
+    await expect(terminalTabs).toHaveCount(1);
+    await page.getByRole("button", { name: "New terminal tab" }).click();
+    await expect(terminalTabs).toHaveCount(2);
+    const expectedTab = chosen.value === "git-bash" ? "bash" : chosen.value;
+    await expect(terminalTabs.nth(1)).toHaveText(new RegExp(`^${expectedTab}( \\d+)?$`));
+  });
+
+  await test.step("the chosen shell survives a reload and the + shell menu opens a one-off tab with another shell", async () => {
+    await page.reload();
+    await showTerminal(page);
+    const reopened = await openSettings(page, "Terminal");
+    await expect(reopened.getByLabel("Default shell")).toHaveValue(chosen.value);
+    await reopened.getByRole("button", { name: "Close" }).click();
+
+    if (shellOptions.length > 1) {
+      const other = shellOptions.find(({ value }) => value !== chosen.value)!;
+      await page.getByRole("button", { name: "New tab with another shell" }).click();
+      await page.getByRole("menuitem", { name: `New tab with ${other.label}` }).click();
+      await expect(terminalTabs).toHaveCount(3);
+      const expectedOther = other.value === "git-bash" ? "bash" : other.value;
+      await expect(terminalTabs.nth(2)).toHaveText(new RegExp(`^${expectedOther}( \\d+)?$`));
+    }
+  });
 });

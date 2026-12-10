@@ -11,6 +11,8 @@ export const terminals: Messages["terminals"] = {
   paneLabel: (workspace) => `Terminals in ${workspace}`,
   tabs: "Terminal-Tabs",
   newTab: "Neuer Terminal-Tab",
+  newTabWithShell: "Neuer Tab mit anderer Shell",
+  newTabWith: (shell) => `Neuer Tab mit ${shell}`,
   splitRight: "Rechts teilen",
   splitDown: "Unten teilen",
   hide: "Ausblenden",

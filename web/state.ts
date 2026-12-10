@@ -1,4 +1,5 @@
 import type { EditorState } from "../shared/editors.ts";
+import { UNKNOWN_TERMINAL_SHELLS, type TerminalShellState } from "../shared/terminal-shells.ts";
 import { DEFAULT_SHARE_LASTING, type ShareLasting } from "../shared/shares.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isBroughtConversation, type ConversationsShown, type OlderAfter, type SideChatAccess } from "../shared/model.ts";
 import type { CanvasItem, CanvasUse, KeepAwake, KeepDeletedCanvas, ClaudeProgram, Conversation, ConversationPlace, HarnessId, JoinRequest, BrowserReaderWaiting, Machine, MachineSeen, MachineStatus, Person, PromptTemplate, ShownProfile, ShowItem, StoredEvent, Workspace, WorkspaceGroup } from "../shared/model.ts";
@@ -230,6 +231,8 @@ export interface AppState {
   sandboxBaseImage: string | null;
   /** The editor the host opens files at a line in, and the ones it finds. */
   editor: EditorState;
+  /** The shell new terminal tabs start on the host, and the shells it finds. */
+  terminalShells: TerminalShellState;
   /** The name Settings gave this machine; null while it goes by its computer's name. */
   machineName: string | null;
   computerName: string;
@@ -400,6 +403,7 @@ export const initialState: AppState = {
   sandboxEngines: NO_SANDBOX_ENGINES,
   sandboxBaseImage: null,
   editor: UNKNOWN_EDITOR,
+  terminalShells: UNKNOWN_TERMINAL_SHELLS,
   machineName: null,
   computerName: "",
   pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },
@@ -670,6 +674,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         sandboxEngines: message.sandboxEngines,
         sandboxBaseImage: message.sandboxBaseImage,
         editor: message.editor ?? UNKNOWN_EDITOR,
+        terminalShells: message.terminalShells ?? UNKNOWN_TERMINAL_SHELLS,
         machineName: message.machineName ?? null,
         computerName: message.computerName ?? "",
         pushRelay: message.pushRelay,
@@ -861,6 +866,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, sandboxBaseImage: message.baseImage };
     case "settings.editor":
       return { ...state, editor: message.editor };
+    case "settings.terminal-shells":
+      return { ...state, terminalShells: message.terminalShells };
     case "settings.machine-name":
       return { ...state, machineName: message.machineName };
     case "settings.push-relay":

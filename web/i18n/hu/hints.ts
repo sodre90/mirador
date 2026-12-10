@@ -159,6 +159,8 @@ export const hints: Messages["hints"] = {
   terminalHide: "A terminálok elrejtése. A shelljeik tovább futnak; a beszélgetés fejlécéből vagy a parancspalettáról jelenítheted meg őket újra.",
   terminalNewTab:
     "Shell nyitása a beszélgetés termináljainak egy új lapján, a munkaterülete mappájában. Minden ablak ugyanazokat a lapokat mutatja ehhez a beszélgetéshez.",
+  terminalNewTabWithShell: "Új terminállap nyitása egy másik, ezen a számítógépen talált shellben a Beállítások módosítása nélkül.",
+  terminalShell: "Az a shell, amelyet az új terminállapok elindítanak ezen a számítógépen. A nyitott lapok megtartják a sajátjukat.",
   terminalSplit: "Újabb shell nyitása a fókuszban lévő mellett, ugyanazon a lapon (legfeljebb 4).",
   terminalSplitDown: "Újabb shell nyitása a fókuszban lévő alatt, ugyanazon a lapon (legfeljebb 4).",
   terminalFindWholeWord: "Egész szó egyezése: csak ahol a szöveg önállóan áll, nem egy hosszabb szó belsejében.",

@@ -1,6 +1,7 @@
 import { DEFAULT_MORNING_MINUTES, isMorningMinutes, type Reminder } from "../shared/reminders.ts";
 import { CUSTOM_ORDER, isConversationOrder, type ConversationOrder } from "../shared/conversation-order.ts";
 import { isEditorSetting, isMachineEditorSetting, normalizeMachineEditor, type EditorSetting, type MachineEditorSetting } from "../shared/editors.ts";
+import { isKnownTerminalShellId, type TerminalShellSetting } from "../shared/terminal-shells.ts";
 import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { APP_RECENT_FILES, isPluginUpdateMode, type AppRecentFile, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
@@ -3285,6 +3286,16 @@ export class Store {
 
   setEditorSetting(setting: EditorSetting) {
     this.setSetting("editor", setting.editor === "first-found" ? null : JSON.stringify(setting));
+  }
+
+  /** The shell new terminal tabs start on this computer; null uses the platform default. */
+  terminalShellSetting(): TerminalShellSetting {
+    const stored = this.setting("terminalShell");
+    return isKnownTerminalShellId(stored) ? stored : null;
+  }
+
+  setTerminalShellSetting(shell: TerminalShellSetting) {
+    this.setSetting("terminalShell", shell);
   }
 
   /** The name this machine goes by on devices and other machines, as set in Settings; null for its computer's name. */

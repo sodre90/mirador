@@ -2,7 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandLine, commandShell, findGitBash, findPowerShell, isConsoleTitleOf, powershellInvocation, programName, shellInvocation, terminalShell, windowsPidOf } from "../host/command-shell.ts";
+import {
+  commandLine,
+  commandShell,
+  detectedTerminalShells,
+  findCommandPrompt,
+  findGitBash,
+  findPowerShell,
+  isConsoleTitleOf,
+  powershellInvocation,
+  programName,
+  shellInvocation,
+  terminalShell,
+  terminalShellState,
+  windowsPidOf,
+} from "../host/command-shell.ts";
 
 const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
 const withGitBash = { gitBash: () => gitBash, powershell: () => "pwsh.exe" };
@@ -114,6 +128,53 @@ describe("a terminal tab", () => {
     expect(isConsoleTitleOf(pwsh, "my-title", "win32")).toBe(false);
     expect(isConsoleTitleOf(pwsh, "build: C:\\project", "win32")).toBe(false);
     expect(isConsoleTitleOf("/bin/zsh", "/bin/zsh", "darwin")).toBe(false);
+  });
+
+  test("lists installed shells on macOS/Linux and uses a chosen shell, falling back to the login shell when absent", () => {
+    const installed: Record<string, string> = { zsh: "/bin/zsh", bash: "/bin/bash", fish: "/opt/homebrew/bin/fish", sh: "/bin/sh" };
+    const which = (name: string) => installed[name] ?? null;
+    const exists = (path: string) => Object.values(installed).includes(path);
+
+    expect(detectedTerminalShells(() => "/bin/zsh", {}, { platform: "darwin", exists, which })).toEqual([
+      { id: "zsh", label: "zsh", command: ["/bin/zsh", "-l"] },
+      { id: "bash", label: "bash", command: ["/bin/bash", "-l"] },
+      { id: "fish", label: "fish", command: ["/opt/homebrew/bin/fish", "-l"] },
+    ]);
+    expect(detectedTerminalShells(() => "/bin/sh", {}, { platform: "linux", exists, which }).map(({ id }) => id)).toEqual(["zsh", "bash", "fish", "sh"]);
+    expect(terminalShellState(() => "/bin/zsh", {}, "fish", { platform: "darwin", exists, which })).toEqual({
+      setting: "fish",
+      defaultLabel: "zsh",
+      found: [
+        { id: "zsh", label: "zsh" },
+        { id: "bash", label: "bash" },
+        { id: "fish", label: "fish" },
+      ],
+    });
+    expect(terminalShell(() => "/bin/zsh", {}, { platform: "darwin", choice: "fish", exists, which })).toEqual(["/opt/homebrew/bin/fish", "-l"]);
+    expect(terminalShell(() => "/bin/zsh", {}, { platform: "darwin", choice: "pwsh", exists, which })).toEqual(["/bin/zsh", "-l"]);
+  });
+
+  test("lists PowerShell 7, Windows PowerShell, Command Prompt and Git Bash on Windows, and starts whichever was chosen", () => {
+    const pwsh = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+    const winPs = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    const cmd = "C:\\Windows\\System32\\cmd.exe";
+    const which = (name: string) => ({ pwsh, powershell: winPs, "cmd.exe": cmd })[name] ?? null;
+    const exists = (path: string) => [pwsh, winPs, cmd, gitBash].includes(path);
+    const noUnixShell = () => {
+      throw new Error("should not call unixShell on win32");
+    };
+
+    expect(findCommandPrompt({ ComSpec: cmd }, exists, () => null)).toBe(cmd);
+    expect(detectedTerminalShells(noUnixShell, { ComSpec: cmd }, { platform: "win32", exists, which, gitBash: () => gitBash })).toEqual([
+      { id: "pwsh", label: "PowerShell 7", command: [pwsh, "-NoLogo"] },
+      { id: "powershell", label: "Windows PowerShell", command: [winPs, "-NoLogo"] },
+      { id: "cmd", label: "Command Prompt", command: [cmd] },
+      { id: "git-bash", label: "Git Bash", command: [gitBash, "-l"] },
+    ]);
+    expect(terminalShellState(noUnixShell, { ComSpec: cmd }, "cmd", { platform: "win32", exists, which, gitBash: () => gitBash }).defaultLabel).toBe("PowerShell 7");
+    expect(terminalShell(noUnixShell, { ComSpec: cmd }, { platform: "win32", choice: "cmd", exists, which, gitBash: () => gitBash })).toEqual([cmd]);
+    expect(terminalShell(noUnixShell, { ComSpec: cmd }, { platform: "win32", choice: "git-bash", exists, which, gitBash: () => gitBash })).toEqual([gitBash, "-l"]);
+    expect(terminalShell(noUnixShell, { ComSpec: cmd }, { platform: "win32", choice: "fish", exists, which, gitBash: () => gitBash, powershell: () => pwsh })).toEqual([pwsh, "-NoLogo"]);
   });
 });
 

@@ -166,6 +166,8 @@ export const hints: Messages["hints"] = {
   terminalHide: "Oculta las terminales. Sus shells siguen funcionando; vuelve a mostrarlas desde el encabezado de la conversación o la paleta.",
   terminalNewTab:
     "Abre un shell en una pestaña nueva de las terminales de esta conversación, en la carpeta de su espacio de trabajo. Todas las ventanas muestran las mismas pestañas para esta conversación.",
+  terminalNewTabWithShell: "Abre una nueva pestaña de terminal con otro shell encontrado en este equipo, sin cambiar Configuración.",
+  terminalShell: "El shell que inician las nuevas pestañas de terminal en este equipo. Las pestañas abiertas conservan el suyo.",
   terminalSplit: "Abre otro shell junto al que tiene el foco, en la misma pestaña (hasta 4).",
   terminalSplitDown: "Abre otro shell debajo del que tiene el foco, en la misma pestaña (hasta 4).",
   terminalFindWholeWord: "Palabra completa: solo donde el texto aparece por sí solo, no dentro de una palabra más larga.",

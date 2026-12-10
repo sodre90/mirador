@@ -1,4 +1,5 @@
 import type { EditorSetting, EditorState, MachineEditorSetting } from "./editors.ts";
+import type { KnownTerminalShellId, TerminalShellSetting, TerminalShellState } from "./terminal-shells.ts";
 import type { Reminder } from "./reminders.ts";
 import type { ClaudeSetup } from "./room-agent-setup.ts";
 import type { HeldChange, HeldChangeAnswer, HeldChangeText, OwnedSetup, SandboxCheck, SandboxEngines, SandboxFolderRefusal, SandboxFolders, SandboxKind, SandboxNetwork, SandboxOwner, SandboxSetting, SandboxSetup, WorkspaceSandboxCheck } from "./sandbox.ts";
@@ -267,6 +268,7 @@ export type ClientMessage =
   /** The base image of every sandbox that names none of its own; null for Mirador's. Their agents start afresh on it. */
   | { type: "settings.set-sandbox-base-image"; baseImage: string | null }
   | { type: "settings.set-editor"; setting: EditorSetting }
+  | { type: "settings.set-terminal-shell"; shell: TerminalShellSetting }
   | { type: "settings.set-machine-name"; machineName: string }
   /** Mirador's relay or none forgets a relay of your own and its token; a null token keeps the one set for the same relay. Answered with settings.saved. */
   | { type: "settings.set-push-relay"; requestId: string; relay: PushRelayRequest }
@@ -474,7 +476,7 @@ export type ClientMessage =
   | { type: "subagent-usage.get"; requestId: string; conversationId: string; toolCallIds: string[] }
   | { type: "terminals.attach"; conversationId: string | null }
   /** Opens a terminal in a new tab, or beside or below the one `split` names, in its tab. */
-  | { type: "terminal.open"; requestId: string; conversationId: string; split: TerminalSplit | null; columns: number; rows: number }
+  | { type: "terminal.open"; requestId: string; conversationId: string; split: TerminalSplit | null; columns: number; rows: number; shell?: KnownTerminalShellId | null }
   | { type: "terminal.replay"; terminalId: string }
   /** Signs the conversation's agent in again, in a new tab of its terminals. */
   | { type: "terminal.open-login"; requestId: string; conversationId: string; columns: number; rows: number }
@@ -772,6 +774,8 @@ export type ServerMessage =
       /** The base image of every sandbox that names none of its own; null for Mirador's. */
       sandboxBaseImage: string | null;
       editor: EditorState;
+      /** The terminal shell Settings chose and the shells found on the host. Absent from hosts before shell choice. */
+      terminalShells?: TerminalShellState;
       /** The name Settings gave this machine, which devices show for it; null while it goes by its computer's name. Absent from hosts before names. */
       machineName?: string | null;
       /** The computer's own name, which the machine goes by while Settings give it none. */
@@ -889,6 +893,7 @@ export type ServerMessage =
   | { type: "settings.sandbox-engines"; sandboxEngines: SandboxEngines }
   | { type: "settings.sandbox-base-image"; baseImage: string | null }
   | { type: "settings.editor"; editor: EditorState }
+  | { type: "settings.terminal-shells"; terminalShells: TerminalShellState }
   | { type: "settings.machine-name"; machineName: string | null }
   | { type: "settings.push-relay"; pushRelay: PushRelaySetting }
   | { type: "settings.gif-search"; gifSearch: GifSearchSetting }

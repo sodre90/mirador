@@ -1,4 +1,5 @@
 import { knownEditorIds, knownEditorNames, type EditorSetting, type EditorState } from "../shared/editors.ts";
+import { knownTerminalShellNames, type KnownTerminalShellId, type TerminalShellState } from "../shared/terminal-shells.ts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { PUSH_RELAY_CHOICES, pushRelayChoiceOf, pushRelayHost, type PushRelayChoice, type PushRelayRequest, type PushRelaySetting } from "../shared/push.ts";
 import { SHARE_LASTINGS, type ShareLasting } from "../shared/shares.ts";
@@ -132,6 +133,7 @@ export function SettingsDialog({
   sandboxBaseImage,
   sandboxStartsAfresh,
   editor,
+  terminalShells,
   machineName,
   computerName,
   pushRelay,
@@ -169,6 +171,7 @@ export function SettingsDialog({
   sandboxBaseImage: string | null;
   sandboxStartsAfresh: number;
   editor: EditorState;
+  terminalShells: TerminalShellState;
   machineName: string | null;
   computerName: string;
   pushRelay: PushRelaySetting;
@@ -242,7 +245,12 @@ export function SettingsDialog({
       </>
     ),
     voice: () => <VoiceSettings settings={voiceSettings} engine={voiceEngine} profiles={profiles} />,
-    terminal: () => <TerminalSettings />,
+    terminal: () => (
+      <>
+        <TerminalShellSettings shells={terminalShells} />
+        <TerminalSettings />
+      </>
+    ),
     canvas: () => (
       <>
         <CanvasSettings canvasUse={canvasUse} keepDeletedCanvas={keepDeletedCanvas} />
@@ -817,6 +825,32 @@ function SendingSettings() {
 }
 
 const trimmed = (value: number) => value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+
+function TerminalShellSettings({ shells }: { shells: TerminalShellState }) {
+  const row = useSettingRow();
+  const missingChosen = shells.setting !== null && !shells.found.some(({ id }) => id === shells.setting);
+  const choose = (value: string) => connection.send({ type: "settings.set-terminal-shell", shell: value === "" ? null : (value as KnownTerminalShellId) });
+  return (
+    <SettingsSection title={text.terminal.shellSection} scope="host" hint={text.terminal.shellHint}>
+      <div className="terminal-settings">
+        <label {...row(text.terminal.shell, hints.terminalShell)}>
+          {text.terminal.shell}
+          <select value={shells.setting ?? ""} onChange={(event) => choose(event.target.value)}>
+            <option value="">{text.terminal.shellDefault(shells.defaultLabel)}</option>
+            {shells.found.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+            {missingChosen && shells.setting && (
+              <option value={shells.setting}>{text.terminal.shellNotFound(knownTerminalShellNames[shells.setting])}</option>
+            )}
+          </select>
+        </label>
+      </div>
+    </SettingsSection>
+  );
+}
 
 function TerminalSettings() {
   const row = useSettingRow();

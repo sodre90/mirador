@@ -9,6 +9,8 @@ export const terminals = {
   paneLabel: (workspace: string) => `Terminals in ${workspace}`,
   tabs: "Terminal tabs",
   newTab: "New terminal tab",
+  newTabWithShell: "New tab with another shell",
+  newTabWith: (shell: string) => `New tab with ${shell}`,
   splitRight: "Split right",
   splitDown: "Split down",
   hide: "Hide",

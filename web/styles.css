@@ -9377,8 +9377,32 @@ button.statusline-mobile-bar:focus-visible {
   font-size: calc(12px * var(--font-scale));
 }
 
+.terminal-tabs .new-tab-group {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
 .terminal-tabs .new-tab {
   padding: 0 10px;
+}
+
+.terminal-tabs .new-tab-shell-menu {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.terminal-tabs .new-tab-shell-menu .bar-menu-toggle {
+  height: auto;
+  padding: 0 6px;
+  border-color: transparent;
+  background: none;
+}
+
+.terminal-tabs .new-tab-shell-menu .bar-menu-toggle:hover,
+.terminal-tabs .new-tab-shell-menu .bar-menu-toggle.on {
+  background: var(--panel-2);
+  color: var(--text);
 }
 
 .terminal-splits {

@@ -5,6 +5,7 @@ import { basename } from "node:path";
 import { MAX_TERMINALS_PER_TAB, type TerminalTab } from "../shared/model.ts";
 import type { ServerMessage, TerminalSplit } from "../shared/protocol.ts";
 import { splitTerminal, terminalsIn, withoutTerminal, type TerminalLayout } from "../shared/terminal-layout.ts";
+import type { TerminalShellSetting } from "../shared/terminal-shells.ts";
 import { agentEnvironment, loginShell } from "./acp/environment.ts";
 import { isConsoleTitleOf, programName, terminalShell } from "./command-shell.ts";
 import { hostEnvironment } from "./current-path.ts";
@@ -144,6 +145,7 @@ interface Tab {
 
 interface ShellStart {
   program?: TerminalProgram;
+  shell?: TerminalShellSetting;
   ownerSocket?: BrowserSocket;
   /** A shell started again after the host stopped keeps the id its terminal has in the saved layout. */
   restarting?: { terminalId: string; scrollback: string };
@@ -263,9 +265,17 @@ export class TerminalService {
    * Like `open`, once `folderReady` settles, which may take the whole of a new worktree's setup command. A window's
    * requests for a new tab meanwhile share one shell, and a window that closed or left the conversation gets none.
    */
-  openOnceFolderReady(socket: BrowserSocket, conversationId: string, folderReady: Promise<void>, columns: number, rows: number, split: TerminalSplit | null = null) {
+  openOnceFolderReady(
+    socket: BrowserSocket,
+    conversationId: string,
+    folderReady: Promise<void>,
+    columns: number,
+    rows: number,
+    split: TerminalSplit | null = null,
+    shell: TerminalShellSetting = null,
+  ) {
     const stillWanted = () => this.hub.isConnected(socket) && socket.data.terminalConversationId === conversationId;
-    if (split) return folderReady.then(() => (stillWanted() ? this.open(conversationId, columns, rows, split) : null));
+    if (split || shell) return folderReady.then(() => (stillWanted() ? this.open(conversationId, columns, rows, split, shell) : null));
     const waiting = this.newTabsWaitingForFolder.get(socket) ?? new Map<string, Promise<OpenedTerminal | null>>();
     this.newTabsWaitingForFolder.set(socket, waiting);
     const pending = waiting.get(conversationId);
@@ -276,12 +286,14 @@ export class TerminalService {
   }
 
   /** Starts a shell in a new tab, or beside or below the terminal `split` names. */
-  open(conversationId: string, columns: number, rows: number, split: TerminalSplit | null = null): OpenedTerminal {
+  open(conversationId: string, columns: number, rows: number, split: TerminalSplit | null = null, chosenShell: TerminalShellSetting = null): OpenedTerminal {
     const cwd = this.existingFolderOf(conversationId);
     this.restartSavedTabs(conversationId);
     const sandbox = this.sandboxOf(conversationId);
-    const tab = split ? this.splittableTabOf(split.terminalId) : this.newTab(conversationId, programName(sandbox ? SHELL_IN_VM : terminalShell(loginShell, agentEnvironment(hostEnvironment()))[0]!), true);
-    const shell = sandbox ? this.startInSandbox(tab, sandbox, cwd, columns, rows) : this.spawn(tab, cwd, columns, rows);
+    const shellChoice = chosenShell ?? this.store.terminalShellSetting();
+    const shellCommand = sandbox ? null : terminalShell(loginShell, agentEnvironment(hostEnvironment()), { choice: shellChoice });
+    const tab = split ? this.splittableTabOf(split.terminalId) : this.newTab(conversationId, programName(sandbox ? SHELL_IN_VM : shellCommand![0]!), true);
+    const shell = sandbox ? this.startInSandbox(tab, sandbox, cwd, columns, rows) : this.spawn(tab, cwd, columns, rows, { shell: shellChoice });
     tab.layout = split && tab.layout ? splitTerminal(tab.layout, split.terminalId, shell.id, split.axis) : { terminalId: shell.id };
     this.tabs.set(tab.id, tab);
     if (tab.saved) this.saveOpened(tab, shell.id, split === null);
@@ -537,7 +549,7 @@ export class TerminalService {
 
   private spawn(tab: Tab | null, cwd: string, columns: number, rows: number, start: ShellStart = {}) {
     const environment = start.program?.environment ?? agentEnvironment(hostEnvironment());
-    const command = start.program?.command ?? terminalShell(loginShell, environment);
+    const command = start.program?.command ?? terminalShell(loginShell, environment, { choice: start.shell ?? this.store.terminalShellSetting() });
     const shell = this.added(tab, command[0]!, start);
     const child = this.runOnTerminal(shell, command, { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor" }, columns, rows, cwd);
     return { id: shell.id, child };

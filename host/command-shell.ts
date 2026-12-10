@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
+import { knownTerminalShellNames, type KnownTerminalShellId, type TerminalShellSetting, type TerminalShellState } from "../shared/terminal-shells.ts";
 
 export type CommandShell = { kind: "posix" | "powershell"; program: string };
 
@@ -54,6 +55,84 @@ export function windowsPidOf(pid: number, gitBash = findGitBash(process.env)) {
 /** PowerShell 7 when installed, as Claude Code prefers it, else the Windows PowerShell every Windows has. */
 export const findPowerShell = (environment: Environment, which = onPathOf(environment)) => which("pwsh") ?? which("powershell") ?? "powershell.exe";
 
+/** Command Prompt on Windows: ComSpec when it points to cmd.exe, else cmd.exe on PATH. */
+export function findCommandPrompt(environment: Environment, exists: (path: string) => boolean = existsSync, which = onPathOf(environment)) {
+  const comspec = environment.ComSpec ?? environment.COMSPEC;
+  if (comspec && win32.basename(comspec).toLowerCase() === "cmd.exe" && exists(comspec)) return comspec;
+  return which("cmd.exe") ?? which("cmd") ?? null;
+}
+
+export interface DetectedTerminalShell {
+  id: KnownTerminalShellId;
+  label: string;
+  command: string[];
+}
+
+export interface TerminalShellDetectionOptions {
+  platform?: NodeJS.Platform;
+  exists?: (path: string) => boolean;
+  which?: (program: string) => string | null;
+  gitBash?: (environment: Environment) => string | null;
+}
+
+const POSIX_CANDIDATE_SHELLS = ["zsh", "bash", "fish"] as const;
+
+/**
+ * Shells found on this computer for terminal tabs: zsh, bash, fish (plus sh when it is the login shell or none of the
+ * others exist) on macOS/Linux; PowerShell 7, Windows PowerShell, Command Prompt and Git Bash on Windows.
+ */
+export function detectedTerminalShells(
+  unixShell: () => string,
+  environment: Environment,
+  { platform = process.platform, exists = existsSync, which = onPathOf(environment), gitBash = (env) => findGitBash(env, exists, which) }: TerminalShellDetectionOptions = {},
+): DetectedTerminalShell[] {
+  if (platform === "win32") {
+    const found: DetectedTerminalShell[] = [];
+    const pwsh = which("pwsh");
+    if (pwsh) found.push({ id: "pwsh", label: knownTerminalShellNames.pwsh, command: [pwsh, "-NoLogo"] });
+    const winPs = which("powershell");
+    if (winPs) found.push({ id: "powershell", label: knownTerminalShellNames.powershell, command: [winPs, "-NoLogo"] });
+    const cmd = findCommandPrompt(environment, exists, which);
+    if (cmd) found.push({ id: "cmd", label: knownTerminalShellNames.cmd, command: [cmd] });
+    const bash = gitBash(environment);
+    if (bash) found.push({ id: "git-bash", label: knownTerminalShellNames["git-bash"], command: [bash, "-l"] });
+    return found;
+  }
+
+  const found: DetectedTerminalShell[] = [];
+  const login = unixShell();
+  const loginName = programName(login);
+  const pathOf = (name: string) => (loginName === name && exists(login) ? login : which(name));
+  for (const id of POSIX_CANDIDATE_SHELLS) {
+    const program = pathOf(id);
+    if (program) found.push({ id, label: knownTerminalShellNames[id], command: [program, "-l"] });
+  }
+  if (loginName === "sh" || found.length === 0) {
+    const sh = pathOf("sh");
+    if (sh) found.push({ id: "sh", label: knownTerminalShellNames.sh, command: [sh, "-l"] });
+  }
+  return found;
+}
+
+/** The default shell name and detected shells sent to Settings and the terminal pane's + menu. */
+export function terminalShellState(
+  unixShell: () => string,
+  environment: Environment,
+  setting: TerminalShellSetting,
+  options: TerminalShellDetectionOptions = {},
+): TerminalShellState {
+  const platform = options.platform ?? process.platform;
+  const which = options.which ?? onPathOf(environment);
+  const found = detectedTerminalShells(unixShell, environment, { ...options, platform, which });
+  const defaultLabel =
+    platform === "win32" ? (which("pwsh") ? knownTerminalShellNames.pwsh : knownTerminalShellNames.powershell) : programName(unixShell());
+  return {
+    setting,
+    defaultLabel,
+    found: found.map(({ id, label }) => ({ id, label })),
+  };
+}
+
 /**
  * The shell for a command string. On Windows it is the one Claude Code finds in the environment the command runs with:
  * Git Bash, else PowerShell, so status-line scripts and commands written for Claude Code run the same. Elsewhere it is
@@ -69,12 +148,30 @@ export function commandShell(
   return gitBash ? { kind: "posix", program: gitBash } : { kind: "powershell", program: windows.powershell(environment) };
 }
 
-/** What a terminal tab runs: the user's login shell, or on Windows, where there is none, PowerShell as Windows Terminal opens it. */
+/** What a terminal tab runs: the chosen shell when installed, else the user's login shell, or on Windows PowerShell. */
 export function terminalShell(
   unixShell: () => string,
   environment: Environment,
-  { platform = process.platform, powershell = findPowerShell }: { platform?: NodeJS.Platform; powershell?: (environment: Environment) => string } = {},
+  {
+    platform = process.platform,
+    powershell = findPowerShell,
+    choice = null,
+    exists,
+    which,
+    gitBash,
+  }: {
+    platform?: NodeJS.Platform;
+    powershell?: (environment: Environment) => string;
+    choice?: TerminalShellSetting;
+    exists?: (path: string) => boolean;
+    which?: (program: string) => string | null;
+    gitBash?: (environment: Environment) => string | null;
+  } = {},
 ): string[] {
+  if (choice) {
+    const picked = detectedTerminalShells(unixShell, environment, { platform, exists, which, gitBash }).find(({ id }) => id === choice);
+    if (picked) return picked.command;
+  }
   return platform === "win32" ? [powershell(environment), "-NoLogo"] : [unixShell(), "-l"];
 }
 

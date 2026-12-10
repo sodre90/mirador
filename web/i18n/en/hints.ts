@@ -150,6 +150,8 @@ export const hints = {
   terminalToggle: "Hide or show this conversation's terminals, which run in its workspace's folder. Their shells keep running while the pane is hidden or another conversation is shown, and reloading the page reattaches to them.",
   terminalHide: "Hide the terminals. Their shells keep running; show them again from the conversation header or the command palette.",
   terminalNewTab: "Open a shell in a new tab of this conversation's terminals, in its workspace's folder. Every window shows the same tabs for this conversation.",
+  terminalNewTabWithShell: "Open a new terminal tab with another shell found on this computer, without changing Settings.",
+  terminalShell: "The shell new terminal tabs start on this computer. Open tabs keep theirs.",
   terminalSplit: "Open another shell beside the focused one, in the same tab (up to 4).",
   terminalSplitDown: "Open another shell below the focused one, in the same tab (up to 4).",
   terminalFindWholeWord: "Match whole word: only where the text stands on its own, not inside a longer word.",

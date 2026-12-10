@@ -156,6 +156,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "newer-version.pull": OWNER_ONLY,
   "settings.set-script-program": OWNER_ONLY,
   "settings.set-editor": OWNER_ONLY,
+  "settings.set-terminal-shell": OWNER_ONLY,
   "settings.set-machine-name": OWNER_ONLY,
   "settings.set-push-relay": OWNER_ONLY,
   "settings.set-gif-search": OWNER_ONLY,

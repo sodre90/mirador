@@ -3,6 +3,10 @@ import type { DevicesAndPeople } from "../shared/devices.ts";
 import { isMorningMinutes } from "../shared/reminders.ts";
 import { editorState, launchRemoteEditor } from "./editor.ts";
 import { isEditorSetting, isMachineEditorSetting, isValidSshHost, normalizeMachineEditor, type EditorSetting, type MachineEditorSetting } from "../shared/editors.ts";
+import { isKnownTerminalShellId, isTerminalShellSetting, type TerminalShellSetting } from "../shared/terminal-shells.ts";
+import { agentEnvironment, loginShell } from "./acp/environment.ts";
+import { terminalShellState } from "./command-shell.ts";
+import { hostEnvironment } from "./current-path.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { homedir, tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
@@ -1989,6 +1993,14 @@ export function startServer(services: HostServices) {
     hub.broadcast({ type: "settings.editor", editor: editorState(store.editorSetting()) });
   }
 
+  const terminalShellsNow = () => terminalShellState(loginShell, agentEnvironment(hostEnvironment()), store.terminalShellSetting());
+
+  function setTerminalShell(shell: TerminalShellSetting) {
+    if (!isTerminalShellSetting(shell)) throw new Error("Unknown terminal shell.");
+    store.setTerminalShellSetting(shell);
+    hub.broadcast({ type: "settings.terminal-shells", terminalShells: terminalShellsNow() });
+  }
+
   const sandboxEnginesNow = () => sandboxEngines.now();
   const tellSandboxEngines = () => hub.broadcast({ type: "settings.sandbox-engines", sandboxEngines: sandboxEnginesNow() });
 
@@ -2446,6 +2458,8 @@ export function startServer(services: HostServices) {
         return setSandboxBaseImage(message.baseImage);
       case "settings.set-editor":
         return setEditor(message.setting);
+      case "settings.set-terminal-shell":
+        return setTerminalShell(message.shell);
       case "settings.set-machine-name":
         return setMachineName(message.machineName);
       case "settings.set-push-relay":
@@ -2917,12 +2931,14 @@ export function startServer(services: HostServices) {
           .catch((error) => reply({ type: "error", ...failure(error) }));
       case "terminals.attach":
         return terminals.attach(socket, message.conversationId);
-      case "terminal.open":
+      case "terminal.open": {
+        const shell = isKnownTerminalShellId(message.shell) ? message.shell : null;
         return terminals
-          .openOnceFolderReady(socket, message.conversationId, conversations.workingCopyReady(message.conversationId), message.columns, message.rows, message.split)
+          .openOnceFolderReady(socket, message.conversationId, conversations.workingCopyReady(message.conversationId), message.columns, message.rows, message.split, shell)
           .then((opened) => opened && reply({ type: "terminal.opened", requestId: message.requestId, ...opened }))
           // A conversation deleted while its worktree was being made has no terminal to tell of.
           .catch((error) => store.findConversation(message.conversationId) && reply({ type: "error", ...failure(error) }));
+      }
       case "terminal.open-login": {
         await conversations.workingCopyReady(message.conversationId);
         const program = await conversations.loginProgram(message.conversationId, pageOnHost(socket.data));
@@ -3576,6 +3592,7 @@ export function startServer(services: HostServices) {
       sandboxEngines: sandboxEnginesNow(),
       sandboxBaseImage: store.sandboxBaseImageSetting(),
       editor: editorState(store.editorSetting()),
+      terminalShells: terminalShellsNow(),
       machineName: store.machineNameSetting(),
       computerName: computerName(),
       pushRelay: pushes.relaySetting(),

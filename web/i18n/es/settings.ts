@@ -77,6 +77,11 @@ export const settings: Messages["settings"] = {
   },
   terminal: {
     title: "Terminal",
+    shellSection: "Shell",
+    shell: "Shell predeterminado",
+    shellHint: "Las nuevas pestañas de terminal inician este shell en el host. Las pestañas abiertas conservan el shell con el que empezaron.",
+    shellDefault: (name) => (name ? `Predeterminado (${name})` : "Predeterminado"),
+    shellNotFound: (name) => `${name} (no encontrado)`,
     colourPreset: "Esquema de colores",
     font: "Fuente",
     fontPlaceholder: "Las Nerd Fonts habituales",

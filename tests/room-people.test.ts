@@ -107,6 +107,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "settings.ask-sandbox-engines": true,
   "settings.set-sandbox-base-image": true,
   "settings.set-editor": true,
+  "settings.set-terminal-shell": true,
   "settings.set-machine-name": true,
   "settings.set-push-relay": true,
   "push.register": true,

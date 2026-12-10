@@ -132,6 +132,7 @@ export function BarMenu({
   hint,
   entries,
   flashing = false,
+  align = "right",
 }: {
   className: string;
   label: string;
@@ -142,6 +143,7 @@ export function BarMenu({
   entries: BarMenuEntry[];
   /** Flashes the button, as for the agent's change to what the menu holds. */
   flashing?: boolean;
+  align?: "right" | "side";
 }) {
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -162,7 +164,7 @@ export function BarMenu({
         aria-expanded={open}
         aria-label={buttonName}
         data-hint={hint}
-        onClick={(event) => setPlacement(open ? null : placedBelow(event.currentTarget))}
+        onClick={(event) => setPlacement(open ? null : (align === "side" ? placedBelowOnItsSide : placedBelow)(event.currentTarget))}
       >
         {label}
       </button>

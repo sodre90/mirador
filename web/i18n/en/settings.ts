@@ -77,6 +77,11 @@ export const settings = {
   },
   terminal: {
     title: "Terminal",
+    shellSection: "Shell",
+    shell: "Default shell",
+    shellHint: "New terminal tabs start this shell on the host. Open tabs keep the shell they started with.",
+    shellDefault: (name: string) => (name ? `Default (${name})` : "Default"),
+    shellNotFound: (name: string) => `${name} (not found)`,
     colourPreset: "Colour preset",
     font: "Font",
     fontPlaceholder: "The usual Nerd Fonts",

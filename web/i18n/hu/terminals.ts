@@ -11,6 +11,8 @@ export const terminals: Messages["terminals"] = {
   paneLabel: (workspace) => `Terminálok itt: ${workspace}`,
   tabs: "Terminállapok",
   newTab: "Új terminállap",
+  newTabWithShell: "Új lap más shellben",
+  newTabWith: (shell) => `Új lap: ${shell}`,
   splitRight: "Felosztás jobbra",
   splitDown: "Felosztás lefelé",
   hide: "Elrejtés",

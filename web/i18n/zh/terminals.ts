@@ -11,6 +11,8 @@ export const terminals: Messages["terminals"] = {
   paneLabel: (workspace) => `${workspace} 中的终端`,
   tabs: "终端标签页",
   newTab: "新建终端标签页",
+  newTabWithShell: "用其他 shell 新建标签页",
+  newTabWith: (shell) => `用 ${shell} 新建标签页`,
   splitRight: "向右拆分",
   splitDown: "向下拆分",
   hide: "隐藏",

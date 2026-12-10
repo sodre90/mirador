@@ -32,6 +32,7 @@ export const snapshotMessage = (fields: Partial<Snapshot> = {}): Snapshot => ({
   sandboxEngines: NO_SANDBOX_ENGINES,
   sandboxBaseImage: null,
   editor: { setting: { editor: "first-found" }, found: [], opensIn: null },
+  terminalShells: { setting: null, defaultLabel: "", found: [] },
   pushRelay: { address: null, tokenSet: false, grantRelay: null, miradorRelay: null },
   gifSearch: DEFAULT_GIF_SEARCH_SETTING,
   avatar: null,

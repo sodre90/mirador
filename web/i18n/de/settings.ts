@@ -77,6 +77,11 @@ export const settings: Messages["settings"] = {
   },
   terminal: {
     title: "Terminal",
+    shellSection: "Shell",
+    shell: "Standard-Shell",
+    shellHint: "Neue Terminal-Tabs starten diese Shell auf dem Host. Offene Tabs behalten die Shell, mit der sie gestartet wurden.",
+    shellDefault: (name) => (name ? `Standard (${name})` : "Standard"),
+    shellNotFound: (name) => `${name} (nicht gefunden)`,
     colourPreset: "Farbschema",
     font: "Schrift",
     fontPlaceholder: "Die üblichen Nerd Fonts",
