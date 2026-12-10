@@ -155,10 +155,13 @@ function bundleVersionOf(app: string): string | null {
   }
 }
 
-/** Rejects tar entries with traversal, absolute paths, or multiple top-level entries before extraction. */
-async function archiveHoldsOnlyApp(archive: string, expectedAppName: string): Promise<boolean> {
+/**
+ * Rejects tar entries with traversal, absolute paths, or multiple top-level entries before extraction. The listing grows
+ * with each release, and 0.18.0's was already over the 1 MiB execFile buffers by default; it is never larger than the archive.
+ */
+export async function archiveHoldsOnlyApp(archive: string, expectedAppName: string): Promise<boolean> {
   try {
-    const { stdout } = await run("tar", ["-tf", archive]);
+    const { stdout } = await run("tar", ["-tf", archive], { maxBuffer: Infinity });
     const entries = stdout.split(/\r?\n/).filter(Boolean);
     if (entries.length === 0) return false;
     const roots = new Set<string>();
@@ -170,7 +173,8 @@ async function archiveHoldsOnlyApp(archive: string, expectedAppName: string): Pr
       roots.add(root);
     }
     return roots.size === 1 && roots.has(expectedAppName);
-  } catch {
+  } catch (error) {
+    console.warn(`Mirador could not list the files of the update it downloaded, so it refuses it: ${error}`);
     return false;
   }
 }

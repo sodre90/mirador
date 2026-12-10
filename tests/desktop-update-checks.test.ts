@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  archiveHoldsOnlyApp,
   discardDownload,
   followStatuses,
   hostRunsReplacedFiles,
@@ -32,6 +33,43 @@ test("the team comes from codesign's details, and an app signed ad hoc or not at
 
 test("an app whose own team is unknown lets no update in", async () => {
   expect(await signedBySameTeam(join(channel, "missing.tar"), join(channel, "Missing.app"))).toBe(false);
+});
+
+const EXEC_FILE_DEFAULT_BUFFER = 1024 * 1024;
+
+/** Only the Mac app checks an update's archive, and Windows can't hold the long paths that make its listing big. */
+const checksUpdateArchives = process.platform !== "win32";
+
+/** macOS tar otherwise reads each file's extended attributes, which takes seconds for this many files. */
+const tarWithoutMacMetadata = { ...process.env, COPYFILE_DISABLE: "1" };
+
+/** An archive of Mirador.app holding enough files that its listing outgrows execFile's default buffer, as 0.18.0's did, then `otherFolders` after it. */
+function bigAppArchive(...otherFolders: string[]) {
+  const deepFolder = join(channel, "Mirador.app", "a".repeat(200), "b".repeat(200), "c".repeat(200));
+  mkdirSync(deepFolder, { recursive: true });
+  Array.from({ length: 1800 }, (_, index) => `file-${index}.js`).forEach((name) => writeFileSync(join(deepFolder, name), ""));
+  otherFolders.forEach((folder) => mkdirSync(join(channel, folder)));
+  const archive = join(channel, "update.tar");
+  Bun.spawnSync(["tar", "-cf", archive, "-C", channel, "Mirador.app", ...otherFolders], { env: tarWithoutMacMetadata });
+  expect(Bun.spawnSync(["tar", "-tf", archive]).stdout.length).toBeGreaterThan(EXEC_FILE_DEFAULT_BUFFER);
+  return archive;
+}
+
+test.if(checksUpdateArchives)("an update's archive holding only the app passes however long its listing", async () => {
+  expect(await archiveHoldsOnlyApp(bigAppArchive(), "Mirador.app")).toBe(true);
+});
+
+test.if(checksUpdateArchives)("an update's archive with another folder listed after its first MiB is refused", async () => {
+  expect(await archiveHoldsOnlyApp(bigAppArchive("Other.app"), "Mirador.app")).toBe(false);
+});
+
+test("an update's archive that cannot be listed is refused, with a warning saying so", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+
+  expect(await archiveHoldsOnlyApp(join(channel, "missing.tar"), "Mirador.app")).toBe(false);
+
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("Mirador could not list the files of the update it downloaded"));
+  warn.mockRestore();
 });
 
 test("an update replaces the app bundle on macOS, and the folder holding the launcher on Linux", () => {
