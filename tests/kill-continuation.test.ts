@@ -57,9 +57,9 @@ function setupSharedAgent(harness: HarnessId) {
     store,
     new Hub(),
     loadConfig({ MIRADOR_DATA_DIR: dataDir }),
-    { mute: () => {} } as never,
-    {} as never,
-    {} as never,
+    { mute: () => {}, unmute: () => {} } as never,
+    { deleteConversation: () => {} } as never,
+    { deleteConversation: () => {} } as never,
     new SystemNotifications(store, new Hub()),
   );
   const internal = conversations as unknown as {
@@ -410,4 +410,34 @@ test("a turn that fails while its agent process lives keeps its question open", 
   await failThePrompt();
 
   expect(statusOf(askedInTurn)).toBe("waiting");
+});
+
+test("deleting a conversation while its turn fails ends the turn quietly without throwing", async () => {
+  const { store, conversations, internal, activePrompts, setHoldNextPrompt, currentProcess } = setupSharedAgent("opencode");
+  const conversation = conversations.create("w1");
+  setHoldNextPrompt(true);
+  const turn = conversations.prompt(conversation.id, "Long task");
+  const sessionId = await waitFor(() => conversations.get(conversation.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+
+  conversations.delete(conversation.id);
+  internal.handleHarnessExit(currentProcess());
+  activePrompts.get(sessionId)!.reject(new Error("the agent is gone"));
+
+  await expect(turn).resolves.toBeUndefined();
+  expect(store.hasConversation(conversation.id)).toBe(false);
+});
+
+test("deleting a conversation right as its turn finishes ends the turn quietly without throwing", async () => {
+  const { store, conversations, activePrompts, setHoldNextPrompt } = setupSharedAgent("opencode");
+  store.setCanvasUse("often");
+  const conversation = conversations.create("w1");
+  setHoldNextPrompt(true);
+  const turn = conversations.prompt(conversation.id, "Long task");
+  const sessionId = await waitFor(() => conversations.get(conversation.id).acpSessionId, (id): id is string => id !== null && activePrompts.has(id));
+
+  conversations.delete(conversation.id);
+  activePrompts.get(sessionId)!.resolve({ stopReason: "end_turn" });
+
+  await expect(turn).resolves.toBeUndefined();
+  expect(store.hasConversation(conversation.id)).toBe(false);
 });

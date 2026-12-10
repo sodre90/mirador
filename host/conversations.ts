@@ -1805,7 +1805,8 @@ export class ConversationService {
    * comes from, the turn fails rather than going out on another model, which may bill another account.
    */
   private assertRoomAgentModelOffered(conversationId: string) {
-    const conversation = this.get(conversationId);
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) return;
     const model = this.roomAgentsModelOf(conversation);
     const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
     const { configOptions } = conversation;
@@ -2895,30 +2896,35 @@ export class ConversationService {
         this.setStatus(conversationId, "running");
         const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
         const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId), ...this.takeRestartWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
-        const harness = this.harnessFor(this.get(conversationId));
+        const conversationBeforePrompt = this.store.findConversation(conversationId);
+        if (!conversationBeforePrompt) return;
+        const harness = this.harnessFor(conversationBeforePrompt);
         turn.promptSent = { text, sentAt: Date.now() };
         turn.lastRequestAt = turn.promptSent.sentAt;
         const answered = harness.prompt(sessionId, prompt);
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
         response = await answered;
         this.showHeldBackReply(conversationId);
-        const harnessId = this.get(conversationId).harness;
-        const limitReply = usageLimitReplyIn({ stopReason: response.stopReason, lastMessage: turn.lastMessage, messageId: turn.lastReplyMessageId }, harnessId);
-        const errorReply = limitReply === null ? antigravityErrorReplyIn({ stopReason: response.stopReason, lastChunk: turn.lastChunk }, harnessId) : null;
-        const model = runtime.reportedModel ?? chosenModel(this.get(conversationId).configOptions)?.id;
-        const spent = { ...turnUsageOf(response), ...(model && { model }), ...this.measuredTurn(conversationId, turn), ...this.filesEditedSince(conversationId, turnSeq) };
-        if (limitReply !== null) {
-          this.notifyTurnEnded(conversationId, this.recordUsageLimit(conversationId, { message: limitReply }, true, spent));
-        } else if (errorReply !== null) {
-          const authRequired = isAntigravityAuthError(errorReply);
-          this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
-          this.notifyTurnEnded(conversationId, { error: errorReply });
-        } else {
-          endedOnItsOwn = response;
-          this.append(conversationId, { type: "turn-end", stopReason: response.stopReason, ...spent });
-          runtime.automaticContinues = 0;
-          this.notifyTurnEnded(conversationId, { stopReason: response.stopReason });
-          this.readCreditsAfterTurn(conversationId);
+        const conversation = this.store.findConversation(conversationId);
+        if (conversation) {
+          const harnessId = conversation.harness;
+          const limitReply = usageLimitReplyIn({ stopReason: response.stopReason, lastMessage: turn.lastMessage, messageId: turn.lastReplyMessageId }, harnessId);
+          const errorReply = limitReply === null ? antigravityErrorReplyIn({ stopReason: response.stopReason, lastChunk: turn.lastChunk }, harnessId) : null;
+          const model = runtime.reportedModel ?? chosenModel(conversation.configOptions)?.id;
+          const spent = { ...turnUsageOf(response), ...(model && { model }), ...this.measuredTurn(conversationId, turn), ...this.filesEditedSince(conversationId, turnSeq) };
+          if (limitReply !== null) {
+            this.notifyTurnEnded(conversationId, this.recordUsageLimit(conversationId, { message: limitReply }, true, spent));
+          } else if (errorReply !== null) {
+            const authRequired = isAntigravityAuthError(errorReply);
+            this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+            this.notifyTurnEnded(conversationId, { error: errorReply });
+          } else {
+            endedOnItsOwn = response;
+            this.append(conversationId, { type: "turn-end", stopReason: response.stopReason, ...spent });
+            runtime.automaticContinues = 0;
+            this.notifyTurnEnded(conversationId, { stopReason: response.stopReason });
+            this.readCreditsAfterTurn(conversationId);
+          }
         }
       }
     } catch (error) {
@@ -2961,7 +2967,7 @@ export class ConversationService {
   /** What follows a turn once it has ended, however it ended: the plugin that started it hears, and the queue moves on. */
   private turnIsOver(conversationId: string, turn: TurnInProgress, turnSeq: number | undefined, endedOnItsOwn: acp.PromptResponse | undefined) {
     if (endedOnItsOwn && !this.stopping && this.keepsCacheWarm(conversationId)) this.keepCacheWarmAfterTurn(conversationId, turn, endedOnItsOwn);
-    if (!this.stopping && !this.runtime(conversationId).holdingQueue) this.deliverOwedReply(conversationId);
+    if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
     if (!this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
     this.takeUpFolderChangesAfterTurn(conversationId);
     this.sendNextQueuedMessage(conversationId);
@@ -3054,6 +3060,7 @@ export class ConversationService {
    * turn that ends any other way, the user's own included, resets the count.
    */
   private nudgeAfterStall(conversationId: string, turn: TurnInProgress, response: acp.PromptResponse | undefined) {
+    if (!this.store.hasConversation(conversationId)) return false;
     const runtime = this.runtime(conversationId);
     const stalled = response?.stopReason === "end_turn" && turn.fromScript && !turn.awaitedUser && stopsAtAnnouncedStep(turn.reply);
     if (!stalled) {
@@ -3080,6 +3087,8 @@ export class ConversationService {
    * goes to the conversation that started it.
    */
   private followUpOnCanvasUse(conversationId: string, turn: TurnInProgress, response: acp.PromptResponse | undefined) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) return;
     const runtime = this.runtime(conversationId);
     const { promptSent } = turn;
     const checked =
@@ -3087,8 +3096,8 @@ export class ConversationService {
       promptSent !== undefined &&
       !isCanvasFollowUp(promptSent.text) &&
       this.store.canvasUse() === "often" &&
-      !this.get(conversationId).startedBy &&
-      !worksForARoom(this.get(conversationId));
+      !conversation.startedBy &&
+      !worksForARoom(conversation);
     const carriedOnOtherwise = this.stopping || runtime.running || runtime.queuedMessages.length > 0 || (runtime.steerInFlight ?? false);
     if (!checked || carriedOnOtherwise) return;
     const followUp = canvasFollowUp({
@@ -5076,7 +5085,7 @@ export class ConversationService {
    * as before this turn. A read that lands during a later turn is safe, as credits only grow.
    */
   private readCreditsAfterTurn(conversationId: string) {
-    if (this.get(conversationId).harness !== "copilot") return;
+    if (this.store.findConversation(conversationId)?.harness !== "copilot") return;
     this.stopReadingCredits(conversationId);
     const delaysMs = [0, 250, 750, 2000];
     const readAfter = (attempt: number, beforeTurn: number | undefined) => {
@@ -5189,9 +5198,9 @@ export class ConversationService {
 
   /** The reply held back since a stop, once the running turn proves it its own or a steer leaves that untold: it shows where it streamed, before what came next. */
   private showHeldBackReply(conversationId: string) {
-    const runtime = this.runtime(conversationId);
-    const held = runtime.cancelledReply?.held;
-    if (!held) return;
+    const runtime = this.runtimes.get(conversationId);
+    const held = runtime?.cancelledReply?.held;
+    if (!runtime || !held) return;
     runtime.cancelledReply = undefined;
     held.forEach((update) => {
       this.trackReplyProgress(conversationId, update);
@@ -5283,7 +5292,8 @@ export class ConversationService {
 
   /** A turn that ends in an error or a kill leaves no agent to finish the tool calls it had running. */
   private failOpenToolCalls(conversationId: string) {
-    const { openToolCalls } = this.runtime(conversationId);
+    const openToolCalls = this.runtimes.get(conversationId)?.openToolCalls;
+    if (!openToolCalls) return;
     openToolCalls.ids().forEach((toolCallId) => this.append(conversationId, { type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId, status: "failed" } }));
     openToolCalls.clear();
   }
@@ -5392,10 +5402,12 @@ export class ConversationService {
     const unanswered =
       (response && steersLeftUnread(response, steered)) ?? (endedOnItsOwn ? [] : await this.steersUnansweredInTranscript(conversation, steered));
     if (unanswered.length === 0) return;
+    const stillHere = this.store.findConversation(conversationId);
+    if (!stillHere) return;
     const commandIds = unanswered.flatMap((steer) => steer.commandIds);
     this.append(conversationId, { type: "steered-messages-returned", seqs: unanswered.flatMap(({ seqs }) => seqs), ...(commandIds.length > 0 && { commandIds }) });
     this.setQueue(conversationId, runtime, [...unanswered.flatMap(({ messages }) => messages), ...runtime.queuedMessages]);
-    this.publish(this.get(conversationId));
+    this.publish(stillHere);
   }
 
   private async steersUnansweredInTranscript(conversation: Conversation, steered: SteeredMessages[]) {
