@@ -2,8 +2,8 @@
 /**
  * Removes from a staged Mirador's node_modules what it never loads, which is most of their size: the packages only
  * mermaid or pdf.js needs, as the canvas serves a few self-contained files of theirs; three.js's sources, as it serves the built
- * files; every package's source maps and type declarations; the folders of the tools its authors work with; and the
- * coverage reports of their tests.
+ * files; every package's source maps and type declarations, and the TypeScript sources it doesn't load; the folders of the
+ * tools its authors work with; and the coverage reports of their tests.
  */
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { join, normalize, relative, sep } from "node:path";
@@ -40,10 +40,15 @@ const NEVER_LOADED = /\.(js|mjs|cjs|css|ts|mts|cts)\.map$|\.d\.[mc]?ts$/;
 const AUTHORS_TOOL_FOLDERS = new Set([".github", ".vscode", ".idea", ".claude", ".playwright-mcp"]);
 /** A coverage folder holding one of these is a test run's report, such as the one lib0 publishes, not code of the package. */
 const COVERAGE_REPORTS = ["coverage-final.json", "coverage-summary.json", "lcov.info"];
+const TYPESCRIPT_FILE = /\.(ts|tsx|mts|cts)$/;
+/** Export conditions only editors and build tools set, such as zod's `@zod/source`; Bun and Mirador's bundling set none of them. */
+const TOOLS_ONLY_CONDITION = /(^|\/)source$|^types(@|$)|^typings$/;
+const INTO_SRC = /^(\.\/)?src\//;
 
 type Manifest = Partial<Record<"dependencies" | "optionalDependencies" | "peerDependencies", Record<string, string>>>;
+type EntryPoints = Partial<Record<"main" | "module" | "browser" | "bin" | "exports" | "imports", unknown>>;
 
-function manifestIn(folder: string): Manifest | null {
+function manifestIn(folder: string): (Manifest & EntryPoints) | null {
   try {
     return JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
   } catch {
@@ -91,6 +96,32 @@ const coverageReportsUnder = (folder: string) =>
     .filter((entry) => entry.isDirectory() && entry.name === "coverage")
     .map((entry) => join(entry.parentPath, entry.name))
     .filter((coverage) => COVERAGE_REPORTS.some((report) => existsSync(join(coverage, report))));
+/** The paths a package's manifest names as what to load, leaving out what only tools load. */
+function loadedPaths(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(loadedPaths);
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value)
+    .filter(([condition]) => !TOOLS_ONLY_CONDITION.test(condition))
+    .flatMap(([, each]) => loadedPaths(each));
+}
+
+const loadsFromSrc = ({ main, module, browser, bin, exports, imports }: EntryPoints) => loadedPaths([main, module, browser, bin, exports, imports]).some((path) => INTO_SRC.test(path));
+
+/**
+ * The TypeScript sources packages publish in src/ beside their built files, for source maps and editors, which make up an
+ * eighth of the app's files. Mirador 0.17.0 to 0.19.0 refuse an update whose archive lists more than 1 MiB of file names.
+ */
+const unloadedTypeScriptSourcesUnder = (folder: string) =>
+  entriesUnder(folder)
+    .filter((entry) => entry.isDirectory() && entry.name === "src")
+    .filter((entry) => {
+      const manifest = manifestIn(entry.parentPath);
+      return manifest !== null && !loadsFromSrc(manifest);
+    })
+    .flatMap((entry) => filesUnder(join(entry.parentPath, entry.name)))
+    .filter((file) => TYPESCRIPT_FILE.test(file));
+
 const deadLinksUnder = (folder: string) =>
   entriesUnder(folder)
     .filter((entry) => entry.isSymbolicLink())
@@ -128,6 +159,7 @@ export function pruneUnusedModules(stage: string) {
   filesUnder(modules)
     .filter((file) => NEVER_LOADED.test(file))
     .forEach((file) => rmSync(file));
+  unloadedTypeScriptSourcesUnder(modules).forEach((file) => rmSync(file));
   deadLinksUnder(modules).forEach((link) => rmSync(link));
   removeEmptyFolders(modules);
 }

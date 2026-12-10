@@ -106,8 +106,20 @@ export function packSignedMacApp(dist: string, builtManifest: UpdateManifest, to
   inScratchFolder((folder) => {
     const tar = join(folder, "app.tar");
     tarLikeElectrobun(signing, "Mirador.app", tar);
+    requireListingOldUpdatersTake(tar);
     tools.compress(tar, join(dist, builtManifest.artifact.file));
   });
+}
+
+/** Mirador 0.17.0 to 0.19.0 read an update's file listing into execFile's default buffer, and refuse one that doesn't fit. */
+const OLD_UPDATERS_LISTING_LIMIT = 1024 * 1024;
+
+export function requireListingOldUpdatersTake(tar: string, limit = OLD_UPDATERS_LISTING_LIMIT) {
+  const listingBytes = execFileSync("tar", ["-tf", tar], { maxBuffer: Infinity }).length;
+  if (listingBytes > limit)
+    throw new Error(
+      `${tar} lists ${listingBytes} bytes of file names, over the ${limit} Mirador 0.17.0 to 0.19.0 read before they refuse an update: prune more in desktop/scripts/prune-unused-modules.ts.`,
+    );
 }
 
 /** As Electrobun's own archive: ustar, which its extractor reads, without extended attributes or AppleDouble files. */

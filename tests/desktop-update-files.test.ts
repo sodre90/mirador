@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { manifestsOf, patchFile, writePatches, type Releases, type Tools, type UpdateManifest } from "../desktop/scripts/update-files.ts";
+import { manifestsOf, patchFile, requireListingOldUpdatersTake, writePatches, type Releases, type Tools, type UpdateManifest } from "../desktop/scripts/update-files.ts";
 
 const manifest = (version: string, hash: string): UpdateManifest => ({
   channel: "stable",
@@ -125,4 +125,14 @@ test("a patch that does not rebuild this build's archive stops the run", () => {
   publish("v0.5.0", withUpdateFiles(manifest("0.5.0", "hash050"), "app 0.5.0"));
 
   expect(() => writePatches(dist, THIS_BUILD, releases(["v0.5.0"]), tools(false), () => {})).toThrow("The patch from v0.5.0 does not rebuild this build's archive.");
+});
+
+test("the Mac app's archive passes when Mirador 0.17.0 to 0.19.0 can read its file listing, and stops the release when they can't", () => {
+  mkdirSync(join(root, "Mirador.app", "Contents"), { recursive: true });
+  writeFileSync(join(root, "Mirador.app", "Contents", "Info.plist"), "");
+  const tar = join(root, "app.tar");
+  Bun.spawnSync(["tar", "-cf", tar, "-C", root, "Mirador.app"]);
+
+  expect(() => requireListingOldUpdatersTake(tar)).not.toThrow();
+  expect(() => requireListingOldUpdatersTake(tar, 10)).toThrow("over the 10 Mirador 0.17.0 to 0.19.0 read before they refuse an update");
 });

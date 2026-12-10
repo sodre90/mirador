@@ -97,6 +97,23 @@ test("pruning drops a package's coverage report, and keeps a folder of its code 
   expect(present("react/lib/coverage/index.js")).toBe(true);
 });
 
+test("pruning drops the TypeScript sources a package publishes beside its built files, and keeps those a package loads", () => {
+  const manifest = (name: string, entryPoints: object) => write(`node_modules/${name}/package.json`, JSON.stringify({ name, ...entryPoints }));
+  manifest("built-with-sources", { main: "./index.cjs", exports: { ".": { "@built/source": "./src/index.ts", types: "./index.d.cts", import: "./index.js" } } });
+  ["index.js", "index.cjs", "src/index.ts", "src/v4/core.mts", "src/view.tsx", "src/locales.json"].forEach((file) => write(`node_modules/built-with-sources/${file}`));
+  manifest("runs-its-sources", { exports: { ".": { bun: "./src/index.ts", default: "./dist/index.js" } } });
+  ["src/index.ts", "dist/index.js"].forEach((file) => write(`node_modules/runs-its-sources/${file}`));
+  manifest("imports-its-sources", { main: "./index.js", imports: { "#internal": "./src/internal.ts" } });
+  ["index.js", "src/internal.ts"].forEach((file) => write(`node_modules/imports-its-sources/${file}`));
+
+  pruneUnusedModules(stage);
+
+  ["built-with-sources/src/index.ts", "built-with-sources/src/v4", "built-with-sources/src/view.tsx"].forEach((gone) => expect(present(gone)).toBe(false));
+  ["built-with-sources/index.js", "built-with-sources/src/locales.json", "runs-its-sources/src/index.ts", "imports-its-sources/src/internal.ts"].forEach((kept) =>
+    expect(present(kept)).toBe(true),
+  );
+});
+
 test("every file the canvas serves from a pruned package survives pruning", () => {
   // Packages resolve to their real path, and a worktree's node_modules can be a link to the checkout's.
   const appModules = realpathSync(join(import.meta.dir, "..", "node_modules"));
