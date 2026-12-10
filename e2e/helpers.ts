@@ -139,20 +139,30 @@ const cssString = (text: string) => `"${text.replaceAll("\\", "\\\\").replaceAll
 export const workspaceCard = (scope: Page | FrameLocator, directory: string) =>
   scope.locator(".workspace", { has: scope.locator(`.workspace-name[title=${cssString(directory)}]`) });
 
-/** A button of a workspace card's heading that shows while the pointer is on the heading: "Continue a session…" or "Where conversations work…". */
-/** Clicks an action in a workspace's header, re-hovering if a banner appearing above it in the sidebar shifts the card. */
+/** Opens a workspace card's "⋯" menu and clicks an entry such as "Continue a session…", "Where conversations work…" or "Sandbox…". */
 export async function clickWorkspaceButton(card: Locator, name: string) {
-  const button = card.getByRole("button", { name, exact: true });
-  await expect(async () => {
-    await card.locator(":scope > header").hover();
-    await button.click({ timeout: 2_000 });
-  }).toPass();
+  const menu = await openWorkspaceMenu(card);
+  await menu.getByRole("menuitem", { name, exact: true }).click();
 }
 
-/** Remove is asked twice: the heading's trash arms, and a second click on it confirms. */
+/** Opens a workspace card's "⋯" menu, re-hovering if a banner appearing above it in the sidebar shifts the card. */
+export async function openWorkspaceMenu(card: Locator) {
+  const page = card.page();
+  const toggle = card.locator(":scope > header .workspace-menu-toggle");
+  await expect(async () => {
+    await card.locator(":scope > header").hover();
+    await toggle.click({ timeout: 2_000 });
+  }).toPass();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Remove is asked twice inside the workspace's "⋯" menu: the first click arms, the second confirms. */
 export async function removeWorkspace(card: Locator) {
-  await clickWorkspaceButton(card, "Remove workspace");
-  await card.getByRole("button", { name: "Confirm: Remove workspace" }).click();
+  const menu = await openWorkspaceMenu(card);
+  await menu.getByRole("menuitem", { name: "Remove workspace", exact: true }).click();
+  await menu.getByRole("menuitem", { name: "Confirm: Remove workspace" }).click();
 }
 
 /** With the sidebar's button, which shows whether or not there are workspaces already. */

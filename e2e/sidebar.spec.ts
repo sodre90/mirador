@@ -39,23 +39,19 @@ test("a workspace is a card: its folder under the name, new conversations on top
   await expect(chip).toHaveText("home llama · opencode");
 });
 
-test("a card's heading holds + and the profile chip, and shows its other buttons as icons while the pointer is on the heading", async ({ page }) => {
+test("a card's heading holds + and the profile chip, and keeps its name readable behind a single ⋯ menu on hover or right-click", async ({ page }) => {
   const directory = join(host.root, "tidy-card");
   mkdirSync(directory, { recursive: true });
   await signIn(page, host);
   await addWorkspaceFromSidebar(page, directory);
   const card = workspaceCard(page, directory);
   const heading = card.locator(":scope > header");
+  const name = basename(directory);
   const newConversation = heading.getByRole("button", { name: "+ New conversation" });
-  const continueButton = heading.getByRole("button", { name: "Continue a session…", exact: true });
-  const worktreesButton = heading.getByRole("button", { name: "Where conversations work…", exact: true });
-  const trash = heading.getByRole("button", { name: "Remove workspace", exact: true });
-  const confirm = heading.getByRole("button", { name: "Confirm: Remove workspace" });
+  const moreButton = heading.getByRole("button", { name: `More for ${name}`, exact: true });
+  const menu = page.getByRole("menu", { name: `More for ${name}` });
   const viewport = page.viewportSize()!;
   const clickAway = () => page.mouse.click(viewport.width - 5, viewport.height - 5);
-  const iconsHidden = async () => {
-    for (const button of [continueButton, worktreesButton, trash]) await expect(button).toBeHidden();
-  };
 
   await expect(newConversation).toBeVisible();
   await expect(heading.locator(".agent-chip")).toBeVisible();
@@ -66,65 +62,86 @@ test("a card's heading holds + and the profile chip, and shows its other buttons
     await newConversation.click();
     await expect(page).not.toHaveURL(previousUrl);
     await clickAway();
-    await iconsHidden();
+    await expect(moreButton).toBeHidden();
     await card.locator("li").first().hover();
-    await iconsHidden();
+    await expect(moreButton).toBeHidden();
   });
 
-  await test.step("on the heading clock, branch and trash show before +, which stays where it was", async () => {
+  await test.step("hovering the heading reveals only ⋯ before +, keeping the workspace name wide, and opens the menu", async () => {
     const plusAtRest = await newConversation.boundingBox();
+    const nameAtRest = (await heading.locator(".workspace-name").boundingBox())!;
     await heading.hover();
-    for (const button of [continueButton, worktreesButton, trash]) await expect(button.locator("svg")).toBeVisible();
+    await expect(moreButton).toBeVisible();
     expect(await newConversation.boundingBox()).toEqual(plusAtRest);
-    const lefts = await Promise.all([continueButton, worktreesButton, trash, newConversation].map(async (button) => (await button.boundingBox())!.x));
-    expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
-    await expect(continueButton).toHaveAttribute("data-hint", /^Continue a session that was started in a terminal/);
-    await expect(worktreesButton).toHaveAttribute("data-hint", /^Choose whether new conversations work in the project folder/);
-    await expect(trash).toHaveAttribute("data-hint", /^Remove this workspace\. Its conversations and its worktrees/);
-    await worktreesButton.click();
-    const worktrees = page.getByRole("dialog", { name: `Where conversations work in ${basename(directory)}` });
+    const nameOnHover = (await heading.locator(".workspace-name").boundingBox())!;
+    expect(nameOnHover.width, "hovering reveals one icon rather than squeezing the name").toBeGreaterThan(nameAtRest.width - 45);
+    expect((await moreButton.boundingBox())!.x).toBeLessThan(plusAtRest!.x);
+
+    await moreButton.click();
+    await expect(menu).toBeVisible();
+    const continueItem = menu.getByRole("menuitem", { name: "Continue a session…", exact: true });
+    const worktreesItem = menu.getByRole("menuitem", { name: "Where conversations work…", exact: true });
+    const sandboxItem = menu.getByRole("menuitem", { name: "Sandbox…", exact: true });
+    const removeItem = menu.getByRole("menuitem", { name: "Remove workspace", exact: true });
+    await expect(continueItem).toHaveAttribute("data-hint", /^Continue a session that was started in a terminal/);
+    await expect(worktreesItem).toHaveAttribute("data-hint", /^Choose whether new conversations work in the project folder/);
+    await expect(sandboxItem).toBeVisible();
+    await expect(removeItem).toHaveAttribute("data-hint", /^Remove this workspace\. Its conversations and its worktrees/);
+
+    await worktreesItem.click();
+    const worktrees = page.getByRole("dialog", { name: `Where conversations work in ${name}` });
     await expect(worktrees).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(worktrees).toHaveCount(0);
   });
 
-  await test.step("the keyboard on a heading button shows them too, but not on the profile chip", async () => {
+  await test.step("right-clicking the heading opens the same menu", async () => {
     await clickAway();
-    await iconsHidden();
-    await card.getByRole("button", { name: `Fold ${basename(directory)}` }).focus();
+    await heading.locator(".workspace-name").click({ button: "right" });
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  });
+
+  await test.step("the keyboard on a heading button shows ⋯ too, but not on the profile chip", async () => {
+    await clickAway();
+    await expect(moreButton).toBeHidden();
+    await card.getByRole("button", { name: `Fold ${name}` }).focus();
     await page.keyboard.press("Tab");
-    await expect(continueButton).toBeVisible();
+    await expect(moreButton).toBeVisible();
     await newConversation.focus();
     await page.keyboard.press("Tab");
     await expect(heading.getByLabel("Agent")).toBeFocused();
-    await iconsHidden();
+    await expect(moreButton).toBeHidden();
   });
 
   await test.step("choosing the profile in the heading leaves the card unfolded", async () => {
     await heading.locator(".agent-chip").click();
     await page.keyboard.press("Escape");
-    await expect(card.getByRole("button", { name: `Fold ${basename(directory)}` })).toHaveAttribute("aria-expanded", "true");
+    await expect(card.getByRole("button", { name: `Fold ${name}` })).toHaveAttribute("aria-expanded", "true");
   });
 
-  await test.step("the trash asks again in its place, hiding the buttons beside it, and Esc leaves the focus on it", async () => {
+  await test.step("Remove workspace asks again inside the menu, and Esc disarms it keeping focus before closing", async () => {
     await clickAway();
     await heading.hover();
-    await trash.click();
-    await expect(confirm).toHaveText("Remove?");
-    await expect(confirm).toBeFocused();
-    for (const button of [continueButton, worktreesButton, newConversation]) await expect(button).toBeHidden();
-    await page.mouse.move(viewport.width - 5, viewport.height - 5);
-    await expect(confirm).toBeVisible();
+    await moreButton.click();
+    const removeItem = menu.getByRole("menuitem", { name: "Remove workspace", exact: true });
+    const confirmItem = menu.getByRole("menuitem", { name: "Confirm: Remove workspace" });
+    await removeItem.click();
+    await expect(confirmItem).toHaveText("Remove?");
+    await expect(confirmItem).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(trash).toBeFocused();
-    await expect(newConversation).toBeVisible();
+    await expect(confirmItem).toHaveCount(0);
+    await expect(removeItem).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
 
     await removeWorkspace(card);
     await expect(card).toHaveCount(0);
   });
 });
 
-test("on a touch screen, with no pointer to hover, a card's heading shows its icons at rest", async ({ browser }) => {
+test("on a touch screen, with no pointer to hover, a card's heading shows ⋯ and + at rest", async ({ browser }) => {
   const directory = join(host.root, "touch-card");
   mkdirSync(directory, { recursive: true });
   const touch = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 1280, height: 800 } });
@@ -132,7 +149,7 @@ test("on a touch screen, with no pointer to hover, a card's heading shows its ic
   await signIn(page, host);
   await addWorkspaceFromSidebar(page, directory);
   const heading = workspaceCard(page, directory).locator(":scope > header");
-  for (const name of ["Continue a session…", "Where conversations work…", "Remove workspace", "+ New conversation"]) {
+  for (const name of [`More for ${basename(directory)}`, "+ New conversation"]) {
     await expect(heading.getByRole("button", { name, exact: true })).toBeVisible();
   }
   await touch.close();
@@ -519,8 +536,7 @@ test("Tab crosses a workspace heading both ways without dropping to BODY, and ke
       if (await agentSelect.evaluate((element) => element === document.activeElement)) break;
     }
     expect(forwardLabels).toContain("Workspace colour");
-    expect(forwardLabels).toContain("Continue a session…");
-    expect(forwardLabels).toContain("Remove workspace");
+    expect(forwardLabels).toContain(`More for ${name}`);
     expect(forwardLabels).toContain("+ New conversation");
 
     const backLabels: string[] = [];
@@ -532,7 +548,7 @@ test("Tab crosses a workspace heading both ways without dropping to BODY, and ke
       if (await fold.evaluate((element) => element === document.activeElement)) break;
     }
     expect(backLabels).toContain("+ New conversation");
-    expect(backLabels).toContain("Remove workspace");
+    expect(backLabels).toContain(`More for ${name}`);
     expect(backLabels).toContain("Workspace colour");
   });
 

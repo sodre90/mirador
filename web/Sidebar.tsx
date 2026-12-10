@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { ownersOtherConnectedDevices } from "../shared/devices.ts";
 import {
   type Conversation,
@@ -10,10 +10,10 @@ import {
   type ConversationsShown,
   worksForARoom,
 } from "../shared/model.ts";
-import { BarMenu, type BarMenuEntry } from "./BarMenu.tsx";
+import { BarMenu, placedBelow, useClosing, useKeptInWindow, type BarMenuEntry } from "./BarMenu.tsx";
 import { ColorSwatches } from "./ColorSwatches.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
-import { ContextMenu, type AnyMenuEntry, type ContextMenuEntry } from "./ContextMenu.tsx";
+import { ContextMenu, useClosingWhenFocusLeavesPage, type AnyMenuEntry, type ContextMenuEntry } from "./ContextMenu.tsx";
 import { broughtWaitingOnYou, roomsYourAgentsWaitIn } from "./brought-waiting.ts";
 import { invitedOf, RoomsSection } from "./RoomsSidebar.tsx";
 import { LineIcon, type LineIconShape } from "./LineIcon.tsx";
@@ -64,7 +64,7 @@ import { statusDetailOf } from "./status-detail.ts";
 import type { AppAction, AppState, DevicesListed, Overlay } from "./state.ts";
 import { useShownTheme } from "./theme.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
-import { WorktreeIcon, WorktreeMark } from "./Worktrees.tsx";
+import { WorktreeMark } from "./Worktrees.tsx";
 import { canMarkUnread, markRead, markUnread } from "./unread.ts";
 import { lastsUntilOpened, roomsWaitingFor, waitingByUrgency, waitingLabels, waitingShowsOnDot, waitingTones } from "./waiting.ts";
 import { scrollToNearestWaiting, useWaitingOutOfView, waitingInFoldedGroup, type HiddenWaiting } from "./waiting-edges.ts";
@@ -586,6 +586,71 @@ function ConversationOrderMenu({ order }: { order: ConversationOrder }) {
   return <BarMenu className="conversation-order" label="↕" buttonName={words.conversationOrder} menuName={words.conversationOrder} hint={hints.conversationOrder} entries={entries} />;
 }
 
+/** A workspace's "⋯" menu (also opened by right-clicking its heading), holding session history, worktrees, sandbox and remove. */
+function OpenWorkspaceMenu({
+  workspace,
+  opener,
+  placement,
+  dispatch,
+  onDelete,
+  onClose,
+}: {
+  workspace: Workspace;
+  opener: RefObject<HTMLElement | null>;
+  placement: CSSProperties;
+  dispatch: Dispatch<AppAction>;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  useClosing(true, [opener, menu], onClose);
+  useClosingWhenFocusLeavesPage(onClose);
+  useKeptInWindow(menu, placement);
+  const run = (action: () => void) => {
+    onClose();
+    action();
+  };
+  return (
+    <div ref={menu} className="add-room-menu" role="menu" aria-label={t.rooms.moreFor(workspace.name)} style={placement} onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        role="menuitem"
+        data-hint={hints.continueSession}
+        onClick={() => run(() => dispatch({ type: "open-overlay", overlay: { kind: "sessions", workspaceId: workspace.id } }))}
+      >
+        {words.continueSessionLabel}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-hint={hints.whereConversationsWork}
+        onClick={() => run(() => dispatch({ type: "open-overlay", overlay: { kind: "worktrees", workspaceId: workspace.id } }))}
+      >
+        {`${t.shell.worktrees.open}…`}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-hint={hints.workspaceSandbox}
+        onClick={() => run(() => openWorkspaceSandbox(dispatch, workspace.id))}
+      >
+        {`${sandboxWords.open}…`}
+      </button>
+      <ConfirmButton
+        role="menuitem"
+        className="danger"
+        label={words.removeWorkspace}
+        hint={hints.removeWorkspace}
+        armedText={words.removeArmed}
+        armedHint={hints.removeWorkspaceArmed}
+        onConfirm={() => run(onDelete)}
+      >
+        {words.removeWorkspace}
+      </ConfirmButton>
+    </div>
+  );
+}
+
 function WorkspaceSection({
   workspace,
   icon,
@@ -626,13 +691,15 @@ function WorkspaceSection({
   onConversationMenu: (conversation: Conversation, event: ReactMouseEvent) => void;
 }) {
   const mark = useRef<HTMLButtonElement>(null);
+  const menuOpener = useRef<HTMLButtonElement>(null);
+  const [menuPlacement, setMenuPlacement] = useState<CSSProperties | null>(null);
   const ownIcon = iconInTheme(icon, useShownTheme());
   const [brokenIcon, setBrokenIcon] = useState<string | null>(null);
   const shownIcon = ownIcon === brokenIcon ? null : ownIcon;
   const closePicker = useCallback(() => dispatch({ type: "close-overlay" }), [dispatch]);
   const togglePicker = () => dispatch(pickingColor ? { type: "close-overlay" } : { type: "open-overlay", overlay: { kind: "workspace-color", workspaceId: workspace.id } });
   const toggleFolded = () => setWorkspaceFolded(workspace.id, !folded);
-  const toggleFromHeading = (event: ReactMouseEvent<HTMLElement>) => !(event.target as Element).closest("button, input, .agent-chip") && toggleFolded();
+  const toggleFromHeading = (event: ReactMouseEvent<HTMLElement>) => !(event.target as Element).closest("button, input, .agent-chip, .add-room-menu") && toggleFolded();
   const waitingHere = folded ? waitingInFoldedGroup(conversations) : null;
   const deleteWorkspace = () => connection.send({ type: "workspace.delete", workspaceId: workspace.id });
   const openedDelegations = useOpenedDelegations();
@@ -683,7 +750,16 @@ function WorkspaceSection({
       data-color={workspace.color ?? undefined}
       style={workspace.color ? pastelVariables(workspace.color) : undefined}
     >
-      <header onPointerDown={onStartDrag} onClick={toggleFromHeading} data-waiting-tone={waitingHere?.tone} data-waiting-count={waitingHere?.count}>
+      <header
+        onPointerDown={onStartDrag}
+        onClick={toggleFromHeading}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenuPlacement({ top: event.clientY, left: event.clientX });
+        }}
+        data-waiting-tone={waitingHere?.tone}
+        data-waiting-count={waitingHere?.count}
+      >
         <button
           type="button"
           className="icon workspace-fold"
@@ -726,42 +802,26 @@ function WorkspaceSection({
           </button>
         )}
         <button
+          ref={menuOpener}
           type="button"
-          className="icon workspace-action"
-          aria-label={words.continueSessionLabel}
-          data-hint={hints.continueSession}
-          onClick={() => dispatch({ type: "open-overlay", overlay: { kind: "sessions", workspaceId: workspace.id } })}
+          className="icon workspace-action workspace-menu-toggle"
+          aria-label={t.rooms.moreFor(workspace.name)}
+          aria-haspopup="menu"
+          aria-expanded={menuPlacement !== null}
+          onClick={(event) => setMenuPlacement(menuPlacement ? null : placedBelow(event.currentTarget))}
         >
-          <LineIcon shape="history" />
+          ⋯
         </button>
-        <button
-          type="button"
-          className="icon workspace-action"
-          aria-label={`${t.shell.worktrees.open}…`}
-          data-hint={hints.whereConversationsWork}
-          onClick={() => dispatch({ type: "open-overlay", overlay: { kind: "worktrees", workspaceId: workspace.id } })}
-        >
-          <WorktreeIcon />
-        </button>
-        <button
-          type="button"
-          className="icon workspace-action"
-          aria-label={`${sandboxWords.open}…`}
-          data-hint={hints.workspaceSandbox}
-          onClick={() => openWorkspaceSandbox(dispatch, workspace.id)}
-        >
-          <LineIcon shape="shield" />
-        </button>
-        <ConfirmButton
-          className="icon workspace-action workspace-remove"
-          label={words.removeWorkspace}
-          hint={hints.removeWorkspace}
-          armedText={words.removeArmed}
-          armedHint={hints.removeWorkspaceArmed}
-          onConfirm={deleteWorkspace}
-        >
-          <LineIcon shape="trash" />
-        </ConfirmButton>
+        {menuPlacement && (
+          <OpenWorkspaceMenu
+            workspace={workspace}
+            opener={menuOpener}
+            placement={menuPlacement}
+            dispatch={dispatch}
+            onDelete={deleteWorkspace}
+            onClose={() => setMenuPlacement(null)}
+          />
+        )}
         <button
           type="button"
           className="icon workspace-new"

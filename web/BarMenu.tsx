@@ -99,7 +99,7 @@ export function useClosing(open: boolean, inside: RefObject<HTMLElement | null> 
     if (!open) return;
     const insides = Array.isArray(inside) ? inside : [inside];
     const closeWhenOutside = (event: PointerEvent) => insides.some(({ current }) => current?.contains(event.target as Node)) || close();
-    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && close();
+    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && close();
     document.addEventListener("pointerdown", closeWhenOutside);
     document.addEventListener("keydown", closeOnEscape);
     window.addEventListener("resize", close);

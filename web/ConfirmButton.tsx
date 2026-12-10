@@ -107,6 +107,7 @@ export function ConfirmButton({
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !armed) return;
         event.preventDefault();
+        event.stopPropagation();
         cancel();
       }}
     >

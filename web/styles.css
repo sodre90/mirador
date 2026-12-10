@@ -1441,7 +1441,7 @@ body.resizing iframe {
   pointer-events: none;
 }
 
-:is(.workspace, .rooms) > header:not(:has(> .armed)):is(:hover, :has(> button:focus-visible), :has(> button.workspace-action:focus)) > button.icon.workspace-action,
+:is(.workspace, .rooms) > header:not(:has(> .armed)):is(:hover, :has(> button:focus-visible), :has(> button.workspace-action:focus), :has(> button.workspace-menu-toggle[aria-expanded="true"])) > button.icon.workspace-action,
 :is(.workspace, .rooms) > header > button.icon.workspace-action.armed {
   position: static;
   display: grid;
