@@ -150,9 +150,18 @@ test("a subagent's work folds into its card, and the header counts the subagents
     await watch.locator("summary").first().click();
     await expect(watch).not.toHaveAttribute("open");
     await page.locator(".timeline").evaluate((timeline) => timeline.scrollTo(0, 0));
+    // Trigger a timeline height shrink mid smooth-scroll (as a banner appearing does) and confirm the card's latest work still lands in view.
     await dock.getByRole("button").click();
-    await expect(watchLatest).toBeInViewport();
+    await page.evaluate(() => {
+      const banner = document.createElement("div");
+      banner.id = "test-resize-banner";
+      banner.style.height = "120px";
+      banner.style.flexShrink = "0";
+      document.querySelector(".timeline")?.parentElement?.prepend(banner);
+    });
+    await expect(watchLatest, "a resize during smooth scroll still lands on the subagent's latest work").toBeInViewport();
     await expect(watch).toHaveAttribute("open");
+    await page.evaluate(() => document.getElementById("test-resize-banner")?.remove());
   });
 
   await test.step("the subagent is done when the turn ends", async () => {

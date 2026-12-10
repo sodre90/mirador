@@ -1451,11 +1451,17 @@ export function useScrollAnchor() {
   const ref = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const anchor = useRef<ScrollAnchor | null>(null);
+  const followed = useRef<(() => Element | null) | null>(null);
+  const ignoringScrollUntil = useRef(0);
   const size = useRef({ width: 0, height: 0 });
   const held = useRef<ScrollAnchor | "bottom" | null>(null);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
 
   const resizedSinceLastLook = (timeline: HTMLElement) => timeline.clientWidth !== size.current.width || timeline.clientHeight !== size.current.height;
+  const clearFollow = () => {
+    followed.current = null;
+    ignoringScrollUntil.current = 0;
+  };
 
   useLayoutEffect(() => {
     const timeline = ref.current!;
@@ -1468,8 +1474,16 @@ export function useScrollAnchor() {
     followGrowth();
     size.current = { width: timeline.clientWidth, height: timeline.clientHeight };
     const resizes = new ResizeObserver(() => {
-      if (pinned.current) timeline.scrollTop = timeline.scrollHeight;
-      else if (anchor.current) scrollBackTo(timeline, anchor.current);
+      const target = followed.current?.() ?? null;
+      if (target) {
+        ignoringScrollUntil.current = Date.now() + 100;
+        target.scrollIntoView({ block: "end" });
+        rememberPlaceIn(timeline);
+      } else {
+        followed.current = null;
+        if (pinned.current) timeline.scrollTop = timeline.scrollHeight;
+        else if (anchor.current) scrollBackTo(timeline, anchor.current);
+      }
       size.current = { width: timeline.clientWidth, height: timeline.clientHeight };
       heightSeen = timeline.scrollHeight;
     });
@@ -1487,11 +1501,23 @@ export function useScrollAnchor() {
       heightSeen = timeline.scrollHeight;
     });
     changes.observe(timeline, { childList: true, subtree: true, characterData: true, attributeFilter: ["open"] });
+    const stopFollowOnUserScroll = () => clearFollow();
+    const finishProgrammaticScroll = () => {
+      ignoringScrollUntil.current = 0;
+    };
     timeline.addEventListener("load", followGrowth, true);
+    timeline.addEventListener("wheel", stopFollowOnUserScroll, { passive: true });
+    timeline.addEventListener("touchstart", stopFollowOnUserScroll, { passive: true });
+    timeline.addEventListener("pointerdown", stopFollowOnUserScroll, { passive: true });
+    timeline.addEventListener("scrollend", finishProgrammaticScroll);
     return () => {
       resizes.disconnect();
       changes.disconnect();
       timeline.removeEventListener("load", followGrowth, true);
+      timeline.removeEventListener("wheel", stopFollowOnUserScroll);
+      timeline.removeEventListener("touchstart", stopFollowOnUserScroll);
+      timeline.removeEventListener("pointerdown", stopFollowOnUserScroll);
+      timeline.removeEventListener("scrollend", finishProgrammaticScroll);
     };
   }, []);
 
@@ -1511,15 +1537,24 @@ export function useScrollAnchor() {
   const jumpToLatest = () => {
     const timeline = ref.current;
     if (!timeline) return;
+    clearFollow();
     pinned.current = true;
     anchor.current = null;
     setAwayFromLatest(false);
     timeline.scrollTop = timeline.scrollHeight;
     if (held.current) holdPlace();
   };
+  const followTarget = (target: () => Element | null) => {
+    const node = target();
+    if (!node) return;
+    followed.current = target;
+    ignoringScrollUntil.current = Date.now() + 1000;
+    node.scrollIntoView({ block: "end", behavior: "smooth" });
+  };
   const onScroll = () => {
     const timeline = ref.current;
     if (!timeline || resizedSinceLastLook(timeline)) return;
+    if (Date.now() >= ignoringScrollUntil.current) followed.current = null;
     rememberPlaceIn(timeline);
   };
   /**
@@ -1528,6 +1563,7 @@ export function useScrollAnchor() {
    */
   const rememberPlace = () => {
     if (!ref.current) return;
+    clearFollow();
     rememberPlaceIn(ref.current);
     if (held.current) holdPlace();
   };
@@ -1536,11 +1572,12 @@ export function useScrollAnchor() {
     if (ref.current) held.current = pinned.current ? "bottom" : entryAtTop(ref.current);
   };
   const unpin = () => {
+    clearFollow();
     pinned.current = false;
     anchor.current = null;
   };
   const isPinned = () => pinned.current;
-  return { ref, onScroll, holdPlace, isPinned, rememberPlace, unpin, awayFromLatest, jumpToLatest };
+  return { ref, onScroll, holdPlace, isPinned, rememberPlace, unpin, awayFromLatest, jumpToLatest, followTarget };
 }
 
 export function JumpToLatest({ onJump }: { onJump: () => void }) {
@@ -2681,7 +2718,7 @@ export function ChatPanel({
   useLayoutEffect(() => {
     timelineNow.current = timeline;
   }, [timeline]);
-  const { ref, onScroll, holdPlace, isPinned, rememberPlace, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const { ref, onScroll, holdPlace, isPinned, rememberPlace, awayFromLatest, jumpToLatest, followTarget } = useScrollAnchor();
   const earlier = useEarlierHistory(open);
   const { firstLoaded, loadFrom, loadEarlier } = useLoadedEntries(timeline, open.loaded, { holdPlace, isPinned }, earlier);
   const [subagentToShow, setSubagentToShow] = useState<readonly string[] | null>(null);
@@ -2689,8 +2726,13 @@ export function ChatPanel({
     if (!subagentToShow) return;
     const cards = subagentToShow.flatMap((toolCallId) => ref.current?.querySelector<HTMLDetailsElement>(`[data-tool-call-id="${CSS.escape(toolCallId)}"]`) ?? []);
     cards.forEach((card) => (card.open = true));
-    const innermost = cards.at(-1);
-    if (innermost) latestWorkIn(innermost).scrollIntoView({ block: "end", behavior: "smooth" });
+    const innermostId = subagentToShow.at(-1);
+    if (innermostId) {
+      followTarget(() => {
+        const card = ref.current?.querySelector<HTMLDetailsElement>(`[data-tool-call-id="${CSS.escape(innermostId)}"]`);
+        return card?.open ? latestWorkIn(card) : null;
+      });
+    }
     setSubagentToShow(null);
   }, [subagentToShow]);
   const onTimelineScroll = () => {
