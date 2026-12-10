@@ -92,10 +92,30 @@ export function writeBunProgram(directory: string, name: string, script: string,
 }
 
 /**
+ * `bun build --define process.env.X=...` only replaces literal `process.env.X` member accesses, never destructured
+ * (`const { X } = process.env`), aliased (`const env = process.env`) or bracket-indexed (`process.env["X"]`) reads.
+ * Checking the script up front catches bugs that otherwise only show up as `undefined` in compiled Windows fakes.
+ */
+export function assertCompiledEnvReads(source: string, variables: readonly string[], scriptName = "<script>") {
+  if (/\}\s*=\s*process\.env(?![\w$.])/.test(source) || /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*process\.env(?![\w$.])/.test(source)) {
+    throw new Error(`${scriptName} destructures or aliases process.env; bun build --define only replaces literal process.env.<NAME> reads.`);
+  }
+  for (const variable of variables) {
+    if (new RegExp(`\\bprocess\\.env\\s*\\[\\s*["'\`]${variable}["'\`]\\s*\\]`).test(source)) {
+      throw new Error(`${scriptName} reads process.env["${variable}"] with bracket notation; use process.env.${variable} so bun build --define replaces it.`);
+    }
+    if (!new RegExp(`\\bprocess\\.env\\.${variable}\\b`).test(source)) {
+      throw new Error(`${scriptName} does not read process.env.${variable} as a literal member access, so bun build --define would silently omit it.`);
+    }
+  }
+}
+
+/**
  * The program `name`.exe in `directory`: `script` compiled by Bun, with `environment` built in. Claude Code's SDK starts no
  * .cmd on Windows (vcs-pgm.35), so a program standing in for Claude Code there is compiled.
  */
 export function writeCompiledBunProgram(directory: string, name: string, script: string, environment: Record<string, string>) {
+  assertCompiledEnvReads(readFileSync(script, "utf8"), Object.keys(environment), script);
   mkdirSync(directory, { recursive: true });
   const program = join(directory, `${name}.exe`);
   const builtIn = Object.entries(environment).flatMap(([variable, value]) => ["--define", `process.env.${variable}=${JSON.stringify(value)}`]);
@@ -487,6 +507,14 @@ export class TestHost {
       .forEach((name) => cpSync(join(this.root, name), join(folder, name)));
     const agentLogs = join(this.dataDir, "logs");
     if (existsSync(agentLogs)) cpSync(agentLogs, join(folder, "agent-logs"), { recursive: true });
+    const copyOpencodeLogs = (base: string, target: string) => {
+      const logs = join(base, "opencode-data", "opencode", "log");
+      if (existsSync(logs)) cpSync(logs, target, { recursive: true });
+    };
+    copyOpencodeLogs(this.root, join(folder, "opencode-logs"));
+    for (const entry of readdirSync(this.root, { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name !== "opencode-data") copyOpencodeLogs(join(this.root, entry.name), join(folder, `opencode-logs-${entry.name}`));
+    }
   }
 
   /** Claude Code processes outlive the host briefly and write a last "interrupted" entry while they stop, in `~/.claude` for a host on the owner's login. */
