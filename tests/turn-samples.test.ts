@@ -344,5 +344,100 @@ describe("conversation detail and cross-profile overview", () => {
     expect(overview.profiles.map(({ name }) => name)).toEqual(["Enabled"]);
     expect(overview.conversations.map(({ id }) => id)).toEqual(["c1"]);
     expect(overview.conversations[0]!.reportedCost).toEqual({ amount: 0.75, currency: "USD" });
+    expect(overview.turns[0]!.costDelta).toEqual({ amount: 0.75, currency: "USD" });
+  });
+
+  test("replays profile-changed events so turns and cost deltas stay on the profile that ran them", () => {
+    const store = storeWithThreeConversations();
+    store.saveProfile({
+      id: "p1",
+      name: "Claude Personal",
+      harness: "claude",
+      environment: "",
+      prelaunch: "",
+      createdAt: 1,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: false,
+      freeModel: false,
+      idleCompaction: true,
+      pluginsOff: [],
+    });
+    store.saveProfile({
+      id: "p2",
+      name: "Antigravity",
+      harness: "antigravity",
+      environment: "",
+      prelaunch: "",
+      createdAt: 2,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: false,
+      freeModel: false,
+      idleCompaction: true,
+      pluginsOff: [],
+    });
+
+    // c1 runs two turns on p1 (Claude Personal), then switches to p2 (Antigravity)
+    appendAt(store, "c1", 1_500, { type: "turn-end", stopReason: "end_turn", model: "claude-opus-5-5", usage, costSoFar: { amount: 4.5, currency: "USD" } });
+    appendAt(store, "c1", 2_000, { type: "turn-end", stopReason: "end_turn", model: "claude-opus-5-5", usage, costSoFar: { amount: 6.0, currency: "USD" } });
+    appendAt(store, "c1", 2_500, {
+      type: "profile-changed",
+      profileName: "Antigravity",
+      agent: "antigravity",
+      handsOver: true,
+      from: { profileId: "p1", profileName: "Claude Personal", harness: "claude" },
+    });
+    const c1 = store.findConversation("c1")!;
+    store.updateConversation({ ...c1, profileId: "p2", harness: "antigravity" });
+    appendAt(store, "c1", 3_000, { type: "turn-end", stopReason: "end_turn", model: "gemini-4-neon", usage });
+
+    const overview = usageOverviewOf(store, 1_000);
+    expect(overview.turns.map(({ profileId, model, costDelta }) => ({ profileId, model, costDelta }))).toEqual([
+      { profileId: "p1", model: "claude-opus-5-5", costDelta: { amount: 4.5, currency: "USD" } },
+      { profileId: "p1", model: "claude-opus-5-5", costDelta: { amount: 1.5, currency: "USD" } },
+      { profileId: "p2", model: "gemini-4-neon", costDelta: null },
+    ]);
+
+    // profileTurns also respects historical attribution
+    expect(usageHistoryOf(store, "c2", noRequests).profileTurns(1_000).map(({ endedAt }) => endedAt)).toEqual([1_500, 2_000]);
+    expect(usageHistoryOf(store, "c1", noRequests).profileTurns(1_000).map(({ endedAt }) => endedAt)).toEqual([3_000]);
+  });
+
+  test("guards against cumulative costSoFar spikes when earlier turns lacked costSoFar", () => {
+    const store = storeWithThreeConversations();
+    // Prior turn before window had no costSoFar (recorded before Mirador tracked costSoFar)
+    appendAt(store, "c3", 500, { type: "turn-end", stopReason: "end_turn", model: "claude-opus-5-5", usage });
+    // First in-window turn reports cumulative session cost $83.60 -> cannot book all $83.60 to this turn
+    appendAt(store, "c3", 2_000, { type: "turn-end", stopReason: "end_turn", model: "claude-opus-5-5", usage, costSoFar: { amount: 83.6, currency: "USD" } });
+    // Next turn reports $83.64 -> exact delta $0.04
+    appendAt(store, "c3", 3_000, { type: "turn-end", stopReason: "end_turn", model: "claude-opus-5-5", usage, costSoFar: { amount: 83.64, currency: "USD" } });
+
+    const overview = usageOverviewOf(store, 1_000);
+    expect(overview.turns[0]!.costDelta).toBeNull();
+    expect(overview.turns[1]!.costDelta?.amount).toBeCloseTo(0.04, 6);
+    expect(overview.conversations[0]!.reportedCost?.amount).toBeCloseTo(0.04, 6);
+  });
+
+  test("includes brought-agent workspace names when referenced by conversations in the overview", () => {
+    const store = storeWithThreeConversations();
+    store.insertWorkspace({ id: "w-brought", name: "radiance · home-server", path: "/tmp/brought", createdAt: 1, defaultLaunch: { harness: "claude", profileId: null }, forBroughtAgents: true });
+    store.insertWorkspace({ id: "w-unused", name: "unused-brought", path: "/tmp/unused", createdAt: 2, defaultLaunch: { harness: "claude", profileId: null }, forBroughtAgents: true });
+    const c3 = store.findConversation("c3")!;
+    store.insertConversation({ ...c3, id: "c-brought", workspaceId: "w-brought" });
+    appendAt(store, "c-brought", 2_000, { type: "turn-end", stopReason: "end_turn", usage });
+
+    const overview = usageOverviewOf(store, 1_000);
+    const names = overview.workspaces.map(({ name }) => name);
+    expect(names).toContain("radiance · home-server");
+    expect(names).not.toContain("unused-brought");
   });
 });

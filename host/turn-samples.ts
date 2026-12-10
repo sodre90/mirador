@@ -307,57 +307,79 @@ export function usageOverviewOf(
   const enabledById = new Map(enabledProfiles.map((profile) => [profile.id, profile]));
   const storedQuotaByProfile = store.listAllPlanQuotaSamples(since);
 
-  const rawEnds = store.listAllTurnEnds(since).filter((end) => end.profileId === null || enabledById.has(end.profileId));
+  const allRawEnds = store.listAllTurnEnds(since);
+  const costStateByConversation = new Map<
+    string,
+    { lastCost: { amount: number; currency: string } | null; hadUnpricedTurn: boolean }
+  >();
   const turns: OverviewTurnSample[] = [];
   const conversationIds = new Set<string>();
   const activeNoProfileHarnesses = new Set<string>();
 
-  for (const end of rawEnds) {
+  for (const end of allRawEnds) {
     const sample = turnSampleOf(end.conversationId, end, end.conversationKind);
     if (!sample) continue;
-    turns.push({ ...sample, profileId: end.profileId, workspaceId: end.workspaceId });
+
+    let costState = costStateByConversation.get(end.conversationId);
+    if (!costState) {
+      const priorCost = since > 0 ? store.lastCostBefore(end.conversationId, since) : null;
+      const hadPriorUnpriced = priorCost === null && since > 0 && store.hasTurnBefore(end.conversationId, since);
+      costState = { lastCost: priorCost, hadUnpricedTurn: hadPriorUnpriced };
+      costStateByConversation.set(end.conversationId, costState);
+    }
+
+    let costDelta: { amount: number; currency: string } | null = null;
+    if (sample.costSoFar) {
+      if (!costState.lastCost && costState.hadUnpricedTurn) {
+        costState.lastCost = sample.costSoFar;
+      } else {
+        const delta =
+          !costState.lastCost || costState.lastCost.currency !== sample.costSoFar.currency || sample.costSoFar.amount < costState.lastCost.amount
+            ? sample.costSoFar.amount
+            : sample.costSoFar.amount - costState.lastCost.amount;
+        costState.lastCost = sample.costSoFar;
+        costDelta = { amount: delta, currency: sample.costSoFar.currency };
+      }
+    } else if (sample.tokens !== null || (sample.toolCalls ?? 0) > 0) {
+      costState.hadUnpricedTurn = true;
+    }
+
+    if (end.profileId !== null && !enabledById.has(end.profileId)) continue;
+    turns.push({ ...sample, profileId: end.profileId, workspaceId: end.workspaceId, costDelta });
     conversationIds.add(end.conversationId);
   }
 
   const metas = conversationIds.size > 0 ? store.listConversationOverviewMeta([...conversationIds]) : [];
   const metaById = new Map(metas.map((meta) => [meta.id, meta]));
 
-  const conversationsById = new Map<
-    string,
-    { summary: UsageConversationSummary; lastCost: { amount: number; currency: string } | null; priorChecked: boolean }
-  >();
+  const conversationsById = new Map<string, UsageConversationSummary>();
   for (const turn of turns) {
     const meta = metaById.get(turn.conversationId);
     if (!meta) continue;
-    if (meta.profileId === null) activeNoProfileHarnesses.add(meta.harness);
+    if (turn.profileId === null) activeNoProfileHarnesses.add(meta.harness);
     const profile = meta.profileId ? enabledById.get(meta.profileId) : undefined;
-    let entry = conversationsById.get(turn.conversationId);
-    if (!entry) {
-      entry = {
-        summary: {
-          id: meta.id,
-          title: meta.title,
-          workspaceId: meta.workspaceId,
-          workspaceName: meta.workspaceName,
-          profileId: meta.profileId,
-          profileName: meta.profileName,
-          agent: meta.harness,
-          kind: meta.kind,
-          lastActivityAt: turn.endedAt,
-          turns: 0,
-          toolCalls: 0,
-          context: meta.contextUsage ? { used: meta.contextUsage.used, size: meta.contextUsage.size } : null,
-          tokens: emptyTokens(),
-          reportedCost: null,
-          keepCacheWarm: profile?.keepCacheWarm === true,
-          freeModel: profile?.freeModel === true,
-        },
-        lastCost: null,
-        priorChecked: false,
+    let summary = conversationsById.get(turn.conversationId);
+    if (!summary) {
+      summary = {
+        id: meta.id,
+        title: meta.title,
+        workspaceId: meta.workspaceId,
+        workspaceName: meta.workspaceName,
+        profileId: meta.profileId,
+        profileName: meta.profileName,
+        agent: meta.harness,
+        kind: meta.kind,
+        lastActivityAt: turn.endedAt,
+        turns: 0,
+        toolCalls: 0,
+        context: meta.contextUsage ? { used: meta.contextUsage.used, size: meta.contextUsage.size } : null,
+        tokens: emptyTokens(),
+        reportedCost: null,
+        keepCacheWarm: profile?.keepCacheWarm === true,
+        freeModel: profile?.freeModel === true,
       };
-      conversationsById.set(turn.conversationId, entry);
+      conversationsById.set(turn.conversationId, summary);
     }
-    const { summary } = entry;
     summary.turns += 1;
     summary.toolCalls += turn.toolCalls ?? 0;
     if (turn.endedAt > summary.lastActivityAt) summary.lastActivityAt = turn.endedAt;
@@ -368,20 +390,11 @@ export function usageOverviewOf(
       summary.tokens.cachedReadTokens += turn.tokens.cachedReadTokens;
       summary.tokens.cachedWriteTokens += turn.tokens.cachedWriteTokens;
     }
-    if (turn.costSoFar) {
-      if (!entry.priorChecked) {
-        entry.lastCost = since > 0 ? store.lastCostBefore(turn.conversationId, since) : null;
-        entry.priorChecked = true;
-      }
-      const delta =
-        !entry.lastCost || entry.lastCost.currency !== turn.costSoFar.currency || turn.costSoFar.amount < entry.lastCost.amount
-          ? turn.costSoFar.amount
-          : turn.costSoFar.amount - entry.lastCost.amount;
-      entry.lastCost = turn.costSoFar;
-      if (summary.reportedCost && summary.reportedCost.currency === turn.costSoFar.currency) {
-        summary.reportedCost = { amount: summary.reportedCost.amount + delta, currency: summary.reportedCost.currency };
+    if (turn.costDelta) {
+      if (summary.reportedCost && summary.reportedCost.currency === turn.costDelta.currency) {
+        summary.reportedCost = { amount: summary.reportedCost.amount + turn.costDelta.amount, currency: summary.reportedCost.currency };
       } else if (!summary.reportedCost) {
-        summary.reportedCost = { amount: delta, currency: turn.costSoFar.currency };
+        summary.reportedCost = { amount: turn.costDelta.amount, currency: turn.costDelta.currency };
       }
     }
   }
@@ -414,14 +427,13 @@ export function usageOverviewOf(
     });
   }
 
+  const conversations = [...conversationsById.values()].toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+
+  const referencedWorkspaceIds = new Set(conversations.map(({ workspaceId }) => workspaceId));
   const workspaces = store
     .listWorkspaces()
-    .filter(({ forBroughtAgents }) => !forBroughtAgents)
+    .filter(({ id, forBroughtAgents }) => !forBroughtAgents || referencedWorkspaceIds.has(id))
     .map(({ id, name }) => ({ id, name }));
-
-  const conversations = [...conversationsById.values()]
-    .map(({ summary }) => summary)
-    .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
 
   return { since, profiles, workspaces, conversations, turns };
 }

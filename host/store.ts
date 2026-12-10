@@ -1017,6 +1017,30 @@ export interface StoredConversationMeta {
 const conversationKindFromRow = (row: { roomId: string | null; startedByPlugin: string | null; sideChatOf: string | null }): ConversationKind =>
   row.roomId ? "room" : row.startedByPlugin ? "delegated" : row.sideChatOf ? "side-chat" : "normal";
 
+/** Replaces each turn's current-conversation profileId with the profile it ran on at `seq`, replaying `profile-changed` events. */
+function applyHistoricalProfileIds(
+  ends: StoredTurnEnd[],
+  changesByConversation: Map<string, { seq: number; event: string }[]>,
+): StoredTurnEnd[] {
+  if (changesByConversation.size === 0) return ends;
+  const parsedByConversation = new Map<string, { seq: number; fromProfileId: string | null }[]>();
+  for (const end of ends) {
+    const raw = changesByConversation.get(end.conversationId);
+    if (!raw || raw.length === 0) continue;
+    let parsed = parsedByConversation.get(end.conversationId);
+    if (!parsed) {
+      parsed = raw.map(({ seq, event }) => {
+        const change = JSON.parse(event) as { from?: { profileId: string | null } };
+        return { seq, fromProfileId: change.from ? change.from.profileId : null };
+      });
+      parsedByConversation.set(end.conversationId, parsed);
+    }
+    const nextChange = parsed.find(({ seq }) => seq > end.seq);
+    if (nextChange) end.profileId = nextChange.fromProfileId;
+  }
+  return ends;
+}
+
 const QUOTA_SAMPLE_MIN_INTERVAL_MS = 60_000;
 const QUOTA_SAMPLES_KEPT_MS = 8 * 24 * 60 * 60_000;
 const QUOTA_PRUNE_EVERY_MS = 60 * 60_000;
@@ -4057,11 +4081,14 @@ export class Store {
 
   /**
    * The events that ended turns at or after `since`, oldest first: turn ends, and errors that ended a turn. Of one
-   * conversation, or of every conversation on a profile, null for those on none.
+   * conversation, or of every conversation on a profile, null for those on none. Replays `profile-changed` events so
+   * each turn carries the profile it actually ran on.
    */
   listTurnEnds(of: { conversationId: string } | { profileId: string | null }, since: number): StoredTurnEnd[] {
-    const [scope, value] = "conversationId" in of ? ["events.conversation_id = ?", of.conversationId] : ["conversations.profile_id IS ?", of.profileId];
-    return this.db
+    if ("profileId" in of) {
+      return this.listAllTurnEnds(since).filter((end) => end.profileId === of.profileId);
+    }
+    const rows = this.db
       .query(
         `SELECT events.conversation_id AS conversationId, seq, at, event,
            conversations.profile_id AS profileId, conversations.workspace_id AS workspaceId,
@@ -4069,24 +4096,33 @@ export class Store {
          FROM events INDEXED BY events_by_type
          JOIN conversations ON conversations.id = events.conversation_id
          WHERE json_extract(event, '$.type') IN ('turn-end', 'error') AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
-           AND at >= ? AND ${scope}
+           AND at >= ? AND events.conversation_id = ?
          ORDER BY at, seq`,
       )
-      .all(since, value)
-      .map((row: any) => ({
-        conversationId: row.conversationId,
-        profileId: row.profileId ?? null,
-        workspaceId: row.workspaceId,
-        conversationKind: conversationKindFromRow(row),
-        seq: row.seq,
-        at: row.at,
-        event: JSON.parse(row.event),
-      }));
+      .all(since, of.conversationId) as any[];
+    const ends = rows.map((row) => ({
+      conversationId: row.conversationId,
+      profileId: row.profileId ?? null,
+      workspaceId: row.workspaceId,
+      conversationKind: conversationKindFromRow(row),
+      seq: row.seq,
+      at: row.at,
+      event: JSON.parse(row.event),
+    }));
+    if (ends.length === 0) return ends;
+    const changes = this.db
+      .query(
+        `SELECT seq, event FROM events INDEXED BY host_events_by_conversation
+         WHERE conversation_id = ? AND ${HOST_EVENT} AND json_extract(event, '$.type') = 'profile-changed'
+         ORDER BY seq`,
+      )
+      .all(of.conversationId) as { seq: number; event: string }[];
+    return applyHistoricalProfileIds(ends, new Map([[of.conversationId, changes]]));
   }
 
-  /** All turn-ending events across every conversation at or after `since`, oldest first. */
+  /** All turn-ending events across every conversation at or after `since`, oldest first, with historical profile attribution. */
   listAllTurnEnds(since: number): StoredTurnEnd[] {
-    return this.db
+    const ends = this.db
       .query(
         `SELECT events.conversation_id AS conversationId, seq, at, event,
            conversations.profile_id AS profileId, conversations.workspace_id AS workspaceId,
@@ -4107,6 +4143,24 @@ export class Store {
         at: row.at,
         event: JSON.parse(row.event),
       }));
+    if (ends.length === 0) return ends;
+    const changeRows = this.db
+      .query(
+        `SELECT conversation_id AS conversationId, seq, event FROM events INDEXED BY events_by_type
+         WHERE json_extract(event, '$.type') = 'profile-changed'
+         ORDER BY conversation_id, seq`,
+      )
+      .all() as { conversationId: string; seq: number; event: string }[];
+    const changesByConversation = new Map<string, { seq: number; event: string }[]>();
+    for (const row of changeRows) {
+      let list = changesByConversation.get(row.conversationId);
+      if (!list) {
+        list = [];
+        changesByConversation.set(row.conversationId, list);
+      }
+      list.push(row);
+    }
+    return applyHistoricalProfileIds(ends, changesByConversation);
   }
 
   /** Room-aware metadata for a set of conversations, for usage overviews and drill-downs. */
@@ -4155,6 +4209,20 @@ export class Store {
     } catch {
       return null;
     }
+  }
+
+  /** Whether a conversation had any completed or spending turn strictly before `before`. */
+  hasTurnBefore(conversationId: string, before: number): boolean {
+    const row = this.db
+      .query(
+        `SELECT 1 FROM events INDEXED BY host_events_by_conversation
+         WHERE conversation_id = ? AND ${HOST_EVENT} AND json_extract(event, '$.type') IN ('turn-end', 'error')
+           AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
+           AND at < ?
+         LIMIT 1`,
+      )
+      .get(conversationId, before);
+    return row !== null;
   }
 
   /** Persists a profile's plan quota observations on change, at most once a minute per window, pruned after 8 days. */

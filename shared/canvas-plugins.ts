@@ -400,6 +400,8 @@ export interface UsageProfileOverview {
 export interface OverviewTurnSample extends TurnSample {
   profileId: string | null;
   workspaceId: string;
+  /** This turn's own reported cost delta, exact across window boundaries and null when prior unpriced turns make the first cumulative reading unreliable. */
+  costDelta?: { amount: number; currency: string } | null;
 }
 
 /** Cross-profile usage snapshot for a plugin's own window, covering only profiles where the plugin is enabled. Plugin API 29 brought it. */
