@@ -558,18 +558,10 @@ test("several questions are answered from the keyboard alone: each takes focus, 
     await expect(ask.getByRole("radio", { name: "Blue", exact: true })).not.toBeChecked();
   });
 
-  await test.step("Tab reaches Next while nothing is picked, and pressing it says what is missing", async () => {
+  await test.step("Tab goes straight from the options to Your own answer and Next, while ArrowDown still reaches Something else", async () => {
     const somethingElseRadio = ask.getByRole("radio", { name: "Something else", exact: true });
-    /** Chrome stops on the Something else radio on some runs and skips it, as one of the options' radio group, on others. */
-    const tabPastSomethingElseRadio = async () => {
-      await page.keyboard.press("Tab");
-      if (await somethingElseRadio.evaluate((radio) => radio === document.activeElement)) await page.keyboard.press("Tab");
-    };
-    const fieldsBeforeNext = ["Your own answer"];
-    for (const field of fieldsBeforeNext) {
-      await tabPastSomethingElseRadio();
-      await expect(ask.getByLabel(field, { exact: true }).or(ask.getByPlaceholder(field, { exact: true })).first()).toBeFocused();
-    }
+    await page.keyboard.press("Tab");
+    await expect(ask.getByLabel("Your own answer", { exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
     await expect(next).toHaveAccessibleDescription("Pick an option to answer");
@@ -577,6 +569,14 @@ test("several questions are answered from the keyboard alone: each takes focus, 
     await page.keyboard.press("Enter");
     await expect(ask.getByRole("alert")).toHaveText("Pick an option to answer");
     await expect(ask.getByRole("heading", { name: "Which color?" })).toBeVisible();
+
+    await page.keyboard.press(`${await primaryModifier(page)}+Shift+ArrowRight`);
+    await expect(ask.getByRole("radio", { name: "Blue", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(somethingElseRadio).toBeChecked();
+    await expect(somethingElseRadio).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(ask.getByRole("radio", { name: "Blue", exact: true })).toBeChecked();
   });
 
   await test.step("the canvas shortcut comes back to the options, where an arrow key picks and Enter goes on", async () => {

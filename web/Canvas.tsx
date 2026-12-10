@@ -478,6 +478,7 @@ function AskQuestionFields({
               <input
                 type={inputType}
                 name={radioName}
+                tabIndex={!multiple && !otherChosen ? -1 : undefined}
                 aria-label={words.ask.somethingElseLabel}
                 checked={otherChosen}
                 onChange={() => (multiple ? onChange({ otherTicked: !draft.otherTicked }) : onChange({ choice: SOMETHING_ELSE }))}
