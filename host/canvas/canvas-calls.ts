@@ -1,6 +1,6 @@
 import type { ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { AskOption, AskQuestion, StoredEvent } from "../../shared/model.ts";
-import { toolNameOf, useToolPayloadOf } from "../../shared/tool-title.ts";
+import { mcpArgumentsOf, toolNameOf, useToolPayloadOf } from "../../shared/tool-title.ts";
 import { canvasToolName, USE_TOOL_TOOL } from "./tool-names.ts";
 import type { LoadedSession } from "../conversations.ts";
 import type { Store } from "../store.ts";
@@ -159,7 +159,9 @@ function asWrappedToolCall(call: CanvasCall): CanvasCall | null {
 }
 
 function noteProgress(call: CallInProgress, update: ToolCallUpdate) {
-  if (update.rawInput && typeof update.rawInput === "object" && Object.keys(update.rawInput).length > 0) call.input = update.rawInput as Record<string, unknown>;
+  if (update.rawInput && typeof update.rawInput === "object" && Object.keys(update.rawInput).length > 0) {
+    call.input = mcpArgumentsOf(update.rawInput, { server: "canvas", tool: call.tool }) ?? (update.rawInput as Record<string, unknown>);
+  }
   const result = resultText(update);
   if (result) call.result = result;
 }

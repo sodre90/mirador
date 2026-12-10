@@ -791,6 +791,56 @@ describe("where tools come from", () => {
     expect(report.sources.map(({ source, calls }) => [source, calls])).toEqual([["Code review plugin", 5]]);
   });
 
+  test("Codex MCP failure examples unwrap arguments instead of showing the command title", () => {
+    const store = seededStore();
+    write(store, "c1", 0, message);
+    write(store, "c1", 1, {
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "t1",
+        title: "mcp.docs.search",
+        kind: "execute",
+        status: "pending",
+        rawInput: { server: "docs", tool: "search", arguments: { query: "canvas replay" } },
+        _meta: { is_mcp_tool_call: true },
+      },
+    });
+    write(store, "c1", 2, ended("t1", "failed", "Rate limited"));
+    write(store, "c1", 3, {
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "t2",
+        title: "mcp.canvas.review",
+        kind: "execute",
+        status: "pending",
+        rawInput: { server: "canvas", tool: "review", arguments: { title: "Fix auth" } },
+        _meta: { is_mcp_tool_call: true },
+      },
+    });
+    write(store, "c1", 4, ended("t2", "failed", "Invalid schema"));
+    write(store, "c1", 5, {
+      type: "acp",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "t3",
+        title: "mcp.canvas.use_tool",
+        kind: "execute",
+        status: "pending",
+        rawInput: { server: "canvas", tool: "use_tool", arguments: { tool: "tour", input: { title: "From Codex" } } },
+        _meta: { is_mcp_tool_call: true },
+      },
+    });
+    write(store, "c1", 6, ended("t3", "failed", "Invalid schema"));
+
+    const report = reportOn(store, {}, { pluginTools: { review: "Code review", tour: "Code review" } });
+    const failedInput = (toolName: string) => report.tools.find(({ tool }) => tool === toolName)?.failureExamples[0]?.input;
+    expect(failedInput("mcp__docs__search")).toBe("canvas replay");
+    expect(failedInput("mcp__canvas__review")).toBe('{"title":"Fix auth"}');
+    expect(failedInput("mcp__canvas__tour")).toBe('{"title":"From Codex"}');
+  });
+
   test("each source's share of the calls, its failures and its tools", () => {
     const store = seededStore();
     write(store, "c1", 0, message);

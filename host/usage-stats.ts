@@ -1,7 +1,7 @@
 import type { PermissionOptionKind, StopReason, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import { askModeLabels, endsTurnWithSpend, harnessLabels, type ConversationEvent, type HarnessId, type StoredEvent, type TurnUsage } from "../shared/model.ts";
 import { antigravitySessionOfCall } from "../shared/timeline.ts";
-import { toolNameOf, useToolPayloadOf } from "../shared/tool-title.ts";
+import { mcpArgumentsOf, toolNameOf, useToolPayloadOf } from "../shared/tool-title.ts";
 import { PLUGIN_INSTALL_TOOL } from "./canvas/guidance.ts";
 import { masked } from "./secret-masking.ts";
 import { BUILT_IN_CANVAS_TOOLS, canvasToolName, USE_TOOL_TOOL } from "./canvas/tool-names.ts";
@@ -427,12 +427,18 @@ function countedToolName(tool: string, rawInput: Record<string, unknown>): strin
 
 /** The call's input as the user would recognise it: the command, address, file or search it took, else its title, else all it was given. */
 function inputOf({ rawInput, title, tool }: Pick<ToolCallRecord, "rawInput" | "title" | "tool">): string {
-  const described = [rawInput.command, rawInput.url, rawInput.file_path, rawInput.path, rawInput.query, rawInput.pattern].find(
+  const codexArgs = mcpArgumentsOf(rawInput);
+  const unwrapped =
+    codexArgs && rawInput.server === "canvas" && rawInput.tool === USE_TOOL_TOOL && codexArgs.input && typeof codexArgs.input === "object" && !Array.isArray(codexArgs.input)
+      ? (codexArgs.input as Record<string, unknown>)
+      : (codexArgs ?? rawInput);
+  const described = [unwrapped.command, unwrapped.url, unwrapped.file_path, unwrapped.path, unwrapped.query, unwrapped.pattern].find(
     (value): value is string => typeof value === "string" && value !== "",
   );
   if (described) return described;
-  if (title && title !== tool) return title;
-  return Object.keys(rawInput).length > 0 ? JSON.stringify(rawInput) : "";
+  const codexCommandTitle = codexArgs ? `mcp.${rawInput.server}.${rawInput.tool}` : null;
+  if (title && title !== tool && title !== codexCommandTitle) return title;
+  return Object.keys(unwrapped).length > 0 ? JSON.stringify(unwrapped) : "";
 }
 
 const contentText = (update: ToolCallUpdate) =>

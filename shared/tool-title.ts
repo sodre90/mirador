@@ -46,13 +46,21 @@ export const USE_TOOL_TOOL = "use_tool";
 /** A canvas tool's own name, as each agent prefixes it: `mcp__canvas__ask` in Claude Code, `canvas_ask` in opencode, `mcp_canvas_ask` in Antigravity. */
 export const canvasToolName = (tool: string) => /^(?:mcp__canvas__|mcp_canvas_|canvas__|canvas_)(.+)$/.exec(tool)?.[1] ?? null;
 
+/** A codex-acp MCP call's own arguments, unwrapped from its `{ server, tool, arguments }` wrapper. */
+export function mcpArgumentsOf(rawInput: unknown, match?: { server?: string; tool?: string }): Record<string, unknown> | null {
+  if (!rawInput || typeof rawInput !== "object") return null;
+  const given = rawInput as { server?: unknown; tool?: unknown; arguments?: unknown };
+  if (typeof given.server !== "string" || typeof given.tool !== "string") return null;
+  if (match?.server !== undefined && given.server !== match.server) return null;
+  if (match?.tool !== undefined && given.tool !== match.tool) return null;
+  if (given.arguments && typeof given.arguments === "object" && !Array.isArray(given.arguments)) return given.arguments as Record<string, unknown>;
+  if (given.arguments === undefined && Object.keys(given).every((key) => key === "server" || key === "tool")) return {};
+  return null;
+}
+
 /** A use_tool call's payload: codex-acp puts an MCP call's arguments under `arguments`, beside the server and tool it names. */
-export const useToolPayloadOf = (rawInput: unknown): { tool?: unknown; input?: unknown } => {
-  const given = (rawInput ?? {}) as { server?: unknown; tool?: unknown; arguments?: unknown };
-  const payload =
-    given.server === "canvas" && given.tool === USE_TOOL_TOOL && typeof given.arguments === "object" && given.arguments !== null ? given.arguments : given;
-  return payload as { tool?: unknown; input?: unknown };
-};
+export const useToolPayloadOf = (rawInput: unknown): { tool?: unknown; input?: unknown } =>
+  (mcpArgumentsOf(rawInput, { server: "canvas", tool: USE_TOOL_TOOL }) ?? rawInput ?? {}) as { tool?: unknown; input?: unknown };
 
 /** The tool a use_tool call names in its input, when it has one yet. */
 const toolNamedIn = (rawInput: unknown): string | null => {

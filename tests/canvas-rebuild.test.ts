@@ -25,13 +25,15 @@ function claudeCall(id: string, tool: string, input: Record<string, unknown>, re
   ];
 }
 
-/** A use_tool call as codex-acp sends it: a command whose raw input names the server and tool beside the arguments. */
-function codexUseToolCall(id: string, input: Record<string, unknown>, result: string): ConversationEvent[] {
+/** A canvas MCP call as codex-acp sends it: a command whose raw input names the server and tool beside the arguments. */
+function codexCanvasCall(id: string, tool: string, input: Record<string, unknown>, result: string): ConversationEvent[] {
   return [
-    acp({ sessionUpdate: "tool_call", toolCallId: id, title: "mcp.canvas.use_tool", kind: "execute", status: "pending", rawInput: { server: "canvas", tool: "use_tool", arguments: input }, _meta: { is_mcp_tool_call: true } }),
+    acp({ sessionUpdate: "tool_call", toolCallId: id, title: `mcp.canvas.${tool}`, kind: "execute", status: "pending", rawInput: { server: "canvas", tool, arguments: input }, _meta: { is_mcp_tool_call: true } }),
     acp({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", content: [{ type: "content", content: { type: "text", text: result } }] }),
   ];
 }
+
+const codexUseToolCall = (id: string, input: Record<string, unknown>, result: string) => codexCanvasCall(id, "use_tool", input, result);
 
 const single: AskItem = {
   id: "a",
@@ -83,6 +85,20 @@ describe("canvasCallsIn", () => {
       { tool: "track_steps", input: { title: "Steps", steps: ["a"] }, result: "Tracking 1 steps.", nextUserMessage: null, userMessagesBefore: 1 },
       { tool: "finish_step", input: {}, result: "1 done.", nextUserMessage: null, userMessagesBefore: 1 },
       { tool: "track_steps", input: { title: "From Codex", steps: ["b"] }, result: "Tracking 1 steps.", nextUserMessage: null, userMessagesBefore: 1 },
+    ]);
+  });
+
+  test("unwraps Codex's { server, tool, arguments } rawInput for native canvas and plugin calls", () => {
+    const events = stored([
+      userSays("Show and track it"),
+      ...codexCanvasCall("t1", "show", { title: "Codex plan", html: "<p>hi</p>" }, "Shown."),
+      ...codexCanvasCall("t2", "track_steps", { title: "Steps", steps: ["a", "b"] }, "Tracking 2 steps."),
+      ...codexCanvasCall("t3", "finish_step", {}, "1 done."),
+    ]);
+    expect(canvasCallsIn(events)).toEqual([
+      { tool: "show", input: { title: "Codex plan", html: "<p>hi</p>" }, result: "Shown.", nextUserMessage: null, userMessagesBefore: 1 },
+      { tool: "track_steps", input: { title: "Steps", steps: ["a", "b"] }, result: "Tracking 2 steps.", nextUserMessage: null, userMessagesBefore: 1 },
+      { tool: "finish_step", input: {}, result: "1 done.", nextUserMessage: null, userMessagesBefore: 1 },
     ]);
   });
 });
@@ -280,6 +296,19 @@ describe("rebuildCanvas", () => {
     ]);
     await rebuildCanvas("c1", events, canvas, plugins);
     expect(store.listCanvasItems("c1")).toMatchObject([{ kind: "plugin", plugin: "board", title: "Steps", data: { steps: ["a", "b"], done: 1 } }]);
+  });
+  test("rebuilds native canvas pages and plugin items from Codex MCP calls", async () => {
+    const { store, canvas, plugins } = await setUp();
+    const events = stored([
+      ...codexCanvasCall("t1", "show", { title: "Codex plan", html: "<p>hi</p>" }, "Shown."),
+      ...codexCanvasCall("t2", "track_steps", { title: "Codex steps", steps: ["first", "second"] }, "Tracking 2 steps."),
+      ...codexCanvasCall("t3", "finish_step", {}, "1 done."),
+    ]);
+    await rebuildCanvas("c1", events, canvas, plugins);
+    expect(store.listCanvasItems("c1")).toMatchObject([
+      { kind: "show", title: "Codex plan", html: "<p>hi</p>", status: "shown" },
+      { kind: "plugin", plugin: "board", title: "Codex steps", data: { steps: ["first", "second"], done: 1 } },
+    ]);
   });
 });
 
