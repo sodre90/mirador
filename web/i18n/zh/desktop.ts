@@ -56,6 +56,7 @@ export const desktop: Messages["desktop"] = {
   restart: "重启",
   later: "稍后",
   couldNotUpdate: (app) => `${app} 无法自行更新`,
+  couldNotCheckUpdate: (app, why) => `${app} 在安装前无法检查更新：${why}`,
   closeWindowQuestion: (app) => `关闭 ${app} 窗口？`,
   closeWindowDetail: "对话会继续运行。可以从菜单栏重新打开窗口。",
   closeWindow: "关闭窗口",

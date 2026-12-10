@@ -56,6 +56,7 @@ export const desktop: Messages["desktop"] = {
   restart: "Újraindítás",
   later: "Később",
   couldNotUpdate: (app) => `Nem sikerült frissíteni: ${app}`,
+  couldNotCheckUpdate: (app, why) => `Nem sikerült ellenőrizni a frissítést telepítés előtt (${app}): ${why}`,
   closeWindowQuestion: (app) => `Bezárod az ablakot? (${app})`,
   closeWindowDetail: "A beszélgetések tovább futnak. Az ablakot a menüsorból nyithatod meg újra.",
   closeWindow: "Ablak bezárása",

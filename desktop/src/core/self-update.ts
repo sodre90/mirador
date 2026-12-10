@@ -1,6 +1,7 @@
 import { isNewerVersion, type NewerVersion } from "../../../shared/newer-version.ts";
 
 const CHECK_EVERY_MILLISECONDS = 6 * 60 * 60 * 1000;
+const RETRY_UNCHECKED_MILLISECONDS = 10 * 60 * 1000;
 const REFUSED = "Mirador could not install it";
 
 /** A build published on the latest release, other than the one running. */
@@ -14,6 +15,9 @@ export interface PublishedBuild {
  * not finish, as tar or codesign failed or the disk was full, says nothing about the build and runs again at the next look.
  */
 export type Verdict = { kind: "trusted" } | { kind: "refused"; why: string } | { kind: "unchecked"; why: string };
+
+/** What trying to install a ready update did. */
+export type InstallOutcome = { kind: "installed" } | { kind: "not-ready" } | { kind: "refused"; why: string } | { kind: "unchecked"; why: string };
 
 /** A newer Mirador the app is downloading, can restart into, or found but cannot install, and why. */
 export type UpdateOffer = PublishedBuild & ({ stage: "downloading" } | { stage: "ready" } | { stage: "blocked"; blockedBy: string });
@@ -40,21 +44,28 @@ export interface SelfUpdatePorts {
 /** Looks for a newer release at start and every few hours, downloads it quietly and offers it once it is trusted. */
 export class SelfUpdate {
   offer: UpdateOffer | null = null;
+  private started = false;
   private timer?: ReturnType<typeof setInterval>;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private needsFreshDownload = false;
   private looking: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly ports: SelfUpdatePorts,
     private readonly changed: (offer: UpdateOffer | null) => void,
+    private readonly retryUncheckedAfterMs = RETRY_UNCHECKED_MILLISECONDS,
   ) {}
 
   start() {
+    this.started = true;
     void this.look();
     this.timer = setInterval(() => void this.look(), CHECK_EVERY_MILLISECONDS);
   }
 
   stop() {
+    this.started = false;
     clearInterval(this.timer);
+    this.clearRetry();
   }
 
   /** One look at a time, so a slow download can't end after a later look and bring back what it dropped. */
@@ -65,7 +76,7 @@ export class SelfUpdate {
 
   /** The host looks when it starts, so after a restart of the host alone it can find a release before this app does. */
   lookFor(newerVersion: NewerVersion | null) {
-    if (newerVersion?.kind !== "release" || this.offer?.version === newerVersion.version) return this.looking;
+    if (newerVersion?.kind !== "release" || (this.offer?.version === newerVersion.version && !this.needsFreshDownload)) return this.looking;
     return this.look();
   }
 
@@ -76,10 +87,28 @@ export class SelfUpdate {
     if (this.offer?.hash === hash) this.show(refused(this.offer));
   }
 
-  async install() {
-    if (this.offer?.stage !== "ready") return;
+  async install(): Promise<InstallOutcome> {
+    if (this.offer?.stage !== "ready") return { kind: "not-ready" };
     const offer = this.offer;
-    if (await this.passesItsCheck(offer)) await this.ports.install();
+    const verdict = await this.verify(offer);
+    if (verdict.kind === "trusted") {
+      this.needsFreshDownload = false;
+      this.clearRetry();
+      await this.ports.install();
+      return { kind: "installed" };
+    }
+    if (verdict.kind === "refused") {
+      this.needsFreshDownload = false;
+      this.clearRetry();
+      this.refuse(offer, verdict.why);
+      return verdict;
+    }
+    // Keep the ready offer so a transient codesign/tar hiccup doesn't hide Restart for hours,
+    // while flagging a fresh download on the next look in case the archive itself vanished.
+    this.needsFreshDownload = true;
+    this.ports.note(`Mirador could not check the update to ${offer.version} (${offer.hash}) before installing: ${verdict.why}`);
+    this.retrySooner();
+    return verdict;
   }
 
   private async lookOnce() {
@@ -87,14 +116,19 @@ export class SelfUpdate {
     // A check that could not reach the latest release tells nothing new, so what it offered stays, a downloaded update too.
     const build = await ports.published().catch(() => undefined);
     if (build === undefined) return;
-    if (!build || !isNewerVersion(build.version, ports.currentVersion)) return this.show(null);
+    if (!build || !isNewerVersion(build.version, ports.currentVersion)) {
+      this.needsFreshDownload = false;
+      this.clearRetry();
+      return this.show(null);
+    }
     if (ports.skipped.has(build.hash)) return this.show(refused(build));
-    if (this.offer?.hash === build.hash && this.offer.stage === "ready") return;
+    if (this.offer?.hash === build.hash && this.offer.stage === "ready" && !this.needsFreshDownload) return;
     const blockedBy = ports.blockedBy();
     if (blockedBy) return this.show({ ...build, stage: "blocked", blockedBy });
+    this.needsFreshDownload = false;
     this.show({ ...build, stage: "downloading" });
     if (!(await this.downloaded(build))) return this.show(null);
-    if (await this.passesItsCheck(build)) this.show({ ...build, stage: "ready" });
+    if (await this.checkDownloaded(build)) this.show({ ...build, stage: "ready" });
   }
 
   private downloaded(build: PublishedBuild) {
@@ -107,20 +141,49 @@ export class SelfUpdate {
     );
   }
 
-  /** A refused build is never offered again; one whose check could not finish is fetched and checked again at the next look. */
-  private async passesItsCheck(build: PublishedBuild) {
-    const verdict = await this.ports.verify(build).catch((error): Verdict => ({ kind: "unchecked", why: messageOf(error) }));
-    if (verdict.kind === "trusted") return true;
+  private verify(build: PublishedBuild): Promise<Verdict> {
+    return this.ports.verify(build).catch((error): Verdict => ({ kind: "unchecked", why: messageOf(error) }));
+  }
+
+  private refuse(build: PublishedBuild, why: string) {
     this.ports.discard(build.hash);
+    this.ports.skipped.add(build.hash);
+    this.ports.note(`Mirador refused the update to ${build.version} (${build.hash}): ${why}`);
+    this.show(refused(build));
+  }
+
+  /** A refused build is never offered again; one whose check could not finish is fetched and checked again at the next look. */
+  private async checkDownloaded(build: PublishedBuild) {
+    const verdict = await this.verify(build);
+    if (verdict.kind === "trusted") {
+      this.clearRetry();
+      return true;
+    }
     if (verdict.kind === "refused") {
-      this.ports.skipped.add(build.hash);
-      this.ports.note(`Mirador refused the update to ${build.version} (${build.hash}): ${verdict.why}`);
-      this.show(refused(build));
+      this.clearRetry();
+      this.refuse(build, verdict.why);
     } else {
+      this.ports.discard(build.hash);
       this.ports.note(`Mirador could not check the update to ${build.version} (${build.hash}), and checks it again at the next look: ${verdict.why}`);
       this.show(null);
+      this.retrySooner();
     }
     return false;
+  }
+
+  private retrySooner() {
+    if (!this.started) return;
+    this.clearRetry();
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      void this.look();
+    }, this.retryUncheckedAfterMs);
+    this.retryTimer.unref?.();
+  }
+
+  private clearRetry() {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
   }
 
   private show(offer: UpdateOffer | null) {

@@ -58,6 +58,7 @@ export const desktop: Messages["desktop"] = {
   restart: "Neu starten",
   later: "Später",
   couldNotUpdate: (app) => `${app} konnte sich nicht aktualisieren`,
+  couldNotCheckUpdate: (app, why) => `${app} konnte das Update vor dem Installieren nicht prüfen: ${why}`,
   closeWindowQuestion: (app) => `Fenster von ${app} schließen?`,
   closeWindowDetail: "Unterhaltungen laufen weiter. Öffne das Fenster wieder über die Menüleiste.",
   closeWindow: "Fenster schließen",

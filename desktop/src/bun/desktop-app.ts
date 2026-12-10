@@ -379,8 +379,14 @@ export class DesktopApp {
     markUpdatePending(this.environment.paths.pendingUpdate);
     try {
       await this.supervisor.stopBackgroundBeforeUpdate(this.environment.settings.runsTheMiradorItCarries());
-      await this.selfUpdate?.install();
+      const outcome = await this.selfUpdate?.install();
+      if (outcome && outcome.kind !== "installed") {
+        takePendingUpdate(this.environment.paths.pendingUpdate);
+        await this.supervisor.start().catch(() => {});
+        if (outcome.kind === "unchecked") await this.report(this.words().couldNotCheckUpdate(this.environment.appName, outcome.why));
+      }
     } catch (error) {
+      takePendingUpdate(this.environment.paths.pendingUpdate);
       await this.supervisor.start().catch(() => {});
       await this.report(error);
     }

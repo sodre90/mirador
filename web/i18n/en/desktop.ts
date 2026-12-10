@@ -60,6 +60,7 @@ export const desktop = {
   restart: "Restart",
   later: "Later",
   couldNotUpdate: (app: string) => `${app} could not update itself`,
+  couldNotCheckUpdate: (app: string, why: string) => `${app} could not check the update before installing: ${why}`,
   closeWindowQuestion: (app: string) => `Close the ${app} window?`,
   closeWindowDetail: "Conversations keep running. Open the window again from the menu bar.",
   closeWindow: "Close window",

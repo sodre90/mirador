@@ -16,7 +16,7 @@ class World {
   offers: (UpdateOffer | null)[] = [];
   notes: string[] = [];
 
-  selfUpdate() {
+  selfUpdate(retryUncheckedAfterMs?: number) {
     const world = this;
     const ports: SelfUpdatePorts = {
       currentVersion: RUNNING,
@@ -40,7 +40,7 @@ class World {
       install: async () => void world.events.push("install"),
       note: (message) => void world.notes.push(message),
     };
-    return new SelfUpdate(ports, (offer) => world.offers.push(offer));
+    return new SelfUpdate(ports, (offer) => world.offers.push(offer), retryUncheckedAfterMs);
   }
 }
 
@@ -119,7 +119,25 @@ test("a check that could not finish skips nothing, offers nothing, logs why, and
   }
 });
 
-test("a check that could not finish right before installing installs nothing and skips nothing", async () => {
+test("a check that could not finish right before installing keeps the ready offer, explains why, and installs once the check succeeds", async () => {
+  const world = new World();
+  const selfUpdate = world.selfUpdate();
+  await selfUpdate.look();
+
+  world.verdict = { kind: "unchecked", why: "codesign timed out" };
+  expect(await selfUpdate.install()).toEqual({ kind: "unchecked", why: "codesign timed out" });
+
+  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060"]);
+  expect(world.skipped.size).toBe(0);
+  expect(selfUpdate.offer).toEqual({ version: "0.6.0", hash: "hash060", stage: "ready" });
+  expect(world.notes).toEqual(["Mirador could not check the update to 0.6.0 (hash060) before installing: codesign timed out"]);
+
+  world.verdict = { kind: "trusted" };
+  expect(await selfUpdate.install()).toEqual({ kind: "installed" });
+  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060", "check hash060", "install"]);
+});
+
+test("after a check could not finish right before installing, the next look fetches and checks the download afresh", async () => {
   const world = new World();
   const selfUpdate = world.selfUpdate();
   await selfUpdate.look();
@@ -127,9 +145,35 @@ test("a check that could not finish right before installing installs nothing and
   world.verdict = { kind: "unchecked", why: "the download is gone" };
   await selfUpdate.install();
 
-  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060", "discard hash060"]);
-  expect(world.skipped.size).toBe(0);
-  expect(selfUpdate.offer).toBeNull();
+  world.verdict = { kind: "trusted" };
+  await selfUpdate.look();
+
+  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060", "download hash060", "check hash060"]);
+  expect(selfUpdate.offer).toEqual({ version: "0.6.0", hash: "hash060", stage: "ready" });
+});
+
+test("a check that could not finish schedules another look sooner while running", async () => {
+  const world = new World();
+  world.verdict = { kind: "unchecked", why: "tar failed" };
+  const selfUpdate = world.selfUpdate(30);
+  selfUpdate.start();
+  try {
+    const waitUntil = async (condition: () => boolean) => {
+      const deadline = Date.now() + 2_000;
+      while (!condition()) {
+        if (Date.now() > deadline) throw new Error("timed out waiting for retry");
+        await Bun.sleep(5);
+      }
+    };
+    await waitUntil(() => world.notes.length > 0);
+    expect(selfUpdate.offer).toBeNull();
+
+    world.verdict = { kind: "trusted" };
+    await waitUntil(() => selfUpdate.offer?.stage === "ready");
+    expect(selfUpdate.offer).toEqual({ version: "0.6.0", hash: "hash060", stage: "ready" });
+  } finally {
+    selfUpdate.stop();
+  }
 });
 
 test("where the app cannot replace itself, it says why and downloads nothing", async () => {
