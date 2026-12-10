@@ -75,7 +75,7 @@ test("a new pi conversation says a newer pi is out, updates it from a button, an
   await test.step("neither the notice nor the update has begun the conversation, so another agent's profile can take it", async () => {
     const profile = (await conversationSettings(page)).getByLabel("Profile", { exact: true });
     await expect(profile.locator("optgroup")).toHaveAttribute("label", "Other agents");
-    await profile.selectOption({ label: "Claude Code · Claude Code" });
+    await profile.selectOption({ label: "Claude Code" });
     await expect(page.locator(".chat-header:visible .conversation-settings-toggle")).toHaveAttribute("data-agent", "Claude Code");
     await expect(page.locator(".timeline:visible")).toContainText("Now using Claude Code, with the profile “Claude Code”");
   });

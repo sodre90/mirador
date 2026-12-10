@@ -114,11 +114,14 @@ function ProfilePicker({ conversation, profiles, begun }: { conversation: Conver
         ))}
         {otherAgents.length > 0 && (
           <optgroup label={otherAgentsOffered.label}>
-            {otherAgents.map(({ id, name, harness }) => (
-              <option key={id} value={id} disabled={otherAgentsOffered.disabled}>
-                {name} · {harnessLabels[harness]}
-              </option>
-            ))}
+            {otherAgents.map(({ id, name, harness }) => {
+              const agent = agentBesideProfile(name, harness);
+              return (
+                <option key={id} value={id} disabled={otherAgentsOffered.disabled}>
+                  {agent ? `${name} · ${agent}` : name}
+                </option>
+              );
+            })}
           </optgroup>
         )}
       </select>

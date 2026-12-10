@@ -50,7 +50,7 @@ test("an empty conversation moves to another agent's profile, and once it has be
     await expect(agent).toHaveAttribute("data-agent", "opencode");
     await expect((await profile()).locator("option:checked")).toHaveText("Radiance");
     await expect((await profile()).locator("optgroup")).toHaveAttribute("label", "Other agents, given the conversation so far as text");
-    await expect((await profile()).locator("option", { hasText: "Claude Code · Claude Code" })).toHaveJSProperty("disabled", false);
+    await expect((await profile()).locator("option", { hasText: /^Claude Code$/ })).toHaveJSProperty("disabled", false);
   });
 });
 
