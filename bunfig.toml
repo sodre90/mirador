@@ -1,3 +1,6 @@
 # Bun resolves every import before it runs any module, so only a preload can install a package that bun.lock
 # gained (a pull, a landed commit) before host/main.ts needs it.
 preload = ["./host/install-dependencies-first.ts"]
+
+[test]
+preload = ["./tests/test-tmpdir.ts"]
