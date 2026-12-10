@@ -412,7 +412,8 @@ export const shell: Messages["shell"] = {
     address: "Adresse oder Einladungslink",
     addAndJoin: "Hinzufügen und beitreten",
     add: "Hinzufügen",
-    alreadyListed: "Dieser Rechner ist schon in der Liste.",
+    alreadyListedAs: (name) => `Dieser Rechner ist schon als „${name}“ in der Liste.`,
+    openMachine: (name) => `${name} öffnen`,
     inviteCodeAlone:
       "Das ist nur ein Einladungscode. Füge den ganzen Einladungslink ein (wähle in der Einladung „Anderer Computer“), oder gib hier die Adresse des Rechners ein und den Code, wenn du ihn öffnest.",
     roomInviteCodeAlone:

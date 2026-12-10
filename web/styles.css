@@ -12392,6 +12392,13 @@ button.device-revoke:hover:not(:disabled) {
   margin: 0;
 }
 
+.add-machine .machine-already-listed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .join-machine > .primary {
   margin-top: 8px;
 }

@@ -1056,7 +1056,8 @@ export function startServer(services: HostServices) {
     if (pageOrigins.includes(parsed.origin) || (parsed.tunnel && parsed.tunnel.hostKey === p2p?.publicKey)) throw new HostProblemError({ code: "that-is-this-machine" });
     const whyNotDialing = parsed.tunnel ? await tunnels.whyNotDialing() : null;
     const { origin, tunnel, trustsOnFirstUse } = wayToMachine(parsed, whyNotDialing);
-    if (store.findMachineByOrigin(origin)) throw new HostProblemError({ code: "machine-already-added", origin });
+    const already = store.findMachineByOrigin(origin) ?? (parsed.origin !== origin ? store.findMachineByOrigin(parsed.origin) : undefined);
+    if (already) throw new HostProblemError({ code: "machine-already-added", origin: already.origin, name: already.name });
     const machineId = crypto.randomUUID();
     const shownName = fittedMachineName(name) || nameInInvite(parsed.tunnel?.name ?? parsed.name) || fittedMachineName(new URL(origin).hostname);
     store.insertMachine({ id: machineId, name: shownName, origin, createdAt: Date.now() });

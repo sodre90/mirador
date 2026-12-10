@@ -135,7 +135,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await expect(visitor.locator(".notice", { hasText: "This invite code is wrong, used or expired. Ask for a new one." })).toBeVisible({ timeout: 60_000 });
     await expect(machines.locator(".machine-list li", { hasText: "Ann's Mac" })).toHaveCount(0);
     await expect(machines.getByLabel("Address or invite link")).toHaveValue(wrongLink);
-    await expect(machines.getByText("This machine is already in the list.")).toHaveCount(0);
+    await expect(machines.locator(".machine-already-listed")).toHaveCount(0);
     await machines.getByRole("button", { name: "Close" }).click();
   });
 

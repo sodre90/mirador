@@ -30,11 +30,13 @@ function AddMachine({
   machines,
   person,
   initialInvite,
+  onOpen,
   onJoined,
 }: {
   machines: Machine[];
   person: JoiningPerson;
   initialInvite?: string;
+  onOpen: (machine: Machine) => void;
   onJoined: (machineId: string, roomId: string | null, waiting: boolean) => void;
 }) {
   const [name, setName] = useState("");
@@ -43,7 +45,7 @@ function AddMachine({
   const [nameRefusal, setNameRefusal] = useState<string | null>(null);
   const parsed = machineAddress(address);
   const origins = parsed ? [parsed.origin, ...(parsed.tunnel ? [tunnelOrigin(parsed.tunnel)] : [])] : [];
-  const known = machines.some(({ origin }) => origins.includes(origin));
+  const known = machines.find(({ origin }) => origins.includes(origin));
   const nameToJoin = useNameToJoinWith(person, parsed?.forRoom === true);
   const likelyNetworkAddress = parsed && networkAddressFor(parsed.origin);
 
@@ -92,7 +94,7 @@ function AddMachine({
           spellCheck={false}
         />
       </label>
-      <button type="submit" className="primary" disabled={!parsed || known || adding || nameToJoin.missing}>
+      <button type="submit" className="primary" disabled={!parsed || Boolean(known) || adding || nameToJoin.missing}>
         {adding && parsed?.joinCode ? words.joining : parsed?.joinCode ? words.addAndJoin : words.add}
       </button>
       {nameToJoin.asked && (
@@ -120,7 +122,14 @@ function AddMachine({
         </p>
       )}
       {likelyNetworkAddress && <p className="hint">{words.noPortGiven(USUAL_NETWORK_PORT, likelyNetworkAddress)}</p>}
-      {known && <p className="hint">{words.alreadyListed}</p>}
+      {known && (
+        <p className="hint machine-already-listed">
+          <span>{words.alreadyListedAs(known.name)}</span>
+          <button type="button" onClick={() => onOpen(known)}>
+            {words.openMachine(known.name)}
+          </button>
+        </p>
+      )}
     </form>
   );
 }
@@ -241,7 +250,7 @@ export function MachinesDialog({
           {machines.length === 0 && <li className="machine-none">{words.noneYet}</li>}
         </ul>
         <HiddenMachines hidden={hidden} machines={machines} />
-        <AddMachine machines={machines} person={person} initialInvite={initialInvite} onJoined={onJoined} />
+        <AddMachine machines={machines} person={person} initialInvite={initialInvite} onOpen={onOpen} onJoined={onJoined} />
       </div>
     </div>
   );

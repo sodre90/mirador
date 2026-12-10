@@ -407,7 +407,8 @@ export const shell: Messages["shell"] = {
     address: "Dirección o enlace de invitación",
     addAndJoin: "Agregar y unirse",
     add: "Agregar",
-    alreadyListed: "Esta máquina ya está en la lista.",
+    alreadyListedAs: (name) => `Esta máquina ya está en la lista como «${name}».`,
+    openMachine: (name) => `Abrir ${name}`,
     inviteCodeAlone:
       "Eso es solo un código de invitación. Pega el enlace de invitación completo (elige Otro equipo en la invitación), o escribe aquí la dirección de la máquina y da el código al abrirla.",
     roomInviteCodeAlone:

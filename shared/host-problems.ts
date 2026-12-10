@@ -66,7 +66,7 @@ export type HostProblem =
   | { code: "unknown-sandbox-engine"; value: string }
   | { code: "not-an-image-name"; value: string }
   | { code: "not-a-machine-address"; address: string }
-  | { code: "machine-already-added"; origin: string }
+  | { code: "machine-already-added"; origin: string; name?: string }
   | { code: "unknown-machine-colour"; value: string }
   | { code: "invalid-ssh-host"; value: string }
   | { code: "answer-all-questions"; count: number }

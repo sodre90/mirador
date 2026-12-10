@@ -402,7 +402,8 @@ export const shell = {
     address: "Address or invite link",
     addAndJoin: "Add and join",
     add: "Add",
-    alreadyListed: "This machine is already in the list.",
+    alreadyListedAs: (name: string) => `This machine is already in the list as “${name}”.`,
+    openMachine: (name: string) => `Open ${name}`,
     inviteCodeAlone:
       "That's only an invite code. Paste the whole invite link (choose Another computer in the invite), or type the machine's address here and give the code when you open it.",
     roomInviteCodeAlone:

@@ -219,7 +219,7 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
     case "not-a-machine-address":
       return words.notAMachineAddress(problem.address);
     case "machine-already-added":
-      return words.machineAlreadyAdded(problem.origin);
+      return words.machineAlreadyAdded(problem.origin, problem.name);
     case "unknown-machine-colour":
       return words.unknownMachineColour(problem.value);
     case "invalid-ssh-host":

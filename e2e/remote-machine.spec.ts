@@ -152,12 +152,12 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     await expect(settings.locator(".device-name", { hasText: /^Mirador on / })).toBeVisible();
 
     await machines.getByLabel("Address or invite link").fill(`${publicOrigin()}/`);
-    await expect(machines.getByText("This machine is already in the list.")).toBeVisible();
+    await expect(machines.getByText("This machine is already in the list as “Home server”.")).toBeVisible();
     await expect(machines.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
   });
 
-  await test.step("opening it shows the server's own Mirador next to the rail, which works there as at the server", async () => {
-    await machines.getByRole("button", { name: "Open", exact: true }).click();
+  await test.step("opening it from the already-listed prompt shows the server's own Mirador next to the rail, which works there as at the server", async () => {
+    await machines.getByRole("button", { name: "Open Home server", exact: true }).click();
     await expect(machines).toHaveCount(0);
     await expect(serverButton).toHaveAttribute("aria-current", "true");
     await expect(page).toHaveURL(/#\/m\/[\w-]+$/);
