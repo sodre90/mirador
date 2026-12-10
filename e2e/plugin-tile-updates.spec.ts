@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { openPluginDetail, openPlugins, pluginTile, signIn } from "./helpers.ts";
@@ -57,15 +57,40 @@ test("each tile's Update runs on its own, beside another tile's or Update all, a
   const plugins = await openPlugins(page);
   await expect(plugins.getByRole("button", { name: "Update all (2)" })).toBeVisible();
 
-  await test.step("while Update all asks, the tiles it updates show it and their Update can't take it over", async () => {
+  await test.step("while Update all asks, the tiles it updates show it, opening a plugin's page keeps it alive, and declining ends it", async () => {
     await plugins.getByRole("button", { name: "Update all (2)" }).click();
     const asked = consent(plugins, "Update 2 plugins?");
     await expect(asked).toBeVisible();
     await expectBusy(plugins, "Counter", true, "Update all updates Counter");
     await expectBusy(plugins, "Tally", true, "Update all updates Tally");
+
+    const detail = await openPluginDetail(plugins, "Counter");
+    await expect(asked, "opening a plugin's page keeps Update all's consent mounted").toBeVisible();
+    await detail.getByRole("button", { name: "← All plugins" }).click();
+    await expect(asked, "returning to the gallery keeps Update all's consent without restarting").toBeVisible();
+    await expectBusy(plugins, "Counter", true, "Update all still updates Counter");
+
     await asked.getByRole("button", { name: "Don't update" }).click();
     await expectBusy(plugins, "Counter", false, "declining ends the update");
     await expectBusy(plugins, "Tally", false, "declining ends the update");
+  });
+
+  await test.step("opening another plugin's page while a tile update asks keeps that update alive, and closing the dialog discards staged offers", async () => {
+    await tileUpdate(plugins, "Counter").click();
+    const asked = consent(plugins, "Update Counter?");
+    await expect(asked).toBeVisible();
+
+    const detail = await openPluginDetail(plugins, "Tally");
+    await expect(asked, "opening another plugin's page keeps the tile update mounted").toBeVisible();
+    await detail.getByRole("button", { name: "← All plugins" }).click();
+    await expect(asked, "going back keeps the tile update without starting a fresh clone").toBeVisible();
+    await expectBusy(plugins, "Counter", true, "Counter's tile update is still busy");
+
+    await plugins.getByRole("button", { name: "Close" }).click();
+    await expect(plugins).toHaveCount(0);
+    const staging = join(host.dataDir, "plugins-staging");
+    await expect.poll(() => (existsSync(staging) ? readdirSync(staging) : []), { message: "closing the dialog discards the staged clone" }).toEqual([]);
+    await openPlugins(page);
   });
 
   await test.step("a tile's update that failed tries again from the tile's Update", async () => {

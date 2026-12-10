@@ -62,6 +62,18 @@ function useStartOnce(wanted: boolean, start: () => void) {
   });
 }
 
+/** Tracks whether a component is still mounted so offers arriving after unmount are discarded rather than leaked in plugins-staging. */
+function useMounted() {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+
 const discard = (offers: PluginOffer[]) => offers.forEach(({ id }) => connection.send({ type: "plugins.discard", offerId: id }));
 
 function OfferDetails({ offer }: { offer: PluginOffer }) {
@@ -188,15 +200,21 @@ function whenItGoesIn(found: FoundUpdate | undefined, mode: PluginUpdateMode): s
 
 function PluginUpdate({ plugin, found, goesIn, startUpdating }: { plugin: PluginInfo; found: PluginNews | undefined; goesIn: string | null; startUpdating: boolean }) {
   const [checked, setUpdating] = useState<Updating>({ step: "idle" });
+  const mounted = useMounted();
   const updating: Updating = checked.step === "idle" && found ? { step: "found", news: found } : checked;
   const check = async () => {
     setUpdating({ step: "checking" });
     const { problem, ...news } = await findNews(plugin.folder);
+    if (!mounted.current) return;
     setUpdating(problem ? { step: "failed", problem } : { step: "found", news });
   };
   const offerUpdate = async (news: PluginNews) => {
     setUpdating({ step: "cloning", news });
     const { offer, problem } = await offerPlugin((requestId) => ({ type: "plugins.offer-update", requestId, folder: plugin.folder }));
+    if (!mounted.current) {
+      if (offer) discard([offer]);
+      return;
+    }
     setUpdating(offer ? { step: "consenting", news, offer } : { step: "failed", problem });
   };
   const settled = (news: PluginNews, { problem }: Settled) => setUpdating(problem ? { step: "failed", problem } : { step: "found", news });
@@ -469,11 +487,16 @@ function ToolList({ title, tools }: { title: string; tools: PluginTool[] }) {
 function useInstallOfficial(plugin: CatalogPlugin | null, startInstalling: boolean) {
   const [step, setStep] = useState<"idle" | "cloning" | PluginOffer>("idle");
   const [problem, setProblem] = useState<string | null>(null);
+  const mounted = useMounted();
   const offer = async () => {
     if (!plugin) return;
     setStep("cloning");
     setProblem(null);
     const offered = await offerPlugin((requestId) => ({ type: "plugins.offer", requestId, url: plugin.repo, branch: null }));
+    if (!mounted.current) {
+      if (offered.offer) discard([offered.offer]);
+      return;
+    }
     setStep(offered.offer ?? "idle");
     setProblem(offered.problem);
   };
@@ -659,11 +682,16 @@ function AddPlugin() {
   const [cloning, setCloning] = useState(false);
   const [offer, setOffer] = useState<PluginOffer | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const mounted = useMounted();
   const add = async (event: FormEvent) => {
     event.preventDefault();
     setCloning(true);
     setProblem(null);
     const offered = await offerPlugin((requestId) => ({ type: "plugins.offer", requestId, url, branch: branch.trim() || null }));
+    if (!mounted.current) {
+      if (offered.offer) discard([offered.offer]);
+      return;
+    }
     setCloning(false);
     setOffer(offered.offer);
     setProblem(offered.problem);
@@ -715,11 +743,24 @@ function newsFor(plugin: PluginInfo, pluginUpdates: FoundUpdate[]): FoundUpdate 
 }
 
 /** Clones every plugin's update, then asks once for all of them; stops at the first clone or build that fails. A tile's Update or Roll back starts it right away for just that plugin. */
-function UpdateAll({ updates, startNow = false, onDone, onBusy }: { updates: FoundUpdate[]; startNow?: boolean; onDone?: () => void; onBusy?: (busy: boolean) => void }) {
+function UpdateAll({
+  updates,
+  startNow = false,
+  hideWhenIdle = false,
+  onDone,
+  onBusy,
+}: {
+  updates: FoundUpdate[];
+  startNow?: boolean;
+  hideWhenIdle?: boolean;
+  onDone?: () => void;
+  onBusy?: (busy: boolean) => void;
+}) {
   const asked = updateWordsOf(updates.some(({ rollsBack }) => rollsBack));
   const [cloning, setCloning] = useState<string | null>(null);
   const [offers, setOffers] = useState<PluginOffer[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const mounted = useMounted();
   const busy = cloning !== null || offers !== null;
   useEffect(() => {
     if (!busy) return;
@@ -730,8 +771,16 @@ function UpdateAll({ updates, startNow = false, onDone, onBusy }: { updates: Fou
     setProblem(null);
     const offered: PluginOffer[] = [];
     for (const { folder, title } of updates) {
+      if (!mounted.current) {
+        discard(offered);
+        return;
+      }
       setCloning(title);
       const { offer, problem } = await offerPlugin((requestId) => ({ type: "plugins.offer-update", requestId, folder }));
+      if (!mounted.current) {
+        discard(offer ? [...offered, offer] : offered);
+        return;
+      }
       if (!offer) {
         discard(offered);
         setCloning(null);
@@ -752,6 +801,7 @@ function UpdateAll({ updates, startNow = false, onDone, onBusy }: { updates: Fou
     setProblem(outcome.problem);
     if (!outcome.problem) onDone?.();
   };
+  if (hideWhenIdle && !busy && !problem) return null;
   return (
     <div className="plugin-update-all" ref={shownAtTheTop}>
       {cloning ? (
@@ -890,6 +940,12 @@ export function PluginsDialog({
               </button>
             </p>
           )}
+          {tileUpdates.running.map(({ run, update }) => (
+            <UpdateAll key={run} updates={[update]} startNow onDone={() => tileUpdates.end(run)} onBusy={(busy) => tileUpdates.setBusy(run, busy)} />
+          ))}
+          {(waiting.length > 0 || updatingAll) && (
+            <UpdateAll updates={waiting} hideWhenIdle={Boolean(openedPlugin) || tileUpdates.running.some(({ busy }) => busy)} onBusy={setUpdatingAll} />
+          )}
           {openedPlugin ? (
             <PluginDetail
               key={openedPlugin.key}
@@ -905,10 +961,6 @@ export function PluginsDialog({
             <>
               <p className="hint">{words.intro}</p>
               <UpdateModeChoice mode={pluginUpdateMode} />
-              {tileUpdates.running.map(({ run, update }) => (
-                <UpdateAll key={run} updates={[update]} startNow onDone={() => tileUpdates.end(run)} onBusy={(busy) => tileUpdates.setBusy(run, busy)} />
-              ))}
-              {waiting.length > 0 && (updatingAll || !tileUpdates.running.some(({ busy }) => busy)) && <UpdateAll updates={waiting} onBusy={setUpdatingAll} />}
               <h3>{words.installed}</h3>
               {gallery.installed.length > 0 ? <TileList label={words.installed} plugins={gallery.installed} newsOf={newsOf} isUpdating={isUpdating} onOpen={open} /> : listed && <p className="plugin-none">{words.noPlugins}</p>}
               {gallery.discover.length > 0 && (
