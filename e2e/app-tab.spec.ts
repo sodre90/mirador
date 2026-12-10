@@ -437,6 +437,32 @@ test("the agent opens an app that its changes, your clicks and outside edits all
     await expect(view(page).locator("#count")).toHaveText("0");
   });
 
+  await test.step("edit approvals while the app is in front give the canvas back to the app once all are answered, not to Changes", async () => {
+    const changesTab = page.locator(".canvas-header:visible").getByRole("button", { name: "Changes", exact: true });
+    const editView = page.locator(".canvas-panel:visible .edit-approval");
+    const noteFile = join(host.projectDir, "edit-note.txt");
+    writeFileSync(noteFile, "first\nsecond\n");
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "true");
+    const edits = [
+      { title: "Edit first line", path: noteFile, oldText: "first\n", newText: "FIRST\n" },
+      { title: "Edit second line", path: noteFile, oldText: "second\n", newText: "SECOND\n" },
+    ];
+    await sendMessage(page, `EDIT ${JSON.stringify(edits)}`);
+    await expect(editView).toBeVisible();
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "false");
+
+    await editView.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(editView).toBeVisible();
+    await expect(page.locator(".canvas-panel:visible .canvas-title")).toHaveText("Edit second line");
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "false");
+
+    await editView.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(editView).toHaveCount(0);
+    await expect(appToggle(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(changesTab).toHaveAttribute("aria-pressed", "false");
+    await expect(view(page).locator("#count")).toHaveText("0");
+  });
+
   await test.step("going to another conversation and back finds the app's page as it was, its video paused while out of sight", async () => {
     const { hash } = new URL(page.url());
     const elsewhere = hash.endsWith(first) ? second : first;

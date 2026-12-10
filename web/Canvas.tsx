@@ -801,7 +801,7 @@ function useClearWhenSettled(selected: CanvasItem | undefined, clear: (settledId
  * The oldest edit the agent waits for permission to make takes the canvas, unless the user set the edits aside to look
  * at something else; a new one takes it back. Once the edit on the canvas is answered, the canvas clears and notes the answer.
  */
-function useEditsOnCanvas(edits: EditRequest[], clear: () => void) {
+function useEditsOnCanvas(edits: EditRequest[], onAnswered: (moreWaiting: boolean) => void) {
   const waiting = edits.filter((edit) => !edit.resolved);
   const [setAside, setSetAside] = useState(false);
   const [note, setNote] = useFadingNote();
@@ -817,7 +817,7 @@ function useEditsOnCanvas(edits: EditRequest[], clear: () => void) {
     const answered = before === shown?.permissionId ? undefined : edits.find((edit) => edit.permissionId === before && edit.resolved);
     if (!answered) return;
     setNote(settledEditNote(answered));
-    clear();
+    onAnswered(waiting.length > 0);
   }, [shown?.permissionId, edits]);
   return { shown, waiting: waiting.length, note, setAside: () => setSetAside(true), bringBack: () => setSetAside(false) };
 }
@@ -1150,9 +1150,21 @@ export function CanvasPanel({
   useEffect(() => {
     leftViews.set(conversationId, { latestId, selectedId, tab, tabBeforeQuestions, seenEdit: seenEdit.current });
   }, [conversationId, latestId, selectedId, tab, tabBeforeQuestions, tabItem?.id, editAt]);
-  const edit = useEditsOnCanvas(edits, () => setSelectedId(null));
+  const tabsThere: TabsThere = {
+    apps: apps.open.map(({ app }) => app),
+    pluginTabs: workspaceTabs.map(({ plugin }) => plugin),
+    checklist: Boolean(tabItem || plan),
+    file: Boolean(shownFile),
+  };
+  const restoreTabBefore = () => setTab((current) => tabAfterQuestions(current, tabBeforeQuestions, tabsThere));
+  const edit = useEditsOnCanvas(edits, (moreWaiting) => {
+    setSelectedId(null);
+    if (!moreWaiting && openQuestions.length === 0) restoreTabBefore();
+  });
   useEffect(() => {
-    if (edit.shown) setTab(null);
+    if (!edit.shown) return;
+    setTabBeforeQuestions((before) => before ?? tab);
+    setTab(null);
   }, [edit.shown?.permissionId]);
   const selectedIndex = edit.shown ? -1 : newestFirst.findIndex(({ id }) => id === selectedId);
   const selected = newestFirst[selectedIndex];
@@ -1164,19 +1176,13 @@ export function CanvasPanel({
   const outcome = selected && outcomeOf(selected);
   const questionNote = useClearWhenSettled(selected, (settledId) => {
     setSelectedId((current) => (current === settledId ? nextSelectionAfterSettle(settledId, pages, inRoom) : current));
-    if (openQuestions.some(({ id }) => id !== settledId)) return;
-    const there: TabsThere = {
-      apps: apps.open.map(({ app }) => app),
-      pluginTabs: workspaceTabs.map(({ plugin }) => plugin),
-      checklist: Boolean(tabItem || plan),
-      file: Boolean(shownFile),
-    };
-    setTab((current) => tabAfterQuestions(current, tabBeforeQuestions, there));
+    if (openQuestions.some(({ id }) => id !== settledId) || edit.waiting > 0) return;
+    restoreTabBefore();
   });
-  const questionsWait = openQuestions.length > 0;
+  const waitingForUser = openQuestions.length > 0 || edit.waiting > 0;
   useEffect(() => {
-    if (!questionsWait) setTabBeforeQuestions(null);
-  }, [questionsWait]);
+    if (!waitingForUser) setTabBeforeQuestions(null);
+  }, [waitingForUser]);
   const settledNote = edit.note ?? questionNote;
   const older = selected ? newestFirst[selectedIndex + 1] : newest;
   const newer = selected ? newestFirst[selectedIndex - 1] : undefined;
