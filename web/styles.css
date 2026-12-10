@@ -13437,9 +13437,18 @@ button.link.more-rows {
 
 .rooms > header {
   margin: -8px -6px 0;
-  padding: 8px 8px 6px 14px;
+  padding: 6px 8px 6px 8px;
   border-radius: 9px 9px 0 0;
   background: var(--rail-card-solid);
+  cursor: pointer;
+}
+
+.rooms.folded {
+  padding-bottom: 0;
+}
+
+.rooms.folded > header {
+  border-radius: 9px;
 }
 
 .room-header {

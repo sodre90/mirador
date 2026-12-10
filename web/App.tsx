@@ -48,6 +48,7 @@ import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-edi
 import { MachinesDialog, openMachine } from "./Machines.tsx";
 import { PluginsDialog } from "./Plugins.tsx";
 import { PluginToolPane } from "./PluginWindow.tsx";
+import { readHiddenTools, setToolHidden, showAllTools } from "./tools-sidebar.ts";
 import { NewerVersionBanner } from "./NewerVersion.tsx";
 import { PluginsUpdatedBanner } from "./PluginsUpdated.tsx";
 import { HintLayer } from "./Hint.tsx";
@@ -376,6 +377,22 @@ function paletteEntries(
   const pluginWindowActions: PaletteEntry[] = canOpenItemWindows()
     ? Object.entries(state.pluginWindows).map(([plugin, title]) => ({ id: `plugin-window-${plugin}`, label: words.openPluginWindow(title), kind: "action", run: () => openPluginWindow(plugin) }))
     : [];
+  const hiddenToolSet = new Set(readHiddenTools());
+  const hiddenTools = Object.entries(state.pluginWindows).filter(([plugin]) => hiddenToolSet.has(plugin));
+  const restoreToolActions: PaletteEntry[] = hiddenTools.length > 0
+    ? [
+        { id: "show-hidden-tools", label: t.shell.sidebar.showHiddenTools, kind: "action", run: () => showAllTools() },
+        ...hiddenTools.map(([plugin, title]): PaletteEntry => ({
+          id: `show-tool-${plugin}`,
+          label: t.shell.sidebar.showToolInTools(title),
+          kind: "action",
+          run: () => {
+            setToolHidden(plugin, false);
+            dispatch({ type: "select-tool", plugin });
+          },
+        })),
+      ]
+    : [];
   const reminderEntries = state.conversations
     .filter(({ reminder }) => isPending(reminder))
     .sort((a, b) => a.reminder!.at - b.reminder!.at)
@@ -403,6 +420,7 @@ function paletteEntries(
     ...canvasWindowActions,
     ...machineActions,
     ...pluginWindowActions,
+    ...restoreToolActions,
     { id: "search", label: words.searchAll, detail: words.everyConversation, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "search" } }) },
     { id: "add-workspace", label: words.addWorkspace, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "add-workspace" } }) },
     { id: "add-workspace-group", label: words.newGroup, detail: words.ofWorkspaces, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "add-workspace-group", parentId: null } }) },
@@ -1490,6 +1508,7 @@ export function App() {
           pluginUpdates={state.pluginUpdates}
           pluginUpdateMode={state.pluginUpdateMode}
           profiles={state.profiles}
+          pluginWindows={state.pluginWindows}
           onOpenProfile={(profileId, plugin) => dispatch({ type: "open-overlay", overlay: { kind: "profiles", pluginRow: { profileId, plugin } } })}
           onClose={closeOverlay}
         />

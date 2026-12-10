@@ -23,6 +23,7 @@ import { describedText, replyProblemText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
 import { choosePluginSetting, usePluginSettings } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
+import { setToolHidden, useToolsPrefs } from "./tools-sidebar.ts";
 import { PluginProfiles } from "./PluginProfiles.tsx";
 import { rememberPluginsSize } from "./paneLayouts.ts";
 
@@ -537,6 +538,7 @@ function InstalledDetail({
   updateMode,
   startUpdating,
   profiles,
+  pluginWindows,
   onOpenProfile,
 }: {
   plugin: PluginInfo;
@@ -545,17 +547,30 @@ function InstalledDetail({
   updateMode: PluginUpdateMode;
   startUpdating: boolean;
   profiles: Profile[];
+  pluginWindows: Record<string, string>;
   onOpenProfile: OpenProfile;
 }) {
   const settings = usePluginSettings().find(({ plugin: name }) => name === plugin.name);
+  const { hidden: hiddenTools } = useToolsPrefs();
   const [problem, setProblem] = useState<string | null>(null);
   const linked = plugin.source.kind === "linked";
+  const hasGlobalTool = Boolean(plugin.name && plugin.name in pluginWindows);
   const remove = async () => setProblem(await changePlugins((requestId) => ({ type: "plugins.remove", requestId, folder: plugin.folder })));
   const setUpdatesByItself = (updatesByItself: boolean) => connection.send({ type: "plugins.set-updates-by-itself", folder: plugin.folder, updatesByItself });
   return (
     <>
       {plugin.problem && <p className="plugin-problem">{words.didntLoad(describedText(plugin.problem, plugin.problemAbout))}</p>}
       {plugin.revokedBecause && !plugin.problem && <p className="plugin-problem">{words.revokedNote(plugin.revokedBecause)}</p>}
+      {hasGlobalTool && (
+        <label className="plugin-updates-by-itself">
+          <input
+            type="checkbox"
+            checked={!hiddenTools.has(plugin.name!)}
+            onChange={(event) => setToolHidden(plugin.name!, !event.target.checked)}
+          />
+          {t.shell.sidebar.showInTools}
+        </label>
+      )}
       {plugin.tools && plugin.tools.length > 0 && <ToolList title={title} tools={plugin.tools} />}
       {settings && settings.settings.length > 0 && (
         <>
@@ -612,6 +627,7 @@ function PluginDetail({
   updateMode,
   start,
   profiles,
+  pluginWindows,
   onOpenProfile,
   onBack,
 }: {
@@ -620,6 +636,7 @@ function PluginDetail({
   updateMode: PluginUpdateMode;
   start: Start;
   profiles: Profile[];
+  pluginWindows: Record<string, string>;
   onOpenProfile: OpenProfile;
   onBack: () => void;
 }) {
@@ -641,7 +658,16 @@ function PluginDetail({
       {!plugin.installed && <InstallConsent installing={installing} />}
       {picturesOf(plugin).length > 0 && <Screenshots title={plugin.title} screenshots={picturesOf(plugin)} />}
       {plugin.installed && (
-        <InstalledDetail plugin={plugin.installed} title={plugin.title} news={news} updateMode={updateMode} startUpdating={start === "update"} profiles={profiles} onOpenProfile={onOpenProfile} />
+        <InstalledDetail
+          plugin={plugin.installed}
+          title={plugin.title}
+          news={news}
+          updateMode={updateMode}
+          startUpdating={start === "update"}
+          profiles={profiles}
+          pluginWindows={pluginWindows}
+          onOpenProfile={onOpenProfile}
+        />
       )}
     </section>
   );
@@ -888,12 +914,14 @@ export function PluginsDialog({
   pluginUpdates,
   pluginUpdateMode,
   profiles,
+  pluginWindows = {},
   onOpenProfile,
   onClose,
 }: {
   pluginUpdates: FoundUpdate[];
   pluginUpdateMode: PluginUpdateMode;
   profiles: Profile[];
+  pluginWindows?: Record<string, string>;
   onOpenProfile: OpenProfile;
   onClose: () => void;
 }) {
@@ -954,6 +982,7 @@ export function PluginsDialog({
               updateMode={pluginUpdateMode}
               start={opened.start}
               profiles={profiles}
+              pluginWindows={pluginWindows}
               onOpenProfile={onOpenProfile}
               onBack={() => setOpened(null)}
             />

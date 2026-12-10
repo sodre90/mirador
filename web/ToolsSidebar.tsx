@@ -18,7 +18,7 @@ const openRowOnKey = (open: () => void) => (event: ReactKeyboardEvent) => {
 
 /**
  * Collapsible, customizable sidebar section listing workspace-less plugin tools (plugins that export `window`).
- * Click a tool to open it inline in the main pane; drag rows to reorder; use the section menu or row hide button to show/hide tools.
+ * Disappears completely when no tools are visible; removed tools can be restored from Plugins… or Ctrl+K.
  */
 export function ToolsSection({
   pluginWindows,
@@ -43,11 +43,16 @@ export function ToolsSection({
     );
   });
 
-  if (allTools.length === 0) return null;
+  if (visibleTools.length === 0) return null;
 
   const words = t.shell.sidebar;
   const looks = looksOfPlugins();
   const canPopOut = canOpenItemWindows();
+
+  const removeFromTools = (plugin: string) => {
+    setToolHidden(plugin, true);
+    if (selectedToolPlugin === plugin) dispatch({ type: "clear-selection" });
+  };
 
   const toggleFolded = (event: ReactMouseEvent) => {
     event.stopPropagation();
@@ -63,7 +68,10 @@ export function ToolsSection({
     ...allTools.map(({ plugin, title }) => ({
       label: title,
       checked: !hidden.has(plugin),
-      onChoose: () => setToolHidden(plugin, !hidden.has(plugin)),
+      onChoose: () => {
+        if (hidden.has(plugin)) setToolHidden(plugin, false);
+        else removeFromTools(plugin);
+      },
     })),
     ...(hiddenCount > 0 ? [{ label: words.showAllTools, separatorBefore: true, onChoose: () => showAllTools() }] : []),
   ];
@@ -136,7 +144,7 @@ export function ToolsSection({
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation();
-                      setToolHidden(plugin, true);
+                      removeFromTools(plugin);
                     }}
                   >
                     ×
@@ -145,13 +153,6 @@ export function ToolsSection({
               </li>
             );
           })}
-          {visibleTools.length === 0 && (
-            <li className="tools-empty">
-              <button type="button" className="link" onClick={() => showAllTools()}>
-                {words.showAllTools}
-              </button>
-            </li>
-          )}
         </ul>
       )}
     </section>

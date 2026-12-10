@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers.ts";
+import { primaryModifier, signIn } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -86,27 +86,53 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
     await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Scratchpad", "Board"]);
   });
 
-  await test.step("hiding and restoring tools via the row button and Customize tools menu works", async () => {
+  await test.step("removing tools hides them, closes the open tool pane, hides the Tools section when empty, and restores via Ctrl+K and Plugins…", async () => {
     const scratchRow = toolsSection(page).locator('li.tool-row[data-tool-plugin="scratch"]');
     await scratchRow.hover();
-    await scratchRow.getByRole("button", { name: "Hide Scratchpad" }).click();
+    await scratchRow.getByRole("button", { name: "Remove Scratchpad from Tools" }).click();
     await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Board"]);
 
-    // Restore via the Tools section menu.
-    await toolsSection(page).getByRole("button", { name: "Customize tools" }).click();
-    await page.getByRole("menuitem", { name: "Show all tools" }).click();
+    // Removing the last visible tool (which is currently open) closes its pane and hides the Tools section completely.
+    const boardRow = toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]');
+    await boardRow.hover();
+    await boardRow.getByRole("button", { name: "Remove Board from Tools" }).click();
+    await expect(toolsSection(page)).toHaveCount(0);
+    await expect(page.locator(".plugin-tool-pane")).toHaveCount(0);
+
+    // Restore via Plugins… dialog ("Show in Tools sidebar").
+    await page.getByRole("button", { name: "Plugins…" }).click();
+    await page.getByRole("dialog", { name: "Plugins" }).getByText("Board").click();
+    await page.getByLabel("Show in Tools sidebar").check();
+    await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
+    await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Board"]);
+
+    // Restore the rest via Ctrl+K ("Show hidden tools").
+    await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
+    const palette = page.getByLabel("Search conversations and actions");
+    await palette.fill("Show hidden tools");
+    await palette.press("Enter");
     await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Scratchpad", "Board"]);
   });
 
-  await test.step("folding and unfolding the Tools section persists across reload", async () => {
+  await test.step("folding and unfolding Tools and Rooms sections persists across reload", async () => {
     await toolsSection(page).getByRole("button", { name: "Fold Tools" }).click();
     await expect(toolsSection(page)).toHaveClass(/folded/);
     await expect(toolsSection(page).locator("li.tool-row")).toHaveCount(0);
 
+    const roomsSection = page.locator("section.rooms");
+    await roomsSection.getByRole("button", { name: "Fold Rooms" }).click();
+    await expect(roomsSection).toHaveClass(/folded/);
+    await expect(roomsSection.locator("ul")).toHaveCount(0);
+
     await page.reload();
     await expect(toolsSection(page)).toHaveClass(/folded/);
+    await expect(roomsSection).toHaveClass(/folded/);
 
     await toolsSection(page).getByRole("button", { name: "Unfold Tools" }).click();
     await expect(toolsSection(page).locator("li.tool-row")).toHaveCount(2);
+    await roomsSection.getByRole("button", { name: "Unfold Rooms" }).click();
+    await expect(roomsSection).not.toHaveClass(/folded/);
+    await expect(roomsSection.locator("ul")).toHaveCount(1);
+    await expect(roomsSection.getByRole("button", { name: "Fold Rooms" })).toHaveAttribute("aria-expanded", "true");
   });
 });

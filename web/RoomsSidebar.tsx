@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { workspaceMarkColor } from "../shared/marks.ts";
 import type { BroughtAgentHere } from "../shared/brought-agents.ts";
 import type { Conversation, JoinedRoom, JoinedRoomShare, Machine, MachineStatus, Person, Profile, RoomKnock, Workspace } from "../shared/model.ts";
@@ -540,6 +540,35 @@ function InvitedRooms({
   );
 }
 
+const ROOMS_FOLDED_KEY = "mirador.rooms.folded";
+const INTERACTIVE = "button, a, input, select, [role='menu']";
+
+function useRoomsFolded(): [boolean, (folded: boolean) => void] {
+  const [folded, setFolded] = useState(() => {
+    try {
+      return localStorage.getItem(ROOMS_FOLDED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === ROOMS_FOLDED_KEY) setFolded(event.newValue === "1");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  const update = (next: boolean) => {
+    setFolded(next);
+    try {
+      localStorage.setItem(ROOMS_FOLDED_KEY, next ? "1" : "0");
+    } catch {
+      // Ignore storage errors.
+    }
+  };
+  return [folded, update];
+}
+
 export function RoomsSection({
   rooms,
   profiles,
@@ -586,61 +615,85 @@ export function RoomsSection({
   dispatch: Dispatch<AppAction>;
   onOpenJoinedRoom?: (machineId: string, roomId: string | null) => void;
 }) {
+  const [folded, setFolded] = useRoomsFolded();
+  const sidebarWords = t.shell.sidebar;
+  const toggleFolded = (event: ReactMouseEvent) => {
+    event.stopPropagation();
+    setFolded(!folded);
+  };
+  const toggleFromHeading = (event: ReactMouseEvent) => {
+    if ((event.target as Element).closest(INTERACTIVE)) return;
+    setFolded(!folded);
+  };
   return (
-    <section className="rooms" aria-label={words.rooms}>
-      <header data-sticky-heading>
+    <section className={folded ? "rooms folded" : "rooms"} aria-label={words.rooms}>
+      <header data-sticky-heading onClick={toggleFromHeading}>
+        <button
+          type="button"
+          className="icon workspace-fold"
+          aria-expanded={!folded}
+          aria-label={folded ? sidebarWords.unfold(words.rooms) : sidebarWords.fold(words.rooms)}
+          data-hint={folded ? sidebarWords.unfold(words.rooms) : sidebarWords.fold(words.rooms)}
+          onClick={toggleFolded}
+        >
+          ›
+        </button>
         <div className="workspace-heading">
           <div className="workspace-name">{words.rooms}</div>
         </div>
         {manages && <AddRoomMenu canJoin={onOpenJoinedRoom !== undefined} dispatch={dispatch} />}
       </header>
-      <ul>
-        {rooms.map((room) => {
-          const waiting = roomsWaiting.get(room.id);
-          const reading = readings.find(({ roomId }) => roomId === room.id) ?? NOTHING_UNREAD;
-          const subline = roomSublineParts(room, profiles, people, manages);
-          const open = () => dispatch({ type: "select-room", roomId: room.id });
-          const key = roomDelegationKey(room.id);
-          const under = delegated?.forRoom(room.id) ?? [];
-          const shownUnder = delegated ? under.filter((conversation) => showsUnderRoom(conversation, key, delegated.opened)) : [];
-          return (
-            <Fragment key={room.id}>
-              <li
-                className={["room-card", room.id === selectedRoomId && "selected", needsYou(waiting, reading) && "waiting", ...readingClasses(reading)].filter(Boolean).join(" ")}
-                data-waiting-tone={needsYou(waiting, reading) ? "decision" : undefined}
-                tabIndex={0}
-                onClick={open}
-                onKeyDown={openRowOnKey(open)}
-              >
-                <RoomMark shared={room.sharesPage ? "page" : room.shares ? "conversation" : undefined} style={{ "--room-mark": workspaceMarkColor(room.name) }} />
-                <span className="room-card-text">
-                  <span className="room-card-name">{room.name}</span>
-                  <HintedWhenCutShort className="room-card-subline" whole={subline.whole}>
-                    {subline.content}
-                  </HintedWhenCutShort>
-                </span>
-                {roomsWithPeopleHere.includes(room.id) && <span className="room-people-here" role="img" aria-label={words.someoneHere} data-hint={words.someoneHere} />}
-                {delegated?.renderToggle(key, under)}
-                <ReadingMarks reading={reading} waiting={waiting} />
-                {manages && <RoomMenu roomName={room.name} entries={ownRoomEntries(room, dispatch)} />}
-              </li>
-              {shownUnder.map((conversation) => delegated!.renderRow(conversation))}
-            </Fragment>
-          );
-        })}
-      </ul>
-      {onOpenJoinedRoom && invited && (
-        <InvitedRooms
-          invited={invited}
-          selectedKnock={selectedKnock}
-          selectedJoinedRoom={selectedJoinedRoom}
-          broughtAgents={broughtAgents}
-          agentsWaitIn={agentsWaitIn}
-          profiles={profiles}
-          workspaces={workspaces}
-          dispatch={dispatch}
-          onOpenJoinedRoom={onOpenJoinedRoom}
-        />
+      {!folded && (
+        <>
+          <ul>
+            {rooms.map((room) => {
+              const waiting = roomsWaiting.get(room.id);
+              const reading = readings.find(({ roomId }) => roomId === room.id) ?? NOTHING_UNREAD;
+              const subline = roomSublineParts(room, profiles, people, manages);
+              const open = () => dispatch({ type: "select-room", roomId: room.id });
+              const key = roomDelegationKey(room.id);
+              const under = delegated?.forRoom(room.id) ?? [];
+              const shownUnder = delegated ? under.filter((conversation) => showsUnderRoom(conversation, key, delegated.opened)) : [];
+              return (
+                <Fragment key={room.id}>
+                  <li
+                    className={["room-card", room.id === selectedRoomId && "selected", needsYou(waiting, reading) && "waiting", ...readingClasses(reading)].filter(Boolean).join(" ")}
+                    data-waiting-tone={needsYou(waiting, reading) ? "decision" : undefined}
+                    tabIndex={0}
+                    onClick={open}
+                    onKeyDown={openRowOnKey(open)}
+                  >
+                    <RoomMark shared={room.sharesPage ? "page" : room.shares ? "conversation" : undefined} style={{ "--room-mark": workspaceMarkColor(room.name) }} />
+                    <span className="room-card-text">
+                      <span className="room-card-name">{room.name}</span>
+                      <HintedWhenCutShort className="room-card-subline" whole={subline.whole}>
+                        {subline.content}
+                      </HintedWhenCutShort>
+                    </span>
+                    {roomsWithPeopleHere.includes(room.id) && <span className="room-people-here" role="img" aria-label={words.someoneHere} data-hint={words.someoneHere} />}
+                    {delegated?.renderToggle(key, under)}
+                    <ReadingMarks reading={reading} waiting={waiting} />
+                    {manages && <RoomMenu roomName={room.name} entries={ownRoomEntries(room, dispatch)} />}
+                  </li>
+                  {shownUnder.map((conversation) => delegated!.renderRow(conversation))}
+                </Fragment>
+              );
+            })}
+          </ul>
+          {onOpenJoinedRoom && invited && (
+            <InvitedRooms
+              invited={invited}
+              selectedKnock={selectedKnock}
+              selectedJoinedRoom={selectedJoinedRoom}
+              broughtAgents={broughtAgents}
+              agentsWaitIn={agentsWaitIn}
+              profiles={profiles}
+              workspaces={workspaces}
+              dispatch={dispatch}
+              onOpenJoinedRoom={onOpenJoinedRoom}
+            />
+          )}
+        </>
       )}
     </section>
   );
