@@ -3896,7 +3896,7 @@ input.picker-search {
   border-color: var(--accent);
 }
 
-.read-aloud button.summing-up {
+.read-aloud button.summing-up svg {
   animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
 }
 
@@ -5847,9 +5847,19 @@ button.jump-to-latest svg {
 }
 
 .composer .dictate-listening {
+  position: relative;
   color: var(--accent-text);
   background: var(--danger);
   border-color: var(--danger);
+}
+
+.composer .dictate-listening::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 55%, transparent);
+  pointer-events: none;
   animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
 }
 
@@ -6045,9 +6055,23 @@ button.jump-to-latest svg {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
+/*
+ * Pulse a separate ring rather than the button's opacity: starting an opacity animation on a button whose label and
+ * colours just swapped ("Stopping…" -> "Force stop") promotes it to a composited layer in WKWebView while leaving the
+ * old label painted in the parent backing store underneath.
+ */
 .composer .stop-force {
+  position: relative;
+}
+
+.composer .stop-force::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 60%, transparent);
+  pointer-events: none;
   animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 45%, transparent);
 }
 
 /* Canvas */
@@ -14131,15 +14155,24 @@ button.link.room-reply-in-thread:hover:not(:disabled) {
 }
 
 .room-stop-button.stop-stopping {
-  opacity: 0.85;
+  background: transparent;
 }
 
 .room-stop-button.stop-force {
+  position: relative;
   background: var(--danger);
   border-color: var(--danger);
   color: #fff;
+}
+
+.room-stop-button.stop-force::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 60%, transparent);
+  pointer-events: none;
   animation: var(--pulse) 1.4s var(--pulse-timing) infinite;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 40%, transparent);
 }
 
 .room-stop-button.stop-force:hover:not(:disabled) {

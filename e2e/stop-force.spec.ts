@@ -75,6 +75,11 @@ test("Stop offers to kill the agent process, and killing it leaves the other con
 
   await expect(stop).toHaveText("Force stop", { timeout: 10_000 });
   await expect(status(page)).toHaveText("running");
+  const animations = await stop.evaluate((button) => ({
+    button: getComputedStyle(button).animationName,
+    ring: getComputedStyle(button, "::after").animationName,
+  }));
+  expect(animations).toEqual({ button: "none", ring: "pulse" });
 
   await stop.click();
   await expect(status(page)).toHaveText("idle", { timeout: 30_000 });

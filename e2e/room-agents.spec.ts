@@ -660,6 +660,11 @@ test("the owner stops a running room agent without clearing its context, and for
     await expect(dock.getByRole("button", { name: "Stop Builder" })).toHaveText("Stopping…");
     const forceButton = dock.getByRole("button", { name: "Force stop Builder" });
     await expect(forceButton).toBeVisible({ timeout: 6_000 });
+    const animations = await forceButton.evaluate((button) => ({
+      button: getComputedStyle(button).animationName,
+      ring: getComputedStyle(button, "::after").animationName,
+    }));
+    expect(animations).toEqual({ button: "none", ring: "pulse" });
     await forceButton.click();
     await expect(page.locator(".room-active-dock")).toHaveCount(0);
     await expect(roomEntries(page).last().locator(".room-thread-summary")).toContainText("Stopped before it finished.");
