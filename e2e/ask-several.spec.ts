@@ -1,5 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
-import { addWorkspace, answerCanvasQuestion, callCanvasTool, openFromCanvasHistory, primaryModifier, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, callCanvasTool, openCanvasHistory, openFromCanvasHistory, primaryModifier, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -209,11 +209,12 @@ test("Enter in the note of one of several questions goes on to the next question
   );
 });
 
-test("an answer in the canvas bar shows whole up to a cap, past which it is cut, and a long title gives way to it first", async ({ page }) => {
+test("an answer in the canvas bar and history shows whole up to a cap, past which it is cut, and a long title gives way to it first", async ({ page }) => {
   await signIn(page, host);
   await page.goto(host.origin);
   const conversationId = await startConversation(page);
   const ask = page.locator(".ask");
+  await callCanvasTool(host, conversationId, "show", { title: "Review summary", html: "<p>Overview</p>" });
   const longAnswers = ["Close it: I have seen it work on the menu bar", "Close it: the wheel scrolls less after a resize", "Keep it open until the owner checks it by hand"];
   const toolResult = callCanvasTool(host, conversationId, "ask", {
     questions: longAnswers.map((answer, index) => ({ question: `Bead ${index + 1}?`, options: [{ label: answer }, { label: "Keep" }] })),
@@ -225,18 +226,30 @@ test("an answer in the canvas bar shows whole up to a cap, past which it is cut,
   await ask.getByRole("button", { name: "Submit" }).click();
   await toolResult;
 
-  await openFromCanvasHistory(page, "3 questions: Bead 1?");
-  const bar = page.locator(".canvas-header");
-  const rightEdge = async (locator: Locator) => {
-    const box = (await locator.boundingBox())!;
-    return box.x + box.width;
-  };
   const fullyShown = (locator: Locator) =>
     locator.evaluate((element) => {
       const text = document.createRange();
       text.selectNodeContents(element);
       return text.getBoundingClientRect().width <= element.getBoundingClientRect().width;
     });
+  const history = await openCanvasHistory(page);
+  const longAnswerEntry = history.locator(".history-entry", { hasText: "3 questions: Bead 1?" });
+  await expect(longAnswerEntry.locator(".entry-outcome")).toHaveAttribute("title", `→ ${longAnswers.join(" · ")}`);
+  expect(
+    await history.evaluate((list) => ({
+      scrollsSideways: list.scrollWidth > list.clientWidth,
+      scrollsDown: list.scrollHeight > list.clientHeight,
+    })),
+  ).toEqual({ scrollsSideways: false, scrollsDown: false });
+  expect(await fullyShown(longAnswerEntry.locator(".entry-title")), "a long answer in history leaves the title in view").toBe(true);
+  expect(await fullyShown(longAnswerEntry.locator(".entry-outcome")), "the long answer in history is cut at its cap").toBe(false);
+  await longAnswerEntry.click();
+
+  const bar = page.locator(".canvas-header");
+  const rightEdge = async (locator: Locator) => {
+    const box = (await locator.boundingBox())!;
+    return box.x + box.width;
+  };
   const outcome = bar.locator(".canvas-outcome");
   const everyButtonFits = async () => {
     for (const button of [/History \(/, "More", "Hide"]) {
@@ -252,7 +265,13 @@ test("an answer in the canvas bar shows whole up to a cap, past which it is cut,
   const shortAnswer = callCanvasTool(host, conversationId, "ask", { question: longTitle, options: [{ label: "System prompt" }, { label: "Multiple MCP servers" }] });
   await answerCanvasQuestion(page, "System prompt");
   await shortAnswer;
-  await openFromCanvasHistory(page, "Multiple MCP servers would work");
+  const reopenedHistory = await openCanvasHistory(page);
+  const longTitleEntry = reopenedHistory.locator(".history-entry", { hasText: "Multiple MCP servers would work" });
+  expect(await reopenedHistory.evaluate((list) => list.scrollWidth > list.clientWidth)).toBe(false);
+  expect(await fullyShown(longTitleEntry.locator(".entry-outcome")), "a short answer in history shows whole").toBe(true);
+  expect(await fullyShown(longTitleEntry.locator(".entry-title")), "a long title in history gives way to a short answer").toBe(false);
+  await longTitleEntry.click();
+
   await expect(outcome).toHaveText("→ System prompt");
   await everyButtonFits();
   expect(await fullyShown(outcome), "a short answer shows whole").toBe(true);

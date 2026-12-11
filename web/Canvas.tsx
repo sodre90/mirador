@@ -843,6 +843,7 @@ function CanvasHistory({
       {items.map((item) => {
         const author = authorOf?.(item) ?? null;
         const waitingComments = commentsOn?.(item.id) ?? 0;
+        const outcome = outcomeOf(item);
         return (
           <li key={item.id}>
             <button type="button" className={`history-entry ${item.id === selectedId ? "selected" : ""} status-${item.status}`} onClick={() => onPick(item.id)}>
@@ -851,9 +852,15 @@ function CanvasHistory({
               </time>
               <span className="entry-kind">{iconOf(item)}</span>
               {author && <span className="entry-author">{author.name}</span>}
-              <span className="entry-title">{item.title}</span>
+              <span className="entry-title" title={item.title}>
+                {item.title}
+              </span>
               {waitingComments > 0 && <span className="entry-comments">{words.markBatch.bar(waitingComments)}</span>}
-              <span className="entry-outcome">{outcomeOf(item)}</span>
+              {outcome && (
+                <span className={`entry-outcome${outcomeIsFreeText(item) ? " free-text" : ""}`} title={outcome}>
+                  {outcome}
+                </span>
+              )}
             </button>
           </li>
         );

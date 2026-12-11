@@ -6979,6 +6979,7 @@ button.jump-to-latest svg {
   padding: 4px;
   max-height: 40%;
   overflow-y: auto;
+  overflow-x: hidden;
   border-bottom: 1px solid var(--border);
   background: var(--panel-2);
   flex-shrink: 0;
@@ -6989,6 +6990,7 @@ button.jump-to-latest svg {
   align-items: baseline;
   gap: 8px;
   width: 100%;
+  min-width: 0;
   border: none;
   background: none;
   padding: 5px 8px;
@@ -7006,12 +7008,14 @@ button.jump-to-latest svg {
 }
 
 .history-entry .timestamp {
+  flex-shrink: 0;
   color: var(--faint);
   font-size: calc(11.5px * var(--font-scale));
   font-variant-numeric: tabular-nums;
 }
 
 .history-entry .entry-kind {
+  flex-shrink: 0;
   color: var(--faint);
   width: 1em;
   text-align: center;
@@ -7019,12 +7023,14 @@ button.jump-to-latest svg {
 
 .history-entry .entry-title {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .history-entry .entry-comments {
+  flex-shrink: 0;
   color: var(--accent);
   font-size: calc(11.5px * var(--font-scale));
   font-weight: 600;
@@ -7032,9 +7038,19 @@ button.jump-to-latest svg {
 }
 
 .history-entry .entry-outcome {
+  flex-shrink: 0;
   color: var(--muted);
   font-size: calc(11.5px * var(--font-scale));
   white-space: nowrap;
+}
+
+/* A review's verdict or the user's answer can run long: cap it so the title stays visible and the history never scrolls sideways. */
+.history-entry .entry-outcome.free-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .history-entry.status-waiting .entry-outcome {
