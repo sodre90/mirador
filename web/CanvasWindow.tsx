@@ -24,7 +24,7 @@ import { shownTitle } from "./shown-title.ts";
 import { SideChatCanvasSwitch } from "./SideChat.tsx";
 import { useSideChatCanvas } from "./side-chat-canvas.ts";
 import { initialStateFor, reducer, selectedOpen } from "./state.ts";
-import { onConversationToOpen, onConversationToStart, onWordsForComposer } from "./tab-handoffs.ts";
+import { onConversationToOpen, onConversationToStart, onWordsForComposer, onWorkspaceToOpen } from "./tab-handoffs.ts";
 import { applyTheme, storedTheme } from "./theme.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { tabsOfRoom, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
@@ -47,6 +47,7 @@ function routeForCanvasRequest(message: CanvasWindowSyncMessage, fallback: Activ
     case "show-in-room":
       return `#/r/${message.roomId}`;
     case "start-conversation":
+    case "open-workspace":
       return "#/";
     default:
       return routeForTarget(fallback);
@@ -199,6 +200,10 @@ export function CanvasWindow() {
       }),
       onConversationToOpen(({ conversationId }) => {
         requestOfMainWindow({ kind: "open-conversation", conversationId });
+        return true;
+      }),
+      onWorkspaceToOpen(({ path }) => {
+        requestOfMainWindow({ kind: "open-workspace", path });
         return true;
       }),
       onWordsForComposer(({ conversationId, text }) => {

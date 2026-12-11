@@ -88,6 +88,8 @@ export type CanvasFrameMessage =
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-open-conversation"; requestId: string; conversationId: unknown }
   /** From a plugin's room tab: a message of the room to scroll to and highlight. Answered as "item-send" is. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-open-room-message"; requestId: string; messageId: unknown }
+  /** From a plugin's workspace tab or window: open (and add if needed) the folder as a Mirador workspace. Answered as "item-send" is. */
+  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-open-workspace"; requestId: string; path: unknown }
   /** A message the user wrote in the view for the agent, sent as the composer sends; answered as "item-send" is. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-prompt"; requestId: string; text: unknown }
   /** What the user marked on a page that takes marks, a PageMark as the page posted it, for the panel to ask the agent about. */
@@ -476,6 +478,11 @@ export interface PluginViewBridge<Data = unknown, State = unknown> {
   openConversation?(conversationId: string): Promise<void>;
   /** In a plugin's room tab: scrolls the room timeline to that message and highlights it. Plugin API 28 brought it. */
   openRoomMessage?(messageId: string): Promise<void>;
+  /**
+   * In a plugin's workspace tab or own window: opens the folder at `path` as a Mirador workspace (adding it if not yet
+   * in Mirador) and jumps to its latest conversation or starts a new one.
+   */
+  openWorkspace?(path: string): Promise<void>;
 }
 
 /** The plugin's reply to an action the view sent. */
@@ -493,6 +500,7 @@ interface BridgeAbilities {
   opensFiles?: boolean;
   opensConversations?: boolean;
   opensRoomMessages?: boolean;
+  opensWorkspaces?: boolean;
   readOnly?: boolean;
 }
 
@@ -506,7 +514,11 @@ interface BridgeAbilities {
  * or, in a workspace tab, one of the tab's workspace; in a room tab, `openRoomMessage` jumps to a message in the room.
  * Mirador's look arrives as CSS variables on the page's root, and `data-hint` shows as Mirador's own hints.
  */
-function pluginItemBridge(frameId: string, { opensFiles = false, opensConversations = false, opensRoomMessages = false, readOnly = false }: BridgeAbilities, place: PluginViewPlace) {
+function pluginItemBridge(
+  frameId: string,
+  { opensFiles = false, opensConversations = false, opensRoomMessages = false, opensWorkspaces = false, readOnly = false }: BridgeAbilities,
+  place: PluginViewPlace,
+) {
   return `(() => {
   const source = ${JSON.stringify(CANVAS_MESSAGE_SOURCE)};
   const itemId = ${JSON.stringify(frameId)};
@@ -627,6 +639,13 @@ function pluginItemBridge(frameId: string, { opensFiles = false, opensConversati
     },`
         : ""
     }
+    ${
+      opensWorkspaces
+        ? `openWorkspace(path) {
+      return request({ kind: "item-open-workspace", path: String(path) }).then(() => undefined);
+    },`
+        : ""
+    }
   });
   post({ kind: "item-ready" });
 })();`;
@@ -641,8 +660,8 @@ export function pluginItemPage(viewUrl: string, frameId: string, { inTab = false
 }
 
 /** The page of a plugin's workspace tab: its canvas view, with the bridge for a tab, which has no item and opens no files. */
-export function workspaceTabPage(viewUrl: string, frameId: string, { opensConversations = false }: Pick<BridgeAbilities, "opensConversations"> = {}) {
-  return [`<script>${pluginItemBridge(frameId, { opensConversations }, "tab")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
+export function workspaceTabPage(viewUrl: string, frameId: string, { opensConversations = false, opensWorkspaces = true }: Pick<BridgeAbilities, "opensConversations" | "opensWorkspaces"> = {}) {
+  return [`<script>${pluginItemBridge(frameId, { opensConversations, opensWorkspaces }, "tab")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
 }
 
 /** The page of a plugin's room tab: its canvas view, with the bridge for a room tab, readOnly when the viewer can only look, and openRoomMessage to jump to a post. */
@@ -651,8 +670,8 @@ export function roomTabPage(viewUrl: string, frameId: string, { readOnly = false
 }
 
 /** The page of a plugin's own window: its canvas view, with the bridge for a window, which has no item and opens no files. */
-export function pluginWindowPage(viewUrl: string, frameId: string) {
-  return [`<script>${pluginItemBridge(frameId, {}, "window")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
+export function pluginWindowPage(viewUrl: string, frameId: string, { opensWorkspaces = true }: Pick<BridgeAbilities, "opensWorkspaces"> = {}) {
+  return [`<script>${pluginItemBridge(frameId, { opensWorkspaces }, "window")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
 }
 
 /** The page of an app's view: the bridge first, then the view's code, which the canvas assets serve. */

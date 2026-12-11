@@ -74,6 +74,7 @@ describe("separate canvas window", () => {
       { kind: "share-page", conversationId: "c-1", itemId: "i-1" },
       { kind: "start-conversation", workspaceId: "w-1", prompt: "Fix the bug" },
       { kind: "open-conversation", conversationId: "c-2" },
+      { kind: "open-workspace", path: "/tmp/project" },
       { kind: "add-to-composer", requestId: "req-1", conversationId: "c-1", text: "Look at this" },
       { kind: "add-to-composer-result", requestId: "req-1", ok: true },
       { kind: "add-to-composer-result", requestId: "req-1", ok: false, error: "Not open" },

@@ -775,6 +775,12 @@ test("a plugin's workspace tab can open conversations only where its page says t
   expect(workspaceTabPage("https://assets/view.js", "tab-1")).not.toContain("openConversation");
 });
 
+test("a plugin's workspace tab and own window expose openWorkspace by default, while canvas items do not", () => {
+  expect(workspaceTabPage("https://assets/view.js", "tab-1")).toContain('kind: "item-open-workspace"');
+  expect(pluginWindowPage("https://assets/view.js", "window-1")).toContain('kind: "item-open-workspace"');
+  expect(pluginItemPage("https://assets/view.js", "item-1")).not.toContain("openWorkspace");
+});
+
 test("mouse back and forward buttons let a canvas view take them first via preventDefault before stepping canvas pages", () => {
   const doc = buildCanvasDocument("<p>hello</p>", "item-1", assetsOrigin, "light");
   expect(doc).toContain("const taken = event.defaultPrevented;");

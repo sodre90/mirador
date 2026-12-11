@@ -78,6 +78,7 @@ export type CanvasWindowSyncMessage =
   | { kind: "share-page"; conversationId: string; itemId: string }
   | { kind: "start-conversation"; workspaceId: string; prompt: string }
   | { kind: "open-conversation"; conversationId: string }
+  | { kind: "open-workspace"; path: string }
   | { kind: "add-to-composer"; requestId: string; conversationId: string; text: string }
   | { kind: "add-to-composer-result"; requestId: string; ok: boolean; error?: string };
 
@@ -138,6 +139,8 @@ export function isCanvasWindowSyncMessage(value: unknown): value is CanvasWindow
       return isId(message.workspaceId) && typeof message.prompt === "string";
     case "open-conversation":
       return isId(message.conversationId);
+    case "open-workspace":
+      return isId(message.path);
     case "add-to-composer":
       return isId(message.requestId) && isId(message.conversationId) && typeof message.text === "string";
     case "add-to-composer-result":

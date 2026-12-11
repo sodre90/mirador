@@ -101,7 +101,7 @@ import { joinedRoomShown, joinedRoomsOf, KnockView, knocksOf, useOpenedWhenLetIn
 import { RoomSettingsDialog } from "./RoomSettings.tsx";
 import { imageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { startingAfreshOnDefaultBaseImage } from "./sandbox-starts-afresh.ts";
-import { tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
+import { openWorkspaceInApp, tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspacesOpenedFromPlugins, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
 import { conversationSandboxOf, openWorkspaceSandbox, SandboxStartBlockedDialog, WorkspaceSandboxDialog } from "./WorkspaceSandbox.tsx";
@@ -567,6 +567,7 @@ export function App() {
   const enabledRoomTabs = selectedRoom ? selectedRoom.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
   useRoomTabsSubscribed(status, seesOnlyTheirRooms(state) ? undefined : selectedRoom?.id, enabledRoomTabs);
   useConversationsStartedFromTabs(state.workspaces, dispatch);
+  useWorkspacesOpenedFromPlugins(state.workspaces, state.conversations, state.profiles, workspace?.id ?? null, dispatch);
   const apps = useMemo(
     () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs }),
     [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs],
@@ -706,6 +707,11 @@ export function App() {
         case "open-conversation":
           dispatch({ type: "select", conversationId: message.conversationId });
           break;
+        case "open-workspace": {
+          const cur = latestState.current;
+          void openWorkspaceInApp(message.path, { workspaces: cur.workspaces, conversations: cur.conversations, profiles: cur.profiles, currentWorkspaceId: currentWorkspace(cur)?.id ?? null }, dispatch);
+          break;
+        }
         case "add-to-composer": {
           const added = addToComposer(message.conversationId, message.text);
           sendCanvasSync({

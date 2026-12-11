@@ -147,8 +147,8 @@ export type ProfileTestResult =
   | { ok: false; message: string; problem?: HostProblem };
 
 export type ClientMessage =
-  /** Its conversations start on the profile; null only while there is no profile yet. */
-  | { type: "workspace.create"; path: string; profileId: string | null }
+  /** Its conversations start on the profile; null only while there is no profile yet. With `requestId`, also answers `workspace.created`. */
+  | { type: "workspace.create"; path: string; profileId: string | null; requestId?: string }
   /** Without `discardsUncommitted`, a workspace whose conversations' worktrees hold uncommitted files stays, and the host answers `workspace.delete-asks`. */
   | { type: "workspace.delete"; workspaceId: string; discardsUncommitted?: boolean }
   | { type: "workspace.set-default-launch"; workspaceId: string; launch: Launch }
@@ -906,6 +906,8 @@ export type ServerMessage =
   /** Sent after the snapshot, on every change and, while setting up, on its progress. */
   | { type: "voice.engine"; engine: VoiceEngineStatus }
   | { type: "workspace.upserted"; workspace: Workspace }
+  /** Reply to a `workspace.create` sent with `requestId`: the workspace opened or created, else why not. */
+  | { type: "workspace.created"; requestId: string; workspace: Workspace | null; problem: string | null }
   | { type: "workspace.deleted"; workspaceId: string }
   | { type: "workspace.icon"; workspaceId: string; icon: WorkspaceIcon | null }
   | { type: "workspace-group.upserted"; group: WorkspaceGroup }

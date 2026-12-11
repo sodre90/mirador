@@ -15,7 +15,7 @@ import { useFontScale } from "./font-scale.ts";
 import { showFramedHint } from "./Hint.tsx";
 import { KnownConversations } from "./known-conversations.ts";
 import { onPage, themeVariables } from "./PluginItemView.tsx";
-import { addToComposerFromTab, openConversationFromPlugin, startConversationFromTab } from "./tab-handoffs.ts";
+import { addToComposerFromTab, openConversationFromPlugin, openWorkspaceFromPlugin, startConversationFromTab } from "./tab-handoffs.ts";
 import { useShownTheme } from "./theme.ts";
 
 /** A plugin's tab in a workspace, as the canvas bar offers it. */
@@ -100,6 +100,7 @@ export function WorkspaceTabView({
     if (message.kind === "tab-start-conversation") void answer(requestId, () => startConversationFromTab(workspaceId, String(message.text)));
     if (message.kind === "tab-add-to-composer") void answer(requestId, () => addToComposerFromTab(conversationId, String(message.text)));
     if (message.kind === "item-open-conversation") void answer(requestId, () => openInWorkspace(String(message.conversationId)));
+    if (message.kind === "item-open-workspace") void answer(requestId, () => openWorkspaceFromPlugin(String(message.path)));
   };
   const handleUnanswered = (message: CanvasFrameMessage) => {
     if (message.kind === "item-hint" && typeof message.text === "string" && frame.current) {

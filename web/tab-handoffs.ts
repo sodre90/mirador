@@ -3,9 +3,14 @@
 const START_CONVERSATION = "mirador-tab-start-conversation";
 const ADD_TO_COMPOSER = "mirador-tab-add-to-composer";
 const OPEN_CONVERSATION = "mirador-plugin-open-conversation";
+const OPEN_WORKSPACE = "mirador-plugin-open-workspace";
 
 interface ConversationToOpen {
   conversationId: string;
+}
+
+interface WorkspaceToOpen {
+  path: string;
 }
 
 interface ConversationToStart {
@@ -50,12 +55,20 @@ export function openConversationFromPlugin(conversationId: string) {
   if (!takenElsewhere) location.hash = `#/c/${conversationId}`;
 }
 
+/** A plugin's view opens (and adds if needed) a folder as a Mirador workspace. */
+export const openWorkspaceFromPlugin = (path: string) => {
+  if (!path.trim()) throw new Error("The folder path is empty.");
+  return handOver<WorkspaceToOpen>(OPEN_WORKSPACE, { path }, "Mirador can't open a workspace here.");
+};
+
 /** `take` says whether it took the hand-off (or returns a promise for an async hand-off); the first to take it ends it. */
 export const onConversationToStart = (take: (start: ConversationToStart) => TakeResult) => takeWhen(START_CONVERSATION, take);
 
 export const onWordsForComposer = (take: (words: WordsForComposer) => TakeResult) => takeWhen(ADD_TO_COMPOSER, take);
 
 export const onConversationToOpen = (take: (open: ConversationToOpen) => TakeResult) => takeWhen(OPEN_CONVERSATION, take);
+
+export const onWorkspaceToOpen = (take: (open: WorkspaceToOpen) => TakeResult) => takeWhen(OPEN_WORKSPACE, take);
 
 function takeWhen<Detail>(name: string, take: (detail: Detail) => TakeResult) {
   const handle = (event: Event) => {

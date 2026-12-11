@@ -2328,8 +2328,20 @@ export function startServer(services: HostServices) {
   async function dispatch(socket: BrowserSocket, message: ClientMessage) {
     const reply = (response: ServerMessage) => hub.send(socket, response);
     switch (message.type) {
-      case "workspace.create":
-        return hub.broadcast({ type: "workspace.upserted", workspace: await createWorkspace(message.path, message.profileId) });
+      case "workspace.create": {
+        if (!message.requestId) {
+          hub.broadcast({ type: "workspace.upserted", workspace: await createWorkspace(message.path, message.profileId) });
+          return;
+        }
+        try {
+          const workspace = await createWorkspace(message.path, message.profileId);
+          hub.broadcast({ type: "workspace.upserted", workspace });
+          reply({ type: "workspace.created", requestId: message.requestId, workspace, problem: null });
+        } catch (error) {
+          reply({ type: "workspace.created", requestId: message.requestId, workspace: null, problem: messageOf(error) });
+        }
+        return;
+      }
       case "workspace.delete":
         return deleteWorkspaceOrAsk(socket, message.workspaceId, message.discardsUncommitted ?? false);
       case "workspace.set-default-launch":

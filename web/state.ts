@@ -1032,6 +1032,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, newerVersion: message.newerVersion };
     case "plugin-updates.found":
       return { ...state, pluginUpdates: message.pluginUpdates };
+    case "workspace.created":
     case "room.created":
     case "conversation.shared":
     case "room.invited":

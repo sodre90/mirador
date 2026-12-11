@@ -739,6 +739,7 @@ export function personView(
     "voice.settings": HIDDEN,
     "voice.engine": HIDDEN,
     "workspace.upserted": HIDDEN,
+    "workspace.created": HIDDEN,
     "workspace.deleted": HIDDEN,
     "workspace.icon": HIDDEN,
     "workspace-group.upserted": HIDDEN,

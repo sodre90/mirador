@@ -18,9 +18,11 @@ import { LayoutToggles } from "./LayoutToggles.tsx";
 import { looksOfPlugins } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { onPage, themeVariables } from "./PluginItemView.tsx";
+import { onWorkspaceToOpen, openWorkspaceFromPlugin } from "./tab-handoffs.ts";
 import { useFontScale } from "./font-scale.ts";
 import { initialStateFor, reducer } from "./state.ts";
 import { useShownTheme } from "./theme.ts";
+import { ensureWorkspaceAtPath, latestConversationIn } from "./workspace-tabs.ts";
 
 interface WindowState {
   state: unknown;
@@ -83,6 +85,7 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
       postState();
     }
     if (message.kind === "item-send" && typeof message.requestId === "string") void answer(message.requestId, () => actInWindow(plugin, message.action));
+    if (message.kind === "item-open-workspace" && typeof message.requestId === "string") void answer(message.requestId, () => openWorkspaceFromPlugin(String(message.path)));
     if (message.kind === "item-hint" && typeof message.text === "string" && frame.current) {
       const anchor = onPage(frame.current, message.anchor);
       showFramedHint(anchor && { text: message.text, anchor });
@@ -149,6 +152,8 @@ export function PluginWindow({ plugin }: { plugin: string }) {
   const [state, dispatch] = useReducer(reducer, null, initialStateFor);
   const status = useConnectionStatus();
   const windowState = useWindowState(status, plugin);
+  const latestState = useRef(state);
+  latestState.current = state;
   useEffect(() => {
     followTitleInDesktopApp();
     showPluginWindowTitle(plugin);
@@ -156,6 +161,43 @@ export function PluginWindow({ plugin }: { plugin: string }) {
     connection.connect();
     return unsubscribe;
   }, []);
+  useEffect(
+    () =>
+      onWorkspaceToOpen(async ({ path }) => {
+        const { profiles, conversations } = latestState.current;
+        const workspace = await ensureWorkspaceAtPath(path, profiles[0]?.id ?? null);
+        const existing = latestConversationIn(conversations, workspace.id);
+        let conversationId = existing?.id ?? null;
+        if (!conversationId && workspace.defaultLaunch.profileId !== null) {
+          conversationId = await new Promise<string | null>((resolve) => {
+            const timer = window.setTimeout(() => {
+              off();
+              resolve(null);
+            }, 5000);
+            const off = connection.onMessage((msg) => {
+              if (msg.type === "conversation.upserted" && msg.conversation.workspaceId === workspace.id && !msg.conversation.startedBy) {
+                window.clearTimeout(timer);
+                off();
+                resolve(msg.conversation.id);
+              }
+            });
+            connection.send({ type: "conversation.create", workspaceId: workspace.id });
+          });
+        }
+        const url = `${location.origin}/${conversationId ? `#/c/${conversationId}` : ""}`;
+        try {
+          if (window.opener && !window.opener.closed && window.opener.location.origin === location.origin) {
+            window.opener.location.hash = conversationId ? `#/c/${conversationId}` : "#/";
+            window.opener.focus();
+            return;
+          }
+        } catch {
+          // Cross-origin or blocked opener; fall through to window.open.
+        }
+        window.open(url, "mirador-main");
+      }),
+    [],
+  );
   const words = t.canvas.pluginWindow;
   const known = state.hostRunId !== null;
   const viewPath = state.canvasViews[plugin];
