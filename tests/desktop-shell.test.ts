@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { desktopWords } from "../desktop/src/core/desktop-words.ts";
-import { navigationRules, webUrl } from "../desktop/src/core/navigation.ts";
+import { isOnOrigin, leftAppOrigin, MainFrameOriginGuard, navigationRules, webUrl } from "../desktop/src/core/navigation.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
 import { clickedTrayItem, menuLabel, nativeTrayMenu, restartDetail, trayMenu, type TrayItem, type TrayState } from "../desktop/src/core/tray-menu.ts";
 import type { WaitingConversation, WaitingTone } from "../shared/waiting.ts";
@@ -202,5 +202,42 @@ describe("navigation", () => {
     for (const url of ["file:///etc/passwd", "slack://open", "javascript:alert(1)", "not a url", undefined, null]) {
       expect(webUrl(url)).toBeNull();
     }
+  });
+
+  test("tells when a desktop window's top frame leaves the app's own origin, ignoring about: pages", () => {
+    const appOrigin = "http://127.0.0.1:4600";
+    expect(isOnOrigin("http://127.0.0.1:4600/#/c/1", appOrigin)).toBe(true);
+    expect(isOnOrigin("http://127.0.0.1:4620/", appOrigin)).toBe(false);
+    expect(isOnOrigin("not a url", appOrigin)).toBe(false);
+
+    expect(leftAppOrigin("http://127.0.0.1:4600/", appOrigin)).toBe(false);
+    expect(leftAppOrigin("about:blank", appOrigin)).toBe(false);
+    expect(leftAppOrigin(undefined, appOrigin)).toBe(false);
+    expect(leftAppOrigin("http://127.0.0.1:4620/#/c/remote", appOrigin)).toBe(true);
+    expect(leftAppOrigin("http://127.0.0.1:4601/canvas-shell", appOrigin)).toBe(true);
+    expect(leftAppOrigin("https://example.com/", appOrigin)).toBe(true);
+  });
+
+  test("guards a desktop window's top frame, coalescing bounces until it returns to the app's origin", () => {
+    const guard = new MainFrameOriginGuard("http://127.0.0.1:4600");
+    expect(guard.onAppOrigin).toBe(true);
+    expect(guard.noteTopNavigation("about:blank")).toBe(false);
+    expect(guard.onAppOrigin).toBe(true);
+    expect(guard.noteTopNavigation("http://127.0.0.1:4600/#/c/1")).toBe(false);
+    expect(guard.onAppOrigin).toBe(true);
+
+    expect(guard.noteTopNavigation("http://127.0.0.1:4620/")).toBe(true);
+    expect(guard.onAppOrigin).toBe(false);
+    expect(guard.noteTopNavigation("http://127.0.0.1:4620/")).toBe(false);
+    expect(guard.onAppOrigin).toBe(false);
+
+    guard.resetBounce();
+    expect(guard.noteTopNavigation("http://127.0.0.1:4620/")).toBe(true);
+    expect(guard.onAppOrigin).toBe(false);
+
+    expect(guard.noteTopNavigation("http://127.0.0.1:4600/")).toBe(false);
+    expect(guard.onAppOrigin).toBe(true);
+    expect(guard.noteTopNavigation("http://127.0.0.1:4620/")).toBe(true);
+    expect(guard.onAppOrigin).toBe(false);
   });
 });

@@ -41,6 +41,10 @@ export const showUpdateScript = (update: DesktopUpdate) =>
 
 export const giveNonceScript = (nonce: string) => `window.dispatchEvent(new CustomEvent(${JSON.stringify(DESKTOP_NONCE_EVENT)}, { detail: ${JSON.stringify(nonce)} }))`;
 
+/** Guards scripts injected into a desktop window so the nonce and desktop events never reach a page off `appOrigin`. */
+export const onOriginScript = (appOrigin: string, script: string) =>
+  `if (window.location.origin === ${JSON.stringify(appOrigin)}) { ${script}; }`;
+
 /** The page's own address for a conversation, which it selects from the hash. */
 export const conversationRoute = (conversationId: string) => `#/c/${encodeURIComponent(conversationId)}`;
 

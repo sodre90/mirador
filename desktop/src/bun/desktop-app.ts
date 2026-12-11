@@ -120,6 +120,10 @@ export class DesktopApp {
     });
     const framedOrigins = [runtime.canvasOrigin, ...runtime.relayOrigins];
     const urlOf = (route: string) => singleUseAuthUrl(runtime, this.browserToken(), route);
+    const mainReturnUrl = () => {
+      const token = this.browserTokenOnceWritten();
+      return token ? singleUseAuthUrl(runtime, token, "") : `${runtime.origin}/`;
+    };
     this.itemWindows = new ItemWindows(
       runtime.origin,
       framedOrigins,
@@ -147,6 +151,7 @@ export class DesktopApp {
       environment.appName,
       runtime.origin,
       framedOrigins,
+      mainReturnUrl,
       (detail) => this.answerPage(detail),
       paths.windowFrame,
       () => this.itemWindows.anyOpen || this.canvasWindow.isOpen,

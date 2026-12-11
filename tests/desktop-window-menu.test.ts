@@ -10,6 +10,7 @@ import {
   conversationRoute,
   desktopUpdate,
   giveNonceScript,
+  onOriginScript,
   pageMayRun,
   pageRequest,
   showMenuScript,
@@ -93,9 +94,12 @@ describe("menu in the window", () => {
     }
   });
 
-  test("anyone may ask for the nonce, which the app gives only to its window's own page", () => {
+  test("anyone may ask for the nonce, which the app gives only to its window's own page on the app's origin", () => {
     expect(pageRequest({ type: "desktop-nonce-request" }, "n-1")).toEqual({ type: "nonce" });
     expect(giveNonceScript("n-1")).toBe('window.dispatchEvent(new CustomEvent("mirador:desktop-nonce", { detail: "n-1" }))');
+    expect(onOriginScript("http://127.0.0.1:4600", giveNonceScript("n-1"))).toBe(
+      'if (window.location.origin === "http://127.0.0.1:4600") { window.dispatchEvent(new CustomEvent("mirador:desktop-nonce", { detail: "n-1" })); }',
+    );
   });
 
   test("asks the page to close what has focus, and closes the window only when the page asks with the nonce", () => {

@@ -15,6 +15,13 @@ export const fittedMachineName = (name: string) => oneLine(name).slice(0, LONGES
  */
 export const SOMEONE_ELSES_MACHINE_SANDBOX = "allow-scripts allow-forms";
 
+/**
+ * What a machine of this computer's owner may do in its rail frame: keep its relay origin and use scripts, forms,
+ * downloads, modals and external popups, without navigating the outer window away from this computer's own Mirador.
+ */
+export const OWN_MACHINE_SANDBOX =
+  "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals";
+
 /** Letters and digits nobody mistakes for one another when reading a code out or typing it. */
 export const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
 

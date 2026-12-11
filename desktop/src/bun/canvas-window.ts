@@ -4,7 +4,8 @@ import { CANVAS_WINDOW_ROUTE, canvasWindowTitle, type CanvasWindowDropPoint, typ
 import { navigationRules } from "../core/navigation.ts";
 import { frameAtDrop, frameToOpenWith, readWindowFrame, WindowFrameKeeper } from "../core/window-frame.ts";
 import { giveWindowIcon } from "../core/window-icon.ts";
-import { giveNonceScript, pageRequest } from "../core/window-menu.ts";
+import { giveNonceScript, onOriginScript, pageRequest } from "../core/window-menu.ts";
+import { guardWindowOrigin, type WindowOriginGuard } from "./window-origin-guard.ts";
 
 interface HostMessageEvent {
   data?: { detail?: unknown };
@@ -19,6 +20,7 @@ const DEFAULT_CANVAS_WINDOW_SIZE = { width: 960, height: 820 };
  */
 export class CanvasWindow {
   private window: BrowserWindow | null = null;
+  private originGuard: WindowOriginGuard | null = null;
   private opening = false;
   private focused = false;
   private readonly frameKeeper: WindowFrameKeeper;
@@ -68,16 +70,22 @@ export class CanvasWindow {
       window.on("resize", rememberFrame);
       window.on("focus", () => (this.focused = true));
       window.on("blur", () => (this.focused = false));
+      const originGuard = guardWindowOrigin(window, this.appOrigin, () => this.urlOf(CANVAS_WINDOW_ROUTE));
       const pageMessages = `host-message-${window.webview.id}`;
-      const answer = (event: unknown) => this.answerPage(window, (event as HostMessageEvent).data?.detail);
+      const answer = (event: unknown) => {
+        if (originGuard.onAppOrigin) this.answerPage(window, (event as HostMessageEvent).data?.detail);
+      };
       Electrobun.events.on(pageMessages, answer);
       window.on("close", () => {
+        originGuard.dispose();
         Electrobun.events.off(pageMessages, answer);
         this.frameKeeper.flush();
+        this.originGuard = null;
         this.window = null;
         this.focused = false;
         this.onOpenChanged(false);
       });
+      this.originGuard = originGuard;
       this.window = window;
       if (at) this.frameKeeper.remember(window.getFrame());
       this.onOpenChanged(true);
@@ -102,7 +110,8 @@ export class CanvasWindow {
   }
 
   runInPage(script: string) {
-    this.window?.webview.executeJavascript(script);
+    if (!this.window || !this.originGuard?.onAppOrigin) return;
+    this.window.webview.executeJavascript(onOriginScript(this.appOrigin, script));
   }
 
   private openingFrame(at?: CanvasWindowDropPoint) {
@@ -113,7 +122,7 @@ export class CanvasWindow {
 
   private answerPage(window: BrowserWindow, detail: unknown) {
     const request = pageRequest(detail, this.pageNonce);
-    if (request?.type === "nonce") window.webview.executeJavascript(giveNonceScript(this.pageNonce));
+    if (request?.type === "nonce") window.webview.executeJavascript(onOriginScript(this.appOrigin, giveNonceScript(this.pageNonce)));
     if (request?.type === "window-title") window.setTitle(request.title);
     if (request?.type === "close-canvas-window") window.close();
     if (request?.type === "canvas-sync") this.onCanvasSync(request.message);

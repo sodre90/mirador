@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEve
 import { remoteOpensIn } from "../shared/editors.ts";
 import { markInitials } from "../shared/marks.ts";
 import { spacedNumber } from "../shared/join-requests.ts";
-import { machineAddress, SOMEONE_ELSES_MACHINE_SANDBOX, type MachineToJoin } from "../shared/machines.ts";
+import { machineAddress, OWN_MACHINE_SANDBOX, SOMEONE_ELSES_MACHINE_SANDBOX, type MachineToJoin } from "../shared/machines.ts";
 import type { Machine, MachineSeen, MachineStatus, Pastel, WaitingFor } from "../shared/model.ts";
 import type { ClientMessage } from "../shared/protocol.ts";
 import { connection } from "./connection.ts";
@@ -52,9 +52,13 @@ const relayAddress = (machine: Machine) => `${location.protocol}//${location.hos
 /**
  * Someone else's machine runs in an opaque origin, with no allow-same-origin: no cookie of 127.0.0.1, no storage or
  * service worker shared with anything, no microphone or clipboard, and no way to navigate this window or open one of
- * its own outside the sandbox. A machine of this computer's owner gets this window's microphone and clipboard.
+ * its own outside the sandbox. A machine of this computer's owner keeps its own relay origin, microphone and clipboard,
+ * but still cannot navigate the outer window away from this computer's Mirador.
  */
-const frameTrust = (machine: Machine) => (machine.asPerson ? { sandbox: SOMEONE_ELSES_MACHINE_SANDBOX, "data-someone-elses": "" } : { allow: "clipboard-read; clipboard-write; microphone" });
+const frameTrust = (machine: Machine) =>
+  machine.asPerson
+    ? { sandbox: SOMEONE_ELSES_MACHINE_SANDBOX, "data-someone-elses": "" }
+    : { sandbox: OWN_MACHINE_SANDBOX, allow: "clipboard-read; clipboard-write; microphone" };
 
 /** For the stylesheet: the machine's pastel, which its rail button, mark and strip draw with. */
 export const colorAttributes = (color: Pastel | null) => (color ? { "data-color": color, style: pastelVariables(color) } : {});

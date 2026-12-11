@@ -188,14 +188,18 @@ interface DeviceReaching {
 
 /**
  * Another site's page, or someone else's machine's page in its opaque origin, with which WebKit sends this host's
- * Strict cookie on the scripts and images it loads; and, from this computer's other ports, anything but a navigation.
- * Any page of this computer that loads the machine, into a frame or a window of its own, is a same-site navigation and
- * passes here: the frame-ancestors the relay answers with, `framedOnlyBy`, is what keeps any page but this host's own
- * from framing it.
+ * Strict cookie on the scripts and images it loads; and, from this computer's other ports, anything but framing the
+ * machine. Loading the machine into a frame from this host's own page is a same-site iframe navigation and passes here:
+ * the frame-ancestors the relay answers with, `framedOnlyBy`, keeps any page but this host's own from framing it.
+ * Top-level navigations from another page of this computer (same-site `document`) are turned away so this computer's
+ * window cannot land on a machine's relay without its rail; opening the relay directly in a tab sends `none` and passes.
  */
 function askedFromAnotherPage(request: Request) {
   const site = request.headers.get("sec-fetch-site");
-  const loadsTheFrame = request.method === "GET" && request.headers.get("sec-fetch-mode") === "navigate";
+  const loadsTheFrame =
+    request.method === "GET" &&
+    request.headers.get("sec-fetch-mode") === "navigate" &&
+    request.headers.get("sec-fetch-dest") === "iframe";
   return site === "cross-site" || (site === "same-site" && !loadsTheFrame);
 }
 

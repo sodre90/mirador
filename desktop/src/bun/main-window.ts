@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { navigationRules } from "../core/navigation.ts";
 import { frameToOpenWith, readWindowFrame, WindowFrameKeeper } from "../core/window-frame.ts";
 import { giveWindowIcon } from "../core/window-icon.ts";
+import { onOriginScript } from "../core/window-menu.ts";
 import { setDockIconVisible } from "./dock.ts";
 import type { DesktopWords } from "../core/desktop-words.ts";
 import { giveKeysToPage } from "./web-view-keys.ts";
+import { guardWindowOrigin, type WindowOriginGuard } from "./window-origin-guard.ts";
 
 interface HostMessageEvent {
   data?: { detail?: unknown };
@@ -20,6 +22,7 @@ function showAppIcon(window: BrowserWindow) {
 
 export class MainWindow {
   private window: BrowserWindow | null = null;
+  private originGuard: WindowOriginGuard | null = null;
   private readonly frameKeeper: WindowFrameKeeper;
 
   constructor(
@@ -27,6 +30,7 @@ export class MainWindow {
     private readonly appOrigin: string,
     /** The canvas and the other machines, which the page shows in frames. */
     private readonly framedOrigins: string[],
+    private readonly returnUrl: () => Promise<string> | string,
     private readonly onPageMessage: (detail: unknown) => void,
     private readonly frameFile: string,
     /** Windows of the app's other than this one, which keep the Dock icon while they are open. */
@@ -65,21 +69,25 @@ export class MainWindow {
     // Blocked navigations and new windows are not opened in the browser: any frame can cause or forge those events, the
     // agents' canvas pages included. The app's own page asks for its links with the nonce instead (web/outside-links.ts).
     // The page's first message says it is there to take the keys, which a new window keeps for itself.
+    const originGuard = guardWindowOrigin(window, this.appOrigin, this.returnUrl);
     const pageMessages = `host-message-${window.webview.id}`;
     let pageHasKeys = false;
     const onHostMessage = (event: unknown) => {
-      if (this.window !== window) return;
+      if (this.window !== window || !originGuard.onAppOrigin) return;
       if (!pageHasKeys) giveKeysToPage(window.ptr);
       pageHasKeys = true;
       this.onPageMessage((event as HostMessageEvent).data?.detail);
     };
     Electrobun.events.on(pageMessages, onHostMessage);
     window.on("close", () => {
+      originGuard.dispose();
       Electrobun.events.off(pageMessages, onHostMessage);
       this.frameKeeper.flush();
+      this.originGuard = null;
       this.window = null;
       setDockIconVisible(this.otherWindowsOpen());
     });
+    this.originGuard = originGuard;
     this.window = window;
   }
 
@@ -108,7 +116,8 @@ export class MainWindow {
   }
 
   runInPage(script: string) {
-    this.window?.webview.executeJavascript(script);
+    if (!this.window || !this.originGuard?.onAppOrigin) return;
+    this.window.webview.executeJavascript(onOriginScript(this.appOrigin, script));
   }
 
   openInBrowser(url: string) {

@@ -17,7 +17,7 @@ import {
   workspaceCard,
 } from "./helpers.ts";
 import { CANVAS_SHELL_PATH } from "../shared/canvas-document.ts";
-import { deviceTunnelInviteLink, incomingInviteRoute, roomInviteText } from "../shared/machines.ts";
+import { deviceTunnelInviteLink, incomingInviteRoute, OWN_MACHINE_SANDBOX, roomInviteText } from "../shared/machines.ts";
 import { SIDECAR_SHA256 } from "../host/p2p/sidecar-download.ts";
 import type { InviteTunnel } from "../shared/tunnel.ts";
 import { freePorts } from "./free-ports.ts";
@@ -163,7 +163,20 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     await expect(page).toHaveURL(/#\/m\/[\w-]+$/);
     const serverFrame = page.locator('iframe[title="Home server"]');
     await expect(serverFrame).toHaveAttribute("allow", "clipboard-read; clipboard-write; microphone");
-    await expect(serverFrame).not.toHaveAttribute("sandbox");
+    await expect(serverFrame).toHaveAttribute("sandbox", OWN_MACHINE_SANDBOX);
+    const frameHandle = await serverFrame.elementHandle();
+    const contentFrame = await frameHandle!.contentFrame();
+    const topNavigationBlocked = await contentFrame!.evaluate(() => {
+      try {
+        window.top!.location.href = location.href;
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(topNavigationBlocked).toBe(true);
+    expect(new URL(page.url()).origin).toBe(laptop.origin);
+    await expect(page.locator(".machine-rail")).toBeVisible();
     const card = workspaceCard(frame, serverOnly);
     await card.getByRole("button", { name: "+ New conversation" }).click();
     await expect(frame.locator(".chat-header:visible .settings-model")).toBeAttached({ timeout: 60_000 });

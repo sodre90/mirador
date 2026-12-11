@@ -11,7 +11,8 @@ import {
 } from "../../../shared/item-window.ts";
 import { navigationRules } from "../core/navigation.ts";
 import { giveWindowIcon } from "../core/window-icon.ts";
-import { giveNonceScript, pageRequest } from "../core/window-menu.ts";
+import { giveNonceScript, onOriginScript, pageRequest } from "../core/window-menu.ts";
+import { guardWindowOrigin } from "./window-origin-guard.ts";
 
 interface HostMessageEvent {
   data?: { detail?: unknown };
@@ -75,10 +76,14 @@ export class ItemWindows {
     window.on("blur", () => {
       if (this.focusedName === name) this.focusedName = null;
     });
+    const originGuard = guardWindowOrigin(window, this.appOrigin, () => this.urlOf(route));
     const pageMessages = `host-message-${window.webview.id}`;
-    const answer = (event: unknown) => this.answerPage(window, (event as HostMessageEvent).data?.detail);
+    const answer = (event: unknown) => {
+      if (originGuard.onAppOrigin) this.answerPage(window, (event as HostMessageEvent).data?.detail);
+    };
     Electrobun.events.on(pageMessages, answer);
     window.on("close", () => {
+      originGuard.dispose();
       Electrobun.events.off(pageMessages, answer);
       this.windows.delete(name);
       if (this.focusedName === name) this.focusedName = null;
@@ -100,7 +105,7 @@ export class ItemWindows {
 
   private answerPage(window: BrowserWindow, detail: unknown) {
     const request = pageRequest(detail, this.pageNonce);
-    if (request?.type === "nonce") window.webview.executeJavascript(giveNonceScript(this.pageNonce));
+    if (request?.type === "nonce") window.webview.executeJavascript(onOriginScript(this.appOrigin, giveNonceScript(this.pageNonce)));
     if (request?.type === "window-title") window.setTitle(request.title);
     if (request?.type === "open-link" && !request.url.startsWith(`${this.appOrigin}/`)) Utils.openExternal(request.url);
   }
