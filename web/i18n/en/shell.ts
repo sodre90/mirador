@@ -91,6 +91,7 @@ export const shell = {
     deleteConversation: "Delete conversation",
     deleteArmed: "Delete?",
     deleteOlder: "Delete older conversations…",
+    deleteFold: (fold: string) => `Delete the conversations in ${fold}…`,
     deleteOthers: "Delete other conversations…",
     deleteBelow: "Delete conversations below…",
     newConversationLabel: "+ New conversation",
@@ -248,6 +249,7 @@ export const shell = {
     titleBelow: (count: number, above: string) => plural(count, `Delete the conversation below “${above}”?`, `Delete the ${count} conversations below “${above}”?`),
     titleOlder: (count: number, workspace: string) =>
       plural(count, `Delete the older conversation in ${workspace}?`, `Delete the ${count} older conversations in ${workspace}?`),
+    titleFold: (count: number, fold: string) => plural(count, `Delete the conversation in ${fold}?`, `Delete the ${count} conversations in ${fold}?`),
     staying: (count: number) => plural(count, "1 that is still at work or waiting for you stays.", `${count} that are still at work or waiting for you stay.`),
     goesWithThem: "Their side chats and delegated tasks go with them. The agents' own session files stay on disk.",
     confirm: (count: number) => plural(count, "Delete 1 conversation", `Delete ${count} conversations`),

@@ -175,7 +175,8 @@ canvasPlugins.readsModelRequestsWith((conversationId, since) => conversations.mo
 canvasPlugins.readsPlanQuotasWith((profileId, now) => conversations.allPlanQuotasOfProfile(profileId, now));
 canvasPlugins.readsSubagentUsageWith((conversationId, toolCallIds) => conversations.subagentUsage(conversationId, toolCallIds));
 canvasPlugins.checksAgentCommandWith((conversationId, command) => conversations.agentHasCommand(conversationId, command));
-canvasPlugins.startsWorkspaceConversationsWith((workspaceId, pluginTitle, start) => conversations.startForPlugin(workspaceId, pluginTitle, start));
+canvasPlugins.startsWorkspaceConversationsWith((workspaceId, pluginTitle, start, ownedBy) => conversations.startForPlugin(workspaceId, pluginTitle, start, ownedBy));
+canvasPlugins.bringsUpConversationsWith((workspaceId, plugin, conversationId) => conversations.bringUpForPlugin(workspaceId, plugin, conversationId));
 canvasPlugins.asksProfileChoicesWith((profileId) => conversations.profileChoicesForPlugin(profileId));
 conversations.hearRepliesWith(
   (started, startedBy, reply) => canvasPlugins.replied(started, startedBy, reply),

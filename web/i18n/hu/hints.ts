@@ -258,6 +258,9 @@ export const hints: Messages["hints"] = {
   deleteConversationArmed: "Kattints újra a beszélgetés törléséhez. Az ágens saját munkamenetfájljai a lemezen maradnak.",
   deleteOlder:
     "A Régebbi alatti összes beszélgetés törlése, ahogy a × egyet töröl: az idővonaluk és a vászon-előzményeik törlődnek az alkalmazásból, az ágens saját munkamenetfájljai a lemezen maradnak. Előbb felsorolja őket, hogy jóváhagyd. A saját worktree-jeik is törlődnek; ha bármelyikben nem commitolt fájlok vannak, ott rákérdez.",
+  deleteFold:
+    "Az itt lévő összes beszélgetés törlése, ahogy a × egyet töröl: az idővonaluk és a vászon-előzményeik törlődnek az alkalmazásból, az ágens saját munkamenetfájljai a lemezen maradnak. Előbb felsorolja őket, hogy jóváhagyd. A saját worktree-jeik is törlődnek; ha bármelyikben nem commitolt fájlok vannak, ott rákérdez.",
+  pluginFold: "Egy bővítmény által indított beszélgetések, amelyeket itt tart, például egy rutin futásai. Amelyiket felhozza, amelyik kérdez tőled valamit, vagy amelyikbe írsz, a listába kerül.",
   deleteProfileArmed: "Kattints újra a profil törléséhez. A beszélgetései egy másik profillal folytatódhatnak.",
   profileColour: "Ilyen színű pötty áll a profil neve előtt mindenhol, ahol megjelenik, és a beszélgetései ilyen színű szegélyt kapnak az oldalsávban.",
   profilePrelaunch: "Nem kötelező. A shelleddel és ezzel a környezettel fut, mielőtt az ágens elindul. Egy percen belül be kell fejeződnie; a hosszan futó proxykat a háttérben indítsd.",

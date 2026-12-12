@@ -8,6 +8,7 @@ import {
   delegatedInRooms,
   nextWaitingConversation,
   numberedConversation,
+  pluginFoldsIn,
   roomDelegationKey,
   roomDelegationKeyOf,
   roomNameOfDelegated,
@@ -245,5 +246,34 @@ describe("the sidebar's list", () => {
 
     // When the room is no longer listed, the delegated conversation falls back to its workspace instead of disappearing.
     expect(conversationsIn({ ...state, rooms: [] }, "w").map(({ id }) => id)).toEqual(["room-task", "room-waiting", "own"]);
+  });
+});
+
+describe("a plugin's folds in the sidebar", () => {
+  const conversation = (id: string, details: Partial<Conversation>) => ({ id, workspaceId: "w", title: id, waitingFor: null, position: 0, createdAt: 0, updatedAt: 0, ...details }) as Conversation;
+  const price = (name = "Price watch") => ({ key: "price", name });
+  const conversations = [
+    conversation("mine", { createdAt: 1 }),
+    conversation("price-1", { createdAt: 2, ownedByPlugin: "routines", pluginFold: price("Price watch (old name)") }),
+    conversation("price-2", { createdAt: 4, ownedByPlugin: "routines", pluginFold: price() }),
+    conversation("deps-1", { createdAt: 3, ownedByPlugin: "routines", pluginFold: { key: "deps", name: "Dependency check" } }),
+    conversation("asks", { createdAt: 5, ownedByPlugin: "routines", pluginFold: price(), waitingFor: "permission" }),
+    conversation("away", { createdAt: 6, ownedByPlugin: "routines", pluginFold: price(), reminder: { at: 10, mode: "away" } }),
+    conversation("elsewhere", { workspaceId: "other", createdAt: 7, ownedByPlugin: "routines", pluginFold: price() }),
+  ];
+
+  test("keep the plugin's conversations out of the list and its shortcuts, unless one waits for the user", () => {
+    const state = { workspaces: [{ id: "w" } as never], conversations, selectedConversationId: null };
+    expect(conversationsIn(state, "w").map(({ id }) => id)).toEqual(["mine", "asks"]);
+    expect(numberedConversation(state, 2)).toBe("asks");
+    expect(numberedConversation(state, 3)).toBeNull();
+  });
+
+  test("hold a workspace's kept conversations, a fold per key by name, the newest first, named as the newest names it", () => {
+    expect(pluginFoldsIn({ conversations }, "w")).toEqual([
+      { key: "routines:deps", name: "Dependency check", conversations: [conversations[3]!] },
+      { key: "routines:price", name: "Price watch", conversations: [conversations[2]!, conversations[1]!] },
+    ]);
+    expect(pluginFoldsIn({ conversations }, "nowhere")).toEqual([]);
   });
 });

@@ -32,7 +32,20 @@ const sideChatChoiceWords = (choice: SideChatAccess | null, setting: SideChatAcc
 const inSidebar = <Found extends Element = Element>(selector: string) => document.querySelector<Found>(`.sidebar ${selector}`);
 const conversationRow = (conversationId: string) => `li[data-reorder-id="${CSS.escape(conversationId)}"]`;
 const workspaceCard = (workspaceId: string) => `section.workspace[data-reorder-id="${CSS.escape(workspaceId)}"]`;
-const olderLine = (workspaceId: string) => `${workspaceCard(workspaceId)} .older-heading`;
+const olderLine = (workspaceId: string) => `${workspaceCard(workspaceId)} .older-group .older-heading`;
+const foldLine = (workspaceId: string, foldKey: string) => `${workspaceCard(workspaceId)} .plugin-fold[data-fold-key="${CSS.escape(foldKey)}"] .older-heading`;
+
+/** Where in the sidebar the prompt to delete together sits: beside the fold's line, or the row whose menu asked. */
+function askedFrom(deleting: DeletingTogether): { line: string; isFold: boolean } {
+  switch (deleting.which) {
+    case "older":
+      return { line: olderLine(deleting.workspaceId), isFold: true };
+    case "fold":
+      return { line: foldLine(deleting.workspaceId, deleting.foldKey), isFold: true };
+    default:
+      return { line: conversationRow(deleting.fromConversationId), isFold: false };
+  }
+}
 
 /** A branch leaving a trunk, drawn rather than typed: few fonts hold a glyph for it. */
 export function WorktreeIcon() {
@@ -246,7 +259,7 @@ export function DeleteTogetherPrompt({
 }) {
   const cancelButton = useRef<HTMLButtonElement>(null);
   useEffect(() => cancelButton.current?.focus(), [deleting?.conversationIds, deleting?.asked]);
-  const prompt = usePlacedBeside<HTMLElement>(deleting, () => deleting && inSidebar(deleting.which === "older" ? olderLine(deleting.workspaceId) : conversationRow(deleting.fromConversationId)));
+  const prompt = usePlacedBeside<HTMLElement>(deleting, () => deleting && inSidebar(askedFrom(deleting).line));
   const { going, staying } = deleting ? stillDeletable(deleting.conversationIds, deleting.staying, conversations) : { going: [], staying: 0 };
   const nothingLeftToDelete = Boolean(deleting) && going.length === 0;
   useEffect(() => {
@@ -256,10 +269,11 @@ export function DeleteTogetherPrompt({
   const promptWords = t.shell.deleteTogether;
   const title = deleteTogetherTitle(deleting, going.length, workspaceName);
   const dismiss = () => dispatch({ type: "dismiss-deleting-together" });
-  /** The Older line's trash shows only while the line has the pointer or the focus, so the focus goes back to that line. */
+  /** A fold line's trash shows only while the line has the pointer or the focus, so the focus goes back to that line. */
   const cancel = () => {
     dismiss();
-    if (deleting.which === "older") inSidebar<HTMLElement>(`${olderLine(deleting.workspaceId)} .section-toggle`)?.focus();
+    const { line, isFold } = askedFrom(deleting);
+    if (isFold) inSidebar<HTMLElement>(`${line} .section-toggle`)?.focus();
   };
   const confirm = () => {
     connection.send({ type: "conversations.delete", conversationIds: going.map(({ id }) => id) });
@@ -313,5 +327,7 @@ function deleteTogetherTitle(deleting: DeletingTogether, count: number, workspac
       return promptWords.titleBelow(count, deleting.fromTitle);
     case "older":
       return promptWords.titleOlder(count, workspaceName);
+    case "fold":
+      return promptWords.titleFold(count, deleting.foldName);
   }
 }

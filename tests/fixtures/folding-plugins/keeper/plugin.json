@@ -1,0 +1,8 @@
+{
+  "name": "keeper",
+  "title": "Keeper",
+  "version": "1.0.0",
+  "api": 35,
+  "startsConversations": true,
+  "canvas": { "host": "host.ts", "view": "view.js" }
+}

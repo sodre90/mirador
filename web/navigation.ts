@@ -86,7 +86,7 @@ export const showsUnderRoom = (conversation: Conversation, roomKey: string, call
  * for the user. Those delegated by a listed room's agent appear under that room instead.
  */
 export function conversationsIn(state: RoomDelegationState, workspaceId: string): Conversation[] {
-  const inOrder = orderedVisible(state, (conversation) => conversation.workspaceId === workspaceId && roomOwnerOf(state, conversation) === null);
+  const inOrder = orderedVisible(state, (conversation) => conversation.workspaceId === workspaceId && roomOwnerOf(state, conversation) === null && !isKeptInFold(conversation));
   const callerOf = (conversation: Conversation) => (isUnderCaller(conversation, inOrder) ? callerIdOf(conversation) : null);
   return inOrder.filter((conversation) => !callerOf(conversation)).flatMap((caller) => [caller, ...inOrder.filter((conversation) => callerOf(conversation) === caller.id)]);
 }
@@ -96,6 +96,31 @@ export const putAwayIn = (state: Pick<NavigationState, "conversations">, workspa
   state.conversations
     .filter((conversation) => conversation.workspaceId === workspaceId && isPutAway(conversation.reminder))
     .sort((a, b) => a.reminder!.at - b.reminder!.at);
+
+/** A plugin keeps it in a fold of the sidebar, unless it waits for the user's answer, when the list shows it until then. */
+export const isKeptInFold = (conversation: Conversation) => conversation.pluginFold !== undefined && !conversation.waitingFor;
+
+/** One of a workspace's plugin folds: its conversations, the newest first, and the name the newest gives it. */
+export interface PluginFoldShown {
+  key: string;
+  name: string;
+  conversations: Conversation[];
+}
+
+const foldKeyOf = ({ ownedByPlugin, pluginFold }: Conversation) => `${ownedByPlugin}:${pluginFold!.key}`;
+
+/** A workspace's plugin folds, by name, as the sidebar shows them under its list; one put away for later is in Later instead. */
+export function pluginFoldsIn(state: Pick<NavigationState, "conversations">, workspaceId: string): PluginFoldShown[] {
+  const kept = state.conversations
+    .filter((conversation) => conversation.workspaceId === workspaceId && isKeptInFold(conversation) && !isPutAway(conversation.reminder))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  return [...new Set(kept.map(foldKeyOf))]
+    .map((key) => {
+      const conversations = kept.filter((conversation) => foldKeyOf(conversation) === key);
+      return { key, name: conversations[0]!.pluginFold!.name, conversations };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 const isDismissedAndSettled = (conversation: Conversation) => conversation.startedBy?.dismissed === true && !conversation.waitingFor;
 

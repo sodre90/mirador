@@ -77,7 +77,7 @@ export function useConversationsStartedFromTabs(workspaces: Workspace[], dispatc
 /** Most recently active top-level conversation in `workspaceId`. */
 export function latestConversationIn(conversations: Conversation[], workspaceId: string): Conversation | undefined {
   return conversations
-    .filter((c) => c.workspaceId === workspaceId && !c.roomId && !c.startedBy && !c.sideChatOf && !c.broughtIntoRoom)
+    .filter((c) => c.workspaceId === workspaceId && !c.roomId && !c.startedBy && !c.sideChatOf && !c.broughtIntoRoom && !c.pluginFold)
     .sort((a, b) => Math.max(b.lastMessageAt ?? 0, b.lastReplyAt ?? 0, b.updatedAt, b.createdAt) - Math.max(a.lastMessageAt ?? 0, a.lastReplyAt ?? 0, a.updatedAt, a.createdAt))[0];
 }
 

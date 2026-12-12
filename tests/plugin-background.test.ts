@@ -9,7 +9,9 @@ import { Hub } from "../host/hub.ts";
 import { Store } from "../host/store.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
 import type { CanvasHost, PluginBackgroundContext, WorkspaceConversationStart } from "../shared/canvas-plugins.ts";
-import type { Profile } from "../shared/model.ts";
+import type { PluginFold, Profile } from "../shared/model.ts";
+import type { ServerMessage } from "../shared/protocol.ts";
+import type { NotificationReason } from "../shared/system-notifications.ts";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import starter from "./fixtures/background-plugins/starter/host.ts";
 import { canvasPluginHost, storeWithConversation } from "./canvas-plugin-host.ts";
@@ -31,15 +33,35 @@ function storeWithProfiles() {
 }
 
 /** The starter plugin, with what Mirador was asked to start in a workspace for it. */
-async function starterHost(hosts: Record<string, CanvasHost> = {}, store = storeWithProfiles()) {
-  const host = await canvasPluginHost(FIXTURES, store, hosts);
-  const starts: { workspaceId: string; pluginTitle: string; start: WorkspaceConversationStart }[] = [];
-  host.plugins.startsWorkspaceConversationsWith(async (workspaceId, pluginTitle, start) => {
-    starts.push({ workspaceId, pluginTitle, start });
+async function starterHost(hosts: Record<string, CanvasHost> = {}, store = storeWithProfiles(), folder = FIXTURES) {
+  const host = await canvasPluginHost(folder, store, hosts);
+  const starts: { workspaceId: string; pluginTitle: string; start: Omit<WorkspaceConversationStart, "fold">; ownedBy: { plugin: string; fold?: PluginFold } }[] = [];
+  host.plugins.startsWorkspaceConversationsWith(async (workspaceId, pluginTitle, start, ownedBy) => {
+    starts.push({ workspaceId, pluginTitle, start, ownedBy });
     return { id: "started", profile: store.findProfile(start.profileId)!.name };
   });
-  return { ...host, starts };
+  const broughtUp: { workspaceId: string; plugin: string; conversationId: string }[] = [];
+  host.plugins.bringsUpConversationsWith((workspaceId, plugin, conversationId) => void broughtUp.push({ workspaceId, plugin, conversationId }));
+  return { ...host, starts, broughtUp };
 }
+
+/** The starter plugin's folder, its plugin.json for that API. */
+function starterForApi(api: number) {
+  const folder = mkdtempSync(join(scratch, "plugins-"));
+  cpSync(join(FIXTURES, "starter"), join(folder, "starter"), { recursive: true });
+  const manifestFile = join(folder, "starter", "plugin.json");
+  writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(readFileSync(manifestFile, "utf8")), api }));
+  return folder;
+}
+
+/** A tab whose action starts the conversation it is given, or brings up the one it names. */
+const passingTab: NonNullable<CanvasHost["workspaceTab"]> = {
+  state: () => ({}),
+  action: (action, { startConversation, bringUp }) => {
+    const asked = action as { start?: WorkspaceConversationStart; bringUp?: string };
+    return asked.start ? startConversation(asked.start) : bringUp(asked.bringUp!);
+  },
+};
 
 describe("a plugin's background work", () => {
   test("starts once Mirador asks, with the workspaces open and each one's context as its tab has it", async () => {
@@ -167,7 +189,7 @@ describe("a plugin's workspace context", () => {
   test("starts a conversation in its workspace, shown as the plugin's, for a plugin whose plugin.json says it does", async () => {
     const { plugins, starts } = await starterHost();
     expect(await plugins.actInWorkspaceTab("starter", "w1", { profileId: "p2" })).toEqual({ id: "started", profile: "Night runs" });
-    expect(starts).toEqual([{ workspaceId: "w1", pluginTitle: "Starter", start: { profileId: "p2", prompt: "Check the results", title: "Results" } }]);
+    expect(starts).toEqual([{ workspaceId: "w1", pluginTitle: "Starter", start: { profileId: "p2", prompt: "Check the results", title: "Results" }, ownedBy: { plugin: "starter" } }]);
   });
 
   test("refuses to start one for a plugin whose plugin.json doesn't say it does", async () => {
@@ -180,6 +202,36 @@ describe("a plugin's workspace context", () => {
     expect(plugins.actInWorkspaceTab("starter", "w1", { profileId: "p1" })).rejects.toThrow(
       "Starter can't start conversations of its own: its plugin.json doesn't set startsConversations.",
     );
+  });
+});
+
+describe("a plugin's fold for the conversations it starts", () => {
+  const start = { profileId: "p2", prompt: "Check the price", title: "Price watch · 12 Dec" };
+
+  test("keeps a conversation in the fold it names, by the plugin's name, for a plugin for API 35", async () => {
+    const { plugins, starts } = await starterHost({ starter: { ...starter, workspaceTab: passingTab } }, storeWithProfiles(), starterForApi(35));
+    await plugins.actInWorkspaceTab("starter", "w1", { start: { ...start, fold: { key: "r1", name: "  Price watch  " } } });
+    expect(starts).toEqual([{ workspaceId: "w1", pluginTitle: "Starter", start, ownedBy: { plugin: "starter", fold: { key: "r1", name: "Price watch" } } }]);
+  });
+
+  test("lets a plugin for an older API start one in the list, whatever it asks", async () => {
+    const { plugins, starts } = await starterHost({ starter: { ...starter, workspaceTab: passingTab } }, storeWithProfiles(), starterForApi(34));
+    await plugins.actInWorkspaceTab("starter", "w1", { start: { ...start, fold: { key: "r1", name: "Price watch" } } });
+    expect(starts).toEqual([{ workspaceId: "w1", pluginTitle: "Starter", start, ownedBy: { plugin: "starter" } }]);
+  });
+
+  test("refuses a fold without a key or a name", async () => {
+    const { plugins, starts } = await starterHost({ starter: { ...starter, workspaceTab: passingTab } }, storeWithProfiles(), starterForApi(35));
+    for (const fold of [{ key: "", name: "Price watch" }, { key: "r1", name: " " }, { key: "r1" }]) {
+      expect(plugins.actInWorkspaceTab("starter", "w1", { start: { ...start, fold } })).rejects.toThrow("fold takes { key, name }: a key and a name that aren't empty, both text.");
+    }
+    expect(starts).toEqual([]);
+  });
+
+  test("brings one up in the tab's workspace, as the plugin's", async () => {
+    const { plugins, broughtUp } = await starterHost({ starter: { ...starter, workspaceTab: passingTab } }, storeWithProfiles(), starterForApi(35));
+    await plugins.actInWorkspaceTab("starter", "w1", { bringUp: "run-1" });
+    expect(broughtUp).toEqual([{ workspaceId: "w1", plugin: "starter", conversationId: "run-1" }]);
   });
 });
 
@@ -245,15 +297,27 @@ describe("loading a plugin with background work", () => {
   });
 });
 
-/** A conversation service whose Helper profile's agent answers each prompt at once, with the prompts it got. */
-function serviceWithHelper() {
+/**
+ * A conversation service whose Helper profile's agent answers each prompt at once, or once `turnHeld` settles, or fails
+ * with `fails`, with the prompts it got; with `told`, what it tells the user goes there.
+ */
+function serviceWithHelper({ told, turnHeld, fails }: { told?: { conversationId: string; kind: NotificationReason["kind"] }[]; turnHeld?: Promise<void>; fails?: string } = {}) {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
   mkdirSync(project);
   store.saveProfile({ ...profile("helper", "Helper", "opencode"), bypassPermissions: true, askMode: "next-message" });
   store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "opencode", profileId: null }, createdAt: 1 });
   const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) });
-  const conversations = new ConversationService(store, new Hub(), config, {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const notifications = new SystemNotifications(store, new Hub());
+  if (told) notifications.notify = (conversationId, reason) => void told.push({ conversationId, kind: reason.kind });
+  const hub = new Hub();
+  const published: ServerMessage[] = [];
+  const broadcast = hub.broadcast.bind(hub);
+  hub.broadcast = (message) => {
+    published.push(message);
+    broadcast(message);
+  };
+  const conversations = new ConversationService(store, hub, config, {} as never, {} as never, {} as never, notifications);
   const prompted = Promise.withResolvers<string>();
   const agent = {
     spec: { id: "opencode", label: "opencode" },
@@ -261,13 +325,127 @@ function serviceWithHelper() {
     newSession: async () => ({ sessionId: "session-1" }),
     prompt: async (_sessionId: string, blocks: { type: string; text?: string }[]) => {
       prompted.resolve(blocks.map(({ text }) => text ?? "").join(""));
+      await turnHeld;
+      if (fails) throw new Error(fails);
       return { stopReason: "end_turn" };
     },
     closeSession: async () => {},
   };
   (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set("helper", agent);
-  return { store, conversations, prompted: prompted.promise };
+  /** The conversation as the pages heard of it last. */
+  const lastPublished = (conversationId: string) =>
+    published.flatMap((message) => (message.type === "conversation.upserted" && message.conversation.id === conversationId ? [message.conversation] : [])).at(-1);
+  return { store, conversations, prompted: prompted.promise, lastPublished };
 }
+
+async function turnEnded(store: Store, conversationId: string, endedWith: "turn-end" | "error" = "turn-end") {
+  for (let tries = 0; tries < 100 && !store.listEventsFrom(conversationId, 0).some(({ event }) => event.type === endedWith); tries++) await Bun.sleep(20);
+  await settled();
+}
+
+describe("a conversation a plugin keeps in a fold", () => {
+  const fold = { key: "r1", name: "Price watch" };
+  const ownedBy = { plugin: "routines", fold };
+  const start = { profileId: "helper", prompt: "Check the price", title: "Price watch · 12 Dec" };
+
+  test("stands in its fold, and its turn end neither tells the user nor marks it waiting", async () => {
+    const told: { conversationId: string; kind: NotificationReason["kind"] }[] = [];
+    const { store, conversations } = serviceWithHelper({ told });
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    expect(conversations.get(started.id)).toMatchObject({ ownedByPlugin: "routines", pluginFold: fold });
+    await turnEnded(store, started.id);
+    expect(told).toEqual([]);
+    expect(conversations.get(started.id).waitingFor).toBeNull();
+  });
+
+  test("brought up once its turn ended, moves into the list and tells the user as its turn end would have", async () => {
+    const told: { conversationId: string; kind: NotificationReason["kind"] }[] = [];
+    const { store, conversations, lastPublished } = serviceWithHelper({ told });
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    await turnEnded(store, started.id);
+    conversations.bringUpForPlugin("w1", "routines", started.id);
+    expect(store.findConversation(started.id)!.pluginFold).toBeUndefined();
+    expect(told).toEqual([{ conversationId: started.id, kind: "finished" }]);
+    expect(lastPublished(started.id)).toMatchObject({ waitingFor: "finished" });
+    expect(lastPublished(started.id)!.pluginFold).toBeUndefined();
+  });
+
+  test("brought up by its plugin as it hears the turn end, tells the user once", async () => {
+    const told: { conversationId: string; kind: NotificationReason["kind"] }[] = [];
+    const { store, conversations } = serviceWithHelper({ told });
+    conversations.hearActivityWith((conversationId, activity) => {
+      if (activity.kind === "turn-ended") queueMicrotask(() => conversations.bringUpForPlugin("w1", "routines", conversationId));
+    });
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    await turnEnded(store, started.id);
+    expect(store.findConversation(started.id)!.pluginFold).toBeUndefined();
+    expect(told).toEqual([{ conversationId: started.id, kind: "finished" }]);
+  });
+
+  test("brought up after its turn failed, tells the user it failed", async () => {
+    const told: { conversationId: string; kind: NotificationReason["kind"] }[] = [];
+    const { store, conversations, lastPublished } = serviceWithHelper({ told, fails: "The agent went away" });
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    await turnEnded(store, started.id, "error");
+    expect(told).toEqual([]);
+    conversations.bringUpForPlugin("w1", "routines", started.id);
+    expect(told).toEqual([{ conversationId: started.id, kind: "error" }]);
+    expect(lastPublished(started.id)).toMatchObject({ waitingFor: "error" });
+  });
+
+  test("brought up while at work, tells the user when its turn ends", async () => {
+    const told: { conversationId: string; kind: NotificationReason["kind"] }[] = [];
+    const turn = Promise.withResolvers<void>();
+    const { store, conversations, prompted } = serviceWithHelper({ told, turnHeld: turn.promise });
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    await prompted;
+    conversations.bringUpForPlugin("w1", "routines", started.id);
+    expect(told).toEqual([]);
+    turn.resolve();
+    await turnEnded(store, started.id);
+    expect(told).toEqual([{ conversationId: started.id, kind: "finished" }]);
+  });
+
+  test("written in by the user, becomes theirs: it stands in the list, and its turn ends tell them", async () => {
+    const told: { conversationId: string; kind: NotificationReason["kind"] }[] = [];
+    const { store, conversations, lastPublished } = serviceWithHelper({ told });
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    await turnEnded(store, started.id);
+    const before = store.listEventsFrom(started.id, 0).filter(({ event }) => event.type === "turn-end").length;
+    await conversations.send(started.id, "Why did the price drop?");
+    expect(lastPublished(started.id)!.pluginFold).toBeUndefined();
+    for (let tries = 0; tries < 100 && store.listEventsFrom(started.id, 0).filter(({ event }) => event.type === "turn-end").length === before; tries++) await Bun.sleep(20);
+    await settled();
+    expect(told).toEqual([{ conversationId: started.id, kind: "finished" }]);
+  });
+
+  test("once it asks the user something, becomes theirs: it stands in the list, after they answer too", async () => {
+    const { store, conversations, lastPublished } = serviceWithHelper();
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    await turnEnded(store, started.id);
+    const question = { id: "ask-1", conversationId: started.id, kind: "ask", title: "Which shop?", status: "waiting", createdAt: Date.now() } as const;
+    store.saveCanvasItem(question);
+    conversations.questionsChanged(started.id);
+    expect(lastPublished(started.id)).toMatchObject({ waitingFor: "question" });
+    expect(lastPublished(started.id)!.pluginFold).toBeUndefined();
+    store.saveCanvasItem({ ...question, status: "answered" });
+    conversations.questionsChanged(started.id);
+    expect(lastPublished(started.id)!.waitingFor).toBeNull();
+    expect(store.findConversation(started.id)!.pluginFold).toBeUndefined();
+  });
+
+  test("is brought up only by the plugin that keeps it, in its own workspace, and once", async () => {
+    const told: { conversationId: string; kind: NotificationReason["kind"] }[] = [];
+    const { store, conversations } = serviceWithHelper({ told });
+    const started = await conversations.startForPlugin("w1", "Routines", start, ownedBy);
+    await turnEnded(store, started.id);
+    expect(() => conversations.bringUpForPlugin("w1", "delegate", started.id)).toThrow(`Conversation ${started.id} wasn't started by the delegate plugin, so it can't bring it up.`);
+    expect(() => conversations.bringUpForPlugin("w2", "routines", started.id)).toThrow(`There is no conversation ${started.id} in this workspace.`);
+    conversations.bringUpForPlugin("w1", "routines", started.id);
+    conversations.bringUpForPlugin("w1", "routines", started.id);
+    expect(told).toHaveLength(1);
+  });
+});
 
 describe("a conversation a plugin starts in a workspace", () => {
   test("stands at the top of the workspace on the profile with that id, takes the profile's defaults, and works on the prompt shown as the plugin's", async () => {

@@ -41,6 +41,7 @@ import {
   type PendingAsk,
   type PendingPermissionRequest,
   type PendingRequest,
+  type PluginFold,
   type Profile,
   type QueuedMessage,
   type RestoreFiles,
@@ -85,7 +86,7 @@ import { openAsText, openWithSystemDefault } from "./system-open.ts";
 import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
-import { finishedReasonOf, turnEndReason, type TurnOutcome } from "../shared/system-notifications.ts";
+import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
 import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
 import { hasBegun, sessionHasRecord, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
@@ -168,6 +169,15 @@ import { UnknownSessionUpdates } from "./unknown-session-updates.ts";
 import { conversationCanvasToken, opencodeProfileCanvasToken } from "./canvas-token.ts";
 import { takeRestartBackgroundTasks, writeRestartBackgroundTasks } from "./restart.ts";
 import { holdsAFavourite, restsWithAllItHolds } from "../shared/deleting-together.ts";
+
+/** How a turn's end is told to the user: it finished, or failed. */
+type TurnEndNotice = Extract<NotificationReason, { kind: "finished" | "error" }>;
+
+/** The plugin that starts a conversation of its own, and the sidebar fold it keeps it in, if any. */
+export interface PluginOwner {
+  plugin: string;
+  fold?: PluginFold;
+}
 
 const MAX_TITLE_LENGTH = 200;
 const LISTED_SESSIONS = 30;
@@ -955,7 +965,8 @@ export class ConversationService {
    * Without a launch, on the workspace's default as the host has it, which a browser may not have heard of yet; with a
    * prompt, working on it at once; with a title that isn't blank, named as if by the user, so neither its first message
    * nor its agent renames it; with `choices`, on that model and effort from its first message on; with a `worktree`,
-   * working there rather than in the workspace's folder; `writtenBy` a person or a plugin, its first message shown as theirs.
+   * working there rather than in the workspace's folder; `writtenBy` a person or a plugin, its first message shown as theirs;
+   * `ownedBy` the plugin that starts it of its own, and the sidebar fold it keeps it in, if any.
    */
   create(
     workspaceId: string,
@@ -966,10 +977,11 @@ export class ConversationService {
     worktree?: ConversationWorktree,
     writtenBy: WrittenBy = {},
     inSandbox?: boolean,
+    ownedBy?: PluginOwner,
   ): Conversation {
     const givenTitle = titleFrom(title ?? "");
     const sandboxed = !worktree && (inSandbox ?? this.existingWorkspace(workspaceId).sandbox.on) ? ({ inSandbox: true } as const) : {};
-    const conversation = this.insertConversation(workspaceId, launch, givenTitle || UNTITLED, givenTitle !== "", worktree, undefined, sandboxed);
+    const conversation = this.insertConversation(workspaceId, launch, givenTitle || UNTITLED, givenTitle !== "", worktree, undefined, { ...sandboxed, ...(ownedBy && { ownedByPlugin: ownedBy.plugin, ...(ownedBy.fold && { pluginFold: ownedBy.fold }) }) });
     if (choices.model || choices.effort) this.runtime(conversation.id).startChoices = choices;
     this.setStatus(conversation.id, "starting");
     const opened = this.ensureSession(conversation.id);
@@ -1093,12 +1105,44 @@ export class ConversationService {
   /**
    * For a plugin's own work, such as a routine that is due: a conversation in the workspace, where the workspace starts
    * its conversations, on the profile with that id, working on `prompt` at once, its first message shown as the plugin's.
-   * It works for nobody, so it stands in the sidebar as any other and tells the user when its turns end.
+   * It works for nobody, so it stands in the sidebar as any other and tells the user when its turns end; kept in a fold,
+   * it stands there instead, and its turn ends stay quiet until the plugin brings it up.
    */
-  async startForPlugin(workspaceId: string, pluginTitle: string, { profileId, prompt, title, model, effort }: WorkspaceConversationStart): Promise<StartedConversation> {
+  async startForPlugin(workspaceId: string, pluginTitle: string, { profileId, prompt, title, model, effort }: Omit<WorkspaceConversationStart, "fold">, ownedBy?: PluginOwner): Promise<StartedConversation> {
     const profile = this.profileWithId(profileId);
     const worktree = await this.worktreeOfNewConversation(workspaceId);
-    return this.startedOf(this.create(workspaceId, { harness: profile.harness, profileId: profile.id }, prompt, title, { model, effort }, worktree, { fromPlugin: pluginTitle }));
+    return this.startedOf(this.create(workspaceId, { harness: profile.harness, profileId: profile.id }, prompt, title, { model, effort }, worktree, { fromPlugin: pluginTitle }, undefined, ownedBy));
+  }
+
+  /**
+   * For a plugin's own work: moves a conversation it keeps in a sidebar fold of the workspace into the list, and tells
+   * the user its last turn ended, as that turn's end would have, when it ended to wait for the user; one still at work, or
+   * that a job will resume, tells the user when its turn ends. One already in the list is let be.
+   */
+  bringUpForPlugin(workspaceId: string, plugin: string, conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation || conversation.workspaceId !== workspaceId) throw new Error(`There is no conversation ${conversationId} in this workspace.`);
+    if (conversation.ownedByPlugin !== plugin) throw new Error(`Conversation ${conversationId} wasn't started by the ${plugin} plugin, so it can't bring it up.`);
+    if (!conversation.pluginFold) return;
+    this.store.setPluginFold(conversationId, null);
+    const reason = this.runtime(conversationId).running || this.resumedByAJob(conversationId) ? null : this.howLastTurnEnded(conversationId);
+    if (reason) this.tellTurnEnded(conversationId, reason);
+    this.republish(conversationId);
+  }
+
+  /** The user wrote in a conversation a plugin kept in a fold, which makes it theirs: it stands in the list, and its turn ends tell them. */
+  private takeOutOfFold(conversationId: string) {
+    this.store.setPluginFold(conversationId, null);
+    this.republish(conversationId);
+  }
+
+  /** How the latest turn ended, as its end would have told the user: null for one not ended yet, or that the user stopped. */
+  private howLastTurnEnded(conversationId: string): TurnEndNotice | null {
+    const turn = this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0);
+    const ended = turn.map(({ event }) => event).findLast(endsTurnWithSpend);
+    if (!ended) return null;
+    if (ended.type === "error") return { kind: "error", message: ended.message, ...(ended.problem && { problem: ended.problem }) };
+    return ended.stopReason === "cancelled" ? null : finishedReasonOf(turn);
   }
 
   private profileWithId(profileId: string) {
@@ -2261,7 +2305,7 @@ export class ConversationService {
     titleSetByUser = false,
     worktree?: ConversationWorktree,
     sideChat?: { of: string; mayChangeFiles: boolean; bypassPermissions: boolean },
-    worksFor: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "inSandbox"> = {},
+    worksFor: Pick<Conversation, "roomId" | "broughtIntoRoom" | "worksInRoomsWorkspace" | "inSandbox" | "ownedByPlugin" | "pluginFold"> = {},
     bypassPermissionsOverride?: boolean,
   ): Conversation {
     const { roomId, broughtIntoRoom, worksInRoomsWorkspace, inSandbox } = this.existingWorkspace(workspaceId).forBroughtAgents ? { ...worksFor, ...HELD_TO_A_ROOMS_WORKSPACE } : worksFor;
@@ -2297,6 +2341,8 @@ export class ConversationService {
       ...(broughtIntoRoom && { broughtIntoRoom }),
       ...(worksInRoomsWorkspace && { worksInRoomsWorkspace }),
       ...(inSandbox && roomId === undefined && !worktree && { inSandbox }),
+      ...(worksFor.ownedByPlugin && { ownedByPlugin: worksFor.ownedByPlugin }),
+      ...(worksFor.pluginFold && { pluginFold: worksFor.pluginFold }),
       createdAt: now,
       updatedAt: now,
     });
@@ -3155,6 +3201,7 @@ export class ConversationService {
     if (fromUser && this.tookReminderCommand(conversationId, text)) return;
     if (fromUser && this.get(conversationId).reminder) this.setReminder(conversationId, null);
     if (fromUser && this.get(conversationId).startedBy?.dismissed) this.restoreDelegation(conversationId);
+    if (fromUser && this.get(conversationId).pluginFold) this.takeOutOfFold(conversationId);
     const runtime = this.runtime(conversationId);
     const sendsAtOnce = !runtime.running && !this.holdsQueue(runtime) && runtime.queuedMessages.length === 0;
     if (sendsAtOnce) return this.prompt(conversationId, text, { imageIds, authorId, fromScript, fromMirador, fromPlugin, roomMessageId, broughtTaskId, startsTurn: true });
@@ -5907,7 +5954,13 @@ export class ConversationService {
       holdsQueue: runtime.holdingQueue || this.holdsQueue(runtime),
     });
     if (!reason || this.stopping) return;
-    if (this.itsPluginTellsTheCaller(conversationId) || worksForARoom(this.get(conversationId))) return;
+    const conversation = this.get(conversationId);
+    if (this.itsPluginTellsTheCaller(conversationId) || worksForARoom(conversation) || conversation.pluginFold) return;
+    this.tellTurnEnded(conversationId, reason);
+  }
+
+  /** Tells the user a turn ended, and marks it so until they see it, unless they watch it now. */
+  private tellTurnEnded(conversationId: string, reason: TurnEndNotice) {
     const watched = this.hub.isWatched(conversationId);
     const turn = watched ? null : this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0);
     this.notifications.notify(conversationId, reason.kind === "finished" && turn ? finishedReasonOf(turn) : reason);
@@ -6037,8 +6090,16 @@ export class ConversationService {
   }
 
   private publish(conversation: Conversation) {
-    this.hub.broadcast({ type: "conversation.upserted", conversation: this.withRuntimeStatus(conversation) });
+    this.hub.broadcast({ type: "conversation.upserted", conversation: this.withRuntimeStatus(this.outOfFoldOnceItAsks(conversation)) });
     this.announceWaiting();
+  }
+
+  /** A conversation a plugin keeps in a fold that asks the user something becomes theirs, as one they write in does. */
+  private outOfFoldOnceItAsks(conversation: Conversation): Conversation {
+    if (!conversation.pluginFold || this.waitingFor(conversation.id) === null) return conversation;
+    this.store.setPluginFold(conversation.id, null);
+    const { pluginFold: _taken, ...inTheList } = conversation;
+    return inTheList;
   }
 
   private announceWaiting() {

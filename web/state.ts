@@ -124,6 +124,8 @@ export type DeleteTogetherRequest = {
     }
   /** The Older fold asked, so the prompt sits beside its line. */
   | { which: "older" }
+  /** A plugin's fold asked, so the prompt sits beside its line, and names the fold. */
+  | { which: "fold"; foldKey: string; foldName: string }
 );
 
 export type DeletingTogether = DeleteTogetherRequest & {

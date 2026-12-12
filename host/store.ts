@@ -34,7 +34,7 @@ import type {
   Workspace,
   WorkspaceGroup,
 } from "../shared/model.ts";
-import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isCanvasUse, isConversationPlace, isConversationsShown, isKeepAwake, isKeepDeletedCanvas, isOlderAfter, isPastel, isSideChatAccess, keptForMs, type CanvasUse, type ConversationPlace, type ConversationsShown, type ConversationWorktree, type ForkOf, type KeepAwake, type OlderAfter, type KeepDeletedCanvas, type JoinedRoom, type Pastel, type SideChatAccess } from "../shared/model.ts";
+import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isCanvasUse, isConversationPlace, isConversationsShown, isKeepAwake, isKeepDeletedCanvas, isOlderAfter, isPastel, isSideChatAccess, keptForMs, type CanvasUse, type ConversationPlace, type ConversationsShown, type ConversationWorktree, type ForkOf, type KeepAwake, type OlderAfter, type KeepDeletedCanvas, type JoinedRoom, type Pastel, type PluginFold, type SideChatAccess } from "../shared/model.ts";
 import { defaultPromptTemplates } from "../shared/prompt-templates.ts";
 import { fittedMachineName, isRoomInviteConnect, joinedRoomsIn, type RoomInviteConnect } from "../shared/machines.ts";
 import type { TunnelPlaces } from "../shared/tunnel.ts";
@@ -484,6 +484,8 @@ const addedColumns = [
   { table: "conversations", column: "fork_of", definition: "TEXT" },
   { table: "conversations", column: "pending_adoption", definition: "TEXT" },
   { table: "room_messages", column: "edited_at", definition: "INTEGER" },
+  { table: "conversations", column: "plugin_fold", definition: "TEXT" },
+  { table: "conversations", column: "owned_by_plugin", definition: "TEXT" },
 ];
 
 /** An external session being continued or forked until `loadSession` finishes replaying it into the conversation. */
@@ -601,6 +603,8 @@ type ConversationRow = {
   last_message_at: number | null;
   last_reply_at: number | null;
   worktree: string | null;
+  plugin_fold: string | null;
+  owned_by_plugin: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -753,6 +757,8 @@ const toConversation = (row: ConversationRow): Conversation => ({
   ...(row.in_sandbox === 1 && { inSandbox: true as const }),
   ...(row.plugin_settings && { pluginSettings: JSON.parse(row.plugin_settings) as Record<string, Record<string, string>> }),
   ...(row.reminder && { reminder: JSON.parse(row.reminder) as Reminder }),
+  ...(row.owned_by_plugin && { ownedByPlugin: row.owned_by_plugin }),
+  ...(row.plugin_fold && { pluginFold: JSON.parse(row.plugin_fold) as PluginFold }),
   ...(row.favourite === 1 && { favourite: true }),
   ...(row.last_message_at !== null && { lastMessageAt: row.last_message_at }),
   ...(row.last_reply_at !== null && { lastReplyAt: row.last_reply_at }),
@@ -1729,8 +1735,8 @@ export class Store {
       .get(conversation.workspaceId) as { first: number };
     this.db
       .query(
-        `INSERT INTO conversations (id, workspace_id, harness, profile_id, title, title_set_by_user, acp_session_id, ask_mode, bypass_permissions, config_options, position, worktree, side_chat_of, side_chat_may_change_files, room_id, brought_into_room, works_in_rooms_workspace, in_sandbox, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversations (id, workspace_id, harness, profile_id, title, title_set_by_user, acp_session_id, ask_mode, bypass_permissions, config_options, position, worktree, side_chat_of, side_chat_may_change_files, room_id, brought_into_room, works_in_rooms_workspace, in_sandbox, owned_by_plugin, plugin_fold, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         conversation.id,
@@ -1751,6 +1757,8 @@ export class Store {
         conversation.broughtIntoRoom ? 1 : 0,
         conversation.worksInRoomsWorkspace ? 1 : 0,
         conversation.inSandbox ? 1 : 0,
+        conversation.ownedByPlugin ?? null,
+        conversation.pluginFold ? JSON.stringify(conversation.pluginFold) : null,
         conversation.createdAt,
         conversation.updatedAt,
       );
@@ -1858,6 +1866,11 @@ export class Store {
   /** Its own column, so that saving a conversation read before the reminder changed cannot bring the old one back. */
   setReminder(conversationId: string, reminder: Reminder | null) {
     this.db.query("UPDATE conversations SET reminder = ? WHERE id = ?").run(reminder ? JSON.stringify(reminder) : null, conversationId);
+  }
+
+  /** Its own column, for the same reason as the reminder's. */
+  setPluginFold(conversationId: string, fold: PluginFold | null) {
+    this.db.query("UPDATE conversations SET plugin_fold = ? WHERE id = ?").run(fold ? JSON.stringify(fold) : null, conversationId);
   }
 
   /** Its own column, for the same reason as the reminder's. */

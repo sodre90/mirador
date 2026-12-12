@@ -268,6 +268,9 @@ export const hints: Messages["hints"] = {
   deleteConversationArmed: "Klicke erneut, um diese Unterhaltung zu löschen. Die eigenen Sitzungsdateien des Agenten bleiben auf der Festplatte.",
   deleteOlder:
     "Lösche alle Unterhaltungen unter Ältere, wie × eine löscht: ihre Zeitleisten und ihr Canvas-Verlauf verschwinden aus der App, die eigenen Sitzungsdateien des Agenten bleiben auf der Festplatte. Sie werden erst aufgelistet, damit du bestätigst. Ihre eigenen Worktrees werden mit gelöscht; enthält einer davon nicht committete Dateien, wird dort gefragt.",
+  deleteFold:
+    "Lösche alle Unterhaltungen hier, wie × eine löscht: ihre Zeitleisten und ihr Canvas-Verlauf verschwinden aus der App, die eigenen Sitzungsdateien des Agenten bleiben auf der Festplatte. Sie werden erst aufgelistet, damit du bestätigst. Ihre eigenen Worktrees werden mit gelöscht; enthält einer davon nicht committete Dateien, wird dort gefragt.",
+  pluginFold: "Unterhaltungen, die ein Plugin gestartet hat und hier aufbewahrt, etwa die Läufe einer Routine. Eine, die das Plugin hochholt, die dich etwas fragt oder in die du schreibst, kommt in die Liste.",
   deleteProfileArmed: "Klicke erneut, um dieses Profil zu löschen. Seine Unterhaltungen können mit einem anderen Profil weitergehen.",
   profileColour: "Ein Punkt in dieser Farbe steht überall vor dem Namen des Profils, und seine Unterhaltungen bekommen in der Seitenleiste einen Rand in dieser Farbe.",
   profilePrelaunch: "Optional. Läuft mit deiner Shell und dieser Umgebung, bevor der Agent startet. Er muss innerhalb einer Minute fertig sein; starte lang laufende Proxys im Hintergrund.",

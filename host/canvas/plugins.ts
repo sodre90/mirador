@@ -46,10 +46,10 @@ import {
 import { parseReminderTime } from "../../shared/reminders.ts";
 import { COMPACT_COMMAND, type PluginCommand } from "../../shared/slash-commands.ts";
 import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
-import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
+import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginFold, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
 import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
-import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, isProfileSetting, isTextSetting, pluginsOffFor, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting } from "../../shared/apps.ts";
+import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, isProfileSetting, isTextSetting, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
 import { conversationUsageDetailOf, profileRequestsOf, usageHistoryOf, usageOverviewOf, type ModelRequestsOf, type UsageHistoryExtras } from "../turn-samples.ts";
@@ -136,8 +136,11 @@ export type PromptStarted = (callerId: string, plugin: string, pluginTitle: stri
 
 export type ReadUsage = (callerId: string, plugin: string, conversationId: string) => ConversationUsage;
 
-/** `pluginTitle` names whose its first message shows as. */
-export type StartInWorkspace = (workspaceId: string, pluginTitle: string, start: WorkspaceConversationStart) => Promise<StartedConversation>;
+/** `pluginTitle` names whose its first message shows as; `ownedBy` names the plugin, and the sidebar fold it keeps the conversation in, if any. */
+export type StartInWorkspace = (workspaceId: string, pluginTitle: string, start: Omit<WorkspaceConversationStart, "fold">, ownedBy: { plugin: string; fold?: PluginFold }) => Promise<StartedConversation>;
+
+/** Moves a conversation the plugin named keeps in a sidebar fold of the workspace into the list. */
+export type BringUp = (workspaceId: string, plugin: string, conversationId: string) => void;
 
 /** `pluginTitle` names whose the posted room message shows as. */
 export type PostInRoom = (roomId: string, pluginTitle: string, post: RoomPluginPost) => PostedRoomMessage;
@@ -155,6 +158,17 @@ function pluginNotificationText(said: unknown): PluginNotificationText {
     throw new Error("notify takes { title, body }: a title that isn't empty, and a body, both text.");
   }
   return { title, body };
+}
+
+const FOLD_NAME_LENGTH = 60;
+
+/** The fold a plugin asked to keep its conversation in, checked; throws, saying what works, for anything else. */
+function pluginFoldOf(fold: unknown): PluginFold {
+  const { key, name } = (typeof fold === "object" && fold !== null ? fold : {}) as Partial<Record<"key" | "name", unknown>>;
+  if (typeof key !== "string" || key.trim() === "" || typeof name !== "string" || name.trim() === "") {
+    throw new Error("fold takes { key, name }: a key and a name that aren't empty, both text.");
+  }
+  return { key, name: name.trim().slice(0, FOLD_NAME_LENGTH) };
 }
 
 /** What a plugin for an API before profile ids gives to start a conversation. */
@@ -226,6 +240,10 @@ export class CanvasPlugins {
 
   private startInWorkspace: StartInWorkspace = async () => {
     throw new Error("Mirador can't start conversations yet.");
+  };
+
+  private bringUp: BringUp = () => {
+    throw new Error("Mirador can't bring conversations up yet.");
   };
 
   private postInRoom: PostInRoom = () => {
@@ -303,6 +321,10 @@ export class CanvasPlugins {
 
   startsWorkspaceConversationsWith(start: StartInWorkspace) {
     this.startInWorkspace = start;
+  }
+
+  bringsUpConversationsWith(bringUp: BringUp) {
+    this.bringUp = bringUp;
   }
 
   postsInRoomsWith(post: PostInRoom) {
@@ -453,6 +475,13 @@ export class CanvasPlugins {
   private observerPluginsOf(conversationId: string): CanvasPlugin[] {
     const active = new Set(this.pluginsOf(conversationId));
     return this.profilePluginsOf(conversationId).filter((plugin) => active.has(plugin) || isHostObserverOnly(plugin.host));
+  }
+
+  /** The observers, and the plugin that started the conversation of its own, whatever its profile or sandbox lets in. */
+  private activityListenersOf(conversationId: string): CanvasPlugin[] {
+    const observers = this.observerPluginsOf(conversationId);
+    const owner = this.store.findConversation(conversationId)?.ownedByPlugin;
+    return this.plugins.filter((plugin) => (plugin.manifest.name === owner || observers.includes(plugin)) && plugin.host.activity);
   }
 
   /** The plugins that give a conversation something of their own, by name, with their titles and tools; a profile can turn each off. */
@@ -748,7 +777,7 @@ export class CanvasPlugins {
 
   /** Hands every plugin that hears activity what happened in a conversation, once the event is done with, so no plugin holds up the agent. */
   activity(conversationId: string, activity: PluginActivity) {
-    const listening = this.observerPluginsOf(conversationId).filter(({ host }) => host.activity);
+    const listening = this.activityListenersOf(conversationId);
     const conversation = listening.length > 0 ? this.store.findConversation(conversationId) : undefined;
     if (!conversation) return;
     const event: PluginActivityEvent = { ...activity, conversationId, conversationTitle: conversation.title, sessionId: conversation.acpSessionId, at: Date.now() };
@@ -865,13 +894,16 @@ export class CanvasPlugins {
         if (plugin.manifest.startsConversations !== true) {
           throw new Error(`${plugin.manifest.title} can't start conversations of its own: its plugin.json doesn't set startsConversations.`);
         }
-        return this.startInWorkspace(workspaceId, plugin.manifest.title, namesProfiles(plugin) ? this.onProfileNamed(start) : start);
+        const { fold, ...rest } = namesProfiles(plugin) ? this.onProfileNamed(start) : start;
+        const keptInFold = plugin.manifest.api >= PLUGIN_FOLD_API && fold !== undefined;
+        return this.startInWorkspace(workspaceId, plugin.manifest.title, rest, { plugin: plugin.manifest.name, ...(keptInFold && { fold: pluginFoldOf(fold) }) });
       },
       profileChoices: async (profile) => {
         const options = await this.askProfileChoices(namesProfiles(plugin) ? profileNamed(this.store, profile).id : profile);
         return options && offeredChoices(options);
       },
       notify: (said) => this.tellUser(workspace.name, pluginNotificationText(said)),
+      bringUp: (conversationId) => this.bringUp(workspaceId, plugin.manifest.name, conversationId),
     };
   }
 

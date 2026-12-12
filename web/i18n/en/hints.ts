@@ -247,6 +247,9 @@ export const hints = {
   deleteConversationArmed: "Click again to delete this conversation. The agent's own session files stay on disk.",
   deleteOlder:
     "Delete every conversation under Older, as × deletes one: their timelines and canvas history go from the app, and the agent's own session files stay on disk. It lists them first, for you to confirm. Worktrees of their own go too; if any hold uncommitted files, it asks there.",
+  deleteFold:
+    "Delete every conversation in this fold, as × deletes one: their timelines and canvas history go from the app, and the agent's own session files stay on disk. It lists them first, for you to confirm. Worktrees of their own go too; if any hold uncommitted files, it asks there.",
+  pluginFold: "Conversations a plugin started and keeps here, such as a routine's runs. One it brings up, one that asks you something, or one you write in moves into the list.",
   deleteProfileArmed: "Click again to delete this profile. Its conversations can continue with another profile.",
   profileColour: "A dot in this colour goes before the profile's name wherever it shows, and its conversations get an edge of it in the sidebar.",
   profilePrelaunch: "Optional. Runs with your shell and this environment before the agent starts. It must finish within a minute; start long-running proxies in the background.",

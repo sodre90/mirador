@@ -44,9 +44,14 @@ import { quoted } from "./quoted.ts";
  * effort levels, and `legacyId` for renaming profile settings without losing saved values; API 32 lets a plugin.json
  * name a guide, a markdown file the agent reads on demand with plugin_guide; API 33 lets an app's view say what the
  * user has selected in it, with `mirador.select`, for app_state and the messages the view sends to tell the agent;
- * API 34 lets a plugin's workspace tab or own window open a folder as a Mirador workspace with `mirador.openWorkspace`.
+ * API 34 lets a plugin's workspace tab or own window open a folder as a Mirador workspace with `mirador.openWorkspace`;
+ * API 35 lets a workspace tab and background work keep a conversation they start in a fold of its own in the sidebar,
+ * whose turn ends stay quiet, and bring one up into the workspace's list when it is worth the user's look.
  */
-export const APP_PLUGIN_API = 34;
+export const APP_PLUGIN_API = 35;
+
+/** The first plugin API whose workspace tab and background work may keep the conversations they start in a sidebar fold. */
+export const PLUGIN_FOLD_API = 35;
 
 /** The first plugin API whose workspace tab or window may open a folder as a Mirador workspace. */
 export const OPEN_WORKSPACE_PLUGIN_API = 34;

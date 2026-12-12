@@ -42,6 +42,8 @@ import {
   deletableAround,
   type Deletable,
   isUnderCaller,
+  pluginFoldsIn,
+  type PluginFoldShown,
   putAwayIn,
   roomDelegationKey,
   roomDelegationKeyOf,
@@ -694,6 +696,7 @@ function WorkspaceSection({
   conversationsShown,
   draggable,
   putAway,
+  pluginFolds,
   profiles,
   homeDir,
   selectedConversationId,
@@ -713,6 +716,7 @@ function WorkspaceSection({
   /** Only the custom order has places to drag a conversation to. */
   draggable: boolean;
   putAway: Conversation[];
+  pluginFolds: PluginFoldShown[];
   profiles: Profile[];
   homeDir: string;
   selectedConversationId: string | null;
@@ -913,6 +917,10 @@ function WorkspaceSection({
           {moreOpen && <ul>{listedNow(more).map((conversation) => conversationRow(conversation))}</ul>}
         </div>
       )}
+      {!folded &&
+        pluginFolds.map((fold) => (
+          <PluginFoldGroup key={fold.key} workspace={workspace} fold={fold} selectedConversationId={selectedConversationId} dispatch={dispatch} row={(conversation) => conversationRow(conversation)} />
+        ))}
       {!folded && putAway.length > 0 && (
         <LaterGroup workspace={workspace} putAway={putAway} selectedConversationId={selectedConversationId} dispatch={dispatch} onConversationMenu={onConversationMenu} />
       )}
@@ -931,6 +939,43 @@ function WorkspaceSection({
         </div>
       )}
     </section>
+  );
+}
+
+/** Where a plugin keeps conversations it started, such as a routine's runs, until it brings one up into the list. */
+function PluginFoldGroup({
+  workspace,
+  fold,
+  selectedConversationId,
+  dispatch,
+  row,
+}: {
+  workspace: Workspace;
+  fold: PluginFoldShown;
+  selectedConversationId: string | null;
+  dispatch: Dispatch<AppAction>;
+  row: (conversation: Conversation) => ReactNode;
+}) {
+  const [open, setOpen] = useOpenWhileHolding(fold.conversations, selectedConversationId);
+  const label = `${fold.name} · ${fold.conversations.length}`;
+  const deleteAll = () =>
+    dispatch({
+      type: "delete-together",
+      deleting: { workspaceId: workspace.id, which: "fold", foldKey: fold.key, foldName: fold.name, conversationIds: fold.conversations.map(({ id }) => id), staying: 0 },
+    });
+  return (
+    <div className="later-group plugin-fold" data-fold-key={fold.key} aria-label={`${workspace.name} · ${label}`}>
+      <div className="older-heading">
+        <button type="button" className="section-toggle" aria-expanded={open} data-hint={hints.pluginFold} onClick={() => setOpen(!open)}>
+          <span className="section-label">{label}</span>
+          <span className="section-rule" />
+        </button>
+        <button type="button" className="icon older-delete" aria-label={words.deleteFold(fold.name)} data-hint={hints.deleteFold} onClick={deleteAll}>
+          <LineIcon shape="trashMany" />
+        </button>
+      </div>
+      {open && <ul>{fold.conversations.map(row)}</ul>}
+    </div>
   );
 }
 
@@ -1217,6 +1262,7 @@ export function Sidebar({
       conversationsShown={state.conversationsShown}
       draggable={state.conversationOrder.by === "custom"}
       putAway={putAwayIn(state, workspace.id)}
+      pluginFolds={pluginFoldsIn(state, workspace.id)}
       profiles={state.profiles}
       homeDir={state.homeDir}
       selectedConversationId={state.selectedConversationId}

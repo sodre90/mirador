@@ -850,8 +850,18 @@ export interface Conversation {
   pluginSettings?: Record<string, Record<string, string>>;
   /** When the user wants to come back to it, put away or kept in the list until then. */
   reminder?: Reminder;
+  /** Only on a conversation a plugin started of its own in a workspace, such as a routine's run: that plugin's name. It hears the conversation's activity whatever the profile or sandbox lets in. */
+  ownedByPlugin?: string;
+  /** Only on such a conversation that its plugin keeps in a fold of the sidebar until it brings it up into the list. */
+  pluginFold?: PluginFold;
   createdAt: number;
   updatedAt: number;
+}
+
+/** A fold of a workspace's sidebar where a plugin keeps conversations it started, such as a routine's runs: its key, and the name the newest conversation in it shows. */
+export interface PluginFold {
+  key: string;
+  name: string;
 }
 
 /** The conversation a fork came from, with its title as it was then, for when that conversation is deleted. */

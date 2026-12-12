@@ -882,6 +882,22 @@ describe("CanvasPlugins", () => {
     expect(await plugins.runCommand("c1", "board:pin_card")).toBeString();
   });
 
+  test("the plugin that started a conversation of its own hears its activity, even on a profile that turns it off, and nothing more", async () => {
+    const store = storeWithConversation();
+    store.saveProfile({ id: "main", name: "Personal", harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: ["board"], createdAt: 1 });
+    store.updateConversation({ ...store.findConversation("c1")!, profileId: "main" });
+    store.insertConversation({ ...store.findConversation("c1")!, id: "c2", ownedByPlugin: "board" });
+    const heard: string[] = [];
+    const activity = (event: { kind: string; conversationId: string }) => void heard.push(`${event.conversationId} ${event.kind}`);
+    const statusline = () => [{ text: "3 cards" }];
+    const { plugins } = await canvasPluginHost(FIXTURES, store, { board: { ...board, statusline, activity } });
+    plugins.activity("c1", { kind: "turn-started" });
+    plugins.activity("c2", { kind: "turn-started" });
+    await Promise.resolve();
+    expect(heard).toEqual(["c2 turn-started"]);
+    expect(plugins.statuslineChips("c2"), "only its activity: nothing it shows").toEqual([]);
+  });
+
   test("a conversation a plugin's tool started gets no tools of a plugin its own profile turned off either", async () => {
     const store = storeWithConversation();
     store.saveProfile({ id: "main", name: "Personal", harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: ["board"], createdAt: 1 });
