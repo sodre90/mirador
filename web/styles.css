@@ -13372,6 +13372,7 @@ button.link.more-rows {
   align-items: center;
   gap: 2px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.1s;
 }
 
@@ -13379,6 +13380,14 @@ button.link.more-rows {
 .tools li.tool-row:focus-within .tool-row-actions,
 .tools li.tool-row.selected .tool-row-actions {
   opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .tool-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .tools li.tool-row button.tool-row-action {
@@ -13407,11 +13416,6 @@ button.link.more-rows {
 
 .tools li.tool-row.drop-after::after {
   bottom: -2px;
-}
-
-.tools li.tools-empty {
-  padding: 4px 8px;
-  font-size: calc(12px * var(--font-scale));
 }
 
 /* Inline workspace-less plugin tool pane */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { ownersOtherConnectedDevices } from "../shared/devices.ts";
 import {
   type Conversation,
@@ -10,7 +10,7 @@ import {
   type ConversationsShown,
   worksForARoom,
 } from "../shared/model.ts";
-import { BarMenu, placedBelow, useClosing, useKeptInWindow, type BarMenuEntry } from "./BarMenu.tsx";
+import { BarMenu, placeBoxNearAnchor, useClosing, type BarMenuEntry, type BoxRect } from "./BarMenu.tsx";
 import { ColorSwatches } from "./ColorSwatches.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { ContextMenu, useClosingWhenFocusLeavesPage, type AnyMenuEntry, type ContextMenuEntry } from "./ContextMenu.tsx";
@@ -591,28 +591,62 @@ function ConversationOrderMenu({ order }: { order: ConversationOrder }) {
 function OpenWorkspaceMenu({
   workspace,
   opener,
-  placement,
+  anchor,
   dispatch,
   onDelete,
   onClose,
 }: {
   workspace: Workspace;
   opener: RefObject<HTMLElement | null>;
-  placement: CSSProperties;
+  anchor: BoxRect;
   dispatch: Dispatch<AppAction>;
   onDelete: () => void;
   onClose: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const returnFocusOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && menu.current?.contains(document.activeElement)) {
+        opener.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", returnFocusOnEscape);
+    return () => document.removeEventListener("keydown", returnFocusOnEscape);
+  }, [opener]);
   useClosing(true, [opener, menu], onClose);
   useClosingWhenFocusLeavesPage(onClose);
-  useKeptInWindow(menu, placement);
+  useLayoutEffect(() => {
+    const element = menu.current;
+    if (!element) return;
+    const place = () => {
+      const { width, height } = element.getBoundingClientRect();
+      const { top, left } = placeBoxNearAnchor(anchor, { width, height }, { width: window.innerWidth, height: window.innerHeight });
+      element.style.top = `${top}px`;
+      element.style.left = `${left}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [anchor]);
   const run = (action: () => void) => {
     onClose();
     action();
   };
   return (
-    <div ref={menu} className="add-room-menu" role="menu" aria-label={t.rooms.moreFor(workspace.name)} style={placement} onClick={(event) => event.stopPropagation()}>
+    <div
+      ref={menu}
+      className="add-room-menu"
+      role="menu"
+      aria-label={t.rooms.moreFor(workspace.name)}
+      style={{ top: anchor.bottom, left: anchor.left }}
+      onClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
       <button
         type="button"
         role="menuitem"
@@ -693,7 +727,7 @@ function WorkspaceSection({
 }) {
   const mark = useRef<HTMLButtonElement>(null);
   const menuOpener = useRef<HTMLButtonElement>(null);
-  const [menuPlacement, setMenuPlacement] = useState<CSSProperties | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<BoxRect | null>(null);
   const ownIcon = iconInTheme(icon, useShownTheme());
   const [brokenIcon, setBrokenIcon] = useState<string | null>(null);
   const shownIcon = ownIcon === brokenIcon ? null : ownIcon;
@@ -756,7 +790,7 @@ function WorkspaceSection({
         onClick={toggleFromHeading}
         onContextMenu={(event) => {
           event.preventDefault();
-          setMenuPlacement({ top: event.clientY, left: event.clientX });
+          setMenuAnchor({ top: event.clientY, bottom: event.clientY, left: event.clientX, right: event.clientX });
         }}
         data-waiting-tone={waitingHere?.tone}
         data-waiting-count={waitingHere?.count}
@@ -808,19 +842,23 @@ function WorkspaceSection({
           className="icon workspace-action workspace-menu-toggle"
           aria-label={t.rooms.moreFor(workspace.name)}
           aria-haspopup="menu"
-          aria-expanded={menuPlacement !== null}
-          onClick={(event) => setMenuPlacement(menuPlacement ? null : placedBelow(event.currentTarget))}
+          aria-expanded={menuAnchor !== null}
+          onClick={(event) => {
+            if (menuAnchor) return setMenuAnchor(null);
+            const { top, bottom, left, right } = event.currentTarget.getBoundingClientRect();
+            setMenuAnchor({ top, bottom, left, right });
+          }}
         >
           ⋯
         </button>
-        {menuPlacement && (
+        {menuAnchor && (
           <OpenWorkspaceMenu
             workspace={workspace}
             opener={menuOpener}
-            placement={menuPlacement}
+            anchor={menuAnchor}
             dispatch={dispatch}
             onDelete={deleteWorkspace}
-            onClose={() => setMenuPlacement(null)}
+            onClose={() => setMenuAnchor(null)}
           />
         )}
         <button

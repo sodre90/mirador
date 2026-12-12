@@ -1478,7 +1478,7 @@ export function useScrollAnchor() {
       if (target) {
         ignoringScrollUntil.current = Date.now() + 100;
         target.scrollIntoView({ block: "end" });
-        rememberPlaceIn(timeline);
+        if (timeline.clientHeight) rememberPlaceIn(timeline);
       } else {
         followed.current = null;
         if (pinned.current) timeline.scrollTop = timeline.scrollHeight;

@@ -525,7 +525,10 @@ export function App() {
   const guardLeavingProfiles = useRef<((leave: () => void) => void) | null>(null);
   /** Whatever selects a conversation here, from the palette to a notification, brings this computer's own view back. */
   const dispatch = useCallback((action: AppAction) => {
-    if (action.type === "open-overlay" && action.overlay.kind !== "profiles" && guardLeavingProfiles.current) {
+    if (
+      ((action.type === "open-overlay" && action.overlay.kind !== "profiles") || action.type === "close-overlay") &&
+      guardLeavingProfiles.current
+    ) {
       guardLeavingProfiles.current(() => dispatchToState(action));
       return;
     }
@@ -1398,7 +1401,10 @@ export function App() {
                 workspace={workspace!}
                 status={status}
                 shells={state.terminalShells}
-                sandboxed={Boolean(!conversation!.worktree && conversation!.inSandbox)}
+                sandboxed={Boolean(
+                  (!conversation!.worktree && conversation!.inSandbox) ||
+                    (conversation!.roomId && state.rooms.find(({ id }) => id === conversation!.roomId)?.sandbox.on),
+                )}
                 onHide={toggleTerminal}
               />
             ) : null,
@@ -1533,6 +1539,9 @@ export function App() {
           pluginUpdateMode={state.pluginUpdateMode}
           profiles={state.profiles}
           pluginWindows={state.pluginWindows}
+          onHideTool={(plugin) => {
+            if (state.selectedToolPlugin === plugin) dispatch({ type: "clear-selection" });
+          }}
           onOpenProfile={(profileId, plugin) => dispatch({ type: "open-overlay", overlay: { kind: "profiles", pluginRow: { profileId, plugin } } })}
           onClose={closeOverlay}
         />

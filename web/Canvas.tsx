@@ -1156,7 +1156,7 @@ export function CanvasPanel({
     if (shown && takeArrivedReview(newest)) placeForReview(newest);
   }, [latestId, shown]);
   // After the reset to the newest item, so that an app the agent opened while the user was away stays in front.
-  useAppTabOnOpen(conversationId, apps.open, setTab, shown, newestQuestionWaits);
+  useAppTabOnOpen(conversationId, apps.open, setTab, shown, openQuestions.length > 0 || edits.length > 0);
   useEffect(() => {
     if (!shownFile || metFiles.has(shownFile)) return;
     metFiles.add(shownFile);
@@ -1171,7 +1171,7 @@ export function CanvasPanel({
   }, [conversationId, latestId, selectedId, tab, tabBeforeQuestions, tabItem?.id, editAt]);
   const restoreTabBefore = () => setTab((current) => tabAfterQuestions(current, tabBeforeQuestions, tabsThere));
   const edit = useEditsOnCanvas(edits, (moreWaiting) => {
-    setSelectedId(null);
+    setSelectedId((current) => (current && openQuestions.some(({ id }) => id === current) ? current : (openQuestions[0]?.id ?? null)));
     if (!moreWaiting && openQuestions.length === 0) restoreTabBefore();
   });
   useEffect(() => {

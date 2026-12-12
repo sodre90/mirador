@@ -539,6 +539,7 @@ function InstalledDetail({
   startUpdating,
   profiles,
   pluginWindows,
+  onHideTool,
   onOpenProfile,
 }: {
   plugin: PluginInfo;
@@ -548,6 +549,7 @@ function InstalledDetail({
   startUpdating: boolean;
   profiles: Profile[];
   pluginWindows: Record<string, string>;
+  onHideTool?: (plugin: string) => void;
   onOpenProfile: OpenProfile;
 }) {
   const settings = usePluginSettings().find(({ plugin: name }) => name === plugin.name);
@@ -566,7 +568,11 @@ function InstalledDetail({
           <input
             type="checkbox"
             checked={!hiddenTools.has(plugin.name!)}
-            onChange={(event) => setToolHidden(plugin.name!, !event.target.checked)}
+            onChange={(event) => {
+              const hidden = !event.target.checked;
+              setToolHidden(plugin.name!, hidden);
+              if (hidden) onHideTool?.(plugin.name!);
+            }}
           />
           {t.shell.sidebar.showInTools}
         </label>
@@ -628,6 +634,7 @@ function PluginDetail({
   start,
   profiles,
   pluginWindows,
+  onHideTool,
   onOpenProfile,
   onBack,
 }: {
@@ -637,6 +644,7 @@ function PluginDetail({
   start: Start;
   profiles: Profile[];
   pluginWindows: Record<string, string>;
+  onHideTool?: (plugin: string) => void;
   onOpenProfile: OpenProfile;
   onBack: () => void;
 }) {
@@ -666,6 +674,7 @@ function PluginDetail({
           startUpdating={start === "update"}
           profiles={profiles}
           pluginWindows={pluginWindows}
+          onHideTool={onHideTool}
           onOpenProfile={onOpenProfile}
         />
       )}
@@ -915,6 +924,7 @@ export function PluginsDialog({
   pluginUpdateMode,
   profiles,
   pluginWindows = {},
+  onHideTool,
   onOpenProfile,
   onClose,
 }: {
@@ -922,6 +932,7 @@ export function PluginsDialog({
   pluginUpdateMode: PluginUpdateMode;
   profiles: Profile[];
   pluginWindows?: Record<string, string>;
+  onHideTool?: (plugin: string) => void;
   onOpenProfile: OpenProfile;
   onClose: () => void;
 }) {
@@ -983,6 +994,7 @@ export function PluginsDialog({
               start={opened.start}
               profiles={profiles}
               pluginWindows={pluginWindows}
+              onHideTool={onHideTool}
               onOpenProfile={onOpenProfile}
               onBack={() => setOpened(null)}
             />

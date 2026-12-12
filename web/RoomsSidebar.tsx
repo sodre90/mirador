@@ -18,7 +18,7 @@ import { machineRemovalAsked, removeMachine } from "./machine-removal.ts";
 import { roomDelegationKey, showsUnderRoom } from "./navigation.ts";
 import { pastelVariables } from "./pastels.ts";
 import type { AppAction, AppState } from "./state.ts";
-import { waitingLabels, type RoomWait } from "./waiting.ts";
+import { waitingLabels, waitingTones, type RoomWait, type WaitingTone } from "./waiting.ts";
 
 /** Conversations delegated by agents in a room, shown folded under that room's card just as under a conversation row. */
 export interface RoomDelegatedRows {
@@ -625,9 +625,40 @@ export function RoomsSection({
     if ((event.target as Element).closest(INTERACTIVE)) return;
     setFolded(!folded);
   };
+  let foldedWaitingCount = 0;
+  let foldedWaitingTone: WaitingTone | undefined;
+  let foldedUnreadCount = 0;
+  if (folded) {
+    const noteWaiting = (tone: WaitingTone) => {
+      foldedWaitingCount += 1;
+      if (tone === "decision" || !foldedWaitingTone) foldedWaitingTone = tone;
+    };
+    for (const room of rooms) {
+      const waiting = roomsWaiting.get(room.id);
+      const reading = readings.find(({ roomId }) => roomId === room.id) ?? NOTHING_UNREAD;
+      if (needsYou(waiting, reading)) noteWaiting("decision");
+      else if (reading.unread > 0 && !reading.muted) foldedUnreadCount += reading.unread;
+      for (const conversation of delegated?.forRoom(room.id) ?? []) {
+        if (conversation.waitingFor) noteWaiting(waitingTones[conversation.waitingFor]);
+      }
+    }
+    if (onOpenJoinedRoom && invited) {
+      for (const joined of invited.joinedRooms) {
+        const waiting = agentsWaitIn.has(joinedRoomKey(joined.machine.id, joined.room.id)) || needsYou(undefined, joined.room);
+        if (waiting) noteWaiting("decision");
+        else if (joined.room.unread > 0 && !joined.room.muted && !isMutedHere(joined)) foldedUnreadCount += joined.room.unread;
+      }
+      for (let index = 0; index < invited.knocks.length; index++) noteWaiting("decision");
+    }
+  }
   return (
     <section className={folded ? "rooms folded" : "rooms"} aria-label={words.rooms}>
-      <header data-sticky-heading onClick={toggleFromHeading}>
+      <header
+        data-sticky-heading
+        data-waiting-tone={foldedWaitingTone}
+        data-waiting-count={foldedWaitingCount > 0 ? foldedWaitingCount : undefined}
+        onClick={toggleFromHeading}
+      >
         <button
           type="button"
           className="icon workspace-fold"
@@ -641,6 +672,12 @@ export function RoomsSection({
         <div className="workspace-heading">
           <div className="workspace-name">{words.rooms}</div>
         </div>
+        {folded && foldedWaitingCount > 0 && foldedWaitingTone && (
+          <span className={`waiting-count tone-${foldedWaitingTone}`}>{foldedWaitingCount}</span>
+        )}
+        {folded && foldedWaitingCount === 0 && foldedUnreadCount > 0 && (
+          <span className="room-unread">{formatNumber(foldedUnreadCount)}</span>
+        )}
         {manages && <AddRoomMenu canJoin={onOpenJoinedRoom !== undefined} dispatch={dispatch} />}
       </header>
       {!folded && (

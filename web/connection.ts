@@ -18,6 +18,7 @@ export interface ConnectionTransport {
 
 const MAX_RETRY_DELAY_MS = 10_000;
 const RESTART_RETRY_DELAY_MS = 500;
+const RELOAD_RECOVERY_MS = 1_500;
 
 /** Beside the page rather than at the root: a machine shown as someone else's is under its relay's key, which signs in only what asks there. */
 export const besideThePage = (path: string) => new URL(path.replace(/^\/+/, ""), location.href);
@@ -42,9 +43,13 @@ export class Connection {
   /** The run of the host the page was loaded from: a restarted host may speak a newer protocol and serves newer UI code. */
   private loadedFromHostRun: string | null = null;
   private reloading = false;
+  private reloadRecoveryTimer?: ReturnType<typeof setTimeout>;
+  private closedWhileReloading = false;
   private restarting = false;
   private started = false;
   status: ConnectionStatus = "connecting";
+
+  constructor(private readonly reloadRecoveryMs = RELOAD_RECOVERY_MS) {}
 
   /** Replaces the WebSocket with an in-memory transport (used by the interactive browser playground). */
   useTransport(transport: ConnectionTransport) {
@@ -52,7 +57,9 @@ export class Connection {
     this.started = false;
     this.snapshotCame = false;
     this.loadedFromHostRun = null;
+    this.clearReloadRecovery();
     this.reloading = false;
+    this.closedWhileReloading = false;
   }
 
   connect() {
@@ -90,7 +97,10 @@ export class Connection {
       this.dispatchMessage(said as ServerMessage);
     };
     socket.onclose = async ({ code }) => {
-      if (this.reloading) return;
+      if (this.reloading) {
+        this.closedWhileReloading = true;
+        return;
+      }
       if (code === OUT_OF_ROOMS_CLOSE_CODE && readsAShare) shareReader.ended();
       if (peerSocket?.unreachable) shareReader.unreachable();
       if (peerSocket?.noPath) shareReader.noPath();
@@ -198,12 +208,45 @@ export class Connection {
     if (message.type === "snapshot") {
       this.sendWaitingAs(message);
       if (this.isOfAnotherHostRun(message.hostRunId)) {
-        this.reloading = true;
-        location.reload();
+        this.reloadForNewHost(message);
         return;
       }
     }
     this.messageListeners.forEach((listener) => listener(message));
+  }
+
+  /**
+   * Reloads for a restarted host while dropping messages in flight. If the user cancels a `beforeunload` prompt (such as
+   * unsaved profile edits), `pagehide` never fires and the page stays alive — recover instead of leaving the socket dead.
+   */
+  private reloadForNewHost(snapshot: Extract<ServerMessage, { type: "snapshot" }>) {
+    this.reloading = true;
+    this.closedWhileReloading = false;
+    this.clearReloadRecovery();
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      const onPageHide = () => this.clearReloadRecovery();
+      window.addEventListener("pagehide", onPageHide, { once: true });
+      this.reloadRecoveryTimer = setTimeout(() => {
+        window.removeEventListener("pagehide", onPageHide);
+        this.reloadRecoveryTimer = undefined;
+        if (!this.reloading) return;
+        this.reloading = false;
+        this.loadedFromHostRun = snapshot.hostRunId;
+        if (this.closedWhileReloading) {
+          this.closedWhileReloading = false;
+          this.setStatus("reconnecting");
+          this.openSocket();
+        } else {
+          this.messageListeners.forEach((listener) => listener(snapshot));
+        }
+      }, this.reloadRecoveryMs);
+    }
+    location.reload();
+  }
+
+  private clearReloadRecovery() {
+    clearTimeout(this.reloadRecoveryTimer);
+    this.reloadRecoveryTimer = undefined;
   }
 
   private isOfAnotherHostRun(hostRunId: string) {

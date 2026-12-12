@@ -72,6 +72,50 @@ describe("a snapshot of a restarted host", () => {
       globalThis.location = pageLocation;
     }
   });
+
+  test("recovers the connection if a beforeunload prompt cancels the reload", async () => {
+    const pageLocation = globalThis.location;
+    const previousWindow = globalThis.window;
+    const listeners = new Map<string, Set<() => void>>();
+    let reloads = 0;
+    globalThis.location = { reload: () => void (reloads += 1) } as unknown as Location;
+    globalThis.window = {
+      addEventListener: (event: string, listener: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(listener);
+      },
+      removeEventListener: (event: string, listener: () => void) => {
+        listeners.get(event)?.delete(listener);
+      },
+    } as unknown as Window & typeof globalThis;
+    try {
+      const connection = new Connection(20);
+      const sentMessages: ClientMessage[] = [];
+      (connection as unknown as { socket: { readyState: number; send: (raw: string) => void } }).socket = {
+        readyState: 1,
+        send: (raw: string) => sentMessages.push(JSON.parse(raw) as ClientMessage),
+      };
+      connection.setStatus("open");
+      const read: ServerMessage[] = [];
+      connection.onMessage((message) => read.push(message));
+      const ofRun = (hostRunId: string) => ({ ...snapshotFor("owner"), hostRunId }) as ServerMessage;
+
+      connection.dispatchMessage(ofRun("first"));
+      connection.dispatchMessage(ofRun("second"));
+      expect(reloads).toBe(1);
+      expect(read).toHaveLength(1);
+
+      // Page stays alive without pagehide -> user cancelled beforeunload prompt.
+      await Bun.sleep(40);
+      expect(read).toHaveLength(2);
+      connection.dispatchMessage({ type: "machines.changed", machines: [] });
+      expect(read).toHaveLength(3);
+      expect(sentMessages).toEqual([]);
+    } finally {
+      globalThis.location = pageLocation;
+      globalThis.window = previousWindow;
+    }
+  });
 });
 
 describe("state resilience across host restarts and protocol skew", () => {

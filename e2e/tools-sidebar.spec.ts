@@ -106,7 +106,17 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
     await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
     await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Board"]);
 
-    // Restore the rest via Ctrl+K ("Show hidden tools").
+    // Opening Board and hiding it from Plugins… closes its open inline pane too.
+    await toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]').click();
+    await expect(page.locator(".plugin-tool-pane .tool-pane-heading h2")).toHaveText("Board");
+    await page.getByRole("button", { name: "Plugins…" }).click();
+    await page.getByRole("dialog", { name: "Plugins" }).getByText("Board").click();
+    await page.getByLabel("Show in Tools sidebar").uncheck();
+    await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
+    await expect(page.locator(".plugin-tool-pane")).toHaveCount(0);
+    await expect(toolsSection(page)).toHaveCount(0);
+
+    // Restore all hidden tools via Ctrl+K ("Show hidden tools").
     await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
     const palette = page.getByLabel("Search conversations and actions");
     await palette.fill("Show hidden tools");
