@@ -441,6 +441,15 @@ describe("importing settings", () => {
 
     const onlyTurnedOff = await importInto(store).plan(textOf({ workspaces: [{ path: folder, sandbox: { on: false, workFreely: true, baseImage: null } }] }));
     expect(onlyTurnedOff.items[0]!.cautions?.some(({ kind }) => kind === "sandbox-starts-afresh")).toBe(false);
+
+    // Omitting baseImage in imported JSON normalizes to null instead of triggering a false starts-afresh warning.
+    const onlyTurnedOffWithoutBaseImage = await importInto(store).plan(textOf({ workspaces: [{ path: folder, sandbox: { on: false, workFreely: true } as never }] }));
+    expect(onlyTurnedOffWithoutBaseImage.items[0]!.cautions?.some(({ kind }) => kind === "sandbox-starts-afresh")).toBe(false);
+
+    // Turning sandbox back on while changing settings stops active turns.
+    store.setWorkspaceSandbox("w1", { on: false, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true });
+    const turnedBackOnWithNewImage = await importInto(store).plan(textOf({ workspaces: [{ path: folder, sandbox: { on: true, workFreely: true, baseImage: "team/dev:2" } }] }));
+    expect(turnedBackOnWithNewImage.items[0]!.cautions).toContainEqual({ kind: "sandbox-starts-afresh", count: 2, stopsTurn: true });
   });
 
   test("an item that fails leaves the others be", async () => {

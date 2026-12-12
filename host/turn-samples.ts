@@ -310,9 +310,10 @@ export function usageOverviewOf(
   const allRawEnds = store.listAllTurnEnds(since);
   const costStateByConversation = new Map<
     string,
-    { lastCost: { amount: number; currency: string } | null; hadUnpricedTurn: boolean }
+    { lastProfileId: string | null; lastCost: { amount: number; currency: string } | null; hadUnpricedTurn: boolean }
   >();
   const turns: OverviewTurnSample[] = [];
+  const turnHarnesses: (string | undefined)[] = [];
   const conversationIds = new Set<string>();
   const activeNoProfileHarnesses = new Set<string>();
 
@@ -324,8 +325,12 @@ export function usageOverviewOf(
     if (!costState) {
       const priorCost = since > 0 ? store.lastCostBefore(end.conversationId, since) : null;
       const hadPriorUnpriced = priorCost === null && since > 0 && store.hasTurnBefore(end.conversationId, since);
-      costState = { lastCost: priorCost, hadUnpricedTurn: hadPriorUnpriced };
+      costState = { lastProfileId: end.profileId, lastCost: priorCost, hadUnpricedTurn: hadPriorUnpriced };
       costStateByConversation.set(end.conversationId, costState);
+    } else if (end.profileId !== costState.lastProfileId) {
+      costState.lastProfileId = end.profileId;
+      costState.lastCost = null;
+      costState.hadUnpricedTurn = false;
     }
 
     let costDelta: { amount: number; currency: string } | null = null;
@@ -346,6 +351,7 @@ export function usageOverviewOf(
 
     if (end.profileId !== null && !enabledById.has(end.profileId)) continue;
     turns.push({ ...sample, profileId: end.profileId, workspaceId: end.workspaceId, costDelta });
+    turnHarnesses.push(end.harness);
     conversationIds.add(end.conversationId);
   }
 
@@ -353,11 +359,15 @@ export function usageOverviewOf(
   const metaById = new Map(metas.map((meta) => [meta.id, meta]));
 
   const conversationsById = new Map<string, UsageConversationSummary>();
-  for (const turn of turns) {
+  for (let index = 0; index < turns.length; index++) {
+    const turn = turns[index]!;
     const meta = metaById.get(turn.conversationId);
     if (!meta) continue;
-    if (turn.profileId === null) activeNoProfileHarnesses.add(meta.harness);
-    const profile = meta.profileId ? enabledById.get(meta.profileId) : undefined;
+    const turnHarness = turnHarnesses[index];
+    if (turn.profileId === null) activeNoProfileHarnesses.add(turnHarness ?? (meta.profileId === null ? meta.harness : "claude"));
+    const currentAllowed = meta.profileId === null || enabledById.has(meta.profileId);
+    const attributedProfileId = currentAllowed ? meta.profileId : turn.profileId;
+    const profile = attributedProfileId ? enabledById.get(attributedProfileId) : undefined;
     let summary = conversationsById.get(turn.conversationId);
     if (!summary) {
       summary = {
@@ -365,9 +375,9 @@ export function usageOverviewOf(
         title: meta.title,
         workspaceId: meta.workspaceId,
         workspaceName: meta.workspaceName,
-        profileId: meta.profileId,
-        profileName: meta.profileName,
-        agent: meta.harness,
+        profileId: attributedProfileId,
+        profileName: currentAllowed ? meta.profileName : (profile?.name ?? null),
+        agent: currentAllowed ? meta.harness : (profile?.harness ?? turnHarness ?? meta.harness),
         kind: meta.kind,
         lastActivityAt: turn.endedAt,
         turns: 0,
@@ -379,6 +389,12 @@ export function usageOverviewOf(
         freeModel: profile?.freeModel === true,
       };
       conversationsById.set(turn.conversationId, summary);
+    } else if (!currentAllowed) {
+      summary.profileId = attributedProfileId;
+      summary.profileName = profile?.name ?? null;
+      summary.agent = profile?.harness ?? turnHarness ?? summary.agent;
+      summary.keepCacheWarm = profile?.keepCacheWarm === true;
+      summary.freeModel = profile?.freeModel === true;
     }
     summary.turns += 1;
     summary.toolCalls += turn.toolCalls ?? 0;

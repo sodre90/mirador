@@ -997,6 +997,7 @@ const inSeqOrder = (rows: any[]): StoredEvent[] => rows.sort((a, b) => a.seq - b
 export interface StoredTurnEnd extends StoredEvent {
   conversationId: string;
   profileId: string | null;
+  harness?: HarnessId;
   workspaceId: string;
   conversationKind: ConversationKind;
 }
@@ -1017,26 +1018,29 @@ export interface StoredConversationMeta {
 const conversationKindFromRow = (row: { roomId: string | null; startedByPlugin: string | null; sideChatOf: string | null }): ConversationKind =>
   row.roomId ? "room" : row.startedByPlugin ? "delegated" : row.sideChatOf ? "side-chat" : "normal";
 
-/** Replaces each turn's current-conversation profileId with the profile it ran on at `seq`, replaying `profile-changed` events. */
+/** Replaces each turn's current-conversation profileId (and harness) with the profile it ran on at `seq`, replaying `profile-changed` events that record `from`. */
 function applyHistoricalProfileIds(
   ends: StoredTurnEnd[],
   changesByConversation: Map<string, { seq: number; event: string }[]>,
 ): StoredTurnEnd[] {
   if (changesByConversation.size === 0) return ends;
-  const parsedByConversation = new Map<string, { seq: number; fromProfileId: string | null }[]>();
+  const parsedByConversation = new Map<string, { seq: number; hasFrom: boolean; fromProfileId: string | null; fromHarness?: HarnessId }[]>();
   for (const end of ends) {
     const raw = changesByConversation.get(end.conversationId);
     if (!raw || raw.length === 0) continue;
     let parsed = parsedByConversation.get(end.conversationId);
     if (!parsed) {
       parsed = raw.map(({ seq, event }) => {
-        const change = JSON.parse(event) as { from?: { profileId: string | null } };
-        return { seq, fromProfileId: change.from ? change.from.profileId : null };
+        const change = JSON.parse(event) as { from?: { profileId: string | null; harness?: HarnessId } };
+        return { seq, hasFrom: change.from !== undefined, fromProfileId: change.from ? change.from.profileId : null, fromHarness: change.from?.harness };
       });
       parsedByConversation.set(end.conversationId, parsed);
     }
     const nextChange = parsed.find(({ seq }) => seq > end.seq);
-    if (nextChange) end.profileId = nextChange.fromProfileId;
+    if (nextChange?.hasFrom) {
+      end.profileId = nextChange.fromProfileId;
+      if (nextChange.fromHarness) end.harness = nextChange.fromHarness;
+    }
   }
   return ends;
 }
@@ -4125,7 +4129,7 @@ export class Store {
     const ends = this.db
       .query(
         `SELECT events.conversation_id AS conversationId, seq, at, event,
-           conversations.profile_id AS profileId, conversations.workspace_id AS workspaceId,
+           conversations.profile_id AS profileId, conversations.harness AS harness, conversations.workspace_id AS workspaceId,
            conversations.room_id AS roomId, conversations.started_by_plugin AS startedByPlugin, conversations.side_chat_of AS sideChatOf
          FROM events INDEXED BY events_by_type
          JOIN conversations ON conversations.id = events.conversation_id
@@ -4137,6 +4141,7 @@ export class Store {
       .map((row: any) => ({
         conversationId: row.conversationId,
         profileId: row.profileId ?? null,
+        harness: row.harness,
         workspaceId: row.workspaceId,
         conversationKind: conversationKindFromRow(row),
         seq: row.seq,

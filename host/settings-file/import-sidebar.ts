@@ -153,7 +153,7 @@ class FileSidebar {
       }
       if (existing && !matchesSandbox(entry.sandbox, existing.sandbox)) {
         const { allowsSharedKernel, network, alsoReaches, keepsCaches } = existing.sandbox;
-        const nextSandbox: SandboxSetting = { ...entry.sandbox, setup: read.setup, env: read.env, allowsSharedKernel, network, alsoReaches, keepsCaches };
+        const nextSandbox: SandboxSetting = { ...read, allowsSharedKernel, network, alsoReaches, keepsCaches };
         const settingsChanged = !sameSandbox({ ...nextSandbox, on: existing.sandbox.on }, existing.sandbox);
         if (settingsChanged) {
           const count = this.store
@@ -163,7 +163,7 @@ class FileSidebar {
             cautions.push({
               kind: "sandbox-starts-afresh",
               count,
-              stopsTurn: narrowsSandbox({ ...existing.sandbox, on: nextSandbox.on }, nextSandbox),
+              stopsTurn: narrowsSandbox(existing.sandbox, nextSandbox),
             });
           }
         }

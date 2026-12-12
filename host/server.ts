@@ -113,7 +113,7 @@ import { isRelayedSocket, relayedSocketHandler, type MachineRelays, type Relayed
 import { forgetMachine } from "./machine-sign-in.ts";
 import type { MachineWatch } from "./machine-watch.ts";
 import type { MachineTunnels } from "./machine-tunnels.ts";
-import { wayToMachine } from "./machine-trust.ts";
+import { machineCandidateOrigins, wayToMachine } from "./machine-trust.ts";
 import { sameSecret, signedInWith } from "./sign-in.ts";
 import { AGENT_TOKENS_ONLY_HERE, BROWSER_TOKEN_ONLY_HERE, fromThisComputer } from "./from-this-computer.ts";
 import { MAX_DROPPED_FILE_BYTES, type DroppedFiles } from "./dropped-files.ts";
@@ -1056,7 +1056,7 @@ export function startServer(services: HostServices) {
     if (pageOrigins.includes(parsed.origin) || (parsed.tunnel && parsed.tunnel.hostKey === p2p?.publicKey)) throw new HostProblemError({ code: "that-is-this-machine" });
     const whyNotDialing = parsed.tunnel ? await tunnels.whyNotDialing() : null;
     const { origin, tunnel, trustsOnFirstUse } = wayToMachine(parsed, whyNotDialing);
-    const already = store.findMachineByOrigin(origin) ?? (parsed.origin !== origin ? store.findMachineByOrigin(parsed.origin) : undefined);
+    const already = machineCandidateOrigins(parsed, origin).map((candidate) => store.findMachineByOrigin(candidate)).find(Boolean);
     if (already) throw new HostProblemError({ code: "machine-already-added", origin: already.origin, name: already.name });
     const machineId = crypto.randomUUID();
     const shownName = fittedMachineName(name) || nameInInvite(parsed.tunnel?.name ?? parsed.name) || fittedMachineName(new URL(origin).hostname);

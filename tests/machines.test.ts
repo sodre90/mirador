@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isPrivateHostname, wayToMachine } from "../host/machine-trust.ts";
+import { isPrivateHostname, machineCandidateOrigins, wayToMachine } from "../host/machine-trust.ts";
 import {
   authorityFingerprintIn,
   deviceTunnelInviteLink,
@@ -137,6 +137,12 @@ test("where this computer can't dial the tunnel, the link's code goes to its add
   const withoutTunnelHere = (origin: string, authorityFingerprint: string | null = null) => () =>
     wayToMachine(machineAddress(roomInviteLink(origin, "ROOM-ABCD-EFGH-JKLM", authorityFingerprint, tunnel))!, { code: "peer-to-peer-unavailable-here" });
   expect(withoutTunnelHere("https://box.local:4602", fingerprint)()).toEqual({ origin: "https://box.local:4602", tunnel: null, trustsOnFirstUse: false });
+  expect(
+    machineCandidateOrigins(
+      machineAddress(roomInviteLink("https://box.local:4602", "ROOM-ABCD-EFGH-JKLM", fingerprint, tunnel))!,
+      "https://box.local:4602",
+    ),
+  ).toEqual(["https://box.local:4602", tunnelOrigin(tunnel)]);
   expect(withoutTunnelHere("http://192.168.1.20:4600")()).toEqual({ origin: "http://192.168.1.20:4600", tunnel: null, trustsOnFirstUse: false });
   expect(withoutTunnelHere("http://203.0.113.7:4600")).toThrow("the invite's address, http://203.0.113.7:4600, is not protected by HTTPS");
   expect(withoutTunnelHere("http://box.example.com:4600")).toThrow("is not protected by HTTPS");

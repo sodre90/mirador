@@ -440,4 +440,106 @@ describe("conversation detail and cross-profile overview", () => {
     expect(names).toContain("radiance · home-server");
     expect(names).not.toContain("unused-brought");
   });
+
+  test("ignores legacy profile-changed events without from so disabled profiles never leak into Default", () => {
+    const store = storeWithThreeConversations();
+    store.saveProfile({
+      id: "p1",
+      name: "Hidden",
+      harness: "claude",
+      environment: "",
+      prelaunch: "",
+      createdAt: 1,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: false,
+      freeModel: false,
+      idleCompaction: true,
+      pluginsOff: ["usage"],
+    });
+    appendAt(store, "c1", 1_500, { type: "turn-end", stopReason: "end_turn", usage, costSoFar: { amount: 2, currency: "USD" } });
+    // Legacy event recorded before `from` existed.
+    appendAt(store, "c1", 2_000, { type: "profile-changed", profileName: "Hidden", agent: "claude" });
+    appendAt(store, "c1", 2_500, { type: "turn-end", stopReason: "end_turn", usage, costSoFar: { amount: 3, currency: "USD" } });
+
+    const overview = usageOverviewOf(store, 1_000, (profile) => !profile.pluginsOff.includes("usage"));
+    expect(overview.profiles).toEqual([]);
+    expect(overview.turns).toEqual([]);
+    expect(overview.conversations).toEqual([]);
+  });
+
+  test("keeps historical enabled-profile turns without leaking a later disabled profile, and keeps first priced turn after switching from an unpriced harness", () => {
+    const store = storeWithThreeConversations();
+    store.saveProfile({
+      id: "p1",
+      name: "Allowed",
+      harness: "claude",
+      environment: "",
+      prelaunch: "",
+      createdAt: 1,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: true,
+      freeModel: false,
+      idleCompaction: true,
+      pluginsOff: [],
+    });
+    store.saveProfile({
+      id: "p2",
+      name: "Blocked",
+      harness: "antigravity",
+      environment: "",
+      prelaunch: "",
+      createdAt: 2,
+      mode: null,
+      model: null,
+      effort: null,
+      bypassPermissions: false,
+      askMode: "wait",
+      color: null,
+      keepCacheWarm: false,
+      freeModel: false,
+      idleCompaction: true,
+      pluginsOff: ["usage"],
+    });
+
+    // c1 starts on unpriced p2 (Blocked), switches to priced p1 (Allowed), then switches back to p2 (Blocked).
+    appendAt(store, "c1", 1_500, { type: "turn-end", stopReason: "end_turn", model: "gemini-4-neon", usage });
+    appendAt(store, "c1", 1_750, {
+      type: "profile-changed",
+      profileName: "Allowed",
+      agent: "claude",
+      handsOver: true,
+      from: { profileId: "p2", profileName: "Blocked", harness: "antigravity" },
+    });
+    appendAt(store, "c1", 2_000, { type: "turn-end", stopReason: "end_turn", model: "claude-opus-5-5", usage, costSoFar: { amount: 1.25, currency: "USD" } });
+    appendAt(store, "c1", 2_500, {
+      type: "profile-changed",
+      profileName: "Blocked",
+      agent: "antigravity",
+      handsOver: true,
+      from: { profileId: "p1", profileName: "Allowed", harness: "claude" },
+    });
+    const c1 = store.findConversation("c1")!;
+    store.updateConversation({ ...c1, profileId: "p2", harness: "antigravity" });
+    appendAt(store, "c1", 3_000, { type: "turn-end", stopReason: "end_turn", model: "gemini-4-neon", usage });
+
+    const overview = usageOverviewOf(store, 1_000, (profile) => !profile.pluginsOff.includes("usage"));
+    expect(overview.turns).toHaveLength(1);
+    expect(overview.turns[0]!.profileId).toBe("p1");
+    expect(overview.turns[0]!.costDelta).toEqual({ amount: 1.25, currency: "USD" });
+    expect(overview.conversations).toHaveLength(1);
+    expect(overview.conversations[0]!.profileId).toBe("p1");
+    expect(overview.conversations[0]!.profileName).toBe("Allowed");
+    expect(overview.conversations[0]!.agent).toBe("claude");
+    expect(overview.conversations[0]!.keepCacheWarm).toBe(true);
+  });
 });

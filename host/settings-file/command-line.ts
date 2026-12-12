@@ -165,7 +165,7 @@ function cautionText(caution: SettingsCaution): string {
     case "sandbox-starts-afresh":
       return caution.stopsTurn
         ? `${caution.count} sandboxed ${caution.count === 1 ? "conversation stops" : "conversations stop"} any turn under way and ${caution.count === 1 ? "starts" : "start"} afresh`
-        : `${caution.count} sandboxed ${caution.count === 1 ? "conversation starts" : "conversations start"} afresh as it goes on`;
+        : `${caution.count} sandboxed ${caution.count === 1 ? "conversation starts afresh as it goes on" : "conversations start afresh as they go on"}`;
     case "plugin-auto-update":
       return `Updates plugins without asking (${caution.mode})`;
     case "plugin-updates-by-itself":

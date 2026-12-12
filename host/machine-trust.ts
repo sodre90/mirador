@@ -75,3 +75,8 @@ export function wayToMachine({ origin, tunnel }: Pick<MachineAddress, "origin" |
   refuseUnprotectedAddress(origin);
   return { origin, tunnel: null, trustsOnFirstUse: false };
 }
+
+/** Every stored origin a parsed machine address or invite may already be listed under, tunnel and direct address alike. */
+export function machineCandidateOrigins({ origin, tunnel }: Pick<MachineAddress, "origin" | "tunnel">, chosenOrigin: string): string[] {
+  return [...new Set([chosenOrigin, origin, ...(tunnel ? [tunnelOrigin(tunnel)] : [])])];
+}
