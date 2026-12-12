@@ -123,7 +123,7 @@ test("the sidebar marks the conversations waiting for you, in the look chosen in
   });
 });
 
-test("the workspace heading keeps + on its row at the default sidebar width, with the waiting count and the hover icons", async ({ page }) => {
+test("the workspace heading keeps + on its row at the default sidebar width, with the waiting count and the hover menu button", async ({ page }) => {
   const directory = join(host.root, "heading-row");
   mkdirSync(directory, { recursive: true });
   await signIn(page, host);
@@ -142,8 +142,8 @@ test("the workspace heading keeps + on its row at the default sidebar width, wit
 
   await heading.hover();
   const actions = heading.locator("button.workspace-action");
-  await expect(actions).toHaveCount(4);
-  for (const icon of await actions.locator("svg").all()) await expect(icon).toBeVisible();
+  await expect(actions).toHaveCount(1);
+  await expect(actions).toBeVisible();
   expect(await plus.boundingBox()).toEqual(plusAtRest);
   const foldRow = (await heading.locator("button.workspace-fold").boundingBox())!;
   const centers = await heading

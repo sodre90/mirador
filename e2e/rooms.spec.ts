@@ -372,6 +372,10 @@ test("a workspace a room works in stays until the room moves to another, where i
     await createRoom(page, "Brief", ["Mover"]);
     await openRoomMenu(page, "Brief");
     await page.getByRole("menuitem", { name: "Delete room" }).click();
+    await expect(page.getByRole("menuitem", { name: "Confirm: Delete room" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem", { name: "Confirm: Delete room" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Delete room" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menuitem", { name: "Delete room" })).toHaveCount(0);
     await expect(roomCard(page, "Brief")).toBeVisible();
@@ -435,7 +439,7 @@ test("while an agent works in a room thread, the room shows its live progress in
   const holdFile = join(host.root, "hold-live-tool");
   const checkerPrompts = join(host.root, "checker-prompts");
   writeFileSync(checkerPrompts, "");
-  await signIn(page, host);
+  await signInWithWorkspace(page, host);
   const profiles = await createProfile(page, "Checker", `OPENCODE_FAKE_ACP_PROMPTS=${checkerPrompts}`, "", "opencode");
   await profiles.getByRole("button", { name: "Close" }).click();
   await createRoom(page, "Clusters", ["Checker"]);
