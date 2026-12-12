@@ -1,4 +1,5 @@
 import type { Subprocess } from "bun";
+import { randomInt } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -414,6 +415,10 @@ export function stopLeftOverDials(folder: string, commandOfPid: (pid: number) =>
   entries.filter((entry) => entry.isFile() && entry.name.startsWith("join-")).forEach(({ name }) => rmSync(join(folder, name), { force: true }));
 }
 
+const DYNAMIC_PORT_START = 49152;
+const DYNAMIC_PORT_END = 65534;
+const DYNAMIC_PORT_PAIRS = (DYNAMIC_PORT_END - DYNAMIC_PORT_START) / 2;
+
 const freeLoopbackPort = (port = 0) =>
   new Promise<number | null>((resolve) => {
     const server = createServer()
@@ -424,12 +429,24 @@ const freeLoopbackPort = (port = 0) =>
       });
   });
 
-/** A free port on Windows dials' loopback with a free one above it, for the canvas server's forward, and neither among `avoided`. */
-export async function freeLoopbackPortPair(avoided: number[] = []) {
+/**
+ * A free port on Windows dials' loopback with a free one above it, for the canvas server's forward, and neither among
+ * `avoided`. Probes random even ports in the dynamic range first so two hosts dialing at the same time don't collide on
+ * Windows' sequential ephemeral port allocator (N, N+1 vs N+1, N+2).
+ */
+export async function freeLoopbackPortPair(
+  avoided: number[] = [],
+  probe: (port?: number) => Promise<number | null> = freeLoopbackPort,
+) {
   for (let attempt = 0; attempt < 50; attempt++) {
-    const port = await freeLoopbackPort();
+    const candidate = DYNAMIC_PORT_START + 2 * randomInt(0, DYNAMIC_PORT_PAIRS);
+    if (avoided.includes(candidate) || avoided.includes(candidate + 1)) continue;
+    if ((await probe(candidate)) !== null && (await probe(candidate + 1)) !== null) return candidate;
+  }
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const port = await probe();
     if (port === null || port >= 65535 || avoided.includes(port) || avoided.includes(port + 1)) continue;
-    if ((await freeLoopbackPort(port + 1)) !== null) return port;
+    if ((await probe(port + 1)) !== null) return port;
   }
   throw new Error("There is no free pair of ports on this computer's loopback to reach the machine's tunnel at.");
 }

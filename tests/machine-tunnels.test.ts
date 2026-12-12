@@ -372,6 +372,29 @@ test("reads the ports on IPv6's loopback a process listens at from what netstat 
   expect(loopbackPortsInNetstat(listed, 4242)).toEqual([41000, 41001]);
 });
 
+test("freeLoopbackPortPair picks random even dynamic port pairs before falling back to OS-assigned ephemeral ports", async () => {
+  const probed: (number | undefined)[] = [];
+  const chosen = await freeLoopbackPortPair([50000], async (port) => {
+    probed.push(port);
+    return port ?? 40000;
+  });
+  expect(chosen).toBeGreaterThanOrEqual(49152);
+  expect(chosen).toBeLessThan(65534);
+  expect(chosen % 2).toBe(0);
+  expect(probed).toEqual([chosen, chosen + 1]);
+
+  let fallbackChecks = 0;
+  const fallback = await freeLoopbackPortPair([], async (port) => {
+    if (port === undefined) {
+      fallbackChecks += 1;
+      return 35000;
+    }
+    return port === 35001 ? 35001 : null;
+  });
+  expect(fallback).toBe(35000);
+  expect(fallbackChecks).toBe(1);
+});
+
 describe.skipIf(onWindows)("MachineTunnels", () => {
   function machineJoinedThroughTunnel({ dials = join(folder(), "dials") } = {}) {
     const store = new Store(":memory:");
