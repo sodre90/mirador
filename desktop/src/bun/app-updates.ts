@@ -1,7 +1,7 @@
 import { Updater } from "electrobun/main";
 import { MIRADOR_VERSION } from "../../../shared/version.ts";
 import { SelfUpdate, type UpdateOffer } from "../core/self-update.ts";
-import { discardDownload, downloadedArchive, followStatuses, repairInstallRecord, replacedFolder, skippedBuilds, teamIdentifierOf, updateBlockedBy, verifyDownloadedApp } from "../core/update-checks.ts";
+import { discardDownload, followStatuses, repairInstallRecord, replacedFolder, skippedBuilds, stagedUpdate, teamIdentifierOf, updateBlockedBy, verifyDownloadedApp } from "../core/update-checks.ts";
 
 const FAILED_INSTALL = /^Update to .+ failed during /;
 
@@ -18,6 +18,7 @@ export async function selfUpdateFromReleases(appPath: string | null, events: Upd
   if (!appPath || !(await Updater.localInfo.baseUrl())) return null;
   if (process.platform === "darwin" && !(await teamIdentifierOf(appPath))) return null;
   const channelFolder = await Updater.appDataFolder();
+  const replaced = replacedFolder(appPath, process.platform);
   if (process.platform === "darwin") await repairInstallRecord(channelFolder, appPath);
   const selfUpdate = new SelfUpdate(
     {
@@ -27,15 +28,15 @@ export async function selfUpdateFromReleases(appPath: string | null, events: Upd
         if (error) throw new Error(error);
         return updateAvailable ? { version, hash } : null;
       },
-      blockedBy: () => updateBlockedBy(replacedFolder(appPath, process.platform), process.platform),
+      blockedBy: () => updateBlockedBy(replaced, process.platform),
       download: async () => {
         await Updater.downloadUpdate();
         const { updateReady, error } = Updater.updateInfo();
         if (!updateReady) throw new Error(error || "The update did not download.");
       },
       /** Only macOS signs apps, so only there is there a signature to hold the download to; on Linux it rests on HTTPS from the release address. */
-      verify: async ({ version, hash }) => (process.platform === "darwin" ? verifyDownloadedApp(downloadedArchive(channelFolder, hash), appPath, version) : { kind: "trusted" }),
-      discard: (hash) => discardDownload(channelFolder, hash),
+      verify: async ({ version, hash }) => (process.platform === "darwin" ? verifyDownloadedApp(stagedUpdate(replaced, hash), appPath, version) : { kind: "trusted" }),
+      discard: (hash) => discardDownload(channelFolder, stagedUpdate(replaced, hash), hash),
       skipped: skippedBuilds(channelFolder),
       install: () => Updater.applyUpdate(),
       note: (message) => console.warn(message),

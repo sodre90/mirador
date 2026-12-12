@@ -43,7 +43,7 @@ jobs:
         run: |
           New-Item -ItemType Directory release-files | Out-Null
           Copy-Item desktop/artifacts/win-x64-Mirador-Setup.zip release-files/Mirador-windows-x64-Setup.zip
-          Copy-Item desktop/artifacts/stable-win-x64-update.json, desktop/artifacts/stable-win-x64-Mirador.tar.zst release-files/
+          Copy-Item desktop/artifacts/stable-win-x64-update.json, desktop/artifacts/stable-win-x64-checksum.json, desktop/artifacts/stable-win-x64-Mirador.tar.zst release-files/
       - uses: actions/upload-artifact@v7
         with:
           name: mirador-windows-x64

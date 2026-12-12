@@ -11,11 +11,11 @@ import {
   repairInstallRecord,
   replacedFolder,
   skippedBuilds,
+  stagedUpdate,
   takePendingUpdate,
   teamIdentifierIn,
   updateBlockedBy,
   updateRestartStopsTheHost,
-  verifyArchive,
   verifyDownloadedApp,
 } from "../desktop/src/core/update-checks.ts";
 
@@ -32,51 +32,12 @@ test("the team comes from codesign's details, and an app signed ad hoc or not at
 });
 
 test("an app whose own team is unknown lets no update in, and checks again later rather than refusing the build", async () => {
-  expect((await verifyDownloadedApp(join(channel, "missing.tar"), join(channel, "Missing.app"))).kind).toBe("unchecked");
+  expect((await verifyDownloadedApp(join(channel, "Mirador.app.prepared-missing"), join(channel, "Missing.app"))).kind).toBe("unchecked");
 });
 
-const EXEC_FILE_DEFAULT_BUFFER = 1024 * 1024;
-
-/** Only the Mac app checks an update's archive, and Windows can't hold the long paths that make its listing big. */
-const checksUpdateArchives = process.platform !== "win32";
-
-/** macOS tar otherwise reads each file's extended attributes, which takes seconds for this many files. */
-const tarWithoutMacMetadata = { ...process.env, COPYFILE_DISABLE: "1" };
-
-/** An archive of Mirador.app holding enough files that its listing outgrows execFile's default buffer, as 0.18.0's did, then `otherFolders` after it. */
-function bigAppArchive(...otherFolders: string[]) {
-  const deepFolder = join(channel, "Mirador.app", "a".repeat(200), "b".repeat(200), "c".repeat(200));
-  mkdirSync(deepFolder, { recursive: true });
-  Array.from({ length: 1800 }, (_, index) => `file-${index}.js`).forEach((name) => writeFileSync(join(deepFolder, name), ""));
-  otherFolders.forEach((folder) => mkdirSync(join(channel, folder)));
-  const archive = join(channel, "update.tar");
-  Bun.spawnSync(["tar", "-cf", archive, "-C", channel, "Mirador.app", ...otherFolders], { env: tarWithoutMacMetadata });
-  expect(Bun.spawnSync(["tar", "-tf", archive]).stdout.length).toBeGreaterThan(EXEC_FILE_DEFAULT_BUFFER);
-  return archive;
-}
-
-test.if(checksUpdateArchives)("an update's archive holding only the app passes however long its listing", async () => {
-  expect(await verifyArchive(bigAppArchive(), "Mirador.app")).toEqual({ kind: "trusted" });
-});
-
-test.if(checksUpdateArchives)("an update's archive with another folder listed after its first MiB is refused", async () => {
-  expect(await verifyArchive(bigAppArchive("Other.app"), "Mirador.app")).toEqual({ kind: "refused", why: "its archive holds Mirador.app, Other.app where only Mirador.app belongs" });
-});
-
-test("an update's archive that cannot be listed is not refused but checked again later, saying why", async () => {
-  const verdict = await verifyArchive(join(channel, "missing.tar"), "Mirador.app");
-
-  expect(verdict.kind).toBe("unchecked");
-  expect(verdict.kind === "unchecked" && verdict.why).toStartWith("tar could not list its files: ");
-});
-
-test.if(checksUpdateArchives)("an update's archive with an entry outside the app is refused, naming it", async () => {
-  const archive = join(channel, "escape.tar");
-  mkdirSync(join(channel, "inner", "Mirador.app"), { recursive: true });
-  writeFileSync(join(channel, "outside.txt"), "");
-  Bun.spawnSync(["tar", "-cPf", archive, "-C", join(channel, "inner"), "Mirador.app", "../outside.txt"], { env: tarWithoutMacMetadata });
-
-  expect(await verifyArchive(archive, "Mirador.app")).toEqual({ kind: "refused", why: "its archive holds ../outside.txt, outside the app" });
+test("an update is prepared beside what it replaces, named after its build", () => {
+  expect(stagedUpdate("/Applications/Mirador.app", "8a1f")).toBe("/Applications/Mirador.app.prepared-8a1f");
+  expect(stagedUpdate("/home/me/.local/share/com.sodre90.mirador/stable/app", "8a1f")).toBe("/home/me/.local/share/com.sodre90.mirador/stable/app.prepared-8a1f");
 });
 
 test("an update replaces the app bundle on macOS, and the folder holding the launcher on Linux", () => {
@@ -93,16 +54,21 @@ test("an app opened from a read-only copy, or kept in a folder it may not write,
   expect(updateBlockedBy("/home/me/.local/share/com.sodre90.mirador/stable/app", "linux", writable)).toBeNull();
 });
 
-test("discarding a download deletes it and its prepared note, and keeps the running build's archive that patches apply to", () => {
+test("discarding a download deletes the prepared app, its recipe, and its note, and keeps what the running build's patches start from", () => {
   const extraction = join(channel, "self-extraction");
+  const staged = join(channel, "Mirador.app.prepared-downloaded");
   mkdirSync(extraction);
-  ["running.tar", "downloaded.tar", ".electrobun-prepared-update.json"].forEach((name) => writeFileSync(join(extraction, name), name));
+  mkdirSync(join(staged, "Mirador.app", "Contents"), { recursive: true });
+  writeFileSync(join(staged, "Mirador.app", "Contents", "Info.plist"), "");
+  ["running.recipe.json", "running.tar", "downloaded.recipe.json", ".electrobun-prepared-update.json"].forEach((name) => writeFileSync(join(extraction, name), name));
 
-  discardDownload(channel, "downloaded");
+  discardDownload(channel, staged, "downloaded");
 
-  expect(existsSync(join(extraction, "running.tar"))).toBe(true);
-  expect(existsSync(join(extraction, "downloaded.tar"))).toBe(false);
+  expect(existsSync(staged)).toBe(false);
+  expect(existsSync(join(extraction, "downloaded.recipe.json"))).toBe(false);
   expect(existsSync(join(extraction, ".electrobun-prepared-update.json"))).toBe(false);
+  expect(existsSync(join(extraction, "running.recipe.json"))).toBe(true);
+  expect(existsSync(join(extraction, "running.tar"))).toBe(true);
 });
 
 test("skipped builds are remembered across starts, and an unreadable list skips nothing", () => {
@@ -219,39 +185,48 @@ afterEach(() => {
   process.env.PATH = originalPath;
 });
 
-/** A downloaded build's archive holding just Mirador.app at the given version. */
-function buildArchive(version: string) {
-  const contents = join(channel, "build", "Mirador.app", "Contents");
+/** A prepared update folder holding just Mirador.app at the given version. */
+function preparedBuild(version: string, ...extraEntries: string[]) {
+  const staged = join(channel, `Mirador.app.prepared-${version}-${Math.random().toString(36).slice(2)}`);
+  const contents = join(staged, "Mirador.app", "Contents");
   mkdirSync(contents, { recursive: true });
   writeFileSync(join(contents, "Info.plist"), `<plist><dict><key>CFBundleShortVersionString</key>\n<string>${version}</string></dict></plist>`);
-  const archive = join(channel, "build.tar");
-  Bun.spawnSync(["tar", "-cf", archive, "-C", join(channel, "build"), "Mirador.app"], { env: tarWithoutMacMetadata });
-  return archive;
+  extraEntries.forEach((name) => mkdirSync(join(staged, name)));
+  return staged;
 }
 
 const RUNNING_APP = "/Applications/Mirador.app";
 
-test.if(hasPosixShell)("a download signed by the same team, with the same identifier and the version published, is trusted", async () => {
+test.if(hasPosixShell)("a prepared update signed by the same team, with the same identifier and the version published, is trusted", async () => {
   fakeCodesign(0);
 
-  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "trusted" });
+  expect(await verifyDownloadedApp(preparedBuild("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "trusted" });
 });
 
-test.if(hasPosixShell)("a download of another version than the one published is refused, saying which", async () => {
+test.if(hasPosixShell)("a prepared update holding anything besides the app bundle is refused", async () => {
   fakeCodesign(0);
 
-  expect(await verifyDownloadedApp(buildArchive("0.5.9"), RUNNING_APP, "0.6.0")).toEqual({ kind: "refused", why: "it is version 0.5.9, not 0.6.0" });
+  expect(await verifyDownloadedApp(preparedBuild("0.6.0", "Other.app"), RUNNING_APP, "0.6.0")).toEqual({
+    kind: "refused",
+    why: "it prepares Mirador.app, Other.app, not Mirador.app",
+  });
 });
 
-test.if(hasPosixShell)("a download whose signature codesign finds invalid is refused, and one codesign could not check is checked again later", async () => {
+test.if(hasPosixShell)("a prepared update of another version than the one published is refused, saying which", async () => {
+  fakeCodesign(0);
+
+  expect(await verifyDownloadedApp(preparedBuild("0.5.9"), RUNNING_APP, "0.6.0")).toEqual({ kind: "refused", why: "it is version 0.5.9, not 0.6.0" });
+});
+
+test.if(hasPosixShell)("a prepared update whose signature codesign finds invalid is refused, and one codesign could not check is checked again later", async () => {
   fakeCodesign(1);
-  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "refused", why: "codesign --verify says: verify said 1" });
+  expect(await verifyDownloadedApp(preparedBuild("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "refused", why: "codesign --verify says: verify said 1" });
 
   fakeCodesign(2);
-  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "unchecked", why: "codesign --verify says: verify said 2" });
+  expect(await verifyDownloadedApp(preparedBuild("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "unchecked", why: "codesign --verify says: verify said 2" });
 });
 
-test.if(hasPosixShell)("an error reading codesign -dv on a verified extracted app returns unchecked instead of permanently refusing it", async () => {
+test.if(hasPosixShell)("an error reading codesign -dv on a verified prepared app returns unchecked instead of permanently refusing it", async () => {
   const bin = join(channel, "bin-dv-fail");
   mkdirSync(bin, { recursive: true });
   const script = `#!/bin/sh
@@ -263,7 +238,7 @@ exit 1
   writeFileSync(join(bin, "codesign"), script, { mode: 0o755 });
   process.env.PATH = `${bin}:${originalPath}`;
 
-  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({
+  expect(await verifyDownloadedApp(preparedBuild("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({
     kind: "unchecked",
     why: "codesign -dv could not read its signature: resource temporarily unavailable",
   });

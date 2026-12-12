@@ -207,7 +207,7 @@ rm -f ~/.mirador/desktop.json ~/.mirador/desktop-host.pid ~/.mirador/desktop-460
 
 ## Build and release
 
-Built with [Electrobun](https://electrobun.dev) 2.0.5 (pinned: 2.0.6's update helper hangs on an app's next update, [electrobun#605](https://github.com/blackboardsh/electrobun/issues/605)). Electrobun doesn't cross-compile, so build on the system the app is for. Bun must be on your `PATH` at build time, in the version `.bun-version` names for a release build, and a build of your own bakes its absolute path and the checkout's in as defaults (see [Settings](#settings)).
+Built with [Electrobun](https://electrobun.dev) 2.0.8 (pinned). Electrobun doesn't cross-compile, so build on the system the app is for. Bun must be on your `PATH` at build time, in the version `.bun-version` names for a release build, and a build of your own bakes its absolute path and the checkout's in as defaults (see [Settings](#settings)).
 
 From the repository root, `bun run app` installs the app's dependencies and makes the same build as `bun run build` below. On macOS it then puts that build where Mirador runs from: over the app that runs once you quit it, then it opens the app again; over `~/Applications/Mirador.app` or `/Applications/Mirador.app` at once when none runs. Until you quit, a process waits for it, which logs to `install-app.log` in the temporary folder, and a later `bun run app` takes its place.
 
@@ -241,9 +241,9 @@ Stable builds are signed ad hoc by Electrobun's own signing step (`ELECTROBUN_DE
 
 A release build updates itself from the latest release, on macOS only when it is signed with a Developer ID: Electrobun's updater fetches `<channel>-<platform>-<arch>-update.json` from `releases/latest/download`, then a patch from the build it runs, or the whole archive when the release has none. `make update-files` (repository root, on a Mac, after `make macos-signed` and `make linux-remote`) writes these files into `dist/` with `desktop/scripts/update-files.ts`:
 
-- For macOS it packs the signed, stapled app in `dist/signing` again, as Electrobun packs its own archive before the app is signed. It refuses an app Apple has not accepted yet. Like Electrobun's archive it is POSIX ustar, without extended attributes.
-- The Linux archives are Electrobun's own, which `make linux` brings back with the installers.
-- For each platform, it makes a patch from each of the last 5 releases that carry update files, with Electrobun's `bsdiff`, against the archive that release published: an installed app keeps that archive, and only a patch made from those exact bytes applies to it. Each patch is checked by rebuilding this build's archive from it.
+- For macOS it packs the signed, stapled app in `dist/signing` again and writes its `<prefix>-checksum.json`, as Electrobun packs its own archive before the app is signed. It refuses an app Apple has not accepted yet. Like Electrobun's archive it is POSIX ustar, without extended attributes.
+- The Linux archives and checksum files are Electrobun's own, which `make linux` brings back with the installers.
+- For each platform, it makes a patch from each of the last 5 releases that carry update files, with Electrobun's `bsdiff`, against the archive that release published: an installed app rebuilds that archive from its own files, and only a patch made from those exact bytes applies to it. Each patch is checked by rebuilding this build's archive from it.
 
 `make release` makes each platform's as soon as its build is in (`update-files.ts <dist> --platform macos|linux|win`), one platform at a time, as `bsdiff` takes many times an archive's size in memory.
 

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { manifestsOf, patchFile, requireListingOldUpdatersTake, writePatches, type Releases, type Tools, type UpdateManifest } from "../desktop/scripts/update-files.ts";
+import { checksumFile, manifestsOf, patchFile, requireListingOldUpdatersTake, writePatches, writeTarChecksum, type Releases, type Tools, type UpdateManifest } from "../desktop/scripts/update-files.ts";
 
 const manifest = (version: string, hash: string): UpdateManifest => ({
   channel: "stable",
@@ -135,4 +136,19 @@ test("the Mac app's archive passes when Mirador 0.17.0 to 0.19.0 can read its fi
 
   expect(() => requireListingOldUpdatersTake(tar)).not.toThrow();
   expect(() => requireListingOldUpdatersTake(tar, 10)).toThrow("over the 10 Mirador 0.17.0 to 0.19.0 read before they refuse an update");
+});
+
+test("writes the uncompressed tar's SHA-256 and byte size in Electrobun's checksum sidecar format", () => {
+  const tar = join(root, "app.tar");
+  const bytes = Buffer.from("mirador-signed-app-tar-contents");
+  writeFileSync(tar, bytes);
+  const destination = join(dist, checksumFile("stable-macos-arm64"));
+
+  writeTarChecksum(tar, "abc1234", destination);
+
+  expect(JSON.parse(readFileSync(destination, "utf8"))).toEqual({
+    hash: "abc1234",
+    tarSha256: createHash("sha256").update(bytes).digest("hex"),
+    tarSize: bytes.length,
+  });
 });

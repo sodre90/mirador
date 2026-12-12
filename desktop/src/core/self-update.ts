@@ -30,11 +30,11 @@ export interface SelfUpdatePorts {
   published(): Promise<PublishedBuild | null>;
   /** Why the app cannot replace itself where it is, such as a folder it may not write; null when it can. */
   blockedBy(): string | null;
-  /** Downloads it next to the running build's archive, from which a patch makes it when the release has one. */
+  /** Prepares it beside the running app, patched from the running build when the release has a patch for it. */
   download(build: PublishedBuild): Promise<void>;
   /** Whether the downloaded app is signed as this one is; the app's maker vouches for nothing more than that. */
   verify(build: PublishedBuild): Promise<Verdict>;
-  /** Deletes the download, but not the running build's archive: later patches apply to that. */
+  /** Deletes the prepared app, but not what the running build's later patches start from. */
   discard(hash: string): void;
   /** Builds never to offer again, as they were refused or failed to install. */
   skipped: { has(hash: string): boolean; add(hash: string): void };

@@ -297,7 +297,7 @@ test("a build step's commands print each line marked with the step, and give bac
   }
 });
 
-test("the release must hold every installer, both install scripts and each platform's update file", () => {
+test("the release must hold every installer, both install scripts and each platform's update and checksum files", () => {
   const complete = [
     "Mirador-macos-arm64.zip",
     "Mirador-linux-x64-Setup.tar.gz",
@@ -309,14 +309,18 @@ test("the release must hold every installer, both install scripts and each platf
     "stable-linux-x64-update.json",
     "stable-linux-arm64-update.json",
     "stable-win-x64-update.json",
+    "stable-macos-arm64-checksum.json",
+    "stable-linux-x64-checksum.json",
+    "stable-linux-arm64-checksum.json",
+    "stable-win-x64-checksum.json",
   ];
   expect(missingAssets(complete)).toEqual([]);
-  expect(missingAssets(complete.filter((file) => !file.startsWith("stable-linux-arm64")))).toEqual(["stable-linux-arm64-update.json"]);
-  expect(missingAssets(complete.filter((file) => !file.includes("win")))).toEqual(["Mirador-windows-x64-Setup.zip", "stable-win-x64-update.json"]);
+  expect(missingAssets(complete.filter((file) => !file.startsWith("stable-linux-arm64")))).toEqual(["stable-linux-arm64-update.json", "stable-linux-arm64-checksum.json"]);
+  expect(missingAssets(complete.filter((file) => !file.includes("win")))).toEqual(["Mirador-windows-x64-Setup.zip", "stable-win-x64-update.json", "stable-win-x64-checksum.json"]);
   expect(missingAssets(complete.filter((file) => file !== "install.ps1"))).toEqual(["install.ps1"]);
 });
 
-test("a release without Windows needs every other installer, install.sh and the other platforms' update files", () => {
+test("a release without Windows needs every other installer, install.sh and the other platforms' update and checksum files", () => {
   const withoutWindows = [
     "Mirador-macos-arm64.zip",
     "Mirador-linux-x64-Setup.tar.gz",
@@ -325,6 +329,9 @@ test("a release without Windows needs every other installer, install.sh and the 
     "stable-macos-arm64-update.json",
     "stable-linux-x64-update.json",
     "stable-linux-arm64-update.json",
+    "stable-macos-arm64-checksum.json",
+    "stable-linux-x64-checksum.json",
+    "stable-linux-arm64-checksum.json",
   ];
   expect(missingAssets(withoutWindows, false)).toEqual([]);
   expect(missingAssets(withoutWindows.filter((file) => file !== "install.sh"), false)).toEqual(["install.sh"]);

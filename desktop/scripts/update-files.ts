@@ -9,7 +9,8 @@
  * The Linux and Windows archives are Electrobun's own, which `make linux` and `make release` copy into dist/.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { RELEASES_REPOSITORY } from "../../shared/newer-version.ts";
@@ -28,6 +29,7 @@ export interface UpdateManifest {
 
 export const updatePrefix = ({ channel, platform, arch }: UpdateManifest) => `${channel}-${platform}-${arch}`;
 export const manifestFile = (prefix: string) => `${prefix}-update.json`;
+export const checksumFile = (prefix: string) => `${prefix}-checksum.json`;
 export const patchFile = (prefix: string, fromHash: string) => `${prefix}-${fromHash}.patch`;
 const MANIFEST_FILE = /^[a-z]+-(macos|linux|win)-[a-z0-9]+-update\.json$/;
 const isManifestFile = (name: string) => MANIFEST_FILE.test(name);
@@ -95,6 +97,22 @@ export function writePatches(dist: string, manifest: UpdateManifest, releases: R
   });
 }
 
+/** Writes the uncompressed tar's SHA-256 and byte size in the format Electrobun 2.0.8's updater verifies against. */
+export function writeTarChecksum(tar: string, hash: string, destination: string) {
+  const digest = createHash("sha256");
+  const fd = openSync(tar, "r");
+  try {
+    const chunk = Buffer.allocUnsafe(1024 * 1024);
+    for (let read = readSync(fd, chunk, 0, chunk.length, null); read > 0; read = readSync(fd, chunk, 0, chunk.length, null)) {
+      digest.update(chunk.subarray(0, read));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  const tarSize = statSync(tar).size;
+  writeFileSync(destination, JSON.stringify({ hash, tarSha256: digest.digest("hex"), tarSize }));
+}
+
 /** Refuses an app Apple has not accepted yet: the archive published now is what later releases patch from. */
 export function packSignedMacApp(dist: string, builtManifest: UpdateManifest, tools: Tools) {
   const signing = join(dist, "signing");
@@ -102,11 +120,13 @@ export function packSignedMacApp(dist: string, builtManifest: UpdateManifest, to
   execFileSync("xcrun", ["stapler", "validate", app], { stdio: "inherit" });
   const { hash } = JSON.parse(readFileSync(join(app, "Contents", "Resources", "version.json"), "utf8")) as { hash: string };
   if (hash !== builtManifest.hash) throw new Error(`${app} is build ${hash}, but Electrobun's update.json describes build ${builtManifest.hash}.`);
-  writeFileSync(join(dist, manifestFile(updatePrefix(builtManifest))), JSON.stringify(builtManifest));
+  const prefix = updatePrefix(builtManifest);
+  writeFileSync(join(dist, manifestFile(prefix)), JSON.stringify(builtManifest));
   inScratchFolder((folder) => {
     const tar = join(folder, "app.tar");
     tarLikeElectrobun(signing, "Mirador.app", tar);
     requireListingOldUpdatersTake(tar);
+    writeTarChecksum(tar, builtManifest.hash, join(dist, checksumFile(prefix)));
     tools.compress(tar, join(dist, builtManifest.artifact.file));
   });
 }

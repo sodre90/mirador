@@ -1,13 +1,12 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { HostStatus } from "./host-supervisor.ts";
 import type { Verdict } from "./self-update.ts";
 
-/** Electrobun 2.0.2 keeps each build's archive, and the note of the one prepared to install, here in the channel's folder. */
+/** Electrobun keeps the note of the update prepared to install here in the channel's folder, with what patches start from. */
 const EXTRACTION_FOLDER = "self-extraction";
 const PREPARED_UPDATE_NOTE = ".electrobun-prepared-update.json";
 const SKIPPED_BUILDS_FILE = "mirador-skipped-updates.json";
@@ -107,13 +106,15 @@ export function followStatuses<Entry>(updater: StatusSource<Entry>, listener: (e
   updater.onStatusChange(listener);
 }
 
-/** The running build's archive stays: it is what the next patch applies to. */
-export function discardDownload(channelFolder: string, hash: string) {
-  rmSync(join(channelFolder, EXTRACTION_FOLDER, `${hash}.tar`), { force: true });
+/** Electrobun 2.0.8 prepares an update as the new app itself, in a folder named after its build beside the one it replaces. */
+export const stagedUpdate = (replaced: string, hash: string) => `${replaced}.prepared-${hash}`;
+
+/** What the running build's patches start from stays in the channel's folder. */
+export function discardDownload(channelFolder: string, staged: string, hash?: string) {
+  rmSync(staged, { recursive: true, force: true });
+  if (hash) rmSync(join(channelFolder, EXTRACTION_FOLDER, `${hash}.recipe.json`), { force: true });
   rmSync(join(channelFolder, EXTRACTION_FOLDER, PREPARED_UPDATE_NOTE), { force: true });
 }
-
-export const downloadedArchive = (channelFolder: string, hash: string) => join(channelFolder, EXTRACTION_FOLDER, `${hash}.tar`);
 
 export function skippedBuilds(channelFolder: string) {
   const file = join(channelFolder, SKIPPED_BUILDS_FILE);
@@ -167,26 +168,6 @@ const unchecked = (why: string): Verdict => ({ kind: "unchecked", why });
 
 const saidBy = (error: unknown) => String((error as { stderr?: unknown }).stderr || (error as Error).message || error).trim();
 
-/**
- * Refuses tar entries with traversal, absolute paths, or another top-level entry than the app. The listing grows with each
- * release, and 0.18.0's was already over the 1 MiB execFile buffers by default; it is never larger than the archive.
- */
-export async function verifyArchive(archive: string, expectedAppName: string): Promise<Verdict> {
-  let listing: string;
-  try {
-    listing = (await run("tar", ["-tf", archive], { maxBuffer: Infinity })).stdout;
-  } catch (error) {
-    return unchecked(`tar could not list its files: ${saidBy(error)}`);
-  }
-  const entries = listing.split(/\r?\n/).filter(Boolean).map((entry) => entry.replace(/^\.\//, ""));
-  if (entries.length === 0) return refused("its archive is empty");
-  const outside = entries.find((entry) => entry.startsWith("/") || entry.split("/").includes("..") || !entry.split("/")[0]);
-  if (outside !== undefined) return refused(`its archive holds ${outside}, outside the app`);
-  const roots = [...new Set(entries.map((entry) => entry.split("/")[0]))];
-  if (roots.length !== 1 || roots[0] !== expectedAppName) return refused(`its archive holds ${roots.join(", ")} where only ${expectedAppName} belongs`);
-  return TRUSTED;
-}
-
 /** codesign exits 1 when a signature does not verify; any other failure means it could not check. */
 async function verifySignature(app: string): Promise<Verdict> {
   try {
@@ -199,43 +180,36 @@ async function verifySignature(app: string): Promise<Verdict> {
 }
 
 /**
- * A valid signature, from the same team and bundle identifier as the running app. Only what is wrong with the download
- * refuses it; a failure to check, or to read the running app's own signature, is tried again later.
+ * A valid signature on the staged app, from the same team and bundle identifier as the running app. Only what is wrong
+ * with the prepared app refuses it; a failure to check, or to read the running app's own signature, is tried again later.
  */
-export async function verifyDownloadedApp(archive: string, runningApp: string, expectedVersion?: string): Promise<Verdict> {
+export async function verifyDownloadedApp(staged: string, runningApp: string, expectedVersion?: string): Promise<Verdict> {
   const runningDetails = await codesignDetails(runningApp);
   const runningTeam = teamIdentifierIn(runningDetails);
   const runningIdentifier = bundleIdentifierIn(runningDetails);
   if (!runningTeam || !runningIdentifier) return unchecked(`Mirador could not read the team and identifier it is signed with: ${runningDetails.trim()}`);
-  if (!existsSync(archive)) return unchecked(`the download is gone from ${archive}`);
+  if (!existsSync(staged)) return unchecked(`the prepared update is gone from ${staged}`);
   const expectedAppName = basename(runningApp);
   if (!expectedAppName.endsWith(".app")) return unchecked(`the running app ${runningApp} is not an app bundle`);
-  const listing = await verifyArchive(archive, expectedAppName);
-  if (listing.kind !== "trusted") return listing;
-  const folder = await mkdtemp(join(tmpdir(), "mirador-update-check-"));
+  let entries: string[];
   try {
-    const unpacked = await run("tar", ["-xf", archive, "-C", folder]).then(
-      () => TRUSTED,
-      (error) => unchecked(`tar could not unpack it: ${saidBy(error)}`),
-    );
-    if (unpacked.kind !== "trusted") return unpacked;
-    const entries = await readdir(folder);
-    if (entries.length !== 1 || entries[0] !== expectedAppName) return refused(`it unpacks to ${entries.join(", ")}, not ${expectedAppName}`);
-    const extracted = join(folder, expectedAppName);
-    const stats = await lstat(extracted).catch(() => null);
-    if (!stats || !stats.isDirectory() || stats.isSymbolicLink()) return refused(`its ${expectedAppName} is not a folder`);
-    const signature = await verifySignature(extracted);
-    if (signature.kind !== "trusted") return signature;
-    const extractedDetails = await readCodesignDetails(extracted);
-    if (!extractedDetails.ok) return unchecked(`codesign -dv could not read its signature: ${extractedDetails.why}`);
-    const team = teamIdentifierIn(extractedDetails.stderr);
-    if (team !== runningTeam) return refused(`it is signed by team ${team ?? "none"}, not ${runningTeam}`);
-    const identifier = bundleIdentifierIn(extractedDetails.stderr);
-    if (identifier !== runningIdentifier) return refused(`its identifier is ${identifier ?? "none"}, not ${runningIdentifier}`);
-    const version = expectedVersion === undefined ? null : bundleVersionOf(extracted);
-    if (version !== null && version !== expectedVersion) return refused(`it is version ${version}, not ${expectedVersion}`);
-    return TRUSTED;
-  } finally {
-    await rm(folder, { recursive: true, force: true });
+    entries = await readdir(staged);
+  } catch (error) {
+    return unchecked(`could not inspect ${staged}: ${saidBy(error)}`);
   }
+  if (entries.length !== 1 || entries[0] !== expectedAppName) return refused(`it prepares ${entries.join(", ") || "nothing"}, not ${expectedAppName}`);
+  const prepared = join(staged, expectedAppName);
+  const stats = await lstat(prepared).catch(() => null);
+  if (!stats || !stats.isDirectory() || stats.isSymbolicLink()) return refused(`its ${expectedAppName} is not a folder`);
+  const signature = await verifySignature(prepared);
+  if (signature.kind !== "trusted") return signature;
+  const preparedDetails = await readCodesignDetails(prepared);
+  if (!preparedDetails.ok) return unchecked(`codesign -dv could not read its signature: ${preparedDetails.why}`);
+  const team = teamIdentifierIn(preparedDetails.stderr);
+  if (team !== runningTeam) return refused(`it is signed by team ${team ?? "none"}, not ${runningTeam}`);
+  const identifier = bundleIdentifierIn(preparedDetails.stderr);
+  if (identifier !== runningIdentifier) return refused(`its identifier is ${identifier ?? "none"}, not ${runningIdentifier}`);
+  const version = expectedVersion === undefined ? null : bundleVersionOf(prepared);
+  if (version !== null && version !== expectedVersion) return refused(`it is version ${version}, not ${expectedVersion}`);
+  return TRUSTED;
 }
