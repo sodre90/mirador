@@ -260,11 +260,18 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
     };
   }, [editor, element, facade]);
 
-  useLayoutEffect(
-    () =>
-      mergeRegister(
+  useLayoutEffect(() => {
+    let clearPastingHtml: ReturnType<typeof setTimeout> | null = null;
+    const stopPastingHtml = () => {
+      pastingHtml.current = false;
+      if (clearPastingHtml !== null) {
+        clearTimeout(clearPastingHtml);
+        clearPastingHtml = null;
+      }
+    };
+    const unregister = mergeRegister(
         editor.registerUpdateListener(({ editorState, tags }) => {
-          if (tags.has(PASTE_TAG)) pastingHtml.current = false;
+          if (tags.has(PASTE_TAG)) stopPastingHtml();
           letGoOfCaretFormatLeftBehind(editor, editorState);
           const { written, selection } = editorState.read(() => {
             const written = $writeBox();
@@ -357,8 +364,10 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
               return true;
             }
             if (html) {
+              stopPastingHtml();
               pastingHtml.current = true;
-              queueMicrotask(() => (pastingHtml.current = false));
+              // Lexical's paste update commits on a microtask of its own; reset in a macrotask if no PASTE_TAG update runs.
+              clearPastingHtml = setTimeout(stopPastingHtml, 0);
             }
             return false;
           },
@@ -371,9 +380,12 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
         }),
         editor.registerCommand(DROP_COMMAND, (event) => carriesFiles(event), COMMAND_PRIORITY_CRITICAL),
         editor.registerCommand(DRAGOVER_COMMAND, (event) => carriesFiles(event), COMMAND_PRIORITY_CRITICAL),
-      ),
-    [editor, element],
-  );
+      );
+    return () => {
+      stopPastingHtml();
+      unregister();
+    };
+  }, [editor, element]);
   return null;
 }
 

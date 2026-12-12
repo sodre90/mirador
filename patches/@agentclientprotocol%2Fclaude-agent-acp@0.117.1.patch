@@ -1,8 +1,8 @@
 diff --git a/dist/session-model.js b/dist/session-model.js
-index b29ef569526745e31a47665f21de6730ff20e83e..a0680b7d02f695d4461d9912185f32ac2fd2b413 100644
+index ea32f9f0fcdda3028072a6727a056a17c05a03f3..3b0f1e4f08ed7d0c9e62e9dda06a6c3ddbee6776 100644
 --- a/dist/session-model.js
 +++ b/dist/session-model.js
-@@ -31,9 +31,10 @@ function modelVersionsCompatible(preference, candidate) {
+@@ -30,9 +30,10 @@ function modelVersionsCompatible(preference, candidate) {
      if (!preferred)
          return true;
      const candidateVersion = extractModelFamilyVersion(candidate.value) ??
@@ -14,43 +14,48 @@ index b29ef569526745e31a47665f21de6730ff20e83e..a0680b7d02f695d4461d9912185f32ac
  }
  function displayModelVersion(model, family) {
      const familyVersion = new RegExp(`\\b${family}[-\\s]+(\\d+)(?:[-.](\\d+))?`, "i");
-@@ -602,7 +603,7 @@ export function withCurrentModelInfo(allowedModels, sdkModels, currentModelId) {
- function isPreModelSwitchHookBlock(error) {
-     return error instanceof Error && error.message.includes("blocked by a PreModelSwitch hook");
+@@ -610,7 +611,7 @@ function isPreModelSwitchHookBlock(error) {
  }
--export async function getAvailableModels(query, models, sdkModels, settingsManager, logger, isResumedSession, sessionId, resumedModelHint, narrowedByGateway = false) {
-+export async function getAvailableModels(query, models, sdkModels, settingsManager, logger, isResumedSession, sessionId, resumedModelHint, narrowedByGateway = false, configuredSettings) {
+ export async function getAvailableModels(query, models, sdkModels, settingsManager, logger, isResumedSession, sessionId, resumedModelHint, narrowedByGateway = false, 
+ /** Claude Code's `get_settings` answer for this query, read after `initialize`. */
+-cliSettings) {
++cliSettings, configuredSettings) {
      // A gateway that lists none of the SDK's models leaves none to offer
      // (`narrowToGatewayModels`). The session stays on the model the SDK runs,
      // and the gateway refuses its requests.
-@@ -613,25 +614,41 @@ export async function getAvailableModels(query, models, sdkModels, settingsManag
-         };
-     }
-     const settings = settingsManager.getSettings();
-+    const settingsModel = typeof settingsManager.getEffectiveModel === "function"
-+        ? settingsManager.getEffectiveModel(configuredSettings)
-+        : (configuredSettings?.model ?? settings.model);
+@@ -624,30 +625,47 @@ cliSettings) {
+     // tiers that `settingsManager` does not read (the `settings` option of the
+     // query). Without the CLI's answer, the settings of this process.
+     const settings = cliSettings?.effective ?? settingsManager.getSettings();
++    const settingsModel = cliSettings?.effective !== undefined
++        ? cliSettings.effective.model
++        : typeof settingsManager.getEffectiveModel === "function"
++            ? settingsManager.getEffectiveModel(configuredSettings)
++            : (configuredSettings?.model ?? settings.model);
+     const appliedModel = typeof cliSettings?.applied?.model === "string" && cliSettings.applied.model.trim()
+         ? cliSettings.applied.model
+         : undefined;
      let currentModel = models[0];
      let resolvedFromInput;
 +    let unlistedFromInput = false;
      // Model priority (highest to lowest):
-     // 1. ANTHROPIC_MODEL environment variable
+     // 1. ANTHROPIC_MODEL environment variable (settings `env` block wins over launch env)
 -    // 2. settings.model (user configuration)
 +    // 2. settings.model (user configuration, with inline --settings and managed precedence)
      // 3. the resumed session's live model (resumed sessions only)
      // 4. models[0] (default first model)
--    if (process.env.ANTHROPIC_MODEL) {
--        const match = resolveModelPreference(models, process.env.ANTHROPIC_MODEL);
-+    if (process.env.ANTHROPIC_MODEL?.trim()) {
-+        const preferred = process.env.ANTHROPIC_MODEL.trim();
-+        const match = resolveModelPreference(models, preferred);
+     const rawEnvModel = settings.env?.ANTHROPIC_MODEL ?? process.env.ANTHROPIC_MODEL;
+-    const envModel = typeof rawEnvModel === "string" && rawEnvModel.trim() ? rawEnvModel : undefined;
++    const envModel = typeof rawEnvModel === "string" && rawEnvModel.trim() ? rawEnvModel.trim() : undefined;
+     if (envModel) {
+         const match = resolveModelPreference(models, envModel);
          if (match) {
              currentModel = match;
-             resolvedFromInput = process.env.ANTHROPIC_MODEL;
+             resolvedFromInput = envModel;
          }
 +        else if (!narrowedByGateway) {
-+            currentModel = { value: preferred, displayName: preferred, description: "" };
-+            resolvedFromInput = preferred;
++            currentModel = { value: envModel, displayName: envModel, description: "" };
++            resolvedFromInput = envModel;
 +            unlistedFromInput = true;
 +        }
      }
@@ -71,7 +76,7 @@ index b29ef569526745e31a47665f21de6730ff20e83e..a0680b7d02f695d4461d9912185f32ac
          }
      }
      // A resumed session restores the model from its last real assistant
-@@ -709,9 +726,10 @@ export async function getAvailableModels(query, models, sdkModels, settingsManag
+@@ -739,9 +757,10 @@ cliSettings) {
              // live model back on this path: getContextUsage isn't serviced on a
              // fresh session until the first prompt turn (issues #886/#880).
              if (!isResumedSession) {
@@ -86,10 +91,10 @@ index b29ef569526745e31a47665f21de6730ff20e83e..a0680b7d02f695d4461d9912185f32ac
                  logger.error(`Model switch to "${currentModel.value}" failed or was vetoed by a PreModelSwitch hook; staying on the default model:`, error);
                  currentModel = modelBeforeSwitch();
 diff --git a/dist/settings.js b/dist/settings.js
-index 396beb17c978530bd1db6e9449003adb72485d07..aa97e6890dc38763eb06f179080257396ad89864 100644
+index 5dbd6d545203fa0fc07aae9974ba13f4ef3364a0..32c35d213886d36e22f400a2c627d3ad623d5140 100644
 --- a/dist/settings.js
 +++ b/dist/settings.js
-@@ -37,12 +37,14 @@ function getManagedSettingsPath() {
+@@ -37,11 +37,13 @@ function getManagedSettingsPath() {
   */
  export class SettingsManager {
      cwd;
@@ -99,12 +104,11 @@ index 396beb17c978530bd1db6e9449003adb72485d07..aa97e6890dc38763eb06f17908025739
      managedModelSettings = {};
      managedApiKeyHelper;
      managedCompactionSettings = {};
-     managedShowClearContextOnPlanAccept;
 +    managedModel;
-     /** The policy sources last logged as not loaded (see {@link unloadedPolicySources}). */
-     unloadedPolicy;
-     watchers = [];
-@@ -54,6 +56,7 @@ export class SettingsManager {
+     /** Asked at every load once the session's CLI runs (see {@link followCliPolicy}). */
+     readCliPolicy;
+     /** Whether the last load resolved with a policy tier that the CLI reported. */
+@@ -59,6 +61,7 @@ export class SettingsManager {
      initPromise = null;
      constructor(cwd, options) {
          this.cwd = cwd;
@@ -112,7 +116,7 @@ index 396beb17c978530bd1db6e9449003adb72485d07..aa97e6890dc38763eb06f17908025739
          this.onChange = options?.onChange;
          this.logger = options?.logger ?? console;
      }
-@@ -82,10 +85,11 @@ export class SettingsManager {
+@@ -87,10 +90,11 @@ export class SettingsManager {
       * containing directories means we pick up file creation as well as edits.
       */
      getWatchedPaths() {
@@ -127,35 +131,31 @@ index 396beb17c978530bd1db6e9449003adb72485d07..aa97e6890dc38763eb06f17908025739
              getManagedSettingsPath(),
          ];
      }
-@@ -95,7 +99,10 @@ export class SettingsManager {
-      */
-     async loadAllSettings() {
+@@ -120,6 +124,7 @@ export class SettingsManager {
          try {
--            const resolved = await resolveSettings({ cwd: this.cwd });
-+            const resolved = await resolveSettings({
-+                cwd: this.cwd,
+             const resolved = await resolveSettings({
+                 cwd: this.cwd,
 +                ...(this.settingSources !== undefined && { settingSources: this.settingSources }),
-+            });
+                 ...(cliPolicy && { serverManagedSettings: cliPolicy }),
+             });
              // Once per change: a reload after each settings file edit would repeat it.
-             const unloaded = unloadedPolicySources(resolved);
-             if (unloaded !== this.unloadedPolicy) {
-@@ -131,6 +138,7 @@ export class SettingsManager {
+@@ -156,6 +161,7 @@ export class SettingsManager {
+                     ?.autoCompactEnabled,
                  env: Object.assign({}, ...managed.map((tier) => tier.env)),
              };
-             this.managedShowClearContextOnPlanAccept = managed.findLast((tier) => tier.showClearContextOnPlanAccept !== undefined)?.showClearContextOnPlanAccept;
 +            this.managedModel = managed.findLast((tier) => tier.model !== undefined)?.model;
          }
          catch (error) {
              this.logger.error("Failed to resolve settings:", error);
-@@ -140,6 +148,7 @@ export class SettingsManager {
+@@ -164,6 +170,7 @@ export class SettingsManager {
+             this.managedModelSettings = {};
              this.managedApiKeyHelper = undefined;
              this.managedCompactionSettings = {};
-             this.managedShowClearContextOnPlanAccept = undefined;
 +            this.managedModel = undefined;
          }
      }
      /**
-@@ -203,6 +212,13 @@ export class SettingsManager {
+@@ -251,6 +258,13 @@ export class SettingsManager {
      getApiKeyHelper(settingsOverride) {
          return (this.managedApiKeyHelper ?? settingsOverride?.apiKeyHelper ?? this.effective.apiKeyHelper);
      }
@@ -170,10 +170,10 @@ index 396beb17c978530bd1db6e9449003adb72485d07..aa97e6890dc38763eb06f17908025739
      getModelSelectionSettings(override) {
          // The SDK unions non-managed allowlists, but a managed list owns the
 diff --git a/dist/v1/acp-agent.js b/dist/v1/acp-agent.js
-index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f174dca75 100644
+index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..a2d157099142ac20ad83890f3666535584c68184 100644
 --- a/dist/v1/acp-agent.js
 +++ b/dist/v1/acp-agent.js
-@@ -2524,14 +2524,39 @@ export class ClaudeAcpAgent {
+@@ -2728,14 +2728,39 @@ export class ClaudeAcpAgent {
           *  new `task_started`. The active turn is the one that resumed it, so it
           *  holds until the subagent settles again, unless the client gets no
           *  hold (see `endsTurnsWithLiveSubagents`). A repeated resume signal
@@ -217,7 +217,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
          };
          /** Whether any background subagent this turn spawned is still live —
           *  while true, the turn's settlement stays deferred so the subagent's
-@@ -3826,6 +3851,10 @@ export class ClaudeAcpAgent {
+@@ -4041,6 +4066,10 @@ export class ClaudeAcpAgent {
                                      parentTaskId: message.parent_task_id,
                                      taskType: message.task_type,
                                  });
@@ -228,7 +228,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                  await subagents.taskStarted({
                                      taskId: message.task_id,
                                      toolUseId: message.tool_use_id,
-@@ -3889,6 +3918,7 @@ export class ClaudeAcpAgent {
+@@ -4104,6 +4133,7 @@ export class ClaudeAcpAgent {
                                  if (message.status === "stopped") {
                                      await closeStoppedSubagentToolCalls(message.tool_use_id);
                                  }
@@ -236,7 +236,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                  settleLiveTask(message.task_id);
                                  break;
                              case "task_updated":
-@@ -3899,10 +3929,17 @@ export class ClaudeAcpAgent {
+@@ -4114,10 +4144,17 @@ export class ClaudeAcpAgent {
                                  await asyncTasks.taskUpdated(message.task_id, message.patch);
                                  // A task moved to the background no longer blocks the tool
                                  // call that spawned it.
@@ -255,7 +255,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                  }
                                  // terminal-status task_updated patch and a (deduplicated)
                                  // task_notification when a task settles, but only the patch is
-@@ -3926,6 +3963,7 @@ export class ClaudeAcpAgent {
+@@ -4141,6 +4178,7 @@ export class ClaudeAcpAgent {
                                      if (message.patch.status === "killed") {
                                          await closeStoppedSubagentToolCalls(parentToolUseId);
                                      }
@@ -263,7 +263,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                      settleLiveTask(message.task_id);
                                  }
                                  else if (message.patch.status === "running" ||
-@@ -3933,8 +3971,13 @@ export class ClaudeAcpAgent {
+@@ -4148,8 +4186,13 @@ export class ClaudeAcpAgent {
                                      // The SDK can resume a finished subagent under the same
                                      // agent id without a new task_started.
                                      resumeLiveTask(message.task_id);
@@ -277,7 +277,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                  break;
                              case "worker_shutting_down":
                                  // Defer until stream end. The announcement is durable and may be
-@@ -4079,7 +4122,16 @@ export class ClaudeAcpAgent {
+@@ -4300,7 +4343,16 @@ export class ClaudeAcpAgent {
                                              // a racing payload built before the task registered) —
                                              // un-end it so a hold waits on it again, and disarm
                                              // the activation sweep.
@@ -294,7 +294,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                              continue;
                                          }
                                          if (record.isSubagent) {
-@@ -4090,7 +4142,12 @@ export class ClaudeAcpAgent {
+@@ -4311,7 +4363,12 @@ export class ClaudeAcpAgent {
                                              // stop any hold from waiting on the id: an absent id
                                              // can equally be a leaked async entry whose settle
                                              // bookends were lost.
@@ -307,7 +307,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                          }
                                          else {
                                              session.liveBackgroundTasks.delete(taskId);
-@@ -5282,7 +5339,8 @@ export class ClaudeAcpAgent {
+@@ -5455,7 +5512,8 @@ export class ClaudeAcpAgent {
                                  // In the RFD form the result can arrive after the run it
                                  // started ended, and then resumes nothing.
                                  if (!subagents.isEndedDelegation(resumedAgentId, resume?.toolUseId)) {
@@ -317,7 +317,7 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
                                      await subagents.sendMessageResumed(resumedAgentId, sendUpdate, resume?.text, resume?.toolUseId);
                                  }
                              }
-@@ -7854,15 +7912,17 @@ export class ClaudeAcpAgent {
+@@ -8177,15 +8235,17 @@ export class ClaudeAcpAgent {
              this.logger.error(`Session ${sessionId} starts without MCP server ${server.name}: ${server.error}`);
          }
          const input = new Pushable();
@@ -337,39 +337,28 @@ index c440ab081dff67458aa311a6b3e600a127d24b17..acebf68ef9cc90d2773689d248b40f5f
          // Bypass is off for root outside a sandbox, when settings disable it (the
          // CLI refuses bypass then too), and hosts may opt a session out. Decided
          // once here: it gates the SDK flag, the spawn-time mode (the SDK rejects
-@@ -7876,7 +7936,6 @@ export class ClaudeAcpAgent {
+@@ -8200,7 +8260,6 @@ export class ClaudeAcpAgent {
              resumed: resumedPermissionMode,
-             defaultMode: settingsManager.getSettings().permissions?.defaultMode,
+             defaultMode: spawnSettings.permissions?.defaultMode,
          }, this.logger, { allowBypass, allowAuto });
 -        const userProvidedOptions = sessionMeta?.claudeCode?.options;
          const forwardSubagentText = this.forwardsSubagentText(params._meta);
          // Configure thinking behavior from environment variables
          const thinking = resolveThinkingConfig(process.env.MAX_THINKING_TOKENS, process.env.CLAUDE_CODE_THINKING_DISPLAY, this.logger);
-@@ -8301,7 +8360,7 @@ export class ClaudeAcpAgent {
-             const allowedModels = resolvedProvider?.listedModels
-                 ? narrowToGatewayModels(settingsAllowedModels, resolvedProvider.listedModels, resolvedProvider.bedrockRegionPrefix)
-                 : settingsAllowedModels;
--            const models = await getAvailableModels(q, allowedModels, initializationResult.models, settingsManager, this.logger, creationOpts.resume !== undefined, sessionId, resumedModel, resolvedProvider?.listedModels !== undefined);
-+            const models = await getAvailableModels(q, allowedModels, initializationResult.models, settingsManager, this.logger, creationOpts.resume !== undefined, sessionId, resumedModel, resolvedProvider?.listedModels !== undefined, configuredSettingsObject);
+@@ -8637,7 +8696,7 @@ export class ClaudeAcpAgent {
+             // session does (see `aliasResumedModelRow`).
+             const resumedRowModel = creationOpts.resume !== undefined ? resumedModel : undefined;
+             const { models: allowedModels, sdkModels } = await sessionModelRows(initializationResult.models, settingsManager, settings, (models, beforeAllowlist) => routedModels(resolvedProvider, models, this.logger, beforeAllowlist), resumedRowModel);
+-            const models = await getAvailableModels(q, allowedModels, initializationResult.models, settingsManager, this.logger, creationOpts.resume !== undefined, sessionId, resumedModel, resolvedProvider?.listedModels !== undefined, cliSettings);
++            const models = await getAvailableModels(q, allowedModels, initializationResult.models, settingsManager, this.logger, creationOpts.resume !== undefined, sessionId, resumedModel, resolvedProvider?.listedModels !== undefined, cliSettings, configuredSettingsObject);
              timing.phase("models");
              // Resolve the current model's capabilities separately from the stable
              // permission-mode catalog advertised to ACP clients (see
-@@ -8862,7 +8921,9 @@ function recordDispatchedToolUses(session, content) {
-     if (!Array.isArray(content))
-         return;
-     for (const block of content) {
--        if (isToolUseBlock(block))
-+        // A server_tool_use, such as the advisor's, runs on the API, not in the tool runner: one still without its
-+        // result when the turn ends will get none, so it ends as a call Claude stopped, not as one left incomplete.
-+        if (isToolUseBlock(block) && block.type !== "server_tool_use")
-             recordDispatchedToolCall(session, block.id);
-     }
- }
 diff --git a/dist/v2/agent.js b/dist/v2/agent.js
-index c58ff745497e09c4c77dbf88dd76c04ed15ec65c..8ee62523a78c6d48713e5dd1076a1e2b874c448d 100644
+index 389c61efdb678842eff5ec59ecc7f71d7da38553..a488a4988bede26e9ed128ce7f699e6119a95e3c 100644
 --- a/dist/v2/agent.js
 +++ b/dist/v2/agent.js
-@@ -952,7 +952,7 @@ class V2Agent {
+@@ -1070,7 +1070,7 @@ class V2Agent {
          // Read before the settings watchers open: only a failed query start disposes them.
          const configured = await configuredSettings(client?.settings, request.cwd);
          const pathToClaudeCodeExecutable = await claudeCliPath();
@@ -379,20 +368,20 @@ index c58ff745497e09c4c77dbf88dd76c04ed15ec65c..8ee62523a78c6d48713e5dd1076a1e2b
          // A client can remove bypass from the session with `false`.
          const allowBypass = ALLOW_BYPASS &&
 diff --git a/dist/v2/setup.js b/dist/v2/setup.js
-index bf86651b3064cce9fd7936ea0c3cc609d59d5f1b..976a5c16aad32a920cccf016cda453c6f8b5d82f 100644
+index 8a33bc76bc3877f68942b96903d5f2768731e971..7ec9aaacb940360427280b9ed85a3af15bbec90e 100644
 --- a/dist/v2/setup.js
 +++ b/dist/v2/setup.js
-@@ -30,7 +30,7 @@ export async function sessionModels(query, sdkModels, settings, narrow, narrowed
-         ? await applyAvailableModelsAllowlist(listed, availableModels, modelOverrides, settings.getManagedDeniedModels())
-         : listed;
-     const narrowed = narrow(allowed);
--    const models = await getAvailableModels(query, narrowed, sdkModels, settings, logger, resumed !== undefined, sessionId, resumed?.model, narrowedByProvider);
-+    const models = await getAvailableModels(query, narrowed, sdkModels, settings, logger, resumed !== undefined, sessionId, resumed?.model, narrowedByProvider, configuredSettings);
+@@ -28,7 +28,7 @@ export async function sessionModels(query, sdkModels, settings, narrow, narrowed
+ cliSettings) {
+     // A resumed Fable 5.2 session lists Fable 5.2 as `fable`, as a new session does.
+     const { models: narrowed, sdkModels: listed } = await sessionModelRows(sdkModels, settings, configuredSettings, narrow, resumed?.model);
+-    const models = await getAvailableModels(query, narrowed, sdkModels, settings, logger, resumed !== undefined, sessionId, resumed?.model, narrowedByProvider, cliSettings);
++    const models = await getAvailableModels(query, narrowed, sdkModels, settings, logger, resumed !== undefined, sessionId, resumed?.model, narrowedByProvider, cliSettings, configuredSettings);
      return { models, ...withCurrentModelInfo(narrowed, listed, models.currentModelId) };
  }
  /**
 diff --git a/package.json b/package.json
-index 940a48ebd7d9f2acdb2954a77167cad5b935431a..785cbdec354609ec2bee3d2dbfe872cda06886cd 100644
+index 1d016a0c0776f5f66a573443fb944dead0e49e09..c366bdcaf891558178055053d63aab8323a0de0a 100644
 --- a/package.json
 +++ b/package.json
 @@ -16,6 +16,7 @@

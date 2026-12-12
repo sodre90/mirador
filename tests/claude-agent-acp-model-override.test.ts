@@ -76,6 +76,7 @@ describe("getAvailableModels with unlisted settings.model", () => {
     sessionId: string,
     resumedModelHint?: string,
     narrowedByGateway?: boolean,
+    cliSettings?: Record<string, unknown>,
     configuredSettings?: Record<string, unknown>,
   ) => Promise<{ availableModels: { modelId: string }[]; currentModelId: string }>;
   const runGetAvailableModels = getAvailableModels as unknown as GetAvailableModels;
@@ -122,6 +123,7 @@ describe("getAvailableModels with unlisted settings.model", () => {
       "s1",
       undefined,
       false,
+      undefined,
       { model: "claude-opus-5-5[1m]" },
     );
     expect(switched).toEqual(["claude-opus-5-5[1m]"]);
@@ -191,7 +193,7 @@ async function openAdapterSession({
           appendFileSync(${JSON.stringify(setModelLog)}, JSON.stringify(message.request.model) + "\\n");
         }
         const response = message.request.subtype === "initialize"
-          ? { commands: [], agents: [], output_style: "default", available_output_styles: [], models, account: {} }
+          ? { commands: [], agents: [], output_style: "default", available_output_styles: [], models, account: {}, settings_applied: true, mcp_servers_applied: true }
           : {};
         send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
       }

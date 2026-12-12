@@ -17,6 +17,7 @@ const startsLog = join(scratch, "starts.log");
 const standInPi = `
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+if (process.argv.includes("--version")) { console.log("1.0.0"); process.exit(0); }
 appendFileSync(${JSON.stringify(startsLog)}, JSON.stringify({ given: process.env.MIRADOR_GIVEN ?? null }) + "\\n");
 const answers = {
   get_state: { sessionId: "pi-session-" + process.pid, sessionFile: ${JSON.stringify(scratch)} + "/session-" + process.pid + ".jsonl", isStreaming: false, messageCount: 0, thinkingLevel: "medium" },
