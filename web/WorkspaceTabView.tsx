@@ -100,7 +100,12 @@ export function WorkspaceTabView({
     if (message.kind === "tab-start-conversation") void answer(requestId, () => startConversationFromTab(workspaceId, String(message.text)));
     if (message.kind === "tab-add-to-composer") void answer(requestId, () => addToComposerFromTab(conversationId, String(message.text)));
     if (message.kind === "item-open-conversation") void answer(requestId, () => openInWorkspace(String(message.conversationId)));
-    if (message.kind === "item-open-workspace") void answer(requestId, () => openWorkspaceFromPlugin(String(message.path)));
+    if (message.kind === "item-open-workspace") {
+      void answer(requestId, () => {
+        if (typeof message.path !== "string") throw new Error("The folder path is empty.");
+        return openWorkspaceFromPlugin(message.path);
+      });
+    }
   };
   const handleUnanswered = (message: CanvasFrameMessage) => {
     if (message.kind === "item-hint" && typeof message.text === "string" && frame.current) {

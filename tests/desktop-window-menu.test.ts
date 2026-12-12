@@ -127,6 +127,12 @@ describe("menu in the window", () => {
     for (const plugin of ["../etc", "Pet", "", 7]) expect(pageRequest({ type: "desktop-open-plugin-window", nonce: "n-1", plugin }, "n-1")).toBeNull();
   });
 
+  test("opens a workspace from a plugin window only when asked with the nonce and a non-empty path", () => {
+    expect(pageRequest({ type: "desktop-open-workspace", nonce: "n-1", path: "/tmp/repo" }, "n-1")).toEqual({ type: "open-workspace", path: "/tmp/repo" });
+    expect(pageRequest({ type: "desktop-open-workspace", nonce: "guess", path: "/tmp/repo" }, "n-1")).toBeNull();
+    for (const path of ["", 7, null, undefined]) expect(pageRequest({ type: "desktop-open-workspace", nonce: "n-1", path }, "n-1")).toBeNull();
+  });
+
   test("opens, closes and syncs the separate canvas window only when asked with the nonce", () => {
     expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1" }, "n-1")).toEqual({ type: "open-canvas-window" });
     expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1", at: { screenX: 1900, screenY: 140 } }, "n-1")).toEqual({

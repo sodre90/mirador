@@ -7,7 +7,8 @@ export interface MainWindowOfCanvas {
 }
 
 /** News or replies that only an open main window cares about, never a reason to reopen a closed one. */
-const tellsOfItself = ({ kind }: CanvasWindowSyncMessage) => kind === "hello" || kind === "bye" || kind === "owner-bye" || kind === "dock" || kind === "add-to-composer-result";
+const tellsOfItself = ({ kind }: CanvasWindowSyncMessage) =>
+  kind === "hello" || kind === "bye" || kind === "owner-bye" || kind === "dock" || kind === "add-to-composer-result" || kind === "open-workspace-result";
 
 /**
  * What the canvas window says to the main window. What it asks of a closed main window, such as sharing a page or

@@ -43,9 +43,13 @@ import { quoted } from "./quoted.ts";
  * stacked layout), `choices: "all-profiles"` (including the current profile), `choices: { effortsOf }` for a profile's
  * effort levels, and `legacyId` for renaming profile settings without losing saved values; API 32 lets a plugin.json
  * name a guide, a markdown file the agent reads on demand with plugin_guide; API 33 lets an app's view say what the
- * user has selected in it, with `mirador.select`, for app_state and the messages the view sends to tell the agent.
+ * user has selected in it, with `mirador.select`, for app_state and the messages the view sends to tell the agent;
+ * API 34 lets a plugin's workspace tab or own window open a folder as a Mirador workspace with `mirador.openWorkspace`.
  */
-export const APP_PLUGIN_API = 33;
+export const APP_PLUGIN_API = 34;
+
+/** The first plugin API whose workspace tab or window may open a folder as a Mirador workspace. */
+export const OPEN_WORKSPACE_PLUGIN_API = 34;
 
 /** The first plugin API whose profile settings may declare groups, `"all-profiles"`, `{ effortsOf }`, or `legacyId`. */
 export const PROFILE_SETTING_GROUPS_API = 31;

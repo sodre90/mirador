@@ -7,9 +7,11 @@ import {
   pluginWindowStateMessage,
   type CanvasFrameMessage,
 } from "../shared/canvas-document.ts";
+import { DESKTOP_NONCE_EVENT } from "../shared/desktop-menu.ts";
 import { HostBanner, useConnectionStatus } from "./App.tsx";
 import { CanvasFrame } from "./Canvas.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
+import { desktopNonce, inDesktopApp, sendToDesktopApp } from "./desktop-bridge.ts";
 import { JoinMachine } from "./Devices.tsx";
 import { HintLayer, showFramedHint } from "./Hint.tsx";
 import { t } from "./i18n/index.ts";
@@ -22,7 +24,7 @@ import { onWorkspaceToOpen, openWorkspaceFromPlugin } from "./tab-handoffs.ts";
 import { useFontScale } from "./font-scale.ts";
 import { initialStateFor, reducer } from "./state.ts";
 import { useShownTheme } from "./theme.ts";
-import { ensureWorkspaceAtPath, latestConversationIn } from "./workspace-tabs.ts";
+import { ensureWorkspaceAtPath, latestConversationIn, requestMainTabToOpenWorkspace } from "./workspace-tabs.ts";
 
 interface WindowState {
   state: unknown;
@@ -70,6 +72,7 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
   };
   useEffect(postState, [state]);
   useEffect(postTheme, [shownTheme, fontScale]);
+  useEffect(() => () => showFramedHint(null), []);
 
   const answer = async (requestId: string, reply: () => unknown) => {
     const answerTo = frame.current?.contentWindow;
@@ -85,7 +88,12 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
       postState();
     }
     if (message.kind === "item-send" && typeof message.requestId === "string") void answer(message.requestId, () => actInWindow(plugin, message.action));
-    if (message.kind === "item-open-workspace" && typeof message.requestId === "string") void answer(message.requestId, () => openWorkspaceFromPlugin(String(message.path)));
+    if (message.kind === "item-open-workspace" && typeof message.requestId === "string") {
+      void answer(message.requestId, () => {
+        if (typeof message.path !== "string") throw new Error("The folder path is empty.");
+        return openWorkspaceFromPlugin(message.path);
+      });
+    }
     if (message.kind === "item-hint" && typeof message.text === "string" && frame.current) {
       const anchor = onPage(frame.current, message.anchor);
       showFramedHint(anchor && { text: message.text, anchor });
@@ -164,30 +172,70 @@ export function PluginWindow({ plugin }: { plugin: string }) {
   useEffect(
     () =>
       onWorkspaceToOpen(async ({ path }) => {
-        const { profiles, conversations } = latestState.current;
-        const workspace = await ensureWorkspaceAtPath(path, profiles[0]?.id ?? null);
-        const existing = latestConversationIn(conversations, workspace.id);
+        const workspace = await ensureWorkspaceAtPath(path, latestState.current.profiles[0]?.id ?? null);
+        if (workspace.forBroughtAgents) throw new Error("That folder is reserved for Mirador rooms.");
+        if (inDesktopApp()) {
+          const nonce =
+            desktopNonce() ??
+            (await new Promise<string | null>((resolve) => {
+              const timer = window.setTimeout(() => {
+                window.removeEventListener(DESKTOP_NONCE_EVENT, onNonce);
+                resolve(desktopNonce());
+              }, 1_000);
+              const onNonce = (event: Event) => {
+                window.clearTimeout(timer);
+                window.removeEventListener(DESKTOP_NONCE_EVENT, onNonce);
+                resolve((event as CustomEvent<string>).detail ?? null);
+              };
+              window.addEventListener(DESKTOP_NONCE_EVENT, onNonce);
+            }));
+          if (!nonce) throw new Error("Mirador's desktop window is not ready yet.");
+          sendToDesktopApp({ type: "desktop-open-workspace", nonce, path: workspace.path });
+          return;
+        }
+        const handled = await requestMainTabToOpenWorkspace(workspace.path);
+        if (handled !== null) {
+          if (!handled.ok) throw new Error(handled.error ?? "Could not open workspace.");
+          try {
+            if (window.opener && !window.opener.closed && window.opener.location.origin === location.origin) window.opener.focus();
+          } catch {}
+          return;
+        }
+        const existing = latestConversationIn(latestState.current.conversations, workspace.id);
         let conversationId = existing?.id ?? null;
-        if (!conversationId && workspace.defaultLaunch.profileId !== null) {
+        if (!conversationId && !workspace.sandbox.on && workspace.defaultLaunch.profileId !== null) {
+          const knownIds = new Set(latestState.current.conversations.map(({ id }) => id));
           conversationId = await new Promise<string | null>((resolve) => {
             const timer = window.setTimeout(() => {
               off();
               resolve(null);
-            }, 5000);
+            }, 5_000);
             const off = connection.onMessage((msg) => {
-              if (msg.type === "conversation.upserted" && msg.conversation.workspaceId === workspace.id && !msg.conversation.startedBy) {
+              if (
+                msg.type === "conversation.upserted" &&
+                msg.conversation.workspaceId === workspace.id &&
+                !msg.conversation.roomId &&
+                !msg.conversation.startedBy &&
+                !msg.conversation.sideChatOf &&
+                !msg.conversation.broughtIntoRoom &&
+                !knownIds.has(msg.conversation.id)
+              ) {
                 window.clearTimeout(timer);
                 off();
                 resolve(msg.conversation.id);
               }
             });
-            connection.send({ type: "conversation.create", workspaceId: workspace.id });
+            if (!connection.send({ type: "conversation.create", workspaceId: workspace.id })) {
+              window.clearTimeout(timer);
+              off();
+              resolve(null);
+            }
           });
         }
         const url = `${location.origin}/${conversationId ? `#/c/${conversationId}` : ""}`;
         try {
           if (window.opener && !window.opener.closed && window.opener.location.origin === location.origin) {
-            window.opener.location.hash = conversationId ? `#/c/${conversationId}` : "#/";
+            if (conversationId) window.opener.location.hash = `#/c/${conversationId}`;
             window.opener.focus();
             return;
           }

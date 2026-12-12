@@ -43,10 +43,17 @@ test("what the canvas window asks of a closed main window opens it, and reaches 
   expect(window.delivered).toEqual([sharePage, startConversation]);
 });
 
-test("the canvas window coming, going or docking leaves a closed main window closed", () => {
+test("the canvas window coming, going, docking or replying leaves a closed main window closed, while open-workspace opens it", () => {
   const { window, requests } = mainWindow(false);
   for (const kind of ["hello", "bye", "dock"] as const) requests.fromCanvasWindow({ kind });
+  requests.fromCanvasWindow({ kind: "open-workspace-result", requestId: "req-1", ok: true });
   requests.mainPageReady();
   expect(window.openings).toBe(0);
   expect(window.delivered).toEqual([]);
+
+  const openWorkspace: CanvasWindowSyncMessage = { kind: "open-workspace", requestId: "req-2", path: "/tmp/repo" };
+  requests.fromCanvasWindow(openWorkspace);
+  expect(window.openings).toBe(1);
+  requests.mainPageReady();
+  expect(window.delivered).toEqual([openWorkspace]);
 });

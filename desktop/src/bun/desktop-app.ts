@@ -131,6 +131,10 @@ export class DesktopApp {
       urlOf,
       () => setDockIconVisible(this.window.isOpen || this.canvasWindow.isOpen),
       () => this.environment.settings.current().spellCheck.enabled,
+      (path) => {
+        if (this.window.isOpen) void this.openWindow();
+        this.canvasWindowRequests.fromCanvasWindow({ kind: "open-workspace", requestId: crypto.randomUUID(), path });
+      },
     );
     this.canvasWindow = new CanvasWindow(
       runtime.origin,

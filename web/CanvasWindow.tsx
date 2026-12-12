@@ -69,6 +69,7 @@ export function CanvasWindow() {
   const ownerAlive = useRef(hasBrowserCanvasOwner());
   const pendingForOwner = useRef<CanvasWindowSyncMessage[]>([]);
   const pendingComposerAdds = useRef(new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: number }>());
+  const pendingWorkspaceOpens = useRef(new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: number }>());
 
   const isOrphaned = useCallback(() => !inDesktopApp() && (!ownerAlive.current || isBrowserCanvasOpenerClosed()), []);
 
@@ -76,6 +77,14 @@ export function CanvasWindow() {
     for (const [id, pending] of pendingComposerAdds.current) {
       window.clearTimeout(pending.timer);
       pendingComposerAdds.current.delete(id);
+      pending.reject(new Error(message));
+    }
+  }, []);
+
+  const rejectPendingWorkspaceOpens = useCallback((message: string) => {
+    for (const [id, pending] of pendingWorkspaceOpens.current) {
+      window.clearTimeout(pending.timer);
+      pendingWorkspaceOpens.current.delete(id);
       pending.reject(new Error(message));
     }
   }, []);
@@ -157,6 +166,7 @@ export function CanvasWindow() {
           ownerGoneTimer = window.setTimeout(() => {
             ownerAlive.current = false;
             rejectPendingComposerAdds("The conversation's composer isn't open.");
+            rejectPendingWorkspaceOpens("Mirador's main window isn't open.");
           }, CANVAS_WINDOW_RELOAD_GRACE_MILLISECONDS);
           break;
         case "dock":
@@ -178,6 +188,15 @@ export function CanvasWindow() {
           else pending.reject(new Error(message.error ?? "The conversation's composer isn't open."));
           break;
         }
+        case "open-workspace-result": {
+          const pending = pendingWorkspaceOpens.current.get(message.requestId);
+          if (!pending) break;
+          window.clearTimeout(pending.timer);
+          pendingWorkspaceOpens.current.delete(message.requestId);
+          if (message.ok) pending.resolve();
+          else pending.reject(new Error(message.error ?? "Could not open workspace."));
+          break;
+        }
       }
     });
     sendCanvasSync({ kind: "hello" });
@@ -187,10 +206,11 @@ export function CanvasWindow() {
       unsubscribe();
       window.clearTimeout(ownerGoneTimer);
       rejectPendingComposerAdds("The canvas window closed.");
+      rejectPendingWorkspaceOpens("The canvas window closed.");
       window.removeEventListener("pagehide", sendByeOnce);
       window.removeEventListener("beforeunload", sendByeOnce);
     };
-  }, [sendByeOnce, rejectPendingComposerAdds]);
+  }, [sendByeOnce, rejectPendingComposerAdds, rejectPendingWorkspaceOpens]);
 
   useEffect(() => {
     const handedToMainWindow = [
@@ -203,8 +223,15 @@ export function CanvasWindow() {
         return true;
       }),
       onWorkspaceToOpen(({ path }) => {
-        requestOfMainWindow({ kind: "open-workspace", path });
-        return true;
+        const requestId = randomId();
+        return new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(() => {
+            pendingWorkspaceOpens.current.delete(requestId);
+            reject(new Error("Could not open workspace."));
+          }, 10_000);
+          pendingWorkspaceOpens.current.set(requestId, { resolve, reject, timer });
+          requestOfMainWindow({ kind: "open-workspace", requestId, path });
+        });
       }),
       onWordsForComposer(({ conversationId, text }) => {
         if (isOrphaned()) return Promise.reject(new Error("The conversation's composer isn't open."));

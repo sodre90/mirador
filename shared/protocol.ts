@@ -147,8 +147,11 @@ export type ProfileTestResult =
   | { ok: false; message: string; problem?: HostProblem };
 
 export type ClientMessage =
-  /** Its conversations start on the profile; null only while there is no profile yet. With `requestId`, also answers `workspace.created`. */
-  | { type: "workspace.create"; path: string; profileId: string | null; requestId?: string }
+  /**
+   * Its conversations start on the profile; null only while there is no profile yet. With `requestId`, also answers
+   * `workspace.created`. With `existingOnly`, refuses a folder that is not already on disk instead of creating it.
+   */
+  | { type: "workspace.create"; path: string; profileId: string | null; requestId?: string; existingOnly?: boolean }
   /** Without `discardsUncommitted`, a workspace whose conversations' worktrees hold uncommitted files stays, and the host answers `workspace.delete-asks`. */
   | { type: "workspace.delete"; workspaceId: string; discardsUncommitted?: boolean }
   | { type: "workspace.set-default-launch"; workspaceId: string; launch: Launch }

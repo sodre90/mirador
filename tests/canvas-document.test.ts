@@ -775,9 +775,12 @@ test("a plugin's workspace tab can open conversations only where its page says t
   expect(workspaceTabPage("https://assets/view.js", "tab-1")).not.toContain("openConversation");
 });
 
-test("a plugin's workspace tab and own window expose openWorkspace by default, while canvas items do not", () => {
-  expect(workspaceTabPage("https://assets/view.js", "tab-1")).toContain('kind: "item-open-workspace"');
-  expect(pluginWindowPage("https://assets/view.js", "window-1")).toContain('kind: "item-open-workspace"');
+test("a plugin's workspace tab and own window expose openWorkspace by default, while canvas items do not, and openWorkspace rejects non-string or empty paths", () => {
+  const tab = workspaceTabPage("https://assets/view.js", "tab-1");
+  const win = pluginWindowPage("https://assets/view.js", "window-1");
+  expect(tab).toContain('kind: "item-open-workspace"');
+  expect(tab).toContain('typeof path !== "string" || !path.trim()');
+  expect(win).toContain('kind: "item-open-workspace"');
   expect(pluginItemPage("https://assets/view.js", "item-1")).not.toContain("openWorkspace");
 });
 

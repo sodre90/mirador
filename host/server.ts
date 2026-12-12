@@ -126,7 +126,7 @@ import { isRoomEmojiId, isRoomEmojiName, MAX_ROOM_CUSTOM_EMOJIS, MAX_ROOM_EMOJI_
 import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageHistoryBefore, readersPageBefore, wholeToolOutput } from "./low-data.ts";
 import { localImage } from "./local-images.ts";
 import { FileGrants, grantedFileResponse } from "./shown-files.ts";
-import { completeDirectories, createsDirectory, directoryToAdd, onSameFolder } from "./paths.ts";
+import { completeDirectories, createsDirectory, directoryToAdd, existingDirectory, onSameFolder } from "./paths.ts";
 import { profileFor, type ProfileService } from "./profiles.ts";
 import { errorResponse, problemResponse } from "./problem-response.ts";
 import { savePromptTemplate } from "./prompt-templates.ts";
@@ -2308,10 +2308,13 @@ export function startServer(services: HostServices) {
     if (workspace) hub.broadcast({ type: "workspace.upserted", workspace });
   }
 
-  async function createWorkspace(path: string, profileId: string | null): Promise<Workspace> {
-    const directory = await directoryToAdd(path);
+  async function createWorkspace(path: string, profileId: string | null, { existingOnly = false } = {}): Promise<Workspace> {
+    const directory = existingOnly ? await existingDirectory(path) : await directoryToAdd(path);
     const existing = store.findWorkspaceByPath(directory) ?? (await onSameFolder(store.listWorkspaces(), directory));
-    if (existing) return existing;
+    if (existing) {
+      if (existingOnly && existing.forBroughtAgents) throw new Error("That folder is reserved for Mirador rooms.");
+      return existing;
+    }
     return insertWorkspaceOf(directory, profileId, store, config.dataDir);
   }
 
@@ -2329,12 +2332,13 @@ export function startServer(services: HostServices) {
     const reply = (response: ServerMessage) => hub.send(socket, response);
     switch (message.type) {
       case "workspace.create": {
+        const options = { existingOnly: message.existingOnly === true };
         if (!message.requestId) {
-          hub.broadcast({ type: "workspace.upserted", workspace: await createWorkspace(message.path, message.profileId) });
+          hub.broadcast({ type: "workspace.upserted", workspace: await createWorkspace(message.path, message.profileId, options) });
           return;
         }
         try {
-          const workspace = await createWorkspace(message.path, message.profileId);
+          const workspace = await createWorkspace(message.path, message.profileId, options);
           hub.broadcast({ type: "workspace.upserted", workspace });
           reply({ type: "workspace.created", requestId: message.requestId, workspace, problem: null });
         } catch (error) {

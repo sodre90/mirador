@@ -77,4 +77,5 @@ export type DesktopMenuMessage =
   | { type: "desktop-open-canvas-window"; nonce: string; at?: CanvasWindowDropPoint }
   | { type: "desktop-close-canvas-window"; nonce: string }
   | { type: "desktop-canvas-sync"; nonce: string; message: CanvasWindowSyncMessage }
+  | { type: "desktop-open-workspace"; nonce: string; path: string }
   | { type: "desktop-window-title"; nonce: string; title: string };

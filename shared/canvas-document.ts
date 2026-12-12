@@ -479,8 +479,8 @@ export interface PluginViewBridge<Data = unknown, State = unknown> {
   /** In a plugin's room tab: scrolls the room timeline to that message and highlights it. Plugin API 28 brought it. */
   openRoomMessage?(messageId: string): Promise<void>;
   /**
-   * In a plugin's workspace tab or own window: opens the folder at `path` as a Mirador workspace (adding it if not yet
-   * in Mirador) and jumps to its latest conversation or starts a new one.
+   * In a plugin's workspace tab or own window: opens the existing folder at `path` as a Mirador workspace (adding it if
+   * not yet in Mirador) and jumps to its latest conversation or starts a new one. Plugin API 34 brought it.
    */
   openWorkspace?(path: string): Promise<void>;
 }
@@ -642,7 +642,8 @@ function pluginItemBridge(
     ${
       opensWorkspaces
         ? `openWorkspace(path) {
-      return request({ kind: "item-open-workspace", path: String(path) }).then(() => undefined);
+      if (typeof path !== "string" || !path.trim()) return Promise.reject(new Error("The folder path is empty."));
+      return request({ kind: "item-open-workspace", path }).then(() => undefined);
     },`
         : ""
     }

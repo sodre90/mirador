@@ -79,6 +79,7 @@ export type PageRequest =
   | { type: "open-canvas-window"; at?: CanvasWindowDropPoint }
   | { type: "close-canvas-window" }
   | { type: "canvas-sync"; message: CanvasWindowSyncMessage }
+  | { type: "open-workspace"; path: string }
   | { type: "window-title"; title: string };
 
 /**
@@ -109,6 +110,7 @@ export function pageRequest(detail: unknown, nonce: string): PageRequest | null 
   }
   if (message.type === "desktop-close-canvas-window") return { type: "close-canvas-window" };
   if (message.type === "desktop-canvas-sync" && isCanvasWindowSyncMessage(message.message)) return { type: "canvas-sync", message: message.message };
+  if (message.type === "desktop-open-workspace" && isId(message.path)) return { type: "open-workspace", path: message.path };
   if (message.type === "desktop-window-title" && typeof message.title === "string") return { type: "window-title", title: message.title };
   const url = message.type === "desktop-open-link" ? webUrl(message.url) : null;
   const leadsHereFromAfar = url !== null && message.askedBySomeoneElsesMachine === true && namesThisComputer(new URL(url).hostname);

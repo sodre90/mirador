@@ -30,8 +30,8 @@ const OWN_WINDOW_FRAME = { x: 120, y: 120, width: 720, height: 820 };
 
 /**
  * The windows the user opened beside the main one: a canvas item's, one per item, and a plugin's own, one per plugin.
- * Their pages may ask the app only for the nonce, to name their window and to open a link in the browser: nothing that
- * acts on the app.
+ * Their pages may ask the app only for the nonce, to name their window, to open a link in the browser, or (for a
+ * plugin's own window) to open a folder as a workspace in the main window: nothing else that acts on the app.
  */
 export class ItemWindows {
   private readonly windows = new Map<string, BrowserWindow>();
@@ -44,6 +44,7 @@ export class ItemWindows {
     private readonly urlOf: (route: string) => Promise<string> | string,
     private readonly onAllClosed: () => void,
     private readonly spellCheckEnabled: () => boolean,
+    private readonly onOpenWorkspace: (path: string) => void = () => {},
   ) {}
 
   get anyOpen() {
@@ -107,6 +108,7 @@ export class ItemWindows {
     const request = pageRequest(detail, this.pageNonce);
     if (request?.type === "nonce") window.webview.executeJavascript(onOriginScript(this.appOrigin, giveNonceScript(this.pageNonce)));
     if (request?.type === "window-title") window.setTitle(request.title);
+    if (request?.type === "open-workspace") this.onOpenWorkspace(request.path);
     if (request?.type === "open-link" && !request.url.startsWith(`${this.appOrigin}/`)) Utils.openExternal(request.url);
   }
 }

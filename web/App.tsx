@@ -566,8 +566,18 @@ export function App() {
   const selectedRoom = state.rooms.find(({ id }) => id === state.selectedRoomId);
   const enabledRoomTabs = selectedRoom ? selectedRoom.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
   useRoomTabsSubscribed(status, seesOnlyTheirRooms(state) ? undefined : selectedRoom?.id, enabledRoomTabs);
+  const readWorkspaceOpenState = () => {
+    const cur = latestState.current;
+    return {
+      workspaces: cur.workspaces,
+      workspaceGroups: cur.workspaceGroups,
+      conversations: cur.conversations,
+      profiles: cur.profiles,
+      currentWorkspaceId: currentWorkspace(cur)?.id ?? null,
+    };
+  };
   useConversationsStartedFromTabs(state.workspaces, dispatch);
-  useWorkspacesOpenedFromPlugins(state.workspaces, state.conversations, state.profiles, workspace?.id ?? null, dispatch);
+  useWorkspacesOpenedFromPlugins(readWorkspaceOpenState, dispatch, () => machines.show(null));
   const apps = useMemo(
     () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs }),
     [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs],
@@ -708,8 +718,16 @@ export function App() {
           dispatch({ type: "select", conversationId: message.conversationId });
           break;
         case "open-workspace": {
-          const cur = latestState.current;
-          void openWorkspaceInApp(message.path, { workspaces: cur.workspaces, conversations: cur.conversations, profiles: cur.profiles, currentWorkspaceId: currentWorkspace(cur)?.id ?? null }, dispatch);
+          void openWorkspaceInApp(message.path, readWorkspaceOpenState, dispatch, { leaveRemoteMachine: () => machines.show(null) }).then(
+            () => sendCanvasSync({ kind: "open-workspace-result", requestId: message.requestId, ok: true }),
+            (error) =>
+              sendCanvasSync({
+                kind: "open-workspace-result",
+                requestId: message.requestId,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          );
           break;
         }
         case "add-to-composer": {
