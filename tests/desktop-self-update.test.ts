@@ -148,8 +148,60 @@ test("after a check could not finish right before installing, the next look fetc
   world.verdict = { kind: "trusted" };
   await selfUpdate.look();
 
-  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060", "download hash060", "check hash060"]);
+  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060", "discard hash060", "download hash060", "check hash060"]);
   expect(selfUpdate.offer).toEqual({ version: "0.6.0", hash: "hash060", stage: "ready" });
+});
+
+test("repeated unchecked verdicts stop fast retries after the backoff cap so a persistent failure cannot download forever", async () => {
+  const world = new World();
+  world.verdict = { kind: "unchecked", why: "disk full" };
+  const selfUpdate = world.selfUpdate(5);
+  selfUpdate.start();
+  try {
+    // Initial look + 3 backed-off retries (5ms + 15ms + 30ms = 50ms), then no further fast retries.
+    await Bun.sleep(160);
+    expect(world.lookups).toBe(4);
+    await Bun.sleep(100);
+    expect(world.lookups).toBe(4);
+  } finally {
+    selfUpdate.stop();
+  }
+});
+
+test("install serializes with concurrent looks so a background look cannot discard the prepared update mid-install", async () => {
+  const world = new World();
+  let releaseVerify!: () => void;
+  let verifyCount = 0;
+  const selfUpdate = new SelfUpdate(
+    {
+      currentVersion: "0.5.0",
+      published: async () => world.published,
+      blockedBy: () => null,
+      download: async ({ hash }) => void world.events.push(`download ${hash}`),
+      verify: async ({ hash }) => {
+        world.events.push(`check ${hash}`);
+        verifyCount += 1;
+        if (verifyCount === 2) await new Promise<void>((resolve) => (releaseVerify = resolve));
+        return { kind: "trusted" };
+      },
+      discard: (hash) => void world.events.push(`discard ${hash}`),
+      skipped: world.skipped,
+      install: async () => void world.events.push("install"),
+      note: (message) => world.notes.push(message),
+    },
+    (offer) => world.offers.push(offer),
+  );
+  await selfUpdate.look();
+
+  const installing = selfUpdate.install();
+  const concurrentLook = selfUpdate.look();
+  await Bun.sleep(10);
+  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060"]);
+
+  releaseVerify();
+  expect(await installing).toEqual({ kind: "installed" });
+  await concurrentLook;
+  expect(world.events).toEqual(["download hash060", "check hash060", "check hash060", "install"]);
 });
 
 test("a check that could not finish schedules another look sooner while running", async () => {

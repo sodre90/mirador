@@ -250,3 +250,21 @@ test.if(hasPosixShell)("a download whose signature codesign finds invalid is ref
   fakeCodesign(2);
   expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({ kind: "unchecked", why: "codesign --verify says: verify said 2" });
 });
+
+test.if(hasPosixShell)("an error reading codesign -dv on a verified extracted app returns unchecked instead of permanently refusing it", async () => {
+  const bin = join(channel, "bin-dv-fail");
+  mkdirSync(bin, { recursive: true });
+  const script = `#!/bin/sh
+if [ "$1" = "--verify" ]; then exit 0; fi
+if [ "$2" = "${RUNNING_APP}" ]; then printf '${SIGNED_AS_MIRADOR.replace("\n", "\\n")}\\n' >&2; exit 0; fi
+echo "resource temporarily unavailable" >&2
+exit 1
+`;
+  writeFileSync(join(bin, "codesign"), script, { mode: 0o755 });
+  process.env.PATH = `${bin}:${originalPath}`;
+
+  expect(await verifyDownloadedApp(buildArchive("0.6.0"), RUNNING_APP, "0.6.0")).toEqual({
+    kind: "unchecked",
+    why: "codesign -dv could not read its signature: resource temporarily unavailable",
+  });
+});

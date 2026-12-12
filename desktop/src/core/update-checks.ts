@@ -30,12 +30,17 @@ const run = promisify(execFile);
 const succeeds = (command: string, args: string[]) => run(command, args).then(() => true, () => false);
 
 /** Asynchronous, like every check here, as they run in the app's main process, which also answers the tray and the window. */
-async function codesignDetails(app: string) {
+async function readCodesignDetails(app: string): Promise<{ ok: true; stderr: string } | { ok: false; why: string }> {
   try {
-    return (await run("codesign", ["-dv", app])).stderr;
+    return { ok: true, stderr: (await run("codesign", ["-dv", app])).stderr };
   } catch (error) {
-    return String((error as { stderr?: unknown }).stderr ?? "");
+    return { ok: false, why: saidBy(error) };
   }
+}
+
+async function codesignDetails(app: string) {
+  const result = await readCodesignDetails(app);
+  return result.ok ? result.stderr : result.why;
 }
 
 export const teamIdentifierOf = async (app: string) => teamIdentifierIn(await codesignDetails(app));
@@ -221,10 +226,11 @@ export async function verifyDownloadedApp(archive: string, runningApp: string, e
     if (!stats || !stats.isDirectory() || stats.isSymbolicLink()) return refused(`its ${expectedAppName} is not a folder`);
     const signature = await verifySignature(extracted);
     if (signature.kind !== "trusted") return signature;
-    const extractedDetails = await codesignDetails(extracted);
-    const team = teamIdentifierIn(extractedDetails);
+    const extractedDetails = await readCodesignDetails(extracted);
+    if (!extractedDetails.ok) return unchecked(`codesign -dv could not read its signature: ${extractedDetails.why}`);
+    const team = teamIdentifierIn(extractedDetails.stderr);
     if (team !== runningTeam) return refused(`it is signed by team ${team ?? "none"}, not ${runningTeam}`);
-    const identifier = bundleIdentifierIn(extractedDetails);
+    const identifier = bundleIdentifierIn(extractedDetails.stderr);
     if (identifier !== runningIdentifier) return refused(`its identifier is ${identifier ?? "none"}, not ${runningIdentifier}`);
     const version = expectedVersion === undefined ? null : bundleVersionOf(extracted);
     if (version !== null && version !== expectedVersion) return refused(`it is version ${version}, not ${expectedVersion}`);

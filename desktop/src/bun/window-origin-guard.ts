@@ -5,7 +5,7 @@ interface NavigationEvent {
   data?: { detail?: unknown };
 }
 
-const MAIN_FRAME_EVENTS = ["did-commit-navigation", "did-navigate", "dom-ready"] as const;
+const MAIN_FRAME_EVENTS = ["did-commit-navigation", "did-navigate"] as const;
 
 export interface WindowOriginGuard {
   readonly onAppOrigin: boolean;
@@ -23,7 +23,8 @@ export function guardWindowOrigin(window: BrowserWindow, appOrigin: string, retu
     if (closed) return;
     const url = (event as NavigationEvent).data?.detail;
     if (!guard.noteTopNavigation(url)) return;
-    void Promise.resolve(returnUrl())
+    void Promise.resolve()
+      .then(() => returnUrl())
       .then((target) => {
         if (!closed) window.webview.loadURL(target);
       })
