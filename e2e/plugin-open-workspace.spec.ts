@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { createProfile, primaryModifier, signIn } from "./helpers.ts";
+import { createProfile, primaryModifier, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -35,7 +35,10 @@ test.beforeAll(async () => {
   );
   writeFileSync(
     join(pluginDir, "view.js"),
-    `window.mirador.onState((s) => {
+    `let latest = null;
+    window.mirador.onState((s) => {
+      latest = s;
+      if (document.getElementById("status")) return;
       document.body.innerHTML =
         '<button id="open-target">Open target</button>' +
         '<button id="open-second">Open second</button>' +
@@ -48,9 +51,9 @@ test.beforeAll(async () => {
           (err) => { document.getElementById("status").textContent = "error: " + (err && err.message || String(err)); },
         );
       };
-      document.getElementById("open-target").onclick = () => run(s.target);
-      document.getElementById("open-second").onclick = () => run(s.second);
-      document.getElementById("open-missing").onclick = () => run(s.missing);
+      document.getElementById("open-target").onclick = () => run(latest.target);
+      document.getElementById("open-second").onclick = () => run(latest.second);
+      document.getElementById("open-missing").onclick = () => run(latest.missing);
       document.getElementById("open-undef").onclick = () => run(undefined);
     });\n`,
   );
@@ -74,6 +77,7 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
   await test.step("inline Tools pane refuses missing and undefined paths without creating directories on disk", async () => {
     await page.locator('section.tools li.tool-row[data-tool-plugin="opener"]').click();
     await expect(toolFrame(page).locator("#status")).toHaveText("ready");
+    await untilFramePainted(page, page.locator(".plugin-tool-pane .canvas-frame.plugin iframe"));
 
     await toolFrame(page).locator("#open-undef").click();
     await expect(toolFrame(page).locator("#status")).toContainText("error: The folder path is empty.");
@@ -97,6 +101,7 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
     await page.locator(".plugin-tool-pane .tool-pane-popout").click();
     const popup = await popupPromise;
     await expect(popupFrame(popup).locator("#status")).toHaveText("ready");
+    await untilFramePainted(popup, popup.locator(".canvas-frame.plugin iframe"));
 
     await popupFrame(popup).locator("#open-missing").click();
     await expect(popupFrame(popup).locator("#status")).toContainText("error:");
@@ -126,14 +131,17 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
     await canvasPopup.locator(".canvas-panel:visible .workspace-tab-toggle", { hasText: "Opener" }).click();
     const poppedTabFrame = canvasPopup.frameLocator(".canvas-panel:visible .canvas-frame.workspace-tab iframe");
     await expect(poppedTabFrame.locator("#status")).toHaveText("ready");
+    await untilFramePainted(canvasPopup, canvasPopup.locator(".canvas-panel:visible .canvas-frame.workspace-tab iframe"));
 
     await poppedTabFrame.locator("#open-missing").click();
     await expect(poppedTabFrame.locator("#status")).toContainText("error:");
     expect(existsSync(missingFolder)).toBe(false);
 
     await poppedTabFrame.locator("#open-target").click();
-    await expect(poppedTabFrame.locator("#status")).toHaveText("opened");
     await expect(page).not.toHaveURL(secondConvUrl);
+    // Opening target-project switches the main window (and popped canvas window) to target-project's conversation,
+    // hiding second-project's kept canvas panel while its openWorkspace() promise resolves inside that iframe.
+    await expect(canvasPopup.frameLocator(".canvas-frame.workspace-tab iframe").locator("#status")).toHaveText("opened");
     await canvasPopup.close();
   });
 });
