@@ -198,7 +198,10 @@ export class FakeClaudeApi {
    * Code asks for at a first prompt quotes that prompt, so held it would pass for the turn's own request in `held`.
    */
   hold() {
-    this.heldReplies ??= [];
+    if (this.heldReplies) return;
+    this.held.length = 0;
+    this.heldRequests.length = 0;
+    this.heldReplies = [];
   }
 
   /** Sends the replies held since `hold`, and answers at once again. */
