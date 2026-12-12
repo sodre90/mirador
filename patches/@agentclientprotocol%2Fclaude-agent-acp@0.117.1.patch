@@ -170,7 +170,7 @@ index 5dbd6d545203fa0fc07aae9974ba13f4ef3364a0..32c35d213886d36e22f400a2c627d3ad
      getModelSelectionSettings(override) {
          // The SDK unions non-managed allowlists, but a managed list owns the
 diff --git a/dist/v1/acp-agent.js b/dist/v1/acp-agent.js
-index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..a2d157099142ac20ad83890f3666535584c68184 100644
+index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba65879fb7 100644
 --- a/dist/v1/acp-agent.js
 +++ b/dist/v1/acp-agent.js
 @@ -2728,14 +2728,39 @@ export class ClaudeAcpAgent {
@@ -354,6 +354,15 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..a2d157099142ac20ad83890f36665355
              timing.phase("models");
              // Resolve the current model's capabilities separately from the stable
              // permission-mode catalog advertised to ACP clients (see
+@@ -9422,7 +9481,7 @@ export function v1AgentApp(logger, onAgent) {
+     ofRootSession("rewind", (ctx) => agent.rewindSession(ctx.params)))
+         .onRequest(methods.agent.session.prompt, ofRootSession("prompt", (ctx) => runPromptWithCancellation(agent, ctx.params, ctx.signal)))
+         .onNotification(methods.agent.session.cancel, (ctx) => agent.cancel(ctx.params))
+-        .onRequest(STEER_METHOD, { parse: parseSteerRequest }, (ctx) => agent.steer(ctx.params))
++        .onRequest(STEER_METHOD, { parse: parseSteerRequest }, (ctx) => agent.steer(ctx.params, { interrupt: true }))
+         .onRequest(ASYNC_TASK_STOP_METHOD, { parse: parseAsyncTaskStopRequest }, (ctx) => agent.stopAsyncTask(ctx.params))
+         .onRequest(GOAL_CONTROL_METHOD, { parse: parseGoalRequest }, (ctx) => agent.goal(ctx.params));
+     return sessionIndex.onSessionIndexRequests(app, () => agent);
 diff --git a/dist/v2/agent.js b/dist/v2/agent.js
 index 389c61efdb678842eff5ec59ecc7f71d7da38553..a488a4988bede26e9ed128ce7f699e6119a95e3c 100644
 --- a/dist/v2/agent.js
