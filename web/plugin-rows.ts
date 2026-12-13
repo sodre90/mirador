@@ -28,6 +28,9 @@ const words = t.profiles.pluginsTab;
 
 export type ProfilePluginSettings = Record<string, Record<string, string>>;
 
+/** All a summary reads of a profile: what names it, so a phone's slimmer profile list does too. */
+type NamedProfile = Pick<Profile, "id" | "name">;
+
 /** What the Plugins tab edits of a profile. */
 export interface ProfilePlugins {
   pluginSettings: ProfilePluginSettings;
@@ -217,7 +220,7 @@ export function pluginProfilesSummaryText(row: PluginRow, on: number, total: num
 }
 
 /** A choice as its menu names it, without asking an agent for its models: a model or effort the profile chose shows by its id. */
-export function choiceLabelOf(setting: PluginChoiceProfileSetting, value: string, profiles: Profile[]) {
+export function choiceLabelOf(setting: PluginChoiceProfileSetting, value: string, profiles: NamedProfile[]) {
   if (isProfileChoices(setting.choices)) return profiles.find(({ id }) => id === value)?.name ?? t.plugins.none;
   if (Array.isArray(setting.choices)) return setting.choices.find((choice) => choice.value === value)?.label ?? value;
   return value || t.profiles.agentsDefault;
@@ -229,7 +232,7 @@ function groupSummaryPart(
   groupSettings: PluginProfileSetting[],
   allSettings: readonly PluginProfileSetting[],
   valueOf: (setting: PluginProfileSetting) => string,
-  profiles: Profile[],
+  profiles: NamedProfile[],
   environment: string,
 ): string | null {
   const profileSetting = groupSettings.find(isProfileSetting);
@@ -267,7 +270,7 @@ function summarizeSettings(
   allSettings: readonly PluginProfileSetting[],
   groups: readonly PluginProfileSettingGroup[],
   valueOf: (setting: PluginProfileSetting) => string,
-  profiles: Profile[],
+  profiles: NamedProfile[],
   environment: string,
 ) {
   const blocks = settingBlocks(shown, groups);
@@ -312,7 +315,7 @@ export function conversationPluginSummary(
   conversation: { pluginSettings?: Record<string, Record<string, string>> },
   profile: Pick<Profile, "pluginSettings"> | undefined,
   plugin: string,
-  profiles: Profile[],
+  profiles: NamedProfile[],
 ) {
   const valueOf = (setting: PluginProfileSetting) => conversationSettingValue(conversation, profile, plugin, setting, allSettings);
   const { parts, hadGroups } = summarizeSettings(settings, allSettings, groups, valueOf, profiles, "");
@@ -331,7 +334,7 @@ export function conversationPluginOverrideCount(
 }
 
 /** A row's one line while closed: off, else what it needs filled in, else what its shown settings hold (a secret never), else what it does or how many tools it gives. */
-export function summaryOf(row: PluginRow, profile: ProfilePlugins & { environment: string }, profiles: Profile[]) {
+export function summaryOf(row: PluginRow, profile: ProfilePlugins & { environment: string }, profiles: NamedProfile[]) {
   if (!isOn(row, profile)) return words.off;
   const missing = missingSettings(row, profile);
   if (missing.length > 0) return words.fillIn(formatList(missing.map(({ label }) => label)));
