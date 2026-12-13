@@ -1,4 +1,4 @@
-import { capitalized, checkInterval, describeJob, FAILED_CHECKS_BEFORE_GIVING_UP, jobEndedMessage, type JobWaitRequest } from "../shared/job-waits.ts";
+import { capitalized, checkInterval, describeJob, FAILED_CHECKS_BEFORE_GIVING_UP, jobEndedMessage, readJobWaitRequest, type JobWaitRequest } from "../shared/job-waits.ts";
 import type { JobWait, JobWaitEnd, WaitedJob } from "../shared/model.ts";
 import type { Store } from "./store.ts";
 import type { TerminalProgram } from "./terminals.ts";
@@ -32,6 +32,25 @@ When a job will outlast your turn (a build, a test suite, a deploy, anything tha
 /** For the canvas server's when_done tool, which any agent can call: opencode gives its commands no session id that `mirador when-done` could name the conversation by. */
 export const jobWaitToolDescription = (platform = process.platform) =>
   `Have Mirador wait for a job you leave running, then send you a message. When a job will outlast your turn (a build, a test suite, a deploy, anything that takes more than a couple of minutes), start it with \`nohup <command> > <log> 2>&1 &\` and take its pid from \`$!\`, not with the Bash tool's run_in_background; or name its Docker or Podman container, and for a job on another machine its host.${windowsPidAdvice(platform)}${powershellJobAdvice(platform)} ${LOG_REDIRECT_WHY} Then call this and end your turn; before you end it, put any question for the user in the canvas ask tool, not in chat. Don't poll it with sleep and don't spawn an agent to watch it. The user follows your work in Mirador, which shows the jobs it waits for; a run_in_background job, and the harness waking you when it exits, don't show there. When the job ends, the message comes back to you as the user's next message, so write it as your instruction for picking up the work. The same as the \`mirador when-done\` command.`;
+
+export interface JobWaitToolInput {
+  pid?: number;
+  container?: string;
+  host?: string;
+  message?: string;
+  resume?: boolean;
+}
+
+const given = (text: string | undefined) => (text?.trim() ? text : undefined);
+
+/** The request a when_done call makes, or what is wrong with it. GPT models fill in every field a tool takes, so a blank container or host counts as not given. */
+export function jobWaitToolRequest({ pid, container, host, message, resume }: JobWaitToolInput): JobWaitRequest | string {
+  const containerName = given(container);
+  if (pid !== undefined && containerName !== undefined) return `Name the job by its pid or its container, not both: this call gives process ${pid} and container "${containerName}".`;
+  if (pid === undefined && containerName === undefined) return "Name the job: either its pid or its container.";
+  const job = pid === undefined ? { kind: "container", name: containerName } : { kind: "process", pid };
+  return readJobWaitRequest({ job, sshHost: given(host) ?? null, message: message ?? null, resume: resume ?? true });
+}
 
 /** `unknown`: the check failed, e.g. ssh could not connect or Docker did not answer. */
 export type JobState = "running" | "ended" | "unknown";

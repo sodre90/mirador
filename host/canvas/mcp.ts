@@ -2,7 +2,7 @@ import { createMcpHandler, McpServer, type McpHttpHandler, type RegisteredTool, 
 import * as z from "zod/v4";
 import type { ConversationService } from "../conversations.ts";
 import { CANVAS_SERVER_NAME } from "../acp/harnesses.ts";
-import { BACKGROUNDED_COMMAND_NEEDS_NO_WAIT, JobWaitRefused, jobWaitToolDescription } from "../job-waits.ts";
+import { BACKGROUNDED_COMMAND_NEEDS_NO_WAIT, JobWaitRefused, jobWaitToolDescription, jobWaitToolRequest } from "../job-waits.ts";
 import {
   canvasInstructions,
   canvasUseGuidance,
@@ -17,7 +17,7 @@ import { TITLE_CONVERSATION_TOOL } from "./tool-names.ts";
 import { registerPluginGuideTool } from "./plugin-guide-tool.ts";
 import type { PluginGuide } from "../apps/plugins.ts";
 import type { CanvasPlugins } from "./plugins.ts";
-import { readJobWaitRequest, waitSetUpReply } from "../../shared/job-waits.ts";
+import { waitSetUpReply } from "../../shared/job-waits.ts";
 import { errorList } from "./notes.ts";
 import { answerAsToolResult, severalQuestionsRequest, withSomethingElse, type AnswerWaitGivenUp, type CanvasService, type RenderOutcome } from "./service.ts";
 import { ANTIGRAVITY_ASK_WAIT_MS } from "../config.ts";
@@ -368,10 +368,8 @@ function registerOwnerTools(
       _meta: loadedUpFront,
       ...reviewFree,
     },
-    async ({ pid, container, host, message, resume }, ctx) => {
-      if ((pid === undefined) === (container === undefined)) return toolError("Name the job: either its pid or its container.");
-      const job = pid === undefined ? { kind: "container", name: container } : { kind: "process", pid };
-      const request = readJobWaitRequest({ job, sshHost: host ?? null, message: message ?? null, resume: resume ?? true });
+    async (input, ctx) => {
+      const request = jobWaitToolRequest(input);
       if (typeof request === "string") return toolError(request);
       try {
         return { content: [{ type: "text", text: waitSetUpReply(await conversations.waitForJob(await callingConversation(ctx), request)) }] };

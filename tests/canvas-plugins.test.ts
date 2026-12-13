@@ -197,10 +197,19 @@ describe("use_tool", () => {
 
   test("a tool it doesn't run, a native one included, is an error naming the tools it does run", async () => {
     const { callTool } = await setUp();
-    for (const tool of ["nope", "show_card", "show"]) {
+    for (const tool of ["nope", "show_card"]) {
       const refused = await callTool("use_tool", { tool });
       expect(refused.isError).toBe(true);
       expect(refused.text).toBe(`No canvas tool named ${tool} runs through use_tool here; the ones that do are change_card.`);
+    }
+  });
+
+  test("one of the canvas's own tools, such as when_done, is an error that says to call it directly", async () => {
+    const { callTool } = await setUp();
+    for (const call of [{ tool: "when_done" }, { tool: "when_done", input: { pid: 4242, message: "Build done" } }, { tool: "show" }]) {
+      const refused = await callTool("use_tool", call);
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toBe(`${call.tool} is one of the canvas's own tools, so it doesn't run through use_tool: call it directly if your tool list has it. The ones that run through use_tool here are change_card.`);
     }
   });
 

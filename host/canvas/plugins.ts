@@ -62,7 +62,7 @@ import { profileNamed } from "../profiles.ts";
 import type { Store } from "../store.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
 import { NO_CANVAS_PLUGINS, offeredPluginsGuidance, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance } from "./guidance.ts";
-import { PLUGIN_GUIDE_TOOL, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
+import { BUILT_IN_CANVAS_TOOLS, PLUGIN_GUIDE_TOOL, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
 import type { CanvasNote } from "./notes.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { sandboxOfConversation } from "../sandbox/sandboxes.ts";
@@ -90,6 +90,13 @@ const runsNatively = (plugin: CanvasPlugin, tool: CanvasTool) => !tool.onDemand 
 const toolText = (parts: string[]) => ({ content: [{ type: "text" as const, text: parts.filter(Boolean).join("\n\n") }] });
 
 const toolError = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
+
+function notRunThroughUseTool(name: string, available: { name: string }[]) {
+  const theOnesThatRun = available.map((each) => each.name).join(", ") || "none";
+  return BUILT_IN_CANVAS_TOOLS.includes(name)
+    ? `${name} is one of the canvas's own tools, so it doesn't run through ${USE_TOOL_TOOL}: call it directly if your tool list has it. The ones that run through ${USE_TOOL_TOOL} here are ${theOnesThatRun}.`
+    : `No canvas tool named ${name} runs through ${USE_TOOL_TOOL} here; the ones that do are ${theOnesThatRun}.`;
+}
 
 const countOf = (type: PluginItemType | undefined, data: unknown) => (type?.count ? { count: type.count(data) } : {});
 
@@ -1216,7 +1223,7 @@ export class CanvasPlugins {
         const caller = await callingConversation(ctx);
         const available = this.useToolToolsOf(this.pluginsOf(caller));
         const found = available.find((each) => each.name === name);
-        if (!found) return toolError(`No canvas tool named ${name} runs through ${USE_TOOL_TOOL} here; the ones that do are ${available.map(({ name: toolName }) => toolName).join(", ") || "none"}.`);
+        if (!found) return toolError(notRunThroughUseTool(name, available));
         const { plugin, tool } = found;
         const loadText = this.loadForUseTool(plugin, caller);
         const schema = `Input schema:\n${JSON.stringify(tool.input, null, 2)}`;

@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { checkJob, followJobProgram, jobCheckCommand, JobWaitRefused, JobWaits, jobWaitGuidance, jobWaitToolDescription, type JobState } from "../host/job-waits.ts";
+import { checkJob, followJobProgram, jobCheckCommand, JobWaitRefused, JobWaits, jobWaitGuidance, jobWaitToolDescription, jobWaitToolRequest, type JobState } from "../host/job-waits.ts";
 import { Store } from "../host/store.ts";
 import { FAILED_CHECKS_BEFORE_GIVING_UP, jobWaitEndedNotice, messageAtEnd, readJobWaitRequest, waitSetUpReply, type JobWaitRequest } from "../shared/job-waits.ts";
 import type { JobWait, JobWaitEnd } from "../shared/model.ts";
@@ -80,6 +80,26 @@ describe("readJobWaitRequest", () => {
     expect(waitSetUpReply({ ...remoteBuild, resume: true })).toBe(
       "Mirador waits for container build on me@fedora. When it ends, you get this as the user's next message:\nBuild done\nEnd your turn now rather than wait for it.",
     );
+  });
+});
+
+describe("jobWaitToolRequest", () => {
+  test("a call that fills in every field, as GPT models do, with a blank container and host, waits for its process on this machine", () => {
+    expect(jobWaitToolRequest({ pid: 4242, container: "", host: "", message: "Slept, carry on", resume: true })).toEqual(sleepProcess);
+    expect(jobWaitToolRequest({ pid: 4242, container: "  ", host: " ", message: "Slept, carry on" })).toEqual(sleepProcess);
+  });
+
+  test("a container goes over ssh when a host is given, and an empty message or no resume means the defaults", () => {
+    expect(jobWaitToolRequest({ container: "build", host: "me@fedora" })).toEqual({ job: { kind: "container", name: "build" }, sshHost: "me@fedora", message: null, resume: true });
+    expect(jobWaitToolRequest({ pid: 4242, message: "" })).toEqual({ job: { kind: "process", pid: 4242 }, sshHost: null, message: null, resume: true });
+  });
+
+  test("refuses a call that names both a pid and a container, saying which it gave, or neither, and a host ssh could not be given safely", () => {
+    expect(jobWaitToolRequest({ pid: 4242, container: "/invalid", host: "" })).toBe('Name the job by its pid or its container, not both: this call gives process 4242 and container "/invalid".');
+    for (const input of [{}, { container: "" }, { pid: undefined, container: " ", host: "me@fedora" }]) {
+      expect(jobWaitToolRequest(input)).toBe("Name the job: either its pid or its container.");
+    }
+    expect(jobWaitToolRequest({ pid: 4242, host: "fedora; ls" })).toBe('"fedora; ls" is not a host ssh can reach: give user@host or a name from your ssh config.');
   });
 });
 

@@ -152,6 +152,16 @@ test("the agent has the host wait for a job it left running, then resume the age
     await expect(fromScript.filter({ hasText: "never-sent" })).toHaveCount(0);
   });
 
+  await test.step("a call that fills in every field, as GPT models do, with an empty container and host, waits for its process on this machine", async () => {
+    const job = startJob();
+    await sendMessage(page, `CALL when_done ${JSON.stringify({ pid: job.pid, container: "", host: "", message: "every-field-filled", resume: true })}`);
+    await toolResult(`Mirador waits for process ${job.pid}`);
+    await expect(waits).toContainText(`Waiting for process ${job.pid} to end`);
+    await waits.getByRole("button", { name: "Stop waiting" }).click();
+    await expect(waits).toHaveCount(0);
+    job.kill();
+  });
+
   await test.step("a job that does not run is refused, so a mistyped pid does not end its wait at once", async () => {
     const job = startJob();
     job.kill();
