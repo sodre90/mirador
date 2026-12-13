@@ -161,10 +161,13 @@ const reportedToolCallOf = ({ mcpReq }: ServerContext) => {
 
 const hasApps = (apps: AppDocuments | null): apps is AppDocuments => apps !== null && apps.installed().length > 0;
 
+const hasAllowedApps = (apps: AppDocuments | null, allowedApps?: readonly string[]): apps is AppDocuments =>
+  hasApps(apps) && (!allowedApps || (typeof apps.installedFor === "function" ? apps.installedFor(allowedApps).length > 0 : apps.installed().some(({ name }) => allowedApps.includes(name))));
+
 const taglineIn = (catalog: PluginCatalog | null) => (app: string) => catalog?.all.find(({ name }) => name === app)?.tagline ?? null;
 
 const withAppTools = (guidance: CanvasPluginGuidance, apps: AppDocuments | null, catalog: PluginCatalog | null, onlyNames?: readonly string[]): CanvasPluginGuidance =>
-  hasApps(apps) && (!onlyNames || apps.installedFor(onlyNames).length > 0)
+  hasAllowedApps(apps, onlyNames)
     ? { ...guidance, instructions: [...guidance.instructions, appToolsGuidance(apps, taglineIn(catalog), onlyNames)] }
     : guidance;
 
@@ -343,10 +346,12 @@ function registerOwnerTools(
     reviewFree,
     registerPlugins,
     includeLand,
+    allowedApps,
   }: {
     reviewFree: ReturnType<typeof reviewFreeFor>;
     registerPlugins: () => void;
     includeLand: boolean;
+    allowedApps?: readonly string[];
   },
 ) {
   const { canvas, conversations, apps = null, canvasPlugins = null, catalog = null, store = null } = parts;
@@ -398,7 +403,9 @@ function registerOwnerTools(
     },
   );
 
-  if (hasApps(apps)) registerAppTools(server, apps, conversations, callingConversation);
+  if (hasAllowedApps(apps, allowedApps)) {
+    registerAppTools(server, apps, conversations, callingConversation, allowedApps);
+  }
   registerPlugins();
   if (installedGuides(parts).length > 0) registerPluginGuideTool(server, guidesOf(parts), callingConversation, { _meta: loadedUpFront, ...reviewFree });
   if (catalog && catalog.notInstalled().length > 0) registerPluginInstallTool(server, catalog, canvas, callingConversation);
@@ -472,6 +479,10 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
   const broughtGuidance: CanvasPluginGuidance = broughtCatalog
     ? { ...NO_CANVAS_PLUGINS, instructions: broughtCatalog.instructions, toolNames: broughtCatalog.tools.map(({ name }) => name) }
     : NO_CANVAS_PLUGINS;
+  const workspaceApps =
+    !inHostRoom && !inWorkspaceSandbox && !showAndAskAlone && conversation && apps && typeof apps.enabledInWorkspace === "function"
+      ? apps.enabledInWorkspace(conversation.workspaceId)
+      : undefined;
   const instructions = inHostRoom
     ? canvasInstructions(assetsOrigin, roomHasApps ? withAppTools(pluginsHere, apps, catalog, roomPlugins) : pluginsHere)
     : inWorkspaceSandbox
@@ -480,7 +491,7 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
         ? canvasInstructions(assetsOrigin, broughtGuidance)
         : showAndAskAlone
           ? canvasInstructions(assetsOrigin)
-          : canvasServerInstructions(harness, store?.canvasUse() ?? "often", assetsOrigin, withAppTools(pluginsHere, apps, catalog));
+          : canvasServerInstructions(harness, store?.canvasUse() ?? "often", assetsOrigin, withAppTools(pluginsHere, apps, catalog, workspaceApps));
   cutInstructionsWarning.check(harness, instructions);
   const server = new McpServer({ name: CANVAS_SERVER_NAME, version: MIRADOR_VERSION }, { instructions });
 
@@ -528,6 +539,7 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
     reviewFree,
     registerPlugins: () => canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree),
     includeLand: Boolean(store?.findConversation(conversationId)?.worktree),
+    allowedApps: workspaceApps,
   });
 
   return server;
@@ -598,6 +610,32 @@ export class CanvasMcpEndpoints {
         if (conversation && belongsToSandbox(conversation, owner)) handler.notify.toolsChanged();
       }
     }
+  }
+
+  /** The workspace's normal conversations list their tools again once its enabled plugins change. */
+  toolsChangedForWorkspace(workspaceId: string) {
+    for (const handlers of Object.values(this.handlers)) {
+      for (const [conversationId, handler] of handlers) {
+        const conversation = this.parts.store?.findConversation(conversationId);
+        if (conversation && conversation.workspaceId === workspaceId && !worksForARoom(conversation) && !runsInASandboxHere(this.parts.store ?? null, conversationId)) {
+          handler.notify.toolsChanged();
+        }
+      }
+    }
+    for (const handler of this.opencodeProfiles.values()) handler.notify.toolsChanged();
+  }
+
+  /** Every normal conversation lists its tools again once a plugin's global workspace default changes. */
+  toolsChangedForAllWorkspaces() {
+    for (const handlers of Object.values(this.handlers)) {
+      for (const [conversationId, handler] of handlers) {
+        const conversation = this.parts.store?.findConversation(conversationId);
+        if (conversation && !worksForARoom(conversation) && !runsInASandboxHere(this.parts.store ?? null, conversationId)) {
+          handler.notify.toolsChanged();
+        }
+      }
+    }
+    for (const handler of this.opencodeProfiles.values()) handler.notify.toolsChanged();
   }
 
   /** One conversation (e.g. a brought agent whose remote room's plugins changed) lists its tools again. */

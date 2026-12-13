@@ -5,6 +5,7 @@ import {
   APP_HISTORY_SHOWN,
   appHistoryEntries,
   appSelectionFrom,
+  pluginEnabledInWorkspace,
   redoableEntry,
   undoableEntry,
   type AppAuthor,
@@ -477,14 +478,22 @@ export class AppDocuments {
     return this.plugins.flatMap(guideOf);
   }
 
-  /** The guides of the apps a conversation's agent may open: all of them, or in a room or a workspace's sandbox, those enabled there. */
+  /** The installed apps enabled in `workspaceId` (for non-room, non-sandbox conversations). */
+  enabledInWorkspace(workspaceId: string): string[] {
+    const workspace = this.store.findWorkspace(workspaceId);
+    const chosenOnly = this.store.pluginsChosenOnly();
+    return this.plugins.filter(({ manifest }) => pluginEnabledInWorkspace(manifest.name, workspace, chosenOnly)).map(({ manifest }) => manifest.name);
+  }
+
+  /** The guides of the apps a conversation's agent may open: in a room or sandbox, those enabled there; elsewhere, those enabled in the conversation's workspace. */
   guidesFor(conversationId: string): PluginGuide[] {
     const conversation = this.store.findConversation(conversationId);
     if (!conversation) return [];
     const room = typeof conversation.roomId === "string" ? this.store.findRoom(conversation.roomId) : undefined;
     if (worksForARoom(conversation) && !room) return [];
-    const enabled = room ? room.plugins : this.workspaceSandboxPluginsOf(conversation);
-    return this.plugins.filter(({ manifest }) => enabled === null || enabled.includes(manifest.name)).flatMap(guideOf);
+    const sandbox = this.workspaceSandboxPluginsOf(conversation);
+    const enabled = room ? room.plugins : sandbox !== null ? sandbox : this.enabledInWorkspace(conversation.workspaceId);
+    return this.plugins.filter(({ manifest }) => enabled.includes(manifest.name)).flatMap(guideOf);
   }
 
   /** The room a pointer's conversation belongs to (either a host agent's conversation or a brought agent's stand-in). */
@@ -546,6 +555,24 @@ export class AppDocuments {
   }
 
   /** Drops open pointers for apps turned off in a workspace's sandbox, closing documents nobody else holds. */
+  /** Forgets open apps disabled for a workspace's normal (non-room, non-sandbox) conversations. */
+  forgetWorkspaceApps(workspaceId: string, removedApps: readonly string[]) {
+    if (removedApps.length === 0) return;
+    const removed = new Set(removedApps);
+    let changed = false;
+    for (const [key, pointer] of [...this.openedIn]) {
+      if (!removed.has(pointer.app)) continue;
+      const conversation = this.store.findConversation(pointer.conversationId);
+      if (!conversation || conversation.workspaceId !== workspaceId || conversation.roomId !== undefined || sandboxOfConversation(this.store, conversation) !== null) continue;
+      this.openedIn.delete(key);
+      this.store.forgetOpenApp(pointer.conversationId, pointer.app);
+      changed = true;
+    }
+    if (!changed) return;
+    for (const opened of [...this.documents.values()]) if (!this.isHeld(opened)) this.close(opened.id);
+    this.publishOpenApps();
+  }
+
   forgetWorkspaceSandboxApps(workspaceId: string, removedApps: readonly string[]) {
     if (removedApps.length === 0) return;
     const removed = new Set(removedApps);
@@ -1011,7 +1038,11 @@ export class AppDocuments {
     if (sandboxPlugins !== null && appName !== undefined && !sandboxPlugins.includes(appName)) {
       throw new AppProblem(`${appName} isn't enabled in this sandbox.`);
     }
-    const allowed = room ? new Set(room.plugins) : sandboxPlugins !== null ? new Set(sandboxPlugins) : null;
+    const workspaceApps = !room && sandboxPlugins === null && conversation ? this.enabledInWorkspace(conversation.workspaceId) : null;
+    if (workspaceApps !== null && appName !== undefined && this.plugins.some(({ manifest }) => manifest.name === appName) && !workspaceApps.includes(appName)) {
+      throw new AppProblem(`${appName} isn't enabled in this workspace.`);
+    }
+    const allowed = room ? new Set(room.plugins) : sandboxPlugins !== null ? new Set(sandboxPlugins) : workspaceApps !== null ? new Set(workspaceApps) : null;
     const here = this.pointersOf(conversationId, appName).filter((pointer) => allowed === null || allowed.has(pointer.app));
     if (here.length > 1) throw new AppProblem(`Several apps are open in this conversation (${this.wordsOf(here.map((pointer) => this.documentOf(pointer.documentId)))}); say which with app.`);
     if (here.length === 1) return { opened: this.documentOf(here[0]!.documentId), takenUp: null };
@@ -1054,6 +1085,9 @@ export class AppDocuments {
     const sandboxPlugins = this.workspaceSandboxPluginsOf(conversation);
     if (sandboxPlugins !== null && !sandboxPlugins.includes(appName)) {
       throw new AppProblem(`${plugin.manifest.title} isn't enabled in this sandbox.`);
+    }
+    if (!room && sandboxPlugins === null && conversation && !this.enabledInWorkspace(conversation.workspaceId).includes(appName)) {
+      throw new AppProblem(`${plugin.manifest.title} isn't enabled in this workspace.`);
     }
     const { workspace, ownerId } = brought ? this.folderOfRoom(brought.room) : this.folderOf(conversation!);
     const documentFile = this.guarded(() => plugin.host.documentFor?.(file)) ?? file;

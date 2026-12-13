@@ -4,6 +4,7 @@ import {
   offerSource,
   settingValue,
   type CatalogPlugin,
+  type InstalledApp,
   type PluginInfo,
   type PluginNews,
   type PluginOffer,
@@ -14,7 +15,7 @@ import {
   type PluginUpdate as FoundUpdate,
   type PluginUpdateMode,
 } from "../shared/apps.ts";
-import type { Profile } from "../shared/model.ts";
+import type { Profile, Workspace } from "../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
@@ -25,6 +26,8 @@ import { choosePluginSetting, usePluginSettings } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { setToolHidden, useToolsPrefs } from "./tools-sidebar.ts";
 import { PluginProfiles } from "./PluginProfiles.tsx";
+import { PluginWorkspaces } from "./PluginWorkspaces.tsx";
+import { workspacePluginEntries } from "./WorkspacePlugins.tsx";
 import { rememberPluginsSize } from "./paneLayouts.ts";
 
 const words = t.plugins;
@@ -538,6 +541,9 @@ function InstalledDetail({
   updateMode,
   startUpdating,
   profiles,
+  workspaces,
+  installedApps,
+  workspaceTabs,
   pluginWindows,
   onHideTool,
   onOpenProfile,
@@ -548,6 +554,9 @@ function InstalledDetail({
   updateMode: PluginUpdateMode;
   startUpdating: boolean;
   profiles: Profile[];
+  workspaces: Workspace[];
+  installedApps: InstalledApp[];
+  workspaceTabs: Record<string, string>;
   pluginWindows: Record<string, string>;
   onHideTool?: (plugin: string) => void;
   onOpenProfile: OpenProfile;
@@ -557,6 +566,7 @@ function InstalledDetail({
   const [problem, setProblem] = useState<string | null>(null);
   const linked = plugin.source.kind === "linked";
   const hasGlobalTool = Boolean(plugin.name && plugin.name in pluginWindows);
+  const workspaceConfigurable = Boolean(plugin.name && workspacePluginEntries(installedApps, workspaceTabs).some((entry) => entry.plugin === plugin.name));
   const remove = async () => setProblem(await changePlugins((requestId) => ({ type: "plugins.remove", requestId, folder: plugin.folder })));
   const setUpdatesByItself = (updatesByItself: boolean) => connection.send({ type: "plugins.set-updates-by-itself", folder: plugin.folder, updatesByItself });
   return (
@@ -585,6 +595,7 @@ function InstalledDetail({
         </>
       )}
       {plugin.name && <PluginProfiles plugin={plugin.name} profiles={profiles} onOpenProfile={onOpenProfile} />}
+      {plugin.name && workspaceConfigurable && <PluginWorkspaces plugin={plugin.name} title={title} workspaces={workspaces} />}
       {plugin.source.kind === "git" && plugin.source.release !== null && updateMode !== "ask" && (
         <label className="plugin-updates-by-itself" data-hint={hints.pluginUpdatesByItself}>
           <input type="checkbox" checked={plugin.updatesByItself} onChange={(event) => setUpdatesByItself(event.target.checked)} />
@@ -633,6 +644,9 @@ function PluginDetail({
   updateMode,
   start,
   profiles,
+  workspaces,
+  installedApps,
+  workspaceTabs,
   pluginWindows,
   onHideTool,
   onOpenProfile,
@@ -643,6 +657,9 @@ function PluginDetail({
   updateMode: PluginUpdateMode;
   start: Start;
   profiles: Profile[];
+  workspaces: Workspace[];
+  installedApps: InstalledApp[];
+  workspaceTabs: Record<string, string>;
   pluginWindows: Record<string, string>;
   onHideTool?: (plugin: string) => void;
   onOpenProfile: OpenProfile;
@@ -673,6 +690,9 @@ function PluginDetail({
           updateMode={updateMode}
           startUpdating={start === "update"}
           profiles={profiles}
+          workspaces={workspaces}
+          installedApps={installedApps}
+          workspaceTabs={workspaceTabs}
           pluginWindows={pluginWindows}
           onHideTool={onHideTool}
           onOpenProfile={onOpenProfile}
@@ -923,6 +943,9 @@ export function PluginsDialog({
   pluginUpdates,
   pluginUpdateMode,
   profiles,
+  workspaces = [],
+  installedApps = [],
+  workspaceTabs = {},
   pluginWindows = {},
   onHideTool,
   onOpenProfile,
@@ -931,6 +954,9 @@ export function PluginsDialog({
   pluginUpdates: FoundUpdate[];
   pluginUpdateMode: PluginUpdateMode;
   profiles: Profile[];
+  workspaces?: Workspace[];
+  installedApps?: InstalledApp[];
+  workspaceTabs?: Record<string, string>;
   pluginWindows?: Record<string, string>;
   onHideTool?: (plugin: string) => void;
   onOpenProfile: OpenProfile;
@@ -993,6 +1019,9 @@ export function PluginsDialog({
               updateMode={pluginUpdateMode}
               start={opened.start}
               profiles={profiles}
+              workspaces={workspaces}
+              installedApps={installedApps}
+              workspaceTabs={workspaceTabs}
               pluginWindows={pluginWindows}
               onHideTool={onHideTool}
               onOpenProfile={onOpenProfile}

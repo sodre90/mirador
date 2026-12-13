@@ -296,7 +296,7 @@ function ChatHeader({
       </div>
       {forkOrigin && <ForkOriginLine origin={forkOrigin} onOpenConversation={onOpenConversation} />}
       {statusDetail && <div className={conversation.busyWith ? "status-detail busy" : "status-detail"}>{statusDetail}</div>}
-      <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={begun} settings={settings} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} sandbox={sandbox} />
+      <ConversationSettingsPopover conversation={conversation} profiles={profiles} begun={begun} settings={settings} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} workspacePlugins={sandbox.sandboxed ? null : (sandbox.workspacePlugins ?? null)} sandbox={sandbox} />
     </header>
   );
 }
@@ -2182,6 +2182,7 @@ function Composer({
   voiceSettings,
   voiceEngine,
   sandboxAllowed = null,
+  workspacePlugins = null,
   onManageTemplates,
   onMessageSent,
 }: {
@@ -2197,6 +2198,7 @@ function Composer({
   voiceSettings: VoiceSettings;
   voiceEngine: VoiceEngineStatus;
   sandboxAllowed?: readonly string[] | null;
+  workspacePlugins?: Record<string, boolean> | null;
   onManageTemplates: () => void;
   onMessageSent: () => void;
 }) {
@@ -2375,7 +2377,7 @@ function Composer({
     conversationId: conversation.id,
     harness: conversation.harness,
     profileId: conversation.profileId,
-    pluginsOff: usePluginsOff(profiles, conversation.profileId, sandboxAllowed),
+    pluginsOff: usePluginsOff(profiles, conversation.profileId, sandboxAllowed, workspacePlugins),
     events,
     text,
     setText,
@@ -2869,10 +2871,11 @@ export function ChatPanel({
                       voiceSettings={voiceSettings}
                       voiceEngine={voiceEngine}
                       sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null}
+                      workspacePlugins={sandbox.sandboxed ? null : (sandbox.workspacePlugins ?? null)}
                       onManageTemplates={onManageTemplates}
                       onMessageSent={jumpToLatest}
                     />
-                    {!side && <Statusline conversation={conversation} profiles={profiles} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} />}
+                    {!side && <Statusline conversation={conversation} profiles={profiles} sandboxAllowed={sandbox.sandboxed ? sandbox.sandboxPlugins : null} workspacePlugins={sandbox.sandboxed ? null : (sandbox.workspacePlugins ?? null)} />}
                   </TimelineNow.Provider>
                 </ReadsRepliesAloud.Provider>
               </MessageWriters.Provider>

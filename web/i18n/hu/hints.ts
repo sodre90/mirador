@@ -230,6 +230,7 @@ export const hints: Messages["hints"] = {
   newConversation: "Beszélgetés indítása ezen a munkaterületen, a kártyán kiválasztott profilon.",
   continueSession: "Egy terminálban indított munkamenet folytatása beszélgetésként ezen a munkaterületen.",
   whereConversationsWork: "Annak megadása, hogy az új beszélgetések a projektmappában vagy mindegyik saját git worktree-ben dolgozzon.",
+  workspacePlugins: "Válaszd ki, mely bővítmények fussanak ezen a munkaterületen: a munkaterület-lapjaik, az ágeneszközeik, az alkalmazásaik és a perjeles parancsaik.",
   workspaceSandbox: "Annak megadása, hogy a munkaterület ágensei sandboxban fussanak-e, elkülönítve a gép többi részétől.",
   applySandboxFoldersNow: "Leállítja a sandboxban futó köröket, és most újraindítja a sandboxot a mappáival. Az ágensek kontextusa megmarad.",
   removeWorkspace:

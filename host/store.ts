@@ -4,7 +4,7 @@ import { isEditorSetting, isMachineEditorSetting, normalizeMachineEditor, type E
 import { isKnownTerminalShellId, type TerminalShellSetting } from "../shared/terminal-shells.ts";
 import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
-import { APP_RECENT_FILES, isPluginUpdateMode, type AppRecentFile, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
+import { APP_RECENT_FILES, isPluginUpdateMode, pluginNamesIn, workspacePluginsIn, type AppRecentFile, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
 import type { AvailableCommand, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { ConversationKind, PlanQuotaSample, PlanQuotaWindowKind } from "../shared/canvas-plugins.ts";
 import type { AntigravityQuotaGroup } from "./antigravity-quotas.ts";
@@ -460,6 +460,7 @@ const addedColumns = [
   { table: "profiles", column: "sandbox_sign_in", definition: "TEXT" },
   { table: "workspaces", column: "sandbox_file_answers", definition: "TEXT NOT NULL DEFAULT '{}'" },
   { table: "workspaces", column: "sandbox_plugins", definition: "TEXT NOT NULL DEFAULT '[]'" },
+  { table: "workspaces", column: "plugins", definition: "TEXT NOT NULL DEFAULT '{}'" },
   { table: "rooms", column: "brought_agents_follow_permissions", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "room_agents", column: "brought_shares_steps", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "brought_agents", column: "share_steps", definition: "INTEGER NOT NULL DEFAULT 0" },
@@ -544,6 +545,7 @@ type WorkspaceRow = {
   worktree_setup: string;
   sandbox: string;
   sandbox_plugins: string;
+  plugins: string;
   side_chat_access: string | null;
   for_brought_agents: number;
   created_at: number;
@@ -623,6 +625,7 @@ const toWorkspace = (row: WorkspaceRow): Workspace => ({
   worktreeSetup: row.worktree_setup,
   sandbox: sandboxSettingIn(JSON.parse(row.sandbox), { keepsSharedKernelWhenOff: true }),
   sandboxPlugins: sandboxPluginsIn(JSON.parse(row.sandbox_plugins)),
+  plugins: workspacePluginsIn(JSON.parse(row.plugins)),
   sideChatAccess: isSideChatAccess(row.side_chat_access) ? row.side_chat_access : null,
   ...(row.for_brought_agents === 1 && { forBroughtAgents: true as const }),
   createdAt: row.created_at,
@@ -1357,12 +1360,12 @@ export class Store {
   }
 
   /** Adds the workspace first in the sidebar, in no group. */
-  insertWorkspace(workspace: Omit<Workspace, "position" | "color" | "groupId" | "newConversationsIn" | "worktreeSetup" | "sandbox" | "sandboxPlugins" | "sideChatAccess">): Workspace {
+  insertWorkspace(workspace: Omit<Workspace, "position" | "color" | "groupId" | "newConversationsIn" | "worktreeSetup" | "sandbox" | "sandboxPlugins" | "plugins" | "sideChatAccess">): Workspace {
     const position = this.firstSidebarPosition();
     this.db
       .query("INSERT INTO workspaces (id, name, path, default_harness, default_profile_id, position, for_brought_agents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .run(workspace.id, workspace.name, workspace.path, workspace.defaultLaunch.harness, workspace.defaultLaunch.profileId, position, workspace.forBroughtAgents ? 1 : 0, workspace.createdAt);
-    return { ...workspace, color: null, position, groupId: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], sideChatAccess: null };
+    return { ...workspace, color: null, position, groupId: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], plugins: {}, sideChatAccess: null };
   }
 
   /** Numbers the positions of the workspaces and the groups, which share one order, in the given order. */
@@ -1457,6 +1460,10 @@ export class Store {
     this.db.query("UPDATE workspaces SET sandbox_plugins = ? WHERE id = ?").run(JSON.stringify(sandboxPluginsIn(plugins)), workspaceId);
   }
 
+  setWorkspacePlugins(workspaceId: string, plugins: Record<string, boolean>) {
+    this.db.query("UPDATE workspaces SET plugins = ? WHERE id = ?").run(JSON.stringify(workspacePluginsIn(plugins)), workspaceId);
+  }
+
   /** What the owner said of the images the workspace's mirador-sandbox.json described. */
   sandboxFileAnswersOf(workspaceId: string): SandboxFileAnswers {
     const row = this.db.query("SELECT sandbox_file_answers FROM workspaces WHERE id = ?").get(workspaceId) as { sandbox_file_answers: string } | null;
@@ -1543,6 +1550,21 @@ export class Store {
 
   setPluginUpdateMode(mode: PluginUpdateMode) {
     this.setSetting("plugin_update_mode", mode);
+  }
+
+  /** Plugins whose workspace default is chosen-workspaces-only instead of every workspace. */
+  pluginsChosenOnly(): string[] {
+    const saved = this.setting("plugins_chosen_only");
+    if (saved === null) return [];
+    try {
+      return pluginNamesIn(JSON.parse(saved));
+    } catch {
+      return [];
+    }
+  }
+
+  setPluginsChosenOnly(plugins: string[]) {
+    this.setSetting("plugins_chosen_only", JSON.stringify(pluginNamesIn(plugins)));
   }
 
   /** What the user chose for each plugin folder; a plugin they chose nothing for follows whether it is official. */

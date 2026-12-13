@@ -11775,6 +11775,43 @@ button.device-revoke:hover:not(:disabled) {
   margin: 0;
 }
 
+.plugin-workspace-default {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.plugin-workspace-default select {
+  justify-self: start;
+}
+
+.plugin-workspace-default > .hint {
+  margin: 0;
+}
+
+.modal.workspace-plugins {
+  width: min(560px, 92vw);
+  max-height: min(82vh, 680px);
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-plugins-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 18px;
+}
+
+.workspace-plugins-body > .hint {
+  margin: 0;
+}
+
 .plugin-profiles-toolbar {
   display: flex;
   flex-wrap: wrap;

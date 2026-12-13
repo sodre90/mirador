@@ -104,6 +104,7 @@ import { startingAfreshOnDefaultBaseImage } from "./sandbox-starts-afresh.ts";
 import { openWorkspaceInApp, tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspacesOpenedFromPlugins, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
+import { openWorkspacePlugins, WorkspacePluginsDialog } from "./WorkspacePlugins.tsx";
 import { conversationSandboxOf, openWorkspaceSandbox, SandboxStartBlockedDialog, WorkspaceSandboxDialog } from "./WorkspaceSandbox.tsx";
 import { foldersOfSandbox } from "./SandboxFolders.tsx";
 
@@ -281,6 +282,12 @@ function paletteEntries(
       detail: t.shell.worktrees[workspace.newConversationsIn],
       kind: "action",
       run: () => dispatch({ type: "open-overlay", overlay: { kind: "worktrees", workspaceId: workspace.id } }),
+    },
+    {
+      id: `plugins-${workspace.id}`,
+      label: `${t.plugins.workspacePluginsTitle(workspace.name)}…`,
+      kind: "action",
+      run: () => openWorkspacePlugins(dispatch, workspace.id),
     },
     {
       id: `sandbox-${workspace.id}`,
@@ -1186,6 +1193,7 @@ export function App() {
   const turningIntoRoom = overlay?.kind === "share-to-room" ? state.rooms.find(({ id, shares }) => id === overlay.roomId && shares) : undefined;
   const bringingInto = overlay?.kind === "bring-agent" ? joinedRoomsOf(state.machines, state.machineStatuses).find(({ machine, room }) => machine.id === overlay.machineId && room.id === overlay.roomId) : undefined;
   const worktreesWorkspace = overlay?.kind === "worktrees" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
+  const pluginsWorkspace = overlay?.kind === "workspace-plugins" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const sandboxWorkspace = overlay?.kind === "workspace-sandbox" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const blockedStartWorkspace = overlay?.kind === "sandbox-start-blocked" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const layoutToggles = {
@@ -1538,6 +1546,9 @@ export function App() {
           pluginUpdates={state.pluginUpdates}
           pluginUpdateMode={state.pluginUpdateMode}
           profiles={state.profiles}
+          workspaces={state.workspaces}
+          installedApps={state.installedApps}
+          workspaceTabs={state.workspaceTabs}
           pluginWindows={state.pluginWindows}
           onHideTool={(plugin) => {
             if (state.selectedToolPlugin === plugin) dispatch({ type: "clear-selection" });
@@ -1589,6 +1600,16 @@ export function App() {
       )}
       {sessionsWorkspace && <SessionsDialog workspace={sessionsWorkspace} profiles={state.profiles} dispatch={dispatch} onClose={closeOverlay} />}
       {worktreesWorkspace && <WorktreesDialog key={worktreesWorkspace.id} workspace={worktreesWorkspace} sideChatSetting={state.sideChatAccess} dispatch={dispatch} onClose={closeOverlay} />}
+      {pluginsWorkspace && (
+        <WorkspacePluginsDialog
+          key={pluginsWorkspace.id}
+          workspace={pluginsWorkspace}
+          profiles={state.profiles}
+          installedApps={state.installedApps}
+          workspaceTabs={state.workspaceTabs}
+          onClose={closeOverlay}
+        />
+      )}
       {sandboxWorkspace && (
         <WorkspaceSandboxDialog
           key={sandboxWorkspace.id}

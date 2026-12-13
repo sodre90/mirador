@@ -65,6 +65,7 @@ export type Overlay =
   | { kind: "sessions"; workspaceId: string }
   | { kind: "workspace-color"; workspaceId: string }
   | { kind: "worktrees"; workspaceId: string }
+  | { kind: "workspace-plugins"; workspaceId: string }
   | { kind: "workspace-sandbox"; workspaceId: string }
   /** `+` on a sandboxed workspace whose default profile can't run in its sandbox: offers sandbox sign-in or a profile that runs there. */
   | { kind: "sandbox-start-blocked"; workspaceId: string; check: WorkspaceSandboxCheck; prompt?: string; startsIn?: ConversationPlace }
@@ -987,6 +988,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "settings.imported":
     case "app.storage":
     case "plugins.listed":
+    case "plugins.workspace-defaults":
     case "plugins.changed":
     case "plugins.commits-found":
     case "plugins.offered":

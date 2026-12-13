@@ -49,7 +49,7 @@ import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
 import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginFold, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
 import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
-import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, isProfileSetting, isTextSetting, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting } from "../../shared/apps.ts";
+import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, isProfileSetting, isTextSetting, pluginEnabledInWorkspace, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
 import { conversationUsageDetailOf, profileRequestsOf, usageHistoryOf, usageOverviewOf, type ModelRequestsOf, type UsageHistoryExtras } from "../turn-samples.ts";
@@ -450,7 +450,14 @@ export class CanvasPlugins {
     return this.store.findWorkspace(conversation.workspaceId)?.sandboxPlugins ?? [];
   }
 
-  /** The plugins a conversation gets: all but those its profile goes without; in a room or workspace sandbox, only those opted in to it (and not turned off on the profile). */
+  /** Whether `pluginName` is enabled in `workspaceId`, combining the workspace's overrides with the plugin's global default. */
+  isEnabledInWorkspace(pluginName: string, workspaceId: string): boolean {
+    const workspace = this.store.findWorkspace(workspaceId);
+    if (!workspace) return true;
+    return pluginEnabledInWorkspace(pluginName, workspace, this.store.pluginsChosenOnly());
+  }
+
+  /** The plugins a conversation gets: all but those its profile or workspace goes without; in a room or workspace sandbox, only those opted in to it (and not turned off on the profile). */
   private pluginsOf(conversationId: string): CanvasPlugin[] {
     const conversation = this.store.findConversation(conversationId);
     const turnedOff = this.pluginsOffFor(conversation?.profileId ? this.store.findProfile(conversation.profileId) : undefined);
@@ -465,7 +472,11 @@ export class CanvasPlugins {
       if (sandboxPlugins.length === 0) return [];
       return this.plugins.filter(({ manifest }) => sandboxPlugins.includes(manifest.name) && !turnedOff.includes(manifest.name));
     }
-    return this.plugins.filter(({ manifest }) => !turnedOff.includes(manifest.name));
+    return this.plugins.filter(
+      ({ manifest }) =>
+        !turnedOff.includes(manifest.name) &&
+        (conversation === undefined || this.isEnabledInWorkspace(manifest.name, conversation.workspaceId)),
+    );
   }
 
   /** Plugins enabled on the conversation's profile, ignoring room/sandbox tool opt-in. */
@@ -495,7 +506,12 @@ export class CanvasPlugins {
   conversationPlugins(): ConversationPlugin[] {
     return this.plugins
       .filter(({ host }) => actsOnConversations(host))
-      .map(({ manifest, host }) => ({ plugin: manifest.name, title: manifest.title, tools: Object.keys(host.tools) }));
+      .map(({ manifest, host }) => ({
+        plugin: manifest.name,
+        title: manifest.title,
+        tools: Object.keys(host.tools),
+        ...(isHostObserverOnly(host) && !host.workspaceTab && { observerOnly: true as const }),
+      }));
   }
 
   /** The guidance of the plugins the conversation's profile has on, with what each adds for that profile, which a conversation a plugin's tool started doesn't get. Rooms and workspace sandboxes never offer plugin_install. */
@@ -863,6 +879,9 @@ export class CanvasPlugins {
 
   private async workspaceTabStateMessage(plugin: CanvasPlugin, workspaceId: string): Promise<ServerMessage> {
     const about = { type: "plugin-tab.state" as const, plugin: plugin.manifest.name, workspaceId, seq: ++this.tabStatesAsked };
+    if (!this.isEnabledInWorkspace(plugin.manifest.name, workspaceId)) {
+      return { ...about, shown: false, state: null, problem: null };
+    }
     try {
       const tab = plugin.host.workspaceTab!;
       const context = this.workspaceTabContext(plugin, workspaceId);
@@ -878,6 +897,7 @@ export class CanvasPlugins {
     const plugin = this.plugins.find(({ manifest }) => manifest.name === name);
     const tab = plugin?.host.workspaceTab;
     if (!plugin || !tab) throw new Error(plugin ? `${plugin.manifest.title} has no workspace tab.` : `No plugin named ${name} is installed.`);
+    if (!this.isEnabledInWorkspace(name, workspaceId)) throw new Error(`${plugin.manifest.title} isn't enabled in this workspace.`);
     if (!tab.action) throw new Error(`${plugin.manifest.title} takes no actions from its tab.`);
     return (await tab.action(action, this.workspaceTabContext(plugin, workspaceId))) ?? null;
   }
@@ -928,6 +948,23 @@ export class CanvasPlugins {
   profilesChanged() {
     for (const plugin of this.tabsListingProfiles) this.store.listWorkspaces().forEach(({ id }) => this.workspaceTabChanged(plugin, id));
     for (const room of this.store.listRooms()) this.roomChanged(room.id);
+  }
+
+  /** A workspace's enabled plugins changed: push fresh workspace-tab state immediately to open subscribers. */
+  workspacePluginsChanged(workspaceId: string, pluginNames?: readonly string[]) {
+    for (const plugin of this.plugins) {
+      if (!plugin.host.workspaceTab) continue;
+      if (pluginNames && !pluginNames.includes(plugin.manifest.name)) continue;
+      void this.workspaceTabStateMessage(plugin, workspaceId).then((message) => this.hub.publishToPluginTabs(workspaceId, message));
+    }
+  }
+
+  /** A plugin's global workspace default changed: push fresh workspace-tab state across every open workspace. */
+  allWorkspacePluginsChanged(pluginNames?: readonly string[]) {
+    for (const workspace of this.store.listWorkspaces()) {
+      if (workspace.forBroughtAgents) continue;
+      this.workspacePluginsChanged(workspace.id, pluginNames);
+    }
   }
 
   private workspaceTabChanged(plugin: CanvasPlugin, workspaceId: string) {
@@ -1102,6 +1139,10 @@ export class CanvasPlugins {
       if (sandboxPlugins !== null && !sandboxPlugins.includes(plugin.manifest.name)) {
         throw new HostProblemError({ code: "plugin-off-for-sandbox", plugin: plugin.manifest.title });
       }
+      if (sandboxPlugins === null && !worksForARoom(conversation) && !this.isEnabledInWorkspace(plugin.manifest.name, conversation.workspaceId)) {
+        const workspace = this.store.findWorkspace(conversation.workspaceId);
+        throw new HostProblemError({ code: "plugin-off-for-workspace", plugin: plugin.manifest.title, workspace: workspace?.name ?? "" });
+      }
       const profile = conversation.profileId ? this.store.findProfile(conversation.profileId) : undefined;
       throw new HostProblemError({ code: "plugin-off-for-profile", plugin: plugin.manifest.title, profile: profile?.name ?? "" });
     }
@@ -1186,6 +1227,9 @@ export class CanvasPlugins {
         server.registerTool(name, { description: tool.description, inputSchema: fromJsonSchema(tool.input), _meta: loadedUpFront, ...reviewFree }, async (input, ctx) => {
           try {
             const caller = await callingConversation(ctx);
+            if (!this.pluginsOf(caller).includes(plugin)) {
+              throw new Error(`${plugin.manifest.title} isn't enabled here.`);
+            }
             const text = await withProgressHeartbeat(ctx, "Running canvas plugin tool", () =>
               Promise.resolve(tool.run(input, this.toolContext(plugin, caller, "agent", ctx.mcpReq.signal))),
             );

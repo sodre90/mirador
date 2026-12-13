@@ -954,6 +954,7 @@ export function personView(
         : [];
     },
     "plugins.settings": HIDDEN,
+    "plugins.workspace-defaults": HIDDEN,
     "plugins.changed": HIDDEN,
     "plugins.offered": HIDDEN,
     /** Only ever the answer to the page that asked, which person admission let act only on a plugin item of their room. */

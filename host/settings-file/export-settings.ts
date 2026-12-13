@@ -173,6 +173,7 @@ class SettingsExport {
       browserLinksConnect: this.store.browserLinksConnect(),
       conversationOrder: this.store.chosenConversationOrder(),
       pluginUpdateMode: this.store.pluginUpdateMode(),
+      pluginsChosenOnly: this.store.pluginsChosenOnly(),
       sandboxBaseImage: this.store.sandboxBaseImageSetting(),
       voice: this.voice(this.store.voiceSettings()),
     };

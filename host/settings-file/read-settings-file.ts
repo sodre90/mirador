@@ -118,6 +118,7 @@ const preferenceFields: Fields<FilePreferences> = {
   browserLinksConnect: isRoomInviteConnect,
   conversationOrder: isConversationOrder,
   pluginUpdateMode: isPluginUpdateMode,
+  pluginsChosenOnly: listOf(isText),
   sandboxBaseImage: (value) => value === null || isImageName(value),
   voice: (value) => isObject(value) && [value.recognition, value.voiceModel, value.replyVoice].every(isVoiceSource),
 };

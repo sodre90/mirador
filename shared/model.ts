@@ -410,6 +410,8 @@ export interface Workspace {
   sandbox: SandboxSetting;
   /** Installed Mirador plugins opted in for this workspace's sandbox, by plugin name; empty by default. */
   sandboxPlugins: string[];
+  /** Per-workspace plugin overrides by plugin name: true turns a plugin on here, false turns it off; absent follows the plugin's workspace default. */
+  plugins?: Record<string, boolean>;
   /** What its new side chats may do; null for what Settings says. */
   sideChatAccess: SideChatAccess | null;
   /** Its folder is an empty one that agents you brought start in to work in a room's workspace: whatever runs there is held to what they are. */

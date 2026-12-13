@@ -26,6 +26,7 @@ import { DesktopMenu } from "./DesktopMenu.tsx";
 import { FavouriteStar, favouriteLabel, setFavourite } from "./FavouriteStar.tsx";
 import { useDragToReorder, usePointerDrag } from "./drag-to-reorder.ts";
 import { askHowToFork, openShareDialog, startConversationIn } from "./actions.ts";
+import { openWorkspacePlugins } from "./WorkspacePlugins.tsx";
 import { openWorkspaceSandbox, SandboxedMark, SandboxedRowMark } from "./WorkspaceSandbox.tsx";
 import { sandboxBlockerText } from "./problem-text.ts";
 import { useWorkspaceSandboxCheck } from "./workspace-sandbox-check.ts";
@@ -664,6 +665,14 @@ function OpenWorkspaceMenu({
         onClick={() => run(() => dispatch({ type: "open-overlay", overlay: { kind: "worktrees", workspaceId: workspace.id } }))}
       >
         {`${t.shell.worktrees.open}…`}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-hint={hints.workspacePlugins}
+        onClick={() => run(() => openWorkspacePlugins(dispatch, workspace.id))}
+      >
+        {`${t.plugins.title}…`}
       </button>
       <button
         type="button"

@@ -696,6 +696,8 @@ export interface ConversationSandbox {
   setting: SandboxSetting;
   /** Installed Mirador plugins opted in for the workspace's sandbox. */
   sandboxPlugins: string[];
+  /** Per-workspace plugin overrides for normal (non-sandbox) conversations in this workspace. */
+  workspacePlugins?: Record<string, boolean>;
   /** The owner's questions about places the conversation's connections wait on in the sandbox, or were refused at for now. */
   networkQuestions: NetworkQuestion[];
 }
@@ -718,6 +720,7 @@ export function conversationSandboxOf(
     imageFile: sandboxed ? imageFileOfSandbox(state, owner) : null,
     setting,
     sandboxPlugins: workspace?.sandboxPlugins ?? [],
+    workspacePlugins: roomId === undefined ? (workspace?.plugins ?? {}) : undefined,
     networkQuestions: sandboxed ? state.networkQuestions.filter((question) => ofSandbox(owner)(question) && question.conversationId === id) : [],
   };
 }

@@ -239,6 +239,7 @@ export const hints: Messages["hints"] = {
   newConversation: "Starte eine Unterhaltung in diesem Arbeitsbereich, mit dem Profil, das in dieser Karte gewählt ist.",
   continueSession: "Setze eine Sitzung, die in einem Terminal gestartet wurde, als Unterhaltung in diesem Arbeitsbereich fort.",
   whereConversationsWork: "Wähle, ob neue Unterhaltungen im Projektordner oder jede in einem eigenen git-Worktree arbeiten.",
+  workspacePlugins: "Wähle, welche Plugins in diesem Arbeitsbereich laufen: ihre Arbeitsbereich-Tabs, Agent-Tools, Apps und Slash-Befehle.",
   workspaceSandbox: "Wähle, ob die Agenten dieses Arbeitsbereichs in einer Sandbox laufen, getrennt vom Rest dieses Rechners.",
   applySandboxFoldersNow: "Stoppt die laufenden Runden in der Sandbox und startet sie jetzt mit ihren Ordnern neu. Die Agenten behalten ihren Kontext.",
   removeWorkspace:

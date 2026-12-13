@@ -91,7 +91,7 @@ import type { HostProblem } from "./host-problems.ts";
 import type { ShareLasting, ShareVisibility } from "./shares.ts";
 import type { PageLibraries } from "./canvas-export.ts";
 import type { InviteTunnel } from "./tunnel.ts";
-import type { AppDocumentState, AppliedPluginUpdate, AppStorageItems, CatalogPlugin, ConversationPlugin, InstalledApp, OpenApp, PluginCommit, PluginInfo, PluginLook, PluginOffer, PluginSettings, PluginUpdate, PluginUpdateMode, RevokedPlugin } from "./apps.ts";
+import type { AppDocumentState, AppliedPluginUpdate, AppStorageItems, CatalogPlugin, ConversationPlugin, InstalledApp, OpenApp, PluginCommit, PluginInfo, PluginLook, PluginOffer, PluginSettings, PluginUpdate, PluginUpdateMode, RevokedPlugin, WorkspacePluginDefault } from "./apps.ts";
 import type { LowDataSubscription } from "./low-data.ts";
 import type { MentionSuggestion } from "./mentions.ts";
 import type { NewerVersion } from "./newer-version.ts";
@@ -175,6 +175,12 @@ export type ClientMessage =
   | { type: "workspace.set-sandbox"; workspaceId: string; sandbox: SandboxSetting; bringConversationsIn: boolean; takeConversationsOut?: boolean }
   /** Installed Mirador plugins opted in for this workspace's sandbox, by plugin name; sandboxed conversations start afresh. */
   | { type: "workspace.set-sandbox-plugins"; workspaceId: string; plugins: string[] }
+  /** Turns a plugin on or off for this workspace, or clears its override (`on: null`) to follow the plugin's default. */
+  | { type: "workspace.set-plugin"; workspaceId: string; plugin: string; on: boolean | null }
+  /** Clears every per-workspace plugin override on this workspace so every plugin follows its default. */
+  | { type: "workspace.reset-plugins"; workspaceId: string }
+  /** Sets whether a plugin starts on in every workspace or only in chosen workspaces. */
+  | { type: "plugins.set-workspace-default"; plugin: string; defaultMode: WorkspacePluginDefault }
   /** Whether this computer and the workspace can have a sandbox; the host answers `workspace.sandbox-checked`. */
   | { type: "workspace.check-sandbox"; requestId: string; workspaceId: string }
   /** Writes an agent config file as a sandboxed agent of a room or workspace proposed it, or drops what it proposed. */
@@ -843,6 +849,8 @@ export type ServerMessage =
       keepAwake?: KeepAwake;
       /** Missing from a host older than plugins that update by themselves. */
       pluginUpdateMode?: PluginUpdateMode;
+      /** Plugins whose workspace default is chosen-workspaces-only instead of every workspace. Missing from hosts older than per-workspace plugins. */
+      pluginsChosenOnly?: string[];
       /** The updates the host put in as it started, and those it took back out; the same for each page until the next start. */
       pluginsUpdatedAtStart?: AppliedPluginUpdate[];
       /** The plugins running since the host started at a release the catalog revoked since, until a restart stops them. Missing from a host older than revocations. */
@@ -1154,6 +1162,8 @@ export type ServerMessage =
   | { type: "plugins.views"; installedApps: InstalledApp[]; canvasViews: Record<string, string>; roomTabs?: Record<string, string> }
   /** Every plugin's settings, whenever the user chooses one. */
   | { type: "plugins.settings"; pluginSettings: PluginSettings[] }
+  /** Plugins whose workspace default is chosen-workspaces-only, whenever a plugin's default changes. */
+  | { type: "plugins.workspace-defaults"; pluginsChosenOnly: string[] }
   /** The answer to plugins.install, plugins.remove and plugins.undo-update. */
   | { type: "plugins.changed"; requestId: string; problem: string | null; problemAbout?: HostProblem }
   | { type: "plugins.offered"; requestId: string; offer: PluginOffer | null; problem: string | null; problemAbout?: HostProblem }

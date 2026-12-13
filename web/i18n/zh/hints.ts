@@ -218,6 +218,7 @@ export const hints: Messages["hints"] = {
   newConversation: "在这个工作区中开始一个对话，使用这张卡片上所选的配置。",
   continueSession: "将在终端里启动的会话作为这个工作区中的对话继续。",
   whereConversationsWork: "选择新对话是在项目文件夹中工作，还是各自在自己的 git 工作树中工作。",
+  workspacePlugins: "选择在这个工作区中启用哪些插件：它们的工作区标签页、Agent 工具、应用和斜杠命令。",
   workspaceSandbox: "选择这个工作区的 Agent 是否在沙箱中运行，与这台电脑的其他部分隔开。",
   applySandboxFoldersNow: "停止沙箱中正在进行的轮次，并立即带着这些文件夹重启沙箱。Agent 的上下文会保留。",
   removeWorkspace:

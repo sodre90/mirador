@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { parentProfileSettingOf, pluginsOffFor, profileSettingWhoseEffortsItLists, settingValue, type ConversationPlugin, type PluginChoiceProfileSetting, type PluginLook, type PluginProfileSetting, type PluginSettings } from "../shared/apps.ts";
+import { parentProfileSettingOf, pluginsOffFor, profileSettingWhoseEffortsItLists, settingValue, workspacePluginsOff, type ConversationPlugin, type PluginChoiceProfileSetting, type PluginLook, type PluginProfileSetting, type PluginSettings } from "../shared/apps.ts";
 import { categoryChoices } from "../shared/config-options.ts";
 import { nameWithPrice } from "./model-names.ts";
 import type { CanvasItem, Profile } from "../shared/model.ts";
@@ -11,10 +11,18 @@ import { randomId } from "../shared/random-id.ts";
 let current: PluginSettings[] = [];
 const listeners = new Set<() => void>();
 
+let chosenOnlyCurrent: string[] = [];
+const chosenOnlyListeners = new Set<() => void>();
+
 function receive(pluginSettings: PluginSettings[]) {
   current = pluginSettings;
   listeners.forEach((listener) => listener());
   moveReviewPlacementFromThisBrowser();
+}
+
+function receiveChosenOnly(pluginsChosenOnly: string[]) {
+  chosenOnlyCurrent = pluginsChosenOnly;
+  chosenOnlyListeners.forEach((listener) => listener());
 }
 
 let pluginToolTitles: Record<string, string> = {};
@@ -40,9 +48,11 @@ connection.onMessage((message) => {
     pluginTitles = message.pluginTitles ?? {};
     pluginsOfConversations = message.conversationPlugins;
     pluginLooks = message.pluginLooks;
+    receiveChosenOnly(message.pluginsChosenOnly ?? []);
     receive(message.pluginSettings ?? []);
   }
   if (message.type === "plugins.settings") receive(message.pluginSettings);
+  if (message.type === "plugins.workspace-defaults") receiveChosenOnly(message.pluginsChosenOnly);
 });
 
 const subscribe = (listener: () => void) => {
@@ -50,20 +60,41 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
+const subscribeChosenOnly = (listener: () => void) => {
+  chosenOnlyListeners.add(listener);
+  return () => void chosenOnlyListeners.delete(listener);
+};
+
 export const usePluginSettings = () => useSyncExternalStore(subscribe, () => current);
 
-/** The plugins a conversation goes without: those its profile turned off, plus any not opted in when the conversation runs in a workspace sandbox. */
-export function usePluginsOff(profiles: Profile[], profileId: string | null, sandboxAllowed: readonly string[] | null = null) {
+/** Plugins whose default across workspaces is chosen-workspaces-only instead of every workspace. */
+export const usePluginsChosenOnly = () => useSyncExternalStore(subscribeChosenOnly, () => chosenOnlyCurrent);
+
+/** The plugins a conversation goes without: those its profile turned off, plus any not opted in for a sandbox or turned off for its workspace. */
+export function usePluginsOff(
+  profiles: Profile[],
+  profileId: string | null,
+  sandboxAllowed: readonly string[] | null = null,
+  workspacePlugins: Record<string, boolean> | null = null,
+) {
   const settings = usePluginSettings();
+  const chosenOnly = usePluginsChosenOnly();
   const profileOff = pluginsOffFor(
     profiles.find(({ id }) => id === profileId),
     settings,
   );
-  const sandboxOff =
-    sandboxAllowed === null
-      ? []
-      : [...new Set([...pluginsOfConversations.map(({ plugin }) => plugin), ...settings.map(({ plugin }) => plugin)])].filter((plugin) => !sandboxAllowed.includes(plugin));
-  const turnedOff = [...new Set([...profileOff, ...sandboxOff])].sort().join("\n");
+  const allKnown = [...new Set([...pluginsOfConversations.map(({ plugin }) => plugin), ...settings.map(({ plugin }) => plugin), ...Object.keys(pluginTitles)])];
+  const observerOnly = new Set(pluginsOfConversations.filter((entry) => entry.observerOnly).map(({ plugin }) => plugin));
+  const sandboxOff = sandboxAllowed === null ? [] : allKnown.filter((plugin) => !sandboxAllowed.includes(plugin));
+  const workspaceOff =
+    sandboxAllowed === null && workspacePlugins !== null
+      ? workspacePluginsOff(
+          { plugins: workspacePlugins },
+          chosenOnly,
+          allKnown.filter((plugin) => !observerOnly.has(plugin)),
+        )
+      : [];
+  const turnedOff = [...new Set([...profileOff, ...sandboxOff, ...workspaceOff])].sort().join("\n");
   return useMemo(() => (turnedOff === "" ? [] : turnedOff.split("\n")), [turnedOff]);
 }
 

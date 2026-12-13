@@ -922,6 +922,8 @@ export interface ConversationPlugin {
   title: string;
   /** Its tools' names on the canvas server. */
   tools: string[];
+  /** True when the plugin only runs host-side observers (statusline, spend, activity) and stays profile-scoped rather than workspace-scoped. */
+  observerOnly?: true;
 }
 
 const defaultOf = (setting: PluginProfileSetting) => setting.default ?? "";
@@ -942,6 +944,64 @@ export const switchOf = (settings: PluginProfileSetting[] = []) =>
  * The plugins a profile's conversations go without, each once and sorted: those it turned off, and those whose switch
  * reads off for it. Without a profile, each switch reads its default.
  */
+/** Whether a plugin starts on in every workspace or only in workspaces where the user turns it on. */
+export type WorkspacePluginDefault = "every" | "chosen";
+
+export const isWorkspacePluginDefault = (value: unknown): value is WorkspacePluginDefault => value === "every" || value === "chosen";
+
+/** Unique, sorted non-empty plugin names from stored or wire data. */
+export function pluginNamesIn(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((name): name is string => typeof name === "string" && name.trim() !== ""))].sort();
+}
+
+/** Validated per-workspace plugin overrides (`plugin -> boolean`) from stored JSON. */
+export function workspacePluginsIn(value: unknown): Record<string, boolean> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key.trim() !== "" && typeof entry === "boolean") out[key] = entry;
+  }
+  return out;
+}
+
+/** Whether `plugin` is enabled in `workspace`, given the plugins whose default is chosen-workspaces-only. */
+export function pluginEnabledInWorkspace(
+  plugin: string,
+  workspace: { plugins?: Record<string, boolean> } | undefined,
+  chosenOnly: readonly string[],
+): boolean {
+  const override = workspace?.plugins?.[plugin];
+  if (override !== undefined) return override;
+  return !chosenOnly.includes(plugin);
+}
+
+/** Plugins from `allPlugins` that are turned off in `workspace`, sorted. */
+export function workspacePluginsOff(
+  workspace: { plugins?: Record<string, boolean> } | undefined,
+  chosenOnly: readonly string[],
+  allPlugins: readonly string[],
+): string[] {
+  return [...new Set(allPlugins)].filter((plugin) => !pluginEnabledInWorkspace(plugin, workspace, chosenOnly)).sort();
+}
+
+/**
+ * Updates a workspace's plugin overrides for `plugin`: `on === null` clears the override to follow the global default;
+ * otherwise stores the override only when it differs from the global default so the map stays tidy.
+ */
+export function withWorkspacePluginTurned(
+  overrides: Record<string, boolean> | undefined,
+  plugin: string,
+  on: boolean | null,
+  chosenOnly: readonly string[],
+): Record<string, boolean> {
+  const next = { ...overrides };
+  const defaultOn = !chosenOnly.includes(plugin);
+  if (on === null || on === defaultOn) delete next[plugin];
+  else next[plugin] = on;
+  return next;
+}
+
 export function pluginsOffFor(profile: { pluginsOff: string[]; pluginSettings?: Record<string, Record<string, string>> } | undefined, plugins: { plugin: string; profileSettings?: PluginProfileSetting[] }[]) {
   const switchedOff = plugins.filter(({ plugin, profileSettings }) => {
     const pluginSwitch = switchOf(profileSettings);

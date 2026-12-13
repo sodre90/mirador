@@ -253,8 +253,13 @@ function Chevron() {
 }
 
 /** Active plugins with choice profile settings this conversation can override over its profile. */
-function useConversationPluginEntries(conversation: Conversation, profiles: Profile[], sandboxAllowed: readonly string[] | null): ConversationPluginEntry[] {
-  const turnedOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed);
+function useConversationPluginEntries(
+  conversation: Conversation,
+  profiles: Profile[],
+  sandboxAllowed: readonly string[] | null,
+  workspacePlugins: Record<string, boolean> | null,
+): ConversationPluginEntry[] {
+  const turnedOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed, workspacePlugins);
   const allPluginSettings = usePluginSettings();
   if (worksForARoom(conversation) || conversation.startedBy) return [];
   const profile = profiles.find(({ id }) => id === conversation.profileId);
@@ -521,6 +526,7 @@ export function ConversationSettingsPopover({
   begun,
   settings,
   sandboxAllowed = null,
+  workspacePlugins = null,
   sandbox,
   title = words.header.settingsTitle,
   note = words.header.settingsNote,
@@ -531,6 +537,7 @@ export function ConversationSettingsPopover({
   begun: boolean;
   settings: SettingsState;
   sandboxAllowed?: readonly string[] | null;
+  workspacePlugins?: Record<string, boolean> | null;
   sandbox?: ConversationSandbox;
   /** Where the conversation stands for something else, such as an agent you brought into a room, what they are the settings of. */
   title?: string;
@@ -539,7 +546,7 @@ export function ConversationSettingsPopover({
   extra?: ReactNode;
 }) {
   const [openPlugin, setOpenPlugin] = useState<string | null>(null);
-  const pluginEntries = useConversationPluginEntries(conversation, profiles, sandboxAllowed);
+  const pluginEntries = useConversationPluginEntries(conversation, profiles, sandboxAllowed, workspacePlugins);
   useEffect(() => {
     if (!settings.placement) setOpenPlugin(null);
   }, [settings.placement]);

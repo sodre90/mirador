@@ -982,7 +982,17 @@ function BuiltInStatusline({
   );
 }
 
-export function Statusline({ conversation, profiles, sandboxAllowed = null }: { conversation: Conversation; profiles: Profile[]; sandboxAllowed?: readonly string[] | null }) {
+export function Statusline({
+  conversation,
+  profiles,
+  sandboxAllowed = null,
+  workspacePlugins = null,
+}: {
+  conversation: Conversation;
+  profiles: Profile[];
+  sandboxAllowed?: readonly string[] | null;
+  workspacePlugins?: Record<string, boolean> | null;
+}) {
   const [prefersCommand, setPrefersCommand] = usePrefersCommand();
   const { fontFamily } = useTerminalSettings();
   const terminalFont = terminalFontList(fontFamily);
@@ -991,7 +1001,7 @@ export function Statusline({ conversation, profiles, sandboxAllowed = null }: { 
   const containerWidth = useElementWidth(strip);
   const isMobileViewport = useIsMobileViewport();
   const columns = useColumns(content, terminalFont);
-  const pluginsOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed);
+  const pluginsOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed, workspacePlugins);
   const render = useStatuslineRender(conversation, pluginsOff, columns, prefersCommand);
   const commandOutput = prefersCommand ? (render?.output ?? null) : null;
   const pluginChips = render?.pluginChips ?? [];

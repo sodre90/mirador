@@ -110,6 +110,8 @@ export interface FilePreferences {
   browserLinksConnect?: RoomInviteConnect;
   conversationOrder?: ConversationOrder;
   pluginUpdateMode?: PluginUpdateMode;
+  /** Plugins whose default is chosen-workspaces-only instead of every workspace. */
+  pluginsChosenOnly?: string[];
   /** The base image of the sandboxes that name none of their own; null for Mirador's own. */
   sandboxBaseImage?: string | null;
   voice?: FileVoiceSettings;

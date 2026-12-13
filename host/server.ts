@@ -60,7 +60,7 @@ import type { CanvasPlugins, PluginActionActor } from "./canvas/plugins.ts";
 import { approvesIn, type RoomRole } from "../shared/rooms.ts";
 import { AppStorage } from "./apps/storage.ts";
 import { AppProblem, messageOf } from "./apps/plugins.ts";
-import { appKey, isPluginUpdateMode, type PluginLook, type PluginUpdate, type PluginUpdateMode, type RevokedPlugin } from "../shared/apps.ts";
+import { appKey, isPluginUpdateMode, isWorkspacePluginDefault, pluginEnabledInWorkspace, pluginNamesIn, withWorkspacePluginTurned, type PluginLook, type PluginUpdate, type PluginUpdateMode, type RevokedPlugin, type WorkspacePluginDefault } from "../shared/apps.ts";
 import type { ReadyPluginUpdates } from "./apps/ready-plugin-updates.ts";
 import type { PluginSettingsStore } from "./plugin-settings.ts";
 import { pluginsListed as listedPlugins, type PluginCatalog } from "./plugin-catalog.ts";
@@ -2266,6 +2266,64 @@ export function startServer(services: HostServices) {
     if (updatesByItself) void readyPluginUpdates.prepare(pluginUpdates.current ?? []);
   }
 
+  function setPluginsChosenOnly(plugins: string[]) {
+    const previous = store.pluginsChosenOnly();
+    const next = pluginNamesIn(plugins);
+    if (previous.join("\n") === next.join("\n")) return;
+    const changed = [...new Set([...previous.filter((name) => !next.includes(name)), ...next.filter((name) => !previous.includes(name))])];
+    const turnedOffByDefault = next.filter((name) => !previous.includes(name));
+    store.setPluginsChosenOnly(next);
+    hub.broadcast({ type: "plugins.workspace-defaults", pluginsChosenOnly: next });
+    if (turnedOffByDefault.length > 0) {
+      for (const workspace of store.listWorkspaces()) {
+        if (workspace.forBroughtAgents) continue;
+        const disabled = turnedOffByDefault.filter((name) => !pluginEnabledInWorkspace(name, workspace, next));
+        if (disabled.length > 0) apps.forgetWorkspaceApps(workspace.id, disabled);
+      }
+    }
+    canvasPlugins.allWorkspacePluginsChanged(changed);
+    mcp.toolsChangedForAllWorkspaces();
+  }
+
+  function setPluginWorkspaceDefault(plugin: string, defaultMode: WorkspacePluginDefault) {
+    if (typeof plugin !== "string" || plugin.trim() === "" || !isWorkspacePluginDefault(defaultMode)) return;
+    const current = store.pluginsChosenOnly();
+    const next = defaultMode === "chosen" ? [...current, plugin] : current.filter((name) => name !== plugin);
+    setPluginsChosenOnly(next);
+  }
+
+  function setWorkspacePlugin(workspaceId: string, plugin: string, on: boolean | null) {
+    if (typeof plugin !== "string" || plugin.trim() === "") return;
+    const workspace = store.findWorkspace(workspaceId);
+    if (!workspace || workspace.forBroughtAgents) return;
+    const chosenOnly = store.pluginsChosenOnly();
+    const wasOn = pluginEnabledInWorkspace(plugin, workspace, chosenOnly);
+    const nextPlugins = withWorkspacePluginTurned(workspace.plugins, plugin, on, chosenOnly);
+    store.setWorkspacePlugins(workspaceId, nextPlugins);
+    const updated = { ...workspace, plugins: nextPlugins };
+    const nowOn = pluginEnabledInWorkspace(plugin, updated, chosenOnly);
+    hub.broadcast({ type: "workspace.upserted", workspace: updated });
+    if (wasOn && !nowOn) apps.forgetWorkspaceApps(workspaceId, [plugin]);
+    if (wasOn !== nowOn) {
+      canvasPlugins.workspacePluginsChanged(workspaceId, [plugin]);
+      mcp.toolsChangedForWorkspace(workspaceId);
+    }
+  }
+
+  function resetWorkspacePlugins(workspaceId: string) {
+    const workspace = store.findWorkspace(workspaceId);
+    if (!workspace || workspace.forBroughtAgents) return;
+    const overridden = Object.keys(workspace.plugins ?? {});
+    if (overridden.length === 0) return;
+    const chosenOnly = store.pluginsChosenOnly();
+    const disabledAfter = overridden.filter((name) => pluginEnabledInWorkspace(name, workspace, chosenOnly) && chosenOnly.includes(name));
+    store.setWorkspacePlugins(workspaceId, {});
+    hub.broadcast({ type: "workspace.upserted", workspace: { ...workspace, plugins: {} } });
+    if (disabledAfter.length > 0) apps.forgetWorkspaceApps(workspaceId, disabledAfter);
+    canvasPlugins.workspacePluginsChanged(workspaceId, overridden);
+    mcp.toolsChangedForWorkspace(workspaceId);
+  }
+
   settingsImport.savesSettingsWith({
     canvasUse: setCanvasUse,
     keepDeletedCanvas: setKeepDeletedCanvas,
@@ -2279,6 +2337,7 @@ export function startServer(services: HostServices) {
     browserLinksConnect: setBrowserLinksConnect,
     conversationOrder: setConversationOrder,
     pluginUpdateMode: setPluginUpdateMode,
+    pluginsChosenOnly: setPluginsChosenOnly,
     sandboxBaseImage: setSandboxBaseImage,
     voice: saveVoiceSettings,
     updatesByItself: setUpdatesByItself,
@@ -2364,6 +2423,10 @@ export function startServer(services: HostServices) {
         return workspaceSandboxes.setSandbox(message.workspaceId, message.sandbox, message.bringConversationsIn === true, message.takeConversationsOut === true);
       case "workspace.set-sandbox-plugins":
         return workspaceSandboxes.setPlugins(message.workspaceId, message.plugins);
+      case "workspace.set-plugin":
+        return setWorkspacePlugin(message.workspaceId, message.plugin, message.on);
+      case "workspace.reset-plugins":
+        return resetWorkspacePlugins(message.workspaceId);
       case "workspace.check-sandbox":
         sandboxImageFiles.lookAt(message.workspaceId);
         return reply({ type: "workspace.sandbox-checked", requestId: message.requestId, workspaceId: message.workspaceId, ...(await workspaceSandboxes.sandboxCheck(message.workspaceId)) });
@@ -3049,6 +3112,8 @@ export function startServer(services: HostServices) {
         } catch (error) {
           return hub.send(socket, { type: "error", ...appFailure(error) });
         }
+      case "plugins.set-workspace-default":
+        return setPluginWorkspaceDefault(message.plugin, message.defaultMode);
       case "plugins.list":
         return void pluginsListed()
           .then((listed) => hub.send(socket, listed))
@@ -3634,6 +3699,7 @@ export function startServer(services: HostServices) {
       newerVersion: newerVersion.current,
       pluginUpdates: markedPluginUpdates(),
       pluginUpdateMode: store.pluginUpdateMode(),
+      pluginsChosenOnly: store.pluginsChosenOnly(),
       pluginsUpdatedAtStart: readyPluginUpdates.appliedAtStart,
       revokedPlugins: revokedPluginsRunning(),
       installedApps: apps.installed(),

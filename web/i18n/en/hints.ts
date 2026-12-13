@@ -219,6 +219,7 @@ export const hints = {
   newConversation: "Start a conversation in this workspace, on the profile picked in this card.",
   continueSession: "Continue a session that was started in a terminal, as a conversation in this workspace.",
   whereConversationsWork: "Choose whether new conversations work in the project folder or each in a git worktree of its own.",
+  workspacePlugins: "Choose which plugins run in this workspace: its workspace tabs, agent tools, apps and slash commands.",
   workspaceSandbox: "Choose whether this workspace's agents run in a sandbox, apart from the rest of this computer.",
   applySandboxFoldersNow: "Stops the turns at work in the sandbox and restarts it with its folders now. The agents keep their context.",
   removeWorkspace:
