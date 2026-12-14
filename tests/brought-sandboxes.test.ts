@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { HELD_CHANGES_MOST, roomSandbox, type HeldChange, type SandboxAvailability, type SandboxFolder, type SandboxNetwork, type SandboxNotReadyWhy } from "../shared/sandbox.ts";
@@ -91,10 +92,49 @@ function sandboxedRoom({ idleStopMs = 60_000, broughtIdleStopMs = 60_000, launch
   return { workspaces, workspace: workspaces.current, host, held, folders, reached, cli, sandboxes, socketsParent };
 }
 
-/** This computer's address on one of its networks, where it is on any: what a sandbox reaches of it at most. */
-const THIS_COMPUTERS_ADDRESS = Object.values(networkInterfaces())
-  .flatMap((addresses) => addresses ?? [])
-  .find(({ family, address }) => family === "IPv4" && mayDial("everything", address))?.address;
+const REACHED_WITHIN_MS = 1_000;
+
+function listenerAt(address: string) {
+  try {
+    return Bun.listen({ hostname: address, port: 0, socket: { data: () => {} } });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether this computer reaches a listener on its own `address`, which a full-tunnel VPN blocks for the LAN's. */
+async function reachesItselfAt(address: string) {
+  const listener = listenerAt(address);
+  if (!listener) return false;
+  try {
+    return await new Promise<boolean>((resolve) => {
+      const socket = connect({ host: address, port: listener.port });
+      const reached = (answer: boolean) => {
+        clearTimeout(timer);
+        socket.destroy();
+        resolve(answer);
+      };
+      const timer = setTimeout(() => reached(false), REACHED_WITHIN_MS);
+      socket.once("connect", () => reached(true));
+      socket.once("error", () => reached(false));
+    });
+  } finally {
+    listener.stop(true);
+  }
+}
+
+async function firstReachedOf(addresses: string[]) {
+  for (const address of addresses) if (await reachesItselfAt(address)) return address;
+  return undefined;
+}
+
+/** This computer's address on one of its networks, where it is on any and reaches itself there: what a sandbox reaches of it at most. */
+const THIS_COMPUTERS_ADDRESS = await firstReachedOf(
+  Object.values(networkInterfaces())
+    .flatMap((addresses) => addresses ?? [])
+    .filter(({ family, address }) => family === "IPv4" && mayDial("everything", address))
+    .map(({ address }) => address),
+);
 
 const notReady = (why: Partial<SandboxNotReadyWhy>) => ({ problem: { code: "sandbox-not-ready", why } });
 const nameIn = (run: string[]) => run[run.indexOf("--name") + 1]!;
