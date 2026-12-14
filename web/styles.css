@@ -8420,10 +8420,7 @@ button.plugin-chip:focus-visible {
 }
 
 .statusline-plugins {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 8px;
+  display: contents;
 }
 
 .statusline:has(> .statusline-content > .statusline-terminal) {

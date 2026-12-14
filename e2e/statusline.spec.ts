@@ -1,6 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { SPENDING_PROFILE } from "../tests/fixtures/statusline-plugins/spend/host.ts";
 import { contrastRatio } from "../web/readable-color.ts";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
 import { addWorkspace, chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
@@ -41,6 +42,7 @@ async function startConversationOn(page: Page, profile: string, agent: string) {
 
 test.beforeAll(async () => {
   api.limited = false;
+  cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "statusline-plugins", "spend"), join(host.dataDir, "plugins", "spend"), { recursive: true });
   await Promise.all([api.start(), model.start()]);
   await host.start();
 });
@@ -146,7 +148,7 @@ test("a Claude Code conversation's statusline counts down its prompt cache, besi
         const lineHeight = parseFloat(getComputedStyle(strip.querySelector(".statusline-terminal")!).lineHeight);
         return {
           printedLines: Math.round(box(".statusline-line").height / lineHeight),
-          chipsUnderPrinted: box(".statusline-plugins").top >= box(".statusline-terminal").bottom,
+          chipsUnderPrinted: box(".prompt-cache").top >= box(".statusline-terminal").bottom,
           switchClosesBar: Math.abs(box(":scope > .statusline-switch").right - strip.getBoundingClientRect().right) < 1,
         };
       });
@@ -163,6 +165,46 @@ test("a Claude Code conversation's statusline counts down its prompt cache, besi
   await expect(cache).toHaveText("Cache cold");
   await expect(cache).toHaveAttribute("data-hint", /^The prompt cache ran out/);
   await statusline.getByRole("button", { name: "Your statusline" }).click();
+  api.cacheWritten = null;
+});
+
+/** The statusline's items whose box reaches past either of its edges, by class. */
+const itemsPastTheEdge = (statusline: Locator) =>
+  statusline.evaluate((strip) => {
+    const { left, right } = strip.getBoundingClientRect();
+    return [...strip.querySelectorAll(".chip, .plugin-chips, .statusline-switch, .statusline-terminal")]
+      .filter((item) => item.getBoundingClientRect().left < left - 1 || item.getBoundingClientRect().right > right + 1)
+      .map((item) => item.className);
+  });
+
+const scrollsSideways = (element: Locator) => element.evaluate((strip) => strip.scrollWidth > strip.clientWidth);
+
+test("a plugin's chips wider than the statusline stay inside it, beside the command's output and on the built-in bar alike, its strip scrolling where even it alone doesn't fit", async ({ page }) => {
+  api.cacheWritten = "ephemeral_1h_input_tokens";
+  await signIn(page, host);
+  const dialog = await createProfile(page, SPENDING_PROFILE, `${subscriptionEnvironment(api)}\n${statuslineEnvironment()}`);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await startConversationOn(page, SPENDING_PROFILE, "Claude Code");
+  const statusline = page.getByRole("region", { name: "Statusline" });
+  const spend = statusline.getByRole("group", { name: "Spend" });
+  await sendMessage(page, "hello");
+  await waitForTurnToEnd(page);
+  await expect(statusline.locator(".statusline-terminal")).toBeVisible();
+  await expect(statusline.locator(".prompt-cache")).toBeVisible();
+  await expect(spend.locator(".plugin-chip")).toHaveText(["Today $13.89", "Week $13.89", "Month $194.00", "Session $19.63"]);
+
+  const staysInsideNarrowChatColumns = async () => {
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 1280, height: viewport.height });
+    await expect.poll(() => itemsPastTheEdge(statusline)).toEqual([]);
+    await page.setViewportSize({ width: 1000, height: viewport.height });
+    await expect.poll(() => itemsPastTheEdge(statusline)).toEqual([]);
+    await expect.poll(() => scrollsSideways(spend), "the strip alone is wider than the row here").toBe(true);
+    await page.setViewportSize(viewport);
+  };
+  await test.step("beside the command's output", staysInsideNarrowChatColumns);
+  await statusline.getByRole("button", { name: "Built-in" }).click();
+  await test.step("on the built-in bar", staysInsideNarrowChatColumns);
   api.cacheWritten = null;
 });
 

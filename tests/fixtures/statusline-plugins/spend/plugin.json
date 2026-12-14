@@ -1,0 +1,7 @@
+{
+  "name": "spend",
+  "title": "Spend",
+  "version": "1.0.0",
+  "api": 20,
+  "canvas": { "host": "host.ts", "view": "view.js" }
+}
