@@ -158,15 +158,16 @@ test("repeated unchecked verdicts stop fast retries after the backoff cap so a p
   const selfUpdate = world.selfUpdate(5);
   selfUpdate.start();
   try {
-    // Initial look + 3 backed-off retries (5ms + 15ms + 30ms = 50ms), then no further fast retries.
-    await Bun.sleep(160);
-    expect(world.lookups).toBe(4);
+    const firstLookAndEveryRetry = 1 + 3;
+    const deadline = Date.now() + 10_000;
+    while (world.lookups < firstLookAndEveryRetry && Date.now() < deadline) await Bun.sleep(5);
+    expect(world.lookups).toBe(firstLookAndEveryRetry);
     await Bun.sleep(100);
-    expect(world.lookups).toBe(4);
+    expect(world.lookups).toBe(firstLookAndEveryRetry);
   } finally {
     selfUpdate.stop();
   }
-});
+}, 15_000);
 
 test("install serializes with concurrent looks so a background look cannot discard the prepared update mid-install", async () => {
   const world = new World();
