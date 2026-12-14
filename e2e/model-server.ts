@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 /** Where the owner keeps their model server's address and key on a machine that runs the e2e specs, outside the repository. */
 export const MODEL_SERVER_FILE = join(homedir(), ".config", "mirador", "e2e-model-server.env");
-const MODEL_SERVER_MODEL = "radiance-qwen3.8-flash-next";
+const MODEL_SERVER_MODEL = "deepseek-v4.1-flash";
 /** Nothing listens here: without a model server, a spec that waits for a real reply fails instead of spending a Claude subscription. */
 export const NO_MODEL_SERVER = "http://127.0.0.1:9";
 /** Without retries, so such a spec fails at its first request rather than after minutes of backing off. */
