@@ -1,4 +1,4 @@
-import type { AskAnswerEntry, AskItem, AskQuestion, CanvasAnswer, CanvasItem, PickedSeveral } from "./model.ts";
+import type { AskAnswerEntry, AskItem, AskQuestion, CanvasAnswer, CanvasItem, PickedSeveral, StoredEvent } from "./model.ts";
 
 /** The questions an ask holds: the several the agent sent, or the one an older or simpler ask has in the item's own fields. */
 export function questionsOf(item: AskItem): AskQuestion[] {
@@ -76,6 +76,24 @@ export function newestWaitingAsk(items: CanvasItem[]): AskItem | undefined {
     .filter((item): item is AskItem => item.kind === "ask" && item.status === "waiting")
     .reduce<AskItem | undefined>((newest, ask) => (newest && newest.createdAt >= ask.createdAt ? newest : ask), undefined);
 }
+
+/**
+ * When a message passes the questions asked before it: the user's own words in chat, from when they wrote them, as a
+ * queued message goes out later. Null for an answer to a question, which passes no other, for a message carrying on
+ * a turn that was cut short, and for a script's, a plugin's or Mirador's message.
+ */
+export function wroteInChatAt({ at, event }: StoredEvent): number | null {
+  if (event.type !== "user-message" || event.answersQuestion || event.continuesTurn || event.fromScript || event.fromMirador || event.fromPlugin) return null;
+  return event.writtenAt ?? at;
+}
+
+/**
+ * A question the user wrote past in chat after it was asked waits for nobody: the agent went on with what they wrote.
+ * Not while a tool call still waits on its answer, nor a room agent's, which hears every thread of the room in one
+ * conversation, so a message in another thread doesn't pass it.
+ */
+export const writtenPast = (ask: AskItem, userWroteAt: number | null, { inRoom, answerAwaited }: { inRoom: boolean; answerAwaited: boolean }) =>
+  !inRoom && !answerAwaited && userWroteAt !== null && userWroteAt > ask.createdAt;
 
 /** All the answers on one line, for a list of past questions and for a note of what was sent. */
 export const answersSummary = (answers: AskAnswerEntry[]) => answers.map(({ label }) => label).join(" · ");

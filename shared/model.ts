@@ -525,6 +525,10 @@ export interface QueuedMessage {
   roomMessageId?: string;
   /** Only on a task a room of another machine sent an agent this computer's owner brought there: which, by its id here. */
   broughtTaskId?: string;
+  /** When it was written, which is before it goes out; none on a message queued by a host from before this was kept. */
+  writtenAt?: number;
+  /** The canvas question it answers, as no tool call waited on that answer. */
+  answersQuestion?: string;
 }
 
 export interface ContextUsage {
@@ -925,6 +929,12 @@ export type ConversationEvent =
       roomMessageId?: string;
       /** Only on a task a room of another machine sent an agent this computer's owner brought there: which, by its id here. */
       broughtTaskId?: string;
+      /** When it was written, on a message that waited in the queue; one sent at once was written when it went out. */
+      writtenAt?: number;
+      /** The canvas question it answers, as no tool call waited on that answer. */
+      answersQuestion?: string;
+      /** Mirador's own message carrying on a turn that was cut short, such as "Continue where you left off.", which passes no question that turn asked. */
+      continuesTurn?: true;
       /** The workspace's files as they were when this turn started, so the turn can be undone. Older logs only: newer ones say it in files-kept. */
       checkpoint?: string;
     }

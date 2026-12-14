@@ -123,7 +123,7 @@ const conversationIn = (roomId: string | undefined, workspaceId: string, { harne
 interface Sent {
   conversationId: string;
   text: string;
-  options: { authorId?: string; afterTurn: boolean; roomMessageId: string };
+  options: { authorId?: string; afterTurn: boolean; roomMessageId: string; answersQuestion?: string };
 }
 
 const TURN_END: ConversationEvent = { type: "turn-end", stopReason: "end_turn" };
@@ -979,7 +979,7 @@ describe("a room's canvas", () => {
     rooms.write(room.id, ownerId, "@Builder and the logo?", ["p1"], null);
     answer(builder, "Logo done.");
     canvas.answer(question.id, { label: "Red" }, undefined, ownerId);
-    expect(answersSent).toEqual([{ conversationId: builder, text: 'My answer to your question "Which colour?": Red', options: { authorId: ownerId, roomMessageId: asking.id, afterTurn: true } }]);
+    expect(answersSent).toEqual([{ conversationId: builder, text: 'My answer to your question "Which colour?": Red', options: { authorId: ownerId, roomMessageId: asking.id, afterTurn: true, answersQuestion: question.id } }]);
     endTurn(builder, turnOn(builder, asking.id), "Red it is.");
     const thread = rooms.timeline(room.id).threads.find(({ messageId }) => messageId === asking.id)!;
     expect(posted().at(-1)!.message).toMatchObject({ text: "Red it is.", answers: asking.id, threadId: thread.id });

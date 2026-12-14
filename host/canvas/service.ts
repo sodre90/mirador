@@ -1,4 +1,4 @@
-import { answersSummary, askPageName, asksSecret, withoutSecretAnswers, NONE_OF_THE_OPTIONS, pagesOnOpening, pickedIn, pickedOnOneLine, questionsOf, type AskPage } from "../../shared/ask.ts";
+import { answersSummary, askPageName, asksSecret, withoutSecretAnswers, NONE_OF_THE_OPTIONS, pagesOnOpening, pickedIn, pickedOnOneLine, questionsOf, writtenPast, type AskPage } from "../../shared/ask.ts";
 import type { PluginOffer } from "../../shared/apps.ts";
 import type {
   AskAnswerEntry,
@@ -12,6 +12,7 @@ import type {
   PickedSeveral,
   ShowItem,
 } from "../../shared/model.ts";
+import { worksForARoom } from "../../shared/model.ts";
 import type { ConversationService } from "../conversations.ts";
 import type { Hub } from "../hub.ts";
 import type { Store } from "../store.ts";
@@ -238,6 +239,7 @@ export class CanvasService {
       const stopWaiting = () => {
         this.answerWaiters.delete(item.id);
         this.conversations.questionsChanged(item.conversationId);
+        this.closeAsksWrittenPast(item.conversationId);
         reject(signal.reason ?? new Error("aborted"));
       };
       if (signal.aborted) return stopWaiting();
@@ -402,6 +404,7 @@ export class CanvasService {
       this.conversations
         .send(item.conversationId, answerAsMessage(item, given), [], {
           authorId,
+          answersQuestion: item.id,
           ...this.roomMessageAsking(item),
           ...(broughtTaskId && { fromScript: true as const, fromMirador: true as const, afterTurn: true as const, broughtTaskId }),
         })
@@ -455,14 +458,14 @@ export class CanvasService {
 
   private async installThenTell(item: AskItem, offerId: string, given: GivenAnswer, authorId?: string) {
     const outcome = await this.pluginInstaller.settle(offerId, given.label === INSTALL_ANSWER);
-    await this.conversations.send(item.conversationId, `${outcome}\n\n${answerAsMessage(item, given)}`, [], { authorId }).catch(() => {});
+    await this.conversations.send(item.conversationId, `${outcome}\n\n${answerAsMessage(item, given)}`, [], { authorId, answersQuestion: item.id }).catch(() => {});
   }
 
   private async enableThenTell(item: AskItem, target: { workspaceId: string; plugin: string; title: string }, given: GivenAnswer, authorId?: string) {
     const workspace = this.store.findWorkspace(target.workspaceId);
     const accepted = workspace !== undefined && given.label === enableAnswerFor(workspace.name);
     const outcome = await this.pluginEnabler.enable(target.workspaceId, target.plugin, item.conversationId, accepted);
-    await this.conversations.send(item.conversationId, `${outcome}\n\n${answerAsMessage(item, given)}`, [], { authorId }).catch(() => {});
+    await this.conversations.send(item.conversationId, `${outcome}\n\n${answerAsMessage(item, given)}`, [], { authorId, answersQuestion: item.id }).catch(() => {});
   }
 
   /** What the canvas has for the agent to hear of with the user's next message. */
@@ -497,6 +500,21 @@ export class CanvasService {
     this.save({ ...item, status: "cancelled" });
     this.askCancelled(item.conversationId, itemId);
     waiter?.withdrawn();
+  }
+
+  /**
+   * Takes back the questions the user wrote past in chat, as `writtenPast` tells them: a later answer would reach the
+   * agent as a message about a turn gone by, and the question would come back on the canvas once a newer one is answered.
+   */
+  closeAsksWrittenPast(conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) return;
+    const userWroteAt = this.store.userWroteInChatAt(conversationId);
+    this.store
+      .listCanvasItems(conversationId)
+      .filter((item): item is AskItem => item.kind === "ask" && item.status === "waiting")
+      .filter((item) => writtenPast(item, userWroteAt, { inRoom: worksForARoom(conversation), answerAwaited: this.answerWaiters.has(item.id) }))
+      .forEach((item) => this.cancelAsk(item.id));
   }
 
   withdrawWaitingAsks(conversationId: string) {

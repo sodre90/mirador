@@ -166,10 +166,11 @@ describe("CanvasService", () => {
     expect(asAsk(store.findCanvasItem(item.id))?.answer?.deliveredAs).toBe("next-message");
   });
 
-  test("a late answer goes out as the next message of the person who gave it", () => {
+  test("a late answer goes out as the next message of the person who gave it, saying which question it answers", () => {
     const { canvas, sendOptions, ask } = setUp();
-    canvas.answer(ask().id, { label: "Red" }, undefined, "ada");
-    expect(sendOptions).toEqual([{ authorId: "ada" }]);
+    const item = ask();
+    canvas.answer(item.id, { label: "Red" }, undefined, "ada");
+    expect(sendOptions).toEqual([{ authorId: "ada", answersQuestion: item.id }]);
   });
 
   test("a question waited on for a limited time gives the answer given in time", async () => {
@@ -419,6 +420,48 @@ describe("CanvasService", () => {
       { question: "Size?", label: "Small" },
     ]);
     expect(nextMessages).toEqual(['My answers to your questions:\n1. "Which colours?": "Red"\n   In my own words: teal\n   Note: bright\n2. "Size?": Small']);
+  });
+
+  test("a message the user writes takes back the questions asked before it, but not one asked since or one a tool call waits on", async () => {
+    const { store, canvas, ask } = setUp();
+    const statusOf = (item: AskItem) => asAsk(store.findCanvasItem(item.id))?.status;
+    setSystemTime(new Date(1_000));
+    const writtenPast = ask();
+    const awaited = ask();
+    const toolCall = new AbortController();
+    const answer = canvas.waitForAnswer(awaited, toolCall.signal);
+    setSystemTime(new Date(2_000));
+    store.appendEvent("c1", { type: "user-message", text: "Use the other branch." });
+    setSystemTime(new Date(3_000));
+    store.appendEvent("c1", { type: "user-message", text: "Written before the questions, sent after them.", writtenAt: 500 });
+    const askedSince = ask();
+    canvas.closeAsksWrittenPast("c1");
+    expect(statusOf(writtenPast)).toBe("cancelled");
+    expect(statusOf(awaited)).toBe("waiting");
+    expect(statusOf(askedSince)).toBe("waiting");
+
+    toolCall.abort();
+    await expect(answer).rejects.toThrow();
+    expect(statusOf(awaited)).toBe("cancelled");
+    expect(statusOf(askedSince)).toBe("waiting");
+    setSystemTime();
+  });
+
+  test("a script's message or an answer to another question doesn't pass a question, nor a message in another thread of a room a room's question", () => {
+    const { store, canvas, ask } = setUp();
+    store.insertConversation({ ...store.findConversation("c1")!, id: "room-agent", roomId: "room" });
+    setSystemTime(new Date(1_000));
+    const asked = ask();
+    const roomQuestion = canvas.openAsk("room-agent", { question: "Which name?", options: [{ label: "A" }, { label: "B" }] });
+    setSystemTime(new Date(2_000));
+    store.appendEvent("c1", { type: "user-message", text: "The tests finished.", fromScript: true });
+    store.appendEvent("c1", { type: "user-message", text: 'My answer to your question "Size?": Small', authorId: "ada", answersQuestion: "another-question" });
+    store.appendEvent("room-agent", { type: "user-message", text: "What about the docs?" });
+    canvas.closeAsksWrittenPast("c1");
+    canvas.closeAsksWrittenPast("room-agent");
+    expect(asAsk(store.findCanvasItem(asked.id))?.status).toBe("waiting");
+    expect(asAsk(store.findCanvasItem(roomQuestion.id))?.status).toBe("waiting");
+    setSystemTime();
   });
 
   test("withdrawing waiting asks fails their tool calls and refuses later answers", async () => {

@@ -80,7 +80,7 @@ import { editDiffsOf } from "./edit-diff.ts";
 import { askedPermissionOf, pendingAsk, pendingPermission, permissionDetailOf } from "./pending-requests.ts";
 import { allowsMode, askingDefaultModeOf, permissionsRuledByRoom, presetModeOf, type AskedPermission } from "../shared/room-permissions.ts";
 import { END_OF_OTHERS_WORDS, PROFILES_MODEL, type Room, type RoomAgentModel } from "../shared/rooms.ts";
-import { newestWaitingAsk } from "../shared/ask.ts";
+import { newestWaitingAsk, writtenPast, wroteInChatAt } from "../shared/ask.ts";
 import { launchEditor } from "./editor.ts";
 import { openAsText, openWithSystemDefault } from "./system-open.ts";
 import { mentionSuggestions } from "./mentions.ts";
@@ -343,6 +343,10 @@ interface PromptStart {
   fromPlugin?: string;
   roomMessageId?: string;
   broughtTaskId?: string;
+  /** When a message that waited in the queue was written. */
+  writtenAt?: number;
+  answersQuestion?: string;
+  continuesTurn?: boolean;
   /** A message of the user's starts a turn of its own, so the files are snapshotted and that turn can be undone. */
   startsTurn?: boolean;
 }
@@ -656,6 +660,7 @@ export class ConversationService {
   private askForm: AskForm = async () => ({ action: "decline" });
   private withdrawQuestions: (conversationId: string) => void = () => {};
   private answerAwaited: (itemId: string) => boolean = () => false;
+  private closeQuestionsWrittenPast: (conversationId: string) => void = () => {};
   private toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void = () => {};
   private hearReply: HearReply = () => {};
   private pluginTellsItsCaller: (plugin: string) => boolean = () => false;
@@ -2893,7 +2898,11 @@ export class ConversationService {
     }
   }
 
-  async prompt(conversationId: string, text: string, { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, startsTurn = false }: PromptStart = {}) {
+  async prompt(
+    conversationId: string,
+    text: string,
+    { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn = false, startsTurn = false }: PromptStart = {},
+  ) {
     const runtime = this.runtime(conversationId);
     this.promptCacheKeepAlive.disarm(conversationId);
     if (runtime.outsideTurn) await runtime.outsideTurn.settled;
@@ -2935,6 +2944,9 @@ export class ConversationService {
         ...(fromPlugin && { fromPlugin }),
         ...(roomMessageId && { roomMessageId }),
         ...(broughtTaskId && { broughtTaskId }),
+        ...(writtenAt !== undefined && { writtenAt }),
+        ...(answersQuestion && { answersQuestion }),
+        ...(continuesTurn && { continuesTurn }),
       },
       notes,
     );
@@ -3195,7 +3207,8 @@ export class ConversationService {
       afterTurn = false,
       roomMessageId,
       broughtTaskId,
-    }: { authorId?: string; fromScript?: boolean; fromMirador?: boolean; fromPlugin?: string; afterTurn?: boolean; roomMessageId?: string; broughtTaskId?: string } = {},
+      answersQuestion,
+    }: { authorId?: string; fromScript?: boolean; fromMirador?: boolean; fromPlugin?: string; afterTurn?: boolean; roomMessageId?: string; broughtTaskId?: string; answersQuestion?: string } = {},
   ) {
     const fromUser = !fromScript && !fromMirador && !fromPlugin;
     if (fromUser && this.tookReminderCommand(conversationId, text)) return;
@@ -3204,7 +3217,7 @@ export class ConversationService {
     if (fromUser && this.get(conversationId).pluginFold) this.takeOutOfFold(conversationId);
     const runtime = this.runtime(conversationId);
     const sendsAtOnce = !runtime.running && !this.holdsQueue(runtime) && runtime.queuedMessages.length === 0;
-    if (sendsAtOnce) return this.prompt(conversationId, text, { imageIds, authorId, fromScript, fromMirador, fromPlugin, roomMessageId, broughtTaskId, startsTurn: true });
+    if (sendsAtOnce) return this.prompt(conversationId, text, { imageIds, authorId, fromScript, fromMirador, fromPlugin, roomMessageId, broughtTaskId, answersQuestion, startsTurn: true });
     const message: QueuedMessage = {
       id: crypto.randomUUID(),
       text,
@@ -3216,6 +3229,8 @@ export class ConversationService {
       ...(afterTurn && { afterTurn }),
       ...(roomMessageId && { roomMessageId }),
       ...(broughtTaskId && { broughtTaskId }),
+      writtenAt: Date.now(),
+      ...(answersQuestion && { answersQuestion }),
     };
     this.setQueue(conversationId, runtime, [...runtime.queuedMessages, message]);
     this.publish(this.get(conversationId));
@@ -3381,14 +3396,14 @@ export class ConversationService {
     const runtime = this.runtime(conversationId);
     if (!runtime.usageLimit || this.stopping) return;
     runtime.automaticContinues = automatically ? runtime.automaticContinues + 1 : 0;
-    this.prompt(conversationId, CONTINUE_AFTER_INTERRUPTION, { authorId }).catch(() => {});
+    this.prompt(conversationId, CONTINUE_AFTER_INTERRUPTION, { authorId, continuesTurn: true }).catch(() => {});
   }
 
   /** The agent still holds the message its failed turn began with, so trying again asks it to continue, as the person who tries again. */
   tryAgainAfterError(conversationId: string, errorSeq: number, authorId?: string) {
     if (this.runtime(conversationId).running || this.stopping) return;
     if (!canTryAgain(this.store.listEventsFrom(conversationId, errorSeq), errorSeq)) return;
-    this.prompt(conversationId, CONTINUE_AFTER_INTERRUPTION, { authorId }).catch(() => {});
+    this.prompt(conversationId, CONTINUE_AFTER_INTERRUPTION, { authorId, continuesTurn: true }).catch(() => {});
   }
 
   /** The agent does not continue by itself after all; messages queued meanwhile go out now. */
@@ -3578,16 +3593,15 @@ export class ConversationService {
   }
 
   /**
-   * The newest open question holds the agent up until the user writes past it with no tool call waiting on its answer:
-   * then it stays open on the canvas but needs nothing. A room's agent hears every thread in one conversation, so a
-   * message in another thread doesn't pass a room's question.
+   * The newest open question holds the agent up until the user writes past it: then the canvas takes it back, and one
+   * a host from before that left open needs nothing.
    */
   private syncAskWaitedOn(conversationId: string) {
     const waiting = newestWaitingAsk(this.store.listCanvasItems(conversationId));
     const conversation = this.store.findConversation(conversationId);
     if (!waiting || !conversation) return void this.asksWaitedOn.delete(conversationId);
-    const writtenPast = !worksForARoom(conversation) && (conversation.lastMessageAt ?? 0) > waiting.createdAt && !this.answerAwaited(waiting.id);
-    if (writtenPast) this.asksWaitedOn.delete(conversationId);
+    if (writtenPast(waiting, this.store.userWroteInChatAt(conversationId), { inRoom: worksForARoom(conversation), answerAwaited: this.answerAwaited(waiting.id) }))
+      this.asksWaitedOn.delete(conversationId);
     else this.asksWaitedOn.set(conversationId, pendingAsk(waiting));
   }
 
@@ -4240,7 +4254,7 @@ export class ConversationService {
     }
     if (waitedOnAnswer) this.withdrawWaitingAsks(conversationId);
     const broughtTaskId = request.broughtTaskId !== undefined && this.broughtTasks.stillToRun(request.broughtTaskId) ? request.broughtTaskId : undefined;
-    return this.prompt(conversationId, continuation.text, { imageIds: continuation.imageIds, authorId: request.authorId, broughtTaskId });
+    return this.prompt(conversationId, continuation.text, { imageIds: continuation.imageIds, authorId: request.authorId, broughtTaskId, continuesTurn: true });
   }
 
   /** The turn a stop cut short gets no message of the host's: it waits for the user, whose next one carries it on. */
@@ -5537,6 +5551,11 @@ export class ConversationService {
     this.answerAwaited = answerAwaited;
   }
 
+  /** The canvas takes back the questions a message the user wrote passed. */
+  closesQuestionsWrittenPastWith(closeQuestionsWrittenPast: (conversationId: string) => void) {
+    this.closeQuestionsWrittenPast = closeQuestionsWrittenPast;
+  }
+
   /**
    * The canvas hears each tool call the agent reports finished, and whether the host's stop of its turn for a restart or a
    * profile switch cut it short; not those a dead agent's turn leaves for Mirador to fail.
@@ -5918,13 +5937,15 @@ export class ConversationService {
       fromPlugin: next.fromPlugin,
       roomMessageId: next.roomMessageId,
       broughtTaskId: next.broughtTaskId,
+      writtenAt: next.writtenAt,
+      answersQuestion: next.answersQuestion,
       startsTurn: true,
     }).catch(() => {});
   }
 
   private appendUserMessage(
     conversationId: string,
-    { text, imageIds, authorId, fromScript, fromMirador, fromPlugin, roomMessageId, broughtTaskId }: Omit<QueuedMessage, "id">,
+    { text, imageIds, authorId, fromScript, fromMirador, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn }: Omit<QueuedMessage, "id"> & Pick<PromptStart, "continuesTurn">,
     { commands, reverts, canvas }: NotesForAgent,
   ) {
     canvas.forEach((note) => note.heard());
@@ -5942,6 +5963,9 @@ export class ConversationService {
       ...(fromPlugin && { fromPlugin }),
       ...(roomMessageId && { roomMessageId }),
       ...(broughtTaskId && { broughtTaskId }),
+      ...(writtenAt !== undefined && { writtenAt }),
+      ...(answersQuestion && { answersQuestion }),
+      ...(continuesTurn && { continuesTurn: true as const }),
     });
   }
 
@@ -5968,6 +5992,7 @@ export class ConversationService {
     const stored = this.store.appendEvent(conversationId, event);
     this.hub.publishEvent(conversationId, stored);
     this.turnsHeard.eventAppended?.(conversationId, event);
+    if (wroteInChatAt(stored) !== null) this.closeQuestionsWrittenPast(conversationId);
     if (event.type === "user-message" && this.asksWaitedOn.has(conversationId)) this.syncAskWaitedOn(conversationId);
     if (event.type === "user-message" || event.type === "turn-end" || (event.type === "error" && event.endsTurn)) this.republish(conversationId);
     const activity = activityOf(event);

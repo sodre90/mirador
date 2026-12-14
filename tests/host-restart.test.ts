@@ -413,7 +413,7 @@ describe("questions still waiting when a new host starts", () => {
     void conversations.shutdown();
   });
 
-  test("written past while a tool call still waits on its answer, the question needs the user until that call stops waiting", async () => {
+  test("written past while a tool call still waits on its answer, the question needs the user until that call stops waiting, and is then taken back", async () => {
     const { store, conversations } = hostWithWaitingAsks((store) => store.appendEvent("next-message-turn", { type: "user-message", text: "Also check the docs." }));
     const canvas = new CanvasService(store, new Hub(), conversations, new SystemNotifications(store, new Hub()), ["http://127.0.0.1:4601"]);
     conversations.seesAnswersAwaitedWith((itemId) => canvas.hasWaiter(itemId));
@@ -425,7 +425,7 @@ describe("questions still waiting when a new host starts", () => {
     toolCall.abort();
     expect(await outcome).toBe("stopped waiting");
     expect(conversations.get("next-message-turn").waitingFor).toBeNull();
-    expect(store.findCanvasItem("later-ask-for-next-message")?.status).toBe("waiting");
+    expect(store.findCanvasItem("later-ask-for-next-message")?.status).toBe("cancelled");
     void conversations.shutdown();
   });
 

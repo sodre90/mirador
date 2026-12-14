@@ -199,6 +199,7 @@ const canvas = new CanvasService(store, hub, conversations, notifications, canva
 conversations.askFormsWith((conversationId, request, signal) => askFormOnCanvas(canvas, conversationId, request, signal, { asksSecrets: !store.findConversation(conversationId)?.roomId }));
 conversations.withdrawsQuestionsWith((conversationId) => canvas.withdrawWaitingAsks(conversationId));
 conversations.seesAnswersAwaitedWith((itemId) => canvas.hasWaiter(itemId));
+conversations.closesQuestionsWrittenPastWith((conversationId) => canvas.closeAsksWrittenPast(conversationId));
 conversations.hearFinishedToolCallsWith((conversationId, toolCallId, ending) => canvas.toolCallFinished(conversationId, toolCallId, ending));
 conversations.restoresCanvasWith((conversationId, source, readHistory) => restoreCanvas(conversationId, source, readHistory, store, canvas, canvasPlugins));
 // The checklist plugin's note about the user's ticks came before the page errors when the checklist was Mirador's own.
