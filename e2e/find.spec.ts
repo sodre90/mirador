@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, currentMatch, reloadFromRestartedHost, signIn, signInWithWorkspace, startConversation } from "./helpers.ts";
+import { addWorkspace, currentMatch, keepHighlights, keptHighlightsWiped, reloadFromRestartedHost, signIn, signInWithWorkspace, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -103,10 +103,12 @@ test("Cmd+F finds text anywhere in the conversation, in entries not loaded yet a
     await expect(tally).toHaveText("6 of 6");
   });
 
-  await test.step("a match may cross formatting, and the tally says when nothing matches", async () => {
+  await test.step("a match may cross formatting, a longer query wipes the earlier marks off, and the tally says when nothing matches", async () => {
+    await keepHighlights(page.locator("body"), ["find-match", "find-current"]);
     await input.fill("needle is in");
     await expect(tally).toHaveText("1 of 1");
     expect(await currentMatch(page)).toMatchObject({ text: "needle is in", inView: true });
+    expect(await keptHighlightsWiped(page.locator("body"))).toBe(true);
     await input.fill("no such thing");
     await expect(tally).toHaveText("No matches");
   });

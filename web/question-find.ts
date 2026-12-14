@@ -1,5 +1,5 @@
 import { canvasFindAtMessage, canvasFindClearMessage, isCanvasFrameMessage } from "../shared/canvas-document.ts";
-import { rangesOver, scrollToMiddle } from "./text-ranges.ts";
+import { markRanges, rangesOver, scrollToMiddle } from "./text-ranges.ts";
 
 export type FindStep = "first" | "next" | "previous";
 
@@ -48,14 +48,10 @@ const framesIn = (question: HTMLElement | null) => [...(question?.querySelectorA
 
 const MATCHES = "question-find-match";
 const CURRENT_MATCH = "question-find-current";
-const canHighlight = typeof CSS !== "undefined" && "highlights" in CSS;
 
 function highlight(ranges: Range[], current: Range | null) {
-  if (!canHighlight) return;
-  if (ranges.length > 0) CSS.highlights.set(MATCHES, new Highlight(...ranges));
-  else CSS.highlights.delete(MATCHES);
-  if (current) CSS.highlights.set(CURRENT_MATCH, new Highlight(current));
-  else CSS.highlights.delete(CURRENT_MATCH);
+  markRanges(MATCHES, ranges);
+  markRanges(CURRENT_MATCH, current ? [current] : []);
 }
 
 /** A match's box in a page, given in the page's window, as the panel shows it: the frame may be scaled down to fit. */

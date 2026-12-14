@@ -1,7 +1,19 @@
 import { appendFileSync, cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, openCanvasMore, primaryModifier, sendMessage, signIn, signInWithWorkspace, untilFramePainted } from "./helpers.ts";
+import {
+  addWorkspace,
+  callCanvasTool,
+  createProfile,
+  keepHighlights,
+  keptHighlightsWiped,
+  openCanvasMore,
+  primaryModifier,
+  sendMessage,
+  signIn,
+  signInWithWorkspace,
+  untilFramePainted,
+} from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -106,6 +118,16 @@ test("the user finds text on the page the agent showed, from the canvas bar's â‹
     await findInput(page).fill("dragon");
     await expect(tally(page)).toHaveText("No matches");
     await expect.poll(() => hasFindHighlights(page)).toBe(false);
+  });
+
+  await test.step("typing on wipes the earlier marks off the page rather than leaving them under the new ones", async () => {
+    await findInput(page).fill("k");
+    await expect(tally(page)).toHaveText("1 of 3");
+    await keepHighlights(canvasPage(page).locator("body"), ["mirador-find", "mirador-find-current"]);
+    await findInput(page).pressSequentially("eeper's");
+    await expect(tally(page)).toHaveText("1 of 1");
+    await expect.poll(() => markedMatches(page)).toBe(1);
+    expect(await keptHighlightsWiped(canvasPage(page).locator("body"))).toBe(true);
   });
 
   await test.step("Aa makes the search match case, changing the count", async () => {
@@ -233,6 +255,17 @@ test("âŒ˜F on a question finds in its text, its options and the pages it holds, 
     await expect(tally(page)).toHaveText("1 of 5");
     await findInput(page).press("Shift+Enter");
     await expect(tally(page)).toHaveText("5 of 5");
+  });
+
+  await test.step("typing on wipes the earlier marks off the question rather than leaving them under the new ones", async () => {
+    await findInput(page).fill("trims");
+    await expect(tally(page)).toHaveText("1 of 2");
+    await expect.poll(() => questionMarks(page)).toEqual({ matches: 2, current: true });
+    await keepHighlights(page.locator("body"), ["question-find-match", "question-find-current"]);
+    await findInput(page).pressSequentially(" the");
+    await expect(tally(page)).toHaveText("1 of 1");
+    await expect.poll(() => questionMarks(page)).toEqual({ matches: 1, current: true });
+    expect(await keptHighlightsWiped(page.locator("body"))).toBe(true);
   });
 
   await test.step("Aa matches case across the pages too, and an option's description is found", async () => {

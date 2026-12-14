@@ -865,19 +865,27 @@ const PAGE_FIND_SCRIPT = `
     }
     return ranges;
   };
+  // The old highlight is emptied before it goes: WebKit before bug 321567 repainted nothing when CSS.highlights.set
+  // replaced a registered highlight, nor before bug 306396 when one was deleted. clear always repaints, as does a
+  // highlight registered under a free name. Refilling the old one with add would take quadratic time in WebKit.
+  const markRanges = (name, ranges) => {
+    const old = CSS.highlights.get(name);
+    if (old) old.clear();
+    CSS.highlights.delete(name);
+    if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges));
+  };
   let finding = null;
   const clearFind = () => {
     finding = null;
     if (canHighlightFind) {
-      CSS.highlights.delete("mirador-find");
-      CSS.highlights.delete("mirador-find-current");
+      markRanges("mirador-find", []);
+      markRanges("mirador-find-current", []);
     } else getSelection().removeAllRanges();
   };
   const markFound = (ranges, current) => {
     if (canHighlightFind) {
-      CSS.highlights.set("mirador-find", new Highlight(...ranges));
-      if (current === null) CSS.highlights.delete("mirador-find-current");
-      else CSS.highlights.set("mirador-find-current", new Highlight(ranges[current]));
+      markRanges("mirador-find", ranges);
+      markRanges("mirador-find-current", current === null ? [] : [ranges[current]]);
     } else {
       const selection = getSelection();
       selection.removeAllRanges();

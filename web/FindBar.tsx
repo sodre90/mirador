@@ -8,7 +8,7 @@ import type { EarlierHistory } from "./earlier-history.ts";
 import { FindToggle } from "./FindToggle.tsx";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
-import { joinedText, rangesOver, scrollToMiddle } from "./text-ranges.ts";
+import { joinedText, markRanges, rangesOver, scrollToMiddle } from "./text-ranges.ts";
 import type { TimelineBlock } from "../shared/timeline.ts";
 import { randomId } from "../shared/random-id.ts";
 
@@ -107,21 +107,13 @@ export function unfoldAround(range: Range) {
   }
 }
 
-const canHighlight = typeof CSS !== "undefined" && "highlights" in CSS;
-
 export function highlight(ranges: Range[], current: Range | null) {
-  if (!canHighlight) return;
-  const matches = new Highlight();
-  ranges.forEach((range) => matches.add(range));
-  CSS.highlights.set("find-match", matches);
-  if (current) CSS.highlights.set("find-current", new Highlight(current));
-  else CSS.highlights.delete("find-current");
+  markRanges("find-match", ranges);
+  markRanges("find-current", current ? [current] : []);
 }
 
 export function clearHighlights() {
-  if (!canHighlight) return;
-  CSS.highlights.delete("find-match");
-  CSS.highlights.delete("find-current");
+  highlight([], null);
 }
 
 const lastIn = ({ key, count }: EntryMatches): Place => ({ key, occurrence: count - 1 });

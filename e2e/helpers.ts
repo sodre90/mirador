@@ -563,6 +563,25 @@ export const currentMatch = (page: Page) =>
     return { text: range.toString(), entry: entry.textContent, inView: match.height > 0 && match.top >= view.top && match.bottom <= view.bottom };
   });
 
+type WithKeptHighlights = Window & typeof globalThis & { keptHighlights?: (Highlight | undefined)[] };
+
+/**
+ * Keeps the named highlights of the document `body` is in, for `keptHighlightsWiped` to tell whether a later search
+ * emptied them, or dropped them with their ranges still in, which the desktop app's WebKit leaves painted.
+ */
+export const keepHighlights = (body: Locator, names: string[]) =>
+  body.evaluate((element, names) => {
+    const view = (element.ownerDocument.defaultView ?? window) as WithKeptHighlights;
+    view.keptHighlights = names.map((name) => view.CSS.highlights.get(name));
+  }, names);
+
+export const keptHighlightsWiped = (body: Locator) =>
+  body.evaluate((element) => {
+    const view = (element.ownerDocument.defaultView ?? window) as WithKeptHighlights;
+    const kept = view.keptHighlights ?? [];
+    return kept.length > 0 && kept.every((highlight) => highlight?.size === 0);
+  });
+
 interface RecordedNotification {
   title: string;
   body?: string;
