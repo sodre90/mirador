@@ -172,14 +172,14 @@ test("a Claude Code conversation's statusline counts down its prompt cache, besi
 const itemsPastTheEdge = (statusline: Locator) =>
   statusline.evaluate((strip) => {
     const { left, right } = strip.getBoundingClientRect();
-    return [...strip.querySelectorAll(".chip, .plugin-chips, .statusline-switch, .statusline-terminal")]
+    return [...strip.querySelectorAll(".chip, .plugin-chips, .plugin-chip, .statusline-switch, .statusline-terminal")]
       .filter((item) => item.getBoundingClientRect().left < left - 1 || item.getBoundingClientRect().right > right + 1)
       .map((item) => item.className);
   });
 
-const scrollsSideways = (element: Locator) => element.evaluate((strip) => strip.scrollWidth > strip.clientWidth);
+const linesOfChips = (strip: Locator) => strip.locator(".plugin-chip").evaluateAll((chips) => new Set(chips.map((chip) => Math.round(chip.getBoundingClientRect().top))).size);
 
-test("a plugin's chips wider than the statusline stay inside it, beside the command's output and on the built-in bar alike, its strip scrolling where even it alone doesn't fit", async ({ page }) => {
+test("a plugin's chips wider than the statusline stay inside it, beside the command's output and on the built-in bar alike, its strip wrapping where even it alone doesn't fit", async ({ page }) => {
   api.cacheWritten = "ephemeral_1h_input_tokens";
   await signIn(page, host);
   const dialog = await createProfile(page, SPENDING_PROFILE, `${subscriptionEnvironment(api)}\n${statuslineEnvironment()}`);
@@ -195,11 +195,12 @@ test("a plugin's chips wider than the statusline stay inside it, beside the comm
 
   const staysInsideNarrowChatColumns = async () => {
     const viewport = page.viewportSize()!;
+    await expect.poll(() => linesOfChips(spend), "the strip fits a wide chat column on one line").toBe(1);
     await page.setViewportSize({ width: 1280, height: viewport.height });
     await expect.poll(() => itemsPastTheEdge(statusline)).toEqual([]);
     await page.setViewportSize({ width: 1000, height: viewport.height });
     await expect.poll(() => itemsPastTheEdge(statusline)).toEqual([]);
-    await expect.poll(() => scrollsSideways(spend), "the strip alone is wider than the row here").toBe(true);
+    await expect.poll(() => linesOfChips(spend), "the strip alone is wider than the row here").toBeGreaterThan(1);
     await page.setViewportSize(viewport);
   };
   await test.step("beside the command's output", staysInsideNarrowChatColumns);
