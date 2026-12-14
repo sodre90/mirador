@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { SPENDING_PROFILE } from "../tests/fixtures/statusline-plugins/spend/host.ts";
 import { contrastRatio } from "../web/readable-color.ts";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -54,8 +54,7 @@ test.afterAll(async () => {
 });
 
 test("in a Claude Code conversation, the statusline command from the profile's Claude settings replaces the built-in statusline, and the user can switch back", async ({ page }) => {
-  await signIn(page, host);
-  await addWorkspace(page, host.projectDir);
+  await signInWithWorkspace(page, host);
   const dialog = await createProfile(page, "statusline claude", `${subscriptionEnvironment(api)}\n${statuslineEnvironment()}`);
   await dialog.getByRole("button", { name: "Close" }).click();
   const first = await startConversationOn(page, "statusline claude", "Claude Code");
@@ -125,7 +124,7 @@ test("in a Claude Code conversation, the statusline command from the profile's C
 test("a Claude Code conversation's statusline counts down its prompt cache, beside the command's output too, and says when it ran out", async ({ page }) => {
   api.cacheWritten = "ephemeral_1h_input_tokens";
   await page.clock.install();
-  await signIn(page, host);
+  await signInWithWorkspace(page, host);
   const dialog = await createProfile(page, "cache claude", `${subscriptionEnvironment(api)}\n${statuslineEnvironment()}`);
   await dialog.getByRole("button", { name: "Close" }).click();
   await startConversationOn(page, "cache claude", "Claude Code");
@@ -181,7 +180,7 @@ const linesOfChips = (strip: Locator) => strip.locator(".plugin-chip").evaluateA
 
 test("a plugin's chips wider than the statusline stay inside it, beside the command's output and on the built-in bar alike, its strip wrapping where even it alone doesn't fit", async ({ page }) => {
   api.cacheWritten = "ephemeral_1h_input_tokens";
-  await signIn(page, host);
+  await signInWithWorkspace(page, host);
   const dialog = await createProfile(page, SPENDING_PROFILE, `${subscriptionEnvironment(api)}\n${statuslineEnvironment()}`);
   await dialog.getByRole("button", { name: "Close" }).click();
   await startConversationOn(page, SPENDING_PROFILE, "Claude Code");
@@ -210,7 +209,7 @@ test("a plugin's chips wider than the statusline stay inside it, beside the comm
 });
 
 test("an opencode conversation keeps the built-in statusline, with its context once a turn ends, even where Claude settings name a statusline command", async ({ page }) => {
-  await signIn(page, host);
+  await signInWithWorkspace(page, host);
   const dialog = await createProfile(page, "statusline opencode", `${scriptedOpencodeEnvironment(model, host.root)}\n${statuslineEnvironment()}`, "", "opencode");
   await dialog.getByRole("button", { name: "Close" }).click();
   await startConversationOn(page, "statusline opencode", "opencode");
