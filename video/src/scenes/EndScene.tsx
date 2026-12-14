@@ -13,7 +13,7 @@ const AGENTS = [
   { name: "Antigravity", color: "#fbbf24" },
 ];
 
-const INSTALL_CMD = "brew install --cask sodre90/tap/mirador";
+const INSTALL_CMD = "brew install --cask getmirador/tap/mirador";
 
 /**
  * The closing brand card: Mirador wordmark, tagline, all six supported agents, concise install command, platforms, and

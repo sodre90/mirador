@@ -100,7 +100,7 @@ export const zh: SiteWords = {
     },
     safety: {
       title: "它能挡住什么，挡不住什么",
-      body: '六层防护把 Agent 关在里面。有些事它们仍然做得到，所以你要知道该检查什么。详情见 <a href="https://github.com/sodre90/mirador#sandboxes-experimental">README</a>。',
+      body: '六层防护把 Agent 关在里面。有些事它们仍然做得到，所以你要知道该检查什么。详情见 <a href="https://github.com/getmirador/mirador#sandboxes-experimental">README</a>。',
     },
   },
   diagrams: {
@@ -183,7 +183,7 @@ export const zh: SiteWords = {
     windows: "在 Windows（x64，实验性）上，在 PowerShell 里运行：",
     brew: "或者在 macOS 和 Linux 上用 Homebrew：",
     notes:
-      'macOS 应用已由 Apple 签名和公证。Windows 应用还没签名，所以手动运行安装程序时 SmartScreen 会弹警告。Linux 需要几个系统库，<a href="https://github.com/sodre90/mirador#get-it">README</a> 里列了，还有手动安装和从源码运行的方法。也可以直接从<a href="https://github.com/sodre90/mirador/releases/latest">最新 release</a> 下载文件。装好之后，应用会自动更新。',
+      'macOS 应用已由 Apple 签名和公证。Windows 应用还没签名，所以手动运行安装程序时 SmartScreen 会弹警告。Linux 需要几个系统库，<a href="https://github.com/getmirador/mirador#get-it">README</a> 里列了，还有手动安装和从源码运行的方法。也可以直接从<a href="https://github.com/getmirador/mirador/releases/latest">最新 release</a> 下载文件。装好之后，应用会自动更新。',
   },
   faq: {
     title: "常见问题",
@@ -243,7 +243,7 @@ export const zh: SiteWords = {
     children: "Mirador 是面向软件开发者的工具，并非为儿童设计。",
     changesTitle: "变更与疑问",
     changes:
-      '本政策的变更会发布在此页面上，并注明新的日期。如有疑问，请在 <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a> 提 issue。',
+      '本政策的变更会发布在此页面上，并注明新的日期。如有疑问，请在 <a href="https://github.com/getmirador/mirador/issues">github.com/getmirador/mirador/issues</a> 提 issue。',
   },
   open: {
     title: "正在 Mirador 中打开",

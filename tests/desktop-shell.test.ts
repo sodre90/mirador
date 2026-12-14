@@ -13,7 +13,7 @@ const waitingConversation = (index: number, tone: WaitingTone = "decision"): Wai
   workspace: "mirador",
   tone,
 });
-const release = { kind: "release", version: "9.9.9", url: "https://github.com/sodre90/mirador/releases/tag/v9.9.9" } as const;
+const release = { kind: "release", version: "9.9.9", url: "https://github.com/getmirador/mirador/releases/tag/v9.9.9" } as const;
 const item = (items: TrayItem[], label: string) => items.find((candidate) => candidate.type === "normal" && candidate.label.startsWith(label));
 
 describe("tray menu", () => {

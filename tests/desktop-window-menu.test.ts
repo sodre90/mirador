@@ -44,7 +44,7 @@ describe("menu in the window", () => {
   });
 
   test("has the tray's newer release, which the Linux sidebar's menu then offers too", () => {
-    const newerVersion = { kind: "release", version: "9.9.9", url: "https://github.com/sodre90/mirador/releases/tag/v9.9.9" } as const;
+    const newerVersion = { kind: "release", version: "9.9.9", url: "https://github.com/getmirador/mirador/releases/tag/v9.9.9" } as const;
     expect(windowMenu({ ...state, newerVersion })[2]).toMatchObject({ label: "Mirador 9.9.9 is out: download", action: "download-newer-version" });
     expect(pageRequest({ type: "desktop-action", nonce: "n-1", action: "download-newer-version" }, "n-1")).toEqual({ type: "action", action: "download-newer-version" });
   });

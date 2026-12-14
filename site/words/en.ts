@@ -104,7 +104,7 @@ export const en = {
     },
     safety: {
       title: "What it stops, and what it doesn't",
-      body: 'Six layers keep the agents in. A few things they can still do, so you know what to review. The <a href="https://github.com/sodre90/mirador#sandboxes-experimental">README</a> has the details.',
+      body: 'Six layers keep the agents in. A few things they can still do, so you know what to review. The <a href="https://github.com/getmirador/mirador#sandboxes-experimental">README</a> has the details.',
     },
   },
   diagrams: {
@@ -187,7 +187,7 @@ export const en = {
     windows: "On Windows (x64, experimental), in PowerShell:",
     brew: "Or with Homebrew, on macOS and Linux:",
     notes:
-      'The macOS app is signed and notarized by Apple. The Windows app isn\'t signed yet, so SmartScreen warns when you run its installer by hand. Linux needs a few system libraries, and the <a href="https://github.com/sodre90/mirador#get-it">README</a> lists them, along with installing by hand and running from source. Or download the files from the <a href="https://github.com/sodre90/mirador/releases/latest">latest release</a>. After that, the app updates itself.',
+      'The macOS app is signed and notarized by Apple. The Windows app isn\'t signed yet, so SmartScreen warns when you run its installer by hand. Linux needs a few system libraries, and the <a href="https://github.com/getmirador/mirador#get-it">README</a> lists them, along with installing by hand and running from source. Or download the files from the <a href="https://github.com/getmirador/mirador/releases/latest">latest release</a>. After that, the app updates itself.',
   },
   faq: {
     title: "Questions",
@@ -247,7 +247,7 @@ export const en = {
     children: "Mirador is a tool for software developers and isn't meant for children.",
     changesTitle: "Changes and questions",
     changes:
-      'Changes to this policy are published on this page with a new date. For questions, open an issue at <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+      'Changes to this policy are published on this page with a new date. For questions, open an issue at <a href="https://github.com/getmirador/mirador/issues">github.com/getmirador/mirador/issues</a>.',
   },
   open: {
     title: "Opening in Mirador",

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the latest Mirador desktop app on macOS (Apple Silicon) or Linux (x64, arm64), and starts it:
 #
-#   curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/getmirador/mirador/releases/latest/download/install.sh | sh
 #
 # On Windows, install.ps1 does it, from PowerShell.
 #
@@ -12,8 +12,8 @@
 # read the rest of the script; and nothing runs until main, on the last line, so a cut-off download runs nothing.
 set -eu
 
-DOWNLOAD_URL=${MIRADOR_DOWNLOAD_URL:-https://github.com/sodre90/mirador/releases/latest/download}
-WINDOWS_INSTALL="irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex"
+DOWNLOAD_URL=${MIRADOR_DOWNLOAD_URL:-https://github.com/getmirador/mirador/releases/latest/download}
+WINDOWS_INSTALL="irm https://github.com/getmirador/mirador/releases/latest/download/install.ps1 | iex"
 LINUX_APP=$HOME/.local/share/com.sodre90.mirador/stable/app
 LINUX_LIBRARIES="libgtk-3.so.0 libwebkit2gtk-4.1.so.0 libayatana-appindicator3.so.1 librsvg-2.so.2"
 APT_PACKAGES="libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2"
@@ -59,7 +59,7 @@ macos_app_dir() {
 install_macos() {
   # Not uname -m: a shell running under Rosetta reports x86_64 on Apple Silicon too.
   [ "$(sysctl -n hw.optional.arm64 2>/dev/null </dev/null)" = 1 ] ||
-    fail "the macOS app is for Apple Silicon. On an Intel Mac, run Mirador from source: https://github.com/sodre90/mirador#from-source"
+    fail "the macOS app is for Apple Silicon. On an Intel Mac, run Mirador from source: https://github.com/getmirador/mirador#from-source"
   app_dir=$(macos_app_dir)
   app=$app_dir/Mirador.app
   if runs_from "$app/Contents/MacOS/"; then

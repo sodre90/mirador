@@ -68,5 +68,3 @@
 events-journal: true
 sync:
     remote: "git@github.com:getmirador/mirador-beads.git"
-
-# remote: "git@github.com:sodre90/mirador-beads.git"

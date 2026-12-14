@@ -99,7 +99,7 @@ export const hints: Messages["hints"] = {
   machines: "Otros equipos que ejecutan Mirador, como un servidor cuyos agentes siguen trabajando mientras este equipo duerme.",
   plugins: "Los plugins dan al agente herramientas propias en el lienzo, o traen aplicaciones como un editor de video o de Google Docs. Instálalos, actualízalos y configúralos aquí.",
   revokeDeviceArmed: "Haz clic de nuevo para cerrar la sesión de este dispositivo. Necesita un código de invitación nuevo para unirse otra vez.",
-  officialPlugin: "Uno de los plugins oficiales de Mirador, incluido en el catálogo sodre90/mirador-plugins.",
+  officialPlugin: "Uno de los plugins oficiales de Mirador, incluido en el catálogo getmirador/mirador-plugins.",
   installOfficialPlugin: "Clona el repositorio del plugin y muestra qué parte de él se ejecuta. Nada se ejecuta hasta que aceptes.",
   addPlugin: "Clona el repositorio y muestra qué parte de él se ejecuta: su comando de build y el código del host. Nada se ejecuta hasta que aceptes.",
   agreeToPlugin:

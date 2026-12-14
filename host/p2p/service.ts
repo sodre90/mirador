@@ -98,7 +98,7 @@ export const BUILT_IN_BROKER: Broker = { address: "p2p.getmirador.app:47800", ke
 /**
  * Where browsers read a share peer to peer with the built-in broker: its signaling, and the website's share page on an
  * origin of its own, so the keys its readers keep share no origin with the rest of the site. The broker's Caddy serves
- * that origin from the website (sodre90/mirador-ops).
+ * that origin from the website (getmirador/mirador-ops).
  */
 export const BUILT_IN_BROWSERS: BrowsersReadThrough = { signal: "wss://p2p.getmirador.app/signal", pageOrigin: "https://share.getmirador.app" };
 

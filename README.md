@@ -11,10 +11,10 @@ Mirador runs your coding agents (Claude Code, opencode, pi, Codex, Copilot and A
 ▶ [Watch the trailer](https://youtu.be/WXC6VZq3JaQ) (1:46) · [Try it live](https://getmirador.app/try/) · [Website](https://getmirador.app/)
 
 ```bash
-curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/getmirador/mirador/releases/latest/download/install.sh | sh
 ```
 
-That installs the desktop app on a Mac with Apple Silicon, or on Linux (x64 or arm64), and starts it. On Windows (x64, experimental), `irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex` in PowerShell does the same. It runs the Claude Code, opencode, pi, Codex, Copilot or Antigravity you already have. [More ways to get it](#get-it).
+That installs the desktop app on a Mac with Apple Silicon, or on Linux (x64 or arm64), and starts it. On Windows (x64, experimental), `irm https://github.com/getmirador/mirador/releases/latest/download/install.ps1 | iex` in PowerShell does the same. It runs the Claude Code, opencode, pi, Codex, Copilot or Antigravity you already have. [More ways to get it](#get-it).
 
 *A mirador is a lookout: the place you climb to see the whole landscape at once.*
 
@@ -79,7 +79,7 @@ Mirador runs on **macOS** (Apple Silicon), **Linux** (x64 and arm64) and **Windo
 ### The desktop app
 
 ```bash
-curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/getmirador/mirador/releases/latest/download/install.sh | sh
 ```
 
 The script downloads the latest release for your computer, installs it and starts it. Run it again to update.
@@ -90,7 +90,7 @@ The script downloads the latest release for your computer, installs it and start
 **Windows** (x64, experimental), in PowerShell:
 
 ```powershell
-irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex
+irm https://github.com/getmirador/mirador/releases/latest/download/install.ps1 | iex
 ```
 
 The app goes in `%LOCALAPPDATA%\com.sodre90.mirador`, and starts. To run the script again, quit Mirador from its tray icon first, with *Run host in the background* off.
@@ -106,12 +106,12 @@ The app carries Mirador and the Bun it runs on, so it doesn't require Bun or a c
 **With Homebrew**, on macOS or Linux:
 
 ```bash
-brew install --cask sodre90/tap/mirador
+brew install --cask getmirador/tap/mirador
 ```
 
 The app updates itself, so `brew upgrade` leaves it alone. On Linux, Homebrew doesn't install the libraries the app needs; it prints the `apt` and `dnf` commands for them. `brew uninstall --cask mirador` quits the app and removes it (on Linux, turn off *Run host in the background* first), and `--zap` also removes its window's data. Your conversations in `~/.mirador` stay.
 
-**By hand**, from the [releases](https://github.com/sodre90/mirador/releases):
+**By hand**, from the [releases](https://github.com/getmirador/mirador/releases):
 
 **macOS**: `Mirador-macos-arm64.zip`. The app is signed with a Developer ID and notarized by Apple:
 
@@ -145,7 +145,7 @@ Open the `http://127.0.0.1:4600/auth?code=…` link the host prints in a browser
 
 ### On Windows
 
-Windows support is new and experimental: expect rough edges, and please report what breaks in an [issue](https://github.com/sodre90/mirador/issues).
+Windows support is new and experimental: expect rough edges, and please report what breaks in an [issue](https://github.com/getmirador/mirador/issues).
 
 - **Shells**: as Claude Code does, Mirador runs `!` commands, the status line, the pre-launch command and the sign-in tab in Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, else where Git is installed), or in PowerShell when there is no Git Bash. Terminal tabs open PowerShell: PowerShell 7 when it is installed, else Windows PowerShell.
 - **The `mirador` command**: PowerShell and cmd run `bin\mirador.cmd`, and Git Bash runs the `bin/mirador` script beside it; to run `mirador` from a checkout, put its `bin` folder on your PATH. `mirador.cmd` goes through cmd, which reads `&`, `%…%` and `"` in its arguments as its own, so a PowerShell script the agent runs pipes such text in instead, as UTF-8 for accents and symbols:
@@ -460,7 +460,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 ![Claude Code delegates a codebase sweep to a local model on opencode through the Delegate plugin, tracking the nested task until it finishes and verifying the answer](docs/gifs/delegate.gif)
 
-- **Gallery and Discover**: *Plugins…* in the sidebar shows *Installed* plugins and *Discover* for official ones from the [mirador-plugins](https://github.com/sodre90/mirador-plugins) catalog. Each tile shows its icon (from `plugin.json`, the catalog, or a coloured initial), whether it adds canvas tools or an app, its state (*Official*, *Update available*, *Didn't load*), and *Install* / *Update*. Clicking a tile opens its page with catalog screenshots (zoomable with arrow keys), its tools, host-kept settings (such as where reviews open), per-profile on/off toggles, updates, and *Details* (name, version, source, *Remove*).
+- **Gallery and Discover**: *Plugins…* in the sidebar shows *Installed* plugins and *Discover* for official ones from the [mirador-plugins](https://github.com/getmirador/mirador-plugins) catalog. Each tile shows its icon (from `plugin.json`, the catalog, or a coloured initial), whether it adds canvas tools or an app, its state (*Official*, *Update available*, *Didn't load*), and *Install* / *Update*. Clicking a tile opens its page with catalog screenshots (zoomable with arrow keys), its tools, host-kept settings (such as where reviews open), per-profile on/off toggles, updates, and *Details* (name, version, source, *Remove*).
 - **Built-in defaults & recommendations**: at first start Mirador installs the checklist and code review plugins by itself (remove either and it stays removed). An agent can recommend an official plugin when it would help and installs it only after you answer *Install* to its question; new plugins load on the next restart.
 - **Official pinning & git installs**: official plugins install and update only to the commit the catalog pins for this Mirador's plugin API (a moved tag is refused, and plugins needing a newer API stay hidden). *Add from git…* without a branch installs the newest release for this API; Mirador checks for newer releases or branch commits at start and every six hours.
 - **Revocations**: the catalog can revoke a release with a reason. Mirador never installs or updates to a revoked release, skips loading it on the next start (explaining why in *Plugins…*), and shows a banner with *Restart host* while a revoked one is running. When the catalog pins another release, even an older one, *Plugins…* and the banner offer it: a plugin at a revoked release rolls back only once you agree, never by itself.

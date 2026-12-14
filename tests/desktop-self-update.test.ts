@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { SelfUpdate, type PublishedBuild, type SelfUpdatePorts, type UpdateOffer, type Verdict } from "../desktop/src/core/self-update.ts";
 
 const RUNNING = "0.5.0";
-const RELEASE_060 = { kind: "release", version: "0.6.0", url: "https://github.com/sodre90/mirador/releases/tag/v0.6.0" } as const;
+const RELEASE_060 = { kind: "release", version: "0.6.0", url: "https://github.com/getmirador/mirador/releases/tag/v0.6.0" } as const;
 
 class World {
   published: PublishedBuild | null = { version: "0.6.0", hash: "hash060" };

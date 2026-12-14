@@ -100,7 +100,7 @@ export const de: SiteWords = {
     },
     safety: {
       title: "Was sie verhindert, und was nicht",
-      body: 'Sechs Schichten halten die Agenten drinnen. Ein paar Dinge können sie trotzdem, damit du weißt, was du prüfen solltest. Die Details stehen in der <a href="https://github.com/sodre90/mirador#sandboxes-experimental">README</a>.',
+      body: 'Sechs Schichten halten die Agenten drinnen. Ein paar Dinge können sie trotzdem, damit du weißt, was du prüfen solltest. Die Details stehen in der <a href="https://github.com/getmirador/mirador#sandboxes-experimental">README</a>.',
     },
   },
   diagrams: {
@@ -183,7 +183,7 @@ export const de: SiteWords = {
     windows: "Unter Windows (x64, experimentell), in PowerShell:",
     brew: "Oder mit Homebrew, unter macOS und Linux:",
     notes:
-      'Die macOS-App ist von Apple signiert und notarisiert. Die Windows-App ist noch nicht signiert, SmartScreen warnt also, wenn du den Installer von Hand startest. Linux braucht ein paar Systembibliotheken; die <a href="https://github.com/sodre90/mirador#get-it">README</a> listet sie auf, zusammen mit der manuellen Installation und dem Start aus dem Quellcode. Oder lade die Dateien aus dem <a href="https://github.com/sodre90/mirador/releases/latest">neuesten Release</a> herunter. Danach aktualisiert sich die App von selbst.',
+      'Die macOS-App ist von Apple signiert und notarisiert. Die Windows-App ist noch nicht signiert, SmartScreen warnt also, wenn du den Installer von Hand startest. Linux braucht ein paar Systembibliotheken; die <a href="https://github.com/getmirador/mirador#get-it">README</a> listet sie auf, zusammen mit der manuellen Installation und dem Start aus dem Quellcode. Oder lade die Dateien aus dem <a href="https://github.com/getmirador/mirador/releases/latest">neuesten Release</a> herunter. Danach aktualisiert sich die App von selbst.',
   },
   faq: {
     title: "Fragen",
@@ -243,7 +243,7 @@ export const de: SiteWords = {
     children: "Mirador ist ein Werkzeug für Softwareentwickler und nicht für Kinder gedacht.",
     changesTitle: "Änderungen und Fragen",
     changes:
-      'Änderungen an dieser Erklärung werden auf dieser Seite mit neuem Datum veröffentlicht. Bei Fragen eröffne ein Issue unter <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+      'Änderungen an dieser Erklärung werden auf dieser Seite mit neuem Datum veröffentlicht. Bei Fragen eröffne ein Issue unter <a href="https://github.com/getmirador/mirador/issues">github.com/getmirador/mirador/issues</a>.',
   },
   open: {
     title: "In Mirador öffnen",

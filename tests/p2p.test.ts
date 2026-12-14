@@ -575,7 +575,7 @@ unixOnlyTest("a host with no device to reach starts no sidecar, until something 
 test("without the environment, the host uses the built-in broker and a sidecar it downloads, once both exist", () => {
   const broker = { address: "p2p.example.com:47800", key: brokerKey };
   const sidecar = downloadedSidecar(folder, "darwin-arm64", "ab".repeat(32))!;
-  expect(sidecar.download.url).toBe(`https://github.com/sodre90/mirador/releases/download/${SIDECAR_RELEASE}/mirador-p2p-darwin-arm64`);
+  expect(sidecar.download.url).toBe(`https://github.com/getmirador/mirador/releases/download/${SIDECAR_RELEASE}/mirador-p2p-darwin-arm64`);
   expect(sidecar.path).toBe(join(folder, "p2p", "bin", `${"ab".repeat(6)}-mirador-p2p-darwin-arm64`));
   expect(peerToPeerSettings({}, { sidecar, broker })).toEqual({ binary: sidecar.path, download: sidecar.download, broker });
   expect(peerToPeerSettings({}, { sidecar, broker: null }), "no broker yet").toBeNull();

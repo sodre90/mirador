@@ -1,6 +1,6 @@
 # Installs the latest Mirador desktop app on Windows (x64), and starts it:
 #
-#   irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex
+#   irm https://github.com/getmirador/mirador/releases/latest/download/install.ps1 | iex
 #
 # MIRADOR_DOWNLOAD_URL fetches the release's files from elsewhere.
 #
@@ -10,7 +10,7 @@
 & {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
-  $downloadUrl = if ($env:MIRADOR_DOWNLOAD_URL) { $env:MIRADOR_DOWNLOAD_URL } else { 'https://github.com/sodre90/mirador/releases/latest/download' }
+  $downloadUrl = if ($env:MIRADOR_DOWNLOAD_URL) { $env:MIRADOR_DOWNLOAD_URL } else { 'https://github.com/getmirador/mirador/releases/latest/download' }
   $setupArchive = 'Mirador-windows-x64-Setup.zip'
   $app = Join-Path $env:LOCALAPPDATA 'com.sodre90.mirador\stable\app'
   $launcher = Join-Path $app 'bin\launcher.exe'

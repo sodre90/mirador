@@ -316,7 +316,7 @@ export const STORYBOARD: Scene[] = [
 
 /** Where the end card sends people. */
 export const WEBSITE = "getmirador.app";
-export const WHERE_TO_GET_IT = "github.com/sodre90/mirador";
+export const WHERE_TO_GET_IT = "github.com/getmirador/mirador";
 
 /** The music bed; bun run music writes this one. */
 export const MUSIC = "music/score.wav";

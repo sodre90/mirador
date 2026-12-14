@@ -10,7 +10,7 @@ import { KEEP_WARM_EVERY_MS, KEEP_WARM_FOR_MS } from "./prompt-cache-keep-alive.
 import { HELD_FOR_OWNER_MS } from "./sandbox/network-questions.ts";
 import { userConfigFilePath } from "./settings-file/user-config-file-path.ts";
 
-const PLUGIN_CATALOG_URL = "https://raw.githubusercontent.com/sodre90/mirador-plugins/main/index.json";
+const PLUGIN_CATALOG_URL = "https://raw.githubusercontent.com/getmirador/mirador-plugins/main/index.json";
 /** What `pi update` asks for the latest pi. */
 const PI_RELEASE_URL = "https://pi.dev/api/latest-version";
 const DEFAULT_PLUGINS_FILE = join(dirname(import.meta.dir), "plugins", "defaults.json");

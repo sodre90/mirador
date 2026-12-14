@@ -3,7 +3,7 @@ export type NewerVersion =
   | { kind: "release"; version: string; url: string }
   | { kind: "checkout"; commits: number; upstream: string; upstreamCommit: string };
 
-export const RELEASES_REPOSITORY = "sodre90/mirador";
+export const RELEASES_REPOSITORY = "getmirador/mirador";
 
 const versionParts = (version: string) => (/^\d+(\.\d+)*$/.test(version) ? version.split(".").map(Number) : null);
 

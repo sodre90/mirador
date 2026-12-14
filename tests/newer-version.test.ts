@@ -25,7 +25,7 @@ describe("comparing versions", () => {
   });
 
   test("labels a release by its version and commits by their count, and keeps a dismissal to exactly that", () => {
-    const release: NewerVersion = { kind: "release", version: "0.4.0", url: "https://github.com/sodre90/mirador/releases/tag/v0.4.0" };
+    const release: NewerVersion = { kind: "release", version: "0.4.0", url: "https://github.com/getmirador/mirador/releases/tag/v0.4.0" };
     const commits: NewerVersion = { kind: "checkout", commits: 3, upstream: "origin/main", upstreamCommit: "abc123" };
     expect(newerVersionLabel(release)).toBe("Mirador 0.4.0 is out");
     expect(newerVersionLabel(commits)).toBe("3 new commits on origin/main");
@@ -37,12 +37,12 @@ describe("comparing versions", () => {
 describe("the latest published release", () => {
   let answer: () => Response = () => new Response(null, { status: 404 });
   const github = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => answer() });
-  const latestRelease = `http://127.0.0.1:${github.port}/repos/sodre90/mirador/releases/latest`;
+  const latestRelease = `http://127.0.0.1:${github.port}/repos/getmirador/mirador/releases/latest`;
   afterAll(() => github.stop(true));
 
   test("is newer when its tag is, with a link made from the tag rather than the address it sent", async () => {
     answer = () => Response.json({ tag_name: "v0.4.0", html_url: "https://elsewhere.example/" });
-    expect(await newerRelease(latestRelease, "0.3.3")).toEqual({ kind: "release", version: "0.4.0", url: "https://github.com/sodre90/mirador/releases/tag/v0.4.0" });
+    expect(await newerRelease(latestRelease, "0.3.3")).toEqual({ kind: "release", version: "0.4.0", url: "https://github.com/getmirador/mirador/releases/tag/v0.4.0" });
   });
 
   test("is nothing to show when it is this version or a pre-release", async () => {
@@ -63,7 +63,7 @@ describe("the latest published release", () => {
   });
 
   test("can't be told when GitHub can't be reached, and says so", async () => {
-    await expect(newerRelease("http://127.0.0.1:9/repos/sodre90/mirador/releases/latest", "0.3.3")).rejects.toThrow("Couldn't reach GitHub");
+    await expect(newerRelease("http://127.0.0.1:9/repos/getmirador/mirador/releases/latest", "0.3.3")).rejects.toThrow("Couldn't reach GitHub");
   });
 });
 
@@ -199,7 +199,7 @@ describe("pulling a checkout's upstream", () => {
 });
 
 describe("watching for a newer version", () => {
-  const release = (version: string): NewerVersion => ({ kind: "release", version, url: `https://github.com/sodre90/mirador/releases/tag/v${version}` });
+  const release = (version: string): NewerVersion => ({ kind: "release", version, url: `https://github.com/getmirador/mirador/releases/tag/v${version}` });
 
   function watcherAnswering(...answers: (NewerVersion | null | Error)[]) {
     const announced: (NewerVersion | null)[] = [];

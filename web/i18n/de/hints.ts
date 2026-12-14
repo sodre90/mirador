@@ -99,7 +99,7 @@ export const hints: Messages["hints"] = {
   machines: "Andere Computer, auf denen Mirador läuft, etwa ein Server, dessen Agenten weiterarbeiten, während dieser hier schläft.",
   plugins: "Plugins geben dem Agenten eigene Tools auf dem Canvas oder bringen Apps mit, etwa einen Video- oder Google-Docs-Editor. Installiere, aktualisiere und richte sie hier ein.",
   revokeDeviceArmed: "Klicke erneut, um dieses Gerät abzumelden. Es braucht einen neuen Einladungscode, um wieder beizutreten.",
-  officialPlugin: "Eines der offiziellen Mirador-Plugins, aufgeführt im Katalog sodre90/mirador-plugins.",
+  officialPlugin: "Eines der offiziellen Mirador-Plugins, aufgeführt im Katalog getmirador/mirador-plugins.",
   installOfficialPlugin: "Klont das Repo des Plugins und zeigt, was davon ausgeführt wird. Nichts davon läuft, bevor du zustimmst.",
   addPlugin: "Klont das Repo und zeigt, was davon ausgeführt wird: seinen Build-Befehl und Host-Code. Nichts davon läuft, bevor du zustimmst.",
   agreeToPlugin:

@@ -117,7 +117,7 @@ describe("host notifications in the desktop app", () => {
 
   test("shows the newer version the host found, and forgets it when the host goes away, which may have been updated", () => {
     const { notifications, sockets, newerVersions } = listen();
-    const newerVersion = { kind: "release", version: "9.9.9", url: "https://github.com/sodre90/mirador/releases/tag/v9.9.9" } as const;
+    const newerVersion = { kind: "release", version: "9.9.9", url: "https://github.com/getmirador/mirador/releases/tag/v9.9.9" } as const;
     notifications.start();
     sockets[0]!.receive({ type: "newer-version.found", newerVersion });
     sockets[0]!.hostGoesAway();

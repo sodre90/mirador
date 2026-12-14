@@ -100,7 +100,7 @@ export const es: SiteWords = {
     },
     safety: {
       title: "Lo que impide y lo que no",
-      body: 'Seis capas mantienen dentro a los agentes. Aun así pueden hacer algunas cosas, así que conviene saber qué revisar. El <a href="https://github.com/sodre90/mirador#sandboxes-experimental">README</a> tiene los detalles.',
+      body: 'Seis capas mantienen dentro a los agentes. Aun así pueden hacer algunas cosas, así que conviene saber qué revisar. El <a href="https://github.com/getmirador/mirador#sandboxes-experimental">README</a> tiene los detalles.',
     },
   },
   diagrams: {
@@ -183,7 +183,7 @@ export const es: SiteWords = {
     windows: "En Windows (x64, experimental), en PowerShell:",
     brew: "O con Homebrew, en macOS y Linux:",
     notes:
-      'La app de macOS está firmada y notarizada por Apple. La de Windows aún no está firmada, así que SmartScreen avisa si ejecutas el instalador a mano. Linux necesita algunas librerías del sistema; el <a href="https://github.com/sodre90/mirador#get-it">README</a> las lista, y explica cómo instalar a mano y cómo correr desde el código fuente. También puedes bajar los archivos de la <a href="https://github.com/sodre90/mirador/releases/latest">última release</a>. A partir de ahí, la app se actualiza sola.',
+      'La app de macOS está firmada y notarizada por Apple. La de Windows aún no está firmada, así que SmartScreen avisa si ejecutas el instalador a mano. Linux necesita algunas librerías del sistema; el <a href="https://github.com/getmirador/mirador#get-it">README</a> las lista, y explica cómo instalar a mano y cómo correr desde el código fuente. También puedes bajar los archivos de la <a href="https://github.com/getmirador/mirador/releases/latest">última release</a>. A partir de ahí, la app se actualiza sola.',
   },
   faq: {
     title: "Preguntas",
@@ -243,7 +243,7 @@ export const es: SiteWords = {
     children: "Mirador es una herramienta para desarrolladores de software y no está pensada para niños.",
     changesTitle: "Cambios y preguntas",
     changes:
-      'Los cambios en esta política se publican en esta página con una nueva fecha. Si tienes preguntas, abre un issue en <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+      'Los cambios en esta política se publican en esta página con una nueva fecha. Si tienes preguntas, abre un issue en <a href="https://github.com/getmirador/mirador/issues">github.com/getmirador/mirador/issues</a>.',
   },
   open: {
     title: "Abriendo en Mirador",

@@ -55,8 +55,8 @@ function makeACheckoutTwoCommitsBehind(host: TestHost) {
 test.beforeAll(async () => {
   await new Promise<void>((resolve) => github.listen(0, "127.0.0.1", resolve));
   const githubOrigin = `http://127.0.0.1:${(github.address() as AddressInfo).port}`;
-  releaseEnvironment.MIRADOR_LATEST_RELEASE_URL = `${githubOrigin}/repos/sodre90/mirador/releases/latest`;
-  checkingEnvironment.MIRADOR_LATEST_RELEASE_URL = `${githubOrigin}/checking/repos/sodre90/mirador/releases/latest`;
+  releaseEnvironment.MIRADOR_LATEST_RELEASE_URL = `${githubOrigin}/repos/getmirador/mirador/releases/latest`;
+  checkingEnvironment.MIRADOR_LATEST_RELEASE_URL = `${githubOrigin}/checking/repos/getmirador/mirador/releases/latest`;
   makeACheckoutTwoCommitsBehind(checkoutHost);
   await Promise.all([releaseHost.start(), checkoutHost.start(), checkingHost.start()]);
 });
@@ -101,7 +101,7 @@ test("a release shows a newer published release in a banner, in Settings › Abo
   await signIn(page, releaseHost);
   const banner = page.locator(".banner.newer-version");
   await expect(banner).toContainText("Mirador 99.0.0 is out.");
-  await expect(banner.getByRole("link", { name: "Download" })).toHaveAttribute("href", "https://github.com/sodre90/mirador/releases/tag/v99.0.0");
+  await expect(banner.getByRole("link", { name: "Download" })).toHaveAttribute("href", "https://github.com/getmirador/mirador/releases/tag/v99.0.0");
 
   const { app, untilLine } = await desktopAppOf(releaseHost);
   try {
@@ -185,12 +185,12 @@ test("in the desktop app that cannot install a newer release, the banner says wh
   const banner = page.locator(".banner.newer-version");
   await expect(banner).toContainText("Mirador 99.0.0 is out: Mirador cannot replace itself in /Applications.");
   const download = banner.getByRole("link", { name: "Download" });
-  await expect(download).toHaveAttribute("href", "https://github.com/sodre90/mirador/releases/tag/v99.0.0");
+  await expect(download).toHaveAttribute("href", "https://github.com/getmirador/mirador/releases/tag/v99.0.0");
 
   await desktopApp.showUpdate({ stage: "manual" });
   await expect(banner).not.toContainText("cannot replace itself");
   await expect(banner).toContainText("Mirador 99.0.0 is out.");
-  await expect(download).toHaveAttribute("href", "https://github.com/sodre90/mirador/releases/tag/v99.0.0");
+  await expect(download).toHaveAttribute("href", "https://github.com/getmirador/mirador/releases/tag/v99.0.0");
 });
 
 test("in the desktop app, an update it has ready shows next to the new commits on the host's checkout", async ({ page }) => {

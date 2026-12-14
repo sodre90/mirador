@@ -93,7 +93,7 @@ export const hints: Messages["hints"] = {
   machines: "运行 Mirador 的其他电脑，例如在这台电脑休眠时 Agent 仍能继续工作的服务器。",
   plugins: "插件为 Agent 提供画布上的额外工具，或带来视频、Google Docs 编辑器之类的应用。在这里安装、更新和设置它们。",
   revokeDeviceArmed: "再次点击，将让这台设备退出登录。它需要新的邀请码才能再次加入。",
-  officialPlugin: "官方 Mirador 插件之一，列在 sodre90/mirador-plugins 目录中。",
+  officialPlugin: "官方 Mirador 插件之一，列在 getmirador/mirador-plugins 目录中。",
   installOfficialPlugin: "克隆插件的仓库，并显示其中会运行的内容。在你同意之前，它的任何内容都不会运行。",
   addPlugin: "克隆仓库，并显示其中会运行的内容：构建命令和 host 代码。在你同意之前，它的任何内容都不会运行。",
   agreeToPlugin: "运行构建命令，然后把插件放进 Mirador 的插件文件夹。Mirador 从下次启动起加载它，包括 host 代码。",

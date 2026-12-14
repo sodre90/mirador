@@ -69,7 +69,7 @@ update-files: ## What the apps fetch to update themselves, with patches from the
 checksums: $(DIST)/install.sh $(DIST)/install.ps1 ## install.sh and install.ps1 copied into dist/, and the SHA-256 of what dist/ holds, for the release notes
 	@cd $(DIST) && shopt -s nullglob && $(SHA256) Mirador-* stable-* install.sh install.ps1
 
-cask: ## The Homebrew cask for the sodre90/homebrew-tap tap, with the SHA-256 of the release's macOS zip and Linux installers, into dist/mirador.rb
+cask: ## The Homebrew cask for the getmirador/homebrew-tap tap, with the SHA-256 of the release's macOS zip and Linux installers, into dist/mirador.rb
 	bun desktop/scripts/homebrew-cask.ts $(DIST)
 
 $(DIST)/install.sh $(DIST)/install.ps1: $(DIST)/%: %

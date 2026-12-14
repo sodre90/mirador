@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Writes dist/mirador.rb, the Homebrew cask of this release, for the sodre90/homebrew-tap tap:
- * `brew install --cask sodre90/tap/mirador` on macOS (Apple Silicon) and Linux (x64, arm64).
+ * Writes dist/mirador.rb, the Homebrew cask of this release, for the getmirador/homebrew-tap tap:
+ * `brew install --cask getmirador/tap/mirador` on macOS (Apple Silicon) and Linux (x64, arm64).
  * Usage: homebrew-cask.ts <dist>, after the release's final macOS zip and Linux installers are in dist/.
  */
 import { createHash } from "node:crypto";

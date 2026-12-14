@@ -340,7 +340,7 @@ test("a release without Windows needs every other installer, install.sh and the 
 });
 
 test("follows the Windows build gh started, by the run its URL names", () => {
-  expect(runIdIn("https://github.com/sodre90/mirador/actions/runs/38818040351\n")).toBe("38818040351");
+  expect(runIdIn("https://github.com/getmirador/mirador/actions/runs/38818040351\n")).toBe("38818040351");
   expect(runIdIn("✓ Created workflow_dispatch event for windows-release.yml at main\n")).toBeNull();
 });
 

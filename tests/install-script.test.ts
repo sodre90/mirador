@@ -291,7 +291,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   test("in a Windows shell such as Git Bash it points to install.ps1, before downloading anything", async () => {
     const result = await install(machineOf({ os: "MINGW64_NT-10.0-26100", arch: "x86_64" }));
     expect(result.exitCode).toBe(1);
-    expect(result.errors).toContain("on Windows, run this in PowerShell instead: irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex");
+    expect(result.errors).toContain("on Windows, run this in PowerShell instead: irm https://github.com/getmirador/mirador/releases/latest/download/install.ps1 | iex");
     expect(requested).toEqual([]);
   });
 

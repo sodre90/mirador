@@ -12,8 +12,8 @@ test("the cask names the release's version and each download's checksum for its 
 });
 
 test("the cask downloads the release's assets, with Homebrew filling in the version and the Linux architecture", () => {
-  expect(cask).toContain('url "https://github.com/sodre90/mirador/releases/download/v#{version}/Mirador-macos-arm64.zip"');
-  expect(cask).toContain('url "https://github.com/sodre90/mirador/releases/download/v#{version}/Mirador-linux-#{arch}-Setup.tar.gz"');
+  expect(cask).toContain('url "https://github.com/getmirador/mirador/releases/download/v#{version}/Mirador-macos-arm64.zip"');
+  expect(cask).toContain('url "https://github.com/getmirador/mirador/releases/download/v#{version}/Mirador-linux-#{arch}-Setup.tar.gz"');
   expect(cask).toContain('arch arm: "arm64", intel: "x64"');
 });
 

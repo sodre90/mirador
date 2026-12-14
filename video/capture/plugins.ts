@@ -15,14 +15,14 @@ type Release = { name: string; repo: string; tag: string };
 
 const comesWithMirador = () => (JSON.parse(readFileSync(join(repoRoot, "plugins", "defaults.json"), "utf8")) as { plugins: Release[] }).plugins;
 
-export const MEDIA: Release = { name: "media", repo: "https://github.com/sodre90/mirador-media.git", tag: "v1.1.4" };
-const DELEGATE: Release = { name: "delegate", repo: "https://github.com/sodre90/mirador-delegate.git", tag: "v0.4.4" };
+export const MEDIA: Release = { name: "media", repo: "https://github.com/getmirador/mirador-media.git", tag: "v1.1.4" };
+const DELEGATE: Release = { name: "delegate", repo: "https://github.com/getmirador/mirador-delegate.git", tag: "v0.4.4" };
 
 const cachedClone = ({ name, tag }: Release) => join(cache, `${name}@${tag}`);
 
 export const MEDIA_FROM_CACHE = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${cachedClone(MEDIA)}.insteadOf`, GIT_CONFIG_VALUE_0: MEDIA.repo };
 
-/** Rich offline snapshot of sodre90/mirador-plugins so Plugins… shows real official icons, taglines and releases. */
+/** Rich offline snapshot of getmirador/mirador-plugins so Plugins… shows real official icons, taglines and releases. */
 const catalog = {
   plugins: [
     {
@@ -58,7 +58,7 @@ const catalog = {
       description: "Code reviews and guided tours of the code flow, with findings on the diff that the user keeps or drops and posts to the pull request.",
       kinds: ["canvas"],
       recommendWhen: "the user wants code reviewed or explained",
-      repo: "https://github.com/sodre90/mirador-review.git",
+      repo: "https://github.com/getmirador/mirador-review.git",
       release: "1.0.14",
       commit: "0a71c240809e35f5b4d94b3a06d47fd653febdfb",
       api: 3,
@@ -71,7 +71,7 @@ const catalog = {
       description: "A checklist of the steps of the agent's work beside the canvas, which the agent and the user tick as they go.",
       kinds: ["canvas"],
       recommendWhen: "the work has several steps",
-      repo: "https://github.com/sodre90/mirador-checklist.git",
+      repo: "https://github.com/getmirador/mirador-checklist.git",
       release: "1.0.6",
       commit: "db96375471067cf1d740971c1acdce65c945a546",
       api: 3,
@@ -84,7 +84,7 @@ const catalog = {
       description: "Several agents race one task in parallel git worktrees; compare their work and take the winner or combine the best parts.",
       kinds: ["canvas"],
       recommendWhen: "the user wants several agents to race one task",
-      repo: "https://github.com/sodre90/mirador-race.git",
+      repo: "https://github.com/getmirador/mirador-race.git",
       release: "0.5.5",
       commit: "1111111111111111111111111111111111111111",
       api: 18,
@@ -97,7 +97,7 @@ const catalog = {
       description: "Several models review your code or documents independently and debate each finding before presenting the verdict.",
       kinds: ["canvas"],
       recommendWhen: "the user wants a multi-model review",
-      repo: "https://github.com/sodre90/spectra-council.git",
+      repo: "https://github.com/akanto/spectra-council.git",
       release: "0.4.1",
       commit: "2222222222222222222222222222222222222222",
       api: 18,
@@ -110,7 +110,7 @@ const catalog = {
       description: "Edit a Google Doc with the agent: it proposes changes, comments and replies, you approve them or type in the doc yourself.",
       kinds: ["app"],
       recommendWhen: "the user wants to edit a Google Doc",
-      repo: "https://github.com/sodre90/mirador-google-docs.git",
+      repo: "https://github.com/getmirador/mirador-google-docs.git",
       release: "1.1.4",
       commit: "1288aea9b219b646c2e155ecee8ea4f5a211b11b",
       api: 4,
@@ -123,7 +123,7 @@ const catalog = {
       description: "The issues and pull requests of a workspace's GitHub repository in a tab beside the chat.",
       kinds: ["canvas"],
       recommendWhen: "the user works on GitHub issues or pull requests",
-      repo: "https://github.com/sodre90/mirador-github.git",
+      repo: "https://github.com/getmirador/mirador-github.git",
       release: "0.2.4",
       commit: "732226d4243d675ebe8a138d6455abeb5f23bc36",
       api: 7,
@@ -136,7 +136,7 @@ const catalog = {
       description: "A workspace's Jira project in a tab beside the chat: sprint board, status changes, and hand an issue to the agent.",
       kinds: ["canvas"],
       recommendWhen: "the workspace tracks issues in Jira",
-      repo: "https://github.com/sodre90/mirador-jira.git",
+      repo: "https://github.com/getmirador/mirador-jira.git",
       release: "0.4.0",
       commit: "86f91f31dcf050d17c691b4f7327a106f282c066",
       api: 7,
@@ -149,7 +149,7 @@ const catalog = {
       description: "Schedule recurring prompts per workspace so agents keep tabs on builds, issues and summaries automatically.",
       kinds: ["canvas"],
       recommendWhen: "the user wants to schedule a recurring prompt",
-      repo: "https://github.com/sodre90/mirador-routines.git",
+      repo: "https://github.com/getmirador/mirador-routines.git",
       release: "0.4.0",
       commit: "3333333333333333333333333333333333333333",
       api: 23,

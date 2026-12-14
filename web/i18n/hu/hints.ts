@@ -94,7 +94,7 @@ export const hints: Messages["hints"] = {
   machines: "Más számítógépek, amelyeken Mirador fut, például egy szerver, amelynek az ágensei tovább dolgoznak, amíg ez a gép alszik.",
   plugins: "A bővítmények saját eszközöket adnak az ágensnek a vásznon, vagy alkalmazást hoznak, például videó- vagy Google Docs-szerkesztőt. Itt telepítheted, frissítheted és állíthatod be őket.",
   revokeDeviceArmed: "Kattints újra, hogy kijelentkeztesd ezt a készüléket. Az újbóli csatlakozáshoz új meghívókód kell.",
-  officialPlugin: "Az egyik hivatalos Mirador-bővítmény, amely a sodre90/mirador-plugins katalógusban szerepel.",
+  officialPlugin: "Az egyik hivatalos Mirador-bővítmény, amely a getmirador/mirador-plugins katalógusban szerepel.",
   installOfficialPlugin: "Klónozza a bővítmény repóját, és megmutatja, mi fut belőle. Semmi sem fut belőle, amíg bele nem egyezel.",
   addPlugin: "Klónozza a repót, és megmutatja, mi fut belőle: a build parancsát és a host-kódját. Semmi sem fut belőle, amíg bele nem egyezel.",
   agreeToPlugin: "Lefuttatja a build parancsot, majd a bővítményt a Mirador bővítménymappájába teszi. A Mirador a következő indulásától tölti be, a host-kódjával együtt.",

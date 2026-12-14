@@ -18,12 +18,12 @@ The app adds no server of its own: the UI and the host are Mirador's `bun host/m
 For Macs with Apple Silicon.
 
 ```bash
-curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/getmirador/mirador/releases/latest/download/install.sh | sh
 ```
 
 The script puts `Mirador.app` where it already is, else in `~/Applications`, which needs no admin rights, and opens it. Run it again to update; quit Mirador first.
 
-**By hand**: download `Mirador-macos-arm64.zip` from the [releases](https://github.com/sodre90/mirador/releases). The app is signed with a Developer ID and notarized by Apple:
+**By hand**: download `Mirador-macos-arm64.zip` from the [releases](https://github.com/getmirador/mirador/releases). The app is signed with a Developer ID and notarized by Apple:
 
 ```bash
 ditto -x -k Mirador-macos-arm64.zip ~/Applications
@@ -37,7 +37,7 @@ On first launch macOS asks whether Mirador may send notifications. It asks again
 For x64 and arm64, on X11 or Wayland desktops (only X11 is tested so far), with glibc 2.36 or newer (Ubuntu 24.04, Debian 12, Fedora 37 or later).
 
 ```bash
-curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/getmirador/mirador/releases/latest/download/install.sh | sh
 ```
 
 The script installs the libraries the app needs with `sudo apt-get` or `sudo dnf`, then the app for your user, and starts it. Run it again to update; quit Mirador first.
@@ -49,7 +49,7 @@ sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librs
 sudo dnf install gtk3 webkit2gtk4.1 libayatana-appindicator-gtk3 librsvg2              # Fedora
 ```
 
-Then download `Mirador-linux-x64-Setup.tar.gz` or `Mirador-linux-arm64-Setup.tar.gz` from the [releases](https://github.com/sodre90/mirador/releases) (`uname -m` says which: `x86_64` or `aarch64`) and run its installer:
+Then download `Mirador-linux-x64-Setup.tar.gz` or `Mirador-linux-arm64-Setup.tar.gz` from the [releases](https://github.com/getmirador/mirador/releases) (`uname -m` says which: `x86_64` or `aarch64`) and run its installer:
 
 ```bash
 mkdir mirador-setup && tar -xzf Mirador-linux-*-Setup.tar.gz -C mirador-setup && mirador-setup/installer
@@ -64,12 +64,12 @@ Notifications go through `notify-send`: install `libnotify-bin` (Debian, Ubuntu)
 For x64. Windows support is experimental: expect rough edges, and please report what breaks. In PowerShell:
 
 ```powershell
-irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex
+irm https://github.com/getmirador/mirador/releases/latest/download/install.ps1 | iex
 ```
 
 The script installs the app for your user in `%LOCALAPPDATA%\com.sodre90.mirador\stable\app\`, and starts it. Run it again to update; quit Mirador from its tray icon first, with *Run host in the background* off.
 
-**By hand**: download `Mirador-windows-x64-Setup.zip` from the [releases](https://github.com/sodre90/mirador/releases), extract it and run `Mirador-Setup.exe`. The app is not signed yet, so SmartScreen warns when the installer first runs: *More info*, then *Run anyway*. The installer installs without a click, then waits at "Installation complete" for *Close*, and starts Mirador.
+**By hand**: download `Mirador-windows-x64-Setup.zip` from the [releases](https://github.com/getmirador/mirador/releases), extract it and run `Mirador-Setup.exe`. The app is not signed yet, so SmartScreen warns when the installer first runs: *More info*, then *Run anyway*. The installer installs without a click, then waits at "Installation complete" for *Close*, and starts Mirador.
 
 ## Install a build of your own
 

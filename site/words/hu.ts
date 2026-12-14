@@ -100,7 +100,7 @@ export const hu: SiteWords = {
     },
     safety: {
       title: "Mit állít meg, és mit nem",
-      body: 'Hat réteg tartja bent az agenteket. Néhány dolgot így is megtehetnek, ezért jó tudni, mit kell átnézned. A részletek a <a href="https://github.com/sodre90/mirador#sandboxes-experimental">README</a>-ben vannak.',
+      body: 'Hat réteg tartja bent az agenteket. Néhány dolgot így is megtehetnek, ezért jó tudni, mit kell átnézned. A részletek a <a href="https://github.com/getmirador/mirador#sandboxes-experimental">README</a>-ben vannak.',
     },
   },
   diagrams: {
@@ -183,7 +183,7 @@ export const hu: SiteWords = {
     windows: "Windowson (x64, kísérleti) PowerShellben:",
     brew: "Vagy Homebrew-val, macOS-en és Linuxon:",
     notes:
-      'A macOS-es alkalmazást az Apple aláírta és hitelesítette. A windowsos alkalmazás még nincs aláírva, ezért a SmartScreen figyelmeztet, ha kézzel futtatod a telepítőjét. Linuxon kell néhány rendszerkönyvtár; ezeket a <a href="https://github.com/sodre90/mirador#get-it">README</a> sorolja fel, a kézi telepítéssel és a forrásból futtatással együtt. Vagy töltsd le a fájlokat a <a href="https://github.com/sodre90/mirador/releases/latest">legújabb kiadásból</a>. Ezután az alkalmazás magától frissül.',
+      'A macOS-es alkalmazást az Apple aláírta és hitelesítette. A windowsos alkalmazás még nincs aláírva, ezért a SmartScreen figyelmeztet, ha kézzel futtatod a telepítőjét. Linuxon kell néhány rendszerkönyvtár; ezeket a <a href="https://github.com/getmirador/mirador#get-it">README</a> sorolja fel, a kézi telepítéssel és a forrásból futtatással együtt. Vagy töltsd le a fájlokat a <a href="https://github.com/getmirador/mirador/releases/latest">legújabb kiadásból</a>. Ezután az alkalmazás magától frissül.',
   },
   faq: {
     title: "Kérdések",
@@ -243,7 +243,7 @@ export const hu: SiteWords = {
     children: "A Mirador szoftverfejlesztőknek készült eszköz, és nem gyermekeknek szól.",
     changesTitle: "Változások és kérdések",
     changes:
-      'Az irányelvek változásait ezen az oldalon tesszük közzé, új dátummal. Kérdés esetén nyiss egy issue-t itt: <a href="https://github.com/sodre90/mirador/issues">github.com/sodre90/mirador/issues</a>.',
+      'Az irányelvek változásait ezen az oldalon tesszük közzé, új dátummal. Kérdés esetén nyiss egy issue-t itt: <a href="https://github.com/getmirador/mirador/issues">github.com/getmirador/mirador/issues</a>.',
   },
   open: {
     title: "Megnyitás a Miradorban",

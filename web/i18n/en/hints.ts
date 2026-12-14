@@ -92,7 +92,7 @@ export const hints = {
   machines: "Other computers running Mirador, such as a server whose agents keep working while this one sleeps.",
   plugins: "Plugins give the agent tools of its own on the canvas, or bring apps such as a video or a Google Docs editor. Install, update and set them up here.",
   revokeDeviceArmed: "Click again to sign this device out. It needs a new invite code to join again.",
-  officialPlugin: "One of the official Mirador plugins, listed in the sodre90/mirador-plugins catalog.",
+  officialPlugin: "One of the official Mirador plugins, listed in the getmirador/mirador-plugins catalog.",
   installOfficialPlugin: "Clones the plugin's repo and shows what of it runs. Nothing of it runs until you agree.",
   addPlugin: "Clones the repo and shows what of it runs: its build command and host code. Nothing of it runs until you agree.",
   agreeToPlugin: "Runs the build command, then puts the plugin in Mirador's plugins folder. Mirador loads it, host code included, from its next start.",

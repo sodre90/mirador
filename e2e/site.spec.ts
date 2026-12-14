@@ -16,8 +16,8 @@ import { zh } from "../site/words/zh.ts";
 
 const PAGES_PATH = "/mirador/";
 const TRAILER = "WXC6VZq3JaQ";
-const INSTALL = "curl -fsSL https://github.com/sodre90/mirador/releases/latest/download/install.sh | sh";
-const WINDOWS_INSTALL = "irm https://github.com/sodre90/mirador/releases/latest/download/install.ps1 | iex";
+const INSTALL = "curl -fsSL https://github.com/getmirador/mirador/releases/latest/download/install.sh | sh";
+const WINDOWS_INSTALL = "irm https://github.com/getmirador/mirador/releases/latest/download/install.ps1 | iex";
 const wordsIn: Record<Language, SiteWords> = { en, hu, es, zh, de };
 const TRANSLATED = LANGUAGES.filter((language) => language !== "en");
 const folderOf = (language: Language) => (language === "en" ? "" : `${language}/`);
@@ -100,11 +100,11 @@ test("the first screen says what Mirador is, with the install line, the way to t
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("See what your coding agent means.");
   const hero = page.locator(".hero");
   await expect(hero.locator(".command code")).toHaveText(INSTALL);
-  await expect(hero.getByText("brew install --cask sodre90/tap/mirador")).toBeVisible();
+  await expect(hero.getByText("brew install --cask getmirador/tap/mirador")).toBeVisible();
   await hero.getByRole("link", { name: "Windows" }).click();
   await expect(page.locator("#install .command code").filter({ hasText: WINDOWS_INSTALL })).toBeInViewport();
-  await expect(hero.getByRole("link", { name: "Download" })).toHaveAttribute("href", "https://github.com/sodre90/mirador/releases/latest");
-  await expect(hero.getByRole("link", { name: "Star on GitHub" })).toHaveAttribute("href", "https://github.com/sodre90/mirador");
+  await expect(hero.getByRole("link", { name: "Download" })).toHaveAttribute("href", "https://github.com/getmirador/mirador/releases/latest");
+  await expect(hero.getByRole("link", { name: "Star on GitHub" })).toHaveAttribute("href", "https://github.com/getmirador/mirador");
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://getmirador.app/og.jpg");
 });
 
@@ -119,7 +119,7 @@ test("Copy puts each command on the clipboard as it is shown", async ({ page, co
     await expect(command.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await command.locator("code").textContent());
   }
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("brew install --cask sodre90/tap/mirador");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("brew install --cask getmirador/tap/mirador");
 });
 
 test("the trailer loads nothing from YouTube until it is clicked, then plays in place", async ({ page }) => {
