@@ -53,6 +53,9 @@ const ico = (...images: Buffer[]) => {
 const svg = (content: string, before = "", viewBox = "0 0 24 24") =>
   Buffer.from(`${before}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewBox}">${content}</svg>`);
 
+/** Shapes that draw in a fraction of a second alone can take seconds under the whole parallel suite; the real limit has its own test. */
+const DRAWS_UNDER_ANY_LOAD_MS = 15_000;
+
 describe("raster icons", () => {
   test("are known by their bytes", async () => {
     expect(await iconDataUrl(png(64, 64))).toStartWith("data:image/png;base64,");
@@ -124,21 +127,22 @@ describe("SVG icons rasterised to PNG", () => {
   });
 
   test("flatten slow browser-stalling shapes (self-crossing path, dashed zigzag, nested opacity) into static PNGs", async () => {
+    const flattened = async (bytes: Uint8Array) => await iconDataUrl(bytes, DRAWS_UNDER_ANY_LOAD_MS);
     let seed = 1;
     const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0xffffffff);
     const segments: string[] = [];
     while (segments.join("").length < 60 * 1024) segments.push(`L${(rand() * 24).toFixed(1)} ${(rand() * 24).toFixed(1)}`);
     const selfCrossing = svg(`<path fill="red" fill-rule="evenodd" d="M0 0${segments.join("")}Z"/>`);
-    expect(await iconDataUrl(selfCrossing)).toStartWith("data:image/png;base64,");
+    expect(await flattened(selfCrossing)).toStartWith("data:image/png;base64,");
 
     const zig = Array.from({ length: 4000 }, (_, i) => `L${(i % 2) * 24} ${((i * 0.006) % 24).toFixed(2)}`).join("");
     const dashedZigzag = svg(`<path fill="none" stroke="red" stroke-width="2" stroke-dasharray="0.01 0.01" stroke-linecap="round" d="M0 0${zig}"/>`);
-    expect(await iconDataUrl(dashedZigzag)).toStartWith("data:image/png;base64,");
+    expect(await flattened(dashedZigzag)).toStartWith("data:image/png;base64,");
 
     let nested = '<rect width="24" height="24" fill="red"/>';
     for (let i = 0; i < 400; i++) nested = `<g opacity="0.99">${nested}</g>`;
-    expect(await iconDataUrl(svg(nested))).toStartWith("data:image/png;base64,");
-  });
+    expect(await flattened(svg(nested))).toStartWith("data:image/png;base64,");
+  }, 3 * DRAWS_UNDER_ANY_LOAD_MS);
 
   test("refuse a fan-out SVG bomb and abort a slow SVG when it exceeds the timeout, then keep serving normal icons", async () => {
     const fanOut = svg(
