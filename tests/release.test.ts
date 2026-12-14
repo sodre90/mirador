@@ -6,6 +6,7 @@ import {
   bump,
   caskMismatches,
   digestMismatches,
+  ghReleaseCommand,
   inTurn,
   isBuildOf,
   linesOf,
@@ -29,6 +30,7 @@ import {
   type Step,
 } from "../scripts/release.ts";
 import { LOGIN_KEYCHAIN } from "../desktop/scripts/sign-macos-app.ts";
+import { RELEASES_REPOSITORY } from "../shared/newer-version.ts";
 import { fakeProgram } from "./fake-program.ts";
 
 test("a release is made in a worktree of its own, into dist/ of the checkout, from the notes there", () => {
@@ -446,4 +448,10 @@ test("phone e2e check matches both mirador-mobile and worktrees beside it, and s
   expect(regex.test("bun /Users/perdos/prj/mirador/scripts/e2e.sh")).toBe(false);
   expect(() => requireNoPhoneE2eRunning(() => true)).toThrow("A mirador-mobile e2e run is going on");
   expect(() => requireNoPhoneE2eRunning(() => false)).not.toThrow();
+});
+
+test("gh release commands target RELEASES_REPOSITORY explicitly rather than inferring from local origin", () => {
+  expect(ghReleaseCommand("create", "v0.21.0", "--draft")).toEqual(["gh", "release", "create", "v0.21.0", "--repo", RELEASES_REPOSITORY, "--draft"]);
+  expect(ghReleaseCommand("edit", "v0.21.0", "--draft=false", "--latest")).toEqual(["gh", "release", "edit", "v0.21.0", "--repo", RELEASES_REPOSITORY, "--draft=false", "--latest"]);
+  expect(ghReleaseCommand("view", "v0.21.0", "--json", "targetCommitish")).toEqual(["gh", "release", "view", "v0.21.0", "--repo", RELEASES_REPOSITORY, "--json", "targetCommitish"]);
 });

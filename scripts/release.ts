@@ -683,9 +683,19 @@ const patchesFor = (platform: Platform) => async (release: Release, shell: Shell
   await oneAtATime(() => shell.run(["bun", join("desktop", "scripts", "update-files.ts"), release.dist, "--platform", platform], release.worktree));
 };
 
+export const ghReleaseCommand = (subcommand: "create" | "edit" | "view", tag: string, ...args: string[]) => [
+  "gh",
+  "release",
+  subcommand,
+  tag,
+  "--repo",
+  RELEASES_REPOSITORY,
+  ...args,
+];
+
 function draft(release: Release) {
   run(["make", "checksums", `DIST=${release.dist}`], release.worktree);
-  if (releasesNamed(release) !== "") throw new Error(`GitHub has a release ${release.tag} already, maybe a draft an earlier run left; delete it with gh release delete ${release.tag} --yes`);
+  if (releasesNamed(release) !== "") throw new Error(`GitHub has a release ${release.tag} already, maybe a draft an earlier run left; delete it with gh release delete ${release.tag} --repo ${RELEASES_REPOSITORY} --yes`);
   const assets = releaseAssets(readdirSync(release.dist), release.windows);
   const missing = missingAssets(assets, release.windows);
   if (missing.length > 0) throw new Error(`${release.dist} lacks ${missing.join(", ")}`);
@@ -693,7 +703,7 @@ function draft(release: Release) {
   const notes = join(release.dist, "release-notes.md");
   writeFileSync(notes, notesWithChecksums(readFileSync(release.notes, "utf8"), checksums));
   const assetPaths = assets.map((asset) => join(release.dist, asset));
-  run(["gh", "release", "create", release.tag, "--draft", "--title", `Mirador ${release.version}`, "--target", headOf(release), "--notes-file", notes, ...assetPaths], release.worktree);
+  run(ghReleaseCommand("create", release.tag, "--draft", "--title", `Mirador ${release.version}`, "--target", headOf(release), "--notes-file", notes, ...assetPaths), release.worktree);
   const mismatches = digestMismatches(Object.fromEntries(assets.map((asset) => [asset, sha256Of(join(release.dist, asset))])), uploadedDigests(release));
   if (mismatches.length > 0) throw new Error(`GitHub holds other files than dist/ for: ${mismatches.join(", ")}`);
   console.log(`\nThe draft of Mirador ${release.version} holds ${assets.length} files, each as built. Publish it with: make publish VERSION=${release.version}`);
@@ -760,8 +770,8 @@ async function makeRelease(release: Release, from: string | undefined) {
 }
 
 function publish(release: Release) {
-  run(["gh", "release", "edit", release.tag, "--draft=false", "--latest"], CHECKOUT);
-  const target = read(["gh", "release", "view", release.tag, "--json", "targetCommitish", "--jq", ".targetCommitish"]);
+  run(ghReleaseCommand("edit", release.tag, "--draft=false", "--latest"), CHECKOUT);
+  const target = read(ghReleaseCommand("view", release.tag, "--json", "targetCommitish", "--jq", ".targetCommitish"));
   const tagged = read(["gh", "api", `repos/${RELEASES_REPOSITORY}/git/ref/tags/${release.tag}`, "--jq", ".object.sha"]);
   if (tagged !== target) throw new Error(`${release.tag} points at ${tagged}, not at the release's commit ${target}`);
   console.log(`Mirador ${release.version} is out. The cask goes to the tap with: make tap VERSION=${release.version}`);
