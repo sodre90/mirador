@@ -192,7 +192,7 @@ test("Cmd+F finds text in a room across main messages, agent and human threads, 
     await input.press("Enter");
     await expect(builderThread(page)).toBeVisible();
     await builderThread(page).locator(".room-thread-share-row").getByRole("button", { name: "Share to room" }).click();
-    await expect(roomEntries(page).filter({ hasText: "Found the needle and another needle" })).toBeVisible();
+    await expect(roomEntries(page).filter({ hasText: "Shared from thread" }).filter({ hasText: "Found the needle and another needle" })).toBeVisible();
     await expect(tally).toHaveText("7 of 8");
     await input.focus();
     await input.press("Enter");
