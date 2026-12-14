@@ -8426,6 +8426,19 @@ button.plugin-chip:focus-visible {
   gap: 8px;
 }
 
+.statusline:has(> .statusline-content > .statusline-terminal) {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.statusline:has(> .statusline-content > .statusline-terminal) > .statusline-content {
+  flex-basis: auto;
+}
+
+.statusline:has(> .statusline-content > .statusline-terminal) > .statusline-switch {
+  margin-inline-start: auto;
+}
+
 .statusline-terminal {
   background: var(--terminal-background);
   color: var(--terminal-foreground);

@@ -137,6 +137,23 @@ test("a Claude Code conversation's statusline counts down its prompt cache, besi
   await expect(statusline.locator(".statusline-plugins .prompt-cache")).toHaveText(/^Cache (1h 0m|59m)$/);
   await expect(cache).toHaveAttribute("data-hint", /keeps this conversation so far for 1h after each request/);
 
+  await test.step("where the command's output and the chips beside it don't fit one row, the chips move under the output rather than break its line, and the switch still closes the bar", async () => {
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 1280, height: viewport.height });
+    const layout = () =>
+      statusline.evaluate((strip) => {
+        const box = (selector: string) => strip.querySelector(selector)!.getBoundingClientRect();
+        const lineHeight = parseFloat(getComputedStyle(strip.querySelector(".statusline-terminal")!).lineHeight);
+        return {
+          printedLines: Math.round(box(".statusline-line").height / lineHeight),
+          chipsUnderPrinted: box(".statusline-plugins").top >= box(".statusline-terminal").bottom,
+          switchClosesBar: Math.abs(box(":scope > .statusline-switch").right - strip.getBoundingClientRect().right) < 1,
+        };
+      });
+    await expect.poll(layout).toEqual({ printedLines: 1, chipsUnderPrinted: true, switchClosesBar: true });
+    await page.setViewportSize(viewport);
+  });
+
   await statusline.getByRole("button", { name: "Built-in" }).click();
   await expect(statusline.locator(".statusline-chips .prompt-cache")).toHaveText(/^Cache (1h 0m|59m)$/);
 
