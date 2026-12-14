@@ -240,3 +240,54 @@ test("an agent whose answers come as the next message hears of broken pages in t
     );
   });
 });
+
+const cardWith = (header: string, extra = "") => `<style>
+  .card { position: relative; width: 200px; padding: 8px; border: 1px solid #999; border-radius: 8px; }
+  .head { display: flex; gap: 8px; ${header} }
+  .pill { white-space: nowrap; background: #fde68a; padding: 2px 8px; border-radius: 99px; }
+</style>
+<div class="card"><div class="head"><code>getmirador.app</code><span class="pill">Riskier on Mobile</span></div>${extra}</div>`;
+
+const pushedOut = cardWith("");
+const placedOnPurpose = `<span class="ribbon" style="position: absolute; top: -10px; right: -40px; background: #ddd">New</span>
+<pre style="overflow: auto; background: #eee">${"a-very-long-line-of-output ".repeat(12)}</pre>
+<p style="overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: #eee">${"cut with an ellipsis ".repeat(12)}</p>
+<details><summary>More</summary><p style="width: 900px; background: #eee">Wide, but folded away</p></details>`;
+const wrapped = cardWith("flex-wrap: wrap;", placedOnPurpose);
+const BADGE_PUSHED_OUT = /^- span\.pill "Riskier on Mobile" reaches \d+px past the right edge of div\.card$/;
+
+test("content that reaches past the edge of its box reaches the agent: in the show result, and with the answer to a question", async ({ page }) => {
+  await signIn(page, host);
+  const conversationId = await startWithAgent(page);
+
+  await test.step("a badge its card's header row pushes out", async () => {
+    const result = await showUntilReported(conversationId, "Launch kit", pushedOut);
+    expect(result).toMatch(/; it rendered without script errors, but laid out \d+px wide, some of its content reaches past the edge of the box it sits in:\n/);
+    expect(reportedErrors(result)).toEqual([expect.stringMatching(BADGE_PUSHED_OUT)]);
+    expect(result).toMatch(/\nIf that looks wrong, fix it and show the page again\.$/);
+    await expect(pageErrors(page), "a spill is the agent's to judge, not an error to list under the page").toHaveCount(0);
+  });
+
+  await test.step("the same card with its header wrapping, beside what a page puts past its box on purpose", async () => {
+    const result = await showUntilReported(conversationId, "Launch kit, fixed", wrapped);
+    expect(result).toMatch(/; it rendered without script errors\.$/);
+  });
+
+  await test.step("a question whose option pushes the badge out still waits for its answer, which tells of it", async () => {
+    await page.evaluate(() => {
+      const seen = window as unknown as { optionsRendered?: number };
+      seen.optionsRendered = 0;
+      addEventListener("message", (event) => {
+        const fromOption = [...document.querySelectorAll(".ask .ask-option iframe")].some((frame) => (frame as HTMLIFrameElement).contentWindow === event.source);
+        if (fromOption && event.data?.kind === "rendered") seen.optionsRendered! += 1;
+      });
+    });
+    const answered = callCanvasTool(host, conversationId, "ask", { question: "Which card?", options: [{ label: "Pushed out", html: pushedOut }, { label: "Wrapped", html: wrapped }] });
+    await expect(askHeading(page)).toHaveText("Which card?");
+    await page.waitForFunction(() => ((window as unknown as { optionsRendered?: number }).optionsRendered ?? 0) >= 2);
+    await answerCanvasQuestion(page, "Wrapped");
+    const result = await answered;
+    expect(result).toMatch(/^The user chose: Wrapped\n\nSome content on the question's pages reaches past the edge of the box it sits in; keep that in mind for the pages you show next:\n/);
+    expect(reportedErrors(result)).toEqual([expect.stringMatching(/^- option "Pushed out": span\.pill "Riskier on Mobile" reaches \d+px past the right edge of div\.card$/)]);
+  });
+});

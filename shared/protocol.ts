@@ -84,6 +84,7 @@ import type {
   ConversationPlace,
 } from "./model.ts";
 import type { AskPage } from "./ask.ts";
+import type { PageSpills } from "./canvas-document.ts";
 import type { ChangeList, ChangeScope, Committable, FileChanges, Landable, Landed, MadeCommit, ProjectFileContent, ProjectFiles, ResolveSymbolResult } from "./changes.ts";
 import type { ConversationOrder } from "./conversation-order.ts";
 import type { ConfigFileStatus, SettingsImportReport, SettingsPlan } from "./settings-file.ts";
@@ -412,7 +413,7 @@ export type ClientMessage =
   | { type: "permission.respond"; conversationId: string; permissionId: string; optionId: string | null }
   | { type: "ask.answer"; itemId: string; label: string; picked?: PickedSeveral; note?: string; answers?: AskAnswerEntry[] }
   /** How a page rendered: one the agent showed, or a question's `askPage`. */
-  | { type: "canvas.report"; itemId: string; errors: string[]; askPage?: AskPage }
+  | { type: "canvas.report"; itemId: string; errors: string[]; spills?: PageSpills; askPage?: AskPage }
   /**
    * The page shows this app's document, and gets its state on every change until it unsubscribes. A phone from before each
    * conversation had a document of its own names no document in this or the view's other messages, and gets the one a

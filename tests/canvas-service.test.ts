@@ -767,6 +767,52 @@ describe("CanvasService questions whose pages report errors", () => {
   });
 });
 
+describe("CanvasService content that reaches past its box", () => {
+  const withPages = { question: "Color?", html: "<p>Wall</p>", options: [{ label: "Red", html: "<p>Red</p>" }, { label: "Blue" }] };
+  const above = { question: 0, option: null };
+  const onRed = { question: 0, option: 0 };
+  const badgeSpills = { width: 420, lines: ['span.pill "Riskier on Mobile" reaches 47px past the right edge of div.card'] };
+
+  test("a page shown while someone views it brings its spills with its report", async () => {
+    const hub = new Hub();
+    hub.isShown = () => true;
+    const { canvas, store } = setUp(hub);
+    const shown = canvas.show("c1", { title: "Launch kit", html: "<p>Cards</p>" });
+    const [item] = store.listCanvasItems("c1");
+    canvas.reportRender(item!.id, { errors: [], spills: badgeSpills });
+    expect((await shown).render).toEqual({ errors: [], spills: badgeSpills });
+  });
+
+  test("a question's spills, with the page each is on, are told once and don't stop the wait for its answer", async () => {
+    const { canvas } = setUp();
+    const item = canvas.openAsk("c1", withPages);
+    const answer = canvas.waitForAnswerDuringTurn(item, new AbortController().signal);
+    canvas.reportAskPage(item.id, above, { errors: [] });
+    canvas.reportAskPage(item.id, onRed, { errors: [], spills: badgeSpills });
+    canvas.reportAskPage(item.id, onRed, { errors: [], spills: badgeSpills });
+    canvas.answer(item.id, { label: "Red" });
+    expect(await answer).toEqual({ label: "Red" });
+    expect(canvas.takeAskSpills(item.id)).toEqual(['option "Red": span.pill "Riskier on Mobile" reaches 47px past the right edge of div.card']);
+    expect(canvas.takeAskSpills(item.id)).toEqual([]);
+  });
+
+  test("a question answered with no tool call waiting for it drops its spills, which nobody would tell", () => {
+    const { canvas } = setUp();
+    const item = canvas.openAsk("c1", withPages);
+    canvas.reportAskPage(item.id, onRed, { errors: [], spills: badgeSpills });
+    canvas.answer(item.id, { label: "Red" });
+    expect(canvas.takeAskSpills(item.id)).toEqual([]);
+  });
+
+  test("a withdrawn question's spills go with it", () => {
+    const { canvas } = setUp();
+    const item = canvas.openAsk("c1", withPages);
+    canvas.reportAskPage(item.id, onRed, { errors: [], spills: badgeSpills });
+    canvas.cancelAsk(item.id);
+    expect(canvas.takeAskSpills(item.id)).toEqual([]);
+  });
+});
+
 describe("completeDirectories", () => {
   test("lists matching subdirectories and hides dotfiles unless asked", async () => {
     const root = mkdtempSync(join(tmpdir(), "mirador-paths-"));

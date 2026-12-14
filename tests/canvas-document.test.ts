@@ -20,6 +20,8 @@ import {
   canvasShellUrl,
   DIAGRAM_ERRORS_SCRIPT,
   HIDDEN_ERROR_SCRIPT,
+  LAYOUT_SPILLS_SCRIPT,
+  pageSpillsOf,
   TEXT_CONTRAST_SCRIPT,
   pluginItemPage,
   pluginWindowPage,
@@ -788,4 +790,63 @@ test("mouse back and forward buttons let a canvas view take them first via preve
   const doc = buildCanvasDocument("<p>hello</p>", "item-1", assetsOrigin, "light");
   expect(doc).toContain("const taken = event.defaultPrevented;");
   expect(doc).toContain('if (event.isTrusted && !taken) post({ kind: "mouse-step", step });');
+});
+
+interface Spill {
+  kind: string;
+  text: string;
+  side: "right" | "left" | "bottom";
+  by: number;
+  box: string;
+  clipped: boolean;
+}
+const spillLines = new Function(`${LAYOUT_SPILLS_SCRIPT}; return spillLines;`)() as (spills: Spill[], most: number) => string[];
+
+describe("spillLines", () => {
+  const badge = (text: string, by: number): Spill => ({ kind: "span.pill", text, side: "right", by, box: "div.card", clipped: false });
+
+  test("says how far each spill reaches past which edge of its box, worst first", () => {
+    expect(spillLines([badge("Recommended", 6), badge("Riskier on Mobile", 47)].map((spill, index) => ({ ...spill, kind: `span.pill.p${index}` })), 5)).toEqual([
+      'span.pill.p1 "Riskier on Mobile" reaches 47px past the right edge of div.card',
+      'span.pill.p0 "Recommended" reaches 6px past the right edge of div.card',
+    ]);
+  });
+
+  test("spills of one kind past the same edge of the same kind of box take one line, told by the worst of them", () => {
+    expect(spillLines([badge("Recommended", 6), badge("Strong Alt", 23), badge("Riskier on Mobile", 47)], 5)).toEqual([
+      'span.pill "Riskier on Mobile" reaches 47px past the right edge of div.card (and 2 more like it)',
+    ]);
+  });
+
+  test("a box that clips says how much it hides", () => {
+    const code: Spill = { kind: "text in code", text: "192.168.1.165:8123/api/states/lock.main_door", side: "right", by: 70, box: "div.arch-card", clipped: true };
+    expect(spillLines([code], 5)).toEqual(['text in code "192.168.1.165:8123/api/states/lock.main…" is cut off by the right edge of div.arch-card, 70px of it hidden']);
+  });
+
+  test("an element without text is named alone", () => {
+    expect(spillLines([{ kind: "img.chart", text: "", side: "bottom", by: 12, box: "section.panel", clipped: false }], 5)).toEqual(["img.chart reaches 12px past the bottom edge of section.panel"]);
+  });
+
+  test("past the most lines, the rest are counted", () => {
+    const kinds = ["a", "b", "c", "d"].map((kind, index) => ({ ...badge(kind, 10 + index), kind: `span.${kind}` }));
+    expect(spillLines(kinds, 2)).toEqual(['span.d "d" reaches 13px past the right edge of div.card', 'span.c "c" reaches 12px past the right edge of div.card', "and 2 more"]);
+  });
+
+  test("a page without spills has nothing to say", () => {
+    expect(spillLines([], 5)).toEqual([]);
+  });
+});
+
+describe("pageSpillsOf", () => {
+  test("keeps what the frame posted, rounded and capped", () => {
+    const lines = Array.from({ length: 9 }, (_, index) => `line ${index}`);
+    expect(pageSpillsOf({ width: 1320.4, lines })).toEqual({ width: 1320, lines: lines.slice(0, 6) });
+    expect(pageSpillsOf({ width: 800, lines: ["x".repeat(500)] })?.lines[0]).toHaveLength(300);
+  });
+
+  test("anything else a page's own script might post in their place is nothing", () => {
+    for (const posted of [null, undefined, "spills", { width: "wide", lines: [] }, { width: 800, lines: "a line" }, { width: 800, lines: [1] }]) {
+      expect(pageSpillsOf(posted)).toBeNull();
+    }
+  });
 });

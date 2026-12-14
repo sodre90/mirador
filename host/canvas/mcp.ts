@@ -79,20 +79,38 @@ const describedAskQuestionShape = describedFields(askQuestionShape, {
     "Optional least width of each answer box in CSS pixels, for options whose descriptions need more room. Boxes still sit side by side while they fit and never get wider than the canvas. Without it they are at least 200px, or as wide as the widest preview.",
 });
 
-function describeRender(itemId: string, render: RenderOutcome) {
+export function describeRender(itemId: string, render: RenderOutcome) {
   if (render === "no-viewer") {
     return `Saved to the canvas as item ${itemId}. Nobody is viewing this conversation right now, so rendering was not verified; if the page reports errors when the user opens it, you will hear of them with their next message.`;
   }
   if (render === "no-report") {
     return `Shown to the user as canvas item ${itemId}, but it has not finished rendering yet; if it reports errors, you will hear of them with the user's next message.`;
   }
-  if (render.errors.length === 0) return `Shown to the user as canvas item ${itemId}; it rendered without script errors.`;
-  return `Shown to the user as canvas item ${itemId}, but the page reported errors:\n${errorList(render.errors)}`;
+  const { errors, spills } = render;
+  if (errors.length > 0) {
+    const alsoSpills = spills && spills.lines.length > 0 ? `\nLaid out ${spills.width}px wide, ${SPILLING} too:\n${errorList(spills.lines)}` : "";
+    return `Shown to the user as canvas item ${itemId}, but the page reported errors:\n${errorList(errors)}${alsoSpills}`;
+  }
+  if (!spills || spills.lines.length === 0) return `Shown to the user as canvas item ${itemId}; it rendered without script errors.`;
+  return `Shown to the user as canvas item ${itemId}; it rendered without script errors, but laid out ${spills.width}px wide, ${SPILLING}:\n${errorList(spills.lines)}\nIf that looks wrong, fix it and show the page again.`;
 }
 
-function describeAsk(pageErrors: string[]) {
-  if (pageErrors.length === 0) return "The question is now showing in the user's browser. Their answer will arrive as their next message. End your turn now without assuming an answer.";
-  return `The question is now showing in the user's browser, but its pages reported errors:\n${errorList(pageErrors)}\nFix them and ask again: the new question takes this one's place. If the question reads well enough as it is, end your turn now instead, without assuming an answer: it will arrive as their next message.`;
+const SPILLING = "some of its content reaches past the edge of the box it sits in";
+
+const withPageSpills = (text: string, spills: string[], advice: string) =>
+  spills.length > 0 ? `${text}\n\nSome content on the question's pages reaches past the edge of the box it sits in; ${advice}:\n${errorList(spills)}` : text;
+
+const FOR_NEXT_PAGES = "keep that in mind for the pages you show next";
+
+export function describeAsk(pageErrors: string[], spills: string[]) {
+  if (pageErrors.length === 0) {
+    return withPageSpills("The question is now showing in the user's browser. Their answer will arrive as their next message. End your turn now without assuming an answer.", spills, FOR_NEXT_PAGES);
+  }
+  return withPageSpills(
+    `The question is now showing in the user's browser, but its pages reported errors:\n${errorList(pageErrors)}\nFix them and ask again: the new question takes this one's place. If the question reads well enough as it is, end your turn now instead, without assuming an answer: it will arrive as their next message.`,
+    spills,
+    "fix that too if you ask again",
+  );
 }
 
 /**
@@ -125,7 +143,7 @@ const recommendsMoreThanCanBePicked = ({ multiple, options }: { multiple?: boole
 const ONE_OPTION_EACH_IN_A_ROOM =
   "People in a room vote for one option of a question, so multiple doesn't work here. Ask about each option in a question of its own, with questions.";
 
-const whyNoAnswerYet = (givenUp: AnswerWaitGivenUp) => (typeof givenUp === "string" ? ANSWER_COMES_LATER[givenUp] : describeAsk(givenUp.pageErrors));
+const whyNoAnswerYet = (givenUp: AnswerWaitGivenUp, spills: string[]) => (typeof givenUp === "string" ? ANSWER_COMES_LATER[givenUp] : describeAsk(givenUp.pageErrors, spills));
 
 const isGivenUp = (answer: Awaited<ReturnType<CanvasService["waitForAnswerDuringTurn"]>>): answer is AnswerWaitGivenUp => typeof answer === "string" || "pageErrors" in answer;
 
@@ -327,7 +345,8 @@ function registerShowAndAskTools(
       const item = canvas.openAsk(caller, withSomethingElse(request), { awaitsToolResult: waitsForAnswer });
       broughtCanvas?.forwardAsk(caller, item);
       if (!waitsForAnswer) {
-        return { content: [{ type: "text", text: describeAsk(await canvas.errorsOfOpeningPages(item)) }] };
+        const pageErrors = await canvas.errorsOfOpeningPages(item);
+        return { content: [{ type: "text", text: describeAsk(pageErrors, canvas.takeAskSpills(item.id)) }] };
       }
       const askLimits = [
         ...(harness === "antigravity" ? [antigravityAskWaitMs] : []),
@@ -335,7 +354,8 @@ function registerShowAndAskTools(
       ];
       const askWaitLimitMs = askLimits.length > 0 ? Math.min(...askLimits) : null;
       const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs, reportedToolCallOf(ctx)));
-      const text = isGivenUp(answer) ? whyNoAnswerYet(answer) : withPageErrors(answerAsToolResult(answer), canvas.takeAskErrors(item.id));
+      const spills = canvas.takeAskSpills(item.id);
+      const text = isGivenUp(answer) ? whyNoAnswerYet(answer, spills) : withPageSpills(withPageErrors(answerAsToolResult(answer), canvas.takeAskErrors(item.id)), spills, FOR_NEXT_PAGES);
       return { content: [{ type: "text", text }] };
     },
   );

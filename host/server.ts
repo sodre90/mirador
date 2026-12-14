@@ -2883,8 +2883,8 @@ export function startServer(services: HostServices) {
       }
       case "canvas.report":
         return message.askPage
-          ? canvas.reportAskPage(message.itemId, message.askPage, { errors: message.errors })
-          : canvas.reportRender(message.itemId, { errors: message.errors });
+          ? canvas.reportAskPage(message.itemId, message.askPage, { errors: message.errors, spills: message.spills })
+          : canvas.reportRender(message.itemId, { errors: message.errors, spills: message.spills });
       case "canvas.item-action": {
         const actor = pluginActionActor(store, message.itemId, socket.data);
         if (actor.isOwner && showsFilesItself(socket.data, message)) {

@@ -9,7 +9,7 @@ export type CanvasFrameMessage =
   /** The shell a canvas frame loads first, ready for the page to write into it. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; kind: "shell-ready" }
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "error"; message: string }
-  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "rendered"; errors: string[] }
+  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "rendered"; errors: string[]; spills: unknown }
   /**
    * `overflowWidth` is how wide a frame shows the content whole, when that is wider than the page's room. `naturalWidth` is
    * how wide it would be with no line wrapped, at any frame width, from a page built to measure it.
@@ -828,6 +828,132 @@ export const TEXT_CONTRAST_SCRIPT = `
   };
 `;
 
+/** What of a page reaches past the edge of the box it sits in, as the page was laid out `width` pixels wide: a line for each kind. */
+export interface PageSpills {
+  width: number;
+  lines: string[];
+}
+
+const MOST_SPILL_LINES = 5;
+const MOST_SPILL_LINE_CHARACTERS = 300;
+
+/** The spills a page posted, or null for anything else a page's own script might post in their place. */
+export function pageSpillsOf(value: unknown): PageSpills | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { width, lines } = value as Partial<Record<keyof PageSpills, unknown>>;
+  if (typeof width !== "number" || !Array.isArray(lines) || !lines.every((line) => typeof line === "string")) return null;
+  return { width: Math.round(width), lines: lines.slice(0, MOST_SPILL_LINES + 1).map((line: string) => line.slice(0, MOST_SPILL_LINE_CHARACTERS)) };
+}
+
+/**
+ * Content that reaches past the edge of the box it sits in, as a badge too long for its card's header row does, as plain
+ * JS for the frame. A box is an element whose edge shows: four borders, a background or a shadow, or an overflow that
+ * clips or scrolls. `spillsOfPage()` lists the elements and text that reach past their box, leaving out what a page puts
+ * there on purpose (absolute, fixed or transformed elements, negative margins, scrolling boxes, text cut with an
+ * ellipsis) and what isn't drawn. `spillLines(spills, most)` says them for the agent, a line for each kind, worst first.
+ */
+export const LAYOUT_SPILLS_SCRIPT = `
+  const SPILL_TOLERANCE = 2;
+  const SPILL_TEXT_CHARACTERS = 40;
+  const EDGES = ["Top", "Right", "Bottom", "Left"];
+  const isTransparent = (color) => color === "transparent" || color.endsWith(", 0)") || color.endsWith(" / 0)");
+  const edgeShows = (style, edge) => parseFloat(style["border" + edge + "Width"]) > 0 && style["border" + edge + "Style"] !== "none" && !isTransparent(style["border" + edge + "Color"]);
+  const wordsOf = (text) => text.replace(/\\s+/g, " ").trim().slice(0, SPILL_TEXT_CHARACTERS + 1);
+  const spillsOfPage = () => {
+    const styles = new Map();
+    const styleOf = (element) => {
+      if (!styles.has(element)) styles.set(element, getComputedStyle(element));
+      return styles.get(element);
+    };
+    const isBox = (element) => {
+      if (!element || element === document.documentElement || element === document.body) return false;
+      const style = styleOf(element);
+      if (style.display === "inline" || style.display === "contents") return false;
+      const framed = EDGES.every((edge) => edgeShows(style, edge));
+      return framed || !isTransparent(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || style.overflowX !== "visible" || style.overflowY !== "visible";
+    };
+    const placedOnPurpose = (element) => {
+      const style = styleOf(element);
+      return style.position === "absolute" || style.position === "fixed" || style.transform !== "none" || EDGES.some((edge) => parseFloat(style["margin" + edge]) < 0);
+    };
+    const boxAround = (element) => {
+      for (let inside = element; inside.parentElement && inside !== document.body; inside = inside.parentElement) {
+        if (placedOnPurpose(inside)) return null;
+        if (isBox(inside.parentElement)) return inside.parentElement;
+      }
+      return null;
+    };
+    const notDrawn = (element) =>
+      (typeof element.checkVisibility === "function" && !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) ||
+      element.closest("details:not([open]) > :not(summary)") !== null;
+    const flowsAsText = (element) => styleOf(element).display === "inline" && element.localName !== "svg" && element.hasChildNodes();
+    const insideDrawing = (element) => element.parentElement?.closest("svg") != null;
+    const describe = (element) => [element.localName, ...[...element.classList].slice(0, 2)].join(".");
+    const spills = [];
+    const measure = (reach, holder, box, kind, textOf, sides) => {
+      const style = styleOf(box);
+      const edge = box.getBoundingClientRect();
+      const past = { right: reach.right - edge.right, left: edge.left - reach.left, bottom: reach.bottom - edge.bottom };
+      for (const side of sides) {
+        if (past[side] <= SPILL_TOLERANCE) continue;
+        const overflow = side === "bottom" ? style.overflowY : style.overflowX;
+        if (overflow === "auto" || overflow === "scroll") continue;
+        const clipped = overflow === "hidden" || overflow === "clip";
+        if (clipped && styleOf(holder).textOverflow === "ellipsis") continue;
+        spills.push({ kind, text: wordsOf(textOf()), side, by: Math.round(past[side]), box: describe(box), clipped });
+      }
+    };
+    for (const element of document.body.querySelectorAll("*")) {
+      if (flowsAsText(element) || insideDrawing(element) || notDrawn(element)) continue;
+      const box = boxAround(element);
+      const reach = element.getBoundingClientRect();
+      if (box && reach.width > 0 && reach.height > 0) measure(reach, element, box, describe(element), () => element.textContent ?? "", ["right", "left", "bottom"]);
+    }
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const holder = text.parentElement;
+      if (!holder || !text.data.trim() || holder.closest("svg") || notDrawn(holder)) continue;
+      const box = isBox(holder) ? holder : boxAround(holder);
+      if (!box) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const lines = [...range.getClientRects()].filter((line) => line.width > 0);
+      if (lines.length === 0) continue;
+      const reach = { left: Math.min(...lines.map((line) => line.left)), right: Math.max(...lines.map((line) => line.right)), bottom: 0 };
+      measure(reach, holder, box, "text in " + describe(holder), () => text.data, ["right", "left"]);
+    }
+    return spills;
+  };
+  const shownText = (text) => (text.length > SPILL_TEXT_CHARACTERS ? text.slice(0, SPILL_TEXT_CHARACTERS - 1) + "…" : text);
+  const spillLine = ({ kind, text, side, by, box, clipped }) => {
+    const what = text ? kind + " \\"" + shownText(text) + "\\"" : kind;
+    return clipped ? what + " is cut off by the " + side + " edge of " + box + ", " + by + "px of it hidden" : what + " reaches " + by + "px past the " + side + " edge of " + box;
+  };
+  const spillLines = (spills, most) => {
+    const kinds = new Map();
+    for (const spill of spills) {
+      const key = [spill.kind, spill.side, spill.box, spill.clipped].join(" ");
+      const kind = kinds.get(key);
+      if (!kind) kinds.set(key, { worst: spill, count: 1 });
+      else {
+        kind.count += 1;
+        if (spill.by > kind.worst.by) kind.worst = spill;
+      }
+    }
+    const worstFirst = [...kinds.values()].sort((one, other) => other.worst.by - one.worst.by);
+    const lines = worstFirst.slice(0, most).map(({ worst, count }) => spillLine(worst) + (count > 1 ? " (and " + (count - 1) + " more like it)" : ""));
+    const untold = worstFirst.length - most;
+    return untold > 0 ? [...lines, "and " + untold + " more"] : lines;
+  };
+  const pageSpills = () => {
+    try {
+      return { width: document.documentElement.clientWidth, lines: spillLines(spillsOfPage(), ${MOST_SPILL_LINES}) };
+    } catch {
+      return null;
+    }
+  };
+`;
+
 /**
  * Finding text on a page, on the panel's word, as plain JS for the frame: matches are marked with the CSS Custom
  * Highlight API, so the page's own scripts and the text-contrast watcher see no DOM the finder made, and the current
@@ -1489,12 +1615,14 @@ const STYLE_VIEWPORT_UNITS = `
 interface FrameReporting {
   textScale: number;
   measuresNaturalWidth: boolean;
+  /** Whether the page's report says what of it reaches past its box: only someone fixing the page reads that. */
+  findsSpills: boolean;
   findsOnPage: boolean;
   followsTextSize: boolean;
   fitsContent: boolean;
 }
 
-function frameReporter(itemId: string, theme: CanvasTheme, assetsOrigin: string, { textScale, measuresNaturalWidth, findsOnPage, followsTextSize, fitsContent }: FrameReporting) {
+function frameReporter(itemId: string, theme: CanvasTheme, assetsOrigin: string, { textScale, measuresNaturalWidth, findsSpills, findsOnPage, followsTextSize, fitsContent }: FrameReporting) {
   // Any frame sized to its content can have content sized in viewport units chase it, zoomed by the text size or not.
   const pinsWindowSize = fitsContent;
   return `(() => {
@@ -1706,6 +1834,7 @@ ${PAGE_FIND_SCRIPT}
   });
   const messageOf = (error) => String((error && error.message) || error);
 ${DIAGRAM_ERRORS_SCRIPT}
+${LAYOUT_SPILLS_SCRIPT}
   const record = (message) => {
     if (errors.length >= 20 || /ResizeObserver loop/.test(message) || toldOfDiagram(message)) return;
     errors.push(message);
@@ -1750,7 +1879,7 @@ ${HIDDEN_ERROR_SCRIPT}
     if (stillDrawing()) return void setTimeout(reportOnceDrawn, 100);
     // What fails from now on, as in a page that draws what the user types, is the page's to show.
     stopHearingDiagrams();
-    post({ kind: "rendered", errors });
+    post({ kind: "rendered", errors, spills: ${findsSpills} ? pageSpills() : null });
   };
   addEventListener("load", () => {
     drawingEndsBy = performance.now() + ${LONGEST_DRAWING_MS};
@@ -1961,6 +2090,7 @@ export function buildCanvasDocument(
     markable = false,
     panelFinds = false,
     measuresNaturalWidth = false,
+    findsSpills = false,
     followsTextSize = false,
     fitsContent = false,
     textScale = 1,
@@ -1971,6 +2101,7 @@ export function buildCanvasDocument(
     /** Whether the panel's find bar finds in the page, as on a shown page and a question's pages, so ⌘F there opens it. */
     panelFinds?: boolean;
     measuresNaturalWidth?: boolean;
+    findsSpills?: boolean;
     followsTextSize?: boolean;
     fitsContent?: boolean;
     textScale?: number;
@@ -1983,7 +2114,7 @@ export function buildCanvasDocument(
     '<meta charset="utf-8">',
     `<script type="importmap">${JSON.stringify(canvasImportMap(assetsOrigin))}</script>`,
     ...(markable ? [`<script>${pageMarking(itemId, assetsOrigin)}</script>`] : []),
-    `<script>${frameReporter(itemId, theme, assetsOrigin, { textScale, measuresNaturalWidth, findsOnPage: panelFinds, followsTextSize, fitsContent })}</script>`,
+    `<script>${frameReporter(itemId, theme, assetsOrigin, { textScale, measuresNaturalWidth, findsSpills, findsOnPage: panelFinds, followsTextSize, fitsContent })}</script>`,
     "<style>html{background:light-dark(#fff,#111);color:light-dark(#171717,#ececec);font-family:system-ui,sans-serif;overflow-wrap:break-word}</style>",
     DIAGRAM_SOURCE_HIDDEN_STYLE,
     ...(padded ? [PADDED_PAGE_STYLE] : []),

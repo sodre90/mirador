@@ -18,6 +18,7 @@ import type { Hub } from "../hub.ts";
 import type { Store } from "../store.ts";
 import type { SystemNotifications } from "../system-notifications.ts";
 import type { PageLibraries } from "../../shared/canvas-export.ts";
+import type { PageSpills } from "../../shared/canvas-document.ts";
 import { standalonePage } from "./export.ts";
 import { saveIntoWorkspace } from "./save-to-project.ts";
 import { noteOfPageErrors, type CanvasNote } from "./notes.ts";
@@ -81,6 +82,8 @@ export function severalQuestionsRequest(questions: AskQuestion[], htmlBesideThem
 
 export interface RenderReport {
   errors: string[];
+  /** What reaches past the edge of its box; a phone's canvas from before the check sends none. */
+  spills?: PageSpills;
 }
 
 /** How a page rendered, or why that is not known: nobody is viewing it, or the page took too long to say. */
@@ -116,6 +119,8 @@ export class CanvasService {
   private askCancelled: (conversationId: string, itemId: string) => void = () => {};
   private readonly openingPages = new Map<string, OpeningPages>();
   private readonly brokenAsksOfTurn = new Map<string, string[]>();
+  /** What a question's pages have reaching past the edge of their boxes, by question, until its tool result tells of it. */
+  private readonly askSpills = new Map<string, string[]>();
   /** The tool calls waiting on a question that have been given no result yet, by the id the agent reports each call by. */
   private readonly unansweredToolCalls = new Map<string, { conversationId: string; itemId: string }>();
 
@@ -378,6 +383,7 @@ export class CanvasService {
     const given: GivenAnswer = answerer ? { ...chosen, answerer } : chosen;
     this.takeBackSecretUnlessAwaitedBy(undefined, item);
     this.answerWaiters.delete(itemId);
+    this.askSpills.delete(itemId);
     this.save({ ...item, status: "answered", answer: { ...chosen, deliveredAs: "next-message" } });
     return answerAsMessage(item, given);
   }
@@ -396,6 +402,7 @@ export class CanvasService {
     const waiter = this.answerWaiters.get(itemId);
     this.takeBackSecretUnlessAwaitedBy(waiter, item);
     this.answerWaiters.delete(itemId);
+    if (!waiter) this.askSpills.delete(itemId);
     this.save({ ...item, status: "answered", answer: { ...withoutSecretAnswers(item, chosen), deliveredAs: waiter ? "tool-result" : "next-message", ...(authorId && { answeredBy: authorId }) } });
     if (waiter) waiter.answered(given);
     else if (item.installsPluginOffer) void this.installThenTell(item, item.installsPluginOffer, given, authorId);
@@ -497,6 +504,7 @@ export class CanvasService {
     if (item?.status !== "waiting") return;
     const waiter = this.answerWaiters.get(itemId);
     this.answerWaiters.delete(itemId);
+    this.askSpills.delete(itemId);
     this.save({ ...item, status: "cancelled" });
     this.askCancelled(item.conversationId, itemId);
     waiter?.withdrawn();
@@ -541,7 +549,22 @@ export class CanvasService {
     const item = this.store.findCanvasItem(itemId);
     if (item?.kind !== "ask" || item.status !== "waiting") return;
     const errors = report.errors.map((error) => `${askPageName(item, page)}: ${error}`);
+    this.keepAskSpills(itemId, (report.spills?.lines ?? []).map((line) => `${askPageName(item, page)}: ${line}`));
     if (!this.openingPages.get(itemId)?.take(page, errors)) this.keepAskErrors(itemId, errors);
+  }
+
+  /** What a question's pages have reaching past the edge of their boxes that the agent has not heard of, for the tool result that tells it. */
+  takeAskSpills(itemId: string): string[] {
+    const spills = this.askSpills.get(itemId) ?? [];
+    this.askSpills.delete(itemId);
+    return spills;
+  }
+
+  /** Each view of a question reports its pages again, so only new spills are kept. */
+  private keepAskSpills(itemId: string, spills: string[]) {
+    const kept = this.askSpills.get(itemId) ?? [];
+    const newSpills = spills.filter((spill) => !kept.includes(spill));
+    if (newSpills.length > 0) this.askSpills.set(itemId, [...kept, ...newSpills]);
   }
 
   /** The errors of pages that reported after the agent's call had returned, and of questions still open. */

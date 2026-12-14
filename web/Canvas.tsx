@@ -1,6 +1,6 @@
 import type { PlanEntry } from "@agentclientprotocol/sdk/unstable";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasTextScaleMessage, canvasThemeMessage, isCanvasFrameMessage, type CanvasFrameMessage, type CanvasPagePolicy } from "../shared/canvas-document.ts";
+import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasTextScaleMessage, canvasThemeMessage, isCanvasFrameMessage, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, SECRET_ANSWER_SHOWN, type AskPage } from "../shared/ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, CanvasItem, PluginCanvasItem, ShowItem } from "../shared/model.ts";
@@ -162,7 +162,7 @@ export function CanvasFrame({
   listsErrors?: boolean;
   /** Browser features the page may use, as the iframe's allow attribute names them. */
   allow?: string;
-  onRendered?: (errors: string[]) => void;
+  onRendered?: (errors: string[], spills: PageSpills | null) => void;
   onContentWidth?: (width: number) => void;
   /** Every message the page posts, for what the frame itself doesn't handle, such as an app view's operations. */
   onMessage?: (message: CanvasFrameMessage) => void;
@@ -184,6 +184,7 @@ export function CanvasFrame({
   // Neither the theme nor the zoom is a dependency: changing one would reload the page, so it reaches a shown page by message instead.
   const imagesFromOtherSites = policy?.imagesFromOtherSites ?? false;
   const measuresNaturalWidth = onContentWidth !== undefined;
+  const findsSpills = onRendered !== undefined;
   const document = useMemo(
     () => buildCanvasDocument(html, frameId, assetsOrigin, shownTheme(), {
         padded,
@@ -191,11 +192,12 @@ export function CanvasFrame({
         markable,
         panelFinds,
         measuresNaturalWidth,
+        findsSpills,
         followsTextSize,
         fitsContent,
         textScale: zoomRef.current,
       }),
-    [html, frameId, assetsOrigin, padded, imagesFromOtherSites, markable, panelFinds, measuresNaturalWidth, followsTextSize, fitsContent],
+    [html, frameId, assetsOrigin, padded, imagesFromOtherSites, markable, panelFinds, measuresNaturalWidth, findsSpills, followsTextSize, fitsContent],
   );
   const shown = useContext(CanvasShown);
   const shownRef = useRef(shown);
@@ -226,7 +228,7 @@ export function CanvasFrame({
       const message = event.data;
       if (message.kind === "shell-ready") sendPage();
       if (message.kind === "error") setErrors((current) => [...current, message.message]);
-      if (message.kind === "rendered") onRenderedRef.current?.(message.errors);
+      if (message.kind === "rendered") onRenderedRef.current?.(message.errors, pageSpillsOf(message.spills));
       if (message.kind === "size") {
         const neededWidth = message.overflowWidth && Math.min(message.overflowWidth, MAX_CONTENT_WIDTH);
         setContentSize({ height: message.height, width: neededWidth });
@@ -309,7 +311,7 @@ function postTextScaleTo(frame: RefObject<HTMLIFrameElement | null>, zoom: numbe
 }
 
 function reportRender(itemId: string, askPage?: AskPage) {
-  return (errors: string[]) => connection.send({ type: "canvas.report", itemId, errors, ...(askPage && { askPage }) });
+  return (errors: string[], spills: PageSpills | null) => connection.send({ type: "canvas.report", itemId, errors, ...(spills && { spills }), ...(askPage && { askPage }) });
 }
 
 const SOMETHING_ELSE = Symbol("something else");
@@ -390,7 +392,7 @@ function AskQuestionFields({
   radioName: string;
   assetsOrigin: string;
   /** How a page of the question rendered: an option's, or with null the one above the options. */
-  reportPage?: (option: number | null) => (errors: string[]) => void;
+  reportPage?: (option: number | null) => (errors: string[], spills: PageSpills | null) => void;
 }) {
   const typingAidAttributes = useTypingAidAttributes();
   const [previewWidths, setPreviewWidths] = useState<Record<string, number>>({});
