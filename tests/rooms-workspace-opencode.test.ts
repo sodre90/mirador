@@ -346,7 +346,7 @@ describe("a brought opencode agent working in a room's workspace", () => {
 
       await harness.start();
       const created = await harness.newSession({ cwd: workDir, mcpServers });
-      expect(() => assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], created)).not.toThrow();
+      assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], created);
 
       // opencode connects to the canvas only a moment after its session starts.
       const untilCanvasToolsAreOffered = async (marker: string) => {
@@ -378,7 +378,7 @@ describe("a brought opencode agent working in a room's workspace", () => {
 
         // 3. Resumed/loaded session stays locked down too.
         const loaded = await harness.loadSession({ sessionId: created.sessionId, cwd: workDir, mcpServers });
-        expect(() => assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], loaded)).not.toThrow();
+        assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], loaded);
         await untilCanvasToolsAreOffered("MARKER_LOADED");
         await harness.prompt(created.sessionId, [{ type: "text", text: "MARKER_RESUMED\nhello" }]);
         const offeredOnResume = model.toolsOfferedWith("MARKER_RESUMED");
