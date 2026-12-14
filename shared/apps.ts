@@ -46,9 +46,13 @@ import { quoted } from "./quoted.ts";
  * user has selected in it, with `mirador.select`, for app_state and the messages the view sends to tell the agent;
  * API 34 lets a plugin's workspace tab or own window open a folder as a Mirador workspace with `mirador.openWorkspace`;
  * API 35 lets a workspace tab and background work keep a conversation they start in a fold of its own in the sidebar,
- * whose turn ends stay quiet, and bring one up into the workspace's list when it is worth the user's look.
+ * whose turn ends stay quiet, and bring one up into the workspace's list when it is worth the user's look; API 36 lets
+ * a plugin.json declare `scope` (`"workspace"`, `"profile"`, or `"both"`) and `defaultWorkspaces` (`"every"` or `"chosen"`).
  */
-export const APP_PLUGIN_API = 35;
+export const APP_PLUGIN_API = 36;
+
+/** The first plugin API whose plugin.json may declare `scope` and `defaultWorkspaces`. */
+export const PLUGIN_SCOPE_API = 36;
 
 /** The first plugin API whose workspace tab and background work may keep the conversations they start in a sidebar fold. */
 export const PLUGIN_FOLD_API = 35;
@@ -163,6 +167,16 @@ export interface PluginManifest {
    * plugin's guidance line or tool descriptions should. Plugin API 32 brought it.
    */
   guide?: string;
+  /**
+   * Where the plugin can be turned on or off: `"workspace"` (workspace Plugins menu only; hidden from Profiles),
+   * `"profile"` (Profiles only; hidden from Workspace Plugins), or `"both"`. Plugin API 36 brought it.
+   */
+  scope?: PluginScope;
+  /**
+   * For a workspace-scoped (or `"both"`) plugin: whether it starts enabled in `"every"` workspace or only in `"chosen"`
+   * workspaces until the user changes its default in Mirador. Plugin API 36 brought it.
+   */
+  defaultWorkspaces?: WorkspacePluginDefault;
   /** An SVG file, relative to the plugin's folder, that stands for the plugin in Plugins…; a bad one leaves its monogram. */
   icon?: string;
   /** What the plugin does, in a sentence or a few, for its page in Plugins…; it shows instead of the catalog's once installed. */
@@ -298,6 +312,8 @@ export interface InstalledApp {
   name: string;
   title: string;
   viewPath: string;
+  /** Whether the app plugin is switched per workspace, per profile, or both; omitted by older hosts (treated as "workspace"). */
+  scope?: PluginScope;
 }
 
 /**
@@ -916,14 +932,35 @@ export interface PluginLook {
   tagline: string | null;
 }
 
-/** A plugin that gives a conversation something of its own (tools, guidance, notes, a statusline, or hearing its activity), which a profile can turn off. */
+/** Where a plugin can be turned on or off: per workspace, per profile, or both. */
+export type PluginScope = "workspace" | "profile" | "both";
+
+export const isPluginScope = (value: unknown): value is PluginScope => value === "workspace" || value === "profile" || value === "both";
+
+/**
+ * Resolves a plugin's effective scope: explicit `manifest.scope` when declared, otherwise inferred from its capabilities
+ * so older plugins work cleanly out of the box (host observers → `"profile"`; workspace-tab or app plugins without
+ * profile settings → `"workspace"`; everything else → `"both"`).
+ */
+export function resolvedPluginScope(
+  manifest: Pick<PluginManifest, "scope" | "profileSettings" | "app">,
+  capabilities: { hasWorkspaceTab: boolean; hostObserverOnly: boolean },
+): PluginScope {
+  if (manifest.scope !== undefined) return manifest.scope;
+  const hasProfileSettings = (manifest.profileSettings?.length ?? 0) > 0;
+  if (capabilities.hostObserverOnly && !capabilities.hasWorkspaceTab && manifest.app === undefined) return "profile";
+  if (!hasProfileSettings && (capabilities.hasWorkspaceTab || manifest.app !== undefined)) return "workspace";
+  return "both";
+}
+
+/** A plugin that gives a conversation something of its own (tools, guidance, notes, a statusline, or hearing its activity). */
 export interface ConversationPlugin {
   plugin: string;
   title: string;
   /** Its tools' names on the canvas server. */
   tools: string[];
-  /** True when the plugin only runs host-side observers (statusline, spend, activity) and stays profile-scoped rather than workspace-scoped. */
-  observerOnly?: true;
+  /** Whether this plugin is toggled per workspace, per profile, or both; omitted by older hosts. */
+  scope?: PluginScope;
 }
 
 const defaultOf = (setting: PluginProfileSetting) => setting.default ?? "";
@@ -953,6 +990,41 @@ export const isWorkspacePluginDefault = (value: unknown): value is WorkspacePlug
 export function pluginNamesIn(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((name): name is string => typeof name === "string" && name.trim() !== ""))].sort();
+}
+
+/** Validated user overrides for plugins' global workspace defaults (`plugin -> "every" | "chosen"`). */
+export function pluginWorkspaceDefaultsIn(value: unknown): Record<string, WorkspacePluginDefault> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const out: Record<string, WorkspacePluginDefault> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key.trim() !== "" && isWorkspacePluginDefault(entry)) out[key] = entry;
+  }
+  return out;
+}
+
+/**
+ * Effective list of chosen-workspaces-only plugins, sorted: combines each loaded plugin's manifest `defaultWorkspaces`
+ * with any explicit user overrides saved in Mirador.
+ */
+export function effectivePluginsChosenOnly(
+  userDefaults: Readonly<Record<string, WorkspacePluginDefault>>,
+  manifestDefaults: Readonly<Record<string, WorkspacePluginDefault>>,
+): string[] {
+  const names = new Set([...Object.keys(manifestDefaults), ...Object.keys(userDefaults)]);
+  return [...names].filter((name) => (userDefaults[name] ?? manifestDefaults[name] ?? "every") === "chosen").sort();
+}
+
+/** Updates the stored map of user overrides for plugins' global workspace defaults, dropping entries that match the plugin's manifest default. */
+export function withPluginWorkspaceDefault(
+  userDefaults: Readonly<Record<string, WorkspacePluginDefault>>,
+  plugin: string,
+  defaultMode: WorkspacePluginDefault,
+  manifestDefault: WorkspacePluginDefault = "every",
+): Record<string, WorkspacePluginDefault> {
+  const next = { ...userDefaults };
+  if (defaultMode === manifestDefault) delete next[plugin];
+  else next[plugin] = defaultMode;
+  return next;
 }
 
 /** Validated per-workspace plugin overrides (`plugin -> boolean`) from stored JSON. */
@@ -1185,7 +1257,8 @@ export const isPluginVersion = (version: unknown): version is string => typeof v
 
 export function isPluginManifest(value: unknown): value is PluginManifest {
   if (typeof value !== "object" || value === null) return false;
-  const { name, title, version, api, app, canvas, build, settings, profileSettings, profileSettingGroups, tellsCaller, startsConversations, postsInRooms, guide } = value as Partial<PluginManifest>;
+  const { name, title, version, api, app, canvas, build, settings, profileSettings, profileSettingGroups, tellsCaller, startsConversations, postsInRooms, guide, scope, defaultWorkspaces } =
+    value as Partial<PluginManifest>;
   return (
     typeof name === "string" &&
     /^[a-z0-9][a-z0-9-]*$/.test(name) &&
@@ -1210,6 +1283,10 @@ export function isPluginManifest(value: unknown): value is PluginManifest {
     (tellsCaller === undefined || typeof tellsCaller === "boolean") &&
     (startsConversations === undefined || typeof startsConversations === "boolean") &&
     (postsInRooms === undefined || typeof postsInRooms === "boolean") &&
-    (guide === undefined || isText(guide))
+    (guide === undefined || isText(guide)) &&
+    (scope === undefined || isPluginScope(scope)) &&
+    (defaultWorkspaces === undefined || isWorkspacePluginDefault(defaultWorkspaces)) &&
+    !(scope === "profile" && defaultWorkspaces !== undefined) &&
+    !(scope === "workspace" && Array.isArray(profileSettings) && profileSettings.some((setting) => setting.kind === "toggle" && setting.switchesPlugin === true))
   );
 }

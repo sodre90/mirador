@@ -457,6 +457,7 @@ export const problems: Messages["problems"] = {
   pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
     `plugin.json usa ajustes de perfil agrupados, all-profiles, opciones de esfuerzo o legacyId, que llegaron con la API de plugins ${brought}; indica la API ${named}`,
   pluginGuideNeedsNewerApi: (brought, named) => `plugin.json indica una guía, que llegó con la API de plugins ${brought}; indica la API ${named}`,
+  pluginScopeNeedsNewerApi: (brought, named) => `plugin.json indica scope o defaultWorkspaces, que llegó con la API de plugins ${brought}; indica la API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `el módulo del host del lienzo dibuja datos en la línea de estado o comprueba perfiles, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>

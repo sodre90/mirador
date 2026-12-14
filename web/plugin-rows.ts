@@ -54,21 +54,23 @@ export interface PluginRow {
   checksProfile: boolean;
 }
 
-/** Every plugin a profile can turn off or set something for, by title. */
+/** Every plugin a profile can turn off or set something for, by title. Workspace-only plugins without profile settings are omitted. */
 export function pluginRows(conversationPlugins: ConversationPlugin[], pluginSettings: PluginSettings[], titles: Record<string, string>, looks: Record<string, PluginLook>): PluginRow[] {
+  const profileScoped = conversationPlugins.filter(({ scope }) => scope !== "workspace");
   const withProfileSettings = pluginSettings.filter(({ profileSettings = [] }) => profileSettings.length > 0);
-  const names = [...new Set([...conversationPlugins.map(({ plugin }) => plugin), ...withProfileSettings.map(({ plugin }) => plugin)])];
+  const names = [...new Set([...profileScoped.map(({ plugin }) => plugin), ...withProfileSettings.map(({ plugin }) => plugin)])];
   return names
     .map((plugin) => {
-      const acting = conversationPlugins.find((each) => each.plugin === plugin);
+      const acting = profileScoped.find((each) => each.plugin === plugin);
+      const anyActing = conversationPlugins.find((each) => each.plugin === plugin);
       const configured = withProfileSettings.find((each) => each.plugin === plugin);
       const pluginSwitch = switchOf(configured?.profileSettings) ?? null;
       return {
         plugin,
-        title: acting?.title ?? titles[plugin] ?? plugin,
+        title: acting?.title ?? anyActing?.title ?? titles[plugin] ?? plugin,
         icon: looks[plugin]?.icon ?? null,
         tagline: looks[plugin]?.tagline ?? null,
-        tools: acting?.tools ?? [],
+        tools: acting?.tools ?? anyActing?.tools ?? [],
         switchable: acting !== undefined || pluginSwitch !== null,
         settings: configured?.profileSettings ?? [],
         groups: configured?.profileSettingGroups ?? [],

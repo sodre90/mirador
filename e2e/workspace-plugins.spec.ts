@@ -9,6 +9,8 @@ import {
   createProfile,
   openPluginDetail,
   openPlugins,
+  openProfiles,
+  openProfileTab,
   primaryModifier,
   signIn,
   workspaceCard,
@@ -21,12 +23,63 @@ const host = new TestHost({ fakePrograms: true });
 const alphaDir = () => join(host.root, "alpha");
 const betaDir = () => join(host.root, "beta");
 
+function installScopePlugins() {
+  // API 36 workspace-only plugin that defaults to chosen workspaces only (like Stage).
+  const preview = join(host.dataDir, "plugins", "preview");
+  mkdirSync(preview, { recursive: true });
+  writeFileSync(
+    join(preview, "plugin.json"),
+    JSON.stringify({
+      name: "preview",
+      title: "Preview",
+      version: "1.0.0",
+      api: 36,
+      scope: "workspace",
+      defaultWorkspaces: "chosen",
+      canvas: { host: "host.ts", view: "view.js" },
+    }),
+  );
+  writeFileSync(join(preview, "view.js"), 'export default function(root) { root.textContent = "Preview tab"; }');
+  writeFileSync(
+    join(preview, "host.ts"),
+    `export default {
+      items: {},
+      tools: { preview_snap: { description: "Snap", input: { type: "object", properties: {} }, run: () => "snapped" } },
+      workspaceTab: { state: () => ({ ok: true }) },
+    };\n`,
+  );
+
+  // API 36 profile-only plugin with a tool (like Delegate/Advisor).
+  const advisor = join(host.dataDir, "plugins", "advisor");
+  mkdirSync(advisor, { recursive: true });
+  writeFileSync(
+    join(advisor, "plugin.json"),
+    JSON.stringify({
+      name: "advisor",
+      title: "Advisor",
+      version: "1.0.0",
+      api: 36,
+      scope: "profile",
+      canvas: { host: "host.ts", view: "view.js" },
+    }),
+  );
+  writeFileSync(join(advisor, "view.js"), "export default function() {}");
+  writeFileSync(
+    join(advisor, "host.ts"),
+    `export default {
+      items: {},
+      tools: { ask_advisor: { description: "Advise", input: { type: "object", properties: {} }, run: () => "advised" } },
+    };\n`,
+  );
+}
+
 test.beforeAll(async () => {
   const fixtures = join(import.meta.dirname, "..", "tests", "fixtures");
   cpSync(join(fixtures, "canvas-plugins", "board"), join(host.dataDir, "plugins", "board"), { recursive: true });
   cpSync(join(fixtures, "workspace-tab-plugins", "tally"), join(host.dataDir, "plugins", "tally"), { recursive: true });
   cpSync(join(fixtures, "apps", "counter"), join(host.dataDir, "plugins", "counter"), { recursive: true });
   cpSync(join(fixtures, "statusline-plugins", "meter"), join(host.dataDir, "plugins", "meter"), { recursive: true });
+  installScopePlugins();
   mkdirSync(alphaDir(), { recursive: true });
   mkdirSync(betaDir(), { recursive: true });
   writeFileSync(join(alphaDir(), "count.counter"), JSON.stringify({ count: 0 }));
@@ -42,7 +95,7 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-const tallyTab = (page: Page) => page.locator(".canvas-panel:visible .workspace-tab-toggle", { hasText: "Tally" });
+const workspaceTab = (page: Page, title: string) => page.locator(".canvas-panel:visible .workspace-tab-toggle", { hasText: title });
 const conversationIdFromUrl = (page: Page) => new URL(page.url()).hash.slice("#/c/".length);
 
 async function startConversationIn(page: Page, dir: string) {
@@ -67,95 +120,130 @@ async function openWorkspacePluginsFromMenu(page: Page, dir: string, name: strin
   return dialog;
 }
 
-test("per-workspace plugin switches and global chosen-workspaces-only defaults control tabs, tools, and slash commands live and persist across reload", async ({ page }) => {
+test("plugin scope (workspace / profile / both) and manifest defaultWorkspaces control UI placement, tabs, tools, and slash commands live", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, alphaDir());
   const profiles = await createProfile(page, "worker", "", "", "opencode");
-  await profiles.getByRole("button", { name: "Close" }).click();
+  await openProfileTab(profiles, "Plugins");
+
+  await test.step("Profiles › Plugins shows profile and both plugins, omitting workspace-only plugins (Tally, Preview, Counter)", async () => {
+    await expect(profiles.locator(".plugin-row-title")).toHaveText(["Board", "Meter", "Advisor"]);
+    await profiles.getByRole("button", { name: "Close" }).click();
+  });
+
   await workspaceCard(page, alphaDir()).getByLabel("Agent", { exact: true }).selectOption({ label: "worker · opencode" });
   await addWorkspaceFromSidebar(page, betaDir(), "worker · opencode");
   const alphaConv = await startConversationIn(page, alphaDir());
   const betaConv = await startConversationIn(page, betaDir());
 
-  await test.step("by default every workspace plugin is active in both workspaces and observer-only Meter is omitted from workspace switches", async () => {
-    await expect(tallyTab(page)).toBeVisible();
+  await test.step("defaultWorkspaces: 'chosen' starts Preview off everywhere while other workspace plugins start on, and profile-only plugins are omitted from workspace switches", async () => {
+    await expect(workspaceTab(page, "Tally")).toBeVisible();
+    await expect(workspaceTab(page, "Preview")).toHaveCount(0);
     await page.goto(`${host.origin}/#/c/${alphaConv}`);
-    await expect(tallyTab(page)).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toBeVisible();
+    await expect(workspaceTab(page, "Preview")).toHaveCount(0);
     await expectSlashCommand(page, "/board:show_card", true);
-    expect(await canvasToolNames(host, alphaConv)).toEqual(expect.arrayContaining(["show_card", "app_open"]));
+    expect(await canvasToolNames(host, alphaConv)).toEqual(expect.arrayContaining(["show_card", "app_open", "ask_advisor"]));
+    expect(await canvasToolNames(host, alphaConv)).not.toContain("preview_snap");
 
     const dialog = await openWorkspacePluginsFromMenu(page, alphaDir(), "alpha");
-    await expect(dialog.locator(".plugin-row-title")).toHaveText(["Board", "Counter", "Tally"]);
-    await expect(dialog.getByText("3 of 3 on")).toBeVisible();
+    await expect(dialog.locator(".plugin-row-title")).toHaveText(["Board", "Counter", "Preview", "Tally"]);
+    await expect(dialog.getByText("3 of 4 on")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Reset to defaults" })).toHaveCount(0);
+    await expect(dialog.locator('[data-workspace-plugin="preview"]').getByText("Chosen only")).toBeVisible();
+    await expect(dialog.getByRole("switch", { name: "Use Preview in alpha" })).not.toBeChecked();
 
-    // Turning Tally and Board off in alpha hides them live in alpha without affecting beta.
+    // Turning Preview ON and Tally + Board OFF in alpha updates alpha live without affecting beta.
+    await dialog.getByRole("switch", { name: "Use Preview in alpha" }).check();
     await dialog.getByRole("switch", { name: "Use Tally in alpha" }).uncheck();
     await dialog.getByRole("switch", { name: "Use Board in alpha" }).uncheck();
-    await expect(dialog.getByText("1 of 3 on")).toBeVisible();
+    await expect(dialog.getByText("2 of 4 on")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Reset to defaults" })).toBeVisible();
     await dialog.getByRole("button", { name: "Close" }).first().click();
     await expect(dialog).toBeHidden();
   });
 
-  await test.step("alpha loses Tally's workspace tab, Board's slash command, and Board's MCP tools while beta keeps them", async () => {
-    await expect(tallyTab(page)).toHaveCount(0);
+  await test.step("alpha reflects Preview on and Tally/Board off while beta stays untouched", async () => {
+    await expect(workspaceTab(page, "Preview")).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toHaveCount(0);
     await expectSlashCommand(page, "/board:show_card", false);
+    await expect.poll(() => canvasToolNames(host, alphaConv)).toContain("preview_snap");
     await expect.poll(() => canvasToolNames(host, alphaConv)).not.toContain("show_card");
 
     await page.goto(`${host.origin}/#/c/${betaConv}`);
-    await expect(tallyTab(page)).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toBeVisible();
+    await expect(workspaceTab(page, "Preview")).toHaveCount(0);
     await expectSlashCommand(page, "/board:show_card", true);
     expect(await canvasToolNames(host, betaConv)).toContain("show_card");
+    expect(await canvasToolNames(host, betaConv)).not.toContain("preview_snap");
   });
 
-  await test.step("Reset to defaults in alpha restores Tally and Board live", async () => {
+  await test.step("Reset to defaults in alpha restores manifest defaults (Preview off, Tally & Board on)", async () => {
     await page.goto(`${host.origin}/#/c/${alphaConv}`);
-    await expect(tallyTab(page)).toHaveCount(0);
     const dialog = await openWorkspacePluginsFromMenu(page, alphaDir(), "alpha");
     await dialog.getByRole("button", { name: "Reset to defaults" }).click();
-    await expect(dialog.getByText("3 of 3 on")).toBeVisible();
+    await expect(dialog.getByText("3 of 4 on")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Reset to defaults" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close" }).first().click();
 
-    await expect(tallyTab(page)).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toBeVisible();
+    await expect(workspaceTab(page, "Preview")).toHaveCount(0);
     await expectSlashCommand(page, "/board:show_card", true);
   });
 
-  await test.step("Plugins… detail lets a plugin default to Chosen workspaces only and toggle workspaces there, while hiding Workspaces for observer-only Meter", async () => {
+  await test.step("Plugins… detail respects scope (Profiles vs Workspaces) and lets user override manifest defaultWorkspaces", async () => {
     const pluginsDialog = await openPlugins(page);
-    await openPluginDetail(pluginsDialog, "Meter");
+
+    // Profile-only plugins (Advisor, Meter) show Profiles and NO Workspaces section.
+    await openPluginDetail(pluginsDialog, "Advisor");
+    await expect(pluginsDialog.locator(".plugin-profiles:not(.plugin-workspaces)")).toBeVisible();
     await expect(pluginsDialog.locator("[data-plugin-workspaces]")).toHaveCount(0);
     await pluginsDialog.getByRole("button", { name: "← All plugins" }).click();
 
-    await openPluginDetail(pluginsDialog, "Tally");
-    const section = pluginsDialog.locator('[data-plugin-workspaces="tally"]');
-    await expect(section).toBeVisible();
-    await section.getByRole("button", { name: "Workspaces" }).click();
+    // Workspace-only plugin (Preview) shows Workspaces (starting at Chosen workspaces only) and NO Profiles section.
+    await openPluginDetail(pluginsDialog, "Preview");
+    await expect(pluginsDialog.locator(".plugin-profiles:not(.plugin-workspaces)")).toHaveCount(0);
+    const previewSection = pluginsDialog.locator('[data-plugin-workspaces="preview"]');
+    await expect(previewSection).toBeVisible();
+    await previewSection.getByRole("button", { name: "Workspaces" }).click();
+    await expect(previewSection.getByLabel("Default")).toHaveValue("chosen");
+    // Override manifest default from "chosen" to "every" — persists even after reload!
+    await previewSection.getByLabel("Default").selectOption("every");
+    await expect(previewSection.locator(".plugin-profiles-toggle .plugin-summary")).toHaveText("Every workspace (2)");
+    await pluginsDialog.getByRole("button", { name: "← All plugins" }).click();
 
-    await section.getByLabel("Default").selectOption("chosen");
-    await expect(section.locator(".plugin-profiles-toggle .plugin-summary")).toHaveText("Chosen workspaces only (0 of 2)");
-    await section.getByRole("switch", { name: "Use Tally in beta" }).check();
-    await expect(section.locator(".plugin-profiles-toggle .plugin-summary")).toHaveText("Chosen workspaces only (1 of 2)");
+    // Switch Tally (inferred workspace-only) to Chosen workspaces only and enable only beta.
+    await openPluginDetail(pluginsDialog, "Tally");
+    await expect(pluginsDialog.locator(".plugin-profiles:not(.plugin-workspaces)")).toHaveCount(0);
+    const tallySection = pluginsDialog.locator('[data-plugin-workspaces="tally"]');
+    await tallySection.getByRole("button", { name: "Workspaces" }).click();
+    await tallySection.getByLabel("Default").selectOption("chosen");
+    await expect(tallySection.locator(".plugin-profiles-toggle .plugin-summary")).toHaveText("Chosen workspaces only (0 of 2)");
+    await tallySection.getByRole("switch", { name: "Use Tally in beta" }).check();
+    await expect(tallySection.locator(".plugin-profiles-toggle .plugin-summary")).toHaveText("Chosen workspaces only (1 of 2)");
     await pluginsDialog.getByRole("button", { name: "Close" }).click();
     await expect(pluginsDialog).toBeHidden();
   });
 
-  await test.step("chosen-workspaces-only applies live and survives a page reload, and command palette opens Plugins for beta…", async () => {
-    // Still viewing alpha: Tally is now hidden.
-    await expect(tallyTab(page)).toHaveCount(0);
+  await test.step("overrides apply live, survive reload, and command palette opens Plugins for beta…", async () => {
+    // Still viewing alpha: Preview is now ON (overridden to every), Tally is OFF.
+    await expect(workspaceTab(page, "Preview")).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toHaveCount(0);
 
-    // Switch to beta: Tally is visible.
+    // Switch to beta: both Preview and Tally are ON.
     await page.goto(`${host.origin}/#/c/${betaConv}`);
-    await expect(tallyTab(page)).toBeVisible();
+    await expect(workspaceTab(page, "Preview")).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toBeVisible();
 
     // Reload: persists across reload in both workspaces.
     await page.reload();
-    await expect(tallyTab(page)).toBeVisible();
+    await expect(workspaceTab(page, "Preview")).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toBeVisible();
     await page.goto(`${host.origin}/#/c/${alphaConv}`);
-    await expect(tallyTab(page)).toHaveCount(0);
+    await expect(workspaceTab(page, "Preview")).toBeVisible();
+    await expect(workspaceTab(page, "Tally")).toHaveCount(0);
 
-    // Command palette opens Plugins for beta… showing Chosen only badge and checked switch.
+    // Command palette opens Plugins for beta… showing Tally with Chosen only badge and checked switch.
     await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
     const palette = page.getByRole("dialog", { name: "Palette" });
     await palette.getByLabel("Search conversations and actions").fill("Plugins for beta");
@@ -165,6 +253,13 @@ test("per-workspace plugin switches and global chosen-workspaces-only defaults c
     const tallyRow = betaDialog.locator('[data-workspace-plugin="tally"]');
     await expect(tallyRow.getByText("Chosen only")).toBeVisible();
     await expect(tallyRow.getByRole("switch", { name: "Use Tally in beta" })).toBeChecked();
+    await expect(betaDialog.locator('[data-workspace-plugin="preview"]').getByRole("switch", { name: "Use Preview in beta" })).toBeChecked();
     await betaDialog.getByRole("button", { name: "Close" }).first().click();
+
+    // Confirm Profiles › Plugins still omits Tally and Preview on reopen.
+    const profilesAgain = await openProfiles(page);
+    await openProfileTab(profilesAgain, "Plugins");
+    await expect(profilesAgain.locator(".plugin-row-title")).toHaveText(["Board", "Meter", "Advisor"]);
+    await profilesAgain.getByRole("button", { name: "Close" }).click();
   });
 });

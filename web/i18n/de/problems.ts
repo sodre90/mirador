@@ -462,6 +462,7 @@ export const problems: Messages["problems"] = {
   pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
     `plugin.json nutzt gruppierte Profileinstellungen, all-profiles, Denkaufwand-Optionen oder legacyId, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginGuideNeedsNewerApi: (brought, named) => `plugin.json nennt eine Anleitung, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
+  pluginScopeNeedsNewerApi: (brought, named) => `plugin.json setzt scope oder defaultWorkspaces, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul zeigt Werte in der Statuszeile oder prüft Profile, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>

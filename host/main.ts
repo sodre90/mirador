@@ -488,7 +488,7 @@ const assetsServer = serveCanvasAssets(config.canvasAssetsPort, { knownOrigins: 
 const networkAssetsServer = network && certificate && serveCanvasAssets(network.canvasPort, { certificate, knownOrigins: canvasAssetsOrigins, appViewCode, appMediaFile });
 const profiles = new ProfileService(store, hub, conversations, pluginSettings.shownProfileSettings(), (plugin) => {
   const pluginSwitch = switchOf(pluginSettings.all().find((each) => each.plugin === plugin)?.profileSettings);
-  const givesConversations = canvasPlugins.conversationPlugins().some((each) => each.plugin === plugin);
+  const givesConversations = canvasPlugins.conversationPlugins().some((each) => each.plugin === plugin && each.scope !== "workspace");
   return pluginSwitch || givesConversations ? { pluginSwitch } : undefined;
 });
 profiles.whenProfilesChange(() => {

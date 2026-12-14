@@ -920,7 +920,7 @@ describe("CanvasPlugins", () => {
   test("the plugins a profile can turn off are those that give a conversation something of their own, with their titles and tools", async () => {
     const { plugins } = await setUp();
     expect(plugins.conversationPlugins()).toEqual([
-      { plugin: "board", title: "Board", tools: ["show_card", "change_card", "show_report", "change_verdict", "track_steps", "pin_card", "finish_step", "hand_over"] },
+      { plugin: "board", title: "Board", tools: ["show_card", "change_card", "show_report", "change_verdict", "track_steps", "pin_card", "finish_step", "hand_over"], scope: "both" },
     ]);
   });
 

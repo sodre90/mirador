@@ -5,8 +5,10 @@ import {
   APP_HISTORY_SHOWN,
   appHistoryEntries,
   appSelectionFrom,
+  effectivePluginsChosenOnly,
   pluginEnabledInWorkspace,
   redoableEntry,
+  resolvedPluginScope,
   undoableEntry,
   type AppAuthor,
   type AppChange,
@@ -19,6 +21,8 @@ import {
   type AppWorkspaceFiles,
   type FileProblem,
   type OpenApp,
+  type PluginScope,
+  type WorkspacePluginDefault,
 } from "../../shared/apps.ts";
 import { type Conversation, type Workspace, workingCopyIdOf, worksForARoom } from "../../shared/model.ts";
 import type { PermissionPreset } from "../../shared/room-permissions.ts";
@@ -478,11 +482,33 @@ export class AppDocuments {
     return this.plugins.flatMap(guideOf);
   }
 
+  /** Effective scope of a loaded app plugin. */
+  scopeOf(plugin: AppPlugin): PluginScope {
+    return resolvedPluginScope(plugin.manifest, { hasWorkspaceTab: false, hostObserverOnly: false });
+  }
+
+  /** Manifest-declared `defaultWorkspaces` values across loaded app plugins. */
+  manifestWorkspaceDefaults(): Record<string, WorkspacePluginDefault> {
+    const defaults: Record<string, WorkspacePluginDefault> = {};
+    for (const { manifest } of this.plugins) {
+      if (manifest.defaultWorkspaces !== undefined) defaults[manifest.name] = manifest.defaultWorkspaces;
+    }
+    return defaults;
+  }
+
+  /** Whether a loaded app plugin (if any) can be turned on/off per workspace. */
+  isWorkspaceScopedName(appName: string): boolean {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === appName);
+    return plugin === undefined || this.scopeOf(plugin) !== "profile";
+  }
+
   /** The installed apps enabled in `workspaceId` (for non-room, non-sandbox conversations). */
   enabledInWorkspace(workspaceId: string): string[] {
     const workspace = this.store.findWorkspace(workspaceId);
-    const chosenOnly = this.store.pluginsChosenOnly();
-    return this.plugins.filter(({ manifest }) => pluginEnabledInWorkspace(manifest.name, workspace, chosenOnly)).map(({ manifest }) => manifest.name);
+    const chosenOnly = effectivePluginsChosenOnly(this.store.pluginWorkspaceDefaults(), this.manifestWorkspaceDefaults());
+    return this.plugins
+      .filter((plugin) => this.scopeOf(plugin) === "profile" || pluginEnabledInWorkspace(plugin.manifest.name, workspace, chosenOnly))
+      .map(({ manifest }) => manifest.name);
   }
 
   /** The guides of the apps a conversation's agent may open: in a room or sandbox, those enabled there; elsewhere, those enabled in the conversation's workspace. */

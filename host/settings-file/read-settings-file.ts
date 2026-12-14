@@ -14,7 +14,7 @@ import {
   isSideChatAccess,
   type HarnessId,
 } from "../../shared/model.ts";
-import { isPluginUpdateMode } from "../../shared/apps.ts";
+import { isPluginUpdateMode, isWorkspacePluginDefault } from "../../shared/apps.ts";
 import { isMorningMinutes } from "../../shared/reminders.ts";
 import { isImageName } from "../../shared/sandbox.ts";
 import { isShareLasting } from "../../shared/shares.ts";
@@ -118,7 +118,7 @@ const preferenceFields: Fields<FilePreferences> = {
   browserLinksConnect: isRoomInviteConnect,
   conversationOrder: isConversationOrder,
   pluginUpdateMode: isPluginUpdateMode,
-  pluginsChosenOnly: listOf(isText),
+  pluginWorkspaceDefaults: recordOf(isWorkspacePluginDefault),
   sandboxBaseImage: (value) => value === null || isImageName(value),
   voice: (value) => isObject(value) && [value.recognition, value.voiceModel, value.replyVoice].every(isVoiceSource),
 };

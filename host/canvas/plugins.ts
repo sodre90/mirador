@@ -49,7 +49,7 @@ import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
 import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginFold, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
 import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
-import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, isProfileSetting, isTextSetting, pluginEnabledInWorkspace, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting } from "../../shared/apps.ts";
+import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, effectivePluginsChosenOnly, isProfileSetting, isTextSetting, pluginEnabledInWorkspace, type PluginScope, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, resolvedPluginScope, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting, type WorkspacePluginDefault } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
 import { conversationUsageDetailOf, profileRequestsOf, usageHistoryOf, usageOverviewOf, type ModelRequestsOf, type UsageHistoryExtras } from "../turn-samples.ts";
@@ -435,12 +435,37 @@ export class CanvasPlugins {
     return { ...guidance, instructions: [...guidance.instructions, ...offeredPluginsGuidance(this.catalog?.notInstalled() ?? [])] };
   }
 
-  /** The plugins the profile's conversations go without: those it turned off, and those whose switch reads off for it. */
+  /** Effective scope of a loaded canvas plugin: explicit `manifest.scope` or inferred from its capabilities. */
+  scopeOf(plugin: CanvasPlugin): PluginScope {
+    return resolvedPluginScope(plugin.manifest, { hasWorkspaceTab: plugin.host.workspaceTab !== undefined, hostObserverOnly: isHostObserverOnly(plugin.host) });
+  }
+
+  private isProfileScoped = (plugin: CanvasPlugin) => this.scopeOf(plugin) !== "workspace";
+
+  private isWorkspaceScoped = (plugin: CanvasPlugin) => this.scopeOf(plugin) !== "profile";
+
+  /** Manifest-declared `defaultWorkspaces` values across loaded canvas plugins. */
+  manifestWorkspaceDefaults(): Record<string, WorkspacePluginDefault> {
+    const defaults: Record<string, WorkspacePluginDefault> = {};
+    for (const { manifest } of this.plugins) {
+      if (manifest.defaultWorkspaces !== undefined) defaults[manifest.name] = manifest.defaultWorkspaces;
+    }
+    return defaults;
+  }
+
+  /** Whether a loaded canvas plugin (if any) can be turned on/off per workspace. */
+  isWorkspaceScopedName(pluginName: string): boolean {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === pluginName);
+    return plugin === undefined || this.isWorkspaceScoped(plugin);
+  }
+
+  /** The plugins the profile's conversations go without: those it turned off, and those whose switch reads off for it (ignoring workspace-only plugins). */
   pluginsOffFor(profile: Profile | undefined): string[] {
+    const workspaceOnly = new Set(this.plugins.filter((plugin) => !this.isProfileScoped(plugin)).map(({ manifest }) => manifest.name));
     return pluginsOffFor(
       profile,
       this.plugins.map(({ manifest }) => ({ plugin: manifest.name, profileSettings: manifest.profileSettings })),
-    );
+    ).filter((name) => !workspaceOnly.has(name));
   }
 
   /** Opted-in plugins for a conversation running in its workspace's sandbox; null when it runs on this computer or in a room. */
@@ -450,11 +475,14 @@ export class CanvasPlugins {
     return this.store.findWorkspace(conversation.workspaceId)?.sandboxPlugins ?? [];
   }
 
-  /** Whether `pluginName` is enabled in `workspaceId`, combining the workspace's overrides with the plugin's global default. */
+  /** Whether `pluginName` is enabled in `workspaceId`, combining the workspace's overrides with the plugin's effective global default. */
   isEnabledInWorkspace(pluginName: string, workspaceId: string): boolean {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === pluginName);
+    if (plugin && !this.isWorkspaceScoped(plugin)) return true;
     const workspace = this.store.findWorkspace(workspaceId);
     if (!workspace) return true;
-    return pluginEnabledInWorkspace(pluginName, workspace, this.store.pluginsChosenOnly());
+    const chosenOnly = effectivePluginsChosenOnly(this.store.pluginWorkspaceDefaults(), this.manifestWorkspaceDefaults());
+    return pluginEnabledInWorkspace(pluginName, workspace, chosenOnly);
   }
 
   /** The plugins a conversation gets: all but those its profile or workspace goes without; in a room or workspace sandbox, only those opted in to it (and not turned off on the profile). */
@@ -502,15 +530,15 @@ export class CanvasPlugins {
     return this.plugins.filter((plugin) => (plugin.manifest.name === owner || observers.includes(plugin)) && plugin.host.activity);
   }
 
-  /** The plugins that give a conversation something of their own, by name, with their titles and tools; a profile can turn each off. */
+  /** The plugins that give a conversation something of their own, by name, with their titles, tools and effective scope. */
   conversationPlugins(): ConversationPlugin[] {
     return this.plugins
       .filter(({ host }) => actsOnConversations(host))
-      .map(({ manifest, host }) => ({
-        plugin: manifest.name,
-        title: manifest.title,
-        tools: Object.keys(host.tools),
-        ...(isHostObserverOnly(host) && !host.workspaceTab && { observerOnly: true as const }),
+      .map((plugin) => ({
+        plugin: plugin.manifest.name,
+        title: plugin.manifest.title,
+        tools: Object.keys(plugin.host.tools),
+        scope: this.scopeOf(plugin),
       }));
   }
 

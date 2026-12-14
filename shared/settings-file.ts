@@ -1,6 +1,6 @@
 import type { ShareLasting } from "./shares.ts";
 import type { AskMode, CanvasUse, ConversationPlace, ConversationsShown, HarnessId, KeepAwake, KeepDeletedCanvas, OlderAfter, Pastel, SideChatAccess } from "./model.ts";
-import type { PluginUpdateMode } from "./apps.ts";
+import type { PluginUpdateMode, WorkspacePluginDefault } from "./apps.ts";
 import type { ConversationOrder } from "./conversation-order.ts";
 import type { HostProblem } from "./host-problems.ts";
 import type { RoomInviteConnect } from "./machines.ts";
@@ -110,8 +110,8 @@ export interface FilePreferences {
   browserLinksConnect?: RoomInviteConnect;
   conversationOrder?: ConversationOrder;
   pluginUpdateMode?: PluginUpdateMode;
-  /** Plugins whose default is chosen-workspaces-only instead of every workspace. */
-  pluginsChosenOnly?: string[];
+  /** User overrides for plugins' global workspace defaults (`"every"` vs `"chosen"`). */
+  pluginWorkspaceDefaults?: Record<string, WorkspacePluginDefault>;
   /** The base image of the sandboxes that name none of their own; null for Mirador's own. */
   sandboxBaseImage?: string | null;
   voice?: FileVoiceSettings;

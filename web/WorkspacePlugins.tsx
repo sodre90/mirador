@@ -15,28 +15,40 @@ interface WorkspacePluginEntry {
   title: string;
   tagline: string | null;
   tools: string[];
+  /** Whether a profile can also turn this plugin off (`scope !== "workspace"`). */
+  profileScoped: boolean;
 }
 
 export const openWorkspacePlugins = (dispatch: Dispatch<AppAction>, workspaceId: string) =>
   dispatch({ type: "open-overlay", overlay: { kind: "workspace-plugins", workspaceId } });
 
-/** Every installed plugin that can be turned on or off for a workspace (canvas plugins with agent surface or workspace tabs, and apps). */
+/** Every installed plugin that can be turned on or off for a workspace (excluding profile-only plugins). */
 export function workspacePluginEntries(installedApps: InstalledApp[], workspaceTabs: Record<string, string>): WorkspacePluginEntry[] {
   const looks = looksOfPlugins();
+  const known = conversationPlugins();
+  const profileOnly = new Set(known.filter(({ scope }) => scope === "profile").map(({ plugin }) => plugin));
   const byName = new Map<string, WorkspacePluginEntry>();
-  const upsert = (plugin: string, title: string, tools: string[] = []) => {
+  const upsert = (plugin: string, title: string, tools: string[] = [], profileScoped = false) => {
     const existing = byName.get(plugin);
     if (existing) {
-      byName.set(plugin, { ...existing, tools: [...new Set([...existing.tools, ...tools])] });
+      byName.set(plugin, {
+        ...existing,
+        tools: [...new Set([...existing.tools, ...tools])],
+        profileScoped: existing.profileScoped || profileScoped,
+      });
     } else {
-      byName.set(plugin, { plugin, title, tagline: looks[plugin]?.tagline ?? null, tools });
+      byName.set(plugin, { plugin, title, tagline: looks[plugin]?.tagline ?? null, tools, profileScoped });
     }
   };
-  for (const entry of conversationPlugins()) {
-    if (!entry.observerOnly) upsert(entry.plugin, entry.title, entry.tools);
+  for (const entry of known) {
+    if (entry.scope !== "profile") upsert(entry.plugin, entry.title, entry.tools, entry.scope !== "workspace");
   }
-  for (const [plugin, title] of Object.entries(workspaceTabs)) upsert(plugin, title);
-  for (const app of installedApps) upsert(app.name, app.title);
+  for (const [plugin, title] of Object.entries(workspaceTabs)) {
+    if (!profileOnly.has(plugin)) upsert(plugin, title);
+  }
+  for (const app of installedApps) {
+    if (app.scope !== "profile") upsert(app.name, app.title, [], app.scope === "both");
+  }
   return [...byName.values()].toSorted((a, b) => a.title.localeCompare(b.title));
 }
 
@@ -138,11 +150,11 @@ export function WorkspacePluginsDialog({
               {shown.length === 0 ? (
                 <p className="plugin-hint">{words.workspacePluginsNoMatch(query.trim())}</p>
               ) : (
-                shown.map(({ plugin, title, tagline }) => {
+                shown.map(({ plugin, title, tagline, profileScoped }) => {
                   const on = isEnabled(plugin);
                   const override = plugin in turned ? turned[plugin] : workspace.plugins?.[plugin];
                   const isChosenOnly = chosenOnly.includes(plugin);
-                  const offOnProfile = defaultProfile !== undefined && profileOff.has(plugin);
+                  const offOnProfile = profileScoped && defaultProfile !== undefined && profileOff.has(plugin);
                   const look = looks[plugin];
                   const summary = [tagline, statusLineOf(override, isChosenOnly)].filter(Boolean).join(" · ");
                   return (

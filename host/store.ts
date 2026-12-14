@@ -4,7 +4,7 @@ import { isEditorSetting, isMachineEditorSetting, normalizeMachineEditor, type E
 import { isKnownTerminalShellId, type TerminalShellSetting } from "../shared/terminal-shells.ts";
 import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
-import { APP_RECENT_FILES, isPluginUpdateMode, pluginNamesIn, workspacePluginsIn, type AppRecentFile, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause } from "../shared/apps.ts";
+import { APP_RECENT_FILES, isPluginUpdateMode, pluginNamesIn, pluginWorkspaceDefaultsIn, workspacePluginsIn, type AppRecentFile, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause, type WorkspacePluginDefault } from "../shared/apps.ts";
 import type { AvailableCommand, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import type { ConversationKind, PlanQuotaSample, PlanQuotaWindowKind } from "../shared/canvas-plugins.ts";
 import type { AntigravityQuotaGroup } from "./antigravity-quotas.ts";
@@ -1552,19 +1552,27 @@ export class Store {
     this.setSetting("plugin_update_mode", mode);
   }
 
-  /** Plugins whose workspace default is chosen-workspaces-only instead of every workspace. */
-  pluginsChosenOnly(): string[] {
-    const saved = this.setting("plugins_chosen_only");
-    if (saved === null) return [];
+  /** User overrides for plugins' global workspace defaults (`"every"` vs `"chosen"`); migrates legacy `plugins_chosen_only` on read. */
+  pluginWorkspaceDefaults(): Record<string, WorkspacePluginDefault> {
+    const saved = this.setting("plugin_workspace_defaults");
+    if (saved !== null) {
+      try {
+        return pluginWorkspaceDefaultsIn(JSON.parse(saved));
+      } catch {
+        return {};
+      }
+    }
+    const legacy = this.setting("plugins_chosen_only");
+    if (legacy === null) return {};
     try {
-      return pluginNamesIn(JSON.parse(saved));
+      return Object.fromEntries(pluginNamesIn(JSON.parse(legacy)).map((name) => [name, "chosen" as const]));
     } catch {
-      return [];
+      return {};
     }
   }
 
-  setPluginsChosenOnly(plugins: string[]) {
-    this.setSetting("plugins_chosen_only", JSON.stringify(pluginNamesIn(plugins)));
+  setPluginWorkspaceDefaults(defaults: Record<string, WorkspacePluginDefault>) {
+    this.setSetting("plugin_workspace_defaults", JSON.stringify(pluginWorkspaceDefaultsIn(defaults)));
   }
 
   /** What the user chose for each plugin folder; a plugin they chose nothing for follows whether it is official. */

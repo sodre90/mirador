@@ -79,19 +79,20 @@ export function usePluginsOff(
 ) {
   const settings = usePluginSettings();
   const chosenOnly = usePluginsChosenOnly();
+  const workspaceOnly = new Set(pluginsOfConversations.filter((entry) => entry.scope === "workspace").map(({ plugin }) => plugin));
+  const profileOnly = new Set(pluginsOfConversations.filter((entry) => entry.scope === "profile").map(({ plugin }) => plugin));
   const profileOff = pluginsOffFor(
     profiles.find(({ id }) => id === profileId),
     settings,
-  );
+  ).filter((plugin) => !workspaceOnly.has(plugin));
   const allKnown = [...new Set([...pluginsOfConversations.map(({ plugin }) => plugin), ...settings.map(({ plugin }) => plugin), ...Object.keys(pluginTitles)])];
-  const observerOnly = new Set(pluginsOfConversations.filter((entry) => entry.observerOnly).map(({ plugin }) => plugin));
   const sandboxOff = sandboxAllowed === null ? [] : allKnown.filter((plugin) => !sandboxAllowed.includes(plugin));
   const workspaceOff =
     sandboxAllowed === null && workspacePlugins !== null
       ? workspacePluginsOff(
           { plugins: workspacePlugins },
           chosenOnly,
-          allKnown.filter((plugin) => !observerOnly.has(plugin)),
+          allKnown.filter((plugin) => !profileOnly.has(plugin)),
         )
       : [];
   const turnedOff = [...new Set([...profileOff, ...sandboxOff, ...workspaceOff])].sort().join("\n");
