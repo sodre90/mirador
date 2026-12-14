@@ -65,11 +65,14 @@ test("an Antigravity canvas question waits for the user's answer, which comes ba
   await expect(lastAgentMessage(page)).toContainText("Red");
 });
 
-test("an Antigravity canvas question left unanswered past Antigravity's tool call limit is answered as the next message", async () => {
+test("an Antigravity canvas question left unanswered past Antigravity's tool call limit is answered as the next message, also after a host restart", async () => {
   await sendMessage(page, "ASK Pick a late colour");
   await expect(lastAgentMessage(page)).toContainText("hasn't answered yet", { timeout: ASK_WAIT_MS + 60_000 });
   await waitForTurnToEnd(page);
   await expect(page.locator(".error-line")).toHaveCount(0);
+  await host.restart();
+  await expect(page.locator(".banner.connection")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".canvas-outcome:visible")).toHaveText("needs your answer", { timeout: 30_000 });
   await answerCanvasQuestion(page, "Blue");
   await expect(lastAgentMessage(page)).toContainText('Echo: My answer to your question "Pick a late colour": Blue', { timeout: 60_000 });
 });

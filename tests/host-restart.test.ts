@@ -282,6 +282,21 @@ describe("tasks of a room elsewhere queued in a brought agent's conversation", (
 });
 
 describe("questions still waiting when a new host starts", () => {
+  const waitingAsk = (id: string, conversationId: string, question = "Which fix?", createdAt = 1) => ({
+    id,
+    conversationId,
+    kind: "ask" as const,
+    title: question,
+    question,
+    options: [{ label: "Restart" }, { label: "Patch" }],
+    status: "waiting" as const,
+    createdAt,
+  });
+  const askedInATurn = (store: Store) => {
+    store.appendEvent("blocked-turn", { type: "user-message", text: "Fix the build." });
+    store.saveCanvasItem(waitingAsk("ask-on-waiting-turn", "blocked-turn", "Which fix?", Date.now()));
+  };
+
   function hostWithWaitingAsks(beforeStart: (store: Store) => void = () => {}) {
     const scratch = mkdtempSync(join(tmpdir(), "mirador-restart-asks-"));
     const workspacePath = join(scratch, "project");
@@ -319,16 +334,6 @@ describe("questions still waiting when a new host starts", () => {
     conversation("blocked-turn", "wait");
     conversation("next-message-turn", "next-message");
     conversation("room-agent", "next-message", "room");
-    const waitingAsk = (id: string, conversationId: string, question = "Which fix?", createdAt = 1) => ({
-      id,
-      conversationId,
-      kind: "ask" as const,
-      title: question,
-      question,
-      options: [{ label: "Restart" }, { label: "Patch" }],
-      status: "waiting" as const,
-      createdAt,
-    });
     store.saveCanvasItem(waitingAsk("ask-on-waiting-turn", "blocked-turn"));
     store.saveCanvasItem(waitingAsk("ask-for-next-message", "next-message-turn"));
     store.saveCanvasItem(waitingAsk("later-ask-for-next-message", "next-message-turn", "Which test?", 2));
@@ -339,10 +344,34 @@ describe("questions still waiting when a new host starts", () => {
   }
 
   test("the question a blocked tool call waited on is withdrawn, as the host that was waiting on it is gone", () => {
-    const { store, conversations } = hostWithWaitingAsks();
+    const { store, conversations } = hostWithWaitingAsks((store) => {
+      askedInATurn(store);
+      store.turnStarted("blocked-turn");
+    });
     conversations.resumeAfterRestart([]);
     expect(store.findCanvasItem("ask-on-waiting-turn")?.status).toBe("cancelled");
     expect(conversations.get("blocked-turn").waitingFor).toBeNull();
+    void conversations.shutdown();
+  });
+
+  test("the question whose tool call gave up waiting before the host went down goes on needing an answer, as the agent was told", () => {
+    const { store, conversations } = hostWithWaitingAsks((store) => {
+      askedInATurn(store);
+      store.appendEvent("blocked-turn", { type: "turn-end", stopReason: "end_turn" });
+    });
+    conversations.resumeAfterRestart([]);
+    expect(store.findCanvasItem("ask-on-waiting-turn")?.status).toBe("waiting");
+    expect(conversations.get("blocked-turn").waitingFor).toBe("question");
+    void conversations.shutdown();
+  });
+
+  test("an earlier turn's question goes on needing an answer when the host goes down in a later turn", () => {
+    const { store, conversations } = hostWithWaitingAsks((store) => {
+      store.appendEvent("blocked-turn", { type: "user-message", text: "Meanwhile, check the docs." });
+      store.turnStarted("blocked-turn");
+    });
+    conversations.resumeAfterRestart([]);
+    expect(store.findCanvasItem("ask-on-waiting-turn")?.status).toBe("waiting");
     void conversations.shutdown();
   });
 

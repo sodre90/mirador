@@ -5776,20 +5776,22 @@ export class ConversationService {
   }
 
   /**
-   * The canvas MCP server died with the previous host, so no question a waiting turn left open can still be
-   * answered as its tool result; only one whose answer was always to be the next message still asks for one, and one
-   * whose turn this host takes up again stays open for the answer to go to that turn as its user's next message.
+   * A tool call still waiting on a question when the previous host went down died with that host's canvas MCP server,
+   * so no answer can reach it as its result. Any other open question still asks for one, its answer going as the
+   * user's next message: one whose wait gave up before, as the agent was told, one whose answer was always to be the
+   * next message, and one whose turn this host takes up again.
    */
   private withdrawAsksOrphanedByRestart(turnsBeingResumed: string[]) {
-    const orphanedConversations = new Set(
-      this.store
-        .listCanvasItemsWithStatus("waiting")
-        .filter((item): item is AskItem => item.kind === "ask")
-        .filter((item) => !turnsBeingResumed.includes(item.conversationId))
-        .filter((item) => this.store.findConversation(item.conversationId)?.askMode !== "next-message")
-        .map(({ conversationId }) => conversationId),
-    );
-    orphanedConversations.forEach((conversationId) => this.withdrawWaitingAsks(conversationId));
+    [...this.turnsCutShortByCrash]
+      .filter((conversationId) => !turnsBeingResumed.includes(conversationId))
+      .filter((conversationId) => this.turnCutShortWaitedOnAnswer(conversationId))
+      .forEach((conversationId) => this.withdrawWaitingAsks(conversationId));
+  }
+
+  private turnCutShortWaitedOnAnswer(conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    const turn = unfinishedTurnRequest(this.store.listOutline(conversationId));
+    return conversation !== undefined && turn !== null && turnWaitedOnAnswer({ askMode: conversation.askMode, askedAt: this.waitingAskAt(conversationId), turnBeganAt: turn.beganAt });
   }
 
   /** The queue is kept in the database too, so messages waiting for the agent survive a host restart or crash. */
