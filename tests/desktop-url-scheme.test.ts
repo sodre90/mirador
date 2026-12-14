@@ -25,6 +25,14 @@ function scratchDirectory() {
 
 afterEach(() => directories.splice(0).forEach((directory) => rmSync(directory, { recursive: true, force: true })));
 
+/** Under the parallel suite, a process the script starts can take seconds to get to its work. */
+async function until(holds: () => boolean, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!holds() && Date.now() < deadline) await Bun.sleep(25);
+}
+
+const PROCESSES_STARTED_MS = 30_000;
+
 describe("registerUrlScheme", () => {
   test("skips macOS, non-installed copies, and custom-port/data-dir instances", () => {
     const dir = scratchDirectory();
@@ -154,7 +162,7 @@ describe("urlHandlerScriptSource end-to-end", () => {
 
     const invite = "mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=abc123_XYZ";
     expect(await runScript(invite)).toBe(0);
-    await Bun.sleep(50);
+    await until(() => received.length > 0);
     expect(received).toEqual([invite]);
     expect(existsSync(capturedPath)).toBe(false);
 
@@ -166,7 +174,7 @@ describe("urlHandlerScriptSource end-to-end", () => {
     // When Mirador is not running, the script starts the launcher with MIRADOR_OPEN_URL.
     lock!.release();
     expect(await runScript(invite)).toBe(0);
-    for (let attempt = 0; attempt < 40 && !existsSync(capturedPath); attempt++) await Bun.sleep(25);
+    await until(() => existsSync(capturedPath) && readFileSync(capturedPath, "utf8") !== "");
     expect(readFileSync(capturedPath, "utf8")).toBe(invite);
-  });
+  }, PROCESSES_STARTED_MS);
 });
