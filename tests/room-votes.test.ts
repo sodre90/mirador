@@ -68,7 +68,7 @@ const conversationIn = (roomId: string | undefined, workspaceId: string, { harne
 interface Sent {
   conversationId: string;
   text: string;
-  options: { authorId?: string; afterTurn?: boolean; roomMessageId?: string };
+  options: { authorId?: string; afterTurn?: boolean; roomMessageId?: string; answersQuestion?: string };
 }
 
 const COLOURS: AskRequest = { question: "Which colour?", options: [{ label: "Red" }, { label: "Blue" }, { label: "Green" }], allowOther: true };
@@ -248,7 +248,7 @@ describe("an agent's question in a room, as a vote", () => {
     questions.vote(room.id, item.id, 0, 2, "gus");
     questions.confirm(room.id, item.id, [{ option: 1 }], "mia");
 
-    expect(sent.at(-1)).toEqual({ conversationId: builder(), text: '[member] Mia answered your question "Which colour?": Blue', options: { authorId: "mia", roomMessageId: asking.id, afterTurn: true } });
+    expect(sent.at(-1)).toEqual({ conversationId: builder(), text: '[member] Mia answered your question "Which colour?": Blue', options: { authorId: "mia", roomMessageId: asking.id, afterTurn: true, answersQuestion: item.id } });
     const closed = store.findCanvasItem(item.id) as AskItem;
     expect([closed.status, closed.answer]).toEqual(["answered", { label: "Blue", deliveredAs: "next-message", answeredBy: "mia" }]);
     expect(pages.gus.lastOf("canvas.upserted")?.item).toMatchObject({ id: item.id, status: "answered", answer: { label: "Blue", answeredBy: "mia" } });

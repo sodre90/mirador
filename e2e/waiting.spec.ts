@@ -108,7 +108,7 @@ test("the sidebar marks the conversations waiting for you, in the look chosen in
     await expect(waitingList.locator("li")).toHaveCount(1);
   });
 
-  await test.step("writing past a question in chat stops it needing you, also while the reply runs, and it stays open on the canvas", async () => {
+  await test.step("writing past a question in chat takes it back, so it needs you no more, also while the reply runs", async () => {
     const secondPill = secondRow.locator(".waiting-pill");
     await secondRow.click();
     api.hold();
@@ -116,10 +116,12 @@ test("the sidebar marks the conversations waiting for you, in the look chosen in
     await expect(page.locator(".chat-header:visible .badge")).toHaveText("running");
     await expect(secondPill).toHaveCount(0);
     await expect(waitingList).toHaveCount(0);
+    await expect(page.locator(".ask:visible")).toHaveCount(0);
     api.answerHeld();
     await waitForTurnToEnd(page);
     await expect(secondPill).toHaveCount(0);
-    await expect(page.locator(".ask:visible").getByRole("radio", { name: "Yes", exact: true })).toBeVisible();
+    const history = await openCanvasHistory(page);
+    await expect(history.locator(".history-entry", { hasText: "Which name?" })).toContainText("withdrawn");
   });
 });
 

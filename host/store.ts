@@ -36,6 +36,7 @@ import type {
 } from "../shared/model.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS, isCanvasUse, isConversationPlace, isConversationsShown, isKeepAwake, isKeepDeletedCanvas, isOlderAfter, isPastel, isSideChatAccess, keptForMs, type CanvasUse, type ConversationPlace, type ConversationsShown, type ConversationWorktree, type ForkOf, type KeepAwake, type OlderAfter, type KeepDeletedCanvas, type JoinedRoom, type Pastel, type PluginFold, type SideChatAccess } from "../shared/model.ts";
 import { defaultPromptTemplates } from "../shared/prompt-templates.ts";
+import { wroteInChatAt } from "../shared/ask.ts";
 import { fittedMachineName, isRoomInviteConnect, joinedRoomsIn, type RoomInviteConnect } from "../shared/machines.ts";
 import type { TunnelPlaces } from "../shared/tunnel.ts";
 import { computerName } from "./machine-name.ts";
@@ -98,6 +99,8 @@ const REPLY_EVENTS = `((json_extract(event, '$.type') = 'turn-end' AND json_extr
  */
 const hostEvent = (event: string) => `json_extract(${event}, '$.type') <> 'acp'`;
 const HOST_EVENT = hostEvent("event");
+/** Most of the user's messages are near the end, so `userWroteInChatAt` reads them a few at a time. */
+const USER_MESSAGES_PER_PAGE = 20;
 /** The agent's reports of its tool calls, a few in a hundred of its updates, which `tool_call_events` indexes apart from the rest. */
 const TOOL_CALL_EVENT = `json_extract(event, '$.type') = 'acp' AND json_extract(event, '$.update.sessionUpdate') IN ('tool_call', 'tool_call_update')`;
 /** Claude Code's reports of how its subagent tasks go, a few dozen in millions of updates, which `subagent_task_events` indexes. */
@@ -4593,6 +4596,29 @@ export class Store {
       )
       .get(conversationId) as { event: string } | null;
     return row ? JSON.parse(row.event) : null;
+  }
+
+  /**
+   * When the user last wrote in chat, as `wroteInChatAt` tells it: from the newest of their messages back to the first
+   * that went out before that, a page at a time.
+   */
+  userWroteInChatAt(conversationId: string): number | null {
+    const page = this.db.query(
+      `SELECT seq, at, event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
+       AND json_extract(event, '$.type') = 'user-message' AND seq < ? ORDER BY seq DESC LIMIT ${USER_MESSAGES_PER_PAGE}`,
+    );
+    let wroteAt: number | null = null;
+    let beforeSeq = Number.MAX_SAFE_INTEGER;
+    for (;;) {
+      const rows = page.all(conversationId, beforeSeq) as { seq: number; at: number; event: string }[];
+      for (const row of rows) {
+        if (wroteAt !== null && row.at <= wroteAt) return wroteAt;
+        const wrote = wroteInChatAt({ seq: row.seq, at: row.at, event: JSON.parse(row.event) });
+        if (wrote !== null && (wroteAt === null || wrote > wroteAt)) wroteAt = wrote;
+      }
+      if (rows.length < USER_MESSAGES_PER_PAGE) return wroteAt;
+      beforeSeq = rows.at(-1)!.seq;
+    }
   }
 
   lastUserMessageAt(conversationId: string): number | null {
