@@ -166,7 +166,13 @@ export class CanvasService {
       installsPluginOffer,
       enablesWorkspacePlugin,
       answerFillsForm = false,
-    }: { installsPluginOffer?: string; enablesWorkspacePlugin?: { workspaceId: string; plugin: string; title: string }; answerFillsForm?: boolean } = {},
+      awaitsToolResult,
+    }: {
+      installsPluginOffer?: string;
+      enablesWorkspacePlugin?: { workspaceId: string; plugin: string; title: string };
+      answerFillsForm?: boolean;
+      awaitsToolResult?: boolean;
+    } = {},
   ): AskItem {
     const shownBefore = this.pagesShownSinceUserSpoke(conversationId).map(({ id }) => id);
     const asked = "questions" in request ? severalQuestionsAsked(request.questions) : singleQuestionAsked(request);
@@ -178,6 +184,7 @@ export class CanvasService {
       ...(shownBefore.length > 0 && { shownBefore }),
       ...(installsPluginOffer && { installsPluginOffer }),
       ...(enablesWorkspacePlugin && { enablesWorkspacePlugin }),
+      ...(awaitsToolResult !== undefined && { awaitsToolResult }),
       status: "waiting",
       createdAt: Date.now(),
       ...this.madeInRoom(conversationId, answerFillsForm),
@@ -262,7 +269,13 @@ export class CanvasService {
     if (toolCallId) this.unansweredToolCalls.set(toolCallId, { conversationId: item.conversationId, itemId: item.id });
     const outcome = await this.answerOrWhyNotDuringTurn(item, signal, limitMs);
     if (toolCallId) this.unansweredToolCalls.delete(toolCallId);
+    if (typeof outcome === "string" || "pageErrors" in outcome) this.answerWillComeAsNextMessage(item.id);
     return outcome;
+  }
+
+  private answerWillComeAsNextMessage(itemId: string) {
+    const latest = this.store.findCanvasItem(itemId);
+    if (latest?.kind === "ask" && latest.status === "waiting" && latest.awaitsToolResult) this.save({ ...latest, awaitsToolResult: false });
   }
 
   /**

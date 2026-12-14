@@ -4234,7 +4234,10 @@ export class ConversationService {
     // The agent has the request in its history and only the user's answer is missing: a continue would take the turn
     // on past the question, whose answer would then reach the agent as a message beside an answer it never gave. A
     // session that starts afresh never asked it, so the question goes and the whole request comes back instead.
-    if (waitedOnAnswer && continuation.keptItsPlace) return this.letTheTurnRest(conversationId);
+    if (waitedOnAnswer && continuation.keptItsPlace) {
+      this.markWaitingAsksForNextMessage(conversationId);
+      return this.letTheTurnRest(conversationId);
+    }
     if (waitedOnAnswer) this.withdrawWaitingAsks(conversationId);
     const broughtTaskId = request.broughtTaskId !== undefined && this.broughtTasks.stillToRun(request.broughtTaskId) ? request.broughtTaskId : undefined;
     return this.prompt(conversationId, continuation.text, { imageIds: continuation.imageIds, authorId: request.authorId, broughtTaskId });
@@ -4259,6 +4262,23 @@ export class ConversationService {
     return newestWaitingAsk(this.store.listCanvasItems(conversationId))?.createdAt ?? null;
   }
 
+  private withdrawWaitingAsk(item: AskItem) {
+    const withdrawn = { ...item, status: "cancelled" as const, updatedAt: Date.now() };
+    this.store.saveCanvasItem(withdrawn);
+    this.hub.publishToConversation(item.conversationId, { type: "canvas.upserted", item: withdrawn });
+  }
+
+  private markWaitingAsksForNextMessage(conversationId: string) {
+    this.store
+      .listCanvasItems(conversationId)
+      .filter((item): item is AskItem => item.kind === "ask" && item.status === "waiting" && item.awaitsToolResult === true)
+      .forEach((item) => {
+        const updated = { ...item, awaitsToolResult: false, updatedAt: Date.now() };
+        this.store.saveCanvasItem(updated);
+        this.hub.publishToConversation(conversationId, { type: "canvas.upserted", item: updated });
+      });
+  }
+
   /**
    * Takes back the questions a conversation still holds open, telling the pages watching it: no tool call of that
    * conversation waits for their answers any more, and an answer given to a question nobody asked would reach no one.
@@ -4267,11 +4287,7 @@ export class ConversationService {
     this.store
       .listCanvasItems(conversationId)
       .filter((item): item is AskItem => item.kind === "ask" && item.status === "waiting")
-      .forEach((item) => {
-        const withdrawn = { ...item, status: "cancelled" as const, updatedAt: Date.now() };
-        this.store.saveCanvasItem(withdrawn);
-        this.hub.publishToConversation(conversationId, { type: "canvas.upserted", item: withdrawn });
-      });
+      .forEach((item) => this.withdrawWaitingAsk(item));
     this.questionsChanged(conversationId);
   }
 
@@ -5782,10 +5798,22 @@ export class ConversationService {
    * next message, and one whose turn this host takes up again.
    */
   private withdrawAsksOrphanedByRestart(turnsBeingResumed: string[]) {
-    [...this.turnsCutShortByCrash]
-      .filter((conversationId) => !turnsBeingResumed.includes(conversationId))
-      .filter((conversationId) => this.turnCutShortWaitedOnAnswer(conversationId))
-      .forEach((conversationId) => this.withdrawWaitingAsks(conversationId));
+    const affected = new Set<string>();
+    this.store
+      .listCanvasItemsWithStatus("waiting")
+      .filter((item): item is AskItem => item.kind === "ask")
+      .filter((item) => !turnsBeingResumed.includes(item.conversationId))
+      .filter((item) => this.askOrphanedByRestart(item))
+      .forEach((item) => {
+        this.withdrawWaitingAsk(item);
+        affected.add(item.conversationId);
+      });
+    affected.forEach((conversationId) => this.questionsChanged(conversationId));
+  }
+
+  private askOrphanedByRestart(item: AskItem) {
+    if (item.awaitsToolResult !== undefined) return item.awaitsToolResult;
+    return this.turnsCutShortByCrash.has(item.conversationId) && this.turnCutShortWaitedOnAnswer(item.conversationId);
   }
 
   private turnCutShortWaitedOnAnswer(conversationId: string) {

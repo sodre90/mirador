@@ -90,7 +90,7 @@ export async function askFormOnCanvas(
 ): Promise<acp.CreateElicitationResponse> {
   const asked = askOfElicitation(request, { asksSecrets });
   if (!asked) return { action: "decline" };
-  const item = canvas.openAsk(conversationId, asked.ask, { answerFillsForm: true });
+  const item = canvas.openAsk(conversationId, asked.ask, { answerFillsForm: true, awaitsToolResult: true });
   try {
     return { action: "accept", content: elicitationContent(asked, await canvas.waitForAnswer(item, signal)) };
   } catch {

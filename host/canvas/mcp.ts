@@ -323,9 +323,10 @@ function registerShowAndAskTools(
       if ((roomId || worksForARoomHere(store, caller)) && askedQuestions.some(({ multiple }) => multiple)) return toolError(ONE_OPTION_EACH_IN_A_ROOM);
       canvas.takeBackBrokenAsks(caller);
       canvas.takeBackTurnAsks(caller);
-      const item = canvas.openAsk(caller, withSomethingElse(request));
+      const waitsForAnswer = conversations.get(caller).askMode !== "next-message";
+      const item = canvas.openAsk(caller, withSomethingElse(request), { awaitsToolResult: waitsForAnswer });
       broughtCanvas?.forwardAsk(caller, item);
-      if (conversations.get(caller).askMode === "next-message") {
+      if (!waitsForAnswer) {
         return { content: [{ type: "text", text: describeAsk(await canvas.errorsOfOpeningPages(item)) }] };
       }
       const askLimits = [

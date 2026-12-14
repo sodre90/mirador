@@ -436,6 +436,28 @@ describe("questions still waiting when a new host starts", () => {
     expect(conversations.get("blocked-turn").waitingFor).toBe("question");
     void conversations.shutdown();
   });
+
+  test("a question recorded as waiting on a tool result is withdrawn on restart even without a turn in flight", () => {
+    const { store, conversations } = hostWithWaitingAsks((store) => {
+      store.saveCanvasItem({ ...waitingAsk("ask-on-waiting-turn", "blocked-turn"), awaitsToolResult: true });
+    });
+    conversations.resumeAfterRestart([]);
+    expect(store.findCanvasItem("ask-on-waiting-turn")?.status).toBe("cancelled");
+    expect(conversations.get("blocked-turn").waitingFor).toBeNull();
+    void conversations.shutdown();
+  });
+
+  test("a question whose answer is already expected as the next message stays open even when its turn crashed", () => {
+    const { store, conversations } = hostWithWaitingAsks((store) => {
+      store.appendEvent("blocked-turn", { type: "user-message", text: "Fix the build." });
+      store.saveCanvasItem({ ...waitingAsk("ask-on-waiting-turn", "blocked-turn", "Which fix?", Date.now()), awaitsToolResult: false });
+      store.turnStarted("blocked-turn");
+    });
+    conversations.resumeAfterRestart([]);
+    expect(store.findCanvasItem("ask-on-waiting-turn")?.status).toBe("waiting");
+    expect(conversations.get("blocked-turn").waitingFor).toBe("question");
+    void conversations.shutdown();
+  });
 });
 
 describe("turnWaitedOnAnswer", () => {

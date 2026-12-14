@@ -707,6 +707,21 @@ describe("CanvasService questions whose pages report errors", () => {
       Date.now = realNow;
     }
   });
+
+  test("waitForAnswerDuringTurn marks a timed-out question as expecting its answer as the next message, and leaves an aborted one awaiting its tool result", async () => {
+    const { store, canvas } = setUp();
+    const timedOut = canvas.openAsk("c1", { question: "Color?", options: [{ label: "Red" }, { label: "Blue" }] }, { awaitsToolResult: true });
+    expect(asAsk(store.findCanvasItem(timedOut.id))?.awaitsToolResult).toBe(true);
+    expect(await canvas.waitForAnswerDuringTurn(timedOut, uncancelled(), 5)).toBe("time-up");
+    expect(asAsk(store.findCanvasItem(timedOut.id))).toMatchObject({ status: "waiting", awaitsToolResult: false });
+
+    const aborted = canvas.openAsk("c1", { question: "Size?", options: [{ label: "S" }, { label: "L" }] }, { awaitsToolResult: true });
+    const toolCall = new AbortController();
+    const wait = canvas.waitForAnswerDuringTurn(aborted, toolCall.signal);
+    toolCall.abort();
+    await expect(wait).rejects.toThrow();
+    expect(asAsk(store.findCanvasItem(aborted.id))).toMatchObject({ status: "waiting", awaitsToolResult: true });
+  });
 });
 
 describe("completeDirectories", () => {

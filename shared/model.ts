@@ -1148,6 +1148,8 @@ export interface AskItem extends CanvasItemBase {
   installsPluginOffer?: string;
   /** An installed plugin the agent asked to enable in this workspace, which Mirador turns on live when approved. */
   enablesWorkspacePlugin?: { workspaceId: string; plugin: string; title: string };
+  /** Whether a tool call is still blocked waiting on this question's answer (true), or its answer arrives as the next message (false). */
+  awaitsToolResult?: boolean;
 }
 
 /** An item a plugin's tool published; the plugin's canvas view draws it in a frame. */

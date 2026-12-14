@@ -40,7 +40,7 @@ export function registerPluginInstallTool(server: McpServer, catalog: PluginCata
               { label: "Not now", description: "Nothing is installed." },
             ],
           }),
-          { installsPluginOffer: offer.id },
+          { installsPluginOffer: offer.id, awaitsToolResult: false },
         );
         return { content: [{ type: "text" as const, text: "The question is showing in the user's browser. Their answer, and whether the install went through, arrive as their next message. End your turn now." }] };
       } catch (error) {

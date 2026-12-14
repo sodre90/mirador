@@ -66,7 +66,7 @@ export function registerPluginEnableTool(
               { label: "Not now", description: "Keep it off in this workspace." },
             ],
           }),
-          { enablesWorkspacePlugin: { workspaceId: workspace.id, plugin: plugin.name, title: plugin.title } },
+          { enablesWorkspacePlugin: { workspaceId: workspace.id, plugin: plugin.name, title: plugin.title }, awaitsToolResult: false },
         );
         return {
           content: [
