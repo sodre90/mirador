@@ -586,6 +586,29 @@ export function formattedBoxTests() {
     await expect(bar).toHaveCount(0);
   });
 
+  test("in a narrow chat column the formatting buttons and the composer's buttons wrap, all inside the box", async () => {
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 800, height: viewport.height });
+    const composer = page.locator(".composer:visible");
+    const buttonsPastTheBox = () =>
+      composer.evaluate((box) => {
+        const edges = box.getBoundingClientRect();
+        return [...box.querySelectorAll(".format-bar button, .composer-actions button")]
+          .filter((button) => button.getBoundingClientRect().left < edges.left || button.getBoundingClientRect().right > edges.right)
+          .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+      });
+    expect(await buttonsPastTheBox(), "the composer's buttons, Aa among them").toEqual([]);
+
+    await page.getByRole("button", { name: "Formatting" }).click();
+    const bar = page.getByRole("toolbar", { name: "Formatting" });
+    const topOf = async (button: Locator) => (await button.boundingBox())!.y;
+    expect(await topOf(bar.getByRole("button", { name: "Code block" })), "the formatting buttons take a second line").toBeGreaterThan(await topOf(bar.getByRole("button", { name: "Bold" })));
+    expect(await topOf(composer.getByRole("button", { name: "Send" })), "and so do the composer's").toBeGreaterThan(await topOf(page.getByRole("button", { name: "Formatting" })));
+    expect(await buttonsPastTheBox(), "and the formatting buttons").toEqual([]);
+    await page.getByRole("button", { name: "Formatting" }).click();
+    await page.setViewportSize(viewport);
+  });
+
   test("a list just started shows its marker before anything is typed in it", async () => {
     await page.keyboard.type("1. ");
     await expect.poll(() => markers()).toEqual(["number"]);

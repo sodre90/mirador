@@ -5764,6 +5764,7 @@ button.jump-to-latest svg {
 
 .format-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding: 0 4px 4px;
@@ -5816,6 +5817,7 @@ button.jump-to-latest svg {
 /* Under the message rather than beside it, so the buttons a busy agent adds leave the message its full width. */
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: 8px;
