@@ -193,7 +193,7 @@ export async function verifyDownloadedApp(staged: string, runningApp: string, ex
   if (!expectedAppName.endsWith(".app")) return unchecked(`the running app ${runningApp} is not an app bundle`);
   let entries: string[];
   try {
-    entries = await readdir(staged);
+    entries = (await readdir(staged)).toSorted();
   } catch (error) {
     return unchecked(`could not inspect ${staged}: ${saidBy(error)}`);
   }
