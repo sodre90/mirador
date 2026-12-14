@@ -6,12 +6,14 @@ import { isNewerVersion } from "../../shared/newer-version.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import type { Store } from "../store.ts";
-import { gitOutput, withoutCredentials, type InstalledPlugins, type PluginPins, type Revocations, type UpdatesByItself } from "./installed-plugins.ts";
+import { comparableRemote, gitOutput, type InstalledPlugins, type PluginPins, type Revocations, type UpdatesByItself } from "./installed-plugins.ts";
 import { isPlainFolderName, parkedFolderOf, refuseUnlessPlainFolderName, removeOrLog, settleCutShortSwaps, swapPlugin } from "./plugin-swaps.ts";
 import { messageOf, readManifest, type PluginLoadProblem } from "./plugins.ts";
 
 /** A release Mirador installs only at the commit its tag pointed at when the catalog's maintainer read it. */
 export interface PluginPin {
+  /** The canonical repo the catalog names now; installs and updates move here when matched via `previousRepos`. */
+  repo: string;
   release: string;
   commit: string;
 }
@@ -19,7 +21,7 @@ export interface PluginPin {
 /** An official plugin, by the name its plugin.json gives and the repo Mirador installs it from, with the release it is pinned to. */
 export interface OfficialPlugin extends PluginPin {
   name: string;
-  repo: string;
+  previousRepos?: string[];
 }
 
 /** What waits in the ready folder for one plugin: a built release, or why the release found waits for the user. */
@@ -52,27 +54,30 @@ const CLONE_FOLDER = "plugin";
 export const readyFolderOf = (pluginsFolder: string) => `${pluginsFolder}-ready`;
 export const previousFolderOf = (pluginsFolder: string) => `${pluginsFolder}-previous`;
 
-const comparableRemote = (remote: string) => withoutCredentials(remote.trim()).replace(/\/+$/, "").replace(/\.git$/, "");
+const matchesRepo = ({ repo, previousRepos }: Pick<OfficialPlugin, "repo" | "previousRepos">, remote: string) => {
+  const target = comparableRemote(remote);
+  return [repo, ...(previousRepos ?? [])].some((known) => comparableRemote(known) === target);
+};
 
 /** Official takes the name and the repo both; a plugin that only shares an official one's name is not. */
 export function officialness(plugin: { name: string | null; remote: string | null }, official: OfficialPlugin[]): "official" | "name-only" | "none" {
   const named = official.filter(({ name }) => name === plugin.name);
   if (named.length === 0) return "none";
   const { remote } = plugin;
-  return remote !== null && named.some(({ repo }) => comparableRemote(repo) === comparableRemote(remote)) ? "official" : "name-only";
+  return remote !== null && named.some((listed) => matchesRepo(listed, remote)) ? "official" : "name-only";
 }
 
 /** The pin of the official plugin this is, the first listed winning; null for a plugin that isn't official. */
 export function pinOf(plugin: { name: string | null; remote: string | null }, official: OfficialPlugin[]): PluginPin | null {
   const { remote } = plugin;
-  const pinned = remote === null ? undefined : official.find(({ name, repo }) => name === plugin.name && comparableRemote(repo) === comparableRemote(remote));
-  return pinned ? { release: pinned.release, commit: pinned.commit } : null;
+  const pinned = remote === null ? undefined : official.find((listed) => listed.name === plugin.name && matchesRepo(listed, remote));
+  return pinned ? { repo: pinned.repo, release: pinned.release, commit: pinned.commit } : null;
 }
 
 /** The pin of the official plugin cloned from `url`, for an install that names no branch or tag. */
 export function pinOfRepo(url: string, official: OfficialPlugin[]): PluginPin | null {
-  const pinned = official.find(({ repo }) => comparableRemote(repo) === comparableRemote(url));
-  return pinned ? { release: pinned.release, commit: pinned.commit } : null;
+  const pinned = official.find((listed) => matchesRepo(listed, url));
+  return pinned ? { repo: pinned.repo, release: pinned.release, commit: pinned.commit } : null;
 }
 
 /**

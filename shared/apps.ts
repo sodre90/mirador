@@ -441,6 +441,8 @@ export interface CatalogPlugin {
   recommendWhen: string;
   /** What git clones, which the catalog's README asks to be an https URL anyone can clone. */
   repo: string;
+  /** Former repo addresses this plugin moved from, so existing installs stay official and move to `repo` on their next check or update. */
+  previousRepos?: string[];
   /** The release Mirador installs and updates the plugin to, the newest the catalog's maintainer read that runs on this Mirador: never a newer tag. */
   release: string;
   /** The commit the release's tag pointed at when it was read; a clone at any other is refused, as the tag moved since. */
@@ -503,12 +505,16 @@ function atNewestThatRuns({ older, ...entry }: CatalogPlugin & { older?: unknown
   return { ...entry, ...Object.fromEntries(CATALOG_RELEASE_FIELDS.flatMap((field) => (newest[field] === undefined ? [] : [[field, newest[field]]]))) };
 }
 
-/** A catalog entry with only the extras this Mirador can show: a bad icon, picture, tagline, kind or plugin API is left out, not the plugin. */
-function withShowableExtras({ icon, screenshots, tagline, kinds, api, ...plugin }: CatalogPlugin): CatalogPlugin {
+const isRepoAddress = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+/** A catalog entry with only the extras this Mirador can show: a bad icon, picture, tagline, kind, former repo or plugin API is left out, not the plugin. */
+function withShowableExtras({ icon, screenshots, tagline, kinds, api, previousRepos, ...plugin }: CatalogPlugin): CatalogPlugin {
   const showable = Array.isArray(screenshots) ? screenshots.filter(isScreenshot) : [];
   const knownKinds = Array.isArray(kinds) ? PLUGIN_KINDS.filter((kind) => kinds.includes(kind)) : [];
+  const formerRepos = Array.isArray(previousRepos) ? previousRepos.filter(isRepoAddress) : [];
   return {
     ...plugin,
+    ...(formerRepos.length > 0 ? { previousRepos: formerRepos } : {}),
     ...(isPluginIcon(icon) ? { icon } : {}),
     ...(showable.length > 0 ? { screenshots: showable } : {}),
     ...(isTagline(tagline) ? { tagline } : {}),

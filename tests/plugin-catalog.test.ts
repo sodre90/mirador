@@ -65,7 +65,7 @@ test("the catalog has each plugin at its newest release this Mirador runs, descr
 test("an older release the catalog doesn't name in full, by version, commit and plugin API, is never taken, and it can't change which plugin the entry is", () => {
   const unreadable = [{ ...previous, commit: "978acf8" }, { ...previous, release: "v1.1.4" }, { ...previous, api: "1" }, { ...previous, api: undefined }, { ...previous, description: "" }, null, "1.1.4"];
   expect(catalogPluginsOf({ plugins: [{ ...newest, older: unreadable }, { ...newest, older: "1.1.4" }, newest] })).toEqual([newest, newest, newest]);
-  expect(catalogPluginsOf({ plugins: [{ ...newest, older: [{ ...previous, name: "evil", repo: "https://example.com/evil.git" }] }] })).toEqual([{ ...newest, ...previous }]);
+  expect(catalogPluginsOf({ plugins: [{ ...newest, older: [{ ...previous, name: "evil", repo: "https://example.com/evil.git", previousRepos: ["https://example.com/old.git"] }] }] })).toEqual([{ ...newest, ...previous }]);
   expect(catalogPluginsOf({ plugins: [{ ...media, api: "23" }, { ...media, api: 0 }] }), "an entry whose API can't be read is found out once cloned").toEqual([media, media]);
 });
 
@@ -172,6 +172,12 @@ test("tells change listeners when a plugin's pin moves, even when revocations st
   await catalog.refresh();
   expect(revocationsTold, "a pin-only change doesn't fire revocation listeners").toBe(0);
   expect(changesTold, "a pin-only change fires change listeners").toBe(2);
+
+  served = { plugins: [{ ...media, repo: "https://github.com/getmirador/mirador-media.git", previousRepos: [media.repo], release: "0.3.0", commit: "c".repeat(40) }, checklist] };
+  await catalog.refresh();
+  expect(revocationsTold, "a repo migration doesn't fire revocation listeners").toBe(0);
+  expect(changesTold, "a repo migration fires change listeners so existing clones recount and heal").toBe(3);
+  served = { plugins: [media, checklist] };
 });
 
 test("a plugin running since the start at a release revoked since is named once, with why; one at a commit that's fine, or not in git, isn't", () => {
@@ -208,10 +214,15 @@ test("the agent hears of the plugins not installed, a line each, and of the tool
   expect(shorter).toBe("  - media (Media): Mark a moment; the agent edits. Recommend it when the user wants to edit a video.");
 });
 
-test("the catalog keeps an entry's tagline and kinds when they can be shown, and the entry without them when they can't", () => {
-  expect(catalogPluginsOf({ plugins: [{ ...media, tagline: "Mark a moment; the agent edits.", kinds: ["app"] }] })).toEqual([{ ...media, tagline: "Mark a moment; the agent edits.", kinds: ["app"] }]);
-  expect(catalogPluginsOf({ plugins: [{ ...media, tagline: "x".repeat(121), kinds: ["app", "widget", "canvas"] }] })).toEqual([{ ...media, kinds: ["app", "canvas"] }]);
-  expect(catalogPluginsOf({ plugins: [{ ...media, tagline: " ", kinds: "app" }] })).toEqual([media]);
+test("the catalog keeps an entry's tagline, kinds and previousRepos when they can be read, and the entry without them when they can't", () => {
+  expect(catalogPluginsOf({ plugins: [{ ...media, tagline: "Mark a moment; the agent edits.", kinds: ["app"], previousRepos: ["https://github.com/old/mirador-media.git"] }] })).toEqual([
+    { ...media, tagline: "Mark a moment; the agent edits.", kinds: ["app"], previousRepos: ["https://github.com/old/mirador-media.git"] },
+  ]);
+  expect(catalogPluginsOf({ plugins: [{ ...media, tagline: "x".repeat(121), kinds: ["app", "widget", "canvas"], previousRepos: [" ", 42, "https://github.com/old/mirador-media.git"] }] })).toEqual([
+    { ...media, kinds: ["app", "canvas"], previousRepos: ["https://github.com/old/mirador-media.git"] },
+  ]);
+  expect(catalogPluginsOf({ plugins: [{ ...media, tagline: " ", kinds: "app", previousRepos: "https://github.com/old/mirador-media.git" }] })).toEqual([media]);
+  expect(catalogPluginsOf({ plugins: [{ ...media, previousRepos: ["", "  ", null] }] })).toEqual([media]);
 });
 
 test("fetches a picture the catalog lists once, for the page, and nothing it doesn't list or that isn't an image", async () => {

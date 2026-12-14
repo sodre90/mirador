@@ -35,8 +35,14 @@ describe("default plugins", () => {
   test("reads the plugins of the defaults file, leaving out entries without a name, repo, tag and full commit; no file, no plugins", async () => {
     const file = join(root, "defaults.json");
     const counter = { name: "counter", repo: "https://example.com/counter.git", tag: "v1.0.0", commit: "db96375471067cf1d740971c1acdce65c945a546" };
-    writeFileSync(file, JSON.stringify({ plugins: [counter, { name: "tagless", repo: "x" }, { ...counter, commit: "db96375" }] }));
-    expect(await defaultPluginsIn(file)).toEqual([counter]);
+    const migrated = { ...counter, name: "moved", previousRepos: ["https://old.example.com/counter.git"] };
+    writeFileSync(
+      file,
+      JSON.stringify({
+        plugins: [counter, { ...migrated, previousRepos: [" ", 7, "https://old.example.com/counter.git"] }, { name: "tagless", repo: "x" }, { ...counter, commit: "db96375" }],
+      }),
+    );
+    expect(await defaultPluginsIn(file)).toEqual([counter, migrated]);
     expect(await defaultPluginsIn(join(root, "no-such.json"))).toEqual([]);
   });
 

@@ -110,7 +110,7 @@ export class PluginCatalog implements Revocations {
   }
 }
 
-const pinsOf = (plugins: CatalogPlugin[]) => plugins.map(({ name, repo, release, commit }) => [name, repo, release, commit]);
+const pinsOf = (plugins: CatalogPlugin[]) => plugins.map(({ name, repo, previousRepos, release, commit }) => [name, repo, previousRepos ?? [], release, commit]);
 
 async function fetchImage(url: string): Promise<PluginScreenshotImage | null> {
   try {

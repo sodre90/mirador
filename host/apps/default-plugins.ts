@@ -9,19 +9,24 @@ import { messageOf } from "./plugins.ts";
 export interface DefaultPlugin {
   name: string;
   repo: string;
+  /** Former repo addresses this plugin moved from, so existing installs still count as official while offline or before the catalog refreshes. */
+  previousRepos?: string[];
   tag: string;
   commit: string;
 }
 
-function isDefaultPlugin(value: unknown): value is DefaultPlugin {
-  const { name, repo, tag, commit } = (value ?? {}) as Partial<DefaultPlugin>;
-  return [name, repo, tag].every((text) => typeof text === "string" && text !== "") && isCommit(commit);
+function defaultPluginOf(value: unknown): DefaultPlugin | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { name, repo, previousRepos, tag, commit } = value as Partial<DefaultPlugin>;
+  if (![name, repo, tag].every((text) => typeof text === "string" && text !== "") || !isCommit(commit)) return null;
+  const formerRepos = Array.isArray(previousRepos) ? previousRepos.filter((url): url is string => typeof url === "string" && url.trim() !== "") : [];
+  return { name: name!, repo: repo!, ...(formerRepos.length > 0 ? { previousRepos: formerRepos } : {}), tag: tag!, commit };
 }
 
 export async function defaultPluginsIn(file: string): Promise<DefaultPlugin[]> {
   if (!existsSync(file)) return [];
   const { plugins } = (await Bun.file(file).json()) as { plugins?: unknown };
-  return Array.isArray(plugins) ? plugins.filter(isDefaultPlugin) : [];
+  return Array.isArray(plugins) ? plugins.flatMap((entry) => defaultPluginOf(entry) ?? []) : [];
 }
 
 /**

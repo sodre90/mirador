@@ -136,6 +136,13 @@ describe("heldBackBecause", () => {
 
   test("a plugin with an official one's name but cloned from another repo waits, whatever credentials or .git the remote has", () => {
     expect(heldBackBecause({ ...decided, official: [{ name: "counter", repo: "https://github.com/sodre90/counter.git", release: "1.0.0", commit: "a".repeat(40) }] })).toBe("remote-changed");
+    expect(
+      heldBackBecause({
+        ...decided,
+        official: [{ name: "counter", repo: "https://github.com/getmirador/counter.git", previousRepos: ["https://github.com/me/counter.git"], release: "1.0.0", commit: "a".repeat(40) }],
+      }),
+      "a clone from a former official repo stays official",
+    ).toBeNull();
     expect(heldBackBecause({ ...decided, remote: "https://me:token@github.com/me/counter", official: officialCounter })).toBeNull();
     expect(heldBackBecause({ ...decided, remote: null, official: officialCounter })).toBe("remote-changed");
   });
@@ -176,19 +183,23 @@ describe("which plugins update by themselves", () => {
 
 describe("pins of official plugins", () => {
   const official = [
-    { name: "review", repo: "https://github.com/sodre90/mirador-review.git", release: "1.0.14", commit: "b".repeat(40) },
+    { name: "review", repo: "https://github.com/getmirador/mirador-review.git", previousRepos: ["https://github.com/sodre90/mirador-review.git"], release: "1.0.14", commit: "b".repeat(40) },
     { name: "review", repo: "https://github.com/sodre90/mirador-review.git", release: "1.0.6", commit: "c".repeat(40) },
   ];
 
-  test("an official plugin's pin is the first listed, by name and repo, whatever credentials or .git the remote has", () => {
-    expect(pinOf({ name: "review", remote: "https://me:token@github.com/sodre90/mirador-review" }, official)).toEqual({ release: "1.0.14", commit: "b".repeat(40) });
+  test("an official plugin's pin is the first listed, by name and repo or previousRepos, whatever credentials or .git the remote has", () => {
+    const expected = { repo: "https://github.com/getmirador/mirador-review.git", release: "1.0.14", commit: "b".repeat(40) };
+    expect(pinOf({ name: "review", remote: "https://me:token@github.com/getmirador/mirador-review" }, official)).toEqual(expected);
+    expect(pinOf({ name: "review", remote: "https://me:token@github.com/sodre90/mirador-review" }, official)).toEqual(expected);
     expect(pinOf({ name: "review", remote: "https://github.com/someone/mirador-review.git" }, official)).toBeNull();
     expect(pinOf({ name: "other", remote: "https://github.com/sodre90/mirador-review.git" }, official)).toBeNull();
     expect(pinOf({ name: "review", remote: null }, official)).toBeNull();
   });
 
-  test("an install from an official plugin's repo takes its pin", () => {
-    expect(pinOfRepo("https://github.com/sodre90/mirador-review", official)).toEqual({ release: "1.0.14", commit: "b".repeat(40) });
+  test("an install from an official plugin's repo or previousRepos takes its canonical pin", () => {
+    const expected = { repo: "https://github.com/getmirador/mirador-review.git", release: "1.0.14", commit: "b".repeat(40) };
+    expect(pinOfRepo("https://github.com/getmirador/mirador-review", official)).toEqual(expected);
+    expect(pinOfRepo("https://github.com/sodre90/mirador-review", official)).toEqual(expected);
     expect(pinOfRepo("https://github.com/someone/mirador-review.git", official)).toBeNull();
   });
 });
@@ -768,5 +779,37 @@ describe("ready plugin updates", () => {
       // Windows ignores the mode, so there the cleanup succeeds and takes the folder with it.
       if (existsSync(locked)) chmodSync(locked, 0o700);
     }
+  });
+
+  test("an official plugin moved to a new repo with previousRepos keeps updating by itself from the new repo and heals its origin", async () => {
+    const oldRepo = counterRepo("migrated-old");
+    const newRepo = join(root, "migrated-new", "repo");
+    cpSync(oldRepo, newRepo, { recursive: true });
+    const pluginsFolder = join(root, "migrated", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("any-restart");
+    const plugins = new InstalledPlugins(pluginsFolder, []);
+    let official: OfficialPlugin[] = [{ name: "counter", repo: oldRepo, release: "1.0.0", commit: git(oldRepo, "rev-parse", "HEAD") }];
+    const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+    plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+    plugins.followsPinsWith(ready.pins);
+    await plugins.add(oldRepo, null);
+    expect((await plugins.list())[0]).toMatchObject({ updatesByItself: true, source: { kind: "git", remote: oldRepo } });
+
+    release(newRepo, "1.0.1");
+    official = [{ name: "counter", repo: newRepo, previousRepos: [oldRepo], release: "1.0.1", commit: git(newRepo, "rev-parse", "HEAD") }];
+    expect((await plugins.list())[0], "stays official and auto-updating before the clone moves").toMatchObject({ updatesByItself: true });
+
+    const found = await plugins.updatesFound(null);
+    expect(found).toMatchObject([{ folder: "counter", release: "1.0.1" }]);
+    expect(git(join(pluginsFolder, "counter"), "remote", "get-url", "origin"), "origin heals on the check").toBe(newRepo);
+
+    await ready.prepare(found);
+    expect(ready.marked(found)).toMatchObject([{ folder: "counter", ready: true, heldBack: null }]);
+
+    const { applied, plugins: afterStart } = await restarted(pluginsFolder, store, NONE_REVOKED, official);
+    expect(applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.1" }]);
+    expect((await afterStart.list())[0]).toMatchObject({ version: "1.0.1", updatesByItself: true, source: { kind: "git", remote: newRepo } });
   });
 });

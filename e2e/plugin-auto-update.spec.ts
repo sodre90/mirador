@@ -33,19 +33,25 @@ function release(name: string, version: string, manifest: Record<string, unknown
   git(repoOf(name), "tag", `v${version}`);
 }
 
-const official = (name: string, title: string, release: string) => ({
+const official = (name: string, title: string, release: string, repo = repoOf(name), previousRepos?: string[]) => ({
   name,
   title,
   description: `The ${name}.`,
   recommendWhen: `the user wants a ${name}`,
-  repo: repoOf(name),
+  repo,
+  ...(previousRepos ? { previousRepos } : {}),
   release,
-  commit: git(repoOf(name), "rev-parse", `v${release}^{commit}`),
+  commit: git(repo, "rev-parse", `v${release}^{commit}`),
 });
 
 /** The catalog of official plugins, pinning Counter at the release given and each at the commit its tag points at now. */
-function publishCatalog(counterRelease: string) {
-  writeFileSync(catalogFile(), JSON.stringify({ plugins: [official("counter", "Counter", counterRelease), official("gauge", "Gauge", "1.0.1"), official("dial", "Dial", "1.0.0")] }));
+function publishCatalog(counterRelease: string, counterRepo = repoOf("counter"), counterPreviousRepos?: string[]) {
+  writeFileSync(
+    catalogFile(),
+    JSON.stringify({
+      plugins: [official("counter", "Counter", counterRelease, counterRepo, counterPreviousRepos), official("gauge", "Gauge", "1.0.1"), official("dial", "Dial", "1.0.0")],
+    }),
+  );
 }
 
 /**
@@ -233,5 +239,32 @@ test("plugins ask before each update until the user lets them update by themselv
     await expect(gauge.locator(".plugin-upkeep dl")).toContainText("Version1.0.0");
     await expect(gauge.locator(".plugin-problem"), "the version put back loads").toHaveCount(0);
     await expect(gauge.getByText("Needs your approval: this release didn't load before.")).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("when an official plugin moves to a new repo with previousRepos, an existing install heals its remote and updates by itself from the new repo", async () => {
+    const movedRepo = repoOf("counter-moved");
+    cpSync(repoOf("counter"), movedRepo, { recursive: true });
+    release("counter-moved", "1.0.2");
+    publishCatalog("1.0.2", movedRepo, [repoOf("counter")]);
+
+    await restartAndReload(page);
+    let plugins = await openPlugins(page);
+    let counter = await detailsOf(plugins, "Counter");
+    await expect(counter.getByLabel("Update by itself")).toBeChecked();
+    await expect(counter.getByText("Installs at the next restart."), "moves to the new repo without holding back as remote-changed").toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press("Escape");
+
+    plugins = await openPlugins(page);
+    counter = await detailsOf(plugins, "Counter");
+    await expect(counter.locator(".plugin-upkeep dl"), "origin healed to the new repo on check before the restart").toContainText(movedRepo);
+    await page.keyboard.press("Escape");
+
+    await restartAndReload(page);
+    await expect(updatedNotice(page).getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Updated Counter 1.0.0 → 1.0.2 Undo");
+    plugins = await openPlugins(page);
+    counter = await detailsOf(plugins, "Counter");
+    await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.2");
+    await expect(counter.locator(".plugin-upkeep dl")).toContainText(movedRepo);
   });
 });

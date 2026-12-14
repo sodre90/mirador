@@ -21,6 +21,12 @@ const WITH_FILES_AS_COMMITTED = "--config=core.autocrlf=false";
 /** Text that may hold a remote, as it may be shown: `https://user:token@host/…` loses its user and token. */
 export const withoutCredentials = (text: string) => text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1");
 
+export const comparableRemote = (remote: string) => withoutCredentials(remote.trim()).replace(/\/+$/, "").replace(/\.git$/, "");
+
+/** The catalog's canonical repo when an official plugin moved from a former address, keeping any credentialed remote as the user gave it. */
+const canonicalRepoFor = (remote: string, pin: PluginPin | null) =>
+  pin && withoutCredentials(remote) === remote && comparableRemote(remote) !== comparableRemote(pin.repo) ? pin.repo : remote;
+
 const lastPart = (output: string) => (output.length > OUTPUT_SHOWN_CHARACTERS ? `…${output.slice(-OUTPUT_SHOWN_CHARACTERS)}` : output);
 
 /** Its output, or null when git fails or isn't installed. */
@@ -136,6 +142,12 @@ async function checkOutRelease(folder: string, release: string) {
 async function refuseUnlessFetchedAtPin(folder: string, pin: PluginPin) {
   const tagged = await gitOutput(folder, ["rev-parse", "--verify", "--quiet", `${fetchedReleaseRef(pin.release)}^{commit}`]);
   if (tagged !== pin.commit) throw new HostProblemError({ code: "plugin-release-moved", release: pin.release, pinned: pin.commit, found: tagged });
+}
+
+/** Moves a migrated official plugin's clone to its new repo address; a failure keeps the old one, which still works through its redirect. */
+async function pointOriginAt(folder: string, repo: string) {
+  const set = await run(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "remote", "set-url", "origin", "--", repo], folder, environmentWithoutPrompts(), GIT_GIVES_UP_AFTER_MS);
+  if (!set.ok) console.warn(`couldn't point the ${basename(folder)} plugin at ${repo}: ${set.output}`);
 }
 
 /** Every release in one fetch, a tag the repo moved since included, so reading the newer ones' plugin.json fetches nothing more. */
@@ -440,22 +452,25 @@ export class InstalledPlugins {
     return this.oneAtATime(async () => {
       const repo = expandedHome(url.trim());
       const given = branch?.trim() || null;
-      const { staged, manifest, release } = await this.clonedToInstall(repo, given, pinnedCommit);
+      const { staged, manifest, release, remote } = await this.clonedToInstall(repo, given, pinnedCommit);
       try {
         await this.refuseTakenName(manifest.name);
       } catch (error) {
         rmSync(staged, { recursive: true, force: true });
         throw error;
       }
-      return this.offered(staged, manifest, { remote: repo, branch: given && !releaseOfTag(given) ? given : null, release }, null);
+      return this.offered(staged, manifest, { remote, branch: given && !releaseOfTag(given) ? given : null, release }, null);
     });
   }
 
   private async clonedToInstall(repo: string, given: string | null, pinnedCommit: string | null) {
-    if (given || !repo) return { ...(await this.cloned(repo, given, pinnedCommit)), release: releaseOfTag(given) };
+    if (given || !repo) return { ...(await this.cloned(repo, given, pinnedCommit)), release: releaseOfTag(given), remote: repo };
     const pin = this.pins.ofRepo(repo);
-    if (pin) return { ...(await this.cloned(repo, releaseTag(pin.release), pin.commit)), release: pin.release };
-    return this.clonedAtNewestThatRuns(repo);
+    if (pin) {
+      const remote = canonicalRepoFor(repo, pin);
+      return { ...(await this.cloned(remote, releaseTag(pin.release), pin.commit)), release: pin.release, remote };
+    }
+    return { ...(await this.clonedAtNewestThatRuns(repo)), remote: repo };
   }
 
   /**
@@ -468,13 +483,14 @@ export class InstalledPlugins {
       const [followed, installed, installedCommit] = await Promise.all([this.followed(folder), readManifest(folder).catch(() => null), headOf(folder)]);
       const newest = followed.release && ((await this.releaseNews(folder, followed.remote, followed.release)).release ?? followed.release);
       const pin = newest ? this.pins.ofPlugin({ name: installed?.name ?? null, remote: followed.remote }) : null;
-      const { staged, manifest } = await this.cloned(followed.remote, newest ? releaseTag(newest) : followed.branch, pin?.commit ?? null);
+      const remote = canonicalRepoFor(followed.remote, pin);
+      const { staged, manifest } = await this.cloned(remote, newest ? releaseTag(newest) : followed.branch, pin?.commit ?? null);
       try {
         if (installed && manifest.name !== installed.name) {
           throw new HostProblemError({ code: "plugin-renamed", name: manifest.name, installedName: installed.name, folder: folderName });
         }
         const commits = await this.commitsSince(staged, installedCommit ?? "HEAD");
-        return this.offered(staged, manifest, { remote: followed.remote, branch: followed.branch, release: newest }, { folder: folderName, commits });
+        return this.offered(staged, manifest, { remote, branch: followed.branch, release: newest }, { folder: folderName, commits });
       } catch (error) {
         rmSync(staged, { recursive: true, force: true });
         throw error;
@@ -590,6 +606,8 @@ export class InstalledPlugins {
   private async releaseNews(folder: string, remote: string, installed: string): Promise<PluginNews> {
     const pin = this.pins.ofPlugin({ name: (await manifestFields(folder)).name, remote });
     if (pin) {
+      const canonical = canonicalRepoFor(remote, pin);
+      if (canonical !== remote) await pointOriginAt(folder, canonical);
       if (this.revocations.revocationOf(pin.commit) !== null) return NO_NEWS;
       return pinnedNews(folder, installed, pin, this.revocations.revocationOf(await headOf(folder)) !== null);
     }
@@ -642,7 +660,7 @@ export class InstalledPlugins {
     const [followed, installed, installedCommit] = await Promise.all([this.followed(folder), readManifest(folder).catch(() => null), headOf(folder)]);
     if (followed.branch !== null) throw new HostProblemError({ code: "plugin-has-nothing-to-update-from", folder: folderName });
     const pin = this.pins.ofPlugin({ name: installed?.name ?? null, remote: followed.remote });
-    const { staged, manifest, commit } = await this.cloned(followed.remote, releaseTag(release), pin?.commit ?? null);
+    const { staged, manifest, commit } = await this.cloned(canonicalRepoFor(followed.remote, pin), releaseTag(release), pin?.commit ?? null);
     return { staged, manifest, installed, installedCommit, commit };
   }
 

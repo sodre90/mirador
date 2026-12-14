@@ -137,7 +137,7 @@ if (defaultPlugins.length > 0) {
   defaultsInstaller.refusesRevokedFrom(catalog);
   await installDefaultPlugins(defaultPlugins, defaultsInstaller, store);
 }
-const officialPlugins = () => [...catalog.all, ...defaultPlugins.map(({ name, repo, tag, commit }) => ({ name, repo, release: tag.replace(/^v/, ""), commit }))];
+const officialPlugins = () => [...catalog.all, ...defaultPlugins.map(({ name, repo, previousRepos, tag, commit }) => ({ name, repo, previousRepos, release: tag.replace(/^v/, ""), commit }))];
 const pluginsUpdatedAtStart = await applyReadyUpdatesAtStart(pluginsFolder, store, sourceDir, catalog, officialPlugins());
 const pluginCommitsAtStart = await commitsOf(pluginFolders(pluginsFolder));
 const loadedPlugins = await loadPlugins(pluginsFolder, (folder) => catalog.revocationOf(pluginCommitsAtStart.get(folder) ?? null));

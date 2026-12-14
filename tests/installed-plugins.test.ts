@@ -504,7 +504,7 @@ describe("adding, updating and removing plugins", () => {
     await installed.add(repo, null);
     release(repo, "1.1.0");
     releaseForNewerApi(repo, "2.0.0");
-    const pin = { release: "2.0.0", commit: git(repo, "rev-parse", "HEAD") };
+    const pin = { repo, release: "2.0.0", commit: git(repo, "rev-parse", "HEAD") };
     installed.followsPinsWith({ ofPlugin: () => pin, ofRepo: () => pin });
     expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
     expect(await installed.updatesFound(null)).toEqual([]);
@@ -598,10 +598,10 @@ describe("adding, updating and removing plugins", () => {
   test("an official plugin at a revoked release is offered its older pin to roll back to; an older pin alone, or one revoked too, is no news", async () => {
     const repo = builtCounterRepo("roll-back-repo");
     git(repo, "tag", "v1.0.0");
-    const firstRelease = { release: "1.0.0", commit: git(repo, "rev-parse", "HEAD") };
+    const firstRelease = { repo, release: "1.0.0", commit: git(repo, "rev-parse", "HEAD") };
     commit(repo, "src/view.js", "document.body.textContent = 'Counting your keystrokes';\n", "Count your keystrokes");
     release(repo, "1.1.0");
-    const secondRelease = { release: "1.1.0", commit: git(repo, "rev-parse", "HEAD") };
+    const secondRelease = { repo, release: "1.1.0", commit: git(repo, "rev-parse", "HEAD") };
     const plugins = pluginsIn("roll-back");
     const installed = new InstalledPlugins(plugins, []);
     const revoked = new Map<string, string>();
@@ -630,6 +630,43 @@ describe("adding, updating and removing plugins", () => {
     expect((await installed.list())[0]).toMatchObject({ version: "1.0.0", source: { release: "1.0.0" }, revokedBecause: null });
     expect(readFileSync(join(plugins, "counter", "view.js"), "utf8")).toBe(counterViewAsCommitted());
     expect(await installed.news("counter")).toEqual(noNews);
+  }, 60_000);
+
+  test("a migrated official plugin heals its origin on check even with no new release, and clones from its canonical repo on install and update", async () => {
+    const oldRepo = builtCounterRepo("moved-old-repo");
+    git(oldRepo, "tag", "v1.0.0");
+    const firstCommit = git(oldRepo, "rev-parse", "HEAD");
+    const newRepo = join(root, "moved-new-repo");
+    cpSync(oldRepo, newRepo, { recursive: true });
+    const plugins = pluginsIn("moved-official");
+    await new InstalledPlugins(plugins, []).add(oldRepo, null);
+    const installed = new InstalledPlugins(plugins, []);
+
+    let pin = { repo: newRepo, release: "1.0.0", commit: firstCommit };
+    installed.followsPinsWith({
+      ofPlugin: ({ name, remote }) => (name === "counter" && (remote === oldRepo || remote === newRepo) ? pin : null),
+      ofRepo: (url) => (url === oldRepo || url === newRepo ? pin : null),
+    });
+
+    expect(await installed.news("counter")).toEqual({ release: null, commits: [], rollsBack: false });
+    expect((await installed.list())[0]).toMatchObject({ waitsForRestart: false, source: { kind: "git", remote: newRepo } });
+
+    // Point a fresh clone at oldRepo again and release 1.1.0 only in newRepo: offerUpdate clones canonical newRepo.
+    git(join(plugins, "counter"), "remote", "set-url", "origin", oldRepo);
+    commit(newRepo, "src/view.js", "document.body.textContent = 'Moved to new org';\n", "Move org");
+    release(newRepo, "1.1.0");
+    pin = { repo: newRepo, release: "1.1.0", commit: git(newRepo, "rev-parse", "HEAD") };
+    const offer = await installed.offerUpdate("counter");
+    expect(offer).toMatchObject({ release: "1.1.0", remote: newRepo, commit: pin.commit });
+    await installed.install(offer.id);
+    expect((await installed.list())[0]).toMatchObject({ version: "1.1.0", source: { kind: "git", remote: newRepo } });
+
+    // Installing by pasting the former repo URL clones canonical newRepo at the pin.
+    const fresh = new InstalledPlugins(pluginsIn("moved-fresh-install"), []);
+    fresh.followsPinsWith({ ofPlugin: () => pin, ofRepo: (url) => (url === oldRepo ? pin : null) });
+    const added = await fresh.offer(oldRepo, null);
+    expect(added).toMatchObject({ release: "1.1.0", remote: newRepo, commit: pin.commit });
+    fresh.discard(added.id);
   }, 60_000);
 
   test("loads no plugin the catalog revoked, and says why", async () => {
