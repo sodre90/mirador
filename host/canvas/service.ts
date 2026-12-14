@@ -159,7 +159,15 @@ export class CanvasService {
     return { item, render };
   }
 
-  openAsk(conversationId: string, request: AskRequest, { installsPluginOffer, answerFillsForm = false }: { installsPluginOffer?: string; answerFillsForm?: boolean } = {}): AskItem {
+  openAsk(
+    conversationId: string,
+    request: AskRequest,
+    {
+      installsPluginOffer,
+      enablesWorkspacePlugin,
+      answerFillsForm = false,
+    }: { installsPluginOffer?: string; enablesWorkspacePlugin?: { workspaceId: string; plugin: string; title: string }; answerFillsForm?: boolean } = {},
+  ): AskItem {
     const shownBefore = this.pagesShownSinceUserSpoke(conversationId).map(({ id }) => id);
     const asked = "questions" in request ? severalQuestionsAsked(request.questions) : singleQuestionAsked(request);
     const item = this.save({
@@ -169,6 +177,7 @@ export class CanvasService {
       ...asked,
       ...(shownBefore.length > 0 && { shownBefore }),
       ...(installsPluginOffer && { installsPluginOffer }),
+      ...(enablesWorkspacePlugin && { enablesWorkspacePlugin }),
       status: "waiting",
       createdAt: Date.now(),
       ...this.madeInRoom(conversationId, answerFillsForm),
@@ -375,6 +384,7 @@ export class CanvasService {
     this.save({ ...item, status: "answered", answer: { ...withoutSecretAnswers(item, chosen), deliveredAs: waiter ? "tool-result" : "next-message", ...(authorId && { answeredBy: authorId }) } });
     if (waiter) waiter.answered(given);
     else if (item.installsPluginOffer) void this.installThenTell(item, item.installsPluginOffer, given, authorId);
+    else if (item.enablesWorkspacePlugin) void this.enableThenTell(item, item.enablesWorkspacePlugin, given, authorId);
     else
       this.conversations
         .send(item.conversationId, answerAsMessage(item, given), [], {
@@ -421,8 +431,24 @@ export class CanvasService {
     return this.pluginInstaller.offer(name);
   }
 
+  private pluginEnabler: WorkspacePluginEnabler = {
+    enable: async () => "Mirador can't enable plugins here.",
+  };
+
+  /** How an installed plugin off by default is enabled live for a workspace once the user approves. */
+  enablesPluginsWith(enabler: WorkspacePluginEnabler) {
+    this.pluginEnabler = enabler;
+  }
+
   private async installThenTell(item: AskItem, offerId: string, given: GivenAnswer, authorId?: string) {
     const outcome = await this.pluginInstaller.settle(offerId, given.label === INSTALL_ANSWER);
+    await this.conversations.send(item.conversationId, `${outcome}\n\n${answerAsMessage(item, given)}`, [], { authorId }).catch(() => {});
+  }
+
+  private async enableThenTell(item: AskItem, target: { workspaceId: string; plugin: string; title: string }, given: GivenAnswer, authorId?: string) {
+    const workspace = this.store.findWorkspace(target.workspaceId);
+    const accepted = workspace !== undefined && given.label === enableAnswerFor(workspace.name);
+    const outcome = await this.pluginEnabler.enable(target.workspaceId, target.plugin, item.conversationId, accepted);
     await this.conversations.send(item.conversationId, `${outcome}\n\n${answerAsMessage(item, given)}`, [], { authorId }).catch(() => {});
   }
 
@@ -653,6 +679,14 @@ export function answerAsToolResult(given: GivenAnswer) {
 
 /** The answer to an install question that has Mirador install the plugin. */
 export const INSTALL_ANSWER = "Install";
+
+/** The answer to a workspace plugin enable question that has Mirador turn the plugin on for that workspace. */
+export const enableAnswerFor = (workspaceName: string) => `Enable for ${workspaceName}`;
+
+/** Enables an already-installed plugin live for a workspace once the user approves, returning what to tell the agent. */
+export interface WorkspacePluginEnabler {
+  enable(workspaceId: string, plugin: string, conversationId: string, accepted: boolean): Promise<string> | string;
+}
 
 /** Offers an official plugin by its name, then installs or discards the offer once the user answers; `settle` resolves to what came of it, in words for the agent. */
 export interface PluginInstaller {

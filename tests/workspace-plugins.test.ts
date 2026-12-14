@@ -6,7 +6,8 @@ import { AppDocuments } from "../host/apps/documents.ts";
 import { loadPlugins, readManifest } from "../host/apps/plugins.ts";
 import { CanvasMcpEndpoints } from "../host/canvas/mcp.ts";
 import { CanvasPlugins } from "../host/canvas/plugins.ts";
-import type { CanvasService } from "../host/canvas/service.ts";
+import { CanvasService, enableAnswerFor } from "../host/canvas/service.ts";
+import { PLUGIN_ENABLE_TOOL } from "../host/canvas/guidance.ts";
 import { APP_TOOLS, PLUGIN_GUIDE_TOOL, USE_TOOL_TOOL } from "../host/canvas/tool-names.ts";
 import type { ConversationService } from "../host/conversations.ts";
 import type { Hub } from "../host/hub.ts";
@@ -229,6 +230,7 @@ function writeExtraScopePlugins(dir: string) {
       api: PLUGIN_SCOPE_API,
       scope: "workspace",
       defaultWorkspaces: "chosen",
+      tagline: "Live preview browser for web workspaces.",
       canvas: { host: "host.ts", view: "view.js" },
     }),
   );
@@ -341,9 +343,38 @@ async function workspacePluginHarness() {
   canvasPlugins.offersFrom(catalog);
 
   const apps = new AppDocuments(store, loadedApps.apps, { openAppsChanged: () => {}, stateChanged: () => {} });
+  canvasPlugins.enableableAppsFrom(
+    (conversationId) => apps.enableableFor(conversationId),
+    () => apps.enableableByDefault(),
+  );
+
+  const sentMessages: { conversationId: string; text: string }[] = [];
+  const conversationsStub = {
+    conversationOfSession: async () => "c1",
+    latestTurnSeq: () => 1,
+    get: (id: string) => store.findConversation(id)!,
+    questionsChanged: () => {},
+    send: async (conversationId: string, text: string) => {
+      sentMessages.push({ conversationId, text });
+    },
+  } as unknown as ConversationService;
+  const canvas = new CanvasService(store, hub, conversationsStub, { notify: () => {} } as unknown as ConstructorParameters<typeof CanvasService>[3], ["http://127.0.0.1:4601"]);
+  canvas.enablesPluginsWith({
+    enable: (workspaceId, plugin, conversationId, accepted) => {
+      const workspace = store.findWorkspace(workspaceId);
+      const title = canvasPlugins.pluginTitles()[plugin] ?? apps.installed().find(({ name }) => name === plugin)?.title ?? plugin;
+      if (!workspace) return `${title} wasn't enabled because the workspace no longer exists.`;
+      if (!accepted) return `${title} stays off in ${workspace.name}.`;
+      store.setWorkspacePlugins(workspaceId, { ...workspace.plugins, [plugin]: true });
+      canvasPlugins.workspacePluginsChanged(workspaceId, [plugin]);
+      const handoff = [canvasPlugins.enabledHandoffText(plugin, conversationId), apps.enabledHandoffText(plugin)].filter(Boolean).join("\n\n");
+      return [`${title} is now enabled in ${workspace.name} (live, no restart needed).`, handoff].filter(Boolean).join("\n\n");
+    },
+  });
+
   const endpoints = new CanvasMcpEndpoints({
-    canvas: {} as CanvasService,
-    conversations: { conversationOfSession: async () => "c1", latestTurnSeq: () => 1 } as unknown as ConversationService,
+    canvas,
+    conversations: conversationsStub,
     assetsOrigin: "http://127.0.0.1:4601",
     apps,
     canvasPlugins,
@@ -375,7 +406,7 @@ async function workspacePluginHarness() {
     rmSync(dir, { recursive: true, force: true });
   };
 
-  return { store, dbPath, canvasPlugins, apps, endpoints, publishedTabStates, toolNames, mcpRequest, cleanUp };
+  return { store, dbPath, canvas, canvasPlugins, apps, endpoints, publishedTabStates, sentMessages, toolNames, mcpRequest, cleanUp };
 }
 
 describe("per-workspace plugin gating and API 36 scope enforcement", () => {
@@ -537,5 +568,69 @@ describe("per-workspace plugin gating and API 36 scope enforcement", () => {
     const readBad = readSettingsFile(JSON.stringify({ schemaVersion: 1, preferences: { pluginWorkspaceDefaults: { stage: "invalid" } } }));
     expect(readBad.file?.preferences?.pluginWorkspaceDefaults).toBeUndefined();
     expect(readBad.problems).toContainEqual({ code: "settings-entry-invalid", kind: "preference", name: "pluginWorkspaceDefaults", field: "pluginWorkspaceDefaults" });
+  });
+
+  test("plugin_enable surfaces chosen-only installed plugins (respecting explicit offs, profile offs, and sandboxes) and enables live on canvas approval", async () => {
+    const h = await workspacePluginHarness();
+    try {
+      // Preview starts off by defaultWorkspaces: "chosen", so it is enableable and advertised in guidance & MCP tools.
+      expect(h.canvasPlugins.enableableFor("c1").map(({ name }) => name)).toEqual(["preview"]);
+      expect(h.canvasPlugins.guidanceFor("c1").toolNames).toContain(PLUGIN_ENABLE_TOOL);
+      expect(h.canvasPlugins.guidanceFor("c1").instructions.join("\n")).toContain("preview (Preview): Live preview browser for web workspaces.");
+      expect(await h.toolNames("c1")).toContain(PLUGIN_ENABLE_TOOL);
+
+      // Explicit workspace off for Board is respected: Board is NOT enableable, and calling plugin_enable on it is refused.
+      h.store.setWorkspacePlugins("w1", { board: false });
+      expect(h.canvasPlugins.enableableFor("c1").map(({ name }) => name)).toEqual(["preview"]);
+      const refused = await h.mcpRequest("c1", "tools/call", { name: PLUGIN_ENABLE_TOOL, arguments: { name: "board", reason: "Want board" } });
+      expect(refused.result.isError).toBe(true);
+      expect(h.canvas.list("c1")).toHaveLength(0);
+
+      // Sandboxed conversation never gets plugin_enable.
+      h.store.setWorkspaceSandbox("w1", SANDBOX_ON);
+      expect(h.canvasPlugins.enableableFor("c1-sb")).toEqual([]);
+      expect(h.canvasPlugins.guidanceFor("c1-sb").toolNames).not.toContain(PLUGIN_ENABLE_TOOL);
+
+      // App plugin with "chosen" default also becomes enableable.
+      h.store.setPluginWorkspaceDefaults({ counter: "chosen" });
+      expect(h.canvasPlugins.enableableFor("c1").map(({ name }) => name)).toEqual(["counter", "preview"]);
+
+      // Agent calls plugin_enable for Preview -> canvas question opens.
+      const asked = await h.mcpRequest("c1", "tools/call", { name: PLUGIN_ENABLE_TOOL, arguments: { name: "preview", reason: "Inspect live web UI" } });
+      expect(asked.result.isError).not.toBe(true);
+      expect(asked.result.content[0].text).toContain("End your turn now.");
+      const [firstAsk] = h.canvas.list("c1");
+      expect(firstAsk?.kind).toBe("ask");
+      if (firstAsk?.kind === "ask") {
+        expect(firstAsk.question).toBe("Enable Preview for alpha?");
+        expect(firstAsk.options?.map(({ label }) => label)).toEqual([enableAnswerFor("alpha"), "Not now"]);
+        expect(firstAsk.enablesWorkspacePlugin).toEqual({ workspaceId: "w1", plugin: "preview", title: "Preview" });
+        // Declining keeps Preview off and notifies the agent.
+        h.canvas.answer(firstAsk.id, { label: "Not now" });
+      }
+      await Bun.sleep(10);
+      expect(await h.toolNames("c1")).not.toContain("preview_snap");
+      expect(h.sentMessages.at(-1)?.text).toContain("Preview stays off in alpha.");
+
+      // Asking again and approving enables Preview live immediately and hands back its tools.
+      await h.mcpRequest("c1", "tools/call", { name: PLUGIN_ENABLE_TOOL, arguments: { name: "preview", reason: "Inspect live web UI" } });
+      const secondAsk = h.canvas.list("c1").at(-1);
+      expect(secondAsk?.kind).toBe("ask");
+      if (secondAsk?.kind === "ask") h.canvas.answer(secondAsk.id, { label: enableAnswerFor("alpha") });
+      await Bun.sleep(10);
+
+      expect(h.store.findWorkspace("w1")?.plugins?.preview).toBe(true);
+      expect(await h.toolNames("c1")).toContain("preview_snap");
+      expect(await h.toolNames("c2")).not.toContain("preview_snap");
+      expect(h.sentMessages.at(-1)?.text).toContain("Preview is now enabled in alpha (live, no restart needed).");
+      expect(h.sentMessages.at(-1)?.text).toContain("preview_snap");
+
+      // Once Counter is back to default "every" and Preview is enabled, no enableable plugins remain -> plugin_enable disappears.
+      h.store.setPluginWorkspaceDefaults({});
+      expect(h.canvasPlugins.enableableFor("c1")).toEqual([]);
+      expect(await h.toolNames("c1")).not.toContain(PLUGIN_ENABLE_TOOL);
+    } finally {
+      h.cleanUp();
+    }
   });
 });

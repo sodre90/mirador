@@ -1146,6 +1146,8 @@ export interface AskItem extends CanvasItemBase {
   errorsHeard?: string[];
   /** The offer of an official plugin, cloned but not built, which Mirador installs when the user answers Install. */
   installsPluginOffer?: string;
+  /** An installed plugin the agent asked to enable in this workspace, which Mirador turns on live when approved. */
+  enablesWorkspacePlugin?: { workspaceId: string; plugin: string; title: string };
 }
 
 /** An item a plugin's tool published; the plugin's canvas view draws it in a frame. */

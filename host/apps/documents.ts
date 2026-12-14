@@ -30,6 +30,7 @@ import { agentStandIn, type Room, type RoomRole } from "../../shared/rooms.ts";
 import { quoted } from "../../shared/quoted.ts";
 import { isHeldConfigPath, workspaceSandbox } from "../../shared/sandbox.ts";
 import { PLUGIN_GUIDE_TOOL } from "../canvas/tool-names.ts";
+import type { EnableablePlugin } from "../canvas/guidance.ts";
 import { toPosix } from "../paths.ts";
 import { isHeld, renameWhenFree } from "../rename-when-free.ts";
 import { belongsToSandbox, sandboxOfConversation } from "../sandbox/sandboxes.ts";
@@ -509,6 +510,51 @@ export class AppDocuments {
     return this.plugins
       .filter((plugin) => this.scopeOf(plugin) === "profile" || pluginEnabledInWorkspace(plugin.manifest.name, workspace, chosenOnly))
       .map(({ manifest }) => manifest.name);
+  }
+
+  /** Installed workspace-scoped apps that are off in this conversation's workspace solely by their "chosen workspaces only" default. */
+  enableableFor(conversationId: string): EnableablePlugin[] {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation || worksForARoom(conversation) || this.workspaceSandboxPluginsOf(conversation) !== null) return [];
+    const workspace = this.store.findWorkspace(conversation.workspaceId);
+    if (!workspace || workspace.forBroughtAgents) return [];
+    const chosenOnly = effectivePluginsChosenOnly(this.store.pluginWorkspaceDefaults(), this.manifestWorkspaceDefaults());
+    return this.plugins
+      .filter(
+        (plugin) =>
+          this.scopeOf(plugin) !== "profile" &&
+          chosenOnly.includes(plugin.manifest.name) &&
+          workspace.plugins?.[plugin.manifest.name] === undefined,
+      )
+      .map(({ manifest }) => ({
+        name: manifest.name,
+        title: manifest.title,
+        tagline: manifest.tagline ?? null,
+        description: manifest.description ?? manifest.tagline ?? null,
+        kind: "app" as const,
+      }));
+  }
+
+  /** Installed workspace-scoped apps whose effective default is "chosen workspaces only" (for opencode's shared profile server). */
+  enableableByDefault(): EnableablePlugin[] {
+    const chosenOnly = effectivePluginsChosenOnly(this.store.pluginWorkspaceDefaults(), this.manifestWorkspaceDefaults());
+    return this.plugins
+      .filter((plugin) => this.scopeOf(plugin) !== "profile" && chosenOnly.includes(plugin.manifest.name))
+      .map(({ manifest }) => ({
+        name: manifest.name,
+        title: manifest.title,
+        tagline: manifest.tagline ?? null,
+        description: manifest.description ?? manifest.tagline ?? null,
+        kind: "app" as const,
+      }));
+  }
+
+  /** Instructions returned to the agent right after an app plugin is enabled live in a workspace. */
+  enabledHandoffText(appName: string): string | null {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === appName);
+    if (!plugin) return null;
+    const guide = plugin.manifest.guide !== undefined ? ` Read its guide first with ${PLUGIN_GUIDE_TOOL}({ plugin: "${plugin.manifest.name}" }).` : "";
+    return `Open a file in ${plugin.manifest.title} with app_open({ app: "${plugin.manifest.name}", file: "<path>" }).${guide}`;
   }
 
   /** The guides of the apps a conversation's agent may open: in a room or sandbox, those enabled there; elsewhere, those enabled in the conversation's workspace. */

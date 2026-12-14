@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   addWorkspace,
   addWorkspaceFromSidebar,
+  callCanvasTool,
   canvasToolNames,
   clickWorkspaceButton,
   createProfile,
@@ -36,6 +37,7 @@ function installScopePlugins() {
       api: 36,
       scope: "workspace",
       defaultWorkspaces: "chosen",
+      tagline: "Live preview browser for web workspaces.",
       canvas: { host: "host.ts", view: "view.js" },
     }),
   );
@@ -189,6 +191,44 @@ test("plugin scope (workspace / profile / both) and manifest defaultWorkspaces c
     await expect(workspaceTab(page, "Tally")).toBeVisible();
     await expect(workspaceTab(page, "Preview")).toHaveCount(0);
     await expectSlashCommand(page, "/board:show_card", true);
+  });
+
+  await test.step("agent can recommend enabling Preview via plugin_enable on canvas (respecting explicit offs) and enable it live without restart", async () => {
+    const ask = page.locator(".ask:visible");
+    expect(await canvasToolNames(host, alphaConv)).toContain("plugin_enable");
+
+    // Explicitly turned-off plugins are refused without opening a question.
+    const alphaDialog = await openWorkspacePluginsFromMenu(page, alphaDir(), "alpha");
+    await alphaDialog.getByRole("switch", { name: "Use Board in alpha" }).uncheck();
+    await alphaDialog.getByRole("button", { name: "Close" }).first().click();
+    expect(await callCanvasTool(host, alphaConv, "plugin_enable", { name: "board", reason: "Want board" })).toContain("board isn't available to enable in alpha");
+    await expect(ask).toHaveCount(0);
+
+    // Calling plugin_enable on chosen-only Preview shows the canvas approval card; Not now keeps it off.
+    expect(await callCanvasTool(host, alphaConv, "plugin_enable", { name: "preview", reason: "Check the live mobile layout." })).toContain("End your turn now.");
+    await expect(ask).toContainText("Enable Preview for alpha?");
+    await expect(ask.frameLocator("iframe").first().getByText("Check the live mobile layout.")).toBeVisible();
+    await ask.getByRole("radio", { name: /^Not now/ }).check();
+    await ask.getByRole("button", { name: "Submit" }).click();
+    await expect(page.locator(".message.user:visible").last()).toContainText("Preview stays off in alpha.");
+    await expect(workspaceTab(page, "Preview")).toHaveCount(0);
+
+    // Approving Enable for alpha turns Preview on live (tab + tool) and leaves beta untouched.
+    await callCanvasTool(host, alphaConv, "plugin_enable", { name: "preview", reason: "Check the live mobile layout." });
+    await ask.getByRole("radio", { name: /^Enable for alpha/ }).check();
+    await ask.getByRole("button", { name: "Submit" }).click();
+    await expect(page.locator(".message.user:visible").last()).toContainText("Preview is now enabled in alpha (live, no restart needed).");
+    await expect(page.locator(".message.user:visible").last()).toContainText("preview_snap");
+    await expect(workspaceTab(page, "Preview")).toBeVisible();
+    await expect.poll(() => canvasToolNames(host, alphaConv)).toContain("preview_snap");
+    await expect.poll(() => canvasToolNames(host, alphaConv)).not.toContain("plugin_enable");
+    expect(await canvasToolNames(host, betaConv)).not.toContain("preview_snap");
+
+    // Reset alpha back to defaults before testing global override in Plugins….
+    const resetDialog = await openWorkspacePluginsFromMenu(page, alphaDir(), "alpha");
+    await resetDialog.getByRole("button", { name: "Reset to defaults" }).click();
+    await resetDialog.getByRole("button", { name: "Close" }).first().click();
+    await expect(workspaceTab(page, "Preview")).toHaveCount(0);
   });
 
   await test.step("Plugins… detail respects scope (Profiles vs Workspaces) and lets user override manifest defaultWorkspaces", async () => {

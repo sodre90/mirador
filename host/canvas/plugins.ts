@@ -61,7 +61,7 @@ import type { Hub } from "../hub.ts";
 import { profileNamed } from "../profiles.ts";
 import type { Store } from "../store.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
-import { NO_CANVAS_PLUGINS, offeredPluginsGuidance, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance } from "./guidance.ts";
+import { enableablePluginsGuidance, NO_CANVAS_PLUGINS, offeredPluginsGuidance, PLUGIN_ENABLE_TOOL, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance, type EnableablePlugin } from "./guidance.ts";
 import { BUILT_IN_CANVAS_TOOLS, PLUGIN_GUIDE_TOOL, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
 import type { CanvasNote } from "./notes.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
@@ -382,6 +382,78 @@ export class CanvasPlugins {
     this.catalog = catalog;
   }
 
+  private readEnableableApps: (conversationId: string) => EnableablePlugin[] = () => [];
+  private readEnableableAppsByDefault: () => EnableablePlugin[] = () => [];
+
+  /** Lets installed app plugins that are off by default join `enableableFor` and `plugin_enable` guidance. */
+  enableableAppsFrom(reader: (conversationId: string) => EnableablePlugin[], byDefault: () => EnableablePlugin[] = () => []) {
+    this.readEnableableApps = reader;
+    this.readEnableableAppsByDefault = byDefault;
+  }
+
+  /**
+   * Installed workspace-scoped plugins (canvas and app) that are off in this conversation's workspace solely because
+   * their global default is "chosen workspaces only" — respecting explicit workspace offs, profile offs, and rooms/sandboxes.
+   */
+  enableableFor(conversationId: string): EnableablePlugin[] {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation || worksForARoom(conversation) || this.workspaceSandboxPluginsOf(conversation) !== null) return [];
+    const workspace = this.store.findWorkspace(conversation.workspaceId);
+    if (!workspace || workspace.forBroughtAgents) return [];
+    const profileOff = this.pluginsOffFor(conversation.profileId ? this.store.findProfile(conversation.profileId) : undefined);
+    const chosenOnly = effectivePluginsChosenOnly(this.store.pluginWorkspaceDefaults(), this.manifestWorkspaceDefaults());
+    const byName = new Map<string, EnableablePlugin>();
+    const catalogOf = (name: string) => this.catalog?.all.find((each) => each.name === name);
+    for (const plugin of this.plugins) {
+      const { name, title, tagline, description } = plugin.manifest;
+      if (!this.isWorkspaceScoped(plugin)) continue;
+      if (profileOff.includes(name)) continue;
+      if (!chosenOnly.includes(name) || workspace.plugins?.[name] !== undefined) continue;
+      const catalogEntry = catalogOf(name);
+      const shownTagline = tagline ?? (summaryOf(plugin) || null) ?? catalogEntry?.tagline ?? null;
+      const shownDescription = description ?? catalogEntry?.description ?? shownTagline;
+      byName.set(name, { name, title, tagline: shownTagline, description: shownDescription, kind: "canvas" });
+    }
+    for (const app of this.readEnableableApps(conversationId)) {
+      if (profileOff.includes(app.name)) continue;
+      const catalogEntry = catalogOf(app.name);
+      const existing = byName.get(app.name);
+      if (existing) {
+        byName.set(app.name, {
+          ...existing,
+          tagline: existing.tagline ?? app.tagline ?? catalogEntry?.tagline ?? null,
+          description: existing.description ?? app.description ?? catalogEntry?.description ?? null,
+          kind: "both",
+        });
+      } else {
+        byName.set(app.name, {
+          ...app,
+          tagline: app.tagline ?? catalogEntry?.tagline ?? null,
+          description: app.description ?? catalogEntry?.description ?? app.tagline ?? null,
+        });
+      }
+    }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Instructions and tool names handed to the agent right after a canvas plugin is enabled live in a workspace. */
+  enabledHandoffText(pluginName: string, conversationId: string): string | null {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === pluginName);
+    if (!plugin) return null;
+    this.recordLoaded(plugin, conversationId);
+    const nativeTools = Object.entries(plugin.host.tools)
+      .filter(([, tool]) => runsNatively(plugin, tool))
+      .map(([name]) => name);
+    const useTools = Object.entries(plugin.host.tools)
+      .filter(([, tool]) => !runsNatively(plugin, tool))
+      .map(([name]) => name);
+    const toolLines: string[] = [];
+    if (nativeTools.length > 0) toolLines.push(`Direct tools now available: ${nativeTools.join(", ")}.`);
+    if (useTools.length > 0) toolLines.push(`Tools available through ${USE_TOOL_TOOL}: ${useTools.join(", ")}.`);
+    if (plugin.manifest.guide !== undefined) toolLines.push(`Read its guide with ${PLUGIN_GUIDE_TOOL}({ plugin: "${plugin.manifest.name}" }).`);
+    return [...(plugin.host.guidance?.instructions ?? []), ...toolLines].filter(Boolean).join("\n\n") || null;
+  }
+
   /** As it is when asked: a conversation started after the catalog came, or after an install, hears of it so. */
   get guidance(): CanvasPluginGuidance {
     return this.withOfferedPlugins(this.guidanceOf(this.plugins, loadsOnRequest));
@@ -542,7 +614,7 @@ export class CanvasPlugins {
       }));
   }
 
-  /** The guidance of the plugins the conversation's profile has on, with what each adds for that profile, which a conversation a plugin's tool started doesn't get. Rooms and workspace sandboxes never offer plugin_install. */
+  /** The guidance of the plugins the conversation's profile has on, with what each adds for that profile, which a conversation a plugin's tool started doesn't get. Rooms and workspace sandboxes never offer plugin_install or plugin_enable. */
   guidanceFor(conversationId: string): CanvasPluginGuidance {
     const conversation = this.store.findConversation(conversationId);
     if (conversation && worksForARoom(conversation)) {
@@ -554,8 +626,17 @@ export class CanvasPlugins {
     const inWorkspaceSandbox = this.workspaceSandboxPluginsOf(conversation) !== null;
     const plugins = this.pluginsOf(conversationId);
     if (inWorkspaceSandbox && plugins.length === 0) return NO_CANVAS_PLUGINS;
+    const enableable = inWorkspaceSandbox ? [] : this.enableableFor(conversationId);
     const guidance = this.guidanceOf(plugins, (plugin) => this.waitsToBeLoaded(plugin, conversation), { offerInstall: !inWorkspaceSandbox });
-    const finalize = (combined: CanvasPluginGuidance) => (inWorkspaceSandbox ? combined : this.withOfferedPlugins(combined));
+    const withEnableable = (combined: CanvasPluginGuidance): CanvasPluginGuidance =>
+      enableable.length === 0
+        ? combined
+        : {
+            ...combined,
+            toolNames: [...new Set([...combined.toolNames, PLUGIN_ENABLE_TOOL])],
+            instructions: [...combined.instructions, ...enableablePluginsGuidance(enableable)],
+          };
+    const finalize = (combined: CanvasPluginGuidance) => (inWorkspaceSandbox ? combined : this.withOfferedPlugins(withEnableable(combined)));
     if (conversation?.startedBy) return finalize(guidance);
     const added = plugins.flatMap((plugin) => this.addedGuidanceOf(plugin, conversationId) ?? []);
     return finalize({
@@ -571,6 +652,29 @@ export class CanvasPlugins {
     return this.plugins.filter(({ manifest }) => !turnedOff.includes(manifest.name));
   }
 
+  /** Workspace-scoped plugins that default to chosen-workspaces-only and are enabled on `profileId` (for opencode's shared profile server). */
+  enableableForProfile(profileId: string): EnableablePlugin[] {
+    const profileOff = this.pluginsOffFor(this.store.findProfile(profileId));
+    const chosenOnly = effectivePluginsChosenOnly(this.store.pluginWorkspaceDefaults(), this.manifestWorkspaceDefaults());
+    const catalogOf = (name: string) => this.catalog?.all.find((each) => each.name === name);
+    const byName = new Map<string, EnableablePlugin>();
+    for (const plugin of this.plugins) {
+      const { name, title, tagline, description } = plugin.manifest;
+      if (!this.isWorkspaceScoped(plugin) || profileOff.includes(name) || !chosenOnly.includes(name)) continue;
+      const catalogEntry = catalogOf(name);
+      const shownTagline = tagline ?? (summaryOf(plugin) || null) ?? catalogEntry?.tagline ?? null;
+      byName.set(name, { name, title, tagline: shownTagline, description: description ?? catalogEntry?.description ?? shownTagline, kind: "canvas" });
+    }
+    for (const app of this.readEnableableAppsByDefault()) {
+      if (profileOff.includes(app.name)) continue;
+      const catalogEntry = catalogOf(app.name);
+      const existing = byName.get(app.name);
+      if (existing) byName.set(app.name, { ...existing, kind: "both" });
+      else byName.set(app.name, { ...app, tagline: app.tagline ?? catalogEntry?.tagline ?? null, description: app.description ?? catalogEntry?.description ?? app.tagline ?? null });
+    }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /** Guidance for a shared opencode profile canvas server: every plugin enabled on that profile, with profile-level guidance. */
   guidanceForProfile(profileId: string): CanvasPluginGuidance {
     const profile = this.store.findProfile(profileId);
@@ -578,11 +682,14 @@ export class CanvasPlugins {
     const addedByPlugin = new Map(plugins.map((plugin) => [plugin.manifest.name, this.addedGuidanceOfProfile(plugin, profile)]));
     const guidance = this.guidanceOf(plugins, (plugin) => loadsOnRequest(plugin) && addedByPlugin.get(plugin.manifest.name) === undefined, { offerInstall: true });
     const added = [...addedByPlugin.values()].filter((each): each is NonNullable<typeof each> => each !== undefined);
-    return this.withOfferedPlugins({
+    const enableable = this.enableableForProfile(profileId);
+    const withEnableable: CanvasPluginGuidance = {
       ...guidance,
-      instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions],
+      toolNames: [...new Set([...guidance.toolNames, ...(enableable.length > 0 ? [PLUGIN_ENABLE_TOOL] : [])])],
+      instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions, ...enableablePluginsGuidance(enableable)],
       often: [...guidance.often, ...added.flatMap(({ often }) => often ?? [])],
-    });
+    };
+    return this.withOfferedPlugins(withEnableable);
   }
 
   /** The plugins that load on request and the conversation hasn't asked for already: the same for its whole session, as plugin_load is loaded up front. */

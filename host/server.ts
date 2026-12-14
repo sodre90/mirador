@@ -2331,6 +2331,21 @@ export function startServer(services: HostServices) {
     mcp.toolsChangedForWorkspace(workspaceId);
   }
 
+  canvas.enablesPluginsWith({
+    enable: (workspaceId, plugin, conversationId, accepted) => {
+      const workspace = store.findWorkspace(workspaceId);
+      const title =
+        canvasPlugins.pluginTitles()[plugin] ??
+        apps.installed().find(({ name }) => name === plugin)?.title ??
+        plugin;
+      if (!workspace) return `${title} wasn't enabled because the workspace no longer exists.`;
+      if (!accepted) return `${title} stays off in ${workspace.name}.`;
+      setWorkspacePlugin(workspaceId, plugin, true);
+      const handoff = [canvasPlugins.enabledHandoffText(plugin, conversationId), apps.enabledHandoffText(plugin)].filter(Boolean).join("\n\n");
+      return [`${title} is now enabled in ${workspace.name} (live, no restart needed).`, handoff].filter(Boolean).join("\n\n");
+    },
+  });
+
   settingsImport.savesSettingsWith({
     canvasUse: setCanvasUse,
     keepDeletedCanvas: setKeepDeletedCanvas,

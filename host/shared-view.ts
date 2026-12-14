@@ -442,6 +442,7 @@ const ASK_FIELDS: { [K in keyof Required<AskItem>]: FieldChoice } = {
   errorsForAgent: "left-out",
   errorsHeard: "left-out",
   installsPluginOffer: "left-out",
+  enablesWorkspacePlugin: "left-out",
 };
 
 const htmlRewritten = (value: unknown, rewrite: (html: string) => string, key = ""): unknown => {

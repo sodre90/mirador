@@ -12,6 +12,7 @@ import {
   titleGuidance,
   withoutPluginLines,
   type CanvasPluginGuidance,
+  type EnableablePlugin,
 } from "./guidance.ts";
 import { TITLE_CONVERSATION_TOOL } from "./tool-names.ts";
 import { registerPluginGuideTool } from "./plugin-guide-tool.ts";
@@ -28,6 +29,7 @@ import type { AppDocuments } from "../apps/documents.ts";
 import { appToolsGuidance, registerAppTools } from "../apps/tools.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
 import { registerPluginInstallTool } from "./plugin-install-tool.ts";
+import { registerPluginEnableTool } from "./plugin-enable-tool.ts";
 import type { Store } from "../store.ts";
 import { registerUsageStatsTool } from "./usage-stats-tool.ts";
 import { registerPlanUsageTool } from "./plan-usage-tool.ts";
@@ -347,11 +349,15 @@ function registerOwnerTools(
     registerPlugins,
     includeLand,
     allowedApps,
+    enableableFor,
+    includePluginEnable = false,
   }: {
     reviewFree: ReturnType<typeof reviewFreeFor>;
     registerPlugins: () => void;
     includeLand: boolean;
     allowedApps?: readonly string[];
+    enableableFor?: (conversationId: string) => EnableablePlugin[];
+    includePluginEnable?: boolean;
   },
 ) {
   const { canvas, conversations, apps = null, canvasPlugins = null, catalog = null, store = null } = parts;
@@ -408,6 +414,7 @@ function registerOwnerTools(
   }
   registerPlugins();
   if (installedGuides(parts).length > 0) registerPluginGuideTool(server, guidesOf(parts), callingConversation, { _meta: loadedUpFront, ...reviewFree });
+  if (includePluginEnable && enableableFor) registerPluginEnableTool(server, canvas, store, enableableFor, callingConversation);
   if (catalog && catalog.notInstalled().length > 0) registerPluginInstallTool(server, catalog, canvas, callingConversation);
   if (store) registerUsageStatsTool(server, store, callingConversation, () => canvasPlugins?.toolTitles() ?? {}, reviewFree);
   if (store) registerPlanUsageTool(server, store, conversations, callingConversation, reviewFree);
@@ -441,10 +448,18 @@ function buildOpencodeProfileCanvasServer(profileId: string, worktree: boolean, 
   };
   everyToolFindingItsCallerFirst(server, callingConversation);
   registerShowAndAskTools(server, parts, callingConversation, { harness: "opencode", roomId: undefined, reviewFree: {} });
+  const enableableOf = (callerId: string) =>
+    canvasPlugins?.enableableFor(callerId) ?? (apps && typeof apps.enableableFor === "function" ? apps.enableableFor(callerId) : []);
   registerOwnerTools(server, parts, callingConversation, {
     reviewFree: {},
     registerPlugins: () => canvasPlugins?.registerToolsForProfile(server, profileId, callingConversation),
     includeLand: worktree,
+    enableableFor: enableableOf,
+    includePluginEnable: Boolean(
+      (canvasPlugins?.enableableForProfile(profileId).length ?? 0) > 0 ||
+        (store && Object.values(store.pluginWorkspaceDefaults()).includes("chosen")) ||
+        (apps && typeof apps.manifestWorkspaceDefaults === "function" && Object.values(apps.manifestWorkspaceDefaults()).includes("chosen")),
+    ),
   });
   return server;
 }
@@ -535,11 +550,15 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
     return server;
   }
 
+  const enableableOf = (callerId: string) =>
+    canvasPlugins?.enableableFor(callerId) ?? (apps && typeof apps.enableableFor === "function" ? apps.enableableFor(callerId) : []);
   registerOwnerTools(server, parts, callingConversation, {
     reviewFree,
     registerPlugins: () => canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree),
     includeLand: Boolean(store?.findConversation(conversationId)?.worktree),
     allowedApps: workspaceApps,
+    enableableFor: enableableOf,
+    includePluginEnable: enableableOf(conversationId).length > 0,
   });
 
   return server;

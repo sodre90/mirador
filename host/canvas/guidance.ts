@@ -20,6 +20,27 @@ export const NO_CANVAS_PLUGINS: CanvasPluginGuidance = { toolNames: [], instruct
 /** The tool through which the agent installs an official plugin it recommended, once the user says yes. */
 export const PLUGIN_INSTALL_TOOL = "plugin_install";
 
+/** The tool through which the agent asks to enable an already-installed plugin that is off by default in this workspace. */
+export const PLUGIN_ENABLE_TOOL = "plugin_enable";
+
+/** An installed plugin off only by its "chosen workspaces only" default, which the agent may recommend enabling. */
+export interface EnableablePlugin {
+  name: string;
+  title: string;
+  tagline: string | null;
+  description: string | null;
+  kind: "canvas" | "app" | "both";
+}
+
+/** Installed plugins that are off by default in this workspace, for the agent to recommend enabling when one would help. */
+export const enableablePluginsGuidance = (enableable: EnableablePlugin[]) =>
+  enableable.length === 0
+    ? []
+    : [
+        `- ${PLUGIN_ENABLE_TOOL}: installed Mirador plugins that are off by default in this workspace. When one would help with what the user is doing, call ${PLUGIN_ENABLE_TOOL}, which asks the user on the canvas before enabling it for this workspace (live, no restart needed):`,
+        ...enableable.map(({ name, title, tagline }) => `  - ${name} (${title})${tagline ? `: ${tagline}` : ""}`),
+      ];
+
 /** Official plugins not installed yet, for the agent to recommend when one would help. */
 export const offeredPluginsGuidance = (offered: CatalogPlugin[]) =>
   offered.length === 0

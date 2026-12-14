@@ -221,6 +221,10 @@ const apps = new AppDocuments(store, loadedPlugins.apps, {
   openAppsChanged: (openApps) => hub.broadcast({ type: "apps.open", openApps }),
   stateChanged: (state) => hub.publishAppState(state),
 });
+canvasPlugins.enableableAppsFrom(
+  (conversationId) => apps.enableableFor(conversationId),
+  () => apps.enableableByDefault(),
+);
 conversations.hearWorktreeRemovalsWith((folderId) => apps.forgetFolder(folderId));
 await apps.reopenAll();
 const stopWatchingViews = watchViews(loadedPlugins, () =>

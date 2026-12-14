@@ -2,7 +2,7 @@ import type { PermissionOptionKind, StopReason, ToolCallUpdate } from "@agentcli
 import { askModeLabels, endsTurnWithSpend, harnessLabels, type ConversationEvent, type HarnessId, type StoredEvent, type TurnUsage } from "../shared/model.ts";
 import { antigravitySessionOfCall } from "../shared/timeline.ts";
 import { mcpArgumentsOf, toolNameOf, useToolPayloadOf } from "../shared/tool-title.ts";
-import { PLUGIN_INSTALL_TOOL } from "./canvas/guidance.ts";
+import { PLUGIN_ENABLE_TOOL, PLUGIN_INSTALL_TOOL } from "./canvas/guidance.ts";
 import { masked } from "./secret-masking.ts";
 import { BUILT_IN_CANVAS_TOOLS, canvasToolName, USE_TOOL_TOOL } from "./canvas/tool-names.ts";
 import type { UsageConversation, UsageData, UsageWorkspace } from "./usage-data.ts";
@@ -451,7 +451,7 @@ const contentText = (update: ToolCallUpdate) =>
 export function sourceOf(tool: string, pluginTools: PluginToolTitles | null): string {
   const canvasTool = canvasToolName(tool);
   if (canvasTool !== null) {
-    if (BUILT_IN_CANVAS_TOOLS.includes(canvasTool) || canvasTool === PLUGIN_INSTALL_TOOL) return "Mirador canvas";
+    if (BUILT_IN_CANVAS_TOOLS.includes(canvasTool) || canvasTool === PLUGIN_INSTALL_TOOL || canvasTool === PLUGIN_ENABLE_TOOL) return "Mirador canvas";
     if (!pluginTools) return "canvas plugins";
     return pluginTools[canvasTool] ? `${pluginTools[canvasTool]} plugin` : "canvas plugins no longer installed";
   }
