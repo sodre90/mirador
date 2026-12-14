@@ -1,7 +1,7 @@
 import { createPrivateKey, sign } from "node:crypto";
 import { isShareKey } from "../../shared/browser-readers.ts";
 import { answerStatement } from "../../shared/peer-to-peer-readers.ts";
-import type { SidecarOnBrowser } from "./sidecar.ts";
+import type { ProvenAddress, SidecarOnBrowser } from "./sidecar.ts";
 
 /** A live share browsers may read peer to peer: its public key, which the broker routes their offers by, and the private half that signs for it. */
 export interface SignedShare {
@@ -42,13 +42,13 @@ interface WaitingOffer {
   timer: ReturnType<typeof setTimeout>;
 }
 
-type BrokerSays = { challenge: string } | { offer: { from: string; to: string; nonce: string; sdp: string; address: string } };
+type BrokerSays = { challenge: string; checksAddresses: boolean } | { offer: { from: string; to: string; nonce: string; sdp: string; address: string } };
 
 function brokerSays(raw: string): BrokerSays | null {
   try {
     const said: unknown = JSON.parse(raw);
     if (typeof said !== "object" || said === null) return null;
-    if ("challenge" in said && typeof said.challenge === "string") return { challenge: said.challenge };
+    if ("challenge" in said && typeof said.challenge === "string") return { challenge: said.challenge, checksAddresses: "addresses" in said && said.addresses === true };
     const offer = "offer" in said ? (said.offer as Record<string, unknown> | null) : null;
     const fields = offer && [offer.from, offer.to, offer.nonce, offer.sdp, offer.address];
     return fields?.every((field) => typeof field === "string") ? { offer: offer as { from: string; to: string; nonce: string; sdp: string; address: string } } : null;
@@ -67,11 +67,14 @@ export const registrationStatement = (challenge: string, shareKey: string) => `m
  * each live share's key, signed over the broker's challenge, hands the offers browsers send to the sidecar, and signs
  * the sidecar's answers with the share's key. A browser whose data channel then opens is known by its id and
  * fingerprints when it reaches the host's share socket. The connection pings every 25 s and comes back, slower each
- * time, while there are shares to register.
+ * time, while there are shares to register. A broker that checks them hears where the internet sees the sidecar, as
+ * its own STUN answers proved, so its relay may send there.
  */
 export class BrowserSignal {
   private socket: WebSocket | null = null;
   private challenge: string | null = null;
+  private brokerChecksAddresses = false;
+  private proven: ProvenAddress[] = [];
   private readonly registered = new Map<string, string>();
   private readonly waiting = new Map<string, WaitingOffer>();
   private readonly answered = new Map<string, AnsweredBrowser & { timer: ReturnType<typeof setTimeout> }>();
@@ -104,8 +107,12 @@ export class BrowserSignal {
     shares.filter(({ publicKey }) => !this.registered.has(publicKey)).forEach((share) => this.register(share));
   }
 
-  /** What the sidecar said of an offer: its answer goes back signed, its failure as the browser being refused. */
+  /** What the sidecar said of an offer: its answer goes back signed, its failure as the browser being refused; or where it is, kept for each connection. */
   heardFromSidecar(said: SidecarOnBrowser) {
+    if ("proven" in said) {
+      this.proven = said.proven;
+      return this.tellAddresses();
+    }
     if ("answered" in said) return this.answer(said.answered);
     const { id } = "failed" in said ? said.failed : said.closed;
     const waiting = this.waiting.get(id);
@@ -161,8 +168,10 @@ export class BrowserSignal {
     if (!said) return;
     if ("challenge" in said) {
       this.challenge = said.challenge;
+      this.brokerChecksAddresses = said.checksAddresses;
       this.registered.clear();
       this.liveShares().forEach((share) => this.register(share));
+      this.tellAddresses();
     } else this.offered(said.offer);
   }
 
@@ -197,6 +206,10 @@ export class BrowserSignal {
     this.tell({ register: { key: publicKey, signature: signedBy(privateKey, registrationStatement(this.challenge, publicKey)) } });
   }
 
+  private tellAddresses() {
+    if (this.challenge !== null && this.brokerChecksAddresses && this.proven.length > 0) this.tell({ addresses: this.proven });
+  }
+
   private unregister(key: string) {
     this.registered.delete(key);
     this.tell({ unregister: { key } });
@@ -221,6 +234,7 @@ export class BrowserSignal {
     if (this.pinging) clearInterval(this.pinging);
     this.pinging = null;
     this.challenge = null;
+    this.brokerChecksAddresses = false;
     this.registered.clear();
     [...this.waiting.keys()].forEach((id) => {
       this.dropWaiting(id);

@@ -10,6 +10,8 @@ import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const binary = sidecarProgram ?? "";
 let brokerPort = 0;
+let relayPort = 0;
+let firstRelayedPort = 0;
 let signalPort = 0;
 let sitePort = 0;
 let brokerKey = "";
@@ -58,9 +60,12 @@ test.beforeAll(async () => {
   writeFileSync(join(folder, "broker.key"), privateKey!, { mode: 0o600 });
   brokerKey = publicKey!;
   brokerPort = await freeUdpPort();
+  relayPort = await freeUdpPort();
+  firstRelayedPort = await freeUdpPort();
   signalPort = await freePorts(1);
   sitePort = await freePorts(1);
-  broker = spawn(binary, ["broker", `--udp=127.0.0.1:${brokerPort}`, `--key-file=${join(folder, "broker.key")}`, `--signal=127.0.0.1:${signalPort}`], {
+  const relaying = ["--relay=127.0.0.1", `--relay-port=${relayPort}`, `--relay-ports=${firstRelayedPort}-${firstRelayedPort + 29}`, "--relay-loopback"];
+  broker = spawn(binary, ["broker", `--udp=127.0.0.1:${brokerPort}`, `--key-file=${join(folder, "broker.key")}`, `--signal=127.0.0.1:${signalPort}`, ...relaying], {
     stdio: ["ignore", "ignore", "inherit"],
     env: { ...process.env, RUST_LOG: "warn" },
   });
@@ -107,6 +112,16 @@ function noWayBetweenNetworks() {
   };
 }
 
+/** Leaves WebRTC no candidates but the broker relay's, as a network whose strict NAT lets the owner's datagrams reach it no other way. */
+function onlyThroughTheRelay() {
+  const Direct = RTCPeerConnection;
+  globalThis.RTCPeerConnection = class extends Direct {
+    constructor(configuration?: RTCConfiguration) {
+      super({ ...configuration, iceTransportPolicy: "relay" });
+    }
+  };
+}
+
 async function askToRead(reader: Page, name: string) {
   await reader.getByLabel("Your name").fill(name);
   await reader.getByRole("button", { name: "Ask to read" }).click();
@@ -140,7 +155,7 @@ test("someone without Mirador reads a shared conversation live on the website's 
     await sharedBadge(page).click();
     const browsers = browserLinkIn(shareDialog(page));
     await expect(browsers.locator("code")).toHaveText(new RegExp(`^${siteOrigin().replace(/[.]/g, "\\.")}/share/#k=[A-Za-z0-9_-]{43}$`));
-    await expect(browsers).toContainText("Encrypted end to end, from this Mirador straight to the browser.");
+    await expect(browsers).toContainText("Encrypted end to end, from this Mirador to the browser.");
     await expect(browsers.locator('[data-hint*="share.getmirador.app"]')).toHaveCount(1);
     const text = (await browsers.locator("code").textContent())!;
     await shareDialog(page).getByRole("button", { name: "Close" }).click();
@@ -249,6 +264,29 @@ test("a browser whose network finds no way to the owner's says so, and how to re
   await expect(reader.getByRole("status")).toContainText("the two networks find no way to each other. Try another network, such as mobile data", { timeout: 90_000 });
   await expect(reader.getByLabel("Your name")).toHaveCount(0);
   await pathless.close();
+});
+
+test("a browser whose network reaches the owner's only through the broker's relay reads through it, still end to end encrypted", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Hello, relay.");
+  await waitForTurnToEnd(page);
+  await page.locator(".sidebar .conversation-title", { hasText: "SAY Hello, relay." }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+  await shareDialog(page).getByRole("button", { name: "Share & copy link" }).click();
+  const link = (await browserLinkIn(shareDialog(page)).locator("code").textContent())!;
+  await shareDialog(page).getByRole("button", { name: "Close" }).click();
+
+  const relayed = await browser.newContext();
+  await relayed.addInitScript(onlyThroughTheRelay);
+  const reader = await relayed.newPage();
+  await reader.goto(link);
+  const number = await askToRead(reader, "Dan");
+  const prompt = page.getByRole("alertdialog", { name: "Dan asks to read in a browser" });
+  await prompt.getByLabel("Number").fill(number);
+  await prompt.getByRole("button", { name: "Let in" }).click();
+  await expect(reader.locator(".shared-conversation .message.agent")).toHaveText(["Hello, relay."]);
+  await relayed.close();
 });
 
 test("a browser let in reads on, peer to peer, in the room the share becomes, loaded again too, through the broker", async ({ page, browser }) => {

@@ -505,13 +505,15 @@ test("a sidecar that can't start is tried again later, and the host keeps runnin
   expect(logged[1]).toBe("starting the sidecar again in 1 s");
 });
 
-unixOnlyTest("the sidecar is told of browsers' offers and says what came of each, with SHA-256 fingerprints as uppercase hex alone", async () => {
+unixOnlyTest("the sidecar is told of browsers' offers and says what came of each, with SHA-256 fingerprints as uppercase hex alone, and where it is, proven", async () => {
   const fingerprint = Array.from({ length: 32 }, () => "AB").join(":");
   const tells = [
     { browser_answer: { id: "b1", sdp: "v=0 answer", fingerprint, remote_fingerprint: fingerprint } },
     { browser_answer: { id: "b2", sdp: "v=0 answer", fingerprint: `sha-256 ${fingerprint}`, remote_fingerprint: fingerprint } },
     { browser_failed: { id: "b3", why: "busy" } },
     { browser_closed: { id: "b1" } },
+    { browser_addresses: { addresses: [{ address: "203.0.113.7", proof: "AAAA_-" }] } },
+    { browser_addresses: { addresses: [{ address: "203.0.113.7", proof: "not base64url!" }] } },
   ];
   const said: SidecarOnBrowser[] = [];
   const logged: string[] = [];
@@ -521,12 +523,14 @@ unixOnlyTest("the sidecar is told of browsers' offers and says what came of each
   sidecar.browserClose("b1");
   expect(await commandsRead(2)).toEqual([{ browser_offer: { id: "b1", sdp: "v=0 offer", socket: join(folder, "browsers.sock") } }, { browser_close: { id: "b1" } }] as never);
   const deadline = Date.now() + 5000;
-  while (said.length < 3 && Date.now() < deadline) await Bun.sleep(20);
+  while (said.length < 4 && Date.now() < deadline) await Bun.sleep(20);
+  await Bun.sleep(50);
   sidecar.stop();
   expect(said).toEqual([
     { answered: { id: "b1", sdp: "v=0 answer", fingerprint, remoteFingerprint: fingerprint } },
     { failed: { id: "b3", why: "busy" } },
     { closed: { id: "b1" } },
+    { proven: [{ address: "203.0.113.7", proof: "AAAA_-" }] },
   ]);
   expect(logged.some((line) => line.includes('"b2"'))).toBe(true);
 });

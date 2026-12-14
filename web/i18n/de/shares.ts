@@ -81,8 +81,8 @@ export const shares: Messages["shares"] = {
   rotateBrowserLinkHint: "Neuen Link erzeugen und den alten ungültig machen",
   browsersNeedAddress: "Browser lesen eine Freigabe unter der Adresse dieses Mirador im Netzwerk, und es hat noch keine. Wähle eine unter Einstellungen → Geräte.",
   copyBrowserLink: "Link kopieren",
-  browserLinkPeerToPeer: "Ende-zu-Ende verschlüsselt, von diesem Mirador direkt zum Browser.",
-  browserLinkPeerToPeerHint: "Die Leseseite kommt von share.getmirador.app; was sie zeigt, geht direkt von diesem Mirador zum Browser.",
+  browserLinkPeerToPeer: "Ende-zu-Ende verschlüsselt, von diesem Mirador zum Browser.",
+  browserLinkPeerToPeerHint: "Die Leseseite kommt von share.getmirador.app; was sie zeigt, geht von diesem Mirador direkt zum Browser oder, wenn ihre Netzwerke keinen direkten Weg finden, über unseren Broker, der es nicht lesen kann.",
   browserAsks: {
     label: (name) => `${name} möchte im Browser lesen`,
     title: (name, share) => `${name} möchte „${share}“ im Browser lesen`,

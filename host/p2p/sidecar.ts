@@ -24,14 +24,26 @@ export interface BrowserOffer {
   socket: string;
 }
 
+/** Where the internet sees one of the sidecar's sockets, with the broker's proof of it from its STUN answer. */
+export interface ProvenAddress {
+  address: string;
+  proof: string;
+}
+
 /**
  * What the sidecar says of a browser's offer: its answer, with its own DTLS fingerprint and the one the browser's offer
- * named, both as uppercase hex; that it couldn't answer; or that the connection is over, or never came up.
+ * named, both as uppercase hex; that it couldn't answer; or that the connection is over, or never came up. Or, apart
+ * from any offer, where the internet sees it, proven.
  */
 export type SidecarOnBrowser =
   | { answered: { id: string; sdp: string; fingerprint: string; remoteFingerprint: string } }
   | { failed: { id: string; why: string } }
-  | { closed: { id: string } };
+  | { closed: { id: string } }
+  | { proven: ProvenAddress[] };
+
+/** A sidecar has a socket or two of each family; the broker checks no more than eight. */
+const MOST_PROVEN_ADDRESSES = 8;
+const PROOF = /^[A-Za-z0-9_-]{1,64}$/;
 
 const SHA_256_FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/;
 
@@ -46,6 +58,10 @@ function onBrowser(told: Record<string, unknown>): SidecarOnBrowser | null {
   }
   if (stringsIn(failed, "id", "why")) return { failed: { id: failed.id, why: failed.why } };
   if (stringsIn(closed, "id")) return { closed: { id: closed.id } };
+  const proven = isRecord(told.browser_addresses) ? told.browser_addresses.addresses : null;
+  if (Array.isArray(proven) && proven.length <= MOST_PROVEN_ADDRESSES && proven.every((told) => stringsIn(told, "address", "proof") && told.address.length <= 64 && PROOF.test(told.proof))) {
+    return { proven: proven.map(({ address, proof }: ProvenAddress) => ({ address, proof })) };
+  }
   return null;
 }
 

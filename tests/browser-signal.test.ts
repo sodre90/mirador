@@ -29,8 +29,8 @@ afterEach(() => {
   cleanUp = [];
 });
 
-function signaling(shares: SignedShare[]) {
-  const broker = fakeBroker();
+function signaling(shares: SignedShare[], { checksAddresses = false } = {}) {
+  const broker = fakeBroker({ checksAddresses });
   const offers: { id: string; sdp: string }[] = [];
   const closed: string[] = [];
   const signal = new BrowserSignal(broker.url, () => shares, { offer: (offer) => offers.push(offer), close: (id) => closed.push(id) }, () => {}, FAST);
@@ -122,4 +122,33 @@ test("a connection the broker drops comes back and registers the live shares aga
   first.socket.close();
   const again = await until(() => broker.connections[1]?.said.length === 1 && broker.connections[1], "the registration again");
   expect(signedOver(live.publicKey, registrationStatement("challenge-2", live.publicKey), again.said[0].register.signature)).toBe(true);
+});
+
+const PROVEN = [{ address: "203.0.113.7", proof: Buffer.alloc(24, 1).toString("base64url") }];
+
+test("a broker that checks them hears the sidecar's proven addresses after the registrations, on each connection, and whenever they change", async () => {
+  const live = share();
+  const { broker, signal } = signaling([live], { checksAddresses: true });
+  signal.heardFromSidecar({ proven: PROVEN });
+  signal.sharesChanged();
+  const first = await until(() => broker.connections[0]?.said.length === 2 && broker.connections[0], "the registration and the addresses");
+  expect(first.said[0].register.key).toBe(live.publicKey);
+  expect(first.said[1] as unknown).toEqual({ addresses: PROVEN });
+  const moved = [{ address: "203.0.113.8", proof: PROVEN[0]!.proof }];
+  signal.heardFromSidecar({ proven: moved });
+  await until(() => first.said.length === 3, "the new addresses");
+  expect(first.said[2] as unknown).toEqual({ addresses: moved });
+  first.socket.close();
+  const again = await until(() => broker.connections[1]?.said.length === 2 && broker.connections[1], "both again");
+  expect(again.said[1] as unknown).toEqual({ addresses: moved });
+});
+
+test("a broker from before address proofs hears none", async () => {
+  const { broker, signal } = signaling([share()]);
+  signal.heardFromSidecar({ proven: PROVEN });
+  signal.sharesChanged();
+  await until(() => broker.connections[0]?.said.length === 1, "the registration");
+  signal.heardFromSidecar({ proven: PROVEN });
+  await Bun.sleep(50);
+  expect(broker.connections[0]!.said).toHaveLength(1);
 });

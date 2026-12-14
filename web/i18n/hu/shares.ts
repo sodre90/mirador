@@ -81,8 +81,8 @@ export const shares: Messages["shares"] = {
   rotateBrowserLinkHint: "Új hivatkozás létrehozása, a régi többé nem működik",
   browsersNeedAddress: "A böngészők a Mirador hálózati címén olvassák a megosztást, de még nincs címe. Válassz egyet a Beállítások → Készülékek alatt.",
   copyBrowserLink: "Hivatkozás másolása",
-  browserLinkPeerToPeer: "Végponttól végpontig titkosítva, ebből a Miradorból egyenesen a böngészőbe.",
-  browserLinkPeerToPeerHint: "Az olvasóoldal a share.getmirador.app-ról jön; amit mutat, az közvetlenül ebből a Miradorból megy a böngészőbe.",
+  browserLinkPeerToPeer: "Végponttól végpontig titkosítva, ebből a Miradorból a böngészőbe.",
+  browserLinkPeerToPeerHint: "Az olvasóoldal a share.getmirador.app-ról jön; amit mutat, az ebből a Miradorból közvetlenül megy a böngészőbe, vagy ha a két hálózat nem találja egymást közvetlenül, a mi közvetítőnkön át, amely nem tudja elolvasni.",
   browserAsks: {
     label: (name) => `${name} böngészőben olvasná`,
     title: (name, share) => `${name} böngészőben olvasná ezt: „${share}”`,

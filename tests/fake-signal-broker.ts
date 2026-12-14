@@ -1,7 +1,7 @@
 type Said = Record<string, Record<string, string>>;
 
 /** Stands in for the broker's signaling: a challenge for each host connection, and what each one said. */
-export function fakeBroker() {
+export function fakeBroker({ checksAddresses = false } = {}) {
   const connections: { said: Said[]; socket: Bun.ServerWebSocket<{ challenge: string }> }[] = [];
   let challenges = 0;
   const server = Bun.serve({
@@ -11,7 +11,7 @@ export function fakeBroker() {
       data: {} as { challenge: string },
       open(socket) {
         connections.push({ said: [], socket });
-        socket.send(JSON.stringify({ challenge: socket.data.challenge }));
+        socket.send(JSON.stringify({ challenge: socket.data.challenge, ...(checksAddresses && { addresses: true }) }));
       },
       message(socket, raw) {
         connections.find((connection) => connection.socket === socket)?.said.push(JSON.parse(String(raw)));
