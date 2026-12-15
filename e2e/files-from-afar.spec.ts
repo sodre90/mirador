@@ -316,7 +316,10 @@ test("on another computer, a file link shows text, Markdown and images on the ca
     await expect(fileTab(page, "written.txt")).toHaveAttribute("aria-pressed", "false");
     mkdirSync(join(host.projectDir, "src"), { recursive: true });
     writeFileSync(join(host.projectDir, "src", "app.ts"), "from the plugin\n");
-    await page.locator(".canvas-panel:visible .canvas-frame.plugin iframe").contentFrame().getByRole("button", { name: "Open src/app.ts" }).click();
+    const pluginFrame = page.locator(".canvas-panel:visible .canvas-frame.plugin iframe");
+    await expect(pluginFrame.contentFrame().locator("#title")).toHaveText("Files");
+    await untilFramePainted(page, pluginFrame);
+    await pluginFrame.contentFrame().getByRole("button", { name: "Open src/app.ts" }).click();
     await expect(shownFile(page).locator("pre")).toHaveText("from the plugin\n");
   });
 
