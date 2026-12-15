@@ -91,4 +91,16 @@ describe("a pending ask", () => {
     });
     expect(pendingAsk(several)).toMatchObject({ question: "Which layout?", choices: [{ label: "Grid" }], allowOther: false, questions: 2, previews: true });
   });
+
+  test("says when its first question's answer is a secret, and only then", () => {
+    expect(pendingAsk(ask({ question: "Your API token", options: [], allowOther: true, secret: true })).secret).toBe(true);
+    const tokenSecond = ask({
+      question: "Which region?",
+      questions: [
+        { question: "Which region?", options: [{ label: "eu" }] },
+        { question: "Your API token", options: [], allowOther: true, secret: true },
+      ],
+    });
+    expect(pendingAsk(tokenSecond)).not.toHaveProperty("secret");
+  });
 });

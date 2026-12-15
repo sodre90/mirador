@@ -699,6 +699,8 @@ export interface PendingAsk {
   questions: number;
   /** It shows a page or previews, which only the conversation shows. */
   previews: boolean;
+  /** The first question's answer is typed out of sight, which only the conversation does. */
+  secret?: true;
 }
 
 /** What the agent waits on, so a list of waiting conversations can answer it without loading their events. */
