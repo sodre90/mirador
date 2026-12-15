@@ -968,6 +968,9 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "sandbox-sign-in.started":
     case "sandbox-sign-in.failed":
     case "sandbox-sign-in.ended":
+    case "agents.programs":
+    case "agent-update.started":
+    case "agent-update.failed":
     case "terminal.replayed":
     case "terminal.output":
     case "terminal.exited":

@@ -1,0 +1,19 @@
+import type { HarnessId } from "./model.ts";
+
+/** The agents whose own program Mirador can tell the version of and run the updater of; Copilot's updater is not known. */
+export type UpdatableHarness = Exclude<HarnessId, "copilot">;
+
+export const updatableHarnesses: UpdatableHarness[] = ["claude", "codex", "opencode", "pi", "antigravity"];
+
+export const isUpdatableHarness = (harness: HarnessId): harness is UpdatableHarness => (updatableHarnesses as HarnessId[]).includes(harness);
+
+/** An agent program the profiles run, as Settings › Agents lists it: one row however many profiles run it. */
+export interface AgentProgram {
+  harness: UpdatableHarness;
+  program: string;
+  version: string | null;
+  /** The newer release its own updater would install; null when there is none or it can't be told. */
+  newer: string | null;
+  /** A profile that runs it, whose environment its updater runs with. */
+  profileId: string;
+}

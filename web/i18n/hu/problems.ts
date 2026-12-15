@@ -253,6 +253,7 @@ export const problems: Messages["problems"] = {
   notASlashCommand: (line) => `Ez nem perjeles parancs: ${line}`,
   agentHasNoSuchCommand: (agent, line) => `Ennek az ágensnek (${agent}) nincs ilyen parancsa: ${line}`,
   agentHasNoSandboxSignIn: (agent) => `Csak a Claude Code profiljai jelentkeznek be a sandboxokhoz, ennek az ágensnek (${agent}) a profiljai nem.`,
+  agentUpdateRunning: (program) => `Ennek a programnak a frissítése még fut: ${program}`,
   unknownAgent: (agent) => `Ismeretlen ágens: ${agent}.`,
   profileIsForOtherAgent: (profile, profileAgent, agent) => `Ez a profil (${profile}) ehhez az ágenshez való: ${profileAgent}, nem ehhez: ${agent}.`,
   unknownQuestionsSetting: (value) => `Ismeretlen Kérdések-beállítás: ${value}.`,

@@ -111,6 +111,20 @@ export const settings = {
   agents: {
     hint: "Mirador runs the Claude Code installed on the host's computer. A change restarts its agents, which stops the turns they are running.",
     programPlaceholder: "Found on its own",
+    updatesTitle: "Agents",
+    updatesHint:
+      "The agents your profiles run, as installed on the host's computer. Update runs the agent's own updater. An agent that runs one process for all its conversations moves to the new version once none of them is at work.",
+    lookingUp: "Looking up the agents' versions…",
+    noneToUpdate: "No profile runs an agent that Mirador can update.",
+    versionOf: (agent: string, version: string) => `${agent} ${version}`,
+    versionUnknown: (agent: string) => `${agent}: version unknown`,
+    newerOut: (version: string) => `${version} is out`,
+    update: "Update",
+    updateTerminal: (agent: string) => `${agent} update`,
+    startingUpdate: "Starting the update…",
+    updating: (agent: string) => `Updating ${agent}…`,
+    updated: "The update finished.",
+    updateEnded: (status: number) => `The update ended with status ${status}.`,
   },
   olderConversations: {
     title: "Older conversations",

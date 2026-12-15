@@ -110,6 +110,20 @@ export const settings: Messages["settings"] = {
   agents: {
     hint: "Mirador führt das Claude Code aus, das auf dem Computer des Hosts installiert ist. Eine Änderung startet seine Agenten neu, was ihre laufenden Runden stoppt.",
     programPlaceholder: "Wird selbst gefunden",
+    updatesTitle: "Agenten",
+    updatesHint:
+      "Die Agenten, die deine Profile ausführen, so wie sie auf dem Computer des Hosts installiert sind. Aktualisieren führt den eigenen Updater des Agenten aus. Ein Agent, der einen einzigen Prozess für alle seine Unterhaltungen ausführt, wechselt zur neuen Version, sobald keine davon mehr arbeitet.",
+    lookingUp: "Die Versionen der Agenten werden abgefragt…",
+    noneToUpdate: "Kein Profil führt einen Agenten aus, den Mirador aktualisieren kann.",
+    versionOf: (agent, version) => `${agent} ${version}`,
+    versionUnknown: (agent) => `${agent}: Version unbekannt`,
+    newerOut: (version) => `Erschienen: ${version}`,
+    update: "Aktualisieren",
+    updateTerminal: (agent) => `Aktualisierung: ${agent}`,
+    startingUpdate: "Die Aktualisierung startet…",
+    updating: (agent) => `Aktualisierung läuft: ${agent}…`,
+    updated: "Die Aktualisierung ist fertig.",
+    updateEnded: (status) => `Die Aktualisierung endete mit ${status}.`,
   },
   olderConversations: {
     title: "Ältere Unterhaltungen",

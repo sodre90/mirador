@@ -253,6 +253,7 @@ export const problems = {
   notASlashCommand: (line: string) => `${line} is not a slash command.`,
   agentHasNoSuchCommand: (agent: string, line: string) => `${agent} has no command like ${line}.`,
   agentHasNoSandboxSignIn: (agent: string) => `Only Claude Code profiles sign in for sandboxes, not ${agent} ones.`,
+  agentUpdateRunning: (program: string) => `The update of ${program} is still running.`,
   unknownAgent: (agent: string) => `Unknown agent ${agent}.`,
   profileIsForOtherAgent: (profile: string, profileAgent: string, agent: string) => `Profile "${profile}" is for ${profileAgent}, not ${agent}.`,
   unknownQuestionsSetting: (value: string) => `Unknown Questions setting ${value}.`,

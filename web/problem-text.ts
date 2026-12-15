@@ -182,6 +182,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.agentHasNoSuchCommand(problem.agent, problem.line);
     case "agent-has-no-sandbox-sign-in":
       return words.agentHasNoSandboxSignIn(problem.agent);
+    case "agent-update-running":
+      return words.agentUpdateRunning(problem.program);
     case "unknown-agent":
       return words.unknownAgent(problem.agent);
     case "profile-is-for-other-agent":

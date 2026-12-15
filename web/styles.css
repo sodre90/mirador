@@ -4292,6 +4292,61 @@ input.picker-search {
   gap: 8px;
 }
 
+.agent-programs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-program {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-program-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.agent-program-newer {
+  font-weight: 600;
+}
+
+.agent-program-path {
+  overflow-wrap: anywhere;
+}
+
+.agent-update-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.agent-update-terminal {
+  display: flex;
+  flex-direction: column;
+  height: 240px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.agent-update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .sandbox-sign-in-buttons {
   margin-left: auto;
   display: flex;

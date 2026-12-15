@@ -350,6 +350,7 @@ export const hints: Messages["hints"] = {
     "Ha törölsz egy beszélgetést, a vászna ennyi ideig megmarad. Ha a munkamenetét a Munkamenet folytatása… menüből folytatod, a vászon úgy tér vissza, ahogy volt, az átnézésekkel és bejárásokkal együtt. Ezután csak az jön vissza, amit a munkamenet saját előzménye őriz: oldalak, kérdések és ellenőrzőlisták.",
   terminalCommand:
     "A Claude Code ezt csak a saját termináljában mutatja, ezért ez ott nyitja meg: a beszélgetés egy terminállapján, azzal a Claude Code-dal, amelyet a beszélgetés profilja használ. Maga a parancs a panelen zajlik; az ágens fenti válasza csak annyi, hogy elutasította.",
+  updateAgentProgram: (program) => `Terminálban futtatja ennek a programnak a frissítőjét, egy olyan profil környezetével, amelyik futtatja: ${program}`,
   updateAgent: (command) => `Lefuttatja itt ezt a parancsot, ahogy a ! tenné az üzenetmezőben: ${command}. Az ezután indított beszélgetések már az új verziót használják.`,
   signInForSandbox:
     "Lefuttatja a claude setup-token parancsot a beszélgetés egy terminállapján. Hagyd jóvá a böngészőben azzal a Claude-fiókkal, amelyet ez a profil a sandboxokban használjon. A Mirador az így kapott tokent csak a sandboxokhoz tartja meg, a terminálban elrejtve, és az üzeneted újra elmegy.",

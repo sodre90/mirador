@@ -2,6 +2,7 @@ import { RequestError, type SystemPrompt } from "@agentclientprotocol/sdk/unstab
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { HostProblemError } from "../../shared/host-problems.ts";
+import type { UpdatableHarness } from "../../shared/agent-updates.ts";
 import { harnessIds, harnessLabels, type CanvasUse, type HarnessId, type Profile } from "../../shared/model.ts";
 import { canvasInstructions, canvasPluginInstructions, canvasUseGuidance, NO_CANVAS_PLUGINS, titleGuidance, type CanvasPluginGuidance } from "../canvas/guidance.ts";
 import { PRE_ALLOWED_CANVAS_TOOLS, ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS } from "../canvas/tool-names.ts";
@@ -101,6 +102,35 @@ const loginCommandFor: Record<HarnessId, (environment: Record<string, string>, p
   copilot: (environment) => [environment.COPILOT_PATH!, "login"],
   antigravity: (environment) => [environment.AGY_PATH!],
 };
+
+/** The program of its own the agent runs, which its version and updater are of; opencode is its agent process itself. */
+export function agentProgramOf({ id, command, environment }: Pick<HarnessSpec, "id" | "command" | "environment">): string | null {
+  const programOf: Record<HarnessId, () => string | undefined> = {
+    claude: () => environment.CLAUDE_CODE_EXECUTABLE,
+    opencode: () => command?.[0],
+    pi: () => environment.PI_ACP_PI_COMMAND,
+    codex: () => environment.CODEX_PATH,
+    copilot: () => environment.COPILOT_PATH,
+    antigravity: () => environment.AGY_PATH,
+  };
+  return programOf[id]() || null;
+}
+
+const updateSubcommandOf: Record<UpdatableHarness, string> = { claude: "update", codex: "update", opencode: "upgrade", pi: "update", antigravity: "update" };
+
+/** The agent's own updater, which installs its newer release the way the program was installed. */
+export const agentUpdateCommand = (harness: UpdatableHarness, program: string): string[] =>
+  harness === "claude" ? claudeCommand(program, updateSubcommandOf.claude) : [program, updateSubcommandOf[harness]];
+
+/**
+ * The updater as a terminal tab runs it, through the shell, which on Windows also runs the .cmd npm installs; it exits
+ * with the updater's status.
+ */
+export function agentUpdateInTerminal(harness: UpdatableHarness, program: string, shell: ReturnType<typeof commandShell>): string[] {
+  const update = agentUpdateCommand(harness, program);
+  if (shell.kind === "powershell") return [shell.program, "-NoLogo", "-NoProfile", "-Command", `${powershellInvocation(update)}\nexit $LASTEXITCODE`];
+  return [shell.program, "-c", '"$@"', "mirador-update", ...update];
+}
 
 const powershellKeepOpenOnFailure = (command: string[]) =>
   [

@@ -358,6 +358,7 @@ export const hints: Messages["hints"] = {
     "Cuando eliminas una conversación, su lienzo se conserva este tiempo. Si continúas su sesión desde Continuar una sesión…, el lienzo vuelve tal como estaba, también las revisiones y los recorridos. Después, solo vuelve lo que guarda el historial de la propia sesión: páginas, preguntas y checklists.",
   terminalCommand:
     "Claude Code muestra este comando solo en su propia terminal, así que esto lo abre allí: una pestaña de terminal de esta conversación, ejecutada por el Claude Code que usa el perfil de esta conversación. El panel es donde ocurre el comando; la respuesta del agente de arriba es solo su negativa.",
+  updateAgentProgram: (program) => `Ejecuta el actualizador de ${program} en una terminal, con el entorno de un perfil que lo ejecuta.`,
   updateAgent: (command) => `Ejecuta ${command} aquí, como lo haría ! en el cuadro de mensaje. Las conversaciones que inicies después usan la versión nueva.`,
   signInForSandbox:
     "Ejecuta claude setup-token en una pestaña de terminal de esta conversación. Apruébalo en el navegador con la cuenta de Claude que este perfil debe usar en los sandboxes. Mirador guarda el token que crea solo para los sandboxes, oculto en la terminal, y tu mensaje se envía de nuevo.",

@@ -108,6 +108,20 @@ export const settings: Messages["settings"] = {
   agents: {
     hint: "A Mirador a host gépére telepített Claude Code-ot futtatja. Ha módosítod, újraindulnak az ágensei, és leállnak a futó köreik.",
     programPlaceholder: "Magától megtalálja",
+    updatesTitle: "Ágensek",
+    updatesHint:
+      "A profiljaid által futtatott ágensek, ahogy a host gépére telepítve vannak. A Frissítés az ágens saját frissítőjét futtatja. Az az ágens, amelyik egyetlen folyamatban futtatja az összes beszélgetését, akkor vált az új verzióra, amikor egyik beszélgetése sem dolgozik.",
+    lookingUp: "Az ágensek verzióinak lekérdezése…",
+    noneToUpdate: "Egyik profil sem futtat olyan ágenst, amelyet a Mirador frissíteni tud.",
+    versionOf: (agent, version) => `${agent} ${version}`,
+    versionUnknown: (agent) => `${agent}: ismeretlen verzió`,
+    newerOut: (version) => `Megjelent: ${version}`,
+    update: "Frissítés",
+    updateTerminal: (agent) => `${agent} frissítése`,
+    startingUpdate: "A frissítés indul…",
+    updating: (agent) => `${agent} frissítése folyamatban…`,
+    updated: "A frissítés befejeződött.",
+    updateEnded: (status) => `A frissítés ${status} kóddal ért véget.`,
   },
   olderConversations: {
     title: "Régebbi beszélgetések",

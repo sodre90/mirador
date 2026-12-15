@@ -42,7 +42,7 @@ export function unitTestHostEnvironment(
     MIRADOR_PLUGIN_UPDATE_CHECK: "off",
     MIRADOR_SOURCE_WATCH: "off",
     MIRADOR_PLUGIN_CATALOG: "off",
-    MIRADOR_PI_RELEASE_URL: "off",
+    MIRADOR_AGENT_RELEASES: "off",
     MIRADOR_DEFAULT_PLUGINS: "off",
     MIRADOR_CONFIG_FILE: "off",
     MIRADOR_PUSH_RELAY: "off",

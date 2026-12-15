@@ -16,6 +16,7 @@ import { engineFromNextStart, type SandboxEngines, type SandboxKind } from "../s
 import { FontSizePreview, MachineColorPreview, ShellLookPreview, ShellOutputPreview, ThemePreview, WaitingPreview, WorkspaceColorPreview } from "./appearance-previews.tsx";
 import { enterWhileBusyLabels, setEnterWhileBusy, useEnterWhileBusy, type EnterWhileBusy } from "./busy-sending.ts";
 import { formatBarLabels, messageBoxLabels, setFormatBar, setMessageBox, useFormatBar, useMessageBox, type FormatBarChoice, type MessageBox } from "./message-box.ts";
+import { AgentUpdateSettings } from "./AgentUpdateSettings.tsx";
 import { ColorSwatches } from "./ColorSwatches.tsx";
 import { connection } from "./connection.ts";
 import { inDesktopApp } from "./desktop-bridge.ts";
@@ -239,6 +240,7 @@ export function SettingsDialog({
     host: () => (
       <>
         <AgentSettings claudeProgram={claudeProgram} />
+        <AgentUpdateSettings />
         <KeepAwakeSettings keepAwake={keepAwake} />
         <SandboxEngineSettings engines={sandboxEngines} baseImage={sandboxBaseImage} startsAfresh={sandboxStartsAfresh} />
         <SandboxDiskSettings workspaces={workspaces} rooms={rooms} profiles={profiles} />

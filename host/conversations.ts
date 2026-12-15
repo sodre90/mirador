@@ -103,6 +103,8 @@ import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import { returnedSteerSeqs } from "../shared/steered-messages.ts";
 import { loginShell, miradorCommandEnvironment } from "./acp/environment.ts";
 import {
+  agentProgramOf,
+  agentUpdateInTerminal,
   CANVAS_SERVER_NAME,
   harnessSpec,
   isAuthRequiredError,
@@ -156,7 +158,8 @@ import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
 import { claudeTranscriptPaths, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
-import { newerPiThan } from "./pi-updates.ts";
+import { AgentReleases } from "./agent-updates.ts";
+import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
 import { commandShell, shellInvocation } from "./command-shell.ts";
 import { isInWorktreesDirectory, Worktrees, workingCopyOf } from "./worktrees.ts";
 import { ConversationSessions } from "./conversation-sessions.ts";
@@ -555,6 +558,9 @@ const readsFilesNamedInLastBlock = (harness: HarnessId) => harness === "claude";
  */
 const readsSettingsPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi" || harness === "codex" || harness === "copilot";
 
+/** claude-agent-acp and pi-acp start the agent's own program for each session; the other agents run one for all of theirs. */
+const startsItsProgramPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi";
+
 /** The mode a sandboxed Claude Code agent works in without asking, which it has only where it does not run as root. */
 const WORKS_FREELY_MODE = "bypassPermissions";
 
@@ -596,6 +602,8 @@ export class ConversationService {
   private readonly agentProcesses = new Map<string, HarnessProcess>();
   /** Room and sandboxed workspace conversations' agent processes, each stopped once it has sat idle for `roomAgentIdleMs` since its last turn ended. */
   private readonly idleOwnProcesses = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Agent processes still running a program that has been updated since, each stopped once none of its conversations is at work. */
+  private readonly outdatedAgentProcesses = new Set<HarnessProcess>();
   private readonly sessions = new ConversationSessions();
   private readonly subagentSessions = new SubagentSessions();
   /** Sessions whose agent left an option change unanswered for too long, so their next changes don't wait. */
@@ -646,6 +654,8 @@ export class ConversationService {
   private readonly asyncTasks = new AsyncTasks();
   private readonly checkpoints: Checkpoints;
   private readonly worktrees: Worktrees;
+  /** What each agent's feed last said its newest release is, for conversations' notices and Settings alike. */
+  readonly agentReleases: AgentReleases;
   private readonly worktreesBeingMade = new Map<string, Promise<void>>();
   private readonly worktreeSetupCommands = new Map<string, string>();
   readonly changes: Changes;
@@ -693,6 +703,7 @@ export class ConversationService {
   ) {
     this.checkpoints = new Checkpoints(config.dataDir);
     this.worktrees = new Worktrees(config.dataDir);
+    this.agentReleases = new AgentReleases(config.agentReleaseFeeds);
     this.changes = new Changes(
       store,
       this.checkpoints,
@@ -956,6 +967,7 @@ export class ConversationService {
       settle();
       this.sendQueueAfterPromptsThatWaited(conversationId);
       this.stopOwnProcessOnceIdle(conversationId);
+      this.restartOutdatedAgentsNowIdle();
     }
   }
 
@@ -3048,6 +3060,7 @@ export class ConversationService {
     this.lookAtHeldFilesAgain(conversationId);
     this.leaveSandboxTurnedOff(conversationId);
     this.stopOwnProcessOnceIdle(conversationId);
+    this.restartOutdatedAgentsNowIdle();
   }
 
   /**
@@ -3686,6 +3699,24 @@ export class ConversationService {
     return this.sandboxSignInProgramForProfile(this.profileOf(this.get(conversationId)), caught);
   }
 
+  /** The updater of the program a profile's agent runs, with that profile's environment, for a terminal outside any conversation. */
+  async agentUpdateProgram(profileId: string): Promise<{ harness: UpdatableHarness; updated: string; terminalProgram: TerminalProgram }> {
+    const profile = this.profileWithId(profileId);
+    const { harness } = profile;
+    const noUpdater = () => new HostProblemError({ code: "agent-has-no-such-command", agent: harnessLabels[harness], line: "update" });
+    if (!isUpdatableHarness(harness)) throw noUpdater();
+    await profileEnvironmentOnceRead(profile);
+    const spec = harnessSpec(profile, this.store.claudeProgramSetting());
+    const program = agentProgramOf(spec);
+    if (!program) throw noUpdater();
+    const shell = commandShell(() => "/bin/sh", spec.environment);
+    return {
+      harness,
+      updated: program,
+      terminalProgram: { tabName: `${harnessLabels[harness]} update`, command: agentUpdateInTerminal(harness, program, shell), environment: spec.environment },
+    };
+  }
+
   /** As `sandboxSignInProgram`, for a profile named by id before any conversation starts on it. */
   sandboxSignInProgramForProfileId(profileId: string, caught: (profile: Profile, token: string) => void): Promise<TerminalProgram> {
     return this.sandboxSignInProgramForProfile(this.profileWithId(profileId), caught);
@@ -3994,6 +4025,52 @@ export class ConversationService {
       if (!this.stopping && this.store.findProfile(profileId)) this.continueStoppedTurns(all);
       else this.releaseHeldStoppedTurns(all);
     });
+  }
+
+  /**
+   * After its program was updated, the agent's processes start again on the new one once none of their conversations is
+   * at work, so no turn is cut short. Claude Code and pi start their program for each session, so only their choices,
+   * such as the models the new release offers, are asked for again.
+   */
+  restartAgentOnceIdle(harness: HarnessId) {
+    this.store
+      .listProfiles()
+      .filter((profile) => profile.harness === harness)
+      .forEach(({ id }) => this.forgetProfileChoices(id));
+    if (startsItsProgramPerSession(harness)) return;
+    [...this.agentProcesses.values()].filter(({ spec }) => spec.id === harness).forEach((process) => this.outdatedAgentProcesses.add(process));
+    this.restartOutdatedAgentsNowIdle();
+  }
+
+  private forgetProfileChoices(profileId: string) {
+    this.profileChoicesCache.delete(profileId);
+    this.profileChoiceProbes.delete(profileId);
+    void this.activeProbeHarnesses.get(profileId)?.stop({ kind: "stopped" });
+    this.activeProbeHarnesses.delete(profileId);
+  }
+
+  private restartOutdatedAgentsNowIdle() {
+    [...this.outdatedAgentProcesses]
+      .filter((process) => !this.hasWorkOn(process))
+      .forEach((process) => {
+        this.outdatedAgentProcesses.delete(process);
+        if (this.isLiveHarness(process)) void this.killAgent(process, { kind: "stopped" });
+      });
+  }
+
+  /** A conversation on the process is at work while it runs a turn, opens a session, holds questions or queued messages, or has subagents at work. */
+  private hasWorkOn(process: HarnessProcess) {
+    return [...this.runtimes].some(
+      ([conversationId, runtime]) =>
+        runtime.harness === process &&
+        (runtime.running ||
+          runtime.holdingQueue ||
+          runtime.outsideTurn ||
+          runtime.pendingPermissions.size > 0 ||
+          runtime.queuedMessages.length > 0 ||
+          runtime.subagentTasksAtWork.size > 0 ||
+          this.statusOverrides.get(conversationId)?.busyWith !== undefined),
+    );
   }
 
   /** Claude Code agents start again with the program now set, as a profile's agent does when the profile changes. */
@@ -4411,8 +4488,8 @@ export class ConversationService {
    */
   private async offerNewerPi(conversationId: string, harness: HarnessProcess) {
     const program = harness.spec.environment.PI_ACP_PI_COMMAND;
-    if (!this.config.piReleaseUrl || !program) return;
-    const newer = await newerPiThan(program, harness.spec.environment, this.config.piReleaseUrl);
+    if (!program) return;
+    const newer = await this.agentReleases.newer("pi", program, harness.spec.environment);
     if (!newer || !this.store.hasConversation(conversationId)) return;
     const events = this.store.listOutline(conversationId);
     if (this.runtime(conversationId).running || hasBegun(events)) return;
@@ -5167,7 +5244,9 @@ export class ConversationService {
     if (task.status === "running") subagentTasksAtWork.add(task.toolCallId);
     else if (isSubagentTaskEnd(task.status)) {
       subagentTasksAtWork.delete(task.toolCallId);
-      if (subagentTasksAtWork.size === 0 && !runtime.running) this.stopOwnProcessOnceIdle(conversationId);
+      if (subagentTasksAtWork.size > 0 || runtime.running) return;
+      this.stopOwnProcessOnceIdle(conversationId);
+      this.restartOutdatedAgentsNowIdle();
     }
   }
 

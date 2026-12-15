@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { updatableHarnesses, type UpdatableHarness } from "../shared/agent-updates.ts";
 import type { PublicAddress } from "../shared/model.ts";
 import { RELEASES_REPOSITORY } from "../shared/newer-version.ts";
 import { relayPorts } from "../shared/relay-ports.ts";
@@ -11,8 +12,14 @@ import { HELD_FOR_OWNER_MS } from "./sandbox/network-questions.ts";
 import { userConfigFilePath } from "./settings-file/user-config-file-path.ts";
 
 const PLUGIN_CATALOG_URL = "https://raw.githubusercontent.com/getmirador/mirador-plugins/main/index.json";
-/** What `pi update` asks for the latest pi. */
-const PI_RELEASE_URL = "https://pi.dev/api/latest-version";
+/** Where each agent's own updater learns of its newest release: Claude Code's stable channel, opencode's GitHub releases. */
+const AGENT_RELEASE_FEEDS: Record<UpdatableHarness, string> = {
+  claude: "https://registry.npmjs.org/@anthropic-ai/claude-code/stable",
+  codex: "https://registry.npmjs.org/@openai/codex/latest",
+  opencode: "https://api.github.com/repos/anomalyco/opencode/releases/latest",
+  pi: "https://pi.dev/api/latest-version",
+  antigravity: "https://antigravity.google/api/releases.json",
+};
 const DEFAULT_PLUGINS_FILE = join(dirname(import.meta.dir), "plugins", "defaults.json");
 
 /** Other devices reach the host over HTTPS on these ports of every network it is on. */
@@ -91,8 +98,11 @@ export interface HostConfig {
   latestReleaseUrl: string;
   /** Where the catalog of official plugins is; MIRADOR_PLUGIN_CATALOG=off, as test hosts have it unless a spec gives one, fetches none. */
   pluginCatalogUrl: string | null;
-  /** Where a new pi conversation learns of a newer pi; MIRADOR_PI_RELEASE_URL=off, as test hosts have it unless a spec gives one, asks nowhere. */
-  piReleaseUrl: string | null;
+  /**
+   * Where Mirador learns of each agent's newest release. MIRADOR_AGENT_RELEASES=off, as test hosts have it, asks
+   * nowhere; MIRADOR_<AGENT>_RELEASE_URL, e.g. MIRADOR_PI_RELEASE_URL, gives one agent's feed, or turns it off.
+   */
+  agentReleaseFeeds: Partial<Record<UpdatableHarness, string>>;
   /** The relay this Mac pushes through with phones' grants while Settings name no relay of its own; MIRADOR_PUSH_RELAY=off, as test hosts have it unless a spec gives one, pushes with none. */
   pushGrantRelay: string | null;
   /** The plugins Mirador installs once at its start; MIRADOR_DEFAULT_PLUGINS=off, as test hosts have it unless a spec gives a file, installs none. */
@@ -166,6 +176,12 @@ function pushRelayInEnvironment(value: string | undefined) {
   const problem = pushRelayAddressProblem(address);
   if (problem) throw new Error(`MIRADOR_PUSH_RELAY: ${englishProblem(problem)}`);
   return new URL(address).origin;
+}
+
+function agentReleaseFeedsIn(env: NodeJS.ProcessEnv): Partial<Record<UpdatableHarness, string>> {
+  const feedOf = (harness: UpdatableHarness) =>
+    env[`MIRADOR_${harness.toUpperCase()}_RELEASE_URL`] ?? (env.MIRADOR_AGENT_RELEASES === "off" ? "off" : AGENT_RELEASE_FEEDS[harness]);
+  return Object.fromEntries(updatableHarnesses.map((harness) => [harness, feedOf(harness)]).filter(([, feed]) => feed !== "off"));
 }
 
 const publicAddressInEnvironment = (env: NodeJS.ProcessEnv) =>
@@ -304,7 +320,7 @@ export function loadConfig(env = process.env, sourceDir = dirname(import.meta.di
     watchesSource: shouldWatchSource(env, sourceDir),
     latestReleaseUrl: env.MIRADOR_LATEST_RELEASE_URL ?? `https://api.github.com/repos/${RELEASES_REPOSITORY}/releases/latest`,
     pluginCatalogUrl: env.MIRADOR_PLUGIN_CATALOG === "off" ? null : (env.MIRADOR_PLUGIN_CATALOG ?? PLUGIN_CATALOG_URL),
-    piReleaseUrl: env.MIRADOR_PI_RELEASE_URL === "off" ? null : (env.MIRADOR_PI_RELEASE_URL ?? PI_RELEASE_URL),
+    agentReleaseFeeds: agentReleaseFeedsIn(env),
     pushGrantRelay: pushRelayInEnvironment(env.MIRADOR_PUSH_RELAY),
     defaultPluginsFile: env.MIRADOR_DEFAULT_PLUGINS === "off" ? null : (env.MIRADOR_DEFAULT_PLUGINS ?? DEFAULT_PLUGINS_FILE),
     voiceModelsUrl: env.MIRADOR_VOICE_MODELS_URL ?? "https://huggingface.co",

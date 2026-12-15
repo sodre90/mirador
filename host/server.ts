@@ -50,6 +50,7 @@ import type { PushRelayRequest } from "../shared/push.ts";
 import { canvasAssetsOriginOnLoopback, DESKTOP_APP_CODE_PARAMETER, OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, TOKEN_COOKIE, TOKEN_HEADER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
 import { claudeProgramLookUps, claudeProgramReport } from "./acp/claude-program.ts";
 import { installedHarnesses } from "./acp/harnesses.ts";
+import { agentProgramsOf } from "./agent-programs.ts";
 import type { CanvasMcpEndpoints } from "./canvas/mcp.ts";
 import type { CanvasService } from "./canvas/service.ts";
 import { AppFileRefused, type AppDocuments, type AppViewAsk } from "./apps/documents.ts";
@@ -1958,6 +1959,9 @@ export function startServer(services: HostServices) {
     hub.broadcast({ type: "workspace-group.deleted", groupId });
   }
 
+  /** Agent programs whose updater runs now, which a second Update would race. */
+  const programsBeingUpdated = new Set<string>();
+
   let claudeProgram = claudeProgramReport(store.claudeProgramSetting(), null, null);
   const lookUpClaudeProgram = claudeProgramLookUps((program) => {
     claudeProgram = program;
@@ -3083,6 +3087,27 @@ export function startServer(services: HostServices) {
           });
         } catch (error) {
           if (hub.isConnected(socket)) reply({ type: "sandbox-sign-in.failed", requestId: message.requestId, ...failure(error) });
+        }
+        return;
+      }
+      case "agents.look-up-programs": {
+        const programs = await agentProgramsOf(store.listProfiles(), store.claudeProgramSetting(), conversations.agentReleases);
+        return reply({ type: "agents.programs", requestId: message.requestId, programs });
+      }
+      case "terminal.open-agent-update": {
+        try {
+          const { harness, updated, terminalProgram } = await conversations.agentUpdateProgram(message.profileId);
+          if (programsBeingUpdated.has(updated)) throw new HostProblemError({ code: "agent-update-running", program: updated });
+          if (!hub.isConnected(socket)) return;
+          const opened = terminals.openStandaloneProgram(socket, undefined, message.columns, message.rows, terminalProgram);
+          programsBeingUpdated.add(updated);
+          void opened.exited.then((exitCode) => {
+            programsBeingUpdated.delete(updated);
+            if (exitCode === 0) conversations.restartAgentOnceIdle(harness);
+          });
+          return reply({ type: "agent-update.started", requestId: message.requestId, terminalId: opened.terminalId });
+        } catch (error) {
+          if (hub.isConnected(socket)) reply({ type: "agent-update.failed", requestId: message.requestId, ...failure(error) });
         }
         return;
       }
