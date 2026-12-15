@@ -180,6 +180,17 @@ describe("Codex sandbox setup", () => {
     expect(JSON.stringify(inVm)).not.toContain("corp-codex-secret-1111");
     expect(JSON.stringify(inVm)).not.toContain("org-secret-2222");
 
+    const keyless = codexSandboxSetupOf(
+      { model: "qwen3-coder", model_provider: "local", model_providers: { local: { name: "Local", base_url: "https://llm.example.net/v1" } } },
+      { OPENAI_API_KEY: "sk-openai-in-auth-json-3333" },
+      null,
+      { OPENAI_API_KEY: "sk-openai-secret-1234" },
+    );
+    expect("elsewhere" in keyless).toBe(false);
+    if ("elsewhere" in keyless) return;
+    expect(keyless.routes[0]).toMatchObject({ upstream: "https://llm.example.net/v1", key: "" });
+    expect(JSON.stringify(keyless.routes)).not.toContain("sk-openai");
+
     expect(codexSandboxSetupOf(null, { auth_mode: "chatgpt", tokens: { access_token: "oauth" } }, null, {})).toEqual({ elsewhere: "signs-in" });
     expect(codexSandboxSetupOf(null, null, null, {})).toEqual({ elsewhere: "no-key" });
     expect(

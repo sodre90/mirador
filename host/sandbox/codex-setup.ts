@@ -69,7 +69,8 @@ function hasChatGptOAuth(auth: PlainObject | null): boolean {
 /**
  * Resolves how Codex reaches its model through the sandbox model proxy:
  * - Standard OpenAI provider (`OPENAI_API_KEY` from env or auth.json, optional `OPENAI_BASE_URL`)
- * - Custom `[model_providers.<id>]` in config.toml (`wire_api = "responses"` or `"chat"`, `env_key` / `http_headers` / `env_http_headers`)
+ * - Custom `[model_providers.<id>]` in config.toml (`wire_api = "responses"` or `"chat"`, `env_key` / `http_headers` / `env_http_headers`),
+ *   which gets the OpenAI key only with `requires_openai_auth`, and no key without it or `env_key`, as Codex sends it
  * Refuses ChatGPT OAuth sign-in (`signs-in`), missing API keys (`no-key`), and unsupported providers (`unsupported-provider`).
  */
 export function codexSandboxSetupOf(
@@ -144,7 +145,7 @@ export function codexSandboxSetupOf(
       if (!apiKey) return { elsewhere: hasChatGptOAuth(auth) ? "signs-in" : "no-key" };
       key = apiKey;
     } else {
-      key = environment.OPENAI_API_KEY?.trim() || (typeof auth?.OPENAI_API_KEY === "string" ? auth.OPENAI_API_KEY.trim() : "");
+      key = "";
     }
     families = explicitIds.length > 0 && customProvider.requires_openai_auth !== true ? [] : CODEX_FAMILIES;
   } else {
