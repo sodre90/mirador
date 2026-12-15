@@ -209,7 +209,10 @@ export interface Room {
   shares?: ConversationShare;
   /** Only in a room that shares one canvas page of the owner's conversation, whose people only read that page. */
   sharesPage?: PageShare;
-  /** Only to a person who read the share the room began as: the conversation it began as, which they may still read. */
+  /**
+   * Only to the people who may read the conversation the room began as while the owner keeps it: those who read the share
+   * it was, and, when the room shows it above its messages, the owner and everyone in the room.
+   */
   startedFrom?: RoomStartedFrom;
   createdAt: number;
 }

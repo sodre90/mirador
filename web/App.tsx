@@ -1322,6 +1322,8 @@ export function App() {
             gifSearch={state.gifSearch}
             you={state.you}
             onOpenGifSettings={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "conversations" } })}
+            startedFrom={state.startedFrom}
+            status={status}
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnRoomCanvas(shownRoom.id, itemId)}
             voteToShow={roomVoteToShow?.roomId === shownRoom.id ? roomVoteToShow : null}

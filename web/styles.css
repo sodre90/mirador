@@ -18556,6 +18556,24 @@ button.shared-badge.has-waiting {
   white-space: nowrap;
 }
 
+/* The conversation a room began as, above the room's own messages, when the owner chose to show it in the room. */
+.room-started-from-in-room {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.room-started-from-title {
+  margin: 0 0 4px;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--muted);
+}
+
+.room-begins-here {
+  padding: 14px 0 8px;
+  font-weight: 600;
+}
+
 .modal.room-dialog.share-dialog {
   width: min(500px, 100%);
 }

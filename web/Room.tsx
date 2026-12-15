@@ -77,7 +77,7 @@ import { ComposerGrip } from "./ComposerGrip.tsx";
 import { MessageImages, PastedImages, useRoomComposerImages } from "./ComposerImages.tsx";
 import { useDraft, useDraftGif, useDraftTags } from "./drafts.ts";
 import { useComposerHeightIn } from "./composer-height.ts";
-import { connection } from "./connection.ts";
+import { connection, type ConnectionStatus } from "./connection.ts";
 import { BroughtAgentName, HintedWhenCutShort } from "./cut-short.tsx";
 import { useEarlierHistory } from "./earlier-history.ts";
 import type { EditRequest } from "./edit-approval.ts";
@@ -113,8 +113,9 @@ import { writersIn, writingLine, WritingSignals } from "./room-writing.ts";
 import { shortcutKeys } from "./shortcuts.ts";
 import { gifFilesIn, roomGifAddress, uploadRoomGif } from "./room-gifs.ts";
 import { RoomGifPicker } from "./RoomGifPicker.tsx";
+import { StartedFromInRoom } from "./SharedConversation.tsx";
 import { ConversationWithSide } from "./SideChat.tsx";
-import type { AppAction, OpenConversation, RoomTimelineWithCanvas } from "./state.ts";
+import type { AppAction, OpenConversation, RoomTimelineWithCanvas, StartedFromOpen } from "./state.ts";
 import { GroupedSuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
 import { offeredAlready, RoomAgentModelChoice } from "./RoomAgents.tsx";
 import { nameOf } from "./RoomAgentSetup.tsx";
@@ -3286,6 +3287,8 @@ export function RoomView({
   you,
   onOwnProfile,
   onOpenGifSettings,
+  startedFrom,
+  status,
   onOpenStartedFrom,
   dispatch,
   onOpenOnCanvas,
@@ -3330,6 +3333,9 @@ export function RoomView({
   /** Opens your own name and colour, offered with the room's people where the page has no other place for it. */
   onOwnProfile?: () => void;
   onOpenGifSettings?: () => void;
+  /** The conversation the room began as, as the host last sent it, for a room that shows it above its messages. */
+  startedFrom: StartedFromOpen | null;
+  status: ConnectionStatus;
   /** Opens the conversation the room began as, which a person who read the share it was may still read. */
   onOpenStartedFrom?: () => void;
   dispatch: Dispatch<AppAction>;
@@ -3814,7 +3820,7 @@ export function RoomView({
       </header>
       {find.query !== null && <FindBar find={find} placeholder={words.findPlaceholder} />}
       {owns && <DoorBanner joiners={joiners} onShowAll={presence ? () => setPeopleShown(true) : null} />}
-      {room.startedFrom && onOpenStartedFrom && (
+      {room.startedFrom && !room.startedFrom.inRoom && onOpenStartedFrom && (
         <p className="room-started-from" data-hint={t.shares.startedFromHint}>
           {t.shares.startedFrom}{" "}
           <button type="button" className="link" onClick={onOpenStartedFrom}>
@@ -3823,6 +3829,7 @@ export function RoomView({
         </p>
       )}
       <div className="timeline room-timeline" ref={roomTimeline} onScroll={onScroll}>
+        {room.startedFrom?.inRoom && <StartedFromInRoom room={room} startedFrom={startedFrom} status={status} onOpen={onOpenStartedFrom} />}
         {!timeline && <div className="notice-line">{words.loading}</div>}
         {timeline && shown.length === 0 && <EmptyRoom tagsAgents={tagsAgents} agentsToTag={agentsToTag} onTag={(agent) => composer.current?.tag(agent)} onInvite={owns ? invite : null} />}
         {shown.map((message, index) => {

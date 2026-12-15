@@ -60,6 +60,6 @@ test("a share readable for a while that became a room keeps its key live past th
   const key = newShareKey();
   store.insertRoom(room("untilLater", { conversationId: "c1", visibility: "steps", expiresAt: NOW + 1 }));
   store.setShareKey("untilLater", key);
-  store.convertShare("untilLater", { conversationId: "c1", visibility: "steps", throughSeq: 0, text: "", title: "Plan", pages: [] });
+  store.convertShare("untilLater", { conversationId: "c1", visibility: "steps", throughSeq: 0, text: "", title: "Plan", pages: [], inRoom: false });
   expect(store.liveShareKeys(NOW + 2)).toEqual([{ roomId: "untilLater", ...key }]);
 });

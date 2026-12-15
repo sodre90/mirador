@@ -78,11 +78,15 @@ export interface ShareBecameRoom {
    */
   title: string;
   pages: CanvasItem[];
+  /** Whether the room shows it, read only, above its own messages, to the owner and everyone in the room, whenever they came. */
+  inRoom: boolean;
 }
 
-/** The conversation a room began as, as a person who read its share knows it from the room. */
+/** The conversation a room began as, as a person who may read it knows it from the room. */
 export interface RoomStartedFrom {
   title: string;
+  /** Whether the room shows it above its own messages; otherwise only those who read the share open it from the room. */
+  inRoom: boolean;
 }
 
 /** What the readers of a share know its conversation by, which names none of the owner's. */

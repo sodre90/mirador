@@ -184,6 +184,8 @@ export function RoomsOnlyApp({
             you={state.you}
             offersMute={!readsAShare && (!inTheirMirador || isMuted(state.roomReadings, room.id))}
             onOwnProfile={inTheirMirador ? () => setOwnProfileOpen(true) : undefined}
+            startedFrom={state.startedFrom}
+            status={status}
             onOpenStartedFrom={() => setStartedFromShownIn(room.id)}
             dispatch={dispatch}
             onOpenOnCanvas={(itemId) => openOnCanvas(room.id, itemId)}

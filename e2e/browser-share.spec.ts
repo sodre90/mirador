@@ -238,9 +238,11 @@ test("a browser let in reads on in the room the share becomes, read only and lis
     await expect(reader.locator(".room-react-button, .room-reaction-add, .room-reply-in-thread, .room-mute")).toHaveCount(0);
   });
 
-  await test.step("the browser opens the conversation the room began as, as it read it", async () => {
-    const startedFrom = reader.locator(".room-started-from");
-    await expect(startedFrom).toHaveText("Started from SAY Hello, room.");
+  await test.step("the browser reads the conversation the room began as above the room's messages, as it read it, and opens it whole from its title", async () => {
+    const startedFrom = reader.locator("[data-started-from-in-room]");
+    await expect(startedFrom.locator(".room-started-from-title")).toHaveText("Started from SAY Hello, room.");
+    await expect(startedFrom.locator(".message.agent")).toHaveText(["Hello, room."]);
+    await expect(reader.locator(".room-started-from")).toHaveCount(0);
     await startedFrom.getByRole("button", { name: "SAY Hello, room." }).click();
     await expect(reader.locator("[data-started-from] .message.agent")).toHaveText(["Hello, room."]);
     await reader.getByRole("button", { name: "Back to the room" }).click();
