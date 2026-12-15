@@ -7,6 +7,7 @@ import { AppProblem, loadPlugins } from "../host/apps/plugins.ts";
 import { appFileResponse } from "../host/server.ts";
 import { Store } from "../host/store.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
+import { warningsBesidesSlowQueries } from "./warnings-besides-slow-queries.ts";
 import { APP_MEDIA_PATH, APP_PLUGIN_API, APP_RECENT_FILES, MAX_APP_SELECTION, appHistoryEntries, appFilesUrl, appFileUrl, appMediaGrantUrl, appOpenUrl, appPromptText, type AppAuthor, type AppDocumentState, type OpenApp } from "../shared/apps.ts";
 
 setDefaultTimeout(30_000);
@@ -910,9 +911,9 @@ describe("AppDocuments", () => {
     const warned = spyOn(console, "warn").mockImplementation(() => {});
     try {
       await watcherHadItsChance();
-      const warnedOnce = warned.mock.calls.length;
+      const warnedOnce = warningsBesidesSlowQueries(warned).length;
       for (const by of [1, 2, 3]) await apps.apply("c1", undefined, { op: "add", by }, { kind: "you" });
-      expect(warned.mock.calls.length).toBe(warnedOnce);
+      expect(warningsBesidesSlowQueries(warned)).toHaveLength(warnedOnce);
     } finally {
       warned.mockRestore();
       chmodSync(sub, 0o755);
@@ -945,7 +946,7 @@ describe("AppDocuments", () => {
       const second = await setUp(first.store, first.workspacePath);
       await second.apps.reopenAll();
       expect(second.apps.openApps().map(({ conversationId }) => conversationId)).toEqual(["c1"]);
-      expect(warn).not.toHaveBeenCalled();
+      expect(warningsBesidesSlowQueries(warn)).toEqual([]);
       second.apps.stop();
     } finally {
       warn.mockRestore();
@@ -1707,7 +1708,7 @@ describe("AppDocuments in a worktree", () => {
       const second = await setUp(first.store, first.workspacePath);
       await second.apps.reopenAll();
       expect(second.apps.openApps().map(({ workspaceId }) => workspaceId)).toEqual(["w1"]);
-      expect(warn).not.toHaveBeenCalled();
+      expect(warningsBesidesSlowQueries(warn)).toEqual([]);
       second.apps.stop();
     } finally {
       warn.mockRestore();
