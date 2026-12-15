@@ -549,7 +549,7 @@ export const problems: Messages["problems"] = {
   },
   sandboxAntigravityModelElsewhere: {
     "signs-in": (agent: string) =>
-      `${agent} 使用 Google 或 GCP 登录，这需要把登录信息放进沙箱：请改为配置 LLM 网关（AGY_LLM_GATEWAY_URL 和 AGY_LLM_GATEWAY_API_KEY）或设置 GEMINI_API_KEY。`,
+      `${agent} 使用 Google 或 GCP 登录，这需要把登录信息放进沙箱：请改为配置 LLM 网关（AGY_LLM_GATEWAY_URL 和 AGY_LLM_GATEWAY_API_KEY），或在 ~/.gemini/antigravity-cli/settings.json 中设置 "modelProvider": "gemini" 并提供 GEMINI_API_KEY，这样本机上的 Antigravity 也会改用该密钥。`,
     "unsupported-provider": (agent: string) =>
       `${agent} 的 Antigravity 使用的网关协议或地址沙箱无法访问：只支持位于 HTTP 或 HTTPS 地址的 openai、openai-responses、anthropic 或 gemini。`,
     "no-key": (agent: string) => `${agent} 的 Antigravity 没有设置 API 密钥（AGY_LLM_GATEWAY_API_KEY 或 GEMINI_API_KEY）。`,

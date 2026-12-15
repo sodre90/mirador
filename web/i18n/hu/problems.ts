@@ -587,7 +587,7 @@ export const problems: Messages["problems"] = {
   },
   sandboxAntigravityModelElsewhere: {
     "signs-in": (agent: string) =>
-      `${agent} Google- vagy GCP-fiókkal jelentkezik be, amit be kellene vinni a sandboxba: állíts be inkább LLM-átjárót (AGY_LLM_GATEWAY_URL és AGY_LLM_GATEWAY_API_KEY) vagy GEMINI_API_KEY kulcsot.`,
+      `${agent} Google- vagy GCP-fiókkal jelentkezik be, amit be kellene vinni a sandboxba: állíts be inkább LLM-átjárót (AGY_LLM_GATEWAY_URL és AGY_LLM_GATEWAY_API_KEY), vagy a ~/.gemini/antigravity-cli/settings.json fájlban "modelProvider": "gemini" beállítást GEMINI_API_KEY kulccsal, amivel ezen a gépen is erre a kulcsra áll át az Antigravity.`,
     "unsupported-provider": (agent: string) =>
       `${agent} olyan Antigravity-átjárót vagy címet használ, amelyet a sandbox nem ér el: csak openai, openai-responses, anthropic vagy gemini protokoll működik HTTP- vagy HTTPS-címen.`,
     "no-key": (agent: string) => `${agent} nem állított be API-kulcsot az Antigravityhez (AGY_LLM_GATEWAY_API_KEY vagy GEMINI_API_KEY).`,

@@ -315,6 +315,8 @@ describe("Antigravity sandbox setup", () => {
     }
 
     expect(antigravitySandboxSetupOf(null, {})).toEqual({ elsewhere: "signs-in" });
+    expect(antigravitySandboxSetupOf(null, { GEMINI_API_KEY: "gem-from-the-shell" })).toEqual({ elsewhere: "signs-in" });
+    expect(antigravitySandboxSetupOf({ model: "gemini-3-pro" }, { GEMINI_API_KEY: "gem-from-the-shell" })).toEqual({ elsewhere: "signs-in" });
     expect(antigravitySandboxSetupOf({ modelProvider: "gcp" }, { GEMINI_API_KEY: "unused" })).toEqual({ elsewhere: "signs-in" });
     expect(antigravitySandboxSetupOf({ modelProvider: "gemini" }, {})).toEqual({ elsewhere: "no-key" });
     expect(antigravitySandboxSetupOf(null, { AGY_LLM_GATEWAY_URL: "https://gw.example" })).toEqual({ elsewhere: "no-key" });

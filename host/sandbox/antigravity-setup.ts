@@ -119,7 +119,7 @@ function safeBaseSettings(userSettings: JsonObject | null, inRoom: boolean): Jso
 /**
  * Resolves how an Antigravity profile reaches its model through the sandbox model proxy:
  * - LLM Gateway (`AGY_LLM_GATEWAY_URL` + `AGY_LLM_GATEWAY_API_KEY` + wire protocol openai / openai-responses / anthropic / gemini)
- * - Gemini API key (`modelProvider: "gemini"` in settings.json or `GEMINI_API_KEY` env var + optional `GOOGLE_GEMINI_BASE_URL`)
+ * - Gemini API key (`modelProvider: "gemini"` in settings.json with the `GEMINI_API_KEY` env var + optional `GOOGLE_GEMINI_BASE_URL`)
  * Refuses Google OAuth and GCP Vertex ADC sign-ins (`signs-in`), missing keys (`no-key`), and unsupported gateway protocols (`unsupported-provider`).
  */
 export function antigravitySandboxSetupOf(
@@ -197,10 +197,10 @@ export function antigravitySandboxSetupOf(
     return { routes: [route], inVm };
   }
 
+  // GEMINI_API_KEY alone leaves agy on this computer on its Google sign-in: the sandbox must not bill the key instead.
   const provider = typeof userSettings?.modelProvider === "string" ? userSettings.modelProvider.trim().toLowerCase() : "";
+  if (provider !== "gemini") return { elsewhere: "signs-in" };
   const geminiKey = environment.GEMINI_API_KEY?.trim();
-  const wantsGemini = provider === "gemini" || (provider !== "gcp" && Boolean(geminiKey));
-  if (!wantsGemini) return { elsewhere: "signs-in" };
   if (!geminiKey) return { elsewhere: "no-key" };
 
   const geminiBaseUrl = environment.GOOGLE_GEMINI_BASE_URL?.trim() || GEMINI_API;

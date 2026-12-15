@@ -584,7 +584,7 @@ export const problems = {
   } satisfies Record<CopilotModelElsewhere, (agent: string) => string>,
   sandboxAntigravityModelElsewhere: {
     "signs-in": (agent: string) =>
-      `${agent} signs in with Google or GCP, which would have to go into the sandbox: set an LLM gateway (AGY_LLM_GATEWAY_URL and AGY_LLM_GATEWAY_API_KEY) or a GEMINI_API_KEY instead.`,
+      `${agent} signs in with Google or GCP, which would have to go into the sandbox: set an LLM gateway (AGY_LLM_GATEWAY_URL and AGY_LLM_GATEWAY_API_KEY) instead, or "modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json with a GEMINI_API_KEY, which moves Antigravity on this computer to that key too.`,
     "unsupported-provider": (agent: string) =>
       `${agent}'s Antigravity uses a gateway protocol or address a sandbox can't reach: only openai, openai-responses, anthropic, or gemini at an HTTP or HTTPS address.`,
     "no-key": (agent: string) => `${agent}'s Antigravity has no API key set (AGY_LLM_GATEWAY_API_KEY or GEMINI_API_KEY).`,

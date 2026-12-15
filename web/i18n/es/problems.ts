@@ -587,7 +587,7 @@ export const problems: Messages["problems"] = {
   },
   sandboxAntigravityModelElsewhere: {
     "signs-in": (agent: string) =>
-      `${agent} inicia sesión con Google o GCP, y eso tendría que entrar en el sandbox: configura un gateway LLM (AGY_LLM_GATEWAY_URL y AGY_LLM_GATEWAY_API_KEY) o un GEMINI_API_KEY.`,
+      `${agent} inicia sesión con Google o GCP, y eso tendría que entrar en el sandbox: configura un gateway LLM (AGY_LLM_GATEWAY_URL y AGY_LLM_GATEWAY_API_KEY), o "modelProvider": "gemini" en ~/.gemini/antigravity-cli/settings.json con un GEMINI_API_KEY, que pasa también Antigravity en este ordenador a esa clave.`,
     "unsupported-provider": (agent: string) =>
       `El Antigravity de ${agent} usa un protocolo de gateway o una dirección a la que un sandbox no puede llegar: solo openai, openai-responses, anthropic o gemini en una dirección HTTP o HTTPS.`,
     "no-key": (agent: string) => `El Antigravity de ${agent} no tiene una clave de API configurada (AGY_LLM_GATEWAY_API_KEY o GEMINI_API_KEY).`,
