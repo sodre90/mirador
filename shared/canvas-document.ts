@@ -1837,6 +1837,8 @@ ${PAGE_FIND_SCRIPT}
     if (event.isTrusted && toAnotherSite(url)) post({ kind: "open-link", href: url.href });
   });
   const messageOf = (error) => String((error && error.message) || error);
+  // An inline image carries all of its data in its address, which would fill the page's errors and the agent's context.
+  const inShort = (url) => (url.startsWith("data:") ? (url.slice(0, url.indexOf(",") + 1) || "data:") + "\\u2026 (" + url.length + " characters)" : url);
 ${DIAGRAM_ERRORS_SCRIPT}
 ${LAYOUT_SPILLS_SCRIPT}
   const record = (message) => {
@@ -1862,7 +1864,7 @@ ${LAYOUT_SPILLS_SCRIPT}
 ${HIDDEN_ERROR_SCRIPT}
   addEventListener("error", (event) => {
     const element = event.target;
-    if (element && element !== window && (element.src || element.href)) record("Failed to load " + (element.src || element.href));
+    if (element && element !== window && (element.src || element.href)) record("Failed to load " + inShort(element.src || element.href));
     else if (isHidden(event)) record(hiddenErrorMessage(pageScripts(), scriptsNotAccountedFor()));
     else {
       scriptsNotAccountedFor();

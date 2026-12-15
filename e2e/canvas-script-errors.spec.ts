@@ -114,6 +114,16 @@ test("a page's script errors reach the agent: one the browser hides says so, non
     await expect(pageErrors(page)).toHaveText([/SyntaxError: .*missing \) after argument list/, HIDDEN_THROW]);
   });
 
+  await test.step("an inline image that fails to load is named by its type and size, not by all of its data", async () => {
+    const source = `data:image/png;base64,${"A".repeat(2000)}`;
+    const failed = `Failed to load data:image/png;base64,… (${source.length} characters)`;
+
+    const result = await callCanvasTool(host, conversationId, "show", { title: "Screenshot", html: `<p>Screenshot</p><img src="${source}" alt="Shot">` });
+
+    expect(reportedErrors(result)).toEqual([`- ${failed}`]);
+    await expect(pageErrors(page)).toHaveText([failed]);
+  });
+
   await test.step("a page shown while nobody was viewing tells the agent what its first view found, once, with the next message", async () => {
     await startConversationWithoutModel(page);
     const html = `<p>Charts</p>\n<script>draw("c1", [[[1, 2]]]], 200);</script>`;
