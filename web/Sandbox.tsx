@@ -55,7 +55,7 @@ import type { SandboxPage } from "./i18n/en/shell.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 import { useSentChoice } from "./sent-choice.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
-import { roomProfileToSignIn } from "./workspace-sandbox-check.ts";
+import { profileToSignIn } from "./workspace-sandbox-check.ts";
 import {
   nameOf,
   roomStartsAfreshText,
@@ -645,7 +645,7 @@ export function SandboxSwitchHeader({
           {active && <p>{words.turnsFailUntil}</p>}
           <ul>
             {reasons.map((reason, index) => (
-              <li key={reason}>
+              <li key={`${index}:${reason}`}>
                 {reason}
                 {reasonBlockers[index] && reasonAction?.(reasonBlockers[index])}
               </li>
@@ -825,7 +825,7 @@ export function SandboxField({
   };
 
   const signInButton = (blocker: SandboxBlocker) => {
-    const profileId = signingInProfileId === null ? roomProfileToSignIn(blocker, room, profiles) : null;
+    const profileId = signingInProfileId === null ? profileToSignIn(blocker) : null;
     return (
       profileId && (
         <div className="room-sandbox-sign-in">

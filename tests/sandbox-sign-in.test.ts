@@ -14,7 +14,7 @@ import { de } from "../web/i18n/de/index.ts";
 import { es } from "../web/i18n/es/index.ts";
 import { hu } from "../web/i18n/hu/index.ts";
 import { zh } from "../web/i18n/zh/index.ts";
-import { isSubscriptionSandboxBlocker, roomProfileToSignIn, workspaceSandboxCheckKey } from "../web/workspace-sandbox-check.ts";
+import { isSubscriptionSandboxBlocker, profileToSignIn, workspaceSandboxCheckKey } from "../web/workspace-sandbox-check.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
 import { messageLeftForSandboxSignIn } from "../shared/try-again.ts";
 
@@ -22,7 +22,7 @@ const TOKEN = `sk-ant-oat01-${"x".repeat(40)}`;
 
 const claude: Profile = { id: "p1", name: "Claude Personal", harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 };
 
-const signsInElsewhere = (how: "subscription" | "bedrock"): SandboxBlocker => ({ kind: "agent-signs-in-elsewhere", agent: "Claude Personal", how });
+const signsInElsewhere = (how: "subscription" | "bedrock"): SandboxBlocker => ({ kind: "agent-signs-in-elsewhere", agent: "Claude Personal", how, profileId: "p1" });
 
 const refused = (blocker: SandboxBlocker, code: "sandbox-not-ready" | "workspace-sandbox-not-ready" = "sandbox-not-ready"): HostProblem => ({ code, why: { kind: "blocked", blocker } });
 
@@ -288,14 +288,13 @@ describe("pre-start sandbox checks and reworded subscription message", () => {
     expect(isSubscriptionSandboxBlocker(null)).toBe(false);
   });
 
-  test("a room's subscription blocker signs in the room's own Claude Code profile it names, not one brought or of another kind", () => {
-    const pi: Profile = { ...claude, id: "p2", name: "Claude Personal", harness: "pi" };
-    const subscription = signsInElsewhere("subscription");
-    expect(roomProfileToSignIn(subscription, { agents: [{ profileId: "p2" }, { profileId: "p1" }] }, [claude, pi])).toBe("p1");
-    expect(roomProfileToSignIn(subscription, { agents: [{ profileId: "p1", brought: { personId: "mia", name: "Claude Personal", harness: "claude", here: false } }] }, [claude])).toBeNull();
-    expect(roomProfileToSignIn(subscription, { agents: [{ profileId: "p2" }] }, [claude, pi])).toBeNull();
-    expect(roomProfileToSignIn(signsInElsewhere("bedrock"), { agents: [{ profileId: "p1" }] }, [claude])).toBeNull();
-    expect(roomProfileToSignIn({ kind: "workspace-is-home" }, { agents: [{ profileId: "p1" }] }, [claude])).toBeNull();
+  test("a subscription blocker signs in the profile it was made for, even when another profile has the same name", () => {
+    const sameNameWithKey: Profile = { ...claude, id: "p2", environment: "ANTHROPIC_API_KEY=sk-ant-api03-key" };
+    expect(profileSandboxBlocker(sameNameWithKey, NO_ENVIRONMENT_CHOICES, null)).toBeNull();
+    expect(profileToSignIn(profileSandboxBlocker(claude, NO_ENVIRONMENT_CHOICES, null)!)).toBe("p1");
+    expect(profileToSignIn(signsInElsewhere("bedrock"))).toBeNull();
+    expect(profileToSignIn({ kind: "agent-signs-in-elsewhere", agent: "Claude Personal", how: "subscription" })).toBeNull();
+    expect(profileToSignIn({ kind: "workspace-is-home" })).toBeNull();
   });
 
   test("sandboxAgentSignsInElsewhere.subscription points at the sandbox sign-in rather than CLAUDE_CODE_OAUTH_TOKEN in every language", () => {

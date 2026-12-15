@@ -343,7 +343,8 @@ export const isSandboxKind = (value: unknown): value is SandboxKind => value ===
 /** Why a room or workspace can't have its sandbox, as it is set up now; each one is said at the switch. */
 export type SandboxBlocker =
   | { kind: "agent-kind-coming"; agent: string; harness: HarnessId }
-  | { kind: "agent-signs-in-elsewhere"; agent: string; how: SignInElsewhere }
+  /** `profileId` is missing from the problems that error events stored before it was added. */
+  | { kind: "agent-signs-in-elsewhere"; agent: string; how: SignInElsewhere; profileId?: string }
   | { kind: "pi-model-elsewhere"; agent: string; why: PiModelElsewhere }
   | { kind: "workspace-not-a-repository" }
   | { kind: "workspace-is-worktree" }

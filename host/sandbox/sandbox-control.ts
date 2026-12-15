@@ -101,7 +101,7 @@ export function modelInSandbox(
     const how = signInElsewhere(environment);
     const route = modelRouteOf(environment, roomModel ?? profile.model);
     const keyVariable = modelKeyVariableOf(environment);
-    if (how || !route || !keyVariable) return { blocker: { kind: "agent-signs-in-elsewhere", agent, how: how ?? "subscription" } };
+    if (how || !route || !keyVariable) return { blocker: { kind: "agent-signs-in-elsewhere", agent, how: how ?? "subscription", profileId: profile.id } };
     return { routes: [route], kind: { harness, keyVariable } };
   }
   if (harness === "pi") {
