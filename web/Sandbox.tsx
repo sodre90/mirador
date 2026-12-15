@@ -601,6 +601,9 @@ export function SandboxSwitchHeader({
 }) {
   const reasonBlockers = control.check?.availability.available ? control.check.blockers : [];
   const { shown, saved, pending, choose, turn, reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux, askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel } = control;
+  const turnsFailUntilId = `${reasonsId}-until`;
+  const reasonTextId = (index: number) => `${reasonsId}-${index}`;
+  const describedByReasonsAlone = [...(active ? [turnsFailUntilId] : []), ...reasons.map((_, index) => reasonTextId(index))].join(" ");
   return (
     <>
       <label className="room-agent-choice">
@@ -609,7 +612,7 @@ export function SandboxSwitchHeader({
           role="switch"
           checked={shown.on}
           disabled={pending !== null || askingToShareKernel || (!shown.on && !turnsOn)}
-          aria-describedby={reasons.length > 0 ? reasonsId : undefined}
+          aria-describedby={reasons.length > 0 ? describedByReasonsAlone : undefined}
           onChange={(event) => turn(event.target.checked)}
         />
         {switchWords.turnOn}
@@ -641,12 +644,12 @@ export function SandboxSwitchHeader({
         />
       )}
       {reasons.length > 0 && (
-        <div className="room-sandbox-reasons" id={reasonsId}>
-          {active && <p>{words.turnsFailUntil}</p>}
+        <div className="room-sandbox-reasons">
+          {active && <p id={turnsFailUntilId}>{words.turnsFailUntil}</p>}
           <ul>
             {reasons.map((reason, index) => (
               <li key={`${index}:${reason}`}>
-                {reason}
+                <span id={reasonTextId(index)}>{reason}</span>
                 {reasonBlockers[index] && reasonAction?.(reasonBlockers[index])}
               </li>
             ))}

@@ -144,6 +144,9 @@ test("the sandbox switch stays off, with the reason under it, where the computer
     const dialog = await openRoomSettings(page, "Subscribed", "Sandbox");
     await expect(reasons(dialog)).toHaveText(/^Subscriber signs in with a Claude subscription/);
     await expect(sandboxSwitch(dialog)).toBeDisabled();
+    await expect(sandboxSwitch(dialog)).toHaveAccessibleDescription(
+      "Subscriber signs in with a Claude subscription, which isn't signed in for sandboxes yet: sign in for the sandbox, or give its profile an API key instead.",
+    );
     await keepScreenshot(dialog, "switch-off-with-reason");
     const signInButton = reasons(dialog).getByRole("button", { name: "Sign in for the sandbox" });
     const screen = dialog.locator(".sandbox-sign-in-terminal .xterm-rows");
