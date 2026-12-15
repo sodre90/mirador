@@ -535,3 +535,102 @@ test("a multi-seat share invite brings readers to the door, marks the Shared bad
 
   await Promise.all([dora.close(), frank.close()]);
 });
+
+/** Where the find bar's current match sits below the top of the timeline it is in. */
+const currentMatchTop = (page: Page) =>
+  page.evaluate(() => {
+    const [range] = [...(CSS.highlights.get("find-current") ?? [])] as Range[];
+    if (!range) return null;
+    const timeline = range.startContainer.parentElement!.closest(".timeline")!;
+    return range.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+  });
+
+/** Where an entry sits below the top of its timeline, and whether it starts inside the timeline's view. */
+const placeInTimeline = (entry: Locator) =>
+  entry.evaluate((element) => {
+    const timeline = element.closest(".timeline")!;
+    const top = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+    return { top, inView: top >= 0 && top < timeline.clientHeight };
+  });
+
+test("a room message the owner found or jumped to stays where it is when the conversation shown above the room's messages comes in after it", async ({ page }) => {
+  const shownLines = Array.from({ length: 30 }, (_, line) => `Shown line ${line + 1}.`).join("\n\n");
+  const markers = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"];
+  const composer = page.getByRole("textbox", { name: ROOM_COMPOSER });
+  await signIn(page, owners);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Kept place.");
+  await waitForTurnToEnd(page);
+  await sendMessage(page, `SAY ${shownLines}`);
+  await waitForTurnToEnd(page);
+  await page.locator(".sidebar .conversation-title", { hasText: "SAY Kept place." }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+  const sharing = page.getByRole("dialog", { name: "Share this conversation" });
+  await sharing.getByRole("button", { name: "Share & copy link" }).click();
+  await sharing.getByRole("button", { name: "Turn into a room…" }).click();
+  await page.getByRole("dialog", { name: "Turn into a room" }).getByRole("button", { name: "Turn into a room", exact: true }).click();
+  const shown = page.locator("[data-started-from-in-room]");
+  await expect(shown.locator(".message.agent")).toHaveCount(2);
+  for (const marker of markers) {
+    await composer.fill([`Marker ${marker}.`, "One more line.", "Another line.", "And a last line."].join("\n\n"));
+    await composer.press("Enter");
+  }
+  const alpha = page.locator(".room-timeline > .timeline-entry[data-room-message]", { hasText: "Marker alpha." });
+  const alphaSeq = await alpha.getAttribute("data-room-seq");
+  await composer.fill(`See #${alphaSeq}.`);
+  await composer.press("Enter");
+  await expect(page.locator(".room-timeline > .timeline-entry[data-room-message]")).toHaveCount(markers.length + 1);
+
+  let sendStartedFrom = () => {};
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const host = socket.connectToServer();
+    const held: (string | Buffer)[] = [];
+    let holding = true;
+    host.onMessage((message) => (holding && /"type":"room\.started-from"/.test(String(message)) ? held.push(message) : socket.send(message)));
+    sendStartedFrom = () => {
+      holding = false;
+      held.splice(0).forEach((message) => socket.send(message));
+    };
+  });
+  const reloadWithTheShownConversationHeld = async () => {
+    await page.reload();
+    await expect(page.locator(".room-timeline > .timeline-entry[data-room-message]")).toHaveCount(markers.length + 1);
+    await expect(shown.locator(".notice-line", { hasText: "Loading" })).toBeVisible();
+  };
+
+  for (const marker of ["alpha", "delta"]) {
+    await test.step(`found while the shown conversation still loads, "Marker ${marker}" stays in view as it comes in`, async () => {
+      await reloadWithTheShownConversationHeld();
+      const bar = page.getByRole("search");
+      await page.keyboard.press(`${await primaryModifier(page)}+KeyF`);
+      await bar.getByLabel("Find in this room").fill(`Marker ${marker}`);
+      await expect(bar.locator(".find-tally")).toHaveText("1 of 1");
+      await expect.poll(() => currentMatch(page)).toMatchObject({ inView: true });
+      const before = (await currentMatchTop(page))!;
+      sendStartedFrom();
+      await expect(shown.locator(".message.agent")).toHaveCount(2);
+      await expect.poll(() => currentMatch(page)).toMatchObject({ text: `Marker ${marker}`, inView: true });
+      expect(Math.abs((await currentMatchTop(page))! - before)).toBeLessThanOrEqual(2);
+    });
+  }
+
+  await test.step("jumped to from a reference while the shown conversation still loads, the message stays in view as it comes in", async () => {
+    await reloadWithTheShownConversationHeld();
+    await page.locator(`.room-timeline button.room-ref-link[data-room-ref-seq="${alphaSeq}"]`).click();
+    let lastTop = Number.NaN;
+    await expect
+      .poll(async () => {
+        const { top, inView } = await placeInTimeline(alpha);
+        const settled = inView && top === lastTop;
+        lastTop = top;
+        return settled;
+      }, "the jump's scroll comes to rest on the message")
+      .toBe(true);
+    sendStartedFrom();
+    await expect(shown.locator(".message.agent")).toHaveCount(2);
+    const after = await placeInTimeline(alpha);
+    expect(after.inView).toBe(true);
+    expect(Math.abs(after.top - lastTop)).toBeLessThanOrEqual(2);
+  });
+});

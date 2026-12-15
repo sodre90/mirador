@@ -3261,6 +3261,17 @@ function RoomPeople({
   );
 }
 
+/**
+ * Keeps the reader's place in the room as the conversation shown above its messages comes in, or its earlier parts do.
+ * They come from the host, with no handler to hold the place in before they are drawn, so it is held as they are.
+ */
+function usePlaceKeptAsStartedFromChanges(startedFromRevision: string, holdPlace: () => void) {
+  const drawn = useRef(startedFromRevision);
+  if (drawn.current === startedFromRevision) return;
+  drawn.current = startedFromRevision;
+  holdPlace();
+}
+
 export function RoomView({
   room,
   timeline,
@@ -3692,7 +3703,7 @@ export function RoomView({
     };
   }, [referenceIndex, peopleById, agentNameById]);
   const writing = presence?.writing ?? [];
-  const { ref: roomTimeline, onScroll, rememberPlace: rememberRoomPlace, unpin: unpinRoom, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const { ref: roomTimeline, onScroll, holdPlace: holdRoomPlace, rememberPlace: rememberRoomPlace, unpin: unpinRoom, awayFromLatest, jumpToLatest } = useScrollAnchor();
   const threadTimelineHandle = useRef<ThreadTimelineHandle>({ threadId: null, element: null, rememberPlace: () => {} });
   const [threadTimelineVersion, bumpThreadTimeline] = useReducer((count: number) => count + 1, 0);
   const registerThreadTimeline = useCallback((handle: ThreadTimelineHandle | null) => {
@@ -3702,6 +3713,7 @@ export function RoomView({
   const threadConversationsRevision = threadConversations.map(({ conversationId, loaded, events }) => `${conversationId}:${loaded ? 1 : 0}:${events.length}`).join("|");
   const startedFromShown = room.startedFrom?.inRoom && startedFrom?.roomId === room.id ? startedFrom.opened : null;
   const startedFromRevision = startedFromShown ? `${startedFromShown.loaded ? 1 : 0}:${startedFromShown.events.length}` : "";
+  usePlaceKeptAsStartedFromChanges(startedFromRevision, holdRoomPlace);
   const find = useRoomFind({
     timeline,
     roomTimelineRef: roomTimeline,
