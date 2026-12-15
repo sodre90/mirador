@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { antigravitySandboxSetupOf, GEMINI_API } from "../host/sandbox/antigravity-setup.ts";
 import { codexConfigTomlInVm, codexSandboxSetupOf, OPENAI_API } from "../host/sandbox/codex-setup.ts";
 import { copilotSandboxSetupOf } from "../host/sandbox/copilot-setup.ts";
@@ -23,6 +26,9 @@ import { problems as huProblems } from "../web/i18n/hu/problems.ts";
 import { problems as zhProblems } from "../web/i18n/zh/problems.ts";
 
 const BASE = { image: "mirador-sandbox:base", path: null };
+
+/** Linux's MAX_ARG_STRLEN: no variable of a command the VM starts may be longer, its name, `=` and value together. */
+const LONGEST_VARIABLE_IN_LINUX = 128 * 1024;
 
 describe("sandbox support for all 6 agent types", () => {
   test("SANDBOXED_HARNESSES includes all 6 harnesses and tools-folder names/parses every one", () => {
@@ -444,4 +450,30 @@ describe("sandbox blocker copy across all 5 languages", () => {
       }
     }
   });
+});
+
+test.skipIf(process.platform === "win32")("a Codex model catalog larger than Linux lets a variable be reaches the VM packed, and codex.sh writes it whole", () => {
+  const instructions = "You are Codex, a coding agent. ".repeat(6_000);
+  const catalogJson = JSON.stringify({ models: ["gpt-big", "gpt-bigger", "gpt-biggest"].map((slug) => ({ slug, base_instructions: `${instructions}${slug}` })) });
+  expect(catalogJson.length).toBeGreaterThan(LONGEST_VARIABLE_IN_LINUX);
+  const setup = codexSandboxSetupOf({ model: "gpt-big" }, null, catalogJson, { OPENAI_API_KEY: "sk-openai-secret-1234" });
+  if ("elsewhere" in setup) throw new Error(`no sandbox: ${setup.elsewhere}`);
+  const inVm = environmentInVm({}, { kind: { harness: "codex", model: setup.inVm, keyVariables: setup.keyVariables }, version: "0.170.0", base: BASE }, { configFolder: "/data/sandbox/r/codex/c1", modelBaseUrl: "http://127.0.0.1:7702/p/c1" }, []);
+  for (const [name, value] of Object.entries(inVm)) expect(`${name}=${value}`.length).toBeLessThan(LONGEST_VARIABLE_IN_LINUX);
+  expect(JSON.stringify(inVm).length, "on krun the whole environment goes in one variable").toBeLessThan(LONGEST_VARIABLE_IN_LINUX / 2);
+
+  const scratch = mkdtempSync(join(tmpdir(), "codex-in-vm-"));
+  try {
+    mkdirSync(join(scratch, "bin"));
+    writeFileSync(join(scratch, "bin", "codex"), "#!/bin/sh\necho started \"$@\"\n", { mode: 0o755 });
+    const codexHome = join(scratch, "codex-home");
+    const started = Bun.spawnSync(["sh", join(import.meta.dir, "..", "host", "sandbox", "in-vm", "codex.sh"), "app-server"], {
+      env: { ...inVm, CODEX_HOME: codexHome, MIRADOR_CODEX_NODE: process.execPath, PATH: `${join(scratch, "bin")}:${process.env.PATH}` },
+    });
+    expect(started.stderr.toString()).toBe("");
+    expect(started.stdout.toString()).toBe("started app-server\n");
+    expect(readFileSync(join(codexHome, "models.json"), "utf8")).toBe(catalogJson);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
