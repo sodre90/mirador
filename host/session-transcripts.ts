@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import type { HarnessId, Launch, Profile } from "../shared/model.ts";
 import { profileEnvironmentToCome } from "./acp/harnesses.ts";
@@ -144,17 +144,17 @@ export function sessionStoreKeyFor(harness: HarnessId, environment: Record<strin
   const home = environment.HOME || environment.USERPROFILE || homedir();
   switch (harness) {
     case "claude":
-      return `claude:${environment.CLAUDE_CONFIG_DIR || join(home, ".claude")}`;
+      return `claude:${resolve(environment.CLAUDE_CONFIG_DIR || join(home, ".claude"))}`;
     case "opencode":
-      return `opencode:${environment.XDG_DATA_HOME || join(home, ".local", "share")}`;
+      return `opencode:${resolve(environment.XDG_DATA_HOME || join(home, ".local", "share"))}`;
     case "codex":
-      return `codex:${environment.CODEX_HOME || join(home, ".codex")}`;
+      return `codex:${resolve(environment.CODEX_HOME || join(home, ".codex"))}`;
     case "pi":
-      return `pi:${environment.PI_CODING_AGENT_DIR || join(home, ".pi", "agent")}`;
+      return `pi:${resolve(environment.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"))}`;
     case "copilot":
-      return `copilot:${environment.COPILOT_HOME || join(home, ".copilot")}`;
+      return `copilot:${resolve(environment.COPILOT_HOME || join(home, ".copilot"))}`;
     case "antigravity":
-      return `antigravity:${environment.FAKE_AGY_SESSIONS || home}`;
+      return `antigravity:${resolve(environment.FAKE_AGY_SESSIONS || home)}`;
   }
 }
 

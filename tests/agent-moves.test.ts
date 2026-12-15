@@ -79,6 +79,11 @@ describe("the brief", () => {
     expect(brief).toContain("<conversation>\nUser: plan the parser\n</conversation>");
   });
 
+  test("names another coding agent on a move to one, and another session otherwise", () => {
+    expect(brief).toContain("from another session");
+    expect(handoverBrief("User: hi", true)).toContain("from another coding agent");
+  });
+
   test("is told apart from the user's words by how it begins, as pi's session name cut from it still is", () => {
     const piSessionName = Array.from(brief.replace(/\s+/gu, " ")).slice(0, 80).join("");
     expect(isHandoverBrief(piSessionName)).toBe(true);
@@ -102,7 +107,9 @@ test("the notice of a move that hands over says so", () => {
     "Now using Claude Code, with the profile “Work”. It gets the conversation so far as text.",
   );
   expect(englishNoticeText({ kind: "profile-changed", profileName: "Work", agent: "claude" })).toBe("Now using Claude Code, with the profile “Work”");
-  expect(englishNoticeText({ kind: "profile-changed", profileName: "Other", handsOver: true })).toBe("Now using the profile “Other”. It gets the conversation so far as text.");
+  expect(englishNoticeText({ kind: "profile-changed", profileName: "Other", handsOver: true })).toBe(
+    "Now using the profile “Other”, in a fresh session that gets the conversation so far as text.",
+  );
   expect(englishNoticeText({ kind: "profile-changed", profileName: "Other" })).toBe("Now using the profile “Other”");
 });
 

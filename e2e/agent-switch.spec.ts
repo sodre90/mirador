@@ -73,7 +73,7 @@ test("a begun conversation moves to another opencode profile in another session 
   await test.step("the same agent's other profile in another session folder starts a fresh session, and the timeline says it gets the conversation as text", async () => {
     await (await profile()).selectOption({ label: "Fern" });
     await expect(agent).toHaveAttribute("data-agent", "opencode");
-    await expect(page.locator(".timeline:visible")).toContainText("Now using the profile “Fern”. It gets the conversation so far as text.");
+    await expect(page.locator(".timeline:visible")).toContainText("Now using the profile “Fern”, in a fresh session that gets the conversation so far as text.");
   });
 
   await test.step("its first message holds the conversation on Cedar, while the timeline shows only what the user wrote", async () => {

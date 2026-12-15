@@ -1,6 +1,6 @@
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { worksInRoomsWorkspaces } from "../shared/brought-agents.ts";
 import { assertOpencodeModelAvailable, OPENCODE_EXPECTED_MODEL_ENV, opencodeRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-opencode.ts";
@@ -89,7 +89,7 @@ import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
 import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
-import { hasBegun, sessionHasRecord, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
+import { hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
 import { antigravityQuotaNoticeIn, isUsageLimitError, usageLimitMessage, usageLimitReplyIn, usageLimitResetIn, type UsageLimitWords } from "../shared/usage-limit.ts";
 import { summarizeWaiting, waitingTones, type WaitingConversation, type WaitingSummary } from "../shared/waiting.ts";
@@ -113,6 +113,7 @@ import {
   loginCommand,
   profileEnvironment,
   profileEnvironmentOnceRead,
+  profileEnvironmentToCome,
   sessionMeta,
   sessionSystemPrompt,
   settingSourcesLeftOut,
@@ -167,6 +168,7 @@ import { ConversationSessions } from "./conversation-sessions.ts";
 import { SubagentSessions } from "./subagent-sessions.ts";
 import { SubagentUsageReader } from "./subagent-usage.ts";
 import { AntigravitySubagentLinks, antigravityAppDataDir, readAntigravitySubagentLaunch } from "./antigravity-subagents.ts";
+import { antigravityTranscriptPath } from "./antigravity-cache.ts";
 import { ClaudeRequestLog } from "./claude-requests.ts";
 import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost, type TurnToKeepWarm } from "./prompt-cache-keep-alive.ts";
 import { UnknownSessionUpdates } from "./unknown-session-updates.ts";
@@ -1752,8 +1754,15 @@ export class ConversationService {
     const modelAndEffort = (parent?.configOptions ?? []).filter(({ category }) => category === "model" || category === "thought_level");
     await this.restoreConfigChoices(sideChatId, sessionId, modelAndEffort);
     await this.applySideChatMode(sideChatId, sessionId);
-    runtime.sideChatHandover = { conversation: copied ? null : conversationAsText(this.store.listEvents(parentId)) };
+    runtime.sideChatHandover = this.sideChatHandoverFor(sideChat, copied !== null);
     return sessionId;
+  }
+
+  /** What a side chat's agent hears when its session opens fresh: a copy of the main conversation holds it itself, else it is handed over as text. */
+  private sideChatHandoverFor(sideChat: Conversation, copied = false): { conversation: string | null } {
+    if (copied) return { conversation: null };
+    const parent = sideChat.sideChatOf === undefined ? undefined : this.store.findConversation(sideChat.sideChatOf);
+    return { conversation: parent ? conversationAsText(this.store.listEvents(parent.id)) : "" };
   }
 
   /** The agent's copy of the session, opened without replaying the history the side chat doesn't show. */
@@ -2604,8 +2613,11 @@ export class ConversationService {
     const changesAgent = harness !== switching.harness;
     const profile = profileToLaunch(this.store, { harness, profileId });
     const leftProfile = switching.profileId === null ? null : this.store.findProfile(switching.profileId);
+    const leftStore = this.sessionStoreOf(switching, harness, leftProfile);
+    const targetStore = this.sessionStoreOf(switching, harness, profile);
+    const leftFolderUnknown = leftProfile === undefined && leftStore === null;
     const changesSessionFolder =
-      !changesAgent && this.sessionStoreOf(switching, harness, leftProfile) !== this.sessionStoreOf(switching, harness, profile);
+      !changesAgent && (leftFolderUnknown ? !(await this.sessionFoundIn(switching, harness, profile)) : leftStore !== targetStore);
     const beginsANewSession = changesAgent || changesSessionFolder;
     const handsOver = beginsANewSession && hasBegunSinceCleared(this.store.listOutline(conversationId));
     const interrupted = runtime.running;
@@ -2626,6 +2638,7 @@ export class ConversationService {
       this.forgetContextUsage(conversationId);
       this.promptCacheKeepAlive.disarm(conversationId);
     }
+    if (beginsANewSession && conversation.sideChatOf) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     runtime.reportedModel = undefined;
     this.save({
       ...conversation,
@@ -4472,7 +4485,7 @@ export class ConversationService {
     this.assertRoomsWorkspaceModel(conversation, harness, created.sessionId, created);
     this.muteNotifier(conversation, created.sessionId);
     this.bindSession(conversationId, created.sessionId, created.configOptions);
-    runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId));
+    runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
     const applyingProfile = isFirstSession || applyProfile;
     const toRestore = setupKept ? conversation.configOptions : choicesBesideMode(conversation.configOptions);
     if (conversation.sideChatOf) {
@@ -4765,8 +4778,8 @@ export class ConversationService {
   /**
    * Where a conversation's sessions are kept on `harness` with `profile`: in its sandbox's folder, or its agent's own
    * with the environment that profile gives it; a profileless conversation (`null`) ran on this computer's environment,
-   * and a deleted one (`undefined`) has an unknown folder. pi keeps one store across PI_CODING_AGENT_DIR: pi-acp finds
-   * its sessions through a map of its own.
+   * and a deleted one (`undefined`) has an unknown folder, nor a profile whose environment no longer parses one. pi
+   * keeps one store across PI_CODING_AGENT_DIR: pi-acp finds its sessions through a map of its own.
    */
   private sessionStoreOf(conversation: Conversation, harness: HarnessId, profile: Profile | null | undefined): string | null {
     if (harness === "pi") return "pi";
@@ -4775,7 +4788,48 @@ export class ConversationService {
       if (sandbox) return sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: sandboxConfigFolder(this.config.dataDir, sandbox.owner, "claude") });
     }
     if (profile === undefined) return null;
-    return sessionStoreKeyFor(harness, profileEnvironment(profile, profile ? this.environmentGivenTo(conversation, profile) : undefined));
+    try {
+      const environment = profile ? profileEnvironmentToCome(profile, this.environmentGivenTo(conversation, profile)) : profileEnvironment(null);
+      return sessionStoreKeyFor(harness, environment);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Whether the store of `profile` still holds the session the conversation was on, whose folder was its deleted
+   * profile's and is unknown: where it is, the session is kept, else the move starts fresh.
+   */
+  private async sessionFoundIn(conversation: Conversation, harness: HarnessId, profile: Profile): Promise<boolean> {
+    const sessionId = conversation.acpSessionId;
+    if (sessionId === null) return false;
+    let environment: Record<string, string>;
+    try {
+      environment = profileEnvironmentToCome(profile, this.environmentGivenTo(conversation, profile));
+    } catch {
+      return false;
+    }
+    if (harness === "claude") {
+      const configDir = environment.CLAUDE_CONFIG_DIR || join(environment.HOME || environment.USERPROFILE || homedir(), ".claude");
+      return (await claudeTranscriptFile(configDir, sessionId)) !== null;
+    }
+    if (harness === "opencode") {
+      const db = openOpencodeDatabase(opencodeDatabasePath(environment));
+      if (!db) return false;
+      try {
+        return db.query("SELECT id FROM session WHERE id = ?").get(sessionId) !== null;
+      } catch {
+        return false;
+      } finally {
+        db.close();
+      }
+    }
+    if (harness === "copilot") return existsSync(join(copilotHomeOf(environment), "session-state", sessionId, "events.jsonl"));
+    if (harness === "antigravity") {
+      const path = antigravityTranscriptPath(antigravityAppDataDir(environment), sessionId);
+      return path !== null && existsSync(path);
+    }
+    return false;
   }
 
   /**
@@ -5714,6 +5768,11 @@ export class ConversationService {
     return this.store.listEventsOfTypes(conversationId, ["context-cleared"]).length > 0;
   }
 
+  /** Whether the conversation moved to a session of its own since it began, which holds nothing it was told in an earlier one. */
+  private startedANewSessionBefore(conversationId: string) {
+    return this.store.listEventsOfTypes(conversationId, ["profile-changed"]).some(({ event }) => startsANewSession(event));
+  }
+
   private takeRoomContextLost(runtime: Runtime) {
     const lost = runtime.roomContextLost === true;
     runtime.roomContextLost = undefined;
@@ -5734,8 +5793,12 @@ export class ConversationService {
   private handoverWords(conversationId: string): acp.ContentBlock[] {
     const mightOweOne = eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end"])) !== null;
     if (!mightOweOne) return [];
-    const handedOver = eventsToHandOver(this.store.listEvents(conversationId));
-    return handedOver ? [textBlock(handoverBrief(conversationAsText(handedOver)))] : [];
+    const events = this.store.listEvents(conversationId);
+    const handedOver = eventsToHandOver(events);
+    if (!handedOver) return [];
+    const move = events.findLast(({ event }) => startsANewSession(event))?.event;
+    const fromAnotherAgent = move?.type === "profile-changed" && move.agent !== undefined;
+    return [textBlock(handoverBrief(conversationAsText(handedOver), fromAnotherAgent))];
   }
 
   /** Commands and background tasks left alive across a host or agent-process restart, told once on the next prompt. */

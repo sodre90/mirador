@@ -145,6 +145,9 @@ test("session store keys follow where each harness keeps its sessions, from the 
   expect(sessionStoreKeyFor("copilot", { HOME: "/home/me", COPILOT_HOME: "/work/copilot" })).toBe("copilot:/work/copilot");
   expect(sessionStoreKeyFor("pi", { HOME: "/home/me", PI_CODING_AGENT_DIR: "/work/pi" })).toBe("pi:/work/pi");
   expect(sessionStoreKeyFor("antigravity", { HOME: "/home/me" })).toBe("antigravity:/home/me");
+  expect(sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: "/work/claude/" })).toBe("claude:/work/claude");
+  expect(sessionStoreKeyFor("opencode", { XDG_DATA_HOME: "/srv/data/../data" })).toBe("opencode:/srv/data");
+  expect(sessionStoreKeyFor("codex", { USERPROFILE: "/Users/me" })).toBe("codex:/Users/me/.codex");
 });
 
 const opencodeFixture = () => {

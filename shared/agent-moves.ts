@@ -33,10 +33,12 @@ export function eventsToHandOver(events: StoredEvent[]): StoredEvent[] | null {
 const HANDOVER_TAG = "mirador-handover";
 
 /** What the agent a conversation moved to hears ahead of its first message there. */
-export const handoverBrief = (conversation: string) =>
+export const handoverBrief = (conversation: string, fromAnotherAgent = false) =>
   [
     `<${HANDOVER_TAG}>`,
-    "The user moved this conversation to you from another session, which you cannot see. Here is the conversation so far, as text:",
+    fromAnotherAgent
+      ? "The user moved this conversation to you from another coding agent, whose session you cannot see. Here is the conversation so far, as text:"
+      : "The user moved this conversation to you from another session, which you cannot see. Here is the conversation so far, as text:",
     `<conversation>\n${conversation}\n</conversation>`,
     "What was changed in that session is in the workspace's files. Carry on from here with the user's message that follows.",
     `</${HANDOVER_TAG}>`,
