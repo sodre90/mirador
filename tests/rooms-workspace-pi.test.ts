@@ -181,6 +181,7 @@ describe("a brought pi agent working in a room's workspace", () => {
     mkdirSync(isolatedDir, { recursive: true });
     writeFileSync(join(isolatedDir, "mcp.json"), '{"mcpServers":{}}');
     writeFileSync(join(isolatedDir, "SYSTEM.md"), "stale");
+    writeFileSync(join(isolatedDir, "auth.json"), JSON.stringify({ fake: { type: "api_key", key: "copied-by-an-earlier-mirador" } }));
 
     const env = piRoomsWorkspaceEnvironment({ PATH: process.env.PATH ?? "", PI_CODING_AGENT_DIR: userDir }, isolatedDir, null);
     expect(env.PI_CODING_AGENT_DIR).toBe(isolatedDir);
@@ -189,6 +190,11 @@ describe("a brought pi agent working in a room's workspace", () => {
     expect(env.PI_ACP_EXPECTED_MODEL).toBe("fake/test-model");
     expect(existsSync(join(isolatedDir, "models.json"))).toBe(true);
     expect(existsSync(join(isolatedDir, "auth.json"))).toBe(true);
+    if (process.platform !== "win32") {
+      expect(readFileSync(join(isolatedDir, "auth.json"), "utf8")).toContain("fake-auth-key");
+      writeFileSync(join(isolatedDir, "auth.json"), JSON.stringify({ anthropic: { type: "oauth", refresh: "refreshed-in-the-room" } }));
+      expect(readFileSync(join(userDir, "auth.json"), "utf8")).toContain("refreshed-in-the-room");
+    }
     expect(existsSync(join(isolatedDir, "mcp.json"))).toBe(false);
     expect(existsSync(join(isolatedDir, "SYSTEM.md"))).toBe(false);
     expect(JSON.parse(readFileSync(join(isolatedDir, "settings.json"), "utf8"))).toEqual({
