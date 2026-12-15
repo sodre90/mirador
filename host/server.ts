@@ -3658,7 +3658,7 @@ export function startServer(services: HostServices) {
   } satisfies RouteHandlers<typeof THIS_MACHINE_ROUTES>);
 
   function sendSnapshot(socket: BrowserSocket) {
-    if (!claudeProgram.found) void lookUpClaudeProgram(store.claudeProgramSetting());
+    if (!claudeProgram.found || claudeProgram.tooOld) void lookUpClaudeProgram(store.claudeProgramSetting());
     hub.send(socket, {
       type: "snapshot",
       workspaces: store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents),

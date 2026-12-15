@@ -236,6 +236,8 @@ export const problems: Messages["problems"] = {
   claudeProgramMissing: (program) => `El programa de Claude Code indicado en Configuración › Host no existe o no se puede ejecutar: ${program}`,
   claudeProgramBatchFile: (program) =>
     `Claude Code no puede iniciarse desde ${program}: Windows no puede ejecutar aquí un archivo .cmd ni .bat. Indica en su lugar claude.exe o un archivo .js en Configuración › Host.`,
+  claudeProgramTooOld: (program, version, oldest) =>
+    `Claude Code es demasiado antiguo: ${version} (${program}). Mirador necesita la versión ${oldest} o posterior. Actualízalo con \`claude update\`, o indica uno más reciente en Configuración › Host.`,
   claudeNotInstalled: (installFolders, installCommand) =>
     `Claude Code no está instalado: no hay claude en el PATH ni en ${installFolders}. Instálalo con \`${installCommand}\`, o indica su ruta en Configuración › Host.`,
   profileEnvironmentInvalid: (profile, errors) => `El perfil “${profile}” tiene un entorno no válido: ${errors}`,

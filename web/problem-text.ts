@@ -156,6 +156,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.claudeProgramMissing(problem.program);
     case "claude-program-batch-file":
       return words.claudeProgramBatchFile(problem.program);
+    case "claude-program-too-old":
+      return words.claudeProgramTooOld(problem.program, problem.version, problem.oldest);
     case "claude-not-installed":
       return words.claudeNotInstalled(problem.installFolders, problem.installCommand);
     case "profile-environment-invalid":

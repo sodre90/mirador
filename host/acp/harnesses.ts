@@ -11,7 +11,7 @@ import { sessionProxyEnvironment } from "../sandbox/agent-environment.ts";
 import { applyEnvironment, parseEnvironment, type ProfileEnvironment } from "../../shared/profile-environment.ts";
 import { ALL_OF_CLAUDE_SETUP, NONE_OF_CLAUDE_SETUP, type ClaudeSetup } from "../../shared/room-agent-setup.ts";
 import { commandValues, readCommandValues, readMissingCommandValues } from "./environment-commands.ts";
-import { claudeCommand, claudeProgramMissing, findClaudeProgram, isClaudeScript, isWindowsBatchFile, resolveClaudeProgram, scriptInWindowsShim } from "./claude-program.ts";
+import { claudeCommand, claudeProgramMissing, findClaudeProgram, isClaudeScript, isWindowsBatchFile, refuseTooOldClaudeCode, resolveClaudeProgram, scriptInWindowsShim } from "./claude-program.ts";
 import { NO_PROTECTIONS, SETTING_SOURCES, type ClaudeProtections, type SettingSource } from "./claude-protections.ts";
 import { findAntigravity } from "./antigravity-program.ts";
 import { findCopilot } from "./copilot-program.ts";
@@ -150,6 +150,7 @@ export function harnessSpec(profile: Profile, claudeProgramSetting: string, give
       },
     }),
     prelaunch: profile.prelaunch,
+    ...(harness === "claude" && { checkProgram: refuseTooOldClaudeCode }),
   };
 }
 
