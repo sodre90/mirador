@@ -50,6 +50,7 @@ export const plugins: Messages["plugins"] = {
   folderAfter: "中的文件夹，会在 Mirador 启动时加载。Mirador 会更新它从 git 仓库安装的插件；链接的文件夹是你自己的检出副本，需要你在那里更新。",
   restartNeeded: "Mirador 从下次启动起使用更改后的插件。",
   noPlugins: "没有安装任何插件。",
+  loadingPlugins: "正在加载插件…",
   moreOfficialHint: "专为 Mirador 制作。Agent 会在有帮助时推荐其中一个，并且只在你同意时才安装。",
   addFromGit: "从 git 仓库添加插件",
   addFromGitHint:

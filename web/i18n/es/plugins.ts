@@ -52,6 +52,7 @@ export const plugins: Messages["plugins"] = {
   folderAfter: ", y se cargan cuando Mirador se inicia. Mirador actualiza los que instaló desde un repositorio git; una carpeta enlazada es tu propio checkout, así que la actualizas allí.",
   restartNeeded: "Mirador usa los plugins cambiados desde su próximo inicio.",
   noPlugins: "No hay ningún plugin instalado.",
+  loadingPlugins: "Cargando los plugins…",
   moreOfficialHint: "Hechos para Mirador. Un agente recomienda uno cuando ayudaría, y lo instala solo cuando tú lo dices.",
   addFromGit: "Agregar un plugin desde un repositorio git",
   addFromGitHint:

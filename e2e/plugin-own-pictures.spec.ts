@@ -37,6 +37,38 @@ test.afterAll(async () => {
 
 const statusOf = (page: Page, url: string) => page.evaluate(async (asked) => (await fetch(asked)).status, url);
 
+/** Holds back the host's lists of the plugins until the returned function sends them on. */
+async function holdPluginLists(page: Page) {
+  const held: string[] = [];
+  let holding = true;
+  let sendHeld = () => {};
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => (holding && /"type":"plugins\.listed"/.test(String(message)) ? held.push(String(message)) : socket.send(message)));
+    sendHeld = () => {
+      holding = false;
+      held.splice(0).forEach((message) => socket.send(message));
+    };
+  });
+  return { heldCount: () => held.length, release: () => sendHeld() };
+}
+
+test("the Plugins dialog shows it is loading the plugins until the host lists them", async ({ page }) => {
+  const lists = await holdPluginLists(page);
+  await signIn(page, host);
+  const plugins = await openPlugins(page);
+  const loading = plugins.getByRole("status").filter({ hasText: "Loading the plugins…" });
+
+  await expect.poll(lists.heldCount, "the host listed the plugins").toBeGreaterThan(0);
+  await expect(loading).toBeVisible();
+  await expect(plugins.locator(".plugin-none")).toHaveCount(0);
+
+  lists.release();
+  await expect(pluginTile(plugins, "Installed", "Board")).toBeVisible();
+  await expect(loading).toHaveCount(0);
+});
+
 test("an installed plugin shows the description, tagline and pictures of its own plugin.json, and the catalog's where it has none", async ({ page }) => {
   await signIn(page, host);
   const plugins = await openPlugins(page);

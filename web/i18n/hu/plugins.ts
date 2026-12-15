@@ -50,6 +50,7 @@ export const plugins: Messages["plugins"] = {
   folderAfter: "; a Mirador induláskor tölti be őket. A git-repóból telepítetteket a Mirador frissíti; egy linkelt mappa a saját checkoutod, ezért ott frissíted.",
   restartNeeded: "A Mirador a következő indulásától használja a módosított bővítményeket.",
   noPlugins: "Nincs telepített bővítmény.",
+  loadingPlugins: "A bővítmények betöltése…",
   moreOfficialHint: "A Miradorhoz készültek. Egy ágens akkor ajánl egyet, ha segítene, és csak akkor telepíti, ha te mondod.",
   addFromGit: "Bővítmény hozzáadása git-repóból",
   addFromGitHint:

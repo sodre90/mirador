@@ -53,6 +53,7 @@ export const plugins: Messages["plugins"] = {
     " und werden geladen, wenn Mirador startet. Mirador aktualisiert die, die es aus einem git-Repo installiert hat; ein verknüpfter Ordner ist dein eigener Checkout, den aktualisierst du dort.",
   restartNeeded: "Mirador verwendet die geänderten Plugins ab seinem nächsten Start.",
   noPlugins: "Kein Plugin installiert.",
+  loadingPlugins: "Plugins werden geladen…",
   moreOfficialHint: "Für Mirador gemacht. Ein Agent empfiehlt eines, wenn es helfen würde, und installiert es nur, wenn du es sagst.",
   addFromGit: "Plugin aus einem git-Repo hinzufügen",
   addFromGitHint:

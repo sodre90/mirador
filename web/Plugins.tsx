@@ -1032,7 +1032,16 @@ export function PluginsDialog({
               <p className="hint">{words.intro}</p>
               <UpdateModeChoice mode={pluginUpdateMode} />
               <h3>{words.installed}</h3>
-              {gallery.installed.length > 0 ? <TileList label={words.installed} plugins={gallery.installed} newsOf={newsOf} isUpdating={isUpdating} onOpen={open} /> : listed && <p className="plugin-none">{words.noPlugins}</p>}
+              {gallery.installed.length > 0 ? (
+                <TileList label={words.installed} plugins={gallery.installed} newsOf={newsOf} isUpdating={isUpdating} onOpen={open} />
+              ) : listed ? (
+                <p className="plugin-none">{words.noPlugins}</p>
+              ) : (
+                <p className="plugins-loading" role="status">
+                  <span className="button-spinner" aria-hidden="true" />
+                  {words.loadingPlugins}
+                </p>
+              )}
               {gallery.discover.length > 0 && (
                 <>
                   <h3>{words.discover}</h3>

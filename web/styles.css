@@ -11523,6 +11523,11 @@ button.device-revoke:hover:not(:disabled) {
   color: var(--muted);
 }
 
+.plugins-loading {
+  padding: 6px 0;
+  color: var(--muted);
+}
+
 .modal.plugins {
   position: relative;
   display: flex;

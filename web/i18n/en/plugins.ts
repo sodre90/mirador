@@ -48,6 +48,7 @@ export const plugins = {
   folderAfter: ", and load when Mirador starts. Mirador updates the ones it installed from a git repo; a linked folder is your own checkout, so you update it there.",
   restartNeeded: "Mirador uses the changed plugins from its next start.",
   noPlugins: "No plugin is installed.",
+  loadingPlugins: "Loading the plugins…",
   moreOfficialHint: "Made for Mirador. An agent recommends one when it would help, and installs it only when you say so.",
   addFromGit: "Add a plugin from a git repo",
   addFromGitHint:
