@@ -361,6 +361,7 @@ export const hints: Messages["hints"] = {
   terminalCommand:
     "Claude Code zeigt das nur in seinem eigenen Terminal, deshalb landet es in einem Terminal-Tab dieser Unterhaltung, ausgeführt von dem Claude Code, das das Profil dieser Unterhaltung nutzt. Der Befehl passiert dort im Terminal; die Antwort des Agenten oben ist nur seine Ablehnung.",
   updateAgentProgram: (program) => `Führt den Updater dieses Programms in einem Terminal aus, mit der Umgebung eines Profils, das es ausführt: ${program}`,
+  dontCareAboutUpdates: (agent) => `Neue Unterhaltungen weisen dich nicht mehr auf neuere Versionen dieses Agenten hin: ${agent}. Unter Einstellungen › Host schaltest du das wieder ein.`,
   updateAgent: (command) => `Führt ${command} hier aus, wie es ! im Nachrichtenfeld täte. Unterhaltungen, die du danach beginnst, nutzen die neue Version.`,
   signInForSandbox:
     "Führt claude setup-token in einem Terminal-Tab dieser Unterhaltung aus. Bestätige es im Browser mit dem Claude-Konto, das dieses Profil in Sandboxes nutzen soll. Mirador behält den Token, den es dabei erzeugt, nur für Sandboxes und blendet ihn im Terminal aus; danach geht deine Nachricht erneut raus.",

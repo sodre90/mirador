@@ -28,6 +28,7 @@ const preferenceNames: Record<string, string> = {
   browserLinksConnect: t.devices.browserLinks.title,
   conversationOrder: t.shell.sidebar.conversationOrder,
   pluginUpdateMode: t.plugins.updateMode,
+  agentsWithoutUpdateNotices: t.settings.agents.withoutUpdateNotices,
   pluginWorkspaceDefaults: t.plugins.workspaceDefaults,
   sandboxBaseImage: t.settings.sandboxes.defaultBaseImage,
   voice: t.labels.settingsPage.voice,

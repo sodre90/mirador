@@ -127,6 +127,7 @@ export const chat: Messages["chat"] = {
     mode: (mode) => `Mód: ${mode}`,
     updateAvailable: (agent, latest, installed) => `Új ${agent}-verzió: ${latest}; neked ${installed} van`,
     updateAgent: (agent) => `${agent} frissítése`,
+    dontCare: "Nem érdekel",
   },
   author: {
     fromPlugin: (plugin) => `Küldte: ${plugin}`,

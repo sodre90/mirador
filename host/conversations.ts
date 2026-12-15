@@ -104,6 +104,7 @@ import { returnedSteerSeqs } from "../shared/steered-messages.ts";
 import { loginShell, miradorCommandEnvironment } from "./acp/environment.ts";
 import {
   agentProgramOf,
+  agentUpdateCommand,
   agentUpdateInTerminal,
   CANVAS_SERVER_NAME,
   harnessSpec,
@@ -3622,7 +3623,7 @@ export class ConversationService {
    * Runs a `!` command from the message box where the conversation works, with the environment its agent gets. A
    * sandboxed conversation's would run on this computer, so it is not run.
    */
-  async runCommand(conversationId: string, command: string, authorId?: string) {
+  async runCommand(conversationId: string, command: string, authorId?: string, ended: (exitCode: number | null) => void = () => {}) {
     this.refuseCommandsInSandbox(this.get(conversationId));
     const environment = await profileEnvironmentOnceRead(this.profileOf(this.get(conversationId)));
     const conversation = this.get(conversationId);
@@ -3630,7 +3631,11 @@ export class ConversationService {
     const workspace = this.store.findWorkspace(conversation.workspaceId);
     if (!workspace) throw new HostProblemError({ code: "conversation-workspace-gone" });
     await this.workingCopyReady(conversationId);
-    void this.commands.run(command, workingCopyOf(workspace, conversation).path, environment, (event) => this.append(conversationId, event), authorId);
+    const record = (event: ConversationEvent) => {
+      this.append(conversationId, event);
+      if (event.type === "user-command-ended") ended(event.exitCode);
+    };
+    void this.commands.run(command, workingCopyOf(workspace, conversation).path, environment, record, authorId);
   }
 
   private refuseCommandsInSandbox(conversation: Conversation) {
@@ -4478,25 +4483,46 @@ export class ConversationService {
     await this.keepToRoomPreset(conversationId, created.sessionId);
     await this.keepToRoomAgentModel(conversationId, created.sessionId);
     runtime.startChoices = undefined;
-    if (isFirstSession && conversation.harness === "pi" && !conversation.sideChatOf) this.offerNewerPi(conversationId, harness).catch(() => {});
+    if (isFirstSession && !conversation.sideChatOf && !this.sandboxOf(conversation)) this.offerNewerAgent(conversationId, harness).catch(() => {});
     return created.sessionId;
   }
 
   /**
-   * Says so when a newer pi is out than the one the agent runs, with the command that updates that pi. Only a
-   * conversation nothing has happened in yet hears of it: in one under way, the notice would land in the middle of a reply.
+   * Says so when a newer release is out than the agent's program, with the command that updates it, unless the owner
+   * said they don't care for that agent. Only a conversation nothing has happened in yet hears of it: in one under way,
+   * the notice would land in the middle of a reply. A sandboxed conversation can't run the updater on this computer.
    */
-  private async offerNewerPi(conversationId: string, harness: HarnessProcess) {
-    const program = harness.spec.environment.PI_ACP_PI_COMMAND;
-    if (!program) return;
-    const newer = await this.agentReleases.newer("pi", program, harness.spec.environment);
+  private async offerNewerAgent(conversationId: string, harness: HarnessProcess) {
+    const agent = harness.spec.id;
+    const program = agentProgramOf(harness.spec);
+    if (!isUpdatableHarness(agent) || !program || this.store.agentsWithoutUpdateNotices().includes(agent)) return;
+    const newer = await this.agentReleases.newer(agent, program, harness.spec.environment);
     if (!newer || !this.store.hasConversation(conversationId)) return;
     const events = this.store.listOutline(conversationId);
     if (this.runtime(conversationId).running || hasBegun(events)) return;
-    const shell = commandShell(loginShell, profileEnvironment(this.profileOf(this.get(conversationId))));
-    const command = shellInvocation(shell, [program, "update"]);
-    if (events.some(({ event }) => event.type === "update-available" && event.harness === "pi" && event.command === command)) return;
-    this.append(conversationId, { type: "update-available", harness: "pi", ...newer, command });
+    const command = this.updateCommandLine(this.get(conversationId), agent, program);
+    if (events.some(({ event }) => event.type === "update-available" && event.harness === agent && event.command === command)) return;
+    this.append(conversationId, { type: "update-available", harness: agent, ...newer, command });
+  }
+
+  /** The agent's updater as the conversation's ! commands run it, in the shell of its profile's environment. */
+  private updateCommandLine(conversation: Conversation, agent: UpdatableHarness, program: string) {
+    const shell = commandShell(loginShell, profileEnvironment(this.profileOf(conversation)));
+    return shellInvocation(shell, agentUpdateCommand(agent, program));
+  }
+
+  /**
+   * The update notice's button: the updater the agent's last notice in the conversation names, as a ! command there,
+   * after which that agent's processes start again on the new program once idle. The conversation may have moved to
+   * another agent or profile since; the notice still updates what it said it would.
+   */
+  async updateAgent(conversationId: string, harness: UpdatableHarness, authorId?: string) {
+    const notice = this.store
+      .listOutline(conversationId)
+      .map(({ event }) => event)
+      .findLast((event) => event.type === "update-available" && event.harness === harness);
+    if (notice?.type !== "update-available") throw new HostProblemError({ code: "agent-has-no-such-command", agent: harnessLabels[harness], line: "update" });
+    await this.runCommand(conversationId, notice.command, authorId, (exitCode) => exitCode === 0 && this.restartAgentOnceIdle(harness));
   }
 
   /**

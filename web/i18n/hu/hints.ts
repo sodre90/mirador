@@ -351,6 +351,7 @@ export const hints: Messages["hints"] = {
   terminalCommand:
     "A Claude Code ezt csak a saját termináljában mutatja, ezért ez ott nyitja meg: a beszélgetés egy terminállapján, azzal a Claude Code-dal, amelyet a beszélgetés profilja használ. Maga a parancs a panelen zajlik; az ágens fenti válasza csak annyi, hogy elutasította.",
   updateAgentProgram: (program) => `Terminálban futtatja ennek a programnak a frissítőjét, egy olyan profil környezetével, amelyik futtatja: ${program}`,
+  dontCareAboutUpdates: (agent) => `Az új beszélgetések többé nem szólnak ennek az ágensnek az újabb verzióiról: ${agent}. A Beállítások › Host oldalon visszakapcsolhatod.`,
   updateAgent: (command) => `Lefuttatja itt ezt a parancsot, ahogy a ! tenné az üzenetmezőben: ${command}. Az ezután indított beszélgetések már az új verziót használják.`,
   signInForSandbox:
     "Lefuttatja a claude setup-token parancsot a beszélgetés egy terminállapján. Hagyd jóvá a böngészőben azzal a Claude-fiókkal, amelyet ez a profil a sandboxokban használjon. A Mirador az így kapott tokent csak a sandboxokhoz tartja meg, a terminálban elrejtve, és az üzeneted újra elmegy.",

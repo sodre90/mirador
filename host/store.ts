@@ -1,3 +1,4 @@
+import { agentsListedOnce, type UpdatableHarness } from "../shared/agent-updates.ts";
 import { DEFAULT_MORNING_MINUTES, isMorningMinutes, type Reminder } from "../shared/reminders.ts";
 import { CUSTOM_ORDER, isConversationOrder, type ConversationOrder } from "../shared/conversation-order.ts";
 import { isEditorSetting, isMachineEditorSetting, normalizeMachineEditor, type EditorSetting, type MachineEditorSetting } from "../shared/editors.ts";
@@ -1544,6 +1545,20 @@ export class Store {
 
   rememberDefaultPluginInstalled(name: string) {
     this.setSetting("default_plugins_installed", JSON.stringify([...new Set([...this.defaultPluginsInstalled(), name])]));
+  }
+
+  /** The agents whose newer releases a new conversation does not tell of: the owner said they don't care. */
+  agentsWithoutUpdateNotices(): UpdatableHarness[] {
+    const saved = this.setting("agents_without_update_notices");
+    try {
+      return agentsListedOnce(saved ? JSON.parse(saved) : []);
+    } catch {
+      return [];
+    }
+  }
+
+  setAgentsWithoutUpdateNotices(harnesses: UpdatableHarness[]) {
+    this.setSetting("agents_without_update_notices", harnesses.length > 0 ? JSON.stringify(agentsListedOnce(harnesses)) : null);
   }
 
   pluginUpdateMode(): PluginUpdateMode {

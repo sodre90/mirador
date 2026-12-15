@@ -125,6 +125,8 @@ export const settings = {
     updating: (agent: string) => `Updating ${agent}…`,
     updated: "The update finished.",
     updateEnded: (status: number) => `The update ended with status ${status}.`,
+    tellOfNewer: "Tell me when a newer version is out",
+    withoutUpdateNotices: "Agents without update notices",
   },
   olderConversations: {
     title: "Older conversations",

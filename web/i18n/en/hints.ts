@@ -334,6 +334,7 @@ export const hints = {
   terminalCommand:
     "Claude Code shows this one only in its own terminal, so this opens it there: a terminal tab of this conversation, run by the Claude Code this conversation's profile uses. The panel is where the command happens; the agent's answer above is only its refusal.",
   updateAgentProgram: (program: string) => `Runs the updater of ${program} in a terminal, with the environment of a profile that runs it.`,
+  dontCareAboutUpdates: (agent: string) => `New conversations stop telling you of newer ${agent} versions. Settings › Host turns this back on.`,
   updateAgent: (command: string) => `Runs ${command} here, as a ! command in the message box would. Conversations you start afterwards use the new version.`,
   signInForSandbox:
     "Runs claude setup-token in a terminal tab of this conversation. Approve it in the browser with the Claude account this profile should use in sandboxes. Mirador keeps the token it makes for sandboxes alone, hidden from the terminal, and your message goes again.",

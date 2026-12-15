@@ -127,6 +127,7 @@ export const chat: Messages["chat"] = {
     mode: (mode) => `模式：${mode}`,
     updateAvailable: (agent, latest, installed) => `${agent} ${latest} 已发布；你的是 ${installed}`,
     updateAgent: (agent) => `更新 ${agent}`,
+    dontCare: "不用提醒",
   },
   author: {
     fromPlugin: (plugin) => `来自 ${plugin}`,

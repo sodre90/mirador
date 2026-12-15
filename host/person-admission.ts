@@ -352,6 +352,8 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "terminal.open-profile-sandbox-sign-in": OWNER_ONLY,
   "terminal.open-agent-update": OWNER_ONLY,
   "agents.look-up-programs": OWNER_ONLY,
+  "settings.set-agent-update-notices": OWNER_ONLY,
+  "conversation.update-agent": OWNER_ONLY,
   "terminal.follow-job": OWNER_ONLY,
   "terminal.open-panel-command": OWNER_ONLY,
   "terminal.input": OWNER_ONLY,

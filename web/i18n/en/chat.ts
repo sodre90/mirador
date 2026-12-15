@@ -134,6 +134,7 @@ export const chat = {
     mode: (mode: string) => `Mode: ${mode}`,
     updateAvailable: (agent: string, latest: string, installed: string) => `${agent} ${latest} is out; you have ${installed}`,
     updateAgent: (agent: string) => `Update ${agent}`,
+    dontCare: "Don't care",
   },
   author: {
     fromPlugin: (plugin: string) => `From ${plugin}`,

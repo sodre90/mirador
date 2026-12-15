@@ -223,6 +223,8 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "terminal.open-profile-sandbox-sign-in": true,
   "terminal.open-agent-update": true,
   "agents.look-up-programs": true,
+  "settings.set-agent-update-notices": true,
+  "conversation.update-agent": true,
   "terminal.follow-job": true,
   "terminal.open-panel-command": true,
   "terminal.input": true,

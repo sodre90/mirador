@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentProgram } from "../shared/agent-updates.ts";
 import { harnessLabels } from "../shared/model.ts";
+import { setAgentUpdateNotices, useAgentsWithoutUpdateNotices } from "./agent-update-notices.ts";
 import { connection } from "./connection.ts";
 import { hostErrorText } from "./host-error.ts";
 import { hints } from "./hints.ts";
@@ -51,12 +52,17 @@ export function AgentUpdateSettings() {
 
 function AgentProgramRow({ agent, updateBusy, onUpdate }: { agent: AgentProgram; updateBusy: boolean; onUpdate: () => void }) {
   const label = harnessLabels[agent.harness];
+  const notices = !useAgentsWithoutUpdateNotices().includes(agent.harness);
   return (
     <li className="agent-program" data-agent={agent.harness}>
       <div className="agent-program-about">
         <span className="agent-program-version">{agent.version ? text.versionOf(label, agent.version) : text.versionUnknown(label)}</span>
         {agent.newer && <span className="agent-program-newer">{text.newerOut(agent.newer)}</span>}
         <span className="hint agent-program-path">{agent.program}</span>
+        <label className="agent-program-notices">
+          <input type="checkbox" checked={notices} onChange={(event) => setAgentUpdateNotices(agent.harness, event.target.checked)} />
+          {text.tellOfNewer}
+        </label>
       </div>
       <button type="button" className={agent.newer ? "primary" : undefined} disabled={updateBusy} data-hint={hints.updateAgentProgram(agent.program)} onClick={onUpdate}>
         {text.update}

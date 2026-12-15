@@ -137,7 +137,7 @@ describe("an export of the settings", () => {
 
   test("has nothing but what moves to another machine", () => {
     expect(Object.keys(exportOf(aStore()))).toEqual(["schemaVersion", "profiles", "promptTemplates", "workspaces", "plugins", "preferences"]);
-    expect(Object.keys(exportOf(aStore()).preferences!)).toEqual(["canvasUse", "keepDeletedCanvas", "keepAwake", "reminderMorning", "olderAfter", "shareLasting", "conversationsShown", "sideChatAccess", "roomInvitesConnect", "browserLinksConnect", "conversationOrder", "pluginUpdateMode", "pluginWorkspaceDefaults", "sandboxBaseImage", "voice"]);
+    expect(Object.keys(exportOf(aStore()).preferences!)).toEqual(["canvasUse", "keepDeletedCanvas", "keepAwake", "reminderMorning", "olderAfter", "shareLasting", "conversationsShown", "sideChatAccess", "roomInvitesConnect", "browserLinksConnect", "conversationOrder", "pluginUpdateMode", "agentsWithoutUpdateNotices", "pluginWorkspaceDefaults", "sandboxBaseImage", "voice"]);
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, conversationSettings, createProfile, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, conversationSettings, createProfile, openSettings, signIn, startConversation } from "./helpers.ts";
 import { forgetPiAcpSessionsUnder, piProgram, ScriptedModel, scriptedPiEnvironment } from "./scripted-model.ts";
 import { TestHost, writeCompiledBunProgram } from "./test-host.ts";
 
@@ -78,5 +78,28 @@ test("a new pi conversation says a newer pi is out, updates it from a button, an
     await profile.selectOption({ label: "Claude Code" });
     await expect(page.locator(".chat-header:visible .conversation-settings-toggle")).toHaveAttribute("data-agent", "Claude Code");
     await expect(page.locator(".timeline:visible")).toContainText("Now using Claude Code, with the profile “Claude Code”");
+  });
+
+  await test.step("Don't care takes the notice away, and a pi conversation started afterwards gets none", async () => {
+    await page.keyboard.press("Escape");
+    await notice.getByRole("button", { name: "Don't care" }).click();
+    await expect(notice).toHaveCount(0);
+  });
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "updatable pi · pi" });
+  const startedWithoutNotices = await startConversation(page);
+
+  await test.step("Settings › Host turns pi's notices back on for the conversations started afterwards", async () => {
+    const settings = await openSettings(page, "Host");
+    const tellOfNewer = settings.locator(".agent-program", { hasText: updatablePi }).getByRole("checkbox", { name: "Tell me when a newer version is out" });
+    await expect(tellOfNewer).not.toBeChecked();
+    await tellOfNewer.click();
+    await expect(tellOfNewer).toBeChecked();
+    await settings.getByRole("button", { name: "Close" }).click();
+    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "updatable pi · pi" });
+    await startConversation(page);
+    await expect(notice).toContainText(`pi ${LATEST_PI_VERSION} is out; you have ${OLD_PI_VERSION}`, { timeout: 30_000 });
+    await page.goto(`${host.origin}/#/c/${startedWithoutNotices}`);
+    await expect(page.locator(".chat-header:visible .settings-model")).toBeAttached();
+    await expect(notice).toHaveCount(0);
   });
 });

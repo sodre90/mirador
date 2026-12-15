@@ -4321,7 +4321,15 @@ input.picker-search {
 }
 
 .agent-program-path {
+  flex-basis: 100%;
   overflow-wrap: anywhere;
+}
+
+.agent-program-notices {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .agent-update-panel {

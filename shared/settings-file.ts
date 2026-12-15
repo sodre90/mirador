@@ -1,3 +1,4 @@
+import type { UpdatableHarness } from "./agent-updates.ts";
 import type { ShareLasting } from "./shares.ts";
 import type { AskMode, CanvasUse, ConversationPlace, ConversationsShown, HarnessId, KeepAwake, KeepDeletedCanvas, OlderAfter, Pastel, SideChatAccess } from "./model.ts";
 import type { PluginUpdateMode, WorkspacePluginDefault } from "./apps.ts";
@@ -110,6 +111,8 @@ export interface FilePreferences {
   browserLinksConnect?: RoomInviteConnect;
   conversationOrder?: ConversationOrder;
   pluginUpdateMode?: PluginUpdateMode;
+  /** The agents whose newer releases new conversations don't tell of. */
+  agentsWithoutUpdateNotices?: UpdatableHarness[];
   /** User overrides for plugins' global workspace defaults (`"every"` vs `"chosen"`). */
   pluginWorkspaceDefaults?: Record<string, WorkspacePluginDefault>;
   /** The base image of the sandboxes that name none of their own; null for Mirador's own. */

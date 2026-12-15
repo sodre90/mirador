@@ -712,6 +712,7 @@ export function personView(
     "settings.canvas-use": HIDDEN,
     "settings.keep-awake": HIDDEN,
     "settings.plugin-update-mode": HIDDEN,
+    "settings.agents-without-update-notices": HIDDEN,
     "plugins.updated-at-start": HIDDEN,
     "settings.reminder-morning": HIDDEN,
     "settings.conversation-order": HIDDEN,

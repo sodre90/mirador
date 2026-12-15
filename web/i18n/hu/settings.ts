@@ -122,6 +122,8 @@ export const settings: Messages["settings"] = {
     updating: (agent) => `${agent} frissítése folyamatban…`,
     updated: "A frissítés befejeződött.",
     updateEnded: (status) => `A frissítés ${status} kóddal ért véget.`,
+    tellOfNewer: "Szólj, ha újabb verzió jelenik meg",
+    withoutUpdateNotices: "Frissítési értesítés nélküli ágensek",
   },
   olderConversations: {
     title: "Régebbi beszélgetések",

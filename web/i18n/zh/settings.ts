@@ -121,6 +121,8 @@ export const settings: Messages["settings"] = {
     updating: (agent) => `正在更新 ${agent}…`,
     updated: "更新已完成。",
     updateEnded: (status) => `更新结束，状态码为 ${status}。`,
+    tellOfNewer: "有新版本时告诉我",
+    withoutUpdateNotices: "不提示更新的 Agent",
   },
   olderConversations: {
     title: "更早的对话",

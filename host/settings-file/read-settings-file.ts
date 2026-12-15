@@ -1,3 +1,4 @@
+import { isAgentList } from "../../shared/agent-updates.ts";
 import { isConversationOrder } from "../../shared/conversation-order.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
 import { isRoomInviteConnect } from "../../shared/machines.ts";
@@ -118,6 +119,7 @@ const preferenceFields: Fields<FilePreferences> = {
   browserLinksConnect: isRoomInviteConnect,
   conversationOrder: isConversationOrder,
   pluginUpdateMode: isPluginUpdateMode,
+  agentsWithoutUpdateNotices: isAgentList,
   pluginWorkspaceDefaults: recordOf(isWorkspacePluginDefault),
   sandboxBaseImage: (value) => value === null || isImageName(value),
   voice: (value) => isObject(value) && [value.recognition, value.voiceModel, value.replyVoice].every(isVoiceSource),

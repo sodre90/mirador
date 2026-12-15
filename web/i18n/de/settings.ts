@@ -124,6 +124,8 @@ export const settings: Messages["settings"] = {
     updating: (agent) => `Aktualisierung läuft: ${agent}…`,
     updated: "Die Aktualisierung ist fertig.",
     updateEnded: (status) => `Die Aktualisierung endete mit ${status}.`,
+    tellOfNewer: "Sag mir, wenn eine neuere Version erscheint",
+    withoutUpdateNotices: "Agenten ohne Update-Hinweise",
   },
   olderConversations: {
     title: "Ältere Unterhaltungen",

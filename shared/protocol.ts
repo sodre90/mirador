@@ -1,7 +1,7 @@
 import type { EditorSetting, EditorState, MachineEditorSetting } from "./editors.ts";
 import type { KnownTerminalShellId, TerminalShellSetting, TerminalShellState } from "./terminal-shells.ts";
 import type { Reminder } from "./reminders.ts";
-import type { AgentProgram } from "./agent-updates.ts";
+import type { AgentProgram, UpdatableHarness } from "./agent-updates.ts";
 import type { ClaudeSetup } from "./room-agent-setup.ts";
 import type { HeldChange, HeldChangeAnswer, HeldChangeText, OwnedSetup, SandboxCheck, SandboxEngines, SandboxFolderRefusal, SandboxFolders, SandboxKind, SandboxNetwork, SandboxOwner, SandboxSetting, SandboxSetup, WorkspaceSandboxCheck } from "./sandbox.ts";
 import type { NetworkQuestion, SandboxConnection, TurnNetwork } from "./sandbox-network.ts";
@@ -540,6 +540,10 @@ export type ClientMessage =
   | { type: "plugins.remove"; requestId: string; folder: string }
   /** When the updates the host finds go in without asking; "ask" leaves every one to the user. */
   | { type: "settings.set-plugin-update-mode"; mode: PluginUpdateMode }
+  /** Whether a new conversation of the agent tells of its newer releases; Don't care on a notice turns it off. */
+  | { type: "settings.set-agent-update-notices"; harness: UpdatableHarness; notices: boolean }
+  /** Runs the updater the agent's update notice in the conversation names, as a ! command in it. */
+  | { type: "conversation.update-agent"; conversationId: string; harness: UpdatableHarness }
   /** Whether the plugin's releases may go in without asking. */
   | { type: "plugins.set-updates-by-itself"; folder: string; updatesByItself: boolean }
   /** Puts back the plugin an update replaced as the host started; answered with "plugins.changed". */
@@ -855,6 +859,7 @@ export type ServerMessage =
       keepAwake?: KeepAwake;
       /** Missing from a host older than plugins that update by themselves. */
       pluginUpdateMode?: PluginUpdateMode;
+      agentsWithoutUpdateNotices?: UpdatableHarness[];
       /** Plugins whose workspace default is chosen-workspaces-only instead of every workspace. Missing from hosts older than per-workspace plugins. */
       pluginsChosenOnly?: string[];
       /** The updates the host put in as it started, and those it took back out; the same for each page until the next start. */
@@ -895,6 +900,7 @@ export type ServerMessage =
   | { type: "settings.canvas-use"; canvasUse: CanvasUse }
   | { type: "settings.keep-awake"; keepAwake: KeepAwake }
   | { type: "settings.plugin-update-mode"; mode: PluginUpdateMode }
+  | { type: "settings.agents-without-update-notices"; harnesses: UpdatableHarness[] }
   /** What the host put in as it started, again after one of them was undone. */
   | { type: "plugins.updated-at-start"; updates: AppliedPluginUpdate[] }
   | { type: "plugins.revoked-running"; plugins: RevokedPlugin[] }

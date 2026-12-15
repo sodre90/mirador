@@ -51,6 +51,7 @@ import { canvasAssetsOriginOnLoopback, DESKTOP_APP_CODE_PARAMETER, OUT_OF_ROOMS_
 import { claudeProgramLookUps, claudeProgramReport } from "./acp/claude-program.ts";
 import { installedHarnesses } from "./acp/harnesses.ts";
 import { agentProgramsOf } from "./agent-programs.ts";
+import { isAgentList, type UpdatableHarness } from "../shared/agent-updates.ts";
 import type { CanvasMcpEndpoints } from "./canvas/mcp.ts";
 import type { CanvasService } from "./canvas/service.ts";
 import { AppFileRefused, type AppDocuments, type AppViewAsk } from "./apps/documents.ts";
@@ -2264,6 +2265,17 @@ export function startServer(services: HostServices) {
     if (mode !== "ask") void readyPluginUpdates.prepare(pluginUpdates.current ?? []);
   }
 
+  function setAgentsWithoutUpdateNotices(harnesses: UpdatableHarness[]) {
+    if (!isAgentList(harnesses)) throw new HostProblemError({ code: "unknown-agent", agent: String(harnesses) });
+    store.setAgentsWithoutUpdateNotices(harnesses);
+    hub.broadcast({ type: "settings.agents-without-update-notices", harnesses: store.agentsWithoutUpdateNotices() });
+  }
+
+  function setAgentUpdateNotices(harness: UpdatableHarness, notices: boolean) {
+    const others = store.agentsWithoutUpdateNotices().filter((each) => each !== harness);
+    setAgentsWithoutUpdateNotices(notices ? others : [...others, harness]);
+  }
+
   async function setUpdatesByItself(folder: string, updatesByItself: boolean) {
     await readyPluginUpdates.setUpdatesByItself(folder, updatesByItself);
     hub.broadcast(await pluginsListed());
@@ -2363,6 +2375,7 @@ export function startServer(services: HostServices) {
     browserLinksConnect: setBrowserLinksConnect,
     conversationOrder: setConversationOrder,
     pluginUpdateMode: setPluginUpdateMode,
+    agentsWithoutUpdateNotices: setAgentsWithoutUpdateNotices,
     pluginWorkspaceDefaults: setPluginWorkspaceDefaults,
     sandboxBaseImage: setSandboxBaseImage,
     voice: saveVoiceSettings,
@@ -3186,6 +3199,10 @@ export function startServer(services: HostServices) {
         });
       case "settings.set-plugin-update-mode":
         return setPluginUpdateMode(message.mode);
+      case "settings.set-agent-update-notices":
+        return setAgentUpdateNotices(message.harness, message.notices);
+      case "conversation.update-agent":
+        return conversations.updateAgent(message.conversationId, message.harness, socket.data.personId);
       case "plugins.set-updates-by-itself":
         return void setUpdatesByItself(message.folder, message.updatesByItself).catch((error) => hub.send(socket, { type: "error", ...appFailure(error) }));
       case "plugins.undo-update":
@@ -3746,6 +3763,7 @@ export function startServer(services: HostServices) {
       newerVersion: newerVersion.current,
       pluginUpdates: markedPluginUpdates(),
       pluginUpdateMode: store.pluginUpdateMode(),
+      agentsWithoutUpdateNotices: store.agentsWithoutUpdateNotices(),
       pluginsChosenOnly: effectiveChosenOnly(),
       pluginsUpdatedAtStart: readyPluginUpdates.appliedAtStart,
       revokedPlugins: revokedPluginsRunning(),

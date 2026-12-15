@@ -7,6 +7,13 @@ export const updatableHarnesses: UpdatableHarness[] = ["claude", "codex", "openc
 
 export const isUpdatableHarness = (harness: HarnessId): harness is UpdatableHarness => (updatableHarnesses as HarnessId[]).includes(harness);
 
+/** Agents named once each, in the order Mirador lists them: a list of agents whose update notices are off, as the host keeps it. */
+export const agentsListedOnce = (harnesses: unknown): UpdatableHarness[] =>
+  Array.isArray(harnesses) ? updatableHarnesses.filter((harness) => harnesses.includes(harness)) : [];
+
+export const isAgentList = (value: unknown): value is UpdatableHarness[] =>
+  Array.isArray(value) && value.every((harness) => typeof harness === "string" && (updatableHarnesses as string[]).includes(harness));
+
 /** An agent program the profiles run, as Settings › Agents lists it: one row however many profiles run it. */
 export interface AgentProgram {
   harness: UpdatableHarness;

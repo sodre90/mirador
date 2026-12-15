@@ -131,6 +131,7 @@ export const chat: Messages["chat"] = {
     mode: (mode) => `Modus: ${mode}`,
     updateAvailable: (agent, latest, installed) => `${agent} ${latest} ist erschienen; du hast ${installed}`,
     updateAgent: (agent) => `${agent} aktualisieren`,
+    dontCare: "Ist mir egal",
   },
   author: {
     fromPlugin: (plugin) => `Von: ${plugin}`,

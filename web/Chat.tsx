@@ -39,6 +39,8 @@ import type { ClientMessage } from "../shared/protocol.ts";
 import { parseAnsi, plainTextOf } from "./ansi.ts";
 import { harnessSteers, useEnterWhileBusy, type EnterWhileBusy } from "./busy-sending.ts";
 import { connection } from "./connection.ts";
+import { setAgentUpdateNotices, useAgentsWithoutUpdateNotices } from "./agent-update-notices.ts";
+import { isUpdatableHarness } from "../shared/agent-updates.ts";
 import type { BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import { MessageImages, PastedImages, useComposerImages } from "./ComposerImages.tsx";
 import { useDroppedFiles } from "./dropped-files.ts";
@@ -788,14 +790,23 @@ function InfoLine({ text }: { text: string }) {
   );
 }
 
-/** A newer release of the agent, with a button that runs its updater as a `!` command would, so the update shows below. */
+/**
+ * A newer release of the agent, with a button that runs its updater as a `!` command would, so the update shows below,
+ * and one that stops such notices for that agent, which also takes this one away.
+ */
 function UpdateAvailableLine({ about, conversationId }: { about: Extract<NoticeAbout, { kind: "update-available" }>; conversationId: string }) {
-  const update = () => connection.send({ type: "conversation.run-command", conversationId, command: about.command });
+  const withoutNotices = useAgentsWithoutUpdateNotices();
+  const { harness } = about;
+  if (!isUpdatableHarness(harness) || withoutNotices.includes(harness)) return null;
+  const agent = harnessLabels[harness];
   return (
     <div className="notice-line update-available-line">
       <span>{noticeText(about)}</span>
-      <button type="button" data-hint={hints.updateAgent(about.command)} onClick={update}>
-        {words.notice.updateAgent(harnessLabels[about.harness])}
+      <button type="button" data-hint={hints.updateAgent(about.command)} onClick={() => connection.send({ type: "conversation.update-agent", conversationId, harness })}>
+        {words.notice.updateAgent(agent)}
+      </button>
+      <button type="button" data-hint={hints.dontCareAboutUpdates(agent)} onClick={() => setAgentUpdateNotices(harness, false)}>
+        {words.notice.dontCare}
       </button>
     </div>
   );
