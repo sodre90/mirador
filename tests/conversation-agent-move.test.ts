@@ -422,3 +422,22 @@ test("a side chat whose profile switch cannot resume its session is told again w
   expect(prompt.at(-1)).toBe("and now");
   expect(first!.prompts).toHaveLength(2);
 });
+
+test("a session whose resume fails as the next message opens it, after a restart, hears the conversation before that message, and the message once", async () => {
+  const { store, conversations, conversation, agents } = serviceOn([{ id: "p1", name: "Claude", harness: "claude" }]);
+  const [first] = agents;
+  await conversations.send(conversation.id, "plan the parser", []);
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+
+  const restarted = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const sessionGone = agentOf("claude", "p1-again", false, true);
+  (restarted as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set("p1", sessionGone.agent);
+  await restarted.send(conversation.id, "go on", []);
+  await until(() => sessionGone.prompts.length === 1 && restarted.get(conversation.id).status === "idle");
+
+  expect(sessionGone.resumed).toEqual(["p1-session-1"]);
+  const [brief, message] = sessionGone.prompts[0]!;
+  expect(brief).toContain("previous session could not be reopened");
+  expect(brief).toContain("<conversation>\nUser: plan the parser\n</conversation>");
+  expect(message).toBe("go on");
+});

@@ -17,17 +17,20 @@ export const hasBegunSinceCleared = (events: StoredEvent[]) => hasBegun(events.s
 
 /**
  * The events the agent a begun conversation moved to a session of its own still has to hear of, as text with its next
- * message: those before the move, since the context was last cleared. Null when it owes none: the conversation never
- * moved to a session of its own once begun, its context was cleared since, or the agent already took in a message after
- * the move.
+ * message: those before the move, since the context was last cleared, without the message `sendingSeq` that goes out
+ * with them, which a resume that failed as that message opened the session comes after. Null when it owes none: the
+ * conversation never moved to a session of its own once begun, its context was cleared since, or the agent already took
+ * in a message after the move.
  */
-export function eventsToHandOver(events: StoredEvent[]): StoredEvent[] | null {
+export function eventsToHandOver(events: StoredEvent[], sendingSeq = Infinity): StoredEvent[] | null {
   const movedAt = events.findLastIndex(({ event }) => startsANewSession(event));
   const move = events[movedAt]?.event;
   if (!handsOverOnTheMove(move)) return null;
   if (events.slice(movedAt + 1).some(agentTookInAMessage)) return null;
   const clearedAt = events.findLastIndex(({ event }) => event.type === "context-cleared");
-  return clearedAt > movedAt ? null : events.slice(clearedAt + 1, movedAt);
+  if (clearedAt > movedAt) return null;
+  const handedOver = events.slice(clearedAt + 1, movedAt).filter(({ seq }) => seq < sendingSeq);
+  return hasBegun(handedOver) ? handedOver : null;
 }
 
 const handsOverOnTheMove = (event: ConversationEvent | undefined) =>

@@ -3021,7 +3021,7 @@ export class ConversationService {
         this.assertRoomAgentModelOffered(conversationId);
         this.setStatus(conversationId, "running");
         const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
-        const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId), ...this.takeRestartWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
+        const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId, turnSeq), ...this.takeRestartWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
         const conversationBeforePrompt = this.store.findConversation(conversationId);
         if (!conversationBeforePrompt) return;
         const harness = this.harnessFor(conversationBeforePrompt);
@@ -5911,13 +5911,13 @@ export class ConversationService {
     return words;
   }
 
-  /** The conversation so far, for the agent it moved to, until that agent has taken in a message. */
-  private handoverWords(conversationId: string): acp.ContentBlock[] {
+  /** The conversation so far, for the agent it moved to, until that agent has taken in a message; without the message `sendingSeq`, which goes with it. */
+  private handoverWords(conversationId: string, sendingSeq: number | undefined): acp.ContentBlock[] {
     const mightOweOne =
-      eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error"])) !== null;
+      eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error", "user-message"])) !== null;
     if (!mightOweOne) return [];
     const events = this.store.listEvents(conversationId);
-    const handedOver = eventsToHandOver(events);
+    const handedOver = eventsToHandOver(events, sendingSeq);
     if (!handedOver) return [];
     const move = events.findLast(({ event }) => startsANewSession(event))?.event;
     const fromAnotherAgent = move?.type === "profile-changed" && move.agent !== undefined;

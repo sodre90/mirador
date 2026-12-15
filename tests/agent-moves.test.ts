@@ -37,6 +37,19 @@ describe("what the agent a conversation moved to still has to hear", () => {
     expect(eventsToHandOver(stored(...onAntigravity, resumeFailed, { type: "context-cleared" }))).toBeNull();
   });
 
+  test("without the message going out with it, which a resume that failed as that message opened the session comes after", () => {
+    const events = stored(...onAntigravity, userMessage("go on"), resumeFailed);
+    const goOn = events[onAntigravity.length]!;
+    expect(conversationAsText(eventsToHandOver(events, goOn.seq)!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.");
+    expect(eventsToHandOver(stored({ type: "context-cleared" }, userMessage("go on"), resumeFailed), 2)).toBeNull();
+  });
+
+  test("with a message that never reached the agent before the one going out", () => {
+    const failedToStart: ConversationEvent = { type: "error", message: "Not signed in", endsTurn: true };
+    const events = stored(...onAntigravity, userMessage("go on"), resumeFailed, failedToStart, userMessage("go on, please"));
+    expect(conversationAsText(eventsToHandOver(events, events.at(-1)!.seq)!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.\n\nUser: go on");
+  });
+
   test("nothing once that agent answered, worked, or failed after the message reached it", () => {
     const tookIn: ConversationEvent[] = [
       said("On it."),
