@@ -159,12 +159,14 @@ test("a subagent in the foreground is still announced how it ended", async () =>
   expect(await statusesOf("b1", [foreground, updated("t1", { status: "completed" })])).toEqual(["completed"]);
 });
 
-test("a subagent moved to the background is announced running once, however the move is told", async () => {
-  expect(await statusesOf("b1", [foreground, updated("t1", { is_backgrounded: true })])).toEqual(["running"]);
-  expect(await statusesOf("b1", [foreground, updated("t1", { is_backgrounded: true, status: "running" })])).toEqual(["running"]);
-  expect(await statusesOf("b1", [foreground, updated("t1", { is_backgrounded: true }), updated("t1", { is_backgrounded: true })])).toEqual(["running"]);
-  expect(await statusesOf("b1", [foreground, atWorkInBackground("t1"), atWorkInBackground("t1")])).toEqual(["running"]);
-  expect(await statusesOf("b1", [foreground, updated("t1", { is_backgrounded: true, status: "completed" })])).toEqual(["completed"]);
+test.each<[string, object[], string[]]>([
+  ["a placement update", [updated("t1", { is_backgrounded: true })], ["running"]],
+  ["a placement update that says it runs", [updated("t1", { is_backgrounded: true, status: "running" })], ["running"]],
+  ["the same placement update twice", [updated("t1", { is_backgrounded: true }), updated("t1", { is_backgrounded: true })], ["running"]],
+  ["the background tasks naming it twice", [atWorkInBackground("t1"), atWorkInBackground("t1")], ["running"]],
+  ["a placement update that says it completed", [updated("t1", { is_backgrounded: true, status: "completed" })], ["completed"]],
+])("a subagent moved to the background is announced once, however the move is told: %s", async (_move, move, announced) => {
+  expect(await statusesOf("b1", [foreground, ...move])).toEqual(announced);
 });
 
 test("a subagent moved to the background after a level left it out is announced stopped when a later level leaves it out", async () => {
