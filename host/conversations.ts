@@ -61,6 +61,7 @@ import {
 import { chosenEffort, chosenModel, flatSelectOptions, offersValue, ranOnOf } from "../shared/config-options.ts";
 import { MIN_SEARCH_LENGTH } from "../shared/find.ts";
 import { causeOf, englishProblem, HostProblemError, problemOf, type AgentGone, type HostProblem } from "../shared/host-problems.ts";
+import { CoalescedRuns } from "./coalesced-runs.ts";
 import { messageAtEnd, type JobWaitRequest } from "../shared/job-waits.ts";
 import { panelCommandRun } from "../shared/panel-commands.ts";
 import { historyEntry } from "../shared/prompt-history.ts";
@@ -2419,8 +2420,14 @@ export class ConversationService {
     return Promise.all(lost.map(async (worktree) => ({ worktree, uncommittedFiles: await this.worktrees.uncommittedFiles(worktree) })));
   }
 
+  private readonly landableRuns = new CoalescedRuns<Landable | null>();
+
   /** How the conversation's worktree commits stand against its project folder's branch; null for a conversation without a worktree. */
-  async landable(conversationId: string): Promise<Landable | null> {
+  landable(conversationId: string): Promise<Landable | null> {
+    return this.landableRuns.run(conversationId, () => this.landableNow(conversationId));
+  }
+
+  private async landableNow(conversationId: string): Promise<Landable | null> {
     const { workspaceId, worktree } = this.get(conversationId);
     if (!worktree || !(await this.worktrees.isMade(worktree))) return null;
     const workspace = this.existingWorkspace(workspaceId);

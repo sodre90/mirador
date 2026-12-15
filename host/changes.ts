@@ -35,6 +35,7 @@ import {
 } from "./working-tree.ts";
 import { hiddenBecause, HostProblemError } from "../shared/host-problems.ts";
 import { repositoryHooksOff } from "./sandbox/hooks-off.ts";
+import { CoalescedRuns } from "./coalesced-runs.ts";
 
 const FILE_CHANGING_KINDS: ToolKind[] = ["edit", "delete", "move"];
 
@@ -292,7 +293,13 @@ export class Changes {
     private readonly turnSnapshotReady: (conversationId: string) => Promise<void> = async () => {},
   ) {}
 
-  async list(conversationId: string, scope: ChangeScope): Promise<ChangeList> {
+  private readonly listRuns = new CoalescedRuns<ChangeList>();
+
+  list(conversationId: string, scope: ChangeScope): Promise<ChangeList> {
+    return this.listRuns.run(`${conversationId} ${scope}`, () => this.listNow(conversationId, scope));
+  }
+
+  private async listNow(conversationId: string, scope: ChangeScope): Promise<ChangeList> {
     const workspace = this.workspaceOf(conversationId);
     const [start, inRepository] = await Promise.all([this.startOf(conversationId, workspace, scope), isRepository(workspace.path)]);
     if (start.base === "no-turn") return { scope, base: start.base, inRepository, project: [], committed: [], outside: [] };
@@ -356,7 +363,13 @@ export class Changes {
     return workspace === undefined || repositoryHooksOff(this.store, [workspace.path, this.workspaceOf(conversationId).path]);
   }
 
-  async files(conversationId: string): Promise<ProjectFiles> {
+  private readonly fileRuns = new CoalescedRuns<ProjectFiles>();
+
+  files(conversationId: string): Promise<ProjectFiles> {
+    return this.fileRuns.run(conversationId, () => this.filesNow(conversationId));
+  }
+
+  private async filesNow(conversationId: string): Promise<ProjectFiles> {
     const { files, truncated } = await projectFiles(this.workspaceOf(conversationId).path);
     return { paths: files, ...(truncated && { filesListedAtMost: MAX_SCANNED_FILES }) };
   }
