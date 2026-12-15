@@ -740,6 +740,33 @@ function dropEveryTurnsFiles() {
   }
 }
 
+test("a conversation kept behind another asks for its changes only once it shows again", async ({ page }) => {
+  const listsAskedFor: string[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === "changes.list") listsAskedFor.push(message.conversationId);
+    }),
+  );
+  await signIn(page, host);
+  await page.goto(`${host.origin}/#/c/${conversationId}`);
+  const behind = await startConversation(page);
+  const writeBehind = join(host.root, "write-behind");
+  await writeFiles(page, [{ waitFor: writeBehind }, { edit: join(host.projectDir, "src", "behind.ts"), content: "written behind\n" }]);
+  await expect(changes(page)).toContainText("No file changed in this turn.");
+
+  await page.evaluate((other) => (location.hash = other), `#/c/${conversationId}`);
+  await expect(page).toHaveURL(new RegExp(`#/c/${conversationId}$`));
+  const askedWhileShown = listsAskedFor.filter((id) => id === behind).length;
+  writeFileSync(writeBehind, "");
+  await expect(page.locator(`li[data-reorder-id="${behind}"] .dot`).first()).not.toHaveClass(/status-(starting|running)/);
+  await page.waitForTimeout(1_000);
+  expect(listsAskedFor.filter((id) => id === behind), "the hidden canvas asked for nothing after its agent's edit").toHaveLength(askedWhileShown);
+
+  await page.evaluate((back) => (location.hash = back), `#/c/${behind}`);
+  await expectListed(page, "Project", ["src/behind.ts"]);
+});
+
 /** Kept last: Mirador's own checkpoint index still names the objects this drops, so a later snapshot here could fail. */
 test("a turn whose snapshot is gone says the agent edited no file and offers the uncommitted changes", async ({ page }) => {
   await signIn(page, host);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   changeScopes,
   type ChangedFile,
@@ -15,6 +15,7 @@ import {
 import { fileTree, type TreeFolder, type TreeNode } from "../shared/file-tree.ts";
 import { changesRequest } from "./changes-request.ts";
 import { ChangesCodeView, FileCodeBlock, SymbolHoverTip, SymbolJumpPopover } from "./ChangesCodeView.tsx";
+import { CanvasShown } from "./Canvas.tsx";
 import { CommitChangesDialog } from "./CommitChanges.tsx";
 import { changedFiles, drawnPastFirstRows, firstChangedLine, holdsSelection, isBigFolder, projectFilesWithChanges, ROWS_AT_ONCE, startsFolded, type ListedFile } from "./changes.ts";
 import {
@@ -170,14 +171,21 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * What `load` answered last for `key`, kept while the app runs, so the view shows it at once when it opens again.
  * It loads again when it opens and each time `trigger` changes, one request at a time. A new answer shows in every open
  * view of `key`, whichever view asked for it, even one closed since; an answer like the kept one changes nothing.
+ * A canvas kept behind another conversation's loads nothing: each load there runs git over the whole project, after
+ * every tool call of an agent no one watches. Once it shows again, it loads if `key` or `trigger` changed meanwhile.
  */
 function useKeptLoad<T>(key: string, load: () => Promise<T>, trigger: string): Loaded<T> | null {
+  const shown = useContext(CanvasShown);
   const kept = useSyncExternalStore(onKeptLoad, () => keptLoads.get(key));
   const newest = useRef({ key, load });
   newest.current = { key, load };
   const running = useRef(false);
   const wantedAgain = useRef(false);
+  const loadedFor = useRef<string | null>(null);
   useEffect(() => {
+    const wanted = `${key}\0${trigger}`;
+    if (!shown || loadedFor.current === wanted) return;
+    loadedFor.current = wanted;
     if (running.current) {
       wantedAgain.current = true;
       return;
@@ -196,7 +204,7 @@ function useKeptLoad<T>(key: string, load: () => Promise<T>, trigger: string): L
       } while (wantedAgain.current);
       running.current = false;
     })();
-  }, [key, trigger]);
+  }, [key, trigger, shown]);
   return (kept as Loaded<T> | undefined) ?? null;
 }
 
