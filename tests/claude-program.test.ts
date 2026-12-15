@@ -162,7 +162,8 @@ test("Claude Code's agent is told which program to run, a profile may name its o
 
 test("a Claude Code older than Mirador needs is told by the version it says, and one that says none is not", () => {
   expect(isTooOldClaudeCode("2.1.300 (Claude Code)")).toBe(true);
-  expect(isTooOldClaudeCode("2.1.326-beta.1 (Claude Code)")).toBe(true);
+  expect(isTooOldClaudeCode("2.1.326 (Claude Code)")).toBe(true);
+  expect(isTooOldClaudeCode("2.1.328-beta.1 (Claude Code)")).toBe(true);
   expect(isTooOldClaudeCode(`${OLDEST_CLAUDE_CODE} (Claude Code)`)).toBe(false);
   expect(isTooOldClaudeCode("2.2.0 (Claude Code)")).toBe(false);
   expect(isTooOldClaudeCode("command not found")).toBe(false);
@@ -171,11 +172,13 @@ test("a Claude Code older than Mirador needs is told by the version it says, and
   expect(claudeProgramReport("", "/usr/local/bin/claude", "2.1.341 (Claude Code)").tooOld).toBeUndefined();
 });
 
-test("Mirador needs the Claude Code its Agent SDK says it needs to hand over MCP servers at startup", () => {
+test("Mirador needs the Claude Code claude-agent-acp says it needs to hand over MCP servers and settings at startup, no older than its Agent SDK's", () => {
   const acp = dirname(Bun.resolveSync("@agentclientprotocol/claude-agent-acp/package.json", import.meta.dir));
   const sdk = readFileSync(Bun.resolveSync("@anthropic-ai/claude-agent-sdk", acp), "utf8");
-  const needed = /--await-initialize\), which needs Claude Code (\d+\.\d+\.\d+) or newer/.exec(sdk)?.[1];
-  expect(needed).toBe(OLDEST_CLAUDE_CODE);
+  const sdkNeeds = /--await-initialize\), which needs Claude Code (\d+\.\d+\.\d+) or newer/.exec(sdk)?.[1];
+  const adapterNeeds = /must be Claude Code (\d+\.\d+\.\d+) or newer/.exec(readFileSync(join(acp, "README.md"), "utf8"))?.[1];
+  expect(adapterNeeds).toBe(OLDEST_CLAUDE_CODE);
+  expect(Bun.semver.order(sdkNeeds!, OLDEST_CLAUDE_CODE)).toBeLessThanOrEqual(0);
 });
 
 test("a Claude Code too old for Mirador is refused before its agent starts, naming the program, its version and the one needed", async () => {

@@ -371,10 +371,10 @@ export const shownAtMost = (shown: ConversationsShown): number | null => (shown 
 export const keptForMs = (keep: KeepDeletedCanvas): number | null => ({ "7-days": 7 * DAY_MS, "30-days": 30 * DAY_MS, forever: null })[keep];
 
 /**
- * The oldest Claude Code Mirador can start: claude-agent-acp's Agent SDK hands it a session's MCP servers on stdin, behind
- * --await-initialize, an option older ones refuse.
+ * The oldest Claude Code Mirador can start: claude-agent-acp hands it a session's MCP servers and settings on stdin, behind
+ * --await-initialize and --initialize-fields=settings, options older ones refuse. Every room session has settings.
  */
-export const OLDEST_CLAUDE_CODE = "2.1.326";
+export const OLDEST_CLAUDE_CODE = "2.1.328";
 
 /** The Claude Code the host runs: `configured` is the path set in Settings, empty to find claude on its own. */
 export interface ClaudeProgram {
