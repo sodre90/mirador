@@ -66,6 +66,17 @@ export function orderedTools(pluginWindows: Record<string, string>, savedOrder: 
     });
 }
 
+/**
+ * The tools whose panes stay loaded, in the order first shown: those still in Tools, and the one shown now.
+ * `kept` itself when nothing changed, so that a caller holding it in state can tell.
+ */
+export function keptTools(kept: readonly string[], shownTool: string | null, inTools: (plugin: string) => boolean): readonly string[] {
+  const stillKept = kept.filter((plugin) => plugin === shownTool || inTools(plugin));
+  const next = shownTool === null || stillKept.includes(shownTool) ? stillKept : [...stillKept, shownTool];
+  const unchanged = next.length === kept.length && next.every((plugin, index) => plugin === kept[index]);
+  return unchanged ? kept : next;
+}
+
 /** Moves `plugin` right before `beforePlugin` (or to the end when `beforePlugin` is null). */
 export function reorderedToolIds(currentIds: readonly string[], plugin: string, beforePlugin: string | null): string[] {
   if (!currentIds.includes(plugin)) return [...currentIds];

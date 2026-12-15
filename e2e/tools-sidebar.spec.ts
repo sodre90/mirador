@@ -36,7 +36,7 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-const toolFrame = (page: Page) => page.frameLocator(".plugin-tool-pane .canvas-frame.plugin iframe");
+const toolFrame = (page: Page) => page.frameLocator(".plugin-tool-pane:visible .canvas-frame.plugin iframe");
 const toolsSection = (page: Page) => page.locator("section.tools");
 
 test("Tools section is collapsible, customizable, and opens global plugins inline without any workspace", async ({ page }) => {
@@ -49,7 +49,7 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
 
     await toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]').click();
     await expect(page).toHaveURL(/#\/t\/board$/);
-    await expect(page.locator(".plugin-tool-pane .tool-pane-heading h2")).toHaveText("Board");
+    await expect(page.locator(".plugin-tool-pane:visible .tool-pane-heading h2")).toHaveText("Board");
     await expect(toolFrame(page).locator("#place")).toHaveText("Drawn in the window");
 
     // Actions work inline just like in a pop-out window.
@@ -58,16 +58,29 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
 
     // Reloading preserves the inline tool route.
     await page.reload();
-    await expect(page.locator(".plugin-tool-pane .tool-pane-heading h2")).toHaveText("Board");
+    await expect(page.locator(".plugin-tool-pane:visible .tool-pane-heading h2")).toHaveText("Board");
     await expect(toolFrame(page).locator("#place")).toHaveText("Drawn in the window");
   });
 
   await test.step("pop-out button opens the tool in its own standalone window", async () => {
     const popupPromise = page.context().waitForEvent("page");
-    await page.locator(".plugin-tool-pane .tool-pane-popout").click();
+    await page.locator(".plugin-tool-pane:visible .tool-pane-popout").click();
     const popup = await popupPromise;
     await expect(popup).toHaveTitle("Mirador: board");
     await popup.close();
+  });
+
+  await test.step("switching to another tool and back finds the tool's page as it was, not loaded again", async () => {
+    await toolFrame(page).getByRole("button", { name: "Forget" }).click();
+    await expect(toolFrame(page).locator("#reply")).toHaveText("Forgot");
+
+    await toolsSection(page).locator('li.tool-row[data-tool-plugin="scratch"]').click();
+    await expect(page.locator(".plugin-tool-pane:visible .tool-pane-heading h2")).toHaveText("Scratchpad");
+    await expect(toolFrame(page).locator("#scratch")).toHaveText("Scratchpad ready");
+
+    await toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]').click();
+    await expect(page.locator(".plugin-tool-pane:visible .tool-pane-heading h2")).toHaveText("Board");
+    await expect(toolFrame(page).locator("#reply")).toHaveText("Forgot");
   });
 
   await test.step("drag-reordering changes tool order and persists across reload", async () => {
@@ -108,7 +121,7 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
 
     // Opening Board and hiding it from Plugins… closes its open inline pane too.
     await toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]').click();
-    await expect(page.locator(".plugin-tool-pane .tool-pane-heading h2")).toHaveText("Board");
+    await expect(page.locator(".plugin-tool-pane:visible .tool-pane-heading h2")).toHaveText("Board");
     await page.getByRole("button", { name: "Plugins…" }).click();
     await page.getByRole("dialog", { name: "Plugins" }).getByText("Board").click();
     await page.getByLabel("Show in Tools sidebar").uncheck();

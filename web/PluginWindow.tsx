@@ -9,7 +9,7 @@ import {
 } from "../shared/canvas-document.ts";
 import { DESKTOP_NONCE_EVENT } from "../shared/desktop-menu.ts";
 import { HostBanner, useConnectionStatus } from "./App.tsx";
-import { CanvasFrame } from "./Canvas.tsx";
+import { CanvasFrame, CanvasShown } from "./Canvas.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
 import { desktopNonce, inDesktopApp, sendToDesktopApp } from "./desktop-bridge.ts";
 import { JoinMachine } from "./Devices.tsx";
@@ -24,6 +24,7 @@ import { onWorkspaceToOpen, openWorkspaceFromPlugin } from "./tab-handoffs.ts";
 import { useFontScale } from "./font-scale.ts";
 import { initialStateFor, reducer } from "./state.ts";
 import { useShownTheme } from "./theme.ts";
+import { keptTools, useToolsPrefs } from "./tools-sidebar.ts";
 import { ensureWorkspaceAtPath, latestConversationIn, requestMainTabToOpenWorkspace } from "./workspace-tabs.ts";
 
 interface WindowState {
@@ -106,7 +107,7 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
 }
 
 /** A workspace-less plugin tool rendered inline in Mirador's main pane, with a header bar and optional pop-out button. */
-export function PluginToolPane({
+function PluginToolPane({
   plugin,
   title,
   viewPath,
@@ -153,6 +154,51 @@ export function PluginToolPane({
       </div>
     </div>
   );
+}
+
+function useKeptTools(shownTool: string | null, inTools: (plugin: string) => boolean) {
+  const [kept, setKept] = useState<readonly string[]>([]);
+  const next = keptTools(kept, shownTool, inTools);
+  if (next !== kept) setKept(next);
+  return next;
+}
+
+/**
+ * The pane of each tool shown while it stays in Tools, the others hidden but still live, so that coming back to a tool
+ * finds its page as it was instead of loading it again. Kept in the order first shown: moving a page's frame in the
+ * document would load it again too.
+ */
+export function KeptToolPanes({
+  shownTool,
+  pluginWindows,
+  canvasViews,
+  assetsOrigin,
+  status,
+  onPopOut,
+}: {
+  shownTool: string | null;
+  pluginWindows: Record<string, string>;
+  canvasViews: Record<string, string>;
+  assetsOrigin: string;
+  status: ConnectionStatus;
+  onPopOut?: (plugin: string) => void;
+}) {
+  const { hidden } = useToolsPrefs();
+  const kept = useKeptTools(shownTool, (plugin) => plugin in pluginWindows && !hidden.has(plugin));
+  return kept.map((plugin) => (
+    <div key={plugin} style={{ display: plugin === shownTool ? "contents" : "none" }}>
+      <CanvasShown.Provider value={plugin === shownTool}>
+        <PluginToolPane
+          plugin={plugin}
+          title={pluginWindows[plugin]!}
+          viewPath={canvasViews[plugin]}
+          assetsOrigin={assetsOrigin}
+          status={status}
+          onPopOut={onPopOut && (() => onPopOut(plugin))}
+        />
+      </CanvasShown.Provider>
+    </div>
+  ));
 }
 
 /** A canvas plugin's own window, belonging to no conversation, titled after the plugin's name for window managers' rules. */

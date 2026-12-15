@@ -66,7 +66,7 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-const toolFrame = (page: Page): FrameLocator => page.frameLocator(".plugin-tool-pane .canvas-frame.plugin iframe");
+const toolFrame = (page: Page): FrameLocator => page.frameLocator(".plugin-tool-pane:visible .canvas-frame.plugin iframe");
 const popupFrame = (popup: Page): FrameLocator => popup.frameLocator(".canvas-frame.plugin iframe");
 
 test("plugin inline tool, standalone window, and workspace tab open existing folders as workspaces and refuse missing or invalid paths", async ({ page }) => {
@@ -77,7 +77,7 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
   await test.step("inline Tools pane refuses missing and undefined paths without creating directories on disk", async () => {
     await page.locator('section.tools li.tool-row[data-tool-plugin="opener"]').click();
     await expect(toolFrame(page).locator("#status")).toHaveText("ready");
-    await untilFramePainted(page, page.locator(".plugin-tool-pane .canvas-frame.plugin iframe"));
+    await untilFramePainted(page, page.locator(".plugin-tool-pane:visible .canvas-frame.plugin iframe"));
 
     await toolFrame(page).locator("#open-undef").click();
     await expect(toolFrame(page).locator("#status")).toContainText("error: The folder path is empty.");
@@ -90,7 +90,7 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
 
   await test.step("inline Tools pane opens an existing folder, adds it as a workspace, and leaves the tool pane", async () => {
     await toolFrame(page).locator("#open-target").click();
-    await expect(page.locator(".plugin-tool-pane")).toHaveCount(0);
+    await expect(page.locator(".plugin-tool-pane:visible")).toHaveCount(0);
     await expect(page.locator("section.workspace .workspace-name", { hasText: "target-project" })).toBeVisible();
     await expect(page).toHaveURL(/#\/c\//);
   });
@@ -98,7 +98,7 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
   await test.step("standalone plugin window opens another existing folder in the main window and refuses missing ones", async () => {
     await page.locator('section.tools li.tool-row[data-tool-plugin="opener"]').click();
     const popupPromise = page.context().waitForEvent("page");
-    await page.locator(".plugin-tool-pane .tool-pane-popout").click();
+    await page.locator(".plugin-tool-pane:visible .tool-pane-popout").click();
     const popup = await popupPromise;
     await expect(popupFrame(popup).locator("#status")).toHaveText("ready");
     await untilFramePainted(popup, popup.locator(".canvas-frame.plugin iframe"));
@@ -110,7 +110,7 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
     await popupFrame(popup).locator("#open-second").click();
     await expect(popupFrame(popup).locator("#status")).toHaveText("opened");
     await expect(page.locator("section.workspace .workspace-name", { hasText: "second-project" })).toBeVisible();
-    await expect(page.locator(".plugin-tool-pane")).toHaveCount(0);
+    await expect(page.locator(".plugin-tool-pane:visible")).toHaveCount(0);
     await expect(page).toHaveURL(/#\/c\//);
     await popup.close();
   });

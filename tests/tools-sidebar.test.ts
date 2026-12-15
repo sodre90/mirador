@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { initialStateFor, reducer } from "../web/state.ts";
-import { orderedTools, reorderedToolIds } from "../web/tools-sidebar.ts";
+import { keptTools, orderedTools, reorderedToolIds } from "../web/tools-sidebar.ts";
 
 describe("tools sidebar ordering", () => {
   test("puts saved order first and appends newly installed tools alphabetically by title", () => {
@@ -22,6 +22,30 @@ describe("tools sidebar ordering", () => {
     expect(reorderedToolIds(["a", "b", "c"], "a", null)).toEqual(["b", "c", "a"]);
     expect(reorderedToolIds(["a", "b", "c"], "b", "b")).toEqual(["a", "b", "c"]);
     expect(reorderedToolIds(["a", "b"], "unknown", "a")).toEqual(["a", "b"]);
+  });
+});
+
+describe("kept tool panes", () => {
+  const inTools = (...plugins: string[]) => (plugin: string) => plugins.includes(plugin);
+
+  test("keeps each tool shown, in the order first shown, while another is shown or none is", () => {
+    const shownBoard = keptTools([], "board", inTools("board", "commander"));
+    const shownCommander = keptTools(shownBoard, "commander", inTools("board", "commander"));
+    expect(shownCommander).toEqual(["board", "commander"]);
+    expect(keptTools(shownCommander, "board", inTools("board", "commander"))).toEqual(["board", "commander"]);
+    expect(keptTools(shownCommander, null, inTools("board", "commander"))).toEqual(["board", "commander"]);
+  });
+
+  test("lets go of a tool taken out of Tools or uninstalled, unless it is the one shown", () => {
+    expect(keptTools(["board", "commander"], null, inTools("commander"))).toEqual(["commander"]);
+    expect(keptTools(["board", "commander"], "board", inTools("commander"))).toEqual(["board", "commander"]);
+    expect(keptTools([], "board", inTools())).toEqual(["board"]);
+  });
+
+  test("hands back the same list when nothing changed", () => {
+    const kept = ["board", "commander"];
+    expect(keptTools(kept, "commander", inTools("board", "commander"))).toBe(kept);
+    expect(keptTools(kept, null, inTools("board", "commander"))).toBe(kept);
   });
 });
 

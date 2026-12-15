@@ -47,7 +47,7 @@ import { MachineFrames, MachineRail, reachedAt, showsMachinesHere, useShownMachi
 import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-editor.ts";
 import { MachinesDialog, openMachine } from "./Machines.tsx";
 import { PluginsDialog } from "./Plugins.tsx";
-import { PluginToolPane } from "./PluginWindow.tsx";
+import { KeptToolPanes } from "./PluginWindow.tsx";
 import { readHiddenTools, setToolHidden, showAllTools } from "./tools-sidebar.ts";
 import { NewerVersionBanner } from "./NewerVersion.tsx";
 import { PluginsUpdatedBanner } from "./PluginsUpdated.tsx";
@@ -1330,17 +1330,14 @@ export function App() {
             messageToShow={roomMessageToShow?.roomId === shownRoom.id ? roomMessageToShow : null}
           />
         )}
-        {shownTool && (
-          <PluginToolPane
-            key={shownTool}
-            plugin={shownTool}
-            title={state.pluginWindows[shownTool]!}
-            viewPath={state.canvasViews[shownTool]}
-            assetsOrigin={state.canvasAssetsOrigin}
-            status={status}
-            onPopOut={canOpenItemWindows() ? () => openPluginWindow(shownTool) : undefined}
-          />
-        )}
+        <KeptToolPanes
+          shownTool={shownTool}
+          pluginWindows={state.pluginWindows}
+          canvasViews={state.canvasViews}
+          assetsOrigin={state.canvasAssetsOrigin}
+          status={status}
+          onPopOut={canOpenItemWindows() ? openPluginWindow : undefined}
+        />
         {!(conversation && open) &&
           !shownRoom &&
           !shownTool &&
