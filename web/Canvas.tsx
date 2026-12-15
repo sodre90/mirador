@@ -1,6 +1,6 @@
 import type { PlanEntry } from "@agentclientprotocol/sdk/unstable";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasTextScaleMessage, canvasThemeMessage, isCanvasFrameMessage, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
+import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasTextScaleMessage, canvasThemeMessage, engineScrollsCanvasFrames, isCanvasFrameMessage, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, SECRET_ANSWER_SHOWN, type AskPage } from "../shared/ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, CanvasItem, PluginCanvasItem, ShowItem } from "../shared/model.ts";
@@ -196,6 +196,7 @@ export function CanvasFrame({
         followsTextSize,
         fitsContent,
         textScale: zoomRef.current,
+        engineScrollsItself: engineScrollsCanvasFrames(navigator.userAgent),
       }),
     [html, frameId, assetsOrigin, padded, imagesFromOtherSites, markable, panelFinds, measuresNaturalWidth, findsSpills, followsTextSize, fitsContent],
   );
