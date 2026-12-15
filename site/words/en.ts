@@ -100,7 +100,7 @@ export const en = {
     },
     sandbox: {
       title: "Sandboxes: agents work freely, kept apart",
-      body: "A workspace or a room can run its Claude Code and pi agents in a sandbox: a light VM of its own on a Mac, and on Linux where krun is installed; elsewhere on Linux, a container. It sees only the workspace and reaches only what you allow. Your API key stays outside, and the files that would run by themselves wait for your OK.",
+      body: "A workspace or a room can run its agents in a sandbox: a light VM of its own on a Mac, and on Linux where krun is installed; elsewhere on Linux, a container. It sees only the workspace and reaches only what you allow. Your API key stays outside, and the files that would run by themselves wait for your OK.",
     },
     safety: {
       title: "What it stops, and what it doesn't",

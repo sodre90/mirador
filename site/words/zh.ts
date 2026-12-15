@@ -96,7 +96,7 @@ export const zh: SiteWords = {
     },
     sandbox: {
       title: "沙箱：Agent 放手干活，与外界隔开",
-      body: "工作区或房间可以把它的 Claude Code 和 pi Agent 放进沙箱运行：在 Mac 上是一台独立的轻量虚拟机，在装了 krun 的 Linux 上也是；否则在 Linux 上是一个容器。沙箱只看得到工作区，只能访问你允许的地方。你的 API 密钥留在外面，会自己运行的文件要等你同意。",
+      body: "工作区或房间可以把它的 Agent 放进沙箱运行：在 Mac 上是一台独立的轻量虚拟机，在装了 krun 的 Linux 上也是；否则在 Linux 上是一个容器。沙箱只看得到工作区，只能访问你允许的地方。你的 API 密钥留在外面，会自己运行的文件要等你同意。",
     },
     safety: {
       title: "它能挡住什么，挡不住什么",

@@ -226,16 +226,17 @@ describe("the session of an agent that works in a room's workspace", () => {
     await conversations.shutdown();
   });
 
-  test("never opens on an agent that can't be held to it: its conversation is not moved to one, and one that is on one opens no session", async () => {
-    const { conversations, conversation, store, withItsAgent, sessionsAsked, prompts } = heldToTheRoomsWorkspace();
-    await expect(conversations.setProfile(conversation.id, "p2")).rejects.toMatchObject({ problem: { code: "agent-cannot-work-in-rooms-workspace" } });
-    expect(conversations.get(conversation.id).profileId).toBe("p1");
+  test("opens on Codex too, sending the room's workspace system prompt and keeping it locked down", async () => {
+    const { conversations, conversation, withItsAgent, sessionsAsked } = heldToTheRoomsWorkspace();
+    await conversations.setProfile(conversation.id, "p2");
+    expect(conversations.get(conversation.id).profileId).toBe("p2");
 
     const onCodex = withItsAgent(() => conversations.createBroughtIntoRoom("w1", { harness: "codex", profileId: "p2" }, "Garden", true), "p2");
     await conversations.send(onCodex.id, "go", []);
-    await until(() => store.listEvents(onCodex.id).some(({ event }) => event.type === "error"));
-    expect(store.listEvents(onCodex.id).map(({ event }) => event)).toContainEqual(expect.objectContaining({ type: "error", problem: { code: "agent-cannot-work-in-rooms-workspace" } }));
-    expect([...sessionsAsked, ...prompts]).toEqual([]);
+    await until(() => sessionsAsked.length > 0);
+    const request = sessionsAsked.at(-1) as unknown as { systemPrompt?: { mode: string; content: Array<{ type: string; text: string }> } };
+    expect(request.systemPrompt?.mode).toBe("append");
+    expect(request.systemPrompt?.content.map(({ text }) => text).join("\n")).toContain("room_read, room_edit, and room_run");
     await conversations.shutdown();
   });
 });

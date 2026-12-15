@@ -15,7 +15,11 @@ import {
 import type { AgentLaunch } from "../acp/harness.ts";
 import { profileEnvironmentToCome } from "../acp/harnesses.ts";
 import type { SandboxedKind } from "./agent-environment.ts";
+import { antigravitySandboxSetupFor } from "./antigravity-setup.ts";
+import { codexSandboxSetupFor } from "./codex-setup.ts";
+import { copilotSandboxSetupFor } from "./copilot-setup.ts";
 import { modelRouteOf, type ModelRoute } from "./model-proxy.ts";
+import { opencodeSandboxSetupFor } from "./opencode-setup.ts";
 import { piSandboxSetupFor, roomAgentKindOf } from "./pi-setup.ts";
 import type { BroughtAgentInSandbox } from "./sandboxes.ts";
 import { SandboxNotReady } from "./vm-launcher.ts";
@@ -88,13 +92,14 @@ export interface ModelInSandbox {
 
 /**
  * How an agent of this profile, with this environment and what its room or workspace gives it, reaches its model from a
- * sandbox; or why it can't run in one: only Claude Code and pi do, and only where the model proxy can add the key for them.
+ * sandbox; or why it can't run in one: every agent kind runs where the model proxy can add the key for it.
  */
 export function modelInSandbox(
   profile: Profile,
   choices: EnvironmentChoices,
   environment: Record<string, string>,
   roomModel: string | null = null,
+  { inRoom = false }: { inRoom?: boolean } = {},
 ): ModelInSandbox | { blocker: SandboxBlocker } {
   const { harness, name: agent } = profile;
   if (harness === "claude") {
@@ -109,7 +114,24 @@ export function modelInSandbox(
     if ("elsewhere" in setup) return { blocker: { kind: "pi-model-elsewhere", agent, why: setup.elsewhere } };
     return { routes: setup.routes, kind: { harness, model: setup.inVm, keyVariables: setup.keyVariables } };
   }
-  return { blocker: { kind: "agent-kind-coming", agent, harness } };
+  if (harness === "opencode") {
+    const setup = opencodeSandboxSetupFor(profile, choices, roomModel);
+    if ("elsewhere" in setup) return { blocker: { kind: "opencode-model-elsewhere", agent, why: setup.elsewhere } };
+    return { routes: setup.routes, kind: { harness, model: setup.inVm, keyVariables: setup.keyVariables } };
+  }
+  if (harness === "codex") {
+    const setup = codexSandboxSetupFor(profile, choices, roomModel);
+    if ("elsewhere" in setup) return { blocker: { kind: "codex-model-elsewhere", agent, why: setup.elsewhere } };
+    return { routes: setup.routes, kind: { harness, model: setup.inVm, keyVariables: setup.keyVariables } };
+  }
+  if (harness === "copilot") {
+    const setup = copilotSandboxSetupFor(profile, choices, roomModel);
+    if ("elsewhere" in setup) return { blocker: { kind: "copilot-model-elsewhere", agent, why: setup.elsewhere } };
+    return { routes: setup.routes, kind: { harness, model: setup.inVm } };
+  }
+  const setup = antigravitySandboxSetupFor(profile, choices, roomModel, { inRoom });
+  if ("elsewhere" in setup) return { blocker: { kind: "antigravity-model-elsewhere", agent, why: setup.elsewhere } };
+  return { routes: setup.routes, kind: { harness, model: setup.inVm } };
 }
 
 /**

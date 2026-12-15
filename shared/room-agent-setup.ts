@@ -95,7 +95,15 @@ const agentsOwnVariables: Record<HarnessId, (environment: Record<string, string>
   pi: () => ["PI_", ...MODEL_PROVIDERS],
   codex: () => ["CODEX_", "OPENAI_"],
   copilot: () => ["COPILOT_", "GH_TOKEN", "GITHUB_TOKEN"],
-  antigravity: () => ["AGY_"],
+  antigravity: () => [
+    "AGY_",
+    "GEMINI_API_KEY",
+    "GOOGLE_GEMINI_",
+    "GOOGLE_CLOUD_PROJECT",
+    "GOOGLE_CLOUD_LOCATION",
+    "GOOGLE_CLOUD_QUOTA_PROJECT",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+  ],
 };
 
 const named = (name: string, by: string) => (by.endsWith("_") ? name.startsWith(by) : name === by);
@@ -234,10 +242,10 @@ export const narrows = (before: boolean, after: boolean) => before && !after;
 export const narrowsClaudeSetup = (before: ClaudeSetup, after: ClaudeSetup) => CLAUDE_SETUP_PARTS.some((part) => narrows(before[part], after[part]));
 
 /**
- * The agents whose room sessions the host can't hold to asking, as found in November 2026: Codex reads any file in its
- * read-only mode without asking, opencode and pi may run tools without asking, and Copilot and Antigravity are untried in
- * rooms.
+ * The agents whose room sessions the host can't hold to asking on this computer: Codex reads any file in its read-only
+ * mode without asking, opencode and pi may run tools without asking, and Copilot has no per-read asking lockdown on
+ * this computer. Claude Code and Antigravity ask Mirador before every local read, edit, command, and URL fetch.
  */
-const UNCONFINED_IN_ROOMS: HarnessId[] = ["codex", "opencode", "pi", "copilot", "antigravity"];
+const UNCONFINED_IN_ROOMS: HarnessId[] = ["codex", "opencode", "pi", "copilot"];
 
 export const heldToAskingInRooms = (harness: HarnessId) => !UNCONFINED_IN_ROOMS.includes(harness);

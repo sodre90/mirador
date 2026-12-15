@@ -1,15 +1,27 @@
 import type { Profile } from "../../shared/model.ts";
 import { runsInSandbox, type SandboxedHarness } from "../../shared/sandbox.ts";
 import { versionOf, versionSaidIn } from "../acp/claude-program.ts";
-import { launchEnvironment } from "../acp/harnesses.ts";
+import { findOpencode, launchEnvironment } from "../acp/harnesses.ts";
 import { installedAgentVersion } from "../agent-updates.ts";
 import type { AgentTools } from "./tools-folder.ts";
 
 /** The version of the agent program an agent with this environment runs on this computer, which its sandbox runs too; null where it can't be told. */
 export async function agentVersionIn(harness: SandboxedHarness, environment: Record<string, string>): Promise<string | null> {
   if (harness === "claude") return environment.CLAUDE_CODE_EXECUTABLE ? versionSaidIn(await versionOf(environment.CLAUDE_CODE_EXECUTABLE)) : null;
-  if (!environment.PI_ACP_PI_COMMAND) return null;
-  return versionSaidIn(await installedAgentVersion("pi", environment.PI_ACP_PI_COMMAND, { ...environment, PI_OFFLINE: "1" }));
+  if (harness === "pi") {
+    return environment.PI_ACP_PI_COMMAND ? installedAgentVersion("pi", environment.PI_ACP_PI_COMMAND, { ...environment, PI_OFFLINE: "1" }) : null;
+  }
+  if (harness === "opencode") {
+    const program = findOpencode(environment.PATH);
+    return program ? installedAgentVersion("opencode", program, { ...environment, OPENCODE_DISABLE_AUTOUPDATE: "1" }) : null;
+  }
+  if (harness === "codex") {
+    return environment.CODEX_PATH ? installedAgentVersion("codex", environment.CODEX_PATH, environment) : null;
+  }
+  if (harness === "copilot") {
+    return environment.COPILOT_PATH ? installedAgentVersion("copilot", environment.COPILOT_PATH, { ...environment, COPILOT_AUTO_UPDATE: "false", COPILOT_OFFLINE: "true" }) : null;
+  }
+  return environment.AGY_PATH ? installedAgentVersion("antigravity", environment.AGY_PATH, { ...environment, AGY_CLI_DISABLE_AUTO_UPDATE: "1" }) : null;
 }
 
 const environmentOf = (profile: Profile, claudeProgramSetting: string) => {

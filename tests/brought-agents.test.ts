@@ -762,11 +762,13 @@ describe("bringing an agent to work in the room's own workspace", () => {
     expect(await Promise.all([folder, link, beside, dataDir].map((each) => isForBroughtAgents(dataDir, each)))).toEqual([true, true, false, false]);
   });
 
-  test("only of an agent that can be held to it: for any other the room's machine is never asked", () => {
+  test("every agent kind can be brought to work in the room's workspace", () => {
     const { brought, store, sentToAnn } = miasMirador();
-    expect(() => brought.bring("ann", "r1", "p2", null, "after-ok")).toThrow(expect.objectContaining({ problem: { code: "agent-cannot-work-in-rooms-workspace" } }));
-    expect(sentToAnn("room.bring-agent")).toEqual([]);
-    expect(store.listBroughtAgents()).toEqual([]);
+    const pending = brought.bring("ann", "r1", "p2", null, "after-ok");
+    expect(sentToAnn("room.bring-agent")).toHaveLength(1);
+    expect(store.listBroughtAgents()).toHaveLength(1);
+    expect(store.listBroughtAgents()[0]!.workspaceId).toBeNull();
+    void pending.catch(() => {});
   });
 
   test("its task's prompt says where it works and by what; one that works in a workspace of yours hears nothing of it", async () => {
@@ -1067,19 +1069,13 @@ describe("room host cannot bypass the bringer's after-ok hold or spoof the bring
 });
 
 describe("defaultBroughtProfileId", () => {
-  test("prefers the first profile that can work in a room's workspace, falling back to the first profile", () => {
+  test("picks the first profile since every agent kind works in a room's workspace", () => {
     expect(
       defaultBroughtProfileId([
         { id: "ag", harness: "antigravity" },
         { id: "cx", harness: "codex" },
         { id: "oc", harness: "opencode" },
         { id: "cl", harness: "claude" },
-      ]),
-    ).toBe("oc");
-    expect(
-      defaultBroughtProfileId([
-        { id: "ag", harness: "antigravity" },
-        { id: "cx", harness: "codex" },
       ]),
     ).toBe("ag");
     expect(defaultBroughtProfileId([])).toBe("");

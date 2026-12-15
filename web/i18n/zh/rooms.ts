@@ -221,7 +221,7 @@ export const rooms: Messages["rooms"] = {
   agentsReadGuestsHint: "访客不能给 Agent 布置任务，但他们写的内容会随下一个任务一起送到 Agent，并标明来自访客。关闭后，无论任务是否在等你批准，都没有 Agent 会读到。",
   actsUnasked: "可能不经询问就行动",
   actsUnaskedHint:
-    "在房间里，并非每个 Agent 都能被约束为先询问：Codex 会不经询问读取这台电脑上的任何文件，opencode 和 pi 可能不经询问就运行工具，Copilot 和 Antigravity 还没在房间里试过。只让你信任的人给这类 Agent 布置任务。",
+    "在房间里，并非每个 Agent 都能被约束为先询问：Codex 会不经询问读取这台电脑上的任何文件，opencode 和 pi 可能不经询问就运行工具，Copilot 在这台电脑上也不会在每次读取前询问。只让你信任的人给这类 Agent 布置任务。",
   profileValues: "来自其配置的值",
   profileValuesGiven: (given: number, all: number) => `${given} / ${all} 个配置值`,
   profileSetsNoValues: "其配置未设置任何值",
@@ -478,7 +478,7 @@ export const rooms: Messages["rooms"] = {
     setupFailed: (problem: string) => `设置失败：${problem}`,
     wholeEnvironmentIgnored: "房间开着沙箱时此项无效：只有这里选中的值会进入它的沙箱。",
     meaning: [
-      "房间的 Claude Code 和 pi Agent 在这台电脑上自己的沙箱里运行：在 Mac 上是一个轻量虚拟机，由 Apple 的 container 工具创建；在 Linux 上是一个 Podman 或 Docker 容器，它与这台电脑共用内核，因此对 Agent 的约束比虚拟机更弱，只有在你允许后才会使用。沙箱能看到工作区、房间的一个文件夹（存放 Agent 的设置和会话），以及你从这台电脑添加的文件夹（只读或读写），看不到这台电脑的其他内容。Agent 通过 Mirador 访问模型，Mirador 会加上配置的密钥，所以密钥从不进入沙箱；它们还能访问 Mirador 的画布。",
+      "房间的 Agent 在这台电脑上自己的沙箱里运行：在 Mac 上是一个轻量虚拟机，由 Apple 的 container 工具创建；在 Linux 上是一个 Podman 或 Docker 容器，它与这台电脑共用内核，因此对 Agent 的约束比虚拟机更弱，只有在你允许后才会使用。沙箱能看到工作区、房间的一个文件夹（存放 Agent 的设置和会话），以及你从这台电脑添加的文件夹（只读或读写），看不到这台电脑的其他内容。Agent 通过 Mirador 访问模型，Mirador 会加上配置的密钥，所以密钥从不进入沙箱；它们还能访问 Mirador 的画布。",
       "除此之外，沙箱能访问你在“网络”下选择的范围，经由 Mirador 的 Web 代理，因为它没有自己的网络：SSH、ping 和不使用代理的程序都访问不到外部。更改立即生效，进行中的轮次也不例外，并会断开不再允许的连接。关闭后再开启，沙箱只能访问模型和 Mirador。",
       workFreelyInTheRoomsSandbox,
       "Agent 读取设置、指令和 MCP 服务器的文件会被暂扣，会自行运行的文件也一样：.claude、.mcp.json、CLAUDE.md、AGENTS.md、.codex、opencode.json、.opencode、.pi、.husky、.githooks、.vscode、.pre-commit-config.yaml、lefthook.yml 和 .envrc。沙箱启动时已有的这些文件在其中是只读的；新出现的会立即被撤回，由你在房间里批准或丢弃。",

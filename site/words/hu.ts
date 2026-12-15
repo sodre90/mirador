@@ -96,7 +96,7 @@ export const hu: SiteWords = {
     },
     sandbox: {
       title: "Sandboxok: az agentek szabadon dolgoznak, elzárva",
-      body: "Egy munkaterület vagy egy szoba a Claude Code- és pi-agentjeit sandboxban futtathatja: Macen egy saját, könnyű VM-ben, Linuxon is, ha telepítve van a krun, különben egy konténerben. Csak a munkaterületet látja, és csak azt éri el, amit megengedsz. Az API-kulcsod kint marad, a maguktól lefutó fájlok pedig megvárják, hogy jóváhagyd őket.",
+      body: "Egy munkaterület vagy egy szoba az agentjeit sandboxban futtathatja: Macen egy saját, könnyű VM-ben, Linuxon is, ha telepítve van a krun, különben egy konténerben. Csak a munkaterületet látja, és csak azt éri el, amit megengedsz. Az API-kulcsod kint marad, a maguktól lefutó fájlok pedig megvárják, hogy jóváhagyd őket.",
     },
     safety: {
       title: "Mit állít meg, és mit nem",

@@ -56,11 +56,9 @@ describe("a room's sandbox on rootless Docker", () => {
 
     const mounts = mountsOfRun(run!);
     const configFolders = SANDBOXED_HARNESSES.map((harness) => sandboxConfigFolder(host.dataDir, ROOM, harness));
-    expect(mounts.filter(({ source }) => source === workspace || configFolders.includes(source)).map(({ target, readOnly }) => [target, readOnly])).toEqual([
-      ["/mirador/raw/0", false],
-      ["/mirador/raw/1", false],
-      ["/mirador/raw/2", false],
-    ]);
+    expect(mounts.filter(({ source }) => source === workspace || configFolders.includes(source)).map(({ target, readOnly }) => [target, readOnly])).toEqual(
+      Array.from({ length: 1 + SANDBOXED_HARNESSES.length }, (_, i) => [`/mirador/raw/${i}`, false]),
+    );
     expect(guardedIn(mounts)).toEqual([{ folder: workspace, parts: { files: [], folders: [], onTheWay: [], gitFolders: [".git"] } }, ...configFolders.map(unprotected)]);
     expect(run!.slice(run!.indexOf("--entrypoint"))).toEqual([
       "--entrypoint",

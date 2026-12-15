@@ -87,7 +87,7 @@ const isAntigravityNotice = (message: ChatMessage) =>
 /** Antigravity refuses a run_command or MCP tool call without `toolSummary`; its own subagent tools don't take it. */
 function withAntigravityToolSummary(request: ChatRequest, reply: Reply): Reply {
   const offersRunCommand = (request.tools ?? []).some(({ function: { name } }) => name === "run_command");
-  if (!offersRunCommand || !("call" in reply) || ["invoke_subagent", "send_message", "call_mcp_tool"].includes(reply.call.name)) return reply;
+  if (!offersRunCommand || !("call" in reply) || ["invoke_subagent", "send_message", "call_mcp_tool", "read_file", "write_file", "edit_file"].includes(reply.call.name)) return reply;
   return { call: { ...reply.call, arguments: { toolSummary: "Scripted call", ...reply.call.arguments } } };
 }
 
@@ -258,6 +258,10 @@ export class ScriptedModel {
     if (directive === "CALL") {
       const [tool, ...json] = rest;
       return canvasCall(tool!, JSON.parse(json.join(" ")));
+    }
+    if (directive === "TOOL") {
+      const [tool, ...json] = rest;
+      return { call: { name: tool!, arguments: JSON.parse(json.join(" ")) } };
     }
     if (directive === "SHOW") return canvasCall("show", { title: argument, html: `<h1>${argument}</h1>` });
     if (directive === "ASK") {

@@ -559,6 +559,39 @@ export const problems: Messages["problems"] = {
     "no-key": (agent: string) =>
       `${agent} nem kap kulcsot a modelljéhez, vagy nincs beállítva egy érték, amely a kulcsához vagy egy fejlécéhez kell.`,
   },
+  sandboxOpencodeModelElsewhere: {
+    "no-default-model": (agent: string) =>
+      `${agent} nem nevez meg modellt vagy API-kulcsos szolgáltatót az opencode-ban, így a Mirador nem tudja, melyik modellt érje el neki.`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} olyan szolgáltatót használ, amelyet a sandbox nem ér el: csak Anthropic, OpenAI, OpenAI-kompatibilis vagy Google Generative AI szolgáltatót HTTP- vagy HTTPS-címen.`,
+    "signs-in": (agent: string) =>
+      `${agent} OAuth-bejelentkezést használ az opencode-ban, amit be kellene vinni a sandboxba: adj inkább API-kulcsot a szolgáltatónak.`,
+    "no-key": (agent: string) => `${agent} nem rendelkezik API-kulccsal a modellje szolgáltatójához az opencode-ban.`,
+  },
+  sandboxCodexModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `${agent} ChatGPT-vel jelentkezik be a Codexben, amit be kellene vinni a sandboxba: adj a profilnak inkább OPENAI_API_KEY értéket vagy egy saját API-kulcsos szolgáltatót.`,
+    "no-key": (agent: string) => `${agent} nem rendelkezik API-kulccsal a modellszolgáltatójához a Codexben (például OPENAI_API_KEY).`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} olyan Codex-szolgáltatót használ, amelyet a sandbox nem ér el: csak az OpenAI vagy egy Responses vagy Chat Completions API-t beszélő saját szolgáltató működik HTTP- vagy HTTPS-címen.`,
+  },
+  sandboxCopilotModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `${agent} GitHub Copilottal jelentkezik be, amit be kellene vinni a sandboxba: állíts be inkább saját kulcsos szolgáltatót (COPILOT_PROVIDER_BASE_URL és kulcs).`,
+    "key-from-command": (agent: string) =>
+      `${agent} a COPILOT_PROVIDER_API_KEY_COMMAND paranccsal kéri le a kulcsát, amit a sandbox nem futtathat ezen a gépen: add meg inkább a COPILOT_PROVIDER_API_KEY értékben.`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} olyan Copilot-szolgáltatót használ, amelyet a sandbox nem ér el: csak OpenAI (completions vagy responses) vagy Anthropic BYOK-szolgáltató működik HTTP- vagy HTTPS-címen.`,
+    "no-key": (agent: string) => `${agent} nem állított be COPILOT_PROVIDER_API_KEY vagy COPILOT_PROVIDER_BEARER_TOKEN értéket.`,
+    "no-model": (agent: string) => `${agent} nem nevez meg modellt a Copilotban: állítsd be a COPILOT_MODEL értéket vagy válassz modellt a profilban.`,
+  },
+  sandboxAntigravityModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `${agent} Google- vagy GCP-fiókkal jelentkezik be, amit be kellene vinni a sandboxba: állíts be inkább LLM-átjárót (AGY_LLM_GATEWAY_URL és AGY_LLM_GATEWAY_API_KEY) vagy GEMINI_API_KEY kulcsot.`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} olyan Antigravity-átjárót vagy címet használ, amelyet a sandbox nem ér el: csak openai, openai-responses, anthropic vagy gemini protokoll működik HTTP- vagy HTTPS-címen.`,
+    "no-key": (agent: string) => `${agent} nem állított be API-kulcsot az Antigravityhez (AGY_LLM_GATEWAY_API_KEY vagy GEMINI_API_KEY).`,
+  },
   sandboxAgentSignsInElsewhere: {
     subscription: (agent: string) =>
       `${agent} Claude-előfizetéssel jelentkezik be, amellyel még nincs bejelentkezve sandboxokhoz: használd a sandbox-bejelentkezést, vagy adj a profiljának inkább API-kulcsot.`,

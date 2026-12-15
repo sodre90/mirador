@@ -16,6 +16,7 @@ import { claudeCommand, claudeProgramMissing, findClaudeProgram, isClaudeScript,
 import { NO_PROTECTIONS, SETTING_SOURCES, type ClaudeProtections, type SettingSource } from "./claude-protections.ts";
 import { findAntigravity } from "./antigravity-program.ts";
 import { findCopilot } from "./copilot-program.ts";
+import { CODEX_ROOMS_WORKSPACE_SYSTEM_PROMPT } from "./rooms-workspace-codex.ts";
 import { agentEnvironment } from "./environment.ts";
 import type { HarnessSpec } from "./harness.ts";
 import { commandShell, powershellInvocation } from "../command-shell.ts";
@@ -47,8 +48,8 @@ const findCodex = (path = currentPath()) => Bun.which("codex", { PATH: path }) ?
 /** Looked up when Codex starts, as pi-acp is. */
 const codexAcpEntry = () => join(dirname(Bun.resolveSync("@agentclientprotocol/codex-acp/package.json", import.meta.dir)), "dist/index.js");
 
-function opencodeCommand(): string[] {
-  const executable = findOpencode();
+function opencodeCommand(environment?: Record<string, string>): string[] {
+  const executable = findOpencode(environment?.PATH);
   if (!executable) throw new HostProblemError({ code: "opencode-not-installed" });
   return [executable, "acp"];
 }
@@ -96,7 +97,7 @@ export const isAuthRequiredError = (error: unknown) =>
  */
 const loginCommandFor: Record<HarnessId, (environment: Record<string, string>, pageOnHost: boolean) => string[]> = {
   claude: (environment) => claudeCommand(environment.CLAUDE_CODE_EXECUTABLE!, "auth", "login"),
-  opencode: () => [opencodeCommand()[0]!, "auth", "login"],
+  opencode: (environment) => [opencodeCommand(environment)[0]!, "auth", "login"],
   pi: (environment) => [environment.PI_ACP_PI_COMMAND!],
   codex: (environment, pageOnHost) => [environment.CODEX_PATH!, "login", ...(pageOnHost ? [] : ["--device-auth"])],
   copilot: (environment) => [environment.COPILOT_PATH!, "login"],
@@ -370,7 +371,9 @@ export function sessionMeta(
       ? { systemPrompt: { append: [roomCanvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") }, ...(sandbox && { env: sandboxSessionEnvironment(sandbox) }) }
       : piSessionMeta(canvasUse, canvasAssetsOrigin, canvasPlugins, sandbox);
   if (harness === "antigravity")
-    return inRoom ? { antigravity: { systemPrompt: { append: roomCanvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins) } } } : antigravitySessionMeta(canvasUse, canvasAssetsOrigin, canvasPlugins);
+    return inRoom
+      ? { antigravity: { systemPrompt: { append: [roomCanvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") } } }
+      : antigravitySessionMeta(canvasUse, canvasAssetsOrigin, canvasPlugins, sandbox);
   return undefined;
 }
 
@@ -378,9 +381,20 @@ export function sessionMeta(
  * ACP's own appended system prompt, which Codex takes; the others get theirs through `_meta`. The canvas server's
  * instructions reach Codex as the description of the canvas tools, and its job waits go through the when_done tool.
  */
-export function sessionSystemPrompt(harness: HarnessId, canvasUse: CanvasUse, canvasPlugins = NO_CANVAS_PLUGINS): SystemPrompt | undefined {
-  if (harness !== "codex" || canvasUse !== "often") return undefined;
-  return { mode: "append", content: [{ type: "text", text: canvasUseGuidance(canvasPlugins) }] };
+export function sessionSystemPrompt(
+  harness: HarnessId,
+  canvasUse: CanvasUse,
+  canvasPlugins = NO_CANVAS_PLUGINS,
+  { inRoomsWorkspace = false, sandbox = null }: { inRoomsWorkspace?: boolean; sandbox?: SessionInSandbox | null } = {},
+): SystemPrompt | undefined {
+  if (harness !== "codex") return undefined;
+  const parts = [
+    ...(inRoomsWorkspace ? [CODEX_ROOMS_WORKSPACE_SYSTEM_PROMPT] : []),
+    ...(canvasUse === "often" ? [canvasUseGuidance(canvasPlugins)] : []),
+    ...sandboxGuidance(sandbox),
+  ].filter(Boolean);
+  if (parts.length === 0) return undefined;
+  return { mode: "append", content: [{ type: "text", text: parts.join("\n\n") }] };
 }
 
 /**
@@ -396,8 +410,8 @@ export function piSessionMeta(canvasUse: CanvasUse, canvasAssetsOrigin: string, 
  * Antigravity keeps the instructions of MCP servers from its model, so the canvas server's come in the text it appends
  * to its system prompt (`_meta.antigravity.systemPrompt.append`), as pi's do. Its job waits go through when_done.
  */
-export function antigravitySessionMeta(canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins = NO_CANVAS_PLUGINS) {
-  return { antigravity: { systemPrompt: { append: canvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins) } } };
+export function antigravitySessionMeta(canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins = NO_CANVAS_PLUGINS, sandbox: SessionInSandbox | null = null) {
+  return { antigravity: { systemPrompt: { append: [canvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") } } };
 }
 
 function canvasPromptAppendix(canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins: CanvasPluginGuidance) {

@@ -1,8 +1,11 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { worksInRoomsWorkspaces } from "../shared/brought-agents.ts";
+import { antigravityRoomCommand, antigravityRoomsWorkspaceCommand, prepareAntigravityRoomDir, prepareAntigravityRoomsWorkspaceDir } from "./acp/rooms-workspace-antigravity.ts";
+import { codexRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-codex.ts";
+import { copilotRoomsWorkspaceCommand, copilotRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-copilot.ts";
 import { assertOpencodeModelAvailable, OPENCODE_EXPECTED_MODEL_ENV, opencodeRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-opencode.ts";
 import { piRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-pi.ts";
 import type { PluginActivity } from "../shared/canvas-plugins.ts";
@@ -133,7 +136,8 @@ import { roomAgentKindOf } from "./sandbox/pi-setup.ts";
 import { belongsToSandbox, NO_SANDBOXES, sandboxCanvasAddress, sandboxConfigFolder, sandboxOfConversation, workspaceSandboxActive, type AgentInSandbox, type ConversationSandbox, type SandboxedAgents, type SandboxStartStep } from "./sandbox/sandboxes.ts";
 import { SandboxNotReady } from "./sandbox/vm-launcher.ts";
 import { agentVersionIn } from "./sandbox/agent-version.ts";
-import { BUN_IN_VM } from "./sandbox/tools-folder.ts";
+import { AGY_IN_VM } from "./sandbox/agent-environment.ts";
+import { agentProgramsInVm, BUN_IN_VM, NODE_IN_VM } from "./sandbox/tools-folder.ts";
 import { environmentForSandbox, modelInSandbox } from "./sandbox/sandbox-control.ts";
 import { SANDBOX_SIGN_IN_COLUMNS, SANDBOX_SIGN_IN_KEY, sandboxSignInCommand, setupTokenCaught } from "./sandbox/sandbox-sign-in.ts";
 import { NO_SANDBOX, ownerKey, type SandboxOwner } from "../shared/sandbox.ts";
@@ -565,8 +569,15 @@ const readsSettingsPerSession = (harness: HarnessId) => harness === "claude" || 
 /** claude-agent-acp and pi-acp start the agent's own program for each session; the other agents run one for all of theirs. */
 const startsItsProgramPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi";
 
-/** The mode a sandboxed Claude Code agent works in without asking, which it has only where it does not run as root. */
-const WORKS_FREELY_MODE = "bypassPermissions";
+/** Each agent's own mode for working freely inside a sandbox (where it has one); Mirador auto-approves any remaining requests regardless. */
+const WORKS_FREELY_MODES: Record<HarnessId, string | null> = {
+  claude: "bypassPermissions",
+  codex: "agent-full-access",
+  antigravity: "auto",
+  opencode: null,
+  pi: null,
+  copilot: null,
+};
 
 /**
  * What of a session's choices carries into one that replaces it under another setup: never its mode, which a sandbox may
@@ -1788,7 +1799,7 @@ export class ConversationService {
    * profile's.
    */
   private sandboxOrRoomMode(conversation: Conversation) {
-    if (this.worksFreelyInSandbox(conversation)) return WORKS_FREELY_MODE;
+    if (this.worksFreelyInSandbox(conversation)) return WORKS_FREELY_MODES[conversation.harness];
     const room = conversation.roomId ? this.store.findRoom(conversation.roomId) : undefined;
     return room ? presetModeOf(conversation.harness, room.permissions) : null;
   }
@@ -2261,8 +2272,10 @@ export class ConversationService {
     if (!parent) return null;
     const parentMode = modeOptionOf(parent)?.currentValue;
     if (typeof parentMode !== "string" || !allowsMode(conversation, parentMode)) return null;
+    const worksFreelyMode = WORKS_FREELY_MODES[conversation.harness];
     if (
-      parentMode === WORKS_FREELY_MODE &&
+      worksFreelyMode !== null &&
+      parentMode === worksFreelyMode &&
       (!this.keepsSessionSetup(parent) || (this.sandboxOf(parent)?.setting.workFreely === true && !this.worksFreelyInSandbox(conversation)))
     ) {
       return null;
@@ -4706,7 +4719,6 @@ export class ConversationService {
     const withoutUserSettings = this.config.testSkipsUserSettings && this.onUsersOwnSetup(conversation);
     const canvasUse = this.store.canvasUse();
     const canvasPlugins = this.canvasPlugins(conversationId);
-    const systemPrompt = sessionSystemPrompt(conversation.harness, canvasUse, canvasPlugins);
     const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
     const idleCompaction = profile?.idleCompaction !== false;
     const keepCacheWarm = profile?.keepCacheWarm === true;
@@ -4718,6 +4730,10 @@ export class ConversationService {
     const cwd = await recordedDirectory(this.workspaceOf(conversationId));
     if (!this.runsInSandbox(conversation)) await this.sandboxes.settleHeldFilesFor(cwd);
     const sandbox = this.sessionSandboxOf(conversation);
+    const systemPrompt = sessionSystemPrompt(conversation.harness, canvasUse, canvasPlugins, {
+      inRoomsWorkspace: conversation.worksInRoomsWorkspace === true,
+      sandbox,
+    });
     const folders = sandbox?.folders ?? [];
     const additionalDirectories = folders.length > 0 && (await this.currentProcessOf(conversation)?.takesAdditionalDirectories()) ? folders.map(({ path }) => path) : [];
     const kept = await this.claudeSettingsKept(conversation, settingSourcesLeftOut(claudeSetup, withoutUserSettings), cwd);
@@ -4818,9 +4834,20 @@ export class ConversationService {
    */
   private sessionStoreOf(conversation: Conversation, harness: HarnessId, profile: Profile | null | undefined): string | null {
     if (harness === "pi") return "pi";
-    if (harness === "claude") {
-      const sandbox = this.sandboxOf(conversation);
-      if (sandbox) return sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: sandboxConfigFolder(this.config.dataDir, sandbox.owner, "claude") });
+    const sandbox = this.sandboxOf(conversation);
+    if (sandbox) {
+      if (harness === "claude") return sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: sandboxConfigFolder(this.config.dataDir, sandbox.owner, "claude") });
+      const folder = sandboxConfigFolder(this.config.dataDir, sandbox.owner, harness, profile?.id);
+      if (harness === "opencode") return sessionStoreKeyFor("opencode", { XDG_DATA_HOME: join(folder, "data") });
+      if (harness === "codex") return sessionStoreKeyFor("codex", { CODEX_HOME: folder });
+      if (harness === "copilot") return sessionStoreKeyFor("copilot", { COPILOT_HOME: folder });
+      return `antigravity:${resolve(folder)}`;
+    }
+    if (harness === "antigravity" && conversation.worksInRoomsWorkspace) {
+      return `antigravity:${resolve(this.broughtConfigDir("antigravity", conversation, { id: profile?.id ?? "default" }))}`;
+    }
+    if (harness === "antigravity" && conversation.roomId) {
+      return `antigravity:${resolve(this.roomAntigravityDir(conversation, { id: profile?.id ?? "default" }))}`;
     }
     if (profile === undefined) return null;
     try {
@@ -5103,10 +5130,12 @@ export class ConversationService {
     const spec = harnessSpec(profile, this.store.claudeProgramSetting(), this.environmentGivenTo(launch, profile));
     const lockForRoomsWorkspace = this.roomsWorkspaceEnvironment(launch, profile);
     const cwd = this.agentWorkingDirectory(profile, launch);
+    const baseOnThisComputer = withEnvironment(spec, (environment) =>
+      lockForRoomsWorkspace({ ...environment, ...this.scriptEnvironmentFor(launch, environment.PATH), ...this.testModelEnvironment(launch) }),
+    );
     const onThisComputer = {
-      ...withEnvironment(spec, (environment) =>
-        lockForRoomsWorkspace({ ...environment, ...this.scriptEnvironmentFor(launch, environment.PATH), ...this.testModelEnvironment(launch) }),
-      ),
+      ...baseOnThisComputer,
+      command: this.roomsWorkspaceCommand(launch, profile, baseOnThisComputer.environment, baseOnThisComputer.command),
       ...(cwd && { cwd }),
     };
     const mayBeSandboxed =
@@ -5169,6 +5198,11 @@ export class ConversationService {
     if (!sandbox && !launch.roomId) throw new HostProblemError({ code: "workspace-sandbox-turned-off" });
     if (!sandbox) {
       this.startedOnThisComputer.add(harness);
+      if (launch.roomId && !launch.worksInRoomsWorkspace && profile.harness === "antigravity") {
+        const roomDir = this.roomAntigravityDir(launch, profile);
+        const environment = prepareAntigravityRoomDir(onThisComputer.environment, roomDir);
+        return { ...onThisComputer, command: antigravityRoomCommand(environment.AGY_PATH || onThisComputer.command[0]!, roomDir), environment };
+      }
       return onThisComputer;
     }
     const launching = this.agentInSandbox(sandbox, launch, profile, onThisComputer).then((agent) => this.sandboxes.launch(agent, (step) => this.tellSandboxStart(harness, step)));
@@ -5220,13 +5254,21 @@ export class ConversationService {
   private async agentInSandbox({ owner, setting }: ConversationSandbox, launch: ProcessLaunch, profile: Profile, { command, environment: here }: AgentLaunch): Promise<AgentInSandbox> {
     const environment = environmentForSandbox(profile, here, this.store.sandboxSignInOf(profile.id));
     const roomModel = launch.roomId ? this.roomAgentModel({ roomId: launch.roomId, profileId: profile.id }).model : null;
-    const model = modelInSandbox(profile, launch.roomId ? this.environmentChoicesOf(launch.roomId, profile.id) : NO_ENVIRONMENT_CHOICES, environment, roomModel);
+    const model = modelInSandbox(profile, launch.roomId ? this.environmentChoicesOf(launch.roomId, profile.id) : NO_ENVIRONMENT_CHOICES, environment, roomModel, { inRoom: launch.roomId !== undefined });
     if ("blocker" in model) throw new SandboxNotReady({ kind: "blocked", blocker: model.blocker });
     if (owner.kind === "workspace" && launch.id && this.get(launch.id).worktree) throw new SandboxNotReady({ kind: "blocked", blocker: { kind: "conversation-in-worktree" } });
     const { harness } = model.kind;
     const version = await agentVersionIn(harness, environment);
     if (!version) throw new SandboxNotReady({ kind: "no-agent-version", harness });
     const workspace = launch.id ? this.workspaceOf(launch.id) : this.existingWorkspace(this.store.findRoom(owner.id)?.workspaceId ?? "");
+    const agent =
+      harness === "opencode"
+        ? [`${agentProgramsInVm({ harness: "opencode", version })}/opencode`, "acp"]
+        : harness === "copilot"
+          ? [NODE_IN_VM, `${agentProgramsInVm({ harness: "copilot", version })}/copilot`, ...command.slice(1)]
+          : harness === "antigravity"
+            ? [AGY_IN_VM]
+            : [BUN_IN_VM, ...command.slice(1)];
     return {
       owner,
       allowsSharedKernel: setting.allowsSharedKernel,
@@ -5236,22 +5278,53 @@ export class ConversationService {
       workingDirectory: await recordedDirectory(workspace),
       given: environment,
       routes: model.routes,
-      agent: [BUN_IN_VM, ...command.slice(1)],
+      agent,
     };
+  }
+
+  private broughtConfigDir(harness: HarnessId, launch: Pick<ProcessLaunch, "id">, profile: Pick<Profile, "id">) {
+    return join(this.config.dataDir, "brought-agents-config", harness, launch.id ?? profile.id);
+  }
+
+  private roomAntigravityDir(launch: Pick<ProcessLaunch, "id" | "roomId">, profile: Pick<Profile, "id">) {
+    return join(this.config.dataDir, "room-agents-config", "antigravity", launch.id ?? `${launch.roomId ?? "room"}-${profile.id}`);
   }
 
   /** Locks an agent process down when its conversation works in a room's workspace on another machine. */
   private roomsWorkspaceEnvironment(launch: ProcessLaunch, profile: Profile): (environment: Record<string, string>) => Record<string, string> {
     if (!launch.worksInRoomsWorkspace) return (environment) => environment;
     if (profile.harness === "pi") {
-      const isolatedDir = join(this.config.dataDir, "brought-agents-config", "pi", launch.id ?? profile.id);
+      const isolatedDir = this.broughtConfigDir("pi", launch, profile);
       return (environment) => piRoomsWorkspaceEnvironment(environment, isolatedDir, profile.model);
     }
     if (profile.harness === "opencode") {
-      const isolatedDir = join(this.config.dataDir, "brought-agents-config", "opencode", launch.id ?? profile.id);
+      const isolatedDir = this.broughtConfigDir("opencode", launch, profile);
       return (environment) => opencodeRoomsWorkspaceEnvironment(environment, isolatedDir, profile.model);
     }
+    if (profile.harness === "codex") {
+      const isolatedDir = this.broughtConfigDir("codex", launch, profile);
+      return (environment) => codexRoomsWorkspaceEnvironment(environment, isolatedDir, profile.model);
+    }
+    if (profile.harness === "copilot") {
+      const isolatedDir = this.broughtConfigDir("copilot", launch, profile);
+      return (environment) => copilotRoomsWorkspaceEnvironment(environment, isolatedDir);
+    }
+    if (profile.harness === "antigravity") {
+      const isolatedDir = this.broughtConfigDir("antigravity", launch, profile);
+      return (environment) => prepareAntigravityRoomsWorkspaceDir(environment, isolatedDir);
+    }
     return (environment) => environment;
+  }
+
+  private roomsWorkspaceCommand(launch: ProcessLaunch, profile: Profile, environment: Record<string, string>, command: string[]): string[] {
+    if (!launch.worksInRoomsWorkspace) return command;
+    if (profile.harness === "copilot") {
+      return copilotRoomsWorkspaceCommand(environment.COPILOT_PATH || command[0]!, launch.id ? this.canvasPlugins(launch.id).toolNames : []);
+    }
+    if (profile.harness === "antigravity") {
+      return antigravityRoomsWorkspaceCommand(environment.AGY_PATH || command[0]!, this.broughtConfigDir("antigravity", launch, profile));
+    }
+    return command;
   }
 
   /** A test host's Claude Code starts its sessions on the test model, rather than switching to it once a session runs. */
@@ -5525,6 +5598,16 @@ export class ConversationService {
   }
 
   private antigravityAppDataDirOf(conversation: Conversation) {
+    const sandbox = this.sandboxOf(conversation);
+    if (sandbox) {
+      return join(sandboxConfigFolder(this.config.dataDir, sandbox.owner, "antigravity", conversation.profileId ?? undefined), "antigravity-cli");
+    }
+    if (conversation.worksInRoomsWorkspace) {
+      return join(this.broughtConfigDir("antigravity", conversation, { id: conversation.profileId ?? "default" }), "antigravity-cli");
+    }
+    if (conversation.roomId) {
+      return join(this.roomAntigravityDir(conversation, { id: conversation.profileId ?? "default" }), "antigravity-cli");
+    }
     const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
     const environment = profileEnvironment(profile ?? null, profile && this.environmentGivenTo(conversation, profile));
     return antigravityAppDataDir(environment);

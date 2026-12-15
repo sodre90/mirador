@@ -89,9 +89,11 @@ test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
+  const emptyCodexHome = join(host.root, "empty-codex");
+  mkdirSync(emptyCodexHome, { recursive: true });
   for (const [name, environment, agent] of [
     ["Builder", `ANTHROPIC_API_KEY=${KEY}`, "Claude Code"],
-    ["Coder", "", "Codex"],
+    ["Coder", `CODEX_HOME=${emptyCodexHome}\n-u OPENAI_API_KEY`, "Codex"],
   ]) {
     const profiles = await createProfile(page, name!, environment!, "", agent);
     await profiles.getByRole("button", { name: "Close" }).click();
@@ -1211,7 +1213,7 @@ test("while the workspace is sandboxed, a Codex profile is refused with what to 
     await expect(card.locator(".workspace-sandboxed.has-warning")).toBeVisible();
     const dialog = await openSandboxOf(page, card, "project");
     await expect(dialog.locator(".workspace-sandbox-starts-on-why")).toHaveText(
-      "New conversations here start on a profile that can't run in the sandbox. Coder can't run in a sandbox yet: sandboxes run Claude Code and pi agents for now, other kinds are coming.",
+      "New conversations here start on a profile that can't run in the sandbox. Coder's Codex has no API key set for its model provider (such as OPENAI_API_KEY).",
     );
     await expect(startOnPicker(dialog).locator("option:not([disabled])")).toHaveText(["Builder · Claude Code"]);
     await keepScreenshot(dialog, "starts-on-refused");
@@ -1227,7 +1229,7 @@ test("while the workspace is sandboxed, a Codex profile is refused with what to 
     const blocked = page.getByRole("dialog", { name: "Can't start in the sandbox" });
     await expect(blocked).toBeVisible();
     await expect(blocked.locator(".sandbox-start-blocked-why")).toHaveText(
-      "Coder can't run in a sandbox yet: sandboxes run Claude Code and pi agents for now, other kinds are coming.",
+      "Coder's Codex has no API key set for its model provider (such as OPENAI_API_KEY).",
     );
     await expect(page).toHaveURL(urlBefore);
     await expect(card.locator("li[data-reorder-id]")).toHaveCount(rowsBefore);
@@ -1568,14 +1570,16 @@ test("where none of the profiles can run in the sandbox, its settings say so and
   const card = projectCard(page);
   await card.getByLabel("Agent", { exact: true }).selectOption({ label: "Coder · Codex" });
   const profiles = await openProfiles(page);
-  await profiles.locator(".profile-list li", { hasText: "Builder" }).click();
-  await profiles.getByRole("button", { name: "Delete profile" }).click();
-  await profiles.getByRole("button", { name: "Confirm: Delete profile" }).click();
+  for (const name of ["Builder", "Here"]) {
+    await profiles.locator(".profile-list li", { hasText: name }).click();
+    await profiles.getByRole("button", { name: "Delete profile" }).click();
+    await profiles.getByRole("button", { name: "Confirm: Delete profile" }).click();
+  }
   await profiles.getByRole("button", { name: "Close" }).click();
 
   const dialog = await openSandboxOf(page, card, "project");
   await expect(dialog.locator(".workspace-sandbox-no-profile-runs")).toHaveText(
-    "None of your profiles can run in the sandbox. A Claude Code profile that signs in with an API key or a CLAUDE_CODE_OAUTH_TOKEN can, and so can a pi profile whose model pi's models.json sets up with a key.",
+    "None of your profiles can run in the sandbox. Profiles with an API key (or a Claude Code sandbox sign-in) can.",
   );
   await expect(startOnPicker(dialog)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Done" }).click();

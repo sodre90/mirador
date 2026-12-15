@@ -57,7 +57,7 @@ const AGENT_FAILS = "agent-fails ";
 
 /** Runs the program for its version, as nobody, whose home the image may lack: what it said last where it failed, else how it exited. */
 const agentCheckScript = (program: string) => `echo ${AGENT_CHECK_STARTED}
-said=$(HOME=/tmp DISABLE_AUTOUPDATER=1 '${program}' --version 2>&1)
+said=$(PATH=${NODE_FOLDER_IN_VM}:$PATH HOME=/tmp DISABLE_AUTOUPDATER=1 OPENCODE_DISABLE_AUTOUPDATE=1 COPILOT_AUTO_UPDATE=false COPILOT_OFFLINE=true AGY_CLI_DISABLE_AUTO_UPDATE=1 '${program}' --version 2>&1)
 exited=$?
 newline='
 '

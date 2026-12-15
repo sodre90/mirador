@@ -1,5 +1,10 @@
 import { isModelProviderVariable } from "../../shared/room-agent-setup.ts";
 import { loadsCode, MODEL_KEY_VARIABLES, type ModelKeyVariable } from "../../shared/sandbox.ts";
+import { CANVAS_SERVER_NAME } from "../acp/harnesses.ts";
+import type { AntigravityModelInVm } from "./antigravity-setup.ts";
+import { codexConfigTomlInVm, type CodexModelInVm } from "./codex-setup.ts";
+import type { CopilotModelInVm } from "./copilot-setup.ts";
+import type { OpencodeModelInVm } from "./opencode-setup.ts";
 import type { PiModelInVm } from "./pi-setup.ts";
 import { agentProgramsInVm, BUN_FOLDER_IN_VM, NODE_FOLDER_IN_VM, NODE_IN_VM, type AgentTools } from "./tools-folder.ts";
 import type { BaseImage } from "./vm-launcher.ts";
@@ -70,7 +75,14 @@ export const SHELL_IN_VM = "/bin/bash";
  * What the agent programs read as they did in the image they came in: no updates of their own, nor any traffic besides
  * their model's, and pi only on what it was given.
  */
-const AS_INSTALLED = { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", PI_OFFLINE: "1" } as const;
+const AS_INSTALLED = {
+  DISABLE_AUTOUPDATER: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  PI_OFFLINE: "1",
+  OPENCODE_DISABLE_AUTOUPDATE: "1",
+  COPILOT_AUTO_UPDATE: "false",
+  AGY_CLI_DISABLE_AUTO_UPDATE: "1",
+} as const;
 
 /**
  * Where the agent runs in the VM: its kind's programs, then the base image's own, so a project gets the Node.js and Bun
@@ -97,8 +109,17 @@ const SET_BY_THE_VM = [...Object.keys(vmEnvironment({ image: "", path: null }, n
 /** Where Mirador's scripts are in the VM: host/sandbox/in-vm, mounted read-only. */
 export const SCRIPTS_IN_VM = "/mirador/sandbox";
 
+/** Where Mirador's opencode 2 canvas plugin is mounted read-only in the VM. */
+export const OPENCODE_CANVAS_PLUGIN_IN_VM = "/mirador/opencode-canvas-plugin";
+
 /** What pi-acp starts for pi in the VM: pi from the tools folder, on the tools folder's Node.js and the model setup Mirador gives it. */
 export const PI_IN_VM = `${SCRIPTS_IN_VM}/pi.sh`;
+
+/** What codex-acp starts for Codex in the VM: writes CODEX_HOME config/auth/catalog as agent user and execs Codex. */
+export const CODEX_IN_VM = `${SCRIPTS_IN_VM}/codex.sh`;
+
+/** What Mirador starts for Antigravity in the VM: writes settings.json into its sandbox --gemini-dir and execs agy acp. */
+export const AGY_IN_VM = `${SCRIPTS_IN_VM}/agy.sh`;
 
 /** The agent user in the VM, never root: root could lift what the VM is held to. */
 export const AGENT_USER = "1000:1000";
@@ -114,10 +135,15 @@ export function withAnyFolderSafe(environment: Record<string, string>): Record<s
 }
 
 /**
- * The agent kind of an agent in the VM: Claude Code, with the variable its key goes in, or pi, with the model setup it
- * gets in the VM and the variables its key and headers come from.
+ * The agent kind of an agent in the VM, along with what its proxy setup needs rendered into the VM without secrets.
  */
-export type SandboxedKind = { harness: "claude"; keyVariable: ModelKeyVariable } | { harness: "pi"; model: PiModelInVm; keyVariables: string[] };
+export type SandboxedKind =
+  | { harness: "claude"; keyVariable: ModelKeyVariable }
+  | { harness: "pi"; model: PiModelInVm; keyVariables: string[] }
+  | { harness: "opencode"; model: OpencodeModelInVm; keyVariables: string[] }
+  | { harness: "codex"; model: CodexModelInVm; keyVariables: string[] }
+  | { harness: "copilot"; model: CopilotModelInVm }
+  | { harness: "antigravity"; model: AntigravityModelInVm };
 
 /** Where an agent finds its own in the VM: its model, through the model proxy's relay, and its kind's folder of settings and sessions. */
 export interface AgentPlacesInVm {
@@ -132,10 +158,64 @@ const KEPT_ON_THIS_COMPUTER = [...MODEL_KEY_VARIABLES, "ANTHROPIC_BASE_URL", "AN
 /** pi's places on this computer, which its VM has none of. */
 const PI_PLACES_HERE = ["PI_CODING_AGENT_DIR", "PI_ACP_PI_COMMAND", "PI_CODING_AGENT_SESSION_DIR", "PI_PACKAGE_DIR"];
 
+const OPENCODE_PLACES_HERE = ["OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+
+const CODEX_PLACES_HERE = ["CODEX_HOME", "CODEX_PATH", "OPENAI_API_KEY", "OPENAI_BASE_URL", "INITIAL_AGENT_MODE"];
+
+const COPILOT_PLACES_HERE = [
+  "COPILOT_HOME",
+  "COPILOT_PATH",
+  "COPILOT_GITHUB_TOKEN",
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+  "COPILOT_PROVIDER_BASE_URL",
+  "COPILOT_PROVIDER_TYPE",
+  "COPILOT_PROVIDER_WIRE_API",
+  "COPILOT_PROVIDER_API_KEY",
+  "COPILOT_PROVIDER_BEARER_TOKEN",
+  "COPILOT_PROVIDER_API_KEY_COMMAND",
+  "COPILOT_PROVIDER_HEADERS",
+  "COPILOT_MODEL",
+  "COPILOT_PROVIDER_WIRE_MODEL",
+  "COPILOT_ALLOW_ALL",
+  "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
+];
+
+const ANTIGRAVITY_PLACES_HERE = [
+  "AGY_PATH",
+  "AGY_LLM_GATEWAY_URL",
+  "AGY_LLM_GATEWAY_API_KEY",
+  "AGY_LLM_GATEWAY_WIRE_PROTOCOL",
+  "AGY_LLM_GATEWAY_HEADERS",
+  "AGY_LLM_GATEWAY_MODELS",
+  "AGY_LLM_GATEWAY_EXTRA_MODELS",
+  "GEMINI_API_KEY",
+  "GOOGLE_GEMINI_BASE_URL",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GOOGLE_CLOUD_PROJECT",
+  "GOOGLE_CLOUD_LOCATION",
+  "GOOGLE_CLOUD_QUOTA_PROJECT",
+];
+
 /** pi in the VM gets no model provider's values, as its key and any other provider's would be among them, nor any its key or headers come from. */
 const keptFromPi = (keyVariables: string[]) => (name: string) => PI_PLACES_HERE.includes(name) || isModelProviderVariable(name) || keyVariables.includes(name);
 
-const keptFrom = (kind: SandboxedKind) => (kind.harness === "pi" ? keptFromPi(kind.keyVariables) : () => false);
+const keptFromOpencode = (keyVariables: string[]) => (name: string) => OPENCODE_PLACES_HERE.includes(name) || isModelProviderVariable(name) || keyVariables.includes(name);
+
+const keptFromCodex = (keyVariables: string[]) => (name: string) => CODEX_PLACES_HERE.includes(name) || isModelProviderVariable(name) || keyVariables.includes(name);
+
+const keptFromCopilot = (name: string) => COPILOT_PLACES_HERE.includes(name) || isModelProviderVariable(name);
+
+const keptFromAntigravity = (name: string) => ANTIGRAVITY_PLACES_HERE.includes(name) || isModelProviderVariable(name);
+
+function keptFrom(kind: SandboxedKind): (name: string) => boolean {
+  if (kind.harness === "pi") return keptFromPi(kind.keyVariables);
+  if (kind.harness === "opencode") return keptFromOpencode(kind.keyVariables);
+  if (kind.harness === "codex") return keptFromCodex(kind.keyVariables);
+  if (kind.harness === "copilot") return keptFromCopilot;
+  if (kind.harness === "antigravity") return keptFromAntigravity;
+  return () => false;
+}
 
 const routeUrl = (modelBaseUrl: string, routeIndex: number) => (routeIndex === 0 ? modelBaseUrl : `${modelBaseUrl}/r/${routeIndex}`);
 
@@ -156,17 +236,87 @@ const piModelsIn = ({ providers }: PiModelInVm, modelBaseUrl: string) => ({
   ),
 });
 
+const opencodeConfigIn = (model: OpencodeModelInVm, modelBaseUrl: string) => ({
+  ...(model.model ? { model: model.model } : {}),
+  ...(model.smallModel ? { small_model: model.smallModel } : {}),
+  enabled_providers: Object.keys(model.providers),
+  provider: Object.fromEntries(
+    Object.entries(model.providers).map(([providerId, { routeIndex, api, config }]) => {
+      const base = routeUrl(modelBaseUrl, routeIndex);
+      const baseURL = api === "anthropic-messages" ? `${base}/v1` : base;
+      const existingOptions = typeof config.options === "object" && config.options !== null && !Array.isArray(config.options) ? (config.options as Record<string, unknown>) : {};
+      return [providerId, { ...config, options: { ...existingOptions, baseURL, apiKey: KEY_PLACEHOLDER } }];
+    }),
+  ),
+  plugins: [{ package: OPENCODE_CANVAS_PLUGIN_IN_VM, options: { server: CANVAS_SERVER_NAME } }],
+  ...(model.permission !== undefined ? { permission: model.permission } : {}),
+  ...(model.permissions !== undefined ? { permissions: model.permissions } : {}),
+});
+
 function ownValuesInVm(kind: SandboxedKind, version: string, { modelBaseUrl, configFolder }: AgentPlacesInVm): Record<string, string> {
   if (kind.harness === "claude") {
     const claudeCode = `${agentProgramsInVm({ harness: "claude", version })}/claude`;
     return { CLAUDE_CONFIG_DIR: configFolder, ANTHROPIC_BASE_URL: modelBaseUrl, [kind.keyVariable]: KEY_PLACEHOLDER, CLAUDE_CODE_EXECUTABLE: claudeCode };
   }
+  if (kind.harness === "pi") {
+    return {
+      PI_CODING_AGENT_DIR: configFolder,
+      PI_ACP_PI_COMMAND: PI_IN_VM,
+      MIRADOR_PI_MODELS: JSON.stringify(piModelsIn(kind.model, modelBaseUrl)),
+      MIRADOR_PI_SETTINGS: JSON.stringify(kind.model.settings),
+      MIRADOR_PI_NODE: NODE_IN_VM,
+    };
+  }
+  if (kind.harness === "opencode") {
+    return {
+      XDG_CONFIG_HOME: `${configFolder}/config`,
+      XDG_DATA_HOME: `${configFolder}/data`,
+      XDG_STATE_HOME: `${configFolder}/state`,
+      XDG_CACHE_HOME: `${configFolder}/cache`,
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfigIn(kind.model, modelBaseUrl)),
+      OPENCODE_DISABLE_MODELS_FETCH: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
+    };
+  }
+  if (kind.harness === "codex") {
+    return {
+      CODEX_HOME: configFolder,
+      CODEX_PATH: CODEX_IN_VM,
+      OPENAI_API_KEY: KEY_PLACEHOLDER,
+      MIRADOR_CODEX_CONFIG: codexConfigTomlInVm(kind.model, modelBaseUrl, configFolder),
+      MIRADOR_CODEX_AUTH: JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: KEY_PLACEHOLDER }),
+      ...(kind.model.catalogJson ? { MIRADOR_CODEX_CATALOG: kind.model.catalogJson } : {}),
+      MIRADOR_CODEX_NODE: NODE_IN_VM,
+    };
+  }
+  if (kind.harness === "copilot") {
+    return {
+      COPILOT_HOME: configFolder,
+      COPILOT_OFFLINE: "true",
+      COPILOT_PROVIDER_BASE_URL: modelBaseUrl,
+      COPILOT_PROVIDER_TYPE: kind.model.providerType,
+      ...(kind.model.wireApi ? { COPILOT_PROVIDER_WIRE_API: kind.model.wireApi } : {}),
+      [kind.model.keyVariable]: KEY_PLACEHOLDER,
+      ...(kind.model.model ? { COPILOT_MODEL: kind.model.model } : {}),
+      ...(kind.model.wireModel ? { COPILOT_PROVIDER_WIRE_MODEL: kind.model.wireModel } : {}),
+    };
+  }
   return {
-    PI_CODING_AGENT_DIR: configFolder,
-    PI_ACP_PI_COMMAND: PI_IN_VM,
-    MIRADOR_PI_MODELS: JSON.stringify(piModelsIn(kind.model, modelBaseUrl)),
-    MIRADOR_PI_SETTINGS: JSON.stringify(kind.model.settings),
-    MIRADOR_PI_NODE: NODE_IN_VM,
+    AGY_GEMINI_DIR: configFolder,
+    MIRADOR_AGY_SETTINGS: JSON.stringify(kind.model.settings),
+    ...(kind.model.mode === "gateway"
+      ? {
+          AGY_LLM_GATEWAY_URL: modelBaseUrl,
+          AGY_LLM_GATEWAY_API_KEY: KEY_PLACEHOLDER,
+          ...(kind.model.wireProtocol ? { AGY_LLM_GATEWAY_WIRE_PROTOCOL: kind.model.wireProtocol } : {}),
+          ...(kind.model.gatewayModels ? { AGY_LLM_GATEWAY_MODELS: kind.model.gatewayModels } : {}),
+          ...(kind.model.gatewayExtraModels ? { AGY_LLM_GATEWAY_EXTRA_MODELS: kind.model.gatewayExtraModels } : {}),
+        }
+      : {
+          GOOGLE_GEMINI_BASE_URL: modelBaseUrl,
+          GEMINI_API_KEY: KEY_PLACEHOLDER,
+        }),
   };
 }
 

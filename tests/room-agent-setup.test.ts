@@ -380,5 +380,28 @@ describe("a room's agent's process environment", () => {
 });
 
 test("a room's agent of a kind the host can't hold to asking is told apart from one it can", () => {
-  expect((["claude", "antigravity", "codex", "opencode", "pi", "copilot"] as const).filter(heldToAskingInRooms)).toEqual(["claude"]);
+  expect((["claude", "antigravity", "codex", "opencode", "pi", "copilot"] as const).filter(heldToAskingInRooms)).toEqual(["claude", "antigravity"]);
+});
+
+test("Antigravity's room environment gives its gateway, Gemini API and GCP variables by default", () => {
+  const environment = environmentInRoom(
+    kindOf("antigravity"),
+    {
+      PATH: "/usr/bin",
+      AGY_LLM_GATEWAY_URL: "https://gw.example",
+      GEMINI_API_KEY: "gem-key",
+      GOOGLE_GEMINI_BASE_URL: "https://gemini.example",
+      GOOGLE_CLOUD_PROJECT: "proj-1",
+      UNRELATED_SECRET: "nope",
+    },
+    parseEnvironment(""),
+    NOTHING_CHOSEN,
+  );
+  expect(environment).toMatchObject({
+    AGY_LLM_GATEWAY_URL: "https://gw.example",
+    GEMINI_API_KEY: "gem-key",
+    GOOGLE_GEMINI_BASE_URL: "https://gemini.example",
+    GOOGLE_CLOUD_PROJECT: "proj-1",
+  });
+  expect(environment).not.toHaveProperty("UNRELATED_SECRET");
 });

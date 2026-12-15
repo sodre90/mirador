@@ -25,6 +25,10 @@ export interface ModelRoute {
   keyHeader: "x-api-key" | "x-goog-api-key" | "authorization";
   headers: [string, string][];
   models: AllowedModels;
+  /** Optional version prefix the client itself includes in request paths (e.g. `/v1` or `/v1beta` for Antigravity). */
+  pathPrefix?: "/v1" | "/v1beta";
+  /** When true, model IDs returned by the route's own upstream `GET .../models` endpoint are added to `models.ids`. */
+  discoverModels?: boolean;
 }
 
 /** Claude Code's subagents and background calls pick a family of their own, so any of them goes. */
@@ -96,15 +100,20 @@ const API_PATHS: Record<Exclude<ModelApi, "google-generative-ai">, RegExp> = {
 const GEMINI_ACTION_PATH = /^\/models\/([A-Za-z0-9._@-]+):(?:streamGenerateContent|generateContent|countTokens)$/;
 const GEMINI_MODELS_PATH = /^\/models(?:\/[A-Za-z0-9._@-]+)?$/;
 
-function pathModelFor(api: ModelApi, method: string, path: string): { allowed: true; model?: string } | { allowed: false } {
+function pathModelFor(api: ModelApi, method: string, path: string, pathPrefix?: "/v1" | "/v1beta"): { allowed: true; model?: string } | { allowed: false } {
+  let effectivePath = path;
+  if (pathPrefix) {
+    if (!path.startsWith(`${pathPrefix}/`)) return { allowed: false };
+    effectivePath = path.slice(pathPrefix.length);
+  }
   if (api === "google-generative-ai") {
     if (method === "POST") {
-      const match = GEMINI_ACTION_PATH.exec(path);
+      const match = GEMINI_ACTION_PATH.exec(effectivePath);
       return match ? { allowed: true, model: match[1] } : { allowed: false };
     }
-    return GEMINI_MODELS_PATH.test(path) ? { allowed: true } : { allowed: false };
+    return GEMINI_MODELS_PATH.test(effectivePath) ? { allowed: true } : { allowed: false };
   }
-  return API_PATHS[api].test(path) ? { allowed: true } : { allowed: false };
+  return API_PATHS[api].test(effectivePath) ? { allowed: true } : { allowed: false };
 }
 
 /** An agent's requests come under `/p/<profile id>` (route 0) or `/p/<profile id>/r/<index>` (routes 1+), picking that route of the agent. */
@@ -124,10 +133,17 @@ const DROPPED_HEADERS = ["host", "authorization", "x-api-key", "x-goog-api-key",
 
 const refused = (status: number, why: string) => new Response(`${why}\n`, { status });
 
-/** The upstream URL of an API path, under the base URL's own path where it has one. */
+/** The upstream URL of an API path, under the base URL's own path where it has one, deduplicating a trailing `/v1` or `/v1beta`. */
 export function upstreamUrl(upstream: string, path: string, search: string) {
   const url = new URL(upstream);
-  url.pathname = `${url.pathname.replace(/\/+$/, "")}${path}`;
+  const basePath = url.pathname.replace(/\/+$/, "");
+  const dedupedPath =
+    basePath.endsWith("/v1") && path.startsWith("/v1/")
+      ? path.slice("/v1".length)
+      : basePath.endsWith("/v1beta") && path.startsWith("/v1beta/")
+        ? path.slice("/v1beta".length)
+        : path;
+  url.pathname = `${basePath}${dedupedPath}`;
   url.search = search;
   return url;
 }
@@ -136,7 +152,7 @@ function headersFor(request: Request, route: ModelRoute) {
   const headers = new Headers(request.headers);
   DROPPED_HEADERS.forEach((name) => headers.delete(name));
   route.headers.forEach(([name, value]) => headers.set(name, value));
-  headers.set(route.keyHeader, route.keyHeader === "authorization" ? `Bearer ${route.key}` : route.key);
+  if (route.key) headers.set(route.keyHeader, route.keyHeader === "authorization" ? `Bearer ${route.key}` : route.key);
   return headers;
 }
 
@@ -273,6 +289,25 @@ async function bodyToPassOn(
   return { body: JSON.stringify(body) };
 }
 
+function recordDiscoveredModels(route: ModelRoute, bodyText: string) {
+  const parsed = parsedObject(bodyText);
+  if (!parsed) return;
+  const discovered: string[] = [];
+  if (Array.isArray(parsed.data)) {
+    for (const item of parsed.data) {
+      if (isPlainObject(item) && typeof item.id === "string" && item.id.trim()) discovered.push(item.id.trim());
+    }
+  }
+  if (Array.isArray(parsed.models)) {
+    for (const item of parsed.models) {
+      if (isPlainObject(item) && typeof item.name === "string" && item.name.trim()) discovered.push(item.name.trim());
+    }
+  }
+  for (const id of discovered) {
+    if (!route.models.ids.includes(id)) route.models.ids.push(id);
+  }
+}
+
 /** Answers one request of the VM: only to its agents' own model API, on that API's paths, with the key added here. */
 export async function proxiedModelRequest(
   request: Request,
@@ -286,7 +321,7 @@ export async function proxiedModelRequest(
   const { pathname, search } = new URL(request.url);
   const [, profileId, path] = ROUTED_PATH.exec(pathname) ?? [];
   const route = profileId ? routeOf(profileId) : null;
-  const checkedPath = route && path ? pathModelFor(route.api, request.method, path) : { allowed: false as const };
+  const checkedPath = route && path ? pathModelFor(route.api, request.method, path, route.pathPrefix) : { allowed: false as const };
   if (!route || !path || !checkedPath.allowed) return refused(404, "not a path of the model API");
   const passedOn = request.method === "POST" ? await bodyToPassOn(request, route, networkOf(), checkedPath.model) : { body: undefined };
   if ("refusal" in passedOn) return passedOn.refusal;
@@ -295,6 +330,13 @@ export async function proxiedModelRequest(
     const target = upstreamUrl(route.upstream, path, search);
     if (route.api === "google-generative-ai" && target.searchParams.has("key")) target.searchParams.delete("key");
     const answer = await fetch(target, { method: request.method, headers: headersFor(request, route), body: passedOn.body, redirect: "manual", signal });
+    if (request.method === "GET" && route.discoverModels && answer.ok && answer.headers.get("content-type")?.includes("application/json")) {
+      const text = await answer.text();
+      recordDiscoveredModels(route, text);
+      const headers = new Headers(answer.headers);
+      ["content-encoding", "content-length", "transfer-encoding", "connection"].forEach((name) => headers.delete(name));
+      return new Response(text, { status: answer.status, statusText: answer.statusText, headers });
+    }
     return relayedAnswer(answer);
   } catch {
     return refused(502, "the model API could not be reached");

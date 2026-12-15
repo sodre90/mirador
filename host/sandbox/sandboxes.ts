@@ -42,7 +42,7 @@ import type { BusyWith, Conversation } from "../../shared/model.ts";
 import type { AgentLaunch } from "../acp/harness.ts";
 import type { Store } from "../store.ts";
 import { addedFolderRefusal, foldersMounted, repositoryRefusal, type FolderSurroundings, type FoldersMounted, type LeftOutFolder, type MountedFolder, type OtherSandboxes } from "./added-folders.ts";
-import { AGENT_USER, environmentInVm, HOME_IN_VM, NETWORK_RELAY_PORT, SCRIPTS_IN_VM, sessionProxyEnvironment, SHELL_IN_VM, vmEnvironment, withAnyFolderSafe, type SandboxedKind } from "./agent-environment.ts";
+import { AGENT_USER, environmentInVm, HOME_IN_VM, NETWORK_RELAY_PORT, OPENCODE_CANVAS_PLUGIN_IN_VM, SCRIPTS_IN_VM, sessionProxyEnvironment, SHELL_IN_VM, vmEnvironment, withAnyFolderSafe, type SandboxedKind } from "./agent-environment.ts";
 import { startCanvasSocket, type SandboxCanvas } from "./canvas-socket.ts";
 import { guardMounts, MANIFEST_FOLDER_IN_VM, RAW_FOLDERS_IN_VM, SOCKETS_IN_VM, unprotected, type GuardedFolder } from "./guard.ts";
 import { guardPlanOf, partsNamedFrom, sandboxRefusalOf, withMoreParts, type GuardPlan, type MiradorPlaces, type NamedByGit } from "./guarded-workspace.ts";
@@ -71,6 +71,7 @@ export const CANVAS_RELAY_PORT = 7701;
 export const MODEL_RELAY_PORT = 7702;
 
 const IN_VM_SCRIPTS = join(import.meta.dir, "in-vm");
+const OPENCODE_CANVAS_PLUGIN_SOURCE = join(import.meta.dir, "..", "acp", "opencode-canvas-plugin");
 const PUT_BACK_WITHIN_MS = 30_000;
 /** How long a look at what runs in a shell's terminal in its VM may take. */
 const FOREGROUND_LOOK_WITHIN_MS = 5_000;
@@ -574,7 +575,18 @@ export class Sandboxes {
     return {
       places: this.host.places,
       workspace: workspace && (await realpath(workspace).catch(() => null)),
-      sandboxOwn: [...sandboxConfigFolders(this.host.dataDir, owner), keptCachesFolder(this.host.dataDir, owner), agentPackages(), IN_VM_SCRIPTS, SCRIPTS_IN_VM, SOCKETS_IN_VM, RAW_FOLDERS_IN_VM, MANIFEST_FOLDER_IN_VM],
+      sandboxOwn: [
+        ...sandboxConfigFolders(this.host.dataDir, owner),
+        keptCachesFolder(this.host.dataDir, owner),
+        agentPackages(),
+        IN_VM_SCRIPTS,
+        SCRIPTS_IN_VM,
+        OPENCODE_CANVAS_PLUGIN_SOURCE,
+        OPENCODE_CANVAS_PLUGIN_IN_VM,
+        SOCKETS_IN_VM,
+        RAW_FOLDERS_IN_VM,
+        MANIFEST_FOLDER_IN_VM,
+      ],
       socketsParent: this.socketsParent,
       otherSandboxes: { workspaces: await real(workspaces), writableFolders: await real(writableFolders), writableFoldersOn: await real(writableFoldersOn), foldersLeft: await real(foldersLeft) },
     };
@@ -766,7 +778,10 @@ export class Sandboxes {
     if (first) tell(first);
     if (first === "preparing-sandbox") await this.preparedTellingWhatsNext(agent.owner, tools, tell);
     const vm = await this.oneLaunchAtATime(agent.owner, () => this.startedAgentsVm(agent.owner, tools, tell));
-    const places = { configFolder: sandboxConfigFolder(this.host.dataDir, agent.owner, harness, harness === "pi" ? agent.profileId : undefined), modelBaseUrl: modelAddress(agent.profileId) };
+    const places = {
+      configFolder: sandboxConfigFolder(this.host.dataDir, agent.owner, harness, harness === "claude" ? undefined : agent.profileId),
+      modelBaseUrl: modelAddress(agent.profileId),
+    };
     const environment = environmentInVm(agent.given, { kind: agent.kind, version: agent.version, base: vm.base }, places, agent.routes.flatMap(secretsOf));
     const launched = this.launchedIn(vm, { workingDirectory: agent.workingDirectory, environment, command: agent.agent });
     vm.routes.set(agent.profileId, agent.routes);
@@ -1312,7 +1327,11 @@ export class Sandboxes {
     vm.sockets.push(await startModelProxy(model, MODEL_RELAY_PORT, (routeKey) => routeByKey(vm.routes, routeKey), () => this.host.reachOf(vm.owner).network));
     const writtenThroughGuard = this.launcher.filesOwner !== AGENT_USER;
     return {
-      mounts: [...(writtenThroughGuard ? [] : written.map((folder) => atItsOwnPath(folder, false))), atItsOwnPath(agentPackages(), true)],
+      mounts: [
+        ...(writtenThroughGuard ? [] : written.map((folder) => atItsOwnPath(folder, false))),
+        atItsOwnPath(agentPackages(), true),
+        { source: OPENCODE_CANVAS_PLUGIN_SOURCE, target: OPENCODE_CANVAS_PLUGIN_IN_VM, readOnly: true },
+      ],
       guarded: writtenThroughGuard ? written.map(unprotected) : [],
       relays: [
         { port: CANVAS_RELAY_PORT, socket: canvas },

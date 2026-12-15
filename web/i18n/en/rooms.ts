@@ -237,7 +237,7 @@ export const rooms = {
     "Guests give the agents no tasks, but what they write reaches the agents with the next task, marked as a guest's. Turned off, no agent reads it, whether a task waits for you or not.",
   actsUnasked: "Can act without asking",
   actsUnaskedHint:
-    "Not every agent can be held to asking in a room: Codex reads any file on this computer unasked, opencode and pi may run tools unasked, and Copilot and Antigravity are untried in rooms. Let only people you trust give such an agent tasks.",
+    "Not every agent can be held to asking in a room: Codex reads any file on this computer unasked, opencode and pi may run tools unasked, and Copilot has no per-read asking lockdown on this computer. Let only people you trust give such an agent tasks.",
   profileValues: "Values from its profile",
   profileValuesGiven: (given: number, all: number) => `${given} of ${all} profile values`,
   profileSetsNoValues: "Its profile sets no values",
@@ -501,7 +501,7 @@ export const rooms = {
     setupFailed: (problem: string) => `Setting it up failed: ${problem}`,
     wholeEnvironmentIgnored: "Ignored while the room is sandboxed: only the values chosen here go into its sandbox.",
     meaning: [
-      "The room's Claude Code and pi agents run in a sandbox of their own on this computer: on a Mac a light VM, made with Apple's container tool; on Linux a Podman or Docker container, which shares the computer's kernel and so keeps the agents in less well than a VM, used only once you allow it. The sandbox sees the workspace, a folder of the room's for the agents' settings and sessions, and the folders from this computer you add, read only or read and write; nothing else of this computer. The agents reach their model through Mirador, which adds the profile's key so the key never enters the sandbox, and Mirador's canvas.",
+      "The room's agents run in a sandbox of their own on this computer: on a Mac a light VM, made with Apple's container tool; on Linux a Podman or Docker container, which shares the computer's kernel and so keeps the agents in less well than a VM, used only once you allow it. The sandbox sees the workspace, a folder of the room's for the agents' settings and sessions, and the folders from this computer you add, read only or read and write; nothing else of this computer. The agents reach their model through Mirador, which adds the profile's key so the key never enters the sandbox, and Mirador's canvas.",
       "Besides those, the sandbox reaches what you choose under Network, through a web proxy of Mirador's, as it has no network of its own: SSH, ping and programs that use no proxy get nowhere. A change holds at once, in turns under way too, and ends the connections it no longer allows. Turned off and on again, the sandbox reaches only the model and Mirador.",
       workFreelyInTheRoomsSandbox,
       "The files agents load their settings, instructions and MCP servers from are held, and so are the files that run by themselves: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml and .envrc. Those there as the sandbox starts are read-only in it; a new one is put back at once, and you allow or discard it in the room.",

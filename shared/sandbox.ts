@@ -120,6 +120,9 @@ export const SET_IN_EVERY_SANDBOX = [
   "DISABLE_AUTOUPDATER",
   "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
   "PI_OFFLINE",
+  "OPENCODE_DISABLE_AUTOUPDATE",
+  "COPILOT_AUTO_UPDATE",
+  "AGY_CLI_DISABLE_AUTO_UPDATE",
 ];
 
 /** Why a variable can't be one a setup gives: it is no variable's name, or the sandbox sets it, or it has a program load code. */
@@ -346,6 +349,10 @@ export type SandboxBlocker =
   /** `profileId` is missing from the problems that error events stored before it was added. */
   | { kind: "agent-signs-in-elsewhere"; agent: string; how: SignInElsewhere; profileId?: string }
   | { kind: "pi-model-elsewhere"; agent: string; why: PiModelElsewhere }
+  | { kind: "opencode-model-elsewhere"; agent: string; why: OpencodeModelElsewhere }
+  | { kind: "codex-model-elsewhere"; agent: string; why: CodexModelElsewhere }
+  | { kind: "copilot-model-elsewhere"; agent: string; why: CopilotModelElsewhere }
+  | { kind: "antigravity-model-elsewhere"; agent: string; why: AntigravityModelElsewhere }
   | { kind: "workspace-not-a-repository" }
   | { kind: "workspace-is-worktree" }
   | { kind: "workspace-has-commondir" }
@@ -489,8 +496,8 @@ export const MODEL_KEY_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
 
 export type ModelKeyVariable = (typeof MODEL_KEY_VARIABLES)[number];
 
-/** The agent kinds a sandbox runs in this version. */
-export const SANDBOXED_HARNESSES = ["claude", "pi"] as const satisfies readonly HarnessId[];
+/** The agent kinds a sandbox runs. */
+export const SANDBOXED_HARNESSES = ["claude", "pi", "opencode", "codex", "copilot", "antigravity"] as const satisfies readonly HarnessId[];
 
 export type SandboxedHarness = (typeof SANDBOXED_HARNESSES)[number];
 
@@ -502,6 +509,18 @@ export const runsInSandbox = (harness: HarnessId): harness is SandboxedHarness =
  * or headers of its own; it signs in with OAuth; its key or a header comes from a command; or it has no key.
  */
 export type PiModelElsewhere = "no-default-model" | "built-in-provider" | "unsupported-provider" | "signs-in" | "key-from-command" | "no-key";
+
+/** Why the model proxy can't stand in for an opencode profile: no model/provider configured, unsupported provider, OAuth sign-in, or missing API key. */
+export type OpencodeModelElsewhere = "no-default-model" | "unsupported-provider" | "signs-in" | "no-key";
+
+/** Why the model proxy can't stand in for a Codex profile: ChatGPT OAuth sign-in, missing API key, or unsupported custom provider. */
+export type CodexModelElsewhere = "signs-in" | "no-key" | "unsupported-provider";
+
+/** Why the model proxy can't stand in for a Copilot profile: GitHub Copilot sign-in (no BYOK URL), key from a shell command, unsupported provider, missing key, or missing model. */
+export type CopilotModelElsewhere = "signs-in" | "key-from-command" | "unsupported-provider" | "no-key" | "no-model";
+
+/** Why the model proxy can't stand in for an Antigravity profile: Google OAuth/GCP sign-in, unsupported gateway wire protocol or headers, or missing API key. */
+export type AntigravityModelElsewhere = "signs-in" | "unsupported-provider" | "no-key";
 
 /** How a Claude agent with this environment signs in, when the model proxy can't add its key for it: null when it can. */
 export function signInElsewhere(environment: Record<string, string>): SignInElsewhere | null {
@@ -520,7 +539,17 @@ export const modelKeyVariableOf = (environment: Record<string, string>): ModelKe
  */
 export type SandboxTool = { kind: "guard" } | { kind: "bun" | "node"; version: string } | { kind: SandboxedHarness; version: string };
 
-const TOOL_PROGRAMS: Record<SandboxTool["kind"], string> = { guard: "mirador-guard", bun: "Bun", node: "Node.js", claude: "Claude Code", pi: "pi" };
+const TOOL_PROGRAMS: Record<SandboxTool["kind"], string> = {
+  guard: "mirador-guard",
+  bun: "Bun",
+  node: "Node.js",
+  claude: "Claude Code",
+  pi: "pi",
+  opencode: "opencode",
+  codex: "Codex",
+  copilot: "Copilot",
+  antigravity: "Antigravity",
+};
 
 /** A tool by its program's name, and its version where it has one: the same in every language. */
 export const toolNameOf = (tool: SandboxTool) => ("version" in tool ? `${TOOL_PROGRAMS[tool.kind]} ${tool.version}` : TOOL_PROGRAMS[tool.kind]);
@@ -632,8 +661,8 @@ export const isHeldChangeAnswer = (value: unknown): value is HeldChangeAnswer =>
 /** The most of a held file's text a page is shown. */
 export const HELD_TEXT_SHOWN = 100_000;
 
-const AGENT_CONFIG_FOLDERS = [".claude", ".codex", ".opencode", ".pi"];
-const AGENT_CONFIG_FILES = ["claude.md", "claude.local.md", "agents.md", ".mcp.json", "opencode.json", "opencode.jsonc"];
+const AGENT_CONFIG_FOLDERS = [".claude", ".codex", ".opencode", ".pi", ".gemini", ".agents", ".agent", "_agents", "_agent", ".copilot"];
+const AGENT_CONFIG_FILES = ["claude.md", "claude.local.md", "agents.md", "gemini.md", "copilot-instructions.md", ".mcp.json", "opencode.json", "opencode.jsonc"];
 const RUN_BY_THEMSELVES_FOLDERS = [".husky", ".githooks", ".vscode"];
 const RUN_BY_THEMSELVES_FILES = [".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml", "lefthook-local.yml", "lefthook-local.yaml", ".envrc", SANDBOX_FILE];
 const HELD_FOLDERS = [...AGENT_CONFIG_FOLDERS, ...RUN_BY_THEMSELVES_FOLDERS];

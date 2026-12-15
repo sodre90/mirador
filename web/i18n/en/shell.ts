@@ -155,7 +155,7 @@ export const shell = {
     switchedDefaultProfile: (profile: string) => `New conversations now start on ${profile}, which can run in the sandbox.`,
     startOn: "Start new conversations on",
     pickProfile: "Pick a profile",
-    noProfileRuns: "None of your profiles can run in the sandbox. A Claude Code profile that signs in with an API key or a CLAUDE_CODE_OAUTH_TOKEN can, and so can a pi profile whose model pi's models.json sets up with a key.",
+    noProfileRuns: "None of your profiles can run in the sandbox. Profiles with an API key (or a Claude Code sandbox sign-in) can.",
     inWorktrees: (count: number) =>
       plural(
         count,
@@ -219,10 +219,10 @@ export const shell = {
     heldWaits: "Needs you: the sandbox holds an agent config change for your OK. Click to see it.",
     anAgentHere: "An agent of this workspace",
     meaning: [
-      "The Claude Code and pi agents of this workspace's conversations run in a sandbox of their own on this computer: on a Mac a light VM, made with Apple's container tool; on Linux a Podman or Docker container, which shares the computer's kernel and so keeps the agents in less well than a VM, used only once you allow it. The sandbox sees the project folder, a folder of the workspace's for the agents' settings and sessions, and the folders from this computer you add, read only or read and write; nothing else of this computer: not your own Claude Code or pi settings, nor other workspaces. The agents reach their model through Mirador, which adds the profile's key so the key never enters the sandbox, and Mirador's canvas.",
+      "The agents of this workspace's conversations run in a sandbox of their own on this computer: on a Mac a light VM, made with Apple's container tool; on Linux a Podman or Docker container, which shares the computer's kernel and so keeps the agents in less well than a VM, used only once you allow it. The sandbox sees the project folder, a folder of the workspace's for the agents' settings and sessions, and the folders from this computer you add, read only or read and write; nothing else of this computer: not your own agent settings, nor other workspaces. The agents reach their model through Mirador, which adds the profile's key so the key never enters the sandbox, and Mirador's canvas.",
       "Besides those, the sandbox reaches what you choose under Network, through a web proxy of Mirador's, as it has no network of its own: SSH, ping and programs that use no proxy get nowhere. A change holds at once, in turns under way too, and ends the connections it no longer allows. Turned off and on again, the sandbox reaches only the model and Mirador.",
       "On the canvas the agents can show you pages and ask you questions, plus the tools of any plugins you turn on under Plugins (those plugins run on this computer, outside the sandbox); they get none of Mirador's other host tools.",
-      "Only Claude Code agents whose profile signs in with an API key or a CLAUDE_CODE_OAUTH_TOKEN, and pi agents whose model pi's models.json sets up with a key, run in it for now. Mirador installs each kind's program the first time one starts there. A conversation on another profile doesn't start: pick a profile that can for it, or turn the sandbox off.",
+      "Every agent kind runs in it where its profile reaches its model with an API key (or a Claude Code sandbox sign-in) that Mirador can proxy without putting secrets in the VM. Mirador installs each kind's program the first time one starts there. A conversation on another profile doesn't start: pick a profile that can for it, or turn the sandbox off.",
       workFreelyInTheWorkspacesSandbox,
       "The files agents load their settings, instructions and MCP servers from are held, and so are the files that run by themselves: .claude, .mcp.json, CLAUDE.md, AGENTS.md, .codex, opencode.json, .opencode, .pi, .husky, .githooks, .vscode, .pre-commit-config.yaml, lefthook.yml and .envrc. Those there as the sandbox starts are read-only in it; a new one is put back at once, and you allow or discard it in the conversation where it happened, or here.",
       "Any other file the agents change in the project folder may run when you run it yourself: tests, scripts, package.json, or a commit from your terminal, which runs the repository's hooks. Review what they changed before you run anything there.",

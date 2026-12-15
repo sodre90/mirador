@@ -5,10 +5,10 @@ import type { RoomAuthorRole } from "./rooms.ts";
 export type OthersTasks = "after-ok" | "any-time";
 
 /**
- * The agents that can be held to the canvas alone, as one that works in a room's workspace is: nothing of this computer is
+ * Every agent kind can be held to the canvas alone when working in a room's workspace: nothing of this computer is
  * theirs to read, change or run, whatever the room says.
  */
-export const worksInRoomsWorkspaces = (harness: HarnessId) => harness === "claude" || harness === "pi" || harness === "opencode";
+export const worksInRoomsWorkspaces = (_harness: HarnessId) => true;
 
 /** The profile chosen first when bringing an agent into a room: one that can work in the room's workspace, else the first profile. */
 export const defaultBroughtProfileId = (profiles: readonly { id: string; harness: HarnessId }[]) =>

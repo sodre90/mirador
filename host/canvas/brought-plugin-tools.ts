@@ -1,4 +1,4 @@
-import { fromJsonSchema, type McpServer, type ServerContext } from "@modelcontextprotocol/server";
+import { fromJsonSchema, type McpServer, type ServerContext, type ToolAnnotations } from "@modelcontextprotocol/server";
 import type { BroughtPluginCallResult, BroughtRoomPluginCatalog } from "../../shared/brought-plugins.ts";
 import { ROOM_EDIT_TOOL, ROOM_READ_TOOL, ROOM_RUN_TOOL } from "../../shared/room-workspace.ts";
 import { withProgressHeartbeat } from "./progress-heartbeat.ts";
@@ -18,7 +18,7 @@ export function registerBroughtPluginTools(
   broughtPlugins: BroughtRoomPlugins,
   conversationId: string,
   callingConversation: (ctx: ServerContext) => Promise<string>,
-  extras: { _meta: Record<string, unknown> },
+  extras: { _meta: Record<string, unknown>; annotations?: ToolAnnotations },
 ) {
   const catalog = broughtPlugins.pluginCatalogFor(conversationId);
   if (!catalog || catalog.tools.length === 0) return;

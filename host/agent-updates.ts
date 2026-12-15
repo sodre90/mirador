@@ -1,4 +1,5 @@
 import type { UpdatableHarness } from "../shared/agent-updates.ts";
+import type { HarnessId } from "../shared/model.ts";
 import { versionOf } from "./acp/claude-program.ts";
 
 export interface NewerAgent {
@@ -38,7 +39,7 @@ const offlineVariables: Record<UpdatableHarness, string[]> = {
 const staysOffline = (harness: UpdatableHarness, environment: Record<string, string>) => offlineVariables[harness].some((name) => Boolean(environment[name]));
 
 /** The version the agent's program says it is; Claude Code's through the check that ends a wrapper's stuck run. */
-export async function installedAgentVersion(harness: UpdatableHarness, program: string, environment: Record<string, string>): Promise<string | null> {
+export async function installedAgentVersion(harness: HarnessId, program: string, environment: Record<string, string>): Promise<string | null> {
   if (harness === "claude") return versionSaidIn(await versionOf(program, CHECK_TIMEOUT_MS));
   try {
     const child = Bun.spawn([program, "--version"], { env: environment, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: CHECK_TIMEOUT_MS });

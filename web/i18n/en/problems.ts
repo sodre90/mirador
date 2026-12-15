@@ -1,4 +1,12 @@
-import type { BaseImageNeed, PiModelElsewhere, SandboxUnavailable } from "../../../shared/sandbox.ts";
+import type {
+  AntigravityModelElsewhere,
+  BaseImageNeed,
+  CodexModelElsewhere,
+  CopilotModelElsewhere,
+  OpencodeModelElsewhere,
+  PiModelElsewhere,
+  SandboxUnavailable,
+} from "../../../shared/sandbox.ts";
 
 export const problems = {
   fixed: {
@@ -553,6 +561,34 @@ export const problems = {
     "key-from-command": (agent: string) => `${agent}'s pi gets its key or a header from a command, which a sandbox can't run on this computer: give it in a value of the profile instead.`,
     "no-key": (agent: string) => `${agent}'s pi has no key for its model, or a value its key or a header needs isn't set.`,
   } satisfies Record<PiModelElsewhere, (agent: string) => string>,
+  sandboxOpencodeModelElsewhere: {
+    "no-default-model": (agent: string) => `${agent}'s opencode names no model or provider with an API key, so Mirador can't tell which model to reach for it.`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} uses a provider a sandbox can't reach: only Anthropic, OpenAI, OpenAI-compatible, or Google Generative AI providers at an HTTP or HTTPS address.`,
+    "signs-in": (agent: string) => `${agent}'s opencode signs in with OAuth, which would have to go into the sandbox: give its provider an API key instead.`,
+    "no-key": (agent: string) => `${agent}'s opencode has no API key set for its model's provider.`,
+  } satisfies Record<OpencodeModelElsewhere, (agent: string) => string>,
+  sandboxCodexModelElsewhere: {
+    "signs-in": (agent: string) => `${agent}'s Codex signs in with ChatGPT, which would have to go into the sandbox: give its profile an OPENAI_API_KEY or a custom provider with an API key instead.`,
+    "no-key": (agent: string) => `${agent}'s Codex has no API key set for its model provider (such as OPENAI_API_KEY).`,
+    "unsupported-provider": (agent: string) =>
+      `${agent}'s Codex uses a provider a sandbox can't reach: only OpenAI or a custom provider speaking the Responses or Chat Completions API at an HTTP or HTTPS address.`,
+  } satisfies Record<CodexModelElsewhere, (agent: string) => string>,
+  sandboxCopilotModelElsewhere: {
+    "signs-in": (agent: string) => `${agent} signs in with GitHub Copilot, which would have to go into the sandbox: configure a bring-your-own-key provider (COPILOT_PROVIDER_BASE_URL and key) instead.`,
+    "key-from-command": (agent: string) => `${agent}'s Copilot gets its key from COPILOT_PROVIDER_API_KEY_COMMAND, which a sandbox can't run on this computer: set COPILOT_PROVIDER_API_KEY instead.`,
+    "unsupported-provider": (agent: string) =>
+      `${agent}'s Copilot uses a provider a sandbox can't reach: only OpenAI (completions or responses) or Anthropic BYOK providers at an HTTP or HTTPS address.`,
+    "no-key": (agent: string) => `${agent}'s Copilot has no COPILOT_PROVIDER_API_KEY or COPILOT_PROVIDER_BEARER_TOKEN set.`,
+    "no-model": (agent: string) => `${agent}'s Copilot names no model: set COPILOT_MODEL or choose a model on the profile.`,
+  } satisfies Record<CopilotModelElsewhere, (agent: string) => string>,
+  sandboxAntigravityModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `${agent} signs in with Google or GCP, which would have to go into the sandbox: set an LLM gateway (AGY_LLM_GATEWAY_URL and AGY_LLM_GATEWAY_API_KEY) or a GEMINI_API_KEY instead.`,
+    "unsupported-provider": (agent: string) =>
+      `${agent}'s Antigravity uses a gateway protocol or address a sandbox can't reach: only openai, openai-responses, anthropic, or gemini at an HTTP or HTTPS address.`,
+    "no-key": (agent: string) => `${agent}'s Antigravity has no API key set (AGY_LLM_GATEWAY_API_KEY or GEMINI_API_KEY).`,
+  } satisfies Record<AntigravityModelElsewhere, (agent: string) => string>,
   sandboxAgentSignsInElsewhere: {
     subscription: (agent: string) =>
       `${agent} signs in with a Claude subscription, which isn't signed in for sandboxes yet: sign in for the sandbox, or give its profile an API key instead.`,

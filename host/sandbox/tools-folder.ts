@@ -66,19 +66,24 @@ const GUARD_BUILD_IMAGE = "docker.io/library/alpine:3.22";
 /** The images the tools' installers run on, by full name. */
 export const INSTALLER_IMAGES = [NODE_IMAGE, GUARD_BUILD_IMAGE];
 
-/** Each kind's npm package and its program, and whether that is a program of its own, not a script that Node.js runs. */
-const AGENT_PACKAGES: Record<SandboxedHarness, { npmPackage: string; program: string; native: boolean }> = {
+/** Each kind's program in the VM and whether it is a native binary to smoke-test against an owner's base image. */
+const AGENT_SPECS: Record<SandboxedHarness, { npmPackage?: string; program: string; native: boolean }> = {
   claude: { npmPackage: "@anthropic-ai/claude-code", program: "claude", native: true },
   pi: { npmPackage: "@earendil-works/pi-coding-agent", program: "pi", native: false },
+  opencode: { npmPackage: "opencode-ai", program: "opencode", native: true },
+  codex: { npmPackage: "@openai/codex", program: "codex", native: true },
+  copilot: { npmPackage: "@github/copilot", program: "copilot", native: true },
+  antigravity: { program: "agy", native: true },
 };
 
 /** The agent kind's program in the VM where it is one of its own, which a base image may lack what it needs to run; null where Node.js runs it. */
 export function nativeProgramInVm(agent: AgentTools) {
-  const { program, native } = AGENT_PACKAGES[agent.harness];
+  const { program, native } = AGENT_SPECS[agent.harness];
   return native ? `${agentProgramsInVm(agent)}/${program}` : null;
 }
 
 const INSTALLED_INTO = "/out";
+const ANTIGRAVITY_MANIFEST_BASE = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
 
 /** The image's Node.js with npm, npx and corepack, their links kept as they are. */
 const NODE_COPIED = [
@@ -89,6 +94,56 @@ const NODE_COPIED = [
 ].join("; ");
 const npmInstall = (packageAt: string) => `npm install --global --prefix ${INSTALLED_INTO} --no-fund --no-audit --loglevel=error ${packageAt}`;
 
+function opencodeV2InstallScript(version: string): string {
+  const safeVersion = JSON.stringify(version.replaceAll("'", ""));
+  const js = [
+    `const fs = require("node:fs");`,
+    `const { execFileSync } = require("node:child_process");`,
+    `const arch = process.arch === "arm64" ? "arm64" : "x64";`,
+    `const url = "https://github.com/anomalyco/opencode/releases/download/v" + ${safeVersion} + "/opencode-linux-" + arch + ".tar.gz";`,
+    `(async () => {`,
+    `  const res = await fetch(url);`,
+    `  if (!res.ok) throw new Error("download failed: HTTP " + res.status);`,
+    `  fs.writeFileSync("/tmp/opencode.tgz", Buffer.from(await res.arrayBuffer()));`,
+    `  fs.mkdirSync("${INSTALLED_INTO}/bin", { recursive: true });`,
+    `  execFileSync("tar", ["-xzf", "/tmp/opencode.tgz", "-C", "${INSTALLED_INTO}/bin"]);`,
+    `  fs.chmodSync("${INSTALLED_INTO}/bin/opencode", 0o755);`,
+    `  fs.rmSync("/tmp/opencode.tgz", { force: true });`,
+    `})().catch((e) => { console.error(e.message || e); process.exit(1); });`,
+  ].join(" ");
+  return `node -e '${js}' && OPENCODE_DISABLE_AUTOUPDATE=1 ${INSTALLED_INTO}/bin/opencode --version`;
+}
+
+function antigravityInstallScript(): string {
+  const js = [
+    `const fs = require("node:fs");`,
+    `const crypto = require("node:crypto");`,
+    `const { execFileSync } = require("node:child_process");`,
+    `const arch = process.arch === "arm64" ? "arm64" : "amd64";`,
+    `(async () => {`,
+    `  const mRes = await fetch("${ANTIGRAVITY_MANIFEST_BASE}/linux_" + arch + ".json");`,
+    `  if (!mRes.ok) throw new Error("manifest failed: HTTP " + mRes.status);`,
+    `  const m = await mRes.json();`,
+    `  if (typeof m.url !== "string" || !m.url.startsWith("https://")) throw new Error("invalid manifest url");`,
+    `  const res = await fetch(m.url);`,
+    `  if (!res.ok) throw new Error("download failed: HTTP " + res.status);`,
+    `  const buf = Buffer.from(await res.arrayBuffer());`,
+    `  if (typeof m.sha512 === "string" && m.sha512) {`,
+    `    const digest = crypto.createHash("sha512").update(buf).digest("hex");`,
+    `    if (digest !== m.sha512.toLowerCase()) throw new Error("sha512 mismatch");`,
+    `  }`,
+    `  fs.writeFileSync("/tmp/agy.tgz", buf);`,
+    `  fs.mkdirSync("${INSTALLED_INTO}/bin", { recursive: true });`,
+    `  execFileSync("tar", ["-xzf", "/tmp/agy.tgz", "-C", "/tmp"]);`,
+    `  const extracted = fs.existsSync("/tmp/antigravity") ? "/tmp/antigravity" : "/tmp/agy";`,
+    `  fs.copyFileSync(extracted, "${INSTALLED_INTO}/bin/agy");`,
+    `  fs.chmodSync("${INSTALLED_INTO}/bin/agy", 0o755);`,
+    `  fs.rmSync("/tmp/agy.tgz", { force: true });`,
+    `})().catch((e) => { console.error(e.message || e); process.exit(1); });`,
+  ].join(" ");
+  return `node -e '${js}' && AGY_CLI_DISABLE_AUTO_UPDATE=1 ${INSTALLED_INTO}/bin/agy --version`;
+}
+
 /** How each tool is installed: the folder it goes in, and the throwaway container that puts it there, which prints its version last. */
 function installOf(tool: SandboxTool): { folder: string; run: ThrowawayRun } {
   const shell = (image: string, script: string, mounts: Mount[] = []): ThrowawayRun => ({ image, entrypoint: "/bin/sh", args: ["-c", `set -eu; ${script}`], user: "0:0", network: true, mounts });
@@ -98,9 +153,14 @@ function installOf(tool: SandboxTool): { folder: string; run: ThrowawayRun } {
   }
   if (tool.kind === "bun") return { folder: BUN_FOLDER, run: shell(NODE_IMAGE, `${npmInstall(`bun@${tool.version}`)}; ${INSTALLED_INTO}/bin/bun --version`) };
   if (tool.kind === "node") return { folder: NODE_FOLDER, run: shell(NODE_IMAGE, NODE_COPIED) };
-  const { npmPackage, program } = AGENT_PACKAGES[tool.kind];
-  const script = `${npmInstall(`${npmPackage}@${tool.version}`)}; PATH=${INSTALLED_INTO}/bin:$PATH PI_OFFLINE=1 DISABLE_AUTOUPDATER=1 ${program} --version`;
-  return { folder: agentFolder({ harness: tool.kind, version: tool.version }), run: shell(NODE_IMAGE, script) };
+  const folder = agentFolder({ harness: tool.kind, version: tool.version });
+  if (tool.kind === "antigravity") return { folder, run: shell(NODE_IMAGE, antigravityInstallScript()) };
+  if (tool.kind === "opencode" && Number.parseInt(tool.version, 10) >= 2) {
+    return { folder, run: shell(NODE_IMAGE, opencodeV2InstallScript(tool.version)) };
+  }
+  const { npmPackage, program } = AGENT_SPECS[tool.kind];
+  const script = `${npmInstall(`${npmPackage}@${tool.version}`)}; PATH=${INSTALLED_INTO}/bin:$PATH PI_OFFLINE=1 DISABLE_AUTOUPDATER=1 COPILOT_AUTO_UPDATE=false COPILOT_OFFLINE=true OPENCODE_DISABLE_AUTOUPDATE=1 ${program} --version`;
+  return { folder, run: shell(NODE_IMAGE, script) };
 }
 
 /** The tools every VM runs on, whatever its agents: the guard, this computer's Bun, and Node.js with npm. */
@@ -111,7 +171,7 @@ export const toolOfAgent = ({ harness, version }: AgentTools): SandboxTool => ({
 /** The folder of the tools folder a tool is installed in. */
 export const toolFolderOf = (tool: SandboxTool) => installOf(tool).folder;
 
-const VERSIONED_KINDS = ["bun", "node", "claude", "pi"] as const;
+const VERSIONED_KINDS = ["bun", "node", "claude", "pi", "opencode", "codex", "copilot", "antigravity"] as const;
 
 /** The tool installed in a folder of the tools folder, by the folder's name, a guard of any build among them; null for any other. */
 export function toolInFolder(folder: string): SandboxTool | null {

@@ -46,6 +46,14 @@ export function sandboxBlockerText(blocker: SandboxBlocker, words: ProblemWords)
       return words.sandboxAgentSignsInElsewhere[blocker.how](blocker.agent);
     case "pi-model-elsewhere":
       return words.sandboxPiModelElsewhere[blocker.why](blocker.agent);
+    case "opencode-model-elsewhere":
+      return words.sandboxOpencodeModelElsewhere[blocker.why](blocker.agent);
+    case "codex-model-elsewhere":
+      return words.sandboxCodexModelElsewhere[blocker.why](blocker.agent);
+    case "copilot-model-elsewhere":
+      return words.sandboxCopilotModelElsewhere[blocker.why](blocker.agent);
+    case "antigravity-model-elsewhere":
+      return words.sandboxAntigravityModelElsewhere[blocker.why](blocker.agent);
     case "worktree-points-elsewhere":
       return words.sandboxWorktreePointsElsewhere(blocker.worktree);
     case "part-is-link":
@@ -126,7 +134,15 @@ function sandboxNotReadyText(why: SandboxNotReadyWhy, words: ProblemWords) {
   }
 }
 
-const AGENT_REFUSALS: SandboxBlocker["kind"][] = ["agent-kind-coming", "agent-signs-in-elsewhere", "pi-model-elsewhere"];
+const AGENT_REFUSALS: SandboxBlocker["kind"][] = [
+  "agent-kind-coming",
+  "agent-signs-in-elsewhere",
+  "pi-model-elsewhere",
+  "opencode-model-elsewhere",
+  "codex-model-elsewhere",
+  "copilot-model-elsewhere",
+  "antigravity-model-elsewhere",
+];
 
 const refusesTheAgent = (why: SandboxNotReadyWhy) => why.kind === "blocked" && AGENT_REFUSALS.includes(why.blocker.kind);
 

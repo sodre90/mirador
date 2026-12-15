@@ -1,4 +1,4 @@
-import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
+import type { McpServer, ServerContext, ToolAnnotations } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { ROOM_EDIT_TOOL, ROOM_READ_TOOL, ROOM_RUN_TOOL, workspaceCallIn, type WorkspaceCall } from "../../shared/room-workspace.ts";
 import type { BroughtAgents } from "../brought-agents.ts";
@@ -18,7 +18,7 @@ export function registerRoomWorkspaceTools(
   server: McpServer,
   workspaces: RoomsWorkspaces,
   callingConversation: (ctx: ServerContext) => Promise<string>,
-  extras: { _meta: Record<string, unknown> },
+  extras: { _meta: Record<string, unknown>; annotations?: ToolAnnotations },
 ) {
   const askTheRoomsMachine = async (asked: WorkspaceCall, ctx: ServerContext) => {
     const call = workspaceCallIn(asked);

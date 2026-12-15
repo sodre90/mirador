@@ -96,7 +96,7 @@ export const de: SiteWords = {
     },
     sandbox: {
       title: "Sandboxen: Agenten arbeiten frei, abgeschottet",
-      body: "Ein Arbeitsbereich oder ein Raum kann seine Claude-Code- und pi-Agenten in einer Sandbox ausführen: auf dem Mac in einer eigenen leichten VM, unter Linux ebenso, wo krun installiert ist, sonst in einem Container. Sie sieht nur den Arbeitsbereich und erreicht nur, was du erlaubst. Dein API-Schlüssel bleibt draußen, und Dateien, die von selbst laufen würden, warten auf dein OK.",
+      body: "Ein Arbeitsbereich oder ein Raum kann seine Agenten in einer Sandbox ausführen: auf dem Mac in einer eigenen leichten VM, unter Linux ebenso, wo krun installiert ist, sonst in einem Container. Sie sieht nur den Arbeitsbereich und erreicht nur, was du erlaubst. Dein API-Schlüssel bleibt draußen, und Dateien, die von selbst laufen würden, warten auf dein OK.",
     },
     safety: {
       title: "Was sie verhindert, und was nicht",

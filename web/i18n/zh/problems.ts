@@ -525,6 +525,35 @@ export const problems: Messages["problems"] = {
     "no-key": (agent: string) =>
       `${agent} 的 pi 没有模型的密钥，或者它的密钥或请求头需要的某个值没有设置。`,
   },
+  sandboxOpencodeModelElsewhere: {
+    "no-default-model": (agent: string) => `${agent} 的 opencode 没有指定带 API 密钥的模型或提供方，所以 Mirador 不知道要为它访问哪个模型。`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} 使用的提供方沙箱无法访问：只支持位于 HTTP 或 HTTPS 地址的 Anthropic、OpenAI、OpenAI 兼容或 Google Generative AI 提供方。`,
+    "signs-in": (agent: string) => `${agent} 的 opencode 使用 OAuth 登录，这需要把登录信息放进沙箱：请改为给该提供方一个 API 密钥。`,
+    "no-key": (agent: string) => `${agent} 的 opencode 没有为模型的提供方设置 API 密钥。`,
+  },
+  sandboxCodexModelElsewhere: {
+    "signs-in": (agent: string) => `${agent} 的 Codex 使用 ChatGPT 登录，这需要把登录信息放进沙箱：请改为给配置设置 OPENAI_API_KEY 或带 API 密钥的自定义提供方。`,
+    "no-key": (agent: string) => `${agent} 的 Codex 没有为模型提供方设置 API 密钥（例如 OPENAI_API_KEY）。`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} 的 Codex 使用的提供方沙箱无法访问：只支持 OpenAI 或位于 HTTP 或 HTTPS 地址、使用 Responses 或 Chat Completions API 的自定义提供方。`,
+  },
+  sandboxCopilotModelElsewhere: {
+    "signs-in": (agent: string) => `${agent} 使用 GitHub Copilot 登录，这需要把登录信息放进沙箱：请改为配置自带密钥（BYOK）提供方（COPILOT_PROVIDER_BASE_URL 和密钥）。`,
+    "key-from-command": (agent: string) =>
+      `${agent} 的 Copilot 通过 COPILOT_PROVIDER_API_KEY_COMMAND 获取密钥，而沙箱无法在这台电脑上运行该命令：请改为设置 COPILOT_PROVIDER_API_KEY。`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} 的 Copilot 使用的提供方沙箱无法访问：只支持位于 HTTP 或 HTTPS 地址的 OpenAI（completions 或 responses）或 Anthropic BYOK 提供方。`,
+    "no-key": (agent: string) => `${agent} 的 Copilot 没有设置 COPILOT_PROVIDER_API_KEY 或 COPILOT_PROVIDER_BEARER_TOKEN。`,
+    "no-model": (agent: string) => `${agent} 的 Copilot 没有指定模型：请设置 COPILOT_MODEL 或在配置中选择模型。`,
+  },
+  sandboxAntigravityModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `${agent} 使用 Google 或 GCP 登录，这需要把登录信息放进沙箱：请改为配置 LLM 网关（AGY_LLM_GATEWAY_URL 和 AGY_LLM_GATEWAY_API_KEY）或设置 GEMINI_API_KEY。`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} 的 Antigravity 使用的网关协议或地址沙箱无法访问：只支持位于 HTTP 或 HTTPS 地址的 openai、openai-responses、anthropic 或 gemini。`,
+    "no-key": (agent: string) => `${agent} 的 Antigravity 没有设置 API 密钥（AGY_LLM_GATEWAY_API_KEY 或 GEMINI_API_KEY）。`,
+  },
   sandboxAgentSignsInElsewhere: {
     subscription: (agent: string) =>
       `${agent} 通过 Claude 订阅登录，尚未完成沙箱登录：请为沙箱登录，或改为给它的配置一个 API 密钥。`,

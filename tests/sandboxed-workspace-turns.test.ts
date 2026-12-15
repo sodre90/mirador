@@ -11,7 +11,7 @@ import { Hub } from "../host/hub.ts";
 import { HOOKS_OFF_AFTER_SANDBOX_MS, repositoryHooksOff } from "../host/sandbox/hooks-off.ts";
 import { NO_SANDBOX_CONTROL, type SandboxControl } from "../host/sandbox/sandbox-control.ts";
 import { belongsToSandbox, NO_SANDBOXES, sandboxConfigFolder, Sandboxes, type SandboxHost } from "../host/sandbox/sandboxes.ts";
-import { BUN_IN_VM } from "../host/sandbox/tools-folder.ts";
+import { agentProgramsInVm, BUN_IN_VM, NODE_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { OWNER_LABEL } from "../host/sandbox/vm-launcher.ts";
 import { Store } from "../host/store.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
@@ -76,9 +76,11 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
   const project = repository();
   const other = repository();
   const store = new Store(":memory:");
+  const emptyCodexHome = join(scratch, `empty-codex-${crypto.randomUUID()}`);
+  mkdirSync(emptyCodexHome, { recursive: true });
   store.saveProfile(profileOf("builder", "Builder", "claude", `ANTHROPIC_API_KEY=sk-ant-kept-on-this-mac\nCLAUDE_CODE_EXECUTABLE=${claude.program}`));
   store.saveProfile(profileOf("subscriber", "Subscriber", "claude", `CLAUDE_CODE_EXECUTABLE=${claude.program}`));
-  store.saveProfile(profileOf("coder", "Coder", "codex", ""));
+  store.saveProfile(profileOf("coder", "Coder", "codex", `CODEX_HOME=${emptyCodexHome}\n-u OPENAI_API_KEY`));
   store.insertWorkspace({ id: "w1", name: "project", path: project, defaultLaunch: BUILDER, createdAt: 1 });
   store.insertWorkspace({ id: "w2", name: "other", path: other, defaultLaunch: BUILDER, createdAt: 1 });
   store.setWorkspaceSandbox("w1", sandbox);
@@ -278,7 +280,7 @@ test("a sandboxed workspace's conversation moved to a profile that can't run in 
   expect(englishProblem(refused!)).toEndWith("Pick a profile that can run there, or turn the sandbox off for this workspace.");
   const onCodex = conversations.create("w1", { harness: "codex", profileId: "coder" });
   await conversations.send(onCodex.id, "go");
-  expect(turnFailure(onCodex.id)?.problem).toEqual({ code: "workspace-sandbox-not-ready", why: { kind: "blocked", blocker: { kind: "agent-kind-coming", agent: "Coder", harness: "codex" } } });
+  expect(turnFailure(onCodex.id)?.problem).toEqual({ code: "workspace-sandbox-not-ready", why: { kind: "blocked", blocker: { kind: "codex-model-elsewhere", agent: "Coder", why: "no-key" } } });
   expect(launcher.agents.filter(({ environment }) => environment.CLAUDE_CODE_EXECUTABLE === undefined && environment.CODEX_HOME !== undefined)).toEqual([]);
   expect(claude.ranHere()).toBe(false);
   await conversations.shutdown();
@@ -339,13 +341,106 @@ test("a sandboxed workspace's pi conversation starts pi in the VM from its own i
   await conversations.shutdown();
 });
 
+test("a sandboxed workspace runs opencode, Codex, Copilot, and Antigravity in the VM with secrets kept on this computer", async () => {
+  const { store, config, conversations, launcher } = sandboxedWorkspace();
+
+  const ocBin = join(scratch, `oc-bin-${crypto.randomUUID()}`);
+  mkdirSync(ocBin, { recursive: true });
+  const ocMark = join(ocBin, "opencode.ran");
+  const ocProg = join(ocBin, "opencode");
+  writeFileSync(ocProg, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "opencode v2.4.3"; exit 0; fi\ntouch "${ocMark}"\nexit 1\n`);
+  Bun.spawnSync(["chmod", "+x", ocProg]);
+  const ocConfig = JSON.stringify({
+    model: "corp/fast",
+    provider: {
+      corp: {
+        npm: "@ai-sdk/openai-compatible",
+        options: { baseURL: "https://oc.example/v1", apiKey: "oc-secret-key-1234" },
+        models: { fast: { name: "Fast" } },
+      },
+    },
+  });
+  const emptyOc = join(scratch, `empty-oc-${crypto.randomUUID()}`);
+  mkdirSync(emptyOc, { recursive: true });
+  store.saveProfile(
+    profileOf(
+      "oc-prof",
+      "OpenCoder",
+      "opencode",
+      `PATH=${ocBin}:/usr/bin:/bin\nXDG_CONFIG_HOME=${emptyOc}\nXDG_DATA_HOME=${emptyOc}\nOPENCODE_CONFIG_CONTENT='${ocConfig}'`,
+    ),
+  );
+  const ocConv = conversations.create("w1", { harness: "opencode", profileId: "oc-prof" });
+  await conversations.send(ocConv.id, "go");
+  const ocLaunch = launcher.agents.find(({ environment }) => environment.OPENCODE_CONFIG_CONTENT?.includes("http://127.0.0.1:7702/p/oc-prof"));
+  expect(ocLaunch).toBeDefined();
+  expect(ocLaunch!.command).toEqual([`${agentProgramsInVm({ harness: "opencode", version: "2.4.3" })}/opencode`, "acp"]);
+  expect(JSON.stringify(ocLaunch!.environment)).not.toContain("oc-secret-key-1234");
+  expect(Bun.file(ocMark).size).toBe(0);
+
+  const codex = programLeavingAMark(scratch, "codex", "codex-cli 0.170.0");
+  const codexHome = join(scratch, `codex-home-${crypto.randomUUID()}`);
+  mkdirSync(codexHome, { recursive: true });
+  store.saveProfile(profileOf("cx-prof", "Codexer", "codex", `CODEX_PATH=${codex.program}\nCODEX_HOME=${codexHome}\nOPENAI_API_KEY=sk-codex-secret-5678`));
+  const cxConv = conversations.create("w1", { harness: "codex", profileId: "cx-prof" });
+  await conversations.send(cxConv.id, "go");
+  const cxLaunch = launcher.agents.find(({ environment }) => environment.CODEX_PATH === "/mirador/sandbox/codex.sh");
+  expect(cxLaunch).toBeDefined();
+  expect(cxLaunch!.command[0]).toBe(BUN_IN_VM);
+  expect(cxLaunch!.environment.CODEX_HOME).toBe(sandboxConfigFolder(config.dataDir, workspaceSandbox("w1"), "codex", "cx-prof"));
+  expect(cxLaunch!.environment.OPENAI_API_KEY).toBe("kept-by-mirador");
+  expect(JSON.stringify(cxLaunch!.environment)).not.toContain("sk-codex-secret-5678");
+  expect(codex.ranHere()).toBe(false);
+
+  const copilot = programLeavingAMark(scratch, "copilot", "GitHub Copilot CLI 1.0.105");
+  store.saveProfile(
+    profileOf(
+      "cp-prof",
+      "CopilotByok",
+      "copilot",
+      `COPILOT_PATH=${copilot.program}\nCOPILOT_PROVIDER_BASE_URL=https://byok.example/v1\nCOPILOT_PROVIDER_TYPE=openai\nCOPILOT_PROVIDER_API_KEY=cp-secret-9999\nCOPILOT_MODEL=gpt-5`,
+    ),
+  );
+  const cpConv = conversations.create("w1", { harness: "copilot", profileId: "cp-prof" });
+  await conversations.send(cpConv.id, "go");
+  const cpLaunch = launcher.agents.find(({ environment }) => environment.COPILOT_PROVIDER_BASE_URL === "http://127.0.0.1:7702/p/cp-prof");
+  expect(cpLaunch).toBeDefined();
+  expect(cpLaunch!.command.slice(0, 3)).toEqual([NODE_IN_VM, `${agentProgramsInVm({ harness: "copilot", version: "1.0.105" })}/copilot`, "--acp"]);
+  expect(cpLaunch!.environment.COPILOT_PROVIDER_API_KEY).toBe("kept-by-mirador");
+  expect(JSON.stringify(cpLaunch!.environment)).not.toContain("cp-secret-9999");
+  expect(copilot.ranHere()).toBe(false);
+
+  const agy = programLeavingAMark(scratch, "agy", "1.5.31");
+  const agyHome = join(scratch, `agy-home-${crypto.randomUUID()}`);
+  mkdirSync(agyHome, { recursive: true });
+  store.saveProfile(
+    profileOf(
+      "ag-prof",
+      "Gravity",
+      "antigravity",
+      `HOME=${agyHome}\nAGY_PATH=${agy.program}\nAGY_LLM_GATEWAY_URL=https://gw.example\nAGY_LLM_GATEWAY_API_KEY=agy-secret-4321\nAGY_LLM_GATEWAY_WIRE_PROTOCOL=openai`,
+    ),
+  );
+  const agConv = conversations.create("w1", { harness: "antigravity", profileId: "ag-prof" });
+  await conversations.send(agConv.id, "go");
+  const agLaunch = launcher.agents.find(({ command }) => command[0] === "/mirador/sandbox/agy.sh");
+  expect(agLaunch).toBeDefined();
+  expect(agLaunch!.command).toEqual(["/mirador/sandbox/agy.sh"]);
+  expect(agLaunch!.environment.AGY_LLM_GATEWAY_URL).toBe("http://127.0.0.1:7702/p/ag-prof");
+  expect(agLaunch!.environment.AGY_LLM_GATEWAY_API_KEY).toBe("kept-by-mirador");
+  expect(JSON.stringify(agLaunch!.environment)).not.toContain("agy-secret-4321");
+  expect(agy.ranHere()).toBe(false);
+
+  await conversations.shutdown();
+});
+
 test("a workspace's sandbox check names the profiles that can run in it, for the workspace to start its new conversations on, and none where none can", async () => {
   const { store, workspaceSandboxes, conversations } = sandboxedWorkspace();
   store.setWorkspaceDefaultLaunch("w1", { harness: "codex", profileId: "coder" });
 
   const onCodex = await workspaceSandboxes.sandboxCheck("w1");
 
-  expect(onCodex.startsOn).toEqual({ kind: "agent-kind-coming", agent: "Coder", harness: "codex" });
+  expect(onCodex.startsOn).toEqual({ kind: "codex-model-elsewhere", agent: "Coder", why: "no-key" });
   expect(onCodex.profilesThatRun).toEqual(["builder"]);
   store.setWorkspaceDefaultLaunch("w1", BUILDER);
   expect(await workspaceSandboxes.sandboxCheck("w1")).toMatchObject({ startsOn: null, profilesThatRun: ["builder"] });

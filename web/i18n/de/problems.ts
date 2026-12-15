@@ -564,6 +564,39 @@ export const problems: Messages["problems"] = {
     "no-key": (agent: string) =>
       `Das pi von ${agent} hat keinen Schlüssel für sein Modell, oder ein Wert, den sein Schlüssel oder ein Header braucht, ist nicht gesetzt.`,
   },
+  sandboxOpencodeModelElsewhere: {
+    "no-default-model": (agent: string) =>
+      `Das opencode von ${agent} nennt kein Modell und keinen Anbieter mit API-Schlüssel, daher weiß Mirador nicht, welches Modell es dafür erreichen soll.`,
+    "unsupported-provider": (agent: string) =>
+      `${agent} nutzt einen Anbieter, den eine Sandbox nicht erreicht: nur Anthropic, OpenAI, OpenAI-kompatible Anbieter oder Google Generative AI unter einer HTTP- oder HTTPS-Adresse.`,
+    "signs-in": (agent: string) =>
+      `Das opencode von ${agent} meldet sich per OAuth an, und das müsste in die Sandbox: Gib dem Anbieter stattdessen einen API-Schlüssel.`,
+    "no-key": (agent: string) => `Das opencode von ${agent} hat keinen API-Schlüssel für den Anbieter seines Modells gesetzt.`,
+  },
+  sandboxCodexModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `Der Codex von ${agent} meldet sich mit ChatGPT an, und das müsste in die Sandbox: Gib dem Profil stattdessen einen OPENAI_API_KEY oder einen eigenen Anbieter mit API-Schlüssel.`,
+    "no-key": (agent: string) => `Der Codex von ${agent} hat keinen API-Schlüssel für seinen Modellanbieter gesetzt (z. B. OPENAI_API_KEY).`,
+    "unsupported-provider": (agent: string) =>
+      `Der Codex von ${agent} nutzt einen Anbieter, den eine Sandbox nicht erreicht: nur OpenAI oder einen eigenen Anbieter mit Responses- oder Chat-Completions-API unter einer HTTP- oder HTTPS-Adresse.`,
+  },
+  sandboxCopilotModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `${agent} meldet sich mit GitHub Copilot an, und das müsste in die Sandbox: Richte stattdessen einen BYOK-Anbieter ein (COPILOT_PROVIDER_BASE_URL und Schlüssel).`,
+    "key-from-command": (agent: string) =>
+      `Der Copilot von ${agent} holt seinen Schlüssel über COPILOT_PROVIDER_API_KEY_COMMAND, was eine Sandbox nicht auf diesem Rechner ausführen kann: Setze stattdessen COPILOT_PROVIDER_API_KEY.`,
+    "unsupported-provider": (agent: string) =>
+      `Der Copilot von ${agent} nutzt einen Anbieter, den eine Sandbox nicht erreicht: nur OpenAI- (completions oder responses) oder Anthropic-BYOK-Anbieter unter einer HTTP- oder HTTPS-Adresse.`,
+    "no-key": (agent: string) => `Der Copilot von ${agent} hat weder COPILOT_PROVIDER_API_KEY noch COPILOT_PROVIDER_BEARER_TOKEN gesetzt.`,
+    "no-model": (agent: string) => `Der Copilot von ${agent} nennt kein Modell: Setze COPILOT_MODEL oder wähle ein Modell im Profil.`,
+  },
+  sandboxAntigravityModelElsewhere: {
+    "signs-in": (agent: string) =>
+      `${agent} meldet sich mit Google oder GCP an, und das müsste in die Sandbox: Setze stattdessen ein LLM-Gateway (AGY_LLM_GATEWAY_URL und AGY_LLM_GATEWAY_API_KEY) oder einen GEMINI_API_KEY.`,
+    "unsupported-provider": (agent: string) =>
+      `Das Antigravity von ${agent} nutzt ein Gateway-Protokoll oder eine Adresse, die eine Sandbox nicht erreicht: nur openai, openai-responses, anthropic oder gemini unter einer HTTP- oder HTTPS-Adresse.`,
+    "no-key": (agent: string) => `Das Antigravity von ${agent} hat keinen API-Schlüssel gesetzt (AGY_LLM_GATEWAY_API_KEY oder GEMINI_API_KEY).`,
+  },
   sandboxAgentSignsInElsewhere: {
     subscription: (agent: string) =>
       `${agent} meldet sich mit einem Claude-Abo an, das noch nicht für Sandboxes angemeldet ist: Nutze die Anmeldung für die Sandbox, oder gib seinem Profil stattdessen einen API-Key.`,

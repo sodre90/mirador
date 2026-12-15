@@ -566,8 +566,8 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
     if (inWorkspaceSandbox && workspaceSandboxHasApps && apps) registerAppTools(server, apps, conversations, callingConversation, workspaceSandboxPlugins);
     if (inWorkspaceSandbox && workspaceSandboxPlugins.length > 0) canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree);
     if ((inHostRoom || inWorkspaceSandbox) && guidesOf(parts)(conversationId).length > 0) registerPluginGuideTool(server, guidesOf(parts), callingConversation, { _meta: loadedUpFront, ...reviewFree });
-    if (worksInRoomsWorkspace && roomsWorkspaces && from === "this-computer") registerRoomWorkspaceTools(server, roomsWorkspaces, callingConversation, { _meta: loadedUpFront });
-    if (broughtIntoRoom === true && broughtPlugins && from === "this-computer") registerBroughtPluginTools(server, broughtPlugins, conversationId, callingConversation, { _meta: loadedUpFront });
+    if (worksInRoomsWorkspace && roomsWorkspaces && from === "this-computer") registerRoomWorkspaceTools(server, roomsWorkspaces, callingConversation, { _meta: loadedUpFront, ...reviewFree });
+    if (broughtIntoRoom === true && broughtPlugins && from === "this-computer") registerBroughtPluginTools(server, broughtPlugins, conversationId, callingConversation, { _meta: loadedUpFront, ...reviewFree });
     return server;
   }
 

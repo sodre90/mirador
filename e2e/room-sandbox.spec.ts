@@ -70,10 +70,16 @@ test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
+  const emptyOpencode = join(host.root, "empty-opencode");
+  mkdirSync(emptyOpencode, { recursive: true });
   for (const [name, environment, agent] of [
     ["Builder", `ANTHROPIC_API_KEY=${KEY}`, "Claude Code"],
     ["Subscriber", "", "Claude Code"],
-    ["Stub", "", "opencode"],
+    [
+      "Stub",
+      `XDG_CONFIG_HOME=${emptyOpencode}\nXDG_DATA_HOME=${emptyOpencode}\n-u OPENAI_API_KEY\n-u ANTHROPIC_API_KEY\n-u GEMINI_API_KEY\n-u GOOGLE_GENERATIVE_AI_API_KEY\n-u OPENROUTER_API_KEY\n-u GROQ_API_KEY\n-u MISTRAL_API_KEY\n-u DEEPSEEK_API_KEY\n-u XAI_API_KEY\n-u CEREBRAS_API_KEY`,
+      "opencode",
+    ],
   ]) {
     const profiles = await createProfile(page, name!, environment!, "", agent);
     await profiles.getByRole("button", { name: "Close" }).click();
@@ -132,10 +138,10 @@ test("the sandbox switch stays off, with the reason under it, where the computer
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     return;
   }
-  await test.step("an agent of another kind", async () => {
+  await test.step("an agent with no sandbox model key", async () => {
     await createRoom(page, "Mixed", ["Builder", "Stub"]);
     const dialog = await openRoomSettings(page, "Mixed", "Sandbox");
-    await expect(reasons(dialog)).toHaveText("Stub can't run in a sandbox yet: sandboxes run Claude Code and pi agents for now, other kinds are coming.");
+    await expect(reasons(dialog)).toHaveText("Stub's opencode names no model or provider with an API key, so Mirador can't tell which model to reach for it.");
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     await dialog.getByRole("button", { name: "Close" }).click();
   });

@@ -126,8 +126,8 @@ test("Mia brings her Claude agent to work in the room's workspace, and nothing o
     await expect(dialog.getByRole("combobox", { name: /^Agent/ }).locator("option:checked")).toHaveText("Claude Code");
     await expect(dialog.getByRole("button", { name: "Bring", exact: true })).toBeEnabled();
     await dialog.getByRole("combobox", { name: /^Agent/ }).selectOption({ label: "Other" });
-    await expect(dialog).toContainText("Only Claude Code, pi and opencode profiles can work in the room's workspace so far.");
-    await expect(dialog.getByRole("button", { name: "Bring", exact: true })).toBeDisabled();
+    await expect(dialog).not.toContainText("Only Claude Code, pi and opencode profiles");
+    await expect(dialog.getByRole("button", { name: "Bring", exact: true })).toBeEnabled();
     await dialog.getByRole("combobox", { name: /^Agent/ }).selectOption({ label: "Coder" });
     await dialog.getByLabel("Any time").check();
     await expect(dialog).not.toContainText("Only Claude Code, pi and opencode profiles");
