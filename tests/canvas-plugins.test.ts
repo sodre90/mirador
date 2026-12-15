@@ -16,6 +16,7 @@ import type { CanvasService } from "../host/canvas/service.ts";
 import type { ConversationService } from "../host/conversations.ts";
 import type { CanvasActionContext, CanvasToolContext } from "../shared/canvas-plugins.ts";
 import board from "./fixtures/canvas-plugins/board/host.ts";
+import { warningsBesidesSlowQueries } from "./warnings-besides-slow-queries.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "canvas-plugins");
 
@@ -300,8 +301,9 @@ describe("CanvasPlugins", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       for (const _ of [1, 2]) await mcpRequest("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]?.[0])).toContain("Claude Code keeps only the first 4096.");
+      const warnings = warningsBesidesSlowQueries(warn);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("Claude Code keeps only the first 4096.");
     } finally {
       warn.mockRestore();
     }

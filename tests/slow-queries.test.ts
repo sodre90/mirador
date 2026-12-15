@@ -1,5 +1,8 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { logSlowQueries } from "../host/slow-queries.ts";
 
 function watchedDatabase(msPerQuery: number) {
@@ -32,5 +35,12 @@ describe("slow store queries", () => {
     expect(db.query("SELECT name FROM secrets").all()).toEqual([{ name: "token" }]);
     expect(db.query("SELECT name FROM secrets").values()).toEqual([["token"]]);
     expect(lines).toEqual([]);
+  });
+
+  test("the store logs them on stderr, so a command that opens it prints only its own answer on stdout", () => {
+    const databasePath = join(mkdtempSync(join(tmpdir(), "slow-store-")), "state.sqlite");
+    const run = Bun.spawnSync([process.execPath, join(import.meta.dir, "command-on-a-slow-store.ts"), databasePath]);
+    expect(JSON.parse(run.stdout.toString())).toEqual({ answer: 42 });
+    expect(run.stderr.toString()).toContain("slow store query, 1000 ms, from ");
   });
 });

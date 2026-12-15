@@ -1076,7 +1076,7 @@ export class Store {
 
   constructor(readonly path: string) {
     this.db = new Database(path, { create: true, strict: true });
-    logSlowQueries(this.db, { log: console.log });
+    logSlowQueries(this.db, { log: console.warn });
     this.db.run("PRAGMA journal_mode = WAL");
     this.db.run("PRAGMA foreign_keys = ON");
     // mirador invite writes here while the host runs.
