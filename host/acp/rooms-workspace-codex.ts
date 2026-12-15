@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
@@ -116,13 +116,19 @@ export function formatCodexConfigToml(config: {
   return `${lines.join("\n")}\n`;
 }
 
-function mirrorSecretFile(source: string, destination: string) {
-  if (!existsSync(source)) {
-    rmSync(destination, { force: true });
-    return;
+/**
+ * Links the sign-in rather than copying it: a ChatGPT sign-in's refresh token works once, so a copy that refreshed would
+ * leave the user's own Codex signed out. Codex writes the file through the link. Copied where no link can be made.
+ */
+function linkSignIn(source: string, destination: string) {
+  rmSync(destination, { force: true });
+  if (!existsSync(source)) return;
+  try {
+    symlinkSync(source, destination);
+  } catch {
+    copyFileSync(source, destination);
+    if (process.platform !== "win32") chmodSync(destination, 0o600);
   }
-  copyFileSync(source, destination);
-  if (process.platform !== "win32") chmodSync(destination, 0o600);
 }
 
 function carriedModelProviders(raw: unknown): Record<string, PlainObject> {
@@ -141,7 +147,7 @@ function carriedModelProviders(raw: unknown): Record<string, PlainObject> {
 
 /**
  * Prepares an isolated CODEX_HOME for a brought Codex agent working in a room's workspace:
- * - carries over only auth.json, model/provider routing, and any custom model catalog from config.toml;
+ * - links auth.json, and carries over only model/provider routing and any custom model catalog from config.toml;
  * - disables all built-in shell, patch, image, web, browser, computer, plugin, hook, app, and subagent tools so only
  *   Mirador's canvas MCP tools are offered;
  * - strips INITIAL_AGENT_MODE so the profile's full-access mode never overrides read-only lockdown.
@@ -155,7 +161,7 @@ export function codexRoomsWorkspaceEnvironment(
   const homeDir = options.homeDir ?? environment.HOME ?? homedir();
   const sourceDir = codexHomeOf(environment, homeDir);
   mkdirSync(isolatedDir, { recursive: true, mode: 0o700 });
-  mirrorSecretFile(join(sourceDir, "auth.json"), join(isolatedDir, "auth.json"));
+  linkSignIn(join(sourceDir, "auth.json"), join(isolatedDir, "auth.json"));
 
   const userConfig = readCodexConfigToml(join(sourceDir, "config.toml"));
   const top: Record<string, unknown> = {};

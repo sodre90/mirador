@@ -103,6 +103,10 @@ describe("a brought Codex agent working in a room's workspace", () => {
     expect(locked.CODEX_HOME).toBe(isolated);
     expect(locked.INITIAL_AGENT_MODE).toBeUndefined();
     expect(existsSync(join(isolated, "auth.json"))).toBe(true);
+    if (process.platform !== "win32") {
+      writeFileSync(join(isolated, "auth.json"), JSON.stringify({ tokens: { refresh_token: "refreshed-in-the-room" } }));
+      expect(readFileSync(join(userCodex, "auth.json"), "utf8")).toContain("refreshed-in-the-room");
+    }
     expect(existsSync(join(isolated, "AGENTS.md"))).toBe(false);
     expect(existsSync(join(isolated, "models.json"))).toBe(true);
 
